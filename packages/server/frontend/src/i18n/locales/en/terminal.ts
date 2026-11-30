@@ -24,7 +24,8 @@ const en: DomainShape<typeof zh> = {
   pasteBlocked: "The browser won't let this page read the clipboard. Click the terminal and press Ctrl+V (Cmd+V on Mac)",
   pasted: 'Pasted into the terminal',
   clipboardEmpty: 'The clipboard is empty',
-  composerLabel: 'Terminal input',
+  // 不能用 'Terminal input'：那是 xterm 给自己隐藏输入框的 aria-label，同名会让读屏与输入诊断分不清两个框
+  composerLabel: 'Terminal input box',
   composerPlaceholder: 'Type here, press Enter to send',
   attachmentsLabel: 'Attachments to send',
   attachmentsUploadingHint: 'Uploading. Press Enter once it finishes',
