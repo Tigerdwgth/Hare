@@ -17,7 +17,7 @@ const en: DomainShape<typeof zh> = {
   trustRisk: 'Sessions of different users on this machine run under one system account. Once trusted, their agents can impersonate each other and reach each other\'s sessions on other machines. Turn this on only if these users trust each other.',
   labelPlaceholder: 'Note (optional, e.g. "lab 4090")',
   labelAria: 'Note for the new machine',
-  addMachine: '＋ Add dev machine',
+  addMachine: 'Add dev machine',
   inviteHeading: 'Invite code (single use, valid until {time}{scope}). It is shown only once.',
   inviteScope: ', only for {machineId}',
   runOnNewMachine: 'Run on the new machine:',

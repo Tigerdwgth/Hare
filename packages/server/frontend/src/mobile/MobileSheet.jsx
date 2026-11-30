@@ -107,7 +107,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{item.hint}</span>
             )}
-            {item.checked && <span style={{ color: T.accent, flexShrink: 0 }}>✓</span>}
+            {item.checked && <Icon name="check" size={18} style={{ color: T.accent }} />}
           </button>
         ))}
       </div>
@@ -185,8 +185,8 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
             onClick={submit}
             style={{
               flex: 2, minHeight: '46px', borderRadius: T.radiusSm, border: 'none',
-              background: value.trim() ? T.accent : T.bgHover,
-              color: value.trim() ? '#fff' : T.textMuted,
+              background: value.trim() ? T.accentFill : T.bgHover,
+              color: value.trim() ? T.onAccent : T.textMuted,
               fontSize: '0.88rem', fontWeight: 600, fontFamily: T.fontSans,
             }}
           >{confirmLabel ?? t('common.ok')}</button>

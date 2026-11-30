@@ -121,10 +121,11 @@ describe('sidebar session list in English', () => {
       row('/srv/api').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
     });
     const menuText = document.body.textContent || '';
-    expect(menuText).toContain('📌 Pin');
-    expect(menuText).toContain('✉ View messages');
-    expect(menuText).toContain('✎ Rename');
-    expect(menuText).toContain('📁 research');
+    expect(menuText).toContain('Pin');
+    expect(menuText).toContain('View messages');
+    expect(menuText).toContain('Rename');
+    expect(menuText).toContain('research');
+    expect(document.querySelector('[role="menuitem"] [data-icon="folder"]')).toBeTruthy();
     expect(menuText).not.toMatch(HAN);
 
     await click(host.querySelector('.folder-row'));
@@ -132,8 +133,8 @@ describe('sidebar session list in English', () => {
 
     await click([...host.querySelectorAll('.tab-btn')].find(b => b.textContent?.startsWith('History')));
     expect(host.textContent).toContain('Empty session');
-    expect(buttonWithText('▶ New')).toBeTruthy();
-    expect(buttonWithText('↩ Resume')).toBeTruthy();
+    expect(buttonWithText('New')).toBeTruthy();
+    expect(buttonWithText('Resume')).toBeTruthy();
     expect(host.textContent).not.toMatch(HAN);
   });
 

@@ -1,5 +1,6 @@
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 行内提示的容器：右下角自下往上堆，点哪条关哪条。
 //
@@ -64,9 +65,9 @@ export default function NoticeStack({ notices, onDismiss }) {
                 onClick={(e) => { e.stopPropagation(); onDismiss(n.id); }}
                 style={{
                   flexShrink: 0, background: 'none', border: 'none',
-                  color: T.textMuted, fontSize: '0.8rem', cursor: 'pointer', padding: '0 2px',
+                  color: T.textMuted, cursor: 'pointer', padding: '0 2px', display: 'inline-flex',
                 }}
-              >✕</button>
+              ><Icon name="close" size={14} /></button>
             )}
           </div>
         );

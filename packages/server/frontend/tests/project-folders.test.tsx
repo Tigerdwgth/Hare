@@ -98,6 +98,8 @@ const menuEntries = () => $$(document, '.hare-pop > div');
 const menuItems = () => menuEntries().map(d => d.textContent).filter(Boolean);
 const menuItemOrUndefined = (text: string) => menuEntries().find(d => (d.textContent ?? '').includes(text));
 const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「${text}」`);
+/** 菜单里带某个图标的项的文字（文件夹项是文件夹图标，当前所在的文件夹换成勾） */
+const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
 describe('桌面：项目文件夹这一层', () => {
   test('层级顺序：置顶组 → 项目文件夹 → 按开发机；文件夹不挂在任何一台机器下面', () => {
@@ -166,7 +168,8 @@ describe('桌面：项目文件夹这一层', () => {
     expect(projectToggleOrNull()).toBeNull();
     expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/sweep', '/gpu/main']);
     rightClick(rowByCwd('/gpu/sweep'));
-    expect(menuItems().some(t => t.includes('📁') || t.includes('移出文件夹'))).toBe(false);
+    expect(menuItemsWithIcon('folder')).toEqual([]);
+    expect(menuItems().some(t => t.includes('移出文件夹'))).toBe(false);
   });
 });
 
@@ -231,7 +234,8 @@ describe('桌面：右键菜单', () => {
   test('任意开发机上没归类的会话 → 列出整棵树（带层级路径），选一个就放进去', () => {
     render();
     rightClick(rowByCwd('/gpu/main'));
-    expect(menuItems().filter(t => t.startsWith('📁'))).toEqual(['📁 官网', '📁 机械臂', '📁 机械臂 / 训练', '📁 空着的']);
+    expect(menuItemsWithIcon('folder')).toEqual(['官网', '机械臂', '机械臂 / 训练', '空着的']);
+    expect(menuItemsWithIcon('check')).toEqual([]);
     expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();
     click(menuItem('机械臂 / 训练'));
     expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'train']]);
@@ -240,18 +244,18 @@ describe('桌面：右键菜单', () => {
   test('文件夹里的会话 → 当前所在的文件夹打 ✓，可以「移出文件夹」或换一个文件夹', () => {
     render();
     rightClick(ownRow('机械臂', 0));
-    expect(menuItems()).toContain('✓ 机械臂');
+    expect(menuItemsWithIcon('check')).toEqual(['机械臂']);
     click(menuItem('移出文件夹'));
     rightClick(ownRow('机械臂', 0));
-    click(menuItem('📁 官网'));
+    click(menuItem('官网'));
     expect(calls).toEqual([['move-session', LAPTOP, 'main', null], ['move-session', LAPTOP, 'main', 'site']]);
   });
 
   test('置顶组里的会话也能直接挪文件夹（文件夹不分机器，不用先取消置顶）', () => {
     render();
     rightClick(rowByCwd('/work/top'));
-    expect(menuItems()).toContain('✓ 官网');
-    click(menuItem('📁 空着的'));
+    expect(menuItemsWithIcon('check')).toEqual(['官网']);
+    click(menuItem('空着的'));
     expect(calls).toEqual([['move-session', 'workbox', 'top', 'empty']]);
   });
 
@@ -321,7 +325,7 @@ describe('桌面：管理员看全部会话（按人分组）', () => {
   test('别人的、无主的会话同样能右键放进自己的文件夹', () => {
     render({ selfUsername: 'admin', activeSessions: OWNED });
     rightClick(rowByCwd('/nobody'));
-    click(menuItem('📁 官网'));
+    click(menuItem('官网'));
     expect(calls).toEqual([['move-session', 'gpubox1', 'orphan', 'site']]);
   });
 });

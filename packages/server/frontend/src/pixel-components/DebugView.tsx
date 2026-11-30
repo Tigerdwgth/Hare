@@ -68,7 +68,7 @@ export function DebugView({
       <div
         key={id}
         style={{
-          border: `2px solid ${isSelected ? '#5a8cff' : '#4a4a6a'}`,
+          border: `2px solid ${isSelected ? 'var(--pixel-accent)' : '#4a4a6a'}`,
           borderRadius: 0,
           padding: '6px 8px',
           background: isSelected ? 'var(--vscode-list-activeSelectionBackground, rgba(255,255,255,0.04))' : undefined,
@@ -81,8 +81,8 @@ export function DebugView({
               borderRadius: 0,
               padding: '6px 10px',
               fontSize: '26px',
-              background: isSelected ? 'rgba(90, 140, 255, 0.25)' : undefined,
-              color: isSelected ? '#fff' : undefined,
+              background: isSelected ? 'var(--pixel-active-bg)' : undefined,
+              color: isSelected ? 'var(--pixel-text)' : undefined,
               fontWeight: isSelected ? 'bold' : undefined,
             }}
           >
@@ -95,8 +95,8 @@ export function DebugView({
               padding: '6px 8px',
               fontSize: '26px',
               opacity: 0.7,
-              background: isSelected ? 'rgba(90, 140, 255, 0.25)' : undefined,
-              color: isSelected ? '#fff' : undefined,
+              background: isSelected ? 'var(--pixel-active-bg)' : undefined,
+              color: isSelected ? 'var(--pixel-text)' : undefined,
             }}
             title="Close agent"
           >

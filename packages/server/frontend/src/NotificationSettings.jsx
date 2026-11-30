@@ -62,8 +62,8 @@ export default function NotificationSettings({ token }) {
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
   const btn = (primary) => ({
     padding: '0.45rem 0.75rem', minHeight: '36px', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
-    border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accent : T.bgHover,
-    color: primary ? '#fff' : T.textPrimary, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1,
+    border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accentFill : T.bgHover,
+    color: primary ? T.onAccent : T.textPrimary, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1,
   });
   const input = {
     width: '100%', boxSizing: 'border-box', padding: '0.45rem 0.6rem', fontSize: '16px', fontFamily: T.fontSans,

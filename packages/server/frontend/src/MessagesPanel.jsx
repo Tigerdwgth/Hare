@@ -5,6 +5,7 @@ import { useT } from './i18n/react';
 import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from './MessageThreads';
+import { Icon } from './icons';
 
 // 桌面版的会话间消息抽屉（docs/session-messaging.md 6.1）。懒加载，不进首屏块。
 //
@@ -70,8 +71,8 @@ export default function MessagesPanel({
         </div>
         <button
           type="button" onClick={onClose} title={t('messages.closeTitle')} aria-label={t('messages.closeAria')}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.85rem', padding: '2px 6px' }}
-        >✕</button>
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '2px 6px', display: 'inline-flex' }}
+        ><Icon name="close" size={15} /></button>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderBottom: `1px solid ${T.border}`, flexWrap: 'wrap' }}>
@@ -98,8 +99,8 @@ export default function MessagesPanel({
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messages.onlySession', { session: sessionLabel(sessionFilter) })}</span>
             <button
               type="button" onClick={onClearSessionFilter} aria-label={t('messages.clearSessionFilterAria')} title={t('messages.clearSessionFilterTitle')}
-              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 4px', fontSize: '0.7rem' }}
-            >✕</button>
+              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 4px', display: 'inline-flex' }}
+            ><Icon name="close" size={12} /></button>
           </span>
         )}
       </div>

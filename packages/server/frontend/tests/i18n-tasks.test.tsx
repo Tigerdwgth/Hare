@@ -106,7 +106,7 @@ describe('task board in English', () => {
   test('board, cards, columns: English labels, durations and event summaries, no Chinese', async () => {
     await bootBoard();
     expect($(host, '[role="region"]').getAttribute('aria-label')).toBe('Task board');
-    expect(button('+ New task')).toBeTruthy();
+    expect(button('New task')).toBeTruthy();
     const auto = $(host, '.task-card[data-task-id="T-1"]');
     expect(auto.querySelector('.task-waiting')?.textContent).toBe('Waiting for an idle worker');
     expect(auto.querySelector('.task-reviewer')?.textContent).toBe('Review: Me');
@@ -115,7 +115,7 @@ describe('task board in English', () => {
     const working = $(host, '.task-card[data-task-id="T-2"]');
     expect(working.querySelector('.task-since')?.textContent).toBe('12 min');
     expect(working.querySelector('.task-last-event')?.textContent).toBe('gpubox1/api added a note: fixing the dataloader');
-    expect($(host, '[data-column="done"]').textContent).toContain('▸ Canceled 1');
+    expect($(host, '[data-column="done"]').textContent).toContain('Canceled 1');
     expect(host.querySelector('select[aria-label="Filter by dev machine"]')?.textContent).toContain('All dev machines');
     expect(host.querySelector('select[aria-label="Filter by agent"]')?.textContent).toContain('All agents');
     expect(host.textContent).not.toMatch(CJK);
@@ -134,7 +134,7 @@ describe('task board in English', () => {
 
     await click(button('Hand over to…', drawer));
     expect($(drawer, '[role="listbox"]').getAttribute('aria-label')).toBe('Assign to');
-    expect(button('▸ ★ Recommended', drawer)).toBeTruthy();
+    expect(button('Recommended', drawer)).toBeTruthy();
 
     await click(button('Cancel task', drawer));
     expect(notices).toContain('confirm:Cancel task T-2 "Resume training"?');
@@ -149,7 +149,7 @@ describe('task board in English', () => {
 
   test('new task form in English', async () => {
     await bootBoard();
-    await click(button('+ New task'));
+    await click(button('New task'));
     const form = $(host, 'form[role="dialog"]');
     expect(form.getAttribute('aria-label')).toBe('New task');
     for (const text of ['Title', 'Priority', 'Needs my review', 'Assign to', 'Not yet', 'A session', 'Auto-assign', 'Working directory (optional)', 'Create']) {
@@ -226,7 +226,7 @@ describe('migration in English', () => {
     expect(dialog.textContent).toContain('Uncommitted changes (patch)');
     expect(button('Migrate', dialog)).toBeTruthy();
     expect(button('Cancel migration', dialog)).toBeTruthy();
-    expect($(host, '.sess-migration-badge').textContent).toBe('🚚 Pending → gpubox1');
+    expect($(host, '.sess-migration-badge').textContent).toBe('Pending → gpubox1');
     expect(host.textContent).not.toMatch(CJK);
   });
 
@@ -245,8 +245,8 @@ describe('migration in English', () => {
     expect(dialog.textContent).toContain('Not cleaned up');
     expect(button('Retry rollback', dialog)).toBeTruthy();
     expect($$(dialog, '.migrate-step-label').map(s => s.textContent)).toEqual(['Freezing', 'Transferring', 'Starting', 'Verifying', 'Wrapping up']);
-    expect(button('▸ Log (1)', dialog)).toBeTruthy();
-    expect($(host, '.sess-migration-badge').textContent).toBe('🚚 Migration failed');
+    expect(button('Log (1)', dialog)).toBeTruthy();
+    expect($(host, '.sess-migration-badge').textContent).toBe('Migration failed');
     expect(host.textContent).not.toMatch(CJK);
   });
 
@@ -254,11 +254,11 @@ describe('migration in English', () => {
     chooseLocale('zh-CN');
     act(() => root.render(<MigrationHarness migrationId="mg-1" />));
     deliver({ type: 'migrations', migrations: [migration({ state: 'done', target: { machineId: 'gpubox1', sessionId: 'rover-2' }, plan: PLAN, updatedAt: Date.now() })] });
-    expect($(host, '.sess-migration-badge').textContent).toBe('🚚 已迁到 gpubox1');
-    expect($(host, '.migrate-done').textContent).toContain('✓ 已迁到 gpubox1/rover-2');
+    expect($(host, '.sess-migration-badge').textContent).toBe('已迁到 gpubox1');
+    expect($(host, '.migrate-done').textContent).toContain('已迁到 gpubox1/rover-2');
     act(() => chooseLocale('en'));
-    expect($(host, '.sess-migration-badge').textContent).toBe('🚚 Moved to gpubox1');
-    expect($(host, '.migrate-done').textContent).toContain('✓ Migrated to gpubox1/rover-2');
+    expect($(host, '.sess-migration-badge').textContent).toBe('Moved to gpubox1');
+    expect($(host, '.migrate-done').textContent).toContain('Migrated to gpubox1/rover-2');
     expect(button('Open the new session')).toBeTruthy();
     expect(host.textContent).not.toMatch(CJK);
   });

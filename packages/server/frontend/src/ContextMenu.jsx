@@ -4,7 +4,8 @@ import { placeContextMenu } from './menu-placement';
 import { Icon } from './icons';
 
 // 轻量受控浮层菜单（不引第三方）。固定定位在 (x, y)。
-// items: 数组，元素为 { label, onClick, danger, icon? } 或 null（渲染为分隔线）。
+// items: 数组，元素为 { label, onClick, danger, icon?, checked? } 或 null（渲染为分隔线）。
+// checked（布尔）= 开关项：role 是 menuitemcheckbox、带 aria-checked，开着时行尾一个勾（如会话菜单的「接活」）。
 // icon 是 src/icons 的图标名：只要有一项带图标，整个菜单就排成「图标 | 文字」两栏，没图标的项留空位，文字仍对齐同一列；
 // 一项都没带时和原来一模一样（只有文字）。
 // 任意 mousedown / 菜单外的滚动 / Esc / 选中项后关闭（onClose）。
@@ -66,7 +67,8 @@ export default function ContextMenu({ x, y, items, onClose }) {
       ) : (
         <div
           key={i}
-          role="menuitem"
+          role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+          aria-checked={it.checked === undefined ? undefined : it.checked}
           onClick={() => { it.onClick(); onClose(); }}
           style={{
             padding: withIcons ? '6px 10px 6px 8px' : '6px 10px', borderRadius: '4px', cursor: 'pointer',
@@ -81,7 +83,8 @@ export default function ContextMenu({ x, y, items, onClose }) {
             <span data-menu-icon style={{ width: '15px', height: '15px', flexShrink: 0, display: 'inline-flex' }}>
               {it.icon && <Icon name={it.icon} size={15} />}
             </span>
-            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</span>
+            <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</span>
+            {it.checked && <Icon name="check" size={14} style={{ color: T.accent, marginLeft: '6px' }} />}
           </>
         ) : it.label}</div>
       ))}

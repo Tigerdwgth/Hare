@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Login from '../Login';
 import Register from '../Register';
 import { ThemeContext, getTheme } from '../theme';
+import { AccentStyle, useAccentState } from '../accent/react';
 import { useSessionRefresh } from '../session-refresh';
 import { clearSignedInState } from '../machine-prefs';
 import MobileShell from './MobileShell';
@@ -39,9 +40,11 @@ export default function MobileApp() {
 
   // 续期换到的新票和登录拿到的票落地方式相同（写 localStorage + 置状态），所以复用 handleLogin。
   const refreshSession = useSessionRefresh(token, handleLogin, handleLogout);
+  const accent = useAccentState().value;
 
   return (
-    <ThemeContext.Provider value={getTheme(isDark)}>
+    <ThemeContext.Provider value={getTheme(isDark, accent)}>
+      <AccentStyle />
       {token
         ? <MobileShell token={token} onAuthFailed={refreshSession} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'

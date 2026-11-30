@@ -23,6 +23,7 @@ export default {
   avatar_invalid: '头像图片不合法，换一张试试',
   avatar_too_large: '头像不能超过 {max}KB',
   unsupported_language: '不支持的界面语言（可选 {languages}）',
+  unsupported_accent: '不认识的强调色（可选预设 {presets}，或 #rrggbb）',
   no_profile_fields: '没有要修改的字段（nickname / avatar / language）',
   save_failed: '保存失败',
   relay_unavailable: 'relay 不可用',

@@ -111,6 +111,8 @@ afterEach(() => {
 const row = (rel: string) => host.querySelector<HTMLElement>(`[data-doc-list] [data-doc-path="${rel}"]`);
 const frame = () => host.querySelector<HTMLIFrameElement>('iframe[data-site-frame]');
 const button = (text: string) => Array.from(host.querySelectorAll('button')).find(b => b.textContent?.trim() === text);
+/** 文档标题栏的「回到上一篇」（图标按钮，按 aria-label 找） */
+const backButton = () => host.querySelector('button[aria-label="回到上一篇"]');
 const click = (el: Element) => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
 const abs = (rel: string) => `${backend.repo}/${rel}`;
 const baseOf = (src: string) => must(/^\/preview\/[^/]+\//.exec(src), `预览地址 ${src}`)[0];
@@ -196,7 +198,7 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     await waitFor(() => host.querySelector('[data-doc-viewer]')?.getAttribute('data-doc-viewer') === abs('docs/design.md')
       && host.querySelector('.md-body h1'), '面板里打开了 design.md');
     expect(frame()).toBeNull();
-    click(must(button('←'), '←'));
+    click(must(backButton(), '回到上一篇'));
     await waitFor(() => frame(), '退回看板');
   });
 

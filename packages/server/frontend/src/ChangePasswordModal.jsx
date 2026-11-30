@@ -137,8 +137,8 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
               disabled={loading}
               style={{
                 flex: 1, padding: '0.5rem',
-                background: loading ? T.bgHover : T.accent,
-                color: '#fff', border: 'none', borderRadius: T.radiusSm,
+                background: loading ? T.bgHover : T.accentFill,
+                color: loading ? T.textMuted : T.onAccent, border: 'none', borderRadius: T.radiusSm,
                 cursor: loading ? 'not-allowed' : 'pointer',
                 fontSize: '0.875rem', fontWeight: 600,
                 opacity: loading ? 0.7 : 1

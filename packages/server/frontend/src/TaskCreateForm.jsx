@@ -4,6 +4,7 @@ import { sessionKey } from './session-key';
 import { TASK_PRIORITIES, DEFAULT_PRIORITY, TASK_TITLE_MAX, TASK_BODY_MAX, assignableSessions, buildCreatePayload } from './tasks';
 import { taskFormStyles } from './task-ui';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 看板顶部「新建任务」（docs/agent-tasks.md 6.1）：标题、正文、优先级、「需要我审」（默认勾 → reviewer:"human"，
 // 设计 2.2 节：人派出去的活多半想自己过目）、指派 / 自动派 / 先不派、cwd 与 agent 要求。
@@ -71,9 +72,9 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
       <div style={{ display: 'flex', alignItems: 'center' }}>
         <span style={{ flex: 1, fontSize: large ? '0.95rem' : '0.86rem', fontWeight: 700 }}>{t('tasks.newTask')}</span>
         <button
-          type="button" aria-label={t('tasks.closeNewTask')} onClick={onClose}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', ...(large ? { minWidth: '44px', minHeight: '44px', fontSize: '1rem' } : {}) }}
-        >✕</button>
+          type="button" aria-label={t('tasks.closeNewTask')} title={t('tasks.closeNewTask')} onClick={onClose}
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', ...(large ? { minWidth: '44px', minHeight: '44px' } : {}) }}
+        ><Icon name="close" size={large ? 18 : 15} /></button>
       </div>
       <div>
         <label style={label} htmlFor="task-title">{t('tasks.fieldTitle')}</label>
@@ -134,7 +135,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
         <button type="button" onClick={onClose} style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary, borderRadius: T.radiusSm, padding: '5px 14px', cursor: 'pointer', ...footBtn }}>{t('common.cancel')}</button>
         <button type="submit" disabled={!canSubmit} style={{
-          background: canSubmit ? T.accent : T.bgHover, color: canSubmit ? '#fff' : T.textMuted, border: 'none',
+          background: canSubmit ? T.accentFill : T.bgHover, color: canSubmit ? T.onAccent : T.textMuted, border: 'none',
           borderRadius: T.radiusSm, padding: '5px 16px', cursor: canSubmit ? 'pointer' : 'not-allowed', fontWeight: 600, ...footBtn,
         }}>{submitting ? t('tasks.submitting') : t('tasks.submitCreate')}</button>
       </div>

@@ -3,6 +3,7 @@ import { useTheme, makeInputBase } from './theme';
 import { getRunningSessionTitle } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { Icon } from './icons';
 
 export default function SessionSharing({ token, session, onClose }) {
   const T = useTheme();
@@ -66,7 +67,7 @@ export default function SessionSharing({ token, session, onClose }) {
       <div className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: '85dvh', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
-          <button ref={closeButton} type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={buttonStyle}>✕</button>
+          <button ref={closeButton} type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>
         </div>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>
         <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.sharingHint')}</p>

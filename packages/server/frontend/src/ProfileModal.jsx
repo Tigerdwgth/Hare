@@ -3,6 +3,7 @@ import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
 import NotificationSettings from './NotificationSettings';
 import { LanguageSetting } from './LanguagePicker';
+import { AccentSetting } from './AppearanceSettings';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import {
@@ -208,8 +209,8 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
               disabled={busy || !!nicknameError || !dirty}
               style={{
                 flex: 1, padding: '0.5rem',
-                background: (busy || nicknameError || !dirty) ? T.bgHover : T.accent,
-                color: '#fff', border: 'none', borderRadius: T.radiusSm,
+                background: (busy || nicknameError || !dirty) ? T.bgHover : T.accentFill,
+                color: (busy || nicknameError || !dirty) ? T.textMuted : T.onAccent, border: 'none', borderRadius: T.radiusSm,
                 cursor: (busy || nicknameError || !dirty) ? 'not-allowed' : 'pointer',
                 fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
                 opacity: busy ? 0.7 : 1,
@@ -259,6 +260,9 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
 
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
           <LanguageSetting token={token} profile={profile} onProfileSaved={onSaved} />
+        </div>
+        <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
+          <AccentSetting token={token} profile={profile} onProfileSaved={onSaved} />
         </div>
         <NotificationSettings token={token} />
 

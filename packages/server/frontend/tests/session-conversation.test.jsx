@@ -76,7 +76,8 @@ describe('复制对话 ID', () => {
     render();
     rightClick(rowByCwd('/mac/web'));
     const item = menuItem('复制对话 ID');
-    expect(item.textContent).toBe('⧉ 复制对话 ID（6413b165）');
+    expect(item.textContent).toBe('复制对话 ID（6413b165）');
+    expect(item.querySelector('[data-icon="copy"]')).toBeTruthy();
     click(item);
     expect(copied).toEqual([{ cmd: 'copy', text: UUID }]);
     expect(prompted).toEqual([]);

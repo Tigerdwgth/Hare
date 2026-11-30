@@ -4,6 +4,8 @@ import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
 import { useT } from './i18n/react';
+import { useTheme } from './theme';
+import { Icon } from './icons';
 
 // 输入框上方的附件条：粘贴 / 拖进输入框的图片与文档，发送前在这里检查。
 //
@@ -83,7 +85,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
   );
 }
 
-const STATUS_COLOR: Record<AttachmentStatus, string> = { uploading: '#58a6ff', ready: '#3fb950', error: '#f85149' };
+// 上传中用终端区的强调色（跟着用户选的强调色变）；好了 / 失败是语义色，不变
+const statusColor = (status: AttachmentStatus, termAccent: string) =>
+  ({ uploading: termAccent, ready: '#3fb950', error: '#f85149' })[status];
 const STATUS_TEXT: Record<AttachmentStatus, PlainMessageKey> = {
   uploading: 'terminal.attachmentUploading', ready: 'terminal.attachmentReady', error: 'terminal.attachmentError',
 };
@@ -97,6 +101,7 @@ interface AttachmentCardProps {
 
 function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
   const t = useT();
+  const T = useTheme();
   const canOpen = a.kind === 'image' || a.kind === 'text';
   return (
     <div
@@ -115,18 +120,18 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         style={{
           width: '56px', height: '56px', flexShrink: 0, padding: 0, overflow: 'hidden',
           borderRadius: '4px', border: 'none', background: '#161b22', color: '#8b949e',
-          cursor: canOpen ? 'zoom-in' : 'default', fontSize: '22px',
+          cursor: canOpen ? 'zoom-in' : 'default',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
         {a.kind === 'image'
           ? <ImageOf file={a.file} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-          : (a.kind === 'text' ? '📄' : '📎')}
+          : <Icon name={a.kind === 'text' ? 'file-text' : 'paperclip'} size={24} />}
       </button>
       <div style={{ minWidth: 0, fontSize: '12px', lineHeight: '16px', color: '#e6edf3' }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
         <div style={{ color: '#8b949e' }}>{formatSize(a.size)}</div>
-        <div style={{ color: STATUS_COLOR[a.status] }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
+        <div style={{ color: statusColor(a.status, T.termAccent) }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
         {a.status === 'error' && a.retryable && (
           <button
             type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
@@ -134,7 +139,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
             style={{
               marginTop: '2px', padding: '0 8px', minWidth: 0, minHeight: 0, lineHeight: '18px', fontSize: '11px',
               borderRadius: '4px', cursor: 'pointer', background: 'transparent',
-              border: '1px solid rgba(88,166,255,0.5)', color: '#58a6ff',
+              border: `1px solid ${T.termBorderAccent}`, color: T.termAccent,
             }}
           >{t('common.retry')}</button>
         )}
@@ -145,9 +150,10 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         style={{
           position: 'absolute', top: '2px', right: '2px', width: '18px', height: '18px', minWidth: 0, minHeight: 0,
           padding: 0, border: 'none', borderRadius: '50%', cursor: 'pointer',
-          background: 'rgba(255,255,255,0.12)', color: '#e6edf3', fontSize: '11px', lineHeight: '18px',
+          background: 'rgba(255,255,255,0.12)', color: '#e6edf3',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
-      >✕</button>
+      ><Icon name="close" size={11} strokeWidth={2.25} /></button>
     </div>
   );
 }

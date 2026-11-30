@@ -10,6 +10,7 @@ import TaskCreateForm from '../TaskCreateForm';
 import MobileTaskEdit from './MobileTaskEdit';
 import { MobileSheetShell } from './MobileSheet';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 
 // 手机版任务看板（docs/agent-tasks.md 6.2）。懒加载；外层的 position: fixed 壳在 MobileShell 里。
 //
@@ -26,12 +27,15 @@ import { useT } from '../i18n/react';
 const SECTIONS = ['in_review', 'in_progress', 'todo', 'done', 'canceled'];
 const ROW_MIN_HEIGHT = 56;
 
+// 「新建任务」这类按钮：加号图标 + 文字，居中
+const PLUS_ROW = { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' };
+
 const sheetBtn = (T, tone) => ({
   minHeight: '44px', padding: '6px 14px', borderRadius: T.radiusSm, cursor: 'pointer',
   fontSize: '0.86rem', fontWeight: 600, fontFamily: T.fontSans,
-  background: tone === 'accent' ? T.accent : 'transparent',
-  color: tone === 'accent' ? '#fff' : T.textSecondary,
-  border: `1px solid ${tone === 'accent' ? T.accent : T.border}`,
+  background: tone === 'accent' ? T.accentFill : 'transparent',
+  color: tone === 'accent' ? T.onAccent : T.textSecondary,
+  border: `1px solid ${tone === 'accent' ? T.accentFill : T.border}`,
 });
 
 // TaskStatusActions 已经有按钮的迁移：待审 → 完成 / 进行中 是通过 / 打回，已结束 → 待办 是重开
@@ -163,7 +167,7 @@ function AssignToSession({ target, tasks, onCreate, onClose }) {
         ))}
       </div>
       <div style={{ padding: '8px 14px 0' }}>
-        <button type="button" onClick={onCreate} style={{ ...sheetBtn(T, 'accent'), width: '100%' }}>{t('mobile.newTaskForSession')}</button>
+        <button type="button" onClick={onCreate} style={{ ...sheetBtn(T, 'accent'), ...PLUS_ROW, width: '100%' }}><Icon name="plus" size={16} />{t('mobile.newTaskForSession')}</button>
       </div>
     </div>
   );
@@ -231,7 +235,7 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
     <MobileSheetShell title={onList ? t('mobile.taskBoard') : null} subtitle={onList ? t('mobile.taskCount', { count: tasks.list.length }) : null} onClose={onClose}>
       {onList && (
         <div style={{ padding: '0 14px 8px', flexShrink: 0 }}>
-          <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), width: '100%' }}>{t('mobile.newTask')}</button>
+          <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), ...PLUS_ROW, width: '100%' }}><Icon name="plus" size={16} />{t('mobile.newTask')}</button>
         </div>
       )}
       {content}

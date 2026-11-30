@@ -6,6 +6,7 @@ const en: DomainShape<typeof zh> = {
   title: 'Settings',
   tabs: 'Settings sections',
   tabAccount: 'Account',
+  tabAppearance: 'Appearance',
   tabNotify: 'Notifications',
   tabLoad: 'Machine load',
   signInAccount: 'Signed in as {username}',

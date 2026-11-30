@@ -204,7 +204,7 @@ describe('项目文档面板（英文）', () => {
     expect(text).toContain('5 days ago');
     expect(text).toContain('More than 3 docs; only the first 3 are listed');
     expect($(host, 'input[type="search"]', HTMLInputElement).placeholder).toBe('Filter 3 docs…');
-    for (const label of ['List ▾', 'Expand', 'Path to agent', 'Copy path', 'Refresh']) buttonByText(label);
+    for (const label of ['List', 'Expand', 'Path to agent', 'Copy path', 'Refresh']) buttonByText(label);
     expect(text).not.toMatch(HAN);
   });
 

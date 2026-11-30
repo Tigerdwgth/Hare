@@ -85,5 +85,5 @@ export default {
   browserRecent: '最近',
   browserParent: '上一级目录',
   browserHome: '回到默认工作目录 {path}',
-  browserPathPlaceholder: '输入路径后回车浏览，或点 ▶ 直接启动',
+  browserPathPlaceholder: '输入路径后回车浏览，或点右边的启动按钮直接开',
 } as const satisfies Domain;

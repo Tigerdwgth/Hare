@@ -1,0 +1,31 @@
+// 外观：深浅主题与强调色（源语言）。docs/appearance.md
+import type { Domain } from '../../types';
+
+export default {
+  themeLabel: '主题',
+  themeDark: '深色',
+  themeLight: '浅色',
+  accentLabel: '强调色',
+  accentHint: '按钮、选中态、链接与焦点环用的颜色，点一下整个界面立即换上。',
+  presets: '预设强调色',
+  presetBrand: '品牌橙',
+  presetIndigo: '靛蓝',
+  presetSky: '天蓝',
+  presetTeal: '青',
+  presetGreen: '绿',
+  presetRose: '玫红',
+  presetAmber: '琥珀',
+  presetGraphite: '石墨',
+  brandNote: '与 Hare 标志同色',
+  defaultNote: '默认',
+  custom: '自定义',
+  customPicker: '用取色器选强调色',
+  customHex: '强调色的十六进制色值',
+  invalidHex: '「{value}」不是颜色，要写成 #rrggbb（例如 #ca4d25）',
+  adjustedDark: '已为可读性微调：在深色主题下，文字用 {fg}，按钮用 {fill}',
+  adjustedLight: '已为可读性微调：在浅色主题下，文字用 {fg}，按钮用 {fill}',
+  reset: '恢复默认',
+  savedToAccount: '已保存到账号，换设备登录也是这个颜色。',
+  deviceOnly: '这个 relay 版本还不能把强调色存进账号，只记在这台设备上。',
+  saveFailed: '没能保存到账号，只在这台设备上生效：{error}',
+} as const satisfies Domain;

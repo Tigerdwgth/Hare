@@ -102,11 +102,11 @@ test('旧 relay（不推 migrations）：行上没有迁移标记', async () => 
 describe('新 relay', () => {
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {
     await boot();
-    expect(badges()).toEqual({ alpha: '🚚 迁移中 → GpuRig', beta: '🚚 已迁到 GpuRig' });
+    expect(badges()).toEqual({ alpha: '迁移中 → GpuRig', beta: '已迁到 GpuRig' });
     expect(host.querySelector('.sess-migration-badge').title).toBe('迁移到 GpuRig：传输 50%');
 
     await emit({ type: 'migration', migration: migration({ state: 'rolled_back', error: { step: 'copying', message: '断线' }, rollback: { sourceRelaunched: true, targetCleaned: true }, updatedAt: NOW - 1000 }) });
-    expect(badges()).toEqual({ beta: '🚚 已迁到 GpuRig' });
+    expect(badges()).toEqual({ beta: '已迁到 GpuRig' });
   });
 
   test('只读：会话 ⋯ 面板里没有迁移入口，标记点了不打开任何东西', async () => {

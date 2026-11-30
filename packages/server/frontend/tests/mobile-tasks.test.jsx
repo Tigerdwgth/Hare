@@ -197,7 +197,7 @@ describe('新 relay', () => {
   test('新建：同桌面的字段，发出的 create_task 原样；被拒时表单留着、内容不丢；task_result 才关', async () => {
     await boot();
     await openBoard();
-    await click(byText('＋ 新建任务'));
+    await click(byText('新建任务'));
     const form = createForm();
     expect(form.closest('[style*="position: fixed"]')).toBeTruthy();   // 在底部面板里，不进页面布局
     expect(fontsOk(form)).toBe(true);
@@ -242,7 +242,7 @@ describe('新 relay', () => {
     expect(list().querySelector('section[data-status="in_progress"] [data-task-id="T-9"]')).toBeTruthy();
 
     // ✕ 关掉表单回列表，不发任何东西
-    await click(byText('＋ 新建任务'));
+    await click(byText('新建任务'));
     await click(createForm().querySelector('button[aria-label="关闭新建任务"]'));
     expect(createForm()).toBeNull();
     expect(sent('create_task')).toHaveLength(2);
@@ -317,7 +317,7 @@ describe('新 relay', () => {
     expect(sessionBtns.map(b => b.dataset.session)).toEqual(['workbox/cc-one', 'workbox/cc-two']);
     expect(sessionBtns.every(b => parseFloat(b.style.minHeight) >= 44)).toBe(true);
 
-    await click(byText('▸ ★ 推荐', menu));
+    await click(byText('推荐', menu));
     expect(sent('suggest_task')).toEqual([{ type: 'suggest_task', requestId: expect.any(String), taskId: 'T-1' }]);
     expect(menu.textContent).toContain('正在计算…');
     await act(async () => {
@@ -417,12 +417,12 @@ describe('新 relay', () => {
     await boot();
     await click(sessionRow('/work/beta').querySelector('button[aria-label="会话操作"]'));
     const worker = sheetItem('接活');
-    expect(worker.textContent).not.toContain('✓');
+    expect(worker.querySelector('[data-icon="check"]')).toBeNull();
     await click(worker);
     expect(sent('set_task_worker')).toEqual([{ type: 'set_task_worker', requestId: expect.any(String), machineId: 'workbox', sessionId: 'cc-two', on: true }]);
     await act(async () => { ws().emit({ type: 'task_workers', workers: [{ machineId: 'workbox', sessionId: 'cc-two', at: NOW }] }); });
     await click(sessionRow('/work/beta').querySelector('button[aria-label="会话操作"]'));
-    expect(sheetItem('接活').textContent).toContain('✓');
+    expect(sheetItem('接活').querySelector('[data-icon="check"]')).toBeTruthy();
     await click(sheetItem('接活'));
     expect(sent('set_task_worker')[1]).toEqual({ type: 'set_task_worker', requestId: expect.any(String), machineId: 'workbox', sessionId: 'cc-two', on: false });
 
@@ -444,7 +444,7 @@ describe('新 relay', () => {
     await click(sessionRow('/work/beta').querySelector('button[aria-label="会话操作"]'));
     await click(sheetItem('派任务给它…'));
     await waitFor(() => host.querySelector('[role="dialog"][aria-label="派任务给会话"]'), '派任务面板');
-    await click(byText('＋ 新建任务派给它'));
+    await click(byText('新建任务派给它'));
     const form = createForm();
     expect(form.querySelector('input[name="task-dispatch"][value="assign"]').checked).toBe(true);
     expect(form.querySelector('select[aria-label="指派给会话"]').value).toBe('workbox::cc-two');

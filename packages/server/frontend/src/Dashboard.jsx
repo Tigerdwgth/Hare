@@ -37,6 +37,7 @@ import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
+import { AccountAccentSync } from './AppearanceSettings';
 import { TASK_REQUEST_TYPES } from './tasks';
 import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
@@ -93,6 +94,8 @@ const splitBtnStyle = (T, enabled, { danger = false } = {}) => ({
   fontSize: '0.72rem',
   fontWeight: 500,
   fontFamily: T.fontSans,
+  // 方向箭头保留字符（它就是「往哪边」本身），按文字画，别让系统换成彩色表情
+  fontVariantEmoji: 'text',
   opacity: enabled ? 1 : 0.65,
   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
 });
@@ -758,13 +761,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         {/* 移动端汉堡按钮 */}
         {isMobile && (
           <button onClick={() => setMobileMenuOpen(true)}
+            aria-label={t('dashboard.openSidebar')} title={t('dashboard.openSidebar')}
             style={{
               position: 'fixed', top: 8, left: 8, zIndex: 1001,
               background: T.bgCard, border: `1px solid ${T.border}`,
               color: T.textPrimary, borderRadius: T.radiusSm,
-              cursor: 'pointer', padding: '6px 10px', fontSize: '1rem',
+              cursor: 'pointer', padding: '6px 8px', display: 'inline-flex',
             }}>
-            ☰
+            <Icon name="menu" size={18} />
           </button>
         )}
 
@@ -852,11 +856,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
                 }}
               >
+                <Icon name="mail" size={13} />
                 {t('dashboard.messagesButton')}
                 {messaging.unreadTotal > 0 && (
                   <span style={{
                     minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                    background: T.accent, color: '#fff', fontSize: '0.62rem', fontWeight: 600,
+                    background: T.accentFill, color: T.onAccent, fontSize: '0.62rem', fontWeight: 600,
                     lineHeight: '16px', textAlign: 'center',
                   }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
                 )}
@@ -1024,7 +1029,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           >
             <div style={{
               width: '3px', alignSelf: 'stretch',
-              background: sidebar.dragging ? T.accent : 'transparent',
+              background: sidebar.dragging ? T.accentFill : 'transparent',
               transition: 'background 0.15s',
             }} />
           </div>
@@ -1088,9 +1093,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 title={splitEnabled
                   ? t('dashboard.killPaneTitle')
                   : splitState.reason}
-                style={splitBtnStyle(T, splitEnabled, { danger: true })}
+                aria-label={t('dashboard.killPaneAria')}
+                style={{ ...splitBtnStyle(T, splitEnabled, { danger: true }), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
               >
-                ✕
+                <Icon name="close" size={12} />
               </button>
             </div>
             )}
@@ -1120,8 +1126,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     fontSize: isMobile ? '0.68rem' : '0.72rem',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px',
                   }}
                 >
+                  <Icon name={hideOthers ? 'eye-off' : 'users'} size={13} />
                   {t(hideOthers ? 'dashboard.onlyMine' : 'dashboard.allSessions')}
                 </button>
               )}
@@ -1261,7 +1269,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     style={{
                       position: 'absolute', left: '-4px', top: 0, bottom: 0, zIndex: 2,
                       width: isTouchDevice ? '18px' : '8px', cursor: 'col-resize', touchAction: 'none',
-                      background: docsPanel.dragging ? T.accent : 'transparent', opacity: 0.5,
+                      background: docsPanel.dragging ? T.accentFill : 'transparent', opacity: 0.5,
                     }}
                   />
                 )}
@@ -1379,6 +1387,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
       {/* 界面语言跟着账号走：账号里有就用账号的，本机选过就回填，都没有就问一次（docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
+      {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
+      <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
@@ -1388,7 +1398,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           onProfileSaved={setProfile}
           onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
           machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
-          loads={machineLoad} onClose={() => setShowSettings(false)}
+          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+          onClose={() => setShowSettings(false)}
         />
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}

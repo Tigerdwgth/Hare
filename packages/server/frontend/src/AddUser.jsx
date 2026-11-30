@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { Icon } from './icons';
 
 export default function AddUser({ token, onClose }) {
   const T = useTheme();
@@ -54,7 +55,7 @@ export default function AddUser({ token, onClose }) {
         @keyframes fadeIn { from{opacity:0} to{opacity:1} }
         @keyframes slideUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
         .modal-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 3px ${T.accentDim}; }
-        .modal-submit:hover:not(:disabled) { background: ${T.accentHover} !important; }
+        .modal-submit:hover:not(:disabled) { background: ${T.accentFillHover} !important; }
         .modal-cancel:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
       `}</style>
 
@@ -75,14 +76,15 @@ export default function AddUser({ token, onClose }) {
           </div>
           <button
             onClick={onClose}
+            aria-label={t('common.close')}
+            title={t('common.close')}
             style={{
               background: T.bgHover, border: `1px solid ${T.border}`,
               color: T.textMuted, borderRadius: '6px',
               cursor: 'pointer', width: '28px', height: '28px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '0.85rem',
             }}
-          >✕</button>
+          ><Icon name="close" size={15} /></button>
         </div>
 
         {/* 消息 */}
@@ -135,8 +137,8 @@ export default function AddUser({ token, onClose }) {
               disabled={loading}
               style={{
                 flex: 1, padding: '0.55rem',
-                background: loading ? T.bgHover : T.accent,
-                color: '#fff', border: 'none',
+                background: loading ? T.bgHover : T.accentFill,
+                color: loading ? T.textMuted : T.onAccent, border: 'none',
                 borderRadius: T.radiusSm, cursor: loading ? 'not-allowed' : 'pointer',
                 fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
                 opacity: loading ? 0.7 : 1, transition: 'background 0.15s',

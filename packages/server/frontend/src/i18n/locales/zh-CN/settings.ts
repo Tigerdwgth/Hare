@@ -5,6 +5,7 @@ export default {
   title: '设置',
   tabs: '设置分类',
   tabAccount: '账号',
+  tabAppearance: '外观',
   tabNotify: '通知',
   tabLoad: '开发机负载',
   signInAccount: '登录账号 {username}',

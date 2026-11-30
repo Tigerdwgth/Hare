@@ -36,7 +36,7 @@ afterEach(() => {
 const ws = () => FakeWebSocket.instances.at(-1);
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const buttons = () => Array.from(host.querySelectorAll('button'));
-const entry = () => buttons().find(b => b.textContent.startsWith('✉ 消息'));
+const entry = () => buttons().find(b => b.textContent.startsWith('消息'));
 const item = (name) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(name));
 const drawer = () => host.querySelector('[role="dialog"][aria-label="会话间消息"]');
 const threadRows = () => Array.from(drawer()?.querySelectorAll('[data-thread-id]') || []);
@@ -88,8 +88,8 @@ describe('旧 relay（不认 list_session_messages）', () => {
     expect(entry()).toBeUndefined();
     expect(host.querySelector('.sess-msg-badge')).toBeNull();
     await contextMenu(item('train'));
-    expect(menuItem('📌 置顶')).toBeTruthy();
-    expect(menuItem('✉ 查看消息')).toBeUndefined();
+    expect(menuItem('置顶')).toBeTruthy();
+    expect(menuItem('查看消息')).toBeUndefined();
   });
 });
 
@@ -103,7 +103,7 @@ describe('新 relay', () => {
     expect(badge.textContent).toContain('1');
     expect(badge.querySelector('[aria-label="有排队中的消息"]').title).toBe('1 条消息排队中：对方在忙，排队中');
     expect(item('api').querySelector('.sess-msg-badge')).toBeNull();
-    expect(entry().textContent).toBe('✉ 消息1');
+    expect(entry().textContent).toBe('消息1');
 
     await click(entry());
     await waitFor(() => drawer(), '消息抽屉');
@@ -125,7 +125,7 @@ describe('新 relay', () => {
     // relay 记下已读后给这个用户的所有页面重推一份列表
     await act(async () => { ws().emit(list([message({ seen: true })])); });
     expect(item('train').querySelector('.sess-msg-badge').textContent).not.toMatch(/\d/);
-    expect(entry().textContent).toBe('✉ 消息');
+    expect(entry().textContent).toBe('消息');
     expect(sent('mark_messages_read')).toHaveLength(1);
   });
 
@@ -139,7 +139,7 @@ describe('新 relay', () => {
     const failed = message({ id: 'm2', threadId: 't2', from: ref('train'), to: { machineId: 'mB', sessionId: 'gone' }, text: '结果在 /tmp/x', status: 'undeliverable', reason: 'session_gone', seen: false, createdAt: 1_700_000_100_000 });
     await act(async () => { ws().emit({ type: 'session_message', message: failed }); });
     // 发给别人会话（不在自己列表里）的消息不算自己的未读
-    expect(entry().textContent).toBe('✉ 消息');
+    expect(entry().textContent).toBe('消息');
     expect(host.textContent).not.toContain('对方会话已经不在了');   // 没有弹提示
 
     await click(entry());
@@ -166,7 +166,7 @@ describe('新 relay', () => {
     const other = message({ id: 'm9', threadId: 't9', from: ref('x'), to: ref('y'), text: '别的会话之间' });
     await act(async () => { ws().emit(list([message(), other])); });
     await contextMenu(item('train'));
-    await click(menuItem('✉ 查看消息'));
+    await click(menuItem('查看消息'));
     await waitFor(() => drawer(), '消息抽屉');
     expect(drawer().textContent).toContain('只看 mA/train');
     expect(threadRows().map(r => r.dataset.threadId)).toEqual(['t1']);
@@ -184,7 +184,7 @@ describe('新 relay', () => {
     await boot();
     await act(async () => { ws().emit(list([message()])); });
     await contextMenu(item('train'));
-    await click(menuItem('✉ 查看消息'));
+    await click(menuItem('查看消息'));
     await waitFor(() => drawer(), '消息抽屉');
     const link = drawer().querySelector('[data-message-id="m1"] .msg-session-link');
     expect(link.textContent).toBe('mA/api');
@@ -210,7 +210,7 @@ describe('新 relay', () => {
     await boot();
     await act(async () => { ws().emit({ type: 'whoami', role: 'admin', username: 'admin' }); });
     await act(async () => { ws().emit(list([])); });
-    const toggle = buttons().find(b => b.textContent === '🙈 只看我的');
+    const toggle = buttons().find(b => b.textContent === '只看我的');
     await click(toggle);
     const types = ws().sent.map(m => m.type);
     const scopeAt = types.lastIndexOf('set_visibility_scope');

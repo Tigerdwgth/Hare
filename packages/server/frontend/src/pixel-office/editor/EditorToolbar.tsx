@@ -18,9 +18,9 @@ const btnStyle: React.CSSProperties = {
 
 const activeBtnStyle: React.CSSProperties = {
   ...btnStyle,
-  background: 'rgba(90, 140, 255, 0.25)',
+  background: 'var(--pixel-active-bg)',
   color: 'rgba(255, 255, 255, 0.9)',
-  border: '2px solid #5a8cff',
+  border: '2px solid var(--pixel-accent)',
 }
 
 const tabStyle: React.CSSProperties = {
@@ -37,7 +37,7 @@ const activeTabStyle: React.CSSProperties = {
   ...tabStyle,
   background: 'rgba(255, 255, 255, 0.08)',
   color: 'rgba(255, 255, 255, 0.8)',
-  border: '2px solid #5a8cff',
+  border: '2px solid var(--pixel-accent)',
 }
 
 interface EditorToolbarProps {
@@ -97,7 +97,7 @@ function FloorPatternPreview({ patternIndex, color, selected, onClick }: {
         width: displaySize,
         height: displaySize,
         padding: 0,
-        border: selected ? '2px solid #5a8cff' : '2px solid #4a4a6a',
+        border: selected ? '2px solid var(--pixel-accent)' : '2px solid #4a4a6a',
         borderRadius: 0,
         cursor: 'pointer',
         overflow: 'hidden',
@@ -130,7 +130,7 @@ function ColorSlider({ label, value, min, max, onChange }: {
         max={max}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        style={{ flex: 1, height: 12, accentColor: 'rgba(90, 140, 255, 0.8)' }}
+        style={{ flex: 1, height: 12, accentColor: 'var(--pixel-accent)' }}
       />
       <span style={{ fontSize: '20px', color: '#999', width: 48, textAlign: 'right', flexShrink: 0 }}>{value}</span>
     </div>
@@ -386,7 +386,7 @@ export function EditorToolbar({
                     width: thumbSize,
                     height: thumbSize,
                     background: '#2A2A3A',
-                    border: isSelected ? '2px solid #5a8cff' : '2px solid #4a4a6a',
+                    border: isSelected ? '2px solid var(--pixel-accent)' : '2px solid #4a4a6a',
                     borderRadius: 0,
                     cursor: 'pointer',
                     padding: 0,
@@ -469,7 +469,7 @@ export function EditorToolbar({
                   type="checkbox"
                   checked={!!effectiveColor.colorize}
                   onChange={(e) => onSelectedFurnitureColorChange({ ...effectiveColor, colorize: e.target.checked || undefined })}
-                  style={{ accentColor: 'rgba(90, 140, 255, 0.8)' }}
+                  style={{ accentColor: 'var(--pixel-accent)' }}
                 />
                 Colorize
               </label>

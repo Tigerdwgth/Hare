@@ -6,6 +6,7 @@ import {
 import { useLocaleState, useT } from './i18n/react';
 import { accountSupportsLanguage, resolveAccountLocale, saveAccountLanguage } from './i18n/account';
 import type { Profile } from './profile';
+import { Icon } from './icons';
 
 // 界面语言的三处入口（docs/i18n.md 第 4 节）：
 //   FirstRunLanguage —— 登录页上第一次打开时的选择（谁都没选过才出现）；
@@ -35,7 +36,7 @@ export function LanguageChoice({ preselected, onChoose }: { preselected: Locale;
             }}
           >
             <span>{LOCALE_NAMES[locale]}</span>
-            {on && <span aria-hidden="true" style={{ color: T.accent }}>✓</span>}
+            {on && <Icon name="check" size={16} style={{ color: T.accent }} />}
           </button>
         );
       })}
@@ -187,7 +188,7 @@ export function LanguageSetting({ token, profile, onProfileSaved }: AccountProps
               onClick={() => pick(l)}
               style={{
                 padding: '5px 12px', minHeight: '30px', border: 'none', cursor: 'pointer',
-                background: l === locale ? T.accent : 'transparent', color: l === locale ? '#fff' : T.textSecondary,
+                background: l === locale ? T.accentFill : 'transparent', color: l === locale ? T.onAccent : T.textSecondary,
                 fontSize: '0.78rem', fontWeight: l === locale ? 600 : 500, fontFamily: T.fontSans,
               }}
             >{LOCALE_NAMES[l]}</button>

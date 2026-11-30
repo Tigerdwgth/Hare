@@ -3,6 +3,7 @@ import Login from './Login';
 import Register from './Register';
 import Dashboard from './Dashboard';
 import { ThemeContext, getTheme } from './theme';
+import { AccentStyle, useAccentState } from './accent/react';
 import { useSessionRefresh } from './session-refresh';
 import { clearSignedInState } from './machine-prefs';
 
@@ -35,10 +36,12 @@ export default function App() {
   // 续期换到的新票和登录拿到的票落地方式相同（写 localStorage + 置状态），所以复用 handleLogin。
   const refreshSession = useSessionRefresh(token, handleLogin, handleLogout);
 
-  const theme = getTheme(isDark);
+  // 强调色是主题的一个输入（docs/appearance.md）：本机记的那份在第一次渲染前就读好了，登录页也是这个颜色
+  const theme = getTheme(isDark, useAccentState().value);
 
   return (
     <ThemeContext.Provider value={theme}>
+      <AccentStyle />
       {token
         ? <Dashboard token={token} onLogout={handleLogout} onAuthFailed={refreshSession} onTokenRenewed={handleLogin} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'

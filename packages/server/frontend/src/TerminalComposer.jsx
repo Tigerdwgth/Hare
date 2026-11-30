@@ -5,6 +5,7 @@ import { isMacPlatform } from './terminal-clipboard-keys';
 import { createBackspacePress } from './terminal-ime';
 import { filesFromDataTransfer } from './terminal-upload';
 import { useT } from './i18n/react';
+import { useTheme } from './theme';
 
 // 终端输入框（composer）。桌面版 TerminalPanel 与手机版 MobileTerminal 共用同一份。
 //
@@ -92,7 +93,6 @@ const IME_ENTER_ECHO_MS = 300;
 // 从前这一下被当成 ^V 发给了终端。只放行 V：空框没有东西可复制/剪切/全选，
 // Ctrl+C 在空框里必须照旧是打断，Ctrl+A/X 照旧是终端里的行首/编辑键。Mac 上粘贴是 Cmd+V。
 
-const FOCUS_BORDER = '#58a6ff';
 const BLUR_BORDER = 'rgba(255,255,255,0.15)';
 
 /**
@@ -102,7 +102,7 @@ const BLUR_BORDER = 'rgba(255,255,255,0.15)';
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
  * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
  * @param {string} [props.placeholder]
- * @param {string} [props.focusBorderColor]
+ * @param {string} [props.focusBorderColor] 默认是终端区的强调色（T.termAccent）
  * @param {string} [props.blurBorderColor]
  * @param {(files: File[]) => void} [props.onFiles] 粘贴 / 拖进输入框的文件（已滤掉目录）
  * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
@@ -116,7 +116,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   isBracketedPaste,
   inputStyle,
   placeholder,
-  focusBorderColor = FOCUS_BORDER,
+  focusBorderColor,
   blurBorderColor = BLUR_BORDER,
   onFiles,
   composeLine,
@@ -124,6 +124,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   tray,
 }, ref) {
   const t = useT();
+  const T = useTheme();
+  const focusColor = focusBorderColor ?? T.termAccent;
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
   const composingRef = useRef(false);
@@ -297,7 +299,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         spellCheck={false}
         enterKeyHint="send"
         style={mergedStyle}
-        onFocus={(e) => { e.target.style.borderColor = focusBorderColor; }}
+        onFocus={(e) => { e.target.style.borderColor = focusColor; }}
         onBlur={(e) => { e.target.style.borderColor = blurBorderColor; }}
         onInput={fitHeight}
         onPaste={(e) => takeFiles(e, e.clipboardData)}

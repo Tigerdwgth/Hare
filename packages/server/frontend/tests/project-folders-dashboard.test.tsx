@@ -1,5 +1,5 @@
 // 桌面版项目文件夹（docs/session-folders.md）的整页接线：relay 推来的 project_folders + 各机器的 active_sessions
-// → 侧栏的「项目文件夹」一层；侧栏顶部「选择开发机」→ 文件夹里只显示那台机器的会话；右键 / ＋📁 → 发给 relay 的消息。
+// → 侧栏的「项目文件夹」一层；侧栏顶部「选择开发机」→ 文件夹里只显示那台机器的会话；右键 / 「新建文件夹」按钮 → 发给 relay 的消息。
 // App → Dashboard → MachineSelector / SessionTabs 全是真组件，事件真派发；替身只有宿主 API
 // （见 tests/support/dashboard-harness.js）。组件本身的细节在 project-folders.test.tsx。
 
@@ -125,7 +125,7 @@ describe('项目文件夹：整页接线', () => {
     localStorage.setItem('preferredMachine', '');
     await boot();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
-    await fire(menuItem('📁 官网'), 'click');
+    await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([{ type: 'move_session', machineId: 'gpubox1', sessionId: 'scratch', folderId: 'site' }]);
     // 文件夹里的会话按开发机排（gpubox1 在 workbox 前面），位置不随推送先后跳
     expect(cwds(projectContent())).toEqual(['/gpu/scratch', '/w/web', '/gpu/train', '/w/sim']);
@@ -137,7 +137,7 @@ describe('项目文件夹：整页接线', () => {
     expect(machineToggle('workbox')).not.toBeUndefined();
   });
 
-  test('＋📁 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
+  test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
     localStorage.setItem('preferredMachine', '');
     await boot();
     await fire($(host, '[aria-label="新建文件夹"]'), 'click');
@@ -175,7 +175,7 @@ describe('项目文件夹：整页接线', () => {
     await boot();
     await dropAndReconnecting();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
-    await fire(menuItem('📁 官网'), 'click');
+    await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([]);
     expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
     expect(cwds(projectContent())).toEqual(['/w/web', '/gpu/train', '/w/sim']);
@@ -191,7 +191,7 @@ describe('项目文件夹：整页接线', () => {
     await emit({ type: 'session_list', sessions: [] });
     expect(projectToggleOrNull()).toBeNull();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
-    expect(menuItemOrUndefined('📁')).toBeUndefined();
+    expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();
 
     // 再连回新 relay：先到 project_folders，文件夹这一层回来
     await dropAndReconnecting();
@@ -217,7 +217,7 @@ describe('项目文件夹：整页接线', () => {
     expect(projectToggleOrNull()).toBeNull();
     expect(cwds(machineContent('workbox'))).toEqual(['/w/sim', '/w/web']);
     await fire(rowByCwd('/w/sim'), 'contextmenu');
-    expect(menuItemOrUndefined('📁')).toBeUndefined();
+    expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();
     expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();
   });
 });

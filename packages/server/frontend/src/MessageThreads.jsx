@@ -3,6 +3,7 @@ import { useTheme } from './theme';
 import { threadStateLabel, describeStatus, statusTone } from './session-messages';
 import { formatClock, formatDateTime } from './i18n';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 会话间消息的线程视图：桌面版消息抽屉（MessagesPanel）与手机版消息页（mobile/MobileMessages）共用。
 // 只在打开消息界面时才用到，随那两个懒加载块走，不进首屏。第一期只读（人不能从页面发消息）。
@@ -125,7 +126,7 @@ export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
           <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
         </span>
-        <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>→</span>
+        <Icon name="arrow-right" size={12} style={{ color: T.textMuted }} />
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>
           <SessionName sessionRef={thread.to} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
         </span>
@@ -151,7 +152,7 @@ export function UnseenDot({ show }) {
   return (
     <span
       aria-label={show ? t('messages.unread') : undefined}
-      style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: show ? T.accent : 'transparent' }}
+      style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: show ? T.accentFill : 'transparent' }}
     />
   );
 }

@@ -24,6 +24,7 @@ import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
 import { createUploadTransport } from './upload-transport';
 import ComposerAttachments from './ComposerAttachments';
+import { useTheme, xtermTheme } from './theme';
 import { t } from './i18n';
 import { useLocale } from './i18n/react';
 import {
@@ -41,8 +42,12 @@ export default memo(TerminalPanel);
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
+  // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
+  const T = useTheme();
   const containerRef = useRef(null);
   const termRef = useRef(null);
+  // 换了强调色：已经建好的 xterm 换光标与选区色（建的时候用的是当时的主题）
+  useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
@@ -261,12 +266,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   useEffect(() => {
     if (termRef.current) return;
     const term = new Terminal({
-      theme: {
-        background: '#0d1117',
-        foreground: '#e6edf3',
-        cursor: '#58a6ff',
-        selectionBackground: '#264f78'
-      },
+      theme: xtermTheme(T),
       cursorBlink: true,
       fontSize: 14,
       fontFamily: '"JetBrains Mono", monospace',
@@ -691,6 +691,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
     background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)',
     color: '#e6edf3', borderRadius: '6px', cursor: 'pointer',
     padding: '0', fontSize: '1.1rem', fontFamily: 'monospace',
+    // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
+    fontVariantEmoji: 'text',
     minHeight: '40px', minWidth: '44px',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
@@ -734,11 +736,11 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
         {dragActive && (
           <div style={{
             position: 'absolute', inset: 4, zIndex: 25,
-            border: '2px dashed rgba(88,166,255,0.8)',
+            border: `2px dashed ${T.termAccent}`,
             borderRadius: '8px',
-            background: 'rgba(88,166,255,0.08)',
+            background: T.termAccentDim,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#58a6ff', fontSize: '0.9rem', fontFamily: 'monospace',
+            color: T.termAccent, fontSize: '0.9rem', fontFamily: 'monospace',
             pointerEvents: 'none',
           }}>{t('terminal.dropHint')}</div>
         )}
@@ -749,8 +751,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             position: 'absolute',
             bottom: 8, right: 8,
             zIndex: 20,
-            background: uploadNotice.error ? 'rgba(248,113,113,0.92)' : 'rgba(88,166,255,0.92)',
-            color: '#fff',
+            background: uploadNotice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
+            color: uploadNotice.error ? '#fff' : T.termOnAccent,
             borderRadius: '6px',
             padding: '4px 12px',
             fontSize: '0.75rem',
@@ -794,21 +796,21 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
         background: '#0d1117', flexShrink: 0,
         overflowX: 'auto', WebkitOverflowScrolling: 'touch',
       }}>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title="↑">↑</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title="↓">↓</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title="←">←</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title="→">→</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title={t('mobile.keyDown')}>↓</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title={t('mobile.keyLeft')}>←</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title={t('mobile.keyRight')}>→</button>
         {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
             不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
         <button
-          style={{ ...mBtnStyle, ...textBtn, color: '#58a6ff', borderColor: 'rgba(88,166,255,0.4)', background: 'rgba(88,166,255,0.1)', minWidth: '40px', fontSize: '0.75rem' }}
+          style={{ ...mBtnStyle, ...textBtn, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim, minWidth: '40px', fontSize: '0.75rem' }}
           onPointerDown={e => e.preventDefault()}
           onClick={scrollToBottom}
           title={t('terminal.scrollLatestTitle')}
         >{t('terminal.scrollLatest')}</button>
         {/* 回车：输入框有内容 = 整行发送（composer），空框 = 发一个回车 */}
         <button
-          style={{ ...mBtnStyle, color: '#58a6ff', borderColor: 'rgba(88,166,255,0.4)', background: 'rgba(88,166,255,0.1)' }}
+          style={{ ...mBtnStyle, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim }}
           onPointerDown={e => e.preventDefault()}
           onClick={sendLine}
           title={t('terminal.enterTitle')}

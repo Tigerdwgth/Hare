@@ -1,5 +1,5 @@
 // 桌面版 agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）的端到端接线：relay 推来的 migrations / migration /
-// migration_candidates / migration_error → 会话右键「🚚 迁移到… / 迁移中…」、懒加载的迁移对话框（候选 → 计划 → 确认 →
+// migration_candidates / migration_error → 会话右键「迁移到… / 迁移中…」、懒加载的迁移对话框（候选 → 计划 → 确认 →
 // 逐步进度 → 结果）、会话行上的迁移标记、重连后补拉 list_migrations、旧 relay 不出任何入口。
 // App → Dashboard → SessionTabs / MigrateDialog 全是真组件，事件真派发；替身只有宿主 API（tests/support/dashboard-harness.js）。
 // 迁移对象照 relay 契约的 wire 形状写全字段。
@@ -116,7 +116,7 @@ async function boot({ withMigrations = true, migrations = [] } = {}) {
 /** 右键 rover →「迁移到…」→ 对话框出来、候选已请求。 */
 async function openDialogFor(name = 'rover') {
   await contextMenu(item(name));
-  await click(menuItem('🚚 迁移到…'));
+  await click(menuItem('迁移到…'));
   await waitFor(() => dialog(), '迁移对话框');
 }
 const candidates = (req) => ({
@@ -132,8 +132,8 @@ describe('旧 relay（不推 migrations）', () => {
   test('右键没有迁移项、会话行没有迁移标记；万一回了迁移请求的 pty_error 也不关终端标签', async () => {
     await boot({ withMigrations: false });
     await contextMenu(item('rover'));
-    expect(menuItem('📌 置顶')).toBeTruthy();
-    expect(menuItem('🚚 迁移到…')).toBeUndefined();
+    expect(menuItem('置顶')).toBeTruthy();
+    expect(menuItem('迁移到…')).toBeUndefined();
     await closeMenu();
     expect(host.querySelector('.sess-migration-badge')).toBeNull();
     expect(sent('list_migrations')).toHaveLength(0);
@@ -150,7 +150,7 @@ describe('迁移入口', () => {
     await boot();
     for (const [name, has] of [['rover', true], ['oc', true], ['fresh', false], ['sh', false]]) {
       await contextMenu(item(name));
-      expect(!!menuItem('🚚 迁移到…')).toBe(has);
+      expect(!!menuItem('迁移到…')).toBe(has);
       await closeMenu();
     }
   });
@@ -158,11 +158,11 @@ describe('迁移入口', () => {
   test('收到 migrations 之后才出现入口', async () => {
     await boot({ withMigrations: false });
     await contextMenu(item('rover'));
-    expect(menuItem('🚚 迁移到…')).toBeUndefined();
+    expect(menuItem('迁移到…')).toBeUndefined();
     await closeMenu();
     await emit({ type: 'migrations', migrations: [] });
     await contextMenu(item('rover'));
-    expect(menuItem('🚚 迁移到…')).toBeTruthy();
+    expect(menuItem('迁移到…')).toBeTruthy();
   });
 });
 
@@ -181,7 +181,8 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     await emit(candidates(creq));
     const rows = Array.from(dialog().querySelectorAll('.migrate-candidate'));
     expect(rows.map(r => r.dataset.machine)).toEqual(['GpuRig', 'node01', 'edgebox']);
-    expect(rows[0].querySelector('.migrate-recommended').textContent).toBe('★ 推荐');
+    expect(rows[0].querySelector('.migrate-recommended').textContent).toBe('推荐');
+    expect(rows[0].querySelector('.migrate-recommended [data-icon="star"]')).toBeTruthy();
     expect(rows[1].querySelector('.migrate-recommended')).toBeNull();
     expect(rows[0].querySelector('.migrate-candidate-reasons').textContent).toBe('同一 origin 的仓库已在 · GPU 空闲');
     expect(rows[2].disabled).toBe(true);
@@ -230,12 +231,12 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(statuses().freezing).toBe('done');
 
     // 会话行上的标记；关掉对话框迁移不停，右键变「迁移中…」，点开看同一条（不再请求候选）
-    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('🚚 迁移中 → GpuRig');
-    await click(byText('✕', dialog()) || dialog().querySelector('[aria-label="关闭迁移对话框"]'));
+    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('迁移中 → GpuRig');
+    await click(dialog().querySelector('[aria-label="关闭迁移对话框"]'));
     expect(dialog()).toBeNull();
     await contextMenu(item('rover'));
-    expect(menuItem('🚚 迁移到…')).toBeUndefined();
-    await click(menuItem('🚚 迁移中…'));
+    expect(menuItem('迁移到…')).toBeUndefined();
+    await click(menuItem('迁移中…'));
     await waitFor(() => dialog(), '迁移对话框（再开）');
     expect(sent('migrate_candidates')).toHaveLength(1);
     expect(dialog().querySelector('.migrate-state').textContent).toBe('传输 42%');
@@ -245,7 +246,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
       { type: 'active_sessions', machineId: 'GpuRig', sessions: sessionsB() },
       { type: 'migration', migration: step({ state: 'verifying', plan: plan(), target: { machineId: 'GpuRig', sessionId: 'mig-3f9a' } }) },
     );
-    expect(item('mig-3f9a').querySelector('.sess-migration-badge').textContent).toBe('🚚 迁入中 ← workbox');
+    expect(item('mig-3f9a').querySelector('.sess-migration-badge').textContent).toBe('迁入中 ← workbox');
     await emit({
       type: 'migration', migration: step({
         state: 'done', plan: plan(), target: { machineId: 'GpuRig', sessionId: 'mig-3f9a' }, finishPending: ['源机对话文件归档'],
@@ -254,11 +255,11 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     });
     expect(dialog().querySelector('.migrate-new-location').textContent).toBe('GpuRig/mig-3f9a');
     expect(dialog().querySelector('.migrate-finish-pending').textContent).toBe('源机对话文件归档');
-    expect(item('mig-3f9a').querySelector('.sess-migration-badge').textContent).toBe('🚚 收尾未完');
-    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('🚚 已迁到 GpuRig');
+    expect(item('mig-3f9a').querySelector('.sess-migration-badge').textContent).toBe('收尾未完');
+    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('已迁到 GpuRig');
     await click(byText('重试收尾', dialog()));
     expect(sent('migrate_retry')).toEqual([{ type: 'migrate_retry', requestId: expect.any(String), migrationId: 'mg-3f9a1c2e' }]);
-    await click(byText('▸ 过程记录（2）', dialog()));
+    await click(byText('过程记录（2）', dialog()));
     expect(dialog().querySelector('.migrate-events').textContent).toContain('新会话已回复「已就绪」');
 
     // 打开新会话
@@ -283,7 +284,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(sent('migrate_cancel')).toEqual([{ type: 'migrate_cancel', requestId: expect.any(String), migrationId: 'mg-3f9a1c2e' }]);
     // 被挡住的不算进行中：右键还是「迁移到…」
     await contextMenu(item('rover'));
-    expect(menuItem('🚚 迁移到…')).toBeTruthy();
+    expect(menuItem('迁移到…')).toBeTruthy();
     await closeMenu();
     // 换一台：回到候选，重新请求
     await click(byText('重新选择目标机', dialog()));
@@ -294,9 +295,9 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
   test('回滚：写明失败在哪一步、源会话是否恢复、目标是否清理；回滚失败给手工步骤与「重试回滚」', async () => {
     const base = { plan: plan(), target: { machineId: 'GpuRig', sessionId: null } };
     await boot({ migrations: [step({ ...base, state: 'rolling_back', error: { step: 'copying', message: 'unpushed.bundle 的 sha256 不一致' } })] });
-    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('🚚 迁移中 → GpuRig');
+    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('迁移中 → GpuRig');
     await contextMenu(item('rover'));
-    await click(menuItem('🚚 迁移中…'));
+    await click(menuItem('迁移中…'));
     await waitFor(() => dialog(), '迁移对话框');
     expect(dialog().textContent).toContain('出错了，正在回滚…');
 
@@ -325,7 +326,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(dialog().textContent).toContain('没有恢复');
     expect(dialog().textContent).toContain('没有清理');
     expect(dialog().querySelector('.migrate-manual').textContent).toBe('在 workbox 上执行：claude --resume 3f9a1c2e…');
-    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('🚚 迁移失败');
+    expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('迁移失败');
     await click(byText('重试回滚', dialog()));
     expect(sent('migrate_retry')).toEqual([{ type: 'migrate_retry', requestId: expect.any(String), migrationId: 'mg-3f9a1c2e' }]);
   });

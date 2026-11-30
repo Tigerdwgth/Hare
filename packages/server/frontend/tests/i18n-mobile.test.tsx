@@ -93,8 +93,8 @@ describe('会话列表（英文）', () => {
     renderList();
     const text = host.textContent || '';
     expect(text).toContain('Sessions 2');
-    expect(text).toContain('＋ Folder');
-    expect(text).toContain('＋ New');
+    expect(text).toContain('Folder');
+    expect(text).toContain('New');
     expect(text).toContain('Project folders');
     expect(text).toContain('Unfiled sessions on workbox');
     // 行尾的紧凑相对时间：5m / 3h，刚改过的是 now
@@ -116,7 +116,7 @@ describe('会话列表（英文）', () => {
     expect(sheet).not.toMatch(HAN);
     click(button('Cancel'));
 
-    click(button('＋ New'));
+    click(button('New'));
     expect(host.textContent).toContain('Launch command');
     expect(host.textContent).toContain('Working directory (absolute path on the dev machine)');
     expect(button('Launch here')).toBeTruthy();
@@ -138,7 +138,7 @@ describe('会话列表（英文）', () => {
     expect(host.textContent).not.toContain('1 sessions');
     click(button('Cancel'));
 
-    click(button('＋ Folder'));
+    click(button('Folder'));
     expect(host.textContent).toContain('New folder');
     expect(host.textContent).toContain('At the top level; sessions from any dev machine can go in');
     expect($(host, 'input[placeholder="Folder name"]')).toBeTruthy();
@@ -181,11 +181,11 @@ describe('键盘条', () => {
 
     act(() => chooseLocale('en'));
     expect(button('Newline').title).toBe('New line in the input box (does not send)');
-    for (const label of ['Esc', '⇥', '^C', '⏎', 'Continue', '＋Image', 'Copy', 'Copy cmd', 'Paste', '⌨Direct']) {
+    for (const label of ['Esc', '⇥', '^C', '⏎', 'Continue', 'Image', 'Copy', 'Copy cmd', 'Paste', 'Direct']) {
       expect(button(label)).toBeTruthy();
     }
     expect(button('↑').title).toBe('Up arrow');
-    expect(button('⌨Direct').title).toMatch(/^Now: input box mode/);
+    expect(button('Direct').title).toMatch(/^Now: input box mode/);
     expect(button('/clear').title).toBe('Interrupt with Ctrl+C, then send /clear');
     expect(host.textContent).not.toMatch(HAN);
   });
@@ -241,7 +241,7 @@ describe('MobileShell（英文）', () => {
     await waitFor(() => host.querySelector('[role="region"][aria-label="Task list"]'), '任务列表');
     expect(host.textContent).toContain('Task board');
     expect(host.textContent).toContain('2 tasks');
-    expect(buttonStarting('＋ New task')).toBeTruthy();
+    expect(buttonStarting('New task')).toBeTruthy();
   });
 
   test('relay 回执里的错误：服务端原文照样显示，没给原文时用英文兜底', async () => {

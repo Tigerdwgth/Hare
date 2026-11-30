@@ -9,6 +9,7 @@ import {
   migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate,
 } from './migrations';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // agent 跨机迁移对话框（docs/agent-tasks.md 5.2 / 5.7 / 6.1）：选目标机 → 看计划 → 确认 → 逐步进度 → 结果。
 // 懒加载；外壳（固定定位的遮罩与卡片）由 Dashboard 给，这里只填满外壳。
@@ -80,7 +81,7 @@ function CandidateList({ candidates, onPick }) {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textPrimary }}>
               <span style={{ fontWeight: 600 }}>{shortMachineId(c.machineId)}</span>
-              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: '0.66rem' }}>★ {t('migrate.recommended')}</span>}
+              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: '0.66rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}><Icon name="star" size={11} />{t('migrate.recommended')}</span>}
               <span style={{ flex: 1 }} />
               <span style={{ color: T.textMuted, fontSize: '0.68rem' }}>{t('migrate.score', { score: Math.round(c.score ?? 0) })}</span>
             </span>
@@ -168,7 +169,8 @@ function PlanView({ migration }) {
 
 // ── ③ 进度与结果 ───────────────────────────────────────────────
 
-const STEP_MARK = { done: '✓', current: '●', pending: '○', failed: '✕' };
+/** 每一步前面的状态图标：完成打勾、进行中实心点、没轮到空心圈、失败叉 */
+const STEP_ICON = { done: 'check', current: 'circle-dot', pending: 'circle', failed: 'x-circle' };
 
 function StepProgress({ migration }) {
   const T = useTheme();
@@ -183,14 +185,14 @@ function StepProgress({ migration }) {
         return (
           <li key={step} data-step={step} data-status={status} style={{ display: 'flex', flexDirection: 'column', gap: '3px', fontSize: '0.78rem' }}>
             <span style={{ display: 'flex', gap: '8px', color: status === 'pending' ? T.textMuted : T.textPrimary }}>
-              <span style={{ color, width: '1rem', textAlign: 'center' }}>{STEP_MARK[status]}</span>
+              <span style={{ color, width: '1rem', display: 'inline-flex', justifyContent: 'center', alignItems: 'center' }}><Icon name={STEP_ICON[status]} size={14} /></span>
               <span className="migrate-step-label">{label}</span>
             </span>
             {step === 'copying' && status === 'current' && pct != null && (
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '1.5rem' }}>
                 <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
                   style={{ flex: 1, height: '5px', borderRadius: T.radiusPill, background: T.bgHover, overflow: 'hidden' }}>
-                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: T.accent, transition: 'width 0.3s' }} />
+                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: T.accentFill, transition: 'width 0.3s' }} />
                 </span>
                 <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{formatBytes(migration.progress.bytes)} / {formatBytes(migration.progress.totalBytes)}</span>
               </span>
@@ -208,8 +210,9 @@ function DoneView({ migration, onOpenSession }) {
   const { target } = migration;
   return (
     <div className="migrate-done" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      <div style={{ fontSize: '0.82rem', color: T.success, fontWeight: 600 }}>
-        ✓ {t.rich('migrate.migratedTo', { location: <span className="migrate-new-location" style={{ fontFamily: T.fontMono }}>{target?.machineId}/{target?.sessionId}</span> })}
+      <div style={{ fontSize: '0.82rem', color: T.success, fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+        <Icon name="check-circle" size={16} />
+        <span>{t.rich('migrate.migratedTo', { location: <span className="migrate-new-location" style={{ fontFamily: T.fontMono }}>{target?.machineId}/{target?.sessionId}</span> })}</span>
       </div>
       {target?.sessionId && onOpenSession && (
         <div><button type="button" style={btn(T, 'accent')} onClick={() => onOpenSession({ machineId: target.machineId, sessionId: target.sessionId })}>{t('migrate.openNewSession')}</button></div>
@@ -260,8 +263,8 @@ function EventList({ events, now }) {
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
-        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.textMuted, fontSize: '0.7rem' }}
-      >{open ? '▾' : '▸'} {t('migrate.eventLog', { count: events.length })}</button>
+        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.textMuted, fontSize: '0.7rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+      ><Icon name={open ? 'chevron-down' : 'chevron-right'} size={12} />{t('migrate.eventLog', { count: events.length })}</button>
       {open && (
         <ul className="migrate-events" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {events.map((e, i) => (
@@ -359,14 +362,14 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   return (
     <div role="dialog" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 14px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary }}>🚚 {t('migrate.title')}</span>
+        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
         <span style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(session.machineId)}/{session.title || session.sessionId}
         </span>
         {session.agent && <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.9rem' }}>✕</button>
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={16} /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && (

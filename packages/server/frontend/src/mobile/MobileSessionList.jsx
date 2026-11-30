@@ -22,6 +22,7 @@ import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
 
 // 手机版的机器选择 + 会话列表（置顶组 + 项目文件夹 + 选中机器上没归类的会话）+ 新建会话。
@@ -32,7 +33,7 @@ import { formatRelativeTime } from '../i18n';
 //  · 桌面版靠拖拽把会话拖进文件夹、靠右键菜单改名删除。
 //  · 手机上这两样都不能照搬：拖拽库的 sensor 会和列表滚动抢同一串 touch 事件
 //    （2026-08-23 的「会话列表滑不动」就是这么来的），右键菜单在触屏上根本不存在。
-//    所以这里一律走「点 ⋯ → 底部面板里选」——不抢手势，目标也比拖一段距离更准。
+//    所以这里一律走「点行尾的更多按钮 → 底部面板里选」——不抢手势，目标也比拖一段距离更准。
 //
 // 置顶组（见 ../session-pins.js）排在列表最上面，聚合**所有**开发机上置顶的会话；
 // 项目文件夹紧随其后，里面同样是**所有**开发机上的会话（每行标出机器名）。
@@ -186,8 +187,8 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
           onClick={() => onCreate(machine.machineId, cwd.trim(), CLI_CMDS.find(c => c.label === cmdLabel)?.cmd || DEFAULT_LAUNCH_COMMAND)}
           style={{
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
-            background: canCreate ? T.accent : T.bgHover,
-            color: canCreate ? '#fff' : T.textMuted,
+            background: canCreate ? T.accentFill : T.bgHover,
+            color: canCreate ? T.onAccent : T.textMuted,
             fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
         >{t('mobile.launchHere')}</button>
@@ -212,11 +213,10 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
       }}
     >
       {/* 折叠箭头。整行都能点，箭头只是指示 —— 手机上别做只有 20px 宽的点击目标 */}
-      <span style={{
-        color: T.textMuted, fontSize: '0.7rem', width: '12px', flexShrink: 0,
-        transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
-      }}>▶</span>
-      <span style={{ flexShrink: 0, fontSize: '0.9rem' }}>{collapsed ? '📁' : '📂'}</span>
+      <Icon name="chevron-right" size={14} style={{
+        color: T.textMuted, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
+      }} />
+      <Icon name={collapsed ? 'folder' : 'folder-open'} size={18} style={{ color: T.textSecondary }} />
       <span style={{
         flex: 1, minWidth: 0, color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600,
         fontFamily: T.fontSans, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -235,9 +235,10 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
         onClick={(e) => { e.stopPropagation(); onMenu(node); }}
         style={{
           minWidth: '40px', minHeight: '40px', flexShrink: 0,
-          background: 'none', border: 'none', color: T.textMuted, fontSize: '1rem',
+          background: 'none', border: 'none', color: T.textMuted,
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
-      >⋯</button>
+      ><Icon name="more" size={20} /></button>
     </div>
   );
 }
@@ -296,9 +297,10 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
           style={{
             minWidth: '38px', minHeight: '38px', flexShrink: 0,
-            background: 'none', border: 'none', color: T.textMuted, fontSize: '0.9rem',
+            background: 'none', border: 'none', color: T.textMuted,
+            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           }}
-        >✕</button>
+        ><Icon name="close" size={17} /></button>
       )}
       {/* 「停止会话」挪进了这个面板：它会杀掉里面跑的进程，不该在手指常扫过的行尾
           放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
@@ -308,9 +310,10 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
         onClick={(e) => { e.stopPropagation(); onMenu(session); }}
         style={{
           minWidth: '38px', minHeight: '38px', flexShrink: 0,
-          background: 'none', border: 'none', color: T.textMuted, fontSize: '1rem',
+          background: 'none', border: 'none', color: T.textMuted,
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
-      >⋯</button>
+      ><Icon name="more" size={20} /></button>
     </div>
   );
 }
@@ -390,11 +393,13 @@ export default function MobileSessionList({
     const items = [{
       key: 'pin',
       label: pinned ? t('mobile.unpin') : t('mobile.pin'),
+      icon: pinned ? 'pin-off' : 'pin',
       hint: pinned ? t('mobile.unpinHint') : t('mobile.pinHint'),
       onSelect: () => { close(); onPinSession(session.machineId, session.sessionId, !pinned); },
     }, {
       key: 'rename',
       label: t('common.rename'),
+      icon: 'pencil',
       hint: t('mobile.renameSessionHint'),
       onSelect: () => setSheet({ kind: 'rename-session', session }),
     }];
@@ -403,18 +408,20 @@ export default function MobileSessionList({
       items.push({
         key: 'move',
         label: t('mobile.moveToFolderEllipsis'),
+        icon: 'folder',
         hint: folderPaths.find(f => f.id === session.folderId)?.label || t('mobile.unfiled'),
         onSelect: () => setSheet({ kind: 'move-session', session }),
       });
     }
     if (session.canShare) {
-      items.unshift({ key: 'share', label: t('mobile.shareWindow'), onSelect: () => setSheet({ kind: 'share', session }) });
+      items.unshift({ key: 'share', label: t('mobile.shareWindow'), icon: 'share', onSelect: () => setSheet({ kind: 'share', session }) });
     }
     if (onViewMessages) {
       const unread = messageBadges?.get(sessionKey(session.machineId, session.sessionId))?.unread || 0;
       items.unshift({
         key: 'messages',
         label: t('mobile.messages'),
+        icon: 'mail',
         hint: unread ? t('mobile.unreadCount', { count: unread }) : t('mobile.messagesHint'),
         onSelect: () => { close(); onViewMessages(session.machineId, session.sessionId); },
       });
@@ -423,6 +430,7 @@ export default function MobileSessionList({
       items.push({
         key: 'docs',
         label: t('mobile.projectDocs'),
+        icon: 'book',
         hint: t('mobile.projectDocsHint'),
         onSelect: () => { close(); onViewDocs(session); },
       });
@@ -432,11 +440,13 @@ export default function MobileSessionList({
       items.push({
         key: 'assign-task',
         label: t('mobile.assignTask'),
+        icon: 'clipboard',
         hint: t('mobile.assignTaskHint'),
         onSelect: () => { close(); taskActions.onAssignTask(session.machineId, session.sessionId); },
       }, {
         key: 'task-worker',
         label: t('mobile.worker'),
+        icon: 'inbox',
         hint: on ? t('mobile.workerOnHint') : t('mobile.workerOffHint'),
         checked: on,
         onSelect: () => { close(); taskActions.onToggleWorker(session.machineId, session.sessionId, !on); },
@@ -446,6 +456,7 @@ export default function MobileSessionList({
       items.push({
         key: 'close',
         label: t('mobile.closeTabKeepProcess'),
+        icon: 'close',
         onSelect: () => { close(); onCloseTab(session.machineId, session.sessionId); },
       });
     }
@@ -454,6 +465,7 @@ export default function MobileSessionList({
       items.push({
         key: 'stop',
         label: t('mobile.stopSession'),
+        icon: 'stop',
         hint: t('mobile.stopSessionHint'),
         danger: true,
         onSelect: () => { close(); onStop(session.machineId, session.sessionId); },
@@ -468,21 +480,25 @@ export default function MobileSessionList({
       {
         key: 'new-child',
         label: t('mobile.newSubfolder'),
+        icon: 'folder-plus',
         onSelect: () => setSheet({ kind: 'create-folder', parentId: node.id, parentName: node.name }),
       },
       {
         key: 'rename',
         label: t('common.rename'),
+        icon: 'pencil',
         onSelect: () => setSheet({ kind: 'rename-folder', node }),
       },
       {
         key: 'move',
         label: t('mobile.moveToEllipsis'),
+        icon: 'folder-out',
         onSelect: () => setSheet({ kind: 'move-folder', node }),
       },
       {
         key: 'delete',
         label: t('mobile.deleteFolder'),
+        icon: 'trash',
         hint: t('mobile.deleteFolderHint'),
         danger: true,
         onSelect: () => {
@@ -579,7 +595,7 @@ export default function MobileSessionList({
     background: 'transparent',
     color: machine ? T.accent : T.textMuted,
     fontSize: '0.78rem', fontWeight: 600, fontFamily: T.fontSans,
-    whiteSpace: 'nowrap',
+    whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px',
     ...extra,
   });
 
@@ -600,14 +616,14 @@ export default function MobileSessionList({
             type="button"
             onClick={() => setSheet({ kind: 'create-folder', parentId: null })}
             style={headerBtn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}
-          >{t('mobile.newFolderButton')}</button>
+          ><Icon name="folder-plus" size={15} />{t('mobile.newFolderButton')}</button>
         )}
         <button
           type="button"
           onClick={() => setCreating(v => !v)}
           disabled={!machine}
           style={headerBtn(creating ? { background: T.accentDim } : {})}
-        >{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
+        ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
       {actionError && (
@@ -649,11 +665,10 @@ export default function MobileSessionList({
                 color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
               }}
             >
-              <span aria-hidden="true" style={{
-                color: T.textMuted, fontSize: '0.7rem', width: '12px', flexShrink: 0,
-                transform: pinnedCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
-              }}>▶</span>
-              <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.9rem' }}>📌</span>
+              <Icon name="chevron-right" size={14} style={{
+                color: T.textMuted, transform: pinnedCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
+              }} />
+              <Icon name="pin" size={18} style={{ color: T.textSecondary }} />
               <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.pinnedSection')}</span>
               {/* 折叠时里面有正在跑的会话也要看得见，与文件夹行同一个规矩 */}
               {pinnedCollapsed && pinnedSessions.some(s => s.isRunning) && (
@@ -681,11 +696,10 @@ export default function MobileSessionList({
                 color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
               }}
             >
-              <span aria-hidden="true" style={{
-                color: T.textMuted, fontSize: '0.7rem', width: '12px', flexShrink: 0,
-                transform: foldersCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
-              }}>▶</span>
-              <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.9rem' }}>🗂</span>
+              <Icon name="chevron-right" size={14} style={{
+                color: T.textMuted, transform: foldersCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
+              }} />
+              <Icon name="folders" size={18} style={{ color: T.textSecondary }} />
               <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.projectFolders')}</span>
               {foldersCollapsed && folderSessions.some(s => s.isRunning) && (
                 <span style={{
@@ -711,7 +725,7 @@ export default function MobileSessionList({
             color: sec.owner === UNOWNED_OWNER_KEY ? T.warning : T.textPrimary,
             fontSize: '0.78rem', fontWeight: 700, fontFamily: T.fontSans,
           }}>
-            <span aria-hidden="true">👤</span>
+            <Icon name="user" size={15} />
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {sec.owner === UNOWNED_OWNER_KEY ? t('mobile.unowned') : sec.owner === selfUsername ? t('mobile.ownerSelf', { owner: sec.owner }) : sec.owner}
             </span>

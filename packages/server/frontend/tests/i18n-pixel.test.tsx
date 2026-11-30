@@ -301,7 +301,8 @@ describe('会话间消息与提问卡片：英文界面', () => {
         </ThemeContext.Provider>,
       );
     });
-    expect($(host, 'button[aria-expanded]').textContent).toBe('2 questions waiting for you ▾');
+    expect($(host, 'button[aria-expanded]').textContent).toBe('2 questions waiting for you');
+    expect(host.querySelector('button[aria-expanded] [data-icon="chevron-down"]')).toBeTruthy();
     const cards = $$(host, '[role="group"]');
     expect(cards.map((c) => c.getAttribute('aria-label'))).toEqual(['Question from gpubox1/train', 'Question from workbox/api']);
     expect(cards[0].textContent).toContain('gpubox1/trainasks you');
@@ -322,7 +323,8 @@ describe('会话间消息与提问卡片：英文界面', () => {
         </ThemeContext.Provider>,
       );
     });
-    expect($(host, 'button[aria-expanded]').textContent).toBe('1 question waiting for you ▸');
+    expect($(host, 'button[aria-expanded]').textContent).toBe('1 question waiting for you');
+    expect(host.querySelector('button[aria-expanded] [data-icon="chevron-right"]')).toBeTruthy();
   });
 
   test('会话行徽标里的排队原因：换语言后跟着重新取词', () => {

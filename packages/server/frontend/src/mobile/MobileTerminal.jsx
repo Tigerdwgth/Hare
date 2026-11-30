@@ -20,6 +20,7 @@ import MobileKeyBar from './MobileKeyBar';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
+import { useTheme, xtermTheme } from '../theme';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -46,8 +47,12 @@ export default memo(MobileTerminal);
 
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
   const t = useT();
+  // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
+  const T = useTheme();
   const containerRef = useRef(null);
   const termRef = useRef(null);
+  // 换了强调色：已经建好的 xterm 换光标与选区色
+  useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
@@ -211,12 +216,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
   useEffect(() => {
     if (termRef.current) return undefined;
     const term = new Terminal({
-      theme: {
-        background: '#0d1117',
-        foreground: '#e6edf3',
-        cursor: '#58a6ff',
-        selectionBackground: '#264f78',
-      },
+      theme: xtermTheme(T),
       cursorBlink: true,
       // 手机屏窄，13px 能多放几列；再小 tmux 状态栏会糊
       fontSize: 13,
@@ -536,10 +536,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
         {dragActive && (
           <div style={{
             position: 'absolute', inset: 4, zIndex: 25,
-            border: '2px dashed rgba(88,166,255,0.8)', borderRadius: '8px',
-            background: 'rgba(88,166,255,0.08)',
+            border: `2px dashed ${T.termAccent}`, borderRadius: '8px',
+            background: T.termAccentDim,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            color: '#58a6ff', fontSize: '0.9rem', fontFamily: 'monospace',
+            color: T.termAccent, fontSize: '0.9rem', fontFamily: 'monospace',
             pointerEvents: 'none',
           }}>{t('mobile.dropToUpload')}</div>
         )}
@@ -652,8 +652,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
                   disabled={!pasteFallback}
                   style={{
                     flex: 1, minHeight: '46px', borderRadius: '8px', border: 'none',
-                    background: pasteFallback ? '#58a6ff' : 'rgba(255,255,255,0.08)',
-                    color: pasteFallback ? '#fff' : '#8b949e',
+                    background: pasteFallback ? T.termAccentFill : 'rgba(255,255,255,0.08)',
+                    color: pasteFallback ? T.termOnAccent : '#8b949e',
                     fontSize: '0.88rem', fontWeight: 600,
                   }}
                 >{t('mobile.sendToTerminal')}</button>
@@ -664,8 +664,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
         {notice && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
-            background: notice.error ? 'rgba(248,113,113,0.92)' : 'rgba(88,166,255,0.92)',
-            color: '#fff', borderRadius: '6px', padding: '5px 12px',
+            background: notice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
+            color: notice.error ? '#fff' : T.termOnAccent, borderRadius: '6px', padding: '5px 12px',
             fontSize: '0.75rem', fontFamily: 'monospace',
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             pointerEvents: 'none',

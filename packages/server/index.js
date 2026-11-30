@@ -2,7 +2,7 @@
 const express = require('express');
 const path = require('node:path');
 const { createUser, verifyPassword, generateToken, authMiddleware, listUsers, updatePassword, isAdmin, getProfile, updateProfile } = require('./auth');
-const { validateNickname, validateAvatar, validateLanguage } = require('./profile-rules');
+const { validateNickname, validateAvatar, validateLanguage, validateAccent } = require('./profile-rules');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
@@ -152,8 +152,9 @@ app.post('/api/session/refresh', authMiddleware, asyncRoute(async (req, res) => 
 
 // 当前用户信息。
 // role 仍取自 JWT（授权判定的单一真源就是这张票，和 WS 的 whoami 保持一致）；
-// nickname / avatar / language 则每次查库 —— token 要隔很久才续期，改完昵称不能等到那时才生效。
-// language（界面语言，null = 没存过）总在响应里：前端据「有没有这个字段」判断 relay 认不认语言偏好（docs/i18n.md）。
+// nickname / avatar / language / accent 则每次查库 —— token 要隔很久才续期，改完昵称不能等到那时才生效。
+// language（界面语言）与 accent（强调色）没存过时是 null，但字段总在响应里：前端据「有没有这个字段」判断 relay 认不认它们
+// （docs/i18n.md、docs/appearance.md）。
 app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
   const profile = await getProfile(req.user.username);
   if (!profile) return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
@@ -163,10 +164,11 @@ app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
     nickname: profile.nickname,
     avatar: profile.avatar,
     language: profile.language,
+    accent: profile.accent,
   });
 }));
 
-// 修改自己的个人信息（昵称 / 头像 / 界面语言）。只改自己，没有按用户名指定目标的入口。
+// 修改自己的个人信息（昵称 / 头像 / 界面语言 / 强调色）。只改自己，没有按用户名指定目标的入口。
 // 字段语义：不传 = 不动，传 null / '' = 清空并回落默认（默认头像、以用户名当昵称）。
 app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
   const body = req.body || {};
@@ -187,8 +189,13 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
     if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
     patch.language = checked.value;
   }
+  if ('accent' in body) {
+    const checked = validateAccent(body.accent);
+    if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
+    patch.accent = checked.value;
+  }
   if (!Object.keys(patch).length) {
-    return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language）');
+    return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language / accent）');
   }
 
   try {
@@ -199,6 +206,7 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       nickname: profile.nickname,
       avatar: profile.avatar,
       language: profile.language,
+      accent: profile.accent,
     });
   } catch (e) {
     if (e.message === 'User not found') {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { Icon } from './icons';
 
 // 用量面板：读 /api/usage/summary，展示 Claude Code、Codex 与 OpenCode 的花费与 token。
 // 数据由各开发机的 ccusage 采集器每小时上报，后端按
@@ -202,8 +203,9 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
         ))}
         <div style={{ flex: 1 }} />
         {isAdmin && (
-          <button onClick={() => setScopeAll(v => !v)} style={pill(scopeAll)}
+          <button onClick={() => setScopeAll(v => !v)} style={{ ...pill(scopeAll), display: 'inline-flex', alignItems: 'center', gap: '5px' }}
             title={scopeAll ? t('usage.scopeAllTitle') : t('usage.scopeSelfTitle')}>
+            <Icon name={scopeAll ? 'users' : 'user'} size={13} />
             {scopeAll ? t('usage.scopeAll') : t('usage.scopeSelf')}
           </button>
         )}

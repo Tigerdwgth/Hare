@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTheme } from '../theme';
 import QuestionCards from '../QuestionCards';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 
 // 手机版：agent 的提问。盖在内容区顶上（绝对定位，不进 flex 布局 —— 进了会把终端挤矮、触发 tmux resize）。
 // 默认展开；收起后是右上角一枚红色小签，有新问题进来自动展开。
@@ -19,10 +20,11 @@ export default function MobileQuestions({ questions, answering, onAnswer, sessio
       aria-expanded={!collapsed}
       style={{
         alignSelf: 'flex-end', padding: '6px 12px', borderRadius: T.radiusPill, border: `1px solid ${T.danger}`,
+        display: 'inline-flex', alignItems: 'center', gap: '6px',
         background: collapsed ? T.bgCard : T.dangerDim, color: T.danger, fontSize: '0.8rem', fontFamily: T.fontSans,
         boxShadow: collapsed ? '0 2px 10px rgba(0,0,0,0.35)' : 'none',
       }}
-    >{t('mobile.questionsWaiting', { count: questions.length })} {collapsed ? '▾' : '▴'}</button>
+    >{t('mobile.questionsWaiting', { count: questions.length })}<Icon name={collapsed ? 'chevron-down' : 'chevron-up'} size={14} /></button>
   );
   if (collapsed) {
     return <div style={{ position: 'absolute', top: '8px', right: '8px', zIndex: 44, display: 'flex' }}>{toggle}</div>;

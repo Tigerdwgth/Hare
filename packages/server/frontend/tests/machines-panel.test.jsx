@@ -113,14 +113,14 @@ describe('台账', () => {
 describe('签发邀请码', () => {
   const INVITE = { code: 'vai_ABC123', expiresAt: Date.now() + 1_800_000, machineId: null };
 
-  test('＋ 添加开发机 → 显示码 + 照着贴的两条命令（带本站地址与机器名占位）', async () => {
+  test('添加开发机 → 显示码 + 照着贴的两条命令（带本站地址与机器名占位）', async () => {
     installFetch({
       'GET /api/machines': { body: LEDGER },
       'POST /api/machines/invite': { body: INVITE },
     });
     render();
     await flush();
-    click(byText('＋ 添加开发机'));
+    click(byText('添加开发机'));
     await flush();
 
     expect(calls[1].body).toEqual({ machineId: null, label: null });
@@ -145,7 +145,7 @@ describe('签发邀请码', () => {
       setter.call(input, '实验室 4090');
       input.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
-    click(byText('＋ 添加开发机'));
+    click(byText('添加开发机'));
     await flush();
     expect(calls[1].body).toEqual({ machineId: null, label: '实验室 4090' });
   });
@@ -172,7 +172,7 @@ describe('签发邀请码', () => {
     });
     render();
     await flush();
-    click(byText('＋ 添加开发机'));
+    click(byText('添加开发机'));
     await flush();
     expect(host.textContent).toContain('签发失败');
     expect(host.querySelector('pre')).toBeNull();

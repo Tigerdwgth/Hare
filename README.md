@@ -90,6 +90,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
 | Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the "Settings" panel (gear icon) in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
 | Interface language | English and Simplified Chinese. The first time you open the Dashboard (desktop or mobile) you choose one, pre-selected from your browser language; switch at any time in Settings on desktop or in your profile on mobile, or with the small switch on the sign-in page. The choice is stored with your account, so it follows you to other devices ([docs/i18n.md](docs/i18n.md)) |
+| Accent color | Pick one of eight presets or any custom color under Settings → Appearance (in your profile on mobile) and it applies at once; each theme derives a palette that meets WCAG AA contrast, and the choice is stored with your account like the language ([docs/appearance.md](docs/appearance.md)) |
 
 ## Quick start
 
@@ -355,6 +356,7 @@ The documents below are written in Chinese.
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
 | [docs/terminal-backends.md](docs/terminal-backends.md) | Terminal backends: zmx as the default for new sessions, tmux kept for existing sessions and as an opt-in, how sessions are restored after a reboot, and the differences between the two |
+| [docs/appearance.md](docs/appearance.md) | Appearance: theme and accent presets, how one color becomes the whole palette, where the choice is stored |
 | [docs/i18n.md](docs/i18n.md) | Interface languages (English / Simplified Chinese): how the language is chosen and stored, adding messages or a language, error codes from the relay, the coverage check |
 | [docs/typescript.md](docs/typescript.md) | TypeScript conventions: new code is written in TypeScript and run by Node directly (no build step), how to type-check, and how new TS and existing JS modules import each other |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap: everything that is not implemented yet is listed there; this file only describes what already works |

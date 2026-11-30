@@ -42,6 +42,8 @@ export function pixelThemeCss(T) {
   --pixel-border-light: ${T.borderAccent};
   --pixel-shadow: 0 4px 16px rgba(0,0,0,0.4);
   --pixel-accent: ${T.accent};
+  --pixel-accent-fill: ${T.accentFill};
+  --pixel-on-accent: ${T.onAccent};
   --pixel-text: ${T.textPrimary};
   --pixel-text-dim: ${T.textSecondary};
   --pixel-btn-disabled-opacity: 0.35;

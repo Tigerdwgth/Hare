@@ -17,6 +17,7 @@ import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import ProfileModal from '../ProfileModal';
 import { AccountLanguageSync } from '../LanguagePicker';
+import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
@@ -358,7 +359,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               <span style={{
                 position: 'absolute', top: '6px', right: '2px',
                 minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                background: T.accent, color: '#fff', fontSize: '0.6rem', fontWeight: 600,
+                background: T.accentFill, color: T.onAccent, fontSize: '0.6rem', fontWeight: 600,
                 lineHeight: '16px', textAlign: 'center',
               }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
             )}
@@ -504,6 +505,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
+      <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
         <ProfileModal

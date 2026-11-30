@@ -6,6 +6,7 @@ import MarkdownDoc, { HEADING_ID_PREFIX } from './MarkdownDoc';
 import HtmlDoc from './HtmlDoc';
 import SiteFrame from './SiteFrame';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
 // 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
@@ -223,7 +224,7 @@ export default function DocViewer({
         display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
-        {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={headerBtn(T, touch)}>←</button>}
+        {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={{ ...headerBtn(T, touch), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="arrow-left" size={14} /></button>}
         <span title={path} style={{
           flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -257,8 +258,8 @@ export default function DocViewer({
 
       {skipped.length > 0 && (
         <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: '0.72rem', flexShrink: 0 }}>
-          <button type="button" onClick={() => setSkippedOpen(v => !v)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit' }}>
-            {skippedOpen ? '▼' : '▶'} {t('docs.skippedResources', { count: skipped.length })}
+          <button type="button" onClick={() => setSkippedOpen(v => !v)} aria-expanded={skippedOpen} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+            <Icon name={skippedOpen ? 'chevron-down' : 'chevron-right'} size={12} />{t('docs.skippedResources', { count: skipped.length })}
           </button>
           {skippedOpen && (
             <ul style={{ margin: '4px 0 0', paddingLeft: '1.4em', color: T.textSecondary, maxHeight: '8em', overflowY: 'auto' }}>

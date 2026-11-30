@@ -1,6 +1,8 @@
 import { KEY_SEQUENCES } from './key-sequences';
 import { SLASH_COMMANDS } from '../slash-commands';
 import { useT } from '../i18n/react';
+import { useTheme } from '../theme';
+import { Icon } from '../icons';
 
 // 手机版终端的常用按键工具条。
 //
@@ -8,6 +10,8 @@ import { useT } from '../i18n/react';
 // 每个按钮 onPointerDown 里 preventDefault —— 不这么做，按下时焦点会从输入框跑掉，
 // 手机上表现为「点一下方向键，键盘就收了」。
 // 按钮上的字：键名（Esc、Tab、^C、斜杠命令）两种语言一样，其余走词条且选短词，长说明放 title。
+// 键帽（⇥ ↑ ↓ ← → ⤓ ⏎）是「按键本身」的符号，保留字符、不换图标；font-variant-emoji: text 让系统别把它们画成彩色表情。
+// 「图片」「直连」是动作，用线性图标 + 短词。
 
 const btnBase = {
   background: 'rgba(255,255,255,0.08)',
@@ -18,15 +22,16 @@ const btnBase = {
   padding: '0 10px',
   fontSize: '1rem',
   fontFamily: 'monospace',
+  fontVariantEmoji: 'text',
   // 44px 是 Apple HIG 的最小可点区域，再小手指点不准
   minHeight: '44px',
   minWidth: '44px',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
+  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
   userSelect: 'none', WebkitUserSelect: 'none',
   flexShrink: 0,
 };
 
-function KeyButton({ label, title, onClick, tone }) {
+function KeyButton({ label, title, onClick, tone, icon }) {
   return (
     <button
       type="button"
@@ -35,11 +40,12 @@ function KeyButton({ label, title, onClick, tone }) {
       onPointerDown={(e) => e.preventDefault()}
       onClick={onClick}
       style={{ ...btnBase, ...(tone || {}) }}
-    >{label}</button>
+    >{icon && <Icon name={icon} size={16} />}{label}</button>
   );
 }
 
-const TONE_ENTER = { color: '#58a6ff', borderColor: 'rgba(88,166,255,0.45)', background: 'rgba(88,166,255,0.12)' };
+// 回车 / 回到最新：终端区的强调色（深底上的那一份，跟着用户选的强调色变）
+const toneEnter = (T) => ({ color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim });
 const TONE_RESUME = { color: '#3fb950', borderColor: 'rgba(63,185,80,0.45)', background: 'rgba(63,185,80,0.12)', fontSize: '0.8rem' };
 const TONE_DANGER = { color: '#f87171', borderColor: 'rgba(248,113,113,0.45)' };
 const TONE_TEXT = { fontSize: '0.78rem' };
@@ -68,6 +74,7 @@ export default function MobileKeyBar({
   directKeyboard, onToggleDirectKeyboard,
 }) {
   const t = useT();
+  const enterTone = toneEnter(useTheme());
   const send = (seq) => () => onSendText(seq);
   return (
     <div
@@ -94,9 +101,9 @@ export default function MobileKeyBar({
       <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} />
       {/* 手指往上滑看历史之后，tmux 停在 copy-mode 就不跟新输出了；方向键是发给程序的
           按键，回不到底部。这个按钮走 tmux 控制通路，一步跳回最新。 */}
-      <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={TONE_ENTER} />
+      <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={enterTone} />
       <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={TONE_DANGER} />
-      <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={TONE_ENTER} />
+      <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={enterTone} />
       <KeyButton label={t('mobile.newlineKey')} title={t('mobile.newlineTitle')} onClick={onInsertNewline} tone={TONE_TEXT} />
       <KeyButton label={t('mobile.resumeKey')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={TONE_RESUME} />
       <Divider />
@@ -112,11 +119,12 @@ export default function MobileKeyBar({
         />
       ))}
       <Divider />
-      <KeyButton label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} tone={TONE_TEXT} />
+      <KeyButton icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} tone={TONE_TEXT} />
       <KeyButton label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} tone={TONE_TEXT} />
       <KeyButton label={t('mobile.copyCommandKey')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} tone={TONE_TEXT} />
       <KeyButton label={t('mobile.pasteKey')} title={t('mobile.pasteTitle')} onClick={onPaste} tone={TONE_TEXT} />
       <KeyButton
+        icon="keyboard"
         label={t('mobile.directKey')}
         title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')}
         onClick={onToggleDirectKeyboard}
