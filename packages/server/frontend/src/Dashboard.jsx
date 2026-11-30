@@ -21,6 +21,7 @@ import { resolveDefaultMachine, loadPreferredMachine, savePreferredMachine, load
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from './session-merge';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
+import { sessionBackend, splitToolbarState } from './terminal-backend';
 import { applyPin } from './session-pins';
 import { parseWsMessage } from './ws-message';
 import { lazyPanel } from './lazy-chunk';
@@ -229,6 +230,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!activeTerminal) return '';
     const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
     return listed?.tool || toolName(activeTerminal.command);
+  }, [activeTerminal, activeSessions]);
+  // 当前终端在哪个终端后端里（tmux / zmx，见 terminal-backend.ts）：zmx 会话不支持分屏
+  const activeBackend = useMemo(() => {
+    if (!activeTerminal) return 'tmux';
+    return sessionBackend(activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId)));
   }, [activeTerminal, activeSessions]);
   // 「Opus / Fable」发的是 claude 的 /model 命令，发给 bash / codex 会被当成普通输入执行
   const canSwitchModel = !!activeTerminal && wsReady && activeTool === 'claude';
@@ -653,8 +659,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 在已有分屏之间移动焦点。tmux 到边界会回绕到另一头，只有一个窗格时原地不动，
   // 两种情况都不报错，所以这里不需要额外判定。
-  // 分屏工具条的可用性：要有激活的终端，且 ws 通着（9 个按钮同一个条件）
-  const splitEnabled = !!activeTerminal && wsReady;
+  // 分屏工具条的可用性：要有激活的终端、ws 通着、且会话所在的后端支持分屏（9 个按钮同一个条件）
+  const splitState = splitToolbarState({ hasTerminal: !!activeTerminal, wsReady, backend: activeBackend });
+  const splitEnabled = splitState.enabled;
 
   function selectPane(direction) {
     const currentWs = wsRef.current;
@@ -1029,7 +1036,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   className="topbar-btn"
                   onClick={() => splitActiveTerminal(key)}
                   disabled={!splitEnabled}
-                  title={splitEnabled ? `在当前窗格${zh}侧新建分屏` : '先打开并激活一个终端'}
+                  title={splitEnabled ? `在当前窗格${zh}侧新建分屏` : splitState.reason}
                   style={splitBtnStyle(T, splitEnabled)}
                 >
                   {arrow}
@@ -1044,7 +1051,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   className="topbar-btn"
                   onClick={() => selectPane(key)}
                   disabled={!splitEnabled}
-                  title={splitEnabled ? `切换到${zh}边的分屏` : '先打开并激活一个终端'}
+                  title={splitEnabled ? `切换到${zh}边的分屏` : splitState.reason}
                   style={splitBtnStyle(T, splitEnabled)}
                 >
                   {arrow}
@@ -1058,7 +1065,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 disabled={!splitEnabled}
                 title={splitEnabled
                   ? '删除当前分屏（窗格内运行的进程会一起结束；只剩一个窗格时不允许删）'
-                  : '先打开并激活一个终端'}
+                  : splitState.reason}
                 style={splitBtnStyle(T, splitEnabled, { danger: true })}
               >
                 ✕
