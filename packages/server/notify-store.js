@@ -11,10 +11,13 @@
 // 换了它，所有设备已有的订阅都会被推送服务拒绝。
 
 const webpush = require('web-push');
+// 推送订阅地址与飞书 webhook 的白名单（relay 之后会向它们发 POST，见 outbound-guard.mts 开头）
+const outbound = require('./outbound-guard.mts');
 
 const KINDS = ['permission', 'done', 'ask'];
 const MAX_DEVICES = 10;
-const FEISHU_WEBHOOK = /^https:\/\/open\.(feishu\.cn|larksuite\.com)\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9-]{8,64}$/;
+// 飞书 webhook 的路径形状；主机名由 outbound-guard 的白名单管（open.feishu.cn / open.larksuite.com + HARE_FEISHU_EXTRA_HOSTS）
+const FEISHU_HOOK_PATH = /^\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9-]{8,64}$/;
 const MAX_SECRET = 128;
 const MAX_UA = 200;
 const B64URL = /^[A-Za-z0-9_-]+={0,2}$/;
@@ -40,7 +43,7 @@ async function init() {
   _db = await getDb();
   byUser.clear();
   for (const [username, data] of (_db.exec('SELECT username, data FROM notify_settings')[0]?.values || [])) {
-    byUser.set(username, { ...defaults(), ...JSON.parse(data) });
+    byUser.set(username, dropDisallowed(username, { ...defaults(), ...JSON.parse(data) }));
   }
   const row = _db.exec("SELECT value FROM server_keys WHERE name = 'vapid'")[0]?.values?.[0];
   if (row) {
@@ -51,6 +54,29 @@ async function init() {
     _saveDb(_db);
   }
   return byUser.size;
+}
+
+/**
+ * 白名单收紧之前存下的订阅 / webhook：载入时从内存里滤掉并记一行日志（库里原样留着，下次这个用户改设置时才写回），
+ * 不让 relay 因此起不来。发送前 outbound-guard 还会再查一次。
+ */
+function dropDisallowed(username, settings) {
+  const push = settings.push.filter(d => outbound.checkUrl(d.endpoint, 'push').ok);
+  if (push.length !== settings.push.length) {
+    const hosts = settings.push.filter(d => !push.includes(d)).map(d => outbound.checkUrl(d.endpoint, 'push').host || '?');
+    console.warn(`[notify] ${username}：${hosts.length} 个推送订阅不是已知的推送服务（${[...new Set(hosts)].join('、')}），不再给它们发`);
+  }
+  let feishu = settings.feishu;
+  if (feishu && !feishuWebhookOk(feishu.webhook)) {
+    console.warn(`[notify] ${username}：飞书 webhook 不是官方地址（${outbound.checkUrl(feishu.webhook, 'feishu').host || '?'}），不再给它发`);
+    feishu = null;
+  }
+  return { ...settings, push, feishu };
+}
+
+function feishuWebhookOk(webhook) {
+  const v = outbound.checkUrl(webhook, 'feishu');
+  return v.ok && FEISHU_HOOK_PATH.test(v.url.pathname) && !v.url.search && !v.url.hash;
 }
 
 /** 单元测试：不落盘，给一对新密钥。 */
@@ -107,10 +133,16 @@ function checkOrigin(origin) {
   } catch { return null; }
 }
 
-/** @returns {string|null} 错误信息 */
+/**
+ * @returns {string|{code: string, error: string, params: object}|null} 错误：字符串（旧的、还没带 code 的），或带 code 的对象
+ */
 function setFeishu(username, { webhook, secret, origin }) {
-  if (typeof webhook !== 'string' || !FEISHU_WEBHOOK.test(webhook.trim())) {
-    return 'webhook 须是飞书群机器人地址（https://open.feishu.cn/open-apis/bot/v2/hook/…）';
+  if (typeof webhook !== 'string' || !feishuWebhookOk(webhook.trim())) {
+    const host = typeof webhook === 'string' ? outbound.checkUrl(webhook.trim(), 'feishu').host : '';
+    return {
+      code: 'feishu_webhook_not_allowed', params: { host },
+      error: 'webhook 须是飞书 / Lark 群机器人地址（https://open.feishu.cn/open-apis/bot/v2/hook/… 或 https://open.larksuite.com/…）',
+    };
   }
   if (secret != null && (typeof secret !== 'string' || secret.length > MAX_SECRET)) return `签名密钥须是不超过 ${MAX_SECRET} 字的字符串`;
   const o = checkOrigin(origin);
@@ -123,11 +155,18 @@ function clearFeishu(username) {
   mutate(username, s => { s.feishu = null; });
 }
 
-/** @returns {string|null} 错误信息 */
+/**
+ * @returns {string|{code: string, error: string, params: object}|null} 错误：字符串（旧的、还没带 code 的），或带 code 的对象
+ */
 function addDevice(username, { subscription, base, ua }, now = Date.now()) {
   const sub = subscription;
-  if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint.startsWith('https://') || sub.endpoint.length > 2048) {
-    return 'subscription.endpoint 无效';
+  if (!sub || typeof sub.endpoint !== 'string') return 'subscription.endpoint 无效';
+  const v = outbound.checkUrl(sub.endpoint, 'push');
+  if (!v.ok) {
+    return {
+      code: 'push_endpoint_not_allowed', params: { host: v.host },
+      error: `推送订阅地址被拒（${v.host || sub.endpoint.slice(0, 80)}）：${outbound.REASON_TEXT[v.reason]}。只收已知推送服务的 https 地址`,
+    };
   }
   if (!sub.keys || !B64URL.test(sub.keys.p256dh || '') || !B64URL.test(sub.keys.auth || '')) return 'subscription.keys 无效';
   let b;
@@ -153,6 +192,6 @@ function removeDevice(username, endpoint) {
 }
 
 module.exports = {
-  KINDS, FEISHU_WEBHOOK, init, _resetForTest, vapidKeys, get, publicView, mutate,
+  KINDS, FEISHU_HOOK_PATH, init, _resetForTest, vapidKeys, get, publicView, mutate,
   setKinds, setFeishu, clearFeishu, addDevice, removeDevice,
 };

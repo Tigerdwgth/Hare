@@ -255,6 +255,10 @@ The relay reads these environment variables:
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
+| `HARE_PUSH_EXTRA_HOSTS` | empty | Extra push-service hosts accepted for Web Push subscriptions, comma separated: `push.example.com`, `*.push.example.com` (subdomains), `push.example.com:8443` (only that port). By default only the known push services are accepted ([docs/notifications.md](docs/notifications.md) section 6) |
+| `HARE_FEISHU_EXTRA_HOSTS` | empty | Extra hosts accepted for Feishu bot webhooks, same syntax. By default only `open.feishu.cn` and `open.larksuite.com` |
+| `HARE_OUTBOUND_ALLOW_PRIVATE` | off | `1` lets notifications reach loopback, private, CGNAT and IPv6 ULA addresses (a self-hosted push service on the LAN). Link-local and cloud metadata addresses stay blocked |
+| `HARE_OUTBOUND_CA_FILE` | none | An extra CA certificate (PEM) trusted for those requests, for a self-hosted push service with an internal CA |
 
 **From a git checkout** (without the install script):
 

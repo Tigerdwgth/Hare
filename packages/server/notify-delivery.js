@@ -5,12 +5,14 @@
 //     推送服务回 404 / 410 = 这个订阅已经没了（卸载 / 撤销权限），从设置里删掉。
 //   · 飞书群自定义机器人：一张卡片，两个按钮（手机打开 /m、电脑打开 /）。机器人的卡片只支持跳转链接，不支持回调。
 // 通知只说「哪个会话、什么状态」，不带任何对话或问题内容（与菜单栏状态灯同一条规矩）。
+// 两条通道的目的地址都是用户提交的：发之前一律经 outbound-guard（白名单 + 拒绝内网地址 + 按检查过的地址连接 + 不跟随跳转）。
 
 const crypto = require('node:crypto');
 const webpush = require('web-push');
 const store = require('./notify-store');
 const { runningSessionTitle, shortMachineId } = require('./session-phase');
 const notify = require('./i18n/notify.mts');
+const outbound = require('./outbound-guard.mts');
 
 const FEISHU_TEMPLATE = { permission: 'red', done: 'green', ask: 'red', test: 'blue' };
 const PUSH_TTL_S = 3600;          // 一小时没送到（手机关机）就不送了：过时的「做完了」没有意义
@@ -63,6 +65,7 @@ function describe(event, locale = 'zh-CN') {
 
 async function sendPush(device, event, locale) {
   const { title, body } = describe(event, locale);
+  const { agent } = await outbound.prepare(device.endpoint, 'push');
   const vapid = store.vapidKeys();
   const payload = {
     title, body, kind: event.kind,
@@ -75,6 +78,7 @@ async function sendPush(device, event, locale) {
     urgency: 'high',
     ...(event.machineId ? { topic: topicOf(event.machineId, event.sessionId) } : {}),
     timeout: PUSH_TIMEOUT_MS,
+    agent,
   });
 }
 
@@ -108,14 +112,12 @@ async function sendFeishu(cfg, event, { now = Date.now, locale = 'zh-CN' } = {})
     const timestamp = String(Math.floor(now() / 1000));
     Object.assign(msg, { timestamp, sign: feishuSign(cfg.secret, timestamp) });
   }
-  const res = await fetch(cfg.webhook, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(msg),
-    signal: AbortSignal.timeout(FEISHU_TIMEOUT_MS),
+  const res = await outbound.post(cfg.webhook, 'feishu', {
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(msg), timeoutMs: FEISHU_TIMEOUT_MS,
   });
-  const text = await res.text();
   let data = null;
-  try { data = JSON.parse(text); } catch { /* 下面按 HTTP 状态报 */ }
-  if (!res.ok || !data || data.code !== 0) {
+  try { data = JSON.parse(res.text); } catch { /* 下面按 HTTP 状态报 */ }
+  if (res.status < 200 || res.status >= 300 || !data || data.code !== 0) {
     throw new Error(data ? `飞书返回 ${data.code}：${data.msg}` : `飞书返回 HTTP ${res.status}`);
   }
 }

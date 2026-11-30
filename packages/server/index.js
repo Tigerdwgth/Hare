@@ -223,6 +223,8 @@ app.put('/api/notify/kinds', authMiddleware, (req, res) => {
 
 app.put('/api/notify/feishu', authMiddleware, (req, res) => {
   const err = notifyStore.setFeishu(req.user.username, req.body || {});
+  // 地址不在白名单（outbound-guard.mts）：带 code；其余校验错误还是中文原文
+  if (err?.code === 'feishu_webhook_not_allowed') return fail(res, 400, 'feishu_webhook_not_allowed', err.error, err.params);
   if (err) return res.status(400).json({ error: err });
   res.json(notifyStore.publicView(req.user.username));
 });
@@ -235,6 +237,7 @@ app.delete('/api/notify/feishu', authMiddleware, (req, res) => {
 // 这台设备订阅了推送：subscription = PushSubscription.toJSON()，base = 点通知要打开的页面（…/m 或 …/）
 app.post('/api/notify/devices', authMiddleware, (req, res) => {
   const err = notifyStore.addDevice(req.user.username, req.body || {});
+  if (err?.code === 'push_endpoint_not_allowed') return fail(res, 400, 'push_endpoint_not_allowed', err.error, err.params);
   if (err) return res.status(400).json({ error: err });
   res.json(notifyStore.publicView(req.user.username));
 });

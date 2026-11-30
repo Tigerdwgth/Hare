@@ -54,6 +54,7 @@
     "packages/server/session-folders.mts",
     "packages/server/site-preview.mts",
     "packages/server/site-preview-http.mts",
+    "packages/server/outbound-guard.mts",
     "packages/server/usage-store.js",
     "packages/server/package.json",
     "packages/server/frontend/dist/",

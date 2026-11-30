@@ -480,7 +480,8 @@ tmux 分屏（`split_terminal` / `select_pane` / `kill_pane`）没有入口 —�
 设计见 [notifications.md](notifications.md)。
 
 - **安卓 Chrome 推送**：推送服务是 Google 的 FCM。relay 所在网络访问不到 `fcm.googleapis.com` 时发不出去；
-  要么给 relay 配一个出口代理（`web-push` 的 `proxy` 选项，还没接），要么安卓改用飞书。
+  要么给 relay 配一个出口代理（还没接；要接在 `outbound-guard.mts` 里：`web-push` 自己的 `proxy` 选项会顶掉守门用的 Agent，
+  经代理时「按检查过的地址连接」也要改成让代理只连白名单主机），要么安卓改用飞书。
 - **订阅轮换**：浏览器换了推送订阅（`pushsubscriptionchange`）时 Service Worker 拿不到登录票据，没法自己报给服务端。现在要人重新点一次「开启」。
 - **真机走查**：iPhone 加到主屏幕后开推送、点通知跳到会话，以及飞书真群机器人，都还没在真设备上走一遍。
 - **人在电脑前时不推**：现在不看你是不是正开着那个会话的终端，坐在电脑前也会收到手机通知。
@@ -736,7 +737,7 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
   迁移的 `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、`machine_suggestion` 的 `reasons`。这些是拼出来的句子，
   要改成「code + 参数」的结构化理由，前后端一起改。任务事件流里的**系统事件说明**（`task.events[].text`）已带 code（见 i18n.md 第 5 节），
   但自动指派里嵌的推荐理由（「自动指派：…」）仍跟着上一条一起待做。
-- **通知设置的校验错误没有 code**：`notify-store.js` 的校验函数返回中文字符串（飞书 webhook 地址不对、签名密钥太长、`origin` / `base` 不合法……），
+- **通知设置的校验错误没有 code**（推送订阅地址 / 飞书 webhook 不在白名单这两条已带 code）：`notify-store.js` 其余校验函数返回中文字符串（签名密钥太长、`origin` / `base` 不合法……），
   测试通知的结果（`notify-delivery.js`：「推送服务返回 …」「飞书返回 …」）同样是原文。
 - **发给 agent 的指令**：「继续」键（桌面工具条与手机键盘条）发进终端的是中文「继续」，不随界面语言变；要不要按用户语言发、发什么，待定。
 - **命令行**：安装向导、`hare` 各子命令的输出、daemon 与 relay 的日志都只有中文。

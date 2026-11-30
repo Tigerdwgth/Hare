@@ -6,7 +6,8 @@
 // 中文文案与改动前逐字一致（现网测试断言的就是这些原文）。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert';
-import http from 'node:http';
+import https from 'node:https';
+import { makeCert, allowLocal } from './helpers/local-https.mts';
 import taskRelay from './helpers/task-relay.js';
 // 服务端模块在 startTaskRelay() 设好 DB_PATH 之后才真正碰库（notify-store 在 init() 里才 require auth），
 // 可以静态 import；这里 import 的是 CommonJS 模块的 module.exports。
@@ -68,7 +69,9 @@ test('每种通知类型两种语言都有文案，且英文里没有汉字', ()
 
 test('deliver 按收件人语言发：英文用户收英文、中文用户与没设语言的收中文', async () => {
   const got: any[] = [];
-  const srv = http.createServer((req, res) => {
+  // 飞书服务器由本机 HTTPS 服务端扮演，经 outbound-guard 的公开配置放行（helpers/local-https.mts）
+  const pair = makeCert(['localhost']);
+  const srv = https.createServer(pair, (req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
@@ -78,10 +81,11 @@ test('deliver 按收件人语言发：英文用户收英文、中文用户与没
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   const port = (srv.address() as any).port;
+  const restore = allowLocal({ feishu: [port] }, pair.cert);
   try {
-    // 飞书 webhook 直接写进设置（setFeishu 校验真实飞书域名，本地测试起的是 127.0.0.1，走 mutate 绕过）
+    // 飞书 webhook 直接写进设置（setFeishu 还校验路径形状，这里只关心发出去的卡片，走 mutate）
     const setFeishu = (username: string, tail: string) => store.mutate(username, (s: any) => {
-      s.feishu = { webhook: `http://127.0.0.1:${port}/open-apis/bot/v2/hook/${tail}`, secret: '', origin: ORIGIN };
+      s.feishu = { webhook: `https://localhost:${port}/open-apis/bot/v2/hook/${tail}`, secret: '', origin: ORIGIN };
     });
     setFeishu('alice', 'alice');
     setFeishu('bob', 'bob');
@@ -101,6 +105,7 @@ test('deliver 按收件人语言发：英文用户收英文、中文用户与没
     assert.strictEqual(phone.text.content, 'Open on phone');
     assert.strictEqual(desk.text.content, 'Open on computer');
   } finally {
+    restore();
     srv.closeAllConnections?.();
     await new Promise<void>((r) => srv.close(() => r()));
   }
