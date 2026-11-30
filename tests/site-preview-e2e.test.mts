@@ -149,8 +149,14 @@ async function grantFor(rel: string, ws = admin) {
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 const BIG = crypto.randomBytes(3 * 1024 * 1024 + 12345);   // 跨十几块、最后一块不满
 
-/** 「还没有直接浏览功能的那一版」lib/：引入 site-files.mts 的那个提交的父提交；还没提交时就是 HEAD。 */
+/**
+ * 「还没有直接浏览功能的那一版」lib/：引入 site-files.mts 的那个提交的父提交；还没提交时就是 HEAD。
+ * 旧版本只有 git 历史里有，所以要完整历史：浅克隆里 `git log -S` 会把浅克隆的边界提交当成「引入的那个」，它的父提交又不存在。
+ * CI 的 checkout 因此是 fetch-depth: 0；本地是浅克隆就先 `git fetch --unshallow`。
+ */
 function checkoutOldLib(dir: string) {
+  const shallow = spawnSync('git', ['-C', ROOT, 'rev-parse', '--is-shallow-repository'], { encoding: 'utf8' }).stdout.trim();
+  assert.equal(shallow, 'false', '需要完整的 git 历史才能检出旧版 lib/：这是浅克隆（CI 的 checkout 要 fetch-depth: 0，本地先 git fetch --unshallow）');
   const log = spawnSync('git', ['-C', ROOT, 'log', '--format=%H', '-S', 'site-files.mts', '--', 'lib/ws-client.js'], { encoding: 'utf8' });
   const introduced = log.status === 0 ? log.stdout.trim().split('\n').filter(Boolean).pop() : '';
   const rev = introduced ? `${introduced}^` : 'HEAD';
