@@ -32,7 +32,11 @@ let prefix: string;
 let headCommit: string;
 
 const launcher = (): string => path.join(prefix, 'bin', 'hare');
-const env = (): NodeJS.ProcessEnv => rig.env({ PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin` });
+// 带上从托管进程继承来的环境变量：GitHub 的 runner 本身是 systemd 服务，测试进程带着 INVOCATION_ID；托管的 daemon 开出的
+// 会话里也带着 XPC_SERVICE_NAME / INVOCATION_ID。`--daemon start` 曾凭它们判成「被托管拉起」留在前台，`hare join` 永远等不到它退出
+const env = (): NodeJS.ProcessEnv => rig.env({
+  PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, INVOCATION_ID: 'inherited-from-a-systemd-unit', XPC_SERVICE_NAME: 'com.example.parent',
+});
 const hare = (...args: string[]) => runAsync(launcher(), args, { env: env() });
 const daemonInfo = () => (rig.relay.relay.machines.get(MACHINE) as { daemon?: { commit: string | null } } | undefined)?.daemon;
 const pidFile = (): string => path.join(rig.hareHome, 'daemon.pid');

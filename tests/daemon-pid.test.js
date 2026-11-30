@@ -95,17 +95,31 @@ test('真 daemon 的命令行形态会被认出来', () => {
 test('被 launchd / systemd 拉起时留在前台 —— 哪怕 unit 里没写 --foreground', () => {
   // 老机器上装的还是不带 --foreground 的 unit。如果这时按「默认脱离」执行，
   // 主进程 fork 完就退，托管者会当它崩了、原地刷屏重启。
-  assert.strictEqual(daemon.shouldRunForeground({ env: { XPC_SERVICE_NAME: 'com.hare.daemon' }, ppid: 1 }), true);
-  assert.strictEqual(daemon.shouldRunForeground({ env: { INVOCATION_ID: 'abc' }, ppid: 1 }), true);
-  assert.strictEqual(daemon.shouldRunForeground({ env: { JOURNAL_STREAM: '8:123' }, ppid: 1 }), true);
-  assert.strictEqual(daemon.shouldRunForeground({ env: {}, ppid: 1 }), true, 'PPID=1 说明已被 init 收养');
+  const notSystemd = () => 'bash';
+  assert.strictEqual(daemon.shouldRunForeground({ env: { XPC_SERVICE_NAME: 'com.hare.daemon' }, ppid: 1, parentName: notSystemd }), true, 'launchd 的 job：父进程是 PID 1');
+  assert.strictEqual(daemon.shouldRunForeground({ env: { INVOCATION_ID: 'abc' }, ppid: 1, parentName: notSystemd }), true, 'system 级 systemd 单元');
+  assert.strictEqual(daemon.shouldRunForeground({ env: {}, ppid: 1, parentName: notSystemd }), true, 'PPID=1 说明已被 init 收养');
+  const parents = [];
+  const userManager = (ppid) => { parents.push(ppid); return 'systemd'; };
+  assert.strictEqual(daemon.shouldRunForeground({ env: { INVOCATION_ID: 'abc' }, ppid: 2345, parentName: userManager }), true, 'systemd --user 单元：父进程是用户级 systemd');
+  assert.deepStrictEqual(parents, [2345]);
 });
 
 test('人在 shell 里敲 start 时脱离到后台（XPC_SERVICE_NAME 在 shell 里是 "0"）', () => {
-  assert.strictEqual(daemon.shouldRunForeground({ env: { XPC_SERVICE_NAME: '0' }, ppid: 4321 }), false);
-  assert.strictEqual(daemon.shouldRunForeground({ env: {}, ppid: 4321 }), false);
+  const shell = () => 'zsh';
+  assert.strictEqual(daemon.shouldRunForeground({ env: { XPC_SERVICE_NAME: '0' }, ppid: 4321, parentName: shell }), false);
+  assert.strictEqual(daemon.shouldRunForeground({ env: {}, ppid: 4321, parentName: shell }), false);
   // 显式参数始终优先
-  assert.strictEqual(daemon.shouldRunForeground({ foreground: true, env: {}, ppid: 4321 }), true);
+  assert.strictEqual(daemon.shouldRunForeground({ foreground: true, env: {}, ppid: 4321, parentName: shell }), true);
+});
+
+test('从托管进程继承来的环境变量不算：托管的 daemon 开的会话里、systemd 服务里的 CI 里敲 start 照样脱离', () => {
+  // XPC_SERVICE_NAME / INVOCATION_ID / JOURNAL_STREAM 会传给子孙进程。只凭它们判，`hare join --no-service`
+  // 等 `--daemon start` 退出时就永远等不到（2026-11-30 CI 在 GitHub 的 runner 上挂了一个半小时）。
+  const inherited = { XPC_SERVICE_NAME: 'com.hare.daemon', INVOCATION_ID: 'abc', JOURNAL_STREAM: '8:123' };
+  assert.strictEqual(daemon.shouldRunForeground({ env: inherited, ppid: 4321, parentName: () => 'node' }), false);
+  assert.strictEqual(daemon.shouldRunForeground({ env: inherited, ppid: 4321, parentName: () => null }), false, '读不到父进程名（macOS）');
+  assert.strictEqual(daemon.shouldRunForeground({ env: { JOURNAL_STREAM: '8:123' }, ppid: 2345, parentName: () => 'systemd' }), false, '没有 INVOCATION_ID 就不是 systemd 拉起的单元');
 });
 
 test('日志超限才转存，且只留一份备份', () => {
