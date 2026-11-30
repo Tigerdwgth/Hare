@@ -20,7 +20,7 @@ function listJs(dir, { recursive = false } = {}) {
     const p = path.join(dir, ent.name);
     if (ent.isDirectory()) {
       if (recursive && ent.name !== 'node_modules' && ent.name !== 'fixtures') out.push(...listJs(p, { recursive }));
-    } else if (/\.(c|m)?js$/.test(ent.name)) out.push(p);
+    } else if (/\.(?:(?:c|m)?js|m?ts)$/.test(ent.name)) out.push(p);   // 新代码是 .mts，同一条规矩
   }
   return out;
 }
