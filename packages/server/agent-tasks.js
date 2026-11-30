@@ -283,7 +283,7 @@ class AgentTasks {
       text: this._dispatchText(task, kind, note), taskId: task.id, taskKind: kind,
     });
     const t = this._commit(task, { dispatch: { messageId: m.id, kind, at: this.now(), delivered: false } },
-      id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${m.id} → ${refText(to)}` }]);
+      id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${m.id} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId: m.id, target: refText(to) } }]);
     this._applyMessageStatus(t, m);
     return t;
   }
@@ -303,12 +303,12 @@ class AgentTasks {
       const events = [];
       const patch = { dispatch: { ...task.dispatch, delivered: true } };
       if (m.status === 'unknown') {
-        events.push({ actor: SYSTEM, kind: 'note', text: '派活消息已粘贴但没收到回执，按已送达处理（对方可能没收到）' });
+        events.push({ actor: SYSTEM, kind: 'note', text: '派活消息已粘贴但没收到回执，按已送达处理（对方可能没收到）', code: 'task_dispatch_no_receipt' });
       }
       if (takes) {
         patch.status = 'in_progress';
         patch.claimedAt = this.now();
-        events.push({ actor: agentActor(task.owner, m.to), kind: 'claimed', text: '派活消息已送达' });
+        events.push({ actor: agentActor(task.owner, m.to), kind: 'claimed', text: '派活消息已送达', code: 'task_dispatch_delivered' });
       }
       this._commit(task, patch, events);
       return;
@@ -321,7 +321,7 @@ class AgentTasks {
     const set = this._failedTargets.get(task.id) || new Set();
     set.add(workerKey(m.to.machineId, m.to.sessionId));
     this._failedTargets.set(task.id, set);
-    this._commit(task, patch, [{ actor: SYSTEM, kind: 'dispatch_failed', text: `${kind} 消息没送到 ${refText(m.to)}：${reason}` }]);
+    this._commit(task, patch, [{ actor: SYSTEM, kind: 'dispatch_failed', text: `${kind} 消息没送到 ${refText(m.to)}：${reason}`, code: 'task_dispatch_failed', params: { kind, target: refText(m.to), reason } }]);
   }
 
   /** 对派活消息的回复（显式或 Stop 自动回复）：记成任务的 report 事件。 */
@@ -395,7 +395,12 @@ class AgentTasks {
         this._checkTarget(task, rv, who);
       }
       const patch = { status: 'in_review', reviewer: isRef(rv) ? normRef(rv) : rv };
-      return { patch, events: [ev('review_requested', note || (isRef(rv) ? `reviewer ${refText(rv)}` : 'reviewer：人'))], after: isRef(rv) ? { kind: 'review', to: normRef(rv), note } : null };
+      const reviewEvent = note
+        ? { actor: who.name, kind: 'review_requested', text: note }
+        : isRef(rv)
+          ? { actor: who.name, kind: 'review_requested', text: `reviewer ${refText(rv)}`, code: 'task_reviewer', params: { reviewer: refText(rv) } }
+          : { actor: who.name, kind: 'review_requested', text: 'reviewer：人', code: 'task_reviewer_human' };
+      return { patch, events: [reviewEvent], after: isRef(rv) ? { kind: 'review', to: normRef(rv), note } : null };
     }
     // to === 'done'
     if (from === 'in_review') {
@@ -770,7 +775,7 @@ class AgentTasks {
       if (t.status !== 'todo') throw badTransition('只有 todo 的任务能交给自动指派');
       this._dropPendingDispatch(t);
       return this._commit(t, { auto: true, assignee: null, dispatch: null },
-        [{ actor: who.name, kind: 'note', text: '交给自动指派（等空闲的接活会话）' }]);
+        [{ actor: who.name, kind: 'note', text: '交给自动指派（等空闲的接活会话）', code: 'task_auto_assign_waiting' }]);
     }
     const r = { machineId: msg.machineId, sessionId: msg.sessionId };
     if (t.status !== 'todo' && t.status !== 'in_progress') throw badTransition(`${t.status} 的任务不能指派`);
@@ -912,6 +917,7 @@ class AgentTasks {
         this._missing.delete(task.id);
         this._commit(task, { assignee: this._assigneeOf(moved.ref, moved.entry) }, [{
           actor: SYSTEM, kind: 'assigned', text: `对话 ${a.conversationId} 出现在 ${refText(moved.ref)}，任务跟过去（原 ${refText(a)}）`,
+          code: 'task_followed_conversation', params: { conversationId: a.conversationId, target: refText(moved.ref), from: refText(a) },
         }]);
         continue;
       }
@@ -923,6 +929,7 @@ class AgentTasks {
       this._dropPendingDispatch(task);
       this._commit(task, { status: 'todo', assignee: null, dispatch: null }, [{
         actor: SYSTEM, kind: 'auto_released', text: `${refText(a)} 消失超过 ${Math.round(this.autoReleaseMs / 60_000)} 分钟`,
+        code: 'task_auto_released', params: { target: refText(a), minutes: Math.round(this.autoReleaseMs / 60_000) },
       }]);
     }
   }
@@ -975,6 +982,7 @@ class AgentTasks {
       this._missing.delete(t.id);
       this._commit(t, patch, patch.assignee ? [{
         actor: SYSTEM, kind: 'assigned', text: `对话 ${conversationId} 迁移到 ${refText(to)}，任务跟过去（原 ${refText(from)}）`,
+        code: 'task_moved_conversation', params: { conversationId, target: refText(to), from: refText(from) },
       }] : []);
     }
     if (this.store.isWorker(from.machineId, from.sessionId)) {
@@ -991,7 +999,7 @@ class AgentTasks {
       if (!sameRef(t.assignee, r)) continue;
       if (t.status !== 'in_progress' && !(t.status === 'todo' && t.dispatch && !t.dispatch.delivered)) continue;
       this._dropPendingDispatch(t);
-      this._commit(t, { status: 'todo', assignee: null, dispatch: null }, [{ actor, kind: 'released', text: `会话 ${refText(r)} 被停止或删除` }]);
+      this._commit(t, { status: 'todo', assignee: null, dispatch: null }, [{ actor, kind: 'released', text: `会话 ${refText(r)} 被停止或删除`, code: 'task_session_stopped', params: { target: refText(r) } }]);
     }
     if (this.store.setWorker(machineId, sessionId, false)) this._publishWorkers();
   }

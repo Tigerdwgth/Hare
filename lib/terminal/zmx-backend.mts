@@ -20,6 +20,7 @@ import protocol from '../messaging/protocol.js';
 import * as zx from './zmx-exec.mts';
 import * as proc from './proc.mts';
 import { NAME_LABEL, TOOL_LABEL, encodeNameLabel, decodeNameLabel, isLabelValue } from './session-name.mts';
+import { DaemonError } from '../daemon-errors.mts';
 import type {
   BackendId, Capture, ListedSession, Outcome, Pane, PaneLocation, PaneProcess, PaneRef, ShellSessionOptions,
 } from './types.mts';
@@ -469,11 +470,11 @@ export function sendWhipContinue(paneId: string): void {
 }
 
 /** zmx 没有窗口 / 分屏：这几个操作明确报不支持。 */
-function unsupported(what: string): () => never {
-  return () => { throw new Error(`zmx 会话不支持${what}（zmx 不做窗口与分屏，需要分屏请另开一个会话）`); };
+function unsupported(code: 'pty_split_unsupported' | 'pty_pane_unsupported', what: string): () => never {
+  return () => { throw new DaemonError(code, `zmx 会话不支持${what}（zmx 不做窗口与分屏，需要分屏请另开一个会话）`); };
 }
 
 // 只有 tmux 有的操作
-export const split = unsupported('分屏');
-export const selectPane = unsupported('切换分屏');
-export const killPane = unsupported('删除分屏');
+export const split = unsupported('pty_split_unsupported', '分屏');
+export const selectPane = unsupported('pty_pane_unsupported', '切换分屏');
+export const killPane = unsupported('pty_pane_unsupported', '删除分屏');

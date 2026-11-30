@@ -258,11 +258,36 @@ export function actorLabel(actor) {
   return `${ref.slice(0, slash).split('.')[0]}${ref.slice(slash)}`;
 }
 
+/**
+ * 事件里的说明文字（relay 拼好的中文句子）。新产生的事件带 `code` + `params`（docs/i18n.md 第 5 节）：
+ * 认识的 code 按当前语言渲染，存量数据没有 code、或 code 不认识时显示原文 `text`。
+ */
+const EVENT_TEXT = {
+  task_dispatched: 'tasks.evtDispatched',
+  task_dispatch_no_receipt: 'tasks.evtDispatchNoReceipt',
+  task_dispatch_delivered: 'tasks.evtDispatchDelivered',
+  task_dispatch_failed: 'tasks.evtDispatchFailed',
+  task_auto_assign_waiting: 'tasks.evtAutoAssignWaiting',
+  task_auto_released: 'tasks.evtAutoReleased',
+  task_followed_conversation: 'tasks.evtFollowedConversation',
+  task_moved_conversation: 'tasks.evtMovedConversation',
+  task_session_stopped: 'tasks.evtSessionStopped',
+  task_reviewer: 'tasks.evtReviewer',
+  task_reviewer_human: 'tasks.evtReviewerHuman',
+};
+
+/** 一条事件的说明文字：认识的 code → 当前语言的词条；否则原文 text。 */
+export function taskEventText(ev) {
+  const key = ev?.code && EVENT_TEXT[ev.code];
+  if (key) return t(key, ev?.params || {});
+  return String(ev?.text || '');
+}
+
 /** 一条事件的一行摘要（卡片底部、手机列表用）。 */
 export function eventSummary(ev) {
   if (!ev) return '';
   const action = EVENT_KIND_LABEL[ev.kind] || ev.kind;
-  const text = String(ev.text || '').split('\n')[0].trim();
+  const text = taskEventText(ev).split('\n')[0].trim();
   const actor = actorLabel(ev.actor);
   return text ? t('tasks.eventSummaryWithText', { actor, action, text }) : t('tasks.eventSummary', { actor, action });
 }

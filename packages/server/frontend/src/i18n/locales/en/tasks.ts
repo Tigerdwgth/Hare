@@ -27,6 +27,18 @@ const en: DomainShape<typeof zh> = {
   eventSummary: '{actor} {action}',
   eventSummaryWithText: '{actor} {action}: {text}',
 
+  evtDispatched: '{kind} message {messageId} → {target}',
+  evtDispatchNoReceipt: 'The dispatch was pasted but no receipt came back, treating it as delivered (the other side may not have received it)',
+  evtDispatchDelivered: 'Dispatch delivered',
+  evtDispatchFailed: '{kind} message failed to reach {target}: {reason}',
+  evtAutoAssignWaiting: 'Handed to auto-assign (waiting for an idle worker session)',
+  evtAutoReleased: '{target} gone for over {minutes} min',
+  evtFollowedConversation: 'Conversation {conversationId} appeared at {target}; the task followed (was {from})',
+  evtMovedConversation: 'Conversation {conversationId} migrated to {target}; the task followed (was {from})',
+  evtSessionStopped: 'Session {target} was stopped or deleted',
+  evtReviewer: 'reviewer {reviewer}',
+  evtReviewerHuman: 'reviewer: human',
+
   requirementMachine: 'machine {machine}',
   requirementGpu: 'GPU free ≥ {gb} GB',
 

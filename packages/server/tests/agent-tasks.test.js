@@ -157,6 +157,7 @@ test('派活：人指派 → 窗格收到带 taskId 的 msg_deliver（from=null�
     const t = r.task;
     assert.equal(t.status, 'todo');
     assert.deepEqual(t.events.map((e) => e.kind), ['created', 'assigned', 'dispatched']);
+    assert.deepEqual(t.events.at(-1), { at: t.events.at(-1).at, actor: 'system', kind: 'dispatched', text: `assign 消息 ${t.dispatch.messageId} → mA/a1`, code: 'task_dispatched', params: { kind: 'assign', messageId: t.dispatch.messageId, target: 'mA/a1' } });
     const d = await mA.deliver((m) => m.taskId === t.id);
     assert.equal(d.messageId, t.dispatch.messageId);
     assert.equal(d.taskKind, 'assign');
@@ -173,6 +174,7 @@ test('派活：人指派 → 窗格收到带 taskId 的 msg_deliver（from=null�
     assert.deepEqual(live.lastEvent ?? live.events.at(-1), live.events.at(-1));
     assert.equal(live.events.at(-1).kind, 'claimed');
     assert.equal(live.events.at(-1).actor, 'alice@mA/a1');
+    assert.equal(live.events.at(-1).code, 'task_dispatch_delivered');
     // 浏览器收到了任务推送
     await waitFor(() => alice.msgs.find((m) => m.type === 'task' && m.task.id === t.id && m.task.status === 'in_progress'), '推送');
 

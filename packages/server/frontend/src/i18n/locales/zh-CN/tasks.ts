@@ -29,6 +29,18 @@ export default {
   /** 一条事件的一行摘要：actor 是「机器短名/会话」或用户名，action 是上面的事件种类 */
   eventSummary: '{actor} {action}',
   eventSummaryWithText: '{actor} {action}：{text}',
+  // ── 事件里的说明文字（relay 带 code 下发，tasks.js 的 taskEventText） ──
+  evtDispatched: '{kind} 消息 {messageId} → {target}',
+  evtDispatchNoReceipt: '派活消息已粘贴但没收到回执，按已送达处理（对方可能没收到）',
+  evtDispatchDelivered: '派活消息已送达',
+  evtDispatchFailed: '{kind} 消息没送到 {target}：{reason}',
+  evtAutoAssignWaiting: '交给自动指派（等空闲的接活会话）',
+  evtAutoReleased: '{target} 消失超过 {minutes} 分钟',
+  evtFollowedConversation: '对话 {conversationId} 出现在 {target}，任务跟过去（原 {from}）',
+  evtMovedConversation: '对话 {conversationId} 迁移到 {target}，任务跟过去（原 {from}）',
+  evtSessionStopped: '会话 {target} 被停止或删除',
+  evtReviewer: 'reviewer {reviewer}',
+  evtReviewerHuman: 'reviewer：人',
 
   // ── 「要求」一行（requirementsText） ──
   requirementMachine: '机器 {machine}',

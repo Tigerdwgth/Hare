@@ -5,6 +5,7 @@ import { sessionKey } from './session-key';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
 import {
   EVENT_KIND_LABEL, actorLabel, formatEventTime, isTerminalStatus, canMoveTask, orderCandidates, assignableSessions,
+  taskEventText,
 } from './tasks';
 import { priorityColor } from './task-ui';
 import { useT } from './i18n/react';
@@ -60,7 +61,7 @@ function EventRow({ ev, now }) {
   const T = useTheme();
   const t = useT();
   const [open, setOpen] = useState(false);
-  const text = String(ev.text || '');
+  const text = taskEventText(ev);
   // agent 的汇报常常很长：默认只露一段，点「展开」看全文
   const long = ev.kind === 'report' && (text.length > REPORT_PREVIEW_CHARS || text.includes('\n'));
   const shown = long && !open ? `${text.slice(0, REPORT_PREVIEW_CHARS).split('\n')[0]}…` : text;

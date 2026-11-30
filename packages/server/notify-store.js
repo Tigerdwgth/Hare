@@ -153,6 +153,6 @@ function removeDevice(username, endpoint) {
 }
 
 module.exports = {
-  KINDS, FEISHU_WEBHOOK, init, _resetForTest, vapidKeys, get, publicView,
+  KINDS, FEISHU_WEBHOOK, init, _resetForTest, vapidKeys, get, publicView, mutate,
   setKinds, setFeishu, clearFeishu, addDevice, removeDevice,
 };
