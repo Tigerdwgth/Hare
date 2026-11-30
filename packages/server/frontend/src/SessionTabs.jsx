@@ -362,14 +362,20 @@ function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, content
   );
 }
 
+// 会话总数在窄侧栏里先收窄（省略号，悬停看全文），让出位置给组名与「M 工作中」：英文的计数比中文宽一倍
+const COUNT_TEXT = { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+// 组名至少留 7 个字符宽（workbox、gpubox1 这类常见长度能显示全），更长的再省略
+const GROUP_NAME_MIN = '7ch';
+
 // 分组标题右侧的计数：「N 会话」+ 有在跑的时「M 工作中」
 // 管理员按人分组的组标题（OwnerGroup）也用它
 function GroupCounts({ sessions, T }) {
   const t = useT();
   const runningCount = sessions.filter(s => s.isRunning).length;
+  const total = t('sessions.groupSessions', { count: sessions.length });
   return (
     <>
-      <span style={{ fontSize: '0.65rem', color: T.textMuted, flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.groupSessions', { count: sessions.length })}</span>
+      <span title={total} style={{ ...COUNT_TEXT, fontSize: '0.65rem', color: T.textMuted }}>{total}</span>
       {runningCount > 0 && <span style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.groupWorking', { count: runningCount })}</span>}
     </>
   );
@@ -635,7 +641,7 @@ function MachineRunningGroup({ machineId, scope = null, sessions, active, openSe
           onToggle={() => changeCollapsed(!collapsed)}
           contentId={contentId} highlighted={containsActive} T={T}
         >
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{shortMachineId(machineId)}</span>
+          <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{shortMachineId(machineId)}</span>
           {containsActive && <span title={t('sessions.currentMachineTitle')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
           <GroupCounts sessions={sessions} T={T} />
         </GroupToggle>
@@ -684,7 +690,7 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
       >
         <span aria-hidden="true" style={{ flexShrink: 0, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }}>▸</span>
         <span aria-hidden="true" style={{ flexShrink: 0 }}>👤</span>
-        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
+        <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
         {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={all} T={T} />
       </button>
