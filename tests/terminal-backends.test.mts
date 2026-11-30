@@ -313,9 +313,15 @@ test('改名：zmx 会话改的是会话名（标签），对上层与 tmux 改�
   const pid = terminal.zmx.findByName('cc-before')?.pid;
   tmuxIso.tmux(['new-session', '-d', '-s', 'taken', 'sleep 600']);
 
-  assert.deepEqual(pm.renameTmuxSession('before', 'taken'), { ok: false, error: '已存在同名会话: taken' });
-  assert.deepEqual(pm.renameTmuxSession('taken', 'cc-before'), { ok: false, error: '已存在同名会话: cc-before' }, 'tmux 会话也不能改成 zmx 会话的名字');
-  assert.deepEqual(pm.renameTmuxSession('nobody-here', 'x'), { ok: false, error: '会话不存在: nobody-here' });
+  assert.deepEqual(pm.renameTmuxSession('before', 'taken'), {
+    ok: false, error: '已存在同名会话: taken', code: 'rename_name_taken', params: { name: 'taken' },
+  });
+  assert.deepEqual(pm.renameTmuxSession('taken', 'cc-before'), {
+    ok: false, error: '已存在同名会话: cc-before', code: 'rename_name_taken', params: { name: 'cc-before' },
+  }, 'tmux 会话也不能改成 zmx 会话的名字');
+  assert.deepEqual(pm.renameTmuxSession('nobody-here', 'x'), {
+    ok: false, error: '会话不存在: nobody-here', code: 'rename_session_not_found', params: { sessionId: 'nobody-here' },
+  });
   assert.deepEqual(pm.renameTmuxSession('before', '重构 登录.页'), { ok: true, oldTmuxName: 'cc-before', newTmuxName: '重构-登录-页' }, '名字按同一套规则清洗');
 
   assert.equal(pm._sessions.has('before'), false, '旧 sessionId 的 PTY 断开');

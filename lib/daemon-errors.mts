@@ -11,7 +11,7 @@ export const DAEMON_ERROR_CODES = [
   'pty_split_unsupported',   // zmx 会话不支持分屏
   'pty_pane_unsupported',    // zmx 会话不支持切换 / 删除分屏
   'pty_single_pane',         // 当前会话只有一个窗格，没有可删除的分屏
-  // ── 消息字段校验（lib/ws-client.js 的 invalidMessageReason）
+  // ── 消息字段校验（lib/ws-client.js 的 assertMessageFields）
   'invalid_message_field',   // 字段 X 类型不合法
   // ── 会话改名（lib/pty-manager.js 的 renameTmuxSession）
   'rename_empty_name',       // 名称不能为空
