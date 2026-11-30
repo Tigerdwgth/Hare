@@ -126,6 +126,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
   "principal": "alice", "agent": "claude", "pane": "%12" }
 ```
 找不到身份（不在 tmux 里、会话无主且没配默认主人）时返回 `{ "error": "not_in_session" | "no_principal", "hint": "…" }`。
+调用方所在机器被限制为只能触达本机时（共用账号且管理员没有信任它，第 4.2 节）多带 `"sharedAccount": true` 与 `"sharedAccountHint": "…"`（出路提示），`ls` 的返回同样带这两个字段；不受限时 `whoami` 回 `"sharedAccount": false`，`ls` 不带。
 
 #### ② `hare_list_sessions` / `msg ls`
 | 参数 | 类型 | 说明 |
@@ -388,7 +389,26 @@ agent 进程 ──① 本机解析所在窗格──▶ 本机 daemon ──②
 本机内不存在会话之间的隔离，入口也没法证明「调用者真在它声称的那个窗格里」（Node 拿不到 unix socket 对端 PID）。
 所以**真正的边界是「机器 + Unix 账号」**。风险在于：若两个 dashboard 用户的会话跑在同一台机器的同一个 Unix 账号下，
 B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上的会话。缓解：
-- relay 统计每台机器上会话主人的集合，多于一人时把这台机器标为「共用账号」，这台机器上发起的请求只允许触达**同一台机器**上的会话（本机内本来就无隔离，不扩大攻击面），跨机请求拒绝并提示「请为每个用户使用独立的 Unix 账号与 daemon」。
+- relay 统计每台机器上会话主人的集合（有效主人：归属台账，无主按 `defaultOwner`），多于一人时把这台机器判为「共用账号」（`agent-identity.js` 的 `isSharedAccount`，每次请求现算）。
+  默认这台机器上发起的请求只允许触达**同一台机器**上的会话（本机内本来就无隔离，不扩大攻击面），跨机请求拒绝并给出出路：
+  `send` 的逐目标结果标 `"status": "denied", "reason": "shared_account", "hint": "…"`；`read` / `wait` 等整条拒绝的 `denied` 错误带 `hint`；
+  任务指派对象够不着时的 `not_found` 带 `hint`；`whoami` / `ls` 带 `sharedAccount: true` 与 `sharedAccountHint`。
+  hint 说两条出路：管理员在开发机面板为这台机器打开「信任共用账号」，或给每个用户用独立的 Unix 账号与 daemon。
+  hint 只看调用方所在的机器，不看目标会话，因此不透露目标是否存在；本机的、按主人判权被拒的目标照旧只回 `denied`。
+  同样的提示在 relay（`SHARED_ACCOUNT_HINT`）和命令行（`lib/messaging/cli.js`）各有一份：只升级 relay 时 `--json` / MCP 已能看到，命令行的人读输出要随 daemon 部署。
+- **信任共用账号**（管理员开关，默认关）：有的部署里，共用一个 Unix 账号的几个 dashboard 账号本来就互相信任，上一条限制会把跨机消息整个挡死。
+  机器台账加字段 `trustSharedAccount`（`machine_tokens.trust_shared_account`，存量库启动时 `ALTER TABLE` 补列、默认 0；换 token 保留，撤销后重装恢复默认关；
+  旧全局 token 的机器没有台账行，不能信任）。
+  - 判权：`resolveCaller` 里的 `caller.shared` = 判为共用账号 **且** 没被信任（`isRestrictedToLocal`）。信任只去掉「只能触达本机」这一条，
+    其余判权一条不放松：仍按调用方会话主人的身份走 `canAccess(..., { ownOnly: true })`，每个主人的 agent 只能触达主人自己的、或共享给主人的会话。
+    消息与任务看板共用这一份；迁移目标的硬条件「共用账号机器不能当迁移目标」用的是纯检测 `isSharedAccount`，不受这个开关影响。
+  - 接口：`PUT /api/machines/<机器>/trust-shared-account`，请求体 `{ "trusted": true | false }`，返回 `{ "ok": true, "machineId", "trustSharedAccount", "sharedAccount" }`
+    （`sharedAccount` = 此刻是否判为共用账号）；非管理员 403、`trusted` 不是布尔 400、机器未登记 404。`GET /api/machines` 每台机器带 `trustSharedAccount` 与 `sharedAccount`。
+  - 界面：开发机面板（🖥，只有管理员能打开）每台机器一个「信任共用账号」开关，旁边写明含义与风险；打开前要确认，关闭直接生效；
+    机器此刻被判为共用账号时给一行状态提示（没信任：只能触达本机；已信任：可以触达其他机器）。
+  - 生效：判权每次请求现算、直接读台账的内存缓存，没有别的缓存要失效；改完对已连接机器的下一条请求立即生效，不用重连或重启 daemon。
+  - 风险：打开后，这台机器上任何一个用户的 agent（包括被提示注入的 agent）都能冒充同机其他用户的会话身份，
+    触达那些用户在**其他机器**上的会话（读输出、发指令、派任务）。只在这些用户互相信任时打开；不互相信任就仍然一人一个 Unix 账号、一个 daemon。
 - 本机 socket 建在 0700 目录里、文件 0600，同机其他 Unix 账号连不上。
 
 ### 4.3 本机 socket
@@ -551,7 +571,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | alice 的会话 `send` / `read` bob 的会话 | `denied`，且与「会话不存在」返回完全一致 |
 | `send` 到 zsh 会话 | `undeliverable(not_agent)`，zsh 窗格里**没有**出现任何字符（`capture-pane` 前后对比） |
 | `read` 一个打印了 `vamt_…`、`sk-ant-…`、私钥块、`AWS_SECRET_ACCESS_KEY=…` 的 shell 会话 | 返回体与 relay 日志里都只有 `[REDACTED:…]` |
-| 两个会话在同一机器、主人不同 | 机器被标为共用账号，跨机 `ls` / `send` 被拒，本机允许 |
+| 两个会话在同一机器、主人不同 | 机器被标为共用账号，跨机 `ls` / `send` 被拒（带 `shared_account` 出路提示），本机允许；管理员打开「信任共用账号」后不重连即可跨机触达主人自己的 / 共享给主人的会话，别人的仍被拒；关回去立即恢复限制 |
 | 目标会话改名后 `inbox` / 面板 | 消息跟到新 sessionId |
 | 停止目标会话 | 排队消息变 `undeliverable(session_gone)` |
 | relay 重启 | 收件箱从库里恢复；daemon 重连后排队消息重新下发 |
@@ -692,7 +712,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 | 提示注入顺着消息扩散 | 一个读了恶意网页的 agent 可以给同主人的其他会话发指令，对方当成用户 prompt 执行 | 正文包在 `<hare-message>` 里、注明来源是另一个 agent；agent 按 `ownOnly` 判权，触达面不超过主人自己的会话；hop 上限 6、限流；面板里所有往来对主人可见可查 |
 | 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件（LESSONS_LEARNED「2026-11-04 状态灯不准」），`phase` 可能滞后 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口；第二期用 hook 注入取代大部分粘贴 |
 | `paste-buffer -p` + 回车在某家 TUI 上提交两次或不提交 | 与 11-05 实测的写法形式不同 | 第 7.3 节逐家实测，不通过的那家改用「结束标记与回车同一次写入」 |
-| 共用 Unix 账号可冒充 | 第 4.2 节 | 共用账号机器限制为只能触达本机；文档建议一人一账号一 daemon |
+| 共用 Unix 账号可冒充 | 第 4.2 节 | 默认共用账号机器限制为只能触达本机，被拒时提示出路；文档建议一人一账号一 daemon。管理员可对互相信任的机器打开「信任共用账号」去掉这条限制（仍按主人 `ownOnly` 判权），代价是同机用户的 agent 能冒充彼此、触达对方在其他机器上的会话 —— 面板上写明风险、打开前确认，默认关 |
 | 两个 agent 互等 / 互相回复死循环 | A wait B、B wait A；或礼貌性来回 | hop 上限；`wait` 有超时；自动回复不会再触发自动回复（`auto` 回复的 `expectReply` 恒为 false） |
 | Codex 60 秒工具超时 | 长 `wait` 被 Codex 杀掉 | MCP 入口 `wait` 上限 50s，返回 `timeout` 让 agent 再调；安装时可在 `tool_timeout_sec` 调大 |
 | OpenCode 配置 / 插件 API 变动快 | 文档结构与本机已装版本可能不同 | 注册一律走 `opencode mcp add`；插件注入放第二期，先核对本机版本 |

@@ -224,3 +224,114 @@ describe('不泄露凭据', () => {
     expect(host.innerHTML).not.toContain('vamt_');
   });
 });
+
+describe('信任共用账号', () => {
+  const SHARED = {
+    machines: [
+      { machineId: 'workbox', label: null, createdBy: 'admin', createdAt: 1, lastSeen: Date.now(), online: true, trustSharedAccount: false, sharedAccount: true },
+      { machineId: 'laptop-a', label: null, createdBy: 'admin', createdAt: 1, lastSeen: Date.now(), online: true, trustSharedAccount: true, sharedAccount: false },
+    ],
+    legacyMachines: [],
+    pendingInvites: [],
+  };
+  const row = (id) => host.querySelector(`[data-machine="${id}"]`);
+  const box = (id) => row(id).querySelector('input[type="checkbox"]');
+
+  test('每台机器一个开关，勾选状态跟台账一致，旁边写着含义与风险', async () => {
+    installFetch({ 'GET /api/machines': { body: SHARED } });
+    render();
+    await flush();
+    expect(box('workbox').checked).toBe(false);
+    expect(box('laptop-a').checked).toBe(true);
+    expect(box('workbox').getAttribute('aria-label')).toBe('信任 workbox 的共用账号');
+    expect(row('workbox').textContent).toContain('信任共用账号');
+    expect(row('workbox').textContent).toContain('打开后它们的 agent 可以互相冒充并触达对方在其他机器上的会话；只在这些用户互相信任时打开');
+  });
+
+  test('当前被判为共用账号的机器给出提示：没信任时说明只能触达本机；不是共用账号的不提示', async () => {
+    installFetch({ 'GET /api/machines': { body: SHARED } });
+    render();
+    await flush();
+    expect(row('workbox').querySelector('[role="status"]').textContent).toMatch(/被判为共用账号.*只能触达本机会话/);
+    expect(row('laptop-a').querySelector('[role="status"]')).toBeNull();
+  });
+
+  test('已信任的共用账号机器：提示改成「已信任，可以触达其他机器」', async () => {
+    const trusted = { ...SHARED, machines: [{ ...SHARED.machines[0], trustSharedAccount: true }] };
+    installFetch({ 'GET /api/machines': { body: trusted } });
+    render();
+    await flush();
+    const status = row('workbox').querySelector('[role="status"]').textContent;
+    expect(status).toContain('已信任');
+    expect(status).not.toContain('只能触达本机');
+  });
+
+  test('打开要先确认（确认框里写明风险）；点取消什么都不发', async () => {
+    installFetch({ 'GET /api/machines': { body: SHARED } });
+    const real = window.confirm;
+    let asked = '';
+    try {
+      window.confirm = (text) => { asked = text; return false; };
+      render();
+      await flush();
+      click(box('workbox'));
+      await flush();
+      expect(asked).toContain('互相冒充');
+      expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
+    } finally {
+      window.confirm = real;
+    }
+  });
+
+  test('确认后 PUT { trusted: true } 到这台机器，带管理员 token，并重新拉台账', async () => {
+    installFetch({
+      'GET /api/machines': { body: SHARED },
+      'PUT /api/machines/workbox/trust-shared-account': { body: { ok: true, machineId: 'workbox', trustSharedAccount: true, sharedAccount: true } },
+    });
+    const real = window.confirm;
+    try {
+      window.confirm = () => true;
+      render();
+      await flush();
+      click(box('workbox'));
+      await flush();
+      const put = calls.find(c => c.method === 'PUT');
+      expect(put.url).toBe('/api/machines/workbox/trust-shared-account');
+      expect(put.body).toEqual({ trusted: true });
+      expect(put.headers.Authorization).toBe('Bearer jwt-admin');
+      expect(calls.filter(c => c.url === '/api/machines' && c.method === 'GET')).toHaveLength(2);
+    } finally {
+      window.confirm = real;
+    }
+  });
+
+  test('关闭不弹确认（收紧限制），直接 PUT { trusted: false }', async () => {
+    installFetch({
+      'GET /api/machines': { body: SHARED },
+      'PUT /api/machines/laptop-a/trust-shared-account': { body: { ok: true, machineId: 'laptop-a', trustSharedAccount: false, sharedAccount: false } },
+    });
+    const real = window.confirm;
+    try {
+      window.confirm = () => { throw new Error('关闭不该弹确认'); };
+      render();
+      await flush();
+      click(box('laptop-a'));
+      await flush();
+      expect(calls.find(c => c.method === 'PUT').body).toEqual({ trusted: false });
+    } finally {
+      window.confirm = real;
+    }
+  });
+
+  test('接口拒绝时把错误显示出来', async () => {
+    installFetch({
+      'GET /api/machines': { body: SHARED },
+      'PUT /api/machines/laptop-a/trust-shared-account': { status: 403, body: { error: '需要管理员权限' } },
+    });
+    render();
+    await flush();
+    click(box('laptop-a'));
+    await flush();
+    expect(host.textContent).toContain('需要管理员权限');
+  });
+});
