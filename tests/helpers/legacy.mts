@@ -151,6 +151,10 @@ export interface BindingEntry {
   tmuxPane: string;
   paneIndex: string;
   serverPid: number;
+  endedAt?: number;
+  /** zmx 会话：daemon 第一次看到它不在了的时刻与当时的开机标识（reconcileZmx）。 */
+  zmxGoneAt?: number;
+  zmxGoneBoot?: string;
 }
 
 export interface HookEventRecord {
@@ -166,11 +170,12 @@ export interface BindingLedger {
   recordHookEvent(evt: HookEventRecord): boolean;
   get(name: string): BindingEntry | null;
   reconcile(snapshot: { serverPid: number; names: string[] } | null): boolean;
-  reconcileZmx(alive: Set<string>): boolean;
+  reconcileZmx(alive: Set<string>, boot: { bootId: string }): boolean;
 }
 
 export interface AgentBindingsModule {
-  createBindingLedger(opts: { file: string }): BindingLedger;
+  createBindingLedger(opts: { file: string; now?: () => number }): BindingLedger;
+  ZMX_GONE_CONFIRM_MS: number;
   tmuxServerSnapshot(): { serverPid: number; names: string[] } | null;
 }
 export const agentBindings = (): AgentBindingsModule => require('../../lib/agent-bindings.js');

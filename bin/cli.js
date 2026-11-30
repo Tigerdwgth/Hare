@@ -545,10 +545,10 @@ if (args[0] === 'msg') {
     if (!removing && result.tmuxConf === 'changed') {
       console.log('下次 tmux server 启动（崩溃重建 / 开机）时生效；想让正在跑的 server 也用上，执行 tmux source-file ~/.tmux.conf');
     }
-    // zmx 会话（docs/terminal-backends.md「待实现」）：没有 resurrect 这类重建机制，重启后会话不在了，这里接不回来
+    // zmx 会话（docs/terminal-backends.md「重启恢复」）不走 tmux 这条链路：daemon 启动时按台账建回会话、接回对话
     if (!removing && require('../lib/terminal/settings.mts').terminalSettings().backend === 'zmx') {
-      console.log('注意：这台机器新建会话用的是 zmx。这项自动恢复只对 tmux 会话生效；zmx 会话随开机 / zmx 升级结束后不会被重建，'
-        + '还活着的 zmx 会话里 agent 退出了，可以手动 `hare agents restore` 接回。');
+      console.log('注意：这台机器新建会话用的是 zmx。这项接入只管 tmux 会话；zmx 会话不需要它 —— 机器 / daemon 重启后，'
+        + 'daemon 启动时自动按台账把丢了的 zmx 会话建回来并接回 agent 对话（要开机自启请用 `hare service install`）。');
     }
     rl.close();
   } catch (error) {

@@ -358,9 +358,12 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），�
   assert.equal(cap.pane, 'zmx:cc-modern');
   assert.throws(() => captureSession({ sessionId: 'nope', lines: 20 }), /会话不存在/);
 
-  // 台账：窗格 id 自带后端，位置信息按后端取；tmux 的对账不碰 zmx 条目，zmx 会话结束后由 reconcileZmx 摘掉
-  const { createBindingLedger, tmuxServerSnapshot } = agentBindings();
-  const ledger = createBindingLedger({ file: path.join(work, 'bindings.json') });
+  // 台账：窗格 id 自带后端，位置信息按后端取；tmux 的对账不碰 zmx 条目，zmx 会话结束后由 reconcileZmx 先标记、确认后摘掉
+  const { createBindingLedger, tmuxServerSnapshot, ZMX_GONE_CONFIRM_MS } = agentBindings();
+  let clock = Date.now();
+  const ledger = createBindingLedger({ file: path.join(work, 'bindings.json'), now: () => clock });
+  const boot = { bootId: terminal.currentBootId() };
+  const alive = (): Set<string> => terminal.zmxAliveSessions() as Set<string>;
   const legacyPane = tmuxIso.paneOf('cc-legacy');
   ledger.recordHookEvent({ tmuxSession: 'cc-modern', tmuxPane: 'zmx:cc-modern', agent: 'claude', sessionId: 'conv-zmx-1', cwd: work, timestamp: Date.now() });
   ledger.recordHookEvent({ tmuxSession: 'cc-legacy', tmuxPane: legacyPane, agent: 'codex', sessionId: 'conv-tmux-1', cwd: work, timestamp: Date.now() });
@@ -369,7 +372,8 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），�
     { pane: 'zmx:cc-modern', index: '0.0', server: 0 });
   assert.ok((ledger.get('cc-legacy')?.serverPid || 0) > 0);
   assert.equal(ledger.reconcile(tmuxServerSnapshot()), false, 'tmux 的对账不动 zmx 条目');
-  assert.equal(ledger.reconcileZmx(terminal.zmxAliveSessions() as Set<string>), false, '会话还在，条目留着');
+  assert.ok(boot.bootId, '读得到这次开机的标识');
+  assert.equal(ledger.reconcileZmx(alive(), boot), false, '会话还在，条目留着');
 
   // agent-restore 的窗格操作：按窗格 id 分派
   const panes = restore.snapshotPanes();
@@ -382,7 +386,12 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），�
   await until(() => captureSession({ sessionId: 'modern', lines: 20 }).text.includes('restored-42'), 'sendLine 送进 zmx 会话');
 
   pm.destroyWithTmux('modern');
-  assert.equal(ledger.reconcileZmx(terminal.zmxAliveSessions() as Set<string>), true, 'zmx 会话结束，条目摘掉');
+  assert.equal(ledger.reconcileZmx(alive(), boot), true, '第一次看到会话不在了：只做标记（关机途中也会看到这一眼）');
+  assert.deepEqual([ledger.get('cc-modern')?.zmxGoneAt, ledger.get('cc-modern')?.zmxGoneBoot], [clock, boot.bootId]);
+  clock += ZMX_GONE_CONFIRM_MS - 1;
+  assert.equal(ledger.reconcileZmx(alive(), boot), false, '确认时长没到：还留着');
+  clock += 1;
+  assert.equal(ledger.reconcileZmx(alive(), boot), true, '隔了确认时长仍不在：这次开机里被结束的，条目摘掉');
   assert.equal(ledger.get('cc-modern'), null);
   assert.ok(ledger.get('cc-legacy'), 'tmux 条目不受影响');
   pm.destroyWithTmux('legacy');

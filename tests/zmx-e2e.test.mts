@@ -91,6 +91,7 @@ interface Binding {
   tmuxPane: string;
   paneIndex: string;
   serverPid: number;
+  zmxGoneAt?: number;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
@@ -395,10 +396,12 @@ test('状态灯熄灭：没有结束事件时，屏幕不再变化的 zmx 会话
   assert.equal(sessionOf('busy')?.isRunning, true, '屏幕一直在变的会话还亮着');
 });
 
-test('会话在别处被结束（用户自己 zmx kill）：下一轮扫描从列表与台账里摘掉', { skip }, async () => {
+test('会话在别处被结束（用户自己 zmx kill）：列表里马上没了；台账先标记、约 10 秒后确认仍不在才删（重启恢复据此认定是用户关的）', { skip }, async () => {
   assert.ok(bindings()['cc-zagent']);
   assert.equal(zmxEnv.zmx(['kill', 'cc-zagent']).status, 0);
   await until(() => !sessionOf('zagent'), '列表里没有了');
-  await until(() => !bindings()['cc-zagent'], '台账条目删除');
+  const marked = await until(() => bindings()['cc-zagent']?.zmxGoneAt, '台账条目先打上「看到不在了」的标记');
+  await until(() => !bindings()['cc-zagent'], '确认仍不在后台账条目删除', 30000);
+  assert.ok(Date.now() - marked >= 10000, '确认要隔够 10 秒');
   assert.ok(sessionOf('tagent'), 'tmux 会话不受影响');
 });

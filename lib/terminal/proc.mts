@@ -103,3 +103,19 @@ export function ancestorsOf(pid: number, table: Map<number, number> = parentTabl
   }
   return chain;
 }
+
+/**
+ * 这次开机的标识：同一次开机里不变，重启后一定不同。zmx 会话的重启恢复用它区分「这次开机里被结束的」
+ * 与「上次开机时还在、随关机一起没了的」（zmx-restore.mts）。
+ *   Linux：/proc/sys/kernel/random/boot_id（内核每次启动随机生成）
+ *   macOS：`sysctl -n kern.boottime` 的 sec.usec（开机时刻，精确到微秒）
+ * 读不到返回空串（调用方当成「不知道」）。
+ */
+export function bootId({ platform = process.platform }: { platform?: NodeJS.Platform } = {}): string {
+  if (platform === 'linux') {
+    try { return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim(); } catch { return ''; }
+  }
+  const r = spawnSync('sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8', timeout: TIMEOUT_MS });
+  const m = /sec\s*=\s*(\d+),\s*usec\s*=\s*(\d+)/.exec(r.stdout || '');
+  return m ? `${m[1]}.${m[2]}` : '';
+}
