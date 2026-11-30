@@ -116,11 +116,17 @@ describe('「文档」按钮', () => {
     const collapse = host.querySelector('button[title="折叠侧边栏"]');
     expect(collapse.parentElement.contains(group)).toBe(true);
     expect(host.querySelectorAll('[aria-label="视图切换"]').length).toBe(1);
-    // 侧栏折叠成窄条：按钮还在，只剩图标，名字在 aria-label 里
+    // 侧栏折叠成窄条：按钮还在，图标下面带名字
     await click(collapse);
     const rail = Array.from(host.querySelectorAll('[aria-label="视图切换"] button')).map(b => [b.textContent.trim(), b.getAttribute('aria-label')]);
-    expect(rail).toEqual([['📚', '文档'], ['⌨', '终端'], ['🎮', '像素'], ['📊', '用量']]);
-    await click(host.querySelector('button[title="展开侧边栏"]'));
+    expect(rail).toEqual([['📚文档', '文档'], ['⌨终端', '终端'], ['🎮像素', '像素'], ['📊用量', '用量']]);
+    // 窄条下半截：三个页签带名字；点「历史」= 展开侧栏并直接进历史页签
+    const railBtn = (name) => Array.from(host.querySelectorAll('button.sidebar-btn')).find(b => b.getAttribute('aria-label') === name);
+    expect(['会话', '历史', '目录'].map(n => railBtn(n).textContent)).toEqual(['🖥会话', '🕘历史', '📁目录']);
+    await click(railBtn('历史'));
+    expect(host.querySelector('button[title="折叠侧边栏"]')).toBeTruthy();
+    expect(host.textContent).toContain('无历史 session');
+    await click(Array.from(host.querySelectorAll('button.tab-btn')).find(b => b.textContent.startsWith('会话')));
     expect(docsButton().textContent.trim()).toBe('📚 文档');
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe('先打开一个会话');

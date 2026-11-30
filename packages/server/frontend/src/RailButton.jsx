@@ -1,0 +1,32 @@
+import { useTheme } from './theme';
+
+// 侧栏折叠成窄条时的按钮：图标在上、两个字的名字在下。
+// 以前窄条里只有一个个灰色小图标，认不出是什么、也不显眼（2026-11-29 用户反馈）。
+export default function RailButton({ icon, name, active = false, accent = false, badge = false, disabled = false, title, onClick, ...aria }) {
+  const T = useTheme();
+  const on = active || accent;
+  return (
+    <button
+      type="button" className="sidebar-btn"
+      onClick={onClick} disabled={disabled}
+      title={title || name} aria-label={name}
+      {...aria}
+      style={{
+        position: 'relative', width: '42px', padding: '5px 0 4px', flexShrink: 0,
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px',
+        background: active ? T.accentDim : 'none',
+        border: `1px solid ${active ? T.borderAccent : 'transparent'}`,
+        borderRadius: T.radiusSm,
+        color: on ? T.accent : T.textSecondary,
+        cursor: disabled ? 'not-allowed' : 'pointer',
+        opacity: disabled ? 0.45 : 1,
+        fontFamily: T.fontSans,
+        transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s',
+      }}
+    >
+      <span aria-hidden="true" style={{ fontSize: '1.1rem', lineHeight: 1.15 }}>{icon}</span>
+      <span style={{ fontSize: '0.62rem', lineHeight: 1.2, fontWeight: 500, whiteSpace: 'nowrap' }}>{name}</span>
+      {badge && <span style={{ position: 'absolute', top: '3px', right: '5px', width: '7px', height: '7px', borderRadius: '50%', background: T.accent }} />}
+    </button>
+  );
+}

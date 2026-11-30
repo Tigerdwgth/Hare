@@ -1,10 +1,11 @@
 import { useTheme } from './theme';
+import RailButton from './RailButton';
 
 // 视图切换：📚 文档（开关：在终端旁边并排打开项目文档）+ 终端 / 像素 / 用量 / 看板 / 预览（互斥的主视图）。
 //
 // 三种摆法，同一份按钮定义：
 //   sidebar —— 侧栏顶部，换行排开（桌面默认；原来在顶栏右侧，2026-11-29 用户要求挪到左边）
-//   rail    —— 侧栏折叠成 48px 窄条时，竖排只留图标（名字在 title / aria-label 里）
+//   rail    —— 侧栏折叠成窄条时，竖排：图标在上、名字在下（RailButton）
 //   bar     —— 窄窗口：侧栏是收起的抽屉，切视图不该先点开抽屉，所以留在顶栏那一排里
 //
 // views：[{ key, icon, name }]；docs：{ shown, enabled, onToggle }。
@@ -14,22 +15,36 @@ export default function ViewSwitcher({ layout, views, viewMode, onSelect, docs }
   const bar = layout === 'bar';
 
   const base = {
-    borderRadius: rail ? T.radiusSm : T.radiusPill,
-    padding: rail ? '5px 0' : bar ? '3px 8px' : '3px 10px',
-    width: rail ? '32px' : undefined,
-    fontSize: rail ? '0.85rem' : bar ? '0.68rem' : '0.72rem',
+    borderRadius: T.radiusPill,
+    padding: bar ? '3px 8px' : '3px 10px',
+    fontSize: bar ? '0.68rem' : '0.72rem',
     fontWeight: 500, fontFamily: T.fontSans,
     whiteSpace: 'nowrap', flexShrink: 0,
     transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
   };
-  const text = (icon, name) => (rail ? icon : `${icon} ${name}`);
+  const docsTitle = docs.enabled
+    ? (docs.shown ? '关闭文档面板' : '在终端旁边打开这个会话所在项目的核心文档')
+    : '先打开一个会话';
+
+  if (rail) {
+    return (
+      <div role="group" aria-label="视图切换" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+        <RailButton icon="📚" name="文档" active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
+        {views.map(({ key, icon, name }) => (
+          <RailButton key={key} icon={icon} name={name} active={viewMode === key} aria-pressed={viewMode === key} onClick={() => onSelect(key)} />
+        ))}
+      </div>
+    );
+  }
+
+  const text = (icon, name) => `${icon} ${name}`;
 
   return (
     <div
       role="group" aria-label="视图切换"
       style={{
         display: 'flex', gap: bar ? '2px' : '4px',
-        flexDirection: rail ? 'column' : 'row',
+        flexDirection: 'row',
         alignItems: 'center',
         flexWrap: layout === 'sidebar' ? 'wrap' : 'nowrap',
       }}
@@ -38,9 +53,7 @@ export default function ViewSwitcher({ layout, views, viewMode, onSelect, docs }
         type="button" className="view-pill"
         onClick={docs.onToggle} disabled={!docs.enabled}
         aria-pressed={docs.shown} aria-label="文档"
-        title={docs.enabled
-          ? (docs.shown ? '关闭文档面板' : '在终端旁边打开这个会话所在项目的核心文档')
-          : '先打开一个会话'}
+        title={docsTitle}
         style={{
           ...base,
           background: docs.shown ? T.accentDim : 'none',
@@ -56,7 +69,7 @@ export default function ViewSwitcher({ layout, views, viewMode, onSelect, docs }
           <button
             key={key} type="button" className="view-pill"
             onClick={() => onSelect(key)}
-            aria-pressed={on} aria-label={name} title={rail ? name : undefined}
+            aria-pressed={on} aria-label={name}
             style={{
               ...base,
               background: on ? T.bgHover : 'none',

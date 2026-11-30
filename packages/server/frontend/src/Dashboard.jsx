@@ -39,6 +39,7 @@ import useMigrations from './useMigrations';
 import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
 import ViewSwitcher from './ViewSwitcher';
+import RailButton from './RailButton';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({
@@ -102,7 +103,9 @@ const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
-  const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240 });
+  const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240, collapsedWidth: 56 });
+  // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
+  const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const [sessions, setSessions]             = useState([]);
@@ -797,19 +800,22 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <button
             onClick={sidebar.toggle}
             style={{
-              position: 'absolute', top: '8px', right: '6px', zIndex: 2,
-              background: 'none', border: 'none', color: T.textMuted,
-              cursor: 'pointer', fontSize: '0.8rem', padding: '2px 4px',
+              position: 'absolute', top: '6px', zIndex: 2,
+              // 折叠成窄条时居中占满一行，展开时靠右上角
+              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: '24px' }),
+              height: '22px', padding: 0, lineHeight: '20px',
+              background: T.bgHover, border: `1px solid ${T.border}`, color: T.textSecondary,
+              cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
               borderRadius: T.radiusSm, transition: 'color 0.15s',
             }}
             title={sidebar.collapsed ? '展开侧边栏' : '折叠侧边栏'}
           >
-            {sidebar.collapsed ? '›' : '‹'}
+            {sidebar.collapsed ? '»' : '«'}
           </button>
           {/* 顶部：连接状态 + 入口按钮（产品名和图标在浏览器标签页上已有，侧栏里不再重复，2026-11-29） */}
           <div style={{
             // 折叠成窄条时顶上要给折叠按钮（绝对定位，右上角）让出一行
-            padding: sidebar.collapsed ? '2rem 0 0.5rem' : '0.875rem 1rem',
+            padding: sidebar.collapsed ? '2.1rem 0 0.5rem' : '0.875rem 1rem',
             borderBottom: `1px solid ${T.border}`,
             ...(sidebar.collapsed ? { display: 'flex', justifyContent: 'center' } : {}),
           }}>
@@ -955,6 +961,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onSelect={chooseMachine}
               />
               <SessionTabs
+                initialTab={railTab}
                 token={token}
                 selfUsername={username}
                 sessions={filteredSessions}
@@ -989,15 +996,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />
             </>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '8px 0' }}>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="活跃" aria-label="活跃" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>📡</button>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="运行中" aria-label="运行中" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>⚡</button>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="历史" aria-label="历史" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>📁</button>
+            // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
+              {[['running', '🖥', '会话'], ['history', '🕘', '历史'], ['files', '📁', '目录']].map(([key, icon, name]) => (
+                <RailButton key={key} icon={icon} name={name} title={`展开侧栏，看「${name}」`} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+              ))}
               {messaging.available && (
-                <button className="sidebar-btn" onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }} title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'} aria-label="消息" style={{ position: 'relative', background: 'none', border: 'none', color: messaging.unreadTotal ? T.accent : T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>
-                  ✉
-                  {messaging.unreadTotal > 0 && <span style={{ position: 'absolute', top: '2px', right: '0', width: '7px', height: '7px', borderRadius: '50%', background: T.accent }} />}
-                </button>
+                <RailButton
+                  icon="✉" name="消息" active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
+                  title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'}
+                  aria-pressed={messagesOpen}
+                  onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
+                />
               )}
             </div>
           )}
