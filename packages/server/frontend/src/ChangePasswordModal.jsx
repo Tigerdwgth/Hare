@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 
 export default function ChangePasswordModal({ onClose, onSuccess }) {
   const T = useTheme();
+  const t = useT();
   const inputBase = makeInputBase(T);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -15,11 +18,11 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
     setError('');
 
     if (newPassword.length < 6) {
-      setError('新密码至少6个字符');
+      setError(t('auth.newPasswordTooShort'));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError('两次输入的新密码不一致');
+      setError(t('auth.newPasswordsDiffer'));
       return;
     }
 
@@ -39,11 +42,10 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
         const { token: renewedToken } = await res.json();
         onSuccess(renewedToken);
       } else {
-        const { error: msg } = await res.json();
-        setError(msg || '修改失败');
+        setError(describeServerMessage(await res.json().catch(() => null), t('auth.changePasswordFailed')));
       }
     } catch {
-      setError('连接服务器失败');
+      setError(t('common.networkError'));
     } finally {
       setLoading(false);
     }
@@ -62,7 +64,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
         boxShadow: '0 24px 64px rgba(0,0,0,0.5)'
       }}>
         <h3 style={{ margin: '0 0 1rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>
-          修改密码
+          {t('auth.changePasswordTitle')}
         </h3>
 
         {error && (
@@ -76,7 +78,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '0.75rem' }}>
             <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
-              旧密码
+              {t('auth.oldPassword')}
             </label>
             <input
               type="password"
@@ -91,7 +93,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
 
           <div style={{ marginBottom: '0.75rem' }}>
             <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
-              新密码
+              {t('auth.newPassword')}
             </label>
             <input
               type="password"
@@ -105,7 +107,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
 
           <div style={{ marginBottom: '1rem' }}>
             <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
-              确认新密码
+              {t('auth.confirmNewPassword')}
             </label>
             <input
               type="password"
@@ -128,7 +130,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
                 cursor: 'pointer', fontSize: '0.875rem'
               }}
             >
-              取消
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -142,7 +144,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
                 opacity: loading ? 0.7 : 1
               }}
             >
-              {loading ? '修改中...' : '确认修改'}
+              {loading ? t('auth.changingPassword') : t('auth.confirmChange')}
             </button>
           </div>
         </form>

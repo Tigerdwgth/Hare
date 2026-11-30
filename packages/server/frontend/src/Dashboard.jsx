@@ -36,6 +36,7 @@ import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
+import { AccountLanguageSync } from './LanguagePicker';
 import { TASK_REQUEST_TYPES } from './tasks';
 import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
@@ -1369,6 +1370,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       </div>
 
+      {/* 界面语言跟着账号走：账号里有就用账号的，本机选过就回填，都没有就问一次（docs/i18n.md） */}
+      <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (

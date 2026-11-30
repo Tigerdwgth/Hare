@@ -1,0 +1,32 @@
+// 通用词条：各处都用得到的按钮与状态字（源语言，见 docs/i18n.md）。
+// 只放真正通用的词；某个面板特有的说法放它自己的功能域，哪怕字面相同 —— 英文里同一个中文词常要不同的译法。
+import type { Domain } from '../../types';
+
+export default {
+  ok: '确定',
+  cancel: '取消',
+  close: '关闭',
+  save: '保存',
+  saving: '保存中…',
+  saved: '已保存',
+  saveFailed: '保存失败',
+  delete: '删除',
+  edit: '编辑',
+  rename: '重命名',
+  create: '新建',
+  confirm: '确认',
+  retry: '重试',
+  refresh: '刷新',
+  loading: '加载中…',
+  processing: '处理中…',
+  copy: '复制',
+  copied: '已复制',
+  back: '返回',
+  more: '更多',
+  none: '无',
+  unknown: '未知',
+  networkError: '连接服务器失败',
+  requestFailed: '请求失败',
+  /** 列表项之间的分隔（中文用顿号，英文用逗号） */
+  listSeparator: '、',
+} as const satisfies Domain;

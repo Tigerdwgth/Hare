@@ -15,6 +15,7 @@ import MobileSessionList from './MobileSessionList';
 import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import ProfileModal from '../ProfileModal';
+import { AccountLanguageSync } from '../LanguagePicker';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
@@ -497,6 +498,9 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           </LazyPanel>
         </div>
       )}
+
+      {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
+      <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
         <ProfileModal

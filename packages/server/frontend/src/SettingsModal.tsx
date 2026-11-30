@@ -3,6 +3,9 @@ import { useTheme } from './theme';
 import { MachineLoadRow } from './MachineLoad';
 import { ProfileEditor } from './ProfileModal';
 import NotificationSettings from './NotificationSettings';
+import { LanguageSetting } from './LanguagePicker';
+import { useT } from './i18n/react';
+import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
 
 // 「设置」面板（侧栏 ⚙）。三个页签：
@@ -19,7 +22,7 @@ import type { Profile } from './profile';
 //   点一行 = 选这台机器，与侧栏的下拉是同一个选择；面板不关，方便连着看几台。
 //   loads：useMachineLoad 的结果。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
 type SettingsTab = 'account' | 'notify' | 'load';
-const TABS: ReadonlyArray<readonly [SettingsTab, string]> = [['account', '账号'], ['notify', '通知'], ['load', '开发机负载']];
+const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [['account', 'settings.tabAccount'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad']];
 
 /** 一台机器的负载（machine-load.js 归并 machine_list / machine_stats 得到；stats、load 原样交给 MachineLoadRow 去画）。 */
 export interface MachineLoadEntry {
@@ -54,6 +57,7 @@ export default function SettingsModal({
   machines, currentMachine, onSelectMachine, loads, onClose,
 }: SettingsModalProps) {
   const T = useTheme();
+  const t = useT();
   const [tab, setTab] = useState<SettingsTab>('account');
   const hasLoad = loads.available && machines.length > 0;
 
@@ -61,7 +65,7 @@ export default function SettingsModal({
     <div
       className="hare-fade"
       role="dialog"
-      aria-label="设置"
+      aria-label={t('settings.title')}
       onClick={e => e.target === e.currentTarget && onClose()}
       style={{
         position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
@@ -74,17 +78,17 @@ export default function SettingsModal({
         color: T.textPrimary, fontFamily: T.fontSans,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', padding: '14px 20px 10px' }}>
-          <strong style={{ flex: 1, fontSize: '0.95rem' }}>设置</strong>
+          <strong style={{ flex: 1, fontSize: '0.95rem' }}>{t('settings.title')}</strong>
           <button
             type="button" onClick={onClose}
             style={{
               minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
               background: 'transparent', color: T.textSecondary, fontSize: '0.78rem', cursor: 'pointer',
             }}
-          >关闭</button>
+          >{t('common.close')}</button>
         </div>
 
-        <div role="tablist" aria-label="设置分类" style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: `1px solid ${T.border}` }}>
+        <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: `1px solid ${T.border}` }}>
           {TABS.map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}
@@ -95,41 +99,44 @@ export default function SettingsModal({
                 color: tab === key ? T.textPrimary : T.textMuted,
                 fontSize: '0.82rem', fontWeight: tab === key ? 600 : 500, fontFamily: T.fontSans,
               }}
-            >{label}</button>
+            >{t(label)}</button>
           ))}
         </div>
 
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 20px 18px' }}>
           {tab === 'account' && (
-            <section aria-label="账号" style={{ maxWidth: '380px', margin: '0 auto' }}>
+            <section aria-label={t('settings.tabAccount')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ProfileEditor token={token} profile={profile} onSaved={onProfileSaved} />
+              <div style={{ marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
+                <LanguageSetting token={token} profile={profile} onProfileSaved={onProfileSaved} />
+              </div>
               <div style={{
                 display: 'flex', alignItems: 'center', gap: '0.6rem',
                 marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
               }}>
                 {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它 */}
-                <span style={{ flex: 1, minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>登录账号 {profile.username}</span>
+                <span style={{ flex: 1, minWidth: 0, fontSize: '0.78rem', color: T.textMuted }}>{t('settings.signInAccount', { username: profile.username })}</span>
                 <button
                   type="button" onClick={onChangePassword}
                   style={{
                     minHeight: '30px', padding: '5px 12px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
                     background: T.bgHover, color: T.textPrimary, fontSize: '0.78rem', cursor: 'pointer',
                   }}
-                >修改密码</button>
+                >{t('settings.changePassword')}</button>
               </div>
             </section>
           )}
 
           {tab === 'notify' && (
-            <section aria-label="通知" style={{ maxWidth: '380px', margin: '0 auto' }}>
+            <section aria-label={t('settings.tabNotify')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <NotificationSettings token={token} />
             </section>
           )}
 
           {tab === 'load' && (
-            <section aria-label="开发机负载">
+            <section aria-label={t('settings.tabLoad')}>
               <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.6rem' }}>
-                {hasLoad ? '点一台机器，侧栏就只看它的会话；再到侧栏的下拉里选「所有开发机」看全部。' : '没有负载数据：这个 Dashboard 的版本还不上报开发机负载。'}
+                {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
               </div>
               {hasLoad && machines.map(m => (
                 <MachineLoadRow

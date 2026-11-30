@@ -2,6 +2,9 @@ import { useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
 import NotificationSettings from './NotificationSettings';
+import { LanguageSetting } from './LanguagePicker';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 import {
   NICKNAME_MAX_LENGTH, ACCEPTED_SOURCE_TYPES,
   checkNickname, fileToAvatarDataUrl, usesDefaultAvatar,
@@ -31,6 +34,7 @@ import {
  */
 export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }) {
   const T = useTheme();
+  const t = useT();
   const inputBase = makeInputBase(T);
   const fileRef = useRef(null);
 
@@ -60,7 +64,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
       setAvatar(await fileToAvatarDataUrl(file));
     } catch (e) {
       // 解码/压缩失败必须说出来：这一步没有任何视觉反馈，静默失败等于「点了没反应」
-      setError(e.message || '这张图片处理失败');
+      setError(e.message || t('profile.imageProcessFailed'));
     } finally {
       setBusy(false);
     }
@@ -90,7 +94,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
         body: JSON.stringify(patch),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) { setError(data?.error || '保存失败'); return; }
+      if (!res.ok) { setError(describeServerMessage(data, t('common.saveFailed'))); return; }
       onSaved?.(data);
       // 保存的内容已经成了新的 profile：草稿作废，之后再有资料更新照样跟得上
       setNickname(undefined);
@@ -98,7 +102,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
       if (onClose) onClose();
       else setSaved(true);
     } catch {
-      setError('连接服务器失败');
+      setError(t('common.networkError'));
     } finally {
       setBusy(false);
     }
@@ -121,7 +125,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
-            title="点击选择图片，或把图片拖进来"
+            title={t('profile.pickImageTitle')}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem',
               padding: '1rem', marginBottom: '1.1rem',
@@ -133,7 +137,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
           >
             <Avatar profile={draft} size={88} radius="50%" style={{ border: `1px solid ${T.border}` }} />
             <span style={{ fontSize: '0.75rem', color: T.textMuted }}>
-              点击选择图片，或拖进来
+              {t('profile.pickImageHint')}
             </span>
           </div>
 
@@ -157,7 +161,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
               cursor: usesDefaultAvatar(draft) ? 'not-allowed' : 'pointer',
               opacity: usesDefaultAvatar(draft) ? 0.5 : 1,
             }}
-          >恢复默认头像</button>
+          >{t('profile.resetAvatar')}</button>
 
           <div style={{ marginBottom: '1.25rem' }}>
             <label
@@ -167,7 +171,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
                 color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem',
               }}
             >
-              <span>昵称</span>
+              <span>{t('profile.nickname')}</span>
               <span style={{ color: nicknameLength > NICKNAME_MAX_LENGTH ? T.danger : T.textMuted }}>
                 {nicknameLength}/{NICKNAME_MAX_LENGTH}
               </span>
@@ -182,7 +186,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
               style={inputBase}
             />
             <div style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.textMuted }}>
-              留空则显示用户名 {profile?.username}
+              {t('profile.nicknameEmptyHint', { username: profile?.username || '' })}
             </div>
           </div>
 
@@ -198,7 +202,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
                 cursor: busy ? 'not-allowed' : 'pointer',
                 fontSize: '0.875rem', fontFamily: T.fontSans,
               }}
-            >取消</button>}
+            >{t('common.cancel')}</button>}
             <button
               type="submit"
               disabled={busy || !!nicknameError || !dirty}
@@ -210,7 +214,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
                 fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
                 opacity: busy ? 0.7 : 1,
               }}
-            >{busy ? '处理中…' : (saved && !dirty ? '已保存' : '保存')}</button>
+            >{busy ? t('common.processing') : (saved && !dirty ? t('common.saved') : t('common.save'))}</button>
           </div>
         </form>
     </>
@@ -218,11 +222,12 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
 }
 
 /**
- * 个人信息弹窗（手机版）：表单 + 通知设置。
+ * 个人信息弹窗（手机版）：表单 + 界面语言 + 通知设置。
  * fullscreen：铺满整屏（弹窗在小屏上挤成一条）；不给就是居中的卡片。
  */
 export default function ProfileModal({ token, profile, onClose, onSaved, fullscreen = false }) {
   const T = useTheme();
+  const t = useT();
   const [busy, setBusy] = useState(false);
 
   const card = fullscreen
@@ -248,15 +253,18 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
           padding: '1.5rem', boxSizing: 'border-box', ...card,
         }}
       >
-        <h3 style={{ margin: '0 0 1.25rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>个人信息</h3>
+        <h3 style={{ margin: '0 0 1.25rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>{t('profile.title')}</h3>
 
         <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} />
 
+        <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
+          <LanguageSetting token={token} profile={profile} onProfileSaved={onSaved} />
+        </div>
         <NotificationSettings token={token} />
 
         {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它，这里得留个地方看得到 */}
         <div style={{ marginTop: '1rem', fontSize: '0.72rem', color: T.textMuted, textAlign: 'center' }}>
-          登录账号 {profile?.username}
+          {t('profile.signInAccount', { username: profile?.username || '' })}
         </div>
       </div>
     </div>

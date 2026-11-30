@@ -166,7 +166,8 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     const account = settings.querySelector('[aria-label="账号"]');
     expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
     expect(account.textContent).toContain('登录账号 alice');
-    expect(buttons(account).map(b => b.textContent)).toEqual(['恢复默认头像', '保存', '修改密码']);
+    // 「简体中文 / English」是界面语言的切换（i18n，跟账号走）
+    expect(buttons(account).map(b => b.textContent)).toEqual(['恢复默认头像', '保存', '简体中文', 'English', '修改密码']);
     // 负载在「开发机负载」页签；旧 relay 没有负载字段 → 一句说明，不画空行
     await click(settingsTab('开发机负载'));
     expect(settings.querySelector('[aria-label="账号"]')).toBeNull();
