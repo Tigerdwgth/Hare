@@ -7,7 +7,8 @@ import { viewportOf, worldToCss } from '../pixel-office/engine/viewport.js'
 import {
   CHARACTER_SITTING_OFFSET_PX, BUBBLE_SITTING_OFFSET_PX, BUBBLE_VERTICAL_OFFSET_PX,
 } from '../pixel-constants.js'
-import { SESSION_WORKING_LABEL } from '../session-light.js'
+import { useT } from '../i18n/react'
+import type { PlainMessageKey } from '../i18n'
 
 // 小人头顶的名牌：**谁**（会话名）、**在干嘛**（工作中 / 干完了等你 / 等你确认 / 空闲）。
 // 点名牌 = 点小人：打开那个会话的终端。
@@ -58,14 +59,18 @@ const LABEL_STACK_GAP_PX = 2
 /** 一块名牌最多往上让几次 —— 让不开就只能叠着，总比无限往上飘强 */
 const MAX_LABEL_STACK = 6
 
-/** 每个阶段在名牌上的颜色与标记（色值来自 pixel-theme.js，与侧栏红绿灯同源） */
-const PHASE_LOOK: Record<AgentPhase, { color: string; dim: string; tag: string; mark: string }> = {
-  working: { color: 'var(--pixel-working, #facc15)', dim: 'var(--pixel-working-dim)', tag: SESSION_WORKING_LABEL, mark: '' },
-  permission: { color: 'var(--pixel-permission, #ef4444)', dim: 'var(--pixel-permission-dim)', tag: '等你确认', mark: '!' },
-  done: { color: 'var(--pixel-done, #10b981)', dim: 'var(--pixel-done-dim)', tag: '完成 · 等你', mark: '✓' },
-  idle: { color: 'var(--pixel-idle, #10b981)', dim: '', tag: '', mark: '' },
+/**
+ * 每个阶段在名牌上的颜色与标记（色值来自 pixel-theme.js，与侧栏红绿灯同源）。
+ * tagKey 是副行的词条键：工作中那条要带工具名（在渲染时拼），空闲不写副行。
+ */
+interface PhaseLook { color: string; dim: string; tagKey: PlainMessageKey | null; mark: string }
+const PHASE_LOOK: Record<AgentPhase, PhaseLook> = {
+  working: { color: 'var(--pixel-working, #facc15)', dim: 'var(--pixel-working-dim)', tagKey: null, mark: '' },
+  permission: { color: 'var(--pixel-permission, #ef4444)', dim: 'var(--pixel-permission-dim)', tagKey: 'pixel.phasePermission', mark: '!' },
+  done: { color: 'var(--pixel-done, #10b981)', dim: 'var(--pixel-done-dim)', tagKey: 'pixel.phaseDone', mark: '✓' },
+  idle: { color: 'var(--pixel-idle, #10b981)', dim: '', tagKey: null, mark: '' },
 }
-const OFFLINE_LOOK = { color: 'var(--pixel-offline, rgba(148,163,184,0.7))', dim: '', tag: '离线', mark: '' }
+const OFFLINE_LOOK: PhaseLook = { color: 'var(--pixel-offline, rgba(148,163,184,0.7))', dim: '', tagKey: 'pixel.phaseOffline', mark: '' }
 
 export interface LabelPlacement {
   /** 小人头顶的锚点（CSS 像素，x 是名牌的水平中心） */
@@ -125,6 +130,8 @@ export function AgentLabels({
   subagentCharacters,
   onSelect,
 }: AgentLabelsProps) {
+  // 副行与悬停提示按当前语言取词；换语言 → 重渲染 → 下面的 useLayoutEffect 重量名牌宽度
+  const t = useT()
   // id → 名牌的 DOM 节点。rAF 里直接写它们的 transform，不走 React。
   const nodesRef = useRef(new Map<number, HTMLDivElement>())
   const sizeRef = useRef({ width: 0, height: 0 })
@@ -239,12 +246,11 @@ export function AgentLabels({
         // 「空闲」= 绿灯，重复一遍只是占地方
         let tag = ''
         if (!isSub && info) {
-          if (isOffline) tag = look.tag
-          else if (phase === 'working') tag = `${info.tool} ${SESSION_WORKING_LABEL}`
-          else tag = look.tag
+          if (!isOffline && phase === 'working') tag = t('pixel.phaseWorking', { tool: info.tool })
+          else if (look.tagKey) tag = t(look.tagKey)
         }
         const hoverTitle = info
-          ? `${info.label}\n${info.machine}${info.cwd ? `\n${info.cwd}` : ''}\n点击打开终端`
+          ? `${info.label}\n${info.machine}${info.cwd ? `\n${info.cwd}` : ''}\n${t('pixel.clickToOpenTerminal')}`
           : undefined
         const chipBorder = phase === 'idle' || isOffline || isSub
           ? 'var(--pixel-label-border, rgba(255,255,255,0.14))'

@@ -12,6 +12,7 @@ import {
 } from './pixel-office/sessionPhase.js';
 import { setStatusPalette } from './pixel-office/statusPalette.js';
 import SessionRoster from './pixel-components/SessionRoster.jsx';
+import { useT } from './i18n/react';
 
 // 把 Dashboard 的会话状态翻译成像素小镇子系统（pixel-agents 移植版）认的那套 window message。
 //
@@ -350,6 +351,7 @@ function pickHouse(houses, preferred) {
 
 export default function PixelView({ activeSessions, machines, foldersByMachine, activeSession, onFocusSession, onCloseSession }) {
   const T = useTheme();
+  const t = useT();
   // id → 上一轮下发过的状态，用来只在**变化时**发消息：activeSessions 每 2.5 秒就刷一次，
   // 无脑重发会让子系统不停地重建气泡、重放提示音。
   // 注意它只是「发过什么」的备忘，**不能**当成「画布上有谁」—— 后者必须用模块级的
@@ -716,7 +718,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
             <button
               key={h.key}
               onClick={() => selectMachine(h.key)}
-              title={`${h.title}${online ? '' : '（离线）'} · ${h.rooms.length} 个目录 · ${count} 个会话`}
+              title={`${h.title}${online ? '' : t('pixel.tabOffline')} · ${t('pixel.tabFolderCount', { count: h.rooms.length })} · ${t('pixel.tabSessionCount', { count })}`}
               style={selected ? {
                 ...tabBase,
                 background: T.accentDim,
@@ -742,7 +744,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
             <div style={{
               width: '100%', height: '100%', display: 'flex', alignItems: 'center',
               justifyContent: 'center', color: T.textMuted, fontSize: '0.8rem',
-            }}>还没有开发机连上来</div>
+            }}>{t('pixel.noMachines')}</div>
           )}
         </div>
         {/* 会话列表：宽屏占一条侧栏（不压地图，画布按剩下的宽度生成楼层），

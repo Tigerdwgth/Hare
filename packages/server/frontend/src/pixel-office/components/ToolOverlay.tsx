@@ -4,6 +4,7 @@ import type { OfficeState } from '../engine/officeState.js'
 import type { SubagentCharacter } from '../../pixel-hooks/useExtensionMessages.js'
 import { TILE_SIZE, CharacterState } from '../types.js'
 import { CHARACTER_SITTING_OFFSET_PX } from '../../pixel-constants.js'
+import { useT, type TFunction } from '../../i18n/react'
 
 /** 卡片上沿离脚底多远（世界像素） */
 const TOOL_OVERLAY_FOOT_GAP_PX = 2
@@ -24,13 +25,14 @@ function getActivityText(
   agentId: number,
   agentTools: Record<number, ToolActivity[]>,
   isActive: boolean,
+  t: TFunction,
 ): string {
   const tools = agentTools[agentId]
   if (tools && tools.length > 0) {
     // Find the latest non-done tool
     const activeTool = [...tools].reverse().find((t) => !t.done)
     if (activeTool) {
-      if (activeTool.permissionWait) return '等你确认'
+      if (activeTool.permissionWait) return t('pixel.phasePermission')
       return activeTool.status
     }
     // All tools done but agent still active (mid-turn) — keep showing last tool status
@@ -40,7 +42,7 @@ function getActivityText(
     }
   }
 
-  return '空闲'
+  return t('pixel.phaseIdle')
 }
 
 export function ToolOverlay({
@@ -53,6 +55,7 @@ export function ToolOverlay({
   panRef,
   onCloseAgent,
 }: ToolOverlayProps) {
+  const t = useT()
   // 这个覆盖层绝大多数时候什么都不画（见下面 `if (!isSelected && !isHovered) return null`），
   // 但原来它**每帧**都 setTick 触发一次完整的 React 渲染，组件体里还同步调一次
   // getBoundingClientRect（每帧一次强制同步布局）。在 120Hz 的 ProMotion 上就是
@@ -137,13 +140,13 @@ export function ToolOverlay({
         let activityText: string
         if (isSub) {
           if (subHasPermission) {
-            activityText = '等你确认'
+            activityText = t('pixel.phasePermission')
           } else {
             const sub = subagentCharacters.find((s) => s.id === id)
             activityText = sub ? sub.label : 'Subtask'
           }
         } else {
-          activityText = getActivityText(id, agentTools, ch.isActive)
+          activityText = getActivityText(id, agentTools, ch.isActive, t)
         }
 
         // Determine dot color

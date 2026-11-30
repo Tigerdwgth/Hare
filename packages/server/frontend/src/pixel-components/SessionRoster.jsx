@@ -7,14 +7,16 @@
 // 宽屏占一条侧栏（不压地图：画布按剩下的宽度生成楼层）；窄屏浮在画布右上角、
 // 默认收起成一颗按钮，展开时也只占一角。颜色全部走 pixel-theme.js 的令牌。
 
-/** 每个阶段的色点颜色、文字与要不要强调 */
+import { useT } from '../i18n/react';
+
+/** 每个阶段的色点颜色、文字（词条键；工作中那条要带工具名，由 RosterRow 拼）与要不要强调 */
 const PHASE_LOOK = {
-  permission: { color: 'var(--pixel-permission)', dim: 'var(--pixel-permission-dim)', text: '等你确认', mark: '!' },
-  done: { color: 'var(--pixel-done)', dim: 'var(--pixel-done-dim)', text: '完成 · 等你', mark: '✓' },
-  working: { color: 'var(--pixel-working)', dim: 'var(--pixel-working-dim)', text: '工作中', mark: '' },
-  idle: { color: 'var(--pixel-idle)', dim: 'transparent', text: '空闲', mark: '' },
+  permission: { color: 'var(--pixel-permission)', dim: 'var(--pixel-permission-dim)', textKey: 'pixel.phasePermission', mark: '!' },
+  done: { color: 'var(--pixel-done)', dim: 'var(--pixel-done-dim)', textKey: 'pixel.phaseDone', mark: '✓' },
+  working: { color: 'var(--pixel-working)', dim: 'var(--pixel-working-dim)', textKey: null, mark: '' },
+  idle: { color: 'var(--pixel-idle)', dim: 'transparent', textKey: 'pixel.phaseIdle', mark: '' },
 };
-const OFFLINE_LOOK = { color: 'var(--pixel-offline)', dim: 'transparent', text: '离线', mark: '' };
+const OFFLINE_LOOK = { color: 'var(--pixel-offline)', dim: 'transparent', textKey: 'pixel.phaseOffline', mark: '' };
 
 const lookOf = (entry) => (entry.offline ? OFFLINE_LOOK : PHASE_LOOK[entry.phase]);
 
@@ -44,15 +46,16 @@ function StatusDot({ entry }) {
 }
 
 function RosterRow({ entry, onPick }) {
+  const t = useT();
   const look = lookOf(entry);
   const attention = !entry.offline && (entry.phase === 'done' || entry.phase === 'permission');
-  const detail = entry.phase === 'working' && !entry.offline ? `${entry.tool} ${look.text}` : look.text;
+  const detail = look.textKey ? t(look.textKey) : t('pixel.phaseWorking', { tool: entry.tool });
   return (
     <button
       type="button"
       data-testid="pixel-roster-item"
       data-phase={entry.offline ? 'offline' : entry.phase}
-      title={`${entry.label} · ${entry.machine}\n点击打开终端`}
+      title={`${entry.label} · ${entry.machine}\n${t('pixel.clickToOpenTerminal')}`}
       onClick={() => onPick(entry)}
       className="pixel-roster-row"
       style={{
@@ -94,10 +97,12 @@ function counts(entries) {
   return { attention, working };
 }
 
-function CountChip({ n, color, label }) {
+/** kind：waiting = 等你（干完了 / 等确认），working = 工作中 */
+function CountChip({ n, color, kind }) {
+  const t = useT();
   if (!n) return null;
   return (
-    <span title={`${n} 个${label}`} style={{
+    <span title={t(kind === 'waiting' ? 'pixel.countWaiting' : 'pixel.countWorking', { count: n })} style={{
       display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700,
       color, lineHeight: 1,
     }}>
@@ -112,6 +117,7 @@ const toggleBtn = {
 };
 
 export default function SessionRoster({ entries, open, floating, onToggle, onPick }) {
+  const t = useT();
   const { attention, working } = counts(entries);
 
   if (!open) {
@@ -131,7 +137,7 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
           type="button"
           data-testid="pixel-roster-toggle"
           onClick={onToggle}
-          title="展开会话列表"
+          title={t('pixel.rosterExpand')}
           style={{
             ...toggleBtn,
             padding: floating ? '5px 9px' : '4px 6px',
@@ -139,12 +145,12 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
             boxShadow: floating ? 'var(--pixel-shadow)' : undefined,
           }}
         >
-          {floating ? <>会话 {entries.length}<CountChip n={attention} color="var(--pixel-done)" label="等你" /><CountChip n={working} color="var(--pixel-working)" label="工作中" /></> : '‹'}
+          {floating ? <>{t('pixel.rosterButton', { n: entries.length })}<CountChip n={attention} color="var(--pixel-done)" kind="waiting" /><CountChip n={working} color="var(--pixel-working)" kind="working" /></> : '‹'}
         </button>
         {!floating && (
           <>
-            <CountChip n={attention} color="var(--pixel-done)" label="等你" />
-            <CountChip n={working} color="var(--pixel-working)" label="工作中" />
+            <CountChip n={attention} color="var(--pixel-done)" kind="waiting" />
+            <CountChip n={working} color="var(--pixel-working)" kind="working" />
           </>
         )}
       </div>
@@ -171,22 +177,22 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
         display: 'flex', alignItems: 'center', gap: 8, padding: '7px 8px 7px 11px', flexShrink: 0,
         borderBottom: '1px solid var(--pixel-border)',
       }}>
-        <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.3 }}>会话</span>
+        <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.3 }}>{t('pixel.rosterTitle')}</span>
         <span style={{ fontSize: 10.5, color: 'var(--pixel-label-sub)' }}>{entries.length}</span>
         <span style={{ flex: 1 }} />
-        <CountChip n={attention} color="var(--pixel-done)" label="等你" />
-        <CountChip n={working} color="var(--pixel-working)" label="工作中" />
+        <CountChip n={attention} color="var(--pixel-done)" kind="waiting" />
+        <CountChip n={working} color="var(--pixel-working)" kind="working" />
         <button
           type="button"
           data-testid="pixel-roster-toggle"
           onClick={onToggle}
-          title="收起会话列表"
+          title={t('pixel.rosterCollapse')}
           style={{ ...toggleBtn, padding: '3px 6px', fontSize: 11 }}
         >{floating ? '×' : '›'}</button>
       </div>
       <div style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '4px 0' }}>
         {entries.length === 0 ? (
-          <div style={{ padding: '14px 12px', fontSize: 11.5, color: 'var(--pixel-label-sub)' }}>还没有会话</div>
+          <div style={{ padding: '14px 12px', fontSize: 11.5, color: 'var(--pixel-label-sub)' }}>{t('pixel.rosterEmpty')}</div>
         ) : entries.map((e) => <RosterRow key={e.key} entry={e} onPick={onPick} />)}
       </div>
     </div>
