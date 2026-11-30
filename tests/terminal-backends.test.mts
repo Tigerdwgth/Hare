@@ -80,13 +80,17 @@ after(() => {
   fs.rmSync(work, { recursive: true, force: true });
 });
 
-test('配置：默认后端是 tmux；写了不认识的值直接报错', () => {
-  assert.deepEqual(defaultConfig().terminal, { backend: 'tmux', zmx: { socketDir: '' } });
+test('配置：默认后端是 zmx（没写 = 吃默认值，explicit 为 false）；显式写 tmux 才用 tmux；写了不认识的值直接报错', () => {
+  assert.deepEqual(defaultConfig().terminal, { backend: 'zmx', zmx: { socketDir: '' } });
   useBackend('screen');
   assert.throws(() => settings.terminalSettings(), /terminal\.backend 只能是 tmux \/ zmx/);
   fs.writeFileSync(path.join(hareHome, 'config.json'), '{}');
   settings._resetForTest();
-  assert.deepEqual(settings.terminalSettings(), { backend: 'tmux', zmxSocketDir: '' });
+  assert.deepEqual(settings.terminalSettings(), { backend: 'zmx', explicit: false, zmxSocketDir: '' });
+  useBackend('tmux');
+  assert.deepEqual(settings.terminalSettings(), { backend: 'tmux', explicit: true, zmxSocketDir: '' });
+  useBackend('zmx');
+  assert.deepEqual(settings.terminalSettings(), { backend: 'zmx', explicit: true, zmxSocketDir: '' });
 });
 
 test('选了 zmx 但机器上没装：daemon 启动直接报错退出，不悄悄退回 tmux', { skip: tmuxOrNull ? false : '本机没有 tmux' }, (t) => {
@@ -109,7 +113,9 @@ test('选了 zmx 但机器上没装：daemon 启动直接报错退出，不悄�
     const env = tmuxIso.env({ HOME: home, HARE_HOME: home, HARE_ZMX_DIR: dir, PATH: `${tmuxIso.shimDir}:${nodeDir}:/usr/bin:/bin` });
     const r = spawnSync(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env, encoding: 'utf8', input: '', timeout: 20000 });
     assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stderr, /启动失败: 配置了 terminal\.backend = "zmx"，但 PATH 里找不到可用的 zmx/);
+    assert.match(r.stderr, /启动失败: 配置里写了 terminal\.backend = "zmx"（.*config\.json）。daemon 的 PATH 里找不到 zmx。/);
+    assert.match(r.stderr, /1\. 装 zmx（需要 ≥ 1\.0\.0/);
+    assert.match(r.stderr, /2\. 继续用 tmux：把 .*config\.json 里的 terminal\.backend 改成 "tmux"/);
     assert.equal(fs.existsSync(path.join(home, 'daemon.pid')), false, 'daemon 没有起来');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

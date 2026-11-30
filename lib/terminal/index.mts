@@ -1,14 +1,15 @@
 // lib/terminal/index.mts
 // 终端后端的注册表与分派（接口与两种后端的对照见 docs/terminal-backends.md）。
 //
-// agent 会话活在「终端后端」里：tmux（默认），或 zmx（config.json 的 terminal.backend = "zmx"，只影响**新建**的会话）。
-// 两种会话在同一个列表里并存，按会话 / 按窗格的操作都从这里分派：
+// agent 会话活在「终端后端」里：zmx（默认），或 tmux（config.json 里显式写 terminal.backend = "tmux"）。选择只影响**新建**的会话：
+// 已经存在的 tmux 会话在任何配置下都照常列出、照常可用。两种会话在同一个列表里并存，按会话 / 按窗格的操作都从这里分派：
 //   - 按会话名：先问 tmux，再问 zmx（同名时 tmux 的那个算数，zmx 的同名会话不进列表）；
 //   - 按窗格 id：`zmx:` 开头的归 zmx，其余（tmux 的 %12）归 tmux —— id 自己带着后端。
 //
-// zmx 后端什么时候算「在用」（zmxActive）：配置选了它；或者没选、但 Hare 的 zmx socket 目录存在且机器上装着 zmx
-// （回退到 tmux 之后，还活着的 zmx 会话照常列出、照常可用）。从没用过 zmx 的机器上这个目录不存在，
-// 下面每个函数都直接落到 tmux 分支，一次 zmx 都不调，行为与引入本层之前相同。
+// zmx 后端什么时候算「在用」（zmxActive）：新建会话用 zmx（默认，或显式选了它）；或者显式选了 tmux、但 Hare 的
+// zmx socket 目录存在且机器上装着 zmx（回退到 tmux 之后，还活着的 zmx 会话照常列出、照常可用）。显式选 tmux、
+// 从没用过 zmx 的机器上这个目录不存在，下面每个函数都直接落到 tmux 分支，一次 zmx 都不调，行为与引入本层之前相同。
+// 反过来，tmux 一侧总是先问：没装 tmux 的机器上那些调用只是拿到空结果（spawn 失败），不报错、不写日志。
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as tmux from './tmux-backend.mts';
@@ -35,7 +36,7 @@ interface PtyManagerModule {
 const require = createRequire(import.meta.url);
 const ptyManager = (): PtyManagerModule => require('../pty-manager.js');
 
-/** 新建会话用哪个后端（config.json 的 terminal.backend，默认 tmux）。 */
+/** 新建会话用哪个后端（config.json 的 terminal.backend，默认 zmx）。 */
 export function configuredBackend(): BackendId {
   return terminalSettings().backend;
 }
@@ -47,9 +48,12 @@ export function zmxActive(): boolean {
   return fs.existsSync(dir) && !!zx.installedVersion();
 }
 
-/** daemon 启动前调：选了 zmx 却用不了时抛错（没装、版本太旧、socket 目录不可用）。选 tmux 时什么都不做。 */
+/**
+ * daemon 启动前调：新建会话用 zmx（默认或显式）却用不了时抛错（没装、版本太旧、socket 目录不可用），
+ * 报错里给出装 zmx 与改回 tmux 两条出路。显式选 tmux 时什么都不做。
+ */
 export function assertUsable(): void {
-  if (configuredBackend() === 'zmx') zx.assertUsable();
+  if (configuredBackend() === 'zmx') zx.assertUsable({ explicit: terminalSettings().explicit });
 }
 
 /** 窗格 id 归哪个后端：`zmx:` 开头的归 zmx，其余归 tmux。 */

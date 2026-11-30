@@ -86,6 +86,28 @@ test('向导：重复运行不重复装；用户自己的 ~/.claude/hooks/notify
   }
 });
 
+test('向导：保存后打印终端后端自检；config.json 原有的 terminal 段原样保留（显式 tmux 不会被换成 zmx），没写过的不写', async () => {
+  const box = sandbox();
+  try {
+    const configPath = path.join(box.hare, 'config.json');
+    const first = await runWizard(box);
+    assert.strictEqual(first.status, 0, first.stdout + first.stderr);
+    const written = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    assert.strictEqual('terminal' in written, false, '没写过 terminal 段：不写，吃默认值 zmx');
+    assert.match(first.stdout, /新建会话的终端后端: zmx（默认值，配置文件里没有写 terminal\.backend）/);
+    // 本机装没装 zmx 都要有结论：可用就是 ✅ 那一行，不可用就是问题 + 两条出路
+    assert.match(first.stdout, /zmx: .*✅|❌[\s\S]*1\. 装 zmx[\s\S]*2\. 继续用 tmux/);
+
+    fs.writeFileSync(configPath, JSON.stringify({ ...written, terminal: { backend: 'tmux' } }));
+    const again = await runWizard(box);
+    assert.strictEqual(again.status, 0, again.stdout + again.stderr);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).terminal, { backend: 'tmux' });
+    assert.match(again.stdout, /新建会话的终端后端: tmux（配置文件里显式指定）/);
+  } finally {
+    fs.rmSync(box.root, { recursive: true, force: true });
+  }
+});
+
 const LINES = buildCrontabLines({ nodePath: '/usr/bin/node', cliPath: '/opt/va/bin/cli.js', baseDir: '/h/.hare' });
 const OTHERS = '0 3 * * * /usr/local/bin/backup.sh\n*/10 * * * * other-tool --daemon start\n';
 

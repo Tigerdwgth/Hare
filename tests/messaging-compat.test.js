@@ -70,6 +70,8 @@ function machineEnv(tmuxEnv, name) {
   });
   const writeConfig = (url, token) => fs.writeFileSync(path.join(dirs.hare, 'config.json'), JSON.stringify({
     machineId: name, centralServer: { enabled: true, url, machineToken: token, machineId: name },
+    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
+    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   return { dirs, env, writeConfig };
 }

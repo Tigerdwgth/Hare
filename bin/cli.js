@@ -3,7 +3,7 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { saveConfig, defaultConfig, getBaseDir, getHooksDir } = require('../lib/config');
+const { saveConfig, defaultConfig, readRawConfig, getBaseDir, getHooksDir } = require('../lib/config');
 const { sessionEnv } = require('../lib/legacy-names');
 // 「哪几条 hook 是我们装的」判据单独成模块（lib/claude-hooks.js），带单测
 const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
@@ -119,9 +119,12 @@ async function main() {
     config.centralServer = { enabled: false, url: '', machineToken: '', machineId: '' };
   }
 
-  // 3. 保存配置
+  // 3. 保存配置。终端后端段不在问题里：原来写过的原样留着（显式选了 tmux 的机器重跑向导不会被换成 zmx），
+  // 没写过的不写 —— 吃默认值 zmx（docs/terminal-backends.md）
+  config.terminal = readRawConfig().terminal;
   saveConfig(config);
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
+  printTerminalBackend();
 
   // 4. 复制 hooks 脚本到 ~/.hare/
   const hooksDir = getHooksDir();
@@ -238,6 +241,17 @@ async function main() {
   rl.close();
 }
 
+/**
+ * 终端后端自检（lib/terminal/report.mts）：新建会话用哪个后端、zmx 装没装 / 版本 / 在不在 PATH 里。
+ * 向导、join、--daemon status 都打印它；不能用时把两条出路（装 zmx / 配置里改回 tmux）一起打出来。
+ */
+function printTerminalBackend() {
+  const report = require('../lib/terminal/report.mts').backendReport({ pathLabel: '当前 PATH' });
+  for (const line of report.lines) console.log(line);
+  if (!report.ok) console.log('  （由 launchd / systemd 托管的 daemon 用 `hare service install` 时的 PATH；解决之前 daemon 启动会直接报错退出）');
+  return report;
+}
+
 // 处理子命令与各种 --flag
 const args = process.argv.slice(2);
 
@@ -320,7 +334,9 @@ if (args[0] === 'msg') {
     .then(({ machineId, wsUrl, configPath }) => {
       console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
       console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
-      console.log('下一步: hare service install   # 交给 launchd / systemd 托管');
+      const backend = printTerminalBackend();
+      console.log(backend.ok ? '下一步: hare service install   # 交给 launchd / systemd 托管'
+        : '下一步: 先按上面二选一，再 hare service install   # 交给 launchd / systemd 托管');
       rl.close();
     })
     .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
@@ -410,6 +426,7 @@ if (args[0] === 'msg') {
     console.log(`守护进程状态: ${running ? '✅ 运行中' : '❌ 未运行'}`);
     if (running) console.log(`PID: ${readPidFile()?.pid}`);
     console.log(`日志: ${getLogPath()}`);
+    printTerminalBackend();
     rl.close();
   }
 } else if (args.includes('--server')) {

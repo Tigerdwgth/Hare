@@ -60,6 +60,8 @@ test('systemd user unit：前台模式 + Restart=always（顶替 crontab 每 5 �
   assert.match(unit, /^ExecStart=\/usr\/bin\/node \/repo\/bin\/cli\.js --daemon start --foreground$/m);
   assert.match(unit, /^Environment=HARE_HOME=\/root\/\.hare$/m);
   assert.match(unit, /^Restart=always$/m);
+  // zmx 会话的守护进程从 daemon 的进程树 fork 出去、仍在这个 unit 的 cgroup 里：重启 daemon 只能结束 daemon 自己
+  assert.match(unit, /^KillMode=process$/m, 'systemctl --user restart 不能把 zmx / tmux 会话连带杀掉');
   assert.match(unit, /^WantedBy=default\.target$/m, 'user unit 挂 default.target，不是 multi-user');
   // 日志交给 journald：unit 里不写重定向，省掉「日志长到 30MB 没人转存」那条老问题
   assert.ok(!unit.includes('StandardOutput='), 'user unit 不自己接管日志文件');

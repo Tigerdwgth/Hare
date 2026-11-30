@@ -29,6 +29,8 @@ export const ENV_GUARD = 'HARE_ZMX_GUARD';
 const DIR_NAME = 'zmx';
 // history --screen / --scrollback 与冻结的 IPC 布局都是 1.0.0 引入的（官方 CHANGELOG）；实测版本 1.0.2
 export const MIN_VERSION = '1.0.0';
+// 文档、报错与 CI 里固定的版本（官方二进制下载地址里的版本号）
+export const TESTED_VERSION = '1.0.2';
 // 目录太深时留给会话名的字节数下限：`cc-` + 12 位哈希的短名要放得下
 const MIN_NAME_BYTES = 24;
 const TIMEOUT_MS = 5000;
@@ -135,18 +137,99 @@ export function installedVersion(): string | null {
   return cachedVersion;
 }
 
-/** 配置选了 zmx 时 daemon 启动前调：没装 / 版本太旧 / 目录不可用都直接抛错，不悄悄退回 tmux。 */
-export function assertUsable(): string {
-  ensureSocketDir();
+// ── 装没装、能不能用（daemon 启动、`--daemon status`、安装向导、`hare join`、`hare service install` 共用）──
+
+/** 官方二进制的系统 / 架构名（https://zmx.sh/getting-started ：zmx-<版本>-<linux|macos>-<aarch64|x86_64>.tar.gz）。 */
+const RELEASE_OS: Partial<Record<NodeJS.Platform, string>> = { darwin: 'macos', linux: 'linux' };
+const RELEASE_ARCH: Partial<Record<string, string>> = { arm64: 'aarch64', x64: 'x86_64' };
+
+/** 这台机器该下载的官方二进制；没有对应包的平台返回 null。 */
+export function releaseUrl(platform: NodeJS.Platform = process.platform, arch: string = process.arch, version: string = TESTED_VERSION): string | null {
+  const os = RELEASE_OS[platform];
+  const cpu = RELEASE_ARCH[arch];
+  return os && cpu ? `https://zmx.sh/a/zmx-${version}-${os}-${cpu}.tar.gz` : null;
+}
+
+/** 怎么装 zmx（多行，缩进好了直接拼进报错）。固定版本：升级 zmx 可能结束所有正在跑的会话。 */
+export function installHint(): string {
+  const url = releaseUrl();
+  return [
+    `装 zmx（需要 ≥ ${MIN_VERSION}，Hare 实测 ${TESTED_VERSION}；请固定版本，不要用会自动升级的装法 —— 升级 zmx 可能结束所有正在跑的会话）：`,
+    url
+      ? `       mkdir -p ~/.local/bin && curl -fsSL ${url} | tar -xz -C ~/.local/bin zmx`
+      : `       这个平台（${process.platform}/${process.arch}）没有官方二进制，按 https://zmx.sh/getting-started 从源码构建`,
+    '     其它装法（Homebrew：brew install neurosnap/tap/zmx 并 brew pin zmx）见 https://zmx.sh/getting-started 。',
+    '     装好后确认 daemon 的 PATH 里有它：由 launchd / systemd 托管的 daemon 用的是 `hare service install` 时写进去的 PATH，',
+    '     在能找到 zmx 的那个 shell 里重跑一次 `hare service install`',
+  ].join('\n');
+}
+
+/**
+ * 问题描述 + 两条出路（装 zmx / 改回 tmux）。explicit = 配置文件里显式写了 zmx（否则是吃的默认值）。
+ * @param fix 第一条出路；不给就是「装 zmx」
+ */
+export function withWaysOut(problem: string, { explicit, fix = installHint() }: { explicit: boolean; fix?: string }): string {
+  const configPath = paths.getConfigPath();
+  const lead = explicit
+    ? `配置里写了 terminal.backend = "zmx"（${configPath}）。${problem}`
+    : `新建会话的默认后端已经是 zmx（${configPath} 里没有写 terminal.backend）。${problem}`;
+  const tmux = explicit
+    ? `继续用 tmux：把 ${configPath} 里的 terminal.backend 改成 "tmux"`
+    : `继续用 tmux：在 ${configPath} 里写 "terminal": { "backend": "tmux" }`;
+  return `${lead}\n二选一，然后重启 daemon（已有的 tmux 会话两种做法下都照常可用）：\n  1. ${fix}\n  2. ${tmux}`;
+}
+
+/** PATH 上能不能找到 zmx、是什么版本（`hare service install` 按将要写进托管单元的 PATH 查）。 */
+export interface ZmxProbe {
+  /** 按这个 PATH 找到的 zmx；找不到为 null。 */
+  bin: string | null;
+  /** 版本号；找不到或读不出为 null。 */
+  version: string | null;
+}
+
+/**
+ * 按给定的 PATH 找 zmx 并读版本。只读：`zmx version` 也会建它的 socket 目录，这里给一个用完即删的临时目录，
+ * 不碰 Hare 的 socket 目录（那个目录存在与否决定 tmux 机器上要不要看 zmx 会话，见 index.mts 的 zmxActive）。
+ */
+export function probeZmx(pathEnv: string = process.env.PATH || ''): ZmxProbe {
+  const found = spawnSync('/bin/sh', ['-c', `command -v ${ZMX_BIN}`], { encoding: 'utf8', timeout: TIMEOUT_MS, env: { PATH: pathEnv } });
+  const bin = found.status === 0 ? found.stdout.trim() : '';
+  if (!bin) return { bin: null, version: null };
+  const scratch = fs.mkdtempSync(path.join('/tmp', 'hare-zmx-probe-'));
+  try {
+    const r = spawnSync(bin, ['version'], { encoding: 'utf8', timeout: TIMEOUT_MS, env: { PATH: pathEnv, HOME: process.env.HOME, ZMX_DIR: scratch } });
+    const m = r.status === 0 ? /^zmx\s+(\d+\.\d+\.\d+)/m.exec(r.stdout || '') : null;
+    return { bin, version: m ? (m[1] as string) : null };
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+/** 这个探测结果为什么不能用；能用返回 null。 */
+export function probeProblem(probe: ZmxProbe): string | null {
+  if (!probe.bin) return 'daemon 的 PATH 里找不到 zmx。';
+  if (!probe.version) return `${probe.bin} 读不出版本号（zmx version 失败）。`;
+  if (versionCompare.compareVersions(probe.version, MIN_VERSION) < 0) return `${probe.bin} 的版本 ${probe.version} 太旧，需要 ${MIN_VERSION} 及以上（history --screen / --scrollback）。`;
+  return null;
+}
+
+/**
+ * 新建会话用 zmx 时 daemon 启动前调（脱离到后台之前，敲 `--daemon start` 的人当场看得到）：没装 / 版本太旧 /
+ * socket 目录不可用都直接抛错，报错里给出两条出路（装 zmx，或改回 tmux），不悄悄退回 tmux。
+ * @param explicit 配置文件里显式写了 zmx（否则是吃的默认值）
+ */
+export function assertUsable({ explicit }: { explicit: boolean }): string {
+  try {
+    ensureSocketDir();
+  } catch (e) {
+    const fix = `把 ${paths.getConfigPath()} 里的 terminal.zmx.socketDir 指到一个短路径、属于自己的目录`;
+    throw new Error(withWaysOut((e as Error).message, { explicit, fix }));
+  }
   const version = installedVersion();
-  if (!version) {
-    throw new Error('配置了 terminal.backend = "zmx"，但 PATH 里找不到可用的 zmx。'
-      + '请先安装 zmx（https://zmx.sh/getting-started）并确认 daemon 的 PATH 里有它，或把 terminal.backend 改回 "tmux"');
-  }
-  if (versionCompare.compareVersions(version, MIN_VERSION) < 0) {
-    throw new Error(`zmx 版本 ${version} 太旧，需要 ${MIN_VERSION} 及以上（history --screen / --scrollback）`);
-  }
-  return version;
+  const probe: ZmxProbe = version ? { bin: ZMX_BIN, version } : { bin: probeZmx().bin, version: null };
+  const problem = probeProblem(probe);
+  if (problem) throw new Error(withWaysOut(probe.bin ? problem : `${problem}（PATH=${process.env.PATH || ''}）`, { explicit }));
+  return version as string;
 }
 
 export function _resetVersionCache(): void {

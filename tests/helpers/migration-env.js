@@ -132,11 +132,13 @@ function createRelay({ dataDir }) {
 /**
  * 一台模拟开发机。
  * @param {{ name: string, root: string, relay, token: string, terminal?: object, extraEnv?: object, extraPath?: string[] }} opts
- *   terminal：写进 config.json 的 terminal 段（选终端后端，见 docs/terminal-backends.md）；extraEnv：这台机器所有进程多带的环境变量
- *   （zmx 后端的私有 socket 目录 HARE_ZMX_DIR 就从这里给）；extraPath：PATH 里多加的目录（排在替身与 node 之后）。
- *   都不给时与原来完全一样。
+ *   terminal：写进 config.json 的 terminal 段（选终端后端，见 docs/terminal-backends.md）。**默认 { backend: 'tmux' }**：
+ *   这个助手模拟的是 tmux 开发机（自带私有 tmux server，migration-e2e 测的是 tmux 下的迁移），所以默认值代表「tmux 机器」，
+ *   不代表产品默认（产品默认已是 zmx）；模拟 zmx 机器时显式传 { backend: 'zmx' }（zmx-migration-e2e）。
+ *   extraEnv：这台机器所有进程多带的环境变量（zmx 后端的私有 socket 目录 HARE_ZMX_DIR 就从这里给）；
+ *   extraPath：PATH 里多加的目录（排在替身与 node 之后）。都不给时与默认后端翻转之前完全一样。
  */
-function createMachine({ name, root, relay, token, terminal = null, extraEnv = {}, extraPath = [] }) {
+function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' }, extraEnv = {}, extraPath = [] }) {
   const tmux = createIsolatedTmux(`vmig-${name.slice(-1)}-`);
   if (!tmux) return null;
   const home = path.join(root, 'home');
@@ -197,7 +199,7 @@ function createMachine({ name, root, relay, token, terminal = null, extraEnv = {
         machineId: name, defaultWorkDir: work,
         centralServer: { enabled: true, url: relay.url, machineToken: token, machineId: name },
         migration: { workspaceRoots: [work] },
-        ...(terminal ? { terminal } : {}),
+        terminal,
       }), { mode: 0o600 });
       const fd = fs.openSync(path.join(root, 'daemon.log'), 'a');
       daemon = spawn(NODE, [CLI, '--daemon', 'start', '--foreground'], { env: env(), stdio: ['ignore', fd, fd] });
