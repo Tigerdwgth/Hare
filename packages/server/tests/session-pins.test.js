@@ -203,6 +203,10 @@ test('停掉会话会清掉置顶：以后再建同名会话不会一出现就�
   const alice = fakeBrowser(relay, ALICE);
   alice.send({ type: 'pin_session', machineId: 'mac', sessionId: 'main', pinned: true });
   alice.send({ type: 'stop_terminal', machineId: 'mac', sessionId: 'main' });
+  // 开发机确认它没了（下一轮列表里不见了）才清：pty_kill 没有回执，kill 之前扫好的那一轮里它还在
+  relay.handleMachineMessage('mac', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'main' }] }));
+  assert.ok(pins.pinnedAt('alice', 'mac', 'main'));
+  relay.handleMachineMessage('mac', JSON.stringify({ type: 'active_sessions', sessions: [] }));
   assert.equal(pins.pinnedAt('alice', 'mac', 'main'), null);
   relay.handleMachineMessage('mac', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'main' }] }));
   assert.deepEqual(pinnedIds(alice, 'mac'), []);

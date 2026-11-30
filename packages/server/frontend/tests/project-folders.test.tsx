@@ -336,13 +336,15 @@ describe('桌面：拖放归类', () => {
   const rects = new Map<Element, Rect>();
   const place = (el: Element, top: number, height = 30) => rects.set(el, { top, height });
   const rectOfPlaced = (el: Element) => must(rects.get(el), '用 place() 指定过位置的元素');
-  // 拖起来之后才挂出来的元素（「移出文件夹」条）：dnd-kit 在它挂载的那一刻就量位置，只能按类名事先约定
+  // 拖起来之后才挂出来的元素（「移出文件夹」「移到最外层」条）：dnd-kit 在它挂载的那一刻就量位置，只能按类名事先约定
   const STRIP: Rect = { top: 700, height: 30 };
+  const UNNEST: Rect = { top: 760, height: 30 };
 
   beforeEach(() => {
     rects.clear();
     vi.spyOn(window.Element.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: Element): DOMRect {
-      const r = rects.get(this) || (this.classList.contains('project-unfile') ? STRIP : { top: -10000, height: 0, width: 0 });
+      const r = rects.get(this) || (this.classList.contains('project-unfile') ? STRIP
+        : this.classList.contains('project-unnest') ? UNNEST : { top: -10000, height: 0, width: 0 });
       const width = r.width ?? 200;
       return {
         x: 0, y: r.top, left: 0, top: r.top, width, height: r.height,
@@ -447,6 +449,96 @@ describe('桌面：拖放归类', () => {
     place(folderNode('训练'), 300);
     drag(folderRow('机械臂'), folderNode('训练'));
     expect(calls).toEqual([]);
+  });
+
+  test('旧 relay（没推过项目文件夹）：会话拖不起来，拖到开发机分组上也不发 move_session（否则旧 daemon 会删掉磁盘上的旧归类）', () => {
+    // 旧 relay 原样下发开发机上的旧 folderId
+    const legacy = [
+      { machineId: 'workbox', sessionId: 'eval', cwd: '/work/eval', folderId: 'legacy-1', isRunning: false },
+      { machineId: 'gpubox1', sessionId: 'main', cwd: '/gpu/main', folderId: null, isRunning: false },
+    ];
+    render({ projectFolders: null, activeSessions: legacy });
+    const row = rowByCwd('/work/eval');
+    const group = must(must(machineToggle('gpubox1'), 'gpubox1 的分组').parentElement?.parentElement, 'gpubox1 分组的外框');
+    place(row, 100);
+    place(group, 400, 80);
+    drag(row, group);
+    expect(calls).toEqual([]);
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  describe('三级嵌套：根、父、子三个放置区按真实布局同时参与命中', () => {
+    // 项目 ⊃ 子项目 ⊃ 孙项目，另有一个根级的「别的」。每个文件夹的放置区是整个节点（标题行 + 展开的内容），
+    // 根的放置区包住整棵树 —— 矩形按真实布局给：父节点的矩形包住子节点，根包住全部（只多出底部 2px 的内边距）。
+    const NESTED: ProjectFolder[] = [
+      { id: 'p', name: '项目', parentId: null },
+      { id: 'c', name: '子项目', parentId: 'p' },
+      { id: 'g', name: '孙项目', parentId: 'c' },
+      { id: 'o', name: '别的', parentId: null },
+    ];
+    const NESTED_SESSIONS = [
+      { machineId: 'workbox', sessionId: 'in-child', cwd: '/w/in-child', folderId: 'c', isRunning: false },
+      { machineId: 'workbox', sessionId: 'in-parent', cwd: '/w/in-parent', folderId: 'p', isRunning: false },
+      { machineId: 'workbox', sessionId: 'loose', cwd: '/w/loose', folderId: null, isRunning: false },
+    ];
+    /** 把整棵树按真实的上下嵌套摆好：每行 30px。 */
+    function layOut() {
+      const rootArea = must(folderNode('项目').parentElement, '项目文件夹的根放置区');
+      place(rootArea, 0, 182);
+      place(folderNode('项目'), 0, 150); place(folderRow('项目'), 0);
+      place(folderNode('子项目'), 30, 90); place(folderRow('子项目'), 30);
+      place(folderNode('孙项目'), 60, 30); place(folderRow('孙项目'), 60);
+      place(ownRow('子项目', 0), 90);
+      place(ownRow('项目', 0), 120);
+      place(folderNode('别的'), 150, 30); place(folderRow('别的'), 150);
+      place(rowByCwd('/w/loose'), 400);
+    }
+
+    test('会话落到父行、子行、孙行上：各自发出那一层的文件夹 id（嵌在外面的大矩形不会抢走）', () => {
+      for (const [target, id] of [['项目', 'p'], ['子项目', 'c'], ['孙项目', 'g']] as const) {
+        render({ projectFolders: NESTED, activeSessions: NESTED_SESSIONS });
+        calls.length = 0;
+        rects.clear();
+        layOut();
+        drag(rowByCwd('/w/loose'), folderRow(target));
+        expect(calls).toEqual([['move-session', 'workbox', 'loose', id]]);
+      }
+    });
+
+    test('文件夹落到另一个文件夹的标题行上：嵌进那一层', () => {
+      render({ projectFolders: NESTED, activeSessions: NESTED_SESSIONS });
+      layOut();
+      drag(folderRow('别的'), folderRow('子项目'));
+      expect(calls).toEqual([['move-folder', 'o', 'c']]);
+    });
+
+    test('子文件夹挪回最外层：拖动嵌套的文件夹时出现「移到最外层」的放置区，放上去就移到根级', () => {
+      render({ projectFolders: NESTED, activeSessions: NESTED_SESSIONS });
+      layOut();
+      // 根的放置区和树一样大，空白只有底部 2px：拖到最后一个文件夹下面，要么落在「别的」上、要么落在树外面
+      drag(folderRow('孙项目'), 152);
+      expect(calls).toEqual([['move-folder', 'g', 'o']]);
+      calls.length = 0;
+      return new Promise(resolve => setTimeout(resolve, 60)).then(() => {
+        expect(host.querySelector('.project-unnest')).toBeNull();
+        drag(folderRow('孙项目'), UNNEST.top);
+        expect(calls).toEqual([['move-folder', 'g', null]]);
+        expect(host.querySelector('.project-unnest')).toBeNull();
+      });
+    });
+
+    test('拖根级的文件夹、拖会话时不出现「移到最外层」（它们本来就在最外层 / 会话没有根级）', () => {
+      render({ projectFolders: NESTED, activeSessions: NESTED_SESSIONS });
+      layOut();
+      for (const from of [folderRow('别的'), ownRow('子项目', 0)]) {
+        const top = rectOfPlaced(from).top;
+        mouse(from, 'mousedown', top + 10);
+        mouse(document, 'mousemove', top + 20);
+        expect(host.querySelector('.project-unnest')).toBeNull();
+        mouse(document, 'mouseup', top + 20);
+      }
+      expect(calls).toEqual([]);
+    });
   });
 
   test('点一下（没拖过激活距离）仍然是打开会话，不会被当成拖拽', () => {

@@ -13,6 +13,7 @@ import { MESSAGING_REQUEST_TYPES } from '../session-messages';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { MIGRATION_REQUEST_TYPES } from '../migrations';
+import { stopErrorText } from '../session-list-utils';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
 // 桌面版 Dashboard 把连接和界面揉在一个组件里，手机版把连接独立成 hook，
@@ -131,6 +132,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action))) {
         // 消息 / 看板 / 迁移请求被拒（会话不归自己）：不是终端出错，不能走下面的关会话
         console.warn('[mobile] 会话间消息请求被拒:', msg.action, msg.sessionId, msg.error);
+      } else if (msg.type === 'pty_error' && msg.action === 'stop_terminal') {
+        setActionError(stopErrorText(msg.error));
       } else if (msg.type === 'pty_error' && msg.action === 'scroll_to_bottom') {
         // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关会话
         console.warn('[mobile] 退出复制模式失败:', msg.sessionId, msg.error);

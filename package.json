@@ -36,6 +36,7 @@
     "packages/server/session-owners.js",
     "packages/server/session-messages.js",
     "packages/server/agent-messaging.js",
+    "packages/server/agent-questions.js",
     "packages/server/append-log.js",
     "packages/server/task-store.js",
     "packages/server/agent-identity.js",
@@ -44,6 +45,10 @@
     "packages/server/migrations.js",
     "packages/server/static-assets.js",
     "packages/server/session-pins.js",
+    "packages/server/session-phase.js",
+    "packages/server/session-notifier.js",
+    "packages/server/notify-store.js",
+    "packages/server/notify-delivery.js",
     "packages/server/session-folders.mts",
     "packages/server/usage-store.js",
     "packages/server/package.json",
@@ -61,6 +66,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
+    "@types/sql.js": "~1.4.11",
     "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
   }

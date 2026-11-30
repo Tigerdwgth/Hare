@@ -90,14 +90,16 @@ function renameSession(machineId, oldId, newId) {
   if (!oldId || !newId || oldId === newId) return [];
   const affected = [];
   for (const [username, mine] of pinsByUser) {
+    // 以旧名的状态替换新名：旧名没置顶时，新名上残留的置顶（以前一个同名会话留下的）同样要清掉
     const at = mine.get(key(machineId, oldId));
-    if (at == null) continue;
+    if (at == null && !mine.has(key(machineId, newId))) continue;
     mine.delete(key(machineId, oldId));
-    mine.set(key(machineId, newId), at);
+    if (at == null) mine.delete(key(machineId, newId));
+    else mine.set(key(machineId, newId), at);
     affected.push(username);
   }
   if (affected.length && _db) {
-    // 新名字上若残留着旧记录（同名会话以前被置顶过又消失了），先清掉，否则 UPDATE 撞主键
+    // 新名字上的残留记录先清掉，否则 UPDATE 撞主键
     _db.run('DELETE FROM session_pins WHERE machine_id = ? AND session_id = ?', [machineId, newId]);
     _db.run('UPDATE session_pins SET session_id = ? WHERE machine_id = ? AND session_id = ?', [newId, machineId, oldId]);
     save();

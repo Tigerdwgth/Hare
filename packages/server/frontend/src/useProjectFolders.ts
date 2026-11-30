@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { isSameSession } from './session-key';
 
@@ -10,10 +10,14 @@ import { isSameSession } from './session-key';
 //   · 归属：relay 下发 active_sessions 时，每个会话的 `folderId` 就是这个人把它放进的文件夹（没归类为 null）。
 //     所以这里只存树，归属跟着会话列表走 —— 桌面版归了类，手机版收到的列表里它已经在那个文件夹里。
 //
-// 没收到过 `project_folders`（旧 relay）时 available 为假，界面不显示文件夹这一层。
+// 没收到过 `project_folders`（旧 relay）时 available 为假，界面不显示文件夹这一层。能力按**每条连接**认：
+// relay 在每条连接上先发 whoami、再发 project_folders、再发 session_list，所以一条连接上收到 whoami 之后、
+// 先到的是 session_list 就说明这次连上的是旧 relay（比如 relay 回退了），文件夹这一层跟着收起来，
+// 不会留着一个点了没反应的旧入口。
 //
 // 本地先改的取舍：改名、挪动、归类这类不产生新 id 的操作立刻反映到本地，relay 随后回推为准
-// （被拒时 relay 也会把树原样重推一次，本地的改动因此被纠正）；新建、删除等回推。
+// （被拒、落盘失败时 relay 会把权威的树和那台机器的会话重推给这个页面，本地的改动因此被纠正）；新建、删除等回推。
+// 没发出去（断线中，send 返回 false）的操作本地一律不改。
 
 /** 树上的一个文件夹（relay 推来的形态，与 session-folders.mts 的 FolderView 一致）。parentId 为 null = 根级。 */
 export interface ProjectFolder {
@@ -49,18 +53,30 @@ function isProjectFoldersMessage(msg: { type: string }): msg is ProjectFoldersMe
 }
 
 /**
- * @param send 往 relay 发一条消息
+ * @param send 往 relay 发一条消息；返回 false = 没连上、没发出去
  * @param setActiveSessions 会话列表的 setState（归类时本地先改用）
  */
 export default function useProjectFolders<S extends FiledSession>(
-  send: (msg: ProjectFolderRequest) => unknown,
+  send: (msg: ProjectFolderRequest) => boolean,
   setActiveSessions: Dispatch<SetStateAction<S[]>>,
 ) {
   const [folders, setFolders] = useState<ProjectFolder[] | null>(null);   // null = relay 没推过
+  // 这条连接收到 whoami 之后还没见到 project_folders（见文件头：先到 session_list = 旧 relay）
+  const awaitingTree = useRef(false);
 
-  /** 返回这条消息是不是归这里管 */
+  /** 返回这条消息是不是归这里管（whoami / session_list 只是看一眼，照样交给后面的处理） */
   const handleMessage = useCallback((msg: { type: string }): boolean => {
+    if (msg.type === 'whoami') {
+      awaitingTree.current = true;
+      return false;
+    }
+    if (msg.type === 'session_list' && awaitingTree.current) {
+      awaitingTree.current = false;
+      setFolders(null);
+      return false;
+    }
     if (!isProjectFoldersMessage(msg)) return false;
+    awaitingTree.current = false;
     setFolders(msg.folders || []);
     return true;
   }, []);
@@ -68,7 +84,7 @@ export default function useProjectFolders<S extends FiledSession>(
   /** 把会话放进文件夹；folderId 为空 = 从文件夹里拿出来（回到所在开发机的分组里）。 */
   const moveSession = useCallback((machineId: string, sessionId: string, folderId: string | null | undefined) => {
     const fid = folderId || null;
-    send({ type: 'move_session', machineId, sessionId, folderId: fid });
+    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid })) return;
     setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid } : s)));
   }, [send, setActiveSessions]);
 
@@ -79,7 +95,7 @@ export default function useProjectFolders<S extends FiledSession>(
   const renameFolder = useCallback((folderId: string, newName: string | null | undefined) => {
     const name = String(newName || '').trim();
     if (!name) return;
-    send({ type: 'rename_folder', folderId, newName: name });
+    if (!send({ type: 'rename_folder', folderId, newName: name })) return;
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, name } : f)));
   }, [send]);
 
@@ -89,7 +105,7 @@ export default function useProjectFolders<S extends FiledSession>(
 
   const moveFolder = useCallback((folderId: string, parentId: string | null | undefined) => {
     const pid = parentId || null;
-    send({ type: 'move_folder', folderId, parentId: pid });
+    if (!send({ type: 'move_folder', folderId, parentId: pid })) return;
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, parentId: pid } : f)));
   }, [send]);
 

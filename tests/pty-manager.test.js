@@ -378,7 +378,9 @@ test('含空格的工作目录：真 tmux 起会话后确实落在那个目录�
   const realDir = require('node:fs').realpathSync(dir);
   iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
   try {
-    const script = buildLoginShellCommand(['zsh'], { cwd: dir, defaultShell: '/bin/zsh' });
+    // 窗格里起的程序与回落的 shell 都用 sh：zsh 不是哪里都有（GitHub 的 Ubuntu runner 就没装），
+    // 起不来时 bash 直接退出、会话跟着没了，读到的路径是空串 —— 那测的就不是 cd 的引号了
+    const script = buildLoginShellCommand(['sh'], { cwd: dir, defaultShell: '/bin/sh' });
     const r = iso.tmux(['new-session', '-d', '-s', name, '-x', '100', '-y', '20', script], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     // pane 的 cwd 由里面那层 shell 决定，起会话后要等它真的 cd 过去，所以轮询而不是读一次

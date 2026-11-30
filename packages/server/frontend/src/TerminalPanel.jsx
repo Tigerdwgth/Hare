@@ -21,11 +21,12 @@ import { selectionAsCommand } from './terminal-command-copy';
 import { SLASH_COMMANDS, sendSlashCommand } from './slash-commands';
 import TerminalComposer from './TerminalComposer';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
-import {
-  attachUploadHandlers, fileToBase64, inferFileName, quotePath, DEFAULT_MAX_UPLOAD_MB,
-} from './terminal-upload';
+import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
+import { createUploadTransport } from './upload-transport';
 import ComposerAttachments from './ComposerAttachments';
-import { attachmentKind, textPreviewFromBase64, composeLineWithAttachments } from './composer-attachments';
+import {
+  newAttachment, withUploadResult, retryingAttachment, readTextPreview, composeLineWithAttachments,
+} from './composer-attachments';
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
@@ -45,10 +46,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   // 粘贴/拖入文件的状态：一条提示 + 拖拽悬停高亮
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
-  // uploadId → { name, silent, composer }。回执只带 id，要靠它把「哪个文件传完了」说清楚；
-  // silent 的（自动存的诊断）不把路径敲进终端；composer 的（贴进输入框的附件）路径等回车时再发。
-  const pendingUploadsRef = useRef(new Map());
-  // 贴 / 拖进输入框、还没发出去的附件（结构见 ComposerAttachments.tsx）
+  // 上传通道（读文件、发送、回执配对、断线处理，见 upload-transport.ts）。终端里粘贴 / 拖入、输入框的附件、
+  // 自动存的诊断都走它。放在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
+  const uploadRef = useRef(null);
+  useEffect(() => {
+    const transport = createUploadTransport(() => wsRef.current);
+    uploadRef.current = transport;
+    return () => transport.dispose();
+  }, []);
+  // 贴 / 拖进输入框、还没发出去的附件（结构见 composer-attachments.ts）
   const [attachments, setAttachments] = useState([]);
   const noticeTimerRef = useRef(null);
   // composer（输入框 + IME/回车/工具键透传）已抽成共用组件，与手机版同一份实现。
@@ -180,69 +186,60 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
     term.clearSelection();
   };
 
-  // 粘贴/拖入的文件 → 开发机落盘 → 回执里的路径由 onMessage 敲进终端。
+  // 粘贴/拖入的文件 → 开发机落盘 → 回执里的路径敲进终端（尾随空格，方便接着打字）。
   // 为什么不直接把字节塞进 PTY：claude 跑在开发机上，只能读它自己的本地路径
-  // （完整来龙去脉见 terminal-upload.js 顶部）。
-  const uploadFiles = async (files, { silent = false } = {}) => {
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) {
-      notifyUpload('未连接到服务器，无法上传', true);
-      return;
-    }
+  // （完整来龙去脉见 terminal-upload.js 顶部）。silent 的（自动存的诊断）只落盘、不把路径敲进终端。
+  const uploadFiles = (files, { silent = false } = {}) => {
     for (const file of files) {
       const name = inferFileName(file);
-      if (file.size > DEFAULT_MAX_UPLOAD_MB * 1024 * 1024) {
-        notifyUpload(`${name} 超过 ${DEFAULT_MAX_UPLOAD_MB}MB，未上传`, true);
-        continue;
-      }
       notifyUpload(`上传中 ${name}…`);
-      try {
-        const data = await fileToBase64(file);
-        const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-        pendingUploadsRef.current.set(uploadId, { name, silent });
-        currentWs.send(JSON.stringify({
-          type: 'upload_file', machineId, sessionId, uploadId, name, data,
-        }));
-      } catch {
-        notifyUpload(`读取 ${name} 失败`, true);
-      }
+      uploadRef.current.upload({
+        file, name, machineId, sessionId,
+        onResult: (result) => {
+          if (!result.ok) notifyUpload(`${name}：${result.error}`, true);
+          else if (silent) notifyUpload('已拦下一次多余的退格，并自动保存了输入诊断');
+          else {
+            sendToProgram(`${quotePath(result.path)} `);
+            notifyUpload(`已插入 ${name}`);
+          }
+        },
+      });
     }
   };
 
+  const updateAttachment = (id, change) => setAttachments(list => list.map(a => (a.id === id ? change(a) : a)));
+  // 卡片已被移除的话，回执到了也什么都不改
+  const uploadAttachment = (a) => uploadRef.current.upload({
+    file: a.file, name: a.name, machineId, sessionId,
+    onResult: (result) => updateAttachment(a.id, x => withUploadResult(x, result)),
+  });
+
   // 粘贴 / 拖进**输入框**的文件：同一条上传通路，但路径不立刻敲进终端 ——
   // 先在输入框上方挂一张卡片（图片有缩略图）给人检查，回车时才连同文字一起发（composer-attachments.ts）。
-  const attachFiles = async (files) => {
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) {
-      notifyUpload('未连接到服务器，无法上传', true);
-      return;
-    }
-    for (const file of files) {
-      const name = inferFileName(file);
-      if (file.size > DEFAULT_MAX_UPLOAD_MB * 1024 * 1024) {
-        notifyUpload(`${name} 超过 ${DEFAULT_MAX_UPLOAD_MB}MB，未上传`, true);
-        continue;
+  // 整批卡片在读文件**之前**一次登记成「上传中」：读一张大图要几百毫秒，原来读完才登记，
+  // 这期间按回车会先把不带附件的正文发出去（2026-11-30 审查）。
+  const attachFiles = (files) => {
+    const added = files.map(file => newAttachment(file, inferFileName(file)));
+    setAttachments(list => [...list, ...added]);
+    for (const a of added) {
+      uploadAttachment(a);
+      // 文字预览只读开头，读不出来时上传那一路同样读不出来，卡片会标红，这里不用再报一次
+      if (a.kind === 'text') {
+        readTextPreview(a.file).then(
+          ({ text, truncated }) => updateAttachment(a.id, x => ({ ...x, text, textTruncated: truncated })),
+          () => {},
+        );
       }
-      let data;
-      try {
-        data = await fileToBase64(file);
-      } catch {
-        notifyUpload(`读取 ${name} 失败`, true);
-        continue;
-      }
-      const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const kind = attachmentKind(file);
-      const preview = kind === 'text' ? textPreviewFromBase64(data) : null;
-      pendingUploadsRef.current.set(uploadId, { name, composer: true });
-      setAttachments(list => [...list, {
-        id: uploadId, name, size: file.size, kind, status: 'uploading',
-        // 缩略图直接用上传的那份 base64，不再读一遍文件
-        ...(kind === 'image' ? { previewUrl: `data:${file.type};base64,${data}` } : {}),
-        ...(preview ? { text: preview.text, textTruncated: preview.truncated } : {}),
-      }]);
-      currentWs.send(JSON.stringify({ type: 'upload_file', machineId, sessionId, uploadId, name, data }));
     }
     composerRef.current?.focus();
+  };
+
+  // 卡片上的「重试」（连接的问题才有）：同一个文件在当前连接上再传一次
+  const retryAttachment = (id) => {
+    const a = attachments.find(x => x.id === id);
+    if (!a) return;
+    updateAttachment(id, retryingAttachment);
+    uploadAttachment(a);
   };
 
   // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传就先不发
@@ -604,23 +601,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
         if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
           writer.push(decodePtyData(msg.data));
         }
-        // 上传回执：路径敲进终端（尾随空格，方便接着打字）。
-        // 只认自己发起的 uploadId —— 同一会话的其它浏览器也会收到各自的回执。
-        if (msg.type === 'file_uploaded' && pendingUploadsRef.current.has(msg.uploadId)) {
-          const { name, silent, composer } = pendingUploadsRef.current.get(msg.uploadId);
-          pendingUploadsRef.current.delete(msg.uploadId);
-          if (composer) {
-            // 输入框的附件：只更新卡片，路径等回车再发。卡片已被移除的话这里什么都不改
-            setAttachments(list => list.map(a => (a.id !== msg.uploadId ? a : (msg.error || !msg.path
-              ? { ...a, status: 'error', error: msg.error || '开发机没有返回路径' }
-              : { ...a, status: 'ready', path: msg.path }))));
-          } else if (msg.error) notifyUpload(`${name}：${msg.error}`, true);
-          else if (silent) notifyUpload('已拦下一次多余的退格，并自动保存了输入诊断');
-          else if (msg.path) {
-            sendToProgram(`${quotePath(msg.path)} `);
-            notifyUpload(`已插入 ${name}`);
-          }
-        }
+        // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
       } catch { /* 非本会话或非 JSON 的消息，忽略 */ }
     }
     ws.addEventListener('message', onMessage);
@@ -789,6 +770,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             <ComposerAttachments
               attachments={attachments}
               onRemove={(id) => setAttachments(list => list.filter(a => a.id !== id))}
+              onRetry={retryAttachment}
+              onPreviewClosed={() => composerRef.current?.focus()}
             />
           )}
         />

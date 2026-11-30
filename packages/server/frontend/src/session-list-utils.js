@@ -114,6 +114,15 @@ export function canStopSession(session) {
 }
 
 /**
+ * relay 回「停止失败」（pty_error，action = stop_terminal）时给人看的那句话：确认框开着时开发机下线了，
+ * 或者共享进来的会话（只有主人和管理员能停）。进程还在跑，桌面版与手机版都要让人知道没停掉。
+ * @param {string|undefined} error relay 给的原因
+ */
+export function stopErrorText(error) {
+  return `停止失败：${error === 'Machine unavailable' ? '开发机不在线' : (error || '未知错误')}`;
+}
+
+/**
  * 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。
  * 会话间消息与任务看板共用（认领者、reviewer、派活目标的显示）。
  * @param {object|undefined} session 列表里找到的会话

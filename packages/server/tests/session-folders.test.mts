@@ -199,6 +199,24 @@ test('会话改名：所有人的归属跟到新名字上；另一台机器上�
   assert.equal(store.folderOf('bob', 'm2', 'old'), fb.id);
 });
 
+test('会话改名到一个以前用过的名字：以旧名的完整状态替换新名，新名上残留的归属（旧名没归类也一样）清掉', () => {
+  const fa = createFolder('alice', 'a');
+  const fb = createFolder('bob', 'b');
+  // 以前叫 build 的会话退出了，两个人当时的归类都还留着
+  store.assignSession('alice', 'm1', 'build', fa.id);
+  store.assignSession('bob', 'm1', 'build', fb.id);
+  // alice 把另一个会话（她放在 a 里，bob 没归过类）改成 build
+  store.assignSession('alice', 'm1', 'scratch', fa.id);
+  assert.deepEqual(store.renameSession('m1', 'scratch', 'build').sort(), ['alice', 'bob']);
+  assert.equal(store.folderOf('alice', 'm1', 'build'), fa.id);
+  assert.equal(store.folderOf('bob', 'm1', 'build'), null, 'bob 当年的归类不能套到改名后的会话上');
+  assert.equal(store.folderOf('alice', 'm1', 'scratch'), null);
+  // 旧名谁都没归过类时同样清掉新名上的残留
+  store.assignSession('bob', 'm1', 'old-name', fb.id);
+  assert.deepEqual(store.renameSession('m1', 'plain', 'old-name'), ['bob']);
+  assert.equal(store.folderOf('bob', 'm1', 'old-name'), null);
+});
+
 test('会话没了：所有人对它的归属一起清掉，别的会话不动', () => {
   const fa = createFolder('alice', 'a');
   const fb = createFolder('bob', 'b');
@@ -317,6 +335,41 @@ test('旧归属按会话各处理一次：用户挪走之后不会被旧数据�
   const later = [...report, { sessionId: 'restored', folderId: 'w-ai' }];
   assert.deepEqual(store.importLegacyAssignments('workbox', later), ['alice']);
   assert.equal(store.folderOf('alice', 'workbox', 'restored'), ai);
+});
+
+test('旧文件夹晚导入：用户在那之前亲手「放进又移出」过的会话，导入后不会被旧归属塞回去', () => {
+  const mine = createFolder('alice', '新建的');
+  // 旧文件夹 w-ai 暂时无主，没导；用户先把会话放进自己的新文件夹，又明确移出
+  store.importLegacyFolders('workbox', LEGACY_WORKBOX, () => null);
+  const report = [{ sessionId: 'now', folderId: 'w-ai' }];
+  assert.deepEqual(store.importLegacyAssignments('workbox', report), []);
+  store.assignSession('alice', 'workbox', 'now', mine.id);
+  store.assignSession('alice', 'workbox', 'now', null);
+  // 之后机器配了默认主人，旧树导进 alice 的树
+  store.importLegacyFolders('workbox', LEGACY_WORKBOX, allAlice);
+  assert.deepEqual(store.importLegacyAssignments('workbox', report), []);
+  assert.equal(store.folderOf('alice', 'workbox', 'now'), null, '明确移出的不被旧数据改回去');
+  // 别人整理过不算数：bob 动的是他自己的树，旧归属照样进文件夹主人 alice 的树
+  store.assignSession('bob', 'workbox', 'other', createFolder('bob', 'bob的').id);
+  assert.deepEqual(store.importLegacyAssignments('workbox', [{ sessionId: 'other', folderId: 'w-ai' }]), ['alice']);
+});
+
+test('导入不受手动新建的上限限制（存量全保留）；超过上限的人只是不能再新建', () => {
+  const many = Array.from({ length: store.MAX_FOLDERS_PER_USER + 20 }, (_, i) => ({ id: `w${i}`, name: `旧${i}`, parentId: null }));
+  store.importLegacyFolders('workbox', many, allAlice);
+  assert.equal(store.listFolders('alice').length, store.MAX_FOLDERS_PER_USER + 20);
+  assert.equal(store.createFolder('alice', '再建一个'), null);
+});
+
+test('同名根级文件夹的原名已经很长：先截原名、给机器后缀留位置，导进来的两个仍然分得开', () => {
+  const long = '长'.repeat(80);
+  store.importLegacyFolders('workbox', [{ id: 'w-long', name: long, parentId: null }], allAlice);
+  store.importLegacyFolders('laptop-a.tailnet-example.ts.net', [{ id: 'l-long', name: long, parentId: null }], allAlice);
+  const names = store.listFolders('alice').map(f => f.name);
+  assert.equal(names[0], long);
+  assert.equal(Array.from(names[1]).length, 80);
+  assert.ok(names[1].endsWith('（laptop-a）'), names[1]);
+  assert.notEqual(names[0], names[1]);
 });
 
 test('用户先自己归了类的会话，旧归属不覆盖', () => {
@@ -459,7 +512,10 @@ test('两个用户互不可见：树各是各的，别人的文件夹改不了�
   ]) {
     bob.messages.length = 0;
     bob.send(msg);
-    assert.deepEqual(bob.messages.map(m => m.type), ['folder_error'], `${msg.type} 应只回一条 folder_error`);
+    // 拒绝之后把权威的树（归类请求还有那台机器的会话）重推一次：页面上先改了的那一下靠它改回去
+    const resync = msg.type === 'move_session' ? ['project_folders', 'active_sessions'] : ['project_folders'];
+    assert.deepEqual(bob.messages.map(m => m.type), ['folder_error', ...resync], `${msg.type} 应回一条 folder_error 并重推`);
+    assert.deepEqual(lastTree(bob), [{ id: bobs.id, name: 'bob的', parentId: null }]);
   }
   assert.deepEqual(store.listFolders('alice'), [{ id: alices.id, name: 'alice的', parentId: null }]);
   assert.deepEqual(store.listFolders('bob'), [{ id: bobs.id, name: 'bob的', parentId: null }]);
@@ -474,7 +530,9 @@ test('别人的文件夹与不存在的文件夹回同一句，不透露 id 是�
   bob.messages.length = 0;
   bob.send({ type: 'rename_folder', folderId: byName(alice, 'alice的').id, newName: 'x' });
   bob.send({ type: 'rename_folder', folderId: 'no-such-folder', newName: 'x' });
-  assert.equal(bob.messages[0].error, bob.messages[1].error);
+  const errors = bob.messages.filter(m => m.type === 'folder_error');
+  assert.equal(errors.length, 2);
+  assert.equal(errors[0].error, errors[1].error);
 });
 
 test('不能归类看不见的会话：不登记，回一条拒绝', () => {
@@ -500,8 +558,10 @@ test('管理员也只有自己的树：看不到别人的文件夹；能把别�
   relay.handleMachineMessage('workbox', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'web' }] }));
   assert.deepEqual(filing(admin, 'workbox'), { web: null }, '别人的归类不进管理员的列表');
 
+  admin.messages.length = 0;
   admin.send({ type: 'rename_folder', folderId: byName(alice, 'alice的').id, newName: '管理员改的' });
-  assert.equal(admin.messages.at(-1)?.type, 'folder_error');
+  assert.equal(admin.messages[0]?.type, 'folder_error');
+  assert.equal(byName(alice, 'alice的').name, 'alice的');
 
   admin.send({ type: 'create_folder', name: '巡检' });
   admin.send({ type: 'move_session', machineId: 'workbox', sessionId: 'web', folderId: byName(admin, '巡检').id });
@@ -565,17 +625,63 @@ test('会话改名后仍在原来的文件夹里（sessionId 就是 tmux 名，�
   assert.deepEqual(filing(alice, 'workbox'), { new: folder.id });
 });
 
-test('停掉会话会清掉归属：以后再建同名会话不会一出现就躺在那个文件夹里', () => {
+test('停掉会话会清掉归属：开发机确认它没了（列表里消失）才清，以后再建同名会话不会一出现就躺在那个文件夹里', () => {
   const relay = new RelayServer();
   owners.setOwner('workbox', 'main', 'alice');
   const machine = fakeMachine(relay, 'workbox', [{ sessionId: 'main' }]);
   const alice = fakeBrowser(relay, ALICE);
   alice.send({ type: 'create_folder', name: '机械臂' });
-  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: byName(alice, '机械臂').id });
+  const folder = byName(alice, '机械臂');
+  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: folder.id });
   alice.send({ type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' });
+  assert.equal(machine.sent.at(-1)?.type, 'pty_kill');
+  // pty_kill 没有回执：kill 之前就扫好的那一轮列表里它还在，这时不清
+  machine.report({ type: 'active_sessions', sessions: [{ sessionId: 'main' }] });
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), folder.id);
+  machine.report({ type: 'active_sessions', sessions: [] });
   assert.equal(store.folderOf('alice', 'workbox', 'main'), null);
   machine.report({ type: 'active_sessions', sessions: [{ sessionId: 'main' }] });
   assert.deepEqual(filing(alice, 'workbox'), { main: null });
+});
+
+test('停止没发出去（确认框开着时机器下线了）：回一条错误，所有人的归类原样留着', () => {
+  const relay = new RelayServer();
+  owners.setOwner('workbox', 'main', 'alice');
+  const ws = { readyState: 1, send: () => {} };
+  relay.registerMachine('workbox', ws);
+  relay.handleMachineMessage('workbox', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'main' }] }));
+  const alice = fakeBrowser(relay, ALICE);
+  alice.send({ type: 'create_folder', name: '机械臂' });
+  const folder = byName(alice, '机械臂');
+  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: folder.id });
+  relay._handleMachineClose('workbox', ws);
+  alice.messages.length = 0;
+  alice.send({ type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' });
+  assert.deepEqual(alice.messages.map(m => [m.type, m.error]), [['pty_error', 'Machine unavailable']]);
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), folder.id);
+});
+
+test('删掉一段历史记录、而同一个 id 的会话还在跑（从历史页恢复出来的 Claude 会话）：归属、置顶、归类都不清', () => {
+  const relay = new RelayServer();
+  const uuid = '7f7a2c1e-0000-4000-8000-000000000001';
+  owners.setOwner('workbox', uuid, 'alice');
+  const machine = fakeMachine(relay, 'workbox', [{ sessionId: uuid }]);
+  const alice = fakeBrowser(relay, ALICE);
+  alice.send({ type: 'create_folder', name: '机械臂' });
+  const folder = byName(alice, '机械臂');
+  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: uuid, folderId: folder.id });
+  alice.send({ type: 'pin_session', machineId: 'workbox', sessionId: uuid, pinned: true });
+  alice.send({ type: 'delete_session', machineId: 'workbox', sessionId: uuid });
+  assert.equal(machine.sent.at(-1)?.type, 'delete_session');
+  machine.report({ type: 'session_deleted', sessionId: uuid });
+  assert.equal(store.folderOf('alice', 'workbox', uuid), folder.id);
+  assert.equal(owners.getOwner('workbox', uuid), 'alice');
+  assert.ok(pins.pinnedAt('alice', 'workbox', uuid));
+  // 会话真没了之后再删历史：照常清掉
+  machine.report({ type: 'active_sessions', sessions: [] });
+  machine.report({ type: 'session_deleted', sessionId: uuid });
+  assert.equal(store.folderOf('alice', 'workbox', uuid), null);
+  assert.equal(owners.getOwner('workbox', uuid), null);
 });
 
 test('开发机下线再上线：归属留着，会话回来时还在原来的文件夹里；不在线时也能归类', () => {
@@ -685,7 +791,7 @@ test('无主的旧文件夹：之后台账里有了主人，这台机器下一�
 
 // ── 落盘 ────────────────────────────────────────────────────
 
-test('写进 users.db 同目录的 session-folders.json：重新载入后树、归属、导入台账都还在', () => {
+test('写进 users.db 同目录的 project-folders.json：重新载入后树、归属、导入台账都还在', () => {
   const file = path.join(tempDir, store.FILE_NAME);
   /** 数据文件里这条用例要核对的部分。 */
   interface OnDisk {
@@ -732,6 +838,171 @@ test('写进 users.db 同目录的 session-folders.json：重新载入后树、�
 test('数据文件坏了直接报错，不当成空的继续跑（否则下一次写入就把所有人的文件夹覆盖没了）', () => {
   const dir = fs.mkdtempSync(path.join(tempDir, 'broken-'));
   fs.writeFileSync(path.join(dir, store.FILE_NAME), '{"version":1,"folders":[');
-  assert.throws(() => store.init(dir), SyntaxError);
+  assert.throws(() => store.init(dir), /不是合法的 JSON/);
   assert.equal(fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8'), '{"version":1,"folders":[', '坏文件原样留着');
+  // 没载入成功就不绑定数据文件：之后的改动不会把坏文件覆盖掉
+  createFolder('alice', '启动失败之后');
+  assert.equal(fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8'), '{"version":1,"folders":[');
+});
+
+/** 写一份数据文件；data 里没给的部分用一份合法的空骨架补齐。 */
+function writeDataFile(dir: string, data: Record<string, unknown>): void {
+  const base = { version: 1, folders: [], assignments: [], organized: [], imported: { folders: [], sessions: [] } };
+  fs.writeFileSync(path.join(dir, store.FILE_NAME), JSON.stringify({ ...base, ...data }));
+}
+const folderRow = (id: string, owner: string, parentId: string | null = null) => ({ id, owner, name: id, parentId, createdAt: 1 });
+
+test('能解析、但内容坏了的数据文件同样拒绝载入：版本不认识、id 重复、归属指向别人的文件夹、父级不存在或成环', () => {
+  const cases: [string, Record<string, unknown>, RegExp][] = [
+    ['版本', { version: 2 }, /不认识的版本 2/],
+    ['重复 id', { folders: [folderRow('f1', 'alice'), folderRow('f1', 'bob')] }, /文件夹 id 重复：f1/],
+    ['跨主人归属', {
+      folders: [folderRow('f1', 'alice')],
+      assignments: [{ owner: 'bob', machineId: 'workbox', sessionId: 'main', folderId: 'f1' }],
+    }, /bob 的归属指向不存在或别人的文件夹 f1/],
+    ['归属重复', {
+      folders: [folderRow('f1', 'alice'), folderRow('f2', 'alice')],
+      assignments: [
+        { owner: 'alice', machineId: 'workbox', sessionId: 'main', folderId: 'f1' },
+        { owner: 'alice', machineId: 'workbox', sessionId: 'main', folderId: 'f2' },
+      ],
+    }, /归属重复/],
+    ['父级不存在', { folders: [folderRow('f1', 'alice', 'gone')] }, /父级 gone 不存在/],
+    ['父级是别人的', { folders: [folderRow('f1', 'alice'), folderRow('f2', 'bob', 'f1')] }, /不是同一个人的/],
+    ['成环', { folders: [folderRow('f1', 'alice', 'f2'), folderRow('f2', 'alice', 'f1')] }, /成环/],
+    ['缺 organized', { organized: undefined }, /organized 不是数组/],
+  ];
+  for (const [what, data, error] of cases) {
+    const dir = fs.mkdtempSync(path.join(tempDir, 'invalid-'));
+    writeDataFile(dir, data);
+    const before = fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8');
+    assert.throws(() => store.init(dir), error, what);
+    assert.deepEqual(store.listFolders('alice'), [], `${what}：坏数据一条都没装进内存`);
+    createFolder('alice', '之后的改动');
+    assert.equal(fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8'), before, `${what}：坏文件原样留着`);
+    store._resetForTest();
+  }
+});
+
+test('同目录下开发机格式的旧 session-folders.json（DB_PATH 指进 ~/.hare 时会这样）：relay 不读它、不动它', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'shared-home-'));
+  const daemonFile = path.join(dir, 'session-folders.json');
+  const daemonData = JSON.stringify({ folders: [{ id: 'd1', name: '开发机的', parentId: null }], assignments: { main: 'd1' } });
+  fs.writeFileSync(daemonFile, daemonData);
+  assert.notEqual(store.FILE_NAME, 'session-folders.json');
+  assert.deepEqual(store.init(dir), { folders: 0, assignments: 0 });
+  const folder = createFolder('alice', 'relay 的');
+  store.assignSession('alice', 'workbox', 'main', folder.id);
+  assert.equal(fs.readFileSync(daemonFile, 'utf8'), daemonData);
+  store._resetForTest();
+  assert.deepEqual(store.init(dir), { folders: 1, assignments: 1 });
+  assert.deepEqual(store.listFolders('alice').map(f => f.name), ['relay 的']);
+});
+
+/** 让数据文件再也写不进去：换成一个非空目录（rename 到它上面必定失败，root 也一样）。 */
+function breakDataFile(dir: string): void {
+  const file = path.join(dir, store.FILE_NAME);
+  fs.rmSync(file, { force: true });
+  fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
+}
+function repairDataFile(dir: string): void {
+  fs.rmSync(path.join(dir, store.FILE_NAME), { recursive: true, force: true });
+}
+
+test('落盘失败：内存退回改动之前、异常抛给调用方；修好之后重试同一个操作照常生效并落盘', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'readonly-'));
+  store.init(dir);
+  const project = createFolder('alice', '机械臂');
+  const other = createFolder('alice', '官网');
+  store.assignSession('alice', 'workbox', 'main', project.id);
+  store.importLegacyFolders('workbox', [{ id: 'w1', name: '旧分组', parentId: null }], allAlice);
+  breakDataFile(dir);
+
+  assert.throws(() => store.assignSession('alice', 'workbox', 'main', other.id));
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), project.id, '移动没生效');
+  assert.throws(() => store.assignSession('alice', 'workbox', 'main', null));
+  assert.throws(() => store.createFolder('alice', '建不出来'));
+  assert.throws(() => store.renameFolder('alice', project.id, '改不了'));
+  assert.throws(() => store.deleteFolder('alice', project.id));
+  assert.deepEqual(store.listFolders('alice').map(f => f.name), ['机械臂', '官网', '旧分组']);
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), project.id, '删除没生效，会话还在原来的文件夹里');
+  // 导入台账同样没记上：修好之后下一次上报照样导
+  assert.throws(() => store.importLegacyAssignments('workbox', [{ sessionId: 'old', folderId: 'w1' }]));
+  assert.equal(store.folderOf('alice', 'workbox', 'old'), null);
+  assert.throws(() => store.importLegacyFolders('laptop-a', [{ id: 'l1', name: '新机器的', parentId: null }], allAlice));
+
+  repairDataFile(dir);
+  assert.equal(store.assignSession('alice', 'workbox', 'main', other.id), true, '重试不会被当成「已经在那个文件夹里」跳过');
+  assert.deepEqual(store.importLegacyAssignments('workbox', [{ sessionId: 'old', folderId: 'w1' }]), ['alice']);
+  assert.deepEqual(store.importLegacyFolders('laptop-a', [{ id: 'l1', name: '新机器的', parentId: null }], allAlice), ['alice']);
+  store._resetForTest();
+  store.init(dir);
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), other.id);
+  assert.equal(store.folderOf('alice', 'workbox', 'old'), named(store.listFolders('alice'), '旧分组').id);
+});
+
+test('relay：浏览器的文件夹改动落盘失败时，发起的页面收到 folder_error 和权威状态，先改了的本地状态被纠正', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'readonly-relay-'));
+  store.init(dir);
+  const relay = new RelayServer();
+  owners.setOwner('workbox', 'main', 'alice');
+  fakeMachine(relay, 'workbox', [{ sessionId: 'main' }]);
+  const alice = fakeBrowser(relay, ALICE);
+  const phone = fakeBrowser(relay, ALICE);
+  alice.send({ type: 'create_folder', name: '机械臂' });
+  alice.send({ type: 'create_folder', name: '官网' });
+  const project = byName(alice, '机械臂');
+  const site = byName(phone, '官网');
+  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: project.id });
+  breakDataFile(dir);
+
+  alice.messages.length = 0;
+  phone.messages.length = 0;
+  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: site.id });
+  assert.deepEqual(alice.messages.map(m => m.type), ['folder_error', 'project_folders', 'active_sessions']);
+  assert.match(alice.messages[0].error ?? '', /保存失败，改动没有生效/);
+  assert.deepEqual(filing(alice, 'workbox'), { main: project.id });
+  assert.deepEqual(phone.messages, [], '没改成，别的页面不用动');
+
+  alice.send({ type: 'rename_folder', folderId: project.id, newName: '改不了' });
+  assert.equal(byName(alice, '机械臂').id, project.id);
+  repairDataFile(dir);
+});
+
+test('改动被拒（目标文件夹刚在另一个页面被删了）：发起的页面收到权威的树和会话，原本在别的文件夹里的会话不会显示成没归类', () => {
+  const relay = new RelayServer();
+  owners.setOwner('workbox', 'main', 'alice');
+  fakeMachine(relay, 'workbox', [{ sessionId: 'main' }]);
+  const desktop = fakeBrowser(relay, ALICE);
+  const phone = fakeBrowser(relay, ALICE);
+  desktop.send({ type: 'create_folder', name: '机械臂' });
+  desktop.send({ type: 'create_folder', name: '要删的' });
+  const project = byName(desktop, '机械臂');
+  const doomed = byName(desktop, '要删的');
+  desktop.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: project.id });
+  phone.send({ type: 'delete_folder', folderId: doomed.id });
+
+  desktop.messages.length = 0;
+  desktop.send({ type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: doomed.id });
+  assert.deepEqual(desktop.messages.map(m => m.type), ['folder_error', 'project_folders', 'active_sessions']);
+  assert.deepEqual(lastTree(desktop).map(f => f.name), ['机械臂']);
+  assert.deepEqual(filing(desktop, 'workbox'), { main: project.id });
+});
+
+test('改名成「cc-」开头的名字：relay 不转给开发机，回一条改名失败（扫描会把前缀去掉，改名回执和列表对不上）', () => {
+  const relay = new RelayServer();
+  owners.setOwner('workbox', 'api', 'alice');
+  const machine = fakeMachine(relay, 'workbox', [{ sessionId: 'api' }]);
+  const alice = fakeBrowser(relay, ALICE);
+  for (const newName of ['cc-review', '  cc-review', '-cc-review', 'cc.review', 'cc:review']) {
+    alice.messages.length = 0;
+    const before = machine.sent.length;
+    alice.send({ type: 'rename_session', machineId: 'workbox', sessionId: 'api', newName });
+    assert.equal(machine.sent.length, before, `${JSON.stringify(newName)} 不转给开发机`);
+    assert.deepEqual(alice.messages.map(m => m.type), ['rename_error'], JSON.stringify(newName));
+    assert.match(alice.messages[0].error ?? '', /cc-/);
+  }
+  // 别的名字照常转（开头不是 cc- 的，含 cc 也行）
+  alice.send({ type: 'rename_session', machineId: 'workbox', sessionId: 'api', newName: 'review-cc-x' });
+  assert.equal(machine.sent.at(-1)?.type, 'rename_session');
 });

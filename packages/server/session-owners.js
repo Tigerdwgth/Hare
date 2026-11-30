@@ -93,12 +93,18 @@ function createLedger({ table, idColumn, rootAllowed = false }) {
       return true;
     },
 
-    /** 迁移归属到新 id（会话改名会真改 tmux 名 → sessionId 变化），一次落盘。 */
+    /**
+     * 迁移归属到新 id（会话改名会真改 tmux 名 → sessionId 变化），一次落盘。
+     * 以旧 id 的状态**替换**新 id：旧 id 无主时新 id 上残留的主人（以前一个同名会话退出后留下的）也要清掉，
+     * 否则那个人会凭这条残留看见、接管改名后的会话。
+     * @returns 台账是否有变化
+     */
     rename(machineId, oldId, newId) {
       if (!oldId || !newId || oldId === newId) return false;
-      const owner = cache.get(key(machineId, oldId));
-      if (!owner) return false;
-      cache.set(key(machineId, newId), owner);
+      const owner = cache.get(key(machineId, oldId)) || null;
+      if (!owner && !cache.has(key(machineId, newId))) return false;
+      if (owner) cache.set(key(machineId, newId), owner);
+      else cache.delete(key(machineId, newId));
       cache.delete(key(machineId, oldId));
       persist([[machineId, newId, owner], [machineId, oldId, null]]);
       return true;
@@ -213,20 +219,32 @@ function claimOwner(machineId, sessionId, owner) {
   return claimed;
 }
 
+/**
+ * 会话改名：归属与共享名单都以旧名上的**完整状态替换**新名（空共享名单也一样覆盖）。
+ * tmux 不允许改成已存在的名字，所以新名上还有记录就是以前一个同名会话退出后留下的 ——
+ * 一个共享过的会话自己退出了，另一个私有会话改成它的名字，旧收件人不能因此看见、访问新会话。
+ */
 function renameSession(machineId, oldId, newId) {
   if (!oldId || !newId || oldId === newId) return false;
   const renamed = sessions.rename(machineId, oldId, newId);
   const recipients = shares.get(key(machineId, oldId));
-  if (!recipients) return renamed;
-  shares.set(key(machineId, newId), recipients);
+  if (!recipients && !shares.has(key(machineId, newId))) return renamed;
+  if (recipients) shares.set(key(machineId, newId), recipients);
+  else shares.delete(key(machineId, newId));
   shares.delete(key(machineId, oldId));
   if (_db) {
+    _db.run('DELETE FROM session_shares WHERE machine_id = ? AND session_id = ?', [machineId, newId]);
     _db.run('UPDATE session_shares SET session_id = ? WHERE machine_id = ? AND session_id = ?', [newId, machineId, oldId]);
     _saveDb(_db);
   }
   return true;
 }
 
+/**
+ * 能不能做「收不回来的事」（停掉进程、删掉对话记录）：只看归属台账 —— 主人本人，或管理员（受「隐藏他人会话」约束）。
+ * 共享进来的人能看、能敲（canAccess），但不在这里：共享不把杀进程的权力一起交出去。
+ */
+const canControl = (user, machineId, sessionId, opts) => sessions.canAccess(user, machineId, sessionId, opts);
 const canAccess = (user, machineId, sessionId, opts) =>
   sessions.canAccess(user, machineId, sessionId, opts) ||
   (!!user?.username && !!shares.get(key(machineId, sessionId))?.has(user.username));
@@ -322,7 +340,7 @@ function _resetForTest() {
 
 module.exports = {
   init, key, parseKey,
-  getOwner, setOwner, setOwners, claimOwner, removeOwner, renameSession, listOwners, canAccess,
+  getOwner, setOwner, setOwners, claimOwner, removeOwner, renameSession, listOwners, canAccess, canControl,
   getShares, addShare, removeShare, canManageSharing,
   getFolderOwner, setFolderOwner, setFolderOwners, removeFolderOwner,
   listFolderOwners, canAccessFolder, folderLedgerSize, inferFolderOwners,

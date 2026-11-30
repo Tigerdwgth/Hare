@@ -7,7 +7,7 @@ import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
-import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, toolName } from './session-list-utils';
+import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
 import SessionTabs from './SessionTabs';
 import MachineSelector from './MachineSelector';
 import ChangePasswordModal from './ChangePasswordModal';
@@ -357,6 +357,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               notifyRef.current(`tmux 分屏失败：${msg.error}`, 'error');
             } else if (msg.action === 'kill_pane') {
               notifyRef.current(`删除分屏失败：${msg.error}`, 'error');
+            } else if (msg.action === 'stop_terminal') {
+              notifyRef.current(stopErrorText(msg.error), 'error');
             } else if (msg.action === 'select_pane') {
               // 切换焦点失败只是没动，不值得打断用户
               console.warn('[dashboard] 切换分屏失败:', msg.error);
@@ -888,7 +890,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             )}
             <button
               className="sidebar-btn"
-              onClick={() => setShowSettings(true)}
+              // 窄窗口（< 768px）里侧栏是 z-index 1000 的抽屉，设置面板只有 80：不收起抽屉，设置就被压在它下面
+              onClick={() => { setMobileMenuOpen(false); setShowSettings(true); }}
               title="设置（账号 / 通知 / 开发机负载）"
               aria-label="设置"
               style={{

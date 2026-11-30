@@ -3,12 +3,19 @@ name: CI
 # 门禁的目的是守住「基本特性不能坏」——尤其是终端里能选中文字、能点链接。
 # 这两样在 2026-08 坏过不止一次，纯函数单测全绿也照样漏（错的是事件接线不是算法），
 # 所以前端 job 跑的是 jsdom + 真 xterm + 真 MouseEvent 的回归测试。
+#
+# Node 版本钉在 package.json engines 的下限 22.18.0（后端 .mts 靠它默认开启的 type stripping 直接运行，见 docs/typescript.md）。
+# setup-node 的 node-version 按 semver 解析：'22' 会取到当时最新的 22.x（2026-11 是 22.23.5），测不到下限；
+# 写全三段就是这一个版本。它自带的 npm 是 10.9.x —— 锁文件必须让 npm 10 的 `npm ci` 也认（本机 npm 11 认的它未必认）。
 
 on:
   push:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+
+env:
+  NODE_VERSION: '22.18.0'
 
 jobs:
   frontend:
@@ -18,16 +25,29 @@ jobs:
       run:
         working-directory: packages/server/frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: packages/server/frontend/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+            packages/server/frontend/package-lock.json
 
-      - name: 安装依赖
-        run: npm ci
+      # 文档面板（tests/docs-panel.test.jsx）连的是真后端：真 relay（packages/server）+ 进程内的真 daemon（lib/ws-client.js
+      # + 真 PtyManager，连私有 tmux server）+ 真 git 仓库。所以这个 job 也要 tmux（git 是 runner 自带的），
+      # 也要根目录与 packages/server 的运行时依赖（ws、node-pty、express、sql.js…）—— 只装前端依赖时它在 import 阶段就报
+      # Cannot find module 'ws'。
+      - name: 安装 tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
+      - name: 安装依赖（前端 + 根 + server）
+        run: |
+          npm ci
+          npm ci --prefix ../../.. --omit=dev
+          npm ci --prefix .. --omit=dev
 
       # Vite 只剥类型不检查，类型错了照样能构建，所以单列一步（docs/typescript.md）
       - name: 类型检查
@@ -68,12 +88,16 @@ jobs:
       DB_PASSWORD: ci-only-postgres
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+            packages/server/frontend/package-lock.json
 
       - name: 安装 tmux（pty-manager / active-sessions 是真 tmux 集成测试，不是 mock）
         run: sudo apt-get update && sudo apt-get install -y tmux
@@ -93,7 +117,12 @@ jobs:
       - name: 类型检查
         run: npm run typecheck
 
-      - name: 测试
+      # 两处的 npm test 都是 node --test "tests/*.test.js" "tests/*.test.mts"
+      - name: 测试（根目录：daemon / CLI / hooks / 端到端）
+        run: npm test
+
+      - name: 测试（packages/server：relay / 鉴权 / 台账）
+        working-directory: packages/server
         run: npm test
 
   lint:
@@ -103,10 +132,10 @@ jobs:
       run:
         working-directory: packages/server/frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: packages/server/frontend/package-lock.json
       - run: npm ci

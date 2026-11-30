@@ -35,7 +35,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Part | Location | Responsibility |
 |---|---|---|
 | daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with tmux as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions stay in tmux, so restarting the daemon does not affect them |
-| relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`session-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
+| relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
 | menu bar | `packages/menubar-macos/` | A small Swift app that shows only a status light and session names, never any conversation content |
 
@@ -46,8 +46,8 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Feature | Description |
 |---|---|
 | Multi-machine session list | The tmux sessions of every online dev machine in one list, including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Sessions that are not in a folder are grouped by machine. Renaming really renames the tmux session ([docs/session-folders.md](docs/session-folders.md)) |
-| Full terminal | The browser attaches straight to tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter. The "⤓ 最新" (latest) button leaves tmux copy-mode and jumps back to the newest output. CJK input methods are supported |
-| Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users |
+| Full terminal | The browser attaches straight to tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "重试" (retry) button). The "⤓ 最新" (latest) button leaves tmux copy-mode and jumps back to the newest output. CJK input methods are supported |
+| Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Sessions on different machines can be pinned together to the top of the list. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
 | Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "📚 文档" (Docs) button at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
@@ -259,7 +259,7 @@ The relay reads these environment variables:
 |---|---|---|
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Bind address. To serve only inside a Tailscale network, set it to this machine's Tailscale IP (`tailscale ip -4`) |
-| `DB_PATH` | `packages/server/users.db` | Location of the account database. `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `session-folders.json` live in the same directory |
+| `DB_PATH` | `packages/server/users.db` | Location of the account database. `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |

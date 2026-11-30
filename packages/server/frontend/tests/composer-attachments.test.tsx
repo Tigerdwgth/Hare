@@ -2,14 +2,16 @@
 //
 // 挂真 TerminalPanel，派发真的 paste / drop / keydown 事件，用真 EventTarget 当 ws（同 terminal-panel-desktop）。
 // 文件是真的 File 对象，上传内容经真的 FileReader 读出来；断言落在「发出去的 ws 消息」和「画出来的卡片」上。
+// 缩略图的对象 URL 用的是宿主（jsdom / Node）真实的 URL.createObjectURL，这里只用 spyOn 旁听它，不替换。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import {
-  attachmentKind, formatSize, textPreviewFromBase64, composeLineWithAttachments,
+  attachmentKind, formatSize, readTextPreview, composeLineWithAttachments,
 } from '../src/composer-attachments';
 import type { ComposerAttachment } from '../src/composer-attachments';
 import { $, $$, must } from './support/dom';
@@ -26,15 +28,24 @@ interface SentMessage {
   data?: string;
 }
 
-/** TerminalPanel 当 WebSocket 用的那一面：readyState + send + 收消息的事件 */
+/** TerminalPanel 当 WebSocket 用的那一面：readyState + send + 收消息 / 关闭的事件 */
 type TestWs = EventTarget & { readyState: number; sent: SentMessage[]; send: (raw: string) => void };
 
 function fakeWs(): TestWs {
   const sent: SentMessage[] = [];
-  return Object.assign(new window.EventTarget(), {
+  const socket: TestWs = Object.assign(new window.EventTarget(), {
     readyState: 1,
     sent,
-    send: (raw: string) => { sent.push(JSON.parse(raw) as SentMessage); },
+    // 和浏览器一样：CLOSING / CLOSED 的连接上 send 静默丢弃
+    send: (raw: string) => { if (socket.readyState === 1) sent.push(JSON.parse(raw) as SentMessage); },
+  });
+  return socket;
+}
+/** 连接断了：和浏览器一样先变 CLOSED，再派发 close */
+function drop(socket: TestWs) {
+  act(() => {
+    socket.readyState = 3;
+    socket.dispatchEvent(new window.Event('close'));
   });
 }
 const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
@@ -42,19 +53,30 @@ const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().enco
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const pngFile = (name = 'shot.png') => new File([Uint8Array.from(atob(PNG_B64), c => c.charCodeAt(0))], name, { type: 'image/png' });
 
-let host: HTMLDivElement; let root: Root; let ws: TestWs;
+let host: HTMLDivElement; let root: Root; let ws: TestWs; let mounted: boolean;
+let created: MockInstance<typeof URL.createObjectURL>; let revoked: MockInstance<typeof URL.revokeObjectURL>;
+/** 挂上（或换一条连接重新渲染）终端面板 */
+function renderPanel(socket: TestWs) {
+  ws = socket;
+  // cwd、style 不给（与改 TS 前的用例一致）；TerminalPanel 是 JS 组件，memo 之后推断出的 props 里它们是必填，这里显式写 undefined
+  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={socket} command={['claude']} cwd={undefined} style={undefined} />); });
+}
 beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  ws = fakeWs();
-  // cwd、style 不给（与改 TS 前的用例一致）；TerminalPanel 是 JS 组件，memo 之后推断出的 props 里它们是必填，这里显式写 undefined
-  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} cwd={undefined} style={undefined} />); });
+  mounted = true;
+  created = vi.spyOn(URL, 'createObjectURL');
+  revoked = vi.spyOn(URL, 'revokeObjectURL');
+  renderPanel(fakeWs());
 });
 afterEach(() => {
-  act(() => root.unmount());
+  if (mounted) act(() => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
 });
+/** 建过、还没释放的对象 URL */
+const liveObjectUrls = () => created.mock.results.map(r => r.value as string).filter(u => !revoked.mock.calls.some(c => c[0] === u));
 
 const input = () => $(host, 'textarea[aria-label="终端输入框"]', HTMLTextAreaElement);
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input').map(m => m.data);
@@ -87,6 +109,21 @@ function uploaded(upload: SentMessage | undefined, fields: { path?: string; erro
 const pressEnter = () => act(() => {
   input().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 });
+/** 在当前有焦点的元素上按键（真实键盘事件只会派发给它） */
+const keyOnFocused = (init: KeyboardEventInit) => {
+  const ev = new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+  act(() => { must(document.activeElement, '有焦点的元素').dispatchEvent(ev); });
+  return ev;
+};
+/** 只派发 paste、不等读文件：断言「贴进来的那一刻」 */
+function pasteNow(files: File[]) {
+  const ev = new window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'clipboardData', { value: transfer(files) });
+  act(() => { input().dispatchEvent(ev); });
+}
+const waitUploads = (n: number) => act(async () => { await vi.waitFor(() => expect(uploads().length).toBe(n), { timeout: 2000 }); });
+/** 等排在上传队列里的那几步走完（act 里排下的状态更新要等 act 结束才落到 DOM 上，所以等完再断言） */
+const flush = () => act(() => new Promise<void>(resolve => { setTimeout(resolve, 50); }));
 const click = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
 describe('输入框粘贴图片', () => {
@@ -98,7 +135,8 @@ describe('输入框粘贴图片', () => {
     expect(cards().length).toBe(1);
     expect(card(0).dataset.status).toBe('uploading');
     expect(card(0).textContent).toContain('shot.png');
-    expect($(card(0), 'img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
+    // 缩略图是原文件的对象 URL，不是那份 base64（见 composer-attachments.ts 的 file 字段）
+    expect($(card(0), 'img').getAttribute('src')).toMatch(/^blob:/);
 
     uploaded(uploads()[0], { path: '/home/kai/.hare/uploads/2026-11-29/shot.png' });
     expect(card(0).dataset.status).toBe('ready');
@@ -137,8 +175,8 @@ describe('输入框粘贴图片', () => {
 
     click($(host, 'button[aria-label="预览 one.png"]'));
     const dialog = $(host, '[role="dialog"][aria-label="预览 one.png"]');
-    expect($(dialog, 'img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
-    act(() => { input().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect($(dialog, 'img').getAttribute('src')).toMatch(/^blob:/);
+    keyOnFocused({ key: 'Escape' });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(inputs()).toEqual([]);            // 关预览的 Esc 没有漏给终端
 
@@ -200,6 +238,168 @@ describe('输入框粘贴 / 拖入文档', () => {
   });
 });
 
+describe('读文件期间与断线（2026-11-30 审查）', () => {
+  test('贴进来的那一刻卡片就在「上传中」：文件还没读完就按回车，什么都不发、字留在框里', async () => {
+    input().value = '先别发';
+    pasteNow([pngFile('one.png'), pngFile('two.png')]);
+    expect(cards().map(c => c.dataset.status)).toEqual(['uploading', 'uploading']);   // 整批一次登记，不是读完一张登一张
+    expect(uploads()).toEqual([]);                                                    // 确实还没读完
+    pressEnter();
+    expect(inputs()).toEqual([]);
+    expect(input().value).toBe('先别发');
+
+    await waitUploads(2);
+    uploaded(uploads()[0], { path: '/up/one.png' });
+    pressEnter();                                                                     // 第二张还没回执
+    expect(inputs()).toEqual([]);
+    uploaded(uploads()[1], { path: '/up/two.png' });
+    pressEnter();
+    expect(inputs()).toEqual([b64('/up/one.png /up/two.png 先别发'), b64('\r')]);
+  });
+
+  test('回执前断线：卡片变成可重试的失败，回车不再被它卡住（原来永远「上传中」、永远发不出去）', async () => {
+    await give('paste', [pngFile()]);
+    drop(ws);
+    expect(card(0).dataset.status).toBe('error');
+    expect(card(0).textContent).toContain('连接断开');
+    expect($(card(0), 'button[aria-label="重试 shot.png"]')).toBeTruthy();
+
+    renderPanel(fakeWs());                                                            // Dashboard 重连后换上的新连接
+    input().value = '没图也能发';
+    pressEnter();
+    expect(inputs()).toEqual([b64('没图也能发'), b64('\r')]);
+  });
+
+  test('断线后重连，点「重试」：在新连接上重新传（新的请求编号），传完回车带上路径；旧连接的回执不算数', async () => {
+    await give('paste', [pngFile()]);
+    const first = ws;
+    const firstUpload = must(uploads()[0], '第一次的 upload_file');
+    drop(first);
+    renderPanel(fakeWs());
+
+    click($(card(0), 'button[aria-label="重试 shot.png"]'));
+    expect(card(0).dataset.status).toBe('uploading');
+    await waitUploads(1);
+    const retry = must(uploads()[0], '重试的 upload_file');
+    expect(retry).toMatchObject({ name: 'shot.png', data: PNG_B64 });
+    expect(retry.uploadId).not.toBe(firstUpload.uploadId);
+    // 旧连接上迟到的回执（真实里收不到，这里硬塞）不会把卡片改掉
+    act(() => {
+      first.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId: firstUpload.uploadId, path: '/up/stale.png' }) }));
+    });
+    expect(card(0).dataset.status).toBe('uploading');
+    uploaded(retry, { path: '/up/shot.png' });
+    expect(card(0).dataset.status).toBe('ready');
+    input().value = '重传好了';
+    pressEnter();
+    expect(inputs()).toEqual([b64('/up/shot.png 重传好了'), b64('\r')]);
+  });
+
+  test('读文件期间连接换了：读完在新连接上发（不往已经关掉的旧连接上 send）', async () => {
+    const first = ws;
+    pasteNow([pngFile()]);
+    drop(first);
+    const second = fakeWs();
+    renderPanel(second);
+    await waitUploads(1);
+    expect(first.sent.filter(m => m.type === 'upload_file')).toEqual([]);
+    uploaded(uploads()[0], { path: '/up/shot.png' });
+    expect(card(0).dataset.status).toBe('ready');
+  });
+
+  test('没连上时贴图：卡片直接是可重试的失败，不发请求', async () => {
+    ws.readyState = 3;
+    pasteNow([pngFile()]);
+    await flush();
+    expect(card(0).dataset.status).toBe('error');
+    expect(card(0).textContent).toContain('未连接到服务器');
+    expect($(card(0), 'button[aria-label="重试 shot.png"]')).toBeTruthy();
+    expect(uploads()).toEqual([]);
+  });
+
+  test('超过大小上限：卡片标红写明原因，不给重试，不发请求', async () => {
+    const big = new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'huge.bin', { type: 'application/octet-stream' });
+    pasteNow([big]);
+    await flush();
+    expect(card(0).dataset.status).toBe('error');
+    expect(card(0).textContent).toContain('超过 20MB');
+    expect(card(0).querySelector('button[aria-label="重试 huge.bin"]')).toBeNull();
+    expect(uploads()).toEqual([]);
+  });
+});
+
+describe('缩略图不长期持有整份 base64', () => {
+  test('缩略图 / 大图预览都用原文件的对象 URL；移除、发送、卸载时全部释放', async () => {
+    await give('paste', [pngFile('a.png')]);
+    expect(liveObjectUrls().length).toBeGreaterThan(0);
+    click($(host, 'button[aria-label="移除 a.png"]'));
+    expect(liveObjectUrls()).toEqual([]);
+
+    await give('paste', [pngFile('b.png')]);
+    uploaded(uploads()[1], { path: '/up/b.png' });
+    click($(host, 'button[aria-label="预览 b.png"]'));
+    expect($(host, '[role="dialog"] img').getAttribute('src')).toMatch(/^blob:/);
+    keyOnFocused({ key: 'Escape' });
+    pressEnter();
+    expect(inputs()).toEqual([b64('/up/b.png'), b64('\r')]);
+    expect(liveObjectUrls()).toEqual([]);
+
+    await give('paste', [pngFile('c.png')]);
+    expect(liveObjectUrls().length).toBeGreaterThan(0);
+    act(() => root.unmount());
+    mounted = false;
+    expect(liveObjectUrls()).toEqual([]);
+  });
+});
+
+describe('附件预览打开时，键盘归预览', () => {
+  async function openPreview() {
+    act(() => input().focus());
+    await give('paste', [pngFile()]);
+    uploaded(uploads()[0], { path: '/up/shot.png' });
+    click($(host, 'button[aria-label="预览 shot.png"]'));
+    return $(host, '[role="dialog"][aria-label="预览 shot.png"]');
+  }
+
+  test('焦点进对话框；回车不发附件也不发字，方向键、Ctrl+C 不透传给终端', async () => {
+    const dialog = await openPreview();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    input().value = '草稿';
+    keyOnFocused({ key: 'Enter' });
+    keyOnFocused({ key: 'ArrowUp' });
+    keyOnFocused({ key: 'c', ctrlKey: true });
+    keyOnFocused({ key: 'Backspace' });
+    expect(inputs()).toEqual([]);
+    expect(uploads().length).toBe(1);
+    expect(input().value).toBe('草稿');
+    expect(host.querySelector('[role="dialog"]')).toBe(dialog);
+  });
+
+  test('焦点被限制在对话框里：Tab 不出去，别处抢焦点（比如终端面板自己 focus）会被拉回来', async () => {
+    const dialog = await openPreview();
+    const tab = keyOnFocused({ key: 'Tab' });
+    expect(tab.defaultPrevented).toBe(true);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    act(() => input().focus());
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  test('Esc / 点「关闭」关掉之后焦点还给输入框，回车照常发', async () => {
+    await openPreview();
+    keyOnFocused({ key: 'Escape' });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(input());
+    expect(inputs()).toEqual([]);                                                     // 关预览的 Esc 没有漏给终端
+
+    click($(host, 'button[aria-label="预览 shot.png"]'));
+    click(must($$(host, '[role="dialog"] button').find(b => b.textContent === '关闭'), '关闭按钮'));
+    expect(document.activeElement).toBe(input());
+    keyOnFocused({ key: 'Enter' });
+    expect(inputs()).toEqual([b64('/up/shot.png'), b64('\r')]);
+  });
+});
+
 describe('附件的纯逻辑', () => {
   test('attachmentKind：图片 / 文本（含浏览器不给 type 的扩展名）/ 其它', () => {
     expect(attachmentKind({ type: 'image/png', name: 'a.png' })).toBe('image');
@@ -217,9 +417,9 @@ describe('附件的纯逻辑', () => {
     expect(formatSize(5 * 1024 * 1024)).toBe('5.0 MB');
   });
 
-  test('textPreviewFromBase64：中文原样解出；超过上限只取开头并标记截断', () => {
-    expect(textPreviewFromBase64(b64('你好，world'))).toEqual({ text: '你好，world', truncated: false });
-    const long = textPreviewFromBase64(b64('a'.repeat(1000)), 300);
+  test('readTextPreview：中文原样解出；超过上限只取开头并标记截断', async () => {
+    expect(await readTextPreview(new File(['你好，world'], 'a.txt'))).toEqual({ text: '你好，world', truncated: false });
+    const long = await readTextPreview(new File(['a'.repeat(1000)], 'b.txt'), 300);
     expect(long.text).toBe('a'.repeat(300));
     expect(long.truncated).toBe(true);
   });

@@ -155,14 +155,16 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // showMachine：行内标出会话在哪台开发机上 —— 置顶组、项目文件夹里混着几台机器的会话，要标；开发机分组里不用。
 // onUnpin：给了就是「置顶组里的一行」—— 多一个 📌 一点即取消置顶；并且不能拖
 //   （置顶的会话只在置顶组里显示，拖进文件夹后它在界面上不会动，等于白拖；要归类走右键菜单）。
+// filing：能不能拖去归类。relay 不支持项目文件夹（旧版本）时为假 —— 旧 relay 下发的 folderId 是开发机上的旧归类，
+//   拖到开发机分组上就会发出 move_session(folderId:null)，旧 daemon 随即把磁盘上的旧归类删掉。
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-function SessionItem({ session, machineId, scope = null, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
+function SessionItem({ session, machineId, scope = null, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
   const drag = useDraggable({
     id: `${onUnpin ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null },
-    disabled: !!onUnpin,
+    disabled: !!onUnpin || !filing,
   });
   const selected = active?.sessionId === session.sessionId && active?.machineId === machineId;
   // ■ 停止只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨 📌 / ✕，
@@ -307,6 +309,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
         taskIds={callbacks.sessionTasks?.get(k)} onOpenTask={callbacks.onOpenTask}
         migrationBadge={callbacks.sessionMigrations?.get(k)} onOpenMigration={callbacks.onMigrate}
         onOpen={callbacks.onOpen} onStop={callbacks.onStop} onClose={callbacks.onClose} openMenu={openMenu}
+        filing={!!callbacks.folderPaths}
         editing={editingKey === `sess:${k}`}
         onRename={(v) => { callbacks.onRenameSession(machineId, s.sessionId, v); setEditingKey(null); }}
         onCancelEdit={() => setEditingKey(null)} T={T}
@@ -467,6 +470,22 @@ function FolderNode({ node, depth, collapse, list, T }) {
   );
 }
 
+// 拖动时才挂出来的虚线放置条（「移出文件夹」「移到最外层」）。drop：useDroppable 的结果
+function DropStrip({ drop, className, text, T }) {
+  return (
+    <div
+      ref={drop.setNodeRef}
+      className={className}
+      style={{
+        margin: '4px 0.3rem 2px', padding: '0.35rem 0.6rem', textAlign: 'center',
+        border: `1px dashed ${drop.isOver ? T.accent : T.border}`, borderRadius: T.radiusSm,
+        background: drop.isOver ? T.accentDim : 'transparent',
+        color: drop.isOver ? T.accent : T.textMuted, fontSize: '0.68rem',
+      }}
+    >{text}</div>
+  );
+}
+
 // 项目文件夹：置顶组下面、开发机分组上面的一层（数据与规则见 docs/session-folders.md）。
 // 树是登录用户自己的、不挂在任何一台开发机下面，一个文件夹里可以放任意几台机器的会话；
 // 没归进文件夹的会话仍在下面按开发机显示。
@@ -476,15 +495,19 @@ function FolderNode({ node, depth, collapse, list, T }) {
 //   文件夹本身一个不少；标题上标「仅 xx」，被挡住的会话数写在最下面，免得以为它们丢了。
 // draggingFiled：正在拖一个已经在文件夹里的会话 —— 这时最下面多出一条「移出文件夹」的放置区
 //   （下面的开发机分组同样能接，但会话全在文件夹里时一个开发机分组都没有，得有个固定的地方）。
-function ProjectFolderGroup({ tree, machineFilter, draggingFiled, active, openSessionKeys, callbacks }) {
+// draggingNested：正在拖一个嵌在别的文件夹里的文件夹 —— 这时最下面多出一条「移到最外层」的放置区。
+//   根级没有别的放置办法：树把这一层占满了，文件夹节点又包住各自的全部后代，「根级空白处」实际上不存在
+//   （按真实布局只剩底部 2px，往最后一个文件夹下面拖不是落在它上面就是落到树外面）。
+function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const contentId = useId();
   const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const [collapsed, storeCollapsed] = useStoredCollapse('projectFoldersCollapsed');
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   const changeCollapsed = (next) => { storeCollapsed(next); setMenu(null); };
-  const rootDrop = useDroppable({ id: 'drop-project-root', data: { kind: 'root' }, disabled: collapsed });
-  const unfileDrop = useDroppable({ id: 'drop-unfile', data: { kind: 'unfile' } });   // 放置区只在 draggingFiled 时挂出来
+  // 两条放置区只在拖到相应的东西时挂出来（draggingNested / draggingFiled）
+  const rootDrop = useDroppable({ id: 'drop-project-root', data: { kind: 'root' } });
+  const unfileDrop = useDroppable({ id: 'drop-unfile', data: { kind: 'unfile' } });
   const containsActive = tree.shown.some(s => isSameSession(active, s.machineId, s.sessionId));
   const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
 
@@ -535,7 +558,7 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, active, openSe
         >＋📁</button>
       </div>
       <div id={contentId} hidden={collapsed}>
-        {!collapsed && <div ref={rootDrop.setNodeRef} className="hare-expand" style={{ background: rootDrop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
+        {!collapsed && <div className="hare-expand" style={{ borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
           {tree.rootFolders.map(node => (
             <FolderNode key={node.id} node={node} depth={0} collapse={collapse} list={list} T={T} />
           ))}
@@ -549,18 +572,8 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, active, openSe
               另有 {tree.hiddenCount} 个会话在其他开发机上（顶部选「所有开发机」查看）
             </div>
           )}
-          {draggingFiled && (
-            <div
-              ref={unfileDrop.setNodeRef}
-              className="project-unfile"
-              style={{
-                margin: '4px 0.3rem 2px', padding: '0.35rem 0.6rem', textAlign: 'center',
-                border: `1px dashed ${unfileDrop.isOver ? T.accent : T.border}`, borderRadius: T.radiusSm,
-                background: unfileDrop.isOver ? T.accentDim : 'transparent',
-                color: unfileDrop.isOver ? T.accent : T.textMuted, fontSize: '0.68rem',
-              }}
-            >拖到这里移出文件夹</div>
-          )}
+          {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text="拖到这里移到最外层" T={T} />}
+          {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text="拖到这里移出文件夹" T={T} />}
         </div>}
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
@@ -726,6 +739,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, machineFil
           <ProjectFolderGroup
             tree={tree} machineFilter={machineFilter}
             draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
+            draggingNested={dragging?.kind === 'folder' && folders.some(f => f.id === dragging.id && f.parentId != null)}
             active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
           />
         )}

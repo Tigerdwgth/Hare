@@ -457,3 +457,42 @@ describe('网页字体晚到的自愈', () => {
     root = createRoot(host);                       // afterEach 还要 unmount 一次
   });
 });
+
+// 往终端里（不是输入框里）粘贴文件：传完立刻把路径敲进终端。和输入框附件、手机版走同一条上传通道（upload-transport.ts）。
+describe('往终端里粘贴文件', () => {
+  function pasteIntoTerminal(file) {
+    const ev = new window.Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'clipboardData', { value: { files: [file], items: [{ kind: 'file', type: file.type, getAsFile: () => new File([file], file.name, { type: file.type }) }], types: ['Files'] } });
+    act(() => { host.querySelector('.xterm').parentElement.dispatchEvent(ev); });
+    return ev;
+  }
+  const waitUpload = () => act(async () => {
+    await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'upload_file')).toBe(true), { timeout: 2000 });
+  });
+
+  test('传完把路径（加好引号）敲进终端，先退出 tmux copy-mode', async () => {
+    mount();
+    const ev = pasteIntoTerminal(new File(['x'], 'a b.png', { type: 'image/png' }));
+    expect(ev.defaultPrevented).toBe(true);
+    await waitUpload();
+    const upload = ws.sent.find(m => m.type === 'upload_file');
+    expect(upload).toMatchObject({ machineId: 'workbox', sessionId: 's-1', name: 'a b.png', data: b64('x') });
+    act(() => {
+      ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/up/a b.png' }) }));
+    });
+    expect(ws.sent.slice(-2).map(m => m.type)).toEqual(['scroll_to_bottom', 'terminal_input']);
+    expect(inputs().at(-1).data).toBe(b64("'/up/a b.png' "));
+    expect(host.textContent).toContain('已插入 a b.png');
+  });
+
+  test('回执之前连接断了：提示没等到回执，不留一条永远的「上传中」', async () => {
+    mount();
+    pasteIntoTerminal(new File(['x'], 'shot.png', { type: 'image/png' }));
+    await waitUpload();
+    act(() => {
+      ws.readyState = 3;
+      ws.dispatchEvent(new window.Event('close'));
+    });
+    expect(host.textContent).toContain('shot.png：连接断开了，没等到开发机的回执');
+  });
+});

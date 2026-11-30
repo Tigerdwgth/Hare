@@ -1,49 +1,68 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
+import { placeContextMenu } from './menu-placement';
 
 // 轻量受控浮层菜单（不引第三方）。固定定位在 (x, y)。
 // items: 数组，元素为 { label, onClick, danger } 或 null（渲染为分隔线）。
-// 任意 mousedown / 滚动 / Esc / 选中项后关闭（onClose）。
+// 任意 mousedown / 菜单外的滚动 / Esc / 选中项后关闭（onClose）。
+//
+// 落点按菜单**实际显示出来**的尺寸算（见 menu-placement.js 的 placeContextMenu）：项目文件夹多时菜单有几十项，
+// 被 maxHeight 截住后在菜单里自己滚 —— 原来按「条数 × 30px」往上扣、没有下限，整个菜单会被推出视口上方。
+// 所以菜单内部的滚动不能算「页面滚动了」去关菜单。
 export default function ContextMenu({ x, y, items, onClose }) {
   const T = useTheme();
+  const ref = useRef(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  // 先按点击处画出来量尺寸，再在浏览器绘制之前挪到放得下的地方（layout effect 里改状态不会闪一下）。
+  // 依赖只用条数：items 每次渲染都是新数组，用它当依赖会量个不停。
+  useLayoutEffect(() => {
+    const { width, height } = ref.current.getBoundingClientRect();
+    setPos(placeContextMenu({ x, y }, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
+  }, [x, y, items.length]);
 
   useEffect(() => {
     const close = () => onClose();
+    const onScroll = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('mousedown', close);
-    window.addEventListener('scroll', close, true);
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('mousedown', close);
-      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);
 
-  // 防止超出视口右/下边缘
   const style = {
     position: 'fixed',
-    top: Math.min(y, window.innerHeight - 8 - items.length * 30),
-    left: Math.min(x, window.innerWidth - 180),
+    top: pos.top,
+    left: pos.left,
     zIndex: 3000,
     background: T.bgCard,
     border: `1px solid ${T.border}`,
     borderRadius: T.radiusSm,
     padding: '4px',
+    boxSizing: 'border-box',
     minWidth: '170px',
+    // 长文件夹路径靠省略号收住，不把菜单撑出视口
+    maxWidth: 'calc(100vw - 16px)',
     maxHeight: '60vh',
     overflowY: 'auto',
+    overscrollBehavior: 'contain',
     boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
     fontSize: '0.78rem',
   };
 
   return (
-    <div className="hare-pop" onMouseDown={e => e.stopPropagation()} style={{ ...style, transformOrigin: 'top left' }}>
+    <div ref={ref} role="menu" className="hare-pop" onMouseDown={e => e.stopPropagation()} style={{ ...style, transformOrigin: 'top left' }}>
       {items.map((it, i) => it === null ? (
-        <div key={`sep-${i}`} style={{ height: 1, background: T.border, margin: '4px 2px' }} />
+        <div key={`sep-${i}`} role="separator" style={{ height: 1, background: T.border, margin: '4px 2px' }} />
       ) : (
         <div
           key={i}
+          role="menuitem"
           onClick={() => { it.onClick(); onClose(); }}
           style={{
             padding: '6px 10px', borderRadius: '4px', cursor: 'pointer',

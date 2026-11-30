@@ -236,6 +236,17 @@ describe('设置面板里的账号页签（SettingsModal）', () => {
     expect(submitButton().disabled).toBe(true);
   });
 
+  // 桌面版在 /api/me 回来之前就能打开设置（Dashboard 给的是只有用户名的占位资料），整页接线见 dashboard-settings.test.tsx
+  test('资料晚到：没动过的字段跟着真资料走；资料到之前已经打的昵称照样保留，提交里也只有它', async () => {
+    renderSettings({ username: 'laoyonghu' });
+    typeInto(nicknameInput(), '杰哥');
+    renderSettings({ username: 'laoyonghu', nickname: '阿杰', avatar: AVATAR });
+    expect(nicknameInput().value).toBe('杰哥');
+    expect(avatarImg().getAttribute('src')).toBe(AVATAR);
+    await submit();
+    expect(requests.map(r => r.body)).toEqual([{ nickname: '杰哥' }]);
+  });
+
   test('通知设置在自己的页签里，切过去才读 /api/notify', async () => {
     const notifyCalls = [];
     const inner = globalThis.fetch;

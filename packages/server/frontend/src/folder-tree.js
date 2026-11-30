@@ -125,7 +125,7 @@ export function buildProjectTree(folders, sessions, machineFilter = '') {
  * 拖的东西 drag：会话 `{ kind:'session', machineId, id, folderId }` 或文件夹 `{ kind:'folder', id }`。
  * 放的位置 drop：
  *   · `{ kind:'folder', folderId }` 某个文件夹上 —— 会话放进去；文件夹嵌进去（不能进自己的子树）
- *   · `{ kind:'root' }` 项目文件夹这一层的空白处 —— 文件夹挪到根级；会话不处理（没归类的会话按开发机显示，根级放不了）
+ *   · `{ kind:'root' }` 拖动嵌套的文件夹时出现的「移到最外层」条 —— 文件夹挪到根级；会话不处理（没归类的会话按开发机显示，根级放不了）
  *   · `{ kind:'unfile' }` 开发机分组、或拖动时出现的「移出文件夹」条 —— 把会话从文件夹里拿出来
  * 任何开发机上的会话都能放进任何文件夹：文件夹不属于哪台机器。
  *

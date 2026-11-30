@@ -5,25 +5,33 @@
 // 路径直接进了终端，框里的字和它就对不上了，贴错了也撤不回来。
 
 import { quotePath } from './terminal-upload';
+import type { UploadResult } from './upload-transport';
 
 /** image：出缩略图；text：预览里显示文字；file：只显示名字和大小 */
 export type AttachmentKind = 'image' | 'text' | 'file';
 
-/** uploading：在传；ready：开发机已落盘、path 可用；error：传失败，error 是原因 */
+/**
+ * uploading：在读 / 在传（卡片一贴进来就是这个状态，读文件那几百毫秒里回车同样发不出去）；
+ * ready：开发机已落盘、path 可用；error：传失败，error 是原因
+ */
 export type AttachmentStatus = 'uploading' | 'ready' | 'error';
 
 /** 输入框上方的一张附件卡片（TerminalPanel 的 attachments 状态里的一项）。 */
 export interface ComposerAttachment {
-  /** 就是这次上传的 uploadId，开发机的 file_uploaded 回执靠它对上卡片 */
+  /** 卡片自己的编号（和上传请求的 uploadId 无关：重试时卡片不变，请求换一个新的） */
   id: string;
+  /**
+   * 原文件。图片缩略图用它的对象 URL（ComposerAttachments 挂着时才建，卸下就释放），
+   * 重试时原样再传一次。上传用的 base64 只在上传通道里过一下，不进状态 ——
+   * 一张 20MB 的图编码后约 27MB，原来整份留在状态里当缩略图，多图、多个后台终端会一直累加。
+   */
+  file: File;
   name: string;
   /** 字节数 */
   size: number;
   kind: AttachmentKind;
   status: AttachmentStatus;
-  /** kind 为 image 时：缩略图用的 data: URL（直接用上传的那份 base64） */
-  previewUrl?: string;
-  /** kind 为 text 时：预览里显示的开头内容 */
+  /** kind 为 text 时：预览里显示的开头内容（读出来之前没有） */
   text?: string;
   /** text 只是开头一部分 */
   textTruncated?: boolean;
@@ -31,6 +39,8 @@ export interface ComposerAttachment {
   path?: string;
   /** status 为 error 时：失败原因 */
   error?: string;
+  /** status 为 error 时：是连接的问题（没连上 / 回执前断了），卡片上给「重试」 */
+  retryable?: boolean;
 }
 
 /** 能在预览里直接显示文字内容的扩展名（浏览器给这些文件的 type 经常是空的） */
@@ -53,13 +63,29 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/** 上传用的那份 base64 直接解出文字预览的开头，不再读一遍文件 */
-export function textPreviewFromBase64(data: string, maxBytes: number = TEXT_PREVIEW_MAX_BYTES): { text: string; truncated: boolean } {
-  // 4 个 base64 字符 = 3 字节；截到 4 的整数倍，atob 才不会因为半截分组报错
-  const head = data.slice(0, Math.ceil(maxBytes / 3) * 4);
-  const bytes = Uint8Array.from(atob(head), c => c.charCodeAt(0));
-  const text = new TextDecoder('utf-8').decode(bytes);
-  return { text, truncated: head.length < data.length };
+/** 文字预览：只读文件开头 maxBytes 字节（和上传各读各的，上传那份 base64 发完就不留了） */
+export async function readTextPreview(file: Blob, maxBytes: number = TEXT_PREVIEW_MAX_BYTES): Promise<{ text: string; truncated: boolean }> {
+  const bytes = new Uint8Array(await file.slice(0, maxBytes).arrayBuffer());
+  return { text: new TextDecoder('utf-8').decode(bytes), truncated: file.size > maxBytes };
+}
+
+let nextAttachmentId = 0;
+
+/** 刚贴进来的一张卡片：先登记成「上传中」，读文件、上传都在登记之后 */
+export function newAttachment(file: File, name: string): ComposerAttachment {
+  nextAttachmentId += 1;
+  return { id: `att-${nextAttachmentId}`, file, name, size: file.size, kind: attachmentKind(file), status: 'uploading' };
+}
+
+/** 上传通道给的结局落到卡片上 */
+export function withUploadResult(a: ComposerAttachment, result: UploadResult): ComposerAttachment {
+  if (result.ok) return { ...a, status: 'ready', path: result.path, error: undefined, retryable: undefined };
+  return { ...a, status: 'error', error: result.error, retryable: result.retryable };
+}
+
+/** 点「重试」：回到上传中，清掉上一次的失败原因 */
+export function retryingAttachment(a: ComposerAttachment): ComposerAttachment {
+  return { ...a, status: 'uploading', error: undefined, retryable: undefined };
 }
 
 /**

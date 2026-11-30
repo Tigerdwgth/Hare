@@ -484,7 +484,9 @@ describe('手机版的文档页（会话 ⋯ →「项目文档」）', { skip }
     click(Array.from(body().querySelectorAll('a')).find(a => a.textContent === '首页'));
     await waitFor(() => viewerPath() === abs('README.md'), '链接打开');
     click(button('←'));
-    await waitFor(() => viewerPath() === abs('docs/design.md'), '退回');
+    // 「目录」按钮要等退回的那篇正文从开发机读回来、解析出标题才有，只等 data-doc-viewer 换路径不够：
+    // 全量并行跑、机器忙时下面点「目录」会落在正文到之前（Node 22 全量跑时出现过）
+    await waitFor(() => viewerPath() === abs('docs/design.md') && button('目录'), '退回且目录按钮出现');
 
     // 手机上目录是盖在正文上的一层：点一项就收起，开关状态不记（桌面上记的那份也不带过来）
     localStorage.setItem('hare-docs-toc-open', '1');

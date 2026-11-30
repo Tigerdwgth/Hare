@@ -24,12 +24,18 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 | 新建文件夹 | 「项目文件夹」标题右边的 ＋📁；右键文件夹 →「新建子文件夹」 | 「＋ 文件夹」；文件夹 ⋯ →「在里面新建子文件夹」 |
 | 把会话放进文件夹 | 拖到文件夹上；右键会话 → 选文件夹（列出整棵树的层级路径，当前所在的打 ✓） | 会话 ⋯ →「移动到文件夹…」 |
 | 把会话拿出来 | 拖到下面任意一个开发机分组上，或拖到拖动时出现的「拖到这里移出文件夹」条上；右键 →「移出文件夹」 | 「移动到文件夹…」→「不放进文件夹」 |
-| 文件夹改层级 | 把文件夹拖进另一个文件夹；拖到「项目文件夹」这一层的空白处回到最外层 | 文件夹 ⋯ →「移动到…」 |
+| 文件夹改层级 | 把文件夹拖进另一个文件夹（落在它的标题行或展开的内容上都算）；拖动嵌套的文件夹时最下面出现「拖到这里移到最外层」条，放上去回到最外层 | 文件夹 ⋯ →「移动到…」 |
 | 改名 / 删除文件夹 | 右键文件夹 | 文件夹 ⋯ |
 
 - 任意开发机上的会话、置顶组里的会话、（管理员视图里）别人的和无主的会话，都能放进自己的文件夹。
 - 删除文件夹时，里面的子文件夹与会话提到上一层（根级文件夹里的会话变回没归类），不丢。
 - 拖拽用 dnd-kit，5px 激活距离，不影响点一下打开会话。手机上不用拖拽（会和列表滚动抢手势）。
+  文件夹的放置区是整个节点（标题行 + 展开的内容），嵌套时外层包住内层；默认的矩形相交判定取重叠比例最大的，
+  落在哪一行就是哪一层（`project-folders.test.tsx` 按真实布局的三级矩形验过）。正因为外层包住了全部内容，
+  「这一层的空白处」实际上不存在，回到最外层只能用拖动时出现的那一条。
+- 连着的 relay 不支持项目文件夹（旧版本）时会话拖不起来：旧 relay 下发的 `folderId` 是开发机上的旧归类，
+  拖到开发机分组上会发出 `move_session(folderId:null)`，旧 daemon 随即删掉磁盘上的旧归类。
+- 右键菜单按实际高度定位并限制在窗口里，文件夹多时在菜单里面滚动。
 - 折叠状态存浏览器 `localStorage`：整层 `projectFoldersCollapsed`，各文件夹 `folderCollapsed:@projects`。
 
 ### 选了某台开发机时
@@ -48,14 +54,19 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 
 ## 存储（relay 上，按用户）
 
-数据在 relay 的 `session-folders.json`（与 `users.db` 同一个目录，权限 0600，整文件原子替换），
-读写在 `packages/server/session-folders.mts`：
+数据在 relay 的 `project-folders.json`（与 `users.db` 同一个目录，权限 0600，整文件原子替换），
+读写在 `packages/server/session-folders.mts`。
+
+文件名**不叫 `session-folders.json`**：那是开发机 daemon 在 `~/.hare` 里存旧文件夹的文件（`lib/session-metadata.js`，格式完全不同）。
+relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，同名就会两边读写同一个文件。
+现在同目录下的那份 daemon 文件 relay 不读、不碰（`session-folders-startup.test.mts` 验过）。
 
 ```json
 {
   "version": 1,
   "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0 } ],
   "assignments": [ { "owner": "alice", "machineId": "gpubox1", "sessionId": "train", "folderId": "<uuid>" } ],
+  "organized":   [ { "owner": "alice", "machineId": "workbox", "sessionId": "api" } ],
   "imported": {
     "folders":  [ { "machineId": "workbox", "folderId": "<开发机上的旧 id>", "to": "<uuid>" } ],
     "sessions": [ { "machineId": "workbox", "sessionId": "api" } ]
@@ -63,10 +74,17 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 }
 ```
 
-- `folders`：平铺，`parentId` 表达嵌套（根级为 `null`），父子一定是同一个人的。每人最多 500 个，名字最长 80 字。
+- `folders`：平铺，`parentId` 表达嵌套（根级为 `null`），父子一定是同一个人的。名字最长 80 字。
+  每人**手动新建**最多 500 个（已经有这么多时不能再建）；从开发机导入的旧文件夹不受这个限制，存量全部保留。
 - `assignments`：`(用户, machineId, sessionId) → folderId`。没归类的会话没有记录。
+- `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。
 - `imported`：旧数据的导入台账，见下文。
-- 文件读不出来（内容损坏）时 relay 拒绝启动，不会当成空数据继续跑、再把空数据写回去。
+- **载入前整份校验**：版本不认识、文件夹 id 重复、父级不存在 / 不是同一个人的 / 成环、归属指向不存在或别人的文件夹、
+  归属重复、任何一个字段的类型不对 —— 有一处不对 relay 就拒绝启动（日志里写明是哪个文件、哪一处），
+  不会当成空数据继续跑、再把空数据写回去，也不会静默丢掉重复的那一条、下次保存把丢失固化。
+- **先落盘、后生效**：每次改动先写文件，写失败（磁盘满、目录权限被改）时内存退回改动之前，
+  发起的页面收到 `folder_error`（「保存失败，改动没有生效」）和权威的树与会话；重试同一个操作照常生效。
+  开发机上报触发的导入写失败时同样退回，下一轮上报原样重来。
 
 为什么不放开发机：开发机上的一份是所有用户共用的，而且只认得自己这台机器的会话。
 为什么不放浏览器：要在桌面版与手机版、几台电脑之间同步。
@@ -86,8 +104,9 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 
 | 发生了什么 | 归属记录 |
 |---|---|
-| 会话改名（`session_renamed`，sessionId 变了） | 所有人的记录都跟到新名字上 |
-| 在 dashboard 里停止 / 删除会话（`stop_terminal` / `session_deleted`） | 清掉 |
+| 会话改名（`session_renamed`，sessionId 变了） | 所有人的记录都跟到新名字上。新名字上以前残留的记录（同名会话退出后留下的）被替换掉，旧名没归类时同样清空 |
+| 在 dashboard 里停止会话（`stop_terminal`） | 开发机确认它没了（之后的 `active_sessions` 里不再有它）才清；停止没发出去（机器已下线）或确认之前机器断线，记录留着 |
+| 删除一段历史记录（`session_deleted`） | 同一个 id 的会话已经不在运行时清掉；还在跑（从历史页恢复出来的 Claude 会话用的就是对话 UUID）时不动 |
 | 开发机下线 | 留着。它的会话从列表里消失，文件夹还在；机器回来后原样归位 |
 | 会话自己退出（tmux 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |
 | 跨机迁移到另一台开发机 | 不跟随：新机器上是另一个 `machineId + sessionId` |
@@ -106,14 +125,20 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 
 relay → 浏览器：
 
-- `project_folders`：`{ folders: [{ id, name, parentId }] }`，只含收信人自己的树（全量）。连接建立时推一次，
-  之后每次改动推给这个人的所有连接；改动被拒时也重推，页面上先改的显示因此会被纠正。
+- `project_folders`：`{ folders: [{ id, name, parentId }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
+  `session_list` 之前），之后每次改动推给这个人的所有连接。改动被拒、落盘失败时只给发起的页面重推树，
+  归类请求再加上那台机器的 `active_sessions`，页面上先改的显示因此会被纠正。
 - `active_sessions` / `session_list`：每个会话的 `folderId` 是**看的人自己的归类**（没归类为 `null`）。
   归类变化后 relay 把受影响机器的列表重推给这个人。
-- `folder_error`：`{ action, folderId, error }`，操作被拒（文件夹不存在或不是本人的、数量到上限）。
+- `folder_error`：`{ action, folderId, error }`，操作被拒（文件夹不存在或不是本人的、数量到上限、落盘失败、旧页面）。
 
-前端以「收到过 `project_folders`」作为显示文件夹入口的前提：新前端连到还没升级的 relay 时没有这一层，
-会话全按开发机显示。
+前端按**每条连接**认这项能力：一条连接上 `whoami` 之后先到的是 `project_folders` 就显示文件夹这一层，
+先到的是 `session_list`（还没升级、或回退了的 relay）就不显示，会话全按开发机显示、拖不起来。
+页面断线时发不出去的归类、改名、挪动，本地一律不改。
+
+项目文件夹上线之前的**旧页面**只认按机器下发的旧树（`folders`），新 relay 不再发它。旧页面发来的文件夹请求带着 `machineId`，
+relay 不替它建（建了它也看不见，用户每点一次就多一个看不见的文件夹），回一条 `folder_error`：「页面是旧版本……请刷新页面后再整理文件夹」，
+旧页面把它显示成「文件夹操作失败：…」。
 
 `rename_session` 不变，仍然转给开发机，见下一节。
 
@@ -129,9 +154,12 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
    定不出来的先不导，以后台账有了主人或给机器配了默认主人，下一次上报时再导。
    - 父子关系照搬；父文件夹不在同一个人的树里时落到根级。
    - **同名的根级文件夹不合并**：两台机器上各有一个「机械臂」，导进来是「机械臂」和「机械臂（<机器短名>）」，
-     要并成一个自己拖一下。
+     要并成一个自己拖一下。原名太长时先截原名、给后缀留位置，加了后缀的名字仍然不超过 80 字。
+   - 不受手动新建的 500 个上限限制。
 2. **会话归属**（每次收到 `active_sessions`）：对每个没处理过的会话，按它的旧 `folderId` 找到导入后的文件夹，
    记到那个文件夹主人的名下，然后给这个会话打上「处理过」的标记。旧文件夹还没导进来的会话不打标记，下次再试。
+   文件夹主人已经亲手整理过这个会话的（`organized`：放进了别的文件夹，或者明确移出了文件夹），以他的为准 ——
+   旧文件夹晚导入（先无主、后来才给机器配默认主人）时，不会把用户早先明确移出的会话塞回去。
 
 导入**只做一次、可以重入**：导入台账与「处理过」标记都落盘，开发机重连、relay 重启、同一份数据报多少遍都不会重复。
 导入之后用户把会话拖出文件夹、把导进来的文件夹删掉，旧数据都不会再把它们塞回来。
@@ -145,13 +173,15 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 「重命名」执行的是 `tmux rename-session`，**不是显示别名**。由此带来的约束：
 
 - **会话名受 tmux 命名规则限制**：名字不能含 `.`、`:`、空白（tmux 的分隔符），这些字符会被清洗成 `-`（`sanitizeTmuxName`）；中文保留。与现存 tmux 会话**重名**会被拒绝，前端弹 `重命名失败` 提示。
+- **不能改成 `cc-` 开头的名字**（按清洗之后的名字判，`cc.x`、` cc-x` 一样）：`cc-` 是 Dashboard 新建会话的 tmux 名格式，扫描时前缀会被去掉当 sessionId，
+  改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全挂到一个不存在的 id 上。relay 在转给开发机之前直接回 `rename_error`，旧 daemon 不用升级。
 - **sessionId 会改变**：扫描时非 `cc-` 前缀的 tmux 名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类都迁到新 id。
 - **claude（`cc-`）会话重命名后与 `.jsonl` 历史脱钩**：tmux 名不再是 `cc-` 开头 → 扫描时当普通会话，cwd/工具图标退回从 tmux pane 读取，不再匹配 `~/.claude/projects` 的历史元数据。
-- **已打开的终端 tab 会悬空**：重命名运行中且已 attach 的会话后，旧 sessionId 的 tab 不再对应，重新从列表打开即可（tmux 进程不受影响，不会丢）。
+- **已打开的终端 tab 跟着换名**：relay 把 `session_renamed` 推给看得见它的人，桌面版与手机版收到后把开着的 tab 换成新 sessionId（tmux 进程不受影响）。
 
 | type | 字段 | 开发机动作 |
 |---|---|---|
-| `rename_session` | machineId, sessionId, newName | `tmux rename-session`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`） |
+| `rename_session` | machineId, sessionId, newName | `tmux rename-session`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
 
 ## 置顶
 
@@ -159,7 +189,7 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 
 - 存储：relay 的 `users.db`（`session_pins` 表，`username + machine_id + session_id → pinned_at`），每个用户自己的。
 - 下发：relay 按浏览器投影 `active_sessions` 时，给该用户置顶的会话带上 `pinnedAt`（毫秒时间戳），没置顶的不带这个字段。
-- 改名（`session_renamed`）时置顶跟到新名字上；停止（`stop_terminal`）/ 删除（`session_deleted`）时清掉。
+- 改名（`session_renamed`）时置顶跟到新名字上（新名字上残留的旧置顶清掉）；停止（`stop_terminal`）、删除（`session_deleted`）时按上面「会话的生命周期」那张表清掉。
 
 | type | 字段 | relay 动作 |
 |---|---|---|
@@ -179,8 +209,10 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 - 前端：`packages/server/frontend/src/` 下的 `useProjectFolders.ts`（树的状态与五个操作，桌面与手机共用）、
   `folder-tree.js`（建树 / 机器筛选 / 拖放解析，纯函数）、`useFolderCollapse.js`、`SessionTabs.jsx`、
   `mobile/MobileSessionList.jsx`、`machine-name.js`、`session-pins.js`
-- 测试：`packages/server/tests/session-folders.test.mts`（存储、导入、鉴权、投影）、
+- 测试：`packages/server/tests/session-folders.test.mts`（存储、校验、落盘失败、导入、鉴权、投影）、
   `packages/server/tests/session-folders-relay.test.mts`（真 relay：多人、重启、机器上下线、导入）、
+  `packages/server/tests/session-folders-startup.test.mts`（生产启动入口 `node index.js`：重启后数据还在、坏文件拒绝启动、同目录的 daemon 文件不动）、
+  `packages/server/tests/relay-security-sharing.test.mts`（共享的人停不掉会话、改名不继承旧名上的共享与归属）、
   `tests/session-folders-e2e.test.mts`（真 relay + 真 daemon + 真 tmux + 真的旧数据文件）、
   `packages/server/frontend/tests/` 下的 `folder-tree.test.js`、`project-folders.test.tsx`（含真 dnd-kit 拖放）、
   `project-folders-dashboard.test.tsx`（整页接线）、`mobile-session-list.test.jsx`、`mobile-shell.test.jsx`

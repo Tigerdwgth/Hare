@@ -34,7 +34,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 部分 | 位置 | 职责 |
 |---|---|---|
 | daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 以 tmux 为准扫描本机会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身一直留在 tmux 里，daemon 重启不影响会话 |
-| relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`session-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
+| relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
 | 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，只显示状态灯和会话名，不显示任何对话内容 |
 
@@ -45,8 +45,8 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 功能 | 说明 |
 |---|---|
 | 多机会话列表 | 所有在线开发机的 tmux 会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话按开发机分组。重命名会真的改 tmux 会话名（[docs/session-folders.md](docs/session-folders.md)） |
-| 完整终端 | 浏览器里直接 attach 到 tmux。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出。「⤓ 最新」退出 tmux 的 copy-mode，回到最新输出。支持中文输入法 |
-| 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户 |
+| 完整终端 | 浏览器里直接 attach 到 tmux。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」退出 tmux 的 copy-mode，回到最新输出。支持中文输入法 |
+| 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 不同机器上的会话可以一起置顶到列表最上面。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
 | 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「📚 文档」，手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
@@ -263,7 +263,7 @@ relay 认这几个环境变量：
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
-| `DB_PATH` | `packages/server/users.db` | 账号库的位置。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`session-folders.json` 和它放在同一个目录 |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 和它放在同一个目录 |
 | `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |

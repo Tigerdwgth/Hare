@@ -11,6 +11,7 @@ const { sanitizeStats, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
+const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 
 // 会话对象的 id 字段名不统一：active_sessions 用 sessionId，session_list 用 id。
 function sessionIdOf(s) {
@@ -24,6 +25,8 @@ function sessionIdOf(s) {
 //   folders: 取出要校验的项目文件夹 id 列表：必须是**这个人自己的**文件夹（null/undefined = 根级 / 不归类，人人可用）
 //   claimSession: 该会话在开发机上还不存在时视为新建，认领归属而不是拒绝
 //   open: 尚未按归属收口的通道，显式声明开放（见 README「待实现」），而不是靠遗漏放行
+//   ownerOnly: 只有会话主人（或管理员，受「隐藏他人会话」约束）能做 —— 共享是让人一起看、一起敲，
+//     停掉进程、删掉对话记录这类收不回来的事不跟着共享交出去（owners.canControl）
 //   noMachine: 不指向某一台开发机的消息；其余类型的 machineId 必须是非空字符串
 //   taskBoard: 任务看板请求（docs/agent-tasks.md 3.3 节）：归属按 task.owner 判，判在 agent-tasks.js；
 //     被拒一律回 task_error（不回 pty_error —— 它带 sessionId，前端会关掉终端标签）
@@ -44,8 +47,8 @@ const BROWSER_POLICY = {
   // 别人正翻着历史，不该被另一个人一键拽回底部。
   scroll_to_bottom: { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
-  stop_terminal:   { session: m => m.sessionId },
-  delete_session:  { session: m => m.sessionId },
+  stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
+  delete_session:  { session: m => m.sessionId, ownerOnly: true },
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
   upload_file:     { session: m => m.sessionId },
   rename_session:  { session: m => m.sessionId },
@@ -54,7 +57,8 @@ const BROWSER_POLICY = {
   move_session:    { session: m => m.sessionId, folders: m => [m.folderId] },
   // 置顶 / 取消置顶：只能置顶自己看得见的会话（否则置顶记录可以用来探测别人的会话名）
   pin_session:     { session: m => m.sessionId },
-  // 文件夹树不挂在任何一台开发机下面，所以不带 machineId（旧前端带了也不看）
+  // 文件夹树不挂在任何一台开发机下面，所以不带 machineId。带了 machineId 的是项目文件夹上线前的旧页面
+  // （它只认按机器下发的旧树，看不到这里建出来的东西），回一条它能显示的「请刷新」，不替它建（见 _authorize）
   create_folder:   { noMachine: true, folders: m => [m.parentId] },
   rename_folder:   { noMachine: true, folders: m => [m.folderId] },
   delete_folder:   { noMachine: true, folders: m => [m.folderId] },
@@ -202,6 +206,11 @@ const VISIBILITY = {
 
 // 改项目文件夹树的四种请求（_editFolderTree）
 const FOLDER_TREE_TYPES = new Set(['create_folder', 'rename_folder', 'move_folder', 'delete_folder']);
+// 项目文件夹上线前的旧页面发来的文件夹请求（带 machineId）：旧页面会把 folder_error 显示成「文件夹操作失败：…」
+const LEGACY_PAGE_ERROR = '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹';
+// 「cc-」开头的 tmux 名是 Dashboard 新建会话的专用格式：开发机扫描时会把前缀去掉当 sessionId（cc-review → review），
+// 改名成这种名字，改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全都挂到一个不存在的 id 上
+const RESERVED_TMUX_PREFIX = 'cc-';
 
 // 终端尺寸下限。低于这个值的一定是「容器还没布局好」时 fit 出来的假尺寸
 // （线上实测出现过 10x6），放进 tmux 会把整个窗口压成 10 列，所有观众一起错位，
@@ -545,6 +554,23 @@ class RelayServer {
     });
   }
 
+  /** 把权威的文件夹树（以及 machineId 那台机器的会话归类）重推给这一个页面，纠正它先改了的本地状态。 */
+  _resyncFolders(browser, machineId) {
+    this._sendTo(browser, { type: 'project_folders' });
+    const m = typeof machineId === 'string' ? this.machines.get(machineId) : null;
+    if (m) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+  }
+
+  /**
+   * 浏览器发起的文件夹改动落盘失败（磁盘满、目录权限被改）：session-folders.mts 已经把内存退回改动之前，
+   * 这里告诉发起的页面没改成，并把权威状态重推给它，页面上先改了的那一下改回去。
+   */
+  _folderWriteFailed(browser, msg, e) {
+    console.error(`[relay] 项目文件夹 ${msg.type} 保存失败（改动未生效）:`, e);
+    this._sendTo(browser, { type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}` });
+    this._resyncFolders(browser, msg.machineId);
+  }
+
   /** 把某个人的项目文件夹树推给他开着的每个页面（桌面版、手机版、别的标签页）。 */
   _pushProjectFolders(username) {
     for (const b of this.browsers.values()) {
@@ -561,6 +587,13 @@ class RelayServer {
     if (!m) return;
     for (const b of this.browsers.values()) {
       if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
+  }
+
+  /** 归类（move_session）：记在用户名下，这台机器的列表重推给这个人的所有连接，别的页面立刻跟上。 */
+  _moveSession(browser, msg) {
+    if (projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null)) {
+      this._pushSessions(browser.user.username, msg.machineId);
     }
   }
 
@@ -590,6 +623,19 @@ class RelayServer {
     }
     for (const machineId of machines) this._pushSessions(username, machineId);
     this._pushProjectFolders(username);
+  }
+
+  /**
+   * 「停止」的确认：发过 pty_kill 的会话不在这一轮列表里了，才清掉所有人对它的置顶、归类
+   * （以后这台机器上再出现同名会话，不该一出现就是置顶的、躺在别的项目的文件夹里）。还在列表里的继续等。
+   */
+  _confirmStops(machineId, m) {
+    for (const sessionId of [...m.pendingStops]) {
+      if (this._machineHasSession(machineId, sessionId)) continue;
+      m.pendingStops.delete(sessionId);
+      pins.removeSession(machineId, sessionId);
+      this._safely('项目文件夹 removeSession', () => projectFolders.removeSession(machineId, sessionId));
+    }
   }
 
   /**
@@ -692,6 +738,9 @@ class RelayServer {
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [],
+      // 点了「停止」、已经把 pty_kill 发出去、还没看到它从列表里消失的会话（_confirmStops）。随连接：
+      // 机器在确认之前断线就不清 —— 拿不准停没停掉时，留着记录比清错了好收拾
+      pendingStops: new Set(),
     });
     this._broadcastMachineList();
     this._agents.onMachineConnected(machineId);
@@ -958,7 +1007,7 @@ class RelayServer {
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
-      projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      this._safely('项目文件夹 renameSession', () => projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       // 改名成功：等失败回执的登记作废（否则之后同名会话再改名失败，会回给这次的发起者）
@@ -968,10 +1017,12 @@ class RelayServer {
       this._broadcast({ ...msg, machineId });
       return;
     }
-    if (msg.type === 'session_deleted' && msg.sessionId) {
+    // 删的是这段对话的**历史记录**（开发机只删 .jsonl）。同一个 id 还在运行中（从历史页恢复出来的 Claude 会话
+    // 用的就是对话 UUID）时 tmux 照跑，它的归属、共享、置顶、归类都还要用，不能跟着历史一起清
+    if (msg.type === 'session_deleted' && msg.sessionId && !this._machineHasSession(machineId, msg.sessionId)) {
       owners.removeOwner(machineId, msg.sessionId);
       pins.removeSession(machineId, msg.sessionId);
-      projectFolders.removeSession(machineId, msg.sessionId);
+      this._safely('项目文件夹 removeSession', () => projectFolders.removeSession(machineId, msg.sessionId));
       this._agents.onSessionGone(machineId, msg.sessionId);
       this._tasks.onSessionGone(machineId, msg.sessionId, 'system');
     }
@@ -1002,8 +1053,9 @@ class RelayServer {
       if (m) {
         m.sessions = msg.sessions || [];
         m.sessionsKnown = true;
+        this._confirmStops(machineId, m);
         // 旧归属补导：旧文件夹导入时没在跑、现在才出现的会话（崩溃恢复）。要在广播之前，投影才带得上
-        projectFolders.importLegacyAssignments(machineId, m.sessions);
+        this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));
       }
       this._broadcast({ ...msg, machineId });
       this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
@@ -1021,7 +1073,7 @@ class RelayServer {
         this._claimLegacyFolders(machineId, msg.folders);
         m.legacyFoldersClaimed = true;
       }
-      this._importLegacyFolders(machineId, msg.folders);
+      this._safely('项目文件夹 importLegacyFolders', () => this._importLegacyFolders(machineId, msg.folders));
       return;
     }
     // 不带 browserId 的 pty_error：开发机执行某条转发命令（pty_input / pty_resize / rename 等，
@@ -1122,10 +1174,21 @@ class RelayServer {
         this._denyAccess(browser, msg.type, msg.machineId, sessionId);
         return false;
       }
+      if (policy.ownerOnly && !owners.canControl(browser.user, msg.machineId, sessionId, { ownOnly: !!browser.ownOnly })) {
+        this._denyAccess(browser, msg.type, msg.machineId, sessionId);
+        return false;
+      }
+    }
+    if (FOLDER_TREE_TYPES.has(msg.type) && msg.machineId != null) {
+      this._sendTo(browser, { type: 'folder_error', action: msg.type, error: LEGACY_PAGE_ERROR });
+      return false;
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
       if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
       this._denyFolder(browser, msg.type, folderId);
+      // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
+      // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
+      this._resyncFolders(browser, msg.machineId);
       return false;
     }
     return true;
@@ -1211,10 +1274,15 @@ class RelayServer {
       // 停止进程：kill tmux session（真正终止 claude），不走引用计数
       browser.watching.delete(watchKey());
       this._sessionSizes.delete(watchKey());
-      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
-      // 会话没了，所有人对它的置顶、归类一起清掉（见 session-pins.js / session-folders.mts 的 removeSession）
-      pins.removeSession(msg.machineId, msg.sessionId);
-      projectFolders.removeSession(msg.machineId, msg.sessionId);
+      if (!this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId })) {
+        // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
+        this._sendTo(browser, {
+          type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId, error: 'Machine unavailable',
+        });
+        return;
+      }
+      // 置顶、归类等开发机确认会话真没了再清（_confirmStops）：pty_kill 没有回执，下一轮 active_sessions 里没有它就是停掉了
+      this.machines.get(msg.machineId).pendingStops.add(msg.sessionId);
       // 发给它、还在排队的消息不会有人收了；它认领的任务立即释放
       this._agents.onSessionGone(msg.machineId, msg.sessionId);
       this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
@@ -1272,20 +1340,31 @@ class RelayServer {
           if (b.user.username === browser.user.username) this._sendTo(b, list);
         }
       }
-    } else if (msg.type === 'move_session') {
-      // 归类记在用户名下：这台机器的列表重推给这个人的所有连接，别的页面立刻跟上
-      if (projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null)) {
-        this._pushSessions(browser.user.username, msg.machineId);
+    } else if (msg.type === 'move_session' || FOLDER_TREE_TYPES.has(msg.type)) {
+      try {
+        if (msg.type === 'move_session') this._moveSession(browser, msg);
+        else this._editFolderTree(browser, msg);
+      } catch (e) {
+        this._folderWriteFailed(browser, msg, e);
       }
-    } else if (FOLDER_TREE_TYPES.has(msg.type)) {
-      this._editFolderTree(browser, msg);
     } else if (msg.type === 'rename_session') {
-      // 会话重命名：透传给目标开发机，由 ws-client 改 tmux 名
-      if (this._toMachine(msg.machineId, msg)) this._expectReply(browserId, msg.machineId, msg);
+      // 会话重命名：透传给目标开发机，由 ws-client 改 tmux 名。保留前缀先在这里拒掉（老 daemon 不用升级）
+      if (sanitizeTmuxName(msg.newName).startsWith(RESERVED_TMUX_PREFIX)) {
+        this._sendTo(browser, {
+          type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
+          error: `「${RESERVED_TMUX_PREFIX}」开头的名字留给 Dashboard 新建的会话，换一个名字`,
+        });
+      } else if (this._toMachine(msg.machineId, msg)) {
+        this._expectReply(browserId, msg.machineId, msg);
+      }
     }
   }
 
-  /** 单条消息处理出错只丢这一条：异常冒到 ws 的事件回调外面就是整个进程退出。 */
+  /**
+   * 单条消息处理出错只丢这一条：异常冒到 ws 的事件回调外面就是整个进程退出。
+   * 开发机消息里顺带的项目文件夹写入（导入、改名、清理）也单独包一层：落盘失败时 session-folders.mts
+   * 已把内存退回、下一轮上报原样重来，不能让它打断同一条消息后面的处理（会话列表照样要广播）。
+   */
   _safely(label, fn) {
     try { fn(); } catch (e) { console.error(`[relay] ${label} 消息处理失败:`, e); }
   }

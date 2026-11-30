@@ -14,6 +14,11 @@ import {
  * 只提交**改动过**的字段 —— 服务端把「没传」和「传了 null」当两件事（前者不动、
  * 后者清空回落默认），只改昵称时不该把几十 KB 的头像原样再传一遍，更不该误清。
  *
+ * 「改动过」= 用户动过这个字段，不是「和挂载那一刻的 profile 不一样」。桌面版在 /api/me 回来之前
+ * 就能打开设置，那时 profile 只有用户名；原来挂载时把它拷进草稿，真资料晚到后空昵称 / 没头像
+ * 被当成用户的改动，只改昵称保存也会带上 avatar:null 把头像清掉（2026-11-30 修）。
+ * 现在没动过的字段不留草稿，显示和比较都跟着最新的 profile 走。
+ *
  * onClose：弹窗里给，保存后 / 点取消时关弹窗。嵌在设置里不给：没有「取消」按钮，保存后留在原地。
  * onBusyChange：处理图片 / 保存期间为真，弹窗据此不让点遮罩关掉。
  *
@@ -29,8 +34,13 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
   const inputBase = makeInputBase(T);
   const fileRef = useRef(null);
 
-  const [nickname, setNickname] = useState(profile?.nickname || '');
-  const [avatar, setAvatar] = useState(profile?.avatar || null);
+  // 草稿只记用户动过的字段；undefined = 没动过（见文件头的说明）
+  const [nicknameDraft, setNickname] = useState(undefined);
+  const [avatarDraft, setAvatar] = useState(undefined);
+  const savedNickname = profile?.nickname || '';
+  const savedAvatar = profile?.avatar || null;
+  const nickname = nicknameDraft ?? savedNickname;
+  const avatar = avatarDraft === undefined ? savedAvatar : avatarDraft;
   const [error, setError] = useState('');
   const [busy, setBusyState] = useState(false);
   const setBusy = (v) => { setBusyState(v); onBusyChange?.(v); };
@@ -40,7 +50,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
   const draft = { username: profile?.username, nickname, avatar };
   const nicknameError = checkNickname(nickname);
   const nicknameLength = Array.from(nickname.trim()).length;
-  const dirty = (nickname.trim() !== (profile?.nickname || '')) || (avatar !== (profile?.avatar || null));
+  const dirty = (nickname.trim() !== savedNickname) || (avatar !== savedAvatar);
 
   async function pickImage(file) {
     if (!file) return;
@@ -67,8 +77,8 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
     if (nicknameError) { setError(nicknameError); return; }
 
     const patch = {};
-    if (nickname.trim() !== (profile?.nickname || '')) patch.nickname = nickname.trim() || null;
-    if (avatar !== (profile?.avatar || null)) patch.avatar = avatar;
+    if (nickname.trim() !== savedNickname) patch.nickname = nickname.trim() || null;
+    if (avatar !== savedAvatar) patch.avatar = avatar;
     if (!Object.keys(patch).length) { onClose?.(); return; }
 
     setBusy(true);
@@ -82,6 +92,9 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
       const data = await res.json().catch(() => null);
       if (!res.ok) { setError(data?.error || '保存失败'); return; }
       onSaved?.(data);
+      // 保存的内容已经成了新的 profile：草稿作废，之后再有资料更新照样跟得上
+      setNickname(undefined);
+      setAvatar(undefined);
       if (onClose) onClose();
       else setSaved(true);
     } catch {

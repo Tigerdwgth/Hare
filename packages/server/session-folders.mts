@@ -10,7 +10,9 @@
 //   · 不是权限 —— 能不能看到一个会话只由 session-owners 判定。归属记录留着而会话看不见时
 //     （共享被撤回、管理员开了「隐藏他人会话」），它不会出现在任何列表里。
 //
-// 读写模型与置顶一致：同步内存缓存做读（会话列表每 2.5 秒按浏览器投影一次），写入时同步改缓存并落盘。
+// 读写模型与置顶一致：同步内存缓存做读（会话列表每 2.5 秒按浏览器投影一次）。
+// 写入是「改内存 + 落盘」一体的（commit）：落盘失败就把内存退回改动之前、把异常抛给调用方，
+// 内存里永远不会有磁盘上没有的改动 —— 否则用户重试同一个操作会命中「没变化」直接跳过，重启后改动就没了。
 // 数据不进 users.db（那边每次写入都是全库导出），单独一个 JSON 文件放在同目录，整文件原子替换。
 // 未 init 时（单元测试）只用缓存，不落盘。
 //
@@ -46,11 +48,19 @@ interface AssignmentRow {
   folderId: string;
 }
 
-/** session-folders.json 的整体结构（FORMAT_VERSION = 1）。 */
+/** 一个人亲手整理过（放进过 / 拿出过文件夹）的会话。 */
+interface OrganizedRow {
+  owner: string;
+  machineId: string;
+  sessionId: string;
+}
+
+/** project-folders.json 的整体结构（FORMAT_VERSION = 1）。 */
 interface DataFile {
   version: number;
   folders: FolderRecord[];
   assignments: AssignmentRow[];
+  organized: OrganizedRow[];
   imported: {
     folders: { machineId: string; folderId: string; to: string }[];
     sessions: { machineId: string; sessionId: string }[];
@@ -74,11 +84,16 @@ interface ReportedSession {
   folderId?: unknown;
 }
 
-export const FILE_NAME = 'session-folders.json';
+// 数据文件名。**不能叫 session-folders.json**：那是开发机 daemon 在 ~/.hare 里存旧文件夹的文件名
+// （lib/session-metadata.js，格式完全不同）。relay 和 daemon 跑在同一台机器上、DB_PATH 又指进 ~/.hare 时，
+// 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
+// daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
+export const FILE_NAME = 'project-folders.json';
 const FORMAT_VERSION = 1;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
-// 每人的文件夹上限。每次改动都整文件重写，页面脚本出了 bug 连发 create_folder 不该把它撑到几十兆。
+// 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
+// create_folder 不该把它撑到几十兆。从开发机导入的旧文件夹不受它限制（存量全部保留），导入后超过上限的人只是不能再新建。
 export const MAX_FOLDERS_PER_USER = 500;
 
 let _file: string | null = null;
@@ -87,10 +102,25 @@ let _file: string | null = null;
 const folders = new Map<string, FolderRecord>();
 // username → Map<key(machineId, sessionId), folderId>。不变量：folderId 一定指向 owner 是这个人的现存文件夹
 const assignments = new Map<string, Map<string, string>>();
+// username → 这个人亲手整理过的会话 key（放进过、拿出过）。旧归属的导入以它为准：
+// 用户明确「移出文件夹」之后 assignments 里就没有这条了，光看「现在有没有归类」分不出「从没整理过」和「整理成了不归类」
+const organized = new Map<string, Set<string>>();
 // 旧文件夹的导入台账：key(machineId, 旧 folderId) → 新 id。导入后新文件夹被删了也留着，否则下次上线又导一遍
 const importedFolders = new Map<string, string>();
 // 已经处理过旧归属的会话：key(machineId, sessionId)。用户把它从文件夹里拖出来之后不能被旧数据再塞回去
 const importedSessions = new Set<string>();
+
+/** 内存状态的一份深拷贝：commit 落盘失败时用它退回改动之前。 */
+interface State {
+  folders: Map<string, FolderRecord>;
+  assignments: Map<string, Map<string, string>>;
+  organized: Map<string, Set<string>>;
+  importedFolders: Map<string, string>;
+  importedSessions: Set<string>;
+}
+
+// 本次改动之前的状态（第一次改内存之前由 touch() 拍下，commit 之后清掉）
+let undo: State | null = null;
 
 /** 只在内存与文件里用的键。用 \0 分隔：机器名、会话名、文件夹 id 里都不可能出现它。 */
 function key(machineId: string, id: string): string {
@@ -108,6 +138,46 @@ function cleanName(name: unknown): string {
   return Array.from(trimmed || DEFAULT_NAME).slice(0, MAX_NAME_LENGTH).join('');
 }
 
+function cloneState(): State {
+  return {
+    folders: new Map([...folders].map(([id, f]) => [id, { ...f }])),
+    assignments: new Map([...assignments].map(([u, mine]) => [u, new Map(mine)])),
+    organized: new Map([...organized].map(([u, keys]) => [u, new Set(keys)])),
+    importedFolders: new Map(importedFolders),
+    importedSessions: new Set(importedSessions),
+  };
+}
+
+function install(state: State): void {
+  clear();
+  for (const [id, f] of state.folders) folders.set(id, f);
+  for (const [u, mine] of state.assignments) assignments.set(u, mine);
+  for (const [u, keys] of state.organized) organized.set(u, keys);
+  for (const [k, to] of state.importedFolders) importedFolders.set(k, to);
+  for (const k of state.importedSessions) importedSessions.add(k);
+}
+
+/** 马上要改内存了：先拍下改之前的样子（同一次改动只拍一次）。 */
+function touch(): void {
+  if (!undo) undo = cloneState();
+}
+
+/**
+ * 把这次改动落盘。没改过（没 touch）什么都不做；落盘失败时内存退回改动之前，异常照抛 ——
+ * 浏览器发起的改动由 relay 回一条 folder_error，开发机上报触发的导入下一轮上报时原样重来。
+ */
+function commit(): void {
+  const before = undo;
+  undo = null;
+  if (!before || !_file) return;
+  try {
+    writeFileAtomic(_file, JSON.stringify(snapshot(), null, 2));
+  } catch (e) {
+    install(before);
+    throw e;
+  }
+}
+
 function snapshot(): DataFile {
   const rows: AssignmentRow[] = [];
   for (const [owner, mine] of assignments) {
@@ -116,10 +186,18 @@ function snapshot(): DataFile {
       rows.push({ owner, machineId, sessionId, folderId });
     }
   }
+  const touched: OrganizedRow[] = [];
+  for (const [owner, keys] of organized) {
+    for (const k of keys) {
+      const [machineId, sessionId] = splitKey(k);
+      touched.push({ owner, machineId, sessionId });
+    }
+  }
   return {
     version: FORMAT_VERSION,
     folders: [...folders.values()],
     assignments: rows,
+    organized: touched,
     imported: {
       folders: [...importedFolders].map(([k, to]) => {
         const [machineId, folderId] = splitKey(k);
@@ -133,44 +211,131 @@ function snapshot(): DataFile {
   };
 }
 
-function save(): void {
-  if (_file) writeFileAtomic(_file, JSON.stringify(snapshot(), null, 2));
-}
-
 function clear(): void {
   folders.clear();
   assignments.clear();
+  organized.clear();
   importedFolders.clear();
   importedSessions.clear();
 }
 
+// ── 载入与校验 ──────────────────────────────────────────────
+
+/** 数据文件不对劲：带上是哪一处，启动日志里一眼能看出来。 */
+function corrupt(file: string, what: string): Error {
+  return new Error(`项目文件夹数据文件 ${file} 损坏：${what}。没有载入，也不会覆盖它；修好或挪走之后再启动 relay`);
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v !== '';
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
+  if (!Array.isArray(v)) throw corrupt(file, `${what} 不是数组`);
+  return v;
+};
+
 /**
- * 载入数据文件（与 users.db 同目录）。启动链里在开始监听之前调用一次。
- * 文件不存在视为空；文件坏了直接抛 —— 当成空的继续跑，下一次写入就把所有人的文件夹覆盖没了。
+ * 把磁盘上的内容校验成一份完整的状态。能解析的 JSON 也可能是坏的（手改过、别的程序写过、写一半的旧版本）：
+ * 版本不认识、id 重复、归属指向不存在或别人的文件夹、父级成环 —— 这些照单全收的话，
+ * 重复 id 会静默顶掉前一个、下次保存就把丢失固化，跨主人的归属会被原样投影给别人。所以先全部查完，一处不对就整份拒绝。
+ */
+function parseState(file: string, raw: string): State {
+  const data: unknown = JSON.parse(raw);
+  if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
+  if (data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  const state: State = {
+    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(),
+  };
+  for (const f of arrayAt(file, data.folders, 'folders')) {
+    if (!isRecord(f) || !isText(f.id) || !isText(f.owner) || typeof f.name !== 'string'
+      || !(f.parentId === null || isText(f.parentId)) || typeof f.createdAt !== 'number') {
+      throw corrupt(file, `文件夹记录格式不对：${JSON.stringify(f)}`);
+    }
+    if (state.folders.has(f.id)) throw corrupt(file, `文件夹 id 重复：${f.id}`);
+    state.folders.set(f.id, { id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt });
+  }
+  for (const f of state.folders.values()) {
+    const seen = new Set<string>([f.id]);
+    for (let cur = f; cur.parentId != null;) {
+      const parent = state.folders.get(cur.parentId);
+      if (!parent || parent.owner !== f.owner) throw corrupt(file, `文件夹 ${f.id} 的父级 ${cur.parentId} 不存在或不是同一个人的`);
+      if (seen.has(parent.id)) throw corrupt(file, `文件夹 ${f.id} 的父级链成环`);
+      seen.add(parent.id);
+      cur = parent;
+    }
+  }
+  for (const a of arrayAt(file, data.assignments, 'assignments')) {
+    if (!isRecord(a) || !isText(a.owner) || !isText(a.machineId) || !isText(a.sessionId) || !isText(a.folderId)) {
+      throw corrupt(file, `归属记录格式不对：${JSON.stringify(a)}`);
+    }
+    if (state.folders.get(a.folderId)?.owner !== a.owner) {
+      throw corrupt(file, `${a.owner} 的归属指向不存在或别人的文件夹 ${a.folderId}`);
+    }
+    const mine = state.assignments.get(a.owner) ?? new Map<string, string>();
+    const k = key(a.machineId, a.sessionId);
+    if (mine.has(k)) throw corrupt(file, `${a.owner} 对 ${a.machineId}/${a.sessionId} 的归属重复`);
+    mine.set(k, a.folderId);
+    state.assignments.set(a.owner, mine);
+  }
+  for (const o of arrayAt(file, data.organized, 'organized')) {
+    if (!isRecord(o) || !isText(o.owner) || !isText(o.machineId) || !isText(o.sessionId)) {
+      throw corrupt(file, `整理记录格式不对：${JSON.stringify(o)}`);
+    }
+    const keys = state.organized.get(o.owner) ?? new Set<string>();
+    keys.add(key(o.machineId, o.sessionId));
+    state.organized.set(o.owner, keys);
+  }
+  if (!isRecord(data.imported)) throw corrupt(file, 'imported 不是对象');
+  for (const r of arrayAt(file, data.imported.folders, 'imported.folders')) {
+    if (!isRecord(r) || !isText(r.machineId) || !isText(r.folderId) || !isText(r.to)) {
+      throw corrupt(file, `导入台账格式不对：${JSON.stringify(r)}`);
+    }
+    const k = key(r.machineId, r.folderId);
+    if (state.importedFolders.has(k)) throw corrupt(file, `导入台账重复：${r.machineId}/${r.folderId}`);
+    state.importedFolders.set(k, r.to);
+  }
+  for (const r of arrayAt(file, data.imported.sessions, 'imported.sessions')) {
+    if (!isRecord(r) || !isText(r.machineId) || !isText(r.sessionId)) {
+      throw corrupt(file, `已导入会话的记录格式不对：${JSON.stringify(r)}`);
+    }
+    state.importedSessions.add(key(r.machineId, r.sessionId));
+  }
+  return state;
+}
+
+/**
+ * 载入数据文件（与 users.db 同目录的 project-folders.json）。启动链里在开始监听之前调用一次。
+ * 文件不存在视为空；文件坏了（解析不了、或校验不过，见 parseState）直接抛 ——
+ * 当成空的继续跑，下一次写入就把所有人的文件夹覆盖没了。
  * @returns 载入了多少个文件夹、多少条归属
  */
 export function init(dataDir: string): { folders: number; assignments: number } {
-  _file = path.join(dataDir, FILE_NAME);
+  const file = path.join(dataDir, FILE_NAME);
+  _file = null;
+  undo = null;
   clear();
   let raw: string;
   try {
-    raw = fs.readFileSync(_file, 'utf8');
+    raw = fs.readFileSync(file, 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    _file = file;
     return { folders: 0, assignments: 0 };
   }
-  // 这个文件只有本模块自己写（snapshot），结构不对时下面的遍历会直接抛，正是上面说的「文件坏了直接抛」
-  const data = JSON.parse(raw) as DataFile;
-  for (const f of data.folders) folders.set(f.id, f);
-  let count = 0;
-  for (const a of data.assignments) {
-    mineOf(a.owner).set(key(a.machineId, a.sessionId), a.folderId);
-    count++;
+  let state: State;
+  try {
+    state = parseState(file, raw);
+  } catch (e) {
+    if (e instanceof SyntaxError) throw corrupt(file, `不是合法的 JSON（${e.message}）`);
+    throw e;
   }
-  for (const r of data.imported.folders) importedFolders.set(key(r.machineId, r.folderId), r.to);
-  for (const r of data.imported.sessions) importedSessions.add(key(r.machineId, r.sessionId));
+  install(state);
+  _file = file;
+  let count = 0;
+  for (const mine of assignments.values()) count += mine.size;
   return { folders: folders.size, assignments: count };
 }
+
+// ── 读 ──────────────────────────────────────────────────────
 
 function mineOf(username: string): Map<string, string> {
   let mine = assignments.get(username);
@@ -179,6 +344,15 @@ function mineOf(username: string): Map<string, string> {
     assignments.set(username, mine);
   }
   return mine;
+}
+
+function organizedOf(username: string): Set<string> {
+  let keys = organized.get(username);
+  if (!keys) {
+    keys = new Set();
+    organized.set(username, keys);
+  }
+  return keys;
 }
 
 /** 这个人名下的这个文件夹；不存在或不是他的返回 undefined。 */
@@ -225,9 +399,12 @@ function isDescendant(candidateId: string, ancestorId: string): boolean {
   return false;
 }
 
+// ── 浏览器发起的改动 ────────────────────────────────────────
+// 每个函数都是「先判能不能改 → touch() → 改内存 → commit()」：落盘失败时 commit 退回内存并抛出。
+
 /**
  * 新建文件夹。父级必须是自己的文件夹（调用方已鉴权），不给就是根级。
- * @returns null = 这个人的文件夹数已到上限
+ * @returns null = 这个人的文件夹数已到手动新建的上限
  */
 export function createFolder(username: string, name: unknown, parentId: string | null = null): FolderView | null {
   if (!username || countOwned(username) >= MAX_FOLDERS_PER_USER) return null;
@@ -235,8 +412,9 @@ export function createFolder(username: string, name: unknown, parentId: string |
     id: randomUUID(), owner: username, name: cleanName(name),
     parentId: ownsFolder(username, parentId) ? parentId : null, createdAt: Date.now(),
   };
+  touch();
   folders.set(folder.id, folder);
-  save();
+  commit();
   return { id: folder.id, name: folder.name, parentId: folder.parentId };
 }
 
@@ -246,8 +424,9 @@ export function renameFolder(username: string, folderId: string, name: unknown):
   if (!folder) return false;
   const trimmed = String(name ?? '').trim();
   if (!trimmed || cleanName(trimmed) === folder.name) return false;
+  touch();
   folder.name = cleanName(trimmed);
-  save();
+  commit();
   return true;
 }
 
@@ -261,8 +440,9 @@ export function moveFolder(username: string, folderId: string, parentId: string 
   const target = parentId || null;
   if (target && (!ownsFolder(username, target) || target === folderId || isDescendant(target, folderId))) return false;
   if (folder.parentId === target) return false;
+  touch();
   folder.parentId = target;
-  save();
+  commit();
   return true;
 }
 
@@ -274,6 +454,7 @@ export function deleteFolder(username: string, folderId: string): string[] | nul
   const doomed = ownedFolder(username, folderId);
   if (!doomed) return null;
   const parentId = doomed.parentId;
+  touch();
   for (const f of folders.values()) if (f.parentId === folderId) f.parentId = parentId;
   const machines = new Set<string>();
   const mine = assignments.get(username);
@@ -286,69 +467,95 @@ export function deleteFolder(username: string, folderId: string): string[] | nul
     }
   }
   folders.delete(folderId);
-  save();
+  commit();
   return [...machines];
 }
 
 /**
  * 把会话放进自己的某个文件夹；folderId 为空 = 从文件夹里拿出来。
  * 能不能动这个会话、文件夹是不是自己的，由调用方（relay 的鉴权）先判。
+ * 真的变了时记下「这个人亲手整理过它」：之后开发机上的旧归属不再替他做主（importLegacyAssignments）。
  * @returns 是否真的变了
  */
 export function assignSession(username: string, machineId: string, sessionId: string, folderId: string | null): boolean {
   if (!username || !machineId || !sessionId) return false;
   const k = key(machineId, sessionId);
-  if (!folderId) {
-    if (!assignments.get(username)?.delete(k)) return false;
-  } else {
-    if (!ownsFolder(username, folderId) || folderOf(username, machineId, sessionId) === folderId) return false;
-    mineOf(username).set(k, folderId);
-  }
-  save();
+  const current = folderOf(username, machineId, sessionId);
+  if (folderId ? (!ownsFolder(username, folderId) || current === folderId) : current === null) return false;
+  touch();
+  if (folderId) mineOf(username).set(k, folderId);
+  else mineOf(username).delete(k);
+  organizedOf(username).add(k);
+  commit();
   return true;
 }
 
+// ── 开发机上报触发的改动 ────────────────────────────────────
+
+/** 把 from 上的值整个搬到 to：from 没有就清掉 to 上残留的（同名会话以前留下的记录不能被新会话继承）。 */
+function moveEntry<V>(map: Map<string, V>, from: string, to: string): void {
+  const value = map.get(from);
+  if (value === undefined) map.delete(to);
+  else map.set(to, value);
+  map.delete(from);
+}
+
+function moveMember(set: Set<string>, from: string, to: string): void {
+  if (set.delete(from)) set.add(to);
+  else set.delete(to);
+}
+
 /**
- * 会话改名（真改 tmux 名 → sessionId 变化）：所有人对它的归属一起迁到新 id。
- * 开发机上的旧归属也会跟着改名，所以「已处理过」的标记同样要迁，否则新名字会被当成没导入过的再导一遍。
- * @returns 受影响的用户名
+ * 会话改名（真改 tmux 名 → sessionId 变化）：以**旧名上的完整状态替换新名**。
+ * tmux 不允许改成已存在的名字，所以新名上如果还有记录，那是以前一个同名会话退出后留下的 ——
+ * 旧名没归类、新名上却残留着归属时，必须把残留清掉，否则改名后的会话一出现就躺在别人当年的文件夹里。
+ * 开发机上的旧归属也会跟着改名，所以「已处理过」「亲手整理过」的标记同样要迁。
+ * @returns 归属发生变化的用户名
  */
 export function renameSession(machineId: string, oldId: string, newId: string): string[] {
   if (!oldId || !newId || oldId === newId) return [];
   const from = key(machineId, oldId);
   const to = key(machineId, newId);
-  const affected: string[] = [];
-  for (const [username, mine] of assignments) {
-    const folderId = mine.get(from);
-    if (folderId == null) continue;
-    mine.delete(from);
-    mine.set(to, folderId);
-    affected.push(username);
-  }
-  const marked = importedSessions.delete(from);
-  if (marked) importedSessions.add(to);
-  if (affected.length || marked) save();
+  const affected = [...assignments].filter(([, mine]) => mine.has(from) || mine.has(to)).map(([u]) => u);
+  const marked = importedSessions.has(from) || importedSessions.has(to)
+    || [...organized.values()].some(keys => keys.has(from) || keys.has(to));
+  if (!affected.length && !marked) return [];
+  touch();
+  for (const mine of assignments.values()) moveEntry(mine, from, to);
+  for (const keys of organized.values()) moveMember(keys, from, to);
+  moveMember(importedSessions, from, to);
+  commit();
   return affected;
 }
 
 /**
- * 会话被停掉 / 删除：清掉所有人对它的归属。
+ * 会话被停掉 / 删除：清掉所有人对它的归属（连同「亲手整理过」的标记）。
  * 不清的话，以后这台机器上再建一个同名 tmux 会话，会一出现就躺在别的项目的文件夹里。
  * @returns 受影响的用户名
  */
 export function removeSession(machineId: string, sessionId: string): string[] {
   const k = key(machineId, sessionId);
-  const affected: string[] = [];
-  for (const [username, mine] of assignments) {
-    if (mine.delete(k)) affected.push(username);
-  }
-  if (affected.length) save();
+  const affected = [...assignments].filter(([, mine]) => mine.has(k)).map(([u]) => u);
+  if (!affected.length && ![...organized.values()].some(keys => keys.has(k))) return [];
+  touch();
+  for (const mine of assignments.values()) mine.delete(k);
+  for (const keys of organized.values()) keys.delete(k);
+  commit();
   return affected;
 }
+
+// ── 旧数据导入 ──────────────────────────────────────────────
 
 /** 机器名的短形式（去掉 DNS 域），同名文件夹加后缀区分时用。与前端 machine-name.js 同一规则。 */
 function shortMachineId(machineId: string): string {
   return String(machineId).split('.')[0] || String(machineId);
+}
+
+/** 名字后面加上机器后缀：原名太长时先截原名，给后缀留出位置（否则 80 字的原名会把后缀整个截掉，两个还是重名）。 */
+function withMachineSuffix(name: string, machineId: string): string {
+  const suffix = Array.from(`（${shortMachineId(machineId)}）`);
+  const room = Math.max(MAX_NAME_LENGTH - suffix.length, 1);
+  return cleanName(Array.from(name).slice(0, room).join('') + suffix.join(''));
 }
 
 /** 旧文件夹至少要有一个非空的字符串 id，否则没法记进导入台账。 */
@@ -361,12 +568,13 @@ function isLegacyFolder(f: unknown): f is LegacyFolder {
  * 把一台开发机上的旧文件夹（lib/session-metadata.js 的 folders）导进各自主人的树。
  *
  *  · 一次性、幂等：导过的记在 importedFolders 里，同一个旧文件夹再报多少次都不会再导；
- *    一批导入只落一次盘，中途崩了就是整批没发生，下次原样重来。
+ *    一批导入只落一次盘，落盘失败就是整批没发生（内存一起退回），下次上报原样重来。
  *  · 主人由 ownerOf 给（relay 传的是：文件夹归属台账 → 这台机器的默认主人）。判不出主人的先不导，
  *    留在开发机上，之后每次这台机器上报 folders 都会再试。
+ *  · 存量全部保留：不受手动新建的上限（MAX_FOLDERS_PER_USER）限制，导入后超过上限的人只是不能再新建。
  *  · 父子关系照搬；父级不在同一个人的树里（没导入、主人不同、导入后被删）就落在根级。
  *  · **同名不合并**：两台机器上各有一个「AI」，导进来是两个文件夹。落在根级、且与此人已有的根级文件夹重名的，
- *    名字后面加上机器短名（`AI（laptop-a）`）；不重名的原样导入。
+ *    名字后面加上机器短名（`AI（laptop-a）`，原名太长时先截原名给后缀留位置）；不重名的原样导入。
  *
  * @param legacyFolders 开发机报上来的 folders，原样传进来（不是数组、里面混了别的东西都在这里挡掉）
  * @param ownerOf 旧文件夹 id → 它的主人；判不出返回 null
@@ -397,6 +605,7 @@ export function importLegacyFolders(
     names.add(f.name);
   }
 
+  touch();
   const now = Date.now();
   const created = fresh.map(({ legacy, owner }) => {
     const folder: FolderRecord = { id: randomUUID(), owner, name: cleanName(legacy.name), parentId: null, createdAt: now };
@@ -414,10 +623,10 @@ export function importLegacyFolders(
   }
   for (const { folder } of created) {
     if (folder.parentId == null && takenRootNames.get(folder.owner)?.has(folder.name)) {
-      folder.name = cleanName(`${folder.name}（${shortMachineId(machineId)}）`);
+      folder.name = withMachineSuffix(folder.name, machineId);
     }
   }
-  save();
+  commit();
   return [...new Set(created.map(c => c.folder.owner))];
 }
 
@@ -426,7 +635,8 @@ export function importLegacyFolders(
  *
  * 按会话逐个处理、各处理一次：旧文件夹已经导入的会话，归到对应的新文件夹里（记在**文件夹主人**名下），
  * 然后打上「处理过」的标记。导入那一刻没在跑、之后才重新出现的会话（崩溃恢复）因此也能回到原来的文件夹；
- * 而用户已经自己挪过的，不会被旧数据改回去。旧文件夹还没导入（无主）的会话先不动。
+ * 而文件夹主人已经亲手整理过的（放进了别的文件夹、或者明确移出了文件夹），不会被旧数据改回去。
+ * 旧文件夹还没导入（无主）的会话先不动。
  *
  * @param sessions 这台机器刚上报的会话，原样传进来（机器还没报过时是 undefined）
  * @returns 归属发生变化的用户名
@@ -434,7 +644,6 @@ export function importLegacyFolders(
 export function importLegacyAssignments(machineId: string, sessions: unknown): string[] {
   const reported: (ReportedSession | null | undefined)[] = Array.isArray(sessions) ? sessions : [];
   const affected = new Set<string>();
-  let marked = false;
   for (const s of reported) {
     const sessionId = s?.sessionId || s?.id;
     if (!s || !sessionId || typeof s.folderId !== 'string' || !s.folderId) continue;
@@ -442,21 +651,22 @@ export function importLegacyAssignments(machineId: string, sessions: unknown): s
     if (importedSessions.has(k)) continue;
     const to = importedFolders.get(key(machineId, s.folderId));
     if (!to) continue;
+    touch();
     importedSessions.add(k);
-    marked = true;
     const folder = folders.get(to);
     if (!folder) continue;                      // 导入之后这个文件夹被主人删了
     const mine = mineOf(folder.owner);
-    if (mine.has(k)) continue;                  // 主人已经自己归过类，以他的为准
+    if (mine.has(k) || organized.get(folder.owner)?.has(k)) continue;   // 主人已经亲手整理过，以他的为准
     mine.set(k, to);
     affected.add(folder.owner);
   }
-  if (marked) save();
+  commit();
   return [...affected];
 }
 
 /** 测试用：清空内存并解绑数据文件（不动磁盘上的数据）。 */
 export function _resetForTest(): void {
   clear();
+  undo = null;
   _file = null;
 }

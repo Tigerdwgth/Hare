@@ -497,8 +497,7 @@ test('create_folder：由 relay 自己处理 —— 不转给开发机、不碰�
   const bob = await openBrowser('bob');
   const machine = await openMachine('legacy-token', 'fold1', []);
   const before = owners.folderLedgerSize();
-  // 旧前端还带着 machineId（哪怕是编的）：不看它，照样建在这个人自己的树里
-  send(alice, { type: 'create_folder', machineId: 'ghost-1', parentId: null, name: 'mine' });
+  send(alice, { type: 'create_folder', parentId: null, name: 'mine' });
   const pushed = await waitFor(alice.msgs, (m) => m.type === 'project_folders' && m.folders.some((f) => f.name === 'mine'), '新树推给本人');
   assert.deepEqual(pushed.folders.map((f) => f.name), ['mine']);
   await sleep(100);
@@ -507,6 +506,28 @@ test('create_folder：由 relay 自己处理 —— 不转给开发机、不碰�
   assert.equal(bob.msgs.some((m) => m.type === 'project_folders' && m.folders.length > 0), false, '别人收不到');
   folders.deleteFolder('alice', pushed.folders[0].id);
   alice.close(); bob.close(); machine.close();
+});
+
+test('旧页面（项目文件夹上线前的前端，请求里带 machineId）建文件夹：不替它建，回一条它能显示的「请刷新」', async () => {
+  // 旧页面只认按机器下发的旧树（folders），新 relay 不再发它 —— 替它建了它也看不见，用户每点一次就多一个看不见的文件夹
+  const folders = require('../session-folders.mts');
+  const alice = await openBrowser('alice');
+  const machine = await openMachine('legacy-token', 'fold2', []);
+  const treesBefore = alice.msgs.filter((m) => m.type === 'project_folders').length;
+  for (const msg of [
+    { type: 'create_folder', machineId: 'fold2', parentId: null, name: '旧页面建的' },
+    { type: 'rename_folder', machineId: 'fold2', folderId: 'old-1', newName: '旧页面改的' },
+  ]) send(alice, msg);
+  await waitFor(alice.msgs, (m) => m.type === 'folder_error' && m.action === 'rename_folder', '第二条也被拒');
+  const errors = alice.msgs.filter((m) => m.type === 'folder_error');
+  assert.deepEqual(errors.map((m) => m.action), ['create_folder', 'rename_folder']);
+  // 旧页面把它显示成「文件夹操作失败：<error>」
+  assert.match(errors[0].error, /刷新页面/);
+  await sleep(50);
+  assert.equal(folders.listFolders('alice').length, 0, '没有替旧页面建文件夹');
+  assert.equal(alice.msgs.filter((m) => m.type === 'project_folders').length, treesBefore, '树没变，不重推');
+  assert.equal(machine.msgs.some((m) => m.type === 'create_folder' || m.type === 'rename_folder'), false, '不转给开发机');
+  alice.close(); machine.close();
 });
 
 test('等不到回执的 list_dir 登记超时清掉，不随长开的标签页无限累积', async () => {

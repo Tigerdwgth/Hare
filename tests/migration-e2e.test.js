@@ -10,13 +10,13 @@
 //
 // 布局：机器 mig-a、mig-b 的默认主人都是 alice；mig-a 上另有 bob 的会话 cc-bobctl（bob 想迁 alice 的会话 → 拒绝）。
 //   A：cc-ctl（sleep，alice 跑命令行的身份）、各用例自己的 agent 会话；B：keep（sleep）。
-const { test, before, after } = require('node:test');
+const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { createRelay, createMachine, until, sleep, git, which } = require('./helpers/migration-env');
+// 用例里调外部命令一律走异步的 run，不用 spawnSync：同步调用期间测试的浏览器连接回不了 relay 的 ping（见 helpers/migration-env.js 的 run）
+const { createRelay, createMachine, until, sleep, git, which, run } = require('./helpers/migration-env');
 const { realTmuxPath } = require('./helpers/isolated-tmux');
 
 const HAS_TMUX = !!realTmuxPath();
@@ -74,11 +74,25 @@ async function startAgentOnA(sessionName, agent, { asPane = false, resumeId = nu
   const entry = await until(() => sessionOf('mig-a', sid)?.conversationId && sessionOf('mig-a', sid)?.phase === 'idle' && sessionOf('mig-a', sid),
     `${sessionName} 的对话 ID 上报`, 20_000, () => A.capture(sessionName));
   if (!resumeId) {
+    const from = alice.msgs.length;
     A.type(sessionName, `暗号是 ${SECRET}，只回复收到`);
     await until(() => A.agentLog().some((e) => e.prompt === `暗号是 ${SECRET}，只回复收到`), `${sessionName} 收到暗号`);
-    await until(() => sessionOf('mig-a', sid)?.phase === 'idle', `${sessionName} 答完回到 idle`);
+    await turnDone(sessionName, from, `${sessionName} 答完暗号那一轮`);
   }
   return entry.conversationId;
+}
+
+/**
+ * 等 sessionName 在浏览器消息 from 之后的这一轮真的结束（relay 那边的 phase 已经是这一轮之后的 idle）。
+ * 只等 phase === 'idle' 不够：替身先记下 prompt 才报 UserPromptSubmit，那一刻浏览器手里最新的还是这一轮之前的 idle，
+ * 立刻返回后马上 migrate，relay 收到的却是 running —— 确认被拒 busy（全量并行跑时出现过）。
+ * daemon 消费一个 hook 时先发 active_sessions、再发 hook_event，relay 按序处理再转给浏览器，
+ * 所以看到这一轮的 Stop 就说明 relay 已经拿到这一轮结束后的状态；CLI 的迁移请求也走同一个 daemon，排在它后面。
+ */
+async function turnDone(sessionName, from, what) {
+  await until(() => alice.msgs.slice(from).some((m) => m.type === 'hook_event' && m.machineId === 'mig-a'
+    && m.hookEvent === 'Stop' && m.tmuxSession === sessionName), `${what}：Stop 到达`, 20_000, () => A.capture(sessionName));
+  await until(() => sessionOf('mig-a', sessionName.replace(/^cc-/, ''))?.phase === 'idle', `${what}：回到 idle`);
 }
 
 function sessionOf(machineId, sid) {
@@ -134,6 +148,14 @@ before(async () => {
     '两台都声明 migrate/1');
 });
 
+// 每条用例自己一条浏览器连接：哪条用例里连接断了（被 relay 判心跳超时、relay 被杀），下一条照样从一条活连接开始，
+// 不会一条失败、后面全部超时。新连接一建好 relay 就让各开发机重推会话列表，sessionOf 读得到
+beforeEach(async () => {
+  if (!HAS_TMUX) return;
+  alice?.close();
+  alice = await relay.browser('alice', 'alice-pass');
+});
+
 after(async () => {
   if (!HAS_TMUX) return;
   alice?.close();
@@ -148,17 +170,19 @@ test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree�
   const conv = await startAgentOnA('cc-cla', 'claude');
   const beforeB = snapshotRepo(repoB());
   // 迁移前给它派一个任务（人在看板上派）：迁移后任务的认领者应跟到 B 的新会话
+  const taskFrom = alice.msgs.length;
   alice.request({ type: 'create_task', requestId: 'tk1', title: '迁移跟随', assign: { machineId: 'mig-a', sessionId: 'cla' }, reviewer: null });
   const taskId = (await until(() => alice.msgs.find((m) => m.type === 'task_result' && m.requestId === 'tk1'), '建任务')).task.id;
   await until(() => [...alice.msgs].reverse().find((m) => m.type === 'task' && m.task.id === taskId)?.task.status === 'in_progress', '任务送达转 in_progress');
-  await until(() => sessionOf('mig-a', 'cla')?.phase === 'idle', '派活那一轮答完');
+  await turnDone('cc-cla', taskFrom, '派活那一轮');
 
   // 迁移前 cc-ctl 给它发一条不要求回复的消息（不 wait，记录留在 relay）：迁移后两端引用跟到 B，B 上的会话能回复它
+  const msgFrom = alice.msgs.length;
   const sent = await A.cli('cc-ctl', ['msg', 'send', 'mig-a/cla', '-m', '迁移前的消息', '--no-reply', '--json']);
   assert.equal(sent.code, 0, sent.out + sent.err);
   const msgId = sent.json.messages[0].id;
   await until(() => A.agentLog().some((e) => e.prompt && e.prompt.includes(msgId)), '消息投递进 cc-cla');
-  await until(() => sessionOf('mig-a', 'cla')?.phase === 'idle', '消息那一轮答完');
+  await turnDone('cc-cla', msgFrom, '消息那一轮');
 
   const r = await migrateCli(A, ['mig-a/cla', '--to', 'mig-b']);
   assert.equal(r.code, 0, `${r.out}\n${r.err}\n${A.daemonLog().slice(-3000)}\n${B.daemonLog().slice(-3000)}`);
@@ -208,7 +232,7 @@ test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree�
   assert.ok(manifest.items.every((it) => !fs.existsSync(it.from) && fs.existsSync(path.join(archive, it.to))));
   const restore = await A.cli('cc-ctl', ['agents', 'restore', '--dry-run', '--json']);
   assert.ok(!restore.json.plan.some((p) => p.conversationId === conv && p.action === 'resume'), restore.out);
-  const manual = spawnSync('claude', ['--resume', conv], { cwd: agentCwd(), env: A.env(), encoding: 'utf8', timeout: 10_000 });
+  const manual = await run('claude', ['--resume', conv], { cwd: agentCwd(), env: A.env(), timeoutMs: 10_000 });
   assert.equal(manual.status, 1, '手动 resume 找不到（文件已归档）');
   assert.match(manual.stdout, /No conversation found/);
 
@@ -250,7 +274,7 @@ test('codex 替身：rollout 按原相对路径放进 B 的 $CODEX_HOME，`codex
 test('opencode：真 opencode export → B 上真 opencode import（目录改成目标 cwd），`--session` 接回同一会话并答对暗号', { skip: skip || (!which('opencode') && '本机没有 opencode') }, async () => {
   const fixture = path.join(__dirname, 'fixtures', 'migration', 'opencode-export.json');
   const id = JSON.parse(fs.readFileSync(fixture, 'utf8')).info.id;
-  const imp = spawnSync('opencode', ['import', fixture], { cwd: agentCwd(), env: A.env(), encoding: 'utf8', timeout: 120_000 });
+  const imp = await run('opencode', ['import', fixture], { cwd: agentCwd(), env: A.env() });
   assert.equal(imp.status, 0, imp.stderr);
   await startAgentOnA('cc-ocd', 'opencode', { resumeId: id });
   const r = await migrateCli(A, ['mig-a/ocd', '--to', 'mig-b']);
@@ -258,7 +282,7 @@ test('opencode：真 opencode export → B 上真 opencode import（目录改成
   const m = r.json.migration;
   assert.equal(m.state, 'done');
   assert.ok(m.plan.warnings.some((w) => w.includes('opencode')), '提示源机 OpenCode 数据库里那份不删');
-  const exp = spawnSync('opencode', ['export', id], { cwd: m.plan.targetCwd, env: B.env(), encoding: 'utf8', timeout: 120_000 });
+  const exp = await run('opencode', ['export', id], { cwd: m.plan.targetCwd, env: B.env() });
   assert.equal(exp.status, 0, exp.stderr);
   assert.equal(JSON.parse(exp.stdout).info.directory, m.plan.targetCwd, 'import 把会话目录改成了目标 cwd');
   assert.equal(await askSecret(B, 'cc-ocd'), '暗号是 WV28K');

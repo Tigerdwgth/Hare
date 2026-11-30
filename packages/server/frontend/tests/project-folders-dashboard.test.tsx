@@ -38,6 +38,15 @@ const ws = () => must(FakeWebSocket.instances.at(-1), 'App 建的 WebSocket');
 const sent = <T extends ProjectFolderRequest['type']>(type: T) =>
   (ws().sent as { type: string }[]).filter((m): m is Extract<ProjectFolderRequest, { type: T }> => m.type === type);
 const emit = (msg: { type: string; [field: string]: unknown }) => act(async () => { ws().emit(msg); });
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** 断开当前连接，等 Dashboard 起好下一条（停在握手中，CONNECTING）。 */
+async function dropAndReconnecting() {
+  const first = ws();
+  FakeWebSocket.startConnecting = true;
+  await act(async () => { first.close(); });
+  await act(async () => { await sleep(1100); });
+  expect(ws()).not.toBe(first);
+}
 const fire = (el: Element, type: 'click' | 'contextmenu') => act(async () => {
   el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
 });
@@ -159,6 +168,47 @@ describe('项目文件夹：整页接线', () => {
     await boot();
     await emit({ type: 'folder_error', action: 'rename_folder', folderId: 'gone', error: '文件夹不存在，或不是你的' });
     expect(host.textContent).toContain('文件夹操作失败：文件夹不存在，或不是你的');
+  });
+
+  test('断线时在右键菜单里归类：没发出去，本地也不改（不留一个 relay 不知道的假归类）', async () => {
+    localStorage.setItem('preferredMachine', '');
+    await boot();
+    await dropAndReconnecting();
+    await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
+    await fire(menuItem('📁 官网'), 'click');
+    expect(sent('move_session')).toEqual([]);
+    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
+    expect(cwds(projectContent())).toEqual(['/w/web', '/gpu/train', '/w/sim']);
+  });
+
+  test('重连到的是旧 relay（relay 回退了）：这条连接上 whoami 之后先到 session_list，文件夹这一层收起来，不留点了没反应的入口', async () => {
+    localStorage.setItem('preferredMachine', '');
+    await boot();
+    expect(projectToggleOrNull()).not.toBeNull();
+    await dropAndReconnecting();
+    await act(async () => { ws().open(); });
+    await emit({ type: 'whoami', role: 'user', username: 'kai' });
+    await emit({ type: 'session_list', sessions: [] });
+    expect(projectToggleOrNull()).toBeNull();
+    await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
+    expect(menuItemOrUndefined('📁')).toBeUndefined();
+
+    // 再连回新 relay：先到 project_folders，文件夹这一层回来
+    await dropAndReconnecting();
+    await act(async () => { ws().open(); });
+    await emit({ type: 'whoami', role: 'user', username: 'kai' });
+    await emit({ type: 'project_folders', folders: TREE });
+    await emit({ type: 'session_list', sessions: [] });
+    expect(projectToggleOrNull()).not.toBeNull();
+  });
+
+  test('停止被 relay 拒绝（机器下线 / 共享进来的会话）：给一条「停止失败」的提示，不当作停掉了', async () => {
+    localStorage.setItem('preferredMachine', '');
+    await boot();
+    await emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'gpubox1', sessionId: 'scratch', error: 'Machine unavailable' });
+    expect(host.textContent).toContain('停止失败：开发机不在线');
+    await emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'workbox', sessionId: 'web', error: '无权访问该会话' });
+    expect(host.textContent).toContain('停止失败：无权访问该会话');
   });
 
   test('旧 relay（从不推 project_folders）：没有项目文件夹这一层，会话全按开发机显示，菜单里没有文件夹项', async () => {

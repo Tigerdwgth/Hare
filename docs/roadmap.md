@@ -96,7 +96,7 @@ relay 目前没有独立判据能识别「这个观众其实已经不看了」�
 - 手机版的输入框不接管粘贴的文件，仍然只有「＋图片」按钮（传完直接把路径敲进终端）。
 - 卡片被移除后，已经传到开发机的那个文件不会删除，留在上传目录里。
 - 预览只支持图片和文本类文档；PDF、Office 文档只显示文件名和大小。
-- 上传没有超时：开发机一直不回执的话卡片会停在「上传中」，需要手动移除。
+- 上传没有超时：连接一直在、但开发机始终不回执时，卡片会停在「上传中」，需要手动移除（回执前连接断开的已经会变成可重试的失败）。
 
 ### 上传目录的自动清理
 
@@ -130,14 +130,16 @@ relay 目前没有独立判据能识别「这个观众其实已经不看了」�
 
 ## 项目文件夹（跨开发机）
 
-文件夹树按登录用户记在 relay 上，一个文件夹里可以放几台开发机的会话（`packages/server/session-folders.js`），
+文件夹树按登录用户记在 relay 上，一个文件夹里可以放几台开发机的会话（`packages/server/session-folders.mts`），
 已落地的部分见 [session-folders.md](session-folders.md)。
 
 ### 部署
 
-relay 侧新增 `packages/server/session-folders.js`、改了 `relay.js` / `index.js`，前端要重新构建；现有的部署还没有升级。
+relay 侧新增 `packages/server/session-folders.mts`（数据文件 `project-folders.json`，与 `users.db` 同目录）、改了 `relay.js` / `index.js`
+/ `session-owners.js` / `session-pins.js`，并开始引用 `lib/messaging/protocol.js`（relay 机器上的 `lib/` 要一起同步）；前端要重新构建；现有的部署还没有升级。
+relay 所在机器的 Node 要 ≥ 22.18（`.mts` 靠 Node 自带的 type stripping 运行，见 [typescript.md](typescript.md)）。
 升级顺序：relay → 前端（反过来的话新前端连着旧 relay，文件夹入口会整个消失，直到 relay 升级）。开发机的 daemon 不用动。
-升级 relay 的那一刻还开着的旧页面看不到文件夹，刷新后恢复。
+升级 relay 的那一刻还开着的旧页面看不到文件夹，在旧页面上建文件夹会提示「请刷新页面」，刷新后恢复。
 
 ### 文件夹与文件夹里会话的手动排序
 
@@ -531,7 +533,7 @@ relay 看不出哪台机器的代码旧了。症状不是报错，是「某台�
 
 ### 状态与代码分离
 
-relay 的 `users.db` 默认落在 `packages/server/users.db`，也就是**代码树里**；`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`session-folders.json` 跟它同目录。
+relay 的 `users.db` 默认落在 `packages/server/users.db`，也就是**代码树里**；`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 跟它同目录。
 2026-06-01 全部账号丢失就是改名搬目录时没带它；今天任何一次 `rsync --delete packages/server/` 还能再丢一次。现在只能靠 `DB_PATH` 环境变量手动挪。
 要把默认位置挪到 `~/.hare/`（或 `/var/lib/hare`）并在启动时自动搬一次。这件事要配数据迁移，所以单独做。
 
@@ -539,8 +541,10 @@ relay 的 `users.db` 默认落在 `packages/server/users.db`，也就是**代码
 
 `npm publish` 没做，装机前要 clone 仓库（没有 GitHub 凭据的机器只能走 `git bundle` 手搬）。要先解决三件事：
 
-- `package.json` 的 `files` 白名单漏了 relay 的 6 个文件：`agent-questions.js`、`session-phase.js`、`session-notifier.js`、`notify-store.js`、
-  `notify-delivery.js`、`session-folders.js`，照现在的名单发出去的包起不了 relay。
+- relay 里有 `.mts`（`session-folders.mts`），而 Node **不给 `node_modules` 下的文件剥类型**：从 npm 包装上之后
+  `require('./session-folders.mts')` 报 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`，relay 起不来（22.18 与 25 实测都是这样）。
+  发包之前得加一步把 `.mts` 编译成 `.js`（发布产物里不带 `.mts`），或者换成「发 GitHub Release tarball、解压到非 `node_modules` 目录」。
+  `files` 白名单本身已经装得下 CLI 与 relay 引用到的每一个文件（`tests/package-files.test.mts` 按 `npm pack --dry-run` 的真实输出核对）。
 - `packages/server` 的依赖（express、sql.js、web-push 等）在它自己的 `package.json` 里，根目录 `npm install` 不会装。
 - `node-pty` 是原生模块：新机器 `npm install` 要么有匹配 Node ABI 的 prebuild、要么得现场编译。先把目标机器集合
   （macOS arm64 / Linux x64 × 几个 Node 大版本）的 prebuild 覆盖情况摸清，再决定是发 npm 还是发 GitHub Release tarball。

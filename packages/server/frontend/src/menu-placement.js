@@ -1,4 +1,4 @@
-// 弹出菜单在视口里的落点（目录页 ▶ 启动菜单用）。单独成文件：组件文件只导出组件，热更新才不失效。
+// 弹出菜单在视口里的落点（目录页 ▶ 启动菜单、会话 / 文件夹右键菜单用）。单独成文件：组件文件只导出组件，热更新才不失效。
 
 // 菜单与视口边缘、与 ▶ 按钮之间留的空隙（px）
 const MENU_GAP = 4;
@@ -20,4 +20,22 @@ export function placeLaunchMenu(anchor, menu, viewport) {
   const above = anchor.top - MENU_GAP - menu.height;
   const top = fitsBelow || above < VIEWPORT_MARGIN ? Math.max(VIEWPORT_MARGIN, Math.min(below, viewport.height - menu.height - VIEWPORT_MARGIN)) : above;
   return { left, top };
+}
+
+/**
+ * 右键菜单放哪儿：左上角贴着点击处；右边 / 下边放不下就往回推，推到顶也不越过视口的左 / 上边缘。
+ * menu 是菜单**实际显示出来**的尺寸（已经被它自己的 max-height 截过、里面自己滚），
+ * 不是「条数 × 行高」—— 那个估法在文件夹一多时会把整个菜单推到视口上方（2026-11-30 修）。
+ * @param {{x:number, y:number}} point 右键处的视口坐标
+ * @param {{width:number, height:number}} menu 菜单自身尺寸
+ * @param {{width:number, height:number}} viewport 视口尺寸
+ * @returns {{left:number, top:number}}
+ */
+export function placeContextMenu(point, menu, viewport) {
+  const maxLeft = viewport.width - menu.width - VIEWPORT_MARGIN;
+  const maxTop = viewport.height - menu.height - VIEWPORT_MARGIN;
+  return {
+    left: Math.max(VIEWPORT_MARGIN, Math.min(point.x, maxLeft)),
+    top: Math.max(VIEWPORT_MARGIN, Math.min(point.y, maxTop)),
+  };
 }

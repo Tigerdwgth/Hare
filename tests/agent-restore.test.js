@@ -68,8 +68,12 @@ function startServer() {
   const r = tmuxEnv.tmux(['new-session', '-d', '-s', '_boot', '-x', '160', '-y', '40'], { env: childEnv(), stdio: 'ignore' });
   assert.equal(r.status, 0, '起私有 tmux server 失败');
   // 窗格默认起登录 shell：macOS 的 /etc/profile 跑 path_helper 会把 /opt/homebrew/bin 排到替身目录前面，
-  // `claude` 就解析成了真的 claude。用非登录 shell，PATH 原样继承（替身目录在最前）
-  tmux(['set', '-g', 'default-command', '/bin/sh']);
+  // `claude` 就解析成了真的 claude。用非登录 shell，PATH 原样继承（替身目录在最前）。
+  // 必须写 exec：tmux 用 default-shell（这里 SHELL=/bin/sh）跑 `sh -c <default-command>`。macOS 的 sh 是 bash，
+  // 会把 -c 里最后一条命令直接 exec；Debian / Ubuntu 的 sh 是 dash，发行版补丁关掉了这个优化，会 fork 出
+  // 交互 shell 当子进程 —— 窗格的初始进程就成了外层那个 sh，前台进程组却是里面那个，
+  // 被测的「shell 自己就是终端前台」判据会把每个空闲窗格都判成「前台有子进程」（CI 上就是这么挂的）
+  tmux(['set', '-g', 'default-command', 'exec /bin/sh']);
   return Number(paneField('=_boot:', 'pid'));
 }
 

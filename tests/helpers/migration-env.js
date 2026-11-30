@@ -39,6 +39,27 @@ function which(name) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/**
+ * 异步跑一个外部命令，结果形状同 spawnSync（status / stdout / stderr）。
+ * 测试进程里不许用 spawnSync 调慢命令（真 opencode 的 import / export 在机器忙时要几十秒）：同步调用期间事件循环停住，
+ * 测试的浏览器连接回不了 relay 的 ping（relay.js 的 PING_INTERVAL 30s / PONG_TIMEOUT 10s），被判死连接断开，
+ * 后面所有等浏览器消息的用例就一路超时。
+ */
+function run(cmd, args, { cwd, env, timeoutMs = 120_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);   // 按 PID：只是这个子进程
+    child.on('error', (e) => { clearTimeout(timer); reject(e); });
+    child.on('close', (status, signal) => { clearTimeout(timer); resolve({ status, signal, stdout, stderr }); });
+  });
+}
+
 function freePort() {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -187,7 +208,9 @@ function createMachine({ name, root, relay, token }) {
     async startTmux() {
       const r = t(['new-session', '-d', '-s', 'keep', '-x', '200', '-y', '50', 'sleep 1000000']);
       if (r.status !== 0) throw new Error(`起 tmux 失败：${r.stderr}`);
-      t(['set-option', '-g', 'default-command', '/bin/sh']);
+      // exec：default-shell 是 dash 时（Debian / Ubuntu 上 SHELL=/bin/sh）`sh -c /bin/sh` 会 fork，窗格初始进程就不是
+      // 那个交互 shell 了，「空闲 shell」判据全错（tests/agent-restore.test.js 的 startServer 有详细说明）
+      t(['set-option', '-g', 'default-command', 'exec /bin/sh']);
     },
     async startDaemon() {
       fs.writeFileSync(path.join(hare, 'config.json'), JSON.stringify({
@@ -260,4 +283,4 @@ function createMachine({ name, root, relay, token }) {
   };
 }
 
-module.exports = { createRelay, createMachine, until, sleep, git, which, httpJson, FIXTURE, CLI, ROOT };
+module.exports = { createRelay, createMachine, until, sleep, git, which, run, httpJson, FIXTURE, CLI, ROOT };

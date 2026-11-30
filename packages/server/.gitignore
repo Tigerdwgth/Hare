@@ -2,3 +2,4 @@ node_modules/
 users.db
 *.db
 jwt-secret
+project-folders.json

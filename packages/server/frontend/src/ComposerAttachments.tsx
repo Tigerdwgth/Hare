@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 
@@ -6,24 +7,50 @@ import type { AttachmentStatus, ComposerAttachment } from './composer-attachment
 //
 // 图片出缩略图，点开看原图；文本类文档点开看开头的内容；其它文件只有名字和大小。
 // 每张卡片右上角 ✕ 移除（已经传到开发机的文件留在那边的上传目录里，只是这次不发它的路径）。
+// 因为连接的问题没传上去的（没连上 / 回执前断了）卡片上有「重试」。
+//
+// 图片的缩略图和大图都用原 File 的对象 URL：画出来时才建，卡片 / 预览卸下时释放 ——
+// 移除、发送（附件条整个卸下）、终端面板卸载都会走到卸下这一步。
+//
+// 预览是模态对话框：打开时焦点移进去并被限制在里面，关掉后还给输入框。原来焦点一直留在输入框里，
+// 预览开着按回车照样把附件和草稿发了出去，空框里的方向键、Ctrl+C 也透传给终端（2026-11-30 审查）。
 //
 // attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
 interface ComposerAttachmentsProps {
   attachments: readonly ComposerAttachment[];
   /** 点卡片右上角 ✕：参数是那张卡片的 id */
   onRemove: (id: string) => void;
+  /** 点「重试」：参数是那张卡片的 id */
+  onRetry: (id: string) => void;
+  /** 预览关掉之后：把焦点还给输入框 */
+  onPreviewClosed: () => void;
 }
 
-export default function ComposerAttachments({ attachments, onRemove }: ComposerAttachmentsProps) {
+/**
+ * 给 <img> 用的 ref：元素挂上时建原文件的对象 URL，卸下（或换了文件）时释放。
+ * 用 ref 回调的清理函数（React 19）而不是 effect + state：后者要多渲染一轮，
+ * 而 useMemo 建 + effect 释放在 StrictMode 下会先释放、再拿着已经释放的 URL 去画。
+ */
+function useObjectUrlSrc(blob: Blob) {
+  return useCallback((img: HTMLImageElement | null) => {
+    if (!img) return undefined;
+    const url = URL.createObjectURL(blob);
+    img.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+}
+
+export default function ComposerAttachments({ attachments, onRemove, onRetry, onPreviewClosed }: ComposerAttachmentsProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
-
+  // 焦点等预览真正卸下之后再还：它还挂着时，往输入框 focus 会被它的焦点限制拉回去
+  const previewWasOpen = useRef(false);
   useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpenId(null); } };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open]);
+    if (open) { previewWasOpen.current = true; return; }
+    if (!previewWasOpen.current) return;
+    previewWasOpen.current = false;
+    onPreviewClosed();
+  }, [open, onPreviewClosed]);
 
   if (!attachments.length) return null;
 
@@ -40,7 +67,7 @@ export default function ComposerAttachments({ attachments, onRemove }: ComposerA
         }}
       >
         {attachments.map(a => (
-          <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} />
+          <AttachmentCard key={a.id} a={a} onOpen={() => setOpenId(a.id)} onRemove={() => onRemove(a.id)} onRetry={() => onRetry(a.id)} />
         ))}
         <span style={{ flexBasis: '100%', fontSize: '11px', color: '#8b949e' }}>
           {attachments.some(a => a.status === 'uploading')
@@ -60,9 +87,10 @@ interface AttachmentCardProps {
   a: ComposerAttachment;
   onOpen: () => void;
   onRemove: () => void;
+  onRetry: () => void;
 }
 
-function AttachmentCard({ a, onOpen, onRemove }: AttachmentCardProps) {
+function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
   const canOpen = a.kind === 'image' || a.kind === 'text';
   return (
     <div
@@ -86,13 +114,24 @@ function AttachmentCard({ a, onOpen, onRemove }: AttachmentCardProps) {
         }}
       >
         {a.kind === 'image'
-          ? <img src={a.previewUrl} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          ? <ImageOf file={a.file} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
           : (a.kind === 'text' ? '📄' : '📎')}
       </button>
       <div style={{ minWidth: 0, fontSize: '12px', lineHeight: '16px', color: '#e6edf3' }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
         <div style={{ color: '#8b949e' }}>{formatSize(a.size)}</div>
         <div style={{ color: STATUS_COLOR[a.status] }}>{a.status === 'error' ? `失败：${a.error}` : STATUS_TEXT[a.status]}</div>
+        {a.status === 'error' && a.retryable && (
+          <button
+            type="button" onClick={onRetry} aria-label={`重试 ${a.name}`}
+            onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
+            style={{
+              marginTop: '2px', padding: '0 8px', minWidth: 0, minHeight: 0, lineHeight: '18px', fontSize: '11px',
+              borderRadius: '4px', cursor: 'pointer', background: 'transparent',
+              border: '1px solid rgba(88,166,255,0.5)', color: '#58a6ff',
+            }}
+          >重试</button>
+        )}
       </div>
       <button
         type="button" onClick={onRemove} aria-label={`移除 ${a.name}`}
@@ -107,11 +146,48 @@ function AttachmentCard({ a, onOpen, onRemove }: AttachmentCardProps) {
   );
 }
 
+function ImageOf({ file, alt, style }: { file: File; alt: string; style: CSSProperties }) {
+  return <img ref={useObjectUrlSrc(file)} alt={alt} style={style} />;
+}
+
+/** 对话框里能拿到焦点的元素（Tab 在它们之间转圈） */
+function focusablesIn(el: HTMLElement): HTMLElement[] {
+  return [...el.querySelectorAll<HTMLElement>('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
+}
+
 function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  // 焦点移进来，并且不许被别处拿走（终端面板显示 / 文档面板回焦都会主动 focus 终端）
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+    closeRef.current?.focus();
+    const onFocusIn = (e: FocusEvent) => {
+      if (e.target instanceof Node && !dialog.contains(e.target)) closeRef.current?.focus();
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, []);
+
+  // 焦点在对话框里，按键本来就到不了输入框；这里只管 Esc 关掉、Tab 在对话框内转圈
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
+    if (e.key !== 'Tab') return;
+    const items = focusablesIn(e.currentTarget);
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next = items[(i + (e.shiftKey ? items.length - 1 : 1)) % items.length];
+    e.preventDefault();
+    next?.focus();
+  };
+
   return (
     <div
-      role="dialog" aria-label={`预览 ${a.name}`}
+      ref={dialogRef}
+      role="dialog" aria-modal="true" aria-label={`预览 ${a.name}`} tabIndex={-1}
       onClick={e => e.target === e.currentTarget && onClose()}
+      onKeyDown={onKeyDown}
       style={{
         position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.8)',
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', gap: '10px',
@@ -120,7 +196,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#e6edf3', fontSize: '13px', maxWidth: '90vw' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name} · {formatSize(a.size)}</span>
         <button
-          type="button" onClick={onClose}
+          ref={closeRef} type="button" onClick={onClose}
           style={{
             padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px',
             background: 'transparent', border: '1px solid rgba(255,255,255,0.3)', color: '#e6edf3',
@@ -128,7 +204,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
         >关闭</button>
       </div>
       {a.kind === 'image' ? (
-        <img src={a.previewUrl} alt={a.name} style={{ maxWidth: '92vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '6px', background: '#0d1117' }} />
+        <ImageOf file={a.file} alt={a.name} style={{ maxWidth: '92vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '6px', background: '#0d1117' }} />
       ) : (
         <pre style={{
           margin: 0, width: 'min(900px, 92vw)', maxHeight: '82vh', overflow: 'auto', padding: '14px 16px',

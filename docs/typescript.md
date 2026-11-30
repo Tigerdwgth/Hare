@@ -65,9 +65,14 @@ import 照旧不写扩展名（`'./useProjectFolders'`），由 Vite 解析。
 依赖它的工具（前端的 `typescript-eslint`，peerDependencies 要求 `typescript <6.1`）还用不了 7。照 TypeScript 7.0 发布说明里给的办法，前端的 `package.json` 用 npm 别名并装两份：
 
 ```jsonc
-"@typescript/native": "npm:typescript@^7.0.2",            // 提供 tsc（typecheck 用它）
-"typescript": "npm:@typescript/typescript6@^6.0.2"        // 官方的 6.0 兼容包：给 typescript-eslint 从 "typescript" 这个名字 import
+"typescript": "npm:@typescript/typescript6@^6.0.2",       // 官方的 6.0 兼容包：给 typescript-eslint 从 "typescript" 这个名字 import
+"typescript-7": "npm:typescript@^7.0.2"                   // 提供 tsc（typecheck 用它）
 ```
+
+7.0 那份的别名**不能**叫发布说明里写的 `@typescript/native`：`typescript-eslint` 8.74 起把 `@typescript/native` 声明成可选的 peer 依赖，
+要求 `>=7.1.0-dev`（给它实验性的 tsgo 后端用）。装着 7.0.2 就是一条不满足的可选 peer，npm 11 照样接受这份锁文件，
+npm 10（Node 22 自带的那个）却要在四个 `@typescript-eslint/*` 底下各补装一份 7.1 的 dev 版，于是 `npm ci` 报
+`Missing: @typescript/native@7.1.0-dev… from lock file` 直接失败（2026-11-30 CI 三个 job 全挂在这一步）。换个不撞名的别名，两个 npm 版本都认。
 
 根目录没有 eslint，直接装 `typescript@^7`。等 `typescript-eslint` 支持 7 之后，前端去掉别名、和根目录一样直接装 `typescript` 即可。
 
@@ -115,7 +120,11 @@ TypeScript 从 JS 组件的解构参数推断 props 时有两个坑（以 `Sessi
 ### 4.4 其它要知道的
 
 - **`node_modules` 里的 TS 文件 Node 不剥类型**（报 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`），这是 Node 有意的限制。
-  Hare 现在只从仓库安装，没有影响；将来要发 npm 包，就得先把 `.mts` 编译成 JS 再发。
+  所以**现在的方案下「从 npm 包启动 relay」跑不通**：把 `npm pack` 打出的包解到 `node_modules/hare/` 下，
+  `require('hare/packages/server/session-folders.mts')` 在 Node 22.18 和 25 上都直接报这个错（2026-11-30 实测）；
+  另外 `packages/server` 的依赖（express、sql.js 等）也不在根 `package.json` 里。Hare 现在只从仓库检出运行（`git clone` / rsync），不受影响。
+  `package.json` 的 `files` 白名单仍然要装得下 relay 引用到的每个文件（`tests/package-files.test.mts` 核对），
+  但真要发 npm 包，得先加一步把 `.mts` 编译成 `.js` 再发，见 [roadmap.md](roadmap.md)「客户端真正可分发」。
 - Node 运行时**不读 tsconfig**：`paths` 别名之类只影响类型检查、不影响运行，所以不要用。
 - 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。
 - 前端 eslint 对 `.ts` / `.tsx` 用 `typescript-eslint` 官方 `recommended`（flat config，见 `packages/server/frontend/eslint.config.js`）。

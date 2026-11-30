@@ -3,7 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 // typescript-eslint 要调 TypeScript 的编程接口，7.0 还没有稳定版（预计 7.1 才有），所以 package.json 里
-// 「typescript」这个名字装的是官方的 6.0 兼容包，tsc（类型检查）用的是 7.0（@typescript/native）。见 docs/typescript.md
+// 「typescript」这个名字装的是官方的 6.0 兼容包，tsc（类型检查）用的是 7.0（别名 typescript-7）。见 docs/typescript.md
 import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 

@@ -268,7 +268,34 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
 
     await act(async () => { await new Promise(r => setTimeout(r, 50)); });
     expect(ws.sent.filter(m => m.type === 'upload_file')).toEqual([]);
-    expect(host.textContent).toContain('连接已断开，c.png 未上传');
+    expect(host.textContent).toContain('c.png：未连接到服务器');
+  });
+
+  // 回执只会从发出请求的那条连接回来；那条连接一关就再也等不到了，要当场说出来（upload-transport.ts）
+  test('发出去之后、回执之前连接断了：明说没等到回执，新连接上迟到的同号回执也不再敲路径', async () => {
+    mount();
+    const picker = host.querySelector('input[type="file"]');
+    const file = new File([new Uint8Array([1, 2, 3])], 'd.png', { type: 'image/png' });
+    Object.defineProperty(picker, 'files', { value: [file], configurable: true });
+    act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    const upload = ws.sent.find(m => m.type === 'upload_file');
+    expect(upload).toBeTruthy();
+
+    const oldWs = ws;
+    act(() => {
+      oldWs.readyState = 3;
+      oldWs.dispatchEvent(new window.Event('close'));
+    });
+    expect(host.textContent).toContain('d.png：连接断开了，没等到开发机的回执');
+    ws = fakeWs();
+    mount();
+    act(() => {
+      ws.dispatchEvent(new window.MessageEvent('message', {
+        data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/up/d.png' }),
+      }));
+    });
+    expect(inputs()).toEqual([]);
   });
 
   test('别人发起的上传回执不会被当成自己的', () => {

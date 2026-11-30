@@ -223,12 +223,15 @@ describe('不白白重渲染', () => {
     }
     expect(host.querySelector('[data-testid="pixel-machine-tabs"]')).toBeTruthy();
 
-    // 座位表每次楼层规划都要从 localStorage 读一遍 —— 数它被读了几次
-    const realGetItem = localStorage.getItem;
+    // 座位表每次楼层规划都要从 localStorage 读一遍 —— 数它被读了几次。
+    // 包的是 Storage.prototype 上的方法：真 Storage 对 `localStorage.getItem = fn` 走的是命名属性 setter，
+    // 只会存进一条叫 getItem 的数据、方法本身不变，于是计数永远是 0（Node 22 的 CI 上就是这么挂的）。
+    const storageProto = Object.getPrototypeOf(localStorage);
+    const realGetItem = storageProto.getItem;
     let seatReads = 0;
-    localStorage.getItem = (k) => {
+    storageProto.getItem = function getItem(k) {
       if (k === 'hare:pixelSeats') seatReads++;
-      return realGetItem(k);
+      return realGetItem.call(this, k);
     };
     try {
       await click(soundToggle());
@@ -241,7 +244,7 @@ describe('不白白重渲染', () => {
       });
       expect(seatReads).toBeGreaterThan(0);
     } finally {
-      localStorage.getItem = realGetItem;
+      storageProto.getItem = realGetItem;
     }
   });
 });

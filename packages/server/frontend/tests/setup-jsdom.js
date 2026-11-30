@@ -16,22 +16,15 @@ if (typeof window !== 'undefined') {
     });
   }
 
-  // jsdom 在本项目的 vitest 配置下把 localStorage 给成了一个空对象
-  // （启动时那句 `--localstorage-file was provided without a valid path` 的后果），
-  // getItem / setItem 全是 undefined，一调就 TypeError。前端偏好（machine-prefs、
-  // sound、已打开的会话列表）全靠它，这里按 Storage 规范补一个内存实现 ——
-  // 补的是宿主环境的缺口，不是替换被测对象。
-  if (typeof window.localStorage !== 'object' || typeof window.localStorage.getItem !== 'function') {
-    const map = new Map();
-    const storage = {
-      getItem: (k) => (map.has(String(k)) ? map.get(String(k)) : null),
-      setItem: (k, v) => { map.set(String(k), String(v)); },
-      removeItem: (k) => { map.delete(String(k)); },
-      clear: () => map.clear(),
-      key: (i) => Array.from(map.keys())[i] ?? null,
-      get length() { return map.size; },
-    };
-    Object.defineProperty(window, 'localStorage', { value: storage, configurable: true });
+  // Node ≥ 25 自带 Web Storage：全局上已有一个 localStorage，vitest 的 jsdom 环境看到全局已有这个名字
+  // 就不再用 jsdom 的那个盖掉。没给 `--localstorage-file` 时 Node 的这个是空对象（启动时那句
+  // `--localstorage-file was provided without a valid path`），getItem / setItem 全是 undefined。
+  // Node 22（CI 与线上的下限版本）没有这个全局，拿到的就是 jsdom 的 Storage。
+  // 这里统一换回 jsdom 自己的 Storage（vitest 把 JSDOM 实例挂在全局 jsdom 上），两种 Node 下行为一致；
+  // 早先补的是手写的 Map 对象，方法长在实例上、不按规范走 Storage 的命名属性语义，
+  // 测试在 Node 25 上过、到 Node 22 的 CI 上就挂（2026-11-30 像素小镇那条用例）。
+  if (typeof window.localStorage?.getItem !== 'function') {
+    Object.defineProperty(window, 'localStorage', { value: globalThis.jsdom.window.localStorage, configurable: true });
   }
 
   if (!window.ResizeObserver) {

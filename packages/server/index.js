@@ -616,7 +616,7 @@ function startServer(opts = {}) {
     console.log(`[relay] 开发机台账已载入 ${machineCount} 台`);
     // 置顶记录也要先载入：晚于握手的话，重连上来的浏览器第一份列表里置顶组是空的
     console.log(`[relay] 会话置顶已载入 ${await pins.init()} 条`);
-    // 项目文件夹（session-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
+    // 项目文件夹（project-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
     const folderCounts = projectFolders.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     console.log(`[relay] 项目文件夹已载入 ${folderCounts.folders} 个、归属 ${folderCounts.assignments} 条`);
     // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉

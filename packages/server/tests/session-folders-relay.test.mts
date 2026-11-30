@@ -1,10 +1,12 @@
 // packages/server/tests/session-folders-relay.test.mts
 // 项目文件夹走真 relay：真 HTTP 登录、真 WebSocket（浏览器 JWT / 开发机 token）、真 sql.js 临时库、
-// 真 session-folders.json（临时数据目录）。开发机一端由测试扮演 —— 一条带 x-machine-token 的 WS 连接，
+// 真 project-folders.json（临时数据目录）。开发机一端由测试扮演 —— 一条带 x-machine-token 的 WS 连接，
 // 报的是 lib/ws-client 线上同一套 active_sessions / folders。
 // 存储语义与逐条鉴权在 session-folders.test.mts；这里验的是跨连接、重启、机器上下线这些「活」的部分。
+// 每条用例从空的项目文件夹开始、自己准备要用的树和归类（beforeEach），单独跑哪一条都成立。
+// 这里的「重启」是进程内换一个 relay；走生产启动入口（node index.js）的那条在 session-folders-startup.test.mts。
 import assert from 'node:assert/strict';
-import { test, before, after } from 'node:test';
+import { test, before, beforeEach, after } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from '../session-folders.mts';
@@ -34,6 +36,13 @@ before(async () => {
 
 after(() => h.stop());
 
+beforeEach(() => {
+  h.closeAll();
+  fs.rmSync(path.join(h.dataDir, store.FILE_NAME), { force: true });
+  store._resetForTest();
+  store.init(h.dataDir);
+});
+
 /** 这条浏览器连接最近一次收到的文件夹树 / 某台机器的会话列表。 */
 function lastTree(ws: TrackedSocket): FolderView[] {
   const tree = lastTreeIn(ws.msgs);
@@ -56,7 +65,7 @@ function machinesSeenBy(ws: TrackedSocket): { machineId: string }[] {
   return machines;
 }
 
-/** 模拟 relay 进程重启：连接全断、内存清空，只剩磁盘上的数据。 */
+/** 模拟 relay 进程重启：连接全断、内存清空，只剩磁盘上的数据（init 由这里调，生产链路见文件头）。 */
 async function restartRelay(): Promise<void> {
   await h.restart();
   store._resetForTest();
@@ -124,10 +133,18 @@ test('两个人各建各的跨机器文件夹：互相看不见，管理员也�
 });
 
 test('开发机下线再上线：文件夹里它的会话先消失、回来后原样归位；另一台机器的会话一直在', async () => {
+  h.owners.setOwner('workbox', 'web', 'alice');
+  h.owners.setOwner('gpubox1', 'train', 'alice');
+  await h.machine('workbox', [S('web')]);
+  await h.machine('gpubox1', [S('train')]);
   const alice = await h.browser('alice');
-  h.relay.refreshSessionLists();
-  const project = named(lastTree(alice), '机械臂');
-  const sub = named(lastTree(alice), '训练');
+  send(alice, { type: 'create_folder', name: '机械臂', parentId: null });
+  const project = await treeHas(alice, '机械臂');
+  send(alice, { type: 'create_folder', name: '训练', parentId: project.id });
+  const sub = await treeHas(alice, '训练');
+  send(alice, { type: 'move_session', machineId: 'workbox', sessionId: 'web', folderId: project.id });
+  send(alice, { type: 'move_session', machineId: 'gpubox1', sessionId: 'train', folderId: sub.id });
+  await filedAs(alice, 'workbox', { web: project.id });
   await filedAs(alice, 'gpubox1', { train: sub.id });
 
   h.relay.disconnectMachine('gpubox1');
@@ -136,7 +153,7 @@ test('开发机下线再上线：文件夹里它的会话先消失、回来后�
   assert.equal(store.folderOf('alice', 'gpubox1', 'train'), sub.id, '下线不清归属');
   assert.deepEqual(filing(alice, 'workbox'), { web: project.id });
 
-  await h.machine('gpubox1', [S('train'), S('bobs-eval')]);
+  await h.machine('gpubox1', [S('train')]);
   h.relay.refreshSessionLists();
   await filedAs(alice, 'gpubox1', { train: sub.id });
 });
@@ -156,6 +173,12 @@ test('旧文件夹导入：按归属台账 → 机器默认主人认主；无主
   const alice = await h.browser('alice');
   const bob = await h.browser('bob');
   const admin = await h.browser('admin');
+  // 导入之前各人已有的树：alice 有一个同名的根级「机械臂」（带子文件夹），bob 有「评测」
+  send(alice, { type: 'create_folder', name: '机械臂', parentId: null });
+  send(alice, { type: 'create_folder', name: '训练', parentId: (await treeHas(alice, '机械臂')).id });
+  await treeHas(alice, '训练');
+  send(bob, { type: 'create_folder', name: '评测', parentId: null });
+  await treeHas(bob, '评测');
 
   const laptop = await h.machine('laptop-a', sessions);
   laptop.send(JSON.stringify(legacy));

@@ -13,9 +13,8 @@ import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '
 import { copyTextToClipboard } from '../clipboard';
 import { selectionAsCommand } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
-import {
-  attachUploadHandlers, fileToBase64, inferFileName, quotePath, DEFAULT_MAX_UPLOAD_MB,
-} from '../terminal-upload';
+import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
+import { createUploadTransport } from '../upload-transport';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
 
@@ -49,8 +48,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
   const openedRef = useRef(false);
   const composerRef = useRef(null);
   const fileInputRef = useRef(null);
-  // uploadId → 文件名。回执只带 id，要靠它把「哪个文件传完了」说清楚。
-  const pendingUploadsRef = useRef(new Map());
+  // 上传通道（读文件、发送、回执配对、断线处理，与桌面版共用，见 upload-transport.ts）。
+  // 在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
+  const uploadRef = useRef(null);
+  useEffect(() => {
+    const transport = createUploadTransport(() => wsRef.current);
+    uploadRef.current = transport;
+    return () => transport.dispose();
+  }, []);
   const noticeTimerRef = useRef(null);
 
   const [notice, setNotice] = useState(null);                  // { text, error }
@@ -175,39 +180,22 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
     socket.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
   }
 
-  // 粘贴/拖入/相册选出的文件 → 开发机落盘 → 回执里的路径由 onMessage 敲进终端。
+  // 粘贴/拖入/相册选出的文件 → 开发机落盘 → 回执里的路径敲进终端（尾随空格，方便接着打字）。
   // 为什么不直接把字节塞进 PTY：claude 跑在开发机上，只能读它自己的本地路径
-  // （完整来龙去脉见 terminal-upload.js 顶部）。
-  async function uploadFiles(files) {
-    if (wsRef.current?.readyState !== WebSocket.OPEN) {
-      notify('未连接到服务器，无法上传', true);
-      return;
-    }
+  // （完整来龙去脉见 terminal-upload.js 顶部）。手机上读一张大图要好几百毫秒、选图时页面还可能被
+  // 系统相册切到后台，期间 ws 常会重连 —— 连接现取、回执前断线都由上传通道处理。
+  function uploadFiles(files) {
     for (const file of files) {
       const name = inferFileName(file);
-      if (file.size > DEFAULT_MAX_UPLOAD_MB * 1024 * 1024) {
-        notify(`${name} 超过 ${DEFAULT_MAX_UPLOAD_MB}MB，未上传`, true);
-        continue;
-      }
       notify(`上传中 ${name}…`);
-      let data;
-      try {
-        data = await fileToBase64(file);
-      } catch {
-        notify(`读取 ${name} 失败`, true);
-        continue;
-      }
-      // 连接要在读完文件**之后**现取：手机上读一张大图要好几百毫秒，选图时页面还可能被
-      // 系统相册切到后台，期间 ws 可能已经重连过。拿开头那条旧连接 send，浏览器会静默丢掉，
-      // 用户只看到「上传中」然后什么都没有；回执也只会从新连接回来。
-      const socket = wsRef.current;
-      if (socket?.readyState !== WebSocket.OPEN) {
-        notify(`连接已断开，${name} 未上传`, true);
-        continue;
-      }
-      const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      pendingUploadsRef.current.set(uploadId, name);
-      socket.send(JSON.stringify({ type: 'upload_file', machineId, sessionId, uploadId, name, data }));
+      uploadRef.current.upload({
+        file, name, machineId, sessionId,
+        onResult: (result) => {
+          if (!result.ok) { notify(`${name}：${result.error}`, true); return; }
+          sendToProgram(`${quotePath(result.path)} `);
+          notify(`已插入 ${name}`);
+        },
+      });
     }
   }
 
@@ -446,7 +434,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── pty_data / 上传回执 ──
+  // ── pty_data ──
   // 关键时序：先注册 listener 再发 open_terminal，否则 tmux 刚 attach 时发的终端初始化与整屏重绘会丢，
   // 终端只剩一个光标在闪。
   useEffect(() => {
@@ -459,16 +447,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
       if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
         writer.push(decodePtyData(msg.data));
       }
-      // 只认自己发起的 uploadId —— 同一会话的其它浏览器也会收到各自的回执
-      if (msg.type === 'file_uploaded' && pendingUploadsRef.current.has(msg.uploadId)) {
-        const name = pendingUploadsRef.current.get(msg.uploadId);
-        pendingUploadsRef.current.delete(msg.uploadId);
-        if (msg.error) notify(`${name}：${msg.error}`, true);
-        else if (msg.path) {
-          sendToProgram(`${quotePath(msg.path)} `);
-          notify(`已插入 ${name}`);
-        }
-      }
+      // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
     }
     ws.addEventListener('message', onMessage);
 

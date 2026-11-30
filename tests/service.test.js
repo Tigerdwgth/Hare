@@ -100,3 +100,31 @@ test('不支持的平台：安装/卸载直接报错，不去写一个没人会�
   assert.throws(() => svc.uninstallService({ platform: null }), /不支持的平台/);
   assert.deepStrictEqual(svc.serviceStatus({ platform: null }).installed, false);
 });
+
+test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 daemon 换上新的 PATH / 语言环境', () => {
+  // 不碰本机的 systemd：子进程把 HOME / HARE_HOME 指到临时目录，PATH 最前面放一个记录参数的 systemctl 替身
+  //（installService 和线上一样按 PATH 找 systemctl）。`enable --now` 对已经在跑的服务什么都不做，
+  // 旧进程继续用装之前的环境 —— 用户照文档在对的 shell 里重装，还是找不到 tmux。
+  const fs = require('node:fs');
+  const { execFileSync } = require('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-service-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    const calls = path.join(tmp, 'systemctl-calls.log');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\necho "$*" >> "${calls}"\n`, { mode: 0o755 });
+    const install = (pathEnv) => execFileSync(process.execPath, ['-e',
+      `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: 'systemd-user' })`,
+    ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: pathEnv, LANG: 'zh_CN.UTF-8' } });
+    const unitFile = path.join(tmp, '.config', 'systemd', 'user', 'hare-daemon.service');
+
+    install(`${bin}:/usr/bin:/bin`);
+    install(`${bin}:/opt/new-tools/bin:/usr/bin:/bin`);   // 换了一个 PATH 重装
+    assert.match(fs.readFileSync(unitFile, 'utf8'), /^Environment=PATH=.*\/opt\/new-tools\/bin:\/usr\/bin:\/bin$/m);
+    const once = ['--user daemon-reload', '--user enable hare-daemon.service', '--user restart hare-daemon.service'];
+    assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), [...once, ...once],
+      '首次安装与重装都是：重读 unit → 开机自启 → 重启（restart 对没在跑的服务就是启动）');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
