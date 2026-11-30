@@ -274,35 +274,8 @@ function flagValue(name, fallback = null) {
   return eq ? eq.slice(name.length + 3) : fallback;
 }
 
-/** 读一行不回显的输入（密码）。拿不到 TTY 时退回普通可见输入，而不是直接失败。 */
-function promptHidden(question) {
-  return new Promise((resolve) => {
-    if (!process.stdin.isTTY) {
-      const r = readline.createInterface({ input: process.stdin, output: process.stdout });
-      r.question(question, (a) => { r.close(); resolve(a.trim()); });
-      return;
-    }
-    process.stdout.write(question);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    let value = '';
-    const onData = (chunk) => {
-      const ch = chunk.toString('utf8');
-      if (ch === '\r' || ch === '\n' || ch === '\u0004') {
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        process.stdin.removeListener('data', onData);
-        process.stdout.write('\n');
-        resolve(value.trim());
-        return;
-      }
-      if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130); }
-      if (ch === '\u007f') { value = value.slice(0, -1); return; }
-      value += ch;
-    };
-    process.stdin.on('data', onData);
-  });
-}
+// 读一行不回显的输入（密码）：lib/prompt.mts（`hare server init` 也用它）
+const { promptHidden } = require('../lib/prompt.mts');
 
 // ── hare join：用一次性邀请码把这台机器装上 ───────────
 // 以前这一步是：照抄 40 行 config.json、让管理员改 dashboard 的 systemd unit 加一条
@@ -336,6 +309,20 @@ if (args[0] === 'msg') {
   // ── hare doctor：逐项自检并给修法（docs/install.md 第 5 节）
   require('../lib/doctor.mts').runDoctorCli(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {
     console.error(`doctor 失败: ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
+} else if (args[0] === 'server') {
+  // ── hare server init：数据目录、管理员、托管，打印访问地址（lib/server-init.mts，docs/install.md 第 9 节）
+  if (args[1] !== 'init') {
+    console.error('用法: hare server init [--admin <用户名>] [--port 3000] [--host 0.0.0.0] [--data-dir <目录>] [--no-service]');
+    console.error('  前台直接跑 relay 仍是 hare --server start');
+    process.exit(1);
+  }
+  require('../lib/server-init.mts').runServerInit({
+    admin: flagValue('admin'), port: Number(flagValue('port', '3000')), host: flagValue('host', '0.0.0.0'),
+    dataDir: flagValue('data-dir'), service: !args.includes('--no-service'),
+  }).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`❌ ${e.stack || e.message}`);
     process.exitCode = 1;
   });
 } else if (args[0] === 'upgrade') {
