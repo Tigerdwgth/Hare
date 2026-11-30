@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 官网截图用的演示占位程序：放在私有 tmux 窗格里，代替真实 agent TUI。
+// 官网截图用的演示占位程序：放在私有 zmx / tmux 会话里（按绝对路径直接启动），代替真实 agent TUI。
 // 只做两件事：打印一段中性的演示输出；经仓库里真实的 hooks/status.js 上报状态（与真实 agent 走同一条链路）。
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
