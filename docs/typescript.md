@@ -128,6 +128,8 @@ TypeScript 从 JS 组件的解构参数推断 props 时有两个坑（以 `Sessi
   git 检出的运行方式也照旧。结论与理由见 [install.md](install.md) 第 8 节。
   整包里的文件就是 `package.json` 的 `files` 白名单，所以它仍然要装得下 CLI 与 relay 引用到的每个文件（`tests/package-files.test.mts` 核对）。
 - Node 运行时**不读 tsconfig**：`paths` 别名之类只影响类型检查、不影响运行，所以不要用。
-- 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。
+- 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test --test-timeout=<毫秒> "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。
+  单条用例的超时兜底：根目录 240 秒（最慢的端到端用例——真 opencode 的跨机迁移——在 Linux 上约 110 秒），`packages/server` 60 秒（最慢约 3.5 秒）。
+  挂死的用例会报「test timed out」并点名，而不是整步没有输出；新写的用例比这还慢就拆开，别调大这个数。
 - 前端 eslint 对 `.ts` / `.tsx` 用 `typescript-eslint` 官方 `recommended`（flat config，见 `packages/server/frontend/eslint.config.js`）。
 - 部署：`.mts` 和 `.js` 一样直接同步过去，没有编译产物。部署清单里列文件名的地方（如 `package.json` 的 `files`）要写 `.mts` 的真实文件名。

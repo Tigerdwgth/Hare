@@ -19,6 +19,8 @@ permissions:
 jobs:
   bundle:
     runs-on: ubuntu-latest
+    # 还没正式跑过；白名单测试 + 打包 + 冒烟在 Linux 上实测约 10 秒，加上装依赖、上传约 16 MB 的整包也就一两分钟。挂住时不至于空等到默认的 6 小时
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
 
