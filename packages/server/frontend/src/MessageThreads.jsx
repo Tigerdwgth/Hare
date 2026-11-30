@@ -1,0 +1,162 @@
+import { useEffect } from 'react';
+import { useTheme } from './theme';
+import { THREAD_STATE_LABELS, describeStatus, statusTone } from './session-messages';
+
+// 会话间消息的线程视图：桌面版消息抽屉（MessagesPanel）与手机版消息页（mobile/MobileMessages）共用。
+// 只在打开消息界面时才用到，随那两个懒加载块走，不进首屏。第一期只读（人不能从页面发消息）。
+
+function formatTime(ts) {
+  if (!Number.isFinite(ts)) return '';
+  const d = new Date(ts);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return hm;
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+}
+
+/** 状态标签的配色：失败标红（不弹提示打扰人，只在这里标红）、排队灰、等回复强调色、其余绿。 */
+function chipColors(T, state) {
+  if (state === 'failed' || state === 'expired') return { color: T.danger, background: T.dangerDim, border: T.danger };
+  if (state === 'pending') return { color: T.textMuted, background: T.bgCard, border: T.border };
+  if (state === 'awaiting') return { color: T.accent, background: T.accentDim, border: T.borderAccent };
+  return { color: T.success, background: T.successDim, border: 'transparent' };
+}
+
+export function StateChip({ state }) {
+  const T = useTheme();
+  const c = chipColors(T, state);
+  return (
+    <span
+      data-thread-state={state}
+      style={{
+        flexShrink: 0, whiteSpace: 'nowrap', fontSize: '0.62rem', fontWeight: 500,
+        padding: '0 6px', borderRadius: T.radiusPill,
+        color: c.color, background: c.background, border: `1px solid ${c.border}`,
+      }}
+    >{THREAD_STATE_LABELS[state] || state}</span>
+  );
+}
+
+/** 会话名：给了 onOpenSession 就是可点的（点了打开那个会话的终端）。 */
+function SessionName({ sessionRef, sessionLabel, onOpenSession }) {
+  const T = useTheme();
+  const label = sessionLabel(sessionRef);
+  if (!onOpenSession) return <span style={{ color: T.textSecondary }}>{label}</span>;
+  return (
+    <button
+      type="button"
+      className="msg-session-link"
+      title={`打开 ${sessionRef.machineId}:${sessionRef.sessionId} 的终端`}
+      onClick={(e) => { e.stopPropagation(); onOpenSession(sessionRef); }}
+      style={{
+        background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+        color: T.accent, fontFamily: T.fontSans, fontSize: 'inherit', fontWeight: 500,
+        minWidth: 0, minHeight: 0, maxWidth: '100%',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+      }}
+    >{label}</button>
+  );
+}
+
+/** 一条消息的对话气泡。线程发起方的在左边，对方的在右边。 */
+function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
+  const T = useTheme();
+  const tone = statusTone(message.status);
+  return (
+    <div
+      data-message-id={message.id}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: leftSide ? 'flex-start' : 'flex-end', gap: '2px' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.66rem', color: T.textMuted, maxWidth: '100%' }}>
+        <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+        {message.auto && (
+          <span title="对方 agent 没有显式回复，这是它这一轮的最后输出" style={{
+            flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: '0.6rem',
+          }}>自动</span>
+        )}
+        <span style={{ flexShrink: 0 }}>{formatTime(message.createdAt)}</span>
+      </div>
+      <div style={{
+        maxWidth: '92%', padding: '6px 9px', borderRadius: '10px',
+        background: leftSide ? T.bgCard : T.accentDim,
+        border: `1px solid ${tone === 'failed' ? T.danger : T.border}`,
+        color: T.textPrimary, fontSize: '0.76rem', lineHeight: 1.45,
+        whiteSpace: 'pre-wrap', wordBreak: 'break-word', overflowWrap: 'anywhere',
+      }}>{message.text}</div>
+      <div
+        data-message-status={message.status}
+        style={{ fontSize: '0.62rem', color: tone === 'failed' ? T.danger : T.textMuted }}
+      >{describeStatus(message)}</div>
+    </div>
+  );
+}
+
+/**
+ * 线程展开后的对话。展开着的时候来了新消息也算看到了：每次消息变化都把它们交给 onSeen（发已读）。
+ */
+export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen }) {
+  useEffect(() => { onSeen?.(thread.messages); }, [thread.messages, onSeen]);
+  const starter = thread.from;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '8px 4px 4px' }}>
+      {thread.messages.map(m => (
+        <Bubble
+          key={m.id} message={m}
+          leftSide={m.from.machineId === starter.machineId && m.from.sessionId === starter.sessionId}
+          sessionLabel={sessionLabel} onOpenSession={onOpenSession}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** 线程行的标题：发起方 → 接收方、首句、时间、状态。 */
+export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
+  const T = useTheme();
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '0.72rem' }}>
+        <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
+          <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+        </span>
+        <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>→</span>
+        <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>
+          <SessionName sessionRef={thread.to} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+        </span>
+        <StateChip state={thread.state} />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+        <span style={{
+          flex: 1, minWidth: 0, color: T.textSecondary, fontSize: '0.72rem',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>{thread.first.text}</span>
+        {thread.messages.length > 1 && (
+          <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{thread.messages.length} 条</span>
+        )}
+        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt)}</span>
+      </div>
+    </div>
+  );
+}
+
+export function UnseenDot({ show }) {
+  const T = useTheme();
+  return (
+    <span
+      aria-label={show ? '有未读' : undefined}
+      style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: show ? T.accent : 'transparent' }}
+    />
+  );
+}
+
+export function EmptyThreads({ text }) {
+  const T = useTheme();
+  return <div style={{ padding: '2rem 1rem', textAlign: 'center', color: T.textMuted, fontSize: '0.78rem' }}>{text}</div>;
+}
+
+/** 列表被 relay 截断时的说明（只拉最近的一页）。 */
+export function TruncatedNote({ show }) {
+  const T = useTheme();
+  if (!show) return null;
+  return <div style={{ padding: '6px 10px', color: T.textMuted, fontSize: '0.66rem' }}>只显示最近的 500 条，更早的未加载</div>;
+}

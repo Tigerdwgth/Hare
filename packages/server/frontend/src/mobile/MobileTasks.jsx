@@ -1,0 +1,232 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTheme } from '../theme';
+import {
+  groupTasksByColumn, formatSince, formatEventTime, isWaitingForWorker, isTerminalStatus, eventSummary, moveTargets,
+  requirementsText, TASK_STATUS_LABEL,
+} from '../tasks';
+import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from '../TaskParts';
+import { priorityColor, reviewerText } from '../task-ui';
+import TaskCreateForm from '../TaskCreateForm';
+import MobileTaskEdit from './MobileTaskEdit';
+import { MobileSheetShell } from './MobileSheet';
+
+// 手机版任务看板（docs/agent-tasks.md 6.2）。懒加载；外层的 position: fixed 壳在 MobileShell 里。
+//
+// 按状态分组的列表（「待审」排最前：在路上审 agent 的活是手机上最常做的事）→ 点一条进详情。
+// 桌面看板上人能对任务做的事手机上都能做，部件与桌面共用（TaskParts / TaskCreateForm 的 large 形态）：
+//  · 列表顶上「＋ 新建」：同桌面的新建表单（标题、正文、优先级、需要我审、指派 / 自动派 / 先不派、cwd 与 agent 要求）；
+//  · 详情：编辑（标题 / 正文 / 优先级 / 审核人 / 备注，见 MobileTaskEdit）、指派 / 交接（含「推荐」）、自动派、
+//    通过 / 打回、取消、重开；认领者点了打开那个会话的终端；
+//  · 桌面的拖列换成「移到 …」按钮：同样只列人能做的迁移（tasks.js 的 moveTargets），同样乐观、冲突时弹回。
+//    通过 / 打回、重开已经各有按钮，那几个迁移不再重复列；
+//  · 会话 ⋯ 里的「派任务给它…」进来时（assignTarget），先列待办任务挑一个派过去，或新建一个直接派给它。
+// 不做的：看板顶部的按机器 / agent /「我的」过滤（手机列表按状态分组，任务量上来再加）。
+
+const SECTIONS = ['in_review', 'in_progress', 'todo', 'done', 'canceled'];
+const ROW_MIN_HEIGHT = 56;
+
+const sheetBtn = (T, tone) => ({
+  minHeight: '44px', padding: '6px 14px', borderRadius: T.radiusSm, cursor: 'pointer',
+  fontSize: '0.86rem', fontWeight: 600, fontFamily: T.fontSans,
+  background: tone === 'accent' ? T.accent : 'transparent',
+  color: tone === 'accent' ? '#fff' : T.textSecondary,
+  border: `1px solid ${tone === 'accent' ? T.accent : T.border}`,
+});
+
+// TaskStatusActions 已经有按钮的迁移：待审 → 完成 / 进行中 是通过 / 打回，已结束 → 待办 是重开
+function coveredByStatusActions(task, to) {
+  if (task.status === 'in_review') return to === 'done' || to === 'in_progress';
+  return isTerminalStatus(task.status) && to === 'todo';
+}
+
+/** 桌面拖列的替代：人能把它挪去的列各一个按钮（乐观更新，relay 拒绝时弹回，见 useTasks.move）。 */
+function TaskMoveActions({ task, tasks }) {
+  const T = useTheme();
+  const targets = moveTargets(task).filter(c => !coveredByStatusActions(task, c.status));
+  if (!targets.length) return null;
+  return (
+    <div aria-label="移到" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+      {targets.map(c => (
+        <button key={c.status} type="button" data-move={c.status} style={{ ...sheetBtn(T), flex: 1 }} onClick={() => tasks.move(task, c.status)}>
+          移到{TASK_STATUS_LABEL[c.status]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function TaskRow({ task, tasks, now, onOpen }) {
+  const T = useTheme();
+  return (
+    <div
+      role="button"
+      data-task-id={task.id}
+      data-pending={task.pending ? 'true' : undefined}
+      onClick={() => onOpen(task.id)}
+      style={{
+        display: 'flex', flexDirection: 'column', gap: '3px', minHeight: `${ROW_MIN_HEIGHT}px`,
+        padding: '8px 12px', borderTop: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
+        opacity: task.pending ? 0.6 : 1,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+        <span style={{ color: T.textMuted, fontFamily: T.fontMono, fontSize: '0.74rem', flexShrink: 0 }}>{task.id}</span>
+        <PriorityTag priority={task.priority} />
+        <span style={{ flex: 1, minWidth: 0, fontSize: '0.86rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.title}</span>
+        <span aria-hidden="true" style={{ color: T.textMuted }}>›</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', minWidth: 0 }}>
+        {task.assignee ? <SessionChip target={task.assignee} tasks={tasks} />
+          : isWaitingForWorker(task) ? <span style={{ color: T.warning }}>等空闲 worker</span>
+            : <span style={{ color: T.textMuted }}>未指派</span>}
+        <span style={{ flex: 1 }} />
+        <span style={{ color: T.textMuted, flexShrink: 0 }}>{formatSince(task.statusSince, now)}</span>
+      </div>
+      {task.lastEvent && (
+        <div style={{ color: T.textMuted, fontSize: '0.7rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{eventSummary(task.lastEvent)}</div>
+      )}
+    </div>
+  );
+}
+
+function TaskDetail({ task, tasks, activeSessions, now, onBack, onEdit, onOpenSession }) {
+  const T = useTheme();
+  const { getTask } = tasks;
+  useEffect(() => { getTask(task.id); }, [task.id, getTask]);
+  const reviewer = reviewerText(task, tasks);
+  const req = requirementsText(task.requirements);
+  return (
+    <div role="dialog" aria-label={`任务 ${task.id}`} style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px 8px', borderBottom: `1px solid ${T.border}` }}>
+        <button type="button" aria-label="返回任务列表" onClick={onBack} style={{ minWidth: '44px', minHeight: '44px', background: 'none', border: 'none', color: T.textSecondary, fontSize: '1.2rem' }}>‹</button>
+        <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: '0.8rem' }}>{task.id}</span>
+        <PriorityTag priority={task.priority} />
+        <span className="task-status" style={{ fontSize: '0.74rem', color: T.accent }}>{TASK_STATUS_LABEL[task.status]}</span>
+        <span style={{ flex: 1 }} />
+        <button type="button" onClick={onEdit} style={{ ...sheetBtn(T), minWidth: '64px' }}>编辑</button>
+      </div>
+      <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <div style={{ fontSize: '0.95rem', fontWeight: 700, wordBreak: 'break-word' }}>{task.title}</div>
+        <div style={{ fontSize: '0.76rem', color: T.textSecondary, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <span>认领者：{task.assignee ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
+            : task.auto ? <span style={{ color: T.warning }}>自动派 · 等空闲 worker</span> : '未指派'}</span>
+          <span>审核：{reviewer || '不需要'}</span>
+          {req && <span>要求：{req}</span>}
+          <span>创建：{task.createdBy?.user || task.owner} · {formatEventTime(task.createdAt, now)}</span>
+        </div>
+        {task.body && <div className="task-body" style={{ fontSize: '0.84rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.body}</div>}
+        {task.result && <div className="task-result" style={{ fontSize: '0.84rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: T.textSecondary }}>结论：{task.result}</div>}
+        <div aria-label="任务操作" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <TaskAssignActions task={task} tasks={tasks} activeSessions={activeSessions} large />
+          <TaskMoveActions task={task} tasks={tasks} />
+          <TaskStatusActions task={task} tasks={tasks} showReopen large />
+        </div>
+        <TaskTimeline task={task} now={now} />
+      </div>
+    </div>
+  );
+}
+
+/** 会话 ⋯「派任务给它…」：挑一个待办任务派过去，或新建一个直接派给它（桌面 AssignToSessionDialog 的手机版）。 */
+function AssignToSession({ target, tasks, onCreate, onClose }) {
+  const T = useTheme();
+  const todo = useMemo(() => groupTasksByColumn(tasks.list).todo, [tasks.list]);
+  return (
+    <div role="dialog" aria-label="派任务给会话" style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px 8px', borderBottom: `1px solid ${T.border}` }}>
+        <button type="button" aria-label="返回任务列表" onClick={onClose} style={{ minWidth: '44px', minHeight: '44px', background: 'none', border: 'none', color: T.textSecondary, fontSize: '1.2rem' }}>‹</button>
+        <span style={{ flex: 1, minWidth: 0, fontSize: '0.9rem', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>派任务给 {tasks.sessionLabel(target)}</span>
+      </div>
+      <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        {todo.length === 0 && <div style={{ padding: '16px', color: T.textMuted, fontSize: '0.84rem', textAlign: 'center' }}>没有待办任务</div>}
+        {todo.map(t => (
+          <button
+            key={t.id} type="button" data-task-id={t.id}
+            onClick={() => { tasks.assign(t, target); onClose(); }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '6px', width: '100%', minHeight: `${ROW_MIN_HEIGHT}px`, padding: '8px 12px',
+              background: 'none', border: 'none', borderTop: `1px solid ${T.border}`, color: T.textPrimary, fontSize: '0.86rem', textAlign: 'left',
+            }}
+          >
+            <span style={{ color: T.textMuted, fontFamily: T.fontMono, fontSize: '0.74rem' }}>{t.id}</span>
+            <PriorityTag priority={t.priority} />
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
+            {t.assignee && <span style={{ color: T.textMuted, fontSize: '0.72rem' }}>交接</span>}
+          </button>
+        ))}
+      </div>
+      <div style={{ padding: '8px 14px 0' }}>
+        <button type="button" onClick={onCreate} style={{ ...sheetBtn(T, 'accent'), width: '100%' }}>＋ 新建任务派给它</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * @param {{tasks:object, activeSessions:object[], onClose:()=>void,
+ *          onOpenSession?:(ref:{machineId:string, sessionId:string})=>void,
+ *          assignTarget?:{machineId:string, sessionId:string}|null, onAssignTargetDone?:()=>void}} props
+ */
+export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone }) {
+  const T = useTheme();
+  const [openId, setOpenId] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(null);          // null | { target?: {machineId, sessionId} }
+  const [now] = useState(() => Date.now());   // 打开时的时刻；「待了多久」在这一屏里不必实时走
+  const groups = useMemo(() => groupTasksByColumn(tasks.list), [tasks.list]);
+  // 任务被 relay 清理掉了就回到列表，不留一个空页
+  const task = openId ? tasks.list.find(t => t.id === openId) || null : null;
+  const openTask = (id) => { setEditing(false); setOpenId(id); };
+
+  let content;
+  if (creating) {
+    content = (
+      <TaskCreateForm
+        large tasks={tasks} activeSessions={activeSessions} presetTarget={creating.target || null}
+        onClose={() => setCreating(null)}
+      />
+    );
+  } else if (assignTarget) {
+    content = (
+      <AssignToSession
+        target={assignTarget} tasks={tasks} onClose={onAssignTargetDone}
+        onCreate={() => { setCreating({ target: assignTarget }); onAssignTargetDone(); }}
+      />
+    );
+  } else if (task && editing) {
+    content = <MobileTaskEdit key={task.id} task={task} tasks={tasks} onClose={() => setEditing(false)} />;
+  } else if (task) {
+    content = (
+      <TaskDetail
+        key={task.id} task={task} tasks={tasks} activeSessions={activeSessions} now={now}
+        onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession}
+      />
+    );
+  } else {
+    content = (
+      <div role="region" aria-label="任务列表" style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+        {tasks.list.length === 0 && <div style={{ padding: '24px 16px', color: T.textMuted, fontSize: '0.84rem', textAlign: 'center' }}>还没有任务</div>}
+        {SECTIONS.filter(st => groups[st].length > 0).map(st => (
+          <section key={st} data-status={st} aria-label={TASK_STATUS_LABEL[st]}>
+            <div style={{ padding: '8px 12px 4px', fontSize: '0.72rem', fontWeight: 700, color: T.textMuted, background: T.bgCard }}>
+              {TASK_STATUS_LABEL[st]} {groups[st].length}
+            </div>
+            {groups[st].map(t => <TaskRow key={t.id} task={t} tasks={tasks} now={now} onOpen={openTask} />)}
+          </section>
+        ))}
+      </div>
+    );
+  }
+
+  const onList = !creating && !assignTarget && !task;
+  return (
+    <MobileSheetShell title={onList ? '任务看板' : null} subtitle={onList ? `${tasks.list.length} 个任务` : null} onClose={onClose}>
+      {onList && (
+        <div style={{ padding: '0 14px 8px', flexShrink: 0 }}>
+          <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), width: '100%' }}>＋ 新建任务</button>
+        </div>
+      )}
+      {content}
+    </MobileSheetShell>
+  );
+}

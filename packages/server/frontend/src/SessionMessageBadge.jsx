@@ -1,0 +1,42 @@
+import { useTheme } from './theme';
+
+// 会话行上、状态灯右侧的消息徽标（docs/session-messaging.md 6.1 / 6.2）。桌面版 SessionTabs 与
+// 手机版 MobileSessionList 共用。数据来自 session-messages.js 的 sessionBadges()。
+//   · 数字：发给这个会话、自己还没在页面上看过的消息数；
+//   · ⇄：这个会话有「已送达、等回复」的对话；
+//   · 灰色 ⏸：有发给它、还在排队的消息（悬停看原因：对方在忙 / 等权限 / 有人在打字…）。
+// 首屏就要画，所以单独成一个小文件，消息面板本体是懒加载的。
+
+/**
+ * @param {{ badge?: {unread:number, awaiting:boolean, queued:number, queuedReasons:string[]}, size?: 'sm'|'md' }} props
+ */
+export default function SessionMessageBadge({ badge, size = 'sm' }) {
+  const T = useTheme();
+  if (!badge || (!badge.unread && !badge.awaiting && !badge.queued)) return null;
+  const font = size === 'md' ? '0.68rem' : '0.6rem';
+  return (
+    <span className="sess-msg-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+      {badge.unread > 0 && (
+        <span
+          title={`${badge.unread} 条会话间消息未读`}
+          aria-label={`${badge.unread} 条未读消息`}
+          style={{
+            minWidth: size === 'md' ? '18px' : '15px', height: size === 'md' ? '18px' : '15px',
+            padding: '0 4px', borderRadius: T.radiusPill, background: T.accent, color: '#fff',
+            fontSize: font, fontWeight: 600, lineHeight: size === 'md' ? '18px' : '15px', textAlign: 'center',
+          }}
+        >{badge.unread > 99 ? '99+' : badge.unread}</span>
+      )}
+      {badge.awaiting && (
+        <span title="有已送达、等回复的对话" aria-label="等回复" style={{ color: T.accent, fontSize: font }}>⇄</span>
+      )}
+      {badge.queued > 0 && (
+        <span
+          title={`${badge.queued} 条消息排队中${badge.queuedReasons.length ? `：${badge.queuedReasons.join('；')}` : ''}`}
+          aria-label="有排队中的消息"
+          style={{ color: T.textMuted, fontSize: font, opacity: 0.8 }}
+        >⏸</span>
+      )}
+    </span>
+  );
+}

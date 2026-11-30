@@ -1,0 +1,316 @@
+// 桌面版「会话认得准」的端到端回归：App → Dashboard → SessionTabs / FileBrowser / TerminalPanel
+// 全是真组件，事件真派发。替身只有宿主 API：WebSocket 构造器（jsdom 的会真去连网）、
+// fetch、window.confirm，以及 getComputedStyle 的百分比尺寸（jsdom 没有布局，见下）。
+//
+// 锁住 2026-11-06 复现的几类错配：
+//  · sessionId 就是 tmux 名，两台机器上重名很常见 —— 只按 sessionId 认会话，输入会发去另一台机器；
+//  · 改名后标签不跟着换，重连时按旧名 open_terminal，开发机会新建一个同名幽灵会话；
+//  · file_content / dir_entries 不核对是不是本页请求的那台机器、那个路径；
+//  · 机器下线后它的会话一直挂在列表里；
+//  · 历史「▶ 新建」借用了历史会话的 UUID，而不是起一个新会话。
+
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from '../src/App.jsx';
+import { sessionLightTitle } from '../src/session-light.js';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const decode = (data) => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+let host;
+let root;
+let restoreHost;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  localStorage.clear();
+  localStorage.setItem('token', 'tok');
+  restoreHost = installDashboardHost();
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  restoreHost();
+});
+
+const ws = () => FakeWebSocket.instances.at(-1);
+
+async function boot() {
+  await act(async () => { root.render(<App />); });
+  await act(async () => { ws().open(); });
+}
+
+/** 两台机器，各有一个名叫 main 的 tmux 会话（手动 `tmux new -s main` 就是这样）。 */
+async function feedTwoMachines() {
+  await act(async () => {
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+    ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash' }] });
+    ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'main', cwd: '/b', tool: 'bash' }] });
+  });
+}
+
+const click = async (el) => {
+  await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+};
+/** 会话列表里 cwd 为 cwd 的那一行 */
+const item = (cwd) => {
+  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+  if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
+  return el;
+};
+const tabBtn = (label) => Array.from(host.querySelectorAll('.tab-btn')).find(b => b.textContent.startsWith(label));
+const sent = (type) => ws().sent.filter(m => m.type === type);
+/** 没有被 display:none 藏起来的那个终端输入框 */
+function visibleComposer() {
+  return Array.from(host.querySelectorAll('textarea[aria-label="终端输入框"]')).find((ta) => {
+    for (let el = ta; el; el = el.parentElement) if (el.style?.display === 'none') return false;
+    return true;
+  });
+}
+async function typeAndEnter(text) {
+  const input = visibleComposer();
+  input.value = text;
+  await act(async () => {
+    input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  });
+}
+
+describe('两台机器上的同名会话', () => {
+  test('先开 A 的 main 再开 B 的 main：两个终端各自挂着，输入发给 B', async () => {
+    await boot();
+    await feedTwoMachines();
+    await click(item('/a'));
+    await click(item('/b'));
+
+    expect(host.querySelectorAll('textarea[aria-label="终端输入框"]')).toHaveLength(2);
+    await act(async () => { await sleep(150); });
+    const opens = sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`);
+    expect(opens).toEqual(expect.arrayContaining(['mA:main', 'mB:main']));
+
+    await typeAndEnter('whoami');
+    const inputs = sent('terminal_input');
+    expect(inputs.map(m => [m.machineId, m.sessionId, decode(m.data)])).toEqual([
+      ['mB', 'main', 'whoami'],
+      ['mB', 'main', '\r'],
+    ]);
+  });
+
+  test('停止 B 的 main 只关 B 的标签，A 的标签和列表项都还在', async () => {
+    await boot();
+    await feedTwoMachines();
+    await click(item('/a'));
+    await click(item('/b'));
+    await click(item('/b').querySelector('button[title="停止此 session"]'));
+
+    expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'mB', sessionId: 'main' }]);
+    const open = JSON.parse(localStorage.getItem('openTerminals'));
+    expect(open.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mA:main']);
+    expect(item('/a')).toBeTruthy();
+    expect(() => item('/b')).toThrow();
+  });
+
+  test('B 的 hook 事件只点亮 B 的状态灯', async () => {
+    await boot();
+    await feedTwoMachines();
+    await act(async () => {
+      ws().emit({ type: 'hook_event', machineId: 'mB', sessionId: 'main', hookEvent: 'UserPromptSubmit', hookState: 'running' });
+    });
+    const light = (cwd) => item(cwd).querySelector('span[title]').getAttribute('title');
+    expect(light('/b')).toBe(sessionLightTitle(true));
+    expect(light('/a')).toBe(sessionLightTitle(false));
+  });
+});
+
+describe('会话改名（session_renamed）', () => {
+  test('开着的标签换成新名；别的机器上的同名标签不动；重连后按新名开 PTY', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }, { machineId: 'mB' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'old', cwd: '/a', tool: 'bash' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'old', cwd: '/b', tool: 'bash' }] });
+    });
+    await click(item('/b'));
+    await click(item('/a'));                       // 当前是 A 的 old
+    await act(async () => {
+      ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'old', newSessionId: 'new' });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'new', cwd: '/a', tool: 'bash' }] });
+    });
+
+    const open = JSON.parse(localStorage.getItem('openTerminals'));
+    expect(open.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mB:old', 'mA:new']);
+    await typeAndEnter('ls');                      // 当前标签跟着换了名，输入发往新名
+    expect(sent('terminal_input').map(m => `${m.machineId}:${m.sessionId}`)).toEqual(['mA:new', 'mA:new']);
+
+    // 断线重连：新连接上只能按新名开，旧名一开开发机就会新建一个同名会话
+    const first = ws();
+    await act(async () => { first.close(); });
+    await act(async () => { await sleep(1100); });
+    expect(ws()).not.toBe(first);
+    await act(async () => { ws().open(); });
+    await act(async () => { await sleep(150); });
+    const reopened = sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`);
+    expect(reopened).toContain('mA:new');
+    expect(reopened).not.toContain('mA:old');
+  });
+});
+
+describe('文件预览与目录树只认本页的请求', () => {
+  async function openFilesTab() {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+    });
+    await click(tabBtn('目录'));
+    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w' }]);
+  }
+  const ENTRIES = [{ name: 'README.md', path: '/w/README.md', type: 'file' }];
+  const previewShown = () => Array.from(host.querySelectorAll('button')).some(b => b.textContent.includes('预览'));
+
+  test('别的机器列同一路径的 dir_entries 不进本机的目录树', async () => {
+    await openFilesTab();
+    await act(async () => {
+      ws().emit({ type: 'dir_entries', machineId: 'mOther', path: '/w', entries: [{ name: 'other.md', path: '/w/other.md', type: 'file' }] });
+    });
+    expect(host.textContent).not.toContain('other.md');
+    await act(async () => { ws().emit({ type: 'dir_entries', machineId: 'mA', path: '/w', entries: ENTRIES }); });
+    expect(host.textContent).toContain('README.md');
+  });
+
+  test('没请求过的 file_content 不切走界面；点开的文件只显示本页向那台机器要来的那一份', async () => {
+    await openFilesTab();
+    await act(async () => {
+      ws().emit({ type: 'file_content', machineId: 'mOther', path: '/x/secret.md', content: '# 别人的' });
+    });
+    expect(previewShown()).toBe(false);
+    expect(host.textContent).not.toContain('别人的');
+
+    await act(async () => { ws().emit({ type: 'dir_entries', machineId: 'mA', path: '/w', entries: ENTRIES }); });
+    const md = Array.from(host.querySelectorAll('span')).find(s => s.textContent === 'README.md');
+    await click(md);
+    // 预览层立刻打开（查看器是懒加载的分块，挂上之后自己去读正文）
+    expect(previewShown()).toBe(true);
+    for (let i = 0; i < 100 && !sent('read_file').length; i++) await act(async () => { await sleep(20); });
+    expect(sent('read_file')).toEqual([{ type: 'read_file', machineId: 'mA', path: '/w/README.md' }]);
+    expect(host.textContent).toContain('加载中…');
+
+    // 同一路径但来自别的机器：不是本页要的那份
+    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mOther', path: '/w/README.md', content: '# 错的' }); });
+    expect(host.textContent).not.toContain('错的');
+    expect(host.textContent).toContain('加载中…');
+
+    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/w/README.md', content: '# 对的', mtime: 1, size: 6 }); });
+    expect(host.querySelector('.md-body h1').textContent).toBe('对的');
+  });
+});
+
+describe('机器下线', () => {
+  test('machine_list 里没有了的机器，它的会话从列表摘掉', async () => {
+    await boot();
+    await feedTwoMachines();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+    });
+    expect(item('/a')).toBeTruthy();
+    expect(() => item('/b')).toThrow();
+  });
+});
+
+describe('历史会话的「▶ 新建」', () => {
+  test('起一个新的 sessionId，不借用历史会话的 UUID；「↩ 恢复」才用它', async () => {
+    await boot();
+    const uuid = '0a1b2c3d-1111-2222-3333-444455556666';
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'session_history', machineId: 'mA', sessions: [{ sessionId: uuid, cwd: '/w/proj', summary: '旧对话' }] });
+    });
+    await click(tabBtn('历史'));
+    const btn = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
+    await click(btn('▶ 新建'));
+    await act(async () => { await sleep(150); });
+    const [created] = sent('open_terminal');
+    expect(created.machineId).toBe('mA');
+    expect(created.sessionId).toMatch(/^new-codex-\d+$/);
+    expect(created.command).toEqual(['codex']);
+    expect(created.cwd).toBe('/w/proj');
+
+    await click(tabBtn('历史'));
+    await click(btn('↩ 恢复'));
+    await act(async () => { await sleep(150); });
+    const resumed = sent('open_terminal').at(-1);
+    expect(resumed.sessionId).toBe(uuid);
+    expect(resumed.command).toEqual(['claude', '--resume', uuid]);
+  });
+});
+
+describe('置顶', () => {
+  const pinnedRows = () => {
+    const toggle = host.querySelector('button.pinned-toggle');
+    if (!toggle) return [];
+    return Array.from(document.getElementById(toggle.getAttribute('aria-controls')).querySelectorAll('.sess-item'));
+  };
+  const rightClick = async (el) => {
+    await act(async () => {
+      el.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    });
+  };
+  const menuItem = (text) => Array.from(document.querySelectorAll('.hare-pop > div')).find(d => d.textContent.includes(text));
+
+  test('右键 →「置顶」：发 pin_session，这一行立刻进置顶组（不等 relay 回推）', async () => {
+    await boot();
+    await feedTwoMachines();
+    await rightClick(item('/b'));
+    await click(menuItem('置顶'));
+
+    expect(sent('pin_session')).toEqual([{ type: 'pin_session', machineId: 'mB', sessionId: 'main', pinned: true }]);
+    expect(pinnedRows().map(r => r.textContent.includes('/b'))).toEqual([true]);
+    // 另一台机器上同名的 main 没被连带置顶
+    expect(host.querySelectorAll('.sess-item')).toHaveLength(2);
+  });
+
+  test('relay 推来的列表带 pinnedAt（别处置顶的，比如手机上）：两台机器的会话聚进同一个置顶组', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash', pinnedAt: 2000 }, { sessionId: 'other', cwd: '/a2', tool: 'bash' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'main', cwd: '/b', tool: 'bash', pinnedAt: 1000 }] });
+    });
+    expect(pinnedRows().map(r => r.querySelector('.sess-machine').textContent)).toEqual(['mB', 'mA']);
+    expect(host.querySelectorAll('.sess-item')).toHaveLength(3);
+  });
+
+  test('点 📌 取消置顶：发 pinned:false，回到所在开发机的分组里；relay 回推不带 pinnedAt 后保持', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash', pinnedAt: 2000 }] });
+    });
+    await click(item('/a').querySelector('button[title="取消置顶"]'));
+
+    expect(sent('pin_session')).toEqual([{ type: 'pin_session', machineId: 'mA', sessionId: 'main', pinned: false }]);
+    expect(host.querySelector('button.pinned-toggle')).toBeNull();
+    expect(item('/a')).toBeTruthy();
+    await act(async () => {
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash' }] });
+    });
+    expect(host.querySelector('button.pinned-toggle')).toBeNull();
+  });
+
+  test('从置顶组打开会话：终端开在它自己的那台机器上', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'main', cwd: '/b', tool: 'bash', pinnedAt: 1000 }] });
+    });
+    await click(pinnedRows()[0]);
+    await act(async () => { await sleep(150); });
+    expect(sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`)).toEqual(['mB:main']);
+  });
+});

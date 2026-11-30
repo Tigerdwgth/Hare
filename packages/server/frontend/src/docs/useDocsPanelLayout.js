@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+// 桌面版文档面板的摆法：开没开、多宽、是不是铺满整宽。按浏览器记在 localStorage 里（和侧栏宽度一样，换台电脑各记各的）。
+
+const STORAGE_KEY = 'hare-docs-panel';
+const DEFAULT_WIDTH = 520;
+export const MIN_PANEL_WIDTH = 320;      // 面板最窄
+export const MIN_TERMINAL_WIDTH = 320;   // 并排时至少给终端留这么宽
+export const WIDE_PANEL_WIDTH = 760;     // 面板到这个宽度，清单从上面挪到左边
+
+function load() {
+  const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+  return {
+    open: saved.open === true,
+    expanded: saved.expanded === true,
+    width: Number.isFinite(saved.width) ? saved.width : DEFAULT_WIDTH,
+  };
+}
+
+/**
+ * @returns {{ open: boolean, expanded: boolean, width: number, dragging: boolean,
+ *   attachRow: (el: HTMLElement | null) => void, toggleOpen: () => void, close: () => void,
+ *   toggleExpanded: () => void, onResizeStart: (e: PointerEvent) => void }}
+ *   attachRow 当作 ref 挂在「终端 + 面板」那一行上：拖动时按它的右边缘和宽度算面板宽度
+ */
+export default function useDocsPanelLayout() {
+  const [layout, setLayout] = useState(load);
+  const [dragging, setDragging] = useState(false);
+  const rowRef = useRef(null);
+  const attachRow = useCallback((el) => { rowRef.current = el; }, []);
+
+  // 拖动过程中不逐帧写 localStorage，松手后再落盘
+  useEffect(() => {
+    if (!dragging) localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+  }, [layout, dragging]);
+
+  const toggleOpen = useCallback(() => setLayout(prev => ({ ...prev, open: !prev.open })), []);
+  const close = useCallback(() => setLayout(prev => ({ ...prev, open: false })), []);
+  const toggleExpanded = useCallback(() => setLayout(prev => ({ ...prev, expanded: !prev.expanded })), []);
+
+  const onResizeStart = useCallback((e) => {
+    e.preventDefault();
+    setDragging(true);
+  }, []);
+
+  useEffect(() => {
+    if (!dragging) return undefined;
+    const onMove = (e) => {
+      const rect = rowRef.current.getBoundingClientRect();
+      const max = Math.max(MIN_PANEL_WIDTH, rect.width - MIN_TERMINAL_WIDTH);
+      const width = Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, rect.right - e.clientX)));
+      setLayout(prev => ({ ...prev, width }));
+    };
+    const onUp = () => setDragging(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [dragging]);
+
+  return { ...layout, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart };
+}

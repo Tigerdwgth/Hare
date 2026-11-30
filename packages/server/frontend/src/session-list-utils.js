@@ -1,0 +1,125 @@
+import { shortMachineId } from './machine-name';
+
+const SESSION_PREFIXES = [
+  'new-claude-',
+  'new-codex-',
+  'new-gemini-',
+  'new-opencode-',
+  'new-bash-',
+  'new-zsh-',
+  'new-vim-',
+  'codex-',
+  'gemini-',
+  'bash-',
+  'zsh-',
+  'cc-',
+];
+
+export function toolName(command) {
+  if (!Array.isArray(command) || command.length === 0) return 'claude';
+  const bin = command[0];
+  if (!bin || bin === 'cc') return 'claude';
+  return bin;
+}
+
+export function stripSessionPrefix(sessionId) {
+  if (!sessionId) return '';
+  for (const prefix of SESSION_PREFIXES) {
+    if (sessionId.startsWith(prefix)) return sessionId.slice(prefix.length);
+  }
+  return sessionId;
+}
+
+// 自动生成的 sessionId：dashboard 自建（cc-/new-* 前缀）或 claude 的 UUID 会话。
+// 这类名字无意义，标题用 cwd 末段更友好；其余（手动创建 / 用户重命名的 tmux 名）
+// 本身就是有意义的名字，应直接作为标题显示。
+export function isAutoSessionId(sessionId) {
+  const sid = String(sessionId || '');
+  if (!sid) return true;
+  if (/^(cc-|new-(claude|codex|gemini|opencode|bash|zsh|vim)-)/.test(sid)) return true;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return true;
+  return false;
+}
+
+export function getRunningSessionTitle(session) {
+  const sid = String(session?.sessionId || '');
+  // 用户重命名 / 手动创建的会话：sessionId 即用户起的 tmux 名 → 直接显示
+  if (sid && !isAutoSessionId(sid)) return sid;
+  // 自动会话：用 cwd 末段
+  const cwd = String(session?.cwd || '').trim();
+  if (cwd) {
+    const parts = cwd.split('/').filter(Boolean);
+    return parts[parts.length - 1] || '/';
+  }
+  return stripSessionPrefix(sid) || sid || '/';
+}
+
+export function getRunningSessionDetail(session) {
+  return String(session?.cwd || session?.sessionId || '');
+}
+
+/**
+ * 会话行上 git 标记要显示的内容。数据是开发机问 git 得到的 session.git（docs/git-worktree-display.md）：
+ * { root, repoRoot, repoName, branch, head, linked, worktree }；会话不在 git 工作区里时没有这个字段。
+ * @returns {null | { repoName: string, ref: string, detached: boolean, worktree: string|null, title: string }}
+ *   ref       分支名；分离头指针时是短提交号
+ *   worktree  链接工作树（git worktree add 出来的）的名字；主工作区为 null
+ *   title     悬停提示：仓库与主仓库路径、分支 / 提交、工作树名与它的完整路径
+ */
+export function getSessionGitLabel(session) {
+  const git = session?.git;
+  if (!git) return null;
+  const detached = !git.branch;
+  const lines = [
+    `仓库：${git.repoName}（${git.repoRoot}）`,
+    detached ? `分离头指针：${git.head}` : `分支：${git.branch}`,
+  ];
+  if (git.linked) lines.push(`工作树：${git.worktree}（${git.root}）`);
+  return {
+    repoName: git.repoName,
+    ref: detached ? git.head : git.branch,
+    detached,
+    worktree: git.linked ? git.worktree : null,
+    title: lines.join('\n'),
+  };
+}
+
+export function getRunningSessionCommand(session) {
+  const tool = toolName([session?.tool || 'claude']);
+  if (tool === 'claude' && session?.sessionId && !String(session.sessionId).startsWith('new-claude-')) {
+    return ['claude', '--resume', session.sessionId];
+  }
+  return [tool];
+}
+
+/**
+ * 停止会话前的确认语：写明是哪台机器上的哪个会话、里面在跑什么，免得误杀。
+ * 工具来自开发机扫描（session.tool）；拿不到就不写，不猜。
+ * @param {string} machineId
+ * @param {object|undefined} session 列表里的会话（找不到时只写 sessionId）
+ * @param {string} sessionId
+ */
+export function stopSessionPrompt(machineId, session, sessionId) {
+  const name = session ? getRunningSessionTitle(session) : sessionId;
+  const tool = session?.tool ? String(session.tool) : '';
+  return `确定停止「${machineId}:${name}」？${tool ? `里面运行的 ${tool} 进程` : '里面运行的进程'}将被终止。`;
+}
+
+/**
+ * 能不能在列表里停止这个会话：别人共享进来的（sharedBy 有值 = 我不是主人）不给停止入口 ——
+ * 共享是让人一起看、一起敲，不是把杀进程的权力也交出去。
+ */
+export function canStopSession(session) {
+  return !session?.sharedBy;
+}
+
+/**
+ * 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。
+ * 会话间消息与任务看板共用（认领者、reviewer、派活目标的显示）。
+ * @param {object|undefined} session 列表里找到的会话
+ * @param {{machineId:string, sessionId:string}} ref
+ */
+export function sessionRefLabel(session, ref) {
+  const name = session ? getRunningSessionTitle(session) : (stripSessionPrefix(ref.sessionId) || ref.sessionId);
+  return `${shortMachineId(ref.machineId)}/${name}`;
+}

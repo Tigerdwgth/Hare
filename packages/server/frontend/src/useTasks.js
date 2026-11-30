@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sessionKey } from './session-key';
+import { sessionRefLabel } from './session-list-utils';
+import {
+  EMPTY_TASK_STATE, applyTaskMessage, sessionTaskIds, isTaskWorker, taskErrorText, TASK_STATUS_LABEL, topCandidate,
+} from './tasks';
+
+// 任务看板的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（纯逻辑在 tasks.js）。
+//
+// 用法同 useSessionMessages：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）。
+// relay 在浏览器连上时主动推一次 tasks，所以这里连上时不发请求；可见范围切换后调 refresh() 重拉。
+// available =「收到过 tasks」：旧 relay 从不发它，看板入口、会话行任务号、右键任务项就一个都不出现。
+//
+// 写操作一律带 requestId；relay 回 task_result / task_error。拖列是乐观的：先把卡片画到新列，
+// 回 task_error 时撤掉乐观值，conflict 附带的最新 task 由 applyTaskMessage 归并 —— 卡片弹回并按最新状态重画。
+
+const OPTIMISTIC_TTL_MS = 15_000;   // relay 一直不回（断线等）时，乐观的列不能永远挂着
+
+let requestSeq = 0;
+const nextRequestId = () => `tr-${Date.now().toString(36)}-${(++requestSeq).toString(36)}`;
+
+/**
+ * @param {(payload: object) => boolean} send 连接开着才发，返回是否发出去了（须是稳定引用）
+ * @param {object[]} activeSessions 当前用户看得见的会话（显示认领者、算可派目标）
+ * @param {{ onNotice?: (text: string, level?: 'error'|'info') => void }} [options] 看板操作的结果提示
+ */
+export default function useTasks(send, activeSessions, { onNotice } = {}) {
+  const [state, setState] = useState(EMPTY_TASK_STATE);
+  const [overrides, setOverrides] = useState({});        // taskId → { status, requestId }：拖列的乐观值
+  const [suggestions, setSuggestions] = useState({});    // taskId → { requestId, loading, sessions, machines }
+  const [machineSuggestion, setMachineSuggestion] = useState(null);   // { requestId, machines } 最近一次
+  const pendingRef = useRef(new Map());                  // requestId → { kind, taskId, onDone, onFail }
+  const machineReqRef = useRef(null);
+  const noticeRef = useRef(onNotice);
+  useEffect(() => { noticeRef.current = onNotice; });
+
+  const dropOverride = useCallback((taskId, requestId) => {
+    setOverrides(prev => {
+      if (!prev[taskId] || (requestId && prev[taskId].requestId !== requestId)) return prev;
+      const next = { ...prev };
+      delete next[taskId];
+      return next;
+    });
+  }, []);
+
+  const handleMessage = useCallback((msg) => {
+    switch (msg.type) {
+      case 'tasks':
+      case 'task':
+      case 'task_workers':
+        setState(prev => applyTaskMessage(prev, msg));
+        return true;
+      case 'task_result':
+      case 'task_error': {
+        setState(prev => applyTaskMessage(prev, msg));
+        const pending = msg.requestId ? pendingRef.current.get(msg.requestId) : null;
+        if (pending) pendingRef.current.delete(msg.requestId);
+        const taskId = pending?.taskId || msg.taskId || msg.task?.id;
+        if (taskId) dropOverride(taskId, msg.requestId);
+        if (msg.type === 'task_result') { pending?.onDone?.(msg.task); return true; }
+        pending?.onFail?.(msg.error);
+        if (msg.error?.code === 'conflict' && msg.task) {
+          noticeRef.current?.(`任务 ${msg.task.id} 已被改过（现在是「${TASK_STATUS_LABEL[msg.task.status] || msg.task.status}」），已按最新状态刷新`, 'error');
+        } else {
+          noticeRef.current?.(`${pending?.kind || '看板操作'}失败：${taskErrorText(msg.error)}`, 'error');
+        }
+        return true;
+      }
+      case 'task_suggestions':
+        setSuggestions(prev => {
+          const cur = prev[msg.taskId];
+          if (cur && cur.requestId !== msg.requestId) return prev;   // 不是最近一次请求的回执
+          return { ...prev, [msg.taskId]: { requestId: msg.requestId, loading: false, sessions: msg.sessions || [], machines: msg.machines || [] } };
+        });
+        return true;
+      case 'machine_suggestions':
+        if (msg.requestId === machineReqRef.current) setMachineSuggestion({ requestId: msg.requestId, machines: msg.machines || [] });
+        return true;
+      default:
+        return false;
+    }
+  }, [dropOverride]);
+
+  /** 发一个带 requestId 的写请求；没连上时直接提示。kind 是失败提示里的动作名。 */
+  const request = useCallback((payload, { kind, taskId, onDone, onFail } = {}) => {
+    const requestId = nextRequestId();
+    if (!send({ ...payload, requestId })) {
+      noticeRef.current?.('还没连上服务器，稍后再试', 'error');
+      return null;
+    }
+    pendingRef.current.set(requestId, { kind, taskId, onDone, onFail });
+    return requestId;
+  }, [send]);
+
+  const refresh = useCallback(() => send({ type: 'list_tasks', filter: { includeDone: true } }), [send]);
+  const getTask = useCallback((taskId) => send({ type: 'get_task', taskId }), [send]);
+
+  const create = useCallback((fields, callbacks) => request({ type: 'create_task', ...fields }, { kind: '新建任务', ...callbacks }), [request]);
+
+  const update = useCallback((task, patch, { kind = '修改任务', ...callbacks } = {}) => request(
+    { type: 'update_task', taskId: task.id, ifVersion: task.version, ...patch },
+    { kind, taskId: task.id, ...callbacks }
+  ), [request]);
+
+  /** 拖列：乐观地先画到新列。 */
+  const move = useCallback((task, status) => {
+    const requestId = update(task, { status }, { kind: '移动任务' });
+    if (!requestId) return;
+    setOverrides(prev => ({ ...prev, [task.id]: { status, requestId } }));
+    setTimeout(() => dropOverride(task.id, requestId), OPTIMISTIC_TTL_MS);
+  }, [update, dropOverride]);
+
+  /** 指派：target = {machineId, sessionId}（有认领者时就是交接）或 'auto'。 */
+  const assign = useCallback((task, target, note) => {
+    const payload = { type: 'assign_task', taskId: task.id, ifVersion: task.version };
+    if (target === 'auto') payload.auto = true;
+    else { payload.machineId = target.machineId; payload.sessionId = target.sessionId; }
+    if (note) payload.note = note;
+    return request(payload, { kind: target === 'auto' ? '自动派' : '指派', taskId: task.id });
+  }, [request]);
+
+  const review = useCallback((task, verdict, note) => {
+    const payload = { type: 'review_task', taskId: task.id, verdict };
+    if (note) payload.note = note;
+    return request(payload, { kind: verdict === 'approve' ? '通过' : '打回', taskId: task.id });
+  }, [request]);
+
+  const setWorker = useCallback((machineId, sessionId, on) => request(
+    { type: 'set_task_worker', machineId, sessionId, on },
+    { kind: on ? '标记接活' : '取消接活' }
+  ), [request]);
+
+  const suggest = useCallback((taskId) => {
+    const requestId = nextRequestId();
+    if (!send({ type: 'suggest_task', requestId, taskId })) return;
+    setSuggestions(prev => ({ ...prev, [taskId]: { requestId, loading: true, sessions: [], machines: [] } }));
+  }, [send]);
+
+  /** 新建会话的推荐机器（purpose 固定 new_session）。没收到回复就什么也不改。 */
+  const suggestMachines = useCallback((requirements) => {
+    const requestId = nextRequestId();
+    const payload = { type: 'suggest_machines', requestId, purpose: 'new_session' };
+    if (requirements) payload.requirements = requirements;
+    if (send(payload)) machineReqRef.current = requestId;
+  }, [send]);
+
+  const list = useMemo(() => Object.values(state.tasks).map(t => (
+    overrides[t.id] ? { ...t, status: overrides[t.id].status, pending: true } : t
+  )), [state.tasks, overrides]);
+
+  const sessionsByKey = useMemo(() => {
+    const map = new Map();
+    for (const s of activeSessions || []) map.set(sessionKey(s.machineId, s.sessionId), s);
+    return map;
+  }, [activeSessions]);
+  const findSession = useCallback((ref) => (ref ? sessionsByKey.get(sessionKey(ref.machineId, ref.sessionId)) || null : null), [sessionsByKey]);
+  const sessionLabel = useCallback((ref) => sessionRefLabel(findSession(ref), ref), [findSession]);
+
+  const sessionTasks = useMemo(() => sessionTaskIds(list), [list]);
+  const isWorker = useCallback((machineId, sessionId) => isTaskWorker(state.workers, machineId, sessionId), [state.workers]);
+  const suggestedMachine = useMemo(() => topCandidate(machineSuggestion?.machines), [machineSuggestion]);
+
+  return {
+    available: state.loaded,
+    list, workers: state.workers, sessionTasks, isWorker,
+    suggestions, machineSuggestion, suggestedMachine,
+    findSession, sessionLabel,
+    handleMessage, refresh, getTask, create, update, move, assign, review, setWorker, suggest, suggestMachines,
+  };
+}

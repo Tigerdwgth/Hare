@@ -1,0 +1,267 @@
+// 桌面版 Dashboard 里的「文档」入口：按钮在哪、面板怎么和终端并排、状态怎么记、路径怎么交给 agent。
+// 与其它 Dashboard 用例同一做法（support/dashboard-harness.js）：App / Dashboard / 面板全是真组件、事件真派发，
+// 只有宿主的 WebSocket 构造器是替身，用来看 Dashboard 发了什么、并替 relay 回话。
+// 面板本身对着真 relay + 真 daemon + 真文件的端到端在 docs-panel.test.jsx。
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from '../src/App.jsx';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const decode = (data) => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+let host;
+let root;
+let restoreHost;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  localStorage.clear();
+  localStorage.setItem('token', 'tok');
+  restoreHost = installDashboardHost();
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  restoreHost();
+});
+
+const ws = () => FakeWebSocket.instances.at(-1);
+const sent = (type) => ws().sent.filter(m => m.type === type);
+const click = async (el) => {
+  await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+};
+const item = (cwd) => {
+  const el = Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+  if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
+  return el;
+};
+const docsButton = () => Array.from(host.querySelectorAll('button.view-pill')).find(b => b.textContent.includes('文档'));
+const viewPill = (text) => Array.from(host.querySelectorAll('button.view-pill')).find(b => b.textContent.includes(text));
+const shell = () => host.querySelector('[data-docs-shell]');
+const button = (text) => Array.from(host.querySelectorAll('button')).find(b => b.textContent.trim() === text);
+const stored = () => JSON.parse(localStorage.getItem('hare-docs-panel'));
+/** 并排时面板的宽度（px）。样式是 min(<宽度>px, 100% - 320px)：窗口窄的时候由后一项兜住，给终端留够 320 */
+function sideWidth() {
+  const m = /^min\((\d+)px, (?:calc\()?100% - 320px\)?\)$/.exec(shell().style.width);
+  if (!m) throw new Error(`面板宽度的写法变了：${shell().style.width}`);
+  return Number(m[1]);
+}
+function visibleComposer() {
+  return Array.from(host.querySelectorAll('textarea[aria-label="终端输入框"]')).find((ta) => {
+    for (let el = ta; el; el = el.parentElement) if (el.style?.display === 'none') return false;
+    return true;
+  });
+}
+
+async function waitFor(fn, what, ms = 5000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const hit = fn();
+    if (hit) return hit;
+    if (Date.now() > end) throw new Error(`超时：${what}`);
+    await act(async () => { await sleep(20); });
+  }
+}
+
+/** 登录、连上、两台机器各一个会话：mA 的在 git 工作区的子目录里，mB 的不在仓库里。 */
+async function boot() {
+  await act(async () => { root.render(<App />); });
+  await act(async () => { ws().open(); });
+  await act(async () => {
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+    ws().emit({
+      type: 'active_sessions', machineId: 'mA',
+      sessions: [{ sessionId: 'alpha', cwd: '/proj/a/src', tool: 'claude', git: { root: '/proj/a', repoRoot: '/proj/a', repoName: 'a', branch: 'main', head: 'abc1234', linked: false, worktree: null } }],
+    });
+    ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'beta', cwd: '/plain/b', tool: 'bash' }] });
+  });
+}
+
+const DOCS_A = {
+  type: 'project_docs', machineId: 'mA', cwd: '/proj/a', root: '/proj/a', git: true, capsHit: [], limits: {},
+  docs: [
+    { path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 20, mtime: 1_700_000_000_000, git: 'clean' },
+    { path: 'docs/my plan.md', kind: 'md', group: 'docs', pinned: false, size: 30, mtime: 1_700_000_000_000, git: 'untracked' },
+  ],
+};
+
+/** 打开 mA 的会话并点开文档面板，替 relay 回清单和第一篇的正文。 */
+async function openDocsForA() {
+  await click(item('/proj/a/src'));
+  await click(docsButton());
+  const req = await waitFor(() => sent('list_project_docs')[0], '面板去要文档清单');
+  await act(async () => { ws().emit({ ...DOCS_A, requestId: req.requestId }); });
+  await waitFor(() => sent('read_file').some(m => m.path === '/proj/a/README.md'), '面板去读第一篇');
+  await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/proj/a/README.md', content: '# A 项目\n', mtime: 1, size: 9 }); });
+  await waitFor(() => host.querySelector('.md-body h1'), '第一篇渲染出来');
+  return req;
+}
+
+describe('「文档」按钮', () => {
+  test('和「终端 / 像素 / 用量」那一排在一起；没有打开的会话时不可用', async () => {
+    await boot();
+    const btn = docsButton();
+    expect(btn.textContent.trim()).toBe('📚 文档');
+    expect(btn.parentElement).toBe(viewPill('终端').parentElement);
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toBe('先打开一个会话');
+    await click(btn);
+    expect(shell()).toBeNull();
+    expect(sent('list_project_docs')).toEqual([]);
+
+    await click(item('/proj/a/src'));
+    expect(docsButton().disabled).toBe(false);
+    expect(docsButton().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('点开：面板和终端并排（终端还在、还能用），按会话所在 git 工作区的顶层去要清单', async () => {
+    await boot();
+    const req = await openDocsForA();
+    expect(req).toEqual({ type: 'list_project_docs', machineId: 'mA', cwd: '/proj/a', requestId: req.requestId });
+    expect(req.requestId).toMatch(/^doc-\d+-[a-z0-9]+$/);
+
+    expect(shell().getAttribute('data-docs-shell')).toBe('side');
+    expect(docsButton().getAttribute('aria-pressed')).toBe('true');
+    // 并排：面板定宽、不是盖在上面的浮层；终端的输入框照常可见
+    expect(shell().style.position).toBe('relative');
+    expect(sideWidth()).toBe(520);
+    expect(visibleComposer()).toBeTruthy();
+    expect(host.querySelector('.md-body h1').textContent).toBe('A 项目');
+    // 清单上的标记
+    expect(host.querySelector('[data-doc-path="docs/my plan.md"] [data-doc-git]').textContent).toBe('新文件');
+
+    await click(docsButton());
+    expect(shell()).toBeNull();
+    expect(docsButton().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  test('不在仓库里的会话：按会话目录去要；切换会话，面板跟着换项目', async () => {
+    await boot();
+    await openDocsForA();
+    await click(item('/plain/b'));
+    const req = await waitFor(() => sent('list_project_docs').find(m => m.machineId === 'mB'), '按新会话重新要清单');
+    expect(req.cwd).toBe('/plain/b');
+    // 上一个项目的文档不留在面板里
+    expect(host.querySelector('.md-body')).toBeNull();
+    expect(shell().textContent).toContain('正在读取文档清单…');
+  });
+
+  test('在别的视图里点「文档」：回到终端视图并把面板打开', async () => {
+    await boot();
+    await click(item('/proj/a/src'));
+    await click(viewPill('用量'));
+    expect(shell()).toBeNull();
+    await click(docsButton());
+    await waitFor(() => shell(), '面板打开');
+    expect(visibleComposer()).toBeTruthy();
+    // 已经开着时从别的视图点：只是回来，不关掉
+    await click(viewPill('用量'));
+    expect(shell()).toBeNull();
+    await click(docsButton());
+    await waitFor(() => shell(), '面板还开着');
+    expect(stored().open).toBe(true);
+  });
+});
+
+describe('面板的摆法', () => {
+  test('开关、展开状态按浏览器记住：重新进页面，打开会话后面板还在原来的样子', async () => {
+    await boot();
+    await openDocsForA();
+    expect(stored()).toEqual({ open: true, expanded: false, width: 520 });
+    await click(button('展开'));
+    expect(shell().getAttribute('data-docs-shell')).toBe('expanded');
+    expect(shell().style.position).toBe('absolute');
+    expect(stored().expanded).toBe(true);
+    // 展开时终端在下面原样挂着（没有被卸载）
+    expect(host.querySelectorAll('textarea[aria-label="终端输入框"]').length).toBe(1);
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    await boot();
+    // openTerminals 也存在 localStorage 里：会话标签恢复了，面板跟着恢复成展开的
+    await click(item('/proj/a/src'));
+    await waitFor(() => shell(), '面板自动恢复');
+    expect(shell().getAttribute('data-docs-shell')).toBe('expanded');
+    await click(await waitFor(() => button('并排'), '「并排」按钮'));
+    expect(shell().getAttribute('data-docs-shell')).toBe('side');
+    // 页面上有好几个 ✕（关标签、删分屏）：按名字找面板自己的那个
+    await click(host.querySelector('button[aria-label="关闭文档面板"]'));
+    expect(shell()).toBeNull();
+    expect(stored()).toEqual({ open: false, expanded: false, width: 520 });
+  });
+
+  test('拖动分隔条调宽度：最窄 320，至少给终端留 320，松手后保存', async () => {
+    await boot();
+    await openDocsForA();
+    // jsdom 没有布局：给「终端 + 面板」那一行一个 1200 宽、右边缘在 1400 的位置
+    const rowEl = shell().parentElement;
+    rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
+    const handle = shell().querySelector('[title="拖动调整文档面板宽度"]');
+    const pointer = (target, type, clientX) => act(async () => {
+      target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
+    });
+
+    await pointer(handle, 'pointerdown', 880);
+    await pointer(window, 'pointermove', 700);
+    expect(sideWidth()).toBe(700);
+    expect(stored().width).toBe(520);                    // 拖动过程中不落盘
+    await pointer(window, 'pointermove', 1390);           // 拖到几乎贴右边：不小于 320
+    expect(sideWidth()).toBe(320);
+    await pointer(window, 'pointermove', 100);            // 拖过左边界：给终端留 320
+    expect(sideWidth()).toBe(880);
+    await pointer(window, 'pointerup', 100);
+    expect(stored().width).toBe(880);
+    // 松手之后再动鼠标不再改宽度
+    await pointer(window, 'pointermove', 900);
+    expect(sideWidth()).toBe(880);
+  });
+});
+
+describe('把路径给 agent', () => {
+  test('带引号的路径加一个空格进当前会话的终端输入，没有回车；先让 tmux 退出翻历史的模式', async () => {
+    await boot();
+    await openDocsForA();
+    await click(host.querySelector('[data-doc-path="docs/my plan.md"]'));
+    await waitFor(() => sent('read_file').some(m => m.path === '/proj/a/docs/my plan.md'), '读第二篇');
+    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/proj/a/docs/my plan.md', content: '# 计划\n', mtime: 2, size: 9 }); });
+    await waitFor(() => host.querySelector('.md-body h1')?.textContent === '计划', '第二篇渲染出来');
+
+    const before = ws().sent.length;
+    await click(button('把路径给 agent'));
+    const after = ws().sent.slice(before).filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input');
+    expect(after.map(m => [m.type, m.machineId, m.sessionId])).toEqual([
+      ['scroll_to_bottom', 'mA', 'alpha'],
+      ['terminal_input', 'mA', 'alpha'],
+    ]);
+    const typed = decode(after[1].data);
+    expect(typed).toBe("'/proj/a/docs/my plan.md' ");
+    expect(typed).not.toMatch(/[\r\n]/);
+    expect(host.textContent).toContain('路径已放进终端输入，还没有回车');
+  });
+
+  test('没有特殊字符的路径不加引号', async () => {
+    await boot();
+    await openDocsForA();
+    await click(button('把路径给 agent'));
+    expect(decode(sent('terminal_input').at(-1).data)).toBe('/proj/a/README.md ');
+  });
+
+  test('连接断着的时候点：不装作放进去了，给出没连上的提示', async () => {
+    await boot();
+    await openDocsForA();
+    FakeWebSocket.startConnecting = true;       // 断线后的新连接停在握手中
+    await act(async () => { ws().close(); });
+    const inputsBefore = FakeWebSocket.instances.flatMap(s => s.sent).filter(m => m.type === 'terminal_input').length;
+    await click(button('把路径给 agent'));
+    expect(FakeWebSocket.instances.flatMap(s => s.sent).filter(m => m.type === 'terminal_input').length).toBe(inputsBefore);
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+    expect(host.textContent).not.toContain('路径已放进终端输入');
+  });
+});

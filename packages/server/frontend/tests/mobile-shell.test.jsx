@@ -1,0 +1,740 @@
+// 手机版主界面的端到端接线：relay 推来的会话 → 列表 → 打开终端 → 切换 → 关闭 → 新建。
+//
+// 唯一的替身是 WebSocket 构造器（jsdom 的那个会真去连网络，测试里不可用）——
+// 它是宿主 API，替的不是被测对象：useRelay / MobileShell / MobileSessionList /
+// MobileTerminal 全是真组件，事件也都是真派发。
+
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import MobileShell from '../src/mobile/MobileShell.jsx';
+import { ThemeContext, DARK } from '../src/theme.js';
+import { savePreferredMachine } from '../src/machine-prefs.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+/** 按 WebSocket 的契约造一个可驱动的替身：既支持 onX 赋值，也支持 addEventListener。 */
+class FakeWebSocket extends window.EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  static instances = [];
+
+  constructor(url) {
+    super();
+    this.url = url;
+    this.readyState = FakeWebSocket.OPEN;
+    this.sent = [];
+    FakeWebSocket.instances.push(this);
+  }
+
+  send(raw) { this.sent.push(JSON.parse(raw)); }
+
+  close() {
+    this.readyState = FakeWebSocket.CLOSED;
+    this.onclose?.({ code: 1000, reason: '' });
+  }
+
+  /** 服务端推一条消息：onmessage 与 addEventListener 两路都要送到。 */
+  emit(msg) {
+    const ev = new window.MessageEvent('message', { data: JSON.stringify(msg) });
+    this.onmessage?.(ev);
+    this.dispatchEvent(ev);
+  }
+}
+
+let host;
+let root;
+let origWebSocket;
+let authFailed = 0;
+let freshToken = null;   // onAuthFailed（续期）resolve 的新票；null = 续期没换成
+
+const SESSIONS = [
+  { sessionId: 'cc-one', cwd: '/work/alpha', isRunning: true, mtime: new Date().toISOString() },
+  { sessionId: 'cc-two', cwd: '/work/beta', isRunning: false, mtime: new Date().toISOString() },
+];
+
+function ws() { return FakeWebSocket.instances[0]; }
+
+function mount() {
+  act(() => {
+    root.render(
+      <ThemeContext.Provider value={DARK}>
+        <MobileShell token="tok" onAuthFailed={async () => { authFailed += 1; return freshToken; }} isDark onToggleTheme={() => {}} />
+      </ThemeContext.Provider>
+    );
+  });
+}
+
+/** 让 relay 把「一台在线机器 + 两个会话」推下来，这是进任何界面的前置。 */
+function feedSessions(sessions = SESSIONS) {
+  act(() => { ws().onopen?.(); });
+  act(() => {
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
+    ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions });
+  });
+}
+
+const buttons = () => Array.from(host.querySelectorAll('button'));
+const byText = (t) => buttons().find(b => b.textContent === t);
+const byLabel = (l) => host.querySelector(`button[aria-label="${l}"]`);
+const click = (el) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+const rowByCwd = (cwd) => {
+  const el = Array.from(host.querySelectorAll('div')).find(d => d.style.borderLeft && d.textContent.includes(cwd));
+  if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
+  return el;
+};
+const terminals = () => Array.from(host.querySelectorAll('.xterm'));
+
+/** 每个终端面板的根 div —— 可见性（display: flex / none）切在它身上。 */
+function terminalPanels() {
+  return terminals().map((x) => {
+    let el = x;
+    while (el && !(el.style && (el.style.display === 'flex' || el.style.display === 'none'))) el = el.parentElement;
+    return el;
+  });
+}
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  authFailed = 0;
+  freshToken = null;
+  localStorage.clear();
+  FakeWebSocket.instances = [];
+  origWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = FakeWebSocket;
+  window.WebSocket = FakeWebSocket;
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  globalThis.WebSocket = origWebSocket;
+  window.WebSocket = origWebSocket;
+});
+
+describe('连接', () => {
+  test('带着 token 连 /ws，并按偏好带上 ownOnly', () => {
+    mount();
+    expect(ws()).toBeTruthy();
+    expect(ws().url).toContain('/ws?token=tok');
+    expect(ws().url).toMatch(/ownOnly=[01]/);
+  });
+
+  test('relay 判 token 失效（4001）→ 交给续期逻辑，不立刻重连', () => {
+    mount();
+    act(() => { ws().onclose?.({ code: 4001, reason: 'Unauthorized' }); });
+    expect(authFailed).toBe(1);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+});
+
+// 手机锁屏 / 切后台时网络常断，连续重连失败会把退避推到 30s。用户切回来那一刻
+// 不能再干等剩下的延迟 —— 「连接中断」横幅挂半分钟，看起来就是终端卡死了。
+describe('切回前台 / 网络恢复', () => {
+  const latest = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+  const dropLatest = () => act(() => { latest().readyState = FakeWebSocket.CLOSED; latest().onclose?.({ code: 1006, reason: '' }); });
+  const fire = (target, type) => act(() => { target.dispatchEvent(new window.Event(type)); });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  test('断线后在退避等待中切回前台：立刻重连，原来那个定时器不再多连一条', () => {
+    vi.useFakeTimers();
+    mount();
+    // 连续失败几次，退避涨到 8s
+    dropLatest();
+    act(() => { vi.advanceTimersByTime(1000); });
+    dropLatest();
+    act(() => { vi.advanceTimersByTime(2000); });
+    dropLatest();
+    act(() => { vi.advanceTimersByTime(4000); });
+    dropLatest();
+    expect(FakeWebSocket.instances).toHaveLength(4);
+
+    expect(document.visibilityState).toBe('visible');
+    fire(document, 'visibilitychange');
+    expect(FakeWebSocket.instances).toHaveLength(5);
+    expect(latest().url).toContain('/ws?token=tok');
+
+    // 被接管的那个 8s 定时器必须已撤掉，否则会凭空再开一条连接
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(FakeWebSocket.instances).toHaveLength(5);
+
+    // 退避也回到起点：这条再断，1s 就重连
+    dropLatest();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(FakeWebSocket.instances).toHaveLength(6);
+  });
+
+  test('网络恢复（online）同样立刻重连', () => {
+    vi.useFakeTimers();
+    mount();
+    dropLatest();
+    fire(window, 'online');
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  test('连接好好的时候切回前台：不重建连接（重建会让所有终端重开 PTY）', () => {
+    mount();
+    act(() => { ws().onopen?.(); });
+    fire(document, 'visibilitychange');
+    fire(window, 'online');
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  test('4001 续期还在路上时切回前台：不抢先拿旧票重连', () => {
+    mount();
+    act(() => { ws().onclose?.({ code: 4001, reason: 'Unauthorized' }); });
+    fire(document, 'visibilitychange');
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  test('卸载后不再响应前后台切换', () => {
+    vi.useFakeTimers();
+    mount();
+    dropLatest();
+    act(() => root.unmount());
+    fire(document, 'visibilitychange');
+    fire(window, 'online');
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    root = createRoot(host);   // afterEach 还要卸一次
+  });
+});
+
+describe('多机合并', () => {
+  test('两台机器各推一条 active_sessions，谁的会话都不会被另一条冲掉', () => {
+    mount();
+    feedSessions();                       // workbox 两个会话
+    act(() => {
+      ws().emit({
+        type: 'machine_list',
+        machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }],
+      });
+      ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'g-1', cwd: '/home/sam/x' }] });
+    });
+    // 机器胶囊上的数量是从**全部** activeSessions 算的：整表替换会把 workbox 清成 0
+    expect(byText('workbox2')).toBeTruthy();
+    expect(byText('gpubox11')).toBeTruthy();
+  });
+});
+
+describe('会话列表 → 打开终端', () => {
+  test('一个终端都没开时，列表就是首页', () => {
+    mount();
+    feedSessions();
+    expect(terminals()).toHaveLength(0);
+    expect(host.textContent).toContain('/work/alpha');
+    expect(host.textContent).toContain('/work/beta');
+  });
+
+  test('点一个会话 → 终端挂出来，列表让位', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    expect(terminals()).toHaveLength(1);
+    expect(host.querySelector('textarea[aria-label="终端输入框"]')).toBeTruthy();   // 输入框跟着出来
+  });
+
+  test('顶栏标题跟着当前会话走', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    // cc- 前缀是自动会话，标题取 cwd 末段
+    expect(host.textContent).toContain('alpha');
+  });
+
+  test('打开的会话记进 localStorage，刷新还在', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved.map(t => t.sessionId)).toEqual(['cc-one']);
+    expect(saved[0].cwd).toBe('/work/alpha');
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+  });
+});
+
+describe('抽屉与切换会话', () => {
+  test('有终端时列表收进抽屉，点 ☰ 才出来', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    expect(host.textContent).not.toContain('/work/beta');   // 抽屉是关着的
+    click(byLabel('会话列表'));
+    expect(host.textContent).toContain('/work/beta');
+  });
+
+  test('从抽屉里点另一个会话 → 两个终端都挂着，只有新的那个可见', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/beta'));
+    expect(terminals()).toHaveLength(2);       // 旧终端保持挂载，xterm 内容不丢
+    const visible = terminalPanels().filter(el => el.style.display !== 'none');
+    expect(visible).toHaveLength(1);           // 但同一时刻只有一个露面
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-two');
+  });
+});
+
+describe('关闭会话', () => {
+  test('关掉当前会话 → 接力给剩下的那个，不留白屏', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/beta'));           // 当前是 cc-two
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/beta').querySelector('button[aria-label="关闭标签"]'));
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+    expect(terminals()).toHaveLength(1);
+  });
+
+  test('关掉最后一个 → 回到列表首页', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="关闭标签"]'));
+    expect(terminals()).toHaveLength(0);
+    expect(host.textContent).toContain('/work/beta');       // 列表又铺满了
+    expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toEqual([]);
+  });
+
+  test('relay 判归属被拒（pty_error）时自动关掉那个会话，不刷屏弹窗', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    expect(terminals()).toHaveLength(1);
+    act(() => {
+      ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'workbox', sessionId: 'cc-one', error: 'denied' });
+    });
+    expect(terminals()).toHaveLength(0);
+  });
+
+  test('开发机侧处理失败（pty_open 等）不是归属被拒：会话不关，提示失败原因', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    act(() => {
+      ws().emit({ type: 'pty_error', action: 'pty_open', machineId: 'workbox', sessionId: 'cc-one', error: 'posix_spawnp failed' });
+    });
+    expect(terminals()).toHaveLength(1);
+    expect(host.textContent).toContain('终端操作失败：posix_spawnp failed');
+  });
+
+  test('退出登录清掉手机版的打开列表与当前会话（下一个登录的人不继承），主题等设备偏好保留', async () => {
+    const { clearSignedInState } = await import('../src/machine-prefs.js');
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    localStorage.setItem('theme', 'light');
+    expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toHaveLength(1);
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+    clearSignedInState();
+    for (const k of ['mobileOpenTerminals', 'mobileActiveSession', 'mobileActiveMachine']) {
+      expect(localStorage.getItem(k)).toBeNull();
+    }
+    expect(localStorage.getItem('theme')).toBe('light');
+  });
+
+  test('退出 copy-mode 失败不是归属被拒，会话不能被关掉', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    act(() => {
+      ws().emit({ type: 'pty_error', action: 'scroll_to_bottom', machineId: 'workbox', sessionId: 'cc-one', error: 'tmux session not found' });
+    });
+    expect(terminals()).toHaveLength(1);
+  });
+});
+
+describe('新建会话', () => {
+  test('选 CLI + 目录 → 生成会话并直接进终端，目录被记住', () => {
+    mount();
+    feedSessions([]);
+    click(byText('＋ 新建'));
+    click(byText('bash'));
+    const dir = host.querySelector('input[placeholder="/home/you/project"]');
+    expect(dir.value).toBe('/work');                 // 预填机器的默认工作目录
+    click(byText('在这里启动'));
+
+    expect(terminals()).toHaveLength(1);
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved).toHaveLength(1);
+    expect(saved[0].command).toEqual(['bash']);
+    expect(saved[0].cwd).toBe('/work');
+    expect(saved[0].sessionId).toMatch(/^new-bash-\d+$/);
+    expect(localStorage.getItem('lastDir:workbox')).toBe('/work');
+  });
+});
+
+describe('断线提示', () => {
+  test('ws 没就绪时给一条明确提示，别让人以为终端卡死', () => {
+    mount();
+    expect(host.textContent).toContain('连接中断，正在重连…');
+    act(() => { ws().onopen?.(); });
+    expect(host.textContent).not.toContain('连接中断，正在重连…');
+  });
+});
+
+// ── 文件夹（2026-09-22）────────────────────────────────────────
+// 分组数据和会话一样是「按机器分区」的：每条 folders 消息带一台机器的全量树。
+// 整表替换会把别的机器的文件夹清空 —— 和 active_sessions 踩过的是同一个坑。
+describe('文件夹', () => {
+  test('folders 按 machineId 分区，收到第二台不清空第一台', () => {
+    // 这个人上次选的是 workbox（没有记忆时落在机器列表的第一台，不认写死的机器名）
+    savePreferredMachine('workbox');
+    mount();
+    act(() => {
+      ws().emit({
+        type: 'machine_list',
+        machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }],
+      });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: SESSIONS });
+      ws().emit({ type: 'folders', machineId: 'workbox', folders: [{ id: 'f1', name: 'Mac 分组', parentId: null }] });
+      ws().emit({ type: 'folders', machineId: 'gpubox1', folders: [{ id: 'f2', name: 'GPU 分组', parentId: null }] });
+    });
+    // 当前选中 workbox：看得到自己的文件夹，看不到另一台的
+    expect(host.querySelector('div[aria-label="文件夹 Mac 分组"]')).toBeTruthy();
+    expect(host.querySelector('div[aria-label="文件夹 GPU 分组"]')).toBeNull();
+  });
+
+  test('移动会话真的发出 move_session，参数带机器与目标文件夹', () => {
+    mount();
+    feedSessions();
+    act(() => {
+      ws().emit({ type: 'folders', machineId: 'workbox', folders: [{ id: 'f1', name: '归档', parentId: null }] });
+    });
+    const menu = Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0];
+    act(() => menu.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    const pick = (text) => {
+      const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+      act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+    };
+    pick('移动到文件夹');
+    pick('归档');
+
+    const sent = ws().sent.filter(m => m.type === 'move_session');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].machineId).toBe('workbox');
+    expect(sent[0].folderId).toBe('f1');
+  });
+
+  test('rename_error 也走同一条行内提示（改名撞名时不能静默）', () => {
+    mount();
+    feedSessions();
+    act(() => { ws().emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'cc-one', error: '已存在同名会话: dev' }); });
+    expect(host.textContent).toContain('已存在同名会话: dev');
+  });
+
+  test('folder_error 走行内提示，不弹系统 alert 挡住半屏', () => {
+    const realAlert = window.alert;
+    const alerts = [];
+    try {
+      window.alert = (m) => alerts.push(m);
+      mount();
+      feedSessions();
+      act(() => { ws().emit({ type: 'folder_error', error: '不是你的文件夹' }); });
+      expect(host.textContent).toContain('不是你的文件夹');
+      expect(alerts).toEqual([]);
+    } finally {
+      window.alert = realAlert;
+    }
+  });
+});
+
+// ── 会话重命名（2026-09-26）──────────────────────────────────
+// sessionId 就是开发机上的 tmux 名：改名会把它换掉，所以「开着的标签」必须跟着换，
+// 否则手机一切后台就重连，那个标签会照旧名发 open_terminal，开发机找不到就新建一个空会话。
+describe('会话重命名', () => {
+  /** 打开会话的 ⋯ 面板，点里面写着 text 的那一项。 */
+  const pick = (text) => {
+    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    if (!b) throw new Error(`面板里找不到「${text}」`);
+    click(b);
+  };
+  const setInput = (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    act(() => {
+      setter.call(el, value);
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  };
+
+  test('⋯ → 重命名 → 输入新名 → 发出 rename_session', () => {
+    mount();
+    feedSessions();
+    click(Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0]);
+    pick('重命名');
+    const input = host.querySelector('input');
+    expect(input.value).toBe('alpha');                 // 预填当前显示名（cc- 会话取 cwd 末段）
+    setInput(input, '告警排查');
+    pick('确定');
+
+    const sent = ws().sent.filter(m => m.type === 'rename_session');
+    expect(sent).toEqual([{ type: 'rename_session', machineId: 'workbox', sessionId: 'cc-one', newName: '告警排查' }]);
+  });
+
+  test('改名成功回推 session_renamed → 开着的标签换成新 sessionId（不是再开一个）', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));                    // 打开 cc-one
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+
+    act(() => {
+      ws().emit({
+        type: 'session_renamed', machineId: 'workbox',
+        oldSessionId: 'cc-one', newSessionId: '告警排查',
+      });
+    });
+
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved.map(t => t.sessionId)).toEqual(['告警排查']);
+    expect(saved[0].command).toEqual(['claude', '--resume', '告警排查']);   // 命令里的旧名也换掉
+    expect(localStorage.getItem('mobileActiveSession')).toBe('告警排查');
+    expect(terminals()).toHaveLength(1);               // 还是一个终端，没有多开
+  });
+
+  test('别的机器上同名会话改名，不动本机这个标签', () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    act(() => {
+      ws().emit({
+        type: 'session_renamed', machineId: 'gpubox1',
+        oldSessionId: 'cc-one', newSessionId: '别人的',
+      });
+    });
+    expect(JSON.parse(localStorage.getItem('mobileOpenTerminals')).map(t => t.sessionId)).toEqual(['cc-one']);
+  });
+});
+
+// ── 会话认 machineId + sessionId（2026-11-06）─────────────────────
+// sessionId 就是 tmux 名，两台机器上重名很常见。只按 sessionId 认会话时，
+// 点 B 机的 main 会切到已经开着的 A 机 main，打的字发去 A 机。
+describe('两台机器上的同名会话', () => {
+  const chip = (mid) => buttons().find(b => b.textContent.startsWith(mid));
+  const decode = (data) => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
+
+  function feedTwoMachines() {
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'main', cwd: '/b' }] });
+    });
+  }
+
+  test('先开 A 的 main 再开 B 的 main：两个终端都挂着，可见的是 B，输入发给 B', () => {
+    mount();
+    feedTwoMachines();
+    click(chip('mA'));
+    click(rowByCwd('/a'));
+    click(byLabel('会话列表'));
+    click(chip('mB'));
+    click(rowByCwd('/b'));
+
+    expect(terminals()).toHaveLength(2);
+    expect(localStorage.getItem('mobileActiveSession')).toBe('main');
+    expect(localStorage.getItem('mobileActiveMachine')).toBe('mB');
+
+    const visible = Array.from(host.querySelectorAll('textarea[aria-label="终端输入框"]')).find((ta) => {
+      for (let el = ta; el; el = el.parentElement) if (el.style?.display === 'none') return false;
+      return true;
+    });
+    visible.value = 'whoami';
+    act(() => {
+      visible.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    const inputs = ws().sent.filter(m => m.type === 'terminal_input');
+    expect(inputs.map(m => [m.machineId, m.sessionId, decode(m.data)])).toEqual([
+      ['mB', 'main', 'whoami'],
+      ['mB', 'main', '\r'],
+    ]);
+  });
+
+  test('关掉 B 的 main 只关 B 的标签，当前接力给 A 的 main', () => {
+    mount();
+    feedTwoMachines();
+    click(chip('mA'));
+    click(rowByCwd('/a'));
+    click(byLabel('会话列表'));
+    click(chip('mB'));
+    click(rowByCwd('/b'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/b').querySelector('button[aria-label="关闭标签"]'));
+
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mA:main']);
+    expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
+  });
+
+  test('旧版只存了 sessionId 的当前会话：刷新后按打开列表找回它所在的机器', () => {
+    localStorage.setItem('mobileOpenTerminals', JSON.stringify([
+      { machineId: 'mA', sessionId: 'cc-one', cwd: '/a', command: ['claude'] },
+      { machineId: 'mA', sessionId: 'cc-two', cwd: '/b', command: ['claude'] },
+    ]));
+    localStorage.setItem('mobileActiveSession', 'cc-two');
+    mount();
+    expect(terminalPanels().map(el => el.style.display)).toEqual(['none', 'flex']);
+    expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
+  });
+});
+
+describe('机器下线', () => {
+  test('machine_list 里没有了的机器，它的会话从列表摘掉', () => {
+    mount();
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b' }] });
+    });
+    expect(buttons().some(b => b.textContent.startsWith('mB'))).toBe(true);
+
+    act(() => { ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] }); });
+    // 机器下拉里不再有它（手机版的机器列表还会从会话里补机器，会话没摘掉它就会留着）
+    expect(buttons().some(b => b.textContent.startsWith('mB'))).toBe(false);
+  });
+});
+
+describe('置顶', () => {
+  const TWO_MACHINES = [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }];
+  const pinnedToggle = () => host.querySelector('button[aria-label$="置顶"]');
+  const rowCwds = () => Array.from(host.querySelectorAll('div'))
+    .filter(d => d.style.borderLeft)
+    .map(d => d.textContent.match(/\/[a-z]\d?/)[0]);
+
+  function feedTwo(sessionsA, sessionsB) {
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'machine_list', machines: TWO_MACHINES });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: sessionsA });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: sessionsB });
+    });
+  }
+
+  test('别的开发机上置顶的会话，不用切机器就在列表最上面；点开连的是它自己的机器', () => {
+    localStorage.setItem('preferredMachine', 'mA');
+    mount();
+    feedTwo(
+      [{ sessionId: 'a1', cwd: '/a' }],
+      [{ sessionId: 'b1', cwd: '/b', pinnedAt: 1000 }, { sessionId: 'b2', cwd: '/c' }],
+    );
+    expect(pinnedToggle()).toBeTruthy();
+    // 选中的是 mA：置顶组里是 mB 的 b1，下面是 mA 自己的 a1；mB 没置顶的 b2 不在
+    expect(rowCwds()).toEqual(['/b', '/a']);
+
+    click(rowByCwd('/b'));
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mB:b1']);
+  });
+
+  test('会话 ⋯ →「置顶」：发 pin_session，这一行立刻进置顶组', () => {
+    localStorage.setItem('preferredMachine', 'mA');
+    mount();
+    feedTwo([{ sessionId: 'a1', cwd: '/a' }, { sessionId: 'a2', cwd: '/d' }], []);
+    expect(pinnedToggle()).toBeNull();
+
+    click(rowByCwd('/d').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('置顶')));
+
+    expect(ws().sent.filter(m => m.type === 'pin_session')).toEqual([
+      { type: 'pin_session', machineId: 'mA', sessionId: 'a2', pinned: true },
+    ]);
+    expect(pinnedToggle()).toBeTruthy();
+    expect(rowCwds()).toEqual(['/d', '/a']);
+  });
+
+  test('「取消置顶」：发 pinned:false，回到所在开发机的列表里', () => {
+    localStorage.setItem('preferredMachine', 'mA');
+    mount();
+    feedTwo([{ sessionId: 'a1', cwd: '/a', pinnedAt: 1000 }], []);
+
+    click(rowByCwd('/a').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('取消置顶')));
+
+    expect(ws().sent.filter(m => m.type === 'pin_session')).toEqual([
+      { type: 'pin_session', machineId: 'mA', sessionId: 'a1', pinned: false },
+    ]);
+    expect(pinnedToggle()).toBeNull();
+    expect(rowCwds()).toEqual(['/a']);
+  });
+
+  test('桌面版那边置顶了（relay 重推带 pinnedAt 的列表）：这里跟着进置顶组', () => {
+    localStorage.setItem('preferredMachine', 'mA');
+    mount();
+    feedTwo([{ sessionId: 'a1', cwd: '/a' }], [{ sessionId: 'b1', cwd: '/b' }]);
+    expect(rowCwds()).toEqual(['/a']);
+    act(() => {
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b', pinnedAt: 5000 }] });
+    });
+    expect(rowCwds()).toEqual(['/b', '/a']);
+  });
+});
+
+// ── 2026-11-19 走查回归（手机版同类问题） ────────────────────
+describe('走查回归', () => {
+  const chipOrder = () => buttons().map(b => b.textContent).filter(t => /^m[A-Z]\d+$/.test(t)).map(t => t.replace(/\d+$/, ''));
+  const pickItem = (text) => {
+    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    if (!b) throw new Error(`面板里找不到「${text}」`);
+    click(b);
+  };
+
+  test('机器标签按 machineId 排：开发机断线重连（machine_list 里排到最后）后位置不变', () => {
+    mount();
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b' }] });
+    });
+    expect(chipOrder()).toEqual(['mA', 'mB']);
+    // mA 的 daemon 重连：relay 的 machine_list 按连上的先后排，它跑到了后面；随后它重推一次会话
+    act(() => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mB', defaultWorkDir: '/w' }, { machineId: 'mA', defaultWorkDir: '/w' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
+    });
+    expect(chipOrder()).toEqual(['mA', 'mB']);
+  });
+
+  test('新建会话可以选 opencode，启动命令就是 opencode', () => {
+    mount();
+    feedSessions([]);
+    click(byText('＋ 新建'));
+    click(byText('opencode'));
+    click(byText('在这里启动'));
+    const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
+    expect(saved[0].command).toEqual(['opencode']);
+    expect(saved[0].sessionId).toMatch(/^new-opencode-\d+$/);
+  });
+
+  test('停止会话的确认语写明「机器名:会话名」和在跑的工具；别人共享进来的会话没有「停止会话」', () => {
+    const asked = [];
+    const origConfirm = window.confirm;
+    window.confirm = (text) => { asked.push(text); return false; };
+    try {
+      mount();
+      feedSessions([
+        { sessionId: 'mine', cwd: '/work/mine', tool: 'codex' },
+        { sessionId: 'shared', cwd: '/work/shared', tool: 'claude', sharedBy: 'bob' },
+      ]);
+      const menus = Array.from(host.querySelectorAll('button[aria-label="会话操作"]'));
+      click(menus[1]);
+      expect(buttons().some(b => b.textContent.includes('停止会话'))).toBe(false);
+      pickItem('取消');
+
+      click(Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0]);
+      pickItem('停止会话');
+      expect(asked).toEqual(['确定停止「workbox:mine」？里面运行的 codex 进程将被终止。']);
+      expect(ws().sent.filter(m => m.type === 'stop_terminal')).toEqual([]);
+    } finally {
+      window.confirm = origConfirm;
+    }
+  });
+});

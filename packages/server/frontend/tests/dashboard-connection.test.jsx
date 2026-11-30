@@ -1,0 +1,247 @@
+// 桌面版 Dashboard 在「连接」与「登录态」边界上的端到端回归（2026-11-19 第二轮审查）。
+// App → Dashboard → SessionTabs / FileBrowser / TerminalPanel / PixelView 全是真组件，事件真派发；
+// 替身只有宿主 API（见 tests/support/dashboard-harness.js）。
+//
+// 锁住的几件事：
+//  · 断线重连握手期间 Dashboard 一重渲染，目录树就对 CONNECTING 的连接 send → 抛异常 → 整页白屏；
+//  · 握手期间点「停止」「预览」同样会抛，且界面装作做成了；
+//  · 退出登录后，同一浏览器下一个登录的人继承上一个人开着的终端（自动按旧 sessionId 开 PTY）；
+//  · 建连日志把带登录票的 WebSocket 地址打进控制台；
+//  · 开发机侧的 pty_error（PTY 起不来）被当成「无权」，标签一闪就静默关掉；
+//  · 每条 hook 事件都让 Dashboard 整体重渲染一次（哪怕灯本来就是这个颜色）；
+//  · 像素小镇每次 Dashboard 重渲染都重算一遍楼层、重读一遍座位表；
+//  · 鼠标扫过历史列表，每进出一行都重渲染整个列表（存了一个从没用到的 hovered state）。
+
+import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { act, Profiler } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from '../src/App.jsx';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+let host;
+let root;
+let restoreHost;
+let commits;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  localStorage.clear();
+  localStorage.setItem('token', 'tok-alice');
+  restoreHost = installDashboardHost();
+  commits = 0;
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  restoreHost();
+});
+
+const ws = () => FakeWebSocket.instances.at(-1);
+const sent = (type, socket = ws()) => socket.sent.filter(m => m.type === type);
+
+async function boot() {
+  await act(async () => {
+    root.render(<Profiler id="app" onRender={() => { commits++; }}><App /></Profiler>);
+  });
+  await act(async () => { ws().open(); });
+}
+
+async function feedOneMachine() {
+  await act(async () => {
+    ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+    ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash' }] });
+  });
+}
+
+const click = async (el) => {
+  await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+};
+const item = (cwd) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+const tabBtn = (label) => Array.from(host.querySelectorAll('.tab-btn')).find(b => b.textContent.startsWith(label));
+const soundToggle = () => Array.from(host.querySelectorAll('button')).find(b => (b.title || '').startsWith('提示音'));
+const composers = () => host.querySelectorAll('textarea[aria-label="终端输入框"]');
+const openTerminalsStored = () => JSON.parse(localStorage.getItem('openTerminals') || '[]');
+
+/** 断开当前连接，等 Dashboard 起好下一条 —— 下一条停在握手中（CONNECTING）。 */
+async function dropAndReconnecting() {
+  const first = ws();
+  FakeWebSocket.startConnecting = true;
+  await act(async () => { first.close(); });
+  await act(async () => { await sleep(1100); });
+  expect(ws()).not.toBe(first);
+  expect(ws().readyState).toBe(FakeWebSocket.CONNECTING);
+  return first;
+}
+
+describe('断线重连的握手期间', () => {
+  test('开着「目录」页时 Dashboard 重渲染不白屏；连上后目录树在新连接上重新列目录', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
+    });
+    await click(tabBtn('目录'));
+    await dropAndReconnecting();
+
+    // 握手期间任何一次 Dashboard 重渲染（这里用切提示音）都会把还在握手的连接传给目录树
+    await click(soundToggle());
+    expect(tabBtn('目录')).toBeTruthy();                      // 页面还在，没被卸载
+
+    await act(async () => { ws().open(); });
+    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w' }]);
+  });
+
+  test('点「停止」不抛异常、不装作停掉了，给出没连上的提示', async () => {
+    await boot();
+    await feedOneMachine();
+    await dropAndReconnecting();
+
+    await click(item('/a').querySelector('button[title="停止此 session"]'));
+    expect(item('/a')).toBeTruthy();                          // 没发出去就别从列表里摘
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+  });
+});
+
+describe('退出登录', () => {
+  test('下一个在这个浏览器登录的人不继承上一个人开着的终端和浏览过的目录', async () => {
+    await boot();
+    await feedOneMachine();
+    await click(item('/a'));
+    await click(tabBtn('目录'));
+    expect(openTerminalsStored()).toHaveLength(1);
+    expect(localStorage.getItem('lastDir:mA')).toBe('/w');
+
+    await click(host.querySelector('button[aria-label="退出登录"]'));
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('openTerminals')).toBeNull();
+    expect(localStorage.getItem('lastDir:mA')).toBeNull();
+
+    // bob 在同一个浏览器登录：一个终端都不该自动挂上，更不能按 alice 的 sessionId 开 PTY
+    localStorage.setItem('token', 'tok-bob');
+    act(() => root.unmount());
+    root = createRoot(host);
+    await boot();
+    await feedOneMachine();
+    await act(async () => { await sleep(150); });
+    expect(composers()).toHaveLength(0);
+    expect(sent('open_terminal')).toEqual([]);
+  });
+});
+
+describe('登录票不进日志', () => {
+  test('建连日志里没有票；票照常随握手带给 relay', async () => {
+    const logged = [];
+    const origLog = console.log;
+    console.log = (...args) => { logged.push(args.map(String).join(' ')); };
+    try {
+      await boot();
+    } finally {
+      console.log = origLog;
+    }
+    expect(logged.some(line => line.includes('WebSocket connecting'))).toBe(true);
+    expect(logged.filter(line => line.includes('tok-alice'))).toEqual([]);
+    expect(new URL(ws().url).searchParams.get('token')).toBe('tok-alice');
+  });
+});
+
+describe('pty_error 分清「开发机处理失败」与「无权」', () => {
+  test('PTY 起不来：标签留着并提示原因；relay 判无权：静默关掉标签', async () => {
+    await boot();
+    await feedOneMachine();
+    await click(item('/a'));
+    await act(async () => { await sleep(150); });
+    expect(sent('open_terminal')).toHaveLength(1);
+
+    await act(async () => {
+      ws().emit({ type: 'pty_error', action: 'pty_open', machineId: 'mA', sessionId: 'main', error: 'posix_spawnp failed.' });
+    });
+    expect(composers()).toHaveLength(1);
+    expect(openTerminalsStored()).toHaveLength(1);
+    expect(host.textContent).toContain('终端操作失败：posix_spawnp failed.');
+
+    await act(async () => {
+      ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'mA', sessionId: 'main', error: '无权访问该会话' });
+    });
+    expect(composers()).toHaveLength(0);
+    expect(openTerminalsStored()).toEqual([]);
+  });
+});
+
+describe('不白白重渲染', () => {
+  test('灯已经亮着时再来一条 running 的 hook 事件：Dashboard 不提交新的一帧', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash', isRunning: true }] });
+    });
+    const hook = (sessionId, hookState) => act(async () => {
+      ws().emit({ type: 'hook_event', machineId: 'mA', sessionId, hookEvent: 'PostToolUse', hookState });
+    });
+    // 第一条之后 React 才走得到「状态没变、不渲染」的快速路径（eager bailout 的前提是
+    // 这个组件身上没有挂着的更新），所以从第二条起数：之后每一条都不该再提交
+    await hook('main', 'running');
+    const before = commits;
+    await hook('main', 'running');                 // 灯本来就亮着（工具调用当心跳，一轮几十条）
+    await hook('main', 'running');
+    await hook('0a1b2c3d-not-in-list', 'done');    // claude 的 UUID，列表里是 tmux 名，对不上
+    expect(commits).toBe(before);
+  });
+
+  test('鼠标扫过历史列表不触发重渲染（悬停高亮是 CSS :hover 做的，不需要 state）', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+      ws().emit({ type: 'session_history', machineId: 'mA', sessions: [
+        { sessionId: 'u1', cwd: '/w/one', summary: '一' }, { sessionId: 'u2', cwd: '/w/two', summary: '二' },
+      ] });
+    });
+    await click(tabBtn('历史'));
+    const rows = host.querySelectorAll('.hist-item');
+    expect(rows).toHaveLength(2);
+    const before = commits;
+    await act(async () => {
+      rows[0].dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: null }));
+      rows[1].dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: rows[0] }));
+      rows[1].dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: null }));
+    });
+    expect(commits).toBe(before);
+  });
+
+  test('像素小镇：与会话无关的重渲染不重算楼层、不重读座位表', async () => {
+    await boot();
+    await feedOneMachine();
+    await click(Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('像素')));
+    // 视图是按需加载的，等它挂上并跑完首轮
+    for (let i = 0; i < 150 && !host.querySelector('[data-testid="pixel-machine-tabs"]'); i++) {   // 全量并行跑时首次转译像素分块要 0.4s 以上
+      await act(async () => { await sleep(20); });
+    }
+    expect(host.querySelector('[data-testid="pixel-machine-tabs"]')).toBeTruthy();
+
+    // 座位表每次楼层规划都要从 localStorage 读一遍 —— 数它被读了几次
+    const realGetItem = localStorage.getItem;
+    let seatReads = 0;
+    localStorage.getItem = (k) => {
+      if (k === 'hare:pixelSeats') seatReads++;
+      return realGetItem(k);
+    };
+    try {
+      await click(soundToggle());
+      await click(soundToggle());
+      expect(seatReads).toBe(0);
+
+      // 会话真的变了才重算
+      await act(async () => {
+        ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash', isRunning: true }] });
+      });
+      expect(seatReads).toBeGreaterThan(0);
+    } finally {
+      localStorage.getItem = realGetItem;
+    }
+  });
+});

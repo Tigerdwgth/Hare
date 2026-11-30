@@ -1,0 +1,303 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTheme } from '../theme';
+import { copyTextToClipboard } from '../clipboard';
+import { docKindOf, displayPath } from './doc-paths';
+import MarkdownDoc, { HEADING_ID_PREFIX } from './MarkdownDoc';
+import HtmlDoc from './HtmlDoc';
+
+// 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
+// 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
+
+const REFRESH_INTERVAL_MS = 3000;   // 隔多久问一次「这篇文档变了没有」
+const UPDATED_HINT_MS = 5000;       // 「已更新」提示留多久
+const FLASH_MS = 2500;              // 「已复制」这类一句话提示留多久
+const TOC_OPEN_KEY = 'hare-docs-toc-open';
+const EXTERNAL_URL = /^(https?:|mailto:|\/\/)/i;
+
+const loadTocOpen = () => localStorage.getItem(TOC_OPEN_KEY) === '1';
+
+// 标题栏按钮。touch：手机上放大到手指好点的尺寸
+const headerBtn = (T, touch, active = false) => ({
+  background: active ? T.accentDim : T.bgCard,
+  border: `1px solid ${active ? T.borderAccent : T.border}`,
+  color: active ? T.accent : T.textSecondary,
+  borderRadius: T.radiusSm, cursor: 'pointer',
+  padding: touch ? '8px 12px' : '3px 9px', fontSize: touch ? '0.82rem' : '0.72rem', fontFamily: T.fontSans,
+  whiteSpace: 'nowrap', flexShrink: 0,
+});
+
+/**
+ * @param {object} props
+ * @param {object} props.client      文档客户端（doc-client.js）
+ * @param {string} props.machineId
+ * @param {string} props.path        文档在开发机上的绝对路径
+ * @param {string} [props.hash]      打开后滚到哪个标题（链接里 # 后面的部分）
+ * @param {number} [props.seq]       每次跳转都变的序号：同一篇、同一个锚点再点一次也要再滚一次
+ * @param {string} [props.root]      项目根（显示相对路径、解 `/docs/a.md` 这种链接用）
+ * @param {string} props.assetCwd    读图片等资源时用来定项目根的目录
+ * @param {boolean} props.visible    面板看不见时不轮询
+ * @param {(path: string, hash: string) => void} props.onOpenDoc  点了指向别的文档的链接
+ * @param {() => void} [props.onBack]         退回上一篇；不给就没有返回按钮
+ * @param {(path: string) => boolean} [props.onInsertPath]  把路径敲进会话的终端，返回发出去了没有（没发出去由调用方提示）；
+ *        不给就没有这个按钮
+ * @param {React.ReactNode} [props.actions]   标题栏最右边由外面放的按钮（展开 / 关闭）
+ * @param {boolean} [props.touch]             手机上：标题栏按钮放大
+ */
+export default function DocViewer({
+  client, machineId, path, hash = '', seq = 0, root, assetCwd, visible,
+  onOpenDoc, onBack, onInsertPath, actions, touch = false,
+}) {
+  const T = useTheme();
+  const kind = docKindOf(path);
+  // { path, content, mtime, version }；version 每换一次内容加一（图片等资源跟着重读）
+  const [doc, setDoc] = useState(null);
+  const [error, setError] = useState(null);
+  const [refreshError, setRefreshError] = useState(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
+  const [updated, setUpdated] = useState(false);
+  const [flash, setFlash] = useState(null);
+  const [toc, setToc] = useState([]);
+  // 手机上目录是盖在正文上的一层：每次进来都先收着，点了一项就收起；桌面上开关状态按浏览器记住
+  const [tocOpen, setTocOpen] = useState(() => !touch && loadTocOpen());
+  const [skipped, setSkipped] = useState([]);
+  const [skippedOpen, setSkippedOpen] = useState(false);
+  const scrollRef = useRef(null);
+  const handledReloadRef = useRef(0);   // 已经处理到第几次手动刷新
+  const docRef = useRef(null);
+  useEffect(() => { docRef.current = doc; }, [doc]);
+  const ready = doc?.path === path;
+
+  const showFlash = useCallback((text) => setFlash({ text, at: Date.now() }), []);
+  useEffect(() => {
+    if (!flash) return undefined;
+    const timer = setTimeout(() => setFlash(null), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [flash]);
+  useEffect(() => {
+    if (!updated) return undefined;
+    const timer = setTimeout(() => setUpdated(false), UPDATED_HINT_MS);
+    return () => clearTimeout(timer);
+  }, [updated]);
+
+  /**
+   * 换上新读到的正文。同一篇文档内容变了才算「已更新」；只是修改时间变了就只记下时间。
+   * reloadAssets：手动点的「刷新」—— 正文没变也换一版，让图片 / 样式 / 脚本重读（它们变了不会自动发现）。
+   */
+  const applyRead = useCallback((r, { reloadAssets = false } = {}) => {
+    const prev = docRef.current;
+    const samePath = prev?.path === path;
+    setRefreshError(null);
+    if (r.unchanged) return;
+    if (samePath && r.content === prev.content) {
+      if (reloadAssets) setDoc({ ...prev, mtime: r.mtime, version: prev.version + 1 });
+      else if (r.mtime !== prev.mtime) setDoc({ ...prev, mtime: r.mtime });
+      return;
+    }
+    setDoc({ path, content: r.content, mtime: r.mtime, version: samePath ? prev.version + 1 : 1 });
+    if (samePath) setUpdated(true);
+  }, [path]);
+
+  // 打开 / 手动刷新 / 重连后：读正文。手里已经有这一篇时读失败不清屏，只在标题栏提示
+  useEffect(() => {
+    let cancelled = false;
+    const samePath = docRef.current?.path === path;
+    if (!samePath) {
+      setError(null);
+      setRefreshError(null);
+      setUpdated(false);
+      setToc([]);
+      setSkipped([]);
+      setSkippedOpen(false);
+    }
+    const reloadAssets = samePath && reloadSeq !== handledReloadRef.current;
+    handledReloadRef.current = reloadSeq;
+    client.readFile(machineId, path).then(
+      (r) => { if (!cancelled) applyRead(r, { reloadAssets }); },
+      (err) => {
+        if (cancelled) return;
+        if (docRef.current?.path === path) setRefreshError(err.message);
+        else setError(err.message);
+      },
+    );
+    return () => { cancelled = true; };
+  }, [client, machineId, path, reloadSeq, applyRead]);
+
+  // 自动刷新：面板看得见、标签页在前台时，隔几秒带着手里的修改时间去问一次，变了才拿回正文
+  useEffect(() => {
+    if (!visible || !ready) return undefined;
+    let cancelled = false;
+    let busy = false;
+    const tick = () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      client.readFile(machineId, path, { knownMtime: docRef.current.mtime }).then(
+        (r) => { if (!cancelled) applyRead(r); },
+        (err) => { if (!cancelled) setRefreshError(err.message); },
+      ).finally(() => { busy = false; });
+    };
+    const timer = setInterval(tick, REFRESH_INTERVAL_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [client, machineId, path, visible, ready, applyRead]);
+
+  // 文档引用的图片 / 样式 / 脚本：同一版正文里同一个文件只读一次；正文一变就重读
+  const version = doc?.version;
+  const loadAsset = useMemo(() => {
+    const cache = new Map();
+    return (absPath) => {
+      if (!cache.has(absPath)) cache.set(absPath, client.readAsset(machineId, assetCwd, absPath));
+      return cache.get(absPath);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- version / path 不在函数体里用，但它们一变就要换一份缓存
+  }, [client, machineId, assetCwd, path, version]);
+
+  /** 滚到某个标题。标题 id 带前缀（rehype-slug）；脚注这类不是标题的锚点没有前缀，两种都找。 */
+  const scrollToAnchor = useCallback((anchor) => {
+    const box = scrollRef.current;
+    if (!box) return;
+    const wanted = [HEADING_ID_PREFIX + anchor, HEADING_ID_PREFIX + anchor.toLowerCase(), anchor];
+    const el = Array.from(box.querySelectorAll('[id]')).find(e => wanted.includes(e.id));
+    if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+  }, []);
+
+  // 换了一篇（或又点了一次链接）：滚到锚点，没有锚点就回到顶上。自动刷新不经过这里，滚动位置原样留着。
+  // 用 useLayoutEffect：新文档第一次画出来就已经在顶上；用 useEffect 的话是「先画、稍后再滚」，
+  // 这中间用户（或测试）动过的滚动位置会被迟到的归零冲掉（11-29 全量跑测试时负载高，撞上过）。
+  useLayoutEffect(() => {
+    if (!ready || !scrollRef.current) return;
+    if (hash) scrollToAnchor(hash);
+    else scrollRef.current.scrollTop = 0;
+  }, [ready, path, hash, seq, scrollToAnchor]);
+
+  const copyPath = useCallback((target, okText) => {
+    copyTextToClipboard(target, {
+      onSuccess: () => showFlash(okText),
+      onFailure: () => showFlash(`浏览器不让复制，路径是 ${target}`),
+    });
+  }, [showFlash]);
+
+  const navigate = useCallback((target) => {
+    if (target.type === 'anchor') {
+      scrollToAnchor(target.hash);
+    } else if (target.type === 'external') {
+      // 只有 HTML 文档里的链接会走到这里（markdown 的站外链接自己就是开新标签页的 <a>）
+      if (EXTERNAL_URL.test(target.url)) window.open(target.url, '_blank', 'noopener,noreferrer');
+    } else if (target.kind) {
+      onOpenDoc(target.path, target.hash);
+    } else {
+      copyPath(target.path, `不是文档，已复制它的路径：${displayPath(target.path, root)}`);
+    }
+  }, [scrollToAnchor, onOpenDoc, copyPath, root]);
+
+  const toggleToc = () => {
+    const next = !tocOpen;
+    setTocOpen(next);
+    if (!touch) localStorage.setItem(TOC_OPEN_KEY, next ? '1' : '0');
+  };
+
+  const shown = displayPath(path, root);
+  return (
+    <div data-doc-viewer={path} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
+      {/* 标题栏 */}
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
+        padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
+      }}>
+        {onBack && <button type="button" onClick={onBack} title="回到上一篇" aria-label="回到上一篇" style={headerBtn(T, touch)}>←</button>}
+        <span title={path} style={{
+          flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>{shown}</span>
+        {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>已更新</span>}
+        {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>刷新失败：{refreshError}</span>}
+        {kind === 'md' && toc.length > 0 && (
+          <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title="这篇文档的标题目录" style={headerBtn(T, touch, tocOpen)}>目录</button>
+        )}
+        {onInsertPath && (
+          <button
+            type="button"
+            onClick={() => { if (onInsertPath(path)) showFlash('路径已放进终端输入，还没有回车'); }}
+            title="把这篇文档的路径放进会话的终端输入（不回车，接着写你要 agent 做什么）"
+            style={headerBtn(T, touch)}
+          >把路径给 agent</button>
+        )}
+        <button type="button" onClick={() => copyPath(path, '已复制路径')} title={path} style={headerBtn(T, touch)}>复制路径</button>
+        <button type="button" onClick={() => setReloadSeq(n => n + 1)} title="重新读一遍（文档变了会自动刷新，一般不用点）" style={headerBtn(T, touch)}>刷新</button>
+        {actions}
+      </div>
+
+      {skipped.length > 0 && (
+        <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: '0.72rem', flexShrink: 0 }}>
+          <button type="button" onClick={() => setSkippedOpen(v => !v)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit' }}>
+            {skippedOpen ? '▼' : '▶'} 页面引用的 {skipped.length} 个资源没有加载
+          </button>
+          {skippedOpen && (
+            <ul style={{ margin: '4px 0 0', paddingLeft: '1.4em', color: T.textSecondary, maxHeight: '8em', overflowY: 'auto' }}>
+              {skipped.map((s, i) => (
+                <li key={`${s.url}-${i}`}><span style={{ fontFamily: T.fontMono }}>{s.url}</span> —— {s.reason}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* 正文 */}
+      <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
+        {error && (
+          <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>
+            文件读取失败：{error}
+          </div>
+        )}
+        {!error && !ready && (
+          <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>加载中…</div>
+        )}
+        {!error && ready && kind === 'html' && (
+          <HtmlDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
+        )}
+        {!error && ready && kind !== 'html' && (
+          <div ref={scrollRef} data-doc-scroll style={{
+            flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: touch ? '1rem' : '1.2rem 1.6rem',
+            color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
+          }}>
+            <MarkdownDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} />
+          </div>
+        )}
+
+        {tocOpen && ready && kind === 'md' && toc.length > 0 && (
+          <nav aria-label="文档目录" style={{
+            position: 'absolute', top: '8px', right: '14px', zIndex: 5,
+            width: 'min(260px, 80%)', maxHeight: '70%', overflowY: 'auto',
+            background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.3)', padding: '6px 0',
+          }}>
+            {toc.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  scrollToAnchor(item.id.slice(HEADING_ID_PREFIX.length));
+                  if (touch) setTocOpen(false);
+                }}
+                style={{
+                  display: 'block', width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer',
+                  padding: `3px 12px 3px ${12 + (item.level - 1) * 12}px`,
+                  minHeight: touch ? '40px' : undefined,
+                  color: item.level === 1 ? T.textPrimary : T.textSecondary, fontSize: touch ? '0.86rem' : '0.75rem', fontFamily: T.fontSans,
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                }}
+              >{item.text}</button>
+            ))}
+          </nav>
+        )}
+
+        {flash && (
+          <div role="status" style={{
+            position: 'absolute', bottom: '10px', left: '50%', transform: 'translateX(-50%)', zIndex: 6,
+            maxWidth: '90%', background: T.bgCard, border: `1px solid ${T.borderHover}`, color: T.textPrimary,
+            borderRadius: T.radiusSm, padding: '5px 12px', fontSize: '0.75rem', boxShadow: '0 4px 14px rgba(0,0,0,0.3)',
+            overflowWrap: 'anywhere',
+          }}>{flash.text}</div>
+        )}
+      </div>
+    </div>
+  );
+}

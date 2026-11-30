@@ -1,0 +1,50 @@
+import { useEffect } from 'react';
+import { useTheme } from './theme';
+import { parentDir } from './path-utils';
+import DocViewer from './docs/DocViewer';
+import useDocNavigation from './docs/useDocNavigation';
+
+// 「目录」Tab 里点开一篇 markdown / html 时的预览：盖住终端区，用的是文档面板同一个查看器
+//（同一套渲染、相对链接在预览里接着开、图片经开发机读回、文件变了自动刷新）。
+// 这里没有会话，也就没有现成的项目根：图片等资源按「文档所在目录所属的项目」去读（由开发机判）。
+
+/**
+ * @param {object} props
+ * @param {object} props.client     文档客户端（docs/doc-client.js）
+ * @param {string} props.machineId
+ * @param {string} props.path       点开的文件（绝对路径）
+ * @param {boolean} props.visible   预览层露着没有（切去别的视图时停掉自动刷新）
+ * @param {() => void} props.onClose
+ * @param {(path: string) => boolean} [props.onInsertPath]  把路径敲进当前会话的终端；没有打开的会话时不给
+ */
+export default function MarkdownPreview({ client, machineId, path, visible, onClose, onInsertPath }) {
+  const T = useTheme();
+  const { current, canGoBack, open, back } = useDocNavigation();
+  useEffect(() => { open(path); }, [path, open]);
+  if (!current) return null;
+
+  return (
+    <DocViewer
+      client={client}
+      machineId={machineId}
+      path={current.path}
+      hash={current.hash}
+      seq={current.seq}
+      assetCwd={parentDir(current.path)}
+      visible={visible}
+      onOpenDoc={open}
+      onBack={canGoBack ? back : undefined}
+      onInsertPath={onInsertPath}
+      actions={(
+        <button
+          type="button"
+          onClick={onClose}
+          style={{
+            background: T.bgCard, border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: T.radiusSm,
+            cursor: 'pointer', padding: '3px 10px', fontSize: '0.72rem', fontFamily: T.fontSans, flexShrink: 0,
+          }}
+        >关闭</button>
+      )}
+    />
+  );
+}

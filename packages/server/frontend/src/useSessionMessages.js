@@ -1,0 +1,108 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { sessionKey } from './session-key';
+import { sessionRefLabel } from './session-list-utils';
+import {
+  EMPTY_MESSAGE_STATE, LIST_LIMIT, applyMessageEvent, sortedMessages, groupThreads,
+  sessionBadges, totalUnread, readReceipts, applyQuestionEvent, sortedQuestions,
+} from './session-messages';
+
+// 会话间消息的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（逻辑本体在 session-messages.js）。
+//
+// 用法：连接回调里先把消息交给 handleMessage（认识就吃掉、返回 true）；连上（wsReady 变真）时
+// 这里自己发一次 list_session_messages —— 重连后也会重拉一份全量，断线期间漏掉的推送就补回来了。
+// handleMessage 只用函数式更新、不读闭包，建连那一刻拿到的引用一直可用。
+
+/**
+ * @param {(payload: object) => boolean} send 连接开着才发，返回是否发出去了（须是稳定引用）
+ * @param {boolean} wsReady
+ * @param {object[]} activeSessions 当前用户看得见的会话（判断「接收会话是不是自己的」、显示会话名）
+ */
+export default function useSessionMessages(send, wsReady, activeSessions) {
+  const [state, setState] = useState(EMPTY_MESSAGE_STATE);
+  // 已经发过的已读回执 sessionKey → upTo：relay 回推新列表之前，同一批消息别反复发
+  const sentReceiptsRef = useRef(new Map());
+  // agent 向人提的问题（id → question）与回答的回执（questionId → { pending } | { error }）
+  const [questionMap, setQuestionMap] = useState(() => new Map());
+  const [answering, setAnswering] = useState(() => new Map());
+
+  const handleMessage = useCallback((msg) => {
+    if (msg.type === 'session_questions' || msg.type === 'session_question') {
+      setQuestionMap(prev => applyQuestionEvent(prev, msg));
+      return true;
+    }
+    if (msg.type === 'session_question_result') {
+      setAnswering(prev => {
+        const next = new Map(prev);
+        if (msg.error) next.set(msg.questionId, { error: msg.error });
+        else next.delete(msg.questionId);
+        return next;
+      });
+      return true;
+    }
+    if (msg.type !== 'session_messages' && msg.type !== 'session_message') return false;
+    setState(prev => applyMessageEvent(prev, msg));
+    return true;
+  }, []);
+
+  /** 重拉一份全量列表（连上时自动调；可见范围变了也要调 —— relay 切范围时不重推消息列表）。 */
+  const refresh = useCallback(() => {
+    send({ type: 'list_session_questions' });   // 旧 relay 不认，静默丢弃
+    return send({ type: 'list_session_messages', limit: LIST_LIMIT });
+  }, [send]);
+
+  /** 回答一个问题：choice = 选项下标，或 text = 自己写的一句话。结果由 session_question / _result 推回。 */
+  const answerQuestion = useCallback((q, { choice, text }) => {
+    const sent = send({
+      type: 'answer_session_question', requestId: q.id, machineId: q.from.machineId, sessionId: q.from.sessionId,
+      questionId: q.id, ...(Number.isInteger(choice) ? { choice } : { text }),
+    });
+    setAnswering(prev => new Map(prev).set(q.id, sent ? { pending: true } : { error: 'offline' }));
+  }, [send]);
+
+  useEffect(() => {
+    if (wsReady) refresh();
+  }, [wsReady, refresh]);
+
+  const sessionsByKey = useMemo(() => {
+    const map = new Map();
+    for (const s of activeSessions) map.set(sessionKey(s.machineId, s.sessionId), s);
+    return map;
+  }, [activeSessions]);
+
+  const canSee = useCallback(
+    (machineId, sessionId) => sessionsByKey.has(sessionKey(machineId, sessionId)),
+    [sessionsByKey]
+  );
+
+  const messages = useMemo(() => sortedMessages(state), [state]);
+  const threads = useMemo(() => groupThreads(messages), [messages]);
+  const badges = useMemo(
+    () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null),
+    [messages, canSee, state.hasMore, state.serverUnread]
+  );
+  const unreadTotal = useMemo(() => totalUnread(badges), [badges]);
+
+  /** 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。 */
+  const sessionLabel = useCallback(
+    (ref) => sessionRefLabel(sessionsByKey.get(sessionKey(ref.machineId, ref.sessionId)), ref),
+    [sessionsByKey]
+  );
+
+  /** 用户在页面上看到了这些消息：给其中发往自己会话、还没看过的发已读。 */
+  const markSeen = useCallback((list) => {
+    for (const r of readReceipts(list, canSee)) {
+      const k = sessionKey(r.machineId, r.sessionId);
+      if ((sentReceiptsRef.current.get(k) ?? -Infinity) >= r.upTo) continue;
+      if (send({ type: 'mark_messages_read', ...r })) sentReceiptsRef.current.set(k, r.upTo);
+    }
+  }, [canSee, send]);
+
+  const questions = useMemo(() => sortedQuestions(questionMap), [questionMap]);
+
+  return {
+    available: state.loaded,
+    messages, threads, badges, unreadTotal, hasMore: state.hasMore,
+    handleMessage, markSeen, sessionLabel, canSee, refresh,
+    questions, answering, answerQuestion,
+  };
+}
