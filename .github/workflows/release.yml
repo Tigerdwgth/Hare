@@ -1,0 +1,60 @@
+name: Release
+
+# 推 v* tag 时打 Release 整包（docs/install.md 第 8 节）：安装脚本与 `hare upgrade` 默认从
+# https://github.com/<仓库>/releases/latest/download/hare.tar.gz 取它，旁边的 hare.tar.gz.sha256 用来核对。
+# 包里带根目录与 packages/server 的生产依赖（node-pty 自带 macOS / Linux 预编译，一个包四个平台通用），
+# 前端用仓库里提交的 dist/。打包脚本是 scripts/pack-release.mts（本地也能跑，tests/install-e2e.test.mts 用的就是它）。
+#
+# 打包之前跑 tests/package-files.test.mts：它核对 package.json 的 files 白名单装得下 CLI 与 relay 的依赖图，
+# 白名单漏了文件，整包里就少那个文件。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.18.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+
+      - name: 安装依赖（根 + server）
+        run: |
+          npm ci
+          npm ci --prefix packages/server --omit=dev
+
+      - name: tag 与 package.json 的版本一致
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p 'require("./package.json").version')" = "${GITHUB_REF_NAME}"
+
+      - name: files 白名单装得下 CLI 与 relay
+        run: node --test tests/package-files.test.mts
+
+      - name: 打包
+        run: node scripts/pack-release.mts --out dist-release
+
+      - name: 解开整包冒烟：CLI、relay 与 node-pty 都能加载
+        run: |
+          mkdir smoke && tar -xzf dist-release/hare.tar.gz -C smoke
+          HOME="$PWD/smoke/home" node smoke/hare/bin/cli.js --daemon status < /dev/null
+          (cd smoke/hare && DB_PATH="$PWD/../users.db" node -e "require('./packages/server/index.js'); require('node-pty')")
+
+      - name: 上传到 Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --notes "Hare ${GITHUB_REF_NAME}"
+          gh release upload "${GITHUB_REF_NAME}" dist-release/hare.tar.gz dist-release/hare.tar.gz.sha256 --clobber
