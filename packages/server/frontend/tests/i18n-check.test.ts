@@ -138,9 +138,11 @@ describe('扫哪些文件', () => {
 });
 
 describe('真实的 src/', () => {
-  test('没有写错的键、放行都有理由', () => {
+  test('没有残留的中文、没有写错的键、放行都有理由（与 CI 的「界面文字覆盖率」一步同一个判据）', () => {
     const result = check();
+    expect(result.remaining).toEqual([]);
     expect(result.unknownKeys).toEqual([]);
     expect(result.allowWithoutReason).toEqual([]);
+    expect(passes(result)).toBe(true);
   });
 });

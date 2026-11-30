@@ -24,7 +24,7 @@ export default function SessionSharing({ token, session, onClose }) {
       if (!cancelled) setState(data);
     }).catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [token, machineId, sessionId]);
+  }, [token, machineId, sessionId, t]);   // t 只在换语言时变：重取一次，失败文字用新语言
 
   useEffect(() => {
     const previousFocus = document.activeElement;
