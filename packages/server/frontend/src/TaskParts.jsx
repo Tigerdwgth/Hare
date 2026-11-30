@@ -7,6 +7,7 @@ import {
   EVENT_KIND_LABEL, actorLabel, formatEventTime, isTerminalStatus, canMoveTask, orderCandidates, assignableSessions,
 } from './tasks';
 import { priorityColor } from './task-ui';
+import { useT } from './i18n/react';
 
 // 任务看板桌面版（TaskBoard / TaskDrawer）与手机版（MobileTasks）共用的小部件：
 // 优先级色、认领者（带状态灯）、事件时间线、指派 / 交接 / 自动派、通过 / 打回 / 取消 / 重开按钮。
@@ -29,6 +30,7 @@ export function PriorityTag({ priority }) {
  */
 export function SessionChip({ target: sessionRef, tasks, onOpenSession }) {
   const T = useTheme();
+  const t = useT();
   const session = tasks.findSession(sessionRef);
   const label = tasks.sessionLabel(sessionRef);
   const light = session
@@ -39,7 +41,7 @@ export function SessionChip({ target: sessionRef, tasks, onOpenSession }) {
     <span
       className="task-session"
       role={clickable ? 'button' : undefined}
-      title={session ? `${sessionLightTitle(session.isRunning, session.askOpen)} · 点击打开终端` : '这个会话已经不在了'}
+      title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(session.isRunning, session.askOpen) }) : t('tasks.sessionGone')}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpenSession(sessionRef); } : undefined}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0,
@@ -56,6 +58,7 @@ const REPORT_PREVIEW_CHARS = 160;
 
 function EventRow({ ev, now }) {
   const T = useTheme();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const text = String(ev.text || '');
   // agent 的汇报常常很长：默认只露一段，点「展开」看全文
@@ -75,7 +78,7 @@ function EventRow({ ev, now }) {
             <button
               type="button" onClick={() => setOpen(v => !v)}
               style={{ marginLeft: '6px', background: 'none', border: 'none', color: T.accent, cursor: 'pointer', fontSize: '0.7rem', padding: 0 }}
-            >{open ? '收起' : '展开'}</button>
+            >{open ? t('tasks.showLess') : t('tasks.showMore')}</button>
           )}
         </div>
       )}
@@ -86,10 +89,11 @@ function EventRow({ ev, now }) {
 /** 事件时间线（新的在下，与聊天记录同向）。没有完整事件时退回 lastEvent。 */
 export function TaskTimeline({ task, now }) {
   const T = useTheme();
+  const t = useT();
   const events = task.events || (task.lastEvent ? [task.lastEvent] : []);
-  if (!events.length) return <div style={{ color: T.textMuted, fontSize: '0.74rem' }}>还没有事件</div>;
+  if (!events.length) return <div style={{ color: T.textMuted, fontSize: '0.74rem' }}>{t('tasks.noEvents')}</div>;
   return (
-    <ul aria-label="事件时间线" style={{ margin: 0, padding: 0 }}>
+    <ul aria-label={t('tasks.timelineLabel')} style={{ margin: 0, padding: 0 }}>
       {events.map((ev, i) => <EventRow key={`${ev.at}-${i}`} ev={ev} now={now} />)}
     </ul>
   );
@@ -110,35 +114,36 @@ const actionBtn = (T, tone) => ({
  */
 export function TaskStatusActions({ task, tasks, showReopen = false, large = false }) {
   const T = useTheme();
+  const t = useT();
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const size = large ? { minHeight: '44px', flex: 1, fontSize: '0.86rem' } : {};
   const inReview = task.status === 'in_review';
   const cancel = () => {
-    if (!window.confirm(`取消任务 ${task.id}「${task.title}」？`)) return;
-    tasks.update(task, { status: 'canceled' }, { kind: '取消任务' });
+    if (!window.confirm(t('tasks.cancelConfirm', { id: task.id, title: task.title }))) return;
+    tasks.update(task, { status: 'canceled' }, { kind: t('tasks.actionCancel') });
   };
   return (
     <div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
         {inReview && (
-          <button type="button" style={{ ...actionBtn(T, 'accent'), ...size }} onClick={() => tasks.review(task, 'approve')}>通过</button>
+          <button type="button" style={{ ...actionBtn(T, 'accent'), ...size }} onClick={() => tasks.review(task, 'approve')}>{t('tasks.approve')}</button>
         )}
         {inReview && (
-          <button type="button" aria-expanded={rejecting} style={{ ...actionBtn(T), ...size }} onClick={() => setRejecting(v => !v)}>打回</button>
+          <button type="button" aria-expanded={rejecting} style={{ ...actionBtn(T), ...size }} onClick={() => setRejecting(v => !v)}>{t('tasks.reject')}</button>
         )}
         {canMoveTask(task, 'canceled') && (
-          <button type="button" style={{ ...actionBtn(T, 'danger'), ...size }} onClick={cancel}>取消任务</button>
+          <button type="button" style={{ ...actionBtn(T, 'danger'), ...size }} onClick={cancel}>{t('tasks.cancelTask')}</button>
         )}
         {showReopen && isTerminalStatus(task.status) && (
-          <button type="button" style={{ ...actionBtn(T), ...size }} onClick={() => tasks.update(task, { status: 'todo' }, { kind: '重开' })}>重开</button>
+          <button type="button" style={{ ...actionBtn(T), ...size }} onClick={() => tasks.update(task, { status: 'todo' }, { kind: t('tasks.actionReopen') })}>{t('tasks.reopen')}</button>
         )}
       </div>
       {inReview && rejecting && (
         <div style={{ marginTop: '8px' }}>
           <textarea
-            aria-label="打回说明" value={note} onChange={e => setNote(e.target.value)} rows={3}
-            placeholder="要改什么（可不填，会随打回消息发给认领者）"
+            aria-label={t('tasks.rejectNoteLabel')} value={note} onChange={e => setNote(e.target.value)} rows={3}
+            placeholder={t('tasks.rejectNotePlaceholder')}
             style={{
               width: '100%', resize: 'vertical', padding: '6px 8px', borderRadius: T.radiusSm,
               border: `1px solid ${T.border}`, background: T.bgInput, color: T.textPrimary,
@@ -148,7 +153,7 @@ export function TaskStatusActions({ task, tasks, showReopen = false, large = fal
           <button
             type="button" style={{ ...actionBtn(T, 'danger'), ...size, marginTop: '6px' }}
             onClick={() => { tasks.review(task, 'changes', note.trim() || undefined); setRejecting(false); setNote(''); }}
-          >确认打回</button>
+          >{t('tasks.confirmReject')}</button>
         </div>
       )}
     </div>
@@ -166,6 +171,7 @@ const smallBtn = (T, tone) => ({
 /** 一个推荐候选（会话或机器）：分数、理由；blockers 非空时灰显、不能点。 */
 function CandidateRow({ candidate, label, onPick, large }) {
   const T = useTheme();
+  const t = useT();
   const blocked = candidate.blockers?.length > 0;
   return (
     <button
@@ -174,7 +180,7 @@ function CandidateRow({ candidate, label, onPick, large }) {
       data-candidate={candidate.sessionId ? `${candidate.machineId}/${candidate.sessionId}` : candidate.machineId}
       disabled={blocked || !onPick}
       onClick={onPick}
-      title={blocked ? `不能派：${candidate.blockers.join('；')}` : undefined}
+      title={blocked ? t('tasks.cannotAssign', { reasons: candidate.blockers.join(t('tasks.reasonSeparator')) }) : undefined}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
         padding: large ? '8px 10px' : '5px 8px', background: 'none', border: 'none', borderTop: `1px solid ${T.border}`,
@@ -184,7 +190,7 @@ function CandidateRow({ candidate, label, onPick, large }) {
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: large ? '0.84rem' : '0.74rem', color: T.textPrimary }}>
         <span style={{ flex: 1, minWidth: 0, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
-        <span style={{ color: T.textMuted, fontSize: large ? '0.72rem' : '0.66rem' }}>{Math.round(candidate.score ?? 0)} 分</span>
+        <span style={{ color: T.textMuted, fontSize: large ? '0.72rem' : '0.66rem' }}>{t('tasks.score', { score: Math.round(candidate.score ?? 0) })}</span>
       </span>
       {candidate.reasons?.length > 0 && <span className="task-candidate-reasons" style={{ fontSize: large ? '0.74rem' : '0.66rem', color: T.textSecondary }}>{candidate.reasons.join(' · ')}</span>}
       {blocked && <span className="task-candidate-blockers" style={{ fontSize: large ? '0.74rem' : '0.66rem', color: T.textMuted }}>{candidate.blockers.join(' · ')}</span>}
@@ -195,6 +201,7 @@ function CandidateRow({ candidate, label, onPick, large }) {
 /** 指派下拉：第一项「推荐」（展开是 suggest_task 的排序与理由），下面是能接活的会话。 */
 function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
   const T = useTheme();
+  const t = useT();
   const [showSuggest, setShowSuggest] = useState(false);
   const suggestion = tasks.suggestions[task.id];
   const pick = (target) => { tasks.assign(task, target); onDone(); };
@@ -202,17 +209,17 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
   const hint = { padding: '4px 8px', fontSize: large ? '0.78rem' : '0.7rem', color: T.textMuted };
   const rowSize = large ? { minHeight: '44px', padding: '8px 10px', fontSize: '0.84rem' } : {};
   return (
-    <div role="listbox" aria-label="指派给" style={{ marginTop: '6px', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, background: T.bgCard, maxHeight: large ? undefined : '320px', overflowY: 'auto' }}>
+    <div role="listbox" aria-label={t('tasks.assignMenuLabel')} style={{ marginTop: '6px', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, background: T.bgCard, maxHeight: large ? undefined : '320px', overflowY: 'auto' }}>
       <button
         type="button" aria-expanded={showSuggest}
         onClick={() => { if (!showSuggest) tasks.suggest(task.id); setShowSuggest(v => !v); }}
         style={{ display: 'flex', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer', color: T.accent, fontSize: '0.76rem', fontWeight: 600, ...rowSize, ...(large ? { alignItems: 'center' } : {}) }}
-      >{showSuggest ? '▾' : '▸'} ★ 推荐</button>
+      >{showSuggest ? '▾' : '▸'} ★ {t('tasks.recommended')}</button>
       {showSuggest && (
-        <div aria-label="推荐结果" style={{ paddingLeft: '8px' }}>
-          {(!suggestion || suggestion.loading) && <div style={hint}>正在计算…</div>}
+        <div aria-label={t('tasks.suggestionsLabel')} style={{ paddingLeft: '8px' }}>
+          {(!suggestion || suggestion.loading) && <div style={hint}>{t('tasks.computing')}</div>}
           {suggestion && !suggestion.loading && suggestion.sessions.length === 0 && (
-            <div style={hint}>没有合适的会话</div>
+            <div style={hint}>{t('tasks.noSuitableSession')}</div>
           )}
           {suggestion && !suggestion.loading && orderCandidates(suggestion.sessions).map(c => (
             <CandidateRow
@@ -221,7 +228,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
             />
           ))}
           {suggestion && !suggestion.loading && suggestion.machines.length > 0 && (
-            <div style={{ padding: '4px 8px 0', fontSize: large ? '0.72rem' : '0.64rem', color: T.textMuted }}>适合新开会话的机器（先在那里开一个会话再派）</div>
+            <div style={{ padding: '4px 8px 0', fontSize: large ? '0.72rem' : '0.64rem', color: T.textMuted }}>{t('tasks.machinesForNewSession')}</div>
           )}
           {suggestion && !suggestion.loading && orderCandidates(suggestion.machines).map(c => (
             <CandidateRow key={`m:${c.machineId}`} candidate={c} label={shortMachineId(c.machineId)} large={large} />
@@ -250,6 +257,7 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
  */
 export function TaskAssignActions({ task, tasks, activeSessions, large = false }) {
   const T = useTheme();
+  const t = useT();
   const [assigning, setAssigning] = useState(false);
   if (isTerminalStatus(task.status)) return null;
   const size = large ? { minHeight: '44px', flex: 1, fontSize: '0.86rem' } : {};
@@ -257,9 +265,9 @@ export function TaskAssignActions({ task, tasks, activeSessions, large = false }
     <>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
         <button type="button" aria-expanded={assigning} style={{ ...smallBtn(T, 'accent'), ...size }} onClick={() => setAssigning(v => !v)}>
-          {task.assignee ? '交接给…' : '指派…'}
+          {task.assignee ? t('tasks.handOverTo') : t('tasks.assignTo')}
         </button>
-        <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.assign(task, 'auto')}>自动派</button>
+        <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.assign(task, 'auto')}>{t('tasks.autoAssign')}</button>
       </div>
       {assigning && (
         <AssignMenu task={task} tasks={tasks} activeSessions={activeSessions} large={large} onDone={() => setAssigning(false)} />

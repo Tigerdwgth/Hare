@@ -3,6 +3,7 @@ import { useTheme } from './theme';
 import { sessionKey } from './session-key';
 import { TASK_PRIORITIES, DEFAULT_PRIORITY, TASK_TITLE_MAX, TASK_BODY_MAX, assignableSessions, buildCreatePayload } from './tasks';
 import { taskFormStyles } from './task-ui';
+import { useT } from './i18n/react';
 
 // 看板顶部「新建任务」（docs/agent-tasks.md 6.1）：标题、正文、优先级、「需要我审」（默认勾 → reviewer:"human"，
 // 设计 2.2 节：人派出去的活多半想自己过目）、指派 / 自动派 / 先不派、cwd 与 agent 要求。
@@ -10,6 +11,7 @@ import { taskFormStyles } from './task-ui';
 // 手机版（docs/agent-tasks.md 6.2）用同一个表单，large = true：不浮在看板上，铺在底部面板里，字号与点按区域放大。
 
 const AGENTS = ['claude', 'codex', 'opencode'];
+const DISPATCH_CHOICES = [['none', 'tasks.dispatchNone'], ['assign', 'tasks.dispatchAssign'], ['auto', 'tasks.autoAssign']];
 
 /**
  * @param {{tasks:object, activeSessions:object[], presetTarget:{machineId:string,sessionId:string}|null,
@@ -17,6 +19,7 @@ const AGENTS = ['claude', 'codex', 'opencode'];
  */
 export default function TaskCreateForm({ tasks, activeSessions, presetTarget, onClose, large = false }) {
   const T = useTheme();
+  const t = useT();
   const sessions = useMemo(() => assignableSessions(activeSessions), [activeSessions]);
   const [form, setForm] = useState(() => ({
     title: '', body: '', priority: DEFAULT_PRIORITY, needReview: true,
@@ -53,7 +56,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
 
   return (
     <form
-      role="dialog" aria-label="新建任务" onSubmit={submit}
+      role="dialog" aria-label={t('tasks.newTask')} onSubmit={submit}
       onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
       style={large ? {
         minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
@@ -66,45 +69,45 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center' }}>
-        <span style={{ flex: 1, fontSize: large ? '0.95rem' : '0.86rem', fontWeight: 700 }}>新建任务</span>
+        <span style={{ flex: 1, fontSize: large ? '0.95rem' : '0.86rem', fontWeight: 700 }}>{t('tasks.newTask')}</span>
         <button
-          type="button" aria-label="关闭新建任务" onClick={onClose}
+          type="button" aria-label={t('tasks.closeNewTask')} onClick={onClose}
           style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', ...(large ? { minWidth: '44px', minHeight: '44px', fontSize: '1rem' } : {}) }}
         >✕</button>
       </div>
       <div>
-        <label style={label} htmlFor="task-title">标题</label>
+        <label style={label} htmlFor="task-title">{t('tasks.fieldTitle')}</label>
         <input id="task-title" ref={titleRef} maxLength={TASK_TITLE_MAX} value={form.title} onChange={e => set({ title: e.target.value })} style={input} />
       </div>
       <div>
-        <label style={label} htmlFor="task-body">正文（派活时整段发给 agent）</label>
+        <label style={label} htmlFor="task-body">{t('tasks.fieldBody')}</label>
         <textarea id="task-body" maxLength={TASK_BODY_MAX} rows={5} value={form.body} onChange={e => set({ body: e.target.value })} style={{ ...input, resize: 'vertical' }} />
       </div>
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
         <label style={{ fontSize: large ? '0.86rem' : '0.74rem', color: T.textSecondary }}>
-          优先级{' '}
-          <select aria-label="优先级" value={form.priority} onChange={e => set({ priority: e.target.value })} style={{ ...input, width: 'auto' }}>
+          {t('tasks.fieldPriority')}{' '}
+          <select aria-label={t('tasks.fieldPriority')} value={form.priority} onChange={e => set({ priority: e.target.value })} style={{ ...input, width: 'auto' }}>
             {TASK_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
         </label>
         <label style={{ fontSize: '0.74rem', color: T.textSecondary, ...choice }}>
-          <input type="checkbox" aria-label="需要我审" checked={form.needReview} onChange={e => set({ needReview: e.target.checked })} style={box} />
-          需要我审
+          <input type="checkbox" aria-label={t('tasks.needMyReview')} checked={form.needReview} onChange={e => set({ needReview: e.target.checked })} style={box} />
+          {t('tasks.needMyReview')}
         </label>
       </div>
       <fieldset style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '8px 10px', margin: 0 }}>
-        <legend style={{ fontSize: label.fontSize, color: T.textMuted }}>派给谁</legend>
+        <legend style={{ fontSize: label.fontSize, color: T.textMuted }}>{t('tasks.dispatchLegend')}</legend>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.74rem', color: T.textSecondary }}>
-          {[['none', '先不派'], ['assign', '指派'], ['auto', '自动派']].map(([v, text]) => (
+          {DISPATCH_CHOICES.map(([v, key]) => (
             <label key={v} style={choice}>
               <input type="radio" name="task-dispatch" value={v} checked={form.dispatch === v} onChange={() => set({ dispatch: v })} style={box} />
-              {text}
+              {t(key)}
             </label>
           ))}
         </div>
         {form.dispatch === 'assign' && (
-          <select aria-label="指派给会话" value={form.targetKey} onChange={e => set({ targetKey: e.target.value })} style={{ ...input, marginTop: '6px' }}>
-            <option value="">选一个会话…</option>
+          <select aria-label={t('tasks.assignToSession')} value={form.targetKey} onChange={e => set({ targetKey: e.target.value })} style={{ ...input, marginTop: '6px' }}>
+            <option value="">{t('tasks.pickSession')}</option>
             {targets.map(s => {
               const k = sessionKey(s.machineId, s.sessionId);
               return <option key={k} value={k}>{tasks.sessionLabel(s)}</option>;
@@ -112,28 +115,28 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
           </select>
         )}
         {form.dispatch === 'auto' && (
-          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted }}>只派给标了「接活」的空闲会话（会话右键 → 接活）；没有就留在 Todo 等。</div>
+          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
         )}
       </fieldset>
       <div style={{ display: 'flex', gap: '8px', flexWrap: large ? 'wrap' : undefined }}>
         <div style={{ flex: 2, minWidth: large ? '100%' : undefined }}>
-          <label style={label} htmlFor="task-cwd">工作目录要求（可不填）</label>
+          <label style={label} htmlFor="task-cwd">{t('tasks.fieldCwd')}</label>
           <input id="task-cwd" value={form.cwd} onChange={e => set({ cwd: e.target.value })} placeholder="/home/you/project" style={{ ...input, fontFamily: T.fontMono }} />
         </div>
         <div style={{ flex: 1 }}>
-          <label style={label} htmlFor="task-agent">agent 要求</label>
+          <label style={label} htmlFor="task-agent">{t('tasks.fieldAgent')}</label>
           <select id="task-agent" value={form.agent} onChange={e => set({ agent: e.target.value })} style={input}>
-            <option value="">不限</option>
+            <option value="">{t('tasks.anyAgent')}</option>
             {AGENTS.map(a => <option key={a} value={a}>{a}</option>)}
           </select>
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-        <button type="button" onClick={onClose} style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary, borderRadius: T.radiusSm, padding: '5px 14px', cursor: 'pointer', ...footBtn }}>取消</button>
+        <button type="button" onClick={onClose} style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary, borderRadius: T.radiusSm, padding: '5px 14px', cursor: 'pointer', ...footBtn }}>{t('common.cancel')}</button>
         <button type="submit" disabled={!canSubmit} style={{
           background: canSubmit ? T.accent : T.bgHover, color: canSubmit ? '#fff' : T.textMuted, border: 'none',
           borderRadius: T.radiusSm, padding: '5px 16px', cursor: canSubmit ? 'pointer' : 'not-allowed', fontWeight: 600, ...footBtn,
-        }}>{submitting ? '提交中…' : '创建'}</button>
+        }}>{submitting ? t('tasks.submitting') : t('tasks.submitCreate')}</button>
       </div>
     </form>
   );

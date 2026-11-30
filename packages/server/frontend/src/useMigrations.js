@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionKey } from './session-key';
+import { t } from './i18n';
+import { useLocale } from './i18n/react';
 import {
   EMPTY_MIGRATION_STATE, applyMigrationMessage, sortMigrations, migrationForSession, sessionMigrationBadges,
   migrationErrorText,
@@ -62,7 +64,7 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
             return k ? { ...prev, [k]: { ...prev[k], loading: false, error: msg.error || {} } } : prev;
           });
         }
-        if (!keys.length) noticeRef.current?.(`迁移操作失败：${migrationErrorText(msg.error)}`, 'error');
+        if (!keys.length) noticeRef.current?.(t('migrate.actionFailed', { reason: migrationErrorText(msg.error) }), 'error');
         return true;
       }
       default:
@@ -81,7 +83,7 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
   const request = useCallback((payload) => {
     const requestId = nextRequestId();
     if (!send({ ...payload, requestId })) {
-      noticeRef.current?.('还没连上服务器，稍后再试', 'error');
+      noticeRef.current?.(t('tasks.notConnected'), 'error');
       return null;
     }
     sentRef.current.add(requestId);
@@ -129,7 +131,10 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
     const timer = setInterval(() => setNow(Date.now()), NOW_TICK_MS);
     return () => clearInterval(timer);
   }, [hasDone]);
-  const sessionBadges = useMemo(() => sessionMigrationBadges(list, now), [list, now]);
+  // 标记文字按当前语言生成：宿主组件经 useLocale 订阅语言，切换时重算
+  const locale = useLocale();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- locale 不进函数体，但标记文字随它变
+  const sessionBadges = useMemo(() => sessionMigrationBadges(list, now), [list, now, locale]);
 
   return {
     available: state.loaded,

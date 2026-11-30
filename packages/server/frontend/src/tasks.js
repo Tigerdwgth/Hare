@@ -6,6 +6,29 @@
 
 import { sessionKey } from './session-key';
 import { shortMachineId } from './machine-name';
+import { t, getLocale, formatDuration } from './i18n';
+
+/**
+ * 存键、读时取词的只读表：keys 是「值 → 词条键」，返回的表里 表[值] 每次读都是当前界面语言的文字
+ * （模块加载时不取词，切换语言后再读就是新语言）。Object.keys 与原来的常量表一样。
+ */
+export function labelTable(keys) {
+  const table = {};
+  for (const [name, key] of Object.entries(keys)) {
+    Object.defineProperty(table, name, { enumerable: true, get: () => t(key) });
+  }
+  return Object.freeze(table);
+}
+
+/**
+ * 带错误码的回执（task_error / migration_error）的人话：base 是码对应的说法（已按当前语言取好，码不认识时为空串）。
+ * 中文界面在 base 后面括上 relay 给的说明；relay 的说明是中文原文，英文界面只显示 base。码不认识时照旧显示说明原文。
+ */
+export function codedErrorText(base, error) {
+  const detail = String(error?.message || '').trim();
+  if (base && detail && detail !== base && getLocale() === 'zh-CN') return t('tasks.errorWithDetail', { base, detail });
+  return base || detail || t('tasks.errorUnknown');
+}
 
 /** 看板的四列。已取消的不单独成列，折叠在 Done 下面。 */
 export const TASK_COLUMNS = [
@@ -15,13 +38,17 @@ export const TASK_COLUMNS = [
   { status: 'done', label: 'Done' },
 ];
 
-export const TASK_STATUS_LABEL = {
-  todo: '待办',
-  in_progress: '进行中',
-  in_review: '待审',
-  done: '完成',
-  canceled: '已取消',
-};
+/** 状态名（读时按当前语言取词；手机看板等直接按状态下标取）。 */
+export const TASK_STATUS_LABEL = labelTable({
+  todo: 'tasks.statusTodo',
+  in_progress: 'tasks.statusInProgress',
+  in_review: 'tasks.statusInReview',
+  done: 'tasks.statusDone',
+  canceled: 'tasks.statusCanceled',
+});
+
+/** 一个状态的显示名；不认识的状态原样。 */
+export const taskStatusLabel = (status) => TASK_STATUS_LABEL[status] || status;
 
 export const TASK_PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const DEFAULT_PRIORITY = 'P2';
@@ -202,23 +229,23 @@ export function isWaitingForWorker(task) {
 
 // ── 显示用的文字 ───────────────────────────────────────────────
 
-export const EVENT_KIND_LABEL = {
-  created: '创建',
-  assigned: '指派',
-  dispatched: '派活消息已送出',
-  claimed: '认领',
-  note: '备注',
-  report: '汇报',
-  handoff: '交接',
-  review_requested: '请求审核',
-  approved: '通过',
-  changes_requested: '打回',
-  released: '释放',
-  auto_released: '自动释放',
-  dispatch_failed: '派活失败',
-  reopened: '重开',
-  canceled: '取消',
-};
+export const EVENT_KIND_LABEL = labelTable({
+  created: 'tasks.eventCreated',
+  assigned: 'tasks.eventAssigned',
+  dispatched: 'tasks.eventDispatched',
+  claimed: 'tasks.eventClaimed',
+  note: 'tasks.eventNote',
+  report: 'tasks.eventReport',
+  handoff: 'tasks.eventHandoff',
+  review_requested: 'tasks.eventReviewRequested',
+  approved: 'tasks.eventApproved',
+  changes_requested: 'tasks.eventChangesRequested',
+  released: 'tasks.eventReleased',
+  auto_released: 'tasks.eventAutoReleased',
+  dispatch_failed: 'tasks.eventDispatchFailed',
+  reopened: 'tasks.eventReopened',
+  canceled: 'tasks.eventCanceled',
+});
 
 /** 事件里的 actor：人是用户名；agent 是「主人@机器/会话」，看板上只留「机器短名/会话」。 */
 export function actorLabel(actor) {
@@ -234,31 +261,27 @@ export function actorLabel(actor) {
 /** 一条事件的一行摘要（卡片底部、手机列表用）。 */
 export function eventSummary(ev) {
   if (!ev) return '';
-  const label = EVENT_KIND_LABEL[ev.kind] || ev.kind;
+  const action = EVENT_KIND_LABEL[ev.kind] || ev.kind;
   const text = String(ev.text || '').split('\n')[0].trim();
-  return `${actorLabel(ev.actor)} ${label}${text ? `：${text}` : ''}`;
+  const actor = actorLabel(ev.actor);
+  return text ? t('tasks.eventSummaryWithText', { actor, action, text }) : t('tasks.eventSummary', { actor, action });
 }
 
 /** 任务的「要求」一行字：机器 · agent · cwd · GPU 空闲下限（抽屉与手机详情的「要求」行）。 */
 export function requirementsText(req) {
   if (!req) return '';
   const parts = [];
-  if (req.machine) parts.push(`机器 ${shortMachineId(req.machine)}`);
+  if (req.machine) parts.push(t('tasks.requirementMachine', { machine: shortMachineId(req.machine) }));
   if (req.agent) parts.push(req.agent);
   if (req.cwd) parts.push(req.cwd);
-  if (req.gpu?.minFreeMB) parts.push(`GPU 空闲 ≥ ${Math.round(req.gpu.minFreeMB / 1024)}GB`);
+  if (req.gpu?.minFreeMB) parts.push(t('tasks.requirementGpu', { gb: Math.round(req.gpu.minFreeMB / 1024) }));
   return parts.join(' · ');
 }
 
 /** 在当前列待了多久（statusSince → 现在）。 */
 export function formatSince(since, now = Date.now()) {
   if (!since) return '';
-  const min = Math.floor(Math.max(0, now - since) / 60000);
-  if (min < 1) return '刚刚';
-  if (min < 60) return `${min} 分钟`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} 小时`;
-  return `${Math.floor(h / 24)} 天`;
+  return formatDuration(now - since);
 }
 
 /** 事件时间线上的时刻：今天只写时分，别的日子带月日。 */
@@ -271,24 +294,21 @@ export function formatEventTime(at, now = Date.now()) {
   return `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
 
-const ERROR_TEXT = {
-  not_found: '任务不存在或无权访问',
-  conflict: '任务已被改过',
-  bad_transition: '当前状态不能这样改',
-  busy: '对方正忙',
-  assignee_not_owner: '只能派给你自己的会话',
-  unsupported_daemon: '那台开发机的 daemon 版本太旧，不支持任务',
-  rate_limited: '操作太频繁，稍后再试',
-  bad_request: '请求不合法',
-  denied: '没有权限',
-};
+const ERROR_TEXT = labelTable({
+  not_found: 'tasks.errorNotFound',
+  conflict: 'tasks.errorConflict',
+  bad_transition: 'tasks.errorBadTransition',
+  busy: 'tasks.errorBusy',
+  assignee_not_owner: 'tasks.errorAssigneeNotOwner',
+  unsupported_daemon: 'tasks.errorUnsupportedDaemon',
+  rate_limited: 'tasks.errorRateLimited',
+  bad_request: 'tasks.errorBadRequest',
+  denied: 'tasks.errorDenied',
+});
 
-/** task_error 的人话：码对应的说法 + relay 给的说明。 */
+/** task_error 的人话：码对应的说法（中文界面再括上 relay 给的说明，见 codedErrorText）。 */
 export function taskErrorText(error) {
-  const base = ERROR_TEXT[error?.code] || '';
-  const detail = String(error?.message || '').trim();
-  if (base && detail && detail !== base) return `${base}（${detail}）`;
-  return base || detail || '未知错误';
+  return codedErrorText(ERROR_TEXT[error?.code] || '', error);
 }
 
 /** 推荐候选里排第一、且没有 blockers 的那个（都被挡住时为 null）。 */

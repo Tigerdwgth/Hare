@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionKey } from './session-key';
 import { sessionRefLabel } from './session-list-utils';
+import { t } from './i18n';
 import {
-  EMPTY_TASK_STATE, applyTaskMessage, sessionTaskIds, isTaskWorker, taskErrorText, TASK_STATUS_LABEL, topCandidate,
+  EMPTY_TASK_STATE, applyTaskMessage, sessionTaskIds, isTaskWorker, taskErrorText, taskStatusLabel, topCandidate,
 } from './tasks';
 
 // 任务看板的连接侧：桌面版 Dashboard 与手机版 useRelay 共用（纯逻辑在 tasks.js）。
@@ -60,9 +61,10 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
         if (msg.type === 'task_result') { pending?.onDone?.(msg.task); return true; }
         pending?.onFail?.(msg.error);
         if (msg.error?.code === 'conflict' && msg.task) {
-          noticeRef.current?.(`任务 ${msg.task.id} 已被改过（现在是「${TASK_STATUS_LABEL[msg.task.status] || msg.task.status}」），已按最新状态刷新`, 'error');
+          noticeRef.current?.(t('tasks.conflictRefreshed', { id: msg.task.id, status: taskStatusLabel(msg.task.status) }), 'error');
         } else {
-          noticeRef.current?.(`${pending?.kind || '看板操作'}失败：${taskErrorText(msg.error)}`, 'error');
+          const reason = taskErrorText(msg.error);
+          noticeRef.current?.(pending?.kind ? t('tasks.actionFailed', { action: pending.kind, reason }) : t('tasks.boardActionFailed', { reason }), 'error');
         }
         return true;
       }
@@ -81,11 +83,11 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
     }
   }, [dropOverride]);
 
-  /** 发一个带 requestId 的写请求；没连上时直接提示。kind 是失败提示里的动作名。 */
+  /** 发一个带 requestId 的写请求；没连上时直接提示。kind 是失败提示里的动作名（调用方按当前语言取好的文字）。 */
   const request = useCallback((payload, { kind, taskId, onDone, onFail } = {}) => {
     const requestId = nextRequestId();
     if (!send({ ...payload, requestId })) {
-      noticeRef.current?.('还没连上服务器，稍后再试', 'error');
+      noticeRef.current?.(t('tasks.notConnected'), 'error');
       return null;
     }
     pendingRef.current.set(requestId, { kind, taskId, onDone, onFail });
@@ -95,16 +97,16 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
   const refresh = useCallback(() => send({ type: 'list_tasks', filter: { includeDone: true } }), [send]);
   const getTask = useCallback((taskId) => send({ type: 'get_task', taskId }), [send]);
 
-  const create = useCallback((fields, callbacks) => request({ type: 'create_task', ...fields }, { kind: '新建任务', ...callbacks }), [request]);
+  const create = useCallback((fields, callbacks) => request({ type: 'create_task', ...fields }, { kind: t('tasks.actionCreate'), ...callbacks }), [request]);
 
-  const update = useCallback((task, patch, { kind = '修改任务', ...callbacks } = {}) => request(
+  const update = useCallback((task, patch, { kind = t('tasks.actionEdit'), ...callbacks } = {}) => request(
     { type: 'update_task', taskId: task.id, ifVersion: task.version, ...patch },
     { kind, taskId: task.id, ...callbacks }
   ), [request]);
 
   /** 拖列：乐观地先画到新列。 */
   const move = useCallback((task, status) => {
-    const requestId = update(task, { status }, { kind: '移动任务' });
+    const requestId = update(task, { status }, { kind: t('tasks.actionMove') });
     if (!requestId) return;
     setOverrides(prev => ({ ...prev, [task.id]: { status, requestId } }));
     setTimeout(() => dropOverride(task.id, requestId), OPTIMISTIC_TTL_MS);
@@ -116,18 +118,18 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
     if (target === 'auto') payload.auto = true;
     else { payload.machineId = target.machineId; payload.sessionId = target.sessionId; }
     if (note) payload.note = note;
-    return request(payload, { kind: target === 'auto' ? '自动派' : '指派', taskId: task.id });
+    return request(payload, { kind: t(target === 'auto' ? 'tasks.actionAutoAssign' : 'tasks.actionAssign'), taskId: task.id });
   }, [request]);
 
   const review = useCallback((task, verdict, note) => {
     const payload = { type: 'review_task', taskId: task.id, verdict };
     if (note) payload.note = note;
-    return request(payload, { kind: verdict === 'approve' ? '通过' : '打回', taskId: task.id });
+    return request(payload, { kind: t(verdict === 'approve' ? 'tasks.actionApprove' : 'tasks.actionReject'), taskId: task.id });
   }, [request]);
 
   const setWorker = useCallback((machineId, sessionId, on) => request(
     { type: 'set_task_worker', machineId, sessionId, on },
-    { kind: on ? '标记接活' : '取消接活' }
+    { kind: t(on ? 'tasks.actionMarkWorker' : 'tasks.actionUnmarkWorker') }
   ), [request]);
 
   const suggest = useCallback((taskId) => {
