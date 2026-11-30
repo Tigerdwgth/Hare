@@ -648,6 +648,12 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
 
 - `paste-buffer -p` + 单独一次 `send-keys Enter` 在三家都只提交一次，第 9 节「不通过就改成结束标记与回车同一次写入」的退路用不上。
 - 一个**刚启动、还没做过一轮**的 agent 没有任何 hook 记录（phase `unknown`），消息排队（`no_hook`）到它第一次 Stop 才投。
+- hook 状态会落盘（`<HARE_HOME>/hook-states.json`，`lib/hook-state-store.mts`）：daemon 重启后，之前报过 idle 的会话仍然是 idle，
+  发给它的消息 / 派活照常能投。从前这份状态只在内存里，daemon 一重启，所有空闲着的 agent 会话都退回 `no_hook`，
+  消息一直排队到有人去那个会话里说话为止（空闲的 agent 不会自己再发 hook 事件）。
+- 「窗格里是不是 shell」不能只看 tmux 的 `pane_current_command`：Hare 用 `bash -l -c '…; claude …'` 起 agent，Linux 上 tmux 报的是
+  前台进程组的组长，也就是外面那层 bash（macOS 的 tmux 报的是 claude）。报的是 shell 时要按进程组再看里面实际在跑什么
+  （`lib/terminal/proc.mts` 的 `foregroundCommands`），否则 Linux 开发机上 Hare 起的每个 agent 会话都会被判成 `not_agent`。
   Claude 启动时有 `SessionStart`（实测 `source: "startup"`），但它和「信任此文件夹」框、输入框就绪的先后没测清，
   拿它当 idle 有往对话框里粘贴的风险，第一期不改（如要改，先实测这个时序）；
   自动化用例用命令行参数给首轮 prompt（不往 TUI 里打字）让 agent 先报一次 idle。
