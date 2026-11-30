@@ -84,7 +84,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ## 系统要求
 
-- 每台机器需要 Node.js ≥ 22.18 和 tmux。
+- 每台机器需要 Node.js ≥ 22.18，以及 zmx（默认的终端后端）或 tmux。
 - daemon 的系统托管：launchd（macOS）或 systemd 用户级服务（Linux）。
 - 还没有发布到 npm，要从仓库安装。依赖里的 `node-pty` 是原生模块，没有预编译包的平台要现场编译。
 

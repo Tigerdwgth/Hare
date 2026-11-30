@@ -10,7 +10,7 @@ function jsFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) return jsFiles(p);
-    return /\.(c|m)?js$/.test(e.name) ? [p] : [];
+    return /\.(?:(?:c|m)?js|m?ts)$/.test(e.name) ? [p] : [];   // 新代码是 .mts，同一条规矩
   });
 }
 

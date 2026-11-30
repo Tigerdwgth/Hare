@@ -83,7 +83,9 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 ## 快速开始
 
-还没有发布到 npm，要从仓库安装。需要 Node ≥ 22.18 和 tmux。
+还没有发布到 npm，要从仓库安装。需要 Node ≥ 22.18 和一个终端后端：zmx（默认）或 tmux。
+
+**终端后端：zmx（默认）与 tmux。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要安装 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2）。请用官方二进制安装：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。不想用 zmx 的机器在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }`。已有的 tmux 会话在任何配置下都照常可用；zmx 会话没有分屏。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
 
 ### 安装
 
@@ -351,6 +353,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
+| [docs/terminal-backends.md](docs/terminal-backends.md) | 终端后端：新会话默认用 zmx，已有会话与显式配置的机器继续用 tmux；重启后的恢复方式，两种后端的差异 |
 | [docs/typescript.md](docs/typescript.md) | TypeScript 约定：新代码一律用 TypeScript 写、由 Node 直接运行（没有构建步骤），怎么做类型检查，新 TS 与旧 JS 模块怎么互相引用 |
 | [docs/roadmap.md](docs/roadmap.md) | 待实现清单：还没做的事都列在这里，本文件只写已经能用的功能 |
 

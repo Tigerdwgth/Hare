@@ -84,7 +84,9 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 ## Quick start
 
-Hare is not published to npm yet, so it is installed from the repository. It needs Node ≥ 22.18 and tmux.
+Hare is not published to npm yet, so it is installed from the repository. It needs Node ≥ 22.18 and a terminal backend: zmx (the default) or tmux.
+
+**Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2). Install the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting; zmx sessions have no split panes. See [docs/terminal-backends.md](docs/terminal-backends.md).
 
 ### Install
 
@@ -347,6 +349,7 @@ The interface text and the documents below are currently in Chinese.
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
+| [docs/terminal-backends.md](docs/terminal-backends.md) | Terminal backends: zmx as the default for new sessions, tmux kept for existing sessions and as an opt-in, how sessions are restored after a reboot, and the differences between the two |
 | [docs/typescript.md](docs/typescript.md) | TypeScript conventions: new code is written in TypeScript and run by Node directly (no build step), how to type-check, and how new TS and existing JS modules import each other |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap: everything that is not implemented yet is listed there; this file only describes what already works |
 

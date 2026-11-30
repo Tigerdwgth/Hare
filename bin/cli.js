@@ -3,7 +3,7 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { saveConfig, defaultConfig, getBaseDir, getHooksDir } = require('../lib/config');
+const { saveConfig, defaultConfig, readRawConfig, getBaseDir, getHooksDir } = require('../lib/config');
 const { sessionEnv } = require('../lib/legacy-names');
 // 「哪几条 hook 是我们装的」判据单独成模块（lib/claude-hooks.js），带单测
 const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
@@ -11,7 +11,8 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
-const rl = ['msg', 'task', 'machines', 'agents'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）
+const rl = ['msg', 'task', 'machines', 'agents', 'zmx'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -118,9 +119,12 @@ async function main() {
     config.centralServer = { enabled: false, url: '', machineToken: '', machineId: '' };
   }
 
-  // 3. 保存配置
+  // 3. 保存配置。终端后端段不在问题里：原来写过的原样留着（显式选了 tmux 的机器重跑向导不会被换成 zmx），
+  // 没写过的不写 —— 吃默认值 zmx（docs/terminal-backends.md）
+  config.terminal = readRawConfig().terminal;
   saveConfig(config);
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
+  printTerminalBackend();
 
   // 4. 复制 hooks 脚本到 ~/.hare/
   const hooksDir = getHooksDir();
@@ -237,6 +241,17 @@ async function main() {
   rl.close();
 }
 
+/**
+ * 终端后端自检（lib/terminal/report.mts）：新建会话用哪个后端、zmx 装没装 / 版本 / 在不在 PATH 里。
+ * 向导、join、--daemon status 都打印它；不能用时把两条出路（装 zmx / 配置里改回 tmux）一起打出来。
+ */
+function printTerminalBackend() {
+  const report = require('../lib/terminal/report.mts').backendReport({ pathLabel: '当前 PATH' });
+  for (const line of report.lines) console.log(line);
+  if (!report.ok) console.log('  （由 launchd / systemd 托管的 daemon 用 `hare service install` 时的 PATH；解决之前 daemon 启动会直接报错退出）');
+  return report;
+}
+
 // 处理子命令与各种 --flag
 const args = process.argv.slice(2);
 
@@ -296,6 +311,16 @@ if (args[0] === 'msg') {
     console.error(`agents restore 失败: ${e.message}`);
     process.exitCode = 1;
   });
+} else if (args[0] === 'zmx') {
+  // ── hare zmx <zmx 的参数…>：用 Hare 的 socket 目录跑 zmx（docs/terminal-backends.md「在自己的终端里附着」）。
+  // daemon 建的 zmx 会话在 <HARE_HOME>/zmx 下，不在 zmx 自己的默认目录里；`hare zmx list`、`hare zmx attach <名字>`
+  // 看到的就是 Dashboard 里的那一批。参数原样传给 zmx，退出码原样带回。
+  try {
+    process.exitCode = require('../lib/terminal/zmx-exec.mts').runZmxInTerminal(args.slice(1));
+  } catch (e) {
+    console.error(`hare zmx 失败: ${e.message}`);
+    process.exitCode = 1;
+  }
 } else if (args[0] === 'join') {
   const { join } = require('../lib/join');
   const server = flagValue('server');
@@ -309,7 +334,9 @@ if (args[0] === 'msg') {
     .then(({ machineId, wsUrl, configPath }) => {
       console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
       console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
-      console.log('下一步: hare service install   # 交给 launchd / systemd 托管');
+      const backend = printTerminalBackend();
+      console.log(backend.ok ? '下一步: hare service install   # 交给 launchd / systemd 托管'
+        : '下一步: 先按上面二选一，再 hare service install   # 交给 launchd / systemd 托管');
       rl.close();
     })
     .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
@@ -399,6 +426,7 @@ if (args[0] === 'msg') {
     console.log(`守护进程状态: ${running ? '✅ 运行中' : '❌ 未运行'}`);
     if (running) console.log(`PID: ${readPidFile()?.pid}`);
     console.log(`日志: ${getLogPath()}`);
+    printTerminalBackend();
     rl.close();
   }
 } else if (args.includes('--server')) {
@@ -516,6 +544,11 @@ if (args[0] === 'msg') {
     console.log(removing ? '已摘除 agent 对话自动恢复：' : '已接入 agent 对话自动恢复：', result);
     if (!removing && result.tmuxConf === 'changed') {
       console.log('下次 tmux server 启动（崩溃重建 / 开机）时生效；想让正在跑的 server 也用上，执行 tmux source-file ~/.tmux.conf');
+    }
+    // zmx 会话（docs/terminal-backends.md「重启恢复」）不走 tmux 这条链路：daemon 启动时按台账建回会话、接回对话
+    if (!removing && require('../lib/terminal/settings.mts').terminalSettings().backend === 'zmx') {
+      console.log('注意：这台机器新建会话用的是 zmx。这项接入只管 tmux 会话；zmx 会话不需要它 —— 机器 / daemon 重启后，'
+        + 'daemon 启动时自动按台账把丢了的 zmx 会话建回来并接回 agent 对话（要开机自启请用 `hare service install`）。');
     }
     rl.close();
   } catch (error) {

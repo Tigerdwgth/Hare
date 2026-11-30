@@ -80,7 +80,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
       "operatingSystem": "macOS, Linux",
-      "softwareRequirements": "Node.js >= 22.18, tmux",
+      "softwareRequirements": "Node.js >= 22.18, zmx or tmux",
       "softwareVersion": "4.3.0",
       "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
       "isAccessibleForFree": true,
@@ -163,7 +163,7 @@
         {
           "@type": "Question",
           "name": "怎么安装？发布到 npm 了吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上，以及 zmx（默认的终端后端）或 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
         },
         {
           "@type": "Question",
@@ -226,7 +226,7 @@
         </a>
         <a class="btn" href="#quickstart">快速开始</a>
       </div>
-      <p class="meta">需要 Node.js ≥ 22.18 与 tmux · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
+      <p class="meta">需要 Node.js ≥ 22.18 与 zmx（或 tmux） · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
     </div>
     <figure class="shot">
       <div class="frame">
@@ -523,7 +523,7 @@
     <div class="sec-head">
       <span class="sec-no">04 / 快速开始</span>
       <h2 id="qs-title">从仓库安装</h2>
-      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 22.18 和 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 22.18，以及 zmx（默认的终端后端）或 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
     </div>
     <ol class="steps">
       <li>
@@ -680,7 +680,7 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
       </details>
       <details>
         <summary>怎么安装？发布到 npm 了吗？</summary>
-        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
+        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上，以及 zmx（默认的终端后端）或 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
       </details>
       <details>
         <summary>可以多人共用吗？</summary>

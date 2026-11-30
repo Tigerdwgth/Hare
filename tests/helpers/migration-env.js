@@ -152,9 +152,14 @@ function createRelay({ dataDir }) {
 
 /**
  * 一台模拟开发机。
- * @param {{ name: string, root: string, relay, token: string }} opts
+ * @param {{ name: string, root: string, relay, token: string, terminal?: object, extraEnv?: object, extraPath?: string[] }} opts
+ *   terminal：写进 config.json 的 terminal 段（选终端后端，见 docs/terminal-backends.md）。**默认 { backend: 'tmux' }**：
+ *   这个助手模拟的是 tmux 开发机（自带私有 tmux server，migration-e2e 测的是 tmux 下的迁移），所以默认值代表「tmux 机器」，
+ *   不代表产品默认（产品默认已是 zmx）；模拟 zmx 机器时显式传 { backend: 'zmx' }（zmx-migration-e2e）。
+ *   extraEnv：这台机器所有进程多带的环境变量（zmx 后端的私有 socket 目录 HARE_ZMX_DIR 就从这里给）；
+ *   extraPath：PATH 里多加的目录（排在替身与 node 之后）。都不给时与默认后端翻转之前完全一样。
  */
-function createMachine({ name, root, relay, token }) {
+function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' }, extraEnv = {}, extraPath = [] }) {
   const tmux = createIsolatedTmux(`vmig-${name.slice(-1)}-`);
   if (!tmux) return null;
   const home = path.join(root, 'home');
@@ -188,12 +193,12 @@ function createMachine({ name, root, relay, token }) {
 
   const env = (extra = {}) => tmux.env({
     HOME: home, HARE_HOME: hare, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc,
-    PATH: `${agbin}:${tmux.shimDir}:${path.dirname(NODE)}:/usr/bin:/bin:/usr/sbin:/sbin`,
+    PATH: [agbin, tmux.shimDir, path.dirname(NODE), ...extraPath, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     LINE_AGENT_STORE: '1', LINE_AGENT_LOG: files.agentLog, ...(realOpencode ? { LINE_AGENT_REAL_OPENCODE: realOpencode } : {}),
     OPENCODE_DISABLE_AUTOUPDATE: '1', DISABLE_AUTOUPDATER: '1', LANG: 'en_US.UTF-8',
     CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_DATA_HOME: undefined, XDG_CONFIG_HOME: undefined,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, CLAUDE_CODE_ENTRYPOINT: undefined,
-    GIT_DIR: undefined, GIT_WORK_TREE: undefined, ...extra,
+    GIT_DIR: undefined, GIT_WORK_TREE: undefined, ...extraEnv, ...extra,
   });
 
   let daemon = null;
@@ -204,7 +209,7 @@ function createMachine({ name, root, relay, token }) {
   }
 
   return {
-    name, root, home, hare, work, files, tmux, panes, env, realOpencode,
+    name, root, home, hare, work, files, tmux, panes, env, realOpencode, agbin,
     async startTmux() {
       const r = t(['new-session', '-d', '-s', 'keep', '-x', '200', '-y', '50', 'sleep 1000000']);
       if (r.status !== 0) throw new Error(`起 tmux 失败：${r.stderr}`);
@@ -217,6 +222,7 @@ function createMachine({ name, root, relay, token }) {
         machineId: name, defaultWorkDir: work,
         centralServer: { enabled: true, url: relay.url, machineToken: token, machineId: name },
         migration: { workspaceRoots: [work] },
+        terminal,
       }), { mode: 0o600 });
       const fd = fs.openSync(path.join(root, 'daemon.log'), 'a');
       daemon = spawn(NODE, [CLI, '--daemon', 'start', '--foreground'], { env: env(), stdio: ['ignore', fd, fd] });

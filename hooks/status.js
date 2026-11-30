@@ -81,6 +81,36 @@ function currentTmuxSession() {
   return r.status === 0 ? (r.stdout || '').trim() : '';
 }
 
+// 所在的 zmx 会话（docs/terminal-backends.md）。只有环境里带着 ZMX_SESSION 才走到这里，其余情况下面的 tmux 判定一字不变。
+// 返回 { tmuxSession: Hare 会话名（改过名就是标签 hare.name 里的那个）, tmuxPane: 'zmx:<zmx 会话名>' }；
+// 不在 Hare 管的 zmx 会话里（别的 socket 目录、会话已结束、或其实在更里层的 tmux 窗格里）返回 null。
+function currentZmxSession() {
+  try {
+    const { zmxSessionOfProcess } = require('../lib/terminal/identity.mts');
+    // 环境里同时有 TMUX 时两层嵌套着，要按进程祖先分里外：祖先链由父进程在退出前取好传进来（worker 是脱离的）
+    const nested = !!process.env.TMUX;
+    return zmxSessionOfProcess({
+      env: process.env,
+      ancestors: nested ? String(process.env.HARE_HOOK_ANCESTORS || '').split(',').map(Number).filter(Boolean) : [],
+      tmuxPanePids: nested ? [tmuxPanePid()].filter(Boolean) : [],
+    });
+  } catch {
+    return null;
+  }
+}
+
+// $TMUX_PANE 那个窗格的初始进程 pid（规则同 currentTmuxSession：测试进程里没给私有 socket 就不碰 tmux）。
+function tmuxPanePid() {
+  if (!process.env.TMUX_PANE) return 0;
+  const { spawnSync } = require('node:child_process');
+  const { sessionEnv } = require('../lib/legacy-names');
+  const sock = sessionEnv('HARE_TMUX_SOCKET');
+  if (!sock && (process.env.HARE_TMUX_GUARD === '1' || process.env.NODE_TEST_CONTEXT)) return 0;
+  const args = [...(sock ? ['-S', sock] : []), 'display-message', '-p', '-t', process.env.TMUX_PANE, '#{pane_pid}'];
+  const r = spawnSync('tmux', args, { encoding: 'utf8', timeout: 2000 });
+  return r.status === 0 ? Number((r.stdout || '').trim()) || 0 : 0;
+}
+
 // 后台 worker：数据由父进程经环境变量传入。
 function runWorker() {
   try {
@@ -88,7 +118,8 @@ function runWorker() {
     const path = require('node:path');
     // Dashboard 只列 tmux 会话。不在 tmux 里的多是 `codex exec` 这类批量任务，
     // 它们的灯没地方显示，转发过去只会让浏览器不停响提示音。
-    const tmuxSession = currentTmuxSession();
+    const zmxSession = process.env.ZMX_SESSION ? currentZmxSession() : null;
+    const tmuxSession = zmxSession ? zmxSession.tmuxSession : currentTmuxSession();
     if (!tmuxSession) return;
     const hookEvent = process.env.HARE_HOOK_EVENT;
     const sessionId = process.env.HARE_SESSION_ID || '';
@@ -109,7 +140,7 @@ function runWorker() {
       cwd: process.env.HARE_CWD || process.cwd(),
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
-      tmuxPane: process.env.TMUX_PANE || undefined,
+      tmuxPane: zmxSession ? zmxSession.pane : (process.env.TMUX_PANE || undefined),
       agent: process.env.HARE_AGENT || undefined,
       inboundMessageIds: process.env.HARE_INBOUND_IDS ? process.env.HARE_INBOUND_IDS.split(',') : undefined,
       lastAssistantMessage: process.env.HARE_LAST_MESSAGE || undefined,
@@ -117,6 +148,14 @@ function runWorker() {
     }));
     fs.renameSync(tmpFile, evtFile);   // 原子落盘：daemon 轮询不会读到写了一半的文件
   } catch { /* 后台进程，任何错误都吞掉 */ }
+}
+
+function hookAncestors() {
+  try {
+    return require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',');
+  } catch {
+    return '';
+  }
 }
 
 async function main() {
@@ -137,6 +176,9 @@ async function main() {
     stdio: 'ignore',
     env: {
       ...process.env,
+      // zmx 会话与 tmux 窗格嵌套时 worker 要按进程祖先分里外，而它脱离后已经没有祖先可查：趁还在这里取好
+      // （一次 ps，约十毫秒；只在两个环境变量同时存在时才取）
+      ...(process.env.ZMX_SESSION && process.env.TMUX ? { HARE_HOOK_ANCESTORS: hookAncestors() } : {}),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState,
       HARE_HOOK_TS: String(firedAt),

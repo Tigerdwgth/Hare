@@ -25,6 +25,7 @@ import { sessionKey, isSameSession } from './session-key';
 import SessionMessageBadge from './SessionMessageBadge';
 import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
+import { backendBadge } from './terminal-backend';
 import { canMigrate, isOpenMigration } from './migrations';
 
 // 任务看板（docs/agent-tasks.md 6.1）在会话右键菜单里的两项。relay 不支持任务时 onAssignTask 不给，一项都不出。
@@ -117,6 +118,22 @@ function EditableText({ value, onSubmit, onCancel, T }) {
         padding: '1px 4px', fontFamily: T.fontSans,
       }}
     />
+  );
+}
+
+// 后端标记：zmx 会话在第二行（cwd 那一行）开头给一个小标签；tmux 会话什么都不显示。
+// 放第二行而不是标题行：标题行已经挤着灯、任务、迁移、消息徽标，再加会把会话名挤没。
+function SessionBackendBadge({ session, T }) {
+  const badge = backendBadge(session);
+  if (!badge) return null;
+  return (
+    <span
+      className="sess-backend"
+      title={badge.title}
+      style={{
+        color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px',
+        padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontMono, flexShrink: 0, whiteSpace: 'nowrap',
+      }}>{badge.label}</span>
   );
 }
 
@@ -280,6 +297,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
               padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
+        <SessionBackendBadge session={session} T={T} />
         <SessionGitChip session={session} />
         <div
           className="sess-cwd"

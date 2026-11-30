@@ -84,7 +84,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 ## Requirements
 
-- Node.js >= 22.18 and tmux on every machine.
+- Node.js >= 22.18 and a terminal backend on every dev machine: zmx (default for new sessions) or tmux (existing tmux sessions keep working).
 - Daemon service management: launchd (macOS) or a systemd user unit (Linux).
 - Not published to npm; installed from the repository. The dependency `node-pty` is a native module and is compiled locally where no prebuilt binary exists.
 

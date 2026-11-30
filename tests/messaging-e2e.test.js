@@ -159,6 +159,8 @@ before(async () => {
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE,
     centralServer: { enabled: true, url: `ws://127.0.0.1:${port}/ws`, machineToken, machineId: MACHINE },
+    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
+    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const daemonLog = fs.openSync(path.join(DATA, 'daemon.log'), 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: base, stdio: ['ignore', daemonLog, daemonLog] });

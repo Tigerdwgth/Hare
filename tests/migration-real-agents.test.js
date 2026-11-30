@@ -60,6 +60,8 @@ function setupMachine(name, token, tmux, stage) {
   fs.writeFileSync(path.join(stage.hareHome, 'config.json'), JSON.stringify({
     machineId: name, defaultWorkDir: work, centralServer: { enabled: true, url: relay.url, machineToken: token, machineId: name },
     migration: { workspaceRoots: [work] },
+    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
+    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const log = fs.openSync(path.join(stage.root, 'daemon.log'), 'a');
   const daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env, stdio: ['ignore', log, log] });

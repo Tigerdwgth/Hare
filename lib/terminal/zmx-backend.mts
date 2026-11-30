@@ -1,0 +1,479 @@
+// lib/terminal/zmx-backend.mts
+// zmx 终端后端（https://zmx.sh ，实测版本 1.0.2）。实现 types.mts 的 TerminalBackend，与 tmux-backend.mts 一一对应，说明见 docs/terminal-backends.md。
+//
+// 与 tmux 的结构差异，决定了下面每个函数怎么写：
+//   - 每个会话一个独立守护进程、一个 PTY，没有窗口 / 窗格。这里把「窗格」定义成「会话本身」：
+//     窗格 id 写 `zmx:<zmx 会话名>`，带着前缀，拿到一个窗格 id 就知道它归哪个后端。
+//   - 没有改名命令。会话有两个名字：zmx 自己的名字（socket 文件名，建好就不变）和 Hare 会话名（列表里显示、
+//     hook / 消息 / 台账用的那个）。Hare 会话名存在标签 hare.name 里，没有这个标签时就是 zmx 名。
+//     本文件对外的函数一律收 Hare 会话名，内部换算成 zmx 名；窗格 id 里是 zmx 名，改名后仍然有效。
+//   - 没有 pane_current_path / pane_current_command 这类格式串。`zmx list` 给会话首进程的 pid，
+//     前台进程组、命令名、当前目录按 pid 自己查（proc.js）。list 里的 cwd 是 OSC 7 上报值，shell 不发就不变，不用它。
+//   - 送输入只有 `zmx send`（原始字节写进 PTY，经 stdin 给，不过 shell 也不过 argv）。没有 send-keys 的键名、
+//     没有 paste-buffer：回车自己写 \r，括号粘贴自己包 \e[200~ … \e[201~（先看会话有没有开 2004 模式）。
+//   - 抓屏用 `zmx history`：--screen 当前屏、--scrollback N 再加 N 行历史、--vt 带转义（结尾有光标位置）。
+//     折行不会拼回逻辑行（tmux 的 capture-pane -J 会）。
+//   - 没有「最后输出时间」。活跃度按屏幕内容有没有变来算（activity()）。
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import protocol from '../messaging/protocol.js';
+import * as zx from './zmx-exec.mts';
+import * as proc from './proc.mts';
+import { NAME_LABEL, TOOL_LABEL, encodeNameLabel, decodeNameLabel, isLabelValue } from './session-name.mts';
+import type {
+  BackendId, Capture, ListedSession, Outcome, Pane, PaneLocation, PaneProcess, PaneRef, ShellSessionOptions,
+} from './types.mts';
+
+// node-pty 是原生模块，只有建会话时才用得上：hook、命令行这些短命进程加载本文件时不该把它带进来
+const require = createRequire(import.meta.url);
+
+export const id: BackendId = 'zmx';
+export const PANE_PREFIX = 'zmx:';
+const PANE_INDEX = '0.0';
+// attach 时 zmx 先回放整份回滚历史再画当前屏（终端原生回滚）。换 attach 客户端时已经在看的观众会把历史再收一遍，
+// 所以先发一个 RIS（\ec：xterm 清屏、清回滚、复位模式），回放随后把内容和模式补回来。
+export const REPLAY_PREAMBLE = '\x1bc';
+const CREATE_WAIT_MS = 3000;
+const KILL_WAIT_MS = 2000;
+const DEFAULT_SIZE = { cols: 120, rows: 40 };
+const LABEL_FIELD = /^([A-Za-z0-9._-]+)=([A-Za-z0-9._-]*)$/;
+
+/** `zmx list` 里的一个会话。 */
+export interface ZmxEntry {
+  /** zmx 自己的会话名（socket 文件名，建好就不变）。 */
+  real: string;
+  /** Hare 会话名：标签 hare.name 解码后的值，没有这个标签时就是 real。 */
+  name: string;
+  /** 会话首进程的 pid。 */
+  pid: number;
+  /** 附着着的客户端数。 */
+  clients: number;
+  createdMs: number;
+  /** 会话启动命令（zmx 自己截到 256 字节）。 */
+  cmd: string;
+  /** 标签 hare.tool：新建时记下的程序名。 */
+  tool: string;
+}
+
+/** 补上进程信息的会话。 */
+interface ZmxProcEntry extends ZmxEntry {
+  tty: string;
+  command: string;
+  cwd: string;
+}
+
+/** zmx 会话的窗格：比通用的 Pane 多保证了 cwd 与 tty。 */
+export interface ZmxPane extends Pane {
+  cwd: string;
+  tty: string;
+}
+
+/** 新会话的 zmx 名与建会话时要打的标签。 */
+export interface NewSessionPlan {
+  real: string;
+  labels: string[];
+}
+
+export interface AttachSpec {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+export interface AttachOptions {
+  env?: NodeJS.ProcessEnv;
+  /** 给了就是「新建并附着」：会话里跑的命令（不给 argv 就是登录 shell）与标签。 */
+  create?: { argv?: string[]; labels?: string[] } | null;
+}
+
+export const isPane = (paneId: unknown): paneId is string => typeof paneId === 'string' && paneId.startsWith(PANE_PREFIX);
+export const paneIdOf = (real: string): string => `${PANE_PREFIX}${real}`;
+export const realOfPane = (paneId: string): string => paneId.slice(PANE_PREFIX.length);
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * `zmx list` 的一行（制表符分隔，字段顺序固定，见 zmx src/util.zig writeSessionLine）：
+ *   [→ |两个空格]name=<名>  pid=<n>  clients=<n>  created=<秒>  [cwd=…]  [cmd=…]  [ended=… exit_code=…]  [标签 k=v …]
+ * 探测失败的会话是 `name=… err=… status=…`，没有 pid，跳过。
+ */
+export function parseListLine(line: string): ZmxEntry | null {
+  const fields = line.replace(/^(?:→ | {2})/, '').split('\t');
+  const head = fields[0] as string;
+  if (!head.startsWith('name=')) return null;
+  const at = fields.findIndex((f, i) => i > 0 && /^pid=\d+$/.test(f));
+  if (at < 0) return null;
+  const real = fields.slice(0, at).join('\t').slice('name='.length);
+  const rest = fields.slice(at);
+  const num = (key: string): number => Number((rest.find((f) => f.startsWith(`${key}=`)) || '').slice(key.length + 1)) || 0;
+  const cmd = (rest.find((f) => f.startsWith('cmd=')) || '').slice('cmd='.length);
+  const labels: Record<string, string> = {};
+  for (const f of rest.slice(3)) {
+    const m = LABEL_FIELD.exec(f);
+    if (m) labels[m[1] as string] = m[2] as string;
+  }
+  return {
+    real,
+    name: decodeNameLabel(labels[NAME_LABEL]) || real,
+    pid: num('pid'),
+    clients: num('clients'),
+    createdMs: num('created') * 1000,
+    cmd,
+    tool: labels[TOOL_LABEL] || '',
+  };
+}
+
+/**
+ * 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。
+ */
+export function list(): ZmxEntry[] {
+  const r = zx.spawnZmxSync(['list']);
+  if (r.status !== 0 || !r.stdout) return [];
+  const byName = new Map<string, ZmxEntry>();
+  for (const line of r.stdout.split('\n')) {
+    const entry = line && parseListLine(line);
+    if (!entry) continue;
+    const prev = byName.get(entry.name);
+    if (!prev || entry.real === entry.name) byName.set(entry.name, entry);
+  }
+  return [...byName.values()];
+}
+
+export const findByName = (name: string, entries: ZmxEntry[] = list()): ZmxEntry | null => entries.find((e) => e.name === name) || null;
+export const findByReal = (real: string, entries: ZmxEntry[] = list()): ZmxEntry | null => entries.find((e) => e.real === real) || null;
+
+export function hasSession(name: string): boolean {
+  return !!findByName(name);
+}
+
+/** 会话的进程信息：前台进程组组长的命令名与当前目录（对齐 tmux 的 pane_current_command / pane_current_path）。 */
+function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
+  const fg = proc.foregroundOf(entries.map((e) => e.pid));
+  const leaderOf = (e: ZmxEntry): number => fg.get(e.pid)?.tpgid || e.pid;
+  const leaders = entries.map(leaderOf);
+  const commands = proc.commandOf(leaders);
+  const cwds = proc.cwdOf([...leaders, ...entries.map((e) => e.pid)]);
+  return entries.map((e) => {
+    const leader = leaderOf(e);
+    return {
+      ...e,
+      tty: fg.get(e.pid)?.tty || '',
+      // 组长已经退出（组里还有别的进程）时退到会话首进程
+      command: commands.get(leader) || commands.get(e.pid) || '',
+      cwd: cwds.get(leader) || cwds.get(e.pid) || '',
+    };
+  });
+}
+
+/** 会话列表（形状与 tmux 后端的 getTmuxSessions 一致，多一个 backend）。 */
+export function listSessions(): ListedSession[] {
+  const entries = withProcInfo(list());
+  const activity = sampleActivity(entries);
+  return entries.map((e) => ({
+    tmuxName: e.name,
+    sessionIdPrefix: protocol.tmuxNameToSessionId(e.name),
+    cwd: e.cwd,
+    // 新建时记的 hare.tool 优先：list 的 cmd 最多 256 字节，外层包着 bash -l -c，真正的程序名可能被截掉
+    startCommand: e.tool || e.cmd,
+    activityMs: activity.get(e.name) || e.createdMs,
+    createdMs: e.createdMs,
+    backend: id,
+  }));
+}
+
+/** 只要名字（状态轮询每 2.5 秒比一次会话集合，不查进程信息）。 */
+export function listNames(): string[] {
+  return list().map((e) => e.name);
+}
+
+/**
+ * 还活着的会话的 zmx 名（台账据此摘掉已经结束的会话）。`zmx list` 本身失败时返回 null（不能当成「一个都没有」）；
+ * 探测超时的会话（守护进程一时忙，list 里是 err=…）也算活着 —— 只有 list 里彻底没有的才算结束。
+ */
+export function aliveRealNames(): Set<string> | null {
+  const r = zx.spawnZmxSync(['list']);
+  if (r.status !== 0) return null;
+  const alive = new Set<string>();
+  for (const line of (r.stdout || '').split('\n')) {
+    const fields = line.replace(/^(?:→ | {2})/, '').split('\t');
+    const head = fields[0] as string;
+    if (!head.startsWith('name=')) continue;
+    const entry = parseListLine(line);
+    if (entry) alive.add(entry.real);
+    // 「cleaning up」是守护进程确实没了（socket 已被 zmx 删掉），其余的 err 只是没探测到
+    else if (!fields.includes('status=cleaning up')) alive.add(head.slice('name='.length));
+  }
+  return alive;
+}
+
+function toPane(e: ZmxProcEntry): ZmxPane {
+  return {
+    session: e.name, id: paneIdOf(e.real), index: PANE_INDEX, command: e.command, cwd: e.cwd,
+    inMode: false, dead: false, pid: e.pid, active: true, tty: e.tty ? `/dev/${e.tty}` : '',
+  };
+}
+
+/** 全部窗格：会话名 → [窗格]（每个会话恰好一个）。形状同 agent-restore 的 snapshotPanes。 */
+export function snapshotPanes(): Map<string, ZmxPane[]> {
+  const bySession = new Map<string, ZmxPane[]>();
+  for (const e of withProcInfo(list())) bySession.set(e.name, [toPane(e)]);
+  return bySession;
+}
+
+export function listPanes(name: string): ZmxPane[] {
+  const entry = findByName(name);
+  return entry ? withProcInfo([entry]).map(toPane) : [];
+}
+
+/**
+ * 窗格信息（台账要的位置 + 迁移要的进程信息合在一起）；会话不在了返回 null。
+ * serverPid 恒为 0（没有共用的 server，台账的「同一个 server 里被 kill」判据不适用）。
+ */
+export function paneInfo(paneId: string): (ZmxPane & PaneLocation & PaneProcess) | null {
+  const entry = findByReal(realOfPane(paneId));
+  if (!entry) return null;
+  const [info] = withProcInfo([entry]);
+  return { ...toPane(info as ZmxProcEntry), paneIndex: PANE_INDEX, serverPid: 0 };
+}
+
+export const paneLocation = (paneId: string): PaneLocation | null => paneInfo(paneId);
+export const paneProcess = (paneId: string): PaneProcess | null => paneInfo(paneId);
+
+export function resolvePane(name: string): PaneRef | null {
+  const [pane] = listPanes(name);
+  return pane ? { id: pane.id, command: pane.command, session: pane.session } : null;
+}
+
+// ── 新建 / 附着 ─────────────────────────────────────────────
+
+/** zmx 能不能直接用这个名字：不含 / 与 NUL、不是 . / ..（zmx 的校验），socket 路径放得下。 */
+function fitsAsRealName(name: string): boolean {
+  return !!name && !/[/\0]/.test(name) && name !== '.' && name !== '..' && Buffer.byteLength(name) <= zx.maxNameBytes();
+}
+
+/**
+ * 新会话的 zmx 名与标签：名字放不下（中文名很占字节）或含 / 时改用短哈希名；zmx 名与 Hare 会话名不同时，
+ * Hare 会话名记在 hare.name。给了 real 就沿用它（重启恢复按台账里原来的 zmx 名建回，窗格 id 不变）。
+ */
+export function planNew(name: string, { tool, real }: { tool?: string; real?: string } = {}): NewSessionPlan {
+  const labels: string[] = [];
+  const zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
+  if (zmxName !== name) labels.push(`${NAME_LABEL}=${encodeNameLabel(name)}`);
+  if (isLabelValue(tool)) labels.push(`${TOOL_LABEL}=${tool}`);
+  return { real: zmxName, labels };
+}
+
+/**
+ * node-pty 起 attach 客户端要的命令。会话不存在时 attach 会新建：create.argv 是会话里跑的命令（zmx 直接 exec，
+ * 不过 shell），不给就是登录 shell；会话已存在时命令与标签被忽略（实测）。
+ */
+export function attachSpec(real: string, { env = process.env, create = null }: AttachOptions = {}): AttachSpec {
+  const args = ['attach'];
+  if (create?.labels?.length) args.push('--labels', create.labels.join(' '));
+  args.push(real);
+  if (create?.argv?.length) args.push(...create.argv);
+  return { file: zx.ZMX_BIN, args, env: zx.attachEnv(env) };
+}
+
+/** 会话的标签（`zmx get` 的输出：空格分隔的 k=v）里是不是已经有这些。 */
+function labelsApplied(real: string, labels: readonly string[]): boolean {
+  const r = zx.spawnZmxSync(['get', real]);
+  if (r.status !== 0) return false;
+  const have = new Set((r.stdout || '').split(/\s+/));
+  return labels.every((kv) => have.has(kv));
+}
+
+/**
+ * 等会话建好：出现在列表里，并且建会话时要打的标签已经打上。
+ * attach 客户端起来到守护进程开始监听有几毫秒；`--labels` 是客户端在会话建起来**之后**才写的（zmx src/main.zig），
+ * 中间这一小段会话已经列得出来、标签还没有 —— 这时去读，名字放不下而换了短哈希名的会话会以哈希名露面。
+ */
+export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_WAIT_MS }: { labels?: readonly string[]; timeoutMs?: number } = {}): boolean {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (findByReal(real) && (!labels.length || labelsApplied(real, labels))) return true;
+    if (Date.now() >= deadline) return false;
+    sleepSync(20);
+  }
+}
+
+/**
+ * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
+ * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
+ */
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted }: ShellSessionOptions = {}): Outcome {
+  if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
+  if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
+  const { real, labels } = planNew(name, { tool, real: wanted });
+  const spec = attachSpec(real, { env, create: { labels } });
+  const pty: typeof import('node-pty') = require('node-pty');
+  let output = '';
+  const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
+  client.onData((d: string) => { output += d; });
+  const ok = waitForSession(real, { labels });
+  try { client.kill(); } catch { /* 已退出 */ }
+  return ok ? { ok: true } : { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
+}
+
+export function killSession(name: string): Outcome {
+  const entry = findByName(name);
+  if (!entry) return { ok: false, error: `会话不存在: ${name}` };
+  const r = zx.spawnZmxSync(['kill', entry.real]);
+  if (r.status !== 0) return { ok: false, error: (r.stderr || r.stdout || 'zmx kill 失败').trim() };
+  // `zmx kill` 发完请求就返回，守护进程随后才退出、socket 才消失（实测几十毫秒内还列得出来）。
+  // 等它真的没了再返回：调用方（改名查重、迁移回滚、台账对账）都当「返回 = 会话已经不在」，tmux 的 kill-session 也是这样
+  const deadline = Date.now() + KILL_WAIT_MS;
+  while (findByReal(entry.real) && Date.now() < deadline) sleepSync(20);
+  return { ok: true };
+}
+
+/** 改名 = 改 hare.name 标签（zmx 名不变）。调用方已经清洗过新名字并查过两个后端都不重名。 */
+export function renameSession(oldName: string, newName: string): Outcome {
+  const entry = findByName(oldName);
+  if (!entry) return { ok: false, error: `会话不存在: ${oldName}` };
+  // 改回 zmx 名本身就把标签摘掉（`k=` 是删除）
+  const value = newName === entry.real ? '' : encodeNameLabel(newName);
+  const r = zx.spawnZmxSync(['set', entry.real, `${NAME_LABEL}=${value}`]);
+  return r.status === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout || 'zmx set 失败').trim() };
+}
+
+// ── 输入 ───────────────────────────────────────────────────
+
+/** 原始字节写进会话的 PTY。经 stdin 给：不受 argv 长度与选项解析影响（zmx 只会去掉 stdin 结尾的一个 \n）。 */
+function sendRaw(real: string, bytes: string): string | null {
+  const r = zx.spawnZmxSync(['send', real], { input: bytes });
+  return r.status === 0 ? null : `zmx send 失败: ${(r.stderr || r.error?.message || '').trim()}`;
+}
+
+/** 当前屏带转义的快照；会话不在了返回 null。 */
+function screenVt(real: string): string | null {
+  const r = zx.spawnZmxSync(['history', '--vt', '--screen', real]);
+  return r.status === 0 ? (r.stdout || '') : null;
+}
+
+/**
+ * 括号粘贴 + 回车，一次写入（与 tmux 的 load-buffer / paste-buffer -p / send-keys Enter 同效）。
+ * 程序开了括号粘贴（快照里有 \e[?2004h）才包标记，没开就原文送 —— tmux 的 paste-buffer -p 也是看窗格的这个模式。
+ * 正文里的换行按终端粘贴的习惯写成 \r。
+ * @returns 失败原因；成功为 null
+ */
+export function paste(paneId: string, text: string): string | null {
+  const real = realOfPane(paneId);
+  const vt = screenVt(real);
+  if (vt === null) return 'zmx history 失败: 会话不存在';
+  const body = String(text).replace(/\n/g, '\r');
+  return sendRaw(real, vt.includes('\x1b[?2004h') ? `\x1b[200~${body}\x1b[201~\r` : `${body}\r`);
+}
+
+/** 往空闲 shell 送一行命令并回车。 */
+export function sendLine(paneId: string, text: string): string | null {
+  return sendRaw(realOfPane(paneId), `${text}\r`);
+}
+
+export function sendEnter(paneId: string): void {
+  sendRaw(realOfPane(paneId), '\r');
+}
+
+/** 在会话的显示里插一行提示（`zmx print`：只进显示与回滚，程序收不到）。 */
+export function notify(pane: Pick<PaneProcess, 'id'>, text: string): void {
+  zx.spawnZmxSync(['print', realOfPane(pane.id)], { input: `\r\n\x1b[33m[hare]\x1b[0m ${text}\r\n` });
+}
+
+// ── 抓屏 ───────────────────────────────────────────────────
+
+/** 一个窗格最后 lines 行纯文本；truncated = 上面还有没取到的内容。形状同 messaging/capture.js 的 capturePane。 */
+export function capturePane(paneId: string, lines: number): Capture | null {
+  const r = zx.spawnZmxSync(['history', '--scrollback', String(lines), realOfPane(paneId)]);
+  if (r.status !== 0) return null;
+  const rows = (r.stdout || '').replace(/\s+$/, '').split('\n');
+  return { text: rows.slice(-lines).join('\n'), truncated: rows.length > lines };
+}
+
+/**
+ * 光标所在行的文字（提示符画出来了没有）。--vt 快照结尾是光标位置 `\e[<行>;<列>H`，行号从 1 起，
+ * 与 --screen 纯文本的行一一对应（中间的空行保留，结尾的空行被截掉 —— 光标停在那里时就是空串）。
+ */
+export function cursorLine(paneId: string): string | null {
+  const real = realOfPane(paneId);
+  const vt = screenVt(real);
+  if (vt === null) return null;
+  // eslint-disable-next-line no-control-regex -- 找的就是光标定位序列
+  const last = [...vt.matchAll(/\x1b\[(\d+);\d+H/g)].pop();
+  if (!last) return null;
+  const row = Number(last[1]);
+  const plain = zx.spawnZmxSync(['history', '--screen', real]);
+  if (plain.status !== 0) return null;
+  return ((plain.stdout || '').split('\n')[row - 1] || '').replace(/\s+$/, '');
+}
+
+// ── 活跃度 ─────────────────────────────────────────────────
+
+// zmx 名 → { hash, at }。zmx 不记「最后输出时间」，这里记「上一次看到屏幕内容变化的时刻」：
+// 工作中的 agent 一直在刷动画 / 计时，屏幕每秒都在变；停了就不变。第一次见到的会话记成它的创建时间
+// （没有证据说它最近动过）。精度 = 调用间隔（状态轮询 2.5 秒，全量扫描 60 秒）。
+export const _seen = new Map<string, { hash: string; at: number }>();
+const seen = _seen;
+
+function sampleActivity(entries: ZmxEntry[], now: number = Date.now()): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const e of entries) {
+    const r = zx.spawnZmxSync(['history', '--screen', e.real]);
+    if (r.status !== 0) continue;
+    const hash = crypto.createHash('sha1').update(r.stdout || '').digest('hex');
+    const prev = seen.get(e.real);
+    const at = !prev ? e.createdMs : (prev.hash === hash ? prev.at : now);
+    seen.set(e.real, { hash, at });
+    out.set(e.name, at);
+  }
+  return out;
+}
+
+/**
+ * 这些会话最后一次屏幕变化的时间（毫秒）。不给 names 就是全部；顺带清掉已经不在的会话的记录。
+ * @returns Hare 会话名 → 时间
+ */
+export function activity(names: readonly string[] | null = null): Map<string, number> {
+  const all = list();
+  const alive = new Set(all.map((e) => e.real));
+  for (const real of [...seen.keys()]) if (!alive.has(real)) seen.delete(real);
+  return sampleActivity(names ? all.filter((e) => names.includes(e.name)) : all);
+}
+
+// ── codex 抽鞭子 ───────────────────────────────────────────
+
+/**
+ * 最近一处容量 / 限流错误在整份回滚里的行号（从顶上数），没有为 -1。与 pty-manager 的 latestWhipErrorLines 同一个用途：
+ * 行号随滚屏不变，重新 attach 回放多少遍都是同一个值，新打印的错误才更大。
+ * （回滚写满 10000 行后顶上开始丢行，行号不再增长 —— tmux 的 history-limit 写满时同样如此。）
+ * @returns 窗格 id → 行号
+ */
+export function whipErrorLines(name: string, matches: (text: string) => boolean): Map<string, number> {
+  const lines = new Map<string, number>();
+  const entry = findByName(name);
+  if (!entry) return lines;
+  const r = zx.spawnZmxSync(['history', entry.real], { maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) return lines;
+  const rows = (r.stdout || '').split('\n');
+  let last = -1;
+  rows.forEach((text, y) => {
+    if (matches(text + (rows[y + 1] || ''))) last = y;
+  });
+  lines.set(paneIdOf(entry.real), last);
+  return lines;
+}
+
+export function sendWhipContinue(paneId: string): void {
+  sendRaw(realOfPane(paneId), 'continue\r');
+}
+
+/** zmx 没有窗口 / 分屏：这几个操作明确报不支持。 */
+function unsupported(what: string): () => never {
+  return () => { throw new Error(`zmx 会话不支持${what}（zmx 不做窗口与分屏，需要分屏请另开一个会话）`); };
+}
+
+// 只有 tmux 有的操作
+export const split = unsupported('分屏');
+export const selectPane = unsupported('切换分屏');
+export const killPane = unsupported('删除分屏');
