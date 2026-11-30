@@ -3,13 +3,16 @@
 // （和 real-docs-backend.js 同样的做法），TS 用例经下面的 JSDoc 拿到类型。
 //
 // 本文件会改 DB_PATH / JWT_SECRET：服务端模块在第一次 require 时就把它们读成常量，所以每个用它的测试文件只调一次 start。
+//
+// 服务端模块一律经 requireServer（拼出来的路径）加载，不写 require('../../../index.js') 这种字面量：allowJs 的 tsc 会顺着
+// 字面量 require 把 index.js → relay.js → 各个 .mts 全拉进前端的类型检查，用前端的配置（DOM、没有 Node 类型）去查 relay 的源码。
+// relay 的类型由根目录的 typecheck 负责；CI 的前端 job 里根目录只装了运行时依赖、没有 @types/node，2026-11-30 因此报了一屏
+// 「Cannot find name 'node:fs' / Buffer / NodeJS」（本机根目录装着 @types/node，看不出来）。
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
+import { requireServer } from './server-source.js';
 
 /**
  * @typedef {{ status: number, body: Record<string, unknown> | null }} Reply
@@ -24,9 +27,9 @@ export async function startProfileRelay({ users, password }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-profile-relay-'));
   process.env.DB_PATH = path.join(tmp, 'users.db');
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'profile-relay-test-secret';
-  const auth = require('../../../auth.js');
+  const auth = requireServer('auth.js');
   for (const name of users) await auth.createUser(name, password);
-  const { app } = require('../../../index.js');
+  const { app } = requireServer('index.js');
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
