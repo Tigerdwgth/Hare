@@ -108,7 +108,9 @@ describe('「文档」按钮', () => {
   test('和「终端 / 像素 / 用量」那一排在一起；没有打开的会话时不可用', async () => {
     await boot();
     const btn = docsButton();
-    expect(btn.textContent.trim()).toBe('📚 文档');
+    // 图标是 SVG（src/icons），不是表情字符：按钮里的文字只剩名字
+    expect(btn.textContent.trim()).toBe('文档');
+    expect(btn.querySelector('svg[data-icon="book"]')).toBeTruthy();
     expect(btn.parentElement).toBe(viewPill('终端').parentElement);
     // 这一排在左侧栏里（和「折叠侧边栏」按钮同一个容器），不在顶栏
     const group = btn.parentElement;
@@ -118,16 +120,18 @@ describe('「文档」按钮', () => {
     expect(host.querySelectorAll('[aria-label="视图切换"]').length).toBe(1);
     // 侧栏折叠成窄条：按钮还在，图标下面带名字
     await click(collapse);
-    const rail = Array.from(host.querySelectorAll('[aria-label="视图切换"] button')).map(b => [b.textContent.trim(), b.getAttribute('aria-label')]);
-    expect(rail).toEqual([['📚文档', '文档'], ['⌨终端', '终端'], ['🎮像素', '像素'], ['📊用量', '用量']]);
+    const rail = Array.from(host.querySelectorAll('[aria-label="视图切换"] button'))
+      .map(b => [b.textContent.trim(), b.getAttribute('aria-label'), b.querySelector('svg')?.getAttribute('data-icon')]);
+    expect(rail).toEqual([['文档', '文档', 'book'], ['终端', '终端', 'terminal'], ['像素', '像素', 'gamepad'], ['用量', '用量', 'chart']]);
     // 窄条下半截：三个页签带名字；点「历史」= 展开侧栏并直接进历史页签
     const railBtn = (name) => Array.from(host.querySelectorAll('button.sidebar-btn')).find(b => b.getAttribute('aria-label') === name);
-    expect(['会话', '历史', '目录'].map(n => railBtn(n).textContent)).toEqual(['🖥会话', '🕘历史', '📁目录']);
+    expect(['会话', '历史', '目录'].map(n => [railBtn(n).textContent, railBtn(n).querySelector('svg')?.getAttribute('data-icon')]))
+      .toEqual([['会话', 'sessions'], ['历史', 'history'], ['目录', 'folder']]);
     await click(railBtn('历史'));
     expect(host.querySelector('button[title="折叠侧边栏"]')).toBeTruthy();
     expect(host.textContent).toContain('无历史 session');
     await click(Array.from(host.querySelectorAll('button.tab-btn')).find(b => b.textContent.startsWith('会话')));
-    expect(docsButton().textContent.trim()).toBe('📚 文档');
+    expect(docsButton().textContent.trim()).toBe('文档');
     expect(btn.disabled).toBe(true);
     expect(btn.title).toBe('先打开一个会话');
     await click(btn);

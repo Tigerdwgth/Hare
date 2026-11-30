@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { placeContextMenu } from './menu-placement';
+import { Icon } from './icons';
 
 // 轻量受控浮层菜单（不引第三方）。固定定位在 (x, y)。
-// items: 数组，元素为 { label, onClick, danger } 或 null（渲染为分隔线）。
+// items: 数组，元素为 { label, onClick, danger, icon? } 或 null（渲染为分隔线）。
+// icon 是 src/icons 的图标名：只要有一项带图标，整个菜单就排成「图标 | 文字」两栏，没图标的项留空位，文字仍对齐同一列；
+// 一项都没带时和原来一模一样（只有文字）。
 // 任意 mousedown / 菜单外的滚动 / Esc / 选中项后关闭（onClose）。
 //
 // 落点按菜单**实际显示出来**的尺寸算（见 menu-placement.js 的 placeContextMenu）：项目文件夹多时菜单有几十项，
@@ -11,6 +14,7 @@ import { placeContextMenu } from './menu-placement';
 // 所以菜单内部的滚动不能算「页面滚动了」去关菜单。
 export default function ContextMenu({ x, y, items, onClose }) {
   const T = useTheme();
+  const withIcons = items.some(it => it?.icon);
   const ref = useRef(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
@@ -65,13 +69,21 @@ export default function ContextMenu({ x, y, items, onClose }) {
           role="menuitem"
           onClick={() => { it.onClick(); onClose(); }}
           style={{
-            padding: '6px 10px', borderRadius: '4px', cursor: 'pointer',
+            padding: withIcons ? '6px 10px 6px 8px' : '6px 10px', borderRadius: '4px', cursor: 'pointer',
             color: it.danger ? T.danger : T.textSecondary,
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            ...(withIcons ? { display: 'flex', alignItems: 'center', gap: '8px' } : {}),
           }}
           onMouseEnter={e => { e.currentTarget.style.background = T.bgHover; }}
           onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-        >{it.label}</div>
+        >{withIcons ? (
+          <>
+            <span data-menu-icon style={{ width: '15px', height: '15px', flexShrink: 0, display: 'inline-flex' }}>
+              {it.icon && <Icon name={it.icon} size={15} />}
+            </span>
+            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.label}</span>
+          </>
+        ) : it.label}</div>
       ))}
     </div>
   );

@@ -59,8 +59,8 @@ describe('avatarSrcOf', () => {
     expect(avatarSrcOf({ avatar: 'data:image/jpeg;base64,AAA' })).toBe('data:image/jpeg;base64,AAA');
   });
 
-  test('没设过退回站点默认图 —— 就是侧边栏左上角那只兔子', () => {
-    expect(DEFAULT_AVATAR).toBe('/usagi.png');
+  test('没设过退回站点默认图 —— 陶橙底上的「三窟」标志（docs/brand/README.md）', () => {
+    expect(DEFAULT_AVATAR).toBe('/default-avatar.png');
     expect(avatarSrcOf({ avatar: null })).toBe(DEFAULT_AVATAR);
     expect(avatarSrcOf(null)).toBe(DEFAULT_AVATAR);
   });

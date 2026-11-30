@@ -5,14 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>404 — Hare</title>
 <meta name="robots" content="noindex">
+<link rel="icon" href="https://tigerdwgth.github.io/Hare/favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="https://tigerdwgth.github.io/Hare/assets/img/favicon.svg">
 <!-- GitHub Pages 会在任意层级的地址上返回本页，所以样式内联、链接用绝对地址（站点基址见 website/README.md）。 -->
 <style>
-  :root { color-scheme: light dark; --bg: #f4f0e4; --ink: #1d1b16; --muted: #655f52; --accent: #1c6f3f; --accent-ink: #fff; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #13140f; --ink: #efeadb; --muted: #a59f8d; --accent: #6fdc97; --accent-ink: #0c1a10; } }
+  :root { color-scheme: light dark; --bg: #f4f0e4; --ink: #1d1b16; --muted: #655f52; --accent: #ca4d25; --accent-ink: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #13140f; --ink: #efeadb; --muted: #a59f8d; --accent: #ffab7d; --accent-ink: #3c2923; } }
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--ink);
     font: 16px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace; }
   main { padding: 24px; max-width: 34em; }
   h1 { font-size: 64px; line-height: 1; margin: 0 0 12px; }
+  .mark { display: block; width: 72px; height: 72px; margin: 0 0 8px -6px; fill: var(--accent); }
   p { color: var(--muted); margin: 0 0 10px; }
   a.btn { display: inline-block; margin: 16px 12px 0 0; padding: 10px 16px; border: 2px solid var(--ink); background: var(--accent); color: var(--accent-ink); text-decoration: none; font-weight: 700; box-shadow: 4px 4px 0 var(--ink); }
   a.btn.alt { background: transparent; color: var(--ink); }
@@ -21,6 +24,8 @@
 </head>
 <body>
 <main>
+  <!-- 「三窟」标志（docs/brand/mark.svg）：内联，免得 404 页在任意层级的地址上找不到图片 -->
+  <svg class="mark" viewBox="0 0 128 128" aria-hidden="true"><path d="M8 103V77C8 43 32 21 64 21C96 21 120 43 120 77V103Q120 107 116 107H112V95C112 89 110 86 105 86C100 86 98 89 98 95V107H79C77 98 77 94 79 90C84 90 89 87 90 83Q91 80 87 77L80 70Q77 65 71 64C75 56 81 44 79 37Q77 32 73 36C66 42 62 53 60 61C58 49 54 38 49 34Q45 31 44 36C42 45 46 59 51 68C43 75 40 87 40 99V107H30V95C30 89 28 86 23 86C18 86 16 89 16 95V107H12Q8 107 8 103ZM73 70a2.8 2.8 0 1 0 0 5.6a2.8 2.8 0 1 0 0-5.6Z"/></svg>
   <h1>404</h1>
   <p>这只兔子没找到你要的页面。</p>
   <p lang="en">This hare could not find the page you asked for.</p>

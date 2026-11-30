@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
+    <img src="docs/brand/lockup.svg" alt="Hare（狡兔）" width="240">
+  </picture>
+</p>
+
 # Hare（狡兔）
 
 [English](README.md) | 简体中文
@@ -49,7 +56,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 不同机器上的会话可以一起置顶到列表最上面。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
-| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「📚 文档」，手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
+| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」（书本图标），手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
 | HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
 | 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
 
@@ -77,10 +84,10 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 功能 | 说明 |
 |---|---|
 | 崩溃恢复 | daemon 会记下每个 tmux 会话里在跑哪个对话。tmux 崩溃重建后，`hare agents restore` 用 `claude --resume`、`codex resume`、`opencode --session` 把原对话接回来 |
-| 用量统计 | Dashboard 的「📊 用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
+| 用量统计 | Dashboard 的「用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
-| 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏 ⚙「设置」面板里；手机版点顶栏的头像。新开发机用一次性邀请码接入 |
+| 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏的「设置」面板里（齿轮图标）；手机版点顶栏的头像。新开发机用一次性邀请码接入 |
 
 ## 快速开始
 
@@ -114,7 +121,7 @@ hare --install-messaging         # 给三家 agent 注册 hare 的 MCP 工具
 hare --install-agent-restore     # 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）
 ```
 
-邀请码也可以由管理员在 Dashboard 侧栏的 🖥 面板里点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。
+邀请码也可以由管理员在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。
 没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`；relay 的装法见[部署](#部署)。
 
 ### Claude Code 的本地 hook（可选）
@@ -155,7 +162,7 @@ hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--
 hare --server start|stop|status          # 前台起 relay，端口和绑定地址读 config.json 的 server 段
 sudo hare --deploy dashboard             # 把 relay 写成 systemd 服务 claude-dashboard
 
-# 用量上报（「📊 用量」视图的数据来源）
+# 用量上报（「用量」视图的数据来源）
 hare --usage-report               # 立刻采集并上报一次
 hare --usage-schedule install     # macOS：launchd 每小时上报一次；status / remove 查看、卸载
 hare --crontab install            # Linux：每小时上报一次，同时装 daemon 的开机自启和每 5 分钟的看门狗；status / remove 查看、卸载
@@ -165,7 +172,7 @@ hare --crontab install            # Linux：每小时上报一次，同时装 da
 
 ## 用量统计
 
-Dashboard 的「📊 用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，按用户、
+Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，按用户、
 日期、模型三个维度看。数据由每台开发机上的采集器上报：调 [ccusage](https://ccusage.com)
 读本地会话日志，归一化后 POST 到 `/api/usage/report`。
 
