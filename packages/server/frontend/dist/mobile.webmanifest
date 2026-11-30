@@ -1,5 +1,5 @@
 {
-  "name": "Hare（狡兔）",
+  "name": "Hare",
   "short_name": "Hare",
   "description": "手机上管理多台开发机的 Claude Code 会话与终端",
   "start_url": "/m",

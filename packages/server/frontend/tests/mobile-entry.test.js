@@ -51,8 +51,8 @@ describe('mobile.html', () => {
   });
 
   test('品牌与图标与桌面版一致', () => {
-    expect(html).toMatch(/<title>Hare（狡兔）<\/title>/);
-    expect(read('index.html')).toMatch(/<title>Hare（狡兔）<\/title>/);
+    expect(html).toMatch(/<title>Hare<\/title>/);
+    expect(read('index.html')).toMatch(/<title>Hare<\/title>/);
     expect(html).toMatch(/href="\/usagi\.png"/);
     expect(html).toMatch(/href="\/favicon-32\.png"/);
     expect(html).toMatch(/rel="apple-touch-icon"\s+href="\/apple-touch-icon\.png"/);
