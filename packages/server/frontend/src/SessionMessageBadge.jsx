@@ -1,4 +1,5 @@
 import { useTheme } from './theme';
+import { useT } from './i18n/react';
 
 // 会话行上、状态灯右侧的消息徽标（docs/session-messaging.md 6.1 / 6.2）。桌面版 SessionTabs 与
 // 手机版 MobileSessionList 共用。数据来自 session-messages.js 的 sessionBadges()。
@@ -12,14 +13,15 @@ import { useTheme } from './theme';
  */
 export default function SessionMessageBadge({ badge, size = 'sm' }) {
   const T = useTheme();
+  const t = useT();
   if (!badge || (!badge.unread && !badge.awaiting && !badge.queued)) return null;
   const font = size === 'md' ? '0.68rem' : '0.6rem';
   return (
     <span className="sess-msg-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
       {badge.unread > 0 && (
         <span
-          title={`${badge.unread} 条会话间消息未读`}
-          aria-label={`${badge.unread} 条未读消息`}
+          title={t('sessions.badgeUnreadTitle', { count: badge.unread })}
+          aria-label={t('sessions.badgeUnreadAria', { count: badge.unread })}
           style={{
             minWidth: size === 'md' ? '18px' : '15px', height: size === 'md' ? '18px' : '15px',
             padding: '0 4px', borderRadius: T.radiusPill, background: T.accent, color: '#fff',
@@ -28,12 +30,14 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
         >{badge.unread > 99 ? '99+' : badge.unread}</span>
       )}
       {badge.awaiting && (
-        <span title="有已送达、等回复的对话" aria-label="等回复" style={{ color: T.accent, fontSize: font }}>⇄</span>
+        <span title={t('sessions.badgeAwaitingTitle')} aria-label={t('sessions.badgeAwaitingAria')} style={{ color: T.accent, fontSize: font }}>⇄</span>
       )}
       {badge.queued > 0 && (
         <span
-          title={`${badge.queued} 条消息排队中${badge.queuedReasons.length ? `：${badge.queuedReasons.join('；')}` : ''}`}
-          aria-label="有排队中的消息"
+          title={badge.queuedReasons.length
+            ? t('sessions.badgeQueuedReasonsTitle', { count: badge.queued, reasons: badge.queuedReasons.join(t('sessions.badgeReasonSeparator')) })
+            : t('sessions.badgeQueuedTitle', { count: badge.queued })}
+          aria-label={t('sessions.badgeQueuedAria')}
           style={{ color: T.textMuted, fontSize: font, opacity: 0.8 }}
         >⏸</span>
       )}

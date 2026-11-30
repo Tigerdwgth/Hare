@@ -1,4 +1,5 @@
 import { shortMachineId } from './machine-name';
+import { t } from './i18n';
 
 const SESSION_PREFIXES = [
   'new-claude-',
@@ -71,10 +72,10 @@ export function getSessionGitLabel(session) {
   if (!git) return null;
   const detached = !git.branch;
   const lines = [
-    `仓库：${git.repoName}（${git.repoRoot}）`,
-    detached ? `分离头指针：${git.head}` : `分支：${git.branch}`,
+    t('sessions.gitRepo', { name: git.repoName, root: git.repoRoot }),
+    detached ? t('sessions.gitDetached', { head: git.head }) : t('sessions.gitBranch', { branch: git.branch }),
   ];
-  if (git.linked) lines.push(`工作树：${git.worktree}（${git.root}）`);
+  if (git.linked) lines.push(t('sessions.gitWorktree', { name: git.worktree, root: git.root }));
   return {
     repoName: git.repoName,
     ref: detached ? git.head : git.branch,
@@ -102,7 +103,8 @@ export function getRunningSessionCommand(session) {
 export function stopSessionPrompt(machineId, session, sessionId) {
   const name = session ? getRunningSessionTitle(session) : sessionId;
   const tool = session?.tool ? String(session.tool) : '';
-  return `确定停止「${machineId}:${name}」？${tool ? `里面运行的 ${tool} 进程` : '里面运行的进程'}将被终止。`;
+  const target = `${machineId}:${name}`;
+  return tool ? t('sessions.stopPromptTool', { target, tool }) : t('sessions.stopPrompt', { target });
 }
 
 /**
@@ -119,7 +121,8 @@ export function canStopSession(session) {
  * @param {string|undefined} error relay 给的原因
  */
 export function stopErrorText(error) {
-  return `停止失败：${error === 'Machine unavailable' ? '开发机不在线' : (error || '未知错误')}`;
+  const reason = error === 'Machine unavailable' ? t('sessions.stopMachineOffline') : (error || t('sessions.unknownError'));
+  return t('sessions.stopFailed', { reason });
 }
 
 /**

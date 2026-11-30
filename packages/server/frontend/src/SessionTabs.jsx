@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useId } from 'react';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
-import { SESSION_WORKING_LABEL, sessionLightStyle, sessionLightTitle } from './session-light';
+import { sessionLightStyle, sessionLightTitle } from './session-light';
 import FileBrowser from './FileBrowser';
 import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
 import { buildProjectTree, flattenFolderPaths, resolveDrop, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
@@ -27,14 +27,17 @@ import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
 import { backendBadge } from './terminal-backend';
 import { canMigrate, isOpenMigration } from './migrations';
+import { useT } from './i18n/react';
+// 组件外的菜单项构造函数在调用那一刻取词（调用它们的分组组件都经 useT 订阅了语言）
+import { t as tNow, formatRelativeTime } from './i18n';
 
 // 任务看板（docs/agent-tasks.md 6.1）在会话右键菜单里的两项。relay 不支持任务时 onAssignTask 不给，一项都不出。
 function taskMenuItems(callbacks, machineId, sessionId) {
   if (!callbacks.onAssignTask) return [];
   const on = callbacks.isTaskWorker(machineId, sessionId);
   return [
-    { label: '📋 派任务给它…', onClick: () => callbacks.onAssignTask(machineId, sessionId) },
-    { label: on ? '接活 ✓' : '接活', onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
+    { label: tNow('sessions.menuAssignTask'), onClick: () => callbacks.onAssignTask(machineId, sessionId) },
+    { label: tNow(on ? 'sessions.menuWorkerOn' : 'sessions.menuWorker'), onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
   ];
 }
 
@@ -44,20 +47,21 @@ function migrateMenuItems(callbacks, session, machineId) {
   if (!callbacks.onMigrate) return [];
   const sid = session.sessionId;
   const open = callbacks.migrationFor(machineId, sid);
-  if (isOpenMigration(open)) return [{ label: '🚚 迁移中…', onClick: () => callbacks.onMigrate(machineId, sid, open.id) }];
+  if (isOpenMigration(open)) return [{ label: tNow('sessions.menuMigrating'), onClick: () => callbacks.onMigrate(machineId, sid, open.id) }];
   if (!canMigrate(session)) return [];
-  return [{ label: '🚚 迁移到…', onClick: () => callbacks.onMigrate(machineId, sid, null) }];
+  return [{ label: tNow('sessions.menuMigrateTo'), onClick: () => callbacks.onMigrate(machineId, sid, null) }];
 }
 
 // 状态灯旁的任务号：这个会话正在做的任务（进行中、认领者是它）。点一下在看板上打开那个任务。
 function SessionTaskBadge({ taskIds, onOpenTask, T }) {
+  const t = useT();
   if (!taskIds?.length) return null;
   const [first, ...rest] = taskIds;
   return (
     <span
       className="sess-task-badge"
       role="button"
-      title={`正在做 ${taskIds.join('、')}（点击在看板上打开）`}
+      title={t('sessions.taskBadgeTitle', { tasks: taskIds.join(t('common.listSeparator')) })}
       onClick={e => { e.stopPropagation(); onOpenTask?.(first); }}
       onMouseDown={e => e.stopPropagation()}
       style={{
@@ -68,15 +72,10 @@ function SessionTaskBadge({ taskIds, onOpenTask, T }) {
   );
 }
 
+// 会话行右侧那一小列：刚刚 / 5m / 3h / 2d（英文 now / 5m / 3h / 2d）
 function timeAgo(ts) {
   if (!ts) return '';
-  const diff = Date.now() - new Date(ts).getTime();
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return '刚刚';
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
 }
 
 const itemStyle = (T, selected) => ({
@@ -144,19 +143,19 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
   const sid = session.sessionId;
   const items = [
     isPinned(session)
-      ? { label: '取消置顶', onClick: () => callbacks.onPinSession(machineId, sid, false) }
-      : { label: '📌 置顶', onClick: () => callbacks.onPinSession(machineId, sid, true) },
-    ...(callbacks.onViewMessages ? [{ label: '✉ 查看消息', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
+      ? { label: tNow('sessions.menuUnpin'), onClick: () => callbacks.onPinSession(machineId, sid, false) }
+      : { label: tNow('sessions.menuPin'), onClick: () => callbacks.onPinSession(machineId, sid, true) },
+    ...(callbacks.onViewMessages ? [{ label: tNow('sessions.menuViewMessages'), onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
     ...taskMenuItems(callbacks, machineId, sid),
     ...migrateMenuItems(callbacks, session, machineId),
-    ...(session.canShare ? [{ label: '共享窗口…', onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
-    { label: '✎ 重命名', onClick: onRename },
+    ...(session.canShare ? [{ label: tNow('sessions.menuShare'), onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
+    { label: tNow('sessions.menuRename'), onClick: onRename },
     ...conversationMenuItems(session),
   ];
   if (!callbacks.folderPaths) return items;
   const filed = callbacks.folderPaths.some(f => f.id === session.folderId);
   const folderItems = [
-    ...(filed ? [{ label: '↳ 移出文件夹', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
+    ...(filed ? [{ label: tNow('sessions.menuUnfile'), onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
     ...callbacks.folderPaths.map(f => ({
       label: `${f.id === session.folderId ? '✓' : '📁'} ${f.label}`,
       onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
@@ -183,6 +182,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null },
     disabled: !!onUnpin || !filing,
   });
+  const t = useT();
   const selected = active?.sessionId === session.sessionId && active?.machineId === machineId;
   // ■ 停止只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨 📌 / ✕，
   // 鼠标扫过去顺手一点就把进程杀了。别人共享进来的会话不给停止入口。
@@ -234,29 +234,29 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
           </span>
         )}
         {session._optimistic && (
-          <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>恢复中…</span>
+          <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>{t('sessions.restoring')}</span>
         )}
-        {session.sharedBy && <span title={`由 ${session.sharedBy} 共享`} style={{ color: T.accent, fontSize: '0.62rem' }}>共享</span>}
+        {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.sharedBadge')}</span>}
         {/* 归属徽章：后端仅对 admin 下发 owner 字段。
             owner 为 null = 无主会话（仅 admin 可见），标成「无主」提示需要转交。
             已按归属人分组时组标题就是归属，不再逐行重复。 */}
         {scope == null && 'owner' in session && (
           <span
-            title={session.owner ? `归属：${session.owner}` : '无主会话：仅管理员可见，建议转交给使用者'}
+            title={session.owner ? t('sessions.ownerTitle', { owner: session.owner }) : t('sessions.unownedTitle')}
             style={{
               color: session.owner ? T.textMuted : T.warning,
               border: `1px solid ${session.owner ? T.border : T.warning}`,
               borderRadius: '3px', padding: '0 3px',
               fontSize: '0.6rem', flexShrink: 0, whiteSpace: 'nowrap',
-            }}>{session.owner || '无主'}</span>
+            }}>{session.owner || t('sessions.unowned')}</span>
         )}
         <span style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
         {onUnpin && (
           <button
             onClick={e => { e.stopPropagation(); onUnpin(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
-            title="取消置顶"
-            aria-label={`取消置顶 ${getRunningSessionTitle(session)}`}
+            title={t('sessions.unpinTitle')}
+            aria-label={t('sessions.unpinAria', { title: getRunningSessionTitle(session) })}
             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', fontSize: '0.66rem', flexShrink: 0 }}>📌</button>
         )}
         {/* ✕ 仅对已打开会话显示：只关闭 Tab，不杀进程 */}
@@ -264,7 +264,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
           <button
             onClick={e => { e.stopPropagation(); onClose(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
-            title="关闭此 Tab（不杀进程）"
+            title={t('sessions.closeTabTitle')}
             style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 3px', fontSize: '0.7rem', flexShrink: 0 }}>✕</button>
         )}
         {/* ■ 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
@@ -274,8 +274,8 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
             className="sess-stop"
             onClick={e => { e.stopPropagation(); onStop(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
-            title="停止此 session"
-            aria-label={`停止 ${machineId}:${getRunningSessionTitle(session)}`}
+            title={t('sessions.stopTitle')}
+            aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
               background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
               minWidth: '22px', minHeight: '22px', padding: '2px 5px', marginLeft: '4px',
@@ -291,7 +291,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
         {showMachine && (
           <span
             className="sess-machine"
-            title={`开发机 ${machineId}`}
+            title={t('sessions.machineChipTitle', { machine: machineId })}
             style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px',
               padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
@@ -363,12 +363,14 @@ function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, content
 }
 
 // 分组标题右侧的计数：「N 会话」+ 有在跑的时「M 工作中」
+// 管理员按人分组的组标题（OwnerGroup）也用它
 function GroupCounts({ sessions, T }) {
+  const t = useT();
   const runningCount = sessions.filter(s => s.isRunning).length;
   return (
     <>
-      <span style={{ fontSize: '0.65rem', color: T.textMuted, flexShrink: 0 }}>{sessions.length} 会话</span>
-      {runningCount > 0 && <span style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0 }}>{runningCount} {SESSION_WORKING_LABEL}</span>}
+      <span style={{ fontSize: '0.65rem', color: T.textMuted, flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.groupSessions', { count: sessions.length })}</span>
+      {runningCount > 0 && <span style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.groupWorking', { count: runningCount })}</span>}
     </>
   );
 }
@@ -391,6 +393,7 @@ function menuItemsForSession(callbacks, target, setEditingKey) {
 // 没有置顶的会话时整组不渲染。
 function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
   const T = useTheme();
+  const t = useT();
   const contentId = useId();
   const [collapsed, changeCollapsed] = useStoredCollapse('pinnedCollapsed');
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
@@ -401,15 +404,15 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
       <div style={{ display: 'flex', marginBottom: '4px' }}>
         <GroupToggle
           className="pinned-toggle"
-          ariaLabel={`${collapsed ? '展开' : '收起'}置顶`}
-          title="置顶的会话（可来自不同开发机）"
+          ariaLabel={t(collapsed ? 'sessions.expandPinned' : 'sessions.collapsePinned')}
+          title={t('sessions.pinnedTitle')}
           collapsed={collapsed}
           onToggle={() => { changeCollapsed(!collapsed); setMenu(null); }}
           contentId={contentId} highlighted={containsActive} T={T}
         >
           <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.7rem' }}>📌</span>
-          <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>置顶</span>
-          {containsActive && <span title="当前会话在置顶组里" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
+          <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
+          {containsActive && <span title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
           <GroupCounts sessions={sessions} T={T} />
         </GroupToggle>
       </div>
@@ -433,6 +436,7 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
 function FolderNode({ node, depth, collapse, list, T }) {
   const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id } });
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id } });
+  const t = useT();
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   const collapsed = collapse.isCollapsed(node.id);
   const editing = editingKey === `folder:${node.id}`;
@@ -445,7 +449,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
         {...drag.listeners}
         {...drag.attributes}
         className="folder-row"
-        aria-label={`文件夹 ${node.name}`}
+        aria-label={t('sessions.folderAria', { name: node.name })}
         onClick={() => { if (!editing) collapse.toggle(node.id); }}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'folder', node }); }}
         style={{
@@ -518,6 +522,7 @@ function DropStrip({ drop, className, text, T }) {
 //   （按真实布局只剩底部 2px，往最后一个文件夹下面拖不是落在它上面就是落到树外面）。
 function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
   const T = useTheme();
+  const t = useT();
   const contentId = useId();
   const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const [collapsed, storeCollapsed] = useStoredCollapse('projectFoldersCollapsed');
@@ -534,11 +539,11 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
     const { target } = menu;
     if (target.type !== 'folder') return menuItemsForSession(callbacks, target, setEditingKey);
     return [
-      { label: '✎ 重命名', onClick: () => setEditingKey(`folder:${target.node.id}`) },
-      { label: '＋ 新建子文件夹', onClick: () => callbacks.onCreateFolder('新文件夹', target.node.id) },
+      { label: t('sessions.menuRename'), onClick: () => setEditingKey(`folder:${target.node.id}`) },
+      { label: t('sessions.menuNewSubfolder'), onClick: () => callbacks.onCreateFolder(t('sessions.newFolderName'), target.node.id) },
       null,
-      { label: '🗑 删除文件夹', danger: true, onClick: () => {
-        if (confirm('删除该文件夹？里面的会话和子文件夹会移到上一级')) callbacks.onDeleteFolder(target.node.id);
+      { label: t('sessions.menuDeleteFolder'), danger: true, onClick: () => {
+        if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
       } },
     ];
   };
@@ -548,32 +553,35 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
         <GroupToggle
           className="project-toggle"
-          ariaLabel={`${collapsed ? '展开' : '收起'}项目文件夹`}
-          title="项目文件夹：一个文件夹里可以放不同开发机上的会话"
+          ariaLabel={t(collapsed ? 'sessions.expandProjects' : 'sessions.collapseProjects')}
+          title={t('sessions.projectsTitle')}
           collapsed={collapsed}
           onToggle={() => changeCollapsed(!collapsed)}
           contentId={contentId} highlighted={containsActive} T={T}
         >
           <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.7rem' }}>📁</span>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>项目文件夹</span>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.projectsHeading')}</span>
           {machineFilter && (
             <span
               className="project-filter"
-              title={`只显示 ${machineFilter} 上的会话（侧栏顶部选「所有开发机」看全部）`}
+              title={t('sessions.projectFilterTitle', { machine: machineFilter })}
               style={{ fontSize: '0.6rem', color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', flexShrink: 0, whiteSpace: 'nowrap' }}
-            >仅 {shortMachineId(machineFilter)}</span>
+            >{t('sessions.projectFilter', { machine: shortMachineId(machineFilter) })}</span>
           )}
-          {containsActive && <span title="当前会话在项目文件夹里" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
+          {containsActive && <span title={t('sessions.currentInProjects')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
           <GroupCounts sessions={tree.shown} T={T} />
         </GroupToggle>
         <button
           type="button"
           className="folder-add-btn"
-          onClick={() => { changeCollapsed(false); callbacks.onCreateFolder('新文件夹', null); }}
-          title="新建文件夹"
-          aria-label="新建文件夹"
+          onClick={() => { changeCollapsed(false); callbacks.onCreateFolder(t('sessions.newFolderName'), null); }}
+          title={t('sessions.newFolder')}
+          aria-label={t('sessions.newFolder')}
           style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 6px', minHeight: '34px', flexShrink: 0, fontSize: '0.68rem' }}
-        >＋📁</button>
+        >
+          {/* i18n-allow: 图标（全角加号 + 文件夹 emoji），不是文字 */}
+          ＋📁
+        </button>
       </div>
       <div id={contentId} hidden={collapsed}>
         {!collapsed && <div className="hare-expand" style={{ borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
@@ -582,16 +590,16 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
           ))}
           {tree.rootFolders.length === 0 && (
             <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
-              还没有文件夹。点右边的 ＋📁 新建，再把任意开发机上的会话拖进来
+              {t('sessions.projectsEmpty')}
             </div>
           )}
           {tree.hiddenCount > 0 && (
             <div className="project-hidden" style={{ padding: '0.2rem 0.6rem', color: T.textMuted, fontSize: '0.66rem' }}>
-              另有 {tree.hiddenCount} 个会话在其他开发机上（顶部选「所有开发机」查看）
+              {t('sessions.projectsHidden', { count: tree.hiddenCount })}
             </div>
           )}
-          {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text="拖到这里移到最外层" T={T} />}
-          {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text="拖到这里移出文件夹" T={T} />}
+          {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text={t('sessions.dropToRoot')} T={T} />}
+          {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text={t('sessions.dropToUnfile')} T={T} />}
         </div>}
       </div>
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
@@ -603,6 +611,7 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
 // 整组是一个放置目标：把文件夹里的会话拖到任何一个开发机分组上 = 移出文件夹（它随后出现在自己那台机器的分组里）。
 function MachineRunningGroup({ machineId, scope = null, sessions, active, openSessionKeys, callbacks }) {
   const T = useTheme();
+  const t = useT();
   const contentId = useId();
   const [collapsed, storeCollapsed] = useStoredCollapse(
     scope == null ? `machineCollapsed:${machineId}` : `machineCollapsed:${scope}:${machineId}`
@@ -620,14 +629,14 @@ function MachineRunningGroup({ machineId, scope = null, sessions, active, openSe
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
         <GroupToggle
           className="machine-toggle"
-          ariaLabel={`${collapsed ? '展开' : '收起'}开发机 ${machineId}`}
+          ariaLabel={t(collapsed ? 'sessions.expandMachine' : 'sessions.collapseMachine', { machine: machineId })}
           title={machineId}
           collapsed={collapsed}
           onToggle={() => changeCollapsed(!collapsed)}
           contentId={contentId} highlighted={containsActive} T={T}
         >
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{shortMachineId(machineId)}</span>
-          {containsActive && <span title="当前会话所在开发机" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
+          {containsActive && <span title={t('sessions.currentMachineTitle')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
           <GroupCounts sessions={sessions} T={T} />
         </GroupToggle>
       </div>
@@ -647,12 +656,12 @@ function MachineRunningGroup({ machineId, scope = null, sessions, active, openSe
 // 管理员看全部会话时的一级分组：一个归属人一组，组内再按开发机分
 function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callbacks }) {
   const T = useTheme();
+  const t = useT();
   const contentId = useId();
   const [collapsed, changeCollapsed] = useStoredCollapse(`ownerCollapsed:${owner}`);
   const unowned = owner === UNOWNED_OWNER_KEY;
-  const label = unowned ? '无主' : isSelf ? `${owner}（我）` : owner;
+  const label = unowned ? t('sessions.unowned') : isSelf ? t('sessions.ownerSelf', { owner }) : owner;
   const all = machines.flatMap(m => m.sessions);
-  const runningCount = all.filter(s => s.isRunning).length;
   const containsActive = machines.some(m => active?.machineId === m.machineId && m.sessions.some(s => s.sessionId === active.sessionId));
 
   return (
@@ -660,11 +669,11 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
       <button
         type="button"
         className="owner-toggle"
-        aria-label={`${collapsed ? '展开' : '收起'}用户 ${label}`}
+        aria-label={t(collapsed ? 'sessions.expandOwner' : 'sessions.collapseOwner', { owner: label })}
         aria-expanded={!collapsed}
         aria-controls={contentId}
         onClick={() => changeCollapsed(!collapsed)}
-        title={unowned ? '无主会话：仅管理员可见，建议转交给使用者' : `${owner} 的会话`}
+        title={unowned ? t('sessions.unownedTitle') : t('sessions.ownerSessionsTitle', { owner })}
         style={{
           display: 'flex', alignItems: 'center', gap: '6px', width: '100%',
           minHeight: '30px', padding: '4px 6px', marginBottom: '4px',
@@ -676,9 +685,8 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
         <span aria-hidden="true" style={{ flexShrink: 0, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }}>▸</span>
         <span aria-hidden="true" style={{ flexShrink: 0 }}>👤</span>
         <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
-        {collapsed && containsActive && <span title="当前会话在这组里" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
-        <span style={{ fontSize: '0.65rem', color: T.textMuted, flexShrink: 0 }}>{all.length} 会话</span>
-        {runningCount > 0 && <span style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0 }}>{runningCount} {SESSION_WORKING_LABEL}</span>}
+        {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+        <GroupCounts sessions={all} T={T} />
       </button>
       <div id={contentId} hidden={collapsed} className="hare-expand" style={{ paddingLeft: '0.5rem' }}>
         {!collapsed && machines.map(m => (
@@ -698,6 +706,7 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
 // machineFilter：侧栏顶部「选择开发机」选中的那台（空 = 所有开发机），只影响项目文件夹里显示哪些会话。
 function RunningTab({ onShare, activeSessions, projectFolders = null, machineFilter = '', openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   const T = useTheme();
+  const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
   // 触屏：长按 250ms 才开拖，之前划动超过 5px 取消拖拽还给
   // 浏览器滚动 —— 否则手机上整个会话列表都滑不动（见 dnd-activation.js）。
@@ -709,7 +718,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, machineFil
   const [dragging, setDragging] = useState(null);
   // 已打开会话的集合：来自浏览器 openTerminals，用于在会话列表里标记“已打开”。
   // 键带 machineId：两台机器上同名 tmux 会话不能互相标成已打开（见 session-key.js）
-  const openSessionKeys = new Set(openTerminals.map(t => sessionKey(t.machineId, t.sessionId)));
+  const openSessionKeys = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
   // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
   const { pinned, rest } = splitPinned(activeSessions);
   // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的才按开发机显示
@@ -774,7 +783,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, machineFil
           />
         ))}
       </DndContext>
-      {activeSessions.length === 0 && <EmptyState text="无运行中 session" />}
+      {activeSessions.length === 0 && <EmptyState text={t('sessions.noRunning')} />}
     </div>
   );
 }
@@ -782,6 +791,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, machineFil
 // ── 历史 Tab ──────────────────────────────────────────────────
 function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
   const T = useTheme();
+  const t = useT();
   // 选中的机器：只显示这台的历史，避免所有机器堆一起要往下翻。null = 还没选/默认第一台
   const [selectedMachine, setSelectedMachine] = useState(null);
 
@@ -825,13 +835,13 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
           {s.summary}
         </div>
       ) : (
-        <span style={{ background: T.bgHover, color: T.textMuted, borderRadius: T.radiusPill, padding: '1px 6px', fontSize: '0.6rem' }}>空会话</span>
+        <span style={{ background: T.bgHover, color: T.textMuted, borderRadius: T.radiusPill, padding: '1px 6px', fontSize: '0.6rem' }}>{t('sessions.emptySession')}</span>
       )}
       <div className="hist-actions" style={{ display: 'flex', gap: '4px', marginTop: '3px' }}>
         {(!s.tool || s.tool === 'claude') && <>
           <button
             className="hist-btn"
-            title="在此目录启动 codex"
+            title={t('sessions.launchCodexTitle')}
             // 新建 = 一个全新的会话，必须新起 sessionId（走 onLaunch → createSessionId）。
             // 借用这条历史的 Claude UUID 的话：这个 UUID 已经被恢复过（tmux 里有 cc-<uuid>）时
             // 开发机会直接 attach 到那个 claude，而不是起 codex；标签也会和「↩ 恢复」撞成同一个。
@@ -841,7 +851,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
               color: T.success, borderRadius: '4px',
               cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
               fontFamily: T.fontSans, transition: 'background 0.12s',
-            }}>▶ 新建</button>
+            }}>{t('sessions.historyNew')}</button>
           <button
             className="hist-btn"
             title={`claude --resume ${s.sessionId}`}
@@ -851,19 +861,19 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
               color: T.accent, borderRadius: '4px',
               cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
               fontFamily: T.fontSans, transition: 'background 0.12s',
-            }}>↩ 恢复</button>
+            }}>{t('sessions.historyResume')}</button>
         </>}
         {onDelete && (
         <button
           className="hist-btn"
-          title="删除此 session"
+          title={t('sessions.historyDeleteTitle')}
           onClick={e => { e.stopPropagation(); onDelete(s.machineId || 'local', s.sessionId); }}
           style={{
             background: T.bgCard, border: `1px solid ${T.border}`,
             color: T.danger, borderRadius: '4px',
             cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
             fontFamily: T.fontSans, transition: 'background 0.12s',
-          }}>✕ 删除</button>
+          }}>{t('sessions.historyDelete')}</button>
         )}
       </div>
     </div>
@@ -916,7 +926,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
       )}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
         {curMachine && byMachine[curMachine]?.map(renderSession)}
-        {historySessions.length === 0 && <EmptyState text="无历史 session" />}
+        {historySessions.length === 0 && <EmptyState text={t('sessions.noHistory')} />}
       </div>
     </div>
   );
@@ -934,14 +944,15 @@ function EmptyState({ text }) {
 // ── 主组件 ────────────────────────────────────────────────────
 export default function SessionTabs({ initialTab = 'running', token, selfUsername, sessions, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), machineFilter = '', historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, ws, machineId, machines, onLaunch, onPreviewMd, onSelectMachine, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
+  const t = useT();
   // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
   const [tab, setTab] = useState(initialTab);
   const [sharingSession, setSharingSession] = useState(null);
 
   const tabs = [
-    { key: 'running', label: '会话', count: activeSessions.length },
-    { key: 'history', label: '历史', count: historySessions.length },
-    { key: 'files',   label: '目录' },
+    { key: 'running', label: t('sessions.tabSessions'), count: activeSessions.length },
+    { key: 'history', label: t('sessions.tabHistory'), count: historySessions.length },
+    { key: 'files',   label: t('sessions.tabFiles') },
   ];
 
   return (

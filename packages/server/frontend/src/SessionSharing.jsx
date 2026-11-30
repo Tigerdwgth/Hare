@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { getRunningSessionTitle } from './session-list-utils';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 
 export default function SessionSharing({ token, session, onClose }) {
   const T = useTheme();
+  const t = useT();
   const [state, setState] = useState(null);
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
@@ -17,7 +20,7 @@ export default function SessionSharing({ token, session, onClose }) {
       headers: { Authorization: `Bearer ${token}` },
     }).then(async res => {
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '读取共享名单失败');
+      if (!res.ok) throw new Error(describeServerMessage(data, t('sessions.sharingLoadFailed')));
       if (!cancelled) setState(data);
     }).catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
@@ -45,7 +48,7 @@ export default function SessionSharing({ token, session, onClose }) {
         body: JSON.stringify({ machineId, sessionId, username: recipient }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '更新共享失败');
+      if (!res.ok) throw new Error(describeServerMessage(data, t('sessions.sharingUpdateFailed')));
       setState(prev => ({ ...prev, ...data }));
       setUsername('');
     } catch (e) {
@@ -62,30 +65,30 @@ export default function SessionSharing({ token, session, onClose }) {
     <div className="hare-fade" onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: '85dvh', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-          <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>共享窗口</h2>
-          <button ref={closeButton} type="button" aria-label="关闭共享设置" onClick={onClose} style={buttonStyle}>✕</button>
+          <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
+          <button ref={closeButton} type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={buttonStyle}>✕</button>
         </div>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>
-        <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>共享用户可以查看并操作这个终端。窗口仍归原所有者，共享设置由所有者或管理员管理。</p>
+        <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.sharingHint')}</p>
         {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
-        {!state && !error && <p role="status">正在读取…</p>}
+        {!state && !error && <p role="status">{t('sessions.sharingLoading')}</p>}
         {state && <>
-          {state.users.length === 0 ? <p style={{ color: T.textMuted }}>尚未共享给其他用户</p> : (
+          {state.users.length === 0 ? <p style={{ color: T.textMuted }}>{t('sessions.sharingNone')}</p> : (
             <ul style={{ listStyle: 'none', padding: 0 }}>
               {state.users.map(u => <li key={u} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
                 <span>{u}</span>
-                <button type="button" disabled={busy} onClick={() => update('DELETE', u)} aria-label={`取消共享给 ${u}`} style={buttonStyle}>取消共享</button>
+                <button type="button" disabled={busy} onClick={() => update('DELETE', u)} aria-label={t('sessions.sharingUnshareAria', { user: u })} style={buttonStyle}>{t('sessions.sharingUnshare')}</button>
               </li>)}
             </ul>
           )}
           <form onSubmit={e => { e.preventDefault(); if (username) update('POST', username); }}>
-            <label htmlFor="session-sharing-user" style={{ display: 'block', marginBottom: 8 }}>共享给</label>
+            <label htmlFor="session-sharing-user" style={{ display: 'block', marginBottom: 8 }}>{t('sessions.sharingShareWith')}</label>
             <div style={{ display: 'flex', gap: 8 }}>
               <select id="session-sharing-user" value={username} disabled={busy} onChange={e => setUsername(e.target.value)} style={{ ...makeInputBase(T), flex: 1, minWidth: 0 }}>
-                <option value="">选择用户</option>
+                <option value="">{t('sessions.sharingPickUser')}</option>
                 {available.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
-              <button type="submit" disabled={busy || !username} style={buttonStyle}>共享</button>
+              <button type="submit" disabled={busy || !username} style={buttonStyle}>{t('sessions.sharingShare')}</button>
             </div>
           </form>
         </>}
