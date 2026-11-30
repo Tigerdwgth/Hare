@@ -1,4 +1,14 @@
 #!/usr/bin/env node
+// 先查 Node 版本：后端有 TypeScript（.mts），Node ≥ 22.18 才能直接跑（docs/typescript.md）。
+// 低于它时下面任何一个 require('*.mts') 都只会抛 ERR_UNKNOWN_FILE_EXTENSION，看不出是 Node 太旧。
+{
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 18)) {
+    console.error(`❌ Hare 需要 Node ≥ 22.18，这个是 ${process.version}（${process.execPath}）。`);
+    console.error('   用安装脚本装的 hare 启动器会自带一份满足要求的 Node（docs/install.md）；或把 PATH 里的 node 升级到 22.18 以上（Node 20 已停止维护）。');
+    process.exit(1);
+  }
+}
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,8 +21,9 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
-// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）
-const rl = ['msg', 'task', 'machines', 'agents', 'zmx'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
+// 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
+const rl = ['msg', 'task', 'machines', 'agents', 'zmx', 'doctor', 'setup', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -321,6 +332,12 @@ if (args[0] === 'msg') {
     console.error(`hare zmx 失败: ${e.message}`);
     process.exitCode = 1;
   }
+} else if (args[0] === 'doctor') {
+  // ── hare doctor：逐项自检并给修法（docs/install.md 第 5 节）
+  require('../lib/doctor.mts').runDoctorCli(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`doctor 失败: ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
 } else if (args[0] === 'join') {
   const { join } = require('../lib/join');
   const server = flagValue('server');
@@ -427,6 +444,7 @@ if (args[0] === 'msg') {
     if (running) console.log(`PID: ${readPidFile()?.pid}`);
     console.log(`日志: ${getLogPath()}`);
     printTerminalBackend();
+    console.log('完整自检（Node、托管、relay 连通与令牌、hook、磁盘）: hare doctor');
     rl.close();
   }
 } else if (args.includes('--server')) {
@@ -556,7 +574,7 @@ if (args[0] === 'msg') {
     process.exit(1);
   }
 } else if (args.includes('--install-status-hooks')) {
-  installStatusHooks({ statusScript: path.join(__dirname, '..', 'hooks', 'status.js') }).then((result) => {
+  installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);
     console.log('已开的 Claude Code 会话下次工具调用时自动生效；已开的 Codex、OpenCode 会话需要重开。');
   }).catch((error) => {

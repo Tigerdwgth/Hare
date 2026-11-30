@@ -74,6 +74,8 @@ export interface RealRelay {
   port: number;
   machineToken: string;
   wsUrl: string;
+  /** 对 relay 发一个 HTTP 请求（JSON 进、JSON 出）。 */
+  request(method: string, pathname: string, opts?: { token?: string; body?: unknown }): Promise<{ status: number; body: any }>;
   openAdminBrowser(): Promise<BrowserSocket>;
   close(): Promise<void>;
 }

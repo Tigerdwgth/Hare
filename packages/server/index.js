@@ -8,7 +8,8 @@ const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { isSharedAccount } = require('./agent-identity');
-const { sessionIdOf, hasMachineToken } = require('./relay');
+const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay');
+const versionInfo = require('../../lib/version-info.mts');
 const usage = require('./usage-store');
 const { createStaticHandler, NO_CACHE } = require('./static-assets');
 const notifyStore = require('./notify-store');
@@ -447,6 +448,18 @@ app.post('/api/machines/join', (req, res) => {
   res.json({ machineToken: result.machineToken, machineId: result.machineId });
 });
 
+// 开发机问 relay「你认不认我、看不看得到我在线、我报的是哪个版本」（docs/install.md 第 5、7 节）：
+// `hare doctor` 查令牌与连通性，`hare upgrade` 据此确认新版本真的连上了。鉴权与 WebSocket 握手同一套（authenticateMachine）。
+app.get('/api/machines/self', (req, res) => {
+  const auth = authenticateMachine(req.headers['x-machine-token'], req.headers['x-machine-id']);
+  if (!auth) return res.status(401).json({ error: '机器令牌无效或已被撤销' });
+  const m = global.relayServer?.machines.get(auth.machineId);
+  res.json({
+    machineId: auth.machineId, bound: auth.bound, online: !!m,
+    daemon: m?.daemon || null, relay: versionInfo.buildInfo(),
+  });
+});
+
 // 台账 + 在线状态。不含任何 token 材料。
 // sharedAccount：这台机器此刻是否被判为共用账号（在线会话的主人不止一人；离线为 false），
 // 面板据此提示管理员「它发起的 agent 请求现在只能触达本机」，配合 trustSharedAccount 开关看。
@@ -455,6 +468,8 @@ app.get('/api/machines', authMiddleware, adminMiddleware, (req, res) => {
   const online = new Set(relay ? [...relay.machines.keys()] : []);
   const machines = machineTokens.listMachines().map(m => ({
     ...m, online: online.has(m.machineId), sharedAccount: relay ? isSharedAccount(relay, m.machineId) : false,
+    // 在线机器的 daemon 自报的代码版本 / Node / 终端后端（旧 daemon 不报，为 null）
+    daemon: relay?.machines.get(m.machineId)?.daemon || null,
   }));
   // 还在用旧全局 token 的机器不在台账里，但它们确实在线 —— 列出来才知道还剩几台没换装
   const legacy = [...online].filter(id => !machineTokens.hasMachine(id)).map(machineId => ({ machineId }));
