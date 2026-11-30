@@ -13,7 +13,7 @@ const en: DomainShape<typeof zh> = {
   messagesButton: 'Messages',
   changePassword: 'Change password',
   addUser: 'Add user',
-  settingsTitle: 'Settings (account / notifications / machine load)',
+  settingsTitle: 'Settings (account / appearance / notifications / machine load)',
   settings: 'Settings',
   machinesTitle: 'Dev machines (invite codes / revoke / trust shared accounts)',
   machines: 'Dev machines',

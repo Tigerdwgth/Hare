@@ -14,7 +14,7 @@ export default {
   messagesButton: '消息',
   changePassword: '修改密码',
   addUser: '添加用户',
-  settingsTitle: '设置（账号 / 通知 / 开发机负载）',
+  settingsTitle: '设置（账号 / 外观 / 通知 / 开发机负载）',
   settings: '设置',
   machinesTitle: '开发机（装机邀请码 / 撤销 / 信任共用账号）',
   machines: '开发机',
