@@ -161,13 +161,17 @@ test('没装 tmux 的机器 + 默认配置：daemon 正常起来，会话进 zmx
   // PATH：一个目录，里面是当前 PATH 上**除了 tmux 之外**所有命令的软链接（同名取 PATH 里靠前的那个）。
   // 不能整目录去掉装着 tmux 的目录：Linux 上 tmux 装在 /usr/bin，和 bash / ps 等 daemon 要用的命令在一起
   // （macOS 上 tmux 在 /opt/homebrew/bin，整目录去掉碰巧没事）。
+  // 「已经链过」按名字记，不能用 fs.existsSync(link)：它跟随软链接，PATH 里的悬空软链接（GitHub 的 Ubuntu runner 上
+  // /usr/bin 就有，而 /bin 又指向 /usr/bin，同一个名字会遇到两次）链过一次之后仍判为不存在，第二次 symlink 报 EEXIST。
   const noTmux = path.join(rig.data, 'no-tmux-bin');
   fs.mkdirSync(noTmux);
+  const linked = new Set<string>(['tmux']);
   const dirs = [path.dirname(zmxIso.real), path.dirname(process.execPath), ...(process.env.PATH || '').split(':')];
   for (const dir of dirs.filter((d) => d && d !== tmuxIso.shimDir && fs.existsSync(d))) {
     for (const name of fs.readdirSync(dir)) {
-      const link = path.join(noTmux, name);
-      if (name !== 'tmux' && !fs.existsSync(link)) fs.symlinkSync(path.join(dir, name), link);
+      if (linked.has(name)) continue;
+      linked.add(name);
+      fs.symlinkSync(path.join(dir, name), path.join(noTmux, name));
     }
   }
   const pathEnv = noTmux;

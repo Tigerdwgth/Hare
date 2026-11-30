@@ -53,6 +53,9 @@ export interface BrowserMessage {
   action?: string;
   error?: string;
   sessions?: RelaySession[];
+  /** hook_event：哪个 hook、发生在哪个 Hare 会话（zmx 会话也写在 tmuxSession 里）。 */
+  hookEvent?: string;
+  tmuxSession?: string;
   /** machine_list：每台机器声明的能力。 */
   machines?: { machineId: string; capabilities: string[] }[];
 }
