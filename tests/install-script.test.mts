@@ -3,13 +3,16 @@
 //   1. `curl | sh` 半路断开：无论断在哪里，都什么也不做（整段在函数里、最后一行才调用）；
 //   2. 下载的 zmx 校验和不符：报错、删掉文件、不装；下载失败：报出地址并提示换镜像的变量；
 //   3. ~/.local/bin/hare 已经是别人的：不覆盖，改用绝对路径；
-//   4. PATH 里的 node 太旧、也没有 zmx：装私有 Node 24 与 zmx 1.0.2，启动器用私有 Node（不动 PATH 里那份）。
+//   4. --ref 源码安装：源码包经 HARE_GITHUB_PROXY 取（本地静态服务器上放的是真 git archive），npm ci 真的去问 HARE_NPM_REGISTRY；
+//      registry 什么都不给时报清楚、不留半装的版本（成功路径要真 registry，在 Linux 验证机上用 npmmirror 跑过）；
+//   5. PATH 里的 node 太旧、也没有 zmx：装私有 Node 24 与 zmx 1.0.2，启动器用私有 Node（不动 PATH 里那份）。
 //      这一条要官方包：HARE_TEST_DOWNLOADS 指向放着 node-v24.22.3-<平台>.tar.gz 与 zmx-1.0.2-<平台>.tar.gz 的目录时才跑。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { INSTALL_SH, packRelease, runAsync, serveDir } from './helpers/release-fixtures.mts';
 import type { StaticServer } from './helpers/release-fixtures.mts';
 
@@ -24,6 +27,7 @@ const downloadSkip = haveDownloads ? false : `要官方 Node / zmx 包：设 HAR
 let root: string;
 let served: string;
 let files: StaticServer;
+let registry: StaticServer | null = null;
 
 /** 一台全新的「机器」：空 HOME，PATH 只有一个私有 bin（放这台机器有的命令）+ 系统目录。 */
 function machine(name: string, binaries: Record<string, string>): { home: string; env: NodeJS.ProcessEnv; prefix: string } {
@@ -55,6 +59,7 @@ before(async () => {
 
 after(async () => {
   await files?.close();
+  await registry?.close();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -95,6 +100,31 @@ test('~/.local/bin/hare 已经是别人的：不覆盖，提示用绝对路径',
   assert.match(r.out, /已经存在、不是这次装的.*没有覆盖/);
   assert.equal(fs.readFileSync(path.join(m.home, '.local', 'bin', 'hare'), 'utf8'), '#!/bin/sh\necho old\n');
   assert.match(r.out, new RegExp(`自检：${path.join(m.prefix, 'bin', 'hare').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} doctor`));
+});
+
+test('--ref 源码安装：从 GitHub（经代理前缀）取源码包，npm ci 用 HARE_NPM_REGISTRY；装不上依赖时不留半装的版本', async () => {
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  // 与 GitHub 的 /archive/<ref>.tar.gz 同一种东西：git archive，带一层顶层目录，pax 头里记着提交号
+  const archive = path.join(served, 'gh', 'https:', 'github.com', 'Tigerdwgth', 'Hare', 'archive', 'main.tar.gz');
+  fs.mkdirSync(path.dirname(archive), { recursive: true });
+  execFileSync('git', ['-C', repoRoot, 'archive', '--format=tar.gz', '--prefix=Hare-main/', '-o', archive, 'HEAD']);
+  const emptyRegistry = path.join(root, 'registry');
+  fs.mkdirSync(emptyRegistry);
+  registry = await serveDir(emptyRegistry);   // 什么包都没有：每个请求 404，但记下来
+  const zmx = (await runAsync('/bin/sh', ['-c', 'command -v zmx'])).out.trim();
+  const m = machine('fromsource', { node: process.execPath, ...(zmx ? { zmx } : {}) });
+  const r = await runAsync('/bin/sh', [INSTALL_SH, '--ref', 'main', ...(zmx ? [] : ['--no-zmx'])], {
+    env: { ...m.env, HARE_GITHUB_PROXY: `${files.url}/gh/`, HARE_NPM_REGISTRY: registry.url },
+  });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /下载 Hare 源码（main）: http:\/\/127\.0\.0\.1:\d+\/gh\/https:\/\/github\.com\/Tigerdwgth\/Hare\/archive\/main\.tar\.gz/);
+  assert.ok(files.requests.includes('/gh/https://github.com/Tigerdwgth/Hare/archive/main.tar.gz'), '源码包经代理前缀取');
+  assert.ok(registry.requests.length > 0, `npm ci 去问了 HARE_NPM_REGISTRY：${r.out}`);
+  assert.doesNotMatch(r.out, /not found\s*$/m, '没有把 npm_config_registry=… 当成命令名');
+  assert.match(r.out, /❌ npm ci 失败（.*app）。连不上 npm registry 时设 HARE_NPM_REGISTRY/);
+  assert.ok(!fs.existsSync(path.join(m.prefix, 'current')), '没切到半装的版本');
+  assert.deepEqual(fs.readdirSync(path.join(m.prefix, 'versions')), [], '没有半装的版本目录（含解了一半的 .incoming-*）');
+  assert.ok(!fs.existsSync(path.join(m.prefix, 'downloads', 'source.tar.gz')), '下载的源码包删掉了');
 });
 
 test('PATH 里的 node 太旧、也没有 zmx：装私有 Node 与 zmx，启动器用私有 Node，不动 PATH 里那份', { skip: downloadSkip }, async () => {

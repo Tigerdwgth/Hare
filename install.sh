@@ -287,8 +287,10 @@ fetch_source() {
   [ -x "${_npm_dir}/npm" ] || die "${_npm_dir} 里没有 npm（源码安装要用 npm ci；改用 Release 整包安装则不需要）"
   for _d in "$1/app" "$1/app/packages/server"; do
     say "  npm ci --omit=dev（${_d}）"
-    (cd "${_d}" && PATH="${_npm_dir}:${PATH}" ${HARE_NPM_REGISTRY:+npm_config_registry=${HARE_NPM_REGISTRY}} npm ci --omit=dev --no-audit --no-fund --loglevel=error </dev/null) \
-      || die "npm ci 失败（${_d}）。连不上 npm registry 时设 HARE_NPM_REGISTRY=https://registry.npmmirror.com 重跑，或改用 Release 整包（去掉 --ref）"
+    # 赋值不能放在展开结果里当命令前缀（sh 会把它当成命令名）：在子 shell 里 export
+    (cd "${_d}" && export PATH="${_npm_dir}:${PATH}" && if [ -n "${HARE_NPM_REGISTRY:-}" ]; then export npm_config_registry="${HARE_NPM_REGISTRY}"; fi \
+      && npm ci --omit=dev --no-audit --no-fund --loglevel=error </dev/null) \
+      || { rm -rf "$1" "${DL_DIR}/source.tar.gz"; die "npm ci 失败（${_d}）。连不上 npm registry 时设 HARE_NPM_REGISTRY=https://registry.npmmirror.com 重跑，或改用 Release 整包（去掉 --ref）"; }
   done
   "${NODE}" -e '
     const fs = require("fs"), path = require("path");
