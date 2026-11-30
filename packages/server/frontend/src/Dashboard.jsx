@@ -43,6 +43,7 @@ import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
 import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
+import { Icon, ICON_BUTTON_BOX } from './icons';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({
@@ -709,11 +710,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     viewMode,
     onSelect: setViewMode,
     views: [
-      { key: 'terminal', icon: '⌨', name: '终端' },
-      { key: 'pixel', icon: '🎮', name: '像素' },
-      { key: 'usage', icon: '📊', name: '用量' },
-      ...(tasks.available ? [{ key: 'tasks', icon: '📋', name: '看板' }] : []),
-      ...(mdPreview ? [{ key: 'markdown', icon: '📄', name: '预览' }] : []),
+      { key: 'terminal', icon: 'terminal', name: '终端' },
+      { key: 'pixel', icon: 'gamepad', name: '像素' },
+      { key: 'usage', icon: 'chart', name: '用量' },
+      ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: '看板' }] : []),
+      ...(mdPreview ? [{ key: 'markdown', icon: 'file-text', name: '预览' }] : []),
     ],
     docs: { shown: docsShown, enabled: !!activeTerminal, onToggle: toggleDocsPanel },
   };
@@ -726,8 +727,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
-        .sidebar-btn:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
-        .view-pill:hover { background: ${T.bgHover} !important; }
+        .sidebar-btn:not(:disabled):hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
+        .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
+        .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
+        .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
         .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
           button, [role="button"], a { min-height: 44px; min-width: 44px; }
@@ -880,9 +883,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', padding: '3px 6px', fontSize: '0.78rem',
+                cursor: 'pointer', ...ICON_BUTTON_BOX,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}>🔑</button>
+              }}><Icon name="key" /></button>
             {/* 添加用户走 /api/admin/users（服务端只放行管理员）：普通用户点了只会收到 403，按钮也只给管理员 */}
             {isAdmin && (
             <button
@@ -893,9 +896,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', padding: '3px 6px', fontSize: '0.78rem',
+                cursor: 'pointer', ...ICON_BUTTON_BOX,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}>👤</button>
+              }}><Icon name="user-plus" /></button>
             )}
             <button
               className="sidebar-btn"
@@ -906,9 +909,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', padding: '3px 6px', fontSize: '0.78rem',
+                cursor: 'pointer', ...ICON_BUTTON_BOX,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}>⚙</button>
+              }}><Icon name="settings" /></button>
             {/* 开发机台账 + 发装机邀请码。只有管理员能签发，所以按钮也只给管理员。 */}
             {isAdmin && (
             <button
@@ -919,9 +922,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', padding: '3px 6px', fontSize: '0.78rem',
+                cursor: 'pointer', ...ICON_BUTTON_BOX,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}>🖥</button>
+              }}><Icon name="monitor" /></button>
             )}
             <button
               className="sidebar-btn"
@@ -931,9 +934,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', padding: '3px 6px', fontSize: '0.72rem',
+                cursor: 'pointer', ...ICON_BUTTON_BOX,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}>⏻</button>
+              }}><Icon name="power" /></button>
           </div>
           )}
 
@@ -984,12 +987,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           ) : (
             // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
-              {[['running', '🖥', '会话'], ['history', '🕘', '历史'], ['files', '📁', '目录']].map(([key, icon, name]) => (
+              {[['running', 'sessions', '会话'], ['history', 'history', '历史'], ['files', 'folder', '目录']].map(([key, icon, name]) => (
                 <RailButton key={key} icon={icon} name={name} title={`展开侧栏，看「${name}」`} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (
                 <RailButton
-                  icon="✉" name="消息" active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
+                  icon="mail" name="消息" active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
                   title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'}
                   aria-pressed={messagesOpen}
                   onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
@@ -1131,15 +1134,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   color: T.textMuted,
                   borderRadius: T.radiusPill,
                   cursor: 'pointer',
-                  padding: isMobile ? '3px 8px' : '3px 10px',
-                  fontSize: isMobile ? '0.72rem' : '0.85rem',
+                  ...ICON_BUTTON_BOX,
                   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  marginRight: '4px',
+                  marginRight: '2px',
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
                 }}
               >
-                {soundOn ? '🔔' : '🔕'}
+                <Icon name={soundOn ? 'bell' : 'bell-off'} />
               </button>
               <button
                 className="view-pill"
@@ -1151,15 +1153,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   color: T.textMuted,
                   borderRadius: T.radiusPill,
                   cursor: 'pointer',
-                  padding: isMobile ? '3px 8px' : '3px 10px',
-                  fontSize: isMobile ? '0.72rem' : '0.85rem',
+                  ...ICON_BUTTON_BOX,
                   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  marginRight: '4px',
+                  marginRight: '2px',
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
                 }}
               >
-                {isDark ? '☀' : '🌙'}
+                <Icon name={isDark ? 'sun' : 'moon'} />
               </button>
               {/* 快速切换模型：自动向当前终端发 /model opus|fable，省 token */}
               {[
@@ -1221,8 +1222,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     width: '56px', height: '56px', borderRadius: '14px',
                     background: T.bgCard, border: `1px solid ${T.border}`,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    fontSize: '1.5rem', marginBottom: '0.25rem',
-                  }}>⌨</div>
+                    marginBottom: '0.25rem',
+                  }}><Icon name="terminal" size={26} /></div>
                   <div style={{ fontSize: '0.9rem', color: T.textSecondary, fontWeight: 500 }}>
                     选择 Session 或新建终端
                   </div>

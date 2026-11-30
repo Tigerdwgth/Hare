@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
+import { Icon } from './icons';
 import brandMark from './assets/brand/mark.svg';
 import brandMarkDark from './assets/brand/mark-dark.svg';
 
@@ -81,9 +82,9 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
               position: 'absolute', top: '1rem', right: '1rem',
               background: 'none', border: `1px solid ${T.border}`,
               color: T.textMuted, borderRadius: T.radiusSm,
-              cursor: 'pointer', padding: '3px 8px', fontSize: '0.85rem',
+              cursor: 'pointer', padding: '5px 7px', display: 'flex', alignItems: 'center',
             }}
-          >{isDark !== false ? '☀' : '🌙'}</button>
+          ><Icon name={isDark !== false ? 'sun' : 'moon'} size={15} /></button>
         )}
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
