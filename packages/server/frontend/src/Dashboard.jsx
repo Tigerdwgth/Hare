@@ -38,8 +38,9 @@ import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
 import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
+import ViewSwitcher from './ViewSwitcher';
 
-// 顶栏胶囊按钮：三处（隐藏他人会话 / 视图切换 / 并列）同款，只有选中态不同
+// 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({
   background: active ? T.accentDim : 'none',
   border: `1px solid ${active ? T.borderAccent : 'transparent'}`,
@@ -716,6 +717,20 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // （提示、连接状态、拖侧栏宽度时每个 pointermove 都是一次）。
   const townSessions = useMemo(() => mergeTownSessions(activeSessions, openTerminals), [activeSessions, openTerminals]);
 
+  // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
+  const viewSwitcher = {
+    viewMode,
+    onSelect: setViewMode,
+    views: [
+      { key: 'terminal', icon: '⌨', name: '终端' },
+      { key: 'pixel', icon: '🎮', name: '像素' },
+      { key: 'usage', icon: '📊', name: '用量' },
+      ...(tasks.available ? [{ key: 'tasks', icon: '📋', name: '看板' }] : []),
+      ...(mdPreview ? [{ key: 'markdown', icon: '📄', name: '预览' }] : []),
+    ],
+    docs: { shown: docsShown, enabled: !!activeTerminal, onToggle: toggleDocsPanel },
+  };
+
   return (
     <>
       <style>{`
@@ -793,8 +808,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           </button>
           {/* 顶部：连接状态 + 入口按钮（产品名和图标在浏览器标签页上已有，侧栏里不再重复，2026-11-29） */}
           <div style={{
-            padding: '0.875rem 1rem',
+            // 折叠成窄条时顶上要给折叠按钮（绝对定位，右上角）让出一行
+            padding: sidebar.collapsed ? '2rem 0 0.5rem' : '0.875rem 1rem',
             borderBottom: `1px solid ${T.border}`,
+            ...(sidebar.collapsed ? { display: 'flex', justifyContent: 'center' } : {}),
           }}>
             {/* 连接状态 badge */}
             {!sidebar.collapsed && (
@@ -846,6 +863,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </button>
             )}
 
+            {/* 文档开关 + 视图切换（终端 / 像素 / 用量 / 看板）。窄窗口下侧栏是抽屉，这组按钮留在顶栏 */}
+            {!isMobile && (
+              <div style={{ marginTop: sidebar.collapsed ? 0 : '0.6rem' }}>
+                <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
+              </div>
+            )}
           </div>
 
           {/* 工具栏 */}
@@ -1172,55 +1195,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   {label}
                 </button>
               ))}
-              {/* 项目文档：当前会话所在项目的核心文档，和终端并排（docs/project-docs.md） */}
-              <button
-                className="view-pill"
-                onClick={toggleDocsPanel}
-                disabled={!activeTerminal}
-                aria-pressed={docsShown}
-                title={activeTerminal
-                  ? (docsShown ? '关闭文档面板' : '在终端旁边打开这个会话所在项目的核心文档')
-                  : '先打开一个会话'}
-                style={{
-                  ...pillStyle(T, docsShown),
-                  cursor: activeTerminal ? 'pointer' : 'not-allowed',
-                  padding: isMobile ? '3px 8px' : '3px 12px',
-                  fontSize: isMobile ? '0.68rem' : '0.72rem',
-                  whiteSpace: 'nowrap', flexShrink: 0,
-                  opacity: activeTerminal ? 1 : 0.45,
-                }}
-              >
-                📚 文档
-              </button>
-              {[
-                { key: 'terminal', label: '⌨ 终端' },
-                { key: 'pixel', label: '🎮 像素' },
-                { key: 'usage', label: '📊 用量' },
-                ...(tasks.available ? [{ key: 'tasks', label: '📋 看板' }] : []),
-                ...(mdPreview ? [{ key: 'markdown', label: '📄 预览' }] : []),
-              ].map(({ key, label }) => (
-                <button
-                  key={key}
-                  className="view-pill"
-                  onClick={() => setViewMode(key)}
-                  style={{
-                    background: viewMode === key ? T.bgHover : 'none',
-                    border: `1px solid ${viewMode === key ? T.border : 'transparent'}`,
-                    color: viewMode === key ? T.textPrimary : T.textMuted,
-                    borderRadius: T.radiusPill,
-                    cursor: 'pointer',
-                    padding: isMobile ? '3px 8px' : '3px 12px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
-                    fontWeight: 500,
-                    fontFamily: T.fontSans,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+              {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
+              {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
             </div>
           </div>
 
