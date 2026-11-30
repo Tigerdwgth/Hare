@@ -815,6 +815,15 @@ class RelayServer {
     return true;
   }
 
+  /**
+   * relay 要退出（SIGTERM / SIGINT）时调：所有连接以 code 关闭。开发机看到 1012（服务重启）就用更短的首次间隔、带抖动地重连
+   * （lib/reconnect-backoff.mts），而不是当成网络故障；不发这个码的话它们只看得到 1006。
+   */
+  closeAll(code = 1012, reason = 'service restart') {
+    for (const m of this.machines.values()) { try { m.ws.close(code, reason); } catch {} }
+    for (const b of this.browsers.values()) { try { b.ws.close(code, reason); } catch {} }
+  }
+
   getMachine(machineId) {
     return this.machines.get(machineId);
   }

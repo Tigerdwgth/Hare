@@ -215,8 +215,32 @@ daemon 的 `register` 多带一个 `daemon` 字段：`{ version, commit, node, p
 所以用自签证书的 relay，`join` 从来就过不去，只有手写配置的机器在连。升级到这一版后这些机器会**连不上**：
 
 - daemon 日志：`relay wss://… 的 TLS 证书没通过校验（DEPTH_ZERO_SELF_SIGNED_CERT：自签证书），不会连上。二选一：…`，后面是两种修法；
+  之后按「证书没过」的慢节奏重试（第 14 节），不会每几秒刷一次；
 - `hare doctor`：relay 一项 ❌，修法同上；
 - 修法：把 relay 的 CA 证书（自签就是证书本身）拷到开发机上，配 `centralServer.caFile`；或者明确接受风险，配 `insecureSkipTlsVerify: true`。改完重启 daemon。
 
 `hare join` 时证书没过，邀请码不会被用掉（请求没到 relay），加上参数重跑即可。
+
+## 14. 断线重连
+
+daemon 与 relay 的 WebSocket 断开后多久再连，由 `lib/reconnect-backoff.mts` 决定（纯函数，单测 `tests/reconnect-backoff.test.mts`，
+真 relay 重启的端到端 `tests/reconnect-e2e.test.mts`）。从前固定 5 秒：relay 一重启，所有 daemon 在同一秒断开、5 秒后又在同一秒一起回来。
+
+| 断开原因（怎么认出来） | 第 n 次重连前等多久（n 从 0 起） |
+|---|---|
+| 网络故障（其余所有情况，含 1006） | 窗口 = min(30 秒, 1 秒 × 2ⁿ)，等「半个窗口 + 随机 × 半个窗口」：0.5–1 秒、1–2 秒、2–4 秒 … 15–30 秒 |
+| relay 重启（关闭码 1012 / 1001） | 第一次 0–1 秒里随机（可以几乎立刻），之后同网络故障 |
+| relay 拒绝（4001 令牌无效、4003 令牌被撤销、握手 HTTP 401 / 403） | 窗口 = min(10 分钟, 60 秒 × 2ⁿ)，同样等量抖动：30–60 秒、60–120 秒 … 最长 10 分钟 |
+| 证书没通过校验（第 13 节） | 同上 |
+| 被顶替（4000：同一个 machineId 的另一个连接顶掉了这一条） | 同上 —— 多半是两台机器用了同一个 machineId，马上连回去只会互相顶掉 |
+
+- **抖动用等量抖动**（至少等半个窗口），不用全抖动（0 到整个窗口）：两者都能把同时断开的一批 daemon 摊开，但全抖动会抽到接近 0 的间隔，
+  网络闪断时 daemon 可能连着几次几乎不等就重连 —— 每次连上 daemon 都要全量扫一遍会话、relay 要广播一次机器列表，这种重连代价不小。
+  relay 主动说「我在重启」时它很快就回来，所以第一次用全抖动、窗口更小。
+- **连上并稳定 30 秒后**次数才清零：握手成功、几秒后又被断开的不算「好了」。
+- 被拒、证书没过的情况下仍然重试（管理员可能撤了又恢复、relay 侧的证书可能修好了），只是慢；本机配置改了要重启 daemon 才生效。日志每次都写明原因与修法。
+- **relay 这一侧**：收到 SIGTERM / SIGINT（systemd / launchd 停止或重启服务）时先以 1012 关闭所有连接，半秒后退出。旧版 relay 直接退出，
+  新 daemon 看到的是 1006，按网络故障处理（第一次 0.5–1 秒）；旧 daemon 连新 relay 照旧固定 5 秒。
+- 等「连上」的地方不受影响：`hare upgrade` 与 `hare join` / `setup` 等的都是**新起的** daemon，第一次连接不等待；
+  `hare upgrade` 先确认 relay 起来了才重启 daemon。
 

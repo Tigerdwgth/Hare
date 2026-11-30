@@ -298,7 +298,7 @@ test('relay 在「派活已发出、未送达」时重启：任务从 tasks.json
   await startRelay();
   assert.equal(taskOf(id).status, 'todo', '任务从 tasks.jsonl 恢复');
   assert.equal(taskOf(id).dispatch.messageId, mid);
-  // daemon 5 秒后重连；relay 按同一 messageId 重建派活消息并重发
+  // daemon 按退避重连（第一次 0.5–1 秒，lib/reconnect-backoff.mts）；relay 按同一 messageId 重建派活消息并重发
   await until(() => relay._agents.store.get(mid), '重连后用同一 messageId 重发', 20000);
   assert.equal(relay._agents.store.get(mid).taskId, id);
   assert.equal(prompts('w3').filter((e) => e.prompt.includes(mid)).length, 0, '还在 running，没粘');

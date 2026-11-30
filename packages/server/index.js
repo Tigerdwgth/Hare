@@ -675,6 +675,16 @@ function startServer(opts = {}) {
     const scheme = useHttps ? 'https' : 'http';
     server.listen(port, host, () => console.log(`Server running on ${scheme}://${host}:${port}`));
   });
+  // 被 systemd / launchd 停掉或重启时：先告诉所有连接「服务重启」（1012），开发机据此带抖动地很快重连，
+  // 不会当成网络故障按长间隔退避；给关闭帧半秒发出去再退出
+  const shutdown = (signal) => {
+    console.log(`[relay] 收到 ${signal}，以 1012 关闭全部连接后退出`);
+    relay.closeAll(1012, 'service restart');
+    server.close();
+    setTimeout(() => process.exit(0), 500);
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
   return server;
 }
 

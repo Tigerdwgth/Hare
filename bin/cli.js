@@ -489,8 +489,9 @@ if (args[0] === 'msg') {
     startServer({ port, host, machineTokens: tokens, preview: serverCfg.preview });
     fs.mkdirSync(path.dirname(pidPath), { recursive: true });
     fs.writeFileSync(pidPath, String(process.pid));
-    process.on('SIGTERM', () => { try { fs.unlinkSync(pidPath); } catch {} process.exit(0); });
-    process.on('SIGINT', () => { try { fs.unlinkSync(pidPath); } catch {} process.exit(0); });
+    // 退出由 startServer 的信号处理负责（先以 1012 关掉所有连接，半秒后退出），这里只清 pid 文件
+    process.on('SIGTERM', () => { try { fs.unlinkSync(pidPath); } catch {} });
+    process.on('SIGINT', () => { try { fs.unlinkSync(pidPath); } catch {} });
   } else if (sub === 'stop') {
     if (!fs.existsSync(pidPath)) { console.log('Server 未运行'); process.exit(0); }
     const pid = parseInt(fs.readFileSync(pidPath, 'utf-8').trim(), 10);
