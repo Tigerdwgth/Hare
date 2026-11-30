@@ -8,14 +8,16 @@ import {
 } from './profile';
 
 /**
- * 个人信息弹窗：改自己的昵称和头像。
+ * 改自己的昵称和头像的那张表单。两处用：手机版的个人信息弹窗（下面的 ProfileModal），
+ * 和桌面版「设置 → 账号」（SettingsModal，直接嵌在面板里，2026-11-29 用户要求把账号放进设置）。
  *
  * 只提交**改动过**的字段 —— 服务端把「没传」和「传了 null」当两件事（前者不动、
  * 后者清空回落默认），只改昵称时不该把几十 KB 的头像原样再传一遍，更不该误清。
  *
- * fullscreen：手机版铺满整屏（弹窗在小屏上挤成一条）。桌面版是居中的卡片。
+ * onClose：弹窗里给，保存后 / 点取消时关弹窗。嵌在设置里不给：没有「取消」按钮，保存后留在原地。
+ * onBusyChange：处理图片 / 保存期间为真，弹窗据此不让点遮罩关掉。
  */
-export default function ProfileModal({ token, profile, onClose, onSaved, fullscreen = false }) {
+export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }) {
   const T = useTheme();
   const inputBase = makeInputBase(T);
   const fileRef = useRef(null);
@@ -23,7 +25,9 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
   const [nickname, setNickname] = useState(profile?.nickname || '');
   const [avatar, setAvatar] = useState(profile?.avatar || null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (v) => { setBusyState(v); onBusyChange?.(v); };
+  const [saved, setSaved] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const draft = { username: profile?.username, nickname, avatar };
@@ -58,7 +62,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
     const patch = {};
     if (nickname.trim() !== (profile?.nickname || '')) patch.nickname = nickname.trim() || null;
     if (avatar !== (profile?.avatar || null)) patch.avatar = avatar;
-    if (!Object.keys(patch).length) { onClose(); return; }
+    if (!Object.keys(patch).length) { onClose?.(); return; }
 
     setBusy(true);
     setError('');
@@ -71,7 +75,8 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
       const data = await res.json().catch(() => null);
       if (!res.ok) { setError(data?.error || '保存失败'); return; }
       onSaved?.(data);
-      onClose();
+      if (onClose) onClose();
+      else setSaved(true);
     } catch {
       setError('连接服务器失败');
     } finally {
@@ -79,31 +84,8 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
     }
   }
 
-  const card = fullscreen
-    ? { width: '100%', height: '100%', maxWidth: 'none', borderRadius: 0, overflowY: 'auto' }
-    : { width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', borderRadius: T.radiusLg, boxShadow: '0 24px 64px rgba(0,0,0,0.5)' };
-
   return (
-    <div
-      className="hare-fade"
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
-        background: 'rgba(0,0,0,0.5)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: T.fontSans,
-      }}
-    >
-      <div
-        className="hare-pop"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: T.bgCard, border: `1px solid ${T.border}`,
-          padding: '1.5rem', boxSizing: 'border-box', ...card,
-        }}
-      >
-        <h3 style={{ margin: '0 0 1.25rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>个人信息</h3>
-
+    <>
         {error && (
           <div style={{
             background: T.dangerDim, border: '1px solid rgba(239,68,68,0.25)',
@@ -185,7 +167,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button
+            {onClose && <button
               type="button"
               onClick={onClose}
               disabled={busy}
@@ -196,7 +178,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
                 cursor: busy ? 'not-allowed' : 'pointer',
                 fontSize: '0.875rem', fontFamily: T.fontSans,
               }}
-            >取消</button>
+            >取消</button>}
             <button
               type="submit"
               disabled={busy || !!nicknameError || !dirty}
@@ -208,9 +190,47 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
                 fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
                 opacity: busy ? 0.7 : 1,
               }}
-            >{busy ? '处理中…' : '保存'}</button>
+            >{busy ? '处理中…' : (saved && !dirty ? '已保存' : '保存')}</button>
           </div>
         </form>
+    </>
+  );
+}
+
+/**
+ * 个人信息弹窗（手机版）：表单 + 通知设置。
+ * fullscreen：铺满整屏（弹窗在小屏上挤成一条）；不给就是居中的卡片。
+ */
+export default function ProfileModal({ token, profile, onClose, onSaved, fullscreen = false }) {
+  const T = useTheme();
+  const [busy, setBusy] = useState(false);
+
+  const card = fullscreen
+    ? { width: '100%', height: '100%', maxWidth: 'none', borderRadius: 0, overflowY: 'auto' }
+    : { width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', borderRadius: T.radiusLg, boxShadow: '0 24px 64px rgba(0,0,0,0.5)' };
+
+  return (
+    <div
+      className="hare-fade"
+      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
+      style={{
+        position: 'fixed', inset: 0, zIndex: 1000,
+        background: 'rgba(0,0,0,0.5)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontFamily: T.fontSans,
+      }}
+    >
+      <div
+        className="hare-pop"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: T.bgCard, border: `1px solid ${T.border}`,
+          padding: '1.5rem', boxSizing: 'border-box', ...card,
+        }}
+      >
+        <h3 style={{ margin: '0 0 1.25rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>个人信息</h3>
+
+        <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} />
 
         <NotificationSettings token={token} />
 

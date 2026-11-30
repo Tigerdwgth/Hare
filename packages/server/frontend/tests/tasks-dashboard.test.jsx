@@ -159,14 +159,25 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     // 负载在「设置」面板里；旧 relay 没有负载字段 → 面板里一句说明，不画空行
     await click(host.querySelector('button[aria-label="设置"]'));
     const settings = host.querySelector('[role="dialog"][aria-label="设置"]');
+    const settingsTab = (name) => Array.from(settings.querySelectorAll('[role="tab"]')).find(b => b.textContent === name);
+    // 账号就在设置里（第一个页签）：侧栏顶部不再常驻头像行，也没有单独的个人信息弹窗；昵称、头像直接在这里改
+    expect(host.querySelector('button[aria-label="个人信息"]')).toBeNull();
+    expect(settingsTab('账号').getAttribute('aria-selected')).toBe('true');
+    const account = settings.querySelector('[aria-label="账号"]');
+    expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
+    expect(account.textContent).toContain('登录账号 alice');
+    expect(buttons(account).map(b => b.textContent)).toEqual(['恢复默认头像', '保存', '修改密码']);
+    // 负载在「开发机负载」页签；旧 relay 没有负载字段 → 一句说明，不画空行
+    await click(settingsTab('开发机负载'));
+    expect(settings.querySelector('[aria-label="账号"]')).toBeNull();
     expect(settings.querySelector('.machine-load-row')).toBeNull();
     expect(settings.textContent).toContain('没有负载数据');
-    // 账号也在设置里：侧栏顶部不再常驻头像行；点「个人信息」→ 设置关掉、个人信息弹窗打开
-    expect(host.querySelector('button[aria-label="个人信息"]')).toBeNull();
-    expect(settings.querySelector('[aria-label="账号"]').textContent).toContain('alice');
-    await click(buttons(settings).find(b => b.textContent === '个人信息'));
+    // 「修改密码」= 设置关掉、改密码弹窗打开
+    await click(settingsTab('账号'));
+    await click(buttons(settings).find(b => b.textContent === '修改密码'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
-    expect(host.textContent).toContain('个人信息');
+    expect(host.querySelector('input[type="password"]')).toBeTruthy();
+    await click(buttons().find(b => b.textContent === '取消'));
     await click(host.querySelector('button[aria-label="设置"]'));
     await click(buttons(host.querySelector('[role="dialog"][aria-label="设置"]')).find(b => b.textContent === '关闭'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
@@ -451,6 +462,7 @@ describe('机器负载', () => {
     expect(host.querySelector('.machine-load-row')).toBeNull();
     expect(host.querySelector('select')).toBeTruthy();
     await click(host.querySelector('button[aria-label="设置"]'));
+    await click(Array.from(host.querySelectorAll('[role="dialog"][aria-label="设置"] [role="tab"]')).find(b => b.textContent === '开发机负载'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"] [aria-label="开发机负载"]')).toBeTruthy();
     const rowA = host.querySelector('.machine-load-row[data-machine-id="mA"]');
     const rowB = host.querySelector('.machine-load-row[data-machine-id="mB"]');

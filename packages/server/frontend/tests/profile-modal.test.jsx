@@ -11,6 +11,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProfileModal from '../src/ProfileModal.jsx';
+import SettingsModal from '../src/SettingsModal.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { DEFAULT_AVATAR } from '../src/profile.js';
 
@@ -197,5 +198,55 @@ describe('失败时要说话', () => {
     await submit();
     expect(requests).toHaveLength(0);
     expect(host.textContent).toContain('昵称最多');
+  });
+});
+
+// ── 嵌在「设置 → 账号」里的同一张表单 ──────────────────────────
+
+describe('设置面板里的账号页签（SettingsModal）', () => {
+  function renderSettings(profile) {
+    act(() => {
+      root.render(
+        <ThemeContext.Provider value={DARK}>
+          <SettingsModal
+            token="tok" profile={profile}
+            onProfileSaved={(p) => saved.push(p)} onChangePassword={() => {}}
+            machines={[]} currentMachine="" onSelectMachine={() => {}} loads={{ available: false }}
+            onClose={() => { closed += 1; }}
+          />
+        </ThemeContext.Provider>
+      );
+    });
+  }
+
+  test('直接在设置里改昵称：只提交昵称，保存后面板不关、按钮变「已保存」', async () => {
+    renderSettings({ username: 'laoyonghu', nickname: null, avatar: AVATAR });
+    expect(buttonByText('取消')).toBeUndefined();          // 嵌在面板里没有「取消」
+    typeInto(nicknameInput(), '阿杰');
+    await submit();
+    expect(requests).toEqual([{
+      url: '/api/profile', method: 'PATCH', body: { nickname: '阿杰' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer tok' },
+    }]);
+    expect(saved).toEqual([{ username: 'laoyonghu', role: 'user', nickname: '阿杰', avatar: null }]);
+    expect(closed).toBe(0);
+    // 调用方把保存结果回写成新的 profile 之后，表单不再是「改动过」
+    renderSettings({ username: 'laoyonghu', nickname: '阿杰', avatar: AVATAR });
+    expect(submitButton().textContent).toBe('已保存');
+    expect(submitButton().disabled).toBe(true);
+  });
+
+  test('通知设置在自己的页签里，切过去才读 /api/notify', async () => {
+    const notifyCalls = [];
+    const inner = globalThis.fetch;
+    globalThis.fetch = async (url, options) => { if (String(url).startsWith('/api/notify')) notifyCalls.push(url); return inner(url, options); };
+    renderSettings({ username: 'laoyonghu', nickname: null, avatar: null });
+    expect(notifyCalls).toEqual([]);
+    await act(async () => {
+      Array.from(host.querySelectorAll('[role="tab"]')).find(b => b.textContent === '通知').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    });
+    expect(notifyCalls.length).toBe(1);
+    expect(host.querySelector('[aria-label="通知"]').textContent).toContain('飞书群机器人');
+    expect(nicknameInput()).toBeNull();
   });
 });

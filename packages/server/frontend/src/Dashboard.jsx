@@ -11,7 +11,6 @@ import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, to
 import SessionTabs from './SessionTabs';
 import MachineSelector from './MachineSelector';
 import ChangePasswordModal from './ChangePasswordModal';
-import ProfileModal from './ProfileModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
@@ -151,7 +150,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
   const [selectedMachine, setSelectedMachine] = useState(() => loadPreferredMachine() || '');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
   const [profile, setProfile] = useState(null);
@@ -916,7 +914,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowSettings(true)}
-              title="设置（个人信息 / 开发机负载）"
+              title="设置（账号 / 通知 / 开发机负载）"
               aria-label="设置"
               style={{
                 background: 'none', border: '1px solid transparent',
@@ -1384,8 +1382,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <SettingsModal
+          token={token}
           profile={profile || { username }}
-          onOpenProfile={() => { setShowSettings(false); setShowProfileModal(true); }}
+          onProfileSaved={setProfile}
+          onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
           machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
           loads={machineLoad} onClose={() => setShowSettings(false)}
         />
@@ -1419,14 +1419,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
         sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
       />
-      {showProfileModal && (
-        <ProfileModal
-          token={token}
-          profile={profile || { username }}
-          onClose={() => setShowProfileModal(false)}
-          onSaved={setProfile}
-        />
-      )}
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}
