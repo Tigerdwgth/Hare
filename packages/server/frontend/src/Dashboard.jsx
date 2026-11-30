@@ -793,22 +793,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           >
             {sidebar.collapsed ? '›' : '‹'}
           </button>
-          {/* 顶部 Logo + 状态 */}
+          {/* 顶部：连接状态 + 入口按钮（产品名和图标在浏览器标签页上已有，侧栏里不再重复，2026-11-29） */}
           <div style={{
             padding: '0.875rem 1rem',
             borderBottom: `1px solid ${T.border}`,
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.6rem' }}>
-              <img
-                src="/usagi.png" alt="Hare" draggable={false}
-                style={{
-                  width: '26px', height: '26px', borderRadius: '6px',
-                  objectFit: 'cover', flexShrink: 0, userSelect: 'none',
-                }}
-              />
-              <span style={{ fontWeight: 600, fontSize: '0.875rem', letterSpacing: '-0.01em', display: sidebar.collapsed ? 'none' : 'inline' }}>Hare</span>
-            </div>
-
             {/* 连接状态 badge */}
             {!sidebar.collapsed && (
             <div style={{
