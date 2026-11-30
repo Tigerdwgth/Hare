@@ -50,9 +50,12 @@ before(async () => {
 
 after(async () => {
   if (skip) { tmuxOrNull?.kill(); return; }
-  await rig?.close();
-  zmxIso.kill();   // 逐个 zmx kill 本目录里的会话
-  tmuxIso.kill();
+  try {
+    await rig?.close();
+  } finally {
+    zmxIso.kill();   // 逐个 zmx kill 本目录里的会话；rig.close() 出错也照样收
+    tmuxIso.kill();
+  }
 });
 
 test('默认配置但找不到 zmx：daemon 启动报错退出，文案给出两条出路；--daemon status 自检、service install 预检结论一致', (t) => {

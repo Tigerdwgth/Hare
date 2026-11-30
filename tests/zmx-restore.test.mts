@@ -127,8 +127,8 @@ before(async () => {
 
 after(async () => {
   if (skip) return;
-  await rig?.close();
-  zmxIso.kill();
+  // 先收 zmx 会话：rig.close() 出错（daemon 停不下来）也不能把本测试的会话留在机器上
+  try { await rig?.close(); } finally { zmxIso.kill(); }
 });
 
 test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 agent 对话；用户关掉的不回来；反复重启不重复建、不重复接', { skip }, async () => {
