@@ -100,6 +100,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | 终端后端 | 复用 `lib/terminal/report.mts`：按**托管单元里的 PATH**（装了托管时）或当前 PATH 查 zmx；socket 目录留给会话名的长度；tmux 后端查 `tmux -V` |
 | 配置 | `config.json` 在不在、是不是合法 JSON、`centralServer` 三项齐不齐、权限 |
 | relay | 用机器令牌请求 `GET /api/machines/self`（经 `TAILSCALE_SOCKS5` 时走同一个 SOCKS5 代理）：连不上 / 令牌无效或已撤销 / relay 太旧（404）/ 这台机器此刻在不在线 / relay 与本机代码版本是否一致 |
+| relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
 | 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、是否在运行 |
 | hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在 |
@@ -196,3 +197,26 @@ daemon 的 `register` 多带一个 `daemon` 字段：`{ version, commit, node, p
   `server init` → 起 relay → `hare invite` → 带 `--server/--code` 重跑安装脚本完成 join → 新建 zmx 会话 → 升级 → 坏包自动回滚（会话一直活着、经新 daemon 照样能输入）→ `hare doctor` 没有 ❌；
   另用 `--ref main` + npmmirror 的 registry 跑过源码安装。Node 20 直接跑 `bin/cli.js` 时给出「需要 ≥ 22.18」的说明而不是 `ERR_UNKNOWN_FILE_EXTENSION`。
   托管（systemd）的真实安装没有在验证机上做（多人共用的生产机），用的是 `--no-service`；托管那一步由 `tests/setup.test.mts` 的 systemctl / launchctl 替身覆盖。
+
+## 13. relay 证书校验
+
+开发机连 relay 的所有请求 —— daemon 的 WebSocket、`hare join` / `hare invite`、`hare doctor` / `setup` / `upgrade` 问 relay「认不认我」、用量上报 —— 都走
+`lib/relay-http.mts`，证书规则只有一份：
+
+| 配置（`~/.hare/config.json` 的 `centralServer`） | `hare join` 参数 | 效果 |
+|---|---|---|
+| 都不写（默认） | — | 按系统 CA 校验 `wss://` / `https://` 的证书 |
+| `caFile: "<PEM 文件>"` | `--ca-file <文件>` | 系统 CA 之外再信任这个 CA（自签证书就填证书本身）；相对路径按配置目录算，`join` 写进去的是绝对路径；文件读不出来时 daemon 启动直接报错 |
+| `insecureSkipTlsVerify: true` | `--insecure-skip-tls-verify` | 不校验。能篡改网络的人可以冒充 relay、拿走机器令牌，并经 relay 让这台机器开终端、执行命令；daemon 启动日志与 `hare doctor` 标红 |
+
+明文 `ws://` / `http://` 的 relay 不涉及证书，不受影响（`hare doctor` 会提醒明文本身的风险）。
+
+**升级注意（行为变化）**：以前 daemon 的 WebSocket 写死了 `rejectUnauthorized: false`，`wss://` 上任何证书都接受；HTTP 请求（`join`、`doctor`、用量上报）本来就校验，
+所以用自签证书的 relay，`join` 从来就过不去，只有手写配置的机器在连。升级到这一版后这些机器会**连不上**：
+
+- daemon 日志：`relay wss://… 的 TLS 证书没通过校验（DEPTH_ZERO_SELF_SIGNED_CERT：自签证书），不会连上。二选一：…`，后面是两种修法；
+- `hare doctor`：relay 一项 ❌，修法同上；
+- 修法：把 relay 的 CA 证书（自签就是证书本身）拷到开发机上，配 `centralServer.caFile`；或者明确接受风险，配 `insecureSkipTlsVerify: true`。改完重启 daemon。
+
+`hare join` 时证书没过，邀请码不会被用掉（请求没到 relay），加上参数重跑即可。
+

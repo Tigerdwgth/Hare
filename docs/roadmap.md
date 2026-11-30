@@ -682,7 +682,6 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - **登录票放在 WebSocket 地址的查询串里**（`?token=`），会进反向代理的访问日志。要改成连上后第一条消息再交票，前后端协议一起改。
 - **WebSocket 不校验 Origin**；单条消息上限是 `ws` 默认的 100MB，应按上传上限收紧。
 - **用量上报不限制写哪个用户名和机器**：见上文[会话列表之外的隔离面](#会话列表之外的隔离面)。
-- **开发机连 relay 时 `rejectUnauthorized:false`**，令牌可能被中间人截获。
 - **`lib/deploy.js`（`--deploy dashboard`）把 `MACHINE_TOKENS` 写进 `/etc/systemd/system/claude-dashboard.service`**（所有用户可读），应改用 0600 的 `EnvironmentFile`。
 - **桌面版界面字体从 Google Fonts 加载**（见上文[等宽字体自托管](#等宽字体自托管)）、Markdown 预览会加载文件里的外链图片：都会把访问暴露给第三方。
 

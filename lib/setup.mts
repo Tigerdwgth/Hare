@@ -24,6 +24,9 @@ export interface SetupOptions {
   code?: string | null;
   machineId?: string | null;
   label?: string | null;
+  /** relay 证书规则（写进 centralServer，见 lib/relay-http.mts）。 */
+  caFile?: string;
+  insecureSkipTlsVerify?: boolean;
   /** 托管（launchd / systemd）；false 时直接以后台方式起 daemon。 */
   service?: boolean;
   hooks?: boolean;
@@ -57,9 +60,14 @@ async function stepJoin(opts: SetupOptions): Promise<StepResult> {
   const skip = await alreadyJoined(server);
   if (skip) return { step, status: 'skipped', detail: skip };
   try {
-    const r = await joinLib.join({ server, code: opts.code as string, machineId: opts.machineId ?? undefined, label: opts.label ?? undefined });
+    const r = await joinLib.join({
+      server, code: opts.code as string, machineId: opts.machineId ?? undefined, label: opts.label ?? undefined,
+      caFile: opts.caFile, insecureSkipTlsVerify: opts.insecureSkipTlsVerify,
+    });
     return { step, status: 'done', detail: `${r.machineId} → ${r.wsUrl}，配置写入 ${r.configPath}（只写了 machineId 与 centralServer）` };
   } catch (e) {
+    // 证书没过：请求根本没到 relay，邀请码还能用
+    if ((e as NodeJS.ErrnoException).code === 'RELAY_TLS_VERIFY') return { step, status: 'failed', detail: `${(e as Error).message}\n改好后重跑这条命令（邀请码没有用掉）` };
     return { step, status: 'failed', detail: `${(e as Error).message}\n下一步：找管理员重新签发邀请码（hare invite，或 Dashboard 侧栏「开发机」面板），再重跑这条命令` };
   }
 }
