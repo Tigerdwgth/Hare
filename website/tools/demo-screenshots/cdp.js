@@ -83,25 +83,21 @@ async function launch() {
       const { data } = await s('Page.captureScreenshot', params);
       fs.writeFileSync(file, Buffer.from(data, 'base64'));
     };
-    const click = async (x, y) => {
-      await s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await s('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-      await s('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
-    };
-    /** 按可见文本找元素并点它的中心（selector 限定候选）。 */
-    const clickText = async (text, selector = 'button, [role=button], a, [role=tab]') => {
-      const pos = await evaluate(`(() => {
-        const els = [...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent !== null && e.textContent.trim().includes(${JSON.stringify(text)}));
-        els.sort((a, b) => a.textContent.length - b.textContent.length);
-        if (!els[0]) return null;
-        const r = els[0].getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    /**
+     * 按选择器（title / aria-label / data-* 属性）找到恰好一个可见元素，在页面里调用它的 click()；不按坐标点。
+     * text 给了时只认文字恰好等于它的那个（用于没有 title / aria-label 的按钮，选择器先用 aria-label 限定范围）。
+     * 找不到或不止一个都直接报错，不去猜。
+     */
+    const clickEl = async (selector, text) => {
+      const n = await evaluate(`(() => {
+        const els = [...document.querySelectorAll(${JSON.stringify(selector)})]
+          .filter((e) => e.offsetParent !== null && (${JSON.stringify(text ?? null)} === null || e.textContent.trim() === ${JSON.stringify(text ?? '')}));
+        if (els.length === 1) els[0].click();
+        return els.length;
       })()`);
-      if (!pos) throw new Error(`clickText: not found: ${text}`);
-      await click(pos.x, pos.y);
-      return pos;
+      if (n !== 1) throw new Error(`clickEl: ${n} matches for ${selector}${text ? ` / ${text}` : ''}`);
     };
-    return { s, evaluate, goto, shot, click, clickText, setViewport, setScheme, logs, close: () => send('Target.closeTarget', { targetId }) };
+    return { s, evaluate, goto, shot, clickEl, setViewport, setScheme, logs, close: () => send('Target.closeTarget', { targetId }) };
   }
 
   async function close() {

@@ -9,7 +9,8 @@
     "claude-code",
     "hooks",
     "dashboard",
-    "tmux"
+    "tmux",
+    "zmx"
   ],
   "author": "Hare contributors",
   "license": "MIT",

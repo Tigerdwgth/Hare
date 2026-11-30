@@ -108,7 +108,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 | 在 dashboard 里停止会话（`stop_terminal`） | 开发机确认它没了（之后的 `active_sessions` 里不再有它）才清；停止没发出去（机器已下线）或确认之前机器断线，记录留着 |
 | 删除一段历史记录（`session_deleted`） | 同一个 id 的会话已经不在运行时清掉；还在跑（从历史页恢复出来的 Claude 会话用的就是对话 UUID）时不动 |
 | 开发机下线 | 留着。它的会话从列表里消失，文件夹还在；机器回来后原样归位 |
-| 会话自己退出（tmux 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |
+| 会话自己退出（tmux / zmx 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |
 | 跨机迁移到另一台开发机 | 不跟随：新机器上是另一个 `machineId + sessionId` |
 
 ## 消息契约
@@ -168,20 +168,22 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 **开发机上的旧文件原样保留**，relay 不往回写。回退到旧版 relay 时旧文件夹照常工作（搬家之后新建的文件夹与归类不会倒流回去）。
 旧文件夹的折叠状态不迁移（文件夹换了 id）。
 
-## 重命名 = 真改 tmux 会话名（重要取舍）
+## 重命名 = 真改会话名（重要取舍）
 
-「重命名」执行的是 `tmux rename-session`，**不是显示别名**。由此带来的约束：
+「重命名」改的是会话名本身，**不是显示别名**：tmux 会话执行 `tmux rename-session`；zmx 没有改名命令，
+zmx 会话的 socket 名不变、新名字写进标签 `hare.name`（[terminal-backends.md](terminal-backends.md) 第 5 节），
+之后的流程与 tmux 相同。下面的约束两种会话都适用（名字清洗规则、查重名都按两种后端一起算）：
 
 - **会话名受 tmux 命名规则限制**：名字不能含 `.`、`:`、空白（tmux 的分隔符），这些字符会被清洗成 `-`（`sanitizeTmuxName`）；中文保留。与现存 tmux 会话**重名**会被拒绝，前端弹 `重命名失败` 提示。
 - **不能改成 `cc-` 开头的名字**（按清洗之后的名字判，`cc.x`、` cc-x` 一样）：`cc-` 是 Dashboard 新建会话的 tmux 名格式，扫描时前缀会被去掉当 sessionId，
   改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全挂到一个不存在的 id 上。relay 在转给开发机之前直接回 `rename_error`，旧 daemon 不用升级。
 - **sessionId 会改变**：扫描时非 `cc-` 前缀的 tmux 名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类都迁到新 id。
 - **claude（`cc-`）会话重命名后与 `.jsonl` 历史脱钩**：tmux 名不再是 `cc-` 开头 → 扫描时当普通会话，cwd/工具图标退回从 tmux pane 读取，不再匹配 `~/.claude/projects` 的历史元数据。
-- **已打开的终端 tab 跟着换名**：relay 把 `session_renamed` 推给看得见它的人，桌面版与手机版收到后把开着的 tab 换成新 sessionId（tmux 进程不受影响）。
+- **已打开的终端 tab 跟着换名**：relay 把 `session_renamed` 推给看得见它的人，桌面版与手机版收到后把开着的 tab 换成新 sessionId（会话里的进程不受影响）。
 
 | type | 字段 | 开发机动作 |
 |---|---|---|
-| `rename_session` | machineId, sessionId, newName | `tmux rename-session`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
+| `rename_session` | machineId, sessionId, newName | tmux 会话 `tmux rename-session`，zmx 会话改标签 `hare.name`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
 
 ## 置顶
 

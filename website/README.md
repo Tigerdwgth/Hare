@@ -42,21 +42,36 @@ website/tools/set-base-url.sh https://hare.example.com/
 ## 界面截图是怎么来的
 
 截图不是从真实环境截的。`tools/demo-screenshots/` 用仓库自己的代码在临时目录里起一套真实的 relay 和两个 daemon
-（扮演 `workbox`、`gpubox1` 两台开发机；临时 HOME、私有 tmux socket），开几个名字中性的演示会话，再用无头 Chrome 拍真实前端：
+（扮演 `workbox`、`gpubox1` 两台开发机；临时 HOME），开几个名字中性的演示会话，再用无头 Chrome 拍真实前端。
+终端后端与真实默认一致：daemon 不写 `terminal.backend`，演示会话大多是 zmx 会话（每台机器一个私有 socket 目录
+`<演示目录>/<机器>/z`），另有两个 tmux 会话（`notes`、`eval-nightly`，私有 tmux socket），体现两种会话并存。
+机器上要装着 zmx（≥ 1.0.0）与 tmux：
 
 ```bash
 npm install && npm install --prefix packages/server    # 仓库根目录执行，演示环境要用到这两处依赖
 node website/tools/demo-screenshots/demo-env.js /tmp/hare-demo &     # 打印 READY 之后再拍；记下 PID
 node website/tools/demo-screenshots/shots.js /tmp/hare-demo /tmp/hare-shots
-kill <demo-env 的 PID>                                  # 它会按 PID 停掉自己起的 daemon、按 socket 关掉私有 tmux
-rm -rf /tmp/hare-demo
+kill <demo-env 的 PID>       # 按 PID 停掉自己起的 daemon、逐个 zmx kill 私有目录里的会话、按 socket 关掉私有 tmux，再删掉 /tmp/hare-demo
+# 转成站点用的 WebP：桌面图 2040 宽（另出一份 1020 宽的 *-1020.webp），手机图 780 宽
+for f in desktop-terminal desktop-docs desktop-board desktop-town; do
+  cwebp -q 80 -m 6 -resize 2040 1275 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f.webp
+  cwebp -q 80 -m 6 -resize 1020 638 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f-1020.webp
+done
+for f in mobile-list mobile-question mobile-terminal; do
+  cwebp -q 80 -m 6 -resize 780 1560 /tmp/hare-shots/$f.png -o website/assets/img/screenshots/$f.webp
+done
 ```
 
-- 演示目录要短，并且路径里不能有真实用户名：会话的工作目录会原样显示在界面上。
-- 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent；
+- 演示目录要短，并且路径里不能有真实用户名：会话的工作目录会原样显示在界面上；zmx 按「socket 目录 + 会话名」算
+  unix socket 路径（上限 104 字节），目录深了 daemon 会拒绝启动。
+- 每一次 zmx 调用都显式带私有目录（`HARE_ZMX_DIR` / `ZMX_DIR`；PATH 里的 zmx 替身也写死了这个目录），不碰 zmx 的默认目录。
+- 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent。
+  zmx 会话里按绝对路径直接启动它，不靠 PATH 让 shell 去找名叫 claude / codex 的命令（登录 shell 会把真程序排在前面）。
   任务、消息、提问都是用真实的 `hare task` / `hare msg` 命令建的。
+- `shots.js` 按 `aria-label` / `title` / `data-*` 属性找元素并在页面里调 `click()`（`cdp.js` 的 `clickEl`），不按坐标点：
+  点错一个按钮（例如「新建分屏」）就会开出真实的登录 shell，把主机名拍进去。
 - 页面上的内容没有任何改动（应用自己的标志、默认头像都是项目自有素材）。图注里都写明了「演示环境」。
-- 私有 tmux 的状态栏默认会显示本机主机名，脚本里已经把 `status-right` 清空。
+- 私有 tmux 的状态栏默认会显示本机主机名，脚本里已经把 `status-right` 清空。拍完逐张放大看一遍再提交。
 
 ## 本地预览
 

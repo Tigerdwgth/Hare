@@ -12,7 +12,7 @@
 > 「狡兔有三窟。」——《战国策·齐策四》
 > *A cunning hare has three burrows.*
 >
-> 名字取自这句话：聪明的兔子不会只守一个窝。你的 agent 住在很多个窝里——多台开发机上的 tmux 会话，Hare 是通向它们的同一个入口。
+> 名字取自这句话：聪明的兔子不会只守一个窝。你的 agent 住在很多个窝里——多台开发机上的终端会话，Hare 是通向它们的同一个入口。
 
 [官网](https://tigerdwgth.github.io/Hare/) · [快速开始](#快速开始) · [命令](#命令) · [部署](#部署) · [文档](#文档)
 
@@ -20,9 +20,9 @@
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个网页里，看状态、开终端、派任务。MIT 协议。
+Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一个网页里，看状态、开终端、派任务。MIT 协议。
 
-**下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的 tmux 里，Hare 把它们汇到一处：
+**下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的终端会话里，Hare 把它们汇到一处：
 
 - **Web Dashboard**：有桌面版和手机版 `/m`。在这里看所有会话的状态、打开完整终端。
 - **提醒**：macOS 菜单栏状态灯、手机系统通知、飞书群机器人，不开网页也能知道哪个会话在等你。
@@ -31,7 +31,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 ## 架构
 
 ```
- 开发机 A ─┐  tmux 会话（claude / codex / opencode / shell）
+ 开发机 A ─┐  终端会话（默认 zmx，也支持 tmux）：claude / codex / opencode / shell
  开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
  开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
                ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
@@ -40,7 +40,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 部分 | 位置 | 职责 |
 |---|---|---|
-| daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 以 tmux 为准扫描本机会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身一直留在 tmux 里，daemon 重启不影响会话 |
+| daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 以 zmx 和 tmux 为准扫描本机会话（两种会话在同一个列表里并存），包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话 |
 | relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
 | 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，只显示状态灯和会话名，不显示任何对话内容 |
@@ -51,8 +51,8 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 多机会话列表 | 所有在线开发机的 tmux 会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话按开发机分组。重命名会真的改 tmux 会话名（[docs/session-folders.md](docs/session-folders.md)） |
-| 完整终端 | 浏览器里直接 attach 到 tmux。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」退出 tmux 的 copy-mode，回到最新输出。支持中文输入法 |
+| 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，zmx 会话与 tmux 会话并存（zmx 会话带一个 `zmx` 小标签），包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话按开发机分组。重命名会真的改会话名（tmux 会话改的是 tmux 会话名；zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md) 第 5 节） |
+| 完整终端 | 浏览器里直接 attach 到 zmx 或 tmux 里的会话。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」回到最新输出（tmux 会话会先退出 copy-mode；zmx 会话的回滚历史回放在浏览器终端里，直接在那里滚回底部）。分屏是 tmux 会话的功能：zmx 不做窗口与分屏，zmx 会话的分屏工具条是置灰的。支持中文输入法 |
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 不同机器上的会话可以一起置顶到列表最上面。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
@@ -83,7 +83,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 崩溃恢复 | daemon 会记下每个 tmux 会话里在跑哪个对话。tmux 崩溃重建后，`hare agents restore` 用 `claude --resume`、`codex resume`、`opencode --session` 把原对话接回来 |
+| 崩溃恢复 | daemon 会记下每个会话里在跑哪个对话，用 `claude --resume`、`codex resume`、`opencode --session` 把原对话接回来：<br>• **zmx 会话**机器重启后就没了。daemon 再次启动时（用 `hare service install` 装成服务的，开机即启动）按原名、原目录把丢了的会话建回来，并自动接回对话。只恢复跑过 agent 对话的会话；daemon 运行期间你自己关掉的会话不会回来<br>• **tmux 会话**：tmux server 崩溃、被重建后（靠 `--install-agent-restore` 接入的 tmux-resurrect 钩子），`hare agents restore` 把原对话接回来<br>详见 [docs/terminal-backends.md](docs/terminal-backends.md) 第 8 节 |
 | 用量统计 | Dashboard 的「用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
@@ -203,7 +203,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 （`exceeded retry limit, last status: 429 Too Many Requests`）错误时，自动向出错的那个窗格
 发 `continue`（回车），等效于用户敲 "continue" 推卡住的 codex 继续执行。
 
-- **生效范围**：只管从 Dashboard 新建的 codex 会话。手动在 tmux 里起的 codex 不管；claude 等其它会话不会触发。
+- **生效范围**：只管从 Dashboard 新建的 codex 会话。手动在自己终端里（zmx 或 tmux）起的 codex 不管；claude 等其它会话不会触发。
 - **防抖冷却**：同一会话每次自动发送后默认 30 秒内不再重复触发；挂上监控那一刻屏幕上已有的错误不算。
 - **错误匹配**：不区分大小写，基于最近 2048 字符的输出尾部匹配，错误文本被输出流分块切碎也能命中。
 - **关闭/调参**：编辑 `~/.hare/config.json` 的 `codexWhip` 段，改完重启 daemon：
