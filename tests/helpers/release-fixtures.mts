@@ -37,14 +37,19 @@ export async function serveDir(dir: string): Promise<StaticServer> {
   return { url: `http://127.0.0.1:${port}`, requests, close: () => new Promise((r) => { server.close(() => r()); }) };
 }
 
-/** 异步跑一个命令（测试进程里有 relay / 静态服务器，同步等子进程会把它们堵住）。 */
+/**
+ * 异步跑一个命令（测试进程里有 relay / 静态服务器，同步等子进程会把它们堵住）。
+ * 不给 input 时 stdin 接 /dev/null：以前一律开管道再 end('')，像 `sh -c 'command -v zmx'` 这种瞬间退出的子进程
+ * 会让这次写碰上已关闭的管道，抛出没人接的 EPIPE，把整条用例判成 uncaughtException（2026-11-30 在 Linux 上偶发）。
+ */
 export function runAsync(cmd: string, args: string[], opts: { cwd?: string; env?: NodeJS.ProcessEnv; input?: string } = {}): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env || process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const input = opts.input;
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env || process.env, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let out = '';
-    child.stdout.on('data', (c) => { out += c; });
-    child.stderr.on('data', (c) => { out += c; });
-    child.stdin.end(opts.input || '');
+    child.stdout!.on('data', (c) => { out += c; });
+    child.stderr!.on('data', (c) => { out += c; });
+    if (input !== undefined) child.stdin?.end(input);
     child.on('close', (code) => resolve({ code: code ?? -1, out }));
   });
 }

@@ -25,6 +25,8 @@ jobs:
   deploy:
     name: 发布官网
     runs-on: ubuntu-latest
+    # 正常 20 秒左右；deploy-pages 自己最多等 10 分钟部署完成
+    timeout-minutes: 15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

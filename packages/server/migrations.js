@@ -391,9 +391,13 @@ class AgentMigrations {
   /**
    * 回滚：先目标（关新会话、删放进去的东西），再源（原窗格拉起）。目标可能在跑而又联系不上时不拉起源 —— 两边都不跑。
    * 相关机器离线：relay 重启后的回滚在 waitUntil 之前等它重连（onMachineRegistered 再来），过期或步骤报错 → failed。
+   *
+   * 一轮正在跑（在等源机拉起之类的步骤）时又来了触发（另一台机器重连上了），不能丢掉：记下来，这一轮结束后再跑一轮。
+   * 以前直接 return，于是「源先重连、拉起源要几秒、目标在这几秒里重连」时目标那次触发被吞掉，回滚卡在 rolling_back
+   * 一直到 waitUntil（10 分钟）过期才标 failed（2026-11-30 CI 上 migration-e2e「relay 在传输中被杀」因此超时）。
    */
   async _continueRollback(m) {
-    if (m._rolling) return;
+    if (m._rolling) { m._rollAgain = true; return; }
     m._rolling = true;
     try {
       const rb = m.rollback || (m.rollback = { sourceRelaunched: false, targetCleaned: false, targetMayRun: true });
@@ -423,6 +427,9 @@ class AgentMigrations {
       this._setState(m, 'failed', `回滚未完成（${errors.join('；') || '相关机器不在线'}）；对话保持冻结，两边都不跑`);
     } finally {
       m._rolling = false;
+      const again = m._rollAgain;
+      m._rollAgain = false;
+      if (again && m.state === 'rolling_back') this._continueRollback(m);
     }
   }
 

@@ -12,6 +12,10 @@ name: CI
 # 一次运行就看到全部失败，不用修一个推一次才看见下一个（2026-11-30 根目录测试红着，packages/server 的测试一直没跑过）。
 # 依赖装失败时后面全部跳过，免得刷一屏「Cannot find module」。
 
+# 每个 job、跑测试的步骤都有超时（按正常耗时的两三倍定）：2026-11-30 根目录测试里一条用例挂死，整步沉默地跑了一个半小时
+# 才被手动取消，日志里看不出卡在哪。现在三层兜底：node --test 的 --test-timeout（两处 package.json 的 test 脚本，单条用例
+# 超时就报出是哪一条）→ 步骤的 timeout-minutes（挂死的用例留下的子进程占着输出、测试进程退不出时由它结束）→ job 的 timeout-minutes。
+
 on:
   push:
     branches: ['**']
@@ -25,6 +29,8 @@ jobs:
   frontend:
     name: 前端测试与构建
     runs-on: ubuntu-latest
+    # 正常 2.5～3 分钟（装依赖 + 类型检查 + 测试约 1.5～2 分钟 + 构建约 0.5 分钟）
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: packages/server/frontend
@@ -59,12 +65,15 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run typecheck
 
-      # 界面上的中文必须走词条（docs/i18n.md 第 6 节）
+      # 界面上的中文必须走词条（docs/i18n.md 第 6 节）。和其它几步一样带 if：没写 if 的步骤默认只在前面全成功时跑，
+      # 类型检查一红它就被跳过了（2026-11-30）
       - name: 界面文字覆盖率
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run i18n:check
 
       - name: 单元与回归测试（含终端「能选中 / 能点链接」）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        timeout-minutes: 8
         run: npm test
 
       - name: 构建
@@ -74,6 +83,8 @@ jobs:
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest
+    # 正常 3.5～5 分钟（起 Postgres 容器、装 tmux / zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -162,19 +173,25 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run typecheck
 
-      # 两处的 npm test 都是 node --test "tests/*.test.js" "tests/*.test.mts"
+      # 两处的 npm test 都是 node --test --test-timeout=… "tests/*.test.js" "tests/*.test.mts"
+      # runner 本身是 systemd 服务，测试进程的环境里带着 INVOCATION_ID：daemon 判断「是不是被托管拉起」不能只看它（lib/daemon.js
+      # shouldRunForeground，2026-11-30 tests/install-e2e.test.mts 的 hare join 因此等了一个半小时）
       - name: 测试（根目录：daemon / CLI / hooks / 端到端）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        timeout-minutes: 12
         run: npm test
 
       - name: 测试（packages/server：relay / 鉴权 / 台账）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        timeout-minutes: 5
         working-directory: packages/server
         run: npm test
 
   lint:
     name: Lint（暂不阻断）
     runs-on: ubuntu-latest
+    # 正常半分钟
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: packages/server/frontend
