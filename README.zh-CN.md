@@ -238,7 +238,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 
 用[起 relay](#起-relay) 的两条命令。`hare server init` 做三件事，重跑不会重复建用户：
 
-- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 都在这里，不在代码目录里，升级换代码不会丢账号；
+- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl`（每小时的流量汇总，[docs/traffic-stats.md](docs/traffic-stats.md)）都在这里，不在代码目录里，升级换代码不会丢账号；
 - **第一个管理员**：库里还没有用户时才建，密码在终端里输两次，或用环境变量 `HARE_ADMIN_PASSWORD`；
 - **托管**（用户级，不要 root），环境里写好 `DB_PATH` / `PORT` / `HOST`。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。
 
@@ -255,7 +255,7 @@ relay 认这几个环境变量：
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
-| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 和它放在同一个目录 |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl` 和它放在同一个目录 |
 | `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
@@ -354,6 +354,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |
 | [docs/session-messaging.md](docs/session-messaging.md) | 会话间消息、投递规则、向人提问 |
 | [docs/agent-tasks.md](docs/agent-tasks.md) | 任务看板、负载感知、跨机迁移 |
+| [docs/traffic-stats.md](docs/traffic-stats.md) | relay 流量统计：记什么（只有元数据）、每小时一行的 `traffic.jsonl`、管理员接口 `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |

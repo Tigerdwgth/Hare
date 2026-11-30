@@ -261,6 +261,16 @@ app.post('/api/notify/test', authMiddleware, asyncRoute(async (req, res) => {
   res.json({ results, ...notifyStore.publicView(req.user.username) });
 }));
 
+// ── 流量统计（仅管理员，只读，docs/traffic-stats.md）────────────
+// 最近 N 小时（默认 24，最多 30 天）的逐小时汇总 + 当前这一小时到现在为止的计数。只有方向、类型、字节数、机器、用户，没有内容。
+app.get('/api/admin/traffic', authMiddleware, adminMiddleware, (req, res) => {
+  const relay = global.relayServer;
+  if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
+  const hours = Math.min(24 * 30, Math.max(1, Number.parseInt(String(req.query.hours ?? '24'), 10) || 24));
+  res.set('Cache-Control', 'no-store');
+  res.json({ window: hours, ...relay.traffic.recent(hours) });
+});
+
 // ── 会话归属管理（仅管理员）────────────────────────────────
 // 列出 relay 当前已知的全部会话及其归属，无主会话 owner 为 null
 app.get('/api/session-owners', authMiddleware, adminMiddleware, (req, res) => {
@@ -674,6 +684,9 @@ function startServer(opts = {}) {
     // 对话迁移记录与租约（migrations.jsonl，同目录）：中途重启的迁移在这里转回滚，等相关机器重连后执行
     const migrations = await relay.initMigrations(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     console.log(`[relay] 迁移记录已载入 ${migrations.migrations} 条`);
+    // 流量统计（traffic.jsonl，同目录）：每个整点追加一行上一小时的汇总
+    const traffic = relay.initTraffic(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
+    console.log(`[relay] 流量统计已载入 ${traffic.records} 小时${traffic.truncatedBytes ? `（丢弃了不完整的末行 ${traffic.truncatedBytes} 字节）` : ''}`);
     relay.attachToHttpServer(server);
     const scheme = useHttps ? 'https' : 'http';
     server.listen(port, host, () => console.log(`Server running on ${scheme}://${host}:${port}`));
@@ -683,6 +696,7 @@ function startServer(opts = {}) {
   const shutdown = (signal) => {
     console.log(`[relay] 收到 ${signal}，以 1012 关闭全部连接后退出`);
     relay.closeAll(1012, 'service restart');
+    relay.traffic.flush();   // 这一小时没满的部分也写下去（重启后同一小时会再有一行，接口按小时合并）
     server.close();
     setTimeout(() => process.exit(0), 500);
   };

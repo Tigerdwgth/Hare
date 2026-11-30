@@ -14,6 +14,8 @@ const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const sitePreview = require('./site-preview.mts');
 const versionInfo = require('../../lib/version-info.mts');
+// 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
+const { createTrafficMeter } = require('./traffic-stats.mts');
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
 
@@ -302,8 +304,13 @@ const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
 const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
 
 class RelayServer {
-  /** @param {{ preview?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts） */
-  constructor({ preview } = {}) {
+  /**
+   * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
+   *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
+   */
+  constructor({ preview, traffic } = {}) {
+    // 没 initTraffic 时只在内存里计数（单测）
+    this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
     // browserId → { ws, user, ownOnly, watching, lastListHash }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
@@ -344,6 +351,11 @@ class RelayServer {
   /** 绑定任务台账的数据目录（与 users.db 同目录）并重放 tasks.jsonl。启动链里在 listen 之前 await。 */
   initTasks(dataDir) {
     return this._tasks.init(dataDir);
+  }
+
+  /** 载入 traffic.jsonl 并开始整点写汇总（与 users.db 同目录）。 */
+  initTraffic(dataDir) {
+    return this.traffic.init(dataDir);
   }
 
   // ── 定向回执 ────────────────────────────────────────────────
@@ -447,7 +459,9 @@ class RelayServer {
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];
     if (!project) {
-      browser.ws.send(raw ?? JSON.stringify(msg));
+      const out = raw ?? JSON.stringify(msg);
+      browser.ws.send(out);
+      this.traffic.delivered(msg.type, Buffer.byteLength(out), browser.user.username);
       return true;
     }
     // 投影只取决于连接的身份（用户名、角色、隐藏开关）：广播时同一身份的多个连接
@@ -464,6 +478,7 @@ class RelayServer {
       browser.lastListHash = payload;
     }
     browser.ws.send(payload);
+    this.traffic.delivered(msg.type, Buffer.byteLength(payload), browser.user.username);
     return true;
   }
 
@@ -999,9 +1014,11 @@ class RelayServer {
     console.log(`[relay] machine ${machineId} → ${msg.type} ${detail}`);
   }
 
-  handleMachineMessage(machineId, raw) {
+  /** @param bytes 这一帧的负载字节数（ws 收到的 Buffer 长度；直接调用时按 raw 现算） */
+  handleMachineMessage(machineId, raw, bytes = Buffer.byteLength(raw)) {
     let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+    try { msg = JSON.parse(raw); } catch { msg = null; }
+    this.traffic.ingress('m2b', msg?.type, bytes, null, machineId);
     if (!msg || typeof msg !== 'object') return;
     this._logMachineMessage(machineId, msg);
 
@@ -1246,12 +1263,18 @@ class RelayServer {
     return true;
   }
 
-  handleBrowserMessage(browserId, raw) {
+  /** @param bytes 这一帧的负载字节数（ws 收到的 Buffer 长度；直接调用时按 raw 现算） */
+  handleBrowserMessage(browserId, raw, bytes = Buffer.byteLength(raw)) {
     let msg;
-    try { msg = JSON.parse(raw); } catch { return; }
+    try { msg = JSON.parse(raw); } catch { msg = null; }
+    const browser = this.browsers.get(browserId);
+    // 收到的每一帧都记（被拒的也占了带宽）；目标机器只认在线的，免得浏览器随便填的 machineId 撑大统计
+    if (browser) {
+      const target = typeof msg?.machineId === 'string' && this.machines.has(msg.machineId) ? msg.machineId : null;
+      this.traffic.ingress('b2m', msg?.type, bytes, browser.user.username, target);
+    }
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
     if (STRING_FIELDS.some(f => msg[f] != null && typeof msg[f] !== 'string')) return;
-    const browser = this.browsers.get(browserId);
     if (!browser) return;
     if (!this._authorize(browser, msg)) return;
 
@@ -1467,7 +1490,7 @@ class RelayServer {
         }
         this.registerMachine(machineId, ws);
         this._startHeartbeat(ws, `machine(${machineId})`);
-        ws.on('message', (data) => this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString())));
+        ws.on('message', (data) => this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length)));
         ws.on('close', () => this._handleMachineClose(machineId, ws));
         return;
       }
@@ -1482,7 +1505,7 @@ class RelayServer {
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
       }, url.searchParams.get('ownOnly') === '1');
       this._startHeartbeat(ws, `browser(#${browserId})`);
-      ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString())));
+      ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
         this._stopHeartbeat(ws);
         this._removeBrowser(browserId);

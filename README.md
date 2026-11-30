@@ -234,7 +234,7 @@ When a Codex session prints a model capacity error (`model at capacity`) or a 42
 
 Use the two commands in [Start the relay](#start-the-relay). `hare server init` does three things, and re-running it never creates a second user:
 
-- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
+- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
 - **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
 - **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same).
 
@@ -251,7 +251,7 @@ The relay reads these environment variables:
 |---|---|---|
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Bind address. To serve only inside a Tailscale network, set it to this machine's Tailscale IP (`tailscale ip -4`) |
-| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live in the same directory |
+| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
@@ -350,6 +350,7 @@ The documents below are written in Chinese.
 | [docs/notifications.md](docs/notifications.md) | Phone system notifications (Web Push) and the Feishu group bot |
 | [docs/session-messaging.md](docs/session-messaging.md) | Messaging between sessions, delivery rules, questions to the human |
 | [docs/agent-tasks.md](docs/agent-tasks.md) | Task board, load awareness, cross-machine migration |
+| [docs/traffic-stats.md](docs/traffic-stats.md) | Relay traffic statistics: what is counted (metadata only), the hourly `traffic.jsonl`, the admin endpoint `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
