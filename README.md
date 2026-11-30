@@ -11,7 +11,7 @@ English | [简体中文](README.zh-CN.md)
 
 > *"A cunning hare has three burrows."* (狡兔三窟) — *Zhanguo Ce (Strategies of the Warring States)*
 >
-> The name comes from this proverb: a smart hare never keeps to a single burrow. Your agents live in many burrows — tmux sessions on many machines — and Hare is the one way into all of them.
+> The name comes from this proverb: a smart hare never keeps to a single burrow. Your agents live in many burrows — terminal sessions on many machines — and Hare is the one way into all of them.
 
 [Website](https://tigerdwgth.github.io/Hare/en/) · [Quick start](#quick-start) · [Commands](#commands) · [Deployment](#deployment) · [Documentation](#documentation)
 
@@ -19,9 +19,9 @@ English | [简体中文](README.zh-CN.md)
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions that run in tmux on all your dev machines. Watch their status, open them as terminals, hand out tasks. MIT licensed.
+Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions running on all your dev machines (in zmx by default, or in tmux). Watch their status, open them as terminals, hand out tasks. MIT licensed.
 
-**The next-generation ADE (Agentic Development Environment).** Your Claude Code, Codex and OpenCode sessions are scattered across tmux on several dev machines. Hare gathers them into one place:
+**The next-generation ADE (Agentic Development Environment).** Your Claude Code, Codex and OpenCode sessions are scattered across terminal sessions on several dev machines. Hare gathers them into one place:
 
 - **Web Dashboard**: a desktop page and a mobile page at `/m`. See the status of every session and open any of them as a full terminal.
 - **Notifications**: a macOS menu bar status light, system notifications on your phone and a Feishu group bot tell you which session is waiting for you, without opening the page.
@@ -32,7 +32,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 ## Architecture
 
 ```
- dev machine A ─┐  tmux sessions (claude / codex / opencode / shell)
+ dev machine A ─┐  terminal sessions (zmx by default, tmux supported): claude / codex / opencode / shell
  dev machine B ─┼─ daemon ──WebSocket──▶ relay (central server) ◀── browser: desktop / and mobile /m
  dev machine C ─┘   ├ hooks/status.js    agent status events      ◀── macOS menu bar light
                     ├ MCP server + CLI    messages / tasks / migration ──▶ Web Push / Feishu group bot
@@ -41,7 +41,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Part | Location | Responsibility |
 |---|---|---|
-| daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with tmux as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions stay in tmux, so restarting the daemon does not affect them |
+| daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx and tmux as the source of truth (both kinds side by side in one list), including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx or tmux, not in the daemon, so restarting the daemon does not affect them |
 | relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
 | menu bar | `packages/menubar-macos/` | A small Swift app that shows only a status light and session names, never any conversation content |
@@ -52,8 +52,8 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Multi-machine session list | The tmux sessions of every online dev machine in one list, including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Sessions that are not in a folder are grouped by machine. Renaming really renames the tmux session ([docs/session-folders.md](docs/session-folders.md)) |
-| Full terminal | The browser attaches straight to tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "重试" (retry) button). The "⤓ 最新" (latest) button leaves tmux copy-mode and jumps back to the newest output. CJK input methods are supported |
+| Multi-machine session list | The sessions of every online dev machine in one list, zmx and tmux sessions side by side (zmx sessions carry a small `zmx` tag), including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Sessions that are not in a folder are grouped by machine. Renaming really renames the session (a tmux session is renamed in tmux; a zmx session keeps its socket name and carries the new name as a label) ([docs/session-folders.md](docs/session-folders.md), [docs/terminal-backends.md](docs/terminal-backends.md) section 5) |
+| Full terminal | The browser attaches straight to the session in zmx or tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "重试" (retry) button). The "⤓ 最新" (latest) button jumps back to the newest output (it leaves copy-mode in a tmux session; a zmx session's scrollback is replayed into the browser terminal and scrolled there). Split panes are a tmux feature: zmx has no windows or splits, so the split toolbar is greyed out for zmx sessions. CJK input methods are supported |
 | Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Sessions on different machines can be pinned together to the top of the list. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
@@ -84,7 +84,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Crash recovery | The daemon records which conversation runs in each tmux session. After tmux crashes and is rebuilt, `hare agents restore` resumes the original conversations with `claude --resume`, `codex resume` and `opencode --session` |
+| Crash recovery | The daemon records which conversation runs in each session, and reattaches it with `claude --resume`, `codex resume` or `opencode --session`:<br>• **zmx sessions** do not survive a reboot. When the daemon starts again (at boot, if it was installed with `hare service install`), it recreates the lost sessions under their old names and directories and resumes their conversations on its own. Only sessions that had an agent conversation come back, and a session you closed yourself while the daemon was running stays closed<br>• **tmux sessions**: after the tmux server crashes and is rebuilt (with the tmux-resurrect hooks that `--install-agent-restore` adds), `hare agents restore` resumes the original conversations<br>Details in [docs/terminal-backends.md](docs/terminal-backends.md) section 8 |
 | Usage statistics | The "用量" (Usage) view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
@@ -198,7 +198,7 @@ A regular user sees only their own usage on the page. An administrator sees ever
 
 When a Codex session prints a model capacity error (`model at capacity`) or a 429 rate-limit error (`exceeded retry limit, last status: 429 Too Many Requests`) in its terminal, Hare sends `continue` (plus Enter) to the pane that failed. It has the same effect as typing "continue" yourself to push a stuck Codex along.
 
-- **Scope**: only Codex sessions created from the Dashboard. A Codex started by hand in tmux is left alone; Claude and other sessions never trigger it.
+- **Scope**: only Codex sessions created from the Dashboard. A Codex started by hand in your own terminal (zmx or tmux) is left alone; Claude and other sessions never trigger it.
 - **Cooldown**: after each automatic send, the same session is not triggered again for 30 seconds by default. Errors already on screen at the moment monitoring attaches do not count.
 - **Matching**: case-insensitive, against the last 2048 characters of output, so an error message that the output stream splits into chunks still matches.
 - **Turning it off / tuning**: edit the `codexWhip` section of `~/.hare/config.json` and restart the daemon:
