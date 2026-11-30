@@ -1,0 +1,521 @@
+// packages/server/site-preview.mts
+// 直接浏览 HTML 看板：relay 这一侧（设计见 docs/project-docs.md 第 11 节）。
+//
+//   1. 凭据：已登录的前端经 WebSocket 发 site_grant{machineId, path, cwd?, sessionId?}，鉴权规则与 read_file /
+//      list_project_docs 同一档（BROWSER_POLICY；给了 sessionId 就按会话归属与共享校验）。relay 让开发机定出
+//      项目根（site_root），签一张只认「这个人 + 这台机器 + 这个项目根 + 到期时间 + 签发时的 token_version」的预览凭据。
+//      凭据放在地址的路径段里（/preview/<凭据>/<相对路径>），页面里的相对引用自然带上它；不是登录票，换不来任何接口权限。
+//   2. 取文件：浏览器对 /preview/… 的 GET / HEAD 由这里翻成 site_open / site_pull / site_close 发给开发机（lib/site-files.mts），
+//      按块拉回来边收边写给浏览器（窗口 STREAM_WINDOW 块，浏览器读得慢就停下来等 drain）。Range、ETag、Last-Modified、条件请求在这里判。
+//   3. 隔离：每个响应都带 CSP sandbox（不含 allow-same-origin）等一组头（site-preview-http.mts）。
+//   4. 刷新：记下每张凭据实际取过哪些文件、各自的 etag；前端定时发 site_changes，relay 让开发机重新 stat 这些文件，报出变了的。
+import crypto from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import auth from './auth.js';
+import {
+  applySecurityHeaders, parsePreviewUrl, encodeRelPath, parseRange, resolveRange, parseEtagList, isNotModified, rangeStillValid,
+  sendErrorPage, markdownStub,
+} from './site-preview-http.mts';
+
+/** relay 支持直接浏览：whoami 的 features 里带上，前端据此决定走新方式还是退回单文件方式。 */
+export const FEATURE = 'site/1';
+/** 开发机 daemon 支持直接浏览（lib/site-files.mts 的 CAPABILITY，register 时声明）。 */
+export const CAPABILITY = 'site/1';
+export const BROWSER_TYPES: ReadonlySet<string> = new Set(['site_grant', 'site_changes']);
+const MACHINE_TYPES: ReadonlySet<string> = new Set(['site_root_result', 'site_meta', 'site_chunk', 'site_stats']);
+
+/** 一块的原始字节数，与开发机的 CHUNK_BYTES 一致（开发机按 min(要的长度, 它的块大小) 给）。 */
+const CHUNK_BYTES = 256 * 1024;
+/** 一个响应同时在路上的块数：吞吐够用，relay 内存里每个响应最多压 1MB */
+const STREAM_WINDOW = 4;
+/** 一张凭据最多记多少个文件的 etag（刷新检测用）；再多的不记 */
+const MAX_TRACKED_FILES = 1000;
+const TOKEN_PREFIX = 'p1';
+const MARKDOWN_PATH = /\.(md|markdown|mdx)$/i;
+/** 浏览器把它当页面打开的请求（Fetch Metadata）：只有这几种才给 markdown 中转页、才记「iframe 里当前在看哪一页」 */
+const DOCUMENT_DESTS = new Set(['document', 'iframe', 'frame']);
+
+export interface PreviewOptions {
+  tokenTtlMinutes: number;      // 预览凭据多久过期
+  maxStreamsPerMachine: number; // 每台开发机同时在传的文件数
+  maxQueuedPerMachine: number;  // 超过并发后最多排多少个请求，再多的直接 503
+  openTimeoutMs: number;        // 等开发机回 site_open / site_root / site_stat 的时限（也是排队的时限）
+  chunkTimeoutMs: number;       // 等一块数据的时限
+}
+
+export const DEFAULT_OPTIONS: Readonly<PreviewOptions> = Object.freeze({
+  tokenTtlMinutes: 60, maxStreamsPerMachine: 16, maxQueuedPerMachine: 64, openTimeoutMs: 15000, chunkTimeoutMs: 30000,
+});
+
+// ── 凭据 ──────────────────────────────────────────────────────
+
+/** 凭据里签进去的内容。 */
+export interface PreviewClaims {
+  u: string;    // 用户名
+  tv: number;   // 签发时的 token_version：改密码（撤销登录）后不再等于当前值，凭据作废
+  m: string;    // 开发机
+  r: string;    // 项目根（开发机上的绝对路径，开发机定的）
+  exp: number;  // 到期时刻（毫秒）
+  n: string;    // 随机串：同一个人对同一个目录的两次签发互不相同，刷新检测按它分开记
+}
+
+export type VerifyResult = { ok: true, claims: PreviewClaims } | { ok: false, reason: 'invalid' | 'expired' | 'revoked' };
+
+let _key: Buffer | null = null;
+/** 签名密钥由登录票的密钥派生（auth.deriveSecret），首次用到时才取：只 import 本模块的进程不该去碰密钥文件 */
+const signingKey = () => (_key ??= auth.deriveSecret('site-preview'));
+const mac = (data: string) => crypto.createHmac('sha256', signingKey()).update(data).digest();
+
+export function signPreviewToken(claims: PreviewClaims): string {
+  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  return `${TOKEN_PREFIX}.${payload}.${mac(`${TOKEN_PREFIX}.${payload}`).toString('base64url')}`;
+}
+
+/** 签名、到期、签发时的 token_version 与当前值（用户还在）三样都过才算数。 */
+export function verifyPreviewToken(token: string, now = Date.now()): VerifyResult {
+  const parts = typeof token === 'string' ? token.split('.') : [];
+  if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX) return { ok: false, reason: 'invalid' };
+  const expected = mac(`${parts[0]}.${parts[1]}`);
+  const given = Buffer.from(parts[2], 'base64url');
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return { ok: false, reason: 'invalid' };
+  let c: PreviewClaims;
+  try { c = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); } catch { return { ok: false, reason: 'invalid' }; }
+  if (!c || typeof c.u !== 'string' || typeof c.m !== 'string' || typeof c.r !== 'string'
+    || !Number.isFinite(c.exp) || !Number.isInteger(c.tv) || typeof c.n !== 'string') return { ok: false, reason: 'invalid' };
+  if (c.exp <= now) return { ok: false, reason: 'expired' };
+  if (auth.tokenVersionOf(c.u) !== c.tv) return { ok: false, reason: 'revoked' };
+  return { ok: true, claims: c };
+}
+
+// ── relay 的接口（只用到这几样） ───────────────────────────────
+
+interface MachineEntry { capabilities?: string[] }
+interface BrowserEntry { user: { username: string, role?: string } }
+export interface RelayLike {
+  machines: Map<string, MachineEntry>;
+  _toMachine(machineId: string, obj: object): boolean;
+  _sendTo(browser: BrowserEntry | undefined, msg: object): boolean;
+  /** 会话归属与共享的唯一判据（session-owners.canAccess，含管理员的「隐藏他人会话」） */
+  _canAccess(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
+}
+
+type Msg = Record<string, any>;
+
+/** 开发机回的拒绝原因 → HTTP 状态码。 */
+const STATUS_FOR_CODE: Readonly<Record<string, number>> = {
+  bad_path: 400, forbidden: 403, not_found: 404, not_file: 404, too_large: 413, busy: 503, io: 500,
+};
+
+class Waiter<T> {
+  promise: Promise<T>;
+  resolve!: (v: T) => void;
+  reject!: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout> | undefined;
+  /** 已经有结果了（成功、失败、超时）：排队放行时跳过这种，否则槽位会转给一个已经走了的请求 */
+  settled = false;
+  constructor() {
+    this.promise = new Promise<T>((res, rej) => {
+      this.resolve = (v) => { this.settled = true; res(v); };
+      this.reject = (e) => { this.settled = true; rej(e); };
+    });
+    this.promise.catch(() => {});   // 没人 await 的那一刻被拒（响应已经断了）不算未处理
+  }
+}
+
+/** 一次 HTTP 响应在开发机上对应的那个打开的文件：site_meta 与各块按 streamId 送回来。 */
+class Stream {
+  meta = new Waiter<Msg>();
+  chunks = new Map<number, Waiter<Msg>>();
+  failed: Error | null = null;
+  machineId: string;
+  id: string;
+  constructor(machineId: string, id: string) {
+    this.machineId = machineId;
+    this.id = id;
+  }
+  deliver(msg: Msg) {
+    if (msg.type === 'site_meta') { this.meta.resolve(msg); return; }
+    const w = this.chunks.get(msg.offset);
+    if (!w) return;
+    this.chunks.delete(msg.offset);
+    w.resolve(msg);
+  }
+  fail(err: Error) {
+    this.failed = err;
+    this.meta.reject(err);
+    for (const w of this.chunks.values()) w.reject(err);
+    this.chunks.clear();
+  }
+}
+
+interface Tracked { exp: number, files: Map<string, string>, page: string | null, machineId: string, root: string }
+
+class HttpError extends Error {
+  status: number;
+  title: string;
+  constructor(status: number, title: string, detail = '') {
+    super(detail);
+    this.status = status;
+    this.title = title;
+  }
+}
+
+export class SitePreview {
+  relay: RelayLike;
+  opts: PreviewOptions;
+  /** streamId → 正在传的响应 */
+  streams = new Map<string, Stream>();
+  /** 内部请求号 → 等开发机回执（site_root_result / site_stats） */
+  requests = new Map<string, { machineId: string, waiter: Waiter<Msg> }>();
+  /** 每台开发机：在传的数量 + 排队的请求 */
+  slots = new Map<string, { active: number, queue: Waiter<void>[] }>();
+  /** 凭据的随机串 n → 它取过的文件（相对路径 → etag）与 iframe 里最近一次打开的页面 */
+  tracked = new Map<string, Tracked>();
+
+  constructor(relay: RelayLike, options: Partial<PreviewOptions> = {}) {
+    this.relay = relay;
+    this.opts = { ...DEFAULT_OPTIONS };
+    for (const [k, v] of Object.entries(options || {})) {
+      if (k in DEFAULT_OPTIONS && Number.isFinite(v) && (v as number) > 0) (this.opts as unknown as Record<string, number>)[k] = v as number;
+    }
+  }
+
+  // ── 开发机 ────────────────────────────────────────────────
+
+  _supports(machineId: string) {
+    return !!this.relay.machines.get(machineId)?.capabilities?.includes(CAPABILITY);
+  }
+
+  /** 发给开发机一条带内部请求号的消息，等同号的回执；机器不在线 / 超时 / 断线都按失败结束。 */
+  _ask(machineId: string, msg: object): Promise<Msg> {
+    const requestId = crypto.randomBytes(9).toString('base64url');
+    const waiter = new Waiter<Msg>();
+    this.requests.set(requestId, { machineId, waiter });
+    waiter.timer = setTimeout(() => waiter.reject(new Error('开发机没有回应')), this.opts.openTimeoutMs);
+    waiter.promise.finally(() => { clearTimeout(waiter.timer); this.requests.delete(requestId); }).catch(() => {});
+    if (!this.relay._toMachine(machineId, { ...msg, requestId })) waiter.reject(new Error('开发机不在线'));
+    return waiter.promise;
+  }
+
+  /** 开发机发来的 site_* 回执；不是这几类返回 false，交给 relay 的其它分支。 */
+  handleMachineMessage(machineId: string, msg: Msg): boolean {
+    if (!MACHINE_TYPES.has(msg.type)) return false;
+    if (msg.type === 'site_meta' || msg.type === 'site_chunk') {
+      const s = typeof msg.streamId === 'string' ? this.streams.get(msg.streamId) : undefined;
+      // 只认这台机器自己的流：别的机器报同一个 streamId 不能把数据塞进来
+      if (s && s.machineId === machineId) s.deliver(msg);
+      return true;
+    }
+    const pending = typeof msg.requestId === 'string' ? this.requests.get(msg.requestId) : undefined;
+    if (pending && pending.machineId === machineId) pending.waiter.resolve(msg);
+    return true;
+  }
+
+  /** 机器断线：它上面在传的、在等回执的全部失败，排队的也放出来（拿到槽位后会发现机器不在了）。 */
+  onMachineClosed(machineId: string) {
+    const gone = new Error('开发机断开了连接');
+    for (const s of this.streams.values()) if (s.machineId === machineId) s.fail(gone);
+    for (const p of this.requests.values()) if (p.machineId === machineId) p.waiter.reject(gone);
+    const slot = this.slots.get(machineId);
+    if (slot) for (const w of slot.queue.splice(0)) w.reject(gone);
+  }
+
+  async _acquire(machineId: string) {
+    let slot = this.slots.get(machineId);
+    if (!slot) { slot = { active: 0, queue: [] }; this.slots.set(machineId, slot); }
+    if (slot.active < this.opts.maxStreamsPerMachine) { slot.active++; return; }
+    if (slot.queue.length >= this.opts.maxQueuedPerMachine) throw new HttpError(503, '这台开发机上同时打开的预览文件太多', '稍后刷新再试。');
+    const w = new Waiter<void>();
+    slot.queue.push(w);
+    w.timer = setTimeout(() => w.reject(new HttpError(503, '排队等开发机超时', '这台开发机上的预览请求太多，稍后刷新再试。')),
+      this.opts.openTimeoutMs);
+    try {
+      await w.promise;   // 放行时 _release 已经把槽位转给了这一个（active 不变）
+    } finally {
+      clearTimeout(w.timer);
+      const i = slot.queue.indexOf(w);
+      if (i !== -1) slot.queue.splice(i, 1);
+    }
+  }
+
+  _release(machineId: string) {
+    const slot = this.slots.get(machineId);
+    if (!slot) return;
+    let next = slot.queue.shift();
+    while (next?.settled) next = slot.queue.shift();
+    if (next) next.resolve();
+    else if (--slot.active <= 0) this.slots.delete(machineId);
+  }
+
+  // ── 浏览器（WebSocket）：申请凭据、问「变了没有」 ────────────────
+
+  handleBrowser(browser: BrowserEntry, msg: Msg) {
+    if (msg.type === 'site_grant') this._grant(browser, msg);
+    else if (msg.type === 'site_changes') this._changes(browser, msg);
+  }
+
+  async _grant(browser: BrowserEntry, msg: Msg) {
+    const reply = (extra: object) => this.relay._sendTo(browser, { type: 'site_granted', requestId: msg.requestId, machineId: msg.machineId, ...extra });
+    const { machineId, sessionId } = msg;
+    if (typeof msg.path !== 'string' || !msg.path.startsWith('/')) { reply({ code: 'bad_path', error: '路径必须是绝对路径' }); return; }
+    // 从会话打开（文档面板）：按会话归属与共享规则校验。不走 BROWSER_POLICY 的 optionalSession —— 那条拒绝回的是 pty_error，
+    // 前端会把它当成「会话被拒」关掉终端标签，而这里只该让预览失败
+    if (sessionId != null && (typeof sessionId !== 'string' || !this.relay._canAccess(browser, machineId, sessionId))) {
+      reply({ code: 'forbidden', error: '无权访问该会话' });
+      return;
+    }
+    if (!this.relay.machines.has(machineId)) { reply({ code: 'offline', error: '开发机不在线' }); return; }
+    if (!this._supports(machineId)) {
+      reply({ code: 'machine_outdated', error: '这台开发机的 daemon 不支持直接浏览（版本旧，或 Node 低于 22.18）' });
+      return;
+    }
+    const tv = auth.tokenVersionOf(browser.user.username);
+    if (tv === null) { reply({ code: 'revoked', error: '登录已失效' }); return; }
+    let r: Msg;
+    try {
+      r = await this._ask(machineId, { type: 'site_root', path: msg.path, ...(typeof msg.cwd === 'string' ? { cwd: msg.cwd } : {}) });
+    } catch (e) {
+      reply({ code: 'offline', error: (e as Error).message });
+      return;
+    }
+    if (r.error) { reply({ code: r.code || 'io', error: r.error }); return; }
+    const ttlMs = this.opts.tokenTtlMinutes * 60_000;
+    const exp = Date.now() + ttlMs;
+    const n = crypto.randomBytes(12).toString('base64url');
+    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, exp, n });
+    reply({ token, url: `/preview/${token}/${encodeRelPath(r.rel)}`, base: `/preview/${token}/`, root: r.root, rel: r.rel, expiresAt: exp, ttlMs });
+  }
+
+  async _changes(browser: BrowserEntry, msg: Msg) {
+    const reply = (extra: object) => this.relay._sendTo(browser, { type: 'site_changes_result', requestId: msg.requestId, machineId: msg.machineId, ...extra });
+    const v = verifyPreviewToken(msg.token);
+    // 别人的凭据、别的机器的凭据：与无效同一个回答
+    if (!v.ok || v.claims.u !== browser.user.username || v.claims.m !== msg.machineId) {
+      reply({ code: v.ok ? 'invalid' : v.reason, changed: [] });
+      return;
+    }
+    const t = this.tracked.get(v.claims.n);
+    if (!t || !t.files.size) { reply({ changed: [], page: t?.page ?? null, tracked: 0 }); return; }
+    let r: Msg;
+    try {
+      r = await this._ask(t.machineId, { type: 'site_stat', root: t.root, paths: [...t.files.keys()] });
+    } catch (e) {
+      reply({ code: 'offline', error: (e as Error).message, changed: [] });
+      return;
+    }
+    if (r.error) { reply({ code: r.code || 'io', error: r.error, changed: [] }); return; }
+    const changed: string[] = [];
+    for (const [p, etag] of t.files) {
+      const now = r.etags?.[p] ?? null;
+      if (now === etag) continue;
+      changed.push(p);
+      // 报过一次就记成新值：重新载入后页面不再取这个文件时，不会每 3 秒报一次
+      if (now) t.files.set(p, now); else t.files.delete(p);
+    }
+    reply({ changed, page: t.page, tracked: t.files.size });
+  }
+
+  _track(claims: PreviewClaims, served: string, etag: string, page: string | null) {
+    const now = Date.now();
+    let t = this.tracked.get(claims.n);
+    if (!t) {
+      for (const [k, old] of this.tracked) if (old.exp <= now) this.tracked.delete(k);   // 顺手清掉过期的
+      t = { exp: claims.exp, files: new Map(), page: null, machineId: claims.m, root: claims.r };
+      this.tracked.set(claims.n, t);
+    }
+    if (t.files.has(served) || t.files.size < MAX_TRACKED_FILES) t.files.set(served, etag);
+    if (page !== null) t.page = page;
+  }
+
+  // ── 浏览器（HTTP）：/preview/<凭据>/<路径> ────────────────────
+
+  /** express 挂在 /preview 下（req.url 已去掉前缀）。出任何错都回一页说明，绝不把凭据写进日志。 */
+  async handleHttp(req: IncomingMessage, res: ServerResponse) {
+    applySecurityHeaders(res);
+    try {
+      if (req.method === 'OPTIONS') {
+        // 不透明源里带 Range / If-None-Match 的 fetch 可能先发预检
+        res.statusCode = 204;
+        res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD');
+        res.setHeader('Access-Control-Allow-Headers', 'Range, If-None-Match, If-Modified-Since, If-Range');
+        res.setHeader('Access-Control-Max-Age', '600');
+        res.end();
+        return;
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+        throw new HttpError(405, '预览只支持读取');
+      }
+      const parsed = parsePreviewUrl(req.url || '/');
+      if (!parsed.ok) {
+        if (parsed.redirect) { res.statusCode = 301; res.setHeader('Location', parsed.redirect); res.end(); return; }
+        throw new HttpError(400, parsed.error || '预览地址不合法');
+      }
+      const v = verifyPreviewToken(parsed.token);
+      if (!v.ok) {
+        if (v.reason === 'expired') throw new HttpError(410, '预览链接已过期', '回到 Hare 的文档面板重新打开这个页面（面板里的预览会自动续期）。');
+        if (v.reason === 'revoked') throw new HttpError(401, '登录已失效', '这个预览链接是在改密码 / 撤销登录之前签发的，请重新登录后再打开。');
+        throw new HttpError(404, '预览链接无效');
+      }
+      const { claims } = v;
+      if (!this.relay.machines.has(claims.m)) {
+        throw new HttpError(503, `开发机 ${claims.m} 不在线`, '它的 daemon 重新连上 relay 之后刷新即可。');
+      }
+      if (!this._supports(claims.m)) {
+        throw new HttpError(503, `开发机 ${claims.m} 的 daemon 不支持直接浏览`, '升级那台机器上的 Hare 并重启 daemon（Node 须 ≥ 22.18）。');
+      }
+      const dest = String(req.headers['sec-fetch-dest'] || '');
+      // 页面里点了指向 markdown 的链接：给中转页，让面板用 markdown 渲染器打开（?raw 时给原文）
+      if (DOCUMENT_DESTS.has(dest) && MARKDOWN_PATH.test(parsed.rel) && !/[?&]raw(=|&|$)/.test(parsed.query)) {
+        const html = markdownStub(parsed.rel);
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Length', Buffer.byteLength(html));
+        res.end(req.method === 'HEAD' ? undefined : html);
+        return;
+      }
+      await this._acquire(claims.m);
+      try {
+        await this._serve(req, res, claims, parsed, dest === 'iframe');
+      } finally {
+        this._release(claims.m);
+      }
+    } catch (e) {
+      if (e instanceof HttpError) { sendErrorPage(res, e.status, e.title, e.message); return; }
+      // 只记原因，不记地址：地址里有凭据
+      console.error('[site-preview] 预览请求处理失败:', (e as Error)?.message || e);
+      sendErrorPage(res, 502, '从开发机读取失败', (e as Error)?.message || '');
+    }
+  }
+
+  async _serve(req: IncomingMessage, res: ServerResponse, claims: PreviewClaims,
+    parsed: { rel: string, query: string, lastSegment: string }, frameNav: boolean) {
+    const streamId = crypto.randomBytes(12).toString('base64url');
+    const stream = new Stream(claims.m, streamId);
+    this.streams.set(streamId, stream);
+    let opened = false;
+    // 浏览器中途放弃（拖动视频进度条、关掉页面）：告诉开发机关掉文件
+    const onClose = () => { if (!res.writableFinished) stream.fail(new Error('浏览器取消了请求')); };
+    res.on('close', onClose);
+    try {
+      const range = parseRange(req.headers.range as string | undefined);
+      // 顺带第一块：从 Range 的起点读（有 If-Range 时可能回整份，从 0 读）；HEAD、倒数 n 字节（不知道文件多大）不带
+      const preload = req.method !== 'HEAD' && !(range && 'suffix' in range);
+      const offset = range && 'start' in range && !req.headers['if-range'] ? range.start : 0;
+      const sent = this.relay._toMachine(claims.m, {
+        type: 'site_open', streamId, root: claims.r, path: parsed.rel, offset, preload,
+        known: parseEtagList(req.headers['if-none-match'] as string | undefined),
+      });
+      if (!sent) throw new HttpError(503, `开发机 ${claims.m} 不在线`);
+      const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
+      opened = !meta.error && !meta.redirect && !meta.notModified;
+      if (meta.error) {
+        throw new HttpError(STATUS_FOR_CODE[meta.code] || 500, meta.code === 'not_found' ? '找不到这个文件' : '这个文件不能预览', meta.error);
+      }
+      if (meta.redirect) {
+        res.statusCode = 301;
+        res.setHeader('Location', `./${parsed.lastSegment}/${parsed.query}`);
+        res.end();
+        return;
+      }
+      const { size, mtime, etag, mime } = meta as { size: number, mtime: number, etag: string, mime: string };
+      this._track(claims, meta.served, etag, frameNav && mime.startsWith('text/html') ? parsed.rel + parsed.query : null);
+      res.setHeader('ETag', etag);
+      res.setHeader('Last-Modified', new Date(mtime).toUTCString());
+      res.setHeader('Cache-Control', 'private, no-cache');   // 每次都问一句「变了没有」（304 很便宜），文件一改就能拿到新的
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (meta.notModified || isNotModified(req.headers, etag, mtime)) {
+        res.statusCode = 304;
+        res.end();
+        return;
+      }
+      let start = 0;
+      let end = size - 1;
+      res.setHeader('Content-Type', mime);
+      if (range && rangeStillValid(req.headers, etag, mtime)) {
+        const r = resolveRange(range, size);
+        if (!r) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${size}`);
+          res.end();
+          return;
+        }
+        ({ start, end } = r);
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+      } else {
+        res.statusCode = 200;
+      }
+      res.setHeader('Content-Length', size === 0 ? 0 : end - start + 1);
+      if (req.method === 'HEAD' || size === 0) { res.end(); return; }
+      await this._pipe(res, stream, meta, start, end);
+    } finally {
+      res.off('close', onClose);
+      this.streams.delete(streamId);
+      if (opened) this.relay._toMachine(claims.m, { type: 'site_close', streamId });
+    }
+  }
+
+  /** 等开发机的一条回执；超时、流已失败（机器断线、浏览器取消）都抛出来。 */
+  async _await(w: Waiter<Msg>, ms: number): Promise<Msg> {
+    w.timer = setTimeout(() => w.reject(new Error('开发机没有回应')), ms);
+    try {
+      return await w.promise;
+    } finally {
+      clearTimeout(w.timer);
+    }
+  }
+
+  /**
+   * 把 [start, end] 写给浏览器：先用 site_meta 顺带的那一块（起点对得上时），其余按块拉，同时最多 STREAM_WINDOW 块在路上；
+   * 浏览器读得慢（write 返回 false）就等 drain 再拉，relay 不替它攒数据。中途出错只能断开连接（响应头已经发出去了）。
+   */
+  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number) {
+    let pos = start;
+    if (typeof meta.data === 'string' && meta.offset === start) {
+      const first = Buffer.from(meta.data, 'base64').subarray(0, end - start + 1);
+      pos += first.length;
+      if (!res.write(first)) await drained(res);
+    }
+    const inflight: { offset: number, length: number, w: Waiter<Msg> }[] = [];
+    let next = pos;
+    try {
+      while (pos <= end) {
+        while (inflight.length < STREAM_WINDOW && next <= end) {
+          const length = Math.min(CHUNK_BYTES, end - next + 1);
+          const w = new Waiter<Msg>();
+          stream.chunks.set(next, w);
+          inflight.push({ offset: next, length, w });
+          if (stream.failed) throw stream.failed;
+          if (!this.relay._toMachine(stream.machineId, { type: 'site_pull', streamId: stream.id, offset: next, length })) {
+            throw new Error('开发机断开了连接');
+          }
+          next += length;
+        }
+        const job = inflight.shift()!;
+        const chunk = await this._await(job.w, this.opts.chunkTimeoutMs);
+        if (chunk.error) throw new Error(chunk.error);
+        const buf = Buffer.from(typeof chunk.data === 'string' ? chunk.data : '', 'base64');
+        // 文件在传的过程中被截短：长度对不上，不能拿别的内容凑数
+        if (buf.length !== job.length) throw new Error('文件在传输过程中变了');
+        pos += buf.length;
+        if (!res.write(buf)) await drained(res);
+      }
+      res.end();
+    } catch (e) {
+      for (const job of inflight) job.w.reject(e as Error);
+      res.destroy();
+    }
+  }
+}
+
+/** 等浏览器把缓冲读走；连接已经断了就直接返回（下一轮写会发现 destroyed）。 */
+function drained(res: ServerResponse): Promise<void> {
+  if (res.destroyed) return Promise.reject(new Error('浏览器断开了连接'));
+  return new Promise((resolve, reject) => {
+    const done = () => { res.off('drain', done); res.off('close', closed); resolve(); };
+    const closed = () => { res.off('drain', done); reject(new Error('浏览器断开了连接')); };
+    res.once('drain', done);
+    res.once('close', closed);
+  });
+}

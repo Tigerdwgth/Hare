@@ -419,7 +419,7 @@ if (args[0] === 'msg') {
     const port = serverCfg.port || 3000;
     const host = serverCfg.host || '0.0.0.0';
     const { startServer } = require('../packages/server/index');
-    startServer({ port, host, machineTokens: tokens });
+    startServer({ port, host, machineTokens: tokens, preview: serverCfg.preview });
     fs.mkdirSync(path.dirname(pidPath), { recursive: true });
     fs.writeFileSync(pidPath, String(process.pid));
     process.on('SIGTERM', () => { try { fs.unlinkSync(pidPath); } catch {} process.exit(0); });

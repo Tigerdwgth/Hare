@@ -51,6 +51,13 @@ async function ensureUserExists(owner, res) {
   return false;
 }
 
+// 直接浏览 HTML 看板（docs/project-docs.md 第 11 节）：/preview/<预览凭据>/<项目里的路径>，由 relay 转给开发机分块读。
+// 必须排在静态前端与 SPA fallback 之前；鉴权靠路径里的预览凭据（不是登录票），隔离头与出错页都在 site-preview.mts 里
+app.use('/preview', (req, res) => {
+  if (!global.relayServer) return res.status(503).type('text/plain').send('Relay not available');
+  global.relayServer.site.handleHttp(req, res);
+});
+
 // 静态前端：预压缩（.br/.gz）协商 + 带哈希的 /assets 长缓存、入口页 no-cache（见 static-assets.js）
 app.use(createStaticHandler(path.join(__dirname, 'frontend/dist')));
 // 入口页（/m 与 SPA fallback 用 sendFile 发）同样每次向服务器确认：rsync 新 dist 后要立刻拿到新 bundle 名
@@ -585,7 +592,9 @@ function startServer(opts = {}) {
   const fs = require('node:fs');
   const { RelayServer, addMachineTokens } = require('./relay');
   if (opts.machineTokens?.length) addMachineTokens(opts.machineTokens);
-  const relay = new RelayServer();
+  // 直接浏览的上限与时限：CLI 启动时由 bin/cli.js 从 config.json 传进来，systemd 直接跑 index.js 时在这里读同一份配置
+  const preview = opts.preview || require('../../lib/config').loadConfig().server?.preview;
+  const relay = new RelayServer({ preview });
   global.relayServer = relay;
 
   // 检查是否启用 HTTPS
