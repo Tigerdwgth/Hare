@@ -856,7 +856,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 {messaging.unreadTotal > 0 && (
                   <span style={{
                     minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                    background: T.accent, color: '#fff', fontSize: '0.62rem', fontWeight: 600,
+                    background: T.accentFill, color: T.onAccent, fontSize: '0.62rem', fontWeight: 600,
                     lineHeight: '16px', textAlign: 'center',
                   }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
                 )}
@@ -1024,7 +1024,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           >
             <div style={{
               width: '3px', alignSelf: 'stretch',
-              background: sidebar.dragging ? T.accent : 'transparent',
+              background: sidebar.dragging ? T.accentFill : 'transparent',
               transition: 'background 0.15s',
             }} />
           </div>
@@ -1261,7 +1261,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     style={{
                       position: 'absolute', left: '-4px', top: 0, bottom: 0, zIndex: 2,
                       width: isTouchDevice ? '18px' : '8px', cursor: 'col-resize', touchAction: 'none',
-                      background: docsPanel.dragging ? T.accent : 'transparent', opacity: 0.5,
+                      background: docsPanel.dragging ? T.accentFill : 'transparent', opacity: 0.5,
                     }}
                   />
                 )}

@@ -24,7 +24,7 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
           aria-label={t('sessions.badgeUnreadAria', { count: badge.unread })}
           style={{
             minWidth: size === 'md' ? '18px' : '15px', height: size === 'md' ? '18px' : '15px',
-            padding: '0 4px', borderRadius: T.radiusPill, background: T.accent, color: '#fff',
+            padding: '0 4px', borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
             fontSize: font, fontWeight: 600, lineHeight: size === 'md' ? '18px' : '15px', textAlign: 'center',
           }}
         >{badge.unread > 99 ? '99+' : badge.unread}</span>

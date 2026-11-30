@@ -145,14 +145,14 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
               height: 14,
               border: '2px solid rgba(255, 255, 255, 0.5)',
               borderRadius: 0,
-              background: soundLocal ? 'rgba(90, 140, 255, 0.8)' : 'transparent',
+              background: soundLocal ? 'var(--pixel-accent-fill)' : 'transparent',
               flexShrink: 0,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '12px',
               lineHeight: 1,
-              color: '#fff',
+              color: 'var(--pixel-on-accent)',
             }}
           >
             {soundLocal ? 'X' : ''}
@@ -174,7 +174,7 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
                 width: 6,
                 height: 6,
                 borderRadius: '50%',
-                background: 'rgba(90, 140, 255, 0.8)',
+                background: 'var(--pixel-accent-fill)',
                 flexShrink: 0,
               }}
             />

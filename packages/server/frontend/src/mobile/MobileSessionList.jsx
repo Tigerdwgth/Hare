@@ -186,8 +186,8 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
           onClick={() => onCreate(machine.machineId, cwd.trim(), CLI_CMDS.find(c => c.label === cmdLabel)?.cmd || DEFAULT_LAUNCH_COMMAND)}
           style={{
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
-            background: canCreate ? T.accent : T.bgHover,
-            color: canCreate ? '#fff' : T.textMuted,
+            background: canCreate ? T.accentFill : T.bgHover,
+            color: canCreate ? T.onAccent : T.textMuted,
             fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
         >{t('mobile.launchHere')}</button>

@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { useTheme } from './theme';
 
 export default function Register({ onLogin, onBack }) {
   const t = useT();
+  // 这一页一直是固定的 GitHub 深色底（不随深浅主题），强调色用深底上的那一份（term* 令牌）
+  const T = useTheme();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -62,12 +65,12 @@ export default function Register({ onLogin, onBack }) {
           onChange={e => setConfirm(e.target.value)}
           style={inputStyle}
         />
-        <button type="submit" disabled={loading} style={btnStyle(loading)}>
+        <button type="submit" disabled={loading} style={btnStyle(T, loading)}>
           {loading ? t('auth.registering') : t('auth.register')}
         </button>
         <p style={{ textAlign:'center', marginTop:'1rem', fontSize:'0.82rem', color:'#8b949e' }}>
           {t('auth.haveAccount')}
-          <span onClick={onBack} style={{ color:'#58a6ff', cursor:'pointer', marginLeft:'4px' }}>{t('auth.signIn')}</span>
+          <span onClick={onBack} style={{ color: T.termAccent, cursor:'pointer', marginLeft:'4px' }}>{t('auth.signIn')}</span>
         </p>
       </form>
     </div>
@@ -80,8 +83,8 @@ const inputStyle = {
   color:'#e6edf3', boxSizing:'border-box', outline:'none'
 };
 
-const btnStyle = (loading) => ({
-  width:'100%', padding:'0.5rem', background: loading ? '#21262d' : '#1f6feb',
-  color:'#e6edf3', border:'1px solid #388bfd', borderRadius:'6px',
+const btnStyle = (T, loading) => ({
+  width:'100%', padding:'0.5rem', background: loading ? '#21262d' : T.termAccentFill,
+  color: loading ? '#8b949e' : T.termOnAccent, border: `1px solid ${loading ? '#30363d' : T.termAccentFill}`, borderRadius:'6px',
   cursor: loading ? 'not-allowed' : 'pointer', fontSize:'0.9rem'
 });

@@ -201,7 +201,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         <button
           type="button" onClick={() => setCreating({})}
           style={{
-            background: T.accent, border: 'none', color: '#fff', borderRadius: T.radiusPill, cursor: 'pointer',
+            background: T.accentFill, border: 'none', color: T.onAccent, borderRadius: T.radiusPill, cursor: 'pointer',
             padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
         >{t('tasks.newTaskButton')}</button>

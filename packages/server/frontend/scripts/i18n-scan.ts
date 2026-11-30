@@ -130,6 +130,30 @@ export function scanSource(file: string, code: string, hasKey: (key: string) => 
   return result;
 }
 
+/** 源码里的一个字面量（console.* 的参数不算） */
+export interface Literal {
+  line: number;
+  text: string;
+}
+
+/**
+ * 一个文件里所有字面量的文字（字符串、模板各段、JSX 文本与属性、正则），注释不在其中。
+ * 给别的「源码里不该出现某些字符」的守护测试用（旧表情、写死的旧强调色），判据与上面的中文扫描一致。
+ */
+export function collectLiterals(file: string, code: string): Literal[] {
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, scriptKindOf(file));
+  const out: Literal[] = [];
+  const visit = (node: ts.Node): void => {
+    const text = literalText(node, source);
+    if (text !== null && !insideConsoleCall(node)) {
+      out.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, text });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
 /** 把多份结果并成一份。 */
 export function mergeResults(results: readonly ScanResult[]): ScanResult {
   const merged: ScanResult = { remaining: [], allowed: [], unknownKeys: [], allowWithoutReason: [], dynamicKeys: [] };

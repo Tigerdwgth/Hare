@@ -187,7 +187,7 @@ export function LanguageSetting({ token, profile, onProfileSaved }: AccountProps
               onClick={() => pick(l)}
               style={{
                 padding: '5px 12px', minHeight: '30px', border: 'none', cursor: 'pointer',
-                background: l === locale ? T.accent : 'transparent', color: l === locale ? '#fff' : T.textSecondary,
+                background: l === locale ? T.accentFill : 'transparent', color: l === locale ? T.onAccent : T.textSecondary,
                 fontSize: '0.78rem', fontWeight: l === locale ? 600 : 500, fontFamily: T.fontSans,
               }}
             >{LOCALE_NAMES[l]}</button>

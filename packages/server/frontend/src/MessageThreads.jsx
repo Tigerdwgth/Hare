@@ -151,7 +151,7 @@ export function UnseenDot({ show }) {
   return (
     <span
       aria-label={show ? t('messages.unread') : undefined}
-      style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: show ? T.accent : 'transparent' }}
+      style={{ width: '6px', height: '6px', borderRadius: '50%', flexShrink: 0, background: show ? T.accentFill : 'transparent' }}
     />
   );
 }

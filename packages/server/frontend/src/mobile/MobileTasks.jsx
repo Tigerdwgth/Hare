@@ -29,9 +29,9 @@ const ROW_MIN_HEIGHT = 56;
 const sheetBtn = (T, tone) => ({
   minHeight: '44px', padding: '6px 14px', borderRadius: T.radiusSm, cursor: 'pointer',
   fontSize: '0.86rem', fontWeight: 600, fontFamily: T.fontSans,
-  background: tone === 'accent' ? T.accent : 'transparent',
-  color: tone === 'accent' ? '#fff' : T.textSecondary,
-  border: `1px solid ${tone === 'accent' ? T.accent : T.border}`,
+  background: tone === 'accent' ? T.accentFill : 'transparent',
+  color: tone === 'accent' ? T.onAccent : T.textSecondary,
+  border: `1px solid ${tone === 'accent' ? T.accentFill : T.border}`,
 });
 
 // TaskStatusActions 已经有按钮的迁移：待审 → 完成 / 进行中 是通过 / 打回，已结束 → 待办 是重开

@@ -102,9 +102,9 @@ export function TaskTimeline({ task, now }) {
 const actionBtn = (T, tone) => ({
   minHeight: '30px', padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
   fontSize: '0.76rem', fontWeight: 600, fontFamily: T.fontSans,
-  background: tone === 'accent' ? T.accent : 'transparent',
-  color: tone === 'accent' ? '#fff' : tone === 'danger' ? T.danger : T.textSecondary,
-  border: `1px solid ${tone === 'accent' ? T.accent : tone === 'danger' ? T.danger : T.border}`,
+  background: tone === 'accent' ? T.accentFill : 'transparent',
+  color: tone === 'accent' ? T.onAccent : tone === 'danger' ? T.danger : T.textSecondary,
+  border: `1px solid ${tone === 'accent' ? T.accentFill : tone === 'danger' ? T.danger : T.border}`,
 });
 
 /**

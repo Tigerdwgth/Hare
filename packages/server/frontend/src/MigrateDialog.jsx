@@ -190,7 +190,7 @@ function StepProgress({ migration }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingLeft: '1.5rem' }}>
                 <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
                   style={{ flex: 1, height: '5px', borderRadius: T.radiusPill, background: T.bgHover, overflow: 'hidden' }}>
-                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: T.accent, transition: 'width 0.3s' }} />
+                  <span style={{ display: 'block', width: `${pct}%`, height: '100%', background: T.accentFill, transition: 'width 0.3s' }} />
                 </span>
                 <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{formatBytes(migration.progress.bytes)} / {formatBytes(migration.progress.totalBytes)}</span>
               </span>

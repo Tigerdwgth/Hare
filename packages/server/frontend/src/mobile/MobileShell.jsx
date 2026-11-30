@@ -358,7 +358,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               <span style={{
                 position: 'absolute', top: '6px', right: '2px',
                 minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                background: T.accent, color: '#fff', fontSize: '0.6rem', fontWeight: 600,
+                background: T.accentFill, color: T.onAccent, fontSize: '0.6rem', fontWeight: 600,
                 lineHeight: '16px', textAlign: 'center',
               }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
             )}

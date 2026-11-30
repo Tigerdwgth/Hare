@@ -214,7 +214,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
         {/* 已打开标记：左侧高亮小圆点 */}
         {isOpened && (
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: T.accent, flexShrink: 0 }} />
+          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: T.accentFill, flexShrink: 0 }} />
         )}
         <span
           title={sessionLightTitle(session.isRunning, session.askOpen)}
@@ -921,8 +921,8 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
               >
                 {shortMachineId(mid)}
                 <span style={{
-                  background: sel ? T.accent : 'rgba(128,128,128,0.18)',
-                  color: sel ? T.bgBase : T.textMuted,
+                  background: sel ? T.accentFill : 'rgba(128,128,128,0.18)',
+                  color: sel ? T.onAccent : T.textMuted,
                   borderRadius: T.radiusPill, padding: '0 5px', fontSize: '0.58rem', fontWeight: 600,
                 }}>{byMachine[mid].length}</span>
               </button>

@@ -134,7 +134,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
         <button type="button" onClick={onClose} style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary, borderRadius: T.radiusSm, padding: '5px 14px', cursor: 'pointer', ...footBtn }}>{t('common.cancel')}</button>
         <button type="submit" disabled={!canSubmit} style={{
-          background: canSubmit ? T.accent : T.bgHover, color: canSubmit ? '#fff' : T.textMuted, border: 'none',
+          background: canSubmit ? T.accentFill : T.bgHover, color: canSubmit ? T.onAccent : T.textMuted, border: 'none',
           borderRadius: T.radiusSm, padding: '5px 16px', cursor: canSubmit ? 'pointer' : 'not-allowed', fontWeight: 600, ...footBtn,
         }}>{submitting ? t('tasks.submitting') : t('tasks.submitCreate')}</button>
       </div>

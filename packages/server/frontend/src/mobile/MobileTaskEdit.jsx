@@ -98,7 +98,7 @@ export default function MobileTaskEdit({ task, tasks, onClose }) {
         <button type="button" onClick={onClose} style={{ ...btn, background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary }}>{t('common.cancel')}</button>
         <button type="submit" disabled={!canSubmit} style={{
           ...btn, border: 'none', fontWeight: 600,
-          background: canSubmit ? T.accent : T.bgHover, color: canSubmit ? '#fff' : T.textMuted, cursor: canSubmit ? 'pointer' : 'not-allowed',
+          background: canSubmit ? T.accentFill : T.bgHover, color: canSubmit ? T.onAccent : T.textMuted, cursor: canSubmit ? 'pointer' : 'not-allowed',
         }}>{submitting ? t('common.saving') : t('common.save')}</button>
       </div>
     </form>

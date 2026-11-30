@@ -5,14 +5,16 @@ import { useLocaleState, useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { FirstRunLanguage, LanguageSwitch } from './LanguagePicker';
 import { Icon } from './icons';
+import { rgba } from './accent/color';
 import brandMark from './assets/brand/mark.svg';
 import brandMarkDark from './assets/brand/mark-dark.svg';
 
-const GRID_BG = (isDark) => isDark
-  ? `radial-gradient(ellipse 80% 60% at 50% -10%, rgba(99,102,241,0.18) 0%, transparent 70%),
+// 顶部一团强调色的光晕 + 细网格。光晕用强调色的填充色（src/accent），跟着用户选的强调色变
+const GRID_BG = (T, isDark) => isDark
+  ? `radial-gradient(ellipse 80% 60% at 50% -10%, ${rgba(T.accentFill, 0.18)} 0%, transparent 70%),
      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px)`
-  : `radial-gradient(ellipse 80% 60% at 50% -10%, rgba(99,102,241,0.1) 0%, transparent 70%),
+  : `radial-gradient(ellipse 80% 60% at 50% -10%, ${rgba(T.accentFill, 0.1)} 0%, transparent 70%),
      linear-gradient(rgba(0,0,0,0.04) 1px, transparent 1px),
      linear-gradient(90deg, rgba(0,0,0,0.04) 1px, transparent 1px)`;
 
@@ -55,14 +57,14 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
     <div style={{
       display: 'flex', justifyContent: 'center', alignItems: 'center',
       height: FULL_VIEWPORT_HEIGHT, background: T.bgBase,
-      backgroundImage: GRID_BG(isDark !== false),
+      backgroundImage: GRID_BG(T, isDark !== false),
       backgroundSize: '100% 100%, 32px 32px, 32px 32px',
       fontFamily: T.fontSans,
     }}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         .login-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 3px ${T.accentDim}; }
-        .login-btn:hover:not(:disabled) { background: ${T.accentHover} !important; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(99,102,241,0.35); }
+        .login-btn:hover:not(:disabled) { background: ${T.accentFillHover} !important; transform: translateY(-1px); box-shadow: 0 4px 20px ${rgba(T.accentFill, 0.35)}; }
         .login-btn { transition: all 0.15s ease; }
         .login-card { animation: fadeUp 0.4s ease both; }
         @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
@@ -153,8 +155,8 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
             disabled={loading}
             style={{
               width: '100%', padding: '0.6rem', minHeight: '44px',
-              background: loading ? T.bgHover : T.accent,
-              color: '#fff', border: 'none',
+              background: loading ? T.bgHover : T.accentFill,
+              color: loading ? T.textMuted : T.onAccent, border: 'none',
               borderRadius: T.radiusSm, cursor: loading ? 'not-allowed' : 'pointer',
               fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
               opacity: loading ? 0.7 : 1,

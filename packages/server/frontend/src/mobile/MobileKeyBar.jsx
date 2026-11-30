@@ -1,6 +1,7 @@
 import { KEY_SEQUENCES } from './key-sequences';
 import { SLASH_COMMANDS } from '../slash-commands';
 import { useT } from '../i18n/react';
+import { useTheme } from '../theme';
 
 // 手机版终端的常用按键工具条。
 //
@@ -39,7 +40,8 @@ function KeyButton({ label, title, onClick, tone }) {
   );
 }
 
-const TONE_ENTER = { color: '#58a6ff', borderColor: 'rgba(88,166,255,0.45)', background: 'rgba(88,166,255,0.12)' };
+// 回车 / 回到最新：终端区的强调色（深底上的那一份，跟着用户选的强调色变）
+const toneEnter = (T) => ({ color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim });
 const TONE_RESUME = { color: '#3fb950', borderColor: 'rgba(63,185,80,0.45)', background: 'rgba(63,185,80,0.12)', fontSize: '0.8rem' };
 const TONE_DANGER = { color: '#f87171', borderColor: 'rgba(248,113,113,0.45)' };
 const TONE_TEXT = { fontSize: '0.78rem' };
@@ -68,6 +70,7 @@ export default function MobileKeyBar({
   directKeyboard, onToggleDirectKeyboard,
 }) {
   const t = useT();
+  const enterTone = toneEnter(useTheme());
   const send = (seq) => () => onSendText(seq);
   return (
     <div
@@ -94,9 +97,9 @@ export default function MobileKeyBar({
       <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} />
       {/* 手指往上滑看历史之后，tmux 停在 copy-mode 就不跟新输出了；方向键是发给程序的
           按键，回不到底部。这个按钮走 tmux 控制通路，一步跳回最新。 */}
-      <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={TONE_ENTER} />
+      <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={enterTone} />
       <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={TONE_DANGER} />
-      <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={TONE_ENTER} />
+      <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={enterTone} />
       <KeyButton label={t('mobile.newlineKey')} title={t('mobile.newlineTitle')} onClick={onInsertNewline} tone={TONE_TEXT} />
       <KeyButton label={t('mobile.resumeKey')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={TONE_RESUME} />
       <Divider />

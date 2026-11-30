@@ -20,6 +20,13 @@ export const exists = (rel) => fs.existsSync(abs(rel));
 /** @param {string} rel @returns {string[]} */
 export const listDir = (rel) => fs.readdirSync(abs(rel));
 
+/** rel 目录下所有文件（递归，相对仓库根） @param {string} rel @returns {string[]} */
+export function filesUnder(rel) {
+  return fs.readdirSync(abs(rel), { withFileTypes: true, recursive: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.relative(REPO, path.join(e.parentPath, e.name)));
+}
+
 /** 进了 git 的文件（相对仓库根；工作区里已经删掉的不算） @returns {string[]} */
 export function trackedFiles() {
   return execFileSync('git', ['ls-files', '-z'], { cwd: REPO, encoding: 'utf8' }).split('\0').filter(f => f && fs.existsSync(abs(f)));

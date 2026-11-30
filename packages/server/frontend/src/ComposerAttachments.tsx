@@ -4,6 +4,7 @@ import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 import type { PlainMessageKey } from './i18n';
 import { useT } from './i18n/react';
+import { useTheme } from './theme';
 
 // 输入框上方的附件条：粘贴 / 拖进输入框的图片与文档，发送前在这里检查。
 //
@@ -83,7 +84,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
   );
 }
 
-const STATUS_COLOR: Record<AttachmentStatus, string> = { uploading: '#58a6ff', ready: '#3fb950', error: '#f85149' };
+// 上传中用终端区的强调色（跟着用户选的强调色变）；好了 / 失败是语义色，不变
+const statusColor = (status: AttachmentStatus, termAccent: string) =>
+  ({ uploading: termAccent, ready: '#3fb950', error: '#f85149' })[status];
 const STATUS_TEXT: Record<AttachmentStatus, PlainMessageKey> = {
   uploading: 'terminal.attachmentUploading', ready: 'terminal.attachmentReady', error: 'terminal.attachmentError',
 };
@@ -97,6 +100,7 @@ interface AttachmentCardProps {
 
 function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
   const t = useT();
+  const T = useTheme();
   const canOpen = a.kind === 'image' || a.kind === 'text';
   return (
     <div
@@ -126,7 +130,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       <div style={{ minWidth: 0, fontSize: '12px', lineHeight: '16px', color: '#e6edf3' }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
         <div style={{ color: '#8b949e' }}>{formatSize(a.size)}</div>
-        <div style={{ color: STATUS_COLOR[a.status] }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
+        <div style={{ color: statusColor(a.status, T.termAccent) }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
         {a.status === 'error' && a.retryable && (
           <button
             type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
@@ -134,7 +138,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
             style={{
               marginTop: '2px', padding: '0 8px', minWidth: 0, minHeight: 0, lineHeight: '18px', fontSize: '11px',
               borderRadius: '4px', cursor: 'pointer', background: 'transparent',
-              border: '1px solid rgba(88,166,255,0.5)', color: '#58a6ff',
+              border: `1px solid ${T.termBorderAccent}`, color: T.termAccent,
             }}
           >{t('common.retry')}</button>
         )}

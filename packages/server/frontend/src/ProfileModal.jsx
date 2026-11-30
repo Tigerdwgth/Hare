@@ -208,8 +208,8 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
               disabled={busy || !!nicknameError || !dirty}
               style={{
                 flex: 1, padding: '0.5rem',
-                background: (busy || nicknameError || !dirty) ? T.bgHover : T.accent,
-                color: '#fff', border: 'none', borderRadius: T.radiusSm,
+                background: (busy || nicknameError || !dirty) ? T.bgHover : T.accentFill,
+                color: (busy || nicknameError || !dirty) ? T.textMuted : T.onAccent, border: 'none', borderRadius: T.radiusSm,
                 cursor: (busy || nicknameError || !dirty) ? 'not-allowed' : 'pointer',
                 fontSize: '0.875rem', fontWeight: 600, fontFamily: T.fontSans,
                 opacity: busy ? 0.7 : 1,
