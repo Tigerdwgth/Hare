@@ -10,9 +10,9 @@
 |---|---|
 | `main.jsx` | 入口：装 `--app-height` 校准 + 渲染 |
 | `MobileApp.jsx` | 登录 / 注册 / 主界面切换；登录态与主题沿用桌面版的 localStorage 键 |
-| `useRelay.js` | 一条 WebSocket + 它带来的全部会话状态（重连退避、whoami、机器/会话列表、hook 红绿灯、会话改名、文件夹树与增删改） |
+| `useRelay.js` | 一条 WebSocket + 它带来的全部会话状态（重连退避、whoami、机器/会话列表、hook 红绿灯、会话改名；项目文件夹的树与增删改在共用的 `../useProjectFolders.ts` 里） |
 | `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
-| `MobileSessionList.jsx` | 机器胶囊、文件夹树、会话行、新建会话面板 |
+| `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
 | `MobileKeyBar.jsx` | 常用按键工具条 |
@@ -26,7 +26,7 @@
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
 `../app-height.js`、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
-`../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（折叠状态，按 machineId 存 localStorage）、
+`../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。
 
 ## 文件夹交互为什么长这样
@@ -54,6 +54,6 @@ cd /Users/kai/Hare && npm test            # 后端（含 /m 路由）
 
 ## 待实现
 
-本目录范围内尚未做的事，详见仓库根 `README.md` 的「手机版 `/m` —— 待实现部分」：
+本目录范围内尚未做的事，详见 [docs/roadmap.md](../../../../../docs/roadmap.md) 的「手机版 `/m`」一节：
 真机验收、软键盘弹起时的底部留白、文件浏览器与历史会话、分屏、
 终端之外的面板、桌面浏览器打开 `/m` 时的鼠标能力、离线可用、已打开会话的跨端同步。

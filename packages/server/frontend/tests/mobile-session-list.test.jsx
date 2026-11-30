@@ -241,10 +241,13 @@ describe('空列表', () => {
   });
 });
 
-// ── 文件夹分组（2026-09-22 新增）────────────────────────────────
+// ── 项目文件夹（跨开发机）────────────────────────────────────────
 //
 // 手机上没有右键也不能拖拽（拖拽 sensor 会和列表滚动抢手势），所有文件夹操作都走
 // 「⋯ → 底部面板」。这里断言的就是那条唯一通路：点下去到底调了什么、带了什么参数。
+// 文件夹是登录用户自己的一棵树，不挂在哪台开发机下面：操作都不带机器名，
+// 这一段也不跟着上面的机器胶囊切换（与 MobileShell 喂给它的形状一致：
+// folderSessions = 所有开发机上归了类的会话，sessions = 选中机器上没归类的）。
 
 const FOLDERS = [
   { id: 'f-work', name: '工作', parentId: null },
@@ -252,21 +255,25 @@ const FOLDERS = [
   { id: 'f-misc', name: '杂项', parentId: null },
 ];
 
-// cc-abc 放进子文件夹，my-shell 留在根目录
-const FOLDERED_SESSIONS = [
+const GPU_ROW = '/home/sam/train';
+// cc-abc（workbox）和 train（gpubox1）放在同一个子文件夹里，my-shell 没归类
+const FOLDER_SESSIONS = [
   { ...SESSIONS[0], folderId: 'f-sub' },
-  { ...SESSIONS[1], folderId: null },
+  { machineId: 'gpubox1', sessionId: 'train', cwd: GPU_ROW, folderId: 'f-sub', isRunning: false, mtime: new Date().toISOString() },
 ];
+const LOOSE_SESSIONS = [{ ...SESSIONS[1], folderId: null }];
 
 function renderWithFolders(overrides = {}) {
   render({
     folders: FOLDERS,
-    sessions: FOLDERED_SESSIONS,
+    folderSessions: FOLDER_SESSIONS,
+    sessions: LOOSE_SESSIONS,
     onMoveSession: (...a) => calls.push(['moveSession', ...a]),
     onCreateFolder: (...a) => calls.push(['createFolder', ...a]),
     onRenameFolder: (...a) => calls.push(['renameFolder', ...a]),
     onDeleteFolder: (...a) => calls.push(['deleteFolder', ...a]),
     onMoveFolder: (...a) => calls.push(['moveFolder', ...a]),
+    onPinSession: (...a) => calls.push(['pin', ...a]),
     ...overrides,
   });
 }
@@ -281,17 +288,47 @@ const folderMenu = (name) => folderRow(name).querySelector(`button[aria-label="�
 const hasRow = (cwd) => Array.from(host.querySelectorAll('div')).some(
   d => d.style.borderLeft && d.textContent.includes(cwd)
 );
+const foldersToggle = () => host.querySelector('button[aria-label$="项目文件夹"]');
 
-describe('文件夹分组', () => {
-  test('按树渲染：子文件夹缩进在父级下，会话落在所属文件夹里', () => {
+describe('项目文件夹', () => {
+  test('按树渲染：子文件夹缩进在父级下；一个文件夹里放着两台开发机的会话，每行标出机器名', () => {
     renderWithFolders();
     expect(folderRow('工作')).toBeTruthy();
     expect(folderRow('子项目')).toBeTruthy();
     // 子文件夹的缩进要比父级深
     const pad = (el) => parseInt(el.style.paddingLeft, 10);
     expect(pad(folderRow('子项目'))).toBeGreaterThan(pad(folderRow('工作')));
-    // 未分组的会话仍在列表里（不会因为有了文件夹就消失）
+    expect(row(RUNNING_ROW).querySelector('[title="开发机 workbox"]').textContent).toBe('workbox');
+    expect(row(GPU_ROW).querySelector('[title="开发机 gpubox1"]').textContent).toBe('gpubox1');
+    // 没归类的会话仍在列表里（不会因为有了文件夹就消失），行上不标机器名
     expect(hasRow(IDLE_ROW)).toBe(true);
+    expect(row(IDLE_ROW).querySelector('[title^="开发机 "]')).toBeNull();
+  });
+
+  test('排在置顶组下面、选中机器的会话上面；计数是所有开发机上归了类的会话', () => {
+    renderWithFolders({
+      pinnedSessions: [{ machineId: 'gpubox1', sessionId: 'top', cwd: '/home/sam/top', pinnedAt: 5, mtime: new Date().toISOString() }],
+    });
+    const text = host.textContent;
+    expect(text.indexOf('置顶')).toBeLessThan(text.indexOf('项目文件夹'));
+    expect(text.indexOf('项目文件夹')).toBeLessThan(text.indexOf(IDLE_ROW));
+    expect(foldersToggle().textContent).toContain('2');
+    expect(host.querySelector('.machine-section').textContent).toContain('workbox 上没归进文件夹的会话');
+  });
+
+  test('切到另一台开发机：文件夹这一段原样留着（别的机器上的会话还在里面），下面换成那台机器的会话', () => {
+    renderWithFolders({ selectedMachine: 'gpubox1', sessions: [] });
+    expect(hasRow(RUNNING_ROW)).toBe(true);
+    expect(hasRow(GPU_ROW)).toBe(true);
+    expect(hasRow(IDLE_ROW)).toBe(false);
+    // gpubox1 的会话全在文件夹里：不说「这台开发机上没有运行中的会话」
+    expect(host.textContent).not.toContain('这台开发机上没有运行中的会话');
+  });
+
+  test('点文件夹里另一台机器上的会话：按它自己的机器打开，不是当前选中的那台', () => {
+    renderWithFolders();
+    click(row(GPU_ROW));
+    expect(calls.map(c => c.slice(0, 3))).toEqual([['open', 'gpubox1', 'train']]);
   });
 
   test('点文件夹行折叠，里面的会话真的从列表里消失（不是只藏起来）', () => {
@@ -307,11 +344,24 @@ describe('文件夹分组', () => {
   test('折叠后仍显示会话数，里面有在跑的会话就亮红点', () => {
     renderWithFolders();
     click(folderRow('工作'));
-    // 「工作」子树里只有 cc-abc 一个会话，且 isRunning=true
-    expect(folderRow('工作').textContent).toContain('1');
+    // 「工作」子树里有两台机器上的两个会话，其中 cc-abc 在跑
+    expect(folderRow('工作').textContent).toContain('2');
     const dot = Array.from(folderRow('工作').querySelectorAll('span'))
       .find(el => el.style.borderRadius === '50%');
     expect(dot).toBeTruthy();
+  });
+
+  test('整段可以收起：文件夹行都消失，标题上留着计数和「里面有在跑的」灯；重新挂载后保持', () => {
+    renderWithFolders();
+    click(foldersToggle());
+    expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();
+    expect(hasRow(RUNNING_ROW)).toBe(false);
+    expect(foldersToggle().textContent).toContain('2');
+    expect(Array.from(foldersToggle().querySelectorAll('span')).some(el => el.style.borderRadius === '50%')).toBe(true);
+    act(() => root.unmount());
+    root = createRoot(host);
+    renderWithFolders();
+    expect(foldersToggle().getAttribute('aria-expanded')).toBe('false');
   });
 
   test('空文件夹给出怎么放东西进去的提示，而不是一片空白', () => {
@@ -319,23 +369,43 @@ describe('文件夹分组', () => {
     expect(host.textContent).toContain('空文件夹');
   });
 
-  test('会话 ⋯ → 移动到文件夹 → 选目标，带对 machineId/sessionId/folderId', () => {
+  test('没归类的会话 ⋯ → 移动到文件夹 → 选目标，带对 machineId/sessionId/folderId', () => {
     renderWithFolders();
-    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(sheetItem('移动到文件夹').textContent).toContain('没归类');
     click(sheetItem('移动到文件夹'));
     click(sheetItem('杂项'));
-    expect(calls).toEqual([['moveSession', 'workbox', 'cc-abc', 'f-misc']]);
+    expect(calls).toEqual([['moveSession', 'workbox', 'my-shell', 'f-misc']]);
   });
 
-  test('移到根目录传 null，不是空串（服务端按 null 判「不分组」）', () => {
+  test('另一台开发机上的会话同样能挪：带的是它自己的机器，不是当前选中的那台', () => {
+    renderWithFolders();
+    click(row(GPU_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(sheetItem('移动到文件夹').textContent).toContain('工作 / 子项目');
+    click(sheetItem('移动到文件夹'));
+    click(sheetItem('杂项'));
+    expect(calls).toEqual([['moveSession', 'gpubox1', 'train', 'f-misc']]);
+  });
+
+  test('从文件夹里拿出来传 null，不是空串（relay 按 null 判「没归类」）', () => {
     renderWithFolders();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('移动到文件夹'));
-    click(sheetItem('根目录'));
+    click(sheetItem('不放进文件夹'));
     expect(calls).toEqual([['moveSession', 'workbox', 'cc-abc', null]]);
   });
 
-  test('移动文件夹时排掉自己和自己的子树，否则树会成环', () => {
+  test('置顶组里的会话也能直接挪文件夹，不用先取消置顶', () => {
+    renderWithFolders({
+      pinnedSessions: [{ machineId: 'gpubox1', sessionId: 'top', cwd: '/home/sam/top', pinnedAt: 5, mtime: new Date().toISOString() }],
+    });
+    click(row('/home/sam/top').querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('移动到文件夹'));
+    click(sheetItem('工作'));
+    expect(calls).toEqual([['moveSession', 'gpubox1', 'top', 'f-work']]);
+  });
+
+  test('移动文件夹时排掉自己和自己的子树，否则树会成环；挪到最外层传 null', () => {
     renderWithFolders();
     click(folderMenu('工作'));
     click(sheetItem('移动到…'));
@@ -344,41 +414,41 @@ describe('文件夹分组', () => {
     expect(labels.some(t => t.includes('杂项'))).toBe(true);
     expect(labels.some(t => t === '工作')).toBe(false);
     expect(labels.some(t => t === '子项目')).toBe(false);
+    click(sheetItem('杂项'));
+    click(folderMenu('子项目'));
+    click(sheetItem('移动到…'));
+    click(sheetItem('最外层'));
+    expect(calls).toEqual([['moveFolder', 'f-work', 'f-misc'], ['moveFolder', 'f-sub', null]]);
   });
 
-  test('＋ 文件夹 → 输入名字 → 建在根目录', () => {
+  test('＋ 文件夹 → 输入名字 → 建在最外层，不带机器名', () => {
     renderWithFolders();
     click(byText('＋ 文件夹'));
     type(host.querySelector('input'), '新分组');
     click(sheetItem('创建'));
-    expect(calls).toEqual([['createFolder', 'workbox', '新分组', null]]);
+    expect(calls).toEqual([['createFolder', '新分组', null]]);
   });
 
-  // 面板开着时选中的机器自己变了（它掉线，回落到另一台）：面板里的文件夹全是上一台的，
-  // 继续点下去会把文件夹建到 / 会话移到另一台机器上。面板必须收起。
-  test('新建文件夹面板开着时选中机器变了：面板收起，不会建到另一台机器上', () => {
+  // 文件夹不属于哪台机器：面板开着时选中的机器变了（它掉线，回落到另一台），面板里的文件夹照样有效
+  test('新建文件夹面板开着时选中机器变了：面板还在，建出来的还是同一棵树里的文件夹', () => {
     renderWithFolders();
     click(byText('＋ 文件夹'));
-    expect(host.textContent).toContain('新建文件夹');
-    renderWithFolders({ selectedMachine: 'gpubox1', folders: [], sessions: [] });
-    expect(host.textContent).not.toContain('新建文件夹');
-    expect(byText('创建')).toBeUndefined();
-    expect(calls).toEqual([]);
+    renderWithFolders({ selectedMachine: 'gpubox1', sessions: [] });
+    type(host.querySelector('input'), '新分组');
+    click(sheetItem('创建'));
+    expect(calls).toEqual([['createFolder', '新分组', null]]);
   });
 
-  test('「移动到文件夹」面板开着时选中机器变了：面板收起，不拿上一台的文件夹 id 去移', () => {
-    renderWithFolders();
-    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
-    click(sheetItem('移动到文件夹'));
-    expect(host.textContent).toContain('根目录（不分组）');
-    renderWithFolders({ selectedMachine: 'gpubox1', folders: [{ id: 'g-1', name: '别处', parentId: null }], sessions: [] });
-    expect(host.textContent).not.toContain('根目录（不分组）');
+  test('一台开发机都不在线时也能建文件夹（它不挂在机器下面）', () => {
+    renderWithFolders({ machines: [], selectedMachine: '', sessions: [], folderSessions: [] });
+    expect(byText('＋ 文件夹').disabled).toBe(false);
+    expect(byText('＋ 新建').disabled).toBe(true);
   });
 
-  test('机器没变（列表照常刷新）时面板不受影响', () => {
+  test('列表照常刷新时面板不受影响', () => {
     renderWithFolders();
     click(folderMenu('工作'));
-    renderWithFolders({ sessions: [...FOLDERED_SESSIONS] });   // 2.5s 一次的 active_sessions 刷新
+    renderWithFolders({ folderSessions: [...FOLDER_SESSIONS] });   // 2.5s 一次的 active_sessions 刷新
     expect(sheetItem('在里面新建子文件夹')).toBeTruthy();
   });
 
@@ -395,7 +465,7 @@ describe('文件夹分组', () => {
     expect(calls).toEqual([]);
     type(input, '项目');
     act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true })); });
-    expect(calls).toEqual([['createFolder', 'workbox', '项目', null]]);
+    expect(calls).toEqual([['createFolder', '项目', null]]);
   });
 
   test('在文件夹里新建子文件夹时带上 parentId', () => {
@@ -404,7 +474,7 @@ describe('文件夹分组', () => {
     click(sheetItem('在里面新建子文件夹'));
     type(host.querySelector('input'), '子分组');
     click(sheetItem('创建'));
-    expect(calls).toEqual([['createFolder', 'workbox', '子分组', 'f-work']]);
+    expect(calls).toEqual([['createFolder', '子分组', 'f-work']]);
   });
 
   test('重命名预填原名，确认后带上新名字', () => {
@@ -414,7 +484,7 @@ describe('文件夹分组', () => {
     expect(host.querySelector('input').value).toBe('杂项');
     type(host.querySelector('input'), '归档');
     click(sheetItem('确定'));
-    expect(calls).toEqual([['renameFolder', 'workbox', 'f-misc', '归档']]);
+    expect(calls).toEqual([['renameFolder', 'f-misc', '归档']]);
   });
 
   test('删除要先确认；用户点取消就什么都不发', () => {
@@ -429,7 +499,7 @@ describe('文件夹分组', () => {
       window.confirm = () => true;
       click(folderMenu('杂项'));
       click(sheetItem('删除文件夹'));
-      expect(calls).toEqual([['deleteFolder', 'workbox', 'f-misc']]);
+      expect(calls).toEqual([['deleteFolder', 'f-misc']]);
     } finally {
       window.confirm = real;
     }
@@ -444,10 +514,20 @@ describe('文件夹分组', () => {
     expect(cleared).toEqual([1]);
   });
 
-  test('没有任何文件夹时就是原来的平铺列表，不多出空壳', () => {
-    render();                                  // 不传 folders
+  test('一个文件夹都还没建时就是平铺列表，不多出空壳；「＋ 文件夹」入口在', () => {
+    renderWithFolders({ folders: [], folderSessions: [], sessions: SESSIONS });
     expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();
+    expect(foldersToggle()).toBeNull();
+    expect(host.querySelector('.machine-section')).toBeNull();
     expect(hasRow(RUNNING_ROW)).toBe(true);
     expect(hasRow(IDLE_ROW)).toBe(true);
+    expect(byText('＋ 文件夹')).toBeTruthy();
+  });
+
+  test('relay 不支持项目文件夹（没推过树）时：没有「＋ 文件夹」，会话 ⋯ 里也没有「移动到文件夹」', () => {
+    render();                                  // 不传 folders
+    expect(byText('＋ 文件夹')).toBeUndefined();
+    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(buttons().some(b => b.textContent.includes('移动到文件夹'))).toBe(false);
   });
 });

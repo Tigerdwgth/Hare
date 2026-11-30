@@ -11,7 +11,6 @@ import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, to
 import SessionTabs from './SessionTabs';
 import MachineSelector from './MachineSelector';
 import ChangePasswordModal from './ChangePasswordModal';
-import ProfileModal from './ProfileModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
@@ -20,6 +19,8 @@ import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { resolveDefaultMachine, loadPreferredMachine, savePreferredMachine, loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from './session-merge';
+import useProjectFolders from './useProjectFolders';
+import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { sessionBackend, splitToolbarState } from './terminal-backend';
 import { applyPin } from './session-pins';
@@ -39,8 +40,10 @@ import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
 import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
+import ViewSwitcher from './ViewSwitcher';
+import RailButton from './RailButton';
 
-// 顶栏胶囊按钮：三处（隐藏他人会话 / 视图切换 / 并列）同款，只有选中态不同
+// 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({
   background: active ? T.accentDim : 'none',
   border: `1px solid ${active ? T.borderAccent : 'transparent'}`,
@@ -102,13 +105,14 @@ const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
-  const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240 });
+  const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240, collapsedWidth: 56 });
+  // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
+  const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const [sessions, setSessions]             = useState([]);
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
-  const [foldersByMachine, setFoldersByMachine] = useState({}); // { [machineId]: [{id,name,parentId}] }
   const [historySessions, setHistorySessions] = useState([]);
   const [active, setActive]                 = useState(null);
   const [wsReady, setWsReady]               = useState(false);
@@ -148,7 +152,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
   const [selectedMachine, setSelectedMachine] = useState(() => loadPreferredMachine() || '');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
   const [profile, setProfile] = useState(null);
@@ -194,6 +197,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）。relay 没推过 migrations（旧版本）时 available 为假：
   // 右键没有「迁移到…」、会话行没有迁移标记。迁移请求的错误走 migration_error → 对话框里行内显示。
   const migrations = useMigrations(sendWs, wsReady, { onNotice: notify });
+  // 项目文件夹（跨开发机，docs/session-folders.md）：树记在 relay 上、按用户存；relay 没推过 project_folders
+  // （旧版本）时 available 为假，侧栏不显示文件夹这一层，右键菜单里也没有「移到文件夹」
+  const projectFolders = useProjectFolders(sendWs, setActiveSessions);
+  const handleFolderMessage = projectFolders.handleMessage;
   const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
@@ -304,6 +311,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
           if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
           if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
+          if (handleFolderMessage(msg)) return;    // project_folders
           if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
@@ -314,11 +322,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (msg.type === 'active_sessions') {
             // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
             setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-          }
-          if (msg.type === 'folders') {
-            // 按 machineId 分区合并：每条 folders 消息携带一台机器的全量文件夹树，只替换该机器
-            const mid = msg.machineId;
-            setFoldersByMachine(prev => ({ ...prev, [mid]: msg.folders || [] }));
           }
           if (msg.type === 'session_renamed') {
             // 改名成功：sessionId 就是 tmux 名，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
@@ -332,7 +335,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             notifyRef.current(`重命名失败：${msg.error || '未知错误'}`, 'error');
           }
           if (msg.type === 'folder_error') {
-            // 文件夹归属被拒：多半是别人的分组，或管理员切了隐藏后动到无权的旧节点
+            // 文件夹操作被拒：文件夹已经在别处删掉了、或到了数量上限
             notifyRef.current(`文件夹操作失败：${msg.error || '未知错误'}`, 'error');
           }
           if (msg.type === 'session_history') {
@@ -416,7 +419,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage]);
+  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
 
   // 在线机器列表到达/变化后确定默认开发机：优先用户上次的选择，其次推荐机器，再其次列表第一台。
   // 选中的机器掉线时也在这里回落，避免侧边栏与目录树空着却没有任何提示。
@@ -596,7 +599,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     };
   }
 
-  // ── 会话重命名 + 文件夹分组 ──────────────────────────────────
+  // ── 会话重命名 + 置顶（项目文件夹的操作在 useProjectFolders 里）──────
   function renameSession(machineId, sessionId, newName) {
     const name = String(newName || '').trim();
     if (!name) return;
@@ -607,34 +610,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function pinSession(machineId, sessionId, pinned) {
     sendWs({ type: 'pin_session', machineId, sessionId, pinned });
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }
-  function moveSession(machineId, sessionId, folderId) {
-    const fid = folderId || null;
-    sendWs({ type: 'move_session', machineId, sessionId, folderId: fid });
-    setActiveSessions(prev => prev.map(s => isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid } : s));
-  }
-  function createFolder(machineId, name, parentId) {
-    sendWs({ type: 'create_folder', machineId, name: name || '新文件夹', parentId: parentId || null });
-  }
-  function renameFolder(machineId, folderId, newName) {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    sendWs({ type: 'rename_folder', machineId, folderId, newName: name });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => f.id === folderId ? { ...f, name } : f),
-    }));
-  }
-  function deleteFolder(machineId, folderId) {
-    sendWs({ type: 'delete_folder', machineId, folderId });
-  }
-  function moveFolder(machineId, folderId, parentId) {
-    const pid = parentId || null;
-    sendWs({ type: 'move_folder', machineId, folderId, parentId: pid });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => f.id === folderId ? { ...f, parentId: pid } : f),
-    }));
   }
 
   function splitActiveTerminal(direction) {
@@ -722,6 +697,22 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 重算一遍楼层规划、重读一遍 localStorage 里的座位表 —— 而 Dashboard 的重渲染多得很
   // （提示、连接状态、拖侧栏宽度时每个 pointermove 都是一次）。
   const townSessions = useMemo(() => mergeTownSessions(activeSessions, openTerminals), [activeSessions, openTerminals]);
+  // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
+  const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
+
+  // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
+  const viewSwitcher = {
+    viewMode,
+    onSelect: setViewMode,
+    views: [
+      { key: 'terminal', icon: '⌨', name: '终端' },
+      { key: 'pixel', icon: '🎮', name: '像素' },
+      { key: 'usage', icon: '📊', name: '用量' },
+      ...(tasks.available ? [{ key: 'tasks', icon: '📋', name: '看板' }] : []),
+      ...(mdPreview ? [{ key: 'markdown', icon: '📄', name: '预览' }] : []),
+    ],
+    docs: { shown: docsShown, enabled: !!activeTerminal, onToggle: toggleDocsPanel },
+  };
 
   return (
     <>
@@ -789,19 +780,24 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <button
             onClick={sidebar.toggle}
             style={{
-              position: 'absolute', top: '8px', right: '6px', zIndex: 2,
-              background: 'none', border: 'none', color: T.textMuted,
-              cursor: 'pointer', fontSize: '0.8rem', padding: '2px 4px',
+              position: 'absolute', top: '6px', zIndex: 2,
+              // 折叠成窄条时居中占满一行，展开时靠右上角
+              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: '24px' }),
+              height: '22px', padding: 0, lineHeight: '20px',
+              background: T.bgHover, border: `1px solid ${T.border}`, color: T.textSecondary,
+              cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
               borderRadius: T.radiusSm, transition: 'color 0.15s',
             }}
             title={sidebar.collapsed ? '展开侧边栏' : '折叠侧边栏'}
           >
-            {sidebar.collapsed ? '›' : '‹'}
+            {sidebar.collapsed ? '»' : '«'}
           </button>
           {/* 顶部：连接状态 + 入口按钮（产品名和图标在浏览器标签页上已有，侧栏里不再重复，2026-11-29） */}
           <div style={{
-            padding: '0.875rem 1rem',
+            // 折叠成窄条时顶上要给折叠按钮（绝对定位，右上角）让出一行
+            padding: sidebar.collapsed ? '2.1rem 0 0.5rem' : '0.875rem 1rem',
             borderBottom: `1px solid ${T.border}`,
+            ...(sidebar.collapsed ? { display: 'flex', justifyContent: 'center' } : {}),
           }}>
             {/* 连接状态 badge */}
             {!sidebar.collapsed && (
@@ -853,6 +849,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </button>
             )}
 
+            {/* 文档开关 + 视图切换（终端 / 像素 / 用量 / 看板）。窄窗口下侧栏是抽屉，这组按钮留在顶栏 */}
+            {!isMobile && (
+              <div style={{ marginTop: sidebar.collapsed ? 0 : '0.6rem' }}>
+                <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
+              </div>
+            )}
           </div>
 
           {/* 工具栏 */}
@@ -894,7 +896,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowSettings(true)}
-              title="设置（个人信息 / 开发机负载）"
+              title="设置（账号 / 通知 / 开发机负载）"
               aria-label="设置"
               style={{
                 background: 'none', border: '1px solid transparent',
@@ -907,7 +909,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowMachines(true)}
-              title="开发机（装机邀请码 / 撤销）"
+              title="开发机（装机邀请码 / 撤销 / 信任共用账号）"
               aria-label="开发机"
               style={{
                 background: 'none', border: '1px solid transparent',
@@ -939,11 +941,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onSelect={chooseMachine}
               />
               <SessionTabs
+                initialTab={railTab}
                 token={token}
                 selfUsername={username}
                 sessions={filteredSessions}
                 activeSessions={activeSessions}
-                foldersByMachine={foldersByMachine}
+                projectFolders={projectFolders.folders}
+                machineFilter={selectedMachine}
                 historySessions={historySessions}
                 openTerminals={openTerminals}
                 active={active}
@@ -953,11 +957,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onStop={stopSession}
                 onRenameSession={renameSession}
                 onPinSession={pinSession}
-                onMoveSession={moveSession}
-                onCreateFolder={createFolder}
-                onRenameFolder={renameFolder}
-                onDeleteFolder={deleteFolder}
-                onMoveFolder={moveFolder}
+                onMoveSession={projectFolders.moveSession}
+                onCreateFolder={projectFolders.createFolder}
+                onRenameFolder={projectFolders.renameFolder}
+                onDeleteFolder={projectFolders.deleteFolder}
+                onMoveFolder={projectFolders.moveFolder}
                 ws={wsRef.current}
                 machineId={currentMachineId()}
                 machines={machines}
@@ -973,15 +977,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />
             </>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '8px 0' }}>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="活跃" aria-label="活跃" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>📡</button>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="运行中" aria-label="运行中" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>⚡</button>
-              <button className="sidebar-btn" onClick={() => sidebar.toggle()} title="历史" aria-label="历史" style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>📁</button>
+            // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
+              {[['running', '🖥', '会话'], ['history', '🕘', '历史'], ['files', '📁', '目录']].map(([key, icon, name]) => (
+                <RailButton key={key} icon={icon} name={name} title={`展开侧栏，看「${name}」`} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+              ))}
               {messaging.available && (
-                <button className="sidebar-btn" onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }} title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'} aria-label="消息" style={{ position: 'relative', background: 'none', border: 'none', color: messaging.unreadTotal ? T.accent : T.textMuted, cursor: 'pointer', fontSize: '1rem', padding: '6px' }}>
-                  ✉
-                  {messaging.unreadTotal > 0 && <span style={{ position: 'absolute', top: '2px', right: '0', width: '7px', height: '7px', borderRadius: '50%', background: T.accent }} />}
-                </button>
+                <RailButton
+                  icon="✉" name="消息" active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
+                  title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'}
+                  aria-pressed={messagesOpen}
+                  onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
+                />
               )}
             </div>
           )}
@@ -1179,55 +1186,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   {label}
                 </button>
               ))}
-              {/* 项目文档：当前会话所在项目的核心文档，和终端并排（docs/project-docs.md） */}
-              <button
-                className="view-pill"
-                onClick={toggleDocsPanel}
-                disabled={!activeTerminal}
-                aria-pressed={docsShown}
-                title={activeTerminal
-                  ? (docsShown ? '关闭文档面板' : '在终端旁边打开这个会话所在项目的核心文档')
-                  : '先打开一个会话'}
-                style={{
-                  ...pillStyle(T, docsShown),
-                  cursor: activeTerminal ? 'pointer' : 'not-allowed',
-                  padding: isMobile ? '3px 8px' : '3px 12px',
-                  fontSize: isMobile ? '0.68rem' : '0.72rem',
-                  whiteSpace: 'nowrap', flexShrink: 0,
-                  opacity: activeTerminal ? 1 : 0.45,
-                }}
-              >
-                📚 文档
-              </button>
-              {[
-                { key: 'terminal', label: '⌨ 终端' },
-                { key: 'pixel', label: '🎮 像素' },
-                { key: 'usage', label: '📊 用量' },
-                ...(tasks.available ? [{ key: 'tasks', label: '📋 看板' }] : []),
-                ...(mdPreview ? [{ key: 'markdown', label: '📄 预览' }] : []),
-              ].map(({ key, label }) => (
-                <button
-                  key={key}
-                  className="view-pill"
-                  onClick={() => setViewMode(key)}
-                  style={{
-                    background: viewMode === key ? T.bgHover : 'none',
-                    border: `1px solid ${viewMode === key ? T.border : 'transparent'}`,
-                    color: viewMode === key ? T.textPrimary : T.textMuted,
-                    borderRadius: T.radiusPill,
-                    cursor: 'pointer',
-                    padding: isMobile ? '3px 8px' : '3px 12px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
-                    fontWeight: 500,
-                    fontFamily: T.fontSans,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
+              {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
+              {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
             </div>
           </div>
 
@@ -1315,7 +1275,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {viewMode === 'pixel' && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
-                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={foldersByMachine} activeSession={active} onFocusSession={(sessionId, machineId) => {
+                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={townFolders} activeSession={active} onFocusSession={(sessionId, machineId) => {
                   // 点小人 = 打开那个会话的终端。原来只 setActive 不 openTerminal ——
                   // 对一个还没开过标签的会话，切过去是一片空占位（终端层只渲染 openTerminals）。
                   const sameMachine = (s) => (s.machineId || 'local') === (machineId || 'local');
@@ -1405,8 +1365,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <SettingsModal
+          token={token}
           profile={profile || { username }}
-          onOpenProfile={() => { setShowSettings(false); setShowProfileModal(true); }}
+          onProfileSaved={setProfile}
+          onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
           machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
           loads={machineLoad} onClose={() => setShowSettings(false)}
         />
@@ -1440,14 +1402,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
         sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
       />
-      {showProfileModal && (
-        <ProfileModal
-          token={token}
-          profile={profile || { username }}
-          onClose={() => setShowProfileModal(false)}
-          onSaved={setProfile}
-        />
-      )}
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}

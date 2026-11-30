@@ -1,0 +1,7 @@
+# Hare project site.
+# Note: crawlers only read robots.txt at the root of a host. Under https://tigerdwgth.github.io/Hare/ this file is
+# informational; it takes effect once the site is served from its own domain (see website/README.md).
+User-agent: *
+Allow: /
+
+Sitemap: https://tigerdwgth.github.io/Hare/sitemap.xml

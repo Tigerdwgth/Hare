@@ -18,10 +18,11 @@
     "url": "git+https://github.com/Tigerdwgth/Hare.git"
   },
   "scripts": {
-    "test": "node --test tests/*.test.js tests/*.test.mts"
+    "test": "node --test \"tests/*.test.js\" \"tests/*.test.mts\"",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.18"
   },
   "files": [
     "bin/",
@@ -43,6 +44,7 @@
     "packages/server/migrations.js",
     "packages/server/static-assets.js",
     "packages/server/session-pins.js",
+    "packages/server/session-folders.mts",
     "packages/server/usage-store.js",
     "packages/server/package.json",
     "packages/server/frontend/dist/",
@@ -56,5 +58,10 @@
     "socks-proxy-agent": "^8.0.5",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.0.2"
   }
 }

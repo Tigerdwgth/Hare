@@ -82,32 +82,17 @@ test('isDescendant 判定后代关系', () => {
 // ── 按归属人分组 ──────────────────────────────────────────────
 import { partitionByOwner, sortOwnerKeys, shouldGroupByOwner, groupRunningByOwner, UNOWNED_OWNER_KEY } from '../src/folder-tree.js';
 
-test('partitionByOwner：各人只拿到自己的文件夹，别人文件夹里的会话带上祖先链', () => {
-  const folders = [
-    { id: 'pa', name: 'admin根', parentId: null, owner: 'admin' },
-    { id: 'pb', name: 'admin子', parentId: 'pa', owner: 'admin' },
-    { id: 'lf', name: 'carol的', parentId: null, owner: 'carol' },
-    { id: 'loose', name: '无主空', parentId: null, owner: null },
-  ];
+test('partitionByOwner：会话按归属人切开，无主的单独一组，组内保持原顺序', () => {
   const sessions = [
-    { sessionId: 'a1', owner: 'admin', folderId: 'pa' },
-    { sessionId: 'l1', owner: 'carol', folderId: 'lf' },
-    { sessionId: 'l2', owner: 'carol', folderId: 'pb' },   // 管理员把它挪进了自己的子文件夹
-    { sessionId: 'u1', owner: null, folderId: null },
+    { sessionId: 'a1', owner: 'admin' },
+    { sessionId: 'l1', owner: 'carol' },
+    { sessionId: 'u1', owner: null },
+    { sessionId: 'l2', owner: 'carol' },
   ];
-  const parts = partitionByOwner(folders, sessions);
-  assert.deepEqual(parts.get('admin').folders.map(f => f.id), ['pa', 'pb']);
-  assert.deepEqual(parts.get('admin').sessions.map(s => s.sessionId), ['a1']);
-  assert.deepEqual(parts.get('carol').folders.map(f => f.id), ['pa', 'pb', 'lf']);
-  assert.deepEqual(parts.get('carol').sessions.map(s => s.sessionId), ['l1', 'l2']);
-  assert.deepEqual(parts.get(UNOWNED_OWNER_KEY).folders.map(f => f.id), ['loose']);
-  assert.deepEqual(parts.get(UNOWNED_OWNER_KEY).sessions.map(s => s.sessionId), ['u1']);
-});
-
-test('partitionByOwner：脏数据成环的祖先链不会死循环', () => {
-  const folders = [{ id: 'a', parentId: 'b' }, { id: 'b', parentId: 'a' }];
-  const parts = partitionByOwner(folders, [{ sessionId: 's', owner: 'x', folderId: 'a' }]);
-  assert.deepEqual(parts.get('x').folders.map(f => f.id).sort(), ['a', 'b']);
+  const parts = partitionByOwner(sessions);
+  assert.deepEqual([...parts.keys()], ['admin', 'carol', UNOWNED_OWNER_KEY]);
+  assert.deepEqual(parts.get('carol').map(s => s.sessionId), ['l1', 'l2']);
+  assert.deepEqual(parts.get(UNOWNED_OWNER_KEY).map(s => s.sessionId), ['u1']);
 });
 
 test('sortOwnerKeys：自己在前，其他人按名字，无主垫底', () => {
@@ -130,8 +115,100 @@ test('groupRunningByOwner：人 → 机器两级，同一个人跨机器聚在�
     { machineId: 'm1', sessionId: 'b', owner: 'carol' },
     { machineId: 'm2', sessionId: 'c', owner: 'carol' },
   ];
-  const groups = groupRunningByOwner(sessions, {}, 'admin');
+  const groups = groupRunningByOwner(sessions, 'admin');
   assert.deepEqual(groups.map(g => g.owner), ['admin', 'carol']);
   assert.deepEqual(groups[1].machines.map(m => [m.machineId, m.sessions.map(s => s.sessionId)]), [['m1', ['b']], ['m2', ['c']]]);
-  assert.equal(groupRunningByOwner(sessions.map(({ owner, ...s }) => s), {}, 'admin'), null);
+  assert.equal(groupRunningByOwner(sessions.map(({ owner, ...s }) => s), 'admin'), null);
+});
+
+// ── 跨开发机的项目文件夹 ──────────────────────────────────────
+import { buildProjectTree, resolveDrop, foldersByMachine } from '../src/folder-tree.js';
+
+const PROJECT_FOLDERS = [
+  { id: 'arm', name: '机械臂', parentId: null },
+  { id: 'train', name: '训练', parentId: 'arm' },
+  { id: 'site', name: '官网', parentId: null },
+  { id: 'empty', name: '空着的', parentId: null },
+];
+const PROJECT_SESSIONS = [
+  { machineId: 'gpubox1', sessionId: 'sweep', folderId: 'train' },
+  { machineId: 'gpubox1', sessionId: 'main', folderId: null },
+  { machineId: 'laptop-a', sessionId: 'main', folderId: 'arm' },
+  { machineId: 'laptop-a', sessionId: 'web', folderId: 'site' },
+  { machineId: 'workbox', sessionId: 'eval', folderId: 'train' },
+  { machineId: 'workbox', sessionId: 'stale', folderId: 'deleted-folder' },
+];
+const ids = (list) => list.map(s => `${s.machineId}/${s.sessionId}`);
+const nodeOf = (tree, id) => {
+  const walk = (nodes) => nodes.flatMap(n => [n, ...walk(n.children)]);
+  return walk(tree.rootFolders).find(n => n.id === id);
+};
+
+test('buildProjectTree：一个文件夹里放着几台开发机的会话；没归类的（含指向已删文件夹的）留给按机器显示', () => {
+  const tree = buildProjectTree(PROJECT_FOLDERS, PROJECT_SESSIONS);
+  assert.deepEqual(tree.rootFolders.map(n => n.name), ['官网', '机械臂', '空着的']);
+  assert.deepEqual(ids(nodeOf(tree, 'train').sessions), ['gpubox1/sweep', 'workbox/eval']);
+  assert.deepEqual(ids(nodeOf(tree, 'arm').sessions), ['laptop-a/main']);
+  assert.deepEqual(ids(tree.unfiled), ['gpubox1/main', 'workbox/stale']);
+  assert.equal(tree.shown.length, 4);
+  assert.equal(tree.hiddenCount, 0);
+});
+
+test('buildProjectTree：选了某台开发机时文件夹里只留它的会话，文件夹一个不少，挡住了几个会话数得出来', () => {
+  const tree = buildProjectTree(PROJECT_FOLDERS, PROJECT_SESSIONS, 'gpubox1');
+  assert.deepEqual(tree.rootFolders.map(n => n.name), ['官网', '机械臂', '空着的'], '筛完变空的文件夹也留着');
+  assert.deepEqual(ids(nodeOf(tree, 'train').sessions), ['gpubox1/sweep']);
+  assert.deepEqual(nodeOf(tree, 'arm').sessions, []);
+  assert.deepEqual(nodeOf(tree, 'site').sessions, []);
+  assert.deepEqual(ids(tree.shown), ['gpubox1/sweep']);
+  assert.equal(tree.hiddenCount, 3);
+  // 机器筛选只管文件夹里面；没归类的会话原样交回（它们本来就按开发机分组）
+  assert.deepEqual(ids(tree.unfiled), ['gpubox1/main', 'workbox/stale']);
+});
+
+test('resolveDrop：任何开发机上的会话都能拖进任何文件夹；已经在那个文件夹里就不动', () => {
+  const fromGpu = { kind: 'session', machineId: 'gpubox1', id: 'main', folderId: null };
+  const fromLaptop = { kind: 'session', machineId: 'laptop-a', id: 'main', folderId: 'arm' };
+  assert.deepEqual(resolveDrop(fromGpu, { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS),
+    { type: 'move_session', machineId: 'gpubox1', sessionId: 'main', folderId: 'arm' });
+  assert.deepEqual(resolveDrop(fromLaptop, { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS),
+    { type: 'move_session', machineId: 'laptop-a', sessionId: 'main', folderId: 'train' });
+  assert.equal(resolveDrop(fromLaptop, { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS), null);
+});
+
+test('resolveDrop：把文件夹里的会话拖到开发机分组 / 「移出文件夹」条上 = 拿出来；本来就没归类的不动', () => {
+  const filed = { kind: 'session', machineId: 'laptop-a', id: 'main', folderId: 'arm' };
+  const loose = { kind: 'session', machineId: 'gpubox1', id: 'main', folderId: null };
+  assert.deepEqual(resolveDrop(filed, { kind: 'unfile' }, PROJECT_FOLDERS),
+    { type: 'move_session', machineId: 'laptop-a', sessionId: 'main', folderId: null });
+  assert.equal(resolveDrop(loose, { kind: 'unfile' }, PROJECT_FOLDERS), null);
+  // 会话放不到项目文件夹的根上：没归类的会话按开发机显示
+  assert.equal(resolveDrop(filed, { kind: 'root' }, PROJECT_FOLDERS), null);
+  assert.equal(resolveDrop(loose, { kind: 'root' }, PROJECT_FOLDERS), null);
+});
+
+test('resolveDrop：文件夹可以嵌进别的文件夹、挪回根级；不能进自己或自己的子树，原地放下不发请求', () => {
+  const drag = (id) => ({ kind: 'folder', id });
+  assert.deepEqual(resolveDrop(drag('site'), { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS),
+    { type: 'move_folder', folderId: 'site', parentId: 'train' });
+  assert.deepEqual(resolveDrop(drag('train'), { kind: 'root' }, PROJECT_FOLDERS),
+    { type: 'move_folder', folderId: 'train', parentId: null });
+  assert.equal(resolveDrop(drag('arm'), { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS), null);
+  assert.equal(resolveDrop(drag('arm'), { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS), null, '拖进自己的子树会成环');
+  assert.equal(resolveDrop(drag('train'), { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS), null, '本来就在它下面');
+  assert.equal(resolveDrop(drag('arm'), { kind: 'root' }, PROJECT_FOLDERS), null, '本来就在根级');
+  assert.equal(resolveDrop(drag('arm'), { kind: 'unfile' }, PROJECT_FOLDERS), null);
+});
+
+test('resolveDrop：没放到任何目标上什么都不做', () => {
+  assert.equal(resolveDrop({ kind: 'session', machineId: 'm', id: 's', folderId: 'arm' }, undefined, PROJECT_FOLDERS), null);
+  assert.equal(resolveDrop(undefined, { kind: 'root' }, PROJECT_FOLDERS), null);
+});
+
+test('foldersByMachine：每台机器只取装着它的会话的文件夹，连同祖先链（像素小镇按机器画房间）', () => {
+  const map = foldersByMachine(PROJECT_FOLDERS, PROJECT_SESSIONS);
+  assert.deepEqual(map.gpubox1.map(f => f.id), ['arm', 'train']);
+  assert.deepEqual(map['laptop-a'].map(f => f.id), ['arm', 'site']);
+  assert.deepEqual(map.workbox.map(f => f.id), ['arm', 'train'], '指向已删文件夹的会话不带出任何文件夹');
+  assert.deepEqual(foldersByMachine(null, PROJECT_SESSIONS), {});
 });

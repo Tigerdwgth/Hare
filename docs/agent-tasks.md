@@ -40,7 +40,7 @@
 | 能力 | 位置 | 本设计怎么用 |
 |---|---|---|
 | 调用方身份：窗格 → 会话 → relay 归属台账主人（无主按机器 `defaultOwner`） | `packages/server/agent-messaging.js:129-147`（`_caller`）、`:111-117`（`_effectiveOwner`） | 任务的代理身份、看板归属直接用它，不另写一套 |
-| 判权：`canAccess(..., { ownOnly: true })` + 共用账号机器只能触达本机 | `agent-messaging.js:149-157`（`_canReach`）、`:119-127`（`_isSharedAccount`） | 任务指派对象、认领者的可达性检查 |
+| 判权：`canAccess(..., { ownOnly: true })` + 共用账号机器（管理员没有信任它时）只能触达本机 | `agent-identity.js`（`canReach`、`isRestrictedToLocal`；规则与「信任共用账号」开关见 session-messaging.md 4.2 节） | 任务指派对象、认领者的可达性检查 |
 | agent 请求白名单表 `AGENT_POLICY`，没登记的 `agent_*` 丢弃 | `agent-messaging.js:44-52`、`:172-187` | 新增 `agent_task_*` 登记进同一张表 |
 | 收件箱 + 门控粘贴 + 至多一次投递；daemon 记住粘过的 id，relay 重发同一 id 只补回执 | `agent-messaging.js:304-328`、`:377-384`；`lib/messaging/delivery.js:1-11`、`:144`、`:216-218` | **派活 = 一条带任务引用的消息**，投递全复用（第 2.5 节） |
 | Stop hook 的 `last_assistant_message` 自动回复 | `delivery.js` `onHookEvent`；`agent-messaging.js:555-579` | 对派活消息的自动回复记成任务的「汇报」事件 |
@@ -173,7 +173,7 @@ agent 建的任务默认 null（agent 给自己拆的子活不该卡在等人）
 **怎么存**：relay 数据目录（`users.db` 同目录）下的追加式日志 `tasks.jsonl`，每次变更追加一行事件，启动时重放；
 行数超过 2 万或启动时发现过半是过期数据就压实一次（写新快照到临时文件再 `rename`）。不放进 `users.db` 的理由：
 sql.js 每次写入都是全库导出 + `writeFileSync`（`packages/server/session-owners.js:3-12` 的注释），`users.db` 里还有头像
-（README「待实现：头像挪出 users.db」），任务的进度备注比归属变更频繁得多；追加一行是常数开销，崩溃时最多丢最后半行（重放时丢弃不完整的末行）。
+（见 [roadmap.md](roadmap.md)「头像挪出 users.db」），任务的进度备注比归属变更频繁得多；追加一行是常数开销，崩溃时最多丢最后半行（重放时丢弃不完整的末行）。
 新模块 `packages/server/task-store.js`，形态照 `session-pins.js`：同步内存读、写时同步追加，`init()` 在 listen 前 await（`packages/server/index.js:539-550` 的启动链）。
 
 **保留**：`done` / `canceled` 的任务 30 天后在压实时删除；进行中的不过期。每个用户未结束的任务上限 500。
@@ -193,7 +193,8 @@ sql.js 每次写入都是全库导出 + `writeFileSync`（`packages/server/sessi
 
 最后一条是刻意收紧的：bob 共享给 alice 的会话，alice 可以给它发消息，但不能把 alice 的任务派给它 ——
 那个会话里的 agent 代理身份是 bob，它看不到 alice 的看板，接了活也没法更新状态。跨用户的团队看板放第三期。
-共用账号机器（`_isSharedAccount`）上的会话只能接同机发起的指派，与消息同一条规则。
+从共用账号机器上发起的指派只能派给同机的会话，与消息同一条规则（够不着时的 `not_found` 带出路提示）；
+管理员对这台机器打开「信任共用账号」后不再有这条限制，其余条件照旧（session-messaging.md 4.2 节）。
 
 限流：每个会话每小时最多建 30 个任务；每个任务的 `note` 事件每 10 秒最多一条（多的合并进上一条）。
 
@@ -490,7 +491,7 @@ planning ──▶ planned ──(人确认)──▶ freezing ──▶ copying
 这个 worktree 就是迁移后会话的 cwd。**唯一的例外**：目标仓库本身就在同一分支、同一提交、工作区干净、源机也没有任何本地改动时，直接用它，不开 worktree。
 
 为什么不在目标机现有的工作区里直接 checkout / 应用补丁：目标机的那份仓库可能正被别的会话用着、可能有人家没提交的改动，
-切分支或打补丁会把别人的工作搅乱 —— 迁移只新增，不改目标机上已有的任何东西。代价是多一个 worktree 目录，第二期给「合回 / 清理」入口（README 待实现）。
+切分支或打补丁会把别人的工作搅乱 —— 迁移只新增，不改目标机上已有的任何东西。代价是多一个 worktree 目录，第二期给「合回 / 清理」入口（见 [roadmap.md](roadmap.md)「任务看板与跨机迁移」）。
 
 ### 5.4 路径、环境与凭据的差异
 
@@ -510,7 +511,7 @@ planning ──▶ planned ──(人确认)──▶ freezing ──▶ copying
 
 - 发起：会话的**主人本人**（归属台账，不含「被共享」与管理员代操作 —— 迁移会把对话全文复制到另一台机器，比读终端更重）。
 - 目标机：必须是发起人的「我的机器」（第 4.3 节），管理员可以选任意在线机器但界面上二次确认。
-- 共用账号机器（`_isSharedAccount`）作为目标时：只有当该机上的会话全属于发起人时允许。
+- 共用账号机器（`isSharedAccount`）作为目标时：只有当该机上的会话全属于发起人时允许。这条用的是纯检测，不受「信任共用账号」开关影响。
 - 对话内容经过 relay 转发（与终端输出同一条通道，同一信任级别），不落盘；传输日志只记文件名、大小、sha256。
 
 ### 5.6 同一个对话不能两边同时跑
@@ -678,7 +679,7 @@ Codex / OpenCode 拷一份 auth.json 到临时目录）。git 远端是临时目
 |---|---|
 | `packages/server/append-log.js` | 追加式日志 + 重放 + 压实（任务与迁移共用） |
 | `packages/server/task-store.js` | 任务、接活标记、事件；保留期 |
-| `packages/server/agent-identity.js` | 从 `agent-messaging.js` 抽出 `_caller` / `_canReach` / `_isSharedAccount`，两边共用 |
+| `packages/server/agent-identity.js` | 从 `agent-messaging.js` 抽出 `_caller` / `_canReach` / `_isSharedAccount`，两边共用（之后加了「信任共用账号」：`isRestrictedToLocal`、`reachHint`） |
 | `packages/server/agent-tasks.js` | `agent_task_*` 处理、状态机、派活（调消息模块）、自动指派、跟随 `conversationId`、自动释放 |
 | `packages/server/placement.js` | 会话与机器的打分推荐 |
 | `packages/server/agent-messaging.js`、`session-messages.js` | `taskId` / `taskKind` / `fromUser`；对派活消息的回复转成任务事件；用指定 messageId 重建消息 |
@@ -687,7 +688,7 @@ Codex / OpenCode 拷一份 auth.json 到临时目录）。git 远端是临时目
 | `lib/messaging/{protocol,daemon-endpoint,cli,mcp-server}.js` | 6 个任务工具 + `hare_suggest_target`；`hare task …` / `hare machines`；`wait` 的 `tasks` 参数；`formatDelivery` 的任务措辞 |
 | 前端 | `tasks.js`、看板标签页、任务抽屉、会话行任务号与右键项、机器负载条、新建会话默认机器；手机看板 + 通过 / 打回 |
 | 测试 | 7.1、7.2、7.4 |
-| 文档 | README「待实现」只写第二、三期；`CLAUDE.md` 部署清单补新文件 |
+| 文档 | 待实现清单（现在在 [roadmap.md](roadmap.md)）只写第二、三期；`CLAUDE.md` 部署清单补新文件 |
 
 **1b 迁移**（依赖绑定台账上线）
 

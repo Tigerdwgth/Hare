@@ -113,6 +113,9 @@ function taskFields(m) {
   };
 }
 
+/** 调用方被限制在本机时 whoami / ls 结果里带上出路提示（只升级 relay 就能看到）；不受限时什么都不加。 */
+const sharedAccountNote = (caller) => (caller.shared ? { sharedAccount: true, sharedAccountHint: identity.SHARED_ACCOUNT_HINT } : {});
+
 /** 要 msg-push/1 才认得的投递：回信、任务进展、对提问的回答。 */
 const needsPush = (m) => !!(m.replyTo || m.taskKind === 'status' || m.questionId);
 
@@ -139,10 +142,6 @@ class AgentMessaging {
 
   _effectiveOwner(machineId, sessionId) {
     return identity.effectiveOwner(machineId, sessionId);
-  }
-
-  _isSharedAccount(machineId) {
-    return identity.isSharedAccount(this.relay, machineId);
   }
 
   _caller(machineId, msg) {
@@ -220,7 +219,9 @@ class AgentMessaging {
       if (!Array.isArray(targets) || !targets.every(isRef)) throw new AgentError('bad_request', '目标会话格式不对');
       if (!policy.partial) {
         for (const t of targets) {
-          if (!this._sessionEntry(caller, t)) throw new AgentError('denied', `无权访问会话 ${ref(t)}（或会话不存在）`);
+          if (!this._sessionEntry(caller, t)) {
+            throw new AgentError('denied', `无权访问会话 ${ref(t)}（或会话不存在）`, identity.reachHint(caller, t.machineId));
+          }
         }
       }
       const result = this[policy.run](caller, msg, machineId);
@@ -255,6 +256,7 @@ class AgentMessaging {
     return {
       ref: ref(caller), machineId: caller.machineId, sessionId: caller.sessionId,
       principal: caller.principal, ownerSource: caller.ownerSource, sharedAccount: caller.shared,
+      ...sharedAccountNote(caller),
     };
   }
 
@@ -305,7 +307,7 @@ class AgentMessaging {
       }
     }
     sessions.sort((a, b) => (b.lastActivityAt || 0) - (a.lastActivityAt || 0));
-    return { sessions: sessions.slice(0, limit), truncated: sessions.length > limit, machines };
+    return { sessions: sessions.slice(0, limit), truncated: sessions.length > limit, machines, ...sharedAccountNote(caller) };
   }
 
   // ── agent_send（含回复） ────────────────────────────────────
@@ -358,12 +360,12 @@ class AgentMessaging {
     if (!m) {
       // 机器离线：只有台账里登记过、且调用方能触达的会话才排队（等它重连后下发），其余按不存在处理
       if (!owners.getOwner(t.machineId, t.sessionId) || !this._canReach(caller, t.machineId, t.sessionId)) {
-        return { id: null, to: ref(t), status: 'denied' };
+        return this._denied(caller, t);
       }
       return this._result(this._create({ ...base, status: 'queued', reason: 'target_offline' }));
     }
     const entry = this._sessionEntry(caller, t);
-    if (!entry) return { id: null, to: ref(t), status: 'denied' };
+    if (!entry) return this._denied(caller, t);
     // 新 relay + 旧 daemon：旧 daemon 会静默忽略 msg_deliver，消息永远排队 —— 直接告诉发送方
     if (!this._messagingMachine(t.machineId)) {
       return this._result(this._create({ ...base, status: 'undeliverable', reason: 'unsupported_daemon', collected: true }));
@@ -376,6 +378,12 @@ class AgentMessaging {
     const created = this._create({ ...base, status: 'queued' });
     this._dispatch(created);
     return this._result(created);
+  }
+
+  /** 逐个目标的 denied；被「共用账号只能触达本机」挡的标上原因与出路（只看机器，不透露会话是否存在）。 */
+  _denied(caller, t) {
+    const hint = identity.reachHint(caller, t.machineId);
+    return { id: null, to: ref(t), status: 'denied', ...(hint ? { reason: 'shared_account', hint } : {}) };
   }
 
   _result(m) {

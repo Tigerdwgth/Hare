@@ -1,0 +1,763 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 站点基址：https://tigerdwgth.github.io/Hare/ 。换域名时用 website/tools/set-base-url.sh 一次替换全部出现处（见 website/README.md）。 -->
+<title>Hare（狡兔）— 多机 Claude Code / Codex / OpenCode 会话控制台</title>
+<meta name="description" content="Hare（狡兔）是自托管的开源 ADE：把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个网页控制台，看状态灯、开终端、让 agent 互发消息和派任务，手机与飞书提醒。">
+<link rel="canonical" href="https://tigerdwgth.github.io/Hare/">
+<link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/">
+<link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/">
+<link rel="alternate" hreflang="x-default" href="https://tigerdwgth.github.io/Hare/en/">
+<link rel="alternate" type="text/markdown" href="https://tigerdwgth.github.io/Hare/llms-full.zh.txt" title="本页的 Markdown 版">
+<link rel="describedby" type="text/plain" href="https://tigerdwgth.github.io/Hare/llms.txt">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="author" content="Hare contributors">
+<meta name="theme-color" content="#f4f0e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#13140f" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hare">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="Hare（狡兔）— 下一代 ADE：多机 Claude Code / Codex / OpenCode 会话控制台">
+<meta property="og:description" content="把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一处：状态灯、完整终端、agent 互发消息、任务看板、手机与飞书提醒。自托管，MIT 协议。">
+<meta property="og:url" content="https://tigerdwgth.github.io/Hare/">
+<meta property="og:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Hare 的像素兔标志与一句话介绍：一个控制台管理每台开发机上的 Claude Code、Codex、OpenCode 会话">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Hare（狡兔）— 下一代 ADE：多机 Claude Code / Codex / OpenCode 会话控制台">
+<meta name="twitter:description" content="把多台开发机 tmux 里的 agent 会话汇到一处：状态灯、完整终端、agent 互发消息、任务看板、手机与飞书提醒。自托管，MIT 协议。">
+<meta name="twitter:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
+<meta name="twitter:image:alt" content="Hare 的像素兔标志与一句话介绍">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="stylesheet" href="assets/css/site.css">
+<script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://tigerdwgth.github.io/Hare/#org",
+      "name": "Hare contributors",
+      "url": "https://github.com/Tigerdwgth/Hare",
+      "logo": "https://tigerdwgth.github.io/Hare/assets/img/icon-512.png"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://tigerdwgth.github.io/Hare/#website",
+      "name": "Hare",
+      "alternateName": "狡兔",
+      "url": "https://tigerdwgth.github.io/Hare/",
+      "inLanguage": ["zh-CN", "en"],
+      "description": "Hare（狡兔）项目官网：自托管的开源 ADE，把多台开发机上的 Claude Code、Codex、OpenCode 会话汇到一个网页控制台。",
+      "publisher": { "@id": "https://tigerdwgth.github.io/Hare/#org" }
+    },
+    {
+      "@type": "WebPage",
+      "@id": "https://tigerdwgth.github.io/Hare/#webpage",
+      "url": "https://tigerdwgth.github.io/Hare/",
+      "name": "Hare（狡兔）— 多机 Claude Code / Codex / OpenCode 会话控制台",
+      "inLanguage": "zh-CN",
+      "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
+      "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
+      "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
+      "dateModified": "2026-11-30"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://tigerdwgth.github.io/Hare/#software",
+      "name": "Hare",
+      "alternateName": "狡兔",
+      "description": "自托管的开源 ADE（Agentic Development Environment）：一个网页控制台（桌面版与手机 PWA），把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一处，提供状态灯、完整终端、agent 之间的消息与提问、任务看板、跨机迁移，以及 Web Push 与飞书群机器人通知。",
+      "url": "https://tigerdwgth.github.io/Hare/",
+      "applicationCategory": "DeveloperApplication",
+      "applicationSubCategory": "Agentic Development Environment",
+      "operatingSystem": "macOS, Linux",
+      "softwareRequirements": "Node.js >= 22.18, tmux",
+      "softwareVersion": "4.3.0",
+      "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@id": "https://tigerdwgth.github.io/Hare/#org" },
+      "downloadUrl": "https://github.com/Tigerdwgth/Hare",
+      "screenshot": "https://tigerdwgth.github.io/Hare/assets/img/screenshots/desktop-terminal.webp",
+      "image": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
+      "featureList": [
+        "多台开发机的 tmux 会话汇成一个列表",
+        "浏览器里的完整终端（桌面版与手机版 /m）",
+        "Claude Code、Codex、OpenCode 的会话状态灯",
+        "agent 之间的消息与向人提问（MCP 工具与命令行）",
+        "跨机器、跨 agent 的任务看板",
+        "把 agent 对话迁移到另一台机器",
+        "Web Push 系统通知与飞书群机器人通知",
+        "会话行上的 git 仓库、分支、工作树标记",
+        "项目文档面板（Markdown / HTML）",
+        "像素小镇视图",
+        "macOS 菜单栏状态灯"
+      ]
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://tigerdwgth.github.io/Hare/#source",
+      "name": "Hare",
+      "codeRepository": "https://github.com/Tigerdwgth/Hare",
+      "dateCreated": "2026-02-26",
+      "programmingLanguage": ["JavaScript", "Swift"],
+      "runtimePlatform": "Node.js",
+      "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
+      "targetProduct": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
+      "author": { "@id": "https://tigerdwgth.github.io/Hare/#org" }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://tigerdwgth.github.io/Hare/#faq",
+      "inLanguage": "zh-CN",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Hare 是什么？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上跑在 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。" }
+        },
+        {
+          "@type": "Question",
+          "name": "ADE 是什么意思？",
+          "acceptedAnswer": { "@type": "Answer", "text": "ADE 是 Agentic Development Environment 的缩写，Hare 用它指「面向 agent 的开发环境」：IDE 围绕人写代码来组织界面，ADE 围绕人指挥多个编码 agent 来组织界面，也就是看它们的状态、给它们派活、在它们需要确认时介入。" }
+        },
+        {
+          "@type": "Question",
+          "name": "和直接用 tmux 或其他终端复用器相比，多了什么？",
+          "acceptedAnswer": { "@type": "Answer", "text": "tmux 负责让会话在一台机器上保持运行，Hare 建在 tmux 之上，不替代它。多出来的是：跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身一直留在 tmux 里，daemon 重启不影响会话。" }
+        },
+        {
+          "@type": "Question",
+          "name": "支持哪些 agent？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 的 tmux 会话同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。" }
+        },
+        {
+          "@type": "Question",
+          "name": "数据放在哪里？会经过第三方吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "都在你自己部署的机器上。relay 保存账号、会话归属与共享、置顶和通知设置（users.db），以及任务看板（tasks.jsonl）和迁移记录（migrations.jsonl）；agent 之间的消息只放在 relay 的内存里，不落盘。开发机的配置在 ~/.hare/config.json（权限 0600）。只有开启通知时才会访问外部服务：系统通知经浏览器厂商的推送服务，飞书通知发到你填的群机器人 webhook；通知里只有会话名、状态和机器名。" }
+        },
+        {
+          "@type": "Question",
+          "name": "需要把服务暴露到公网吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "不需要。relay 只要放在所有开发机和你的浏览器都连得上的一台机器上。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，把 HOST 绑到 Tailscale IP，不向公网开端口。开发机上的 daemon 是主动连出到 relay 的，本身不监听网络端口。" }
+        },
+        {
+          "@type": "Question",
+          "name": "手机上怎么收通知？",
+          "acceptedAnswer": { "@type": "Answer", "text": "两条路。一是系统通知（Web Push）：页面必须是 https；iPhone 和 iPad（iOS 16.4 及以上）用 Safari 打开后「添加到主屏幕」，从主屏幕图标打开，在设置的「通知」页里开启。二是飞书：在群里添加自定义机器人，把 webhook 填进同一个设置页。会话等你确认、做完了、或 agent 在问你时各发一条，可以按种类关闭。安卓 Chrome 的推送走 Google 的 FCM，relay 所在的服务器必须连得上 fcm.googleapis.com。" }
+        },
+        {
+          "@type": "Question",
+          "name": "agent 之间怎么互相发消息？",
+          "acceptedAnswer": { "@type": "Answer", "text": "执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_send、hare_wait、hare_inbox、hare_reply、hare_read_output、hare_list_sessions 等），也可以用命令行 hare msg。消息先进 relay 的收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。" }
+        },
+        {
+          "@type": "Question",
+          "name": "怎么安装？发布到 npm 了吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
+        },
+        {
+          "@type": "Question",
+          "name": "可以多人共用吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "可以。管理员创建用户；每个会话属于一个用户，普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，会话可以共享给指定用户。" }
+        },
+        {
+          "@type": "Question",
+          "name": "用什么协议？收费吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "MIT 协议，开源、免费。项目只提供自托管的源码，仓库在 GitHub 的 Tigerdwgth/Hare，没有官方托管服务。" }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hare 首页">
+      <img src="assets/img/logo.svg" width="30" height="30" alt="">
+      Hare <small>狡兔</small>
+    </a>
+    <nav class="nav" aria-label="页内导航">
+      <a href="#what">是什么</a>
+      <a href="#features">功能</a>
+      <a href="#architecture">架构</a>
+      <a href="#quickstart">快速开始</a>
+      <a href="#compare">对比</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="tools">
+      <a class="chip" href="en/" lang="en" hreflang="en" aria-label="English version">EN</a>
+      <button class="chip theme-toggle" type="button" aria-pressed="false" aria-label="切换到深色">
+        <svg class="sun" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM5 5h6v6H5zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z"/></svg>
+        <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v2H8v2H6v6h2v2h6v-2h1v3h-2v2H5v-2H3v-2H1V5h2V3h3z"/></svg>
+      </button>
+      <a class="chip" href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero-grid">
+    <div>
+      <p class="kicker"><span class="lamp run" aria-hidden="true"></span> 开源 · 自托管 · MIT 协议 · v4.3.0</p>
+      <h1 id="hero-title">Hare<span>狡兔</span></h1>
+      <p class="tagline">下一代 ADE<em>Agentic Development Environment，面向 agent 的开发环境</em></p>
+      <blockquote class="motto"><p>「狡兔有三窟。」<span lang="en">A cunning hare has three burrows.</span></p><cite>《战国策·齐策四》</cite></blockquote>
+      <p class="lede">你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的 tmux 里。Hare 把它们汇到一个网页控制台：谁在跑、谁做完了、谁在等你确认，一眼看清；点开就是完整终端，离开电脑时手机和飞书会提醒你。</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
+          <svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M2 2h9v2H6v2h2v2h2v2h2V5h2v9H5v-2h5v-2H8V8H6V6H4v5H2z"/></svg>
+          GitHub 仓库
+        </a>
+        <a class="btn" href="#quickstart">快速开始</a>
+      </div>
+      <p class="meta">需要 Node.js ≥ 22.18 与 tmux · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
+    </div>
+    <figure class="shot">
+      <div class="frame">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Hare · workbox / shop-api</span></div>
+        <picture>
+          <source type="image/webp" srcset="assets/img/screenshots/desktop-terminal-1020.webp 1020w, assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
+          <img src="assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
+               alt="Hare 桌面版界面截图：左栏按机器列出 gpubox1 和 workbox 上的六个会话，每个会话带状态灯、git 仓库与分支标记；右侧是 shop-api 会话的终端；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
+        </picture>
+      </div>
+      <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。会话是私有 tmux 里的占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
+    </figure>
+  </div>
+  <div class="wrap">
+    <ul class="lamps" aria-label="三种会话状态">
+      <li><b><span class="lamp run" aria-hidden="true"></span>工作中</b><span class="d">agent 正在跑。提交了 prompt、工具调用的心跳都会点亮它。</span></li>
+      <li><b><span class="lamp" aria-hidden="true"></span>完成 · 等你</b><span class="d">这一轮做完了，停下来等你的下一句话。</span></li>
+      <li><b><span class="lamp wait" aria-hidden="true"></span>等你确认</b><span class="d">停在权限请求或提问框上，或者 agent 用 <code>hare_ask</code> 问了你一个问题。</span></li>
+    </ul>
+  </div>
+</section>
+
+<section id="what" class="alt" aria-labelledby="what-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">01 / 是什么</span>
+      <h2 id="what-title">一段话说清楚 Hare</h2>
+    </div>
+    <div class="define">
+      <p><strong>Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。</strong>它把分散在多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一处：左栏列出所有机器上的会话，每个会话一盏状态灯，点开就是完整终端；agent 之间可以互发消息、互相提问、按任务看板派活和交接；会话等你确认、做完了、或者在问你时，通过手机系统通知（Web Push）和飞书群机器人提醒你。</p>
+      <p>架构是三层：浏览器 ↔ relay（Node.js + WebSocket 的中央服务器）↔ 每台开发机上的 daemon。全部跑在你自己的机器上，MIT 协议，源码在 <a href="https://github.com/Tigerdwgth/Hare" rel="noopener">github.com/Tigerdwgth/Hare</a>。</p>
+    </div>
+    <h3 class="sr-only">术语</h3>
+    <dl class="terms">
+      <div><dt>ADE</dt><dd>Agentic Development Environment。Hare 用它指「面向 agent 的开发环境」：界面围绕「人指挥多个编码 agent」来组织，而不是围绕「人写代码」。</dd></div>
+      <div><dt>relay</dt><dd>中央服务器，一个 Node.js 进程。负责账号登录、会话归属与共享、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。</dd></div>
+      <div><dt>daemon</dt><dd>跑在每台开发机上的后台进程。扫描本机的 tmux 会话、给浏览器开终端、读 agent 的 hook 事件算出状态、上报负载，并主动连到 relay。</dd></div>
+      <div><dt>会话</dt><dd>一个 tmux 会话，里面通常跑着一个 agent（或普通 shell）。会话一直留在 tmux 里，daemon 或 relay 重启都不影响它。</dd></div>
+      <div><dt>状态 hook</dt><dd>agent 在提交 prompt、调用工具、停下、请求权限时触发的回调。Hare 用它得到会话状态，由 <code>hare --install-status-hooks</code> 安装。</dd></div>
+      <div><dt>MCP 工具</dt><dd>Hare 注册给 agent 的一组工具（<code>hare_send</code>、<code>hare_ask</code>、<code>hare_task_*</code> 等），让 agent 自己发消息、提问、认领任务。</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="features" aria-labelledby="features-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">02 / 功能</span>
+      <h2 id="features-title">核心功能</h2>
+      <p>下面每一条都能在仓库的 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a> 和 <code>docs/</code> 里找到对应说明。</p>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp" aria-hidden="true"></span>会话聚合与终端</h3>
+      <div class="cards">
+        <article class="card"><h4>多机会话列表</h4><p>所有在线开发机的 tmux 会话汇在一个列表里，包括手动建的会话。会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改 tmux 会话名。</p></article>
+        <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 tmux。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。</p></article>
+        <article class="card"><h4>手机版 <code>/m</code></h4><p>单独为手机做的界面，可以加到主屏幕当 PWA 用。工具条上有 <code>/clear</code>、<code>/compact</code>、粘贴、方向键等常用按键。</p></article>
+        <article class="card"><h4>git 仓库 / 分支 / 工作树标记</h4><p>会话行上标出它所在的仓库和分支；开在 <code>git worktree</code> 里的会话再加一枚工作树标记。</p><p class="src">docs/git-worktree-display.md</p></article>
+        <article class="card"><h4>项目文档面板</h4><p>在终端旁边看这个项目的 Markdown / HTML 文档，文件变了自动刷新；「把路径给 agent」一键把文档路径敲进终端，适合先改文档、再让 agent 照着做。</p><p class="src">docs/project-docs.md</p></article>
+        <article class="card"><h4>归属、共享与置顶</h4><p>每个会话属于一个用户，可以共享给指定用户。不同机器上的会话可以一起置顶，置顶记在 relay 上，桌面和手机看到的是同一份。</p></article>
+      </div>
+      <figure class="shot">
+        <div class="frame">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>📚 文档 · docs/checkout-idempotency.md</span></div>
+          <picture>
+            <source type="image/webp" srcset="assets/img/screenshots/desktop-docs-1020.webp 1020w, assets/img/screenshots/desktop-docs.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
+            <img src="assets/img/screenshots/desktop-docs.webp" width="2040" height="1275" loading="lazy" decoding="async"
+                 alt="Hare 桌面版截图：终端右侧并排打开项目文档面板，上方是文档清单，下方渲染了一篇带表格的 Markdown 设计文档，工具栏有「把路径给 agent」「复制路径」「刷新」按钮。">
+          </picture>
+        </div>
+        <figcaption><b>界面截图 · 演示环境。</b>终端和项目文档并排；文档是为演示写的示例内容。</figcaption>
+      </figure>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp run" aria-hidden="true"></span>状态感知与提醒</h3>
+      <div class="cards">
+        <article class="card"><h4>三家 agent 的状态灯</h4><p>Claude Code 和 Codex 用 hook、OpenCode 用插件上报状态，统一由 <code>hare --install-status-hooks</code> 安装。</p></article>
+        <article class="card"><h4>手机系统通知与飞书</h4><p>会话等你确认、做完了、或 agent 在问你时，给会话的主人发 Web Push 和飞书群机器人卡片。通知里只有会话名、状态和机器名，可以按种类关闭。</p><p class="src">docs/notifications.md</p></article>
+        <article class="card"><h4>macOS 菜单栏状态灯</h4><p>一个 Swift 小应用，只看属于你的会话，只显示灯和会话名，不显示任何对话内容。点一个会话，会切到已经开着的 Dashboard 标签页。</p></article>
+        <article class="card"><h4>像素小镇</h4><p>每个会话对应一个像素小人，按会话状态走动。像素美术参考了 Pablo De Lucca 的 <a href="https://github.com/georgetrad/pixel-agents" rel="noopener">Pixel Agents</a>（MIT 协议）。</p></article>
+      </div>
+      <figure class="shot">
+        <div class="frame">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>🎮 像素 · workbox</span></div>
+          <picture>
+            <source type="image/webp" srcset="assets/img/screenshots/desktop-town-1020.webp 1020w, assets/img/screenshots/desktop-town.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
+            <img src="assets/img/screenshots/desktop-town.webp" width="2040" height="1275" loading="lazy" decoding="async"
+                 alt="Hare 像素小镇视图截图：一间像素风的办公室里有四个像素小人，头顶标着 docs-site、notes、shop-api、shop-web 四个会话名，右侧名单列出六个会话及其状态。">
+          </picture>
+        </div>
+        <figcaption><b>界面截图 · 演示环境。</b>像素小镇里每个小人是一个会话。</figcaption>
+      </figure>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp wait" aria-hidden="true"></span>多 agent 协作</h3>
+      <div class="cards">
+        <article class="card"><h4>会话间消息</h4><p>agent 可以给别的机器上的会话发消息、等回复：MCP 工具 <code>hare_send</code> / <code>hare_wait</code> / <code>hare_inbox</code> / <code>hare_reply</code> / <code>hare_read_output</code> / <code>hare_list_sessions</code>，或命令行 <code>hare msg</code>。对方空闲时才投递，忙的时候排队；回信会主动送回发送方。</p><p class="src">docs/session-messaging.md</p></article>
+        <article class="card"><h4>向人提问</h4><p>agent 用 <code>hare_ask</code> 或 <code>hare msg ask</code> 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话，回答就送回提问的会话。</p></article>
+        <article class="card"><h4>任务看板</h4><p>跨机器、跨 agent 的工作项：建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，并按负载推荐派给谁（MCP 工具 <code>hare_task_*</code>，命令行 <code>hare task</code>）。</p><p class="src">docs/agent-tasks.md</p></article>
+        <article class="card"><h4>跨机迁移</h4><p>把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 <code>hare/migrate/&lt;id&gt;</code>）还原；源机的会话关掉，对话归档 30 天。</p></article>
+        <article class="card"><h4>负载感知</h4><p>每台开发机上报 CPU、内存和 GPU 显存。<code>hare machines --suggest new|task|migrate</code> 按负载推荐机器。</p></article>
+        <article class="card"><h4>崩溃恢复</h4><p>daemon 记下每个 tmux 会话里在跑哪个对话。tmux 崩溃重建后，<code>hare agents restore</code> 用三家各自的官方恢复命令把原对话接回来。</p></article>
+      </div>
+      <figure class="shot">
+        <div class="frame">
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>📋 看板</span></div>
+          <picture>
+            <source type="image/webp" srcset="assets/img/screenshots/desktop-board-1020.webp 1020w, assets/img/screenshots/desktop-board.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
+            <img src="assets/img/screenshots/desktop-board.webp" width="2040" height="1275" loading="lazy" decoding="async"
+                 alt="Hare 任务看板截图：Todo、In progress、In review、Done 四列，共七个任务卡片，卡片上有任务号、优先级、认领它的机器与会话，以及最新一条进展。">
+          </picture>
+        </div>
+        <figcaption><b>界面截图 · 演示环境。</b>任务由演示会话通过真实的 <code>hare task</code> 命令创建、认领和提交 review。</figcaption>
+      </figure>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp" aria-hidden="true"></span>在手机上</h3>
+      <figure class="shot">
+        <div class="phones">
+          <div class="frame">
+            <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m</span></div>
+            <img src="assets/img/screenshots/mobile-list.webp" width="780" height="1560" loading="lazy" decoding="async"
+                 alt="Hare 手机版截图：顶部是 gpubox1 和 workbox 两台机器的负载条，下面列出 workbox 上的四个会话及其状态灯和 git 标记。">
+          </div>
+          <div class="frame">
+            <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · 提问</span></div>
+            <img src="assets/img/screenshots/mobile-question.webp" width="780" height="1560" loading="lazy" decoding="async"
+                 alt="Hare 手机版截图：gpubox1 上的 eval-nightly 会话提出一个问题，三个选项显示成按钮，也可以自己写一句话回答。">
+          </div>
+          <div class="frame">
+            <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>/m · 终端</span></div>
+            <img src="assets/img/screenshots/mobile-terminal.webp" width="780" height="1560" loading="lazy" decoding="async"
+                 alt="Hare 手机版截图：train-rover 会话的终端，底部是输入框和 Esc、Tab、方向键等按键条。">
+          </div>
+        </div>
+        <figcaption><b>界面截图 · 演示环境。</b>手机版 <code>/m</code>：会话列表、agent 的提问、终端。顶栏的应用图标换成了本站的像素兔标志（应用现用的图标不是项目自有素材）。</figcaption>
+      </figure>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp" aria-hidden="true"></span>运维与账号</h3>
+      <div class="cards">
+        <article class="card"><h4>账号与装机</h4><p>管理员建用户。新开发机用一次性邀请码接入（默认 30 分钟有效），<code>hare join</code> 会换回只属于这台机器的 token 并写好配置。</p></article>
+        <article class="card"><h4>用量统计</h4><p>「📊 用量」标签页汇总三家 agent 的花费，按用户、日期、模型看。数据由各开发机调用 <a href="https://ccusage.com" rel="noopener">ccusage</a> 读本地日志后上报。</p></article>
+        <article class="card"><h4>Codex 自动续跑</h4><p>从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动给它发 <code>continue</code>。可在配置里关闭。</p></article>
+        <article class="card"><h4>Claude Code 本地 hook（可选）</h4><p>安装向导可选装：危险命令拦截、Python 自动格式化、<code>git commit</code> 前检查、Write 工具相对路径修正。</p></article>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="architecture" class="alt" aria-labelledby="arch-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">03 / 架构</span>
+      <h2 id="arch-title">三层：浏览器、relay、daemon</h2>
+      <p>开发机上的 daemon 主动连到 relay；浏览器、菜单栏应用只和 relay 说话。会话始终留在各开发机的 tmux 里。</p>
+    </div>
+    <div class="arch">
+      <svg class="wide" viewBox="0 0 1040 416" role="img" aria-labelledby="arch-w-t arch-w-d">
+        <title id="arch-w-t">Hare 架构图</title>
+        <desc id="arch-w-d">左边三台开发机 workbox、laptop-a、gpubox1，每台上有 tmux 会话和一个 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 右边连着浏览器（桌面版和手机版）、macOS 菜单栏状态灯，并向 Web Push 和飞书群机器人发通知。</desc>
+        <!-- 开发机 ×3 -->
+        <g>
+          <rect class="box" x="20" y="24" width="340" height="112"/>
+          <text class="t-h" x="34" y="48">开发机 workbox</text>
+          <rect class="l-run" x="306" y="37" width="10" height="10"/><rect class="l-done" x="322" y="37" width="10" height="10"/><rect class="l-wait" x="338" y="37" width="10" height="10"/>
+          <rect class="box-in" x="34" y="60" width="190" height="62"/>
+          <text class="t-s" x="46" y="84">tmux 会话</text>
+          <text class="t-m" x="46" y="106">claude · codex · shell</text>
+          <rect class="box-in" x="240" y="60" width="106" height="62"/>
+          <text class="t-h" x="293" y="96" text-anchor="middle">daemon</text>
+          <path class="wire" d="M224 91H240"/>
+        </g>
+        <g>
+          <rect class="box" x="20" y="152" width="340" height="112"/>
+          <text class="t-h" x="34" y="176">开发机 laptop-a</text>
+          <rect class="l-done" x="322" y="165" width="10" height="10"/><rect class="l-done" x="338" y="165" width="10" height="10"/>
+          <rect class="box-in" x="34" y="188" width="190" height="62"/>
+          <text class="t-s" x="46" y="212">tmux 会话</text>
+          <text class="t-m" x="46" y="234">opencode · claude</text>
+          <rect class="box-in" x="240" y="188" width="106" height="62"/>
+          <text class="t-h" x="293" y="224" text-anchor="middle">daemon</text>
+          <path class="wire" d="M224 219H240"/>
+        </g>
+        <g>
+          <rect class="box" x="20" y="280" width="340" height="112"/>
+          <text class="t-h" x="34" y="304">开发机 gpubox1</text>
+          <rect class="l-run" x="322" y="293" width="10" height="10"/><rect class="l-run" x="338" y="293" width="10" height="10"/>
+          <rect class="box-in" x="34" y="316" width="190" height="62"/>
+          <text class="t-s" x="46" y="340">tmux 会话</text>
+          <text class="t-m" x="46" y="362">codex · claude</text>
+          <rect class="box-in" x="240" y="316" width="106" height="62"/>
+          <text class="t-h" x="293" y="352" text-anchor="middle">daemon</text>
+          <path class="wire" d="M224 347H240"/>
+        </g>
+        <!-- daemon → relay -->
+        <path class="wire" d="M346 91H420V180H470"/>
+        <path class="wire" d="M346 219H470"/>
+        <path class="wire" d="M346 347H420V258H470"/>
+        <path class="head" d="M470 174l12 6-12 6zM470 213l12 6-12 6zM470 252l12 6-12 6z"/>
+        <text class="t-m" x="372" y="208">WebSocket</text>
+        <text class="t-m" x="372" y="238">开发机连出</text>
+        <!-- relay -->
+        <rect class="box-relay" x="482" y="112" width="196" height="214"/>
+        <text class="t-h on-relay" x="580" y="144" text-anchor="middle">relay</text>
+        <text class="t-s on-relay" x="580" y="166" text-anchor="middle">中央服务器</text>
+        <text class="t-s on-relay" x="580" y="200" text-anchor="middle">账号 · 归属与共享</text>
+        <text class="t-s on-relay" x="580" y="222" text-anchor="middle">消息收件箱</text>
+        <text class="t-s on-relay" x="580" y="244" text-anchor="middle">任务看板 · 迁移编排</text>
+        <text class="t-s on-relay" x="580" y="266" text-anchor="middle">通知下发</text>
+        <text class="t-s on-relay" x="580" y="304" text-anchor="middle">Node.js + WebSocket</text>
+        <!-- 客户端 -->
+        <rect class="box" x="800" y="24" width="220" height="112"/>
+        <text class="t-h" x="814" y="50">浏览器</text>
+        <text class="t-s" x="814" y="78">桌面版  /</text>
+        <text class="t-s" x="814" y="102">手机版  /m（PWA）</text>
+        <rect class="box" x="800" y="160" width="220" height="92"/>
+        <text class="t-h" x="814" y="188">macOS 菜单栏状态灯</text>
+        <text class="t-s" x="814" y="216">只显示灯和会话名</text>
+        <rect class="box" x="800" y="276" width="220" height="116"/>
+        <text class="t-h" x="814" y="304">提醒</text>
+        <text class="t-s" x="814" y="332">Web Push 系统通知</text>
+        <text class="t-s" x="814" y="356">飞书群机器人</text>
+        <path class="wire" d="M690 180H740V80H788"/>
+        <path class="wire" d="M690 219H788"/>
+        <path class="wire dash" d="M678 258H740V334H788"/>
+        <path class="head" d="M690 174l-12 6 12 6zM788 74l12 6-12 6zM690 213l-12 6 12 6zM788 213l12 6-12 6zM788 328l12 6-12 6z"/>
+        <text class="t-m" x="692" y="70">HTTP + WS</text>
+        <text class="t-m" x="700" y="208">WebSocket</text>
+        <text class="t-m" x="700" y="356">只发通知</text>
+      </svg>
+      <svg class="tall" viewBox="0 0 360 476" role="img" aria-labelledby="arch-t-t arch-t-d">
+        <title id="arch-t-t">Hare 架构图</title>
+        <desc id="arch-t-d">上方是开发机，里面有 tmux 会话和 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 下面连着浏览器、macOS 菜单栏状态灯，并向 Web Push 和飞书发通知。</desc>
+        <rect class="box" x="10" y="10" width="340" height="156"/>
+        <text class="t-h" x="24" y="36">开发机 × N</text>
+        <rect class="l-run" x="296" y="24" width="10" height="10"/><rect class="l-done" x="312" y="24" width="10" height="10"/><rect class="l-wait" x="328" y="24" width="10" height="10"/>
+        <rect class="box-in" x="24" y="50" width="150" height="102"/>
+        <text class="t-s" x="36" y="74">tmux 会话</text>
+        <text class="t-m" x="36" y="98">claude · codex</text>
+        <text class="t-m" x="36" y="118">opencode · shell</text>
+        <rect class="box-in" x="190" y="50" width="146" height="102"/>
+        <text class="t-h" x="202" y="76">daemon</text>
+        <text class="t-m" x="202" y="100">状态 hook</text>
+        <text class="t-m" x="202" y="120">MCP + 命令行</text>
+        <text class="t-m" x="202" y="140">负载上报</text>
+        <path class="wire" d="M174 101H190"/>
+        <path class="wire" d="M180 166V196"/>
+        <path class="head" d="M174 196l6 12 6-12z"/>
+        <text class="t-m" x="194" y="190">WebSocket · 开发机连出</text>
+        <rect class="box-relay" x="50" y="208" width="260" height="112"/>
+        <text class="t-h on-relay" x="180" y="236" text-anchor="middle">relay（中央服务器）</text>
+        <text class="t-s on-relay" x="180" y="262" text-anchor="middle">账号 · 归属 · 消息收件箱</text>
+        <text class="t-s on-relay" x="180" y="284" text-anchor="middle">任务看板 · 迁移 · 通知</text>
+        <text class="t-s on-relay" x="180" y="306" text-anchor="middle">Node.js + WebSocket</text>
+        <path class="wire" d="M180 320V346M64 346H296M64 346V362M180 346V362M296 346V362"/>
+        <path class="head" d="M58 362l6 12 6-12zM174 362l6 12 6-12zM290 362l6 12 6-12z"/>
+        <rect class="box" x="10" y="374" width="108" height="92"/>
+        <text class="t-h" x="64" y="402" text-anchor="middle">浏览器</text>
+        <text class="t-m" x="64" y="426" text-anchor="middle">桌面版 /</text>
+        <text class="t-m" x="64" y="446" text-anchor="middle">手机版 /m</text>
+        <rect class="box" x="126" y="374" width="108" height="92"/>
+        <text class="t-h" x="180" y="402" text-anchor="middle">菜单栏</text>
+        <text class="t-m" x="180" y="426" text-anchor="middle">macOS</text>
+        <text class="t-m" x="180" y="446" text-anchor="middle">状态灯</text>
+        <rect class="box" x="242" y="374" width="108" height="92"/>
+        <text class="t-h" x="296" y="402" text-anchor="middle">提醒</text>
+        <text class="t-m" x="296" y="426" text-anchor="middle">Web Push</text>
+        <text class="t-m" x="296" y="446" text-anchor="middle">飞书机器人</text>
+      </svg>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="各部分的位置与职责">
+      <table>
+        <caption>各部分在仓库里的位置与职责（与 README 的架构表一致）</caption>
+        <thead><tr><th scope="col">部分</th><th scope="col">位置</th><th scope="col">职责</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>跑在每台开发机上：以 tmux 为准扫描本机会话；给浏览器开 PTY 终端；读 agent 的 hook 事件算出会话状态；上报 CPU、内存、GPU 负载；通过本机 socket 给 agent 提供 MCP 工具和命令行。</td></tr>
+          <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>账号登录、会话归属与共享、置顶、消息收件箱（只存内存）、任务看板（<code>tasks.jsonl</code>）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤。</td></tr>
+          <tr><th scope="row">前端</th><td class="path"><code>packages/server/frontend/</code></td><td>React 写的前端，两个入口：桌面版 <code>/</code> 和手机版 <code>/m</code>。</td></tr>
+          <tr><th scope="row">菜单栏</th><td class="path"><code>packages/menubar-macos/</code></td><td>Swift 写的 macOS 小应用，只显示状态灯和会话名。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart" aria-labelledby="qs-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">04 / 快速开始</span>
+      <h2 id="qs-title">从仓库安装</h2>
+      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 22.18 和 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <div>
+          <h3>安装（每台机器都要）</h3>
+          <div class="code"><pre><code>git clone https://github.com/Tigerdwgth/Hare.git
+cd Hare
+npm install        <span class="c"># 依赖里的 node-pty 是原生模块，没有预编译包的平台要现场编译</span>
+npm link           <span class="c"># 可选：把 `hare` 命令放进 PATH</span></code></pre></div>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>起中央服务器 relay（只要一台）</h3>
+          <p>选一台所有开发机和浏览器都连得上的机器。relay 有自己的依赖；仓库里带着构建好的前端。</p>
+          <div class="code"><pre><code>npm install --prefix packages/server
+node packages/server/index.js --create-user &lt;用户名&gt;   <span class="c"># 空库里的第一个用户自动是管理员</span>
+PORT=3000 HOST=0.0.0.0 node packages/server/index.js    <span class="c"># 只想在 Tailscale 内网访问，就把 HOST 填成 Tailscale IP</span></code></pre></div>
+          <p>要长期运行，按 README「部署」一节写成 systemd 服务，或用 <code>sudo hare --deploy dashboard</code>。</p>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>接入一台开发机</h3>
+          <div class="code"><pre><code>hare invite --server http://&lt;relay 地址&gt;:3000 --user &lt;管理员&gt;   <span class="c"># 管理员签发一次性邀请码（哪台机器上跑都行）</span>
+hare join --server http://&lt;relay 地址&gt;:3000 --code &lt;邀请码&gt;     <span class="c"># 新机器用邀请码换自己的 token，并写好配置</span>
+hare service install             <span class="c"># 交给 launchd / systemd 托管 daemon</span>
+hare --install-status-hooks      <span class="c"># 给 Claude Code / Codex / OpenCode 装状态 hook</span>
+hare --install-messaging         <span class="c"># 给三家 agent 注册 hare 的 MCP 工具</span>
+hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）</span></code></pre></div>
+          <p>邀请码也可以在 Dashboard 侧栏的 🖥 面板里点「＋ 添加开发机」签发。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。</p>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>打开 Dashboard</h3>
+          <p>浏览器打开 <code>http://&lt;relay 地址&gt;:3000</code>（手机版是 <code>/m</code>），用管理员账号登录。系统通知（Web Push）和读剪贴板要求页面是 https：可以给 relay 配证书（<code>SSL_CERT</code> / <code>SSL_KEY</code>），也可以在前面放一层带证书的反向代理，比如 <code>tailscale serve</code>。</p>
+        </div>
+      </li>
+    </ol>
+    <p class="note">在 agent 会话里或终端里可以直接用：<code>hare msg whoami|ls|send|read|wait|inbox|reply|ask</code>、<code>hare task ls|show|new|claim|note|done|review|handoff|…</code>、<code>hare machines</code>、<code>hare agents restore|migrate</code>。完整命令见 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%91%BD%E4%BB%A4" rel="noopener">README 的「命令」一节</a>。</p>
+  </div>
+</section>
+
+<section id="fit" class="alt" aria-labelledby="fit-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">05 / 适合谁</span>
+      <h2 id="fit-title">它适合谁，不适合谁</h2>
+    </div>
+    <div class="fit">
+      <div>
+        <h3><span class="lamp" aria-hidden="true"></span>适合</h3>
+        <ul>
+          <li>同时在两台以上机器（笔记本、工作站、GPU 服务器）上跑编码 agent，会话都在 tmux 里。</li>
+          <li>想在离开电脑时用手机看进度，回答 agent 的确认和提问。</li>
+          <li>想让几个 agent 分工：互相发消息，按看板认领、交接、互相 review。</li>
+          <li>希望一切自托管、放在内网（比如 Tailscale）里。</li>
+          <li>小团队共用几台开发机，需要按人隔离、按需共享会话。</li>
+        </ul>
+      </div>
+      <div>
+        <h3><span class="lamp wait" aria-hidden="true"></span>不适合</h3>
+        <ul>
+          <li>只在一台电脑上开一两个 agent 终端：直接用 tmux 或终端标签页就够了。</li>
+          <li>想要托管服务或一键安装包：现在要 clone 仓库、自己起 relay，还没有发布到 npm。</li>
+          <li>不用 tmux 的工作流：Hare 只管理 tmux 里的会话，不在 tmux 里的批量任务（比如 <code>codex exec</code>）不参与。</li>
+          <li>想要代码编辑器：Hare 不是 IDE，不提供代码编辑；项目文档面板只能看、不能改。</li>
+          <li>原生 Windows 开发机：daemon 的系统托管只有 launchd（macOS）和 systemd（Linux）两种，并且依赖 tmux。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="compare" aria-labelledby="cmp-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">06 / 对比</span>
+      <h2 id="cmp-title">和「直接用 tmux」「单机 agent 终端管理工具」比</h2>
+      <p>这里比的是做法的类别，不是具体产品。Hare 建在 tmux 之上，不替代 tmux。</p>
+    </div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="对比表，可左右滚动">
+      <table class="compare">
+        <thead>
+          <tr><th scope="col">比较项</th><th scope="col">Hare</th><th scope="col">直接用 tmux（ssh + attach）</th><th scope="col">单机 agent 终端管理工具（类别）</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">管理范围</th><td class="hare">多台机器上的 tmux 会话，一个列表</td><td>一台机器；多台要逐台 ssh</td><td>通常是运行该工具的那一台电脑</td></tr>
+          <tr><th scope="row">入口</th><td class="hare">浏览器（桌面版 <code>/</code>、手机版 <code>/m</code>）、macOS 菜单栏</td><td>终端</td><td>通常是桌面应用或本机的终端界面</td></tr>
+          <tr><th scope="row">agent 状态</th><td class="hare">由 hook 上报：工作中 / 完成·等你 / 等你确认</td><td>只有窗口活动和响铃提示（<code>monitor-activity</code>、<code>monitor-bell</code>），不区分 agent 的状态</td><td>视产品而定</td></tr>
+          <tr><th scope="row">agent 之间通信</th><td class="hare">MCP 工具和命令行，可以跨机器</td><td>没有现成机制，要自己写脚本</td><td>视产品而定，一般限于本机</td></tr>
+          <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
+          <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
+          <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
+          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + tmux；从仓库安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">第三列描述的是这一类工具的常见形态，各个产品差别很大。本页不点名具体的同类产品，因为没有逐项核实过它们的公开文档。</p>
+
+    <h3 style="margin-top:40px">已知限制（截至 2026-11-29）</h3>
+    <ul>
+      <li>还没有发布到 npm，装机要 clone 仓库；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
+      <li>只管理 tmux 里的会话。</li>
+      <li>agent 之间的消息只存在 relay 的内存里，不落盘；投递是「至多一次」，对方一直不空闲时消息会排队，最长 24 小时后过期。任务看板是落盘的。</li>
+      <li>系统通知要求页面是 https；安卓 Chrome 的推送要求 relay 所在的服务器连得上 <code>fcm.googleapis.com</code>。</li>
+      <li>agent 读别的会话输出时，凭据脱敏是尽力而为：只认得出带识别前缀的密钥。</li>
+      <li>agent 不能迁移自己所在的会话。</li>
+      <li>菜单栏状态灯只有 macOS 版。</li>
+      <li>各开发机之间没有版本握手：更新代码后要自己把每台开发机同步并重启 daemon。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="faq" class="alt" aria-labelledby="faq-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">07 / FAQ</span>
+      <h2 id="faq-title">常见问题</h2>
+    </div>
+    <div class="faq">
+      <details open>
+        <summary>Hare 是什么？</summary>
+        <div class="a"><p>Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上跑在 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。</p></div>
+      </details>
+      <details>
+        <summary>ADE 是什么意思？</summary>
+        <div class="a"><p>ADE 是 Agentic Development Environment 的缩写，Hare 用它指「面向 agent 的开发环境」：IDE 围绕人写代码来组织界面，ADE 围绕人指挥多个编码 agent 来组织界面，也就是看它们的状态、给它们派活、在它们需要确认时介入。</p></div>
+      </details>
+      <details>
+        <summary>和直接用 tmux 或其他终端复用器相比，多了什么？</summary>
+        <div class="a"><p>tmux 负责让会话在一台机器上保持运行，Hare 建在 tmux 之上，不替代它。多出来的是：跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身一直留在 tmux 里，daemon 重启不影响会话。</p></div>
+      </details>
+      <details>
+        <summary>支持哪些 agent？</summary>
+        <div class="a"><p>Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 的 tmux 会话同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。</p></div>
+      </details>
+      <details>
+        <summary>数据放在哪里？会经过第三方吗？</summary>
+        <div class="a"><p>都在你自己部署的机器上。relay 保存账号、会话归属与共享、置顶和通知设置（users.db），以及任务看板（tasks.jsonl）和迁移记录（migrations.jsonl）；agent 之间的消息只放在 relay 的内存里，不落盘。开发机的配置在 ~/.hare/config.json（权限 0600）。只有开启通知时才会访问外部服务：系统通知经浏览器厂商的推送服务，飞书通知发到你填的群机器人 webhook；通知里只有会话名、状态和机器名。</p></div>
+      </details>
+      <details>
+        <summary>需要把服务暴露到公网吗？</summary>
+        <div class="a"><p>不需要。relay 只要放在所有开发机和你的浏览器都连得上的一台机器上。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，把 HOST 绑到 Tailscale IP，不向公网开端口。开发机上的 daemon 是主动连出到 relay 的，本身不监听网络端口。</p></div>
+      </details>
+      <details>
+        <summary>手机上怎么收通知？</summary>
+        <div class="a"><p>两条路。一是系统通知（Web Push）：页面必须是 https；iPhone 和 iPad（iOS 16.4 及以上）用 Safari 打开后「添加到主屏幕」，从主屏幕图标打开，在设置的「通知」页里开启。二是飞书：在群里添加自定义机器人，把 webhook 填进同一个设置页。会话等你确认、做完了、或 agent 在问你时各发一条，可以按种类关闭。安卓 Chrome 的推送走 Google 的 FCM，relay 所在的服务器必须连得上 fcm.googleapis.com。</p></div>
+      </details>
+      <details>
+        <summary>agent 之间怎么互相发消息？</summary>
+        <div class="a"><p>执行 hare --install-messaging 之后，三家 agent 都会多出一组 MCP 工具（hare_send、hare_wait、hare_inbox、hare_reply、hare_read_output、hare_list_sessions 等），也可以用命令行 hare msg。消息先进 relay 的收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。</p></div>
+      </details>
+      <details>
+        <summary>怎么安装？发布到 npm 了吗？</summary>
+        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
+      </details>
+      <details>
+        <summary>可以多人共用吗？</summary>
+        <div class="a"><p>可以。管理员创建用户；每个会话属于一个用户，普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，会话可以共享给指定用户。</p></div>
+      </details>
+      <details>
+        <summary>用什么协议？收费吗？</summary>
+        <div class="a"><p>MIT 协议，开源、免费。项目只提供自托管的源码，仓库在 GitHub 的 Tigerdwgth/Hare，没有官方托管服务。</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section id="changelog" aria-labelledby="log-title">
+  <div class="wrap">
+    <div class="sec-head">
+      <span class="sec-no">08 / 最近更新</span>
+      <h2 id="log-title">最近更新</h2>
+      <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-11-30">2026-11-30</time>。</p>
+    </div>
+    <ol class="log">
+      <li><time datetime="2026-11-29">2026-11-29</time><p>项目文档面板（Markdown / HTML，文件变了自动刷新）；会话行上的 git 仓库 / 分支 / 工作树标记。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
+      <li><time datetime="2026-11-28">2026-11-28</time><p>手机系统通知（Web Push）与飞书群机器人通知。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
+      <li><time datetime="2026-11-27">2026-11-27</time><p>回信主动推送回发送方的会话；agent 向人提带选项的问题（<code>hare_ask</code>）。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a> 3.6、3.7 节</p></li>
+      <li><time datetime="2026-11-25">2026-11-25</time><p>任务看板、负载上报与跨机迁移第一期的设计与实现记录。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">agent-tasks.md</a></p></li>
+      <li><time datetime="2026-11-20">2026-11-20</time><p>会话间消息：方案定稿，并记录了三家真实 agent 的实测结果。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a> 7.3、11 节</p></li>
+      <li><time datetime="2026-02-26">2026-02-26</time><p>项目开始：GitHub 仓库创建。原名 VibeAnything，2026-11-29 改名为 Hare，公开的 git 历史在改名时重新开始。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/rename-to-hare.md" rel="noopener">rename-to-hare.md</a></p></li>
+    </ol>
+  </div>
+</section>
+
+</main>
+
+<div class="town" aria-hidden="true">
+  <div class="hop"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
+  <div class="hop b"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
+  <div class="hop c"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
+</div>
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <p><strong>Hare（狡兔）</strong> — 下一代 ADE（Agentic Development Environment）。把多台开发机上的 Claude Code、Codex、OpenCode 会话汇到一处。</p>
+        <p>MIT 协议 · Hare contributors</p>
+      </div>
+      <div>
+        <h2>项目</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub 仓库</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/LICENSE" rel="noopener">MIT 协议</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">问题反馈</a></li>
+          <li><a href="en/" lang="en" hreflang="en">English</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>文档</h2>
+        <ul>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md" rel="noopener">README</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">会话间消息</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">任务看板与迁移</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">手机 / 飞书通知</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">项目文档面板</a></li>
+        </ul>
+      </div>
+      <div>
+        <h2>给 AI 助手</h2>
+        <ul>
+          <li><a href="llms.txt">llms.txt</a></li>
+          <li><a href="llms-full.zh.txt">llms-full.zh.txt（中文全文）</a></li>
+          <li><a href="llms-full.txt" lang="en" hreflang="en">llms-full.txt (English)</a></li>
+          <li><a href="sitemap.xml">sitemap.xml</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="fine">Claude Code、Codex、OpenCode、tmux、飞书等名称归各自的权利人所有；Hare 是独立的开源项目，与这些产品的提供方没有隶属关系。本页的界面图拍自临时演示环境（截图日期 2026-11-29），不含真实会话。</p>
+  </div>
+</footer>
+<script src="assets/js/site.js" defer></script>
+</body>
+</html>

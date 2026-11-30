@@ -46,7 +46,11 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
     });
   }
 
-  /** 管理员浏览器连接：收下所有下行消息到 ws.msgs。 */
+  /**
+   * 管理员浏览器连接：收下所有下行消息到 ws.msgs。
+   * msgs 是后挂到连接上的，TypeScript 写的测试靠这句返回类型认得它（docs/typescript.md）。
+   * @returns {Promise<import('ws').WebSocket & { msgs: any[] }>}
+   */
   async function openAdminBrowser() {
     const WebSocket = require('ws');
     const token = (await request('POST', '/api/login', { body: { username: admin[0], password: admin[1] } })).body.token;

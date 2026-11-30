@@ -1,9 +1,9 @@
 // packages/server/relay.js
-const { randomUUID } = require('node:crypto');
 const { WebSocketServer } = require('ws');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
+const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
@@ -21,7 +21,7 @@ function sessionIdOf(s) {
 // 每种浏览器可发的消息类型都必须在这里登记，**没登记的一律丢弃**。
 // 用白名单 Set「列进来的才查」是反的：那样下一个新增的消息类型默认免鉴权。
 //   session: 取出要校验归属的 sessionId
-//   folders: 取出要校验归属的 folderId 列表（null/undefined = 根级，人人可用）
+//   folders: 取出要校验的项目文件夹 id 列表：必须是**这个人自己的**文件夹（null/undefined = 根级 / 不归类，人人可用）
 //   claimSession: 该会话在开发机上还不存在时视为新建，认领归属而不是拒绝
 //   open: 尚未按归属收口的通道，显式声明开放（见 README「待实现」），而不是靠遗漏放行
 //   noMachine: 不指向某一台开发机的消息；其余类型的 machineId 必须是非空字符串
@@ -49,15 +49,17 @@ const BROWSER_POLICY = {
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
   upload_file:     { session: m => m.sessionId },
   rename_session:  { session: m => m.sessionId },
-  // 会话是自己的，不代表能往别人的分组里塞
+  // 项目文件夹（session-folders.mts）：树与「会话 → 文件夹」的归属都记在 relay 上、按用户隔离，
+  // 这五条由 relay 自己处理，不再转给开发机。归类要同时满足：看得见这个会话 + 目标是自己的文件夹
   move_session:    { session: m => m.sessionId, folders: m => [m.folderId] },
   // 置顶 / 取消置顶：只能置顶自己看得见的会话（否则置顶记录可以用来探测别人的会话名）
   pin_session:     { session: m => m.sessionId },
-  create_folder:   { folders: m => [m.parentId] },
-  rename_folder:   { folders: m => [m.folderId] },
-  delete_folder:   { folders: m => [m.folderId] },
+  // 文件夹树不挂在任何一台开发机下面，所以不带 machineId（旧前端带了也不看）
+  create_folder:   { noMachine: true, folders: m => [m.parentId] },
+  rename_folder:   { noMachine: true, folders: m => [m.folderId] },
+  delete_folder:   { noMachine: true, folders: m => [m.folderId] },
   // 移动的目标父级同样要是自己的，否则会把文件夹塞进别人的树里
-  move_folder:     { folders: m => [m.folderId, m.parentId] },
+  move_folder:     { noMachine: true, folders: m => [m.folderId, m.parentId] },
   // 文件浏览器：普通用户本来就能在任意开发机上新建会话（机器没有归属概念），所以请求不按
   // 机器收口；但回执只定向回发起的那个浏览器（见 _expectReply），不再广播给所有人。
   list_dir:             { open: true },
@@ -152,7 +154,8 @@ const PANE_ACTIONS = {
 const PROJECTIONS = {
   session_list:    (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
-  folders:         (relay, b, msg) => ({ ...msg, folders:  relay._filterFolders(b, msg.folders, msg.machineId) }),
+  // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）
+  project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username) }),
   // 历史会话（cwd、首句 prompt、文件路径）按会话归属过滤，规则与运行中会话一致
   session_history: (relay, b, msg) => ({
     ...msg, sessions: (msg.sessions || []).filter(s => relay._canAccess(b, msg.machineId, sessionIdOf(s))),
@@ -196,6 +199,9 @@ const VISIBILITY = {
   task: (relay, b, msg) => relay._tasks._browserSees(b, msg.task ? msg.task.owner : msg._owner),
   migration: (relay, b, msg) => relay._migrations._sees(b, msg.migration?.owner),
 };
+
+// 改项目文件夹树的四种请求（_editFolderTree）
+const FOLDER_TREE_TYPES = new Set(['create_folder', 'rename_folder', 'move_folder', 'delete_folder']);
 
 // 终端尺寸下限。低于这个值的一定是「容器还没布局好」时 fit 出来的假尺寸
 // （线上实测出现过 10x6），放进 tmux 会把整个窗口压成 10 列，所有观众一起错位，
@@ -265,7 +271,7 @@ const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死�
 
 class RelayServer {
   constructor() {
-    this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, foldersMigrated }
+    this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
     // browserId → { ws, user, ownOnly, watching, lastListHash }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
     // ownOnly = 管理员的「隐藏他人会话」开关，逐连接生效（同一 admin 换个浏览器互不影响）
@@ -477,10 +483,6 @@ class RelayServer {
     return machineTokens.getDefaultOwner(machineId);
   }
 
-  _canAccessFolder(browser, machineId, folderId) {
-    return owners.canAccessFolder(browser?.user, machineId, folderId, { ownOnly: !!browser?.ownOnly });
-  }
-
   // 共享窗口沿用同一套列表和终端权限，管理共享仍只允许原主人或管理员。
   _filterSessions(browser, sessions, machineId) {
     const withOwner = browser?.user?.role === 'admin';
@@ -495,6 +497,9 @@ class RelayServer {
       const pinnedAt = pins.pinnedAt(browser.user.username, mid, sid);
       out.push({
         ...s,
+        // 归类同样是每个人自己的：folderId 是**这个人**把它放进的项目文件夹（没归类为 null）。
+        // 开发机报上来的 folderId 是它本地的旧文件夹，只供导入用，不下发（见 _importLegacyFolders）
+        folderId: projectFolders.folderOf(browser.user.username, mid, sid),
         ...(withOwner ? { owner } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         // 有没人答的提问：前端与菜单栏把它当「等你确认」（agent-questions.js）
@@ -505,18 +510,6 @@ class RelayServer {
       });
     }
     return out;
-  }
-
-  /**
-   * 文件夹按登记的归属过滤，各人的分组树互不相见。
-   * 管理员和会话一样带上 owner（null = 无主），前端据此按人分组显示。
-   */
-  _filterFolders(browser, folders, machineId) {
-    const isAdmin = browser?.user?.role === 'admin';
-    const visible = isAdmin && !browser.ownOnly
-      ? (folders || [])
-      : (folders || []).filter(f => this._canAccessFolder(browser, machineId, f.id));
-    return isAdmin ? visible.map(f => ({ ...f, owner: owners.getFolderOwner(machineId, f.id) })) : visible;
   }
 
   // 越权时回一条 pty_error，便于前端提示与排障；不透露会话是否存在。
@@ -544,16 +537,79 @@ class RelayServer {
     });
   }
 
-  // 文件夹越权：单独一种消息类型，前端弹提示（不会误伤终端 tab 的关闭逻辑）
-  _denyFolder(browser, action, machineId, folderId) {
+  // 文件夹越权：单独一种消息类型，前端弹提示（不会误伤终端 tab 的关闭逻辑）。
+  // 别人的文件夹与不存在的文件夹回同一句，不透露 id 是否存在。
+  _denyFolder(browser, action, folderId) {
     this._sendTo(browser, {
-      type: 'folder_error', action, machineId, folderId, error: '无权操作该文件夹',
+      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的',
     });
+  }
+
+  /** 把某个人的项目文件夹树推给他开着的每个页面（桌面版、手机版、别的标签页）。 */
+  _pushProjectFolders(username) {
+    for (const b of this.browsers.values()) {
+      if (b.user.username === username) this._sendTo(b, { type: 'project_folders' });
+    }
+  }
+
+  /**
+   * 把某台机器的会话列表重推给某个人的所有连接：置顶、归类这类记在用户名下的偏好改了之后用。
+   * 列表用的是 relay 手里现成的那份，不必等开发机下一轮扫描；别人的列表没变，不推。
+   */
+  _pushSessions(username, machineId) {
+    const m = this.machines.get(machineId);
+    if (!m) return;
+    for (const b of this.browsers.values()) {
+      if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
+  }
+
+  /**
+   * 改项目文件夹树（新建 / 改名 / 挪动 / 删除），鉴权已在 _authorize 里做完。
+   * 不管改没改成都把树重推一次：前端对改名、挪动是先改本地再等回推的，被拒（成环、空名字）时靠这一发改回来。
+   * 删除会把里面的会话提到上一层：先推会话再推树，中间那一刻会话指向的文件夹始终存在，不会闪到开发机分组里。
+   */
+  _editFolderTree(browser, msg) {
+    const { username } = browser.user;
+    let machines = [];
+    if (msg.type === 'create_folder') {
+      if (!projectFolders.createFolder(username, msg.name, msg.parentId || null)) {
+        this._sendTo(browser, {
+          type: 'folder_error', action: msg.type,
+          error: `文件夹太多了（上限 ${projectFolders.MAX_FOLDERS_PER_USER} 个），先删掉一些再建`,
+        });
+      }
+    } else if (typeof msg.folderId !== 'string' || !msg.folderId) {
+      return;
+    } else if (msg.type === 'rename_folder') {
+      projectFolders.renameFolder(username, msg.folderId, msg.newName);
+    } else if (msg.type === 'move_folder') {
+      projectFolders.moveFolder(username, msg.folderId, msg.parentId || null);
+    } else {
+      machines = projectFolders.deleteFolder(username, msg.folderId);
+    }
+    for (const machineId of machines) this._pushSessions(username, machineId);
+    this._pushProjectFolders(username);
+  }
+
+  /**
+   * 开发机本地的旧文件夹（lib/session-metadata.js）导进各自主人的项目文件夹树。
+   * 每次开发机上报 folders 都会走到这里，导过的不会再导（幂等，见 session-folders.mts），
+   * 所以机器什么时候上线、relay 重启多少次都一样；开发机上的旧数据原样留着，不删。
+   * 主人按「文件夹归属台账 → 这台机器的默认主人」认，都没有的先不导（只有管理员见过它们）。
+   */
+  _importLegacyFolders(machineId, legacyFolders) {
+    const ownerOf = (folderId) => owners.getFolderOwner(machineId, folderId) || this._defaultOwnerOf(machineId);
+    const treeOwners = projectFolders.importLegacyFolders(machineId, legacyFolders, ownerOf);
+    const filedOwners = projectFolders.importLegacyAssignments(machineId, this.machines.get(machineId)?.sessions);
+    if (treeOwners.length) console.log(`[relay] machine ${machineId}: 旧文件夹已导入 ${treeOwners.join('、')} 的项目文件夹`);
+    for (const username of treeOwners) this._pushProjectFolders(username);
+    for (const username of filedOwners) this._pushSessions(username, machineId);
   }
 
   /**
    * 存量文件夹补登归属：每台开发机连上后只跑一次。
-   * 08-02 之前建的文件夹没有归属记录，按无主处理会让普通用户的分组集体消失；
+   * 08-02 之前建的文件夹没有归属记录，导入项目文件夹时不知道该进谁的树；
    * 这里用已确定的会话归属反推，只登记能唯一确定的那些（见 inferFolderOwners）。
    * 一次性迁移不能常驻 —— 否则它会变成「无主文件夹自动归属最近往里放会话的人」这条
    * 谁也没打算要的长期规则。
@@ -634,7 +690,7 @@ class RelayServer {
     // lastLogged = 周期性消息上一次打日志时的摘要（见 _logMachineMessage），随连接重建清空
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
-      ws, sessions: [], sessionsKnown: false, defaultWorkDir, foldersMigrated: false, lastLogged: new Map(),
+      ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [],
     });
     this._broadcastMachineList();
@@ -743,6 +799,9 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role });
+    // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
+    // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
+    this._sendTo(browser, { type: 'project_folders' });
     this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     this._sendTo(browser, this._machineListMessage());
     // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
@@ -805,20 +864,14 @@ class RelayServer {
    * 置顶 / 取消置顶一个会话（浏览器的 pin_session）。
    *
    * 置顶记在用户名下，不在连接上：同一个人开着的每个页面（桌面版、手机版、别的标签页）
-   * 都要立刻看到同一份置顶组，所以改完把这台机器的会话列表重推给**这个人的所有连接**。
-   * 列表用的是 relay 手里现成的那份，不必等开发机下一轮扫描；别人的列表没变，不推。
+   * 都要立刻看到同一份置顶组，所以改完把这台机器的会话列表重推给**这个人的所有连接**（_pushSessions）。
    */
   _setPinned(browser, machineId, sessionId, pinned) {
     const { username } = browser.user;
     const changed = pinned
       ? pins.pin(username, machineId, sessionId)
       : pins.unpin(username, machineId, sessionId);
-    if (!changed) return;
-    const m = this.machines.get(machineId);
-    if (!m) return;
-    for (const b of this.browsers.values()) {
-      if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId, sessions: m.sessions });
-    }
+    if (changed) this._pushSessions(username, machineId);
   }
 
   /**
@@ -905,6 +958,7 @@ class RelayServer {
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       // 改名成功：等失败回执的登记作废（否则之后同名会话再改名失败，会回给这次的发起者）
@@ -917,6 +971,7 @@ class RelayServer {
     if (msg.type === 'session_deleted' && msg.sessionId) {
       owners.removeOwner(machineId, msg.sessionId);
       pins.removeSession(machineId, msg.sessionId);
+      projectFolders.removeSession(machineId, msg.sessionId);
       this._agents.onSessionGone(machineId, msg.sessionId);
       this._tasks.onSessionGone(machineId, msg.sessionId, 'system');
     }
@@ -944,22 +999,29 @@ class RelayServer {
     // updateSessions 填充会永远是空的，getAllSessions()（归属管理 API 的数据源）跟着为空。
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
-      if (m) { m.sessions = msg.sessions || []; m.sessionsKnown = true; }
+      if (m) {
+        m.sessions = msg.sessions || [];
+        m.sessionsKnown = true;
+        // 旧归属补导：旧文件夹导入时没在跑、现在才出现的会话（崩溃恢复）。要在广播之前，投影才带得上
+        projectFolders.importLegacyAssignments(machineId, m.sessions);
+      }
       this._broadcast({ ...msg, machineId });
       this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       this._notifier.onActiveSessions(machineId, m?.sessions);
       return;
     }
+    // 开发机本地的旧文件夹树。界面只认 relay 上的项目文件夹，这条消息不再下发给浏览器，只用来导入。
     if (msg.type === 'folders') {
       const m = this.machines.get(machineId);
-      // 存量迁移只在这台机器连上后的首轮跑一次。开发机总是先发 active_sessions
+      if (!m) return;
+      // 归属反推只在这台机器连上后的首轮跑一次。开发机总是先发 active_sessions
       // 再发 folders（_sendActiveSessions 成对发送），所以这时归属证据已经齐了。
-      if (m && !m.foldersMigrated) {
+      if (!m.legacyFoldersClaimed) {
         this._claimLegacyFolders(machineId, msg.folders);
-        m.foldersMigrated = true;
+        m.legacyFoldersClaimed = true;
       }
-      this._broadcast({ ...msg, machineId });
+      this._importLegacyFolders(machineId, msg.folders);
       return;
     }
     // 不带 browserId 的 pty_error：开发机执行某条转发命令（pty_input / pty_resize / rename 等，
@@ -1062,8 +1124,8 @@ class RelayServer {
       }
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
-      if (this._canAccessFolder(browser, msg.machineId, folderId)) continue;
-      this._denyFolder(browser, msg.type, msg.machineId, folderId);
+      if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
+      this._denyFolder(browser, msg.type, folderId);
       return false;
     }
     return true;
@@ -1150,8 +1212,9 @@ class RelayServer {
       browser.watching.delete(watchKey());
       this._sessionSizes.delete(watchKey());
       this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
-      // 会话没了，所有人对它的置顶一起清掉（见 session-pins.js 的 removeSession）
+      // 会话没了，所有人对它的置顶、归类一起清掉（见 session-pins.js / session-folders.mts 的 removeSession）
       pins.removeSession(msg.machineId, msg.sessionId);
+      projectFolders.removeSession(msg.machineId, msg.sessionId);
       // 发给它、还在排队的消息不会有人收了；它认领的任务立即释放
       this._agents.onSessionGone(msg.machineId, msg.sessionId);
       this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
@@ -1209,23 +1272,16 @@ class RelayServer {
           if (b.user.username === browser.user.username) this._sendTo(b, list);
         }
       }
-    } else if (msg.type === 'create_folder') {
-      // folderId 由 relay 生成 —— 归属要在创建的同一刻落台账，
-      // 不能等开发机把新文件夹推回来再猜是谁建的（两个人同时建就分不清）。
-      // 只在真转发出去时登记：机器不在线（或 machineId 是随手编的）时登记了也不会有这个文件夹，
-      // 每条还要付一次全库落盘 —— 随便换 machineId 连发就能把 users.db 撑大。
-      // 开发机的 folders 回推是之后的事件，先发后登记不会让回推早于台账。
-      const folderId = randomUUID();
-      if (this._toMachine(msg.machineId, { ...msg, folderId })) {
-        owners.setFolderOwner(msg.machineId, folderId, browser.user.username);
+    } else if (msg.type === 'move_session') {
+      // 归类记在用户名下：这台机器的列表重推给这个人的所有连接，别的页面立刻跟上
+      if (projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null)) {
+        this._pushSessions(browser.user.username, msg.machineId);
       }
-    } else if (msg.type === 'rename_session' || msg.type === 'move_session' ||
-               msg.type === 'rename_folder' || msg.type === 'delete_folder' || msg.type === 'move_folder') {
-      // 会话重命名 / 文件夹分组：透传给目标开发机，由 ws-client 操作 tmux 与本地元数据
-      const forwarded = this._toMachine(msg.machineId, msg);
-      if (forwarded && msg.type === 'rename_session') this._expectReply(browserId, msg.machineId, msg);
-      // 删掉的文件夹不留归属记录，否则台账无限增长
-      if (msg.type === 'delete_folder') owners.removeFolderOwner(msg.machineId, msg.folderId);
+    } else if (FOLDER_TREE_TYPES.has(msg.type)) {
+      this._editFolderTree(browser, msg);
+    } else if (msg.type === 'rename_session') {
+      // 会话重命名：透传给目标开发机，由 ws-client 改 tmux 名
+      if (this._toMachine(msg.machineId, msg)) this._expectReply(browserId, msg.machineId, msg);
     }
   }
 

@@ -1,0 +1,66 @@
+# Hare 官网（`website/`）
+
+纯静态站，零构建：手写 HTML / CSS / 少量原生 JS，没有 node 依赖，不从任何 CDN 拉资源。
+由 `.github/workflows/pages.yml` 发布到 GitHub Pages（只发布站点文件，本文件和 `tools/` 不发布）。
+
+## 结构
+
+| 路径 | 内容 |
+|---|---|
+| `index.html` | 中文首页（`/`） |
+| `en/index.html` | 英文首页（`/en/`），与中文版互相用 hreflang 标注 |
+| `404.html` | 404 页（样式内联，链接用绝对地址） |
+| `assets/css/site.css`、`assets/js/site.js` | 样式（深浅色变量都在文件开头）；主题切换与代码块复制 |
+| `assets/img/logo.svg` | 自绘的像素兔标志；`favicon.ico`、`favicon-32.png`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png` 由它导出 |
+| `assets/img/og-image.svg` → `og-image.png` | 1200×630 分享图（改了 SVG 之后用 `tools/demo-screenshots/svg2png.js` 重新导出） |
+| `assets/img/screenshots/` | 界面截图（WebP），来源见下文 |
+| `robots.txt`、`sitemap.xml` | 给搜索引擎 |
+| `llms.txt`、`llms-full.txt`、`llms-full.zh.txt` | 给 AI 助手：按 llmstxt.org 约定写的索引，以及英文 / 中文的全文 Markdown |
+| `tools/` | 维护用的脚本，不发布 |
+
+## 站点基址
+
+现在的基址是 `https://tigerdwgth.github.io/Hare/`。它写死在 canonical、hreflang、Open Graph、JSON-LD、
+`sitemap.xml`、`robots.txt` 和三个 `llms*.txt` 里（页面内部的链接都是相对路径）。换自定义域名时：
+
+```bash
+website/tools/set-base-url.sh https://hare.example.com/
+```
+
+然后手改 `README.md` / `README.zh-CN.md` 里的官网链接和仓库 About 的 homepage。
+
+注意：`robots.txt` 只有放在域名根目录才会被爬虫读取。挂在 `tigerdwgth.github.io/Hare/` 下时它不起作用，
+换成自定义域名后才生效；`sitemap.xml` 不受这个限制，可以直接在 Google Search Console / Bing Webmaster 里提交。
+
+## 改内容时要一起改的地方
+
+- 两个首页的内容要对应着改；FAQ 的问答在页面正文和 `<script type="application/ld+json">` 的 `FAQPage` 里各有一份，文字必须一致。
+- 事实有变（功能、命令、限制、版本号）时同步 `llms-full.txt` 与 `llms-full.zh.txt`。
+- 改完更新「最近更新」一节、JSON-LD 的 `dateModified` 和 `sitemap.xml` 的 `lastmod`。
+- 页面上写的每一条功能和命令都要能在 `README.md` / `README.zh-CN.md`、`docs/` 或代码里找到出处。
+
+## 界面截图是怎么来的
+
+截图不是从真实环境截的。`tools/demo-screenshots/` 用仓库自己的代码在临时目录里起一套真实的 relay 和两个 daemon
+（扮演 `workbox`、`gpubox1` 两台开发机；临时 HOME、私有 tmux socket），开几个名字中性的演示会话，再用无头 Chrome 拍真实前端：
+
+```bash
+npm install && npm install --prefix packages/server    # 仓库根目录执行，演示环境要用到这两处依赖
+node website/tools/demo-screenshots/demo-env.js /tmp/hare-demo &     # 打印 READY 之后再拍；记下 PID
+node website/tools/demo-screenshots/shots.js /tmp/hare-demo /tmp/hare-shots
+kill <demo-env 的 PID>                                  # 它会按 PID 停掉自己起的 daemon、按 socket 关掉私有 tmux
+rm -rf /tmp/hare-demo
+```
+
+- 演示目录要短，并且路径里不能有真实用户名：会话的工作目录会原样显示在界面上。
+- 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent；
+  任务、消息、提问都是用真实的 `hare task` / `hare msg` 命令建的。
+- 应用现用的图标 `/usagi.png` 不是项目自有素材，拍的时候把页面上这张图换成了 `assets/img/logo.svg` 导出的标志
+  （2026-11-29 的界面里只有手机版顶栏还显示它）；页面上的其他内容没有改动。图注里都写明了「演示环境」。
+- 私有 tmux 的状态栏默认会显示本机主机名，脚本里已经把 `status-right` 清空。
+
+## 本地预览
+
+```bash
+python3 -m http.server 8765 --directory website    # 打开 http://127.0.0.1:8765/
+```

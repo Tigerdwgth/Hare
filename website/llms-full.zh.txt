@@ -1,0 +1,247 @@
+# Hare（狡兔）—— 全文说明
+
+> Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一处。MIT 协议。源码：https://github.com/Tigerdwgth/Hare
+> 名字取自「狡兔有三窟」（《战国策·齐策四》，英文 A cunning hare has three burrows）：agent 住在很多个窝里（多台开发机上的会话），Hare 是通向它们的同一个入口。
+> 项目历史：2026 年 2 月开始开发（GitHub 仓库创建于 2026-02-26）；原名 VibeAnything，2026-11-29 改名为 Hare，公开的 git 历史在改名时重新开始。
+
+本文件是项目官网 https://tigerdwgth.github.io/Hare/ 的纯 Markdown 版。每一条陈述都取自仓库（README.zh-CN.md、docs/、package.json、bin/cli.js、lib/messaging/），对应版本 4.3.0，核对日期 2026-11-29。英文版在 https://tigerdwgth.github.io/Hare/llms-full.txt 。
+
+## Hare 是什么
+
+Hare 是给「同时跑好几个编码 agent 的人」用的网页控制台，有桌面版 `/` 和手机版 `/m`（可以加到主屏幕当 PWA）。agent（Claude Code、Codex、OpenCode）跑在一台或多台开发机的 tmux 会话里。Hare 把这些会话列在一个列表里，每个会话一盏状态灯；点开任意会话就是浏览器里的完整终端；agent 之间可以通过 MCP 工具和命令行互发消息、派任务；会话需要人处理时，通过手机系统通知（Web Push）和飞书群机器人提醒。
+
+ADE 是 Agentic Development Environment 的缩写。Hare 用它指「面向 agent 的开发环境」：IDE 围绕人写代码来组织界面，ADE 围绕人指挥多个编码 agent 来组织界面——看它们的状态、给它们派活、在它们需要确认时介入。
+
+## 解决什么问题
+
+agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务器上几个，都在各自的 tmux 里。想知道哪个还在跑、哪个做完了、哪个卡在权限确认上，就得逐台机器、逐个会话 attach 进去看。Hare 把这些状态放到一个页面和手机上，并提供让不同机器上的 agent 互相协作的通道。
+
+## 术语
+
+- **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
+- **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。以 tmux 为准扫描本机会话（包括手动建的），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
+- **会话**：一个 tmux 会话，里面通常跑着一个 agent 或普通 shell。会话一直留在 tmux 里，daemon 重启不影响会话。
+- **状态 hook**：agent 在提交 prompt、调用工具、一轮结束、请求权限时触发的回调。Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `hare --install-status-hooks` 安装。
+- **会话地址**：`机器名/会话名`，例如 `gpubox1/train-rover`。
+
+## 会话状态
+
+- **工作中**：agent 正在跑。
+- **完成 · 等你**：这一轮做完了，等输入。
+- **等你确认**：停在权限请求或提问框（`AskUserQuestion`、`ExitPlanMode`、Codex 的 `request_user_input`）上，或者 agent 用 `hare_ask` 向人提了问题。
+
+## 功能
+
+### 会话聚合与终端
+
+- 多机会话列表，会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改 tmux 会话名。
+- 浏览器里的完整终端，直接 attach 到 tmux。粘贴截图或拖入文件时，文件传到会话所在的开发机，并把路径敲进终端。支持中文输入法。
+- 归属与共享：每个会话属于一个用户；普通用户只看得到自己的会话和别人共享给自己的会话；每台机器可以设一个默认主人。
+- 置顶：不同机器上的会话可以一起置顶，置顶按用户记在 relay 上。
+- git 标记：会话行上显示它所在的仓库、分支和工作树。
+- 项目文档面板：在终端旁边看项目的 Markdown / HTML 文档，文件变了自动刷新；「把路径给 agent」把文档路径敲进终端。面板只读。
+- 手机版 `/m`：可安装为 PWA，带按键条（`/clear`、`/compact`、粘贴、方向键等）。
+
+### 状态感知与提醒
+
+- 三家 agent 的状态灯。
+- 通知：会话等你确认（`permission`）、做完了（`done`）、agent 在问你（`ask`）时，给会话的主人发 Web Push 系统通知和飞书群机器人卡片。通知里只有会话名、状态和机器名。同一会话同一种通知 30 秒内只发一次；每种通知可以按人关闭。
+- 像素小镇：每个会话是一个像素小人，按会话状态走动（像素美术参考 Pablo De Lucca 的 Pixel Agents，MIT 协议）。
+- macOS 菜单栏状态灯（`packages/menubar-macos/`，Swift）：只看属于你的会话，只显示灯和会话名，不显示对话内容。
+
+### 多 agent 协作
+
+- 会话间消息：agent 给别的机器上的会话发消息、等回复。消息先进 relay 收件箱，对方 agent 空闲时才粘贴进它的终端；对方正在跑或停在确认框时，消息排队。回信会主动送回发送方的会话。投递是「至多一次」。消息只存在 relay 的内存里。
+- 向人提问：`hare_ask` / `hare msg ask` 提一个问题，可带 0 个或 2–6 个选项（问题最长 2000 字）；Dashboard 和手机上显示成按钮；回答送回提问的会话。
+- 任务看板：跨机器、跨 agent 的工作项，状态有 todo、in_progress、in_review、done、canceled，优先级 P0–P3。agent 可以建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话。任务落盘在 relay 的 `tasks.jsonl`。
+- 跨机迁移：把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 git worktree（分支 `hare/migrate/<id>`）还原；源机的会话关掉，对话归档 30 天。agent 不能迁移自己所在的会话。
+- 负载感知：开发机上报 CPU、内存和 GPU 显存；`hare machines --suggest new|task|migrate` 按负载推荐机器。
+
+### 运维与账号
+
+- 崩溃恢复：daemon 记下每个 tmux 会话里在跑哪个对话；tmux 崩溃重建后，`hare agents restore` 用 `claude --resume`、`codex resume`、`opencode --session` 接回原对话。
+- 用量统计：「用量」标签页按用户、日期、模型汇总三家 agent 的花费；数据由各开发机调用 ccusage（https://ccusage.com）采集后上报。
+- Codex 自动续跑：从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动发 `continue`（可在配置里关闭）。
+- 可选的 Claude Code 本地 hook：危险命令拦截、Python 自动格式化、`git commit` 前检查、Write 工具相对路径修正。
+- 账号：管理员建用户；新开发机用一次性邀请码接入（默认 30 分钟有效）。
+
+## 架构
+
+```
+ 开发机 A ─┐  tmux 会话（claude / codex / opencode / shell）
+ 开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
+ 开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
+               ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
+               └ 负载上报、对话绑定台账、上传落盘
+```
+
+| 部分 | 位置 | 职责 |
+|---|---|---|
+| daemon | `lib/`、`hooks/`、`bin/` | 每台开发机一个：扫描会话、开 PTY 终端、hook 事件算状态、上报负载、本机 socket 上的 MCP 工具和命令行 |
+| relay | `packages/server/` | 登录、归属与共享、置顶、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排、通知下发 |
+| 前端 | `packages/server/frontend/` | React；桌面版 `/` 和手机版 `/m` |
+| 菜单栏 | `packages/menubar-macos/` | Swift 写的 macOS 小应用，只显示状态灯和会话名 |
+
+## 系统要求
+
+- 每台机器需要 Node.js ≥ 22.18 和 tmux。
+- daemon 的系统托管：launchd（macOS）或 systemd 用户级服务（Linux）。
+- 还没有发布到 npm，要从仓库安装。依赖里的 `node-pty` 是原生模块，没有预编译包的平台要现场编译。
+
+## 安装
+
+下文的 `hare …` 都等于 `node <仓库>/bin/cli.js …`。
+
+```bash
+git clone https://github.com/Tigerdwgth/Hare.git
+cd Hare
+npm install
+npm link           # 可选：把 `hare` 命令放进 PATH
+```
+
+relay（一台所有开发机和浏览器都连得上的机器）：
+
+```bash
+npm install --prefix packages/server
+node packages/server/index.js --create-user <用户名>   # 空库里的第一个用户自动是管理员
+PORT=3000 HOST=0.0.0.0 node packages/server/index.js
+```
+
+relay 的环境变量：`PORT`（默认 3000）、`HOST`（默认 0.0.0.0）、`DB_PATH`（默认 `packages/server/users.db`，`jwt-secret`、`tasks.jsonl`、`migrations.jsonl` 和它放在同一个目录）、`JWT_SECRET`（不设时首次启动自动生成）、`SSL_CERT` / `SSL_KEY`（两个文件都存在时用 HTTPS）、`MACHINE_TOKENS`（旧的开发机凭据名单）。
+
+每台开发机：
+
+```bash
+hare invite --server http://<relay 地址>:3000 --user <管理员>   # 管理员签发一次性邀请码
+hare join --server http://<relay 地址>:3000 --code <邀请码>     # 用邀请码换这台机器自己的 token，并写好配置
+hare service install             # 交给 launchd / systemd 托管 daemon
+hare --install-status-hooks      # 给 Claude Code / Codex / OpenCode 装状态 hook
+hare --install-messaging         # 给三家 agent 注册 hare 的 MCP 工具
+hare --install-agent-restore     # 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）
+```
+
+然后浏览器打开 `http://<relay 地址>:3000`（手机版是 `/m`）。Web Push 和读剪贴板要求页面是 https（`SSL_CERT` / `SSL_KEY`，或者前面放一层带证书的反向代理，比如 `tailscale serve`）。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，不向公网开端口。
+
+## 命令
+
+```bash
+hare                          # 安装向导（Claude Code hook + 手填中央服务器地址）
+hare --remove                 # 摘掉本项目的 hook，删除 ~/.hare
+hare --daemon start|stop|status
+hare service install|uninstall|status
+
+hare --install-status-hooks
+hare --install-messaging      # --remove-messaging 卸载
+hare --install-agent-restore  # --remove-agent-restore 卸载
+
+hare msg whoami|ls|send|read|wait|inbox|reply|ask
+hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
+hare machines [--suggest new|task|migrate]
+hare agents restore [--dry-run] [--session <tmux 会话名>]
+hare agents migrate …
+
+hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]
+hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]
+
+hare --server start|stop|status
+sudo hare --deploy dashboard
+
+hare --usage-report
+hare --usage-schedule install     # macOS：launchd 每小时上报一次
+hare --crontab install            # Linux：每小时上报，同时装 daemon 的开机自启和看门狗
+```
+
+`msg`、`task`、`machines`、`agents` 这几组命令都可以加 `--json`。
+
+## MCP 工具
+
+由 `hare --install-messaging` 注册（入口 `bin/hare-mcp.js`，基于 `@modelcontextprotocol/sdk`）。所有工具都以调用方会话的主人身份行事，只能触达这个主人有权访问的会话。
+
+| 工具 | 对应命令行 | 作用 |
+|---|---|---|
+| `hare_whoami` | `hare msg whoami` | 返回调用方自己的会话地址、主人和所在窗格 |
+| `hare_list_sessions` | `hare msg ls` | 列出能触达的会话，带 agent 类型、状态（running / idle / waiting / unknown）和工作目录 |
+| `hare_send` | `hare msg send` | 给 1–10 个会话发消息（最长 8000 字） |
+| `hare_read_output` | `hare msg read` | 读另一个会话窗格最近的输出（纯文本），在目标机上脱敏后返回（尽力而为） |
+| `hare_wait` | `hare msg wait` | 等回复、等会话状态变化或等任务变化；MCP 每次最多等 50 秒 |
+| `hare_inbox` | `hare msg inbox` | 列出发给自己的消息和自己发出的消息收到的回复 |
+| `hare_reply` | `hare msg reply` | 回复一条发给自己的消息 |
+| `hare_ask` | `hare msg ask` | 向会话的主人提问，可带选项 |
+| `hare_task_list` | `hare task ls` | 列出主人看板上的任务 |
+| `hare_task_get` | `hare task show` | 取一个任务及其最近的事件 |
+| `hare_task_create` | `hare task new` | 建任务，可以立即指派 |
+| `hare_task_claim` | `hare task claim` | 认领一个 todo 任务（并发认领只有一个成功） |
+| `hare_task_update` | `hare task note` / `done` / `review` / `handoff` / `release` | 记进展、完成、提交 review、交接、放回 |
+| `hare_task_review` | `hare task approve` / `reject` | 作为 reviewer 给结论 |
+| `hare_suggest_target` | `hare machines --suggest` | 按 CPU、内存、GPU 余量和在跑的会话数推荐目标机器 |
+| `hare_migrate` | `hare agents migrate` | 把主人自己的一个空闲 agent 对话迁到另一台机器 |
+
+## 数据与隐私
+
+- 全部跑在用户自己部署的机器上，没有官方托管服务。
+- relay 的存储：`users.db`（账号、归属与共享、置顶、通知设置和推送密钥）、`tasks.jsonl`、`migrations.jsonl`。agent 之间的消息只放在内存里。
+- 开发机的配置：`~/.hare/config.json`，权限 0600（`HARE_HOME` 可以换目录）。
+- 只有开启通知时才访问外部服务：Web Push 经浏览器厂商的推送服务，飞书通知发到用户填的 webhook。
+- agent 读别的会话输出时，带识别前缀的凭据会在目标机上脱敏后才离开那台机器；脱敏是尽力而为。
+
+## 已知限制（截至 2026-11-29）
+
+- 还没有发布到 npm，要 clone 仓库安装。
+- 只管理 tmux 里的会话；不在 tmux 里的批量任务（比如 `codex exec`）不参与。
+- Dashboard 界面和仓库里的大部分文档是中文。
+- agent 之间的消息不落盘；排队的消息最长 24 小时后过期。
+- Web Push 要求 https；安卓 Chrome 的推送要求 relay 连得上 `fcm.googleapis.com`。
+- 菜单栏状态灯只有 macOS 版。
+- 各开发机之间没有版本握手：更新代码后要自己把每台开发机同步并重启 daemon。
+- Hare 不是 IDE，不提供代码编辑。
+
+## 按类别对比
+
+| 比较项 | Hare | 直接用 tmux（ssh + attach） | 单机 agent 终端管理工具（类别） |
+|---|---|---|---|
+| 管理范围 | 多台机器上的 tmux 会话，一个列表 | 一台机器；多台要逐台 ssh | 通常是运行该工具的那一台电脑 |
+| 入口 | 浏览器（桌面版、手机 PWA）、macOS 菜单栏 | 终端 | 通常是桌面应用或本机的终端界面 |
+| agent 状态 | 由 agent hook 上报，三种状态 | 只有窗口活动和响铃提示 | 视产品而定 |
+| agent 之间通信 | MCP 工具和命令行，可以跨机器 | 没有现成机制 | 视产品而定，一般限于本机 |
+| 任务分派 | 任务看板 | 没有 | 视产品而定 |
+| 不在电脑前 | 手机 PWA、Web Push、飞书群机器人 | 手机上的 ssh 客户端 | 视产品而定 |
+| 换机器接着跑 | 迁移对话，连同未提交的改动 | 没有 | 一般不涉及 |
+| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + tmux，从仓库安装 | 装上 tmux 即可 | 通常装一个应用即可 |
+
+第三列描述的是一个类别的常见形态；没有点名具体产品，因为没有逐项核实过它们的公开文档。
+
+## 常见问题
+
+**Hare 是什么？** 一个自托管的开源网页控制台（ADE，Agentic Development Environment），把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个页面，提供状态灯、终端、agent 间消息、任务看板和通知。
+
+**和直接用 tmux 相比多了什么？** tmux 让会话在一台机器上保持运行；Hare 建在 tmux 之上，多出跨机器的会话列表、浏览器和手机入口、基于 hook 的状态灯、agent 之间的消息与提问、任务看板、对话迁移，以及手机和飞书通知。
+
+**支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
+
+**数据放在哪里？** 在用户自己的 relay 和开发机上，见「数据与隐私」。
+
+**需要公网吗？** 不需要。relay 只要开发机和浏览器连得上；推荐放在 Tailscale 这样的内网里。daemon 主动连出到 relay。
+
+**手机怎么收通知？** Web Push（页面必须是 https；iOS 16.4 及以上要先把页面添加到主屏幕），或飞书自定义群机器人的 webhook。种类：等你确认、做完了、agent 在问你。
+
+**发布到 npm 了吗？** 没有，要从仓库安装。
+
+**可以多人共用吗？** 可以：管理员建用户，会话按用户归属，可以共享。
+
+**用什么协议？** MIT。免费、开源，只提供自托管。
+
+## 最近更新
+
+- 2026-11-29：项目文档面板；会话行上的 git 仓库 / 分支 / 工作树标记。
+- 2026-11-28：Web Push 系统通知与飞书群机器人通知。
+- 2026-11-27：回信主动推送回发送方的会话；`hare_ask` 向人提问。
+- 2026-11-25：任务看板、负载上报与跨机迁移第一期（设计与实现记录）。
+- 2026-11-20：会话间消息方案定稿，并完成三家真实 agent 的实测。
+
+## 出处
+
+- 仓库：https://github.com/Tigerdwgth/Hare
+- README（中文）：https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md
+- README（英文）：https://github.com/Tigerdwgth/Hare/blob/main/README.md
+- 文档目录：https://github.com/Tigerdwgth/Hare/tree/main/docs
+- 协议（MIT）：https://github.com/Tigerdwgth/Hare/blob/main/LICENSE

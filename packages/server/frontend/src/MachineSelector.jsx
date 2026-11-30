@@ -2,7 +2,7 @@ import { useTheme } from './theme';
 import { shortMachineId, machineTitle } from './machine-name';
 
 // 侧栏顶部的开发机下拉。只有一台机器时不显示（没得选）。
-// 每台机器的负载（CPU / 内存 / GPU 与「跑 / 闲 / 等」）在「设置」面板里，见 SettingsModal.jsx。
+// 每台机器的负载（CPU / 内存 / GPU 与「跑 / 闲 / 等」）在「设置」面板里，见 SettingsModal.tsx。
 export default function MachineSelector({ machines, currentMachine, onSelect }) {
   const T = useTheme();
   if (!(machines?.length > 1)) return null;

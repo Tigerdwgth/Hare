@@ -3,13 +3,14 @@ const assert = require('node:assert');
 const { test, beforeEach } = require('node:test');
 const { RelayServer } = require('../relay');
 const owners = require('../session-owners');
+const projectFolders = require('../session-folders.mts');
 
 const ADMIN = { username: 'admin', role: 'admin' };
 const ALICE = { username: 'alice', role: 'user' };
 const BOB = { username: 'bob', role: 'user' };
 
 // 台账是模块单例，每个用例前清空，避免互相污染
-beforeEach(() => owners._resetForTest());
+beforeEach(() => { owners._resetForTest(); projectFolders._resetForTest(); });
 
 /** 建一个记录所有下行消息的假浏览器连接 */
 function fakeBrowser(relay, user = ADMIN) {
@@ -442,97 +443,6 @@ test('active_sessions 同时填充 m.sessions（归属管理 API 的数据源）
   assert.strictEqual(all[0].machineId, 'm1');
 });
 
-// ── 文件夹隔离 ──────────────────────────────────────────────
-
-test('folders 按内含可见会话过滤：看不到他人分组', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 'a-sess', 'alice');
-  owners.setOwner('m1', 'b-sess', 'bob');
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'active_sessions',
-    sessions: [
-      { sessionId: 'a-sess', folderId: 'fa' },
-      { sessionId: 'b-sess', folderId: 'fb' },
-    ],
-  }));
-
-  const alice = fakeBrowser(relay, ALICE);
-  alice.messages.length = 0;
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders',
-    folders: [
-      { id: 'fa', name: 'alice的', parentId: null },
-      { id: 'fb', name: 'bob的', parentId: null },
-      { id: 'fc', name: '空文件夹', parentId: null },
-    ],
-  }));
-
-  const msg = alice.messages.find(m => m.type === 'folders');
-  assert.deepStrictEqual(msg.folders.map(f => f.id), ['fa']);
-});
-
-test('folders 过滤保留祖先链，子文件夹不会挂空', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 'a-sess', 'alice');
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'active_sessions',
-    sessions: [{ sessionId: 'a-sess', folderId: 'child' }],
-  }));
-
-  const alice = fakeBrowser(relay, ALICE);
-  alice.messages.length = 0;
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders',
-    folders: [
-      { id: 'root', name: '根', parentId: null },
-      { id: 'child', name: '子', parentId: 'root' },
-      { id: 'other', name: '别人的', parentId: null },
-    ],
-  }));
-
-  const ids = alice.messages.find(m => m.type === 'folders').folders.map(f => f.id).sort();
-  assert.deepStrictEqual(ids, ['child', 'root']);
-});
-
-test('admin 看到全部文件夹，含空文件夹', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  const admin = fakeBrowser(relay, ADMIN);
-  admin.messages.length = 0;
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders',
-    folders: [{ id: 'f1', name: 'x', parentId: null }, { id: 'f2', name: 'y', parentId: null }],
-  }));
-  const ids = admin.messages.find(m => m.type === 'folders').folders.map(f => f.id);
-  assert.deepStrictEqual(ids, ['f1', 'f2']);
-});
-
-test('admin 收到的文件夹带归属人（null = 无主），普通用户不带', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 'a-sess', 'alice');
-  owners.setFolderOwner('m1', 'fa', 'alice');
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'active_sessions',
-    sessions: [{ sessionId: 'a-sess', folderId: 'fa' }],
-  }));
-  const admin = fakeBrowser(relay, ADMIN);
-  const alice = fakeBrowser(relay, ALICE);
-  admin.messages.length = 0;
-  alice.messages.length = 0;
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders',
-    folders: [{ id: 'fa', name: 'alice的', parentId: null }, { id: 'loose', name: '没人认领', parentId: null }],
-  }));
-  const adminFolders = admin.messages.find(m => m.type === 'folders').folders;
-  assert.deepStrictEqual(adminFolders.map(f => [f.id, f.owner]), [['fa', 'alice'], ['loose', null]]);
-  const aliceFolders = alice.messages.find(m => m.type === 'folders').folders;
-  assert.deepStrictEqual(aliceFolders.map(f => f.id), ['fa']);
-  assert.ok(!('owner' in aliceFolders[0]));
-});
-
 // ── 管理员「隐藏他人会话」（ownOnly 视图范围）────────────────
 
 /** 让 admin 浏览器进入隐藏模式，返回切换过程中收到的消息 */
@@ -667,35 +577,6 @@ test('hook_event 对普通用户同样按归属过滤', () => {
   assert.strictEqual(bob.messages.filter(m => m.type === 'hook_event').length, 0);
 });
 
-test('隐藏后 folders 藏掉他人分组，但保留自己的空文件夹', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 'alice-sess', 'alice');
-  owners.setOwner('m1', 'admin-sess', 'admin');
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'active_sessions',
-    sessions: [
-      { sessionId: 'alice-sess', folderId: 'fa' },
-      { sessionId: 'admin-sess', folderId: 'fb' },
-    ],
-  }));
-  const admin = fakeBrowser(relay, ADMIN);
-  hideOthers(relay, admin);
-  admin.messages.length = 0;
-
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders',
-    folders: [
-      { id: 'fa', name: 'alice的', parentId: null },
-      { id: 'fb', name: 'admin的', parentId: null },
-      { id: 'fc', name: '刚建的空文件夹', parentId: null },
-    ],
-  }));
-
-  const ids = admin.messages.find(m => m.type === 'folders').folders.map(f => f.id).sort();
-  assert.deepStrictEqual(ids, ['fb', 'fc']);
-});
-
 test('open_terminal 回推的 session_list 也过滤（不绕过隔离）', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
@@ -715,146 +596,9 @@ test('open_terminal 回推的 session_list 也过滤（不绕过隔离）', () =
   }
 });
 
-// ── 分组文件夹互相独立 ──────────────────────────────────────
-
-/** 让某浏览器新建一个文件夹，返回 relay 下发给开发机的那条 create_folder */
-function createFolder(relay, browser, machine, { name = '新文件夹', parentId = null, machineId = 'm1' } = {}) {
-  machine.sent.length = 0;
-  relay.handleBrowserMessage(browser.id, JSON.stringify({
-    type: 'create_folder', machineId, name, parentId,
-  }));
-  return machine.sent.find(m => m.type === 'create_folder') || null;
-}
-
-test('create_folder 由 relay 生成 folderId 并当场登记归属', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  const alice = fakeBrowser(relay, ALICE);
-
-  const sent = createFolder(relay, alice, machine, { name: 'alice的项目' });
-
-  assert.ok(sent.folderId, 'folderId 必须由服务端下发，开发机不能自己生成');
-  assert.strictEqual(sent.name, 'alice的项目');
-  assert.strictEqual(owners.getFolderOwner('m1', sent.folderId), 'alice');
-});
-
-test('新建的空文件夹对创建者可见，对他人不可见', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  const alice = fakeBrowser(relay, ALICE);
-  const bob = fakeBrowser(relay, BOB);
-  const sent = createFolder(relay, alice, machine);
-  alice.messages.length = 0;
-  bob.messages.length = 0;
-
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders', folders: [{ id: sent.folderId, name: '新文件夹', parentId: null }],
-  }));
-
-  assert.deepStrictEqual(
-    alice.messages.find(m => m.type === 'folders').folders.map(f => f.id), [sent.folderId]);
-  assert.deepStrictEqual(
-    bob.messages.find(m => m.type === 'folders').folders, []);
-});
-
-test('不能改名/删除/移动别人的文件夹', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  const bob = fakeBrowser(relay, BOB);
-
-  for (const msg of [
-    { type: 'rename_folder', machineId: 'm1', folderId: 'alice-f', newName: 'x' },
-    { type: 'delete_folder', machineId: 'm1', folderId: 'alice-f' },
-    { type: 'move_folder', machineId: 'm1', folderId: 'alice-f', parentId: null },
-  ]) {
-    machine.sent.length = 0;
-    bob.messages.length = 0;
-    relay.handleBrowserMessage(bob.id, JSON.stringify(msg));
-    assert.strictEqual(machine.sent.length, 0, `${msg.type} 不该透传到开发机`);
-    assert.ok(bob.messages.some(m => m.type === 'folder_error'), `${msg.type} 应回 folder_error`);
-  }
-  assert.strictEqual(owners.getFolderOwner('m1', 'alice-f'), 'alice');
-});
-
-test('不能把自己的文件夹挂到别人的文件夹下', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setFolderOwner('m1', 'bob-f', 'bob');
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  const bob = fakeBrowser(relay, BOB);
-  machine.sent.length = 0;
-
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'move_folder', machineId: 'm1', folderId: 'bob-f', parentId: 'alice-f',
-  }));
-
-  assert.strictEqual(machine.sent.length, 0);
-  assert.ok(bob.messages.some(m => m.type === 'folder_error'));
-});
-
-test('不能在别人的文件夹下新建子文件夹', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  const bob = fakeBrowser(relay, BOB);
-
-  const sent = createFolder(relay, bob, machine, { parentId: 'alice-f' });
-
-  assert.strictEqual(sent, null);
-  assert.ok(bob.messages.some(m => m.type === 'folder_error'));
-});
-
-test('不能把自己的会话塞进别人的文件夹', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 'bob-sess', 'bob');
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  const bob = fakeBrowser(relay, BOB);
-  machine.sent.length = 0;
-
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'move_session', machineId: 'm1', sessionId: 'bob-sess', folderId: 'alice-f',
-  }));
-
-  assert.strictEqual(machine.sent.length, 0);
-  assert.ok(bob.messages.some(m => m.type === 'folder_error'));
-});
-
-test('移动自己的会话到自己的文件夹 / 根级正常放行', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 'bob-sess', 'bob');
-  owners.setFolderOwner('m1', 'bob-f', 'bob');
-  const bob = fakeBrowser(relay, BOB);
-
-  machine.sent.length = 0;
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'move_session', machineId: 'm1', sessionId: 'bob-sess', folderId: 'bob-f',
-  }));
-  assert.strictEqual(machine.sent.filter(m => m.type === 'move_session').length, 1);
-
-  machine.sent.length = 0;
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'move_session', machineId: 'm1', sessionId: 'bob-sess', folderId: null,
-  }));
-  assert.strictEqual(machine.sent.filter(m => m.type === 'move_session').length, 1);
-});
-
-test('delete_folder 通过鉴权后清掉归属记录', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setFolderOwner('m1', 'bob-f', 'bob');
-  const bob = fakeBrowser(relay, BOB);
-  machine.sent.length = 0;
-
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'delete_folder', machineId: 'm1', folderId: 'bob-f',
-  }));
-
-  assert.strictEqual(machine.sent.filter(m => m.type === 'delete_folder').length, 1);
-  assert.strictEqual(owners.getFolderOwner('m1', 'bob-f'), null);
-});
+// ── 开发机本地旧文件夹的归属反推 ────────────────────────────
+// 文件夹现在是 relay 上按用户存的项目文件夹，它的鉴权、投影、导入见 session-folders.test.mts。
+// 这里只留「旧文件夹是谁的」这一步：导入时靠它决定进谁的树。
 
 test('存量文件夹按里面会话的归属自动补登，普通用户的分组不会消失', () => {
   const relay = new RelayServer();
@@ -875,8 +619,9 @@ test('存量文件夹按里面会话的归属自动补登，普通用户的分�
 
   assert.strictEqual(owners.getFolderOwner('m1', 'legacy-fa'), 'alice');
   assert.strictEqual(owners.getFolderOwner('m1', 'legacy-empty'), null, '空文件夹判不出归属，留作无主');
-  const ids = alice.messages.find(m => m.type === 'folders').folders.map(f => f.id);
-  assert.deepStrictEqual(ids, ['legacy-fa']);
+  // 判出主人的那个随即导进 alice 的项目文件夹；旧树本身不再下发
+  assert.strictEqual(alice.messages.some(m => m.type === 'folders'), false);
+  assert.deepStrictEqual(alice.messages.findLast(m => m.type === 'project_folders').folders.map(f => f.name), ['旧分组']);
 });
 
 test('补登不覆盖已登记的归属', () => {
@@ -892,27 +637,6 @@ test('补登不覆盖已登记的归属', () => {
   }));
 
   assert.strictEqual(owners.getFolderOwner('m1', 'f'), 'bob');
-});
-
-test('管理员隐藏他人会话时也看不到他人的文件夹', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  owners.setFolderOwner('m1', 'admin-f', 'admin');
-  const admin = fakeBrowser(relay, ADMIN);
-  hideOthers(relay, admin);
-  admin.messages.length = 0;
-
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'folders', folders: [
-      { id: 'alice-f', name: 'alice的', parentId: null },
-      { id: 'admin-f', name: '我的', parentId: null },
-      { id: 'legacy', name: '无主的', parentId: null },
-    ],
-  }));
-
-  const ids = admin.messages.find(m => m.type === 'folders').folders.map(f => f.id).sort();
-  assert.deepStrictEqual(ids, ['admin-f', 'legacy']);
 });
 
 test('存量空子文件夹继承父文件夹已登记的归属（补登要看整棵树）', () => {

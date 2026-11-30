@@ -1,0 +1,363 @@
+# Hare（狡兔）
+
+[English](README.md) | 简体中文
+
+> 「狡兔有三窟。」——《战国策·齐策四》
+> *A cunning hare has three burrows.*
+>
+> 名字取自这句话：聪明的兔子不会只守一个窝。你的 agent 住在很多个窝里——多台开发机上的 tmux 会话，Hare 是通向它们的同一个入口。
+
+[官网](https://tigerdwgth.github.io/Hare/) · [快速开始](#快速开始) · [命令](#命令) · [部署](#部署) · [文档](#文档)
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-2fa35c.svg)](LICENSE)
+[![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
+[![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
+
+Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个网页里，看状态、开终端、派任务。MIT 协议。
+
+**下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的 tmux 里，Hare 把它们汇到一处：
+
+- **Web Dashboard**：有桌面版和手机版 `/m`。在这里看所有会话的状态、打开完整终端。
+- **提醒**：macOS 菜单栏状态灯、手机系统通知、飞书群机器人，不开网页也能知道哪个会话在等你。
+- **agent 之间的协作**：会话之间可以互相发消息、派任务，也能把一个对话迁到另一台机器上接着跑。
+
+## 架构
+
+```
+ 开发机 A ─┐  tmux 会话（claude / codex / opencode / shell）
+ 开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
+ 开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
+               ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
+               └ 负载上报、对话绑定台账、上传落盘
+```
+
+| 部分 | 位置 | 职责 |
+|---|---|---|
+| daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 以 tmux 为准扫描本机会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身一直留在 tmux 里，daemon 重启不影响会话 |
+| relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`session-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
+| 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
+| 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，只显示状态灯和会话名，不显示任何对话内容 |
+
+## 功能
+
+### 会话聚合与终端
+
+| 功能 | 说明 |
+|---|---|
+| 多机会话列表 | 所有在线开发机的 tmux 会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话按开发机分组。重命名会真的改 tmux 会话名（[docs/session-folders.md](docs/session-folders.md)） |
+| 完整终端 | 浏览器里直接 attach 到 tmux。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出。「⤓ 最新」退出 tmux 的 copy-mode，回到最新输出。支持中文输入法 |
+| 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户 |
+| 置顶 | 不同机器上的会话可以一起置顶到列表最上面。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
+| git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
+| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「📚 文档」，手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
+| 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
+
+### 状态感知
+
+| 功能 | 说明 |
+|---|---|
+| 状态灯 | 三家 agent 都通过 hook 上报状态：Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `--install-status-hooks` 安装。分三种状态：<br>• **工作中**<br>• **完成 · 等你**<br>• **等你确认**：权限请求，或者提问框（`AskUserQuestion` / `ExitPlanMode` / Codex 的 `request_user_input`） |
+| 手机 / 飞书通知 | 会话等你确认、做完了、或者 agent 在问你时，给会话的主人发系统通知（Web Push）和飞书群机器人卡片。通知里只有会话名、状态和机器名（[docs/notifications.md](docs/notifications.md)） |
+| 像素小镇 | 每个会话对应一个像素小人，按会话状态走动 |
+| macOS 菜单栏状态灯 | 只看属于你的会话。菜单里置顶的会话排在最上面，其余按创建先后排。点一个会话，会切到已经开着的 Dashboard 标签页并打开它（[packages/menubar-macos/README.md](packages/menubar-macos/README.md)） |
+
+### 多 agent 协作
+
+| 功能 | 说明 |
+|---|---|
+| 会话间消息 | agent 可以给别的机器上的会话发消息、等回复，有两种方式：<br>• MCP 工具 `hare_send` / `hare_wait` / `hare_inbox` / `hare_reply` / `hare_read_output` / `hare_list_sessions`<br>• 命令行 `hare msg`<br>对方空闲时才投递；对方正在跑或停在确认框时，消息先排队。回信会主动粘回发送方，不用挂着 `hare_wait` 轮询。消息只存在 relay 的内存里，不落盘（[docs/session-messaging.md](docs/session-messaging.md)） |
+| 向人提问 | agent 用 `hare_ask` 或 `hare msg ask` 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话后，回答粘回提问的会话（[docs/session-messaging.md](docs/session-messaging.md) 3.7 节） |
+| 任务看板 | 跨机器、跨 agent 的工作项，能建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，还会按负载推荐派给哪个会话、哪台机器（MCP 工具 `hare_task_*`，命令行 `hare task`，[docs/agent-tasks.md](docs/agent-tasks.md)） |
+| 跨机迁移 | 把一个 agent 对话迁到另一台机器继续跑。还没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 `hare/migrate/<id>`）还原。源机的会话关掉，对话归档 30 天（MCP 工具 `hare_migrate`，命令行 `hare agents migrate`，Dashboard 右键菜单「迁移到…」） |
+| 负载感知 | 每台开发机上报 CPU、内存和 GPU 显存。`hare machines --suggest new\|task\|migrate` 按负载推荐机器 |
+
+### 运维与账号
+
+| 功能 | 说明 |
+|---|---|
+| 崩溃恢复 | daemon 会记下每个 tmux 会话里在跑哪个对话。tmux 崩溃重建后，`hare agents restore` 用 `claude --resume`、`codex resume`、`opencode --session` 把原对话接回来 |
+| 用量统计 | Dashboard 的「📊 用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
+| codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
+| Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
+| 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏 ⚙「设置」面板里；手机版点顶栏的头像。新开发机用一次性邀请码接入 |
+
+## 快速开始
+
+还没有发布到 npm，要从仓库安装。需要 Node ≥ 22.18 和 tmux。
+
+### 安装
+
+```bash
+git clone https://github.com/Tigerdwgth/Hare.git
+cd Hare
+npm install        # 依赖里的 node-pty 是原生模块，没有预编译包的平台要现场编译
+npm link           # 可选：把 `hare` 命令放进 PATH
+```
+
+下文的 `hare …` 都等于 `node <仓库>/bin/cli.js …`。没有执行 `npm link` 的机器用后一种写法。
+
+### 中央服务器
+
+relay 只需要一台所有开发机和浏览器都连得上的机器。步骤见下文[部署](#部署)。
+
+### 接入一台开发机
+
+```bash
+hare invite --server http://<relay 地址>:3000 --user <管理员>   # 管理员签发一次性邀请码（哪台机器上跑都行）
+hare join --server http://<relay 地址>:3000 --code <邀请码>     # 新机器用邀请码换自己的 token，并写好配置
+hare service install             # 交给 launchd / systemd 托管 daemon
+hare --install-status-hooks      # 给 Claude Code / Codex / OpenCode 装状态 hook
+hare --install-messaging         # 给三家 agent 注册 hare 的 MCP 工具
+hare --install-agent-restore     # 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）
+```
+
+邀请码也可以由管理员在 Dashboard 侧栏的 🖥 面板里点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。
+没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`；relay 的装法见[部署](#部署)。
+
+### Claude Code 的本地 hook（可选）
+
+```bash
+hare        # 交互式向导
+```
+
+向导会把 hook 脚本复制到 `~/.hare/hooks/`，并写进 `~/.claude/settings.json`：危险命令拦截、Python 格式化、commit 前检查、Write 路径修正、会话事件上报。用 `join` 装过机的机器不跑向导也能用 Dashboard。
+
+注意：向导会整份重写 `config.json`。在已经 `join` 过的机器上跑，要在「Web Dashboard 配置」那一步重新填 relay 地址和 token，否则原来的连接配置会被清掉。
+
+## 命令
+
+```bash
+hare                          # 安装向导（Claude Code hook + 手填中央服务器地址）
+hare --remove                 # 摘掉本项目的 hook，删除 ~/.hare
+hare --daemon start|stop|status      # 手动起停 daemon（start 默认脱离到后台；加 --foreground 留在前台）
+hare service install|uninstall|status   # daemon 交给 launchd（macOS）/ systemd 用户级服务（Linux）托管
+
+# agent 集成
+hare --install-status-hooks
+hare --install-messaging      # --remove-messaging 卸载
+hare --install-agent-restore  # --remove-agent-restore 卸载
+
+# 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
+hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
+hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
+hare machines [--suggest new|task|migrate]      # 机器负载与推荐
+hare agents restore [--dry-run] [--session <tmux 会话名>]   # 崩溃后接回对话
+hare agents migrate …                           # 跨机迁移（--help 看参数）
+
+# 装机
+hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]
+hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]
+
+# relay
+hare --server start|stop|status          # 前台起 relay，端口和绑定地址读 config.json 的 server 段
+sudo hare --deploy dashboard             # 把 relay 写成 systemd 服务 claude-dashboard
+
+# 用量上报（「📊 用量」视图的数据来源）
+hare --usage-report               # 立刻采集并上报一次
+hare --usage-schedule install     # macOS：launchd 每小时上报一次；status / remove 查看、卸载
+hare --crontab install            # Linux：每小时上报一次，同时装 daemon 的开机自启和每 5 分钟的看门狗；status / remove 查看、卸载
+```
+
+`sudo hare --deploy client` 也还在：它写的是系统级的 systemd 服务 `claude-hooks-daemon`，要 root，macOS 上用不了。新装的机器用 `service install`。
+
+## 用量统计
+
+Dashboard 的「📊 用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，按用户、
+日期、模型三个维度看。数据由每台开发机上的采集器上报：调 [ccusage](https://ccusage.com)
+读本地会话日志，归一化后 POST 到 `/api/usage/report`。
+
+前置条件：
+
+```bash
+npm install -g ccusage          # 需要 20.x 及以上，Codex / OpenCode 支持从这一版开始
+```
+
+采集器读 `~/.hare/config.json` 的 `usage` 段（都可省略）：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `username` | `centralServer.machineId` | 用量归到哪个 Dashboard 用户名下，**必须是平台已有用户** |
+| `ccusageCmd` | `ccusage` | ccusage 可执行文件路径，定时任务下建议写绝对路径 |
+| `lookbackDays` | `7` | 每次回溯上报的天数，用于补齐漏报 |
+| `codexHome` | `~/.codex` | Codex 日志目录，多份用逗号分隔 |
+
+上报口用 `centralServer.machineToken` 鉴权（和 WS 握手同一份名单），因此不需要
+额外配置凭证。按 `(用户, 机器, agent, 日期, 模型)` 幂等落库，重复上报只覆盖不累加。
+
+普通用户在页面上只能看到自己的用量，管理员默认看全员，可切换「仅我」。
+
+## codex 容量/限流自动续跑
+
+codex 会话在终端输出里出现模型容量（`model at capacity`）或 429 限流
+（`exceeded retry limit, last status: 429 Too Many Requests`）错误时，自动向出错的那个窗格
+发 `continue`（回车），等效于用户敲 "continue" 推卡住的 codex 继续执行。
+
+- **生效范围**：只管从 Dashboard 新建的 codex 会话。手动在 tmux 里起的 codex 不管；claude 等其它会话不会触发。
+- **防抖冷却**：同一会话每次自动发送后默认 30 秒内不再重复触发；挂上监控那一刻屏幕上已有的错误不算。
+- **错误匹配**：不区分大小写，基于最近 2048 字符的输出尾部匹配，错误文本被输出流分块切碎也能命中。
+- **关闭/调参**：编辑 `~/.hare/config.json` 的 `codexWhip` 段，改完重启 daemon：
+
+```json
+{
+  "codexWhip": {
+    "enabled": false,
+    "cooldownMs": 30000
+  }
+}
+```
+
+## 部署
+
+### relay（中央服务器）
+
+**1. 装依赖。** relay 和前端各有自己的 `package.json`：
+
+```bash
+git clone https://github.com/Tigerdwgth/Hare.git /opt/hare
+cd /opt/hare
+npm install
+npm install --prefix packages/server
+```
+
+仓库里带着构建好的前端 `packages/server/frontend/dist/`。改了前端才需要重新构建：
+
+```bash
+cd packages/server/frontend && npm install && npm run build
+```
+
+**2. 建管理员账号。** 空库里的第一个用户自动是管理员：
+
+```bash
+node packages/server/index.js --create-user <用户名>      # 之后再建管理员要加 --admin
+```
+
+**3. 写成 systemd 服务。**
+
+```bash
+cat > /etc/systemd/system/claude-dashboard.service << 'EOF'
+[Unit]
+Description=Hare relay
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/hare
+Environment=PORT=3000
+Environment=HOST=0.0.0.0
+ExecStart=<node 的绝对路径> packages/server/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now claude-dashboard
+journalctl -u claude-dashboard -f        # 看日志
+```
+
+relay 认这几个环境变量：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | `3000` | 监听端口 |
+| `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`session-folders.json` 和它放在同一个目录 |
+| `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
+| `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
+| `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
+
+账号库默认在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。
+
+`sudo hare --deploy dashboard` 可以代替第 3 步：它检测 Tailscale IP、生成同名的服务并启动。它要求 `config.json` 里先填好 `server.machineTokens`，并且会把这份名单写进服务文件。
+
+**4. （可选）反向代理。** 要把 WebSocket 的升级头转过去：
+
+```nginx
+location / {
+    proxy_pass http://localhost:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+}
+```
+
+### 开发机
+
+按[接入一台开发机](#接入一台开发机)的几条命令装。`service install` 之后：
+
+| 平台 | 托管文件 | 重启 daemon |
+|---|---|---|
+| macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
+| Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
+
+Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。
+
+`lib/`、`hooks/`、`bin/` 的代码跑在开发机上。更新这些代码后，每台开发机都要同步并重启 daemon；tmux 里的会话不受影响。
+
+### 访问
+
+浏览器打开 `http://<relay 地址>:3000`（手机版是 `/m`），用管理员账号登录。
+
+- **内网访问**：推荐把 relay 和开发机都放进同一个 Tailscale 网络，`HOST` 绑 Tailscale IP，不向公网开端口。
+- **HTTPS**：系统通知（Web Push）和读剪贴板要求页面是 https。可以给 relay 配证书（`SSL_CERT` / `SSL_KEY`），也可以在前面放一层带证书的反向代理（比如 `tailscale serve`）。
+
+## 配置文件
+
+开发机的配置在 `~/.hare/config.json`（`HARE_HOME` 可以换目录），权限 0600，不在仓库里。配置和内置默认值逐层合并，文件里只需要写改过的键；`join` 只写 `machineId` 和 `centralServer` 两项。
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `machineId` | 主机名 | 这台机器在 Dashboard 上的名字 |
+| `defaultWorkDir` | 用户主目录 | 文件浏览器的起始目录 |
+| `centralServer.enabled` / `url` / `machineToken` | 关 | daemon 连哪个 relay。`url` 形如 `ws://<relay 地址>:3000/ws` |
+| `centralServer.socks5Proxy` | 无 | 经 SOCKS5 代理连 relay（没有 Tailscale 网卡的容器里用） |
+| `hooks.*` | 全开 | 向导装哪些 Claude Code hook |
+| `pythonFormatter` | `black` | Python 格式化工具的命令名 |
+| `dangerousPatterns` | 见下节 | 危险命令的匹配串 |
+| `codexWhip.enabled` / `cooldownMs` | `true` / `30000` | codex 自动续跑 |
+| `stats.diskPaths` | `[]` | 负载上报里额外要报余量的分区 |
+| `fileAccess.blockedDirs` / `blockedSystemPaths` | `.ssh`、`.gnupg`、`.aws` 等 | 文件浏览和文档面板读不到的路径 |
+| `fileAccess.maxFileSizeKB` | `100` | 文件浏览里读单个文件的大小上限 |
+| `fileAccess.maxDocSizeKB` / `maxHtmlSizeKB` / `maxAssetSizeKB` | `2048` / `8192` / `5120` | 项目文档面板里 markdown、HTML、单个引用资源的大小上限 |
+| `fileAccess.maxUploadMB` | `20` | 单个粘贴 / 拖入文件的大小上限 |
+| `fileAccess.uploadDir` | `<HARE_HOME>/uploads` | 上传落盘目录 |
+| `usage.*` | 见[用量统计](#用量统计) | 用量采集 |
+| `migration.workspaceRoots` | `defaultWorkDir` | 这台机器作迁移目标时，新 worktree 可以落在哪些目录下 |
+| `agentRestore.commands.<agent>` | 官方恢复命令 | 接回对话时用自己的启动器，例如 `"codex": "mycodex resume {id}"` |
+| `server.port` / `host` / `machineTokens` | `3000` / `0.0.0.0` / `[]` | 只有 `--server start` 和 `--deploy dashboard` 读这一段；直接跑 `packages/server/index.js` 时用上面的环境变量 |
+
+## 危险命令拦截规则
+
+`hooks/guard.js` 在 Claude Code 执行 Bash 命令前检查，命中就拦下并把原因告诉 Claude。两类规则：
+
+- 命令里包含 `dangerousPatterns` 中的任一字符串。默认值：`rm -r /`、`git push --force`、`git push -f`、`git reset --hard`、`DROP TABLE`、`DROP DATABASE`、`mkfs`、`dd if=`、`> /dev/sda`
+- `rm -rf` 的目标是系统目录（`/`、`/etc`、`/usr`、`/var` 等）或用户主目录。删普通目录不拦
+
+## 文档
+
+界面文字和下面这些文档目前都是中文。
+
+| 文档 | 内容 |
+|---|---|
+| [docs/session-folders.md](docs/session-folders.md) | 会话重命名、跨开发机的项目文件夹、置顶 |
+| [docs/git-worktree-display.md](docs/git-worktree-display.md) | 会话行上的 git 仓库 / 分支 / 工作树标记 |
+| [docs/project-docs.md](docs/project-docs.md) | 项目文档面板 |
+| [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |
+| [docs/session-messaging.md](docs/session-messaging.md) | 会话间消息、投递规则、向人提问 |
+| [docs/agent-tasks.md](docs/agent-tasks.md) | 任务看板、负载感知、跨机迁移 |
+| [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
+| [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
+| [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
+| [docs/typescript.md](docs/typescript.md) | TypeScript 约定：新代码一律用 TypeScript 写、由 Node 直接运行（没有构建步骤），怎么做类型检查，新 TS 与旧 JS 模块怎么互相引用 |
+| [docs/roadmap.md](docs/roadmap.md) | 待实现清单：还没做的事都列在这里，本文件只写已经能用的功能 |
+
+## 项目历史
+
+项目从 2026 年 2 月开始开发，GitHub 仓库创建于 2026-02-26。它原名 VibeAnything，2026-11-29 改名为 Hare（[docs/rename-to-hare.md](docs/rename-to-hare.md)）。公开的 git 历史在改名时重新开始，所以从提交日期看不出项目的实际年龄。
+
+## License
+
+MIT

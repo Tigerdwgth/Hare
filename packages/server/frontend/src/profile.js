@@ -5,6 +5,13 @@
 // 在点「保存」之前就看到提示，两边万一漂移，以服务端返回的错误为准（弹窗会原样显示）。
 
 /**
+ * 自己的账号资料（GET / PUT /api/profile 的结果；还没拉回来时调用方只给 username）。
+ * nickname、avatar 为 null / 缺省 = 没设过，显示时回落到用户名、默认头像。
+ * TS 文件用 `import type { Profile } from './profile'` 引它。
+ * @typedef {{ username: string, nickname?: string | null, avatar?: string | null }} Profile
+ */
+
+/**
  * 站点默认头像：侧边栏左上角那只兔子。
  * 没设过头像的用户显示它 —— 库里存的是 null 而不是这个路径，将来换默认图时
  * 存量用户才会跟着一起换（见 auth.js 的 migrateProfileColumns）。

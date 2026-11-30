@@ -11,8 +11,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./tests/setup-jsdom.js'],
-    // 手机版的组件测试用 .jsx 写（真渲染 React、派发真事件），所以两种后缀都收；新测试用 TypeScript 写
-    include: ['tests/**/*.test.js', 'tests/**/*.test.jsx', 'tests/**/*.test.ts', 'tests/**/*.test.tsx'],
+    // 旧用例是 .js / .jsx；新用例一律 TS（.ts / .tsx，约定见 docs/typescript.md），四种后缀都收
+    include: ['tests/**/*.test.{js,jsx,ts,tsx}'],
     globals: false,
     // xterm 的渲染会排 rAF/定时器，单条用例给足时间，避免 CI 上偶发超时
     testTimeout: 15000,

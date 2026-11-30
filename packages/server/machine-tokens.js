@@ -23,7 +23,7 @@ let _saveDb = null;
 
 // token_hash → { machineId }
 const tokenCache = new Map();
-// machine_id → { tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner }
+// machine_id → { tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner, trustSharedAccount }
 const machineCache = new Map();
 // code_hash → { machineId, label, createdBy, createdAt, expiresAt, usedAt, usedMachineId }
 const inviteCache = new Map();
@@ -70,8 +70,10 @@ function persistMachine(machineId) {
   } else {
     _db.run(
       `INSERT OR REPLACE INTO machine_tokens
-       (machine_id, token_hash, label, created_by, created_at, last_seen, default_owner) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [machineId, m.tokenHash, m.label || null, m.createdBy || null, m.createdAt, m.lastSeen || null, m.defaultOwner || null]
+       (machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [machineId, m.tokenHash, m.label || null, m.createdBy || null, m.createdAt, m.lastSeen || null, m.defaultOwner || null,
+        m.trustSharedAccount ? 1 : 0]
     );
   }
   _saveDb(_db);
@@ -107,10 +109,14 @@ function load() {
   tokenCache.clear();
   machineCache.clear();
   inviteCache.clear();
-  const machines = _db.exec('SELECT machine_id, token_hash, label, created_by, created_at, last_seen, default_owner FROM machine_tokens');
+  const machines = _db.exec(
+    'SELECT machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account FROM machine_tokens'
+  );
   if (machines.length) {
-    for (const [machineId, tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner] of machines[0].values) {
-      machineCache.set(machineId, { tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner: defaultOwner || null });
+    for (const [machineId, tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner, trust] of machines[0].values) {
+      machineCache.set(machineId, {
+        tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner: defaultOwner || null, trustSharedAccount: trust === 1,
+      });
       tokenCache.set(tokenHash, { machineId });
     }
   }
@@ -183,6 +189,7 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
     createdAt: now,
     lastSeen: null,
     defaultOwner: prev?.defaultOwner || null,   // 换 token 不改默认主人
+    trustSharedAccount: !!prev?.trustSharedAccount,   // 也不改「信任共用账号」：同一台机器，信任关系没变
   });
   tokenCache.set(tokenHash, { machineId: target });
   invite.usedAt = now;
@@ -246,6 +253,7 @@ function listMachines() {
   return [...machineCache.entries()].map(([machineId, m]) => ({
     machineId, label: m.label || null, createdBy: m.createdBy || null,
     createdAt: m.createdAt, lastSeen: m.lastSeen || null, defaultOwner: m.defaultOwner || null,
+    trustSharedAccount: !!m.trustSharedAccount,
   }));
 }
 
@@ -264,6 +272,25 @@ function setDefaultOwner(machineId, owner) {
   const next = owner || null;
   if (m.defaultOwner === next) return true;
   m.defaultOwner = next;
+  persistMachine(machineId);
+  return true;
+}
+
+/**
+ * 管理员是否信任这台机器上的共用 Unix 账号（docs/session-messaging.md 4.2 节）。
+ * 不信任（默认）时，这台机器一旦被判为共用账号（在线会话的主人不止一人），它发起的 agent 请求只能触达本机；
+ * 信任后不再有这条限制，其余判权照旧。未登记的机器（旧全局 token）没有台账行，恒为 false。
+ */
+function getTrustSharedAccount(machineId) {
+  return !!machineCache.get(machineId)?.trustSharedAccount;
+}
+
+/** 打开 / 关闭「信任共用账号」。机器未登记返回 false。值没变不落盘。 */
+function setTrustSharedAccount(machineId, trusted) {
+  const m = machineCache.get(machineId);
+  if (!m) return false;
+  if (!!m.trustSharedAccount === trusted) return true;
+  m.trustSharedAccount = trusted;
   persistMachine(machineId);
   return true;
 }
@@ -293,6 +320,7 @@ function _resetForTest() {
 module.exports = {
   init, createInvite, redeemInvite, pruneInvites, listPendingInvites,
   resolveToken, hasMachine, touch, listMachines, revokeMachine, ledgerSize, getDefaultOwner, setDefaultOwner,
+  getTrustSharedAccount, setTrustSharedAccount,
   DEFAULT_INVITE_TTL_MS, INVITE_PREFIX, TOKEN_PREFIX,
   _resetForTest,
 };

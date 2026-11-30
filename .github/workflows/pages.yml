@@ -1,0 +1,51 @@
+name: Pages
+
+# 把 website/ 发布到 GitHub Pages。站点是零构建的静态文件，这里只做「挑出要发布的文件 → 上传 → 部署」。
+# 前提：仓库 Settings → Pages → Build and deployment → Source 选「GitHub Actions」。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+  workflow_dispatch:
+
+# 部署 Pages 需要的最小权限
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时间只跑一个部署；排队中的旧任务被新任务顶掉，但不取消已经在跑的那一个
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: 发布官网
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 检出
+        uses: actions/checkout@v7
+
+      - name: 配置 Pages
+        uses: actions/configure-pages@v6
+
+      # 维护用的 tools/ 和说明文件不属于站点内容，不发布
+      - name: 挑出站点文件
+        run: |
+          mkdir _site
+          rsync -a --exclude 'tools/' --exclude 'README.md' website/ _site/
+
+      - name: 上传站点
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: 部署到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

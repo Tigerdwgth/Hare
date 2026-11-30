@@ -40,8 +40,24 @@ function realTmuxPath() {
 }
 
 /**
+ * createIsolatedTmux() 的结果。TypeScript 写的测试按这份说明做类型检查（docs/typescript.md），加减成员时一起改。
+ * @typedef {object} IsolatedTmux
+ * @property {string} root 这个私有 server 的临时目录
+ * @property {string} sock socket 的绝对路径
+ * @property {string} shimDir 放 tmux 垫片脚本的目录（给子进程的 PATH 用）
+ * @property {string} real 真 tmux 的路径
+ * @property {(extra?: Record<string, string | undefined>) => NodeJS.ProcessEnv} env 给子进程用的环境
+ * @property {(args: string[], opts?: import('node:child_process').SpawnSyncOptions) => import('node:child_process').SpawnSyncReturns<string>} tmux 直接调真 tmux（显式 -S）
+ * @property {() => void} useInProcess 让本进程里的 lib 代码连这个私有 server
+ * @property {(name: string) => string} paneOf
+ * @property {(target: string) => string} capture
+ * @property {() => string} tmuxEnvValue
+ * @property {() => void} kill 只收这个私有 server，并还原 useInProcess() 改过的环境变量
+ */
+
+/**
  * @param {string} prefix mkdtemp 前缀。放在 os.tmpdir()：unix socket 路径有 104 字节上限，scratchpad 太深
- * @returns {null | { root, sock, shimDir, real, env(extra), tmux(args, opts), paneOf(name), capture(target), kill() }}
+ * @returns {IsolatedTmux | null} 本机没有 tmux 时返回 null
  */
 function createIsolatedTmux(prefix = 'hare-tmux-') {
   const real = realTmuxPath();

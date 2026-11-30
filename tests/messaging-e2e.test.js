@@ -60,10 +60,10 @@ function childEnv(extra = {}) {
   });
 }
 
-/** 以某个窗格的身份跑真 CLI：`hare msg …`（异步：relay 就在本进程里，不能 spawnSync 卡住它）。 */
-function msg(pane, args, { input } = {}) {
+/** 以某个窗格的身份跑真 CLI：`hare msg …`（异步：relay 就在本进程里，不能 spawnSync 卡住它）。json: false = 人读格式。 */
+function msg(pane, args, { input, json = true } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, 'msg', ...args, '--json'], {
+    const child = spawn(process.execPath, [CLI, 'msg', ...args, ...(json ? ['--json'] : [])], {
       env: childEnv({ TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: pane }), stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '';
@@ -385,6 +385,24 @@ test('无主会话：没配 defaultOwner 拒绝（no_owner）；管理员配置�
     const ls = await msg(panes.loose, ['ls']);
     assert.ok(ls.json.sessions.some((s) => s.sessionId === 'loose'), '无主会话按默认主人归 alice');
     assert.ok(!ls.json.sessions.some((s) => s.sessionId === 'bobs'));
+    assert.equal(ls.json.sharedAccount, true);
+    // 人读格式：提示里带出路（管理员打开「信任共用账号」，或一人一个系统账号与 daemon）
+    const plain = await msg(panes.loose, ['whoami'], { json: false });
+    assert.match(plain.out, /只能触达本机会话/);
+    assert.match(plain.out, /信任共用账号/);
+    assert.match((await msg(panes.loose, ['ls'], { json: false })).out, /独立的系统账号与 daemon/);
+
+    // 管理员信任这台机器：不重启 daemon，下一条请求就不再受限、也不再提示
+    assert.equal((await request('PUT', `/api/machines/${MACHINE}/trust-shared-account`, { token: adminToken, body: { trusted: true } })).status, 200);
+    try {
+      assert.equal((await msg(panes.loose, ['whoami'])).json.sharedAccount, false);
+      const trusted = await msg(panes.loose, ['whoami'], { json: false });
+      assert.equal(trusted.code, 0);
+      assert.doesNotMatch(trusted.out, /只能触达本机会话/);
+      assert.ok(!(await msg(panes.loose, ['ls'])).json.sessions.some((s) => s.sessionId === 'bobs'), '信任后仍按主人判权');
+    } finally {
+      await request('PUT', `/api/machines/${MACHINE}/trust-shared-account`, { token: adminToken, body: { trusted: false } });
+    }
   } finally {
     await request('PUT', `/api/machines/${MACHINE}/default-owner`, { token: adminToken, body: { owner: null } });
   }

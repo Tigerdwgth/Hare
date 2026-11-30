@@ -1,9 +1,12 @@
 // folder-tree.js
-// 纯函数：把后端下发的平铺 folders + sessions 构建成多级文件夹树，供 RunningTab 渲染。
+// 纯函数：把 relay 下发的平铺 folders + sessions 构建成多级文件夹树，供桌面侧栏、手机列表、像素小镇渲染。
 // 无 React 依赖，可单测（见 tests/folder-tree.test.js）。
 //
+// 文件夹是**跨开发机的项目文件夹**（docs/session-folders.md）：一棵树属于一个登录用户，不挂在哪台机器下面，
+// 一个文件夹里可以放任意几台机器的会话。
+//
 // folders:  [{ id, name, parentId }]，parentId === null 为根级
-// sessions: [{ ..., folderId }]，folderId 指向某个 folder.id，或 null/无效 → 根级
+// sessions: [{ machineId, ..., folderId }]，folderId 指向某个 folder.id，或 null/无效 → 没归类
 
 // node 沿 parentId 链向上能否走到 ancestorCandidate（防环用，带 seen 兜底脏数据）
 function _hasAncestor(byId, startParentId, ancestorCandidate) {
@@ -87,53 +90,120 @@ export function isDescendant(folders, childId, ancestorId) {
   return false;
 }
 
+// ── 项目文件夹这一层 ────────────────────────────────────────
+
+/**
+ * 会话列表里「项目文件夹」这一层要画的东西。
+ *
+ * 没归进任何现存文件夹的会话（unfiled）不在这一层，由调用方按开发机显示。
+ * machineFilter 给了（侧栏顶部选中了某台开发机）时，文件夹里只留那台机器的会话；
+ * **文件夹本身一个不少** —— 树是用户自己搭的结构，筛掉的话就没法往空着的文件夹里放东西了。
+ *
+ * @param {string} [machineFilter] 只显示这台机器的会话；空 = 所有开发机
+ * @returns {{ rootFolders: object[], unfiled: object[], shown: object[], hiddenCount: number }}
+ *   shown = 文件夹里实际显示的会话；hiddenCount = 在文件夹里、但被机器筛选挡住的会话数
+ */
+export function buildProjectTree(folders, sessions, machineFilter = '') {
+  const { rootFolders, rootSessions } = buildSessionTree(folders, sessions);
+  const shown = [];
+  let filed = 0;
+  const visit = (nodes) => {
+    for (const node of nodes) {
+      filed += node.sessions.length;
+      if (machineFilter) node.sessions = node.sessions.filter(s => s.machineId === machineFilter);
+      shown.push(...node.sessions);
+      visit(node.children);
+    }
+  };
+  visit(rootFolders);
+  return { rootFolders, unfiled: rootSessions, shown, hiddenCount: filed - shown.length };
+}
+
+/**
+ * 一次拖放该做什么（SessionTabs 的 onDragEnd 调它）。
+ *
+ * 拖的东西 drag：会话 `{ kind:'session', machineId, id, folderId }` 或文件夹 `{ kind:'folder', id }`。
+ * 放的位置 drop：
+ *   · `{ kind:'folder', folderId }` 某个文件夹上 —— 会话放进去；文件夹嵌进去（不能进自己的子树）
+ *   · `{ kind:'root' }` 项目文件夹这一层的空白处 —— 文件夹挪到根级；会话不处理（没归类的会话按开发机显示，根级放不了）
+ *   · `{ kind:'unfile' }` 开发机分组、或拖动时出现的「移出文件夹」条 —— 把会话从文件夹里拿出来
+ * 任何开发机上的会话都能放进任何文件夹：文件夹不属于哪台机器。
+ *
+ * @returns {{ type:'move_session', machineId, sessionId, folderId } | { type:'move_folder', folderId, parentId } | null}
+ *   null = 这次拖放什么都不做（原地放下、会成环、放错了地方）
+ */
+export function resolveDrop(drag, drop, folders) {
+  if (!drag || !drop) return null;
+  if (drag.kind === 'session') {
+    const current = drag.folderId ?? null;
+    if (drop.kind === 'folder') {
+      if (drop.folderId === current) return null;
+      return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId };
+    }
+    if (drop.kind === 'unfile' && current != null) {
+      return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: null };
+    }
+    return null;
+  }
+  if (drag.kind !== 'folder') return null;
+  const currentParent = (folders || []).find(f => f.id === drag.id)?.parentId ?? null;
+  if (drop.kind === 'folder') {
+    const target = drop.folderId;
+    if (target === drag.id || target === currentParent || isDescendant(folders, target, drag.id)) return null;
+    return { type: 'move_folder', folderId: drag.id, parentId: target };
+  }
+  if (drop.kind === 'root' && currentParent != null) return { type: 'move_folder', folderId: drag.id, parentId: null };
+  return null;
+}
+
+/**
+ * 像素小镇按开发机画房间（一台机器一栋楼，一个文件夹一间房）：从全局的文件夹树里，
+ * 给每台机器取出「装着它的会话的文件夹」连同祖先链。没有这台机器会话的文件夹不给它开房间 ——
+ * 否则每栋楼里都是一排别的机器的空房。
+ * @returns {{ [machineId: string]: object[] }} 各机器的文件夹保持原顺序
+ */
+export function foldersByMachine(folders, sessions) {
+  const list = Array.isArray(folders) ? folders : [];
+  const byId = new Map(list.map(f => [f.id, f]));
+  const keep = new Map();   // machineId → Set<folderId>
+  for (const s of (Array.isArray(sessions) ? sessions : [])) {
+    let cur = s.folderId != null ? byId.get(s.folderId) : null;
+    if (!cur) continue;
+    const mid = s.machineId || 'local';
+    if (!keep.has(mid)) keep.set(mid, new Set());
+    const ids = keep.get(mid);
+    while (cur && !ids.has(cur.id)) {
+      ids.add(cur.id);
+      cur = cur.parentId != null ? byId.get(cur.parentId) : null;
+    }
+  }
+  const out = {};
+  for (const [mid, ids] of keep) out[mid] = list.filter(f => ids.has(f.id));
+  return out;
+}
+
 // ── 按归属人分组（管理员「全部会话」视图）──────────────────────
-// 服务端只对管理员给会话和文件夹带 owner 字段（null = 无主）。
+// 服务端只对管理员给会话带 owner 字段（null = 无主）。
 // 分组顺序：自己 → 其他人按用户名 → 无主。
+// 这里分的只是**没归进文件夹的**会话：文件夹是每个人自己的（管理员也只有自己的那棵树），
+// 归进去的会话在上面的项目文件夹里，行上带归属徽章。
 
 export const UNOWNED_OWNER_KEY = '__unowned__';
 
 const ownerKeyOf = (item) => item.owner || UNOWNED_OWNER_KEY;
 
 /**
- * 一台机器上的会话和文件夹按归属人切开。
- * 每人的文件夹 = 自己名下的 + 装着自己会话的 + 上面两类的祖先链，
- * 这样别人建的文件夹里放着的会话仍挂在原来的路径下，不会被拍平到根。
- * @returns Map<ownerKey, { folders, sessions }>，folders 保持原顺序
+ * 会话按归属人切开。
+ * @returns Map<ownerKey, sessions[]>，各组内保持原顺序
  */
-export function partitionByOwner(folders, sessions) {
-  const safeFolders = Array.isArray(folders) ? folders : [];
-  const byId = new Map(safeFolders.map(f => [f.id, f]));
-  const seeds = new Map();   // ownerKey → Set<folderId>
-  const groups = new Map();  // ownerKey → sessions[]
-  const seedOf = (k) => { if (!seeds.has(k)) seeds.set(k, new Set()); return seeds.get(k); };
-
+export function partitionByOwner(sessions) {
+  const groups = new Map();
   for (const s of (Array.isArray(sessions) ? sessions : [])) {
     const k = ownerKeyOf(s);
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(s);
-    if (s.folderId != null && byId.has(s.folderId)) seedOf(k).add(s.folderId);
   }
-  for (const f of safeFolders) {
-    if ('owner' in f) seedOf(ownerKeyOf(f)).add(f.id);
-  }
-
-  const out = new Map();
-  for (const [k, ids] of seeds) {
-    const keep = new Set();
-    for (const id of ids) {
-      let cur = byId.get(id);
-      while (cur && !keep.has(cur.id)) {
-        keep.add(cur.id);
-        cur = cur.parentId != null ? byId.get(cur.parentId) : null;
-      }
-    }
-    out.set(k, { folders: safeFolders.filter(f => keep.has(f.id)), sessions: groups.get(k) || [] });
-  }
-  for (const [k, list] of groups) {
-    if (!out.has(k)) out.set(k, { folders: [], sessions: list });
-  }
-  return out;
+  return groups;
 }
 
 /** 自己在前，其他人按用户名，无主垫底。 */
@@ -153,24 +223,22 @@ export function shouldGroupByOwner(ownerKeys, sessions, selfUsername) {
 
 /**
  * 运行中列表的两级分组：归属人 → 开发机。不需要分组时返回 null。
- * @param activeSessions [{ machineId, owner, folderId, ... }]
- * @param foldersByMachine { [machineId]: folders[] }
- * @returns [{ owner: ownerKey, machines: [{ machineId, folders, sessions }] }] | null
+ * @param sessions [{ machineId, owner, ... }]（已经去掉置顶的和归进文件夹的）
+ * @returns [{ owner: ownerKey, machines: [{ machineId, sessions }] }] | null
  */
-export function groupRunningByOwner(activeSessions, foldersByMachine, selfUsername) {
-  const byMachine = new Map();
-  for (const s of activeSessions) {
-    const mid = s.machineId || 'local';
-    if (!byMachine.has(mid)) byMachine.set(mid, []);
-    byMachine.get(mid).push(s);
-  }
-  const byOwner = new Map();   // ownerKey → machines[]
-  for (const [machineId, sessions] of byMachine) {
-    for (const [k, part] of partitionByOwner(foldersByMachine[machineId] || [], sessions)) {
-      if (!byOwner.has(k)) byOwner.set(k, []);
-      byOwner.get(k).push({ machineId, ...part });
+export function groupRunningByOwner(sessions, selfUsername) {
+  const byOwner = new Map();   // ownerKey → Map<machineId, sessions[]>
+  for (const [owner, list] of partitionByOwner(sessions)) {
+    const machines = new Map();
+    for (const s of list) {
+      const mid = s.machineId || 'local';
+      if (!machines.has(mid)) machines.set(mid, []);
+      machines.get(mid).push(s);
     }
+    byOwner.set(owner, machines);
   }
-  if (!shouldGroupByOwner(byOwner.keys(), activeSessions, selfUsername)) return null;
-  return sortOwnerKeys(byOwner.keys(), selfUsername).map(owner => ({ owner, machines: byOwner.get(owner) }));
+  if (!shouldGroupByOwner(byOwner.keys(), sessions, selfUsername)) return null;
+  return sortOwnerKeys(byOwner.keys(), selfUsername).map(owner => ({
+    owner, machines: [...byOwner.get(owner)].map(([machineId, list]) => ({ machineId, sessions: list })),
+  }));
 }
