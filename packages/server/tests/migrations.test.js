@@ -181,7 +181,6 @@ test('relay 在传输中重启：重放后转回滚，机器重连时先清目�
   daemon(A2, { relaunch: () => (order.push('A:relaunch'), { relaunched: true }) });
   const B2 = await h.machine('mB', [S('b0')], { capabilities: CAPS });
   daemon(B2, { rollback: () => (order.push('B:rollback'), { cleaned: true, left: [] }) });
-  h.relay._migrations.onMachineRegistered('mB');
   await waitFor(() => rec().state === 'rolled_back', 'rolled_back', 5000);
   assert.ok(order.includes('A:relaunch') && order.includes('B:rollback'));
   assert.equal(h.relay._migrations.blockingMigration('mA', 'a2'), null);
@@ -208,5 +207,40 @@ test('relay 在传输中重启：重放后转回滚，机器重连时先清目�
   await bw.req('migrate_retry', { migrationId: m3.id }, ['migration']);
   await waitFor(() => m3.state === 'rolled_back', 'retry 后 rolled_back');
   assert.equal(relaunched, true);
+  h.closeAll();
+});
+
+test('relay 重启后的回滚：源先重连、拉起源的步骤还没回来时目标也重连了 —— 目标这次触发不丢，不用等到期限过期', async () => {
+  // 两台 daemon 重连的先后由各自的退避抖动决定。源先到时第一轮回滚只能拉起源（copying 阶段目标不可能在跑），
+  // 拉起要在窗格里等提示符、送命令，几秒钟；目标正好在这几秒里重连。这次触发以前被「已经在跑一轮」直接丢掉，
+  // 回滚停在 rolling_back，直到 10 分钟的期限过期标 failed（2026-11-30 CI 上 tests/migration-e2e.test.js 因此超时）。
+  const conv = '44444444-2222-3333-4444-555555555555';
+  h.owners.setOwner('mA', 'a4', 'alice');
+  const mA = await h.machine('mA', [S('a4', { conversationId: conv })], { capabilities: CAPS });
+  const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  daemon(mA, { prepare: () => PREP, freeze: () => ({ mode: 'shell' }), pack: () => new Promise(() => {}) });
+  daemon(mB, { probe: () => PROBE });
+  const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a4', to: 'mB' }, ['migration']);
+  const id = planned.migration.id;
+  await waitFor(() => h.relay._migrations.records.get(id).state === 'planned', 'planned');
+  await alice.req('migrate_confirm', { migrationId: id }, ['migration']);
+  await waitFor(() => h.relay._migrations.records.get(id).state === 'copying', 'copying');
+
+  await h.restart();
+  const rec = () => h.relay._migrations.records.get(id);
+  assert.equal(rec().state, 'rolling_back');
+  const order = [];
+  let releaseRelaunch = () => {};
+  const relaunchHeld = new Promise((resolve) => { releaseRelaunch = resolve; });
+  const A2 = await h.machine('mA', [S('a4', { conversationId: conv })], { capabilities: CAPS });
+  daemon(A2, { relaunch: async () => { order.push('A:relaunch'); await relaunchHeld; return { relaunched: true }; } });
+  await waitFor(() => order.includes('A:relaunch'), '源机收到拉起');
+  const B2 = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  daemon(B2, { rollback: () => (order.push('B:rollback'), { cleaned: true, left: [] }) });
+  releaseRelaunch();
+  await waitFor(() => rec().state === 'rolled_back', 'rolled_back（目标重连那次触发没丢）', 5000);
+  assert.deepEqual(order, ['A:relaunch', 'B:rollback']);
+  assert.equal(h.relay._migrations.blockingMigration('mA', 'a4'), null);
   h.closeAll();
 });
