@@ -3,6 +3,7 @@ import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
 import NotificationSettings from './NotificationSettings';
 import { LanguageSetting } from './LanguagePicker';
+import { AccentSetting } from './AppearanceSettings';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import {
@@ -259,6 +260,9 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
 
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
           <LanguageSetting token={token} profile={profile} onProfileSaved={onSaved} />
+        </div>
+        <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
+          <AccentSetting token={token} profile={profile} onProfileSaved={onSaved} />
         </div>
         <NotificationSettings token={token} />
 

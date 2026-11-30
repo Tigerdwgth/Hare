@@ -282,8 +282,10 @@ describe('登录之后：偏好跟着账号走', () => {
 describe('设置里随时切换', () => {
   /** 侧栏的 ⚙：中文界面里叫「设置」，英文界面里叫 Settings */
   const settingsButton = () => must(host.querySelector('button[aria-label="设置"], button[aria-label="Settings"]'), '侧栏的设置按钮');
+  /** 设置面板的页签（按页签上的文字找） */
+  const settingsTab = (dialog: Element, name: string) => must($$(dialog, '[role="tab"]').find((b) => b.textContent === name), `「${name}」页签`);
 
-  test('桌面版「设置 → 账号 → 界面语言」：立即变英文、写进账号；再切回中文也一样', async () => {
+  test('桌面版「设置 → 外观 → 界面语言」：立即变英文、写进账号；再切回中文也一样', async () => {
     await setAccountLanguage('alice', 'zh-CN');
     freshBrowser({ languages: ['zh-CN'], stored: 'zh-CN', token: await tokenOf('alice') });
     await mount(<App />);
@@ -291,18 +293,22 @@ describe('设置里随时切换', () => {
     await click(settingsButton());
     const dialog = must(document.querySelector('[role="dialog"]'), '设置面板');
     expect(dialog.getAttribute('aria-label')).toBe('设置');
+    await click(settingsTab(dialog, '外观'));
     const radio = (locale: string) => must(dialog.querySelector<HTMLButtonElement>(`[role="radio"][data-locale="${locale}"]`), locale);
     expect(radio('zh-CN').getAttribute('aria-checked')).toBe('true');
 
     await click(radio('en'));
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
-    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Notifications', 'Machine load']);
-    expect(dialog.textContent).toContain('Signed in as alice');
-    expect(dialog.textContent).toContain('Change password');
+    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Notifications', 'Machine load']);
     expect(radio('en').getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe('en');
     await waitFor(() => dialog.textContent?.includes('Saved to your account'), '保存到账号的说明');
     expect(await accountLanguage('alice')).toBe('en');
+    // 账号页签也已经是英文
+    await click(settingsTab(dialog, 'Account'));
+    expect(dialog.textContent).toContain('Signed in as alice');
+    expect(dialog.textContent).toContain('Change password');
+    await click(settingsTab(dialog, 'Appearance'));
 
     await click(radio('zh-CN'));
     expect(dialog.getAttribute('aria-label')).toBe('设置');
@@ -333,6 +339,7 @@ describe('设置里随时切换', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
     await click(settingsButton());
     const dialog = must(document.querySelector('[role="dialog"]'), '设置面板');
+    await click(settingsTab(dialog, '外观'));
     await click($(dialog, '[role="radio"][data-locale="en"]'));
     expect(dialog.textContent).toContain('remembered on this device only');
     expect(profileWrites).toEqual([]);

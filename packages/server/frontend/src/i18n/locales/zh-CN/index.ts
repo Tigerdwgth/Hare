@@ -3,6 +3,7 @@ import type { Catalog } from '../../types';
 import common from './common';
 import time from './time';
 import language from './language';
+import appearance from './appearance';
 import auth from './auth';
 import settings from './settings';
 import profile from './profile';
@@ -24,6 +25,7 @@ const zhCN = {
   common,
   time,
   language,
+  appearance,
   auth,
   settings,
   profile,

@@ -1,5 +1,5 @@
 // packages/server/profile-rules.js
-// 个人信息（昵称 / 头像 / 界面语言）的校验规则 —— 服务端权威实现，HTTP 路由与 auth 层共用一份。
+// 个人信息（昵称 / 头像 / 界面语言 / 强调色）的校验规则 —— 服务端权威实现，HTTP 路由与 auth 层共用一份。
 //
 // 校验失败时除了中文 error 还带稳定的 code（和可选的 params），前端按当前界面语言渲染（docs/i18n.md 第 5 节）。
 //
@@ -16,6 +16,9 @@ const AVATAR_MAX_BYTES = 256 * 1024;
 const AVATAR_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
 // 界面语言（与前端 src/i18n/types.ts 的 LOCALES 一致，tests/i18n-server-parity.test.ts 对拍）
 const LANGUAGES = ['zh-CN', 'en'];
+// 强调色（docs/appearance.md）：预设名，或 '#rrggbb'。预设与前端 src/accent/presets.ts 的 id 一致（tests/accent-server.test.ts 对拍）
+const ACCENT_PRESETS = ['brand', 'indigo', 'sky', 'teal', 'green', 'rose', 'amber', 'graphite'];
+const ACCENT_HEX_RE = /^#[0-9a-f]{6}$/i;
 
 const DATA_URI_RE = /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -107,6 +110,23 @@ function validateLanguage(raw) {
 }
 
 /**
+ * 校验强调色。null / 空串 = 清空（回到「没存过」，前端按设备上的选择或默认）。十六进制统一存成小写。
+ * @param {unknown} raw
+ * @returns {{ok: true, value: string|null} | {ok: false, error: string, code: string, params: object}}
+ */
+function validateAccent(raw) {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw === 'string' && ACCENT_PRESETS.includes(raw)) return { ok: true, value: raw };
+  if (typeof raw === 'string' && ACCENT_HEX_RE.test(raw)) return { ok: true, value: raw.toLowerCase() };
+  return {
+    ok: false,
+    error: `不认识的强调色：${String(raw).slice(0, 32)}（可选预设 ${ACCENT_PRESETS.join(' / ')}，或 #rrggbb）`,
+    code: 'unsupported_accent',
+    params: { presets: ACCENT_PRESETS.join(' / ') },
+  };
+}
+
+/**
  * 头像校验失败：细节（哪个字节不对）只有中文原文里有；code 统一是 avatar_invalid，前端给一句通用说明。
  * 超过大小上限单独一个 code，因为那是用户能自己解决的。
  */
@@ -153,6 +173,6 @@ function validateAvatar(raw) {
 }
 
 module.exports = {
-  NICKNAME_MAX_LENGTH, AVATAR_MAX_BYTES, AVATAR_MIMES, LANGUAGES,
-  validateNickname, validateAvatar, validateLanguage,
+  NICKNAME_MAX_LENGTH, AVATAR_MAX_BYTES, AVATAR_MIMES, LANGUAGES, ACCENT_PRESETS,
+  validateNickname, validateAvatar, validateLanguage, validateAccent,
 };

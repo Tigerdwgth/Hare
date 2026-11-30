@@ -21,6 +21,7 @@ const en: DomainShape<typeof zh> = {
   avatar_invalid: 'This avatar image is not valid. Try another one',
   avatar_too_large: 'The avatar must be smaller than {max} KB',
   unsupported_language: 'Unsupported language (choose {languages})',
+  unsupported_accent: 'Unknown accent color (choose a preset: {presets}, or #rrggbb)',
   no_profile_fields: 'Nothing to change (nickname / avatar / language)',
   save_failed: 'Could not save',
   relay_unavailable: 'The relay is not available',

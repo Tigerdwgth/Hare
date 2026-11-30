@@ -37,6 +37,7 @@ import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
+import { AccountAccentSync } from './AppearanceSettings';
 import { TASK_REQUEST_TYPES } from './tasks';
 import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
@@ -1379,6 +1380,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
       {/* 界面语言跟着账号走：账号里有就用账号的，本机选过就回填，都没有就问一次（docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
+      {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
+      <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
@@ -1388,7 +1391,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           onProfileSaved={setProfile}
           onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
           machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
-          loads={machineLoad} onClose={() => setShowSettings(false)}
+          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+          onClose={() => setShowSettings(false)}
         />
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
