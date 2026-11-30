@@ -321,10 +321,10 @@ describe('⌨ 直连模式', () => {
   test('打开直连后 textarea 可输入，再点一次又压回去', () => {
     mount();
     const ta = host.querySelector('.xterm-helper-textarea');
-    click('⌨直连');
+    click('直连');
     expect(ta.hasAttribute('readonly')).toBe(false);
     expect(ta.inputMode).toBe('text');
-    click('⌨直连');
+    click('直连');
     expect(ta.hasAttribute('readonly')).toBe(true);
     expect(ta.inputMode).toBe('none');
   });

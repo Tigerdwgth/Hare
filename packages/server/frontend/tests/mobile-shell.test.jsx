@@ -356,7 +356,7 @@ describe('新建会话', () => {
   test('选 CLI + 目录 → 生成会话并直接进终端，目录被记住', () => {
     mount();
     feedSessions([]);
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     click(byText('bash'));
     const dir = host.querySelector('input[placeholder="/home/you/project"]');
     expect(dir.value).toBe('/work');                 // 预填机器的默认工作目录
@@ -419,9 +419,9 @@ describe('文件夹', () => {
   test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常按机器显示', () => {
     mount();
     feedSessions();
-    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '＋ 文件夹')).toBe(false);
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '文件夹')).toBe(false);
     act(() => { ws().emit({ type: 'project_folders', folders: [] }); });
-    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '＋ 文件夹')).toBe(true);
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '文件夹')).toBe(true);
   });
 
   test('移动会话真的发出 move_session（带机器与目标文件夹），这一行立刻进文件夹', () => {
@@ -445,7 +445,7 @@ describe('文件夹', () => {
     mount();
     feedSessions();
     act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
-    pick('＋ 文件夹');
+    pick('文件夹');
     const input = host.querySelector('input');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     act(() => { setter.call(input, '机械臂'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
@@ -740,7 +740,7 @@ describe('走查回归', () => {
   test('新建会话可以选 opencode，启动命令就是 opencode', () => {
     mount();
     feedSessions([]);
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     click(byText('opencode'));
     click(byText('在这里启动'));
     const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));

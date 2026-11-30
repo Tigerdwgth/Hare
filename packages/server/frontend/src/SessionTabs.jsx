@@ -28,16 +28,20 @@ import SessionGitChip from './SessionGitChip';
 import { backendBadge } from './terminal-backend';
 import { canMigrate, isOpenMigration } from './migrations';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 // 组件外的菜单项构造函数在调用那一刻取词（调用它们的分组组件都经 useT 订阅了语言）
 import { t as tNow, formatRelativeTime } from './i18n';
+
+// 历史会话行的小按钮：图标 + 文字
+const HIST_BTN_ROW = { display: 'inline-flex', alignItems: 'center', gap: '4px' };
 
 // 任务看板（docs/agent-tasks.md 6.1）在会话右键菜单里的两项。relay 不支持任务时 onAssignTask 不给，一项都不出。
 function taskMenuItems(callbacks, machineId, sessionId) {
   if (!callbacks.onAssignTask) return [];
   const on = callbacks.isTaskWorker(machineId, sessionId);
   return [
-    { label: tNow('sessions.menuAssignTask'), onClick: () => callbacks.onAssignTask(machineId, sessionId) },
-    { label: tNow(on ? 'sessions.menuWorkerOn' : 'sessions.menuWorker'), onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
+    { label: tNow('sessions.menuAssignTask'), icon: 'clipboard', onClick: () => callbacks.onAssignTask(machineId, sessionId) },
+    { label: tNow('sessions.menuWorker'), icon: 'inbox', checked: on, onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
   ];
 }
 
@@ -47,9 +51,9 @@ function migrateMenuItems(callbacks, session, machineId) {
   if (!callbacks.onMigrate) return [];
   const sid = session.sessionId;
   const open = callbacks.migrationFor(machineId, sid);
-  if (isOpenMigration(open)) return [{ label: tNow('sessions.menuMigrating'), onClick: () => callbacks.onMigrate(machineId, sid, open.id) }];
+  if (isOpenMigration(open)) return [{ label: tNow('sessions.menuMigrating'), icon: 'truck', onClick: () => callbacks.onMigrate(machineId, sid, open.id) }];
   if (!canMigrate(session)) return [];
-  return [{ label: tNow('sessions.menuMigrateTo'), onClick: () => callbacks.onMigrate(machineId, sid, null) }];
+  return [{ label: tNow('sessions.menuMigrateTo'), icon: 'truck', onClick: () => callbacks.onMigrate(machineId, sid, null) }];
 }
 
 // 状态灯旁的任务号：这个会话正在做的任务（进行中、认领者是它）。点一下在看板上打开那个任务。
@@ -143,21 +147,23 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
   const sid = session.sessionId;
   const items = [
     isPinned(session)
-      ? { label: tNow('sessions.menuUnpin'), onClick: () => callbacks.onPinSession(machineId, sid, false) }
-      : { label: tNow('sessions.menuPin'), onClick: () => callbacks.onPinSession(machineId, sid, true) },
-    ...(callbacks.onViewMessages ? [{ label: tNow('sessions.menuViewMessages'), onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
+      ? { label: tNow('sessions.menuUnpin'), icon: 'pin-off', onClick: () => callbacks.onPinSession(machineId, sid, false) }
+      : { label: tNow('sessions.menuPin'), icon: 'pin', onClick: () => callbacks.onPinSession(machineId, sid, true) },
+    ...(callbacks.onViewMessages ? [{ label: tNow('sessions.menuViewMessages'), icon: 'mail', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
     ...taskMenuItems(callbacks, machineId, sid),
     ...migrateMenuItems(callbacks, session, machineId),
-    ...(session.canShare ? [{ label: tNow('sessions.menuShare'), onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
-    { label: tNow('sessions.menuRename'), onClick: onRename },
+    ...(session.canShare ? [{ label: tNow('sessions.menuShare'), icon: 'share', onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
+    { label: tNow('sessions.menuRename'), icon: 'pencil', onClick: onRename },
     ...conversationMenuItems(session),
   ];
   if (!callbacks.folderPaths) return items;
   const filed = callbacks.folderPaths.some(f => f.id === session.folderId);
   const folderItems = [
-    ...(filed ? [{ label: tNow('sessions.menuUnfile'), onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
+    ...(filed ? [{ label: tNow('sessions.menuUnfile'), icon: 'folder-out', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
+    // 当前所在的文件夹用勾代替文件夹图标
     ...callbacks.folderPaths.map(f => ({
-      label: `${f.id === session.folderId ? '✓' : '📁'} ${f.label}`,
+      label: f.label,
+      icon: f.id === session.folderId ? 'check' : 'folder',
       onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
     })),
   ];
@@ -166,10 +172,10 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 
 // 单个运行中会话项（可拖拽、右键菜单、inline 重命名），复用原两行 DOM 结构
 // isOpened：该会话是否已在浏览器中打开（machineId + sessionId 在 openTerminals 里）
-// onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示 ✕
+// onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示关闭按钮
 // scope：按归属人分组时的组名（null = 不分组）。已按人分组的行不再重复归属徽章。
 // showMachine：行内标出会话在哪台开发机上 —— 置顶组、项目文件夹里混着几台机器的会话，要标；开发机分组里不用。
-// onUnpin：给了就是「置顶组里的一行」—— 多一个 📌 一点即取消置顶；并且不能拖
+// onUnpin：给了就是「置顶组里的一行」—— 多一个取消置顶按钮，一点即取消；并且不能拖
 //   （置顶的会话只在置顶组里显示，拖进文件夹后它在界面上不会动，等于白拖；要归类走右键菜单）。
 // filing：能不能拖去归类。relay 不支持项目文件夹（旧版本）时为假 —— 旧 relay 下发的 folderId 是开发机上的旧归类，
 //   拖到开发机分组上就会发出 move_session(folderId:null)，旧 daemon 随即把磁盘上的旧归类删掉。
@@ -184,7 +190,7 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
   });
   const t = useT();
   const selected = active?.sessionId === session.sessionId && active?.machineId === machineId;
-  // ■ 停止只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨 📌 / ✕，
+  // 停止按钮只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨取消置顶 / 关闭，
   // 鼠标扫过去顺手一点就把进程杀了。别人共享进来的会话不给停止入口。
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -257,18 +263,18 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
             onMouseDown={e => e.stopPropagation()}
             title={t('sessions.unpinTitle')}
             aria-label={t('sessions.unpinAria', { title: getRunningSessionTitle(session) })}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0 2px', fontSize: '0.66rem', flexShrink: 0 }}>📌</button>
+            style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 2px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin-off" size={12} /></button>
         )}
-        {/* ✕ 仅对已打开会话显示：只关闭 Tab，不杀进程 */}
+        {/* 关闭（仅对已打开会话显示）：只关闭 Tab，不杀进程 */}
         {isOpened && onClose && (
           <button
             onClick={e => { e.stopPropagation(); onClose(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
-            title={t('sessions.closeTabTitle')}
-            style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 3px', fontSize: '0.7rem', flexShrink: 0 }}>✕</button>
+            title={t('sessions.closeTabTitle')} aria-label={t('sessions.closeTabTitle')}
+            style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 3px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={12} /></button>
         )}
-        {/* ■ 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
-            点击区放大到 22px 见方，并与左边的 📌 / ✕ 隔开一段 */}
+        {/* 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
+            点击区放大到 22px 见方，并与左边的取消置顶 / 关闭隔开一段 */}
         {onStop && canStopSession(session) && (
           <button
             className="sess-stop"
@@ -279,10 +285,11 @@ function SessionItem({ session, machineId, scope = null, showMachine = false, de
             style={{
               background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
               minWidth: '22px', minHeight: '22px', padding: '2px 5px', marginLeft: '4px',
-              fontSize: '0.78rem', lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
+              lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               opacity: showStop ? 1 : 0, pointerEvents: showStop ? 'auto' : 'none',
               transition: 'opacity 0.12s',
-            }}>■</button>
+            }}><Icon name="stop" size={12} /></button>
         )}
       </div>
       {/* 第二行：[机器名（置顶组 / 项目文件夹）] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
@@ -356,7 +363,7 @@ function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, content
         borderRadius: T.radiusSm, color: T.textSecondary, fontFamily: T.fontSans,
       }}
     >
-      <span aria-hidden="true" style={{ flexShrink: 0, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }}>▸</span>
+      <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
       {children}
     </button>
   );
@@ -416,7 +423,7 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
           onToggle={() => { changeCollapsed(!collapsed); setMenu(null); }}
           contentId={contentId} highlighted={containsActive} T={T}
         >
-          <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.7rem' }}>📌</span>
+          <Icon name="pin" size={13} />
           <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
           {containsActive && <span title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
           <GroupCounts sessions={sessions} T={T} />
@@ -466,8 +473,8 @@ function FolderNode({ node, depth, collapse, list, T }) {
           touchAction: DRAGGABLE_TOUCH_ACTION,
         }}
       >
-        <span style={{ width: 12, flexShrink: 0, color: T.textMuted, fontSize: '0.7rem' }}>{collapsed ? '▸' : '▾'}</span>
-        <span style={{ flexShrink: 0 }}>📁</span>
+        <span style={{ width: 12, flexShrink: 0, color: T.textMuted, display: 'inline-flex' }}><Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={12} /></span>
+        <Icon name={collapsed ? 'folder' : 'folder-open'} size={14} />
         {editing ? (
           <EditableText
             value={node.name}
@@ -545,10 +552,10 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
     const { target } = menu;
     if (target.type !== 'folder') return menuItemsForSession(callbacks, target, setEditingKey);
     return [
-      { label: t('sessions.menuRename'), onClick: () => setEditingKey(`folder:${target.node.id}`) },
-      { label: t('sessions.menuNewSubfolder'), onClick: () => callbacks.onCreateFolder(t('sessions.newFolderName'), target.node.id) },
+      { label: t('sessions.menuRename'), icon: 'pencil', onClick: () => setEditingKey(`folder:${target.node.id}`) },
+      { label: t('sessions.menuNewSubfolder'), icon: 'folder-plus', onClick: () => callbacks.onCreateFolder(t('sessions.newFolderName'), target.node.id) },
       null,
-      { label: t('sessions.menuDeleteFolder'), danger: true, onClick: () => {
+      { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
         if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
       } },
     ];
@@ -565,7 +572,7 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
           onToggle={() => changeCollapsed(!collapsed)}
           contentId={contentId} highlighted={containsActive} T={T}
         >
-          <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.7rem' }}>📁</span>
+          <Icon name="folder" size={13} />
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.projectsHeading')}</span>
           {machineFilter && (
             <span
@@ -583,10 +590,9 @@ function ProjectFolderGroup({ tree, machineFilter, draggingFiled, draggingNested
           onClick={() => { changeCollapsed(false); callbacks.onCreateFolder(t('sessions.newFolderName'), null); }}
           title={t('sessions.newFolder')}
           aria-label={t('sessions.newFolder')}
-          style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 6px', minHeight: '34px', flexShrink: 0, fontSize: '0.68rem' }}
+          style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 7px', minHeight: '34px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}
         >
-          {/* i18n-allow: 图标（全角加号 + 文件夹 emoji），不是文字 */}
-          ＋📁
+          <Icon name="folder-plus" size={15} />
         </button>
       </div>
       <div id={contentId} hidden={collapsed}>
@@ -688,8 +694,8 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
           color: unowned ? T.warning : T.textPrimary, fontFamily: T.fontSans,
         }}
       >
-        <span aria-hidden="true" style={{ flexShrink: 0, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }}>▸</span>
-        <span aria-hidden="true" style={{ flexShrink: 0 }}>👤</span>
+        <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
+        <Icon name="user" size={13} />
         <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
         {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={all} T={T} />
@@ -850,14 +856,14 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
             title={t('sessions.launchCodexTitle')}
             // 新建 = 一个全新的会话，必须新起 sessionId（走 onLaunch → createSessionId）。
             // 借用这条历史的 Claude UUID 的话：这个 UUID 已经被恢复过（tmux 里有 cc-<uuid>）时
-            // 开发机会直接 attach 到那个 claude，而不是起 codex；标签也会和「↩ 恢复」撞成同一个。
+            // 开发机会直接 attach 到那个 claude，而不是起 codex；标签也会和「恢复」撞成同一个。
             onClick={e => { e.stopPropagation(); onLaunch(s.cwd, DEFAULT_LAUNCH_COMMAND, s.machineId || 'local'); }}
             style={{
               background: T.bgCard, border: `1px solid ${T.border}`,
               color: T.success, borderRadius: '4px',
               cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-              fontFamily: T.fontSans, transition: 'background 0.12s',
-            }}>{t('sessions.historyNew')}</button>
+              fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
+            }}><Icon name="play" size={11} />{t('sessions.historyNew')}</button>
           <button
             className="hist-btn"
             title={`claude --resume ${s.sessionId}`}
@@ -866,8 +872,8 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
               background: T.bgCard, border: `1px solid ${T.border}`,
               color: T.accent, borderRadius: '4px',
               cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-              fontFamily: T.fontSans, transition: 'background 0.12s',
-            }}>{t('sessions.historyResume')}</button>
+              fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
+            }}><Icon name="restore" size={11} />{t('sessions.historyResume')}</button>
         </>}
         {onDelete && (
         <button
@@ -878,8 +884,8 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
             background: T.bgCard, border: `1px solid ${T.border}`,
             color: T.danger, borderRadius: '4px',
             cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-            fontFamily: T.fontSans, transition: 'background 0.12s',
-          }}>{t('sessions.historyDelete')}</button>
+            fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
+          }}><Icon name="trash" size={11} />{t('sessions.historyDelete')}</button>
         )}
       </div>
     </div>

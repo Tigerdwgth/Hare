@@ -128,7 +128,8 @@ describe('桌面侧栏的会话行', () => {
     renderDesktop();
     const row = rowByCwd('/Users/kai/tmp/notes');
     expect(chipOf(row)).toBeNull();
-    expect(row.querySelector('svg')).toBeNull();
+    // 行里的线性图标（停止按钮）带 data-icon；git 标记自己的分支 / 工作树小图不带
+    expect(row.querySelector('svg:not([data-icon])')).toBeNull();
     const detailLine = row.children[1];
     expect(detailLine.children).toHaveLength(1);
     expect(detailLine.style.flexWrap).toBe('nowrap');

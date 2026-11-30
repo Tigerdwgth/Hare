@@ -17,6 +17,7 @@ export function conversationMenuItems(session) {
   if (!id) return [];
   return [{
     label: t('sessions.copyConversationId', { id: shortConversationId(id) }),
+    icon: 'copy',
     onClick: () => copyTextToClipboard(id, {
       // 浏览器拒绝写剪贴板时给一个能手动选中复制的出口，不能「点了没反应」
       onFailure: (text) => window.prompt(t('sessions.copyConversationPrompt'), text),

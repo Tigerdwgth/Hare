@@ -104,7 +104,7 @@ const machineToggle = (machineId) => [...host.querySelectorAll('button.machine-t
 const machineContent = (machineId) => document.getElementById(machineToggle(machineId).getAttribute('aria-controls'));
 const rowsIn = (el) => [...el.querySelectorAll('.sess-item')];
 const rowByCwd = (el, cwd) => rowsIn(el).find(r => r.textContent.includes(cwd));
-const menuItem = (text) => [...document.querySelectorAll('.hare-pop > div')].find(d => d.textContent.includes(text));
+const menuItem = (text) => [...document.querySelectorAll('.hare-pop > div')].find(d => d.textContent === text);
 
 describe('桌面：置顶组', () => {
   test('排在所有开发机分组上面，把不同开发机上置顶的会话聚在一起', () => {
@@ -171,7 +171,7 @@ describe('桌面：置顶组', () => {
   test('右键置顶组里的会话 →「取消置顶」；菜单里有的是「取消置顶」而不是「置顶」', () => {
     renderDesktop();
     rightClick(rowByCwd(pinnedContent(), '/gpu/train'));
-    expect(menuItem('📌 置顶')).toBeUndefined();
+    expect(menuItem('置顶')).toBeUndefined();
     click(menuItem('取消置顶'));
     expect(calls).toEqual([['pin', 'gpu.tailnet.ts.net', 'train', false]]);
   });
@@ -262,7 +262,8 @@ const mobileRow = (cwd) => {
   return el;
 };
 const mobilePinnedToggle = () => host.querySelector('button[aria-label$="置顶"]');
-const sheetItem = (text) => [...host.querySelectorAll('button')].find(b => b.textContent.startsWith(text));
+// 底部面板里的一项（「动作名 + 提示」，带图标栏）；置顶组的标题按钮也以「置顶」开头，靠图标栏区分开
+const sheetItem = (text) => [...host.querySelectorAll('button')].find(b => b.querySelector('[data-menu-icon]') && b.textContent.startsWith(text));
 
 describe('手机：置顶组', () => {
   test('排在列表最上面，聚合所有开发机上置顶的会话，并标出各自在哪台机器', () => {
@@ -328,7 +329,7 @@ describe('手机：置顶组', () => {
 
   test('新建会话的目录快捷选项里，这台机器上被置顶的会话的目录也在', () => {
     renderMobile('workbox');
-    click([...host.querySelectorAll('button')].find(b => b.textContent === '＋ 新建'));
+    click([...host.querySelectorAll('button')].find(b => b.textContent === '新建'));
     const chips = [...host.querySelectorAll('button')].map(b => b.textContent);
     expect(chips).toContain('/mac/web');
     expect(chips).toContain('/mac/main');

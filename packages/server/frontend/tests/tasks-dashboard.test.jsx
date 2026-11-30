@@ -186,8 +186,8 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await click(buttons(host.querySelector('[role="dialog"][aria-label="设置"]')).find(b => b.textContent === '关闭'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
     await contextMenu(item('train'));
-    expect(menuItem('📌 置顶')).toBeTruthy();
-    expect(menuItem('📋 派任务给它…')).toBeUndefined();
+    expect(menuItem('置顶')).toBeTruthy();
+    expect(menuItem('派任务给它…')).toBeUndefined();
     expect(menuItem('接活')).toBeUndefined();
     await fire(document.body, 'mousedown');
     await click(byText('目录'));
@@ -216,7 +216,7 @@ describe('看板', () => {
     expect(card('T-2').querySelector('.task-last-event').textContent).toBe('mA/api 备注：在改 dataloader');
     expect(card('T-3').querySelector('.task-reviewer').textContent).toBe('审：我');
     expect(card('T-5')).toBeNull();
-    await click(byText('▸ 已取消 1'));
+    await click(byText('已取消 1'));
     expect(card('T-5')).toBeTruthy();
 
     // 单条推送：新任务进来、删除标记摘掉
@@ -239,7 +239,7 @@ describe('看板', () => {
   test('新建任务：发出的 create_task 形状；等 task_result 才关表单', async () => {
     await boot();
     await openBoard();
-    await click(byText('＋ 新建任务'));
+    await click(byText('新建任务'));
     const form = host.querySelector('[role="dialog"][aria-label="新建任务"]');
     expect(form.querySelector('input[aria-label="需要我审"]').checked).toBe(true);   // 默认勾
     await typeInto(form.querySelector('#task-title'), '给 api 加限流');
@@ -267,7 +267,7 @@ describe('看板', () => {
     expect(columnIds('todo')).toContain('T-7');
 
     // 不勾「需要我审」+ 自动派
-    await click(byText('＋ 新建任务'));
+    await click(byText('新建任务'));
     const form2 = host.querySelector('[aria-label="新建任务"]');
     await typeInto(form2.querySelector('#task-title'), '扫一遍 TODO');
     await click(form2.querySelector('input[aria-label="需要我审"]'));
@@ -419,18 +419,24 @@ describe('会话行', () => {
   test('右键「接活」切换 set_task_worker；接活标记以 relay 回推为准', async () => {
     await boot();
     await contextMenu(item('train'));
+    // 开关项：没开时 aria-checked=false、行尾没有勾
+    expect(menuItem('接活').getAttribute('role')).toBe('menuitemcheckbox');
+    expect(menuItem('接活').getAttribute('aria-checked')).toBe('false');
+    expect(menuItem('接活').querySelector('[data-icon="check"]')).toBeNull();
     await click(menuItem('接活'));
     expect(sent('set_task_worker')).toEqual([{ type: 'set_task_worker', requestId: expect.any(String), machineId: 'mA', sessionId: 'train', on: true }]);
     await act(async () => { ws().emit({ type: 'task_workers', workers: [{ machineId: 'mA', sessionId: 'train' }] }); });
     await contextMenu(item('train'));
-    await click(menuItem('接活 ✓'));
+    expect(menuItem('接活').getAttribute('aria-checked')).toBe('true');
+    expect(menuItem('接活').querySelector('[data-icon="check"]')).toBeTruthy();
+    await click(menuItem('接活'));
     expect(sent('set_task_worker')[1]).toMatchObject({ machineId: 'mA', sessionId: 'train', on: false });
   });
 
   test('右键「派任务给它…」：看板上列出待办任务，点一个就派；也能新建一个直接派给它', async () => {
     await boot();
     await contextMenu(item('train'));
-    await click(menuItem('📋 派任务给它…'));
+    await click(menuItem('派任务给它…'));
     await waitFor(() => host.querySelector('[aria-label="派任务给会话"]'), '派任务对话框');
     const dlg = host.querySelector('[aria-label="派任务给会话"]');
     expect(dlg.textContent).toContain('派任务给 mA/train');
@@ -440,8 +446,8 @@ describe('会话行', () => {
     expect(host.querySelector('[aria-label="派任务给会话"]')).toBeNull();
 
     await contextMenu(item('api'));
-    await click(menuItem('📋 派任务给它…'));
-    await click(byText('＋ 新建任务派给它'));
+    await click(menuItem('派任务给它…'));
+    await click(byText('新建任务派给它'));
     const form = host.querySelector('[aria-label="新建任务"]');
     expect(form.querySelector('input[type="radio"][value="assign"]').checked).toBe(true);
     expect(form.querySelector('select[aria-label="指派给会话"]').value).toBe('mA::api');

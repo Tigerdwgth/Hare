@@ -69,18 +69,11 @@ export const LEGACY_EMOJI_ICONS = {
 
 export type LegacyEmoji = keyof typeof LEGACY_EMOJI_ICONS;
 
-/** 同一个表情、换个地方意思就不一样的几处：「原文所在的文件 + 原文」→ 该用的图标。界面文字搬进词条后，原文在 src/i18n/locales/zh-CN/ 下 */
-export const LEGACY_EMOJI_EXCEPTIONS: readonly { file: string; text: string; icon: IconName }[] = [
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '📋 派任务给它…', icon: 'clipboard' },
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '接活 ✓', icon: 'inbox' },
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '取消置顶', icon: 'pin-off' },
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '共享窗口…', icon: 'share' },
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '＋ 新建子文件夹', icon: 'folder-plus' },
-  { file: 'src/SessionTabs.jsx', text: '＋📁', icon: 'folder-plus' },
-  { file: 'src/i18n/locales/zh-CN/sessions.ts', text: '✕ 删除', icon: 'trash' },
-  { file: 'src/i18n/locales/zh-CN/mobile.ts', text: '⌨直连', icon: 'keyboard' },
-  { file: 'src/i18n/locales/zh-CN/mobile.ts', text: '＋图片', icon: 'image' },
-];
+/**
+ * 同一个表情、换个地方意思就不一样的几处：「原文所在的文件 + 原文」→ 该用的图标。界面文字在词条里时原文在 src/i18n/locales/zh-CN/ 下。
+ * 2026-11-30 全部换完，清单是空的；以后再遇到「默认对照不合适」的旧表情时在这里登记一行（守护测试会核对原文还在源码里）。
+ */
+export const LEGACY_EMOJI_EXCEPTIONS: readonly { file: string; text: string; icon: IconName }[] = [];
 
 /** 一段文字里出现的所有登记过的表情（守护测试与替换脚本用） */
 export function findLegacyEmoji(text: string): LegacyEmoji[] {

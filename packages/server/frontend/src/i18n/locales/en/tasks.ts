@@ -87,7 +87,7 @@ const en: DomainShape<typeof zh> = {
   autoAssign: 'Auto-assign',
 
   boardTitle: 'Task board',
-  newTaskButton: '+ New task',
+  newTaskButton: 'New task',
   filterByMachine: 'Filter by dev machine',
   allMachines: 'All dev machines',
   filterByAgent: 'Filter by agent',
@@ -103,7 +103,7 @@ const en: DomainShape<typeof zh> = {
   assignDialogTitle: 'Assign a task to {session}',
   noTodoTasks: 'No to-do tasks',
   handoverTag: 'Hand over',
-  newTaskForSession: '+ New task for this session',
+  newTaskForSession: 'New task for this session',
 
   newTask: 'New task',
   closeNewTask: 'Close new task',

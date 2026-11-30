@@ -1,11 +1,12 @@
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 会话行上、状态灯右侧的消息徽标（docs/session-messaging.md 6.1 / 6.2）。桌面版 SessionTabs 与
 // 手机版 MobileSessionList 共用。数据来自 session-messages.js 的 sessionBadges()。
 //   · 数字：发给这个会话、自己还没在页面上看过的消息数；
-//   · ⇄：这个会话有「已送达、等回复」的对话；
-//   · 灰色 ⏸：有发给它、还在排队的消息（悬停看原因：对方在忙 / 等权限 / 有人在打字…）。
+//   · 双向箭头（swap）：这个会话有「已送达、等回复」的对话；
+//   · 灰色暂停（pause）：有发给它、还在排队的消息（悬停看原因：对方在忙 / 等权限 / 有人在打字…）。
 // 首屏就要画，所以单独成一个小文件，消息面板本体是懒加载的。
 
 /**
@@ -16,6 +17,7 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
   const t = useT();
   if (!badge || (!badge.unread && !badge.awaiting && !badge.queued)) return null;
   const font = size === 'md' ? '0.68rem' : '0.6rem';
+  const iconSize = size === 'md' ? 13 : 11;
   return (
     <span className="sess-msg-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
       {badge.unread > 0 && (
@@ -30,7 +32,7 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
         >{badge.unread > 99 ? '99+' : badge.unread}</span>
       )}
       {badge.awaiting && (
-        <span title={t('sessions.badgeAwaitingTitle')} aria-label={t('sessions.badgeAwaitingAria')} style={{ color: T.accent, fontSize: font }}>⇄</span>
+        <span title={t('sessions.badgeAwaitingTitle')} aria-label={t('sessions.badgeAwaitingAria')} style={{ color: T.accent, display: 'inline-flex' }}><Icon name="swap" size={iconSize} /></span>
       )}
       {badge.queued > 0 && (
         <span
@@ -38,8 +40,8 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
             ? t('sessions.badgeQueuedReasonsTitle', { count: badge.queued, reasons: badge.queuedReasons.join(t('sessions.badgeReasonSeparator')) })
             : t('sessions.badgeQueuedTitle', { count: badge.queued })}
           aria-label={t('sessions.badgeQueuedAria')}
-          style={{ color: T.textMuted, fontSize: font, opacity: 0.8 }}
-        >⏸</span>
+          style={{ color: T.textMuted, opacity: 0.8, display: 'inline-flex' }}
+        ><Icon name="pause" size={iconSize} /></span>
       )}
     </span>
   );

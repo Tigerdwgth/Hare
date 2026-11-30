@@ -107,7 +107,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{item.hint}</span>
             )}
-            {item.checked && <span style={{ color: T.accent, flexShrink: 0 }}>✓</span>}
+            {item.checked && <Icon name="check" size={18} style={{ color: T.accent }} />}
           </button>
         ))}
       </div>

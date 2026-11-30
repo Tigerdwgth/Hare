@@ -99,7 +99,7 @@ describe('会话右键菜单：50 个项目文件夹、800px 高的窗口', () =
     const row = must($$(host, '.sess-item').find(r => r.textContent?.includes('eval')), '会话 eval 的行');
     rightClickAt(row, 300, 780);
     const el = must(menu(), '右键菜单');
-    expect($$(el, ':scope > div').filter(d => d.textContent?.startsWith('📁')).length).toBe(50);
+    expect($$(el, ':scope > div').filter(d => d.querySelector('[data-icon="folder"]')).length).toBe(50);
     const r = el.getBoundingClientRect();
     expect(r.top).toBeGreaterThanOrEqual(0);
     expect(r.bottom).toBeLessThanOrEqual(VIEWPORT.height);

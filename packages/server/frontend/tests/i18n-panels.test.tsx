@@ -189,17 +189,17 @@ describe('Usage', () => {
     await render(<UsagePanel token="t" isAdmin selfUsername="alice" />);
     await flush();
     const text = host.textContent ?? '';
-    for (const label of ['Last 7 days', 'Last 30 days', 'All time', '👥 Everyone']) expect(button(label)).toBeTruthy();
+    for (const label of ['Last 7 days', 'Last 30 days', 'All time', 'Everyone']) expect(button(label)).toBeTruthy();
     expect(text).toContain('Total cost');
     expect(text).toContain('1 user · 2 days');
     expect(text).toContain('Output 40.0K · cache read 1.2M');
     expect(text).toContain('By user');
     expect(text).toContain('Daily trend');
     expect(text).toContain('By model');
-    expect(button('👥 Everyone').getAttribute('title')).toBe('Showing: everyone\'s usage');
+    expect(button('Everyone').getAttribute('title')).toBe('Showing: everyone\'s usage');
     expect(text).not.toMatch(CJK);
-    await click(button('👥 Everyone'));
-    expect(button('👤 Only me').getAttribute('title')).toBe('Showing: only your usage');
+    await click(button('Everyone'));
+    expect(button('Only me').getAttribute('title')).toBe('Showing: only your usage');
   });
 
   test('empty state keeps the command as code; a server error without a code is shown as sent', async () => {

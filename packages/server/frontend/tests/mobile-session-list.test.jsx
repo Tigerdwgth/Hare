@@ -181,20 +181,20 @@ describe('新建会话', () => {
   test('默认收起，点「＋ 新建」才展开', () => {
     render();
     expect(host.textContent).not.toContain('工作目录');
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     expect(host.textContent).toContain('工作目录');
   });
 
   test('目录预填这台机器的默认工作目录', () => {
     render();
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     const dir = host.querySelector('input[placeholder="/home/you/project"]');
     expect(dir.value).toBe('/Users/kai');
   });
 
   test('已有会话的 cwd 作为快捷选项，点一下就填进去', () => {
     render();
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     const chip = byText('/Users/kai/tmp');
     expect(chip).toBeTruthy();
     click(chip);
@@ -203,7 +203,7 @@ describe('新建会话', () => {
 
   test('选 CLI + 填目录 → 带着机器/目录/命令创建，并收起面板', () => {
     render();
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     click(byText('bash'));
     type(host.querySelector('input[placeholder="/home/you/project"]'), '/srv/app');
     click(byText('在这里启动'));
@@ -215,7 +215,7 @@ describe('新建会话', () => {
   // 新机器上一个不存在的路径里（macOS 的 /Users/... 拿去 Linux 开发机上）
   test('面板开着时切到另一台机器：目录换成那台机器的默认目录，创建也落在那台', () => {
     render();
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     expect(host.querySelector('input[placeholder="/home/you/project"]').value).toBe('/Users/kai');
     render({ selectedMachine: 'gpubox1', sessions: [] });
     expect(host.querySelector('input[placeholder="/home/you/project"]').value).toBe('/home/sam');
@@ -225,7 +225,7 @@ describe('新建会话', () => {
 
   test('目录为空时不让创建 —— 开在哪儿都不知道', () => {
     render({ machines: [{ machineId: 'workbox', defaultWorkDir: '', sessionCount: 0 }], sessions: [] });
-    click(byText('＋ 新建'));
+    click(byText('新建'));
     const go = byText('在这里启动');
     expect(go.disabled).toBe(true);
     click(go);
@@ -237,7 +237,7 @@ describe('空列表', () => {
   test('没有会话时给的是下一步动作，不是一片空白', () => {
     render({ sessions: [], openSessionKeys: new Set(), activeSessionKey: null });
     expect(host.textContent).toContain('没有运行中的会话');
-    expect(host.textContent).toContain('＋ 新建');
+    expect(host.textContent).toContain('新建');
   });
 });
 
@@ -423,7 +423,7 @@ describe('项目文件夹', () => {
 
   test('＋ 文件夹 → 输入名字 → 建在最外层，不带机器名', () => {
     renderWithFolders();
-    click(byText('＋ 文件夹'));
+    click(byText('文件夹'));
     type(host.querySelector('input'), '新分组');
     click(sheetItem('创建'));
     expect(calls).toEqual([['createFolder', '新分组', null]]);
@@ -432,7 +432,7 @@ describe('项目文件夹', () => {
   // 文件夹不属于哪台机器：面板开着时选中的机器变了（它掉线，回落到另一台），面板里的文件夹照样有效
   test('新建文件夹面板开着时选中机器变了：面板还在，建出来的还是同一棵树里的文件夹', () => {
     renderWithFolders();
-    click(byText('＋ 文件夹'));
+    click(byText('文件夹'));
     renderWithFolders({ selectedMachine: 'gpubox1', sessions: [] });
     type(host.querySelector('input'), '新分组');
     click(sheetItem('创建'));
@@ -441,8 +441,8 @@ describe('项目文件夹', () => {
 
   test('一台开发机都不在线时也能建文件夹（它不挂在机器下面）', () => {
     renderWithFolders({ machines: [], selectedMachine: '', sessions: [], folderSessions: [] });
-    expect(byText('＋ 文件夹').disabled).toBe(false);
-    expect(byText('＋ 新建').disabled).toBe(true);
+    expect(byText('文件夹').disabled).toBe(false);
+    expect(byText('新建').disabled).toBe(true);
   });
 
   test('列表照常刷新时面板不受影响', () => {
@@ -456,7 +456,7 @@ describe('项目文件夹', () => {
   // 把它当成提交，建出来的就是「xiangmu」而不是「项目」。
   test('输入法组合中的回车不提交；组合结束后的回车才提交', () => {
     renderWithFolders();
-    click(byText('＋ 文件夹'));
+    click(byText('文件夹'));
     const input = host.querySelector('input');
     type(input, 'xiangmu');
     act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })); });
@@ -521,12 +521,12 @@ describe('项目文件夹', () => {
     expect(host.querySelector('.machine-section')).toBeNull();
     expect(hasRow(RUNNING_ROW)).toBe(true);
     expect(hasRow(IDLE_ROW)).toBe(true);
-    expect(byText('＋ 文件夹')).toBeTruthy();
+    expect(byText('文件夹')).toBeTruthy();
   });
 
   test('relay 不支持项目文件夹（没推过树）时：没有「＋ 文件夹」，会话 ⋯ 里也没有「移动到文件夹」', () => {
     render();                                  // 不传 folders
-    expect(byText('＋ 文件夹')).toBeUndefined();
+    expect(byText('文件夹')).toBeUndefined();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
     expect(buttons().some(b => b.textContent.includes('移动到文件夹'))).toBe(false);
   });

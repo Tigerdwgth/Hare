@@ -232,7 +232,7 @@ describe('历史会话的「▶ 新建」', () => {
     });
     await click(tabBtn('历史'));
     const btn = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
-    await click(btn('▶ 新建'));
+    await click(btn('新建'));
     await act(async () => { await sleep(150); });
     const [created] = sent('open_terminal');
     expect(created.machineId).toBe('mA');
@@ -241,7 +241,7 @@ describe('历史会话的「▶ 新建」', () => {
     expect(created.cwd).toBe('/w/proj');
 
     await click(tabBtn('历史'));
-    await click(btn('↩ 恢复'));
+    await click(btn('恢复'));
     await act(async () => { await sleep(150); });
     const resumed = sent('open_terminal').at(-1);
     expect(resumed.sessionId).toBe(uuid);

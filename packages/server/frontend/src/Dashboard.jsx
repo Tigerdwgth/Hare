@@ -853,6 +853,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
                 }}
               >
+                <Icon name="mail" size={13} />
                 {t('dashboard.messagesButton')}
                 {messaging.unreadTotal > 0 && (
                   <span style={{
@@ -1121,8 +1122,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     fontSize: isMobile ? '0.68rem' : '0.72rem',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
+                    display: 'inline-flex', alignItems: 'center', gap: '5px',
                   }}
                 >
+                  <Icon name={hideOthers ? 'eye-off' : 'users'} size={13} />
                   {t(hideOthers ? 'dashboard.onlyMine' : 'dashboard.allSessions')}
                 </button>
               )}

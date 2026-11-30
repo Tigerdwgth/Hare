@@ -10,6 +10,7 @@ import { priorityColor, reviewerText } from './task-ui';
 import TaskDrawer from './TaskDrawer';
 import TaskCreateForm from './TaskCreateForm';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 桌面版任务看板（docs/agent-tasks.md 6.1）。懒加载，外壳（绝对定位铺满内容区）在 Dashboard 里。
 //
@@ -104,8 +105,8 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
           <div style={{ marginTop: '6px' }}>
             <button
               type="button" aria-expanded={showCanceled} onClick={() => setShowCanceled(v => !v)}
-              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.7rem', padding: '2px 0' }}
-            >{showCanceled ? '▾' : '▸'} {t('tasks.canceledToggle', { count: canceled.length })}</button>
+              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.7rem', padding: '2px 0', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+            ><Icon name={showCanceled ? 'chevron-down' : 'chevron-right'} size={12} />{t('tasks.canceledToggle', { count: canceled.length })}</button>
             {showCanceled && <div className="task-canceled-list">{children(canceled)}</div>}
           </div>
         )}
@@ -127,7 +128,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
     }}>
       <div style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>{t('tasks.assignDialogTitle', { session: tasks.sessionLabel(target) })}</span>
-        <button type="button" aria-label={t('common.close')} onClick={onClose} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer' }}>✕</button>
+        <button type="button" aria-label={t('common.close')} title={t('common.close')} onClick={onClose} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={14} /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 8px' }}>
         {todo.length === 0 && <div style={{ color: T.textMuted, fontSize: '0.74rem', padding: '8px 4px' }}>{t('tasks.noTodoTasks')}</div>}
@@ -152,7 +153,8 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
         <button type="button" onClick={onCreate} style={{
           background: T.accentDim, border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill,
           cursor: 'pointer', padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600,
-        }}>{t('tasks.newTaskForSession')}</button>
+          display: 'inline-flex', alignItems: 'center', gap: '4px',
+        }}><Icon name="plus" size={13} />{t('tasks.newTaskForSession')}</button>
       </div>
     </div>
   );
@@ -203,8 +205,9 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
           style={{
             background: T.accentFill, border: 'none', color: T.onAccent, borderRadius: T.radiusPill, cursor: 'pointer',
             padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600, fontFamily: T.fontSans,
+            display: 'inline-flex', alignItems: 'center', gap: '4px',
           }}
-        >{t('tasks.newTaskButton')}</button>
+        ><Icon name="plus" size={13} />{t('tasks.newTaskButton')}</button>
         <span style={{ flex: 1 }} />
         <select aria-label={t('tasks.filterByMachine')} value={filter.machineId} onChange={e => setFilter(f => ({ ...f, machineId: e.target.value }))} style={SELECT_STYLE(T)}>
           <option value="">{t('tasks.allMachines')}</option>

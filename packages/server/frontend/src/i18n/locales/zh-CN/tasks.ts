@@ -98,7 +98,7 @@ export default {
 
   // ── 桌面看板（TaskBoard） ──
   boardTitle: '任务看板',
-  newTaskButton: '＋ 新建任务',
+  newTaskButton: '新建任务',
   filterByMachine: '按机器过滤',
   allMachines: '全部机器',
   filterByAgent: '按 agent 过滤',
@@ -114,7 +114,7 @@ export default {
   assignDialogTitle: '派任务给 {session}',
   noTodoTasks: '没有待办任务',
   handoverTag: '交接',
-  newTaskForSession: '＋ 新建任务派给它',
+  newTaskForSession: '新建任务派给它',
 
   // ── 新建任务（TaskCreateForm） ──
   newTask: '新建任务',

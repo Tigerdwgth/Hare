@@ -104,7 +104,7 @@ describe('非字节类的动作', () => {
 
   test('＋图片 打开相册选图', () => {
     render();
-    click('＋图片');
+    click('图片');
     expect(calls).toEqual([['image']]);
   });
 
@@ -122,12 +122,12 @@ describe('非字节类的动作', () => {
 
   test('⌨直连 切换按键直达模式，并反映当前状态', () => {
     render({ directKeyboard: false });
-    expect(button('⌨直连').title).toMatch(/输入框模式/);
-    click('⌨直连');
+    expect(button('直连').title).toMatch(/输入框模式/);
+    click('直连');
     expect(calls).toEqual([['toggle']]);
 
     render({ directKeyboard: true });
-    expect(button('⌨直连').title).toMatch(/按键直达终端/);
+    expect(button('直连').title).toMatch(/按键直达终端/);
   });
 });
 

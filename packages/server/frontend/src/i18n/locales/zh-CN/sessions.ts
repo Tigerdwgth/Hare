@@ -14,21 +14,21 @@ export default {
   lightAsk: '等你回答',
 
   // ── 右键菜单 ──
-  menuPin: '📌 置顶',
+  menuPin: '置顶',
   menuUnpin: '取消置顶',
-  menuViewMessages: '✉ 查看消息',
-  menuAssignTask: '📋 派任务给它…',
+  menuViewMessages: '查看消息',
+  menuAssignTask: '派任务给它…',
+  /** 开关项：开着时菜单行尾一个勾 */
   menuWorker: '接活',
-  menuWorkerOn: '接活 ✓',
-  menuMigrating: '🚚 迁移中…',
-  menuMigrateTo: '🚚 迁移到…',
+  menuMigrating: '迁移中…',
+  menuMigrateTo: '迁移到…',
   menuShare: '共享窗口…',
-  menuRename: '✎ 重命名',
-  menuUnfile: '↳ 移出文件夹',
-  menuNewSubfolder: '＋ 新建子文件夹',
-  menuDeleteFolder: '🗑 删除文件夹',
+  menuRename: '重命名',
+  menuUnfile: '移出文件夹',
+  menuNewSubfolder: '新建子文件夹',
+  menuDeleteFolder: '删除文件夹',
   deleteFolderConfirm: '删除该文件夹？里面的会话和子文件夹会移到上一级',
-  copyConversationId: '⧉ 复制对话 ID（{id}）',
+  copyConversationId: '复制对话 ID（{id}）',
   copyConversationPrompt: '浏览器拒绝了复制，请手动复制对话 ID：',
 
   // ── 会话行 ──
@@ -66,7 +66,7 @@ export default {
   /** 新建文件夹时的默认名字（会存到 relay 上，就是这个文件夹的名字） */
   newFolderName: '新文件夹',
   folderAria: '文件夹 {name}',
-  projectsEmpty: '还没有文件夹。点右边的 ＋📁 新建，再把任意开发机上的会话拖进来',
+  projectsEmpty: '还没有文件夹。点右边的「新建文件夹」按钮新建一个，再把任意开发机上的会话拖进来',
   projectsHidden: { other: '另有 {count} 个会话在其他开发机上（顶部选「所有开发机」查看）' },
   dropToRoot: '拖到这里移到最外层',
   dropToUnfile: '拖到这里移出文件夹',
@@ -83,10 +83,10 @@ export default {
   // ── 历史 ──
   emptySession: '空会话',
   launchCodexTitle: '在此目录启动 codex',
-  historyNew: '▶ 新建',
-  historyResume: '↩ 恢复',
+  historyNew: '新建',
+  historyResume: '恢复',
   historyDeleteTitle: '删除此 session',
-  historyDelete: '✕ 删除',
+  historyDelete: '删除',
   noHistory: '无历史 session',
 
   // ── git 标记的悬停提示 ──
