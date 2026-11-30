@@ -157,6 +157,9 @@ function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
   // 首进程也一起查：组长在两次 ps 之间退出（登录 shell 读 profile 时跑的外部命令就是这样一闪而过）时退回首进程的命令名，
   // 否则命令名是空串，恢复时报「窗格前台在跑 」却说不出在跑什么
   const commands = proc.commandOf([...leaders, ...entries.map((e) => e.pid)]);
+  // 组长是 shell 时再看它同组的子进程：会话是用 `bash -l -c '…; claude …'` 起的，组长是那层 bash（proc.foregroundCommands）
+  const shellLeaders = leaders.filter((pid) => proc.isShellName(commands.get(pid)));
+  const effective = shellLeaders.length ? proc.foregroundCommands(shellLeaders) : new Map<number, string>();
   const cwds = proc.cwdOf([...leaders, ...entries.map((e) => e.pid)]);
   return entries.map((e) => {
     const leader = leaderOf(e);
@@ -164,7 +167,7 @@ function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
       ...e,
       tty: fg.get(e.pid)?.tty || '',
       // 组长已经退出（组里还有别的进程）时退到会话首进程
-      command: commands.get(leader) || commands.get(e.pid) || '',
+      command: effective.get(leader) || commands.get(leader) || commands.get(e.pid) || '',
       cwd: cwds.get(leader) || cwds.get(e.pid) || '',
     };
   });

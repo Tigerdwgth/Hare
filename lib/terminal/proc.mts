@@ -57,6 +57,60 @@ export function commandOf(pids: readonly number[]): Map<number, string> {
   return out;
 }
 
+const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'login']);
+
+/** 命令名是不是 shell（路径取最后一段，登录 shell 的前导 `-` 去掉）。 */
+export function isShellName(command: unknown): boolean {
+  return SHELL_NAMES.has(String(command || '').replace(/^-/, '').split('/').pop() as string);
+}
+
+interface ProcessRow { pid: number; ppid: number; pgid: number; command: string }
+
+/** 全部进程的 pid / ppid / pgid / 命令名（一次 ps）。 */
+function processRows(): ProcessRow[] {
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', timeout: TIMEOUT_MS });
+  const rows: ProcessRow[] = [];
+  for (const line of (r.stdout || '').split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), command: ((m[4] as string).split('/').pop() as string).replace(/^-/, '') });
+  }
+  return rows;
+}
+
+/**
+ * 前台进程组里「实际在跑的命令」：组长不是 shell 就是组长；组长是 shell 时，看它在**同一个进程组**里的子进程。
+ *
+ * 为什么要往下看：Hare 起 agent 用的是 `bash -l -c '…; claude …; exec <shell> -l'`。非交互的 bash 不做作业控制，
+ * claude 是它同组的子进程，前台进程组的组长仍是 bash。Linux 上 tmux 的 pane_current_command 取的就是组长，
+ * 于是报 bash（macOS 的 tmux 报的是 claude），投递门控把正在跑 agent 的会话当成了 shell（not_agent）。
+ * 交互式 shell 停在提示符时组里只有它自己；它起的前台作业另开进程组（那时组长就是作业本身），所以不会误判。
+ * 子进程也是 shell（`bash -c "bash -c '…'"`）时继续往下，直到出现不是 shell 的子进程或没有子进程为止。
+ * @returns 组长 pid → 命令名；查不到的 pid 不在结果里
+ */
+export function foregroundCommands(leaders: readonly number[], rows: readonly ProcessRow[] = processRows()): Map<number, string> {
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const out = new Map<number, string>();
+  for (const leader of uniquePids(leaders)) {
+    let cur = byPid.get(leader);
+    if (!cur) continue;
+    for (let depth = 0; depth < MAX_DEPTH && isShellName(cur.command); depth++) {
+      const parent: ProcessRow = cur;
+      const children = rows.filter((row) => row.ppid === parent.pid && row.pgid === parent.pgid).sort((a, b) => a.pid - b.pid);
+      const next = children.find((row) => !isShellName(row.command)) || children[0];
+      if (!next) break;
+      cur = next;
+    }
+    out.set(leader, cur.command);
+  }
+  return out;
+}
+
+/** 某个进程所在终端的前台在跑的命令（见 foregroundCommands）；进程已经不在时为空串。 */
+export function foregroundCommandOf(pid: number): string {
+  const tpgid = foregroundOf([pid]).get(pid)?.tpgid || pid;
+  return foregroundCommands([tpgid]).get(tpgid) || '';
+}
+
 /** pid → 完整命令行。 */
 export function argsOf(pids: readonly number[]): Map<number, string> {
   return psColumn('args', pids);
