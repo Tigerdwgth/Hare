@@ -54,14 +54,15 @@ session.git = {
 会话常常是在主目录里启动、再 cd 进项目或进工作树干活的，只看启动目录一个都标不出来（见第 6 节）。
 claude 的对话记录（`~/.claude/projects/<目录>/<对话 ID>.jsonl`）每条都带当时的 cwd，所以：
 
-1. 找到这个会话的对话记录：先看对话台账（`lib/agent-bindings.js`，hook 事件报上来的「这个 tmux 会话在跑哪个对话」，
-   手动起名的 tmux 会话只有它能对上），台账里没有的用按 tmux 名配上的那份（Dashboard 建的 `cc-<对话 ID>`）。
+1. 找到这个会话的对话记录：先看对话台账（`lib/agent-bindings.js`，hook 事件报上来的「这个会话在跑哪个对话」，
+   手动起名的会话只有它能对上），台账里没有的用按会话名配上的那份（Dashboard 建的 `cc-<对话 ID>`）。
 2. 读记录的尾部 256KB（`lib/transcript-cwds.js`），从新到旧取出不重复的 cwd，最多 8 个。
 3. 一个个问 git，取**最近一个**落在 git 工作区里的：进了链接工作树就显示那个工作树，退回主工作区就显示主工作区；
    临时 cd 到非仓库目录（`/tmp`、记忆目录）不会让标记消失。问到就停，后面的不再起 git。
 4. 尾部一个仓库目录都没有，才看启动目录。
 
-**codex 等其余会话：tmux 窗格的当前目录**，也就是 agent 进程自己的 cwd。codex 的记录（`~/.codex/sessions` 下的 rollout）
+**codex 等其余会话：窗格的当前目录**（tmux 是 `pane_current_path`；zmx 会话取前台进程组组长的当前目录，语义相同，
+见 [terminal-backends.md](terminal-backends.md) 第 7 节），也就是 agent 进程自己的 cwd。codex 的记录（`~/.codex/sessions` 下的 rollout）
 里带目录的只有每轮一条的 `turn_context.cwd`；拿本机唯一一个运行中的 codex 会话核对过，它就是启动目录，和窗格目录是同一个值，
 工具调用（`exec_command`）的参数里也没有工作目录字段 —— 去别的仓库干活是写在命令文本里的，没有单独的字段可读。
 所以 codex 只有在仓库 / 工作树目录里启动的会话有标记。
