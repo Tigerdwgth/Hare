@@ -85,7 +85,10 @@ test('register 声明 stats/1（没挂消息模块时不声明 messaging/1、tas
     const reg = await relay.waitFor((m) => m.type === 'register');
     assert.ok(reg.capabilities.includes('stats/1'));
     // 派活走消息投递：没挂消息模块（这里的 WsClient 就没挂）就不能声明 tasks/1
-    assert.deepStrictEqual(reg.capabilities, ['stats/1']);
+    assert.equal(reg.capabilities.includes('messaging/1'), false);
+    assert.equal(reg.capabilities.includes('tasks/1'), false);
+    // 直接浏览（lib/site-files.mts）不依赖消息模块：Node 能跑 .mts 就声明
+    assert.equal(reg.capabilities.includes('site/1'), !!process.features.typescript);
     const s = await relay.waitFor((m) => m.type === 'machine_stats');
     assert.deepStrictEqual(Object.keys(s).filter((k) => !k.startsWith('_')).sort(),
       ['agents', 'at', 'cpu', 'disk', 'gpuError', 'gpus', 'mem', 'os', 'type']);

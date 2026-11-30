@@ -40,6 +40,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 - Pins: sessions from different machines can be pinned together; pins are stored per user on the relay.
 - Git badges: each session row shows the repository, branch and worktree it is working in.
 - Project docs panel: read the project's Markdown / HTML documents next to the terminal, refreshed when files change; a button types the document path into the terminal. The panel is read-only.
+- HTML dashboards: agent-generated HTML dashboards open like a static site served from the dev machine through the relay (relative assets, fetch of data files, ES modules, links between pages), in the panel or a new tab. Pages run in a CSP sandbox with an opaque origin behind short-lived preview links, and reload when a file they loaded changes.
 - Mobile interface `/m`, installable as a PWA, with a key bar (`/clear`, `/compact`, paste, arrow keys and others).
 
 ### Status and notifications

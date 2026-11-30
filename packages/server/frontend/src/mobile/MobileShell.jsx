@@ -20,6 +20,7 @@ import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import MobileQuestions from './MobileQuestions';
 import { useDocClient } from '../docs/doc-client';
+import { siteSupport } from '../docs/site-preview';
 import { insertPathIntoSession } from '../docs/insert-path';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
@@ -122,7 +123,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -484,6 +485,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               client={docClient}
               machineId={docsSession.machineId}
               cwd={docsSession.cwd}
+              sessionId={docsSession.sessionId}
+              sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === docsSession.machineId))}
               onInsertPath={(path) => {
                 const sent = insertPathIntoSession(send, docsSession, path);
                 if (!sent) showActionError('还没连上服务器，稍后再试');

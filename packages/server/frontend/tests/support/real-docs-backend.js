@@ -7,6 +7,7 @@
 // 本文件会改 HOME / HARE_HOME / DB_PATH（daemon 的配置与黑名单按 ~ 算），所以用它的测试文件各自独占一个进程
 //（vitest 默认每个测试文件一个进程）。close() 里全部还原。
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -42,8 +43,12 @@ export function backendPrerequisite() {
  * @param {{ machineId: string }} opts
  * @returns {Promise<{ machineId: string, repo: string, tmp: string, iso: object,
  *   write: (rel: string, content: string | Buffer) => string, git: (...args: string[]) => void,
- *   openBrowser: () => Promise<WebSocket>, close: () => Promise<void> }>}
- *   repo 是一个已经 git init 的空仓库；openBrowser 返回已连上、以管理员登录的浏览器 WebSocket
+ *   touchLater: (rel: string, ms: number) => void,
+ *   httpGet: (urlPath: string, headers?: Record<string, string>) => Promise<{ status: number, body: string, headers: Record<string, string | string[] | undefined> }>,
+ *   openBrowser: () => Promise<WebSocket>, close: () => Promise<void>, relay: any }>}
+ *   repo 是一个已经 git init 的空仓库；openBrowser 返回已连上、以管理员登录的浏览器 WebSocket；
+ *   touchLater 把文件的修改时间往后拨（文件系统的 mtime 精度不一，显式拨开才能保证 etag 变了）；
+ *   httpGet 对那个真 relay 发一次真 HTTP GET（直接浏览的测试用它代替 iframe 里的页面去取文件）；relay 是那个 RelayServer 实例
  */
 export async function startDocsBackend({ machineId }) {
   const savedEnv = Object.fromEntries(ENV_KEYS.map(k => [k, process.env[k]]));
@@ -80,6 +85,11 @@ export async function startDocsBackend({ machineId }) {
     fs.writeFileSync(file, content);
     return file;
   };
+  const touchLater = (rel, ms) => {
+    const file = path.resolve(repo, rel);
+    const t = new Date(fs.statSync(file).mtimeMs + ms);
+    fs.utimesSync(file, t, t);
+  };
 
   const admin = ['admin', 'admin-pass'];
   const relayEnv = await startRealRelay({ dataDir: tmp, machineId, admin });
@@ -100,6 +110,17 @@ export async function startDocsBackend({ machineId }) {
     return ws;
   }
 
+  function httpGet(urlPath, headers = {}) {
+    return new Promise((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port: relayEnv.port, path: urlPath, headers }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { body += c; });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body, headers: res.headers }));
+      }).on('error', reject);
+    });
+  }
+
   async function close() {
     for (const ws of sockets) ws.close();
     client.disconnect();
@@ -113,5 +134,5 @@ export async function startDocsBackend({ machineId }) {
     }
   }
 
-  return { machineId, repo, tmp, iso, write, git, openBrowser, close };
+  return { machineId, repo, tmp, iso, write, git, touchLater, httpGet, openBrowser, close, relay: relayEnv.relay };
 }

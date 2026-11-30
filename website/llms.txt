@@ -32,7 +32,7 @@ Name: "Hare" (狡兔). Category: self-hosted multi-machine dashboard for coding-
 - [Session messaging](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/session-messaging.md): agent-to-agent messages, delivery rules, `hare_ask`, identity and privacy (Chinese)
 - [Task board and migration](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/agent-tasks.md): task model, claiming, load reporting, cross-machine migration (Chinese)
 - [Notifications](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/notifications.md): Web Push and Feishu bot notifications, when they fire, API (Chinese)
-- [Project docs panel](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/project-docs.md): which files are listed, rendering, limits (Chinese)
+- [Project docs panel](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/project-docs.md): which files are listed, rendering, HTML dashboards served as a static site, limits (Chinese)
 - [Git and worktree badges](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/git-worktree-display.md): what the session rows show and where the data comes from (Chinese)
 - [Session folders](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/session-folders.md): renaming sessions, cross-machine project folders, pins (Chinese)
 - [macOS menu bar light](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/packages/menubar-macos/README.md): meaning of each light, install (Chinese)

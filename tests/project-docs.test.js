@@ -127,6 +127,49 @@ test('依赖、构建产物、点开头的目录与文件、.claude/worktrees �
   ]);
 });
 
+test('HTML 看板目录：常见的看板 / 报告目录只收 html、最多往下 3 层（更深的不报）；其它顶层目录有入口页就收入口页', () => {
+  const root = project('sites');
+  write(root, 'README.md');
+  write(root, 'docs/guide.md');
+  write(root, 'dashboard/index.html', '<p/>');
+  write(root, 'dashboard/notes.md');                       // 看板目录只收 html
+  write(root, 'dashboard/app.js', '1');
+  write(root, 'reports/2026/q4/summary.html', '<p/>');      // 第 3 层：收
+  write(root, 'reports/2026/q4/raw/deep.html', '<p/>');     // 第 4 层：不收，也不报「太深」
+  write(root, 'out/index.html', '<p/>');                   // out/ 在文档目录里是构建产物，放在根下时是导出的看板
+  write(root, 'site/node_modules/x/index.html', '<p/>');
+  write(root, 'site/.cache/page.html', '<p/>');
+  write(root, 'experiment_viz/index.html', '<p/>');         // 名字不在清单里：只看入口页
+  write(root, 'experiment_viz/other.html', '<p/>');
+  write(root, 'tooling/index.htm', '<p/>');
+  write(root, 'src/main.js', '1');
+  write(root, 'dist/index.html', '<p/>');                  // 构建产物目录：不收
+  write(root, '.cache/index.html', '<p/>');
+  const { docs: list, capsHit } = docs.scanProjectDocs(root);
+  assert.deepEqual(paths(list), [
+    'README.md', 'docs/guide.md',
+    'dashboard/index.html', 'reports/2026/q4/summary.html', 'out/index.html',
+    'experiment_viz/index.html', 'tooling/index.htm',
+  ]);
+  assert.deepEqual(capsHit, []);
+  const by = Object.fromEntries(list.map((d) => [d.path, d]));
+  assert.deepEqual([by['reports/2026/q4/summary.html'].group, by['reports/2026/q4/summary.html'].kind], ['reports', 'html']);
+  assert.equal(by['experiment_viz/index.html'].group, 'experiment_viz');
+  assert.ok(docs.SITE_DIRS.includes('dashboard') && docs.SITE_DIRS.includes('out'));
+});
+
+test('不提供的路径：点文件 / 点目录、私钥 / 证书一类的文件；清单扫描与直接浏览用的是同一份判据', () => {
+  for (const p of ['.env', '.env.local', 'board/.env', '.git/config', 'a/.ssh/x', 'keys/id_rsa', 'keys/id_ed25519.pub', 'tls/server.pem',
+    'tls/site.key', 'vault.kdbx', 'cert.p12']) {
+    assert.ok(docs.privatePathReason(p), p);
+  }
+  for (const p of ['board/index.html', 'node_modules/chart.js/dist/chart.js', 'data/ids.csv', 'docs/keynote.md', 'rsa/notes.md']) {
+    assert.equal(docs.privatePathReason(p), null, p);
+  }
+  assert.match(docs.privatePathReason('.git/HEAD'), /点文件/);
+  assert.match(docs.privatePathReason('k/id_rsa'), /私钥/);
+});
+
 test('软链接：指向文档的照常列出；指向黑名单目录里的文件不列；链接目录不跟进去', () => {
   const root = project('links');
   write(root, 'CLAUDE.md', '# 规矩\n');

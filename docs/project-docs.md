@@ -3,12 +3,16 @@
 在会话旁边直接看这个项目的核心文档（README、CLAUDE.md、docs/ 下的设计与计划……），
 支持「先改文档、再让 agent 照着做」的文档驱动开发。2026-11-29 起。
 
+agent 生成的 HTML 看板 / 报告（入口页 + 同目录的脚本、样式、数据文件、图片，可能多页）**像一个真正的静态网站那样直接浏览**：
+面板里的 iframe 指向 relay 上的真实地址，相对资源、`fetch` 取数、模块脚本、CSS 里的资源、页间跳转、锚点都照常工作，
+也可以在新标签页整页打开。2026-11-30 起，设计见第 11 节。
+
 ## 1. 入口
 
 | 位置 | 入口 | 效果 |
 |---|---|---|
 | 桌面版 | 右上角视图切换那一排最前面的「📚 文档」（要先打开一个会话） | 文档面板和终端**并排**出现在右侧 |
-| 桌面版「目录」Tab | 点 `.md` / `.html` 文件 | 用同一个渲染器整页预览那一个文件 |
+| 桌面版「目录」Tab | 点 `.md` / `.html` 文件（任意目录下的都行） | 用同一个查看器整页预览那一个文件；HTML 同样直接浏览（第 11 节） |
 | 手机版 `/m` | 会话行的 ⋯ →「项目文档」 | 全屏文档页：先是清单，点一篇进文档，「‹ 清单」回去 |
 
 桌面面板的操作：
@@ -27,7 +31,8 @@
 | 目录 | 这篇 markdown 的标题目录，点一项滚过去 |
 | 把路径给 agent | 把这篇文档的路径（带引号转义）敲进当前会话的终端输入，**不回车** —— 接着自己写要它做什么 |
 | 复制路径 | 复制绝对路径 |
-| 刷新 | 立刻重读正文，并重读它引用的图片 / 样式 / 脚本 |
+| 新标签页 | 只有直接浏览的 HTML 才有：在浏览器新标签页里整页打开同一个预览地址（第 11.2 节说明它多久过期） |
+| 刷新 | 立刻重读正文，并重读它引用的图片 / 样式 / 脚本；直接浏览的 HTML 是重新载入 iframe 里当前那一页 |
 
 面板里不能编辑文档：文档由 agent 或你在编辑器里改，面板负责看和「指给 agent」。
 
@@ -40,12 +45,18 @@
 |---|---|---|
 | 核心 | 项目根目录下的文件（不递归） | markdown（`.md` `.markdown` `.mdx`）、html（`.html` `.htm`） |
 | 各文档目录 | 根下的 `docs/` `doc/` `spec/` `specs/` `design/` `rfcs/` `adr/` `plans/`，递归 | markdown、html |
+| 看板 / 报告目录 | 根下的 `dashboard/` `dashboards/` `board/` `boards/` `report/` `reports/` `site/` `out/` `output/` `outputs/` `results/` `viz/` `charts/` `html/` `preview/` `notebooks/`，往下最多 3 层（更深的不算入口，也不报「太深」） | 只列 html |
+| 其它顶层目录 | 根下名字不在上面几份清单里的目录（跳过依赖 / 构建产物 / 点开头的）：只看它下面有没有 `index.html` / `index.htm`，不往下走 | 入口页 |
 | agent 目录 | 根下的 `.claude/` `.codex/`，递归 | 只列 markdown |
 
 - 核心组里置顶的顺序：`README*` → `CLAUDE.md` → `AGENTS.md` → `LESSONS_LEARNED.md` → `CHANGELOG*` → `CONTRIBUTING*`，
   其余按名字排在后面。
 - 递归时跳过：点开头的目录和文件、`node_modules` `dist` `build` `out` `target` `coverage` `vendor`
   `__pycache__` `venv` `site-packages` `_build` `_site`，以及 `.claude/worktrees`（那里面是另一棵工作树，不是这个项目的文档）。
+  `out/` 只在文档目录里面才当构建产物跳过，放在项目根下时按看板目录收。
+- 「点开头的」与私钥 / 证书一类的名字（`id_rsa*` `id_ed25519*`、`.pem` `.key` `.p12` `.pfx` `.jks` `.keystore` `.kdbx` `.ppk`）
+  用的是同一个判定函数（`lib/project-docs.js` 的 `privatePathReason`），直接浏览拒绝提供的也是这些（第 11.5 节）。
+- 清单之外的 HTML（放在别的目录里的看板）在「目录」Tab 里点开即可，同样直接浏览。
 - 指向文件的软链接照常列出（按真实位置过黑名单）；指向目录的软链接不跟进去。
 - `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。
 
@@ -87,7 +98,14 @@
 
 ### html
 
-报告、图表页这类 `.html` 放进沙箱 iframe 显示：
+有两条路，按 relay 与这台开发机的 daemon 支不支持自动选（`src/docs/site-preview.ts` 的 `siteSupport`）：
+
+| 条件 | 怎么显示 |
+|---|---|
+| relay 在 `whoami` 里带 `features: ['site/1']`，**且**这台开发机在 `machine_list` 里声明了 `site/1` | **直接浏览**（第 11 节）：iframe 指向 `/preview/<凭据>/<路径>`，相对资源、`fetch`、模块脚本、CSS 里的资源、页间跳转、锚点都由浏览器照常处理 |
+| 有一端是旧版本（旧 relay 不带 `features`；旧 daemon 或 Node 低于 22.18 的 daemon 不声明 `site/1`） | **单文件方式**（下面这一小节）：正文经 `read_file` 读回来、三种相对资源内联进 `srcdoc`。文档上方写明是哪一端旧了、单文件方式少了什么，升级后自动换成直接浏览 |
+
+单文件方式只为新旧版本混用的这段时间留着（[roadmap.md](roadmap.md)「项目文档」里记着各机器都升级之后删掉它）。它的做法：
 
 ```html
 <iframe sandbox="allow-scripts" srcdoc="…" referrerpolicy="no-referrer">
@@ -113,11 +131,14 @@
 | 正在看的那篇 | 3 秒 | `read_file` 带上已知的 `knownMtime`；没变只回一句 `unchanged`，不传正文 |
 | 文档清单 | 10 秒 | 重新 `list_project_docs`（新文档、git 标记、修改时间跟着变） |
 
+| 直接浏览的 HTML | 3 秒 | `site_changes`：relay 让开发机重新 stat **这张预览凭据取过的所有文件**（入口页、样式、脚本、页面脚本 `fetch` 的数据文件……），报出变了的（第 11.8 节） |
+
 内容真的变了才换，换的时候保持滚动位置，并显示几秒「已更新」。面板收起、切到别的视图、标签页切到后台，轮询全停；
 面板重新露出来时清单立刻重读，正文在下一个 3 秒到点时检查。
 刷新失败时旧内容留着，上方写「刷新失败：原因」。
 
-markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会**自动发现（只盯正文的修改时间），点「刷新」重读。
+markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / 图片变了**不会**自动发现（只盯正文的修改时间），点「刷新」重读。
+直接浏览的 HTML 没有这个限制，但重新载入是整页重来：页面里的滚动位置、筛选状态不保留（iframe 与 Dashboard 不同源，父页面读不到它滚到了哪里）。
 
 ## 6. 消息格式
 
@@ -175,6 +196,9 @@ markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会*
 旧版 daemon 不认识 `knownMtime`，每次都回全文，面板照常工作（只是多传了正文）。
 旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或那台机器的 daemon 还没升级…）」。
 
+直接浏览用的 `site_grant` / `site_changes`（浏览器 ↔ relay）与 `site_root` / `site_open` / `site_pull` / `site_close` / `site_stat`
+（relay ↔ 开发机）见第 11.4 节。
+
 ## 7. 大小上限
 
 都在开发机 `~/.hare/config.json` 的 `fileAccess` 下，单位 KB。超过上限一律**明确报错**，不截断。
@@ -185,11 +209,13 @@ markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会*
 | `maxHtmlSizeKB` | `8192` | html 正文 |
 | `maxAssetSizeKB` | `5120` | 文档引用的单个图片 / 样式 / 脚本 |
 | `maxFileSizeKB` | `100` | 其它文件（`read_file` 原有的上限，没有变） |
+| `maxSiteFileMB` | `512` | 直接浏览时单个文件的上限（单位 **MB**；按块传，不整个进内存，见第 11.9 节） |
 
 ## 8. 权限
 
 和「目录」Tab 的 `list_dir` / `read_file` 同一档：登录用户都能对在线的开发机发，只受开发机侧 `fileAccess.blockedDirs` 约束
 （这一点的收紧见 [roadmap.md](roadmap.md)「会话归属隔离」）。`read_project_asset` 比 `read_file` 更窄：限定扩展名、限定在项目根内。
+申请直接浏览的预览凭据（`site_grant`）同一档；从会话打开（文档面板、手机版）时带上 `sessionId`，relay 再按会话归属与共享规则校验（第 11.2 节）。
 
 ## 9. 代码位置
 
@@ -197,14 +223,261 @@ markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会*
 |---|---|
 | 开发机：扫描、git 状态、资源读取、各上限 | `lib/project-docs.js`（纯逻辑，不碰 WebSocket） |
 | 开发机：收发消息 | `lib/ws-client.js` 的 `_listProjectDocs` / `_readProjectAsset` / `_readFile` |
+| 开发机：直接浏览的读文件、分块、目录与 index.html、MIME | `lib/site-files.mts`（TypeScript，Node ≥ 22.18） |
 | relay：放行、转发、回复定向 | `packages/server/relay.js`（`BROWSER_POLICY`、`REPLY_MATCH`） |
+| relay：预览凭据、`/preview/` 路由、流控与并发、刷新检测 | `packages/server/site-preview.mts`；HTTP 细节（地址拆解、Range、条件请求、隔离头、出错页）在 `site-preview-http.mts` |
 | 前端：请求与回复配对 | `packages/server/frontend/src/docs/doc-client.js` |
 | 前端：面板、清单、文档、布局 | `src/docs/ProjectDocsPanel.jsx` `DocList.jsx` `DocViewer.jsx` `useDocsPanelLayout.js` |
-| 前端：markdown / mermaid / html 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx` `HtmlDoc.jsx` `html-inline.js` |
+| 前端：markdown / mermaid 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx` |
+| 前端：HTML 直接浏览 | `src/docs/SiteFrame.tsx`、`site-preview.ts`（走哪条路、地址、iframe 消息） |
+| 前端：HTML 单文件方式（新旧版本混用时） | `src/docs/HtmlDoc.jsx` `html-inline.js` |
 | 前端：手机版文档页 | `src/mobile/MobileDocs.jsx` |
 
 文档面板、markdown 渲染器、mermaid 各自是懒加载的分块，不进首屏。
 
-## 10. 还没做的
+## 10. 新旧版本混用与部署顺序
+
+| 组合 | 表现 |
+|---|---|
+| 新 relay + 新 daemon + 新前端 | HTML 直接浏览 |
+| 新 relay + **旧 daemon**（或 Node 低于 22.18 的 daemon） | 旧 daemon 不声明 `site/1`：前端一打开就走单文件方式，上方写明「这台开发机的 daemon 是旧版本…」；拿着凭据直接请求 `/preview/` 的回一页 503「daemon 不支持直接浏览」 |
+| **旧 relay** + 新前端 | `whoami` 里没有 `features`：前端走单文件方式，上方写明「Dashboard 服务器（relay）是旧版本…」 |
+| 旧前端 + 新 relay / 新 daemon | 旧前端照旧走单文件方式，新增的消息与路由用不到；新 daemon 的 `site/1` 旧 relay 不认，没有影响 |
+
+任何组合都不白屏，也不用等超时：走哪条路在打开 HTML 之前就按 `whoami` / `machine_list` 定好了。
+
+部署顺序：**relay → 各开发机 daemon → 前端**（顺序反了也能用，只是那段时间走单文件方式）。
+
+- relay：`packages/server/site-preview.mts`、`site-preview-http.mts`（新，TypeScript，relay 机 Node 须 ≥ 22.18；启动即被 `relay.js` require，
+  漏了 relay 起不来）、`relay.js`、`index.js`、`auth.js`；`bin/cli.js` 与 `lib/config.js`（`server.preview` 的默认值）。重启 relay。
+- 开发机：`lib/site-files.mts`（新，TypeScript）、`lib/project-docs.js`、`lib/ws-client.js`、`lib/config.js` 一起同步，**重启 daemon**
+  后才声明 `site/1`。daemon 所在的 Node 低于 22.18 时 `site-files.mts` 不加载、不声明 `site/1`，daemon 其余功能照常（先升级 Node 再重启才有直接浏览）。
+- 前端：重新构建。
+
+## 11. 直接浏览 HTML 看板
+
+### 11.1 做什么、为什么不再内联
+
+单文件方式（第 4 节）把页面引用的三种相对资源换成 `data:` URL 塞进 `srcdoc`。这对「一个文件的报告」够用，对看板不行：
+页面脚本 `fetch` / `XMLHttpRequest` 取同目录的 `data.json`、ES 模块的相对 `import`、CSS 里的 `url(...)` / `@import` / 字体、
+`<video>` / `<audio>` / `srcset`、多页之间的跳转、带 `#锚点` 打开，都取不到或不对；正文还受 8 MB 上限。
+
+直接浏览换了思路：relay 上开一组 HTTP 路由 `/preview/<预览凭据>/<相对项目根的路径>`，把「某台开发机上某个项目目录下的文件」
+按路径提供出来（经现有的 relay ↔ daemon WebSocket 通道，由开发机读文件、分块回传）。页面有了真实地址，**相对引用天然可用**，
+浏览器自己处理一切，不再内联、不再注入脚本。
+
+```
+浏览器 iframe / 新标签页                 relay（site-preview.mts）                      开发机 daemon（site-files.mts）
+  GET /preview/<凭据>/board/app.mjs  →  验凭据（签名 / 到期 / token_version）
+                                         每台机器的并发槽位
+                                         site_open{streamId, root, path, offset, preload, known}  →  解析路径、过黑名单与点文件规则、
+                                                                                                     stat、打开文件句柄
+                                      ←  site_meta{size, mtime, etag, mime, served, data(第一块)}  ←
+  ← 200 / 206 / 304 + 隔离头             Range、If-None-Match、If-Modified-Since、If-Range 在这里判
+                                         site_pull{offset, length} × 最多 4 块在路上            →  按位置读一块
+  ← 边收边写（浏览器读得慢就等 drain）←  site_chunk{offset, data, eof}                         ←
+                                         site_close                                              →  关句柄
+```
+
+### 11.2 地址与凭据
+
+- **地址**：`/preview/<凭据>/<路径>`。凭据放在**路径段**里，页面里的相对引用（`app.mjs`、`../shared/x.css`、`data.json?t=1`）
+  由浏览器按这个前缀解，自然带上它；不靠 Cookie，也不靠请求头。
+- **格式**：`p1.<载荷>.<签名>`。载荷是 base64url 的 JSON：`u` 用户名、`tv` 签发时的 `token_version`、`m` 开发机、`r` 项目根（开发机上的绝对路径，开发机定的）、
+  `exp` 到期时刻、`n` 随机串。签名是 HMAC-SHA256，密钥由登录票的签名密钥派生（`auth.deriveSecret('site-preview')`，
+  不同用途不同密钥）：预览凭据冒充不了登录票，登录票也当不了预览凭据；改任何一个字段（比如换成别的项目根、别的机器）签名就对不上。
+- **怎么申请**：已登录的前端经 WebSocket 发 `site_grant{machineId, path, cwd?, sessionId?, requestId}`。
+  relay 校验：机器在线且声明了 `site/1`；带了 `sessionId`（文档面板、手机版从会话打开）时按**会话归属与共享规则**（`session-owners.canAccess`，
+  与终端、消息同一个判据）校验，看不见的会话回 `forbidden`；不带时（「目录」Tab 的预览）与 `read_file` 同一档（第 8 节）。
+  然后让开发机定项目根（`site_root`）：`cwd` 所在的项目（git 工作区顶层，不在仓库里就是 `cwd` 本身）包含这个文件就用它，
+  否则按文件所在目录定（在仓库里同样取工作区顶层）。点文件、根外的、黑名单里的在这一步就被拒。
+- **用的时候每次都校验**：签名、到期、`tv` 与该用户**当前**的 `token_version` 相等、用户还在。凭据只认这一台机器、这一个项目根。
+- **有效期**：默认 60 分钟（`server.preview.tokenTtlMinutes`）。面板里的预览在剩不到 60 秒时自动换一张新的并重新载入 iframe 里当前那一页；
+  凭据被作废（改了密码、重新登录过）时同样换新。新标签页里整页打开的那份没人替它续：过期后再请求得到一页 410「预览链接已过期」，回到面板重新打开即可。
+- **撤销登录**：改密码会让 `token_version` +1，此前签发的所有预览凭据下一次请求就回 401「登录已失效」（有测试）。
+- **持有即可读**：凭据是一张有时限的「链接即权限」—— 拿到地址的人在过期前能读这个项目根里允许读的文件（与分享链接同一性质），
+  所以：不进日志（relay 的日志只记原因、不记地址，有测试核对）；`Referrer-Policy: no-referrer`，页面去取 CDN 上的脚本、点站外链接时不会把地址带出去；
+  它换不来任何别的权限（`/api/*` 与 `/ws` 只认登录票）。载荷里的项目根路径是可以解出来的，不是秘密，但会出现在地址里。
+- `site_changes` 只认**这个人自己的**凭据、而且机器要对得上；别人的、伪造的一律回 `invalid`，relay 不会替它去问开发机。
+
+
+### 11.3 隔离：预览页在用户浏览器里能做什么、不能做什么
+
+前提：预览页是开发机上**任意**的 HTML 和脚本（agent 写的，可能被提示注入），而它和 Dashboard 是同一个 HTTP 源（同主机同端口）。
+所以它绝不能以 Dashboard 的源执行。先看 Dashboard 的登录态放在哪：
+
+- 登录票是 JWT，存在 Dashboard 源的 `localStorage`（`token`）；HTTP 接口靠请求头 `Authorization: Bearer <票>`（`auth.js` 的 `authMiddleware`），
+  WebSocket 靠握手地址里的 `?token=`（浏览器的 WebSocket 设不了请求头）。**relay 不用 Cookie**，没有任何「浏览器自动带上」的凭据。
+- 因此同源风险只有一条：页面脚本能不能读到 Dashboard 源的存储。能读到就拿到票，等于完全接管所有开发机。
+
+做法：**每个**预览响应（含出错页、304、预检、markdown 中转页）都带这组头（`site-preview-http.mts` 的 `SECURITY_HEADERS`）：
+
+| 头 | 值 | 为什么 |
+|---|---|---|
+| `Content-Security-Policy` | `sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads` | 核心。`sandbox` 指令由响应头下发时对整页打开的文档同样生效（MDN：「enables a sandbox for the requested resource」，2016 年起各主流浏览器都支持）；**不含 `allow-same-origin`**，文档的源是不透明的（`origin` 为 `"null"`）。页面里的 `<meta http-equiv>` 只能再加限制、放不宽它（`sandbox` 在 `<meta>` 与 Report-Only 里都不生效） |
+| `X-Content-Type-Options` | `nosniff` | 不认识的扩展名回 `application/octet-stream`，浏览器只会下载、不会猜成页面或脚本 |
+| `Referrer-Policy` | `no-referrer` | 凭据在地址里，不能经 Referer 漏给 CDN 或站外链接 |
+| `Cross-Origin-Resource-Policy` | `cross-origin` | 页面是不透明源，取同一前缀下的图片在浏览器看来是跨源的，`same-origin` 会把它们全挡掉 |
+| `Access-Control-Allow-Origin` | `*`（并暴露 `ETag` `Content-Range` 等） | 不透明源里的 `fetch`、模块脚本、字体都是 CORS 请求（`Origin: null`）；凭据在路径里、不靠 Cookie，所以给 `*` 就够，也不需要 `Allow-Credentials` |
+| `Permissions-Policy` | 摄像头、麦克风、定位、USB、串口、蓝牙、支付、录屏一律 `()` | 看板用不到，不让它弹权限请求 |
+| `Cache-Control` | 文件 `private, no-cache`；出错页、中转页 `no-store` | 每次都按 ETag 问一句，文件一改就拿到新的 |
+
+面板里的 iframe 另带同一组 `sandbox` 属性（两者取交集），并 `referrerpolicy="no-referrer"`。
+
+**预览页能做的**：跑脚本（包括模块脚本、相对 `import`）；`fetch` / `XMLHttpRequest` 同一前缀下的任何允许读的文件；
+加载站外的脚本、样式、图片；提交表单（只能是 GET 到预览路由，或发往站外）；开弹窗（打开的若是预览地址，同样带沙箱头；打开站外页面时它逃出沙箱正常显示）；
+触发下载；向它能访问到的网络发请求 —— 与单文件方式一样，这一条没有收紧（见第 12 节的 roadmap）。
+
+**预览页不能做的，以及为什么**：
+
+1. **读不到登录票**：不透明源没有存储。`localStorage` / `sessionStorage` / `document.cookie` 一访问就抛 `SecurityError`（MDN：沙箱里没有
+   `allow-same-origin` 的资源「cannot access localstorage and document.cookie」）。它也碰不到 Dashboard 的窗口：嵌在面板里时 `parent.document`
+   抛 `SecurityError`；新标签页是 Dashboard 用 `noopener` 打开的，拿不到 Dashboard 的 `window`。
+2. **调不了 Dashboard 的接口**：对 `/api/*` 的请求从不透明源发出，是跨源请求（`Origin: null`）。它手里没有票可放进 `Authorization`，
+   relay 又不用 Cookie，所以每个要登录的接口都是 401；而且 `/api/*` 不回 CORS 头，连不需要登录的接口的响应它都读不到（`fetch` 直接失败）。
+   带 JSON 请求体的写接口还要先过预检，`/api/*` 不认预检，请求根本发不出去。
+3. **连不上 relay 的 WebSocket**：WebSocket 不受同源策略约束，但 relay 握手只认地址里的登录票（浏览器）或 `x-machine-token` 请求头（开发机，浏览器设不了），
+   没有票就以 4001 关闭。
+4. **带不走 Dashboard**：没有 `allow-top-navigation`，面板里的页面导航不了最外层的 Dashboard；没有 `allow-modals`，不能弹 `alert` 卡住面板。
+5. **读不到项目根之外、读不到点文件和私钥**：凭据只认签发时的那台机器、那个项目根；路径规则见 11.5。
+6. **不能借预览路由做别的**：`/preview/` 只接 `GET` / `HEAD` / `OPTIONS`。
+7. **和面板的通信只有一种、而且无害**：Dashboard 只接收**那个 iframe** 发来的、`source` 为 `hare-site-preview` 的 `open-doc`，
+   并且只在路径是项目根里的 markdown 时才在面板里打开它（`site-preview.ts` 的 `docRequestFrom`）。页面脚本可以伪造这条消息，结果也只是「面板换一篇本项目的 markdown 看」。
+   单文件方式的注入脚本那条通道（`hare-doc-frame`）仍只对单文件方式的 iframe 生效。
+8. **Service Worker 管不到它**：不透明源注册不了 Service Worker；Dashboard 自己的 `sw.js` 只收推送、没有 `fetch` 处理器，也不会拦截预览请求
+  （将来给它加 `fetch` 处理器时要排除 `/preview/`）。
+
+**没设的头**：`Cross-Origin-Opener-Policy` —— 它管的是与打开者之间的窗口引用：预览页本来就和所有页面不同源，
+Dashboard 打开新标签页用的是 `noopener`，已经没有可切断的引用。`frame-ancestors` —— 看板常常用 iframe 嵌自己的子页面，
+而那时 iframe 的祖先是不透明源，按 CSP 的匹配规则不等于 `'self'`，会把这种合法用法挡掉（按规范推断，没有在浏览器里逐一核对）；
+它要防的是别的网站嵌预览页，而别的网站拿不到凭据也就拿不到地址。
+
+**剩下的风险**（如实列出）：页面能在面板里画一个以假乱真的登录框（钓鱼）—— 面板标题栏一直显示的是文档路径，Dashboard 自己从不在 iframe 里要密码；
+页面能向用户浏览器能访问的网络发请求（内网探测），这与单文件方式相同；预览地址被用户自己复制出去，过期前别人也能看（11.2「持有即可读」）。
+
+**对写看板的人的影响**：不透明源里没有 `localStorage` / `IndexedDB` / Cookie（库要 try/catch，或放进内存）；
+`<canvas>` 上画了预览路由的图片再 `toDataURL` 会被判为跨源污染，`<img crossorigin>` 即可（预览路由回 `Access-Control-Allow-Origin: *`）。
+
+**浏览器实证**（`tests/site-preview-browser.test.mts`，无头 Chrome + 真 relay + 真 daemon）：Dashboard 源的 `localStorage` 里先存好真登录票、
+写一个 Cookie，再分别整页打开、嵌进带同一组 `sandbox` 的 iframe 打开一份看板（模块脚本 → 相对 `import` → `fetch('data.json')` → 画 SVG 柱子）。
+两种方式下：图都画出来了，CSS 里的背景图和字体都去取了；`self.origin === 'null'`，`localStorage` 与 `document.cookie` 抛 `SecurityError`，
+`fetch('/api/me')`（带不带 `credentials`）都以 `TypeError` 失败，`new WebSocket('/ws')` 以 4001 关闭，嵌在 iframe 里时 `parent.document` 抛 `SecurityError`、
+父页面的 `iframe.contentDocument` 是 `null`，而 Dashboard 源里的登录票原样还在；点页面里的相对链接跳到第二页、带着 `#top`，第二页同样是不透明源。
+
+### 11.4 消息
+
+浏览器 ↔ relay（回执按 `requestId` 只回给发起的那条连接）：
+
+```js
+{ type: 'site_grant', machineId, path, cwd?, sessionId?, requestId }
+// ←
+{ type: 'site_granted', requestId, machineId, token, url: '/preview/<凭据>/board/index.html', base: '/preview/<凭据>/',
+  root: '/home/kai/shop', rel: 'board/index.html', expiresAt, ttlMs }
+{ type: 'site_granted', requestId, machineId, code, error }   // code：offline / machine_outdated / forbidden / not_found / bad_path / revoked …
+
+{ type: 'site_changes', machineId, token, requestId }
+// ←
+{ type: 'site_changes_result', requestId, machineId, changed: ['board/data.json'], page: 'board/page2.html', tracked: 7 }
+{ type: 'site_changes_result', requestId, machineId, code: 'expired' | 'revoked' | 'invalid', changed: [] }
+```
+
+relay ↔ 开发机（`requestId` / `streamId` 都是 relay 生成的随机串；回执只认发给的那台机器）：
+
+```js
+{ type: 'site_root', requestId, path, cwd? }        → { type: 'site_root_result', requestId, root, rel, kind: 'file' | 'dir' } | { requestId, code, error }
+{ type: 'site_open', streamId, root, path, offset, preload, known: ['"etag"'] }
+                                                    → { type: 'site_meta', streamId, size, mtime, etag, mime, served, offset, data?, eof }
+                                                      | { …, notModified: true } | { redirect: true } | { code, error }
+{ type: 'site_pull', streamId, offset, length }     → { type: 'site_chunk', streamId, offset, data, eof } | { streamId, offset, code, error }
+{ type: 'site_close', streamId }                    （不回）
+{ type: 'site_stat', requestId, root, paths }       → { type: 'site_stats', requestId, etags: { 'board/data.json': '"…"' | null } }
+```
+
+- 一块 256 KB（base64 之后约 342 KB 一条消息）；一个响应最多 4 块在路上，relay 内存里每个响应最多压 1 MB；
+  浏览器读得慢（`res.write` 返回 false）就等 `drain` 再拉，不替它攒数据。`site_meta` 顺带第一块，多数资源一个来回就够。
+- 开发机给每个流开一个文件句柄（内容来自同一个 inode，传到一半文件被替换不会混进新内容；被原地截短时长度对不上，relay 断开这次响应）；
+  60 秒没被拉过、relay 断开、浏览器取消（拖视频进度条、关页面）都会关掉它，同时最多 64 个。
+- ETag 是 `"<大小十六进制>-<修改时间毫秒十六进制>"`（强校验器）。`If-None-Match` 命中时开发机连文件都不打开（`known`），relay 回 304。
+- Range 只认单段（`bytes=a-b` / `bytes=a-` / `bytes=-n`），多段与格式不对的当没有、回整份；越界回 416；`If-Range` 不符回整份。
+
+### 11.5 路径规则
+
+两头各判一遍，判据与文档面板共用（`lib/project-docs.js`）：
+
+- relay（`parsePreviewUrl`）：路径**逐段**解码，解码之后再判 —— 段是 `.` / `..`、段里有 `/`（`%2F`）、`\`（`%5C`）、空字节（`%00`）、
+  中间有空段（`a//b`）、编码不合法，一律 400。
+- 开发机（`site-files.mts`）：再判一次相对路径的形状；`resolveInsideRoot`（解析软链接之后必须仍在项目根内、不在 `fileAccess` 黑名单里，
+  与 `read_project_asset` 共用）；`privatePathReason` 判**请求的路径**和**解析之后的真实路径**两次（`board/data.json → ../.env` 这种软链接也拦得住）：
+  任何一段以 `.` 开头（`.env*`、`.git/`、`.npmrc`……）或是私钥 / 证书一类的文件名，403。`node_modules/` 照常提供（看板常从那里引图表库）。
+- 只读普通文件（FIFO、设备文件回 404「Not a regular file」）；项目根本身每次请求都重判（被删了、改进了黑名单都会生效）。
+
+### 11.6 目录与入口页
+
+- `…/board`（目录、不带斜杠）→ 301 到 `./board/`（保留查询串）：否则页面里的相对引用会按上一级目录去解。只有凭据、没有路径时同理。
+- `…/board/` → 里面的 `index.html`（没有再找 `index.htm`）；都没有回 404「目录里没有 index.html」。**不列目录**，看目录用「目录」Tab。
+
+### 11.7 页面里的链接
+
+| 链接 | 在面板里 | 整页打开时 |
+|---|---|---|
+| 页间相对链接（`page2.html#top`）、页内锚点 | 浏览器直接在 iframe 里跳 | 同左 |
+| 指向项目里的 markdown（`../docs/design.md`） | 浏览器把它当页面打开（`Sec-Fetch-Dest: iframe`），relay 回一页**中转页**：它请父页面打开那一篇，面板换成 markdown 渲染器显示，「←」回到看板 | 中转页说明这是一篇 markdown，给一个「看原文」的链接（`?raw=1` 回纯文本） |
+| 页面脚本 `fetch` markdown | 拿到原文（`text/plain`），中转页只给「当页面打开」的请求 | 同左 |
+| 站外链接 | 在 iframe 里打开（单文件方式是由面板开新标签页；直接浏览不再往页面里注入脚本，管不到它）。`target="_blank"` 的照常开新标签页 | 照常 |
+
+从 markdown 文档点 `report.html#summary`：在面板里打开这个 HTML，iframe 的地址带着 `#summary`，浏览器自己滚过去。
+
+### 11.8 刷新
+
+relay 按凭据记下这张凭据**取过的每个文件**和它当时的 ETag（入口页、样式、脚本、页面脚本 `fetch` 的数据文件……，一张凭据最多记 1000 个），
+以及 iframe 里最近一次打开的页面（`Sec-Fetch-Dest: iframe` 的 HTML 请求）。前端每 3 秒发一次 `site_changes`，relay 让开发机重新 stat 这些文件：
+
+- 有变化（内容变了、被删了）：前端重新载入 **iframe 里当前那一页**（跳到第二页之后不会被拽回入口页），显示「已更新」；同一次变化只报一次。
+- 凭据过期 / 被作废：换一张新凭据再载入。
+
+做不到的（写进了 [roadmap.md](roadmap.md)）：重新载入会丢掉页面里的滚动位置和交互状态；页面用 `history.pushState` 换的「页」relay 看不到，重新载入回到最后一次真正导航到的那一页；
+relay 重启后记的文件清单是空的，要等页面再取一次文件才重新开始检测；整页打开的新标签页没有自动刷新。
+
+### 11.9 上限与配置
+
+| 位置 | 键 | 默认 | 管什么 |
+|---|---|---|---|
+| 开发机 `fileAccess` | `maxSiteFileMB` | `512` | 单个文件；超了回 413「文件太大（NMB，上限 MMB）」 |
+| relay `server.preview` | `tokenTtlMinutes` | `60` | 预览凭据的有效期 |
+| relay `server.preview` | `maxStreamsPerMachine` | `16` | 每台开发机同时在传的文件数 |
+| relay `server.preview` | `maxQueuedPerMachine` | `64` | 超过并发后最多排多少个请求；排满直接 503「同时打开的预览文件太多」 |
+| relay `server.preview` | `openTimeoutMs` | `15000` | 等开发机回 `site_open` / `site_root` / `site_stat`、在队里等槽位的时限 |
+| relay `server.preview` | `chunkTimeoutMs` | `30000` | 等一块数据的时限 |
+
+relay 的这组在 relay 机器的 `~/.hare/config.json` 里：`node bin/cli.js --server start` 由 CLI 传进去，systemd 直接跑 `packages/server/index.js` 时在启动时读同一份文件。
+
+### 11.10 出错页
+
+都是带同一组隔离头的小 HTML 页（面板 iframe 里、整页打开时都读得懂），`Cache-Control: no-store`：
+
+| 状态码 | 什么时候 |
+|---|---|
+| 301 | 目录不带斜杠 |
+| 304 / 206 / 416 | 条件请求命中 / 部分内容 / 范围不可满足 |
+| 400 | 路径不合法（`..`、编码绕过、空段……） |
+| 401 | 凭据签发后改过密码（撤销登录） |
+| 403 | 根外、黑名单、点文件、私钥 / 证书 |
+| 404 | 凭据无效（签名不对、格式不对），或文件 / 入口页不存在 |
+| 405 | 不是 GET / HEAD / OPTIONS |
+| 410 | 凭据过期 |
+| 413 | 文件超过 `maxSiteFileMB` |
+| 502 | 读到一半开发机出错、超时没回 |
+| 503 | 开发机不在线、daemon 不支持直接浏览、并发排满 |
+
+### 11.11 测试
+
+| 文件 | 覆盖 |
+|---|---|
+| `tests/site-preview-e2e.test.mts` | 真 relay + 真 daemon + 真 HTTP：相对资源与类型、CORS 与预检、Range、条件请求、3 MB 大文件分块与句柄回收、浏览器中途断开、目录与 301、路径穿越与编码绕过、软链接逃逸、点文件与私钥、凭据篡改 / 伪造 / 过期 / 离线机器、改密码后作废、`site_changes` 越权、刷新检测、markdown 中转页、并发排队与 503、开发机离线与重连、从 git 历史检出的旧 daemon、日志里没有凭据 |
+| `tests/site-preview-browser.test.mts` | 无头 Chrome 里的隔离实证（11.3 节末） |
+| `tests/project-docs.test.js` | 看板目录进清单、`privatePathReason` |
+| `packages/server/frontend/tests/docs-site.test.tsx` | 走哪条路、地址拼接、iframe 消息过滤；面板里的直接浏览：iframe 地址与沙箱、新标签页、数据文件变了重新载入当前那一页、markdown 链接、凭据快到期自动续、「目录」Tab 的预览、退回单文件方式的说明、申请失败的说明 |
+
+## 12. 还没做的
 
 见 [roadmap.md](roadmap.md)「项目文档」一节。

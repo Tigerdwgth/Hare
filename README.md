@@ -51,6 +51,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Pins | Sessions on different machines can be pinned together to the top of the list. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
 | Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "📚 文档" (Docs) button at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
+| HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
 | Mobile `/m` | A separate interface built for phones. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
 
 ### Status awareness
@@ -320,12 +321,14 @@ A dev machine's configuration is `~/.hare/config.json` (`HARE_HOME` moves the di
 | `fileAccess.blockedDirs` / `blockedSystemPaths` | `.ssh`, `.gnupg`, `.aws` and others | Paths the file browser and the docs panel cannot read |
 | `fileAccess.maxFileSizeKB` | `100` | Size limit for a single file read in the file browser |
 | `fileAccess.maxDocSizeKB` / `maxHtmlSizeKB` / `maxAssetSizeKB` | `2048` / `8192` / `5120` | Size limits in the project docs panel for Markdown, HTML and a single referenced asset |
+| `fileAccess.maxSiteFileMB` | `512` | Size limit (MB) for a single file served to an HTML dashboard |
 | `fileAccess.maxUploadMB` | `20` | Size limit for a single pasted / dropped file |
 | `fileAccess.uploadDir` | `<HARE_HOME>/uploads` | Where uploads are written |
 | `usage.*` | see [Usage statistics](#usage-statistics) | Usage collection |
 | `migration.workspaceRoots` | `defaultWorkDir` | When this machine is a migration target, the directories a new worktree may be created under |
 | `agentRestore.commands.<agent>` | the official resume command | Use your own launcher when reattaching a conversation, e.g. `"codex": "mycodex resume {id}"` |
 | `server.port` / `host` / `machineTokens` | `3000` / `0.0.0.0` / `[]` | Read only by `--server start` and `--deploy dashboard`; running `packages/server/index.js` directly uses the environment variables above |
+| `server.preview.tokenTtlMinutes` / `maxStreamsPerMachine` / `maxQueuedPerMachine` / `openTimeoutMs` / `chunkTimeoutMs` | `60` / `16` / `64` / `15000` / `30000` | HTML dashboards: lifetime of a preview link, files in flight per dev machine, queue length, timeouts |
 
 ## Dangerous-command rules
 

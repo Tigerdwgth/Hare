@@ -276,6 +276,25 @@ function verifyToken(token) {
   return (payload.tv ?? 0) === currentTokenVersion(payload.username) ? payload : null;
 }
 
+/**
+ * 某个用户当前的 token_version；没有这个用户、或版本缓存还没载入时返回 null（调用方一律按「拒绝」处理）。
+ * 预览凭据（site-preview.mts）带着签发时的版本，每次使用都和这里比：改密码之后旧凭据立刻作废。
+ */
+function tokenVersionOf(username) {
+  // 用户是否存在看 _roles（启动载入、建号时同步加）；新建的用户在 _tokenVersions 里还没有条目，版本按 0 算
+  if (!_tokenVersions || !_roles?.has(username)) return null;
+  return currentTokenVersion(username);
+}
+
+/**
+ * 由登录票的签名密钥派生出来的、专给某一种用途的密钥（HMAC-SHA256(JWT 密钥, label)）。
+ * 用途不同密钥就不同：预览凭据和登录票互相冒充不了；换 JWT_SECRET 时派生出来的跟着一起换。
+ * @returns {Buffer}
+ */
+function deriveSecret(label) {
+  return require('node:crypto').createHmac('sha256', jwtSecret()).update(`hare:${label}`).digest();
+}
+
 function authMiddleware(req, res, next) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
@@ -359,7 +378,7 @@ async function updateProfile(username, patch = {}) {
 }
 
 module.exports = {
-  createUser, verifyPassword, generateToken, verifyToken, authMiddleware,
+  createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret,
   listUsers, updatePassword, getDb, saveDb, isAdmin, getRole,
   getProfile, updateProfile,
 };

@@ -163,7 +163,9 @@ test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 un
   client.connect();
   try {
     const reg = await waitFor(() => received.find((m) => m.type === 'register'));
-    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'stats/1'], '挂了消息模块就声明 tasks/1 与 msg-push/1');
+    // site/1（直接浏览 HTML，lib/site-files.mts）与消息模块无关：Node 能跑 .mts 才有
+    const site = process.features.typescript ? ['site/1'] : [];
+    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'stats/1', ...site], '挂了消息模块就声明 tasks/1 与 msg-push/1');
     await new Promise((r) => setTimeout(r, 100));   // relay_hello 到达
     const opts = { socketPath, caller: { pane: '%1', tmuxSession: 'cc-s' } };
     for (const [method, params] of [['task_list', {}], ['task_create', { title: 'x' }], ['suggest_target', {}], ['wait', { tasks: ['T-1'] }]]) {

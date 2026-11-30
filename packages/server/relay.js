@@ -12,6 +12,7 @@ const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./m
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
+const sitePreview = require('./site-preview.mts');
 
 // 会话对象的 id 字段名不统一：active_sessions 用 sessionId，session_list 用 id。
 function sessionIdOf(s) {
@@ -71,6 +72,11 @@ const BROWSER_POLICY = {
   // 项目文档面板（docs/project-docs.md）：与文件浏览器同一套规则。「只读项目根里面的」由开发机判（lib/project-docs.js）
   list_project_docs:    { open: true },
   read_project_asset:   { open: true },
+  // 直接浏览 HTML 看板（docs/project-docs.md 第 11 节，site-preview.mts）：申请预览凭据与上面同一档；
+  // 从会话打开时带 sessionId，按会话归属与共享规则校验（判在 site-preview.mts，被拒回 site_granted 而不是 pty_error）。
+  // 问「变了没有」只认这个人自己的凭据（同样判在 site-preview.mts）
+  site_grant:           { open: true },
+  site_changes:         { open: true },
   scan_history:         { open: true, noMachine: true },
   set_visibility_scope: { open: true, noMachine: true },
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
@@ -104,7 +110,7 @@ const BROWSER_POLICY = {
 // 它们会被拼进台账 key、绑进 SQL、原样转给开发机：对象/数组混进来轻则错路由，
 // 重则 sql.js 绑定时抛异常。
 const STRING_FIELDS = ['machineId', 'sessionId', 'folderId', 'parentId', 'path', 'data', 'name', 'newName', 'cwd', 'direction', 'text',
-  'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId'];
+  'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId', 'token'];
 
 /**
  * 新认领的 sessionId 必须是「tmux 名稳定」的：开发机把 sessionId 映射成 tmux 名时会
@@ -141,7 +147,7 @@ const REPLY_TTL_MS = 5 * 60_000;
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
 const QUIET_LOG_TYPES = new Set(['active_sessions', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
-  'file_content', 'project_docs', 'project_asset']);
+  'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
 // 浏览器的窗格操作 → 转给开发机时的消息类型。三者走同一条通道（同样的鉴权、同样的
 // 「机器不在线」回执），差别只在开发机侧调哪个 tmux 子命令 —— 登记在这里，
@@ -279,7 +285,8 @@ const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
 const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
 
 class RelayServer {
-  constructor() {
+  /** @param {{ preview?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts） */
+  constructor({ preview } = {}) {
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
     // browserId → { ws, user, ownOnly, watching, lastListHash }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
@@ -301,6 +308,8 @@ class RelayServer {
     this._tasks = new AgentTasks(this);
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
+    // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
+    this.site = new sitePreview.SitePreview(this, preview);
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
       ownerOf: (machineId, sessionId) => owners.getOwner(machineId, sessionId) || this._defaultOwnerOf(machineId),
@@ -766,6 +775,7 @@ class RelayServer {
       this._agents.onMachineClosed(machineId);
       this._migrations.onMachineClosed(machineId);
       this._tasks.onMachineClosed(machineId);
+      this.site.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
       this._broadcastSessionList();
     }
@@ -847,7 +857,8 @@ class RelayServer {
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role });
+    // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE] });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
@@ -940,8 +951,9 @@ class RelayServer {
    * 周期性推送（QUIET_LOG_TYPES）只在摘要变化时打一行。
    */
   _logMachineMessage(machineId, msg) {
-    // 迁移的文件块与进度同 pty_data 一样是热路径（每 256KB 一条），不打日志
-    if (msg.type === 'pty_data' || msg.type === 'migrate_chunk' || msg.type === 'migrate_pull' || msg.type === 'migrate_progress') return;
+    // 迁移的文件块与进度同 pty_data 一样是热路径（每 256KB 一条），不打日志；直接浏览的每个文件、每一块同理
+    if (msg.type === 'pty_data' || msg.type === 'migrate_chunk' || msg.type === 'migrate_pull' || msg.type === 'migrate_progress'
+      || msg.type === 'site_meta' || msg.type === 'site_chunk') return;
     const detail = msg.type === 'session_list' ? `(${(msg.sessions||[]).length} sessions)` :
       msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
       msg.type === 'session_history' ? `(${(msg.sessions||[]).length} history)` :
@@ -982,6 +994,8 @@ class RelayServer {
     }
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
+    // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
+    if (this.site.handleMachineMessage(machineId, msg)) return;
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
     if (msg.type === 'session_list') {
@@ -1295,6 +1309,8 @@ class RelayServer {
       this._tasks.handleBrowser(browser, msg);
     } else if (MIGRATION_BROWSER_TYPES.has(msg.type)) {
       this._migrations.handleBrowser(browser, msg);
+    } else if (sitePreview.BROWSER_TYPES.has(msg.type)) {
+      this.site.handleBrowser(browser, msg);
     } else if (msg.type === 'read_file') {
       // knownMtime：浏览器手里那份的修改时间，开发机发现没变就不再传正文（文档面板的自动刷新）
       const read = { type: 'read_file', path: msg.path };

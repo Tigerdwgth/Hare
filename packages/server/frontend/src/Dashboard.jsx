@@ -28,6 +28,7 @@ import { parseWsMessage } from './ws-message';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
+import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
 import { FOCUS_TERMINAL_EVENT } from './terminal-io';
@@ -157,6 +158,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [profile, setProfile] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
   const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
+  const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
   // 管理员的「隐藏他人会话」开关：默认开着 —— 管理员日常只关心自己的窗口。
   // 真正的隐藏在服务端（relay 不再下发他人会话的列表 / PTY 流 / hook 事件），
   // 这里只是记住选择并同步给 relay。
@@ -312,7 +314,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
           if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
           if (handleFolderMessage(msg)) return;    // project_folders
-          if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); }
+          if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); setRelayFeatures(msg.features || null); }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
             setOnlineMachines(msg.machines || []);
@@ -1267,6 +1269,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     onToggleExpand={docsPanel.toggleExpanded}
                     onClose={docsPanel.close}
                     onInsertPath={insertDocPath}
+                    sessionId={activeTerminal.sessionId}
+                    sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === activeTerminal.machineId))}
                   />
                 </LazyPanel>
               </div>
@@ -1356,6 +1360,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     visible
                     onClose={() => { setMdPreview(null); setViewMode('terminal'); }}
                     onInsertPath={activeTerminal ? insertDocPath : undefined}
+                    sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === mdPreview.machineId))}
                   />
                 </LazyPanel>
               </div>

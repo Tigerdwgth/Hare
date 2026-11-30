@@ -30,7 +30,8 @@ const killExact = (name) => iso.tmux(['kill-session', '-t', `=${name}`], { stdio
 
 after(() => {
   if (iso) iso.kill();   // 只是 -S 指定的这个私有 server
-  fs.rmSync(root, { recursive: true, force: true });
+  // 私有 tmux server 被结束时，里面的 shell 还可能往临时 HOME 里写最后一笔（历史文件等），删到一半目录又多出文件就是 ENOTEMPTY
+  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 /** 起一个本地 ws 服务端充当 relay，连上真 WsClient。返回发消息 / 等回执的工具。 */
