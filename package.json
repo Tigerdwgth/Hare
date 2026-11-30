@@ -1,0 +1,60 @@
+{
+  "name": "hare",
+  "version": "4.3.0",
+  "description": "下一代 ADE（Agentic Development Environment）：把多台开发机上的 Claude Code / Codex / OpenCode 会话汇到一处，看状态、开终端、派任务、让 agent 互相协作，手机和飞书随时提醒",
+  "bin": {
+    "hare": "bin/cli.js"
+  },
+  "keywords": [
+    "claude-code",
+    "hooks",
+    "dashboard",
+    "tmux"
+  ],
+  "author": "Hare contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Tigerdwgth/Hare.git"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "hooks/",
+    "lib/",
+    "packages/server/index.js",
+    "packages/server/auth.js",
+    "packages/server/relay.js",
+    "packages/server/machine-tokens.js",
+    "packages/server/profile-rules.js",
+    "packages/server/session-owners.js",
+    "packages/server/session-messages.js",
+    "packages/server/agent-messaging.js",
+    "packages/server/append-log.js",
+    "packages/server/task-store.js",
+    "packages/server/agent-identity.js",
+    "packages/server/agent-tasks.js",
+    "packages/server/placement.js",
+    "packages/server/migrations.js",
+    "packages/server/static-assets.js",
+    "packages/server/session-pins.js",
+    "packages/server/usage-store.js",
+    "packages/server/package.json",
+    "packages/server/frontend/dist/",
+    "packages/server/frontend/README.md",
+    "marketplace.json"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "node-pty": "1.2.0-beta.18",
+    "pg": "^8.20.0",
+    "socks-proxy-agent": "^8.0.5",
+    "ws": "^8.22.0",
+    "zod": "^4.6.7"
+  }
+}

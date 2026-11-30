@@ -1,0 +1,164 @@
+{
+  "info": {
+    "id": "ses_de96d7cebffe0IpSa7l7nziaG5",
+    "slug": "shiny-canyon",
+    "projectID": "eb675febdadd86548d5d5d0cd20d9bb6a9fe6676",
+    "directory": "/private/tmp/vmig-ocd.tK21/A/projA",
+    "path": "",
+    "title": "确认暗号 WV28K",
+    "agent": "build",
+    "model": {
+      "id": "deepseek-flash",
+      "providerID": "deepseek",
+      "variant": "default"
+    },
+    "version": "1.19.5",
+    "summary": {
+      "additions": 0,
+      "deletions": 0,
+      "files": 0
+    },
+    "cost": 0.0011265,
+    "tokens": {
+      "input": 7370,
+      "output": 2,
+      "reasoning": 33,
+      "cache": {
+        "read": 0,
+        "write": 0
+      }
+    },
+    "permission": [
+      {
+        "permission": "question",
+        "pattern": "*",
+        "action": "deny"
+      },
+      {
+        "permission": "plan_enter",
+        "pattern": "*",
+        "action": "deny"
+      },
+      {
+        "permission": "plan_exit",
+        "pattern": "*",
+        "action": "deny"
+      }
+    ],
+    "time": {
+      "created": 1795675030292,
+      "updated": 1795675034143
+    }
+  },
+  "messages": [
+    {
+      "info": {
+        "role": "user",
+        "time": {
+          "created": 1795675030308
+        },
+        "agent": "build",
+        "model": {
+          "providerID": "deepseek",
+          "modelID": "deepseek-flash"
+        },
+        "summary": {
+          "diffs": []
+        },
+        "id": "msg_216928324001KZP4sgtt5lJdkS",
+        "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5"
+      },
+      "parts": [
+        {
+          "type": "text",
+          "text": "\"暗号是 WV28K。只回复：收到\"",
+          "id": "prt_2169283260011tiwbdW0Xoq6Q9",
+          "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5",
+          "messageID": "msg_216928324001KZP4sgtt5lJdkS"
+        }
+      ]
+    },
+    {
+      "info": {
+        "parentID": "msg_216928324001KZP4sgtt5lJdkS",
+        "role": "assistant",
+        "mode": "build",
+        "agent": "build",
+        "path": {
+          "cwd": "/private/tmp/vmig-ocd.tK21/A/projA",
+          "root": "/private/tmp/vmig-ocd.tK21/A/projA"
+        },
+        "cost": 0.0011265,
+        "tokens": {
+          "total": 7405,
+          "input": 7370,
+          "output": 2,
+          "reasoning": 33,
+          "cache": {
+            "write": 0,
+            "read": 0
+          }
+        },
+        "modelID": "deepseek-flash",
+        "providerID": "deepseek",
+        "time": {
+          "created": 1795675030559,
+          "completed": 1795675034141
+        },
+        "finish": "stop",
+        "id": "msg_21692841f001qXgLXytLOYT1HM",
+        "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5"
+      },
+      "parts": [
+        {
+          "snapshot": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+          "type": "step-start",
+          "id": "prt_216928ea0001fXC7wnpTthsYfs",
+          "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5",
+          "messageID": "msg_21692841f001qXgLXytLOYT1HM"
+        },
+        {
+          "type": "reasoning",
+          "text": "The user says: \"The code word is WV28K. Only reply: 收到\" (Received). This is a simple instruction. Just reply 收到.",
+          "time": {
+            "start": 1795675033691,
+            "end": 1795675034060
+          },
+          "id": "prt_21692905b001eYRm5UMq03aUML",
+          "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5",
+          "messageID": "msg_21692841f001qXgLXytLOYT1HM"
+        },
+        {
+          "type": "text",
+          "text": "收到",
+          "time": {
+            "start": 1795675034063,
+            "end": 1795675034066
+          },
+          "id": "prt_2169291cf001ijI36XTYVcmft4",
+          "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5",
+          "messageID": "msg_21692841f001qXgLXytLOYT1HM"
+        },
+        {
+          "reason": "stop",
+          "snapshot": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+          "type": "step-finish",
+          "tokens": {
+            "total": 7405,
+            "input": 7370,
+            "output": 2,
+            "reasoning": 33,
+            "cache": {
+              "write": 0,
+              "read": 0
+            }
+          },
+          "cost": 0.0011265,
+          "id": "prt_2169291fd001W010TAKTw1nZoX",
+          "sessionID": "ses_de96d7cebffe0IpSa7l7nziaG5",
+          "messageID": "msg_21692841f001qXgLXytLOYT1HM"
+        }
+      ]
+    }
+  ]
+}

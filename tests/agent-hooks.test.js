@@ -1,0 +1,298 @@
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { describe, test, beforeEach, afterEach } = require('node:test');
+const { spawn, spawnSync } = require('node:child_process');
+const { hookStateFor } = require('../hooks/status');
+const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const {
+  CLAUDE_STATUS_EVENTS, CODEX_STATUS_EVENTS, installClaude, installCodexHooksFile,
+  installOpencodePlugin, removeStatusHooks, trustCodexStatusHooks,
+} = require('../lib/agent-hooks');
+
+const STATUS_SCRIPT = path.join(__dirname, '..', 'hooks', 'status.js');
+const hasCodex = spawnSync('which', ['codex'], { stdio: 'ignore' }).status === 0;
+
+describe('hook 事件 → 灯的状态', () => {
+  const cases = [
+    ['UserPromptSubmit', {}, 'running'],
+    ['PreToolUse', {}, 'running'],
+    ['PostToolUse', {}, 'running'],
+    ['Stop', {}, 'done'],
+    ['StopFailure', {}, 'done'],
+    ['Interrupt', {}, 'done'],
+    ['SessionEnd', {}, 'done'],
+    ['PermissionRequest', {}, 'done'],
+    ['Notification', { notification_type: 'permission_prompt' }, 'done'],
+    ['Notification', { notification_type: 'idle_prompt' }, 'done'],
+    ['Notification', { notification_type: 'auth_success' }, null],
+    ['SessionStart', {}, null],
+    ['PreToolUse', { agent_id: 'sub-1' }, null],
+    ['Stop', { agent_id: 'sub-1' }, null],
+    // 停下来问人的工具：Claude 的 AskUserQuestion / ExitPlanMode、Codex 的 request_user_input → 等人（灯熄）
+    ['PreToolUse', { tool_name: 'AskUserQuestion' }, 'done'],
+    ['PreToolUse', { tool_name: 'ExitPlanMode' }, 'done'],
+    ['PreToolUse', { tool_name: 'request_user_input' }, 'done'],
+    ['PreToolUse', { tool_name: 'Bash' }, 'running'],
+    ['PostToolUse', { tool_name: 'AskUserQuestion' }, 'running'],
+    ['PreToolUse', { tool_name: 'AskUserQuestion', agent_id: 'sub-1' }, null],
+  ];
+  for (const [event, data, expected] of cases) {
+    test(`${event} ${JSON.stringify(data)} → ${expected}`, () => {
+      assert.strictEqual(hookStateFor(event, data), expected);
+    });
+  }
+});
+
+describe('status.js 真实执行', () => {
+  // 私有 tmux server（helpers/isolated-tmux：显式 -S、-f /dev/null）；status.js 经 HARE_TMUX_SOCKET 连同一个 server
+  let iso;
+  const tmux = (...args) => iso.tmux(args).stdout.trim();
+  let ipc;
+  let tmuxEnv;
+  beforeEach(() => {
+    iso = createIsolatedTmux('va-status-t-');
+    ipc = fs.mkdtempSync(path.join(os.tmpdir(), 'va-status-'));
+    tmux('new-session', '-d', '-s', 'probe', 'sleep 60');
+    tmuxEnv = {
+      TMUX: `${tmux('display-message', '-p', '#{socket_path}')},0,0`,
+      TMUX_PANE: tmux('display-message', '-p', '#{pane_id}'),
+      HARE_TMUX_SOCKET: iso.sock,
+    };
+  });
+  afterEach(() => {
+    iso.kill();
+    fs.rmSync(ipc, { recursive: true, force: true });
+  });
+
+  function run(payload, env = tmuxEnv) {
+    const child = spawn(process.execPath, [STATUS_SCRIPT], {
+      env: { ...process.env, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, TMUX: '', TMUX_PANE: '', ...env },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let output = '';
+    child.stdout.on('data', (d) => { output += d; });
+    child.stderr.on('data', (d) => { output += d; });
+    child.stdin.end(payload);
+    return new Promise((resolve) => child.on('close', () => resolve(output)));
+  }
+
+  async function waitForEvent() {
+    for (let i = 0; i < 100; i += 1) {
+      const files = fs.readdirSync(ipc).filter(f => f.endsWith('.json'));
+      if (files.length > 0) return JSON.parse(fs.readFileSync(path.join(ipc, files[0]), 'utf8'));
+      await new Promise(r => setTimeout(r, 50));
+    }
+    throw new Error('没有等到 evt 文件');
+  }
+
+  test('工具调用写出带触发时间的心跳事件，且不污染 stdout', async () => {
+    const before = Date.now();
+    const output = await run(JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'abc', cwd: '/w' }));
+    const evt = await waitForEvent();
+    assert.strictEqual(output, '');
+    assert.strictEqual(evt.hookState, 'running');
+    assert.strictEqual(evt.heartbeat, true);
+    assert.strictEqual(evt.sessionId, 'abc');
+    assert.strictEqual(evt.tmuxSession, 'probe');
+    assert.ok(evt.timestamp >= before && evt.timestamp <= Date.now());
+  });
+
+  test('Stop 不是心跳，要转发给浏览器', async () => {
+    await run(JSON.stringify({ hook_event_name: 'Stop', session_id: 'abc', cwd: '/w' }));
+    const evt = await waitForEvent();
+    assert.strictEqual(evt.hookState, 'done');
+    assert.strictEqual(evt.heartbeat, false);
+  });
+
+  test('Notification 带上子类型，浏览器靠它区分「等你确认」和「干完了等输入」', async () => {
+    await run(JSON.stringify({ hook_event_name: 'Notification', notification_type: 'permission_prompt', session_id: 'abc', cwd: '/w' }));
+    const evt = await waitForEvent();
+    assert.strictEqual(evt.hookState, 'done');
+    assert.strictEqual(evt.notificationType, 'permission_prompt');
+  });
+
+  test('问人的工具（AskUserQuestion）记成等人：不是心跳、子类型 ask_user，要转发给浏览器', async () => {
+    await run(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'abc', cwd: '/w' }));
+    const evt = await waitForEvent();
+    assert.strictEqual(evt.hookEvent, 'PreToolUse');
+    assert.strictEqual(evt.hookState, 'done');
+    assert.strictEqual(evt.heartbeat, false);
+    assert.strictEqual(evt.notificationType, 'ask_user');
+  });
+
+  test('不在 tmux 里的批量任务不上报（否则浏览器每次 Stop 都响提示音）', async () => {
+    await run(JSON.stringify({ hook_event_name: 'Stop', session_id: 'exec', cwd: '/w' }), {});
+    await new Promise(r => setTimeout(r, 500));
+    assert.deepStrictEqual(fs.readdirSync(ipc), []);
+  });
+
+  test('stdin 不是 JSON 时静默退出', async () => {
+    assert.strictEqual(await run('not json'), '');
+    await new Promise(r => setTimeout(r, 200));
+    assert.deepStrictEqual(fs.readdirSync(ipc), []);
+  });
+});
+
+describe('安装器', () => {
+  let home;
+  const statusScript = '/repo dir/hooks/status.js';
+  beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'va-home-')); });
+  afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+  const readJson = (...p) => JSON.parse(fs.readFileSync(path.join(home, ...p), 'utf8'));
+
+  test('Claude：补齐缺的事件，保留用户自己的 hook 和其它设置，重复执行不重复安装', () => {
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({
+      model: 'x',
+      hooks: { Stop: [
+        { hooks: [{ type: 'command', command: 'mine.py' }] },
+        { hooks: [{ type: 'command', command: 'node "/repo dir/hooks/status.js"', async: true }] },
+      ] },
+    }));
+    assert.strictEqual(installClaude({ home, statusScript }).added, CLAUDE_STATUS_EVENTS.length - 1);
+    assert.strictEqual(installClaude({ home, statusScript }).added, 0);
+    const settings = readJson('.claude', 'settings.json');
+    assert.strictEqual(settings.model, 'x');
+    assert.strictEqual(settings.hooks.Stop.length, 2);
+    assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
+    assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].async, true);
+  });
+
+  test('Claude：用户自己名字里带 status.js 的 hook 不会让我们的被跳过', () => {
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({
+      hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /Users/me/tools/git-status.js' }] }] },
+    }));
+    assert.strictEqual(installClaude({ home, statusScript }).added, CLAUDE_STATUS_EVENTS.length);
+    const settings = readJson('.claude', 'settings.json');
+    assert.strictEqual(settings.hooks.Stop.length, 2, '用户的 hook 保留，我们的补上');
+  });
+
+  test('Codex：SessionEnd 必须同步（否则 Codex 报告警），其余异步', () => {
+    assert.strictEqual(installCodexHooksFile({ home, statusScript }).added, CODEX_STATUS_EVENTS.length);
+    const { hooks } = readJson('.codex', 'hooks.json');
+    assert.strictEqual(hooks.SessionEnd[0].hooks[0].async, undefined);
+    assert.strictEqual(hooks.Stop[0].hooks[0].async, true);
+    assert.ok(hooks.Interrupt);
+  });
+
+  test('Codex 信任走官方 RPC：只信任本项目的 hook，第二次无事可做', { skip: hasCodex ? false : 'codex 未安装' }, async () => {
+    installCodexHooksFile({ home, statusScript });
+    const codexHome = path.join(home, '.codex');
+    const hooksFile = path.join(codexHome, 'hooks.json');
+    const config = JSON.parse(fs.readFileSync(hooksFile, 'utf8'));
+    config.hooks.Stop.push({ hooks: [{ type: 'command', command: 'user-own-hook.sh' }] });
+    // 别人的脚本也叫 status.js：不在我们的目录下，不能被顺手信任
+    config.hooks.Stop.push({ hooks: [{ type: 'command', command: 'node /elsewhere/hooks/status.js' }] });
+    fs.writeFileSync(hooksFile, JSON.stringify(config));
+
+    assert.strictEqual(await trustCodexStatusHooks({ home, statusScript }), CODEX_STATUS_EVENTS.length);
+    assert.strictEqual(await trustCodexStatusHooks({ home, statusScript }), 0);
+    assert.strictEqual(fs.readFileSync(path.join(codexHome, 'config.toml'), 'utf8').match(/trusted_hash/g).length, CODEX_STATUS_EVENTS.length);
+  });
+
+  test('OpenCode 插件文件指向仓库里的实现，内容不变时不重写', () => {
+    const first = installOpencodePlugin({ home, statusScript });
+    assert.strictEqual(first.changed, true);
+    assert.ok(fs.readFileSync(first.file, 'utf8').includes('"/repo dir/hooks/opencode-status.mjs"'));
+    assert.strictEqual(installOpencodePlugin({ home, statusScript }).changed, false);
+  });
+
+  test('改名前装过的机器：Claude / Codex 的旧路径条目算装过，不会新旧两套同时触发', () => {
+    // 仓库从 /Users/kai/VibeAnything 搬到了 statusScript 所在的新位置，配置里还是旧路径
+    const oldCommand = 'node "/Users/kai/VibeAnything/hooks/status.js"';
+    const group = (async) => ({ hooks: [{ type: 'command', command: oldCommand, ...(async ? { async: true } : {}) }] });
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'),
+      JSON.stringify({ hooks: Object.fromEntries(CLAUDE_STATUS_EVENTS.map(e => [e, [group(true)]])) }));
+    fs.mkdirSync(path.join(home, '.codex'));
+    fs.writeFileSync(path.join(home, '.codex', 'hooks.json'),
+      JSON.stringify({ hooks: Object.fromEntries(CODEX_STATUS_EVENTS.map(e => [e, [group(e !== 'SessionEnd')]])) }));
+
+    assert.strictEqual(installClaude({ home, statusScript }).added, 0);
+    assert.strictEqual(installCodexHooksFile({ home, statusScript }).added, 0);
+    for (const handlers of Object.values(readJson('.claude', 'settings.json').hooks)) assert.strictEqual(handlers.length, 1);
+    for (const handlers of Object.values(readJson('.codex', 'hooks.json').hooks)) assert.strictEqual(handlers.length, 1);
+
+    // 卸载时旧路径的条目也摘得掉
+    removeStatusHooks({ home, statusScript });
+    assert.deepStrictEqual(readJson('.codex', 'hooks.json').hooks, {});
+  });
+
+  test('改名前装的 OpenCode 插件文件：安装时删掉（否则两个插件各报一次），卸载时也删', () => {
+    const pluginsDir = path.join(home, '.config', 'opencode', 'plugins');
+    const legacy = path.join(pluginsDir, 'vibeanything-status.js');
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    const writeLegacy = () => fs.writeFileSync(legacy, 'export { VibeAnythingStatus } from "/Users/kai/VibeAnything/hooks/opencode-status.mjs";\n');
+    fs.writeFileSync(path.join(pluginsDir, 'someone-elses.js'), 'export const X = async () => ({});\n');
+
+    writeLegacy();
+    const { file } = installOpencodePlugin({ home, statusScript });
+    assert.strictEqual(path.basename(file), 'hare-status.js');
+    assert.deepStrictEqual(fs.readdirSync(pluginsDir).sort(), ['hare-status.js', 'someone-elses.js']);
+
+    writeLegacy();
+    removeStatusHooks({ home, statusScript });
+    assert.deepStrictEqual(fs.readdirSync(pluginsDir), ['someone-elses.js'], '别人的插件不动');
+  });
+
+  test('卸载只摘本项目的 hook，用户的 hook 保留', () => {
+    installCodexHooksFile({ home, statusScript });
+    const { file } = installOpencodePlugin({ home, statusScript });
+    const hooksFile = path.join(home, '.codex', 'hooks.json');
+    const config = JSON.parse(fs.readFileSync(hooksFile, 'utf8'));
+    config.hooks.Stop.push({ hooks: [{ type: 'command', command: 'user-own-hook.sh' }] });
+    config.hooks.Stop.push({ hooks: [{ type: 'command', command: 'node /elsewhere/hooks/status.js' }] });
+    fs.writeFileSync(hooksFile, JSON.stringify(config));
+
+    removeStatusHooks({ home, statusScript });
+    const { hooks } = readJson('.codex', 'hooks.json');
+    assert.deepStrictEqual(Object.keys(hooks), ['Stop']);
+    assert.deepStrictEqual(hooks.Stop.map(g => g.hooks[0].command), ['user-own-hook.sh', 'node /elsewhere/hooks/status.js']);
+    assert.strictEqual(fs.existsSync(file), false);
+  });
+});
+
+describe('OpenCode 事件跟踪', () => {
+  let createStatusTracker;
+  let reports;
+  let onEvent;
+  const status = (sessionID, type) => ({ type: 'session.status', properties: { sessionID, status: { type } } });
+
+  beforeEach(async () => {
+    ({ createStatusTracker } = await import('../hooks/opencode-status.mjs'));
+    reports = [];
+    onEvent = createStatusTracker((event, sessionId) => reports.push([event, sessionId]));
+  });
+
+  test('busy 点亮，idle 熄灭，重复事件不重复上报', () => {
+    onEvent(status('a', 'busy'));
+    onEvent(status('a', 'busy'));
+    onEvent(status('a', 'idle'));
+    onEvent({ type: 'session.idle', properties: { sessionID: 'a' } });
+    assert.deepStrictEqual(reports, [['UserPromptSubmit', 'a'], ['Stop', 'a']]);
+  });
+
+  test('子会话结束时主会话还在忙，灯不能灭', () => {
+    onEvent(status('main', 'busy'));
+    onEvent(status('child', 'busy'));
+    onEvent(status('child', 'idle'));
+    assert.deepStrictEqual(reports, [['UserPromptSubmit', 'main']]);
+    onEvent(status('main', 'idle'));
+    assert.deepStrictEqual(reports[1], ['Stop', 'main']);
+  });
+
+  test('重试中也算在工作', () => {
+    onEvent(status('a', 'retry'));
+    assert.deepStrictEqual(reports, [['UserPromptSubmit', 'a']]);
+  });
+
+  test('等待权限时熄灭，批复后恢复', () => {
+    onEvent(status('a', 'busy'));
+    onEvent({ type: 'permission.asked', properties: { sessionID: 'a' } });
+    onEvent({ type: 'permission.replied', properties: { sessionID: 'a' } });
+    assert.deepStrictEqual(reports, [['UserPromptSubmit', 'a'], ['Notification', 'a'], ['UserPromptSubmit', 'a']]);
+  });
+});

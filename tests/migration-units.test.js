@@ -1,0 +1,165 @@
+// tests/migration-units.test.js
+// agent 对话迁移（docs/agent-tasks.md 第 5 节）的纯函数与真 git 环节：编码 / 参数过滤 / 远端归一化 / 凭据识别 / 恢复命令，
+// 以及真 git 仓库上的 inspect → pack → probe → apply → rollback（各在独立临时目录，不碰用户仓库）。
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const agents = require('../lib/migration/agents');
+const gitSync = require('../lib/migration/git-sync');
+
+function git(cwd, args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+test('encodeClaudeProject：非字母数字一律换成 -（与 Claude Code 实测一致）；超过 200 字符返回 null', () => {
+  assert.equal(agents.encodeClaudeProject('/Users/a/work/proj.x/src'), '-Users-a-work-proj-x-src');
+  assert.equal(agents.encodeClaudeProject('/home/u/中文 目录'), '-home-u------');
+  assert.equal(agents.encodeClaudeProject(`/${'a'.repeat(250)}`), null);
+});
+
+test('keptLaunchArgs：沿用模型 / 权限类参数，丢掉恢复参数与首轮 prompt；路径参数按映射换、换不了丢掉', () => {
+  const map = (p) => (p.startsWith('/src/repo') ? `{repo}${p.slice('/src/repo'.length)}` : null);
+  assert.deepEqual(agents.keptLaunchArgs('claude', 'claude --dangerously-skip-permissions --model opus --resume abc --add-dir /src/repo/lib --add-dir /etc hello', map),
+    { args: ['--dangerously-skip-permissions', '--model', 'opus', '--add-dir', '{repo}/lib'], dropped: ['--add-dir /etc'] });
+  assert.deepEqual(agents.keptLaunchArgs('codex', 'codex --full-auto -m gpt-5 -c model_reasoning_effort=high resume -C /x id', map),
+    { args: ['--full-auto', '-m', 'gpt-5', '-c', 'model_reasoning_effort=high'], dropped: [] });
+  assert.deepEqual(agents.keptLaunchArgs('opencode', 'opencode --model deepseek/x -s ses_1 --prompt hi --print-logs'),
+    { args: ['--model', 'deepseek/x'], dropped: ['--print-logs'] });
+});
+
+test('resumeArgvs / resumeCommandLine：三家官方恢复命令；opencode 带首轮时先 run -s 再开 TUI；带 cwd 时先 cd，含空格与中文的参数加引号', () => {
+  assert.deepEqual(agents.resumeArgvs('claude', 'u1', { prompt: 'p', extraArgs: ['--model', 'opus'] }), [['claude', '--model', 'opus', '--resume', 'u1', 'p']]);
+  assert.deepEqual(agents.resumeArgvs('codex', 'u2', { cwd: '/w', prompt: 'p' }), [['codex', 'resume', '-C', '/w', 'u2', 'p']]);
+  assert.deepEqual(agents.resumeArgvs('opencode', 'ses_1', { prompt: 'p', extraArgs: ['--model', 'x/y'] }),
+    [['opencode', 'run', '--model', 'x/y', '--session', 'ses_1', 'p'], ['opencode', '--model', 'x/y', '--session', 'ses_1']]);
+  assert.deepEqual(agents.resumeArgvs('opencode', 'ses_1'), [['opencode', '--session', 'ses_1']]);
+  assert.equal(agents.resumeCommandLine('claude', 'u1', { cwd: '/a b', prompt: '迁移 说明' }), "cd '/a b' && claude --resume u1 '迁移 说明'");
+  assert.equal(agents.resumeCommandLine('opencode', 'ses_1', { cwd: '/w', prompt: '说明' }), "cd '/w' && opencode run --session ses_1 '说明' && opencode --session ses_1");
+});
+
+test('normalizeRemote：ssh / scp / https 写法归一；本地路径取绝对路径', () => {
+  const same = ['git@github.com:Org/Repo.git', 'ssh://git@github.com/Org/Repo', 'https://github.com/org/repo.git', 'https://github.com/org/repo/'];
+  for (const u of same) assert.equal(gitSync.normalizeRemote(u), 'github.com/org/repo', u);
+  assert.equal(gitSync.normalizeRemote('/tmp/x/origin.git/'), '/tmp/x/origin.git');
+  assert.equal(gitSync.normalizeRemote(''), null);
+});
+
+test('credentialReason：.env*（样例除外）、密钥证书、SSH 私钥、凭据 json、凭据配置、凭据目录', () => {
+  for (const f of ['.env', '.env.local', 'deploy.pem', 'a/b/server.key', 'id_ed25519', 'credentials.json', 'service-account-prod.json', '.npmrc', '.aws/config', 'x/.ssh/known_hosts']) {
+    assert.ok(gitSync.credentialReason(f), f);
+  }
+  for (const f of ['.env.example', 'notes.txt', 'src/auth.js', 'keys.md']) assert.equal(gitSync.credentialReason(f), null, f);
+});
+
+test('真 git：inspect → pack → probe（工作区扫描找到另一份 clone）→ apply 新 worktree → rollback 只删本次新建的', async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vmig-unit-')));
+  try {
+    const origin = path.join(dir, 'origin.git');
+    git(dir, ['init', '--bare', '-b', 'main', origin]);
+    const src = path.join(dir, 'src-machine', 'proj');
+    git(dir, ['clone', origin, src]);
+    fs.mkdirSync(path.join(src, 'pkg'));
+    fs.writeFileSync(path.join(src, '.gitignore'), '*.log\n');
+    fs.writeFileSync(path.join(src, 'pkg', 'a.txt'), 'a\n');
+    fs.writeFileSync(path.join(src, 'bin.dat'), Buffer.from([0, 1, 2, 255]));
+    git(src, ['add', '-A']);
+    git(src, ['commit', '-m', 'init']);
+    git(src, ['push', 'origin', 'HEAD:main']);
+    const ws = path.join(dir, 'dst-ws');
+    fs.mkdirSync(ws);
+    const dst = path.join(ws, 'other-name');
+    git(dir, ['clone', origin, dst]);
+    // 源机：未推送提交 + 二进制改动 + 未跟踪 + 被忽略 + 凭据样式
+    fs.writeFileSync(path.join(src, 'pkg', 'b.txt'), 'b\n');
+    git(src, ['add', '-A']);
+    git(src, ['commit', '-m', 'local']);
+    fs.writeFileSync(path.join(src, 'bin.dat'), Buffer.from([9, 9, 0, 1]));
+    fs.writeFileSync(path.join(src, 'pkg', 'new.txt'), 'new\n');
+    fs.writeFileSync(path.join(src, 'run.log'), 'ignored\n');
+    fs.writeFileSync(path.join(src, '.env.local'), 'X=1\n');
+
+    const info = await gitSync.inspectRepo(path.join(src, 'pkg'));
+    assert.equal(info.relCwd, 'pkg');
+    assert.equal(info.unpushed, 1);
+    assert.equal(info.dirty, 1);
+    assert.deepEqual(info.untracked.map((u) => u.rel), ['pkg/new.txt']);
+    assert.deepEqual(info.skipped.map((s) => s.path), ['.env.local']);
+    assert.deepEqual(gitSync.repoBlockers(info), []);
+    const out = path.join(dir, 'out');
+    fs.mkdirSync(out);
+    const packed = await gitSync.packRepo(info, out);
+    assert.deepEqual(packed.map((p) => p.kind).sort(), ['bundle', 'patch', 'untracked']);
+
+    const probe = await gitSync.probeTarget({
+      origin: info.origin, sourceRoot: path.join(dir, 'not-here'), relCwd: info.relCwd, branch: info.branch, head: info.head,
+      hasLocalChanges: true, workspaceRoots: [ws], short: 'abcd1234',
+    });
+    assert.deepEqual(probe.blockers, []);
+    assert.equal(probe.how, 'workspace');
+    assert.equal(probe.repo, fs.realpathSync(dst));
+    assert.equal(probe.mode, 'worktree');
+
+    const recorded = {};
+    const by = (k) => packed.find((p) => p.kind === k);
+    const res = await gitSync.applyRepo({
+      probe, src: { head: info.head, relCwd: info.relCwd, origin: info.origin },
+      files: { bundle: by('bundle').abs, patch: by('patch').abs, untracked: packed.filter((p) => p.kind === 'untracked').map((u) => ({ rel: u.rel, file: u.abs, mode: u.mode })) },
+      record: (p) => Object.assign(recorded, p),
+    });
+    assert.equal(res.branch, 'hare/migrate/abcd1234');
+    assert.equal(res.targetCwd, path.join(res.worktree, 'pkg'));
+    assert.equal(fs.readFileSync(path.join(res.worktree, 'pkg', 'b.txt'), 'utf8'), 'b\n');
+    assert.deepEqual([...fs.readFileSync(path.join(res.worktree, 'bin.dat'))], [9, 9, 0, 1], '二进制改动经 --binary 补丁还原');
+    assert.equal(fs.readFileSync(path.join(res.worktree, 'pkg', 'new.txt'), 'utf8'), 'new\n');
+    assert.ok(!fs.existsSync(path.join(res.worktree, 'run.log')));
+    assert.ok(!fs.existsSync(path.join(res.worktree, '.env.local')));
+    assert.equal(git(dst, ['status', '--porcelain']), '', '目标机原工作区不动');
+
+    const left = await gitSync.rollbackRepo(recorded);
+    assert.deepEqual(left, []);
+    assert.ok(!fs.existsSync(res.worktree));
+    assert.equal(git(dst, ['branch', '--list', 'hare/*']), '');
+    assert.ok(fs.existsSync(path.join(dst, '.git')), '已有仓库保留');
+
+    // 没有本地改动、目标已有同分支同提交的干净仓库 → 直接复用
+    const clean = await gitSync.probeTarget({
+      origin: info.origin, sourceRoot: path.join(dir, 'not-here'), relCwd: '', branch: 'main', head: git(dst, ['rev-parse', 'HEAD']),
+      hasLocalChanges: false, workspaceRoots: [ws], short: 'abcd1234',
+    });
+    assert.equal(clean.mode, 'reuse');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('journal：迁移 id 白名单（拒绝路径穿越）；超过 30 天的归档与 journal 被清理', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vmig-jh-'));
+  const saved = process.env.HARE_HOME;
+  process.env.HARE_HOME = home;
+  try {
+    const journal = require('../lib/migration/journal');
+    assert.throws(() => journal.checkId('../etc'));
+    assert.throws(() => journal.checkId('mg-A'));
+    journal.checkId('mg-abc123');
+    journal.update('mg-old111', { role: 'source' });
+    // update 每次写 updatedAt = 现在；模拟 31 天前写的 journal
+    const oldFile = path.join(journal.dirOf('mg-old111'), 'journal.json');
+    fs.writeFileSync(oldFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(oldFile, 'utf8')), updatedAt: Date.now() - 31 * 86400_000 }));
+    journal.update('mg-new111', { role: 'source', createdAt: Date.now() });
+    fs.mkdirSync(path.join(journal.archiveRoot(), 'mg-old222'), { recursive: true });
+    fs.writeFileSync(path.join(journal.archiveRoot(), 'mg-old222', 'manifest.json'), JSON.stringify({ archivedAt: 1 }));
+    const removed = journal.purgeOld();
+    assert.deepEqual(removed.sort(), ['mg-old111', 'mg-old222']);
+    assert.ok(journal.load('mg-new111'));
+    assert.equal(fs.statSync(path.join(journal.dirOf('mg-new111'), 'journal.json')).mode & 0o777, 0o600);
+  } finally {
+    if (saved === undefined) delete process.env.HARE_HOME; else process.env.HARE_HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});

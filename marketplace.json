@@ -1,0 +1,9 @@
+{
+  "name": "hare",
+  "description": "下一代 ADE（Agentic Development Environment）：把多台开发机上的 Claude Code / Codex / OpenCode 会话汇到一处，看状态、开终端、派任务、让 agent 互相协作，手机和飞书随时提醒",
+  "version": "1.0.0",
+  "author": "Tigerdwgth",
+  "homepage": "https://github.com/Tigerdwgth/Hare",
+  "tags": ["ade", "agents", "dashboard", "hooks"],
+  "install": "git clone https://github.com/Tigerdwgth/Hare.git && cd Hare && npm install && node bin/cli.js"
+}

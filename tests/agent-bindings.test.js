@@ -1,0 +1,133 @@
+// tests/agent-bindings.test.js
+// 对话绑定台账（lib/agent-bindings.js）的规则：只在变化时写盘、0600 原子写、迟到事件不覆盖、SessionEnd 标结束、
+// 一个对话只留在最新的会话里、改名 / 停止 / 删历史 / 同一 server 里被 kill 的会话怎么处理。
+// 全部是真文件；事件不带 tmuxPane，不去查 tmux（查 tmux 的那条路在 agent-restore / daemon 端到端用例里走真 tmux）。
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createBindingLedger, loadBindings, isValidConversationId } = require('../lib/agent-bindings');
+
+const dirs = [];
+after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+function tmpFile() {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'va-bind-'));
+  dirs.push(dir);
+  return path.join(dir, 'agent-bindings.json');
+}
+
+const evt = (extra) => ({
+  hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
+});
+
+test('第一次见到绑定就落盘（0600），同一对话后续事件不再写盘', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.recordHookEvent(evt()), true);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  const ino = fs.statSync(file).ino;
+  const written = fs.readFileSync(file, 'utf8');
+
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 3000 })), false);
+  assert.equal(fs.statSync(file).ino, ino, '没变化时不能重写（原子写会换 inode）');
+  assert.equal(fs.readFileSync(file, 'utf8'), written);
+
+  const entry = loadBindings(file).sessions.work;
+  assert.deepEqual({ agent: entry.agent, conversationId: entry.conversationId, cwd: entry.cwd, seenAt: entry.seenAt },
+    { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 1000 });
+});
+
+test('换了对话就改写；比当前绑定更早触发的迟到事件不能把它改回去', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  assert.equal(ledger.recordHookEvent(evt({ sessionId: 'c-2', timestamp: 5000 })), true);
+  assert.equal(ledger.recordHookEvent(evt({ sessionId: 'c-1', hookEvent: 'Stop', timestamp: 4000 })), false);
+  assert.equal(loadBindings(file).sessions.work.conversationId, 'c-2');
+});
+
+test('不认识的 agent、不合法的对话 ID、不在 tmux 里的事件都不记', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.recordHookEvent(evt({ agent: '' })), false);
+  assert.equal(ledger.recordHookEvent(evt({ agent: 'gemini' })), false);
+  assert.equal(ledger.recordHookEvent(evt({ sessionId: 'x; rm -rf ~' })), false);
+  assert.equal(ledger.recordHookEvent(evt({ tmuxSession: '' })), false);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(isValidConversationId('6413b165-4754-4028-8af3-23e0cd88ce4d'), true);
+  assert.equal(isValidConversationId('ses_3f2a9c0d1e7bXYZ'), true);
+  assert.equal(isValidConversationId('--resume'), false);
+});
+
+test('SessionEnd：只标记当前绑定的那个对话为结束；之后同一会话起新对话会覆盖掉结束标记', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', sessionId: 'other', timestamp: 2000 })), false);
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 2000 })), true);
+  assert.equal(loadBindings(file).sessions.work.endedAt, 2000);
+  assert.equal(ledger.forActiveSession('work'), null, '结束了的对话不再报给 Dashboard');
+
+  assert.equal(ledger.recordHookEvent(evt({ sessionId: 'c-3', timestamp: 3000 })), true);
+  const entry = loadBindings(file).sessions.work;
+  assert.equal(entry.conversationId, 'c-3');
+  assert.equal(entry.endedAt, undefined);
+});
+
+test('同一个对话被别的会话接过去：旧会话的条目删掉，恢复时不会两处都接回', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  ledger.recordHookEvent(evt({ tmuxSession: 'other', timestamp: 2000 }));
+  assert.deepEqual(Object.keys(loadBindings(file).sessions), ['other']);
+});
+
+test('改名迁移、停止会话删条目、删对话历史删所有指向它的条目', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  ledger.recordHookEvent(evt({ tmuxSession: 'cc-b', sessionId: 'c-b', timestamp: 2000 }));
+
+  assert.equal(ledger.rename('work', 'renamed'), true);
+  assert.equal(ledger.rename('missing', 'x'), false);
+  assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['cc-b', 'renamed']);
+
+  assert.equal(ledger.removeSession('cc-b'), true);
+  assert.equal(ledger.removeConversation('c-1'), true);
+  assert.equal(ledger.removeConversation('c-1'), false);
+  assert.deepEqual(loadBindings(file).sessions, {});
+});
+
+test('reconcile：同一个 tmux server 里消失的会话删掉；server 换了（崩溃重建）的条目原样保留', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: {
+    killed: { agent: 'claude', conversationId: 'k', serverPid: 100 },
+    alive: { agent: 'claude', conversationId: 'a', serverPid: 100 },
+    fromOldServer: { agent: 'codex', conversationId: 'o', serverPid: 42 },
+  } }));
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.reconcile(null), false, 'tmux 没在跑时什么都不做');
+  assert.equal(ledger.reconcile({ serverPid: 100, names: ['alive'] }), true);
+  assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['alive', 'fromOldServer']);
+});
+
+test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc- 前缀找', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt({ tmuxSession: 'cc-new-claude-1', sessionId: 'c-x' }));
+  const { dashboardTmuxName } = require('../lib/pty-manager');
+  assert.equal(ledger.forActiveSession('new-claude-1', dashboardTmuxName).conversationId, 'c-x');
+  assert.equal(ledger.forActiveSession('nothing', dashboardTmuxName), null);
+});
+
+test('坏掉的台账文件不让 daemon 起不来：按空表处理，下次变化整份重写', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, '{坏的');
+  const ledger = createBindingLedger({ file });
+  assert.deepEqual(ledger.all(), {});
+  ledger.recordHookEvent(evt());
+  assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
+});

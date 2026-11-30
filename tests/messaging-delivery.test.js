@@ -1,0 +1,224 @@
+// tests/messaging-delivery.test.js
+// 目标机投递器（lib/messaging/delivery.js）在**真 tmux**（私有 -S socket）上的门控与粘贴：
+// 窗格里跑 tests/fixtures/line-agent.js（开括号粘贴、回车认提交），它记下的每次提交就是 TUI 收到的东西。
+// 会话的 phase / 人工输入时刻是投递器的输入状态（daemon 里来自 hook 与 pty_input），这里直接给定；时钟可注入。
+// 本文件改了 PATH / IPC 目录，单独成文件（node --test 每个文件一个进程）。
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+
+const tmuxEnv = createIsolatedTmux('vmdlv-');
+const skip = tmuxEnv ? false : '本机没有 tmux';
+const FIXTURE = path.join(__dirname, 'fixtures', 'line-agent.js');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let createDelivery;
+const logs = {};
+const panes = {};
+
+async function until(pred, what, ms = 8000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const v = pred();
+    if (v) return v;
+    await sleep(50);
+  }
+  throw new Error(`超时：${what}`);
+}
+
+const prompts = (name) => (fs.existsSync(logs[name])
+  ? fs.readFileSync(logs[name], 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter((e) => e.prompt).map((e) => e.prompt)
+  : []);
+
+before(async () => {
+  if (!tmuxEnv) return;
+  // 被测代码直接调 `tmux`：走 shim（显式 -S 私有 socket），并去掉指向用户 tmux 的变量
+  Object.assign(process.env, tmuxEnv.env({
+    HARE_HOME: path.join(tmuxEnv.root, 'hare'), CLAUDE_HOOKS_FEISHU_IPC_DIR: path.join(tmuxEnv.root, 'ipc'),
+  }));
+  delete process.env.TMUX;
+  delete process.env.TMUX_PANE;
+  ({ createDelivery } = require('../lib/messaging/delivery'));
+  const env = process.env;
+  for (const name of ['cc-t1', 'cc-t2', 'cc-t3']) {
+    logs[name] = path.join(tmuxEnv.root, `${name}.log`);
+    tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '120', '-y', '30',
+      `env LINE_AGENT_LOG=${JSON.stringify(logs[name])} ${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`], { env, stdio: 'ignore' });
+    panes[name] = tmuxEnv.paneOf(name);
+  }
+  tmuxEnv.tmux(['new-session', '-d', '-s', 'cc-sh', '-x', '120', '-y', '30', '/bin/sh'], { env, stdio: 'ignore' });
+  panes['cc-sh'] = tmuxEnv.paneOf('cc-sh');
+  await until(() => tmuxEnv.capture(panes['cc-t3']).includes('就绪'), 'line-agent 起来');
+});
+
+after(() => { if (tmuxEnv) tmuxEnv.kill(); });
+
+/** 一个投递器 + 它收到的输入状态与发出的回执。 */
+function harness() {
+  let t = Date.now();
+  const state = { hooks: new Map(), human: new Map() };
+  const sent = [];
+  const d = createDelivery({
+    send: (m) => { sent.push(m); return true; },
+    connected: () => true,
+    hookOf: (id) => state.hooks.get(id) || null,
+    humanInputAt: (id) => state.human.get(id) || 0,
+    now: () => t,
+  });
+  return { d, state, sent, advance: (ms) => { t += ms; }, now: () => t, of: (type, id) => sent.filter((m) => m.type === type && (!id || m.messageId === id)) };
+}
+
+const msg = (messageId, sessionId, text, extra = {}) => ({
+  messageId, sessionId, text, from: { machineId: 'm', sessionId: 'sender' }, threadId: 't_1', expectReply: true, ...extra,
+});
+
+test('空闲的 agent 窗格：括号粘贴 + 回车，只提交一次、逐字一致；回执 delivering → delivered', { skip }, async () => {
+  const h = harness();
+  h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'] });
+  h.d.enqueue(msg('m_one', 't1', '第一行\n第二行 "引号" 与 中文'));
+  await until(() => prompts('cc-t1').length === 1, 'line-agent 收到');
+  const [p] = prompts('cc-t1');
+  assert.ok(p.includes('<hare-message id="m_one" from="m/sender" thread="t_1">\n第一行\n第二行 "引号" 与 中文\n</hare-message>'), p);
+  assert.deepEqual(h.sent.map((m) => m.type), ['msg_delivering', 'msg_delivered']);
+  assert.equal(h.of('msg_delivered')[0].via, 'tmux');
+
+  // 至多一次：relay 重发同一条（例如重连后），只补回执，不再粘贴
+  h.d.enqueue(msg('m_one', 't1', '第一行'));
+  await sleep(300);
+  assert.equal(prompts('cc-t1').length, 1);
+  assert.equal(h.of('msg_delivered', 'm_one').length, 2);
+  h.d.stop();
+});
+
+test('投完要等它进入 running 才投下一批；积压的多条合并成一次投递', { skip }, async () => {
+  const h = harness();
+  h.state.hooks.set('t2', { phase: 'idle', pane: panes['cc-t2'] });
+  h.d.enqueue(msg('m_a', 't2', 'A'));
+  await until(() => prompts('cc-t2').length === 1, '第一条');
+  h.d.enqueue(msg('m_b', 't2', 'B'));
+  h.d.enqueue(msg('m_c', 't2', 'C'));
+  assert.equal(h.of('msg_deferred', 'm_b')[0].reason, 'target_busy', '刚投过、对方还没开始处理');
+  // 对方开始干活（UserPromptSubmit）→ 干完（Stop）：积压的两条一次投出去
+  h.state.hooks.set('t2', { phase: 'running', pane: panes['cc-t2'] });
+  h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t2', inboundMessageIds: ['m_a'] });
+  assert.equal(h.of('msg_deferred', 'm_b').at(-1).reason, 'target_running');
+  h.state.hooks.set('t2', { phase: 'idle', pane: panes['cc-t2'] });
+  h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t2', lastAssistantMessage: '答 A，token=sk-ant-api03-ZZZZZZZZZZZZZZZZZZZZ' });
+  await until(() => prompts('cc-t2').length === 2, '合并投递');
+  const merged = prompts('cc-t2')[1];
+  assert.deepEqual([...merged.matchAll(/<hare-message id="(m_\w+)"/g)].map((m) => m[1]), ['m_b', 'm_c']);
+  // 自动回复：处理了 m_a 的那一轮 Stop，脱敏后回给发送方
+  const auto = h.of('msg_auto_reply', 'm_a');
+  assert.equal(auto.length, 1);
+  assert.equal(auto[0].text, '答 A，token=[REDACTED:api_key]');
+  h.d.stop();
+});
+
+test('自动回复只认确实粘给了这个会话的 id；平时的回答不离开机器', { skip }, () => {
+  const h = harness();
+  // 别人的 id 混在 prompt 里（比如用户贴了一段日志）
+  h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t3', inboundMessageIds: ['m_forged'] });
+  h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t3', lastAssistantMessage: '私人回答' });
+  // 普通的一轮
+  h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t3' });
+  h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t3', lastAssistantMessage: '私人回答' });
+  assert.deepEqual(h.of('msg_auto_reply'), []);
+  h.d.stop();
+});
+
+test('等权限确认（waiting）/ running / 没 hook：一律不投，窗格里什么都没多', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t3').length;
+  for (const [hook, reason] of [[{ phase: 'waiting', pane: panes['cc-t3'] }, 'target_waiting'],
+    [{ phase: 'running', pane: panes['cc-t3'] }, 'target_running'], [null, 'no_hook'], [{ phase: 'unknown' }, 'target_unknown']]) {
+    if (hook) h.state.hooks.set('t3', hook); else h.state.hooks.delete('t3');
+    h.d.onHookEvent({ hookEvent: 'Notification', tmuxSession: 'cc-t3' });
+    h.d.enqueue(msg(`m_${reason}`, 't3', 'x'));
+    assert.equal(h.of('msg_deferred', `m_${reason}`)[0].reason, reason);
+    h.d.cancel(`m_${reason}`);
+  }
+  await sleep(300);
+  assert.equal(prompts('cc-t3').length, before);
+  assert.ok(!h.sent.some((m) => m.type === 'msg_delivering'));
+  h.d.stop();
+});
+
+test('10 秒内有人从 dashboard 打过字：延后；窗口过了再投。copy-mode 中的窗格先退出 copy-mode', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t3').length;
+  h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+  h.state.human.set('t3', h.now() - 2000);
+  tmuxEnv.tmux(['copy-mode', '-t', panes['cc-t3']]);
+  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-t3'], '#{pane_in_mode}']).stdout.trim(), '1');
+  h.d.enqueue(msg('m_typing', 't3', '等人打完字'));
+  assert.equal(h.of('msg_deferred', 'm_typing')[0].reason, 'human_typing');
+  h.advance(8001);                       // 注入的时钟越过 10 秒窗口，投递器的 2 秒重试会接住
+  await until(() => prompts('cc-t3').length === before + 1, '窗口过后投递', 6000);
+  assert.ok(prompts('cc-t3').at(-1).includes('等人打完字'));
+  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-t3'], '#{pane_in_mode}']).stdout.trim(), '0');
+  h.d.stop();
+});
+
+test('窗格是 shell：undeliverable(not_agent)，shell 里没出现任何字符；会话没了：session_gone', { skip }, async () => {
+  const h = harness();
+  const before = tmuxEnv.capture(panes['cc-sh']);
+  h.state.hooks.set('sh', { phase: 'idle', pane: panes['cc-sh'] });   // 就算 hook 说空闲（agent 退回了 shell）
+  h.d.enqueue(msg('m_sh', 'sh', 'echo pwned'));
+  assert.deepEqual(h.of('msg_undeliverable', 'm_sh').map((m) => m.reason), ['not_agent']);
+  await sleep(300);
+  assert.equal(tmuxEnv.capture(panes['cc-sh']), before);
+
+  h.d.enqueue(msg('m_gone', 'no-such', 'x'));
+  assert.deepEqual(h.of('msg_undeliverable', 'm_gone').map((m) => m.reason), ['session_gone']);
+  h.d.stop();
+});
+
+test('hook 报的窗格已不在这个会话里：退回会话的活动窗格', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t1').length;
+  h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t2'] });   // 别的会话的窗格
+  h.d.enqueue(msg('m_pane', 't1', '打到 t1 的活动窗格'));
+  await until(() => prompts('cc-t1').length === before + 1, '投到 t1');
+  assert.ok(!prompts('cc-t2').some((p) => p.includes('打到 t1')));
+  h.d.stop();
+});
+
+test('目标是 OpenCode（没有自动回复）：投递正文不承诺自动回复，要求显式回复；Claude / Codex 照旧说会自动回复', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t1').length;
+  h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'], agent: 'opencode' });
+  h.d.enqueue(msg('m_ocd', 't1', '问 OpenCode'));
+  await until(() => prompts('cc-t1').length === before + 1, '投到 t1');
+  const got = prompts('cc-t1').at(-1);
+  assert.doesNotMatch(got, /本轮最后一段回答会自动回给对方/);
+  assert.match(got, /不会自动回给对方.*请显式回复/);
+
+  // 下一批要等对方进 running（投递器的「投完等 running」门控）；换成 Claude 再投一条
+  h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t1' });
+  h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'], agent: 'claude' });
+  h.d.enqueue(msg('m_cla', 't1', '问 Claude'));
+  await until(() => prompts('cc-t1').length === before + 2, '再投到 t1');
+  assert.match(prompts('cc-t1').at(-1), /本轮最后一段回答会自动回给对方/);
+  h.d.stop();
+});
+
+test('回信推送（msg-push/1）：relay 下发的回信粘进发送会话，带 reply-to 与原消息开头、说明不用再回复；它这一轮的 Stop 照常回 msg_auto_reply（relay 侧丢弃）', { skip }, async () => {
+  const h = harness();
+  const before = prompts('cc-t2').length;
+  h.state.hooks.set('t2', { phase: 'idle', pane: panes['cc-t2'], agent: 'claude' });
+  h.d.enqueue(msg('m_rep', 't2', '用 L20', {
+    from: { machineId: 'mA', sessionId: 'a1' }, expectReply: false, replyTo: 'm_q', auto: true, replyToText: '训练用哪张卡？',
+  }));
+  await until(() => prompts('cc-t2').length === before + 1, '回信投到 t2');
+  const got = prompts('cc-t2').at(-1);
+  assert.ok(got.includes('<hare-message id="m_rep" from="mA/a1" thread="t_1" reply-to="m_q" auto="true">\n（回复你发的 m_q：「训练用哪张卡？」）\n用 L20\n</hare-message>'), got);
+  assert.match(got, /收到的回复.*不用再回复/);
+  assert.doesNotMatch(got, /本轮最后一段回答会自动回给对方/);
+  assert.deepEqual(h.of('msg_delivered', 'm_rep').length, 1);
+  // 粘进去的 id 被 hook 认作这一轮在处理的消息（hop 照算）
+  h.d.onHookEvent({ hookEvent: 'UserPromptSubmit', hookState: 'running', tmuxSession: 'cc-t2', inboundMessageIds: ['m_rep'] });
+  assert.deepEqual(h.d.turnMessageIds('t2'), ['m_rep']);
+  h.d.stop();
+});
