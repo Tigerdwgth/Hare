@@ -80,7 +80,7 @@ test('deliver 按收件人语言发：英文用户收英文、中文用户与没
   const port = (srv.address() as any).port;
   try {
     // 飞书 webhook 直接写进设置（setFeishu 校验真实飞书域名，本地测试起的是 127.0.0.1，走 mutate 绕过）
-    const setFeishu = (username: string, tail: string) => store.mutate(username, (s) => {
+    const setFeishu = (username: string, tail: string) => store.mutate(username, (s: any) => {
       s.feishu = { webhook: `http://127.0.0.1:${port}/open-apis/bot/v2/hook/${tail}`, secret: '', origin: ORIGIN };
     });
     setFeishu('alice', 'alice');
@@ -102,6 +102,6 @@ test('deliver 按收件人语言发：英文用户收英文、中文用户与没
     assert.strictEqual(desk.text.content, 'Open on computer');
   } finally {
     srv.closeAllConnections?.();
-    await new Promise<void>((r) => srv.close(r));
+    await new Promise<void>((r) => srv.close(() => r()));
   }
 });
