@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { useTheme } from './theme';
 import RailButton from './RailButton';
 
@@ -8,13 +9,39 @@ import RailButton from './RailButton';
 //   rail    —— 侧栏折叠成窄条时，竖排：图标在上、名字在下（RailButton）
 //   bar     —— 窄窗口：侧栏是收起的抽屉，切视图不该先点开抽屉，所以留在顶栏那一排里
 //
-// views：[{ key, icon, name }]；docs：{ shown, enabled, onToggle }。
-export default function ViewSwitcher({ layout, views, viewMode, onSelect, docs }) {
+// 主视图的 key 由调用方定（Dashboard 的 viewMode），这里只要求 views 里的 key、viewMode、onSelect 是同一种。
+export type ViewSwitcherLayout = 'sidebar' | 'rail' | 'bar';
+
+export interface ViewOption<K extends string> {
+  key: K;
+  /** 一个 emoji / 字符 */
+  icon: string;
+  name: string;
+}
+
+/** 📚 文档开关：它不是主视图，和终端并排打开 */
+export interface DocsToggle {
+  /** 文档面板开着 */
+  shown: boolean;
+  /** 有当前会话才能开（文档跟着会话所在的项目走） */
+  enabled: boolean;
+  onToggle: () => void;
+}
+
+interface ViewSwitcherProps<K extends string> {
+  layout: ViewSwitcherLayout;
+  views: readonly ViewOption<K>[];
+  viewMode: K;
+  onSelect: (key: K) => void;
+  docs: DocsToggle;
+}
+
+export default function ViewSwitcher<K extends string>({ layout, views, viewMode, onSelect, docs }: ViewSwitcherProps<K>) {
   const T = useTheme();
   const rail = layout === 'rail';
   const bar = layout === 'bar';
 
-  const base = {
+  const base: CSSProperties = {
     borderRadius: T.radiusPill,
     padding: bar ? '3px 8px' : '3px 10px',
     fontSize: bar ? '0.68rem' : '0.72rem',
@@ -37,7 +64,7 @@ export default function ViewSwitcher({ layout, views, viewMode, onSelect, docs }
     );
   }
 
-  const text = (icon, name) => `${icon} ${name}`;
+  const text = (icon: string, name: string) => `${icon} ${name}`;
 
   return (
     <div

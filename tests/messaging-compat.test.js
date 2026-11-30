@@ -22,7 +22,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hasGitHead = spawnSync('git', ['-C', ROOT, 'cat-file', '-e', 'HEAD:packages/server/relay.js']).status === 0;
 const tmuxNew = createIsolatedTmux('vmcn-');   // 跑新 daemon 的「机器」
 const tmuxOld = createIsolatedTmux('vmco-');   // 跑旧 daemon 的「机器」
-const skip = !hasGitHead ? '没有 git 历史' : (!tmuxNew || !tmuxOld) ? '本机没有 tmux' : false;
+// 这组对照测试只在「会话间消息还没提交」的那段开发期有旧版本可比：HEAD 里一旦已经有 agent-messaging.js，
+// 仓库历史里就不存在不认识消息协议的 relay / daemon 了（公开仓库的历史是从带消息功能的版本开始的），明确跳过。
+const headHasMessaging = spawnSync('git', ['-C', ROOT, 'cat-file', '-e', 'HEAD:packages/server/agent-messaging.js']).status === 0;
+const skip = !hasGitHead ? '没有 git 历史'
+  : headHasMessaging ? 'HEAD 已包含会话间消息，仓库历史里没有可对照的旧版本'
+  : (!tmuxNew || !tmuxOld) ? '本机没有 tmux' : false;
 
 const DATA = skip ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'vmc-data-'));
 if (DATA) {

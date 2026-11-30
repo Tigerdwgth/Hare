@@ -381,40 +381,55 @@ describe('断线提示', () => {
   });
 });
 
-// ── 文件夹（2026-09-22）────────────────────────────────────────
-// 分组数据和会话一样是「按机器分区」的：每条 folders 消息带一台机器的全量树。
-// 整表替换会把别的机器的文件夹清空 —— 和 active_sessions 踩过的是同一个坑。
+// ── 项目文件夹（跨开发机）──────────────────────────────────────
+// 树是 relay 按登录用户存的一份（project_folders 消息，全量），不按机器分区；
+// 每个会话在哪个文件夹跟着 active_sessions 里的 folderId 走。
 describe('文件夹', () => {
-  test('folders 按 machineId 分区，收到第二台不清空第一台', () => {
+  const pick = (text) => {
+    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
+  };
+  const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
+
+  test('一个文件夹里放着两台开发机的会话：选中哪台都看得到整个文件夹，行上标出机器名', () => {
     // 这个人上次选的是 workbox（没有记忆时落在机器列表的第一台，不认写死的机器名）
     savePreferredMachine('workbox');
     mount();
     act(() => {
-      ws().emit({
-        type: 'machine_list',
-        machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }],
-      });
-      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: SESSIONS });
-      ws().emit({ type: 'folders', machineId: 'workbox', folders: [{ id: 'f1', name: 'Mac 分组', parentId: null }] });
-      ws().emit({ type: 'folders', machineId: 'gpubox1', folders: [{ id: 'f2', name: 'GPU 分组', parentId: null }] });
+      ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '机械臂', parentId: null }] });
+      ws().emit({ type: 'machine_list', machines: TWO_MACHINES });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+        { sessionId: 'web', cwd: '/work/web', folderId: 'f1' }, { sessionId: 'loose', cwd: '/work/loose', folderId: null },
+      ] });
+      ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'train', cwd: '/gpu/train', folderId: 'f1' }] });
     });
-    // 当前选中 workbox：看得到自己的文件夹，看不到另一台的
-    expect(host.querySelector('div[aria-label="文件夹 Mac 分组"]')).toBeTruthy();
-    expect(host.querySelector('div[aria-label="文件夹 GPU 分组"]')).toBeNull();
+    expect(host.querySelector('div[aria-label="文件夹 机械臂"]')).toBeTruthy();
+    expect(host.textContent).toContain('/work/web');
+    expect(host.textContent).toContain('/gpu/train');
+    expect(host.querySelector('[title="开发机 gpubox1"]')).toBeTruthy();
+    expect(host.textContent).toContain('/work/loose');
+
+    // 切到 gpubox1：文件夹原样，下面换成 gpubox1 上没归类的（没有）
+    pick('gpubox1');
+    expect(host.textContent).toContain('/work/web');
+    expect(host.textContent).toContain('/gpu/train');
+    expect(host.textContent).not.toContain('/work/loose');
   });
 
-  test('移动会话真的发出 move_session，参数带机器与目标文件夹', () => {
+  test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常按机器显示', () => {
     mount();
     feedSessions();
-    act(() => {
-      ws().emit({ type: 'folders', machineId: 'workbox', folders: [{ id: 'f1', name: '归档', parentId: null }] });
-    });
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '＋ 文件夹')).toBe(false);
+    act(() => { ws().emit({ type: 'project_folders', folders: [] }); });
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '＋ 文件夹')).toBe(true);
+  });
+
+  test('移动会话真的发出 move_session（带机器与目标文件夹），这一行立刻进文件夹', () => {
+    mount();
+    feedSessions();
+    act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
     const menu = Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0];
     act(() => menu.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
-    const pick = (text) => {
-      const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
-      act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
-    };
     pick('移动到文件夹');
     pick('归档');
 
@@ -422,6 +437,25 @@ describe('文件夹', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].machineId).toBe('workbox');
     expect(sent[0].folderId).toBe('f1');
+    // 本地先改：不等 relay 回推，文件夹的计数已经是 1
+    expect(host.querySelector('div[aria-label="文件夹 归档"]').textContent).toContain('1');
+  });
+
+  test('新建 / 改名文件夹发出的请求不带机器名（文件夹不挂在哪台开发机下面）', () => {
+    mount();
+    feedSessions();
+    act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
+    pick('＋ 文件夹');
+    const input = host.querySelector('input');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    act(() => { setter.call(input, '机械臂'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
+    pick('创建');
+    expect(ws().sent.filter(m => m.type === 'create_folder')).toEqual([{ type: 'create_folder', name: '机械臂', parentId: null }]);
+    // relay 把新树推回来（id 是它生成的），列表跟着变
+    act(() => { ws().emit({ type: 'project_folders', folders: [
+      { id: 'f1', name: '归档', parentId: null }, { id: 'f2', name: '机械臂', parentId: null },
+    ] }); });
+    expect(host.querySelector('div[aria-label="文件夹 机械臂"]')).toBeTruthy();
   });
 
   test('rename_error 也走同一条行内提示（改名撞名时不能静默）', () => {

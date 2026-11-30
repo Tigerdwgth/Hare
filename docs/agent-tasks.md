@@ -173,7 +173,7 @@ agent 建的任务默认 null（agent 给自己拆的子活不该卡在等人）
 **怎么存**：relay 数据目录（`users.db` 同目录）下的追加式日志 `tasks.jsonl`，每次变更追加一行事件，启动时重放；
 行数超过 2 万或启动时发现过半是过期数据就压实一次（写新快照到临时文件再 `rename`）。不放进 `users.db` 的理由：
 sql.js 每次写入都是全库导出 + `writeFileSync`（`packages/server/session-owners.js:3-12` 的注释），`users.db` 里还有头像
-（README「待实现：头像挪出 users.db」），任务的进度备注比归属变更频繁得多；追加一行是常数开销，崩溃时最多丢最后半行（重放时丢弃不完整的末行）。
+（见 [roadmap.md](roadmap.md)「头像挪出 users.db」），任务的进度备注比归属变更频繁得多；追加一行是常数开销，崩溃时最多丢最后半行（重放时丢弃不完整的末行）。
 新模块 `packages/server/task-store.js`，形态照 `session-pins.js`：同步内存读、写时同步追加，`init()` 在 listen 前 await（`packages/server/index.js:539-550` 的启动链）。
 
 **保留**：`done` / `canceled` 的任务 30 天后在压实时删除；进行中的不过期。每个用户未结束的任务上限 500。
@@ -490,7 +490,7 @@ planning ──▶ planned ──(人确认)──▶ freezing ──▶ copying
 这个 worktree 就是迁移后会话的 cwd。**唯一的例外**：目标仓库本身就在同一分支、同一提交、工作区干净、源机也没有任何本地改动时，直接用它，不开 worktree。
 
 为什么不在目标机现有的工作区里直接 checkout / 应用补丁：目标机的那份仓库可能正被别的会话用着、可能有人家没提交的改动，
-切分支或打补丁会把别人的工作搅乱 —— 迁移只新增，不改目标机上已有的任何东西。代价是多一个 worktree 目录，第二期给「合回 / 清理」入口（README 待实现）。
+切分支或打补丁会把别人的工作搅乱 —— 迁移只新增，不改目标机上已有的任何东西。代价是多一个 worktree 目录，第二期给「合回 / 清理」入口（见 [roadmap.md](roadmap.md)「任务看板与跨机迁移」）。
 
 ### 5.4 路径、环境与凭据的差异
 
@@ -687,7 +687,7 @@ Codex / OpenCode 拷一份 auth.json 到临时目录）。git 远端是临时目
 | `lib/messaging/{protocol,daemon-endpoint,cli,mcp-server}.js` | 6 个任务工具 + `hare_suggest_target`；`hare task …` / `hare machines`；`wait` 的 `tasks` 参数；`formatDelivery` 的任务措辞 |
 | 前端 | `tasks.js`、看板标签页、任务抽屉、会话行任务号与右键项、机器负载条、新建会话默认机器；手机看板 + 通过 / 打回 |
 | 测试 | 7.1、7.2、7.4 |
-| 文档 | README「待实现」只写第二、三期；`CLAUDE.md` 部署清单补新文件 |
+| 文档 | 待实现清单（现在在 [roadmap.md](roadmap.md)）只写第二、三期；`CLAUDE.md` 部署清单补新文件 |
 
 **1b 迁移**（依赖绑定台账上线）
 

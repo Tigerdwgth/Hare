@@ -1,4 +1,4 @@
-import type { FloorColor } from './office/types.js'
+import type { FloorColor } from './pixel-office/types.js'
 
 // ── Grid & Layout ────────────────────────────────────────────
 export const TILE_SIZE = 16

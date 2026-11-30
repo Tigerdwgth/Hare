@@ -71,8 +71,8 @@ async function getDb() {
     username TEXT NOT NULL,
     PRIMARY KEY (machine_id, session_id, username)
   )`);
-  // 会话分组文件夹的归属台账。文件夹树本身存在各开发机（lib/session-metadata.js），
-  // 那是所有用户共用的一份数据，归属只能记在 relay 这边。
+  // 开发机本地旧文件夹的归属台账。文件夹现在是 relay 上的项目文件夹（session-folders.mts，自带主人）；
+  // 这张表记的是搬家之前存在各开发机上的那批（lib/session-metadata.js，所有用户共用一棵树），导入时靠它定主人。
   _db.run(`CREATE TABLE IF NOT EXISTS folder_owners (
     machine_id TEXT NOT NULL,
     folder_id TEXT NOT NULL,

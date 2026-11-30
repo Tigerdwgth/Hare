@@ -13,7 +13,7 @@
 - **只在「新进入」时发**：relay 第一次见到一个会话（relay 重启、机器重连）只记状态，不发；同一会话同一种通知 30 秒内只发一次。
 - **发给会话的主人**（归属台账），无主会话发给这台机器的默认主人；都没有就不发。共享给别人的会话不发给被共享的人。
 - **内容只有会话名、状态、机器名**，例如「hare-proj 做完了 · m1 · 点开查看」。对话内容、问题内容都不出现在通知里。
-- 每个人在「个人信息 → 通知」里关掉不想要的种类。
+- 每个人在通知设置里关掉不想要的种类：桌面版是侧栏 ⚙「设置 → 通知」，手机版是顶栏头像「个人信息 → 通知」。
 
 状态只在 relay 内存里（`session-notifier.js`），由开发机的 `active_sessions` 与 `hook_event` 推出来，不需要开发机改任何东西。
 
@@ -28,11 +28,11 @@
   - 页面必须是 https。Dashboard 的 https 地址由 relay 所在机器上的 `tailscale serve` 提供：`https://<relay 机器名>.<tailnet>.ts.net`
     （tailnet 内可达，手机要装 Tailscale 并登录同一个 tailnet）。`http://<relay 的 tailnet IP>:3000` 打开的页面开不了推送。
   - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 个人信息 → 通知 → 开启。
-  - 安卓 Chrome：推送走 Google 的 FCM，relay 在境内的云主机上，连不上 `fcm.googleapis.com`，**目前发不出去**（见 README 待实现）。
+  - 安卓 Chrome：推送走 Google 的 FCM，relay 所在网络访问不到 `fcm.googleapis.com` 时**发不出去**（出口代理还没接，见 [roadmap.md](roadmap.md)「手机 / 飞书通知」）。
 
 ## 3. 飞书群机器人
 
-- 在飞书群「设置 → 群机器人 → 添加自定义机器人」，复制 webhook 地址，建议勾「签名校验」。在「个人信息 → 通知」里填 webhook 与密钥。
+- 在飞书群「设置 → 群机器人 → 添加自定义机器人」，复制 webhook 地址，建议勾「签名校验」。在通知设置（桌面版「设置 → 通知」，手机版「个人信息 → 通知」）里填 webhook 与密钥。
 - 签名按官方文档：`HmacSHA256(key = "${timestamp}\n${secret}", data = "")` 再 Base64，timestamp 单位秒。
 - 卡片：标题「会话名 状态」，正文「机器 · 点开查看」，两个按钮「手机打开」（`/m?open=…`）「电脑打开」（`/?open=…`），
   地址是保存设置时页面的 origin。自定义机器人的卡片只支持跳转链接，不能在卡片里直接回答问题。

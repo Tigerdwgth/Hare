@@ -72,7 +72,7 @@ function renderDesktop(sessions = SESSIONS) {
     <ThemeContext.Provider value={DARK}>
       <SessionTabs
         selfUsername="kai" activeSessions={sessions} historySessions={[]} openTerminals={[]}
-        active={null} foldersByMachine={{ workbox: [{ id: 'f1', name: '前端', parentId: null }] }}
+        active={null} projectFolders={[{ id: 'f1', name: '前端', parentId: null }]}
         onOpen={(...a) => calls.push(['open', ...a])}
         onStop={(...a) => calls.push(['stop', ...a])}
         onPinSession={(...a) => calls.push(['pin', ...a])}
@@ -167,11 +167,14 @@ describe('桌面侧栏的会话行', () => {
     expect(calls).toEqual([['open', 'workbox', 'new-claude-3', ['claude'], WT_CLAUDE]]);
   });
 
-  test('文件夹分组不受影响：放进文件夹的会话仍在文件夹里，标记照样显示', () => {
+  test('项目文件夹里的行：放进文件夹的会话在文件夹里，机器名与 git 标记并排，都在', () => {
     renderDesktop(SESSIONS.map(s => (s.sessionId === 'new-codex-2' ? { ...s, folderId: 'f1' } : s)));
     expect(host.textContent).toContain('前端');
     expect(rows()).toHaveLength(5);
-    expect(chipOf(rowByCwd(`${WT_CODEX}/src`))).toEqual({ repo: 'shop', ref: 'codex/checkout-flow', worktree: 'checkout-flow' });
+    const filed = rowByCwd(`${WT_CODEX}/src`);
+    expect(filed.closest('.folder-node')).not.toBeNull();
+    expect(filed.querySelector('.sess-machine').textContent).toBe('workbox');
+    expect(chipOf(filed)).toEqual({ repo: 'shop', ref: 'codex/checkout-flow', worktree: 'checkout-flow' });
   });
 
   test('置顶组里的行：机器名与 git 标记并排，都在', () => {

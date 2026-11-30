@@ -4,10 +4,10 @@ import { useTheme } from './theme';
 import { SESSION_WORKING_LABEL, sessionLightStyle, sessionLightTitle } from './session-light';
 import FileBrowser from './FileBrowser';
 import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
-import { buildSessionTree, flattenFolderPaths, isDescendant, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
-import useFolderCollapse from './useFolderCollapse';
+import { buildProjectTree, flattenFolderPaths, resolveDrop, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
-import { splitPinned } from './session-pins';
+import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
 import { conversationMenuItems } from './session-conversation.js';
 import SessionSharing from './SessionSharing';
@@ -93,7 +93,7 @@ const itemStyle = (T, selected) => ({
 // 去除 sessionId 中的工具前缀（cc-、codex- 等）
 // （终端类型徽章已移除：它常与真实打开的进程不符，且行内已有红绿灯状态点）
 
-// ── 会话 Tab：多级文件夹分组 + 重命名 + 拖拽 ────────────────
+// ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 按开发机分组；重命名 + 拖拽 ──
 
 // inline 文本编辑（重命名会话/文件夹共用）
 function EditableText({ value, onSubmit, onCancel, T }) {
@@ -120,19 +120,48 @@ function EditableText({ value, onSubmit, onCancel, T }) {
   );
 }
 
+// 会话右键菜单：置顶组、项目文件夹、开发机分组三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
+// 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
+// 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
+function sessionMenuItems(callbacks, session, machineId, onRename) {
+  const sid = session.sessionId;
+  const items = [
+    isPinned(session)
+      ? { label: '取消置顶', onClick: () => callbacks.onPinSession(machineId, sid, false) }
+      : { label: '📌 置顶', onClick: () => callbacks.onPinSession(machineId, sid, true) },
+    ...(callbacks.onViewMessages ? [{ label: '✉ 查看消息', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
+    ...taskMenuItems(callbacks, machineId, sid),
+    ...migrateMenuItems(callbacks, session, machineId),
+    ...(session.canShare ? [{ label: '共享窗口…', onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
+    { label: '✎ 重命名', onClick: onRename },
+    ...conversationMenuItems(session),
+  ];
+  if (!callbacks.folderPaths) return items;
+  const filed = callbacks.folderPaths.some(f => f.id === session.folderId);
+  const folderItems = [
+    ...(filed ? [{ label: '↳ 移出文件夹', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
+    ...callbacks.folderPaths.map(f => ({
+      label: `${f.id === session.folderId ? '✓' : '📁'} ${f.label}`,
+      onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
+    })),
+  ];
+  return folderItems.length ? [...items, null, ...folderItems] : items;
+}
+
 // 单个运行中会话项（可拖拽、右键菜单、inline 重命名），复用原两行 DOM 结构
 // isOpened：该会话是否已在浏览器中打开（machineId + sessionId 在 openTerminals 里）
 // onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示 ✕
-// scope：按归属人分组时的组名（null = 不分组）。拖拽 id 带上它，跨组拖放据此拒绝。
-// onUnpin：给了就是「置顶组里的一行」—— 组里混着几台开发机的会话，所以行内标出是哪台机器，
-//   多一个 📌 一点即取消置顶；并且不能拖（拖拽是往本机文件夹里放，置顶组不属于任何一台机器）。
+// scope：按归属人分组时的组名（null = 不分组）。已按人分组的行不再重复归属徽章。
+// showMachine：行内标出会话在哪台开发机上 —— 置顶组、项目文件夹里混着几台机器的会话，要标；开发机分组里不用。
+// onUnpin：给了就是「置顶组里的一行」—— 多一个 📌 一点即取消置顶；并且不能拖
+//   （置顶的会话只在置顶组里显示，拖进文件夹后它在界面上不会动，等于白拖；要归类走右键菜单）。
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-function SessionItem({ session, machineId, scope = null, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
+function SessionItem({ session, machineId, scope = null, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
   const drag = useDraggable({
-    id: `${onUnpin ? 'pin' : 's'}:${scope ?? ''}:${machineId}:${session.sessionId}`,
-    data: { kind: 'session', machineId, scope, id: session.sessionId },
+    id: `${onUnpin ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
+    data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null },
     disabled: !!onUnpin,
   });
   const selected = active?.sessionId === session.sessionId && active?.machineId === machineId;
@@ -152,7 +181,7 @@ function SessionItem({ session, machineId, scope = null, depth, active, isOpened
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       className="sess-item"
       onClick={() => { if (!editing) onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd); }}
-      onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session }); }}
+      onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session, machineId }); }}
       style={{
         ...itemStyle(T, selected),
         // 已打开但未选中时给一个微亮底色，强调“已打开”状态
@@ -237,10 +266,10 @@ function SessionItem({ session, machineId, scope = null, depth, active, isOpened
             }}>■</button>
         )}
       </div>
-      {/* 第二行：[机器名（置顶组）] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
+      {/* 第二行：[机器名（置顶组 / 项目文件夹）] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
           （工作树标记常与 cwd 同一行），侧栏窄的时候分支 / 工作树名也看得全。没有标记的行与从前完全一样。 */}
       <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
-        {onUnpin && (
+        {showMachine && (
           <span
             className="sess-machine"
             title={`开发机 ${machineId}`}
@@ -262,7 +291,31 @@ function SessionItem({ session, machineId, scope = null, depth, active, isOpened
   );
 }
 
-// 分组标题按钮（开发机组、置顶组共用）：整条可点，折叠 / 展开下面的内容。
+// 一组会话行。置顶组、文件夹、开发机分组都渲染同一个 SessionItem，差别只在 rowProps
+// （scope / showMachine / onUnpin）。list 是所在分组的状态：{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }。
+// 会话各带各的 machineId —— 一组里可能混着几台开发机的会话。
+function SessionRows({ sessions, list, rowProps, T }) {
+  const { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey } = list;
+  return sessions.map((s) => {
+    const machineId = s.machineId || 'local';
+    const k = sessionKey(machineId, s.sessionId);
+    return (
+      <SessionItem
+        key={k} session={s} machineId={machineId} depth={0} active={active} {...rowProps}
+        isOpened={openSessionKeys.has(k)}
+        msgBadge={callbacks.messageBadges?.get(k)}
+        taskIds={callbacks.sessionTasks?.get(k)} onOpenTask={callbacks.onOpenTask}
+        migrationBadge={callbacks.sessionMigrations?.get(k)} onOpenMigration={callbacks.onMigrate}
+        onOpen={callbacks.onOpen} onStop={callbacks.onStop} onClose={callbacks.onClose} openMenu={openMenu}
+        editing={editingKey === `sess:${k}`}
+        onRename={(v) => { callbacks.onRenameSession(machineId, s.sessionId, v); setEditingKey(null); }}
+        onCancelEdit={() => setEditingKey(null)} T={T}
+      />
+    );
+  });
+}
+
+// 分组标题按钮（开发机组、置顶组、项目文件夹共用）：整条可点，折叠 / 展开下面的内容。
 // highlighted：当前会话在这一组里。
 function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, contentId, highlighted, children, T }) {
   return (
@@ -299,29 +352,28 @@ function GroupCounts({ sessions, T }) {
   );
 }
 
+// 一个分组自己的右键菜单 + inline 改名状态（置顶组、项目文件夹、开发机分组各持有一份）。
+function useGroupMenu() {
+  const [menu, setMenu] = useState(null);             // { x, y, target }
+  const [editingKey, setEditingKey] = useState(null); // 'sess:<sessionKey>' | 'folder:<id>'
+  const openMenu = (e, target) => setMenu({ x: e.clientX, y: e.clientY, target });
+  return { menu, setMenu, openMenu, editingKey, setEditingKey };
+}
+
+/** 右键点的是会话时的菜单项（三个分组共用）。 */
+function menuItemsForSession(callbacks, target, setEditingKey) {
+  const { session, machineId } = target;
+  return sessionMenuItems(callbacks, session, machineId, () => setEditingKey(`sess:${sessionKey(machineId, session.sessionId)}`));
+}
+
 // 置顶组：列表最上面，聚合各台开发机上被置顶的会话（数据与规则见 session-pins.js）。
 // 没有置顶的会话时整组不渲染。
 function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const contentId = useId();
   const [collapsed, changeCollapsed] = useStoredCollapse('pinnedCollapsed');
-  const [menu, setMenu] = useState(null);             // { x, y, target }
-  const [editingKey, setEditingKey] = useState(null); // 正在改名的那一行的 sessionKey
+  const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   const containsActive = sessions.some(s => isSameSession(active, s.machineId, s.sessionId));
-
-  const menuItems = () => {
-    if (!menu) return [];
-    const { session } = menu.target;
-    return [
-      { label: '取消置顶', onClick: () => callbacks.onPinSession(session.machineId, session.sessionId, false) },
-      ...(callbacks.onViewMessages ? [{ label: '✉ 查看消息', onClick: () => callbacks.onViewMessages(session.machineId, session.sessionId) }] : []),
-      ...taskMenuItems(callbacks, session.machineId, session.sessionId),
-      ...migrateMenuItems(callbacks, session, session.machineId),
-      ...(session.canShare ? [{ label: '共享窗口…', onClick: () => callbacks.onShare(session) }] : []),
-      { label: '✎ 重命名', onClick: () => setEditingKey(sessionKey(session.machineId, session.sessionId)) },
-      ...conversationMenuItems(session),
-    ];
-  };
 
   return (
     <div style={{ marginBottom: '0.75rem' }}>
@@ -342,47 +394,37 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
       </div>
       <div id={contentId} hidden={collapsed}>
         {!collapsed && <div className="hare-expand">
-          {sessions.map((s) => {
-            const k = sessionKey(s.machineId, s.sessionId);
-            return (
-              <SessionItem
-                key={k} session={s} machineId={s.machineId} depth={0} active={active}
-                isOpened={openSessionKeys.has(k)}
-                onOpen={callbacks.onOpen} onStop={callbacks.onStop} onClose={callbacks.onClose}
-                onUnpin={(mid, sid) => callbacks.onPinSession(mid, sid, false)}
-                msgBadge={callbacks.messageBadges?.get(k)}
-                taskIds={callbacks.sessionTasks?.get(k)} onOpenTask={callbacks.onOpenTask}
-                migrationBadge={callbacks.sessionMigrations?.get(k)} onOpenMigration={callbacks.onMigrate}
-                openMenu={(e, target) => setMenu({ x: e.clientX, y: e.clientY, target })}
-                editing={editingKey === k}
-                onRename={(v) => { callbacks.onRenameSession(s.machineId, s.sessionId, v); setEditingKey(null); }}
-                onCancelEdit={() => setEditingKey(null)} T={T}
-              />
-            );
-          })}
+          <SessionRows
+            sessions={sessions} T={T}
+            list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }}
+            rowProps={{ showMachine: true, onUnpin: (mid, sid) => callbacks.onPinSession(mid, sid, false) }}
+          />
         </div>}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
     </div>
   );
 }
 
-// 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名
-// openSessionKeys：已打开会话的 sessionKey 集合（Set，见 session-key.js），用于标记“已打开”状态并透传给 SessionItem
-// 同一个文件夹可能作为祖先同时出现在几个人的分组里，dnd id 必须带 scope 才不撞
-function FolderNode({ node, machineId, scope = null, depth, active, openSessionKeys, collapse, callbacks, openMenu, editingKey, setEditingKey, T }) {
-  const drop = useDroppable({ id: `drop-f:${scope ?? ''}:${machineId}:${node.id}`, data: { machineId, scope, folderId: node.id } });
-  const drag = useDraggable({ id: `f:${scope ?? ''}:${machineId}:${node.id}`, data: { kind: 'folder', machineId, scope, id: node.id } });
+// 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
+// 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
+// list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
+function FolderNode({ node, depth, collapse, list, T }) {
+  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id } });
+  const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id } });
+  const { callbacks, openMenu, editingKey, setEditingKey } = list;
   const collapsed = collapse.isCollapsed(node.id);
   const editing = editingKey === `folder:${node.id}`;
   const count = node.sessions.length + node.children.length;
 
   return (
-    <div ref={drop.setNodeRef} style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
+    <div ref={drop.setNodeRef} className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
       <div
         ref={drag.setNodeRef}
         {...drag.listeners}
         {...drag.attributes}
+        className="folder-row"
+        aria-label={`文件夹 ${node.name}`}
         onClick={() => { if (!editing) collapse.toggle(node.id); }}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'folder', node }); }}
         style={{
@@ -398,7 +440,7 @@ function FolderNode({ node, machineId, scope = null, depth, active, openSessionK
         {editing ? (
           <EditableText
             value={node.name}
-            onSubmit={(v) => { callbacks.onRenameFolder(machineId, node.id, v); setEditingKey(null); }}
+            onSubmit={(v) => { callbacks.onRenameFolder(node.id, v); setEditingKey(null); }}
             onCancel={() => setEditingKey(null)}
             T={T}
           />
@@ -416,85 +458,134 @@ function FolderNode({ node, machineId, scope = null, depth, active, openSessionK
           paddingLeft: '0.2rem',
         }}>
           {node.children.map(child => (
-            <FolderNode
-              key={child.id} node={child} machineId={machineId} scope={scope} depth={0} active={active}
-              openSessionKeys={openSessionKeys}
-              collapse={collapse} callbacks={callbacks} openMenu={openMenu}
-              editingKey={editingKey} setEditingKey={setEditingKey} T={T}
-            />
+            <FolderNode key={child.id} node={child} depth={0} collapse={collapse} list={list} T={T} />
           ))}
-          {node.sessions.map(s => (
-            <SessionItem
-              key={s.sessionId} session={s} machineId={machineId} scope={scope} depth={0} active={active}
-              isOpened={openSessionKeys.has(sessionKey(machineId, s.sessionId))}
-              msgBadge={callbacks.messageBadges?.get(sessionKey(machineId, s.sessionId))}
-              taskIds={callbacks.sessionTasks?.get(sessionKey(machineId, s.sessionId))} onOpenTask={callbacks.onOpenTask}
-              migrationBadge={callbacks.sessionMigrations?.get(sessionKey(machineId, s.sessionId))} onOpenMigration={callbacks.onMigrate}
-              onOpen={callbacks.onOpen} onStop={callbacks.onStop} onClose={callbacks.onClose} openMenu={openMenu}
-              editing={editingKey === `sess:${s.sessionId}`}
-              onRename={(v) => { callbacks.onRenameSession(machineId, s.sessionId, v); setEditingKey(null); }}
-              onCancelEdit={() => setEditingKey(null)} T={T}
-            />
-          ))}
+          <SessionRows sessions={node.sessions} list={list} rowProps={{ showMachine: true }} T={T} />
         </div>
       )}
     </div>
   );
 }
 
-// 单台机器的运行中分组：文件夹树 + 根级会话 + 右键菜单
-// allowCreateFolder：新建的文件夹归当前登录用户，放在别人的分组里建会「跑」到自己组，所以那里不给建
-function MachineRunningGroup({ machineId, scope = null, sessions, folders, active, openSessionKeys, callbacks, allowCreateFolder = true }) {
+// 项目文件夹：置顶组下面、开发机分组上面的一层（数据与规则见 docs/session-folders.md）。
+// 树是登录用户自己的、不挂在任何一台开发机下面，一个文件夹里可以放任意几台机器的会话；
+// 没归进文件夹的会话仍在下面按开发机显示。
+//
+// tree：buildProjectTree 的结果（已按 machineFilter 筛过文件夹里的会话）。
+// machineFilter：侧栏顶部选中的开发机（空 = 所有开发机）。选了某一台时文件夹里只显示它的会话，
+//   文件夹本身一个不少；标题上标「仅 xx」，被挡住的会话数写在最下面，免得以为它们丢了。
+// draggingFiled：正在拖一个已经在文件夹里的会话 —— 这时最下面多出一条「移出文件夹」的放置区
+//   （下面的开发机分组同样能接，但会话全在文件夹里时一个开发机分组都没有，得有个固定的地方）。
+function ProjectFolderGroup({ tree, machineFilter, draggingFiled, active, openSessionKeys, callbacks }) {
   const T = useTheme();
-  const collapse = useFolderCollapse(machineId);
   const contentId = useId();
-  const [collapsed, storeCollapsed] = useStoredCollapse(
-    scope == null ? `machineCollapsed:${machineId}` : `machineCollapsed:${scope}:${machineId}`
-  );
-  const changeCollapsed = (next) => {
-    storeCollapsed(next);
-    setMenu(null);
-  };
-  const containsActive = active?.machineId === machineId && sessions.some(s => s.sessionId === active.sessionId);
-  const [menu, setMenu] = useState(null);          // { x, y, target }
-  const [editingKey, setEditingKey] = useState(null); // 'sess:<id>' | 'folder:<id>'
-  const { rootFolders, rootSessions } = buildSessionTree(folders, sessions);
-  const rootDrop = useDroppable({ id: `drop-root:${scope ?? ''}:${machineId}`, data: { machineId, scope, folderId: null }, disabled: collapsed });
-
-  const openMenu = (e, target) => setMenu({ x: e.clientX, y: e.clientY, target });
+  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const [collapsed, storeCollapsed] = useStoredCollapse('projectFoldersCollapsed');
+  const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
+  const changeCollapsed = (next) => { storeCollapsed(next); setMenu(null); };
+  const rootDrop = useDroppable({ id: 'drop-project-root', data: { kind: 'root' }, disabled: collapsed });
+  const unfileDrop = useDroppable({ id: 'drop-unfile', data: { kind: 'unfile' } });   // 放置区只在 draggingFiled 时挂出来
+  const containsActive = tree.shown.some(s => isSameSession(active, s.machineId, s.sessionId));
+  const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
 
   const menuItems = () => {
     if (!menu) return [];
     const { target } = menu;
-    if (target.type === 'folder') {
-      return [
-        { label: '✎ 重命名', onClick: () => setEditingKey(`folder:${target.node.id}`) },
-        ...(allowCreateFolder ? [{ label: '＋ 新建子文件夹', onClick: () => callbacks.onCreateFolder(machineId, '新文件夹', target.node.id) }] : []),
-        null,
-        { label: '🗑 删除文件夹', danger: true, onClick: () => {
-          if (confirm('删除该文件夹？里面的会话和子文件夹会移到上一级')) callbacks.onDeleteFolder(machineId, target.node.id);
-        } },
-      ];
-    }
-    const sid = target.session.sessionId;
+    if (target.type !== 'folder') return menuItemsForSession(callbacks, target, setEditingKey);
     return [
-      { label: '📌 置顶', onClick: () => callbacks.onPinSession(machineId, sid, true) },
-      ...(callbacks.onViewMessages ? [{ label: '✉ 查看消息', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
-      ...taskMenuItems(callbacks, machineId, sid),
-      ...migrateMenuItems(callbacks, target.session, machineId),
-      ...(target.session.canShare ? [{ label: '共享窗口…', onClick: () => callbacks.onShare({ ...target.session, machineId }) }] : []),
-      { label: '✎ 重命名', onClick: () => setEditingKey(`sess:${sid}`) },
-      ...conversationMenuItems(target.session),
+      { label: '✎ 重命名', onClick: () => setEditingKey(`folder:${target.node.id}`) },
+      { label: '＋ 新建子文件夹', onClick: () => callbacks.onCreateFolder('新文件夹', target.node.id) },
       null,
-      { label: '↳ 移动到根目录', onClick: () => callbacks.onMoveSession(machineId, sid, null) },
-      ...flattenFolderPaths(folders).map(f => ({
-        label: `📁 ${f.label}`, onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
-      })),
+      { label: '🗑 删除文件夹', danger: true, onClick: () => {
+        if (confirm('删除该文件夹？里面的会话和子文件夹会移到上一级')) callbacks.onDeleteFolder(target.node.id);
+      } },
     ];
   };
 
   return (
     <div style={{ marginBottom: '0.75rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
+        <GroupToggle
+          className="project-toggle"
+          ariaLabel={`${collapsed ? '展开' : '收起'}项目文件夹`}
+          title="项目文件夹：一个文件夹里可以放不同开发机上的会话"
+          collapsed={collapsed}
+          onToggle={() => changeCollapsed(!collapsed)}
+          contentId={contentId} highlighted={containsActive} T={T}
+        >
+          <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.7rem' }}>📁</span>
+          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>项目文件夹</span>
+          {machineFilter && (
+            <span
+              className="project-filter"
+              title={`只显示 ${machineFilter} 上的会话（侧栏顶部选「所有开发机」看全部）`}
+              style={{ fontSize: '0.6rem', color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', flexShrink: 0, whiteSpace: 'nowrap' }}
+            >仅 {shortMachineId(machineFilter)}</span>
+          )}
+          {containsActive && <span title="当前会话在项目文件夹里" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
+          <GroupCounts sessions={tree.shown} T={T} />
+        </GroupToggle>
+        <button
+          type="button"
+          className="folder-add-btn"
+          onClick={() => { changeCollapsed(false); callbacks.onCreateFolder('新文件夹', null); }}
+          title="新建文件夹"
+          aria-label="新建文件夹"
+          style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 6px', minHeight: '34px', flexShrink: 0, fontSize: '0.68rem' }}
+        >＋📁</button>
+      </div>
+      <div id={contentId} hidden={collapsed}>
+        {!collapsed && <div ref={rootDrop.setNodeRef} className="hare-expand" style={{ background: rootDrop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
+          {tree.rootFolders.map(node => (
+            <FolderNode key={node.id} node={node} depth={0} collapse={collapse} list={list} T={T} />
+          ))}
+          {tree.rootFolders.length === 0 && (
+            <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
+              还没有文件夹。点右边的 ＋📁 新建，再把任意开发机上的会话拖进来
+            </div>
+          )}
+          {tree.hiddenCount > 0 && (
+            <div className="project-hidden" style={{ padding: '0.2rem 0.6rem', color: T.textMuted, fontSize: '0.66rem' }}>
+              另有 {tree.hiddenCount} 个会话在其他开发机上（顶部选「所有开发机」查看）
+            </div>
+          )}
+          {draggingFiled && (
+            <div
+              ref={unfileDrop.setNodeRef}
+              className="project-unfile"
+              style={{
+                margin: '4px 0.3rem 2px', padding: '0.35rem 0.6rem', textAlign: 'center',
+                border: `1px dashed ${unfileDrop.isOver ? T.accent : T.border}`, borderRadius: T.radiusSm,
+                background: unfileDrop.isOver ? T.accentDim : 'transparent',
+                color: unfileDrop.isOver ? T.accent : T.textMuted, fontSize: '0.68rem',
+              }}
+            >拖到这里移出文件夹</div>
+          )}
+        </div>}
+      </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+// 单台机器的运行中分组：这台机器上没归进文件夹的会话 + 右键菜单。
+// 整组是一个放置目标：把文件夹里的会话拖到任何一个开发机分组上 = 移出文件夹（它随后出现在自己那台机器的分组里）。
+function MachineRunningGroup({ machineId, scope = null, sessions, active, openSessionKeys, callbacks }) {
+  const T = useTheme();
+  const contentId = useId();
+  const [collapsed, storeCollapsed] = useStoredCollapse(
+    scope == null ? `machineCollapsed:${machineId}` : `machineCollapsed:${scope}:${machineId}`
+  );
+  const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
+  const changeCollapsed = (next) => {
+    storeCollapsed(next);
+    setMenu(null);
+  };
+  const containsActive = active?.machineId === machineId && sessions.some(s => s.sessionId === active.sessionId);
+  const unfileDrop = useDroppable({ id: `drop-machine:${scope ?? ''}:${machineId}`, data: { kind: 'unfile' } });
+
+  return (
+    <div ref={unfileDrop.setNodeRef} style={{ marginBottom: '0.75rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
         <GroupToggle
           className="machine-toggle"
@@ -508,43 +599,16 @@ function MachineRunningGroup({ machineId, scope = null, sessions, folders, activ
           {containsActive && <span title="当前会话所在开发机" style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>当前</span>}
           <GroupCounts sessions={sessions} T={T} />
         </GroupToggle>
-        {allowCreateFolder && (
-        <button
-          type="button"
-          className="folder-add-btn"
-          onClick={() => { changeCollapsed(false); callbacks.onCreateFolder(machineId, '新文件夹', null); }}
-          title="新建文件夹"
-          aria-label={`在 ${machineId} 新建文件夹`}
-          style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 6px', minHeight: '34px', flexShrink: 0, fontSize: '0.68rem' }}
-        >＋📁</button>
-        )}
       </div>
       <div id={contentId} hidden={collapsed}>
-        {!collapsed && <div ref={rootDrop.setNodeRef} className="hare-expand" style={{ background: rootDrop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
-          {rootFolders.map(node => (
-            <FolderNode
-              key={node.id} node={node} machineId={machineId} scope={scope} depth={0} active={active}
-              openSessionKeys={openSessionKeys}
-              collapse={collapse} callbacks={callbacks} openMenu={openMenu}
-              editingKey={editingKey} setEditingKey={setEditingKey} T={T}
-            />
-          ))}
-          {rootSessions.map(s => (
-            <SessionItem
-              key={s.sessionId} session={s} machineId={machineId} scope={scope} depth={0} active={active}
-              isOpened={openSessionKeys.has(sessionKey(machineId, s.sessionId))}
-              msgBadge={callbacks.messageBadges?.get(sessionKey(machineId, s.sessionId))}
-              taskIds={callbacks.sessionTasks?.get(sessionKey(machineId, s.sessionId))} onOpenTask={callbacks.onOpenTask}
-              migrationBadge={callbacks.sessionMigrations?.get(sessionKey(machineId, s.sessionId))} onOpenMigration={callbacks.onMigrate}
-              onOpen={callbacks.onOpen} onStop={callbacks.onStop} onClose={callbacks.onClose} openMenu={openMenu}
-              editing={editingKey === `sess:${s.sessionId}`}
-              onRename={(v) => { callbacks.onRenameSession(machineId, s.sessionId, v); setEditingKey(null); }}
-              onCancelEdit={() => setEditingKey(null)} T={T}
-            />
-          ))}
+        {!collapsed && <div className="hare-expand" style={{ background: unfileDrop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
+          <SessionRows
+            sessions={sessions} T={T} rowProps={{ scope }}
+            list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }}
+          />
         </div>}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -589,9 +653,8 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
         {!collapsed && machines.map(m => (
           <MachineRunningGroup
             key={m.machineId} machineId={m.machineId} scope={owner}
-            sessions={m.sessions} folders={m.folders} active={active}
+            sessions={m.sessions} active={active}
             openSessionKeys={openSessionKeys} callbacks={callbacks}
-            allowCreateFolder={isSelf}
           />
         ))}
       </div>
@@ -599,7 +662,10 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
   );
 }
 
-function RunningTab({ onShare, activeSessions, foldersByMachine, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+// 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 按开发机。
+// projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
+// machineFilter：侧栏顶部「选择开发机」选中的那台（空 = 所有开发机），只影响项目文件夹里显示哪些会话。
+function RunningTab({ onShare, activeSessions, projectFolders = null, machineFilter = '', openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   const T = useTheme();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
   // 触屏：长按 250ms 才开拖，之前划动超过 5px 取消拖拽还给
@@ -608,48 +674,60 @@ function RunningTab({ onShare, activeSessions, foldersByMachine, openTerminals =
     useSensor(MouseSensor, { activationConstraint: MOUSE_DRAG_ACTIVATION }),
     useSensor(TouchSensor, { activationConstraint: TOUCH_DRAG_ACTIVATION }),
   );
+  // 正在拖的东西（drag 的 data）。只用来决定要不要露出「移出文件夹」的放置区
+  const [dragging, setDragging] = useState(null);
   // 已打开会话的集合：来自浏览器 openTerminals，用于在会话列表里标记“已打开”。
   // 键带 machineId：两台机器上同名 tmux 会话不能互相标成已打开（见 session-key.js）
   const openSessionKeys = new Set(openTerminals.map(t => sessionKey(t.machineId, t.sessionId)));
-  // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面的开发机分组里再出现一次
+  // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
   const { pinned, rest } = splitPinned(activeSessions);
-  const byMachine = rest.reduce((acc, s) => {
+  // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的才按开发机显示
+  const folders = projectFolders || [];
+  const tree = buildProjectTree(folders, rest, machineFilter);
+  const byMachine = tree.unfiled.reduce((acc, s) => {
     const mid = s.machineId || 'local';
     (acc[mid] = acc[mid] || []).push(s);
     return acc;
   }, {});
   // 管理员看全部会话：先按人分组再按机器（不需要分组时为 null，见 groupRunningByOwner）
-  const ownerGroups = groupRunningByOwner(rest, foldersByMachine, selfUsername);
+  const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 
   const handleDragEnd = (event) => {
-    const { active: a, over } = event;
-    if (!over) return;
-    const ad = a.data.current, od = over.data.current;
-    if (!ad || !od || ad.machineId !== od.machineId) return; // 跨机器禁止移动
-    if (ad.scope !== od.scope) return;                       // 跨归属人分组禁止移动
-    const target = od.folderId; // null = 根
-    if (ad.kind === 'session') {
-      onMoveSession(ad.machineId, ad.id, target);
-    } else if (ad.kind === 'folder') {
-      if (ad.id === target) return;                           // 拖到自身
-      const folders = foldersByMachine[ad.machineId] || [];
-      if (target && isDescendant(folders, target, ad.id)) return; // 不能拖进自己的子树
-      onMoveFolder(ad.machineId, ad.id, target);
-    }
+    setDragging(null);
+    const action = resolveDrop(event.active.data.current, event.over?.data.current, folders);
+    if (action?.type === 'move_session') onMoveSession(action.machineId, action.sessionId, action.folderId);
+    else if (action?.type === 'move_folder') onMoveFolder(action.folderId, action.parentId);
   };
 
   // onClose：关闭已打开 Tab（不杀进程），随 callbacks 一路透传到 SessionItem
+  // folderPaths：「移到文件夹」菜单的目标（带层级路径）；relay 不支持项目文件夹时为 null，菜单里没有这几项
   // messageBadges / onViewMessages：会话间消息（relay 不支持时都不给，行内没有徽标、菜单没有「查看消息」）
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
-  const callbacks = { onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, messageBadges, onViewMessages, ...taskActions, ...migrationActions };
+  const callbacks = {
+    onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
+    folderPaths: projectFolders ? flattenFolderPaths(projectFolders) : null,
+    messageBadges, onViewMessages, ...taskActions, ...migrationActions,
+  };
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .machine-toggle:hover, .pinned-toggle:hover { border-color: ${T.accent} !important; } .machine-toggle:focus-visible, .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
-      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .machine-toggle:hover, .pinned-toggle:hover, .project-toggle:hover { border-color: ${T.accent} !important; } .machine-toggle:focus-visible, .pinned-toggle:focus-visible, .project-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <DndContext
+        sensors={sensors}
+        onDragStart={(event) => setDragging(event.active.data.current)}
+        onDragEnd={handleDragEnd}
+        onDragCancel={() => setDragging(null)}
+      >
         {pinned.length > 0 && (
           <PinnedGroup sessions={pinned} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+        )}
+        {projectFolders && (
+          <ProjectFolderGroup
+            tree={tree} machineFilter={machineFilter}
+            draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
+            active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
+          />
         )}
         {ownerGroups ? ownerGroups.map(g => (
           <OwnerGroup
@@ -659,8 +737,7 @@ function RunningTab({ onShare, activeSessions, foldersByMachine, openTerminals =
           />
         )) : Object.entries(byMachine).map(([machineId, sess]) => (
           <MachineRunningGroup
-            key={machineId} machineId={machineId} sessions={sess}
-            folders={foldersByMachine[machineId] || []} active={active}
+            key={machineId} machineId={machineId} sessions={sess} active={active}
             openSessionKeys={openSessionKeys} callbacks={callbacks}
           />
         ))}
@@ -823,7 +900,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ initialTab = 'running', token, selfUsername, sessions, activeSessions, foldersByMachine = {}, historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, ws, machineId, machines, onLaunch, onPreviewMd, onSelectMachine, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ initialTab = 'running', token, selfUsername, sessions, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), machineFilter = '', historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, ws, machineId, machines, onLaunch, onPreviewMd, onSelectMachine, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
   const [tab, setTab] = useState(initialTab);
@@ -874,7 +951,7 @@ export default function SessionTabs({ initialTab = 'running', token, selfUsernam
       </div>
 
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} foldersByMachine={foldersByMachine} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} machineFilter={machineFilter} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'history' && <HistoryTab historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
       {tab === 'files'   && <FileBrowser ws={ws} machineId={machineId} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} onSelectMachine={onSelectMachine} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>

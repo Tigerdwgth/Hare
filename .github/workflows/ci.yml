@@ -29,6 +29,10 @@ jobs:
       - name: 安装依赖
         run: npm ci
 
+      # Vite 只剥类型不检查，类型错了照样能构建，所以单列一步（docs/typescript.md）
+      - name: 类型检查
+        run: npm run typecheck
+
       - name: 单元与回归测试（含终端「能选中 / 能点链接」）
         run: npm test
 
@@ -84,6 +88,10 @@ jobs:
           npm ci
           npm ci --prefix packages/server --omit=dev
           npm ci --prefix packages/server/frontend --omit=dev
+
+      # 后端的 .mts 由 Node 直接运行（type stripping），不经过编译，类型只在这一步检查（docs/typescript.md）
+      - name: 类型检查
+        run: npm run typecheck
 
       - name: 测试
         run: npm test

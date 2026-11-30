@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from '../launch-config';
 import { loadLastDir } from '../machine-prefs';
@@ -6,7 +6,7 @@ import {
   buildSessionTree, flattenFolderPaths, isDescendant,
   partitionByOwner, shouldGroupByOwner, sortOwnerKeys, UNOWNED_OWNER_KEY,
 } from '../folder-tree';
-import useFolderCollapse from '../useFolderCollapse';
+import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
 import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
@@ -22,9 +22,9 @@ import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession,
 } from '../session-list-utils';
 
-// 手机版的机器选择 + 会话列表（带文件夹分组）+ 新建会话。
+// 手机版的机器选择 + 会话列表（置顶组 + 项目文件夹 + 选中机器上没归类的会话）+ 新建会话。
 //
-// 分组数据与桌面版是同一份（服务端 session-metadata 维护，folders 消息下发），
+// 项目文件夹与桌面版是同一份（relay 的 session-folders.mts 按用户存，project_folders 下发），
 // 两边看到的树一模一样；不同的是**怎么操作**：
 //
 //  · 桌面版靠拖拽把会话拖进文件夹、靠右键菜单改名删除。
@@ -32,9 +32,11 @@ import {
 //    （2026-08-23 的「会话列表滑不动」就是这么来的），右键菜单在触屏上根本不存在。
 //    所以这里一律走「点 ⋯ → 底部面板里选」——不抢手势，目标也比拖一段距离更准。
 //
-// 置顶组（见 ../session-pins.js）排在列表最上面，聚合**所有**开发机上置顶的会话：
-// 它不跟着上面的机器胶囊切换 —— 置顶就是为了不用先想「它在哪台机器上」再去找。
-// 置顶 / 取消置顶同样在会话的 ⋯ 里。
+// 置顶组（见 ../session-pins.js）排在列表最上面，聚合**所有**开发机上置顶的会话；
+// 项目文件夹紧随其后，里面同样是**所有**开发机上的会话（每行标出机器名）。
+// 这两段都不跟着上面的机器胶囊切换 —— 置顶和项目文件夹就是为了不用先想「它在哪台机器上」再去找，
+// 而且手机上没有「所有开发机」这个选项，跟着切的话一个跨机器的文件夹永远看不全。
+// 胶囊只决定最下面那段：选中机器上没归进文件夹的会话。
 
 function timeAgo(ts) {
   if (!ts) return '';
@@ -240,7 +242,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
   );
 }
 
-// machineLabel：置顶组里的行要标出会话在哪台开发机上（组里混着几台机器的会话）
+// machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
 function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, migrationBadge, T }) {
   return (
@@ -319,7 +321,9 @@ export default function MobileSessionList({
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession,
   onOpen, onCloseTab, onStop, onCreate, onRenameSession,
-  folders = [],
+  // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
+  // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
+  folders = null, folderSessions = [],
   onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
   actionError, onClearActionError,
   // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
@@ -335,52 +339,44 @@ export default function MobileSessionList({
   const [creating, setCreating] = useState(false);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
-  const { isCollapsed, toggle } = useFolderCollapse(selectedMachine);
+  const { isCollapsed, toggle } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const [pinnedCollapsed, setPinnedCollapsed] = useStoredCollapse('pinnedCollapsed');
+  const [foldersCollapsed, setFoldersCollapsed] = useStoredCollapse('projectFoldersCollapsed');
+  const foldersAvailable = folders !== null;
 
   const machine = useMemo(
     () => machines.find(m => m.machineId === selectedMachine) || null,
     [machines, selectedMachine]
   );
 
-  const { rootFolders, rootSessions } = useMemo(
-    () => buildSessionTree(folders, sessions),
-    [folders, sessions]
+  // 项目文件夹的树：所有开发机上归了类的会话都在里面（不跟着机器胶囊切换）
+  const { rootFolders } = useMemo(
+    () => buildSessionTree(folders || [], folderSessions),
+    [folders, folderSessions]
   );
 
-  const folderPaths = useMemo(() => flattenFolderPaths(folders), [folders]);
+  const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
-  // 管理员看全部会话：这台机器上的会话再按归属人分段（不需要分组时为 null，规则同桌面版）
+  // 管理员看全部会话：这台机器上没归类的会话再按归属人分段（不需要分组时为 null，规则同桌面版）
   const ownerSections = useMemo(() => {
-    const parts = partitionByOwner(folders, sessions);
+    const parts = partitionByOwner(sessions);
     if (!shouldGroupByOwner(parts.keys(), sessions, selfUsername)) return null;
-    return sortOwnerKeys(parts.keys(), selfUsername).map(owner => ({
-      owner, count: parts.get(owner).sessions.length,
-      ...buildSessionTree(parts.get(owner).folders, parts.get(owner).sessions),
-    }));
-  }, [folders, sessions, selfUsername]);
+    return sortOwnerKeys(parts.keys(), selfUsername).map(owner => ({ owner, sessions: parts.get(owner) }));
+  }, [sessions, selfUsername]);
 
   // 新建会话时的目录快捷选项：这台机器上已有会话的 cwd（最常见的就是接着在同一个项目里开一个）
-  // 这台机器上被置顶的会话不在 sessions 里，一样算进来
+  // 这台机器上被置顶的、归进文件夹的会话不在 sessions 里，一样算进来
   const cwdSuggestions = useMemo(() => {
     const seen = [];
-    for (const s of [...sessions, ...pinnedSessions.filter(p => p.machineId === selectedMachine)]) {
+    const elsewhere = [...pinnedSessions, ...folderSessions].filter(p => p.machineId === selectedMachine);
+    for (const s of [...sessions, ...elsewhere]) {
       const dir = String(s.cwd || '').trim();
       if (dir && !seen.includes(dir)) seen.push(dir);
     }
     return seen.slice(0, 6);
-  }, [sessions, pinnedSessions, selectedMachine]);
+  }, [sessions, pinnedSessions, folderSessions, selectedMachine]);
 
   const close = () => setSheet(null);
-
-  // 文件夹相关的面板（文件夹 ⋯、新建 / 改名 / 移动文件夹、把会话移进文件夹）操作的是
-  // **打开时那台机器**的文件夹树，打开时把机器记下来。面板开着时选中的机器可能自己变掉
-  // （它掉线了，resolveDefaultMachine 回落到另一台）：这时面板里的文件夹 id、目标列表
-  // 全是上一台的，继续点下去会把文件夹建到另一台机器上 —— 直接收起面板。
-  const openMachineSheet = (s) => setSheet({ ...s, machineId: selectedMachine });
-  useEffect(() => {
-    setSheet(s => (s?.machineId && s.machineId !== selectedMachine ? null : s));
-  }, [selectedMachine]);
 
   // ── 会话行的 ⋯ ──
   function openSessionMenu(session) {
@@ -400,14 +396,13 @@ export default function MobileSessionList({
       hint: '改 tmux 名',
       onSelect: () => setSheet({ kind: 'rename-session', session }),
     }];
-    // 置顶组里的会话可能在另一台开发机上，而这里手头只有当前选中那台的文件夹树 ——
-    // 要挪文件夹先取消置顶，回到它自己的机器列表里再挪。
-    if (!pinned) {
+    // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪
+    if (foldersAvailable) {
       items.push({
         key: 'move',
         label: '移动到文件夹…',
-        hint: folderPaths.find(f => f.id === session.folderId)?.label || '未分组',
-        onSelect: () => openMachineSheet({ kind: 'move-session', session }),
+        hint: folderPaths.find(f => f.id === session.folderId)?.label || '没归类',
+        onSelect: () => setSheet({ kind: 'move-session', session }),
       });
     }
     if (session.canShare) {
@@ -471,17 +466,17 @@ export default function MobileSessionList({
       {
         key: 'new-child',
         label: '在里面新建子文件夹',
-        onSelect: () => openMachineSheet({ kind: 'create-folder', parentId: node.id, parentName: node.name }),
+        onSelect: () => setSheet({ kind: 'create-folder', parentId: node.id, parentName: node.name }),
       },
       {
         key: 'rename',
         label: '重命名',
-        onSelect: () => openMachineSheet({ kind: 'rename-folder', node }),
+        onSelect: () => setSheet({ kind: 'rename-folder', node }),
       },
       {
         key: 'move',
         label: '移动到…',
-        onSelect: () => openMachineSheet({ kind: 'move-folder', node }),
+        onSelect: () => setSheet({ kind: 'move-folder', node }),
       },
       {
         key: 'delete',
@@ -492,24 +487,25 @@ export default function MobileSessionList({
           close();
           // 删除不丢会话（服务端把子文件夹和会话提到上一层），但树结构变了要确认一下
           if (window.confirm(`删除文件夹「${node.name}」？里面的会话和子文件夹会挪到上一层，不会被杀掉。`)) {
-            onDeleteFolder(selectedMachine, node.id);
+            onDeleteFolder(node.id);
           }
         },
       },
     ];
   }
 
-  // ── 目标选择：根目录 + 全部文件夹（带层级路径）──
-  function targetItems({ currentId, excludeId }) {
+  // ── 目标选择：「不放进文件夹 / 根级」 + 全部文件夹（带层级路径）──
+  // rootLabel：会话的第一项是「拿出文件夹」，文件夹的第一项是「挪到最外层」，说法不同
+  function targetItems({ currentId, excludeId, rootLabel }) {
     const items = [{
       key: ROOT_FOLDER_KEY,
-      label: '根目录（不分组）',
-      checked: !currentId,
+      label: rootLabel,
+      checked: !folderPaths.some(f => f.id === currentId),
       onSelect: () => pickTarget(null),
     }];
     for (const f of folderPaths) {
       // 移动文件夹时要排掉自己和自己的子树，否则树会成环
-      if (excludeId && (f.id === excludeId || isDescendant(folders, f.id, excludeId))) continue;
+      if (excludeId && (f.id === excludeId || isDescendant(folders || [], f.id, excludeId))) continue;
       items.push({
         key: f.id,
         label: f.name,
@@ -523,29 +519,29 @@ export default function MobileSessionList({
 
   function pickTarget(folderId) {
     if (sheet?.kind === 'move-session') onMoveSession(sheet.session.machineId, sheet.session.sessionId, folderId);
-    else if (sheet?.kind === 'move-folder') onMoveFolder(selectedMachine, sheet.node.id, folderId);
+    else if (sheet?.kind === 'move-folder') onMoveFolder(sheet.node.id, folderId);
     close();
   }
 
   // ── 递归渲染一层 ──
-  // keyPrefix：分段显示时同一个文件夹可能作为祖先出现在几段里，React key 要带段名
-  function renderFolder(node, depth, keyPrefix = '') {
+  // 文件夹里的会话来自不同开发机，每行标出机器短名
+  function renderFolder(node, depth) {
     const collapsed = isCollapsed(node.id);
     const rows = [
       <FolderRow
-        key={`${keyPrefix}f:${node.id}`}
+        key={`f:${node.id}`}
         node={node} depth={depth} collapsed={collapsed}
         onToggle={toggle}
-        onMenu={(n) => openMachineSheet({ kind: 'folder', node: n })}
+        onMenu={(n) => setSheet({ kind: 'folder', node: n })}
         T={T}
       />,
     ];
     if (collapsed) return rows;
-    for (const child of node.children) rows.push(...renderFolder(child, depth + 1, keyPrefix));
-    for (const s of node.sessions) rows.push(renderSession(s, depth + 1));
+    for (const child of node.children) rows.push(...renderFolder(child, depth + 1));
+    for (const s of node.sessions) rows.push(renderSession(s, depth + 1, shortMachineId(s.machineId)));
     if (node.children.length === 0 && node.sessions.length === 0) {
       rows.push(
-        <div key={`${keyPrefix}e:${node.id}`} style={{
+        <div key={`e:${node.id}`} style={{
           padding: `8px 12px 8px ${12 + (depth + 1) * INDENT_PX}px`,
           color: T.textMuted, fontSize: '0.74rem',
           borderBottom: `1px solid ${T.border}`,
@@ -597,12 +593,13 @@ export default function MobileSessionList({
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
           letterSpacing: '0.06em', textTransform: 'uppercase',
         }}>会话 {sessions.length}</span>
-        <button
-          type="button"
-          disabled={!machine}
-          onClick={() => openMachineSheet({ kind: 'create-folder', parentId: null })}
-          style={headerBtn()}
-        >＋ 文件夹</button>
+        {foldersAvailable && (
+          <button
+            type="button"
+            onClick={() => setSheet({ kind: 'create-folder', parentId: null })}
+            style={headerBtn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}
+          >＋ 文件夹</button>
+        )}
         <button
           type="button"
           onClick={() => setCreating(v => !v)}
@@ -668,6 +665,42 @@ export default function MobileSessionList({
             {!pinnedCollapsed && pinnedSessions.map(s => renderSession(s, 1, shortMachineId(s.machineId)))}
           </>
         )}
+        {rootFolders.length > 0 && (
+          <>
+            <button
+              type="button"
+              aria-label={`${foldersCollapsed ? '展开' : '收起'}项目文件夹`}
+              aria-expanded={!foldersCollapsed}
+              onClick={() => setFoldersCollapsed(!foldersCollapsed)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
+                minHeight: '46px', padding: '8px 12px 8px 10px', textAlign: 'left',
+                background: T.bgCard, border: 'none', borderBottom: `1px solid ${T.border}`,
+                color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
+              }}
+            >
+              <span aria-hidden="true" style={{
+                color: T.textMuted, fontSize: '0.7rem', width: '12px', flexShrink: 0,
+                transform: foldersCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
+              }}>▶</span>
+              <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.9rem' }}>🗂</span>
+              <span style={{ flex: 1, minWidth: 0 }}>项目文件夹</span>
+              {foldersCollapsed && folderSessions.some(s => s.isRunning) && (
+                <span style={{
+                  width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
+                  ...sessionLightStyle(T, true, 5),
+                }} />
+              )}
+              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{folderSessions.length}</span>
+            </button>
+            {!foldersCollapsed && rootFolders.flatMap(node => renderFolder(node, 1))}
+            {/* 下面换成选中那台开发机上没归类的会话：给一行小标题，和上面跨机器的两段分开 */}
+            <div className="machine-section" style={{
+              padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
+              color: T.textMuted, fontSize: '0.7rem', fontFamily: T.fontSans,
+            }}>{shortMachineId(selectedMachine)} 上没归进文件夹的会话</div>
+          </>
+        )}
         {ownerSections ? ownerSections.flatMap(sec => [
           <div key={`o:${sec.owner}`} style={{
             display: 'flex', alignItems: 'center', gap: '6px',
@@ -680,17 +713,11 @@ export default function MobileSessionList({
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {sec.owner === UNOWNED_OWNER_KEY ? '无主' : sec.owner === selfUsername ? `${sec.owner}（我）` : sec.owner}
             </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{sec.count} 会话</span>
+            <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{sec.sessions.length} 会话</span>
           </div>,
-          ...sec.rootFolders.flatMap(node => renderFolder(node, 0, `${sec.owner}/`)),
-          ...sec.rootSessions.map(s => renderSession(s, 0)),
-        ]) : (
-          <>
-            {rootFolders.flatMap(node => renderFolder(node, 0))}
-            {rootSessions.map(s => renderSession(s, 0))}
-          </>
-        )}
-        {sessions.length === 0 && rootFolders.length === 0 && !pinnedSessions.some(s => s.machineId === selectedMachine) && (
+          ...sec.sessions.map(s => renderSession(s, 0)),
+        ]) : sessions.map(s => renderSession(s, 0))}
+        {sessions.length === 0 && ![...pinnedSessions, ...folderSessions].some(s => s.machineId === selectedMachine) && (
           <div style={{ padding: '32px 16px', textAlign: 'center', color: T.textMuted, fontSize: '0.85rem' }}>
             这台开发机上没有运行中的会话，点右上角「＋ 新建」开一个
           </div>
@@ -710,7 +737,7 @@ export default function MobileSessionList({
         <MobileActionSheet
           title="移动到文件夹"
           subtitle={getRunningSessionTitle(sheet.session)}
-          items={targetItems({ currentId: sheet.session.folderId })}
+          items={targetItems({ currentId: sheet.session.folderId, rootLabel: '不放进文件夹（回到所在开发机的列表）' })}
           onClose={close}
         />
       )}
@@ -726,17 +753,17 @@ export default function MobileSessionList({
         <MobileActionSheet
           title="把文件夹移动到"
           subtitle={sheet.node.name}
-          items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id })}
+          items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: '最外层' })}
           onClose={close}
         />
       )}
       {sheet?.kind === 'create-folder' && (
         <MobilePromptSheet
           title="新建文件夹"
-          subtitle={sheet.parentName ? `建在「${sheet.parentName}」里` : '建在根目录'}
+          subtitle={sheet.parentName ? `建在「${sheet.parentName}」里` : '建在最外层，哪台开发机上的会话都能放进来'}
           placeholder="文件夹名"
           confirmLabel="创建"
-          onConfirm={(name) => { close(); onCreateFolder(selectedMachine, name, sheet.parentId); }}
+          onConfirm={(name) => { close(); onCreateFolder(name, sheet.parentId); }}
           onClose={close}
         />
       )}
@@ -757,7 +784,7 @@ export default function MobileSessionList({
           title="重命名文件夹"
           initial={sheet.node.name}
           placeholder="文件夹名"
-          onConfirm={(name) => { close(); onRenameFolder(selectedMachine, sheet.node.id, name); }}
+          onConfirm={(name) => { close(); onRenameFolder(sheet.node.id, name); }}
           onClose={close}
         />
       )}

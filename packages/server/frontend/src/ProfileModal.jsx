@@ -16,6 +16,13 @@ import {
  *
  * onClose：弹窗里给，保存后 / 点取消时关弹窗。嵌在设置里不给：没有「取消」按钮，保存后留在原地。
  * onBusyChange：处理图片 / 保存期间为真，弹窗据此不让点遮罩关掉。
+ *
+ * @param {object} props
+ * @param {string} props.token
+ * @param {import('./profile').Profile | null} props.profile
+ * @param {(profile: import('./profile').Profile) => void} [props.onSaved]
+ * @param {() => void} [props.onClose]
+ * @param {(busy: boolean) => void} [props.onBusyChange]
  */
 export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }) {
   const T = useTheme();

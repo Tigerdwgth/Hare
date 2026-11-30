@@ -11,7 +11,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProfileModal from '../src/ProfileModal.jsx';
-import SettingsModal from '../src/SettingsModal.jsx';
+import SettingsModal from '../src/SettingsModal';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { DEFAULT_AVATAR } from '../src/profile.js';
 

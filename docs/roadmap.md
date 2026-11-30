@@ -8,7 +8,7 @@
 | 会话与终端 | [会话归属隔离](#会话归属隔离)、[终端滚动](#终端滚动)、[终端上传](#终端上传)、[会话置顶](#会话置顶)、[项目文件夹（跨开发机）](#项目文件夹跨开发机)、[会话的 git 仓库 / 分支 / 工作树标记](#会话的-git-仓库--分支--工作树标记)、[项目文档](#项目文档) |
 | 界面 | [个人信息](#个人信息)、[像素小镇](#像素小镇)、[手机版 `/m`](#手机版-m)、[macOS 菜单栏状态灯](#macos-菜单栏状态灯) |
 | 提醒与协作 | [手机 / 飞书通知](#手机--飞书通知)、[会话间消息](#会话间消息)、[任务看板与跨机迁移](#任务看板与跨机迁移)、[崩溃恢复后接回 agent 对话](#崩溃恢复后接回-agent-对话) |
-| 工程 | [装机与分发](#装机与分发)、[测试与 CI](#测试与-ci)、[2026-11 全面审核遗留](#2026-11-全面审核遗留) |
+| 工程 | [装机与分发](#装机与分发)、[测试与 CI](#测试与-ci)、[2026-11 全面审核遗留](#2026-11-全面审核遗留)、[TypeScript 接入的遗留](#typescript-接入的遗留) |
 
 ## 会话归属隔离
 
@@ -611,3 +611,15 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - 文件浏览里点文档（markdown / HTML）以外的文件没反应，只能点旁边的 vim 按钮；长文件名悬停看不到全名。
 - 桌面断线时只有左上角一个小红点，输入框照常能打字回车；应像手机版一样给明显的横幅并暂停发送。
 - 日间模式下「工作中」的淡黄灯对比度太低。
+
+## TypeScript 接入的遗留
+
+约定与命令见 [typescript.md](typescript.md)。两条 `npm run typecheck` 已经覆盖全部 TS 文件，没有暂不检查的目录；剩下的是：
+
+- **像素引擎的 TS 文件 lint 存量**：前端 eslint 接入 `typescript-eslint` 后第一次检查 `.ts` / `.tsx`，8 个像素引擎文件（`PixelApp.tsx`、
+  `pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 41 个 error、1 个 warning，主要是 react-hooks 7 的规则：
+  改写 hook 参数或 props（`react-hooks/immutability`，27 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、渲染期读 ref
+  （`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（2 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
+  这些写法是从像素引擎原样移植过来的，改动牵涉渲染时序，要配合像素小镇的回归测试一起改。lint job 本来就不阻断，清零前不要把 TS 文件排除出 lint。
+- **旧 JS 不做类型检查**（`checkJs: false`）：TS 文件只是读旧 JS 来推断类型。旧组件的 props 推断不准时按 typescript.md 4.3 节补 JSDoc。
+- **TypeScript 7.1 发布、`typescript-eslint` 支持 7 之后**：去掉前端 `package.json` 里 `typescript` → `@typescript/typescript6` 的别名，和根目录一样直接装 `typescript`。

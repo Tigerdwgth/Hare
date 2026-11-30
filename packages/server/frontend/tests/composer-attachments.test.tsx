@@ -6,49 +6,68 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import {
   attachmentKind, formatSize, textPreviewFromBase64, composeLineWithAttachments,
-} from '../src/composer-attachments.js';
+} from '../src/composer-attachments';
+import type { ComposerAttachment } from '../src/composer-attachments';
+import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-function fakeWs() {
-  const ws = new window.EventTarget();
-  ws.readyState = 1;
-  ws.sent = [];
-  ws.send = (raw) => ws.sent.push(JSON.parse(raw));
-  return ws;
+/** 发给开发机的一条消息（只读这几个字段做断言） */
+interface SentMessage {
+  type: string;
+  machineId?: string;
+  sessionId?: string;
+  uploadId?: string;
+  name?: string;
+  data?: string;
 }
-const b64 = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+
+/** TerminalPanel 当 WebSocket 用的那一面：readyState + send + 收消息的事件 */
+type TestWs = EventTarget & { readyState: number; sent: SentMessage[]; send: (raw: string) => void };
+
+function fakeWs(): TestWs {
+  const sent: SentMessage[] = [];
+  return Object.assign(new window.EventTarget(), {
+    readyState: 1,
+    sent,
+    send: (raw: string) => { sent.push(JSON.parse(raw) as SentMessage); },
+  });
+}
+const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 // 1x1 透明 PNG
 const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const pngFile = (name = 'shot.png') => new File([Uint8Array.from(atob(PNG_B64), c => c.charCodeAt(0))], name, { type: 'image/png' });
 
-let host; let root; let ws;
+let host: HTMLDivElement; let root: Root; let ws: TestWs;
 beforeEach(() => {
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
   ws = fakeWs();
-  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} />); });
+  // cwd、style 不给（与改 TS 前的用例一致）；TerminalPanel 是 JS 组件，memo 之后推断出的 props 里它们是必填，这里显式写 undefined
+  act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} cwd={undefined} style={undefined} />); });
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
 
-const input = () => host.querySelector('textarea[aria-label="终端输入框"]');
+const input = () => $(host, 'textarea[aria-label="终端输入框"]', HTMLTextAreaElement);
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input').map(m => m.data);
 const uploads = () => ws.sent.filter(m => m.type === 'upload_file');
-const cards = () => Array.from(host.querySelectorAll('[aria-label="待发送的附件"] [role="listitem"]'));
+const cards = () => $$(host, '[aria-label="待发送的附件"] [role="listitem"]');
+const card = (i: number) => must(cards()[i], `第 ${i + 1} 张附件卡片`);
 const tray = () => host.querySelector('[aria-label="待发送的附件"]');
 
-function transfer(files) {
+function transfer(files: File[]) {
   return { files, items: files.map(f => ({ kind: 'file', type: f.type, getAsFile: () => f })), types: ['Files'] };
 }
 /** 往输入框派发一次真的 paste / drop 事件，等文件读完、upload_file 发出去 */
-async function give(type, files, expected = uploads().length + files.length) {
+async function give(type: 'paste' | 'drop', files: File[], expected = uploads().length + files.length) {
   const ev = new window.Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(ev, type === 'paste' ? 'clipboardData' : 'dataTransfer', { value: transfer(files) });
   await act(async () => {
@@ -57,17 +76,18 @@ async function give(type, files, expected = uploads().length + files.length) {
   });
   return ev;
 }
-function uploaded(upload, fields) {
+function uploaded(upload: SentMessage | undefined, fields: { path?: string; error?: string }) {
+  const { uploadId } = must(upload, 'upload_file 消息');
   act(() => {
     ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({
-      type: 'file_uploaded', machineId: 'workbox', sessionId: 's-1', uploadId: upload.uploadId, ...fields,
+      type: 'file_uploaded', machineId: 'workbox', sessionId: 's-1', uploadId, ...fields,
     }) }));
   });
 }
 const pressEnter = () => act(() => {
   input().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 });
-const click = (el) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+const click = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
 describe('输入框粘贴图片', () => {
   test('粘贴后出现带缩略图的卡片；传完不往终端敲路径；回车时路径 + 文字一起发，卡片清空', async () => {
@@ -76,12 +96,12 @@ describe('输入框粘贴图片', () => {
     expect(uploads()[0]).toMatchObject({ machineId: 'workbox', sessionId: 's-1', name: 'shot.png', data: PNG_B64 });
 
     expect(cards().length).toBe(1);
-    expect(cards()[0].dataset.status).toBe('uploading');
-    expect(cards()[0].textContent).toContain('shot.png');
-    expect(cards()[0].querySelector('img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
+    expect(card(0).dataset.status).toBe('uploading');
+    expect(card(0).textContent).toContain('shot.png');
+    expect($(card(0), 'img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
 
     uploaded(uploads()[0], { path: '/home/kai/.hare/uploads/2026-11-29/shot.png' });
-    expect(cards()[0].dataset.status).toBe('ready');
+    expect(card(0).dataset.status).toBe('ready');
     expect(inputs()).toEqual([]);            // 路径没有被直接敲进终端
 
     input().value = '看看这张图';
@@ -115,15 +135,15 @@ describe('输入框粘贴图片', () => {
     uploaded(uploads()[0], { path: '/up/one.png' });
     uploaded(uploads()[1], { path: '/up/two.png' });
 
-    click(host.querySelector('button[aria-label="预览 one.png"]'));
-    const dialog = host.querySelector('[role="dialog"][aria-label="预览 one.png"]');
-    expect(dialog.querySelector('img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
+    click($(host, 'button[aria-label="预览 one.png"]'));
+    const dialog = $(host, '[role="dialog"][aria-label="预览 one.png"]');
+    expect($(dialog, 'img').getAttribute('src')).toBe(`data:image/png;base64,${PNG_B64}`);
     act(() => { input().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(inputs()).toEqual([]);            // 关预览的 Esc 没有漏给终端
 
-    click(host.querySelector('button[aria-label="移除 one.png"]'));
-    expect(cards().map(c => c.textContent.includes('two.png'))).toEqual([true]);
+    click($(host, 'button[aria-label="移除 one.png"]'));
+    expect(cards().map(c => (c.textContent ?? '').includes('two.png'))).toEqual([true]);
     pressEnter();
     expect(inputs()).toEqual([b64('/up/two.png'), b64('\r')]);
   });
@@ -131,8 +151,8 @@ describe('输入框粘贴图片', () => {
   test('上传失败：卡片标红并写明原因，回车不带它', async () => {
     await give('paste', [pngFile()]);
     uploaded(uploads()[0], { error: '超过大小上限' });
-    expect(cards()[0].dataset.status).toBe('error');
-    expect(cards()[0].textContent).toContain('失败：超过大小上限');
+    expect(card(0).dataset.status).toBe('error');
+    expect(card(0).textContent).toContain('失败：超过大小上限');
     input().value = 'hi';
     pressEnter();
     expect(inputs()).toEqual([b64('hi'), b64('\r')]);
@@ -140,7 +160,7 @@ describe('输入框粘贴图片', () => {
 
   test('上传途中被移除的附件：回执到了也不复活、不敲路径', async () => {
     await give('paste', [pngFile()]);
-    click(host.querySelector('button[aria-label="移除 shot.png"]'));
+    click($(host, 'button[aria-label="移除 shot.png"]'));
     uploaded(uploads()[0], { path: '/up/shot.png' });
     expect(tray()).toBeNull();
     expect(inputs()).toEqual([]);
@@ -152,11 +172,11 @@ describe('输入框粘贴 / 拖入文档', () => {
     const doc = new File(['# 方案\n\n第一步：先看日志\n'], 'plan.md', { type: 'text/markdown' });
     await give('paste', [doc]);
     uploaded(uploads()[0], { path: '/up/plan.md' });
-    expect(cards()[0].textContent).toContain('plan.md');
-    expect(cards()[0].textContent).toContain(`${doc.size} B`);
-    expect(cards()[0].querySelector('img')).toBeNull();
-    click(host.querySelector('button[aria-label="预览 plan.md"]'));
-    expect(host.querySelector('[role="dialog"] pre').textContent).toBe('# 方案\n\n第一步：先看日志\n');
+    expect(card(0).textContent).toContain('plan.md');
+    expect(card(0).textContent).toContain(`${doc.size} B`);
+    expect(card(0).querySelector('img')).toBeNull();
+    click($(host, 'button[aria-label="预览 plan.md"]'));
+    expect($(host, '[role="dialog"] pre').textContent).toBe('# 方案\n\n第一步：先看日志\n');
   });
 
   test('拖进输入框和粘贴走同一条路；不能预览的文件只有名字和大小', async () => {
@@ -164,8 +184,8 @@ describe('输入框粘贴 / 拖入文档', () => {
     const ev = await give('drop', [pdf]);
     expect(ev.defaultPrevented).toBe(true);
     uploaded(uploads()[0], { path: '/up/spec.pdf' });
-    expect(cards()[0].textContent).toContain('spec.pdf');
-    expect(host.querySelector('button[aria-label="spec.pdf"]').disabled).toBe(true);
+    expect(card(0).textContent).toContain('spec.pdf');
+    expect($(host, 'button[aria-label="spec.pdf"]', HTMLButtonElement).disabled).toBe(true);
     pressEnter();
     expect(inputs()).toEqual([b64('/up/spec.pdf'), b64('\r')]);
   });
@@ -205,12 +225,14 @@ describe('附件的纯逻辑', () => {
   });
 
   test('composeLineWithAttachments', () => {
-    const ready = { status: 'ready', path: '/up/a.png' };
+    const ready = { status: 'ready', path: '/up/a.png' } as const;
+    // 真实的失败卡片带着 error；composeLineWithAttachments 只看 status / path
+    const failed: Pick<ComposerAttachment, 'status' | 'error'> = { status: 'error', error: 'x' };
     expect(composeLineWithAttachments('hi', [])).toBe('hi');
     expect(composeLineWithAttachments('', [])).toBe('');
     expect(composeLineWithAttachments('hi', [ready, { status: 'ready', path: '/up/b c.md' }])).toBe("/up/a.png '/up/b c.md' hi");
     expect(composeLineWithAttachments('', [ready])).toBe('/up/a.png');
     expect(composeLineWithAttachments('hi', [ready, { status: 'uploading' }])).toBeNull();
-    expect(composeLineWithAttachments('hi', [{ status: 'error', error: 'x' }])).toBe('hi');
+    expect(composeLineWithAttachments('hi', [failed])).toBe('hi');
   });
 });

@@ -51,7 +51,7 @@ function render() {
     <ThemeContext.Provider value={DARK}>
       <SessionTabs
         selfUsername="kai" activeSessions={SESSIONS} historySessions={[]} openTerminals={[]}
-        active={null} foldersByMachine={{}}
+        active={null} projectFolders={[]}
         onOpen={() => {}} onStop={() => {}} onPinSession={() => {}} onRenameSession={() => {}}
       />
     </ThemeContext.Provider>

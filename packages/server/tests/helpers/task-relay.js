@@ -21,7 +21,49 @@ async function waitFor(fn, what, ms = 3000) {
 }
 
 /**
+ * 下面几个 typedef 是给 TypeScript 写的测试看的（docs/typescript.md）：句柄上的方法是对象建好之后才挂上去的，
+ * 连接上的 msgs / call / req 也是后挂的，类型检查从代码里推断不出来，只能在这里写明。改这个文件时一起改。
+ *
+ * 测试里的一条连接：ws 包的 WebSocket，track() 给它挂了收件箱（收到的每条消息解析后依次放进 msgs）。
+ * @typedef {import('ws').WebSocket & { msgs: any[] }} TrackedSocket
+ *
+ * 扮演开发机的连接（h.machine() 的结果）。
+ * @typedef {TrackedSocket & {
+ *   machineId: string,
+ *   call: (fromSessionId: string, type: string, body?: object) => Promise<any>,
+ *   sessions: (list: object[]) => Promise<void>,
+ *   receipt: (type: string, messageId: string, extra?: object) => void,
+ *   deliver: (pred: (m: any) => boolean, what?: string) => Promise<any>,
+ * }} MachineSocket
+ *
+ * 浏览器连接（h.browser() 的结果）。
+ * @typedef {TrackedSocket & {
+ *   req: (type: string, body?: object, replyTypes?: string[]) => Promise<any>,
+ * }} BrowserSocket
+ *
+ * startTaskRelay() 返回的句柄。
+ * @typedef {object} TaskRelay
+ * @property {string} dataDir 临时数据目录（users.db、tasks.jsonl 等都在里面）
+ * @property {typeof import('../../session-owners.js')} owners
+ * @property {typeof import('../../machine-tokens.js')} machineTokens
+ * @property {Record<string, string>} tokens machineId → 机器令牌
+ * @property {Record<string, string>} jwts 用户名 → 登录后的 JWT
+ * @property {TrackedSocket[]} sockets
+ * @property {InstanceType<typeof import('../../relay.js').RelayServer>} relay 当前这一个 relay（restart() 之后换成新的）
+ * @property {import('node:http').Server} server
+ * @property {number} port
+ * @property {(machineId: string, sessions: object[], opts?: { capabilities?: string[] }) => Promise<MachineSocket>} machine
+ * @property {(username: string, password: string) => Promise<void>} login
+ * @property {(username: string, opts?: { ownOnly?: boolean }) => Promise<BrowserSocket>} browser
+ * @property {() => void} closeAll
+ * @property {() => Promise<void>} restart
+ * @property {() => Promise<void>} stop
+ * @property {(method: string, pathname: string, opts?: { token?: string, body?: unknown }) => Promise<{ status: number, body: any }>} request
+ */
+
+/**
  * @param {{ users: Array<[string, string, string?]>, machines: string[] }} opts  users: [名字, 密码, 角色]
+ * @returns {Promise<TaskRelay>}
  */
 async function startTaskRelay({ users, machines }) {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-tasks-')));

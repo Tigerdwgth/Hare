@@ -666,7 +666,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 | `packages/server/auth.js` | 用户名 → 角色的同步缓存 |
 | `packages/server/machine-tokens.js` | 可选 `defaultOwner`（若第 11 节拍板采用） |
 | 前端 | `session-messages.js`、消息抽屉、会话行徽标（桌面 + 手机）、手机只读线程页 |
-| 文档 | README 新增「会话间消息 —— 待实现部分」（只写第二、三期）；`CLAUDE.md` 部署清单补 `session-messages.js` |
+| 文档 | 待实现清单新增「会话间消息」一节（只写第二、三期，现在在 [roadmap.md](roadmap.md)）；`CLAUDE.md` 部署清单补 `session-messages.js` |
 
 第一期**不做**：hook 注入、`asyncRewake`、OpenCode 插件注入、群组别名、人从页面发消息、当前工具显示。
 

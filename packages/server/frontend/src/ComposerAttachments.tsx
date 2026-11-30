@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react';
 import { formatSize } from './composer-attachments';
+import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
 
 // 输入框上方的附件条：粘贴 / 拖进输入框的图片与文档，发送前在这里检查。
 //
 // 图片出缩略图，点开看原图；文本类文档点开看开头的内容；其它文件只有名字和大小。
 // 每张卡片右上角 ✕ 移除（已经传到开发机的文件留在那边的上传目录里，只是这次不发它的路径）。
 //
-// attachments：[{ id, name, size, kind: 'image'|'text'|'file', status: 'uploading'|'ready'|'error',
-//                 previewUrl?, text?, textTruncated?, path?, error? }]
-export default function ComposerAttachments({ attachments, onRemove }) {
-  const [openId, setOpenId] = useState(null);
+// attachments 的结构见 composer-attachments.ts 的 ComposerAttachment。
+interface ComposerAttachmentsProps {
+  attachments: readonly ComposerAttachment[];
+  /** 点卡片右上角 ✕：参数是那张卡片的 id */
+  onRemove: (id: string) => void;
+}
+
+export default function ComposerAttachments({ attachments, onRemove }: ComposerAttachmentsProps) {
+  const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpenId(null); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpenId(null); } };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [open]);
@@ -47,10 +53,16 @@ export default function ComposerAttachments({ attachments, onRemove }) {
   );
 }
 
-const STATUS_COLOR = { uploading: '#58a6ff', ready: '#3fb950', error: '#f85149' };
-const STATUS_TEXT = { uploading: '上传中…', ready: '已上传', error: '失败' };
+const STATUS_COLOR: Record<AttachmentStatus, string> = { uploading: '#58a6ff', ready: '#3fb950', error: '#f85149' };
+const STATUS_TEXT: Record<AttachmentStatus, string> = { uploading: '上传中…', ready: '已上传', error: '失败' };
 
-function AttachmentCard({ a, onOpen, onRemove }) {
+interface AttachmentCardProps {
+  a: ComposerAttachment;
+  onOpen: () => void;
+  onRemove: () => void;
+}
+
+function AttachmentCard({ a, onOpen, onRemove }: AttachmentCardProps) {
   const canOpen = a.kind === 'image' || a.kind === 'text';
   return (
     <div
@@ -95,7 +107,7 @@ function AttachmentCard({ a, onOpen, onRemove }) {
   );
 }
 
-function AttachmentPreview({ a, onClose }) {
+function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () => void }) {
   return (
     <div
       role="dialog" aria-label={`预览 ${a.name}`}

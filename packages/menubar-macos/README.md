@@ -114,7 +114,5 @@ E2E_PROBE_BIN=/tmp/vmb-build/debug/hare-menubar-probe node --test packages/menub
 
 ## 待实现
 
-- **「问你问题」时灯仍是黄的**：Claude 的 `AskUserQuestion` / `ExitPlanMode`、Codex 的 `request_user_input` 在等你回答时
-  只触发 `PreToolUse`，`hooks/status.js` 把它当工具心跳（running），daemon 也不转发心跳。需要 `hooks/status.js` 把这几个工具的
-  `PreToolUse` 判成等人、`lib/ws-client.js` 的 `phaseForHook` 给出 `waiting`；菜单栏不用改（列表里 `phase=waiting` 即等你确认）。
-- 「完成 · 等你」的已读状态与 Dashboard 同步（现在各自记：Dashboard 里打开过终端不会让菜单栏的灯消掉）。
+见 [docs/roadmap.md](../../docs/roadmap.md) 的「macOS 菜单栏状态灯」一节：提问框「等你确认」的实机核对、
+「完成 · 等你」的已读状态与 Dashboard 同步（现在各自记：Dashboard 里打开过终端不会让菜单栏的灯消掉）。

@@ -48,7 +48,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   // uploadId → { name, silent, composer }。回执只带 id，要靠它把「哪个文件传完了」说清楚；
   // silent 的（自动存的诊断）不把路径敲进终端；composer 的（贴进输入框的附件）路径等回车时再发。
   const pendingUploadsRef = useRef(new Map());
-  // 贴 / 拖进输入框、还没发出去的附件（结构见 ComposerAttachments.jsx）
+  // 贴 / 拖进输入框、还没发出去的附件（结构见 ComposerAttachments.tsx）
   const [attachments, setAttachments] = useState([]);
   const noticeTimerRef = useRef(null);
   // composer（输入框 + IME/回车/工具键透传）已抽成共用组件，与手机版同一份实现。
@@ -210,7 +210,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   };
 
   // 粘贴 / 拖进**输入框**的文件：同一条上传通路，但路径不立刻敲进终端 ——
-  // 先在输入框上方挂一张卡片（图片有缩略图）给人检查，回车时才连同文字一起发（composer-attachments.js）。
+  // 先在输入框上方挂一张卡片（图片有缩略图）给人检查，回车时才连同文字一起发（composer-attachments.ts）。
   const attachFiles = async (files) => {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) {

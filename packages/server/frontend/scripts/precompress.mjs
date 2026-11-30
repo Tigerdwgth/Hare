@@ -1,5 +1,5 @@
 // 构建后预压缩：给 dist 里的文本资源各生成一份 .br 与 .gz，relay 按 Accept-Encoding 直接发
-// （packages/server/static-assets.js）。只用 Node 自带的 zlib —— 跳板机上不能随便装 npm 包，
+// （packages/server/static-assets.js）。只用 Node 自带的 zlib —— 运行 relay 的机器上不一定能装 npm 包，
 // 运行时压缩中间件也就无从谈起；构建时压一次，线上零 CPU。
 //
 // 用法：node scripts/precompress.mjs [dist 目录]（npm run build 之后由 postbuild 自动执行）

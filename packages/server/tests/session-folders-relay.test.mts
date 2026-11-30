@@ -1,0 +1,201 @@
+// packages/server/tests/session-folders-relay.test.mts
+// 项目文件夹走真 relay：真 HTTP 登录、真 WebSocket（浏览器 JWT / 开发机 token）、真 sql.js 临时库、
+// 真 session-folders.json（临时数据目录）。开发机一端由测试扮演 —— 一条带 x-machine-token 的 WS 连接，
+// 报的是 lib/ws-client 线上同一套 active_sessions / folders。
+// 存储语义与逐条鉴权在 session-folders.test.mts；这里验的是跨连接、重启、机器上下线这些「活」的部分。
+import assert from 'node:assert/strict';
+import { test, before, after } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as store from '../session-folders.mts';
+import type { FolderView } from '../session-folders.mts';
+import { named, lastTreeIn, filingIn } from './helpers/folder-wire.mts';
+import type { WireMessage, Filing } from './helpers/folder-wire.mts';
+// 这个助手自己不读环境变量：服务端模块是在 startTaskRelay() 里设好 DB_PATH 之后才 require 的，可以静态 import
+import taskRelay from './helpers/task-relay.js';
+
+const { startTaskRelay, waitFor, S } = taskRelay;
+
+/** helpers/task-relay.js 的 track() 给每条连接挂了收件箱 msgs；这里只用到这两样。 */
+interface TrackedSocket {
+  msgs: WireMessage[];
+  send(data: string): void;
+}
+
+let h: Awaited<ReturnType<typeof startTaskRelay>>;
+
+before(async () => {
+  h = await startTaskRelay({
+    users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
+    machines: ['workbox', 'laptop-a', 'gpubox1'],
+  });
+  store.init(h.dataDir);
+});
+
+after(() => h.stop());
+
+/** 这条浏览器连接最近一次收到的文件夹树 / 某台机器的会话列表。 */
+function lastTree(ws: TrackedSocket): FolderView[] {
+  const tree = lastTreeIn(ws.msgs);
+  assert.ok(tree, '还没收到过 project_folders');
+  return tree;
+}
+const filing = (ws: TrackedSocket, machineId: string) => filingIn(ws.msgs, machineId);
+const send = (ws: TrackedSocket, msg: object) => ws.send(JSON.stringify(msg));
+const treeHas = (ws: TrackedSocket, name: string): Promise<FolderView> =>
+  waitFor(() => lastTree(ws).find((f) => f.name === name), `树里出现「${name}」`);
+const filedAs = (ws: TrackedSocket, machineId: string, expected: Filing) => waitFor(
+  () => JSON.stringify(filing(ws, machineId)) === JSON.stringify(expected),
+  `${machineId} 的归类变成 ${JSON.stringify(expected)}（现在是 ${JSON.stringify(filing(ws, machineId))}）`,
+);
+
+/** 这条连接最近一次收到的在线机器列表。 */
+function machinesSeenBy(ws: TrackedSocket): { machineId: string }[] {
+  const machines = ws.msgs.filter((m) => m.type === 'machine_list').at(-1)?.machines;
+  assert.ok(machines, '还没收到过 machine_list');
+  return machines;
+}
+
+/** 模拟 relay 进程重启：连接全断、内存清空，只剩磁盘上的数据。 */
+async function restartRelay(): Promise<void> {
+  await h.restart();
+  store._resetForTest();
+  store.init(h.dataDir);
+}
+
+test('两个人各建各的跨机器文件夹：互相看不见，管理员也看不见；重启后都还在', async () => {
+  for (const [machineId, sessionId, owner] of [
+    ['workbox', 'web', 'alice'], ['gpubox1', 'train', 'alice'], ['gpubox1', 'bobs-eval', 'bob'],
+  ]) h.owners.setOwner(machineId, sessionId, owner);
+  await h.machine('workbox', [S('web')]);
+  await h.machine('gpubox1', [S('train'), S('bobs-eval')]);
+  const alice = await h.browser('alice');
+  const phone = await h.browser('alice');
+  const bob = await h.browser('bob');
+  const admin = await h.browser('admin');
+
+  send(alice, { type: 'create_folder', name: '机械臂', parentId: null });
+  const project = await treeHas(alice, '机械臂');
+  send(alice, { type: 'create_folder', name: '训练', parentId: project.id });
+  const sub = await treeHas(alice, '训练');
+  send(alice, { type: 'move_session', machineId: 'workbox', sessionId: 'web', folderId: project.id });
+  send(alice, { type: 'move_session', machineId: 'gpubox1', sessionId: 'train', folderId: sub.id });
+  await filedAs(alice, 'workbox', { web: project.id });
+  await filedAs(alice, 'gpubox1', { train: sub.id });
+  // 同一个人的另一个页面跟着变
+  await treeHas(phone, '训练');
+  await filedAs(phone, 'gpubox1', { train: sub.id });
+
+  send(bob, { type: 'create_folder', name: '评测' });
+  const bobs = await treeHas(bob, '评测');
+  send(bob, { type: 'move_session', machineId: 'gpubox1', sessionId: 'bobs-eval', folderId: bobs.id });
+  await filedAs(bob, 'gpubox1', { 'bobs-eval': bobs.id });
+  // bob 想把会话塞进 alice 的文件夹、想改它的名字：都被拒
+  send(bob, { type: 'move_session', machineId: 'gpubox1', sessionId: 'bobs-eval', folderId: project.id });
+  send(bob, { type: 'rename_folder', folderId: project.id, newName: '抢过来' });
+  await waitFor(() => bob.msgs.filter((m) => m.type === 'folder_error').length === 2, 'bob 收到两条拒绝');
+
+  assert.deepEqual(lastTree(alice).map((f) => f.name), ['机械臂', '训练']);
+  assert.deepEqual(lastTree(bob).map((f) => f.name), ['评测']);
+  assert.deepEqual(lastTree(admin), [], '管理员没有自己的文件夹，也收不到别人的');
+  // 管理员看得见所有会话，但别人的归类不进他的列表
+  h.relay.refreshSessionLists();
+  await filedAs(admin, 'gpubox1', { train: null, 'bobs-eval': null });
+
+  const onDisk: { folders: { owner: string; name: string }[]; assignments: unknown[] } =
+    JSON.parse(fs.readFileSync(path.join(h.dataDir, store.FILE_NAME), 'utf8'));
+  assert.deepEqual(onDisk.folders.map((f) => [f.owner, f.name]), [['alice', '机械臂'], ['alice', '训练'], ['bob', '评测']]);
+  assert.equal(onDisk.assignments.length, 3);
+
+  await restartRelay();
+  await h.machine('workbox', [S('web')]);
+  await h.machine('gpubox1', [S('train'), S('bobs-eval')]);
+  const aliceAgain = await h.browser('alice');
+  const bobAgain = await h.browser('bob');
+  assert.deepEqual(lastTree(aliceAgain), [
+    { id: project.id, name: '机械臂', parentId: null },
+    { id: sub.id, name: '训练', parentId: project.id },
+  ]);
+  assert.deepEqual(lastTree(bobAgain), [{ id: bobs.id, name: '评测', parentId: null }]);
+  h.relay.refreshSessionLists();
+  await filedAs(aliceAgain, 'workbox', { web: project.id });
+  await filedAs(aliceAgain, 'gpubox1', { train: sub.id });
+  await filedAs(bobAgain, 'gpubox1', { 'bobs-eval': bobs.id });
+});
+
+test('开发机下线再上线：文件夹里它的会话先消失、回来后原样归位；另一台机器的会话一直在', async () => {
+  const alice = await h.browser('alice');
+  h.relay.refreshSessionLists();
+  const project = named(lastTree(alice), '机械臂');
+  const sub = named(lastTree(alice), '训练');
+  await filedAs(alice, 'gpubox1', { train: sub.id });
+
+  h.relay.disconnectMachine('gpubox1');
+  await waitFor(() => !h.relay.machines.has('gpubox1'), 'gpubox1 下线');
+  await waitFor(() => machinesSeenBy(alice).every((m) => m.machineId !== 'gpubox1'), '机器列表里没有 gpubox1');
+  assert.equal(store.folderOf('alice', 'gpubox1', 'train'), sub.id, '下线不清归属');
+  assert.deepEqual(filing(alice, 'workbox'), { web: project.id });
+
+  await h.machine('gpubox1', [S('train'), S('bobs-eval')]);
+  h.relay.refreshSessionLists();
+  await filedAs(alice, 'gpubox1', { train: sub.id });
+});
+
+test('旧文件夹导入：按归属台账 → 机器默认主人认主；无主的不导；重连、重启都不会导第二遍', async () => {
+  h.owners.setOwner('laptop-a', 'notes', 'alice');
+  h.owners.setOwner('laptop-a', 'bobs-shell', 'bob');
+  const sessions = [
+    S('notes', { folderId: 'old-ai' }), S('bobs-shell', { folderId: 'old-bob' }), S('stray', { folderId: 'old-loose' }),
+  ];
+  const legacy = { type: 'folders', folders: [
+    { id: 'old-ai', name: '机械臂', parentId: null },          // 与 alice 已有的根级文件夹重名
+    { id: 'old-ai-sub', name: '笔记', parentId: 'old-ai' },
+    { id: 'old-bob', name: 'bob 的旧分组', parentId: null },
+    { id: 'old-loose', name: '没人认领', parentId: null },      // 里面的会话无主 → 判不出主人
+  ] };
+  const alice = await h.browser('alice');
+  const bob = await h.browser('bob');
+  const admin = await h.browser('admin');
+
+  const laptop = await h.machine('laptop-a', sessions);
+  laptop.send(JSON.stringify(legacy));
+  const imported = await treeHas(alice, '机械臂（laptop-a）');
+  await treeHas(bob, 'bob 的旧分组');
+  assert.equal(named(lastTree(alice), '笔记').parentId, imported.id, '子文件夹跟着导进来');
+  assert.deepEqual(lastTree(alice).filter((f) => f.parentId == null).map((f) => f.name), ['机械臂', '机械臂（laptop-a）'],
+    '同名的根级文件夹不合并，各留一份');
+  await filedAs(alice, 'laptop-a', { notes: imported.id });
+  await filedAs(bob, 'laptop-a', { 'bobs-shell': named(lastTree(bob), 'bob 的旧分组').id });
+  assert.deepEqual(lastTree(admin), [], '无主的旧文件夹没有进任何人的树');
+  for (const ws of [alice, bob, admin]) assert.equal(ws.msgs.some((m) => m.type === 'folders'), false, '旧树不再下发');
+
+  // 给这台机器配了默认主人：下一次上报时无主的那个导进默认主人的树，里面的会话他看不见就不显示
+  h.machineTokens.setDefaultOwner('laptop-a', 'bob');
+  laptop.send(JSON.stringify(legacy));
+  const loose = await treeHas(bob, '没人认领');
+  assert.equal(store.folderOf('bob', 'laptop-a', 'stray'), loose.id);
+  assert.equal(Object.keys(filing(bob, 'laptop-a') ?? {}).includes('stray'), false);
+
+  const countBefore = (name: string) => lastTree(alice).filter((f) => f.name === name).length;
+  assert.equal(countBefore('机械臂（laptop-a）'), 1);
+
+  // 机器断线重连，再报同一批
+  h.relay.disconnectMachine('laptop-a');
+  await waitFor(() => !h.relay.machines.has('laptop-a'), 'laptop-a 下线');
+  const again = await h.machine('laptop-a', sessions);
+  again.send(JSON.stringify(legacy));
+  again.send(JSON.stringify(legacy));
+  await waitFor(() => h.relay.machines.get('laptop-a')?.legacyFoldersClaimed, '重连后的 folders 已处理');
+  assert.equal(store.listFolders('alice').filter((f) => f.name.startsWith('机械臂')).length, 2);
+  // relay 重启后再报同一批（导入台账在磁盘上）
+  await restartRelay();
+  const afterRestart = await h.machine('laptop-a', sessions);
+  afterRestart.send(JSON.stringify(legacy));
+  const aliceAgain = await h.browser('alice');
+  const bobAgain = await h.browser('bob');
+  afterRestart.send(JSON.stringify({ type: 'active_sessions', sessions }));
+  await filedAs(aliceAgain, 'laptop-a', { notes: imported.id });
+
+  assert.deepEqual(lastTree(aliceAgain).map((f) => f.name).sort(), ['机械臂', '机械臂（laptop-a）', '笔记', '训练'].sort());
+  assert.deepEqual(lastTree(bobAgain).map((f) => f.name).sort(), ['bob 的旧分组', '没人认领', '评测'].sort());
+});

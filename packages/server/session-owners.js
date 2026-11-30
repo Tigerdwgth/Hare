@@ -232,8 +232,10 @@ const canAccess = (user, machineId, sessionId, opts) =>
   (!!user?.username && !!shares.get(key(machineId, sessionId))?.has(user.username));
 const listOwners     = () => sessions.list().map(({ machineId, id, owner }) => ({ machineId, sessionId: id, owner }));
 
-// ── 分组文件夹归属 ──────────────────────────────────────────
-// 文件夹树存在各开发机上、所有用户共用一份，所以「这个文件夹是谁的」只能记在这里。
+// ── 开发机本地旧文件夹的归属 ────────────────────────────────
+// 文件夹现在是 relay 上按用户存的项目文件夹（session-folders.mts），自带主人，不走这本台账。
+// 这里记的是搬家之前、存在各开发机上的那批旧文件夹（所有用户共用一棵树）各是谁的 ——
+// 把它们导进项目文件夹时，靠这本台账决定进谁的树。
 const getFolderOwner    = (machineId, folderId)        => folders.get(machineId, folderId);
 const setFolderOwner    = (machineId, folderId, owner) => folders.set(machineId, folderId, owner);
 const setFolderOwners   = (entries)                    => folders.setMany(entries);

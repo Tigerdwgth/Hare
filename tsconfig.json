@@ -1,0 +1,39 @@
+{
+  // 后端（daemon / CLI / hooks / relay 与它们的测试）的类型检查配置。只检查、不产出文件：
+  // 后端的 TypeScript 由 Node 直接运行（type stripping，Node ≥ 22.18 默认开启），没有构建步骤。
+  // 约定与各选项的来由见 docs/typescript.md。前端另有一份：packages/server/frontend/tsconfig.json。
+  "compilerOptions": {
+    "noEmit": true,
+    "strict": true,
+
+    // Node 22 的语言与内置库范围（取自 tsconfig/bases 的 node22 基线）
+    "target": "es2022",
+    "lib": ["es2024", "ESNext.Array", "ESNext.Collection", "ESNext.Iterator"],
+    "types": ["node"],
+
+    // 按 Node 自己的规则解析模块：.mts 是 ESM、.js 按最近的 package.json 判定（本仓库是 CommonJS）
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    // import 里写真实的 .mts 扩展名（Node 运行时要求写全；不产出文件所以不用改写扩展名）
+    "allowImportingTsExtensions": true,
+
+    // Node 只「擦掉」类型、不做转换：enum / namespace / 参数属性这类要生成代码的语法一律报错
+    "erasableSyntaxOnly": true,
+    // 类型的导入必须写 import type（Node 不知道哪个名字是类型，不写会在运行时报找不到导出）
+    "verbatimModuleSyntax": true,
+
+    // 新 TS 模块会 import 旧的 CommonJS 模块：读它们来推断类型，但不检查它们本身
+    "allowJs": true,
+    "checkJs": false,
+
+    "skipLibCheck": true
+  },
+  "include": [
+    "lib/**/*.mts",
+    "bin/**/*.mts",
+    "hooks/**/*.mts",
+    "packages/server/*.mts",
+    "packages/server/tests/**/*.mts",
+    "tests/**/*.mts"
+  ]
+}

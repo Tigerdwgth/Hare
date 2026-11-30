@@ -189,7 +189,7 @@ markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会*
 ## 8. 权限
 
 和「目录」Tab 的 `list_dir` / `read_file` 同一档：登录用户都能对在线的开发机发，只受开发机侧 `fileAccess.blockedDirs` 约束
-（这一点的收紧见 README「会话归属隔离 —— 待实现部分」）。`read_project_asset` 比 `read_file` 更窄：限定扩展名、限定在项目根内。
+（这一点的收紧见 [roadmap.md](roadmap.md)「会话归属隔离」）。`read_project_asset` 比 `read_file` 更窄：限定扩展名、限定在项目根内。
 
 ## 9. 代码位置
 
@@ -207,4 +207,4 @@ markdown 引用的图片、html 引用的样式 / 脚本 / 图片变了**不会*
 
 ## 10. 还没做的
 
-见 README「项目文档 —— 待实现部分」。
+见 [roadmap.md](roadmap.md)「项目文档」一节。

@@ -11,6 +11,7 @@ import useMachineLoad from '../useMachineLoad';
 import { TASK_REQUEST_TYPES } from '../tasks';
 import { MESSAGING_REQUEST_TYPES } from '../session-messages';
 import useMigrations from '../useMigrations';
+import useProjectFolders from '../useProjectFolders';
 import { MIGRATION_REQUEST_TYPES } from '../migrations';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
@@ -43,7 +44,6 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const [machines, setMachines] = useState([]);          // machine_list：在线开发机
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
-  const [foldersByMachine, setFoldersByMachine] = useState({}); // { [machineId]: [{id,name,parentId}] }
   // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
   const [actionError, setActionError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
@@ -78,6 +78,10 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   // relay 没推过 migrations 时 available 为假，行上没有标记；重连后自己补拉一次 list_migrations。
   const migrations = useMigrations(send, wsReady, { onNotice: setActionError });
   const handleMigrationMessage = migrations.handleMessage;
+  // 项目文件夹（与桌面版共用 useProjectFolders）：树与归属都记在 relay 上、按用户存，跨开发机。
+  // relay 没推过 project_folders 时 available 为假，手机上没有文件夹这一段和「移动到文件夹」。
+  const projectFolders = useProjectFolders(send, setActiveSessions);
+  const handleFolderMessage = projectFolders.handleMessage;
   // 机器负载（machine_list 的 stats/load 与 machine_stats），机器胶囊里显示
   const machineLoad = useMachineLoad();
   const handleLoadMessage = machineLoad.handleMessage;
@@ -94,6 +98,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
       if (handleMigrationMessage(msg)) return; // 迁移：migrations / migration / migration_candidates / migration_error
       if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听）
+      if (handleFolderMessage(msg)) return;    // project_folders
       if (msg.type === 'whoami') {
         setIsAdmin(msg.role === 'admin');
         setUsername(msg.username || '');
@@ -105,10 +110,6 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         setSessions(msg.sessions || []);
       } else if (msg.type === 'active_sessions') {
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-      } else if (msg.type === 'folders') {
-        // 每条 folders 消息带一台机器的全量文件夹树，按 machineId 分区替换。
-        // 与 active_sessions 同理：整表替换会把别的机器的文件夹清空。
-        setFoldersByMachine(prev => ({ ...prev, [msg.machineId]: msg.folders || [] }));
       } else if (msg.type === 'folder_error') {
         // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
         // 改成把错误交给界面用行内提示显示。
@@ -213,7 +214,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       window.removeEventListener('online', reconnectNow);
       wsRef.current?.close();
     };
-  }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage]);
+  }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
 
 
   // 停止会话：真杀进程。列表立刻移除，不等服务端回推（它下一轮扫描也会这么说）。
@@ -238,48 +239,11 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }, [send]);
 
-  // ── 文件夹 ──
-  // 乐观更新的取舍与桌面版一致：改名/移动这类纯元数据操作立刻反映到本地，
-  // 新建/删除等服务端回推全量 folders（id 由服务端生成，本地造不出来）。
-
-  const moveSession = useCallback((machineId, sessionId, folderId) => {
-    const fid = folderId || null;
-    send({ type: 'move_session', machineId, sessionId, folderId: fid });
-    setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid } : s)));
-  }, [send]);
-
-  const createFolder = useCallback((machineId, name, parentId) => {
-    send({ type: 'create_folder', machineId, name: String(name || '').trim() || '新文件夹', parentId: parentId || null });
-  }, [send]);
-
-  const renameFolder = useCallback((machineId, folderId, newName) => {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    send({ type: 'rename_folder', machineId, folderId, newName: name });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => (f.id === folderId ? { ...f, name } : f)),
-    }));
-  }, [send]);
-
-  const deleteFolder = useCallback((machineId, folderId) => {
-    send({ type: 'delete_folder', machineId, folderId });
-  }, [send]);
-
-  const moveFolder = useCallback((machineId, folderId, parentId) => {
-    const pid = parentId || null;
-    send({ type: 'move_folder', machineId, folderId, parentId: pid });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => (f.id === folderId ? { ...f, parentId: pid } : f)),
-    }));
-  }, [send]);
-
   const clearActionError = useCallback(() => setActionError(''), []);
 
   return {
     ws, wsReady, machines, sessions, activeSessions, isAdmin, username, send, stopSession, messaging, tasks, migrations, machineLoad,
-    foldersByMachine, actionError, clearActionError, showActionError: setActionError,
-    renameSession, pinSession, moveSession, createFolder, renameFolder, deleteFolder, moveFolder,
+    projectFolders, actionError, clearActionError, showActionError: setActionError,
+    renameSession, pinSession,
   };
 }

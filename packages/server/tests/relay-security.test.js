@@ -303,12 +303,14 @@ test('畸形 WS 消息被丢弃：非对象、关键字段非字符串都不会�
   for (const raw of ['null', '[]', '"x"', '7', '{"type":{}}', '{"type":"constructor","machineId":"junk1"}']) send(alice, raw);
   send(alice, { type: 'open_terminal', machineId: {}, sessionId: 'x' });
   send(alice, { type: 'open_terminal', machineId: 'junk1', sessionId: ['x'] });
-  send(alice, { type: 'create_folder', machineId: ['junk1'], parentId: null, name: 'f' });
-  send(alice, { type: 'create_folder', machineId: 'junk1', parentId: { a: 1 }, name: 'f' });
+  send(alice, { type: 'create_folder', parentId: { a: 1 }, name: 'f' });
+  send(alice, { type: 'create_folder', parentId: null, name: ['f'] });
+  send(alice, { type: 'move_session', machineId: 'junk1', sessionId: 'x', folderId: { a: 1 } });
   send(machine, 'null');
   send(machine, '[1]');
   await sleep(100);
-  assert.equal(machine.msgs.some((m) => m.type === 'pty_open' || m.type === 'create_folder'), false);
+  assert.equal(machine.msgs.some((m) => m.type === 'pty_open'), false);
+  assert.deepEqual(require('../session-folders.mts').listFolders('alice'), [], '畸形的 create_folder 没有建出文件夹');
 
   send(alice, { type: 'open_terminal', machineId: 'junk1', sessionId: 'new-claude-2', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'new-claude-2', '合法消息照常转发');
@@ -489,18 +491,22 @@ test('开发机回的 pty_error 不带 browserId 时只发给看得见该会话�
   alice.close(); bob.close(); admin.close(); machine.close();
 });
 
-test('create_folder：机器不在线（或 machineId 是编的）不登记归属，在线才登记', async () => {
+test('create_folder：由 relay 自己处理 —— 不转给开发机、不碰旧文件夹台账；只有本人收到新树', async () => {
+  const folders = require('../session-folders.mts');
   const alice = await openBrowser('alice');
-  const before = owners.folderLedgerSize();
-  for (let i = 0; i < 5; i++) send(alice, { type: 'create_folder', machineId: `ghost-${i}`, parentId: null, name: 'f' });
-  await sleep(100);
-  assert.equal(owners.folderLedgerSize(), before, '离线机器不留台账');
-
+  const bob = await openBrowser('bob');
   const machine = await openMachine('legacy-token', 'fold1', []);
-  send(alice, { type: 'create_folder', machineId: 'fold1', parentId: null, name: 'mine' });
-  const fwd = await waitFor(machine.msgs, (m) => m.type === 'create_folder', '转发给开发机');
-  assert.equal(owners.getFolderOwner('fold1', fwd.folderId), 'alice');
-  alice.close(); machine.close();
+  const before = owners.folderLedgerSize();
+  // 旧前端还带着 machineId（哪怕是编的）：不看它，照样建在这个人自己的树里
+  send(alice, { type: 'create_folder', machineId: 'ghost-1', parentId: null, name: 'mine' });
+  const pushed = await waitFor(alice.msgs, (m) => m.type === 'project_folders' && m.folders.some((f) => f.name === 'mine'), '新树推给本人');
+  assert.deepEqual(pushed.folders.map((f) => f.name), ['mine']);
+  await sleep(100);
+  assert.equal(owners.folderLedgerSize(), before, '旧文件夹的归属台账不再增长');
+  assert.equal(machine.msgs.some((m) => m.type === 'create_folder'), false, '不转给开发机');
+  assert.equal(bob.msgs.some((m) => m.type === 'project_folders' && m.folders.length > 0), false, '别人收不到');
+  folders.deleteFolder('alice', pushed.folders[0].id);
+  alice.close(); bob.close(); machine.close();
 });
 
 test('等不到回执的 list_dir 登记超时清掉，不随长开的标签页无限累积', async () => {

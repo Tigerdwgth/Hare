@@ -8,6 +8,7 @@ import {
 import { getRunningSessionTitle, getRunningSessionCommand, stopSessionPrompt } from '../session-list-utils';
 import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
+import { buildProjectTree } from '../folder-tree';
 import { compareMachineId } from '../machine-name';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
@@ -122,8 +123,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, messaging, tasks, migrations, machineLoad,
-    foldersByMachine, actionError, clearActionError, showActionError,
-    renameSession, pinSession, moveSession, createFolder, renameFolder, deleteFolder, moveFolder,
+    projectFolders, actionError, clearActionError, showActionError,
+    renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
     onSessionDenied: closeTab,
@@ -178,9 +179,16 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     [activeSessions]
   );
 
+  // 归进项目文件夹的会话（来自所有开发机）同样单独成段、不跟着机器胶囊切换；
+  // 剩下没归类的才按选中的机器显示
+  const projectTree = useMemo(
+    () => buildProjectTree(projectFolders.folders, unpinnedSessions),
+    [projectFolders.folders, unpinnedSessions]
+  );
+
   const visibleSessions = useMemo(() => (
-    selectedMachine ? unpinnedSessions.filter(s => s.machineId === selectedMachine) : unpinnedSessions
-  ), [unpinnedSessions, selectedMachine]);
+    selectedMachine ? projectTree.unfiled.filter(s => s.machineId === selectedMachine) : projectTree.unfiled
+  ), [projectTree, selectedMachine]);
 
   const openSessionKeys = useMemo(
     () => new Set(openTerminals.map(t => sessionKey(t.machineId, t.sessionId))),
@@ -257,13 +265,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onStop: handleStop,
     onCreate: createSession,
     onRenameSession: renameSession,
-    // 文件夹树按机器取：每台开发机各维护自己的一份（服务端 session-metadata）
-    folders: foldersByMachine[selectedMachine] || [],
-    onMoveSession: moveSession,
-    onCreateFolder: createFolder,
-    onRenameFolder: renameFolder,
-    onDeleteFolder: deleteFolder,
-    onMoveFolder: moveFolder,
+    // 项目文件夹：登录用户自己的一棵树，跨开发机（relay 的 session-folders.mts）；relay 不支持时 folders 为 null
+    folders: projectFolders.folders,
+    folderSessions: projectTree.shown,
+    onMoveSession: projectFolders.moveSession,
+    onCreateFolder: projectFolders.createFolder,
+    onRenameFolder: projectFolders.renameFolder,
+    onDeleteFolder: projectFolders.deleteFolder,
+    onMoveFolder: projectFolders.moveFolder,
     actionError,
     onClearActionError: clearActionError,
     // 跨机迁移只读：会话行上的迁移状态（迁移中 → 目标机 / 已迁到 …）；relay 不支持时不给

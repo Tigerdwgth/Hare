@@ -2,7 +2,7 @@
 // 前端静态资源：预压缩文件协商 + 缓存策略。
 //
 // 以前是一句 express.static：567KB 明文传输、`Cache-Control: public, max-age=0`，
-// 手机走跳板每次打开都要重新验证、整包下载。这里不加任何 npm 依赖（跳板机上不能随便装包）：
+// 手机在慢网络下每次打开都要重新验证、整包下载。这里不加任何 npm 依赖（运行 relay 的机器上不一定能装包）：
 // - 压缩：构建时由 frontend/scripts/precompress.mjs 用 Node 自带 zlib 生成 .br / .gz，
 //   请求时按 Accept-Encoding 挑一个存在的版本，把 req.url 指过去，仍交给 express.static
 //   （serve-static → send）发送 —— HEAD、Range、ETag / If-None-Match、Last-Modified 全部沿用它的实现。

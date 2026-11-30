@@ -1,0 +1,462 @@
+// 跨开发机的项目文件夹（docs/session-folders.md）在桌面侧栏里的样子与操作：
+// 真渲染 SessionTabs、派发真 DOM 事件；拖放走真的 dnd-kit（鼠标按下 → 移动 → 松开）。
+// 手机版的对应用例在 mobile-session-list.test.jsx 的「项目文件夹」一节。
+import { act } from 'react';
+import type { ComponentProps, ComponentType } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
+import { describe, beforeEach, afterEach, test, expect, vi } from 'vitest';
+import SessionTabs from '../src/SessionTabs.jsx';
+import { ThemeContext, DARK } from '../src/theme.js';
+import type { ProjectFolder } from '../src/useProjectFolders';
+import { $, $$, controlledBy, must } from './support/dom';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// SessionTabs 还是 JS：TS 从解构参数推断 props 时，没写默认值的每一个都算必填（三十多个）。
+// 这些用例只给跟文件夹有关的几个（与改 TS 前一样），所以在这一处把 props 放宽成可选；值的类型照样检查。
+type SessionTabsProps = ComponentProps<typeof SessionTabs>;
+const Tabs = SessionTabs as ComponentType<Partial<SessionTabsProps>>;
+
+// 一个人的树：机械臂（下面有 训练）、官网、一个空文件夹
+const FOLDERS: ProjectFolder[] = [
+  { id: 'arm', name: '机械臂', parentId: null },
+  { id: 'train', name: '训练', parentId: 'arm' },
+  { id: 'site', name: '官网', parentId: null },
+  { id: 'empty', name: '空着的', parentId: null },
+];
+// 三台开发机；两台上各有一个叫 main 的会话
+const SESSIONS = [
+  { machineId: 'gpubox1', sessionId: 'sweep', cwd: '/gpu/sweep', folderId: 'train', isRunning: true },
+  { machineId: 'gpubox1', sessionId: 'main', cwd: '/gpu/main', folderId: null, isRunning: false },
+  { machineId: 'laptop-a.tailnet-example.ts.net', sessionId: 'main', cwd: '/laptop/arm', folderId: 'arm', isRunning: false },
+  { machineId: 'laptop-a.tailnet-example.ts.net', sessionId: 'web', cwd: '/laptop/web', folderId: 'site', isRunning: false },
+  { machineId: 'workbox', sessionId: 'eval', cwd: '/work/eval', folderId: 'train', isRunning: false },
+  { machineId: 'workbox', sessionId: 'notes', cwd: '/work/notes', folderId: null, isRunning: false },
+  { machineId: 'workbox', sessionId: 'top', cwd: '/work/top', folderId: 'site', pinnedAt: 100, isRunning: false },
+];
+const LAPTOP = 'laptop-a.tailnet-example.ts.net';
+
+/** 回调被调用的记录：[哪个回调, ...它收到的参数] */
+type Call = [string, ...unknown[]];
+
+let host: HTMLDivElement; let root: Root; let calls: Call[];
+
+beforeEach(() => {
+  localStorage.clear();
+  calls = [];
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+});
+
+function render(overrides: Partial<SessionTabsProps> = {}) {
+  act(() => root.render(
+    <ThemeContext.Provider value={DARK}>
+      <Tabs
+        selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} historySessions={[]} openTerminals={[]}
+        active={null}
+        onOpen={(...a: unknown[]) => calls.push(['open', ...a])}
+        onPinSession={(...a: unknown[]) => calls.push(['pin', ...a])}
+        onRenameSession={(...a: unknown[]) => calls.push(['rename', ...a])}
+        onMoveSession={(...a: unknown[]) => calls.push(['move-session', ...a])}
+        onCreateFolder={(...a: unknown[]) => calls.push(['create-folder', ...a])}
+        onRenameFolder={(...a: unknown[]) => calls.push(['rename-folder', ...a])}
+        onDeleteFolder={(...a: unknown[]) => calls.push(['delete-folder', ...a])}
+        onMoveFolder={(...a: unknown[]) => calls.push(['move-folder', ...a])}
+        {...overrides}
+      />
+    </ThemeContext.Provider>
+  ));
+}
+
+const click = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
+const rightClick = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
+/** 「项目文件夹」这一层的折叠按钮；没有这一层时为 null */
+const projectToggleOrNull = () => host.querySelector<HTMLElement>('button.project-toggle');
+const projectToggle = () => must(projectToggleOrNull(), '项目文件夹的折叠按钮');
+const projectContent = () => controlledBy(projectToggle());
+const machineToggle = (machineId: string) => $$(host, 'button.machine-toggle').find(b => b.title === machineId);
+const machineContent = (machineId: string) => controlledBy(must(machineToggle(machineId), `开发机 ${machineId} 的分组`));
+const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.folder-row[aria-label="文件夹 ${name}"]`);
+const folderRow = (name: string) => must(folderRowOrNull(name), `文件夹 ${name}`);
+const folderNode = (name: string) => must(folderRow(name).parentElement, `文件夹 ${name} 的节点`);
+const rowsIn = (el: ParentNode) => $$(el, '.sess-item');
+const cwdOf = (row: Element) => $(row, '.sess-cwd').textContent;
+const cwds = (el: ParentNode) => rowsIn(el).map(cwdOf);
+const rowByCwd = (cwd: string) => must(rowsIn(host).find(r => cwdOf(r) === cwd), `cwd 为 ${cwd} 的会话行`);
+/** 只算直接放在这个文件夹里的会话行（不含子文件夹里的）。 */
+const ownRows = (name: string) => rowsIn(folderNode(name)).filter(r => r.closest('.folder-node') === folderNode(name));
+const ownRow = (name: string, i: number) => must(ownRows(name)[i], `文件夹 ${name} 里的第 ${i + 1} 行`);
+const menuEntries = () => $$(document, '.hare-pop > div');
+const menuItems = () => menuEntries().map(d => d.textContent).filter(Boolean);
+const menuItemOrUndefined = (text: string) => menuEntries().find(d => (d.textContent ?? '').includes(text));
+const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「${text}」`);
+
+describe('桌面：项目文件夹这一层', () => {
+  test('层级顺序：置顶组 → 项目文件夹 → 按开发机；文件夹不挂在任何一台机器下面', () => {
+    render();
+    const order = $$(host, 'button.pinned-toggle, button.project-toggle, button.machine-toggle').map(b => b.className);
+    expect(order).toEqual(['pinned-toggle', 'project-toggle', 'machine-toggle', 'machine-toggle']);
+    expect(projectToggle().textContent).toContain('项目文件夹');
+    for (const mid of ['gpubox1', 'workbox']) expect(machineContent(mid).querySelector('.folder-row')).toBeNull();
+  });
+
+  test('一个文件夹里放着几台开发机的会话，每一行标出它在哪台机器上（短名，完整名在悬停提示里）', () => {
+    render();
+    expect(ownRows('训练').map(r => [$(r, '.sess-machine').textContent, cwdOf(r)]))
+      .toEqual([['gpubox1', '/gpu/sweep'], ['workbox', '/work/eval']]);
+    const laptopRow = ownRow('机械臂', 0);
+    expect($(laptopRow, '.sess-machine').textContent).toBe('laptop-a');
+    expect($(laptopRow, '.sess-machine').title).toBe(`开发机 ${LAPTOP}`);
+    // 子文件夹嵌在父文件夹里
+    expect(folderNode('机械臂').contains(folderRow('训练'))).toBe(true);
+  });
+
+  test('归进文件夹的会话不在开发机分组里再出现一次；没归类的仍按开发机显示，行上不标机器名', () => {
+    render();
+    // 文件夹按名字排（官网、机械臂、空着的），文件夹里先子文件夹后会话
+    expect(cwds(projectContent())).toEqual(['/laptop/web', '/gpu/sweep', '/work/eval', '/laptop/arm']);
+    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/main']);
+    expect(cwds(machineContent('workbox'))).toEqual(['/work/notes']);
+    expect(machineToggle(LAPTOP)).toBeUndefined();   // 这台机器的会话全在文件夹里，不留空分组
+    expect(machineContent('gpubox1').querySelector('.sess-machine')).toBeNull();
+    expect(projectToggle().textContent).toContain('4 会话');
+    expect(projectToggle().textContent).toContain('1 工作中');
+    expect(machineToggle('workbox')?.textContent).toContain('1 会话');
+  });
+
+  test('置顶的会话只在置顶组里（它归在哪个文件夹的记录留着，取消置顶就回到那个文件夹）', () => {
+    render();
+    expect(cwds(projectContent())).not.toContain('/work/top');
+    render({ activeSessions: SESSIONS.map(s => ({ ...s, pinnedAt: undefined })) });
+    expect(ownRows('官网').map(cwdOf)).toEqual(['/laptop/web', '/work/top']);
+  });
+
+  test('空文件夹照样显示；一个文件夹都没有时给出怎么开始的提示', () => {
+    render();
+    expect(folderRowOrNull('空着的')).not.toBeNull();
+    render({ projectFolders: [] });
+    expect($(projectContent(), '.project-empty').textContent).toContain('还没有文件夹');
+    // 没有文件夹时所有会话都按开发机显示
+    expect(cwds(machineContent(LAPTOP))).toEqual(['/laptop/arm', '/laptop/web']);
+  });
+
+  test('点文件夹里的一行：按它自己的开发机打开（两台机器上同名的 main 不会开错）', () => {
+    render();
+    click(ownRow('机械臂', 0));
+    expect(calls.map(c => [c[0], c[1], c[2], c[4]])).toEqual([['open', LAPTOP, 'main', '/laptop/arm']]);
+  });
+
+  test('当前会话在文件夹里时组标题标「当前」，只高亮那一台机器上的那一行', () => {
+    render({ active: { machineId: LAPTOP, sessionId: 'main' } });
+    expect(projectToggle().textContent).toContain('当前');
+    expect(rowByCwd('/laptop/arm').style.borderLeft).not.toContain('transparent');
+    expect(rowByCwd('/gpu/main').style.borderLeft).toContain('transparent');
+  });
+
+  test('relay 不支持项目文件夹（没推过树）时：没有这一层，会话全按开发机显示，右键菜单里没有文件夹项', () => {
+    render({ projectFolders: null });
+    expect(projectToggleOrNull()).toBeNull();
+    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/sweep', '/gpu/main']);
+    rightClick(rowByCwd('/gpu/sweep'));
+    expect(menuItems().some(t => t.includes('📁') || t.includes('移出文件夹'))).toBe(false);
+  });
+});
+
+describe('桌面：选了某台开发机时', () => {
+  test('文件夹里只显示那台机器的会话，文件夹一个不少，标题标出筛选，被挡住的会话数写出来', () => {
+    render({ machineFilter: 'gpubox1' });
+    expect(cwds(projectContent())).toEqual(['/gpu/sweep']);
+    for (const name of ['机械臂', '训练', '官网', '空着的']) expect(folderRowOrNull(name)).not.toBeNull();
+    expect($(projectToggle(), '.project-filter').textContent).toBe('仅 gpubox1');
+    expect(projectToggle().textContent).toContain('1 会话');
+    expect($(projectContent(), '.project-hidden').textContent).toContain('另有 3 个会话在其他开发机上');
+  });
+
+  test('筛选用的是完整机器名，标题上显示短名；选回「所有开发机」后全部回来', () => {
+    render({ machineFilter: LAPTOP });
+    expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
+    expect($(projectToggle(), '.project-filter').textContent).toBe('仅 laptop-a');
+    render({ machineFilter: '' });
+    expect(cwds(projectContent())).toHaveLength(4);
+    expect(projectToggle().querySelector('.project-filter')).toBeNull();
+    expect(projectContent().querySelector('.project-hidden')).toBeNull();
+  });
+
+  test('下面按开发机的分组不受筛选影响（没归类的会话本来就是按机器摆的）', () => {
+    render({ machineFilter: 'gpubox1' });
+    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/main']);
+    expect(cwds(machineContent('workbox'))).toEqual(['/work/notes']);
+  });
+});
+
+describe('桌面：折叠', () => {
+  test('文件夹与整层各自可以收起，刷新（重新挂载）后保持；不再按开发机各存一份', () => {
+    render();
+    click(folderRow('训练'));
+    expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
+    act(() => root.unmount());
+    root = createRoot(host);
+    render();
+    expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
+    expect(JSON.parse(must(localStorage.getItem('folderCollapsed:@projects'), '折叠状态'))).toEqual({ train: true });
+
+    click(projectToggle());
+    expect(projectContent().hidden).toBe(true);
+    expect(projectContent().querySelector('.folder-row')).toBeNull();
+    act(() => root.unmount());
+    root = createRoot(host);
+    render();
+    expect(projectToggle().getAttribute('aria-expanded')).toBe('false');
+    expect(projectToggle().textContent).toContain('4 会话');   // 收起时计数还在
+  });
+
+  test('收起时点 ＋📁：展开这一层并新建根级文件夹', () => {
+    render();
+    click(projectToggle());
+    click($(host, '[aria-label="新建文件夹"]'));
+    expect(projectContent().hidden).toBe(false);
+    expect(calls).toEqual([['create-folder', '新文件夹', null]]);
+  });
+});
+
+describe('桌面：右键菜单', () => {
+  test('任意开发机上没归类的会话 → 列出整棵树（带层级路径），选一个就放进去', () => {
+    render();
+    rightClick(rowByCwd('/gpu/main'));
+    expect(menuItems().filter(t => t.startsWith('📁'))).toEqual(['📁 官网', '📁 机械臂', '📁 机械臂 / 训练', '📁 空着的']);
+    expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();
+    click(menuItem('机械臂 / 训练'));
+    expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'train']]);
+  });
+
+  test('文件夹里的会话 → 当前所在的文件夹打 ✓，可以「移出文件夹」或换一个文件夹', () => {
+    render();
+    rightClick(ownRow('机械臂', 0));
+    expect(menuItems()).toContain('✓ 机械臂');
+    click(menuItem('移出文件夹'));
+    rightClick(ownRow('机械臂', 0));
+    click(menuItem('📁 官网'));
+    expect(calls).toEqual([['move-session', LAPTOP, 'main', null], ['move-session', LAPTOP, 'main', 'site']]);
+  });
+
+  test('置顶组里的会话也能直接挪文件夹（文件夹不分机器，不用先取消置顶）', () => {
+    render();
+    rightClick(rowByCwd('/work/top'));
+    expect(menuItems()).toContain('✓ 官网');
+    click(menuItem('📁 空着的'));
+    expect(calls).toEqual([['move-session', 'workbox', 'top', 'empty']]);
+  });
+
+  test('文件夹里的会话照样能置顶、改名，带的是它自己的开发机', () => {
+    render();
+    rightClick(ownRow('训练', 1));
+    click(menuItem('置顶'));
+    rightClick(ownRow('训练', 1));
+    click(menuItem('重命名'));
+    const input = $(folderNode('训练'), 'input', HTMLInputElement);
+    act(() => {
+      input.value = 'eval-2';
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(calls).toEqual([['pin', 'workbox', 'eval', true], ['rename', 'workbox', 'eval', 'eval-2']]);
+  });
+
+  test('右键文件夹：改名、新建子文件夹、删除（要确认），都不带机器名', () => {
+    render();
+    rightClick(folderRow('机械臂'));
+    click(menuItem('重命名'));
+    const input = $(folderRow('机械臂'), 'input', HTMLInputElement);
+    act(() => {
+      input.value = '机械臂二期';
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    rightClick(folderRow('机械臂'));
+    click(menuItem('新建子文件夹'));
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    rightClick(folderRow('机械臂'));
+    click(menuItem('删除文件夹'));
+    rightClick(folderRow('机械臂'));
+    click(menuItem('删除文件夹'));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual([
+      ['rename-folder', 'arm', '机械臂二期'],
+      ['create-folder', '新文件夹', 'arm'],
+      ['delete-folder', 'arm'],
+    ]);
+  });
+});
+
+describe('桌面：管理员看全部会话（按人分组）', () => {
+  const OWNED = [
+    { machineId: 'workbox', sessionId: 'mine', cwd: '/admin/mine', owner: 'admin', folderId: null },
+    { machineId: 'workbox', sessionId: 'carols', cwd: '/carol/api', owner: 'carol', folderId: 'arm' },
+    { machineId: 'gpubox1', sessionId: 'carols2', cwd: '/carol/gpu', owner: 'carol', folderId: null },
+    { machineId: 'gpubox1', sessionId: 'orphan', cwd: '/nobody', owner: null, folderId: null },
+  ];
+
+  test('项目文件夹在各人的分组上面，只有自己的树；放进去的别人的会话带归属徽章和机器名，不在那个人的组里重复', () => {
+    render({ selfUsername: 'admin', activeSessions: OWNED });
+    const order = $$(host, 'button.project-toggle, button.owner-toggle').map(b => b.className);
+    expect(order).toEqual(['project-toggle', 'owner-toggle', 'owner-toggle', 'owner-toggle']);
+    const filed = ownRow('机械臂', 0);
+    expect(filed.textContent).toContain('carol');
+    expect($(filed, '.sess-machine').textContent).toBe('workbox');
+
+    const carol = must($$(host, 'button.owner-toggle').find(b => (b.textContent ?? '').includes('carol')), 'carol 的分组');
+    expect(carol.textContent).toContain('1 会话');
+    const carolContent = controlledBy(carol);
+    expect(cwds(carolContent)).toEqual(['/carol/gpu']);
+    expect(carolContent.querySelector('.folder-row')).toBeNull();
+  });
+
+  test('别人的、无主的会话同样能右键放进自己的文件夹', () => {
+    render({ selfUsername: 'admin', activeSessions: OWNED });
+    rightClick(rowByCwd('/nobody'));
+    click(menuItem('📁 官网'));
+    expect(calls).toEqual([['move-session', 'gpubox1', 'orphan', 'site']]);
+  });
+});
+
+// ── 拖放：真的 dnd-kit ──────────────────────────────────────
+// jsdom 不做布局，所有元素的 getBoundingClientRect 都是 0×0，dnd-kit 的碰撞检测因此什么都碰不到。
+// 这里只补「元素在屏幕上的位置」这一样宿主缺口（给要用到的元素各指定一个矩形），
+// 传感器、激活距离、碰撞检测、onDragEnd 全是真的。
+describe('桌面：拖放归类', () => {
+  /** 给元素指定的矩形（只关心纵向；宽度缺省 200） */
+  interface Rect { top: number; height: number; width?: number }
+  const rects = new Map<Element, Rect>();
+  const place = (el: Element, top: number, height = 30) => rects.set(el, { top, height });
+  const rectOfPlaced = (el: Element) => must(rects.get(el), '用 place() 指定过位置的元素');
+  // 拖起来之后才挂出来的元素（「移出文件夹」条）：dnd-kit 在它挂载的那一刻就量位置，只能按类名事先约定
+  const STRIP: Rect = { top: 700, height: 30 };
+
+  beforeEach(() => {
+    rects.clear();
+    vi.spyOn(window.Element.prototype, 'getBoundingClientRect').mockImplementation(function rectOf(this: Element): DOMRect {
+      const r = rects.get(this) || (this.classList.contains('project-unfile') ? STRIP : { top: -10000, height: 0, width: 0 });
+      const width = r.width ?? 200;
+      return {
+        x: 0, y: r.top, left: 0, top: r.top, width, height: r.height,
+        right: width, bottom: r.top + r.height, toJSON() { return this; },
+      };
+    });
+  });
+
+  // dnd-kit 在一次拖拽结束后的 50ms 内会吞掉 click（免得松手被当成点击）。用例之间隔开，别让上一条的尾巴吞掉下一条的点击
+  afterEach(() => new Promise(resolve => setTimeout(resolve, 60)));
+
+  const mouse = (target: EventTarget, type: 'mousedown' | 'mousemove' | 'mouseup', y: number) => act(() => {
+    target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 20, clientY: y }));
+  });
+
+  /** 按住 from 拖到 to 的位置松开；to 给数字 = 直接拖到那个纵坐标。 */
+  function drag(from: Element, to: Element | number) {
+    const start = rectOfPlaced(from).top + 10;
+    mouse(from, 'mousedown', start);
+    mouse(document, 'mousemove', start + 8);          // 超过 5px 的激活距离，开始拖
+    const end = (typeof to === 'number' ? to : rectOfPlaced(to).top) + 10;
+    mouse(document, 'mousemove', end);
+    mouse(document, 'mousemove', end + 1);
+    mouse(document, 'mouseup', end + 1);
+  }
+
+  test('把另一台开发机上没归类的会话拖进文件夹', () => {
+    render();
+    const row = rowByCwd('/gpu/main');
+    place(row, 400);
+    place(folderNode('官网'), 100);
+    drag(row, folderNode('官网'));
+    expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'site']]);
+  });
+
+  test('把文件夹里的会话拖到另一个文件夹：换文件夹；拖回它原来的文件夹：不发请求', () => {
+    render();
+    const row = ownRow('训练', 1);   // workbox 上的 eval
+    place(row, 200);
+    place(folderNode('空着的'), 500);
+    drag(row, folderNode('空着的'));
+    expect(calls).toEqual([['move-session', 'workbox', 'eval', 'empty']]);
+
+    calls.length = 0;
+    rects.clear();
+    place(row, 200);
+    place(folderNode('训练'), 190, 60);
+    drag(row, folderNode('训练'));
+    expect(calls).toEqual([]);
+  });
+
+  test('把文件夹里的会话拖到下面的开发机分组上：移出文件夹', () => {
+    render();
+    const row = ownRow('机械臂', 0);
+    const group = must(must(machineToggle('workbox'), 'workbox 的分组').parentElement?.parentElement, 'workbox 分组的外框');
+    place(row, 100);
+    place(group, 600, 80);
+    drag(row, group);
+    expect(calls).toEqual([['move-session', LAPTOP, 'main', null]]);
+  });
+
+  test('拖动文件夹里的会话时出现「拖到这里移出文件夹」的放置区，放上去就移出；平时不显示', () => {
+    render();
+    expect(host.querySelector('.project-unfile')).toBeNull();
+    const row = ownRow('官网', 0);
+    place(row, 100);
+    mouse(row, 'mousedown', 110);
+    mouse(document, 'mousemove', 120);
+    expect($(host, '.project-unfile').textContent).toBe('拖到这里移出文件夹');
+    mouse(document, 'mouseup', 120);
+    expect(calls).toEqual([]);   // 没放到任何目标上
+    expect(host.querySelector('.project-unfile')).toBeNull();
+
+    return new Promise(resolve => setTimeout(resolve, 60)).then(() => {
+      drag(row, STRIP.top);
+      expect(calls).toEqual([['move-session', LAPTOP, 'web', null]]);
+      expect(host.querySelector('.project-unfile')).toBeNull();
+    });
+  });
+
+  test('拖没归类的会话时不出现「移出文件夹」的放置区（它本来就不在文件夹里）', () => {
+    render();
+    const row = rowByCwd('/work/notes');
+    place(row, 400);
+    mouse(row, 'mousedown', 410);
+    mouse(document, 'mousemove', 420);
+    expect(host.querySelector('.project-unfile')).toBeNull();
+    mouse(document, 'mouseup', 420);
+    expect(calls).toEqual([]);
+  });
+
+  test('把文件夹拖进另一个文件夹：嵌套；拖进自己的子文件夹：不发请求', () => {
+    render();
+    place(folderRow('官网'), 100);
+    place(folderNode('空着的'), 500);
+    drag(folderRow('官网'), folderNode('空着的'));
+    expect(calls).toEqual([['move-folder', 'site', 'empty']]);
+
+    calls.length = 0;
+    rects.clear();
+    place(folderRow('机械臂'), 100);
+    place(folderNode('训练'), 300);
+    drag(folderRow('机械臂'), folderNode('训练'));
+    expect(calls).toEqual([]);
+  });
+
+  test('点一下（没拖过激活距离）仍然是打开会话，不会被当成拖拽', () => {
+    render();
+    const row = rowByCwd('/gpu/main');
+    place(row, 400);
+    mouse(row, 'mousedown', 410);
+    mouse(document, 'mousemove', 412);
+    mouse(document, 'mouseup', 412);
+    click(row);
+    expect(calls.map(c => [c[0], c[1], c[2], c[4]])).toEqual([['open', 'gpubox1', 'main', '/gpu/main']]);
+  });
+});

@@ -87,7 +87,7 @@ function renderDesktop(overrides = {}) {
     <ThemeContext.Provider value={DARK}>
       <SessionTabs
         selfUsername="kai" activeSessions={SESSIONS} historySessions={[]} openTerminals={[]}
-        active={null} foldersByMachine={{}}
+        active={null} projectFolders={[{ id: 'f1', name: '机械臂', parentId: null }]}
         onOpen={(...a) => calls.push(['open', ...a])}
         onStop={(...a) => calls.push(['stop', ...a])}
         onPinSession={(...a) => calls.push(['pin', ...a])}
@@ -168,10 +168,10 @@ describe('桌面：置顶组', () => {
     expect(calls).toEqual([['pin', 'workbox', 'web', true]]);
   });
 
-  test('右键置顶组里的会话 →「取消置顶」；菜单里没有只对本机文件夹有意义的「移动到根目录」', () => {
+  test('右键置顶组里的会话 →「取消置顶」；菜单里有的是「取消置顶」而不是「置顶」', () => {
     renderDesktop();
     rightClick(rowByCwd(pinnedContent(), '/gpu/train'));
-    expect(menuItem('移动到根目录')).toBeUndefined();
+    expect(menuItem('📌 置顶')).toBeUndefined();
     click(menuItem('取消置顶'));
     expect(calls).toEqual([['pin', 'gpu.tailnet.ts.net', 'train', false]]);
   });
@@ -297,10 +297,9 @@ describe('手机：置顶组', () => {
     expect(sheetItem('重命名')).toBeUndefined();
   });
 
-  test('置顶的会话 ⋯ →「取消置顶」；面板里没有「移动到文件夹」（手头只有当前机器的文件夹树）', () => {
+  test('置顶的会话 ⋯ →「取消置顶」；别的操作（重命名等）照常在', () => {
     renderMobile('workbox');
     click(mobileRow('/gpu/train').querySelector('button[aria-label="会话操作"]'));
-    expect(sheetItem('移动到文件夹')).toBeUndefined();
     expect(sheetItem('重命名')).toBeTruthy();
     click(sheetItem('取消置顶'));
     expect(calls).toEqual([['pin', 'gpu.tailnet.ts.net', 'train', false]]);

@@ -19,6 +19,8 @@ import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { resolveDefaultMachine, loadPreferredMachine, savePreferredMachine, loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from './session-merge';
+import useProjectFolders from './useProjectFolders';
+import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -110,7 +112,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [sessions, setSessions]             = useState([]);
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
-  const [foldersByMachine, setFoldersByMachine] = useState({}); // { [machineId]: [{id,name,parentId}] }
   const [historySessions, setHistorySessions] = useState([]);
   const [active, setActive]                 = useState(null);
   const [wsReady, setWsReady]               = useState(false);
@@ -195,6 +196,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）。relay 没推过 migrations（旧版本）时 available 为假：
   // 右键没有「迁移到…」、会话行没有迁移标记。迁移请求的错误走 migration_error → 对话框里行内显示。
   const migrations = useMigrations(sendWs, wsReady, { onNotice: notify });
+  // 项目文件夹（跨开发机，docs/session-folders.md）：树记在 relay 上、按用户存；relay 没推过 project_folders
+  // （旧版本）时 available 为假，侧栏不显示文件夹这一层，右键菜单里也没有「移到文件夹」
+  const projectFolders = useProjectFolders(sendWs, setActiveSessions);
+  const handleFolderMessage = projectFolders.handleMessage;
   const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
@@ -300,6 +305,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
           if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
           if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
+          if (handleFolderMessage(msg)) return;    // project_folders
           if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
@@ -310,11 +316,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (msg.type === 'active_sessions') {
             // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
             setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-          }
-          if (msg.type === 'folders') {
-            // 按 machineId 分区合并：每条 folders 消息携带一台机器的全量文件夹树，只替换该机器
-            const mid = msg.machineId;
-            setFoldersByMachine(prev => ({ ...prev, [mid]: msg.folders || [] }));
           }
           if (msg.type === 'session_renamed') {
             // 改名成功：sessionId 就是 tmux 名，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
@@ -328,7 +329,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             notifyRef.current(`重命名失败：${msg.error || '未知错误'}`, 'error');
           }
           if (msg.type === 'folder_error') {
-            // 文件夹归属被拒：多半是别人的分组，或管理员切了隐藏后动到无权的旧节点
+            // 文件夹操作被拒：文件夹已经在别处删掉了、或到了数量上限
             notifyRef.current(`文件夹操作失败：${msg.error || '未知错误'}`, 'error');
           }
           if (msg.type === 'session_history') {
@@ -412,7 +413,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage]);
+  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
 
   // 在线机器列表到达/变化后确定默认开发机：优先用户上次的选择，其次推荐机器，再其次列表第一台。
   // 选中的机器掉线时也在这里回落，避免侧边栏与目录树空着却没有任何提示。
@@ -592,7 +593,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     };
   }
 
-  // ── 会话重命名 + 文件夹分组 ──────────────────────────────────
+  // ── 会话重命名 + 置顶（项目文件夹的操作在 useProjectFolders 里）──────
   function renameSession(machineId, sessionId, newName) {
     const name = String(newName || '').trim();
     if (!name) return;
@@ -603,34 +604,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function pinSession(machineId, sessionId, pinned) {
     sendWs({ type: 'pin_session', machineId, sessionId, pinned });
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }
-  function moveSession(machineId, sessionId, folderId) {
-    const fid = folderId || null;
-    sendWs({ type: 'move_session', machineId, sessionId, folderId: fid });
-    setActiveSessions(prev => prev.map(s => isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid } : s));
-  }
-  function createFolder(machineId, name, parentId) {
-    sendWs({ type: 'create_folder', machineId, name: name || '新文件夹', parentId: parentId || null });
-  }
-  function renameFolder(machineId, folderId, newName) {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    sendWs({ type: 'rename_folder', machineId, folderId, newName: name });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => f.id === folderId ? { ...f, name } : f),
-    }));
-  }
-  function deleteFolder(machineId, folderId) {
-    sendWs({ type: 'delete_folder', machineId, folderId });
-  }
-  function moveFolder(machineId, folderId, parentId) {
-    const pid = parentId || null;
-    sendWs({ type: 'move_folder', machineId, folderId, parentId: pid });
-    setFoldersByMachine(prev => ({
-      ...prev,
-      [machineId]: (prev[machineId] || []).map(f => f.id === folderId ? { ...f, parentId: pid } : f),
-    }));
   }
 
   function splitActiveTerminal(direction) {
@@ -717,6 +690,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 重算一遍楼层规划、重读一遍 localStorage 里的座位表 —— 而 Dashboard 的重渲染多得很
   // （提示、连接状态、拖侧栏宽度时每个 pointermove 都是一次）。
   const townSessions = useMemo(() => mergeTownSessions(activeSessions, openTerminals), [activeSessions, openTerminals]);
+  // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
+  const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
 
   // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
   const viewSwitcher = {
@@ -964,7 +939,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 selfUsername={username}
                 sessions={filteredSessions}
                 activeSessions={activeSessions}
-                foldersByMachine={foldersByMachine}
+                projectFolders={projectFolders.folders}
+                machineFilter={selectedMachine}
                 historySessions={historySessions}
                 openTerminals={openTerminals}
                 active={active}
@@ -974,11 +950,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onStop={stopSession}
                 onRenameSession={renameSession}
                 onPinSession={pinSession}
-                onMoveSession={moveSession}
-                onCreateFolder={createFolder}
-                onRenameFolder={renameFolder}
-                onDeleteFolder={deleteFolder}
-                onMoveFolder={moveFolder}
+                onMoveSession={projectFolders.moveSession}
+                onCreateFolder={projectFolders.createFolder}
+                onRenameFolder={projectFolders.renameFolder}
+                onDeleteFolder={projectFolders.deleteFolder}
+                onMoveFolder={projectFolders.moveFolder}
                 ws={wsRef.current}
                 machineId={currentMachineId()}
                 machines={machines}
@@ -1292,7 +1268,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {viewMode === 'pixel' && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
-                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={foldersByMachine} activeSession={active} onFocusSession={(sessionId, machineId) => {
+                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={townFolders} activeSession={active} onFocusSession={(sessionId, machineId) => {
                   // 点小人 = 打开那个会话的终端。原来只 setActive 不 openTerminal ——
                   // 对一个还没开过标签的会话，切过去是一片空占位（终端层只渲染 openTerminals）。
                   const sameMachine = (s) => (s.machineId || 'local') === (machineId || 'local');
