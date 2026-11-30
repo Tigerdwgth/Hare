@@ -10,8 +10,8 @@ const crypto = require('node:crypto');
 const webpush = require('web-push');
 const store = require('./notify-store');
 const { runningSessionTitle, shortMachineId } = require('./session-phase');
+const notify = require('./i18n/notify.mts');
 
-const KIND_LABEL = { permission: '等你确认', done: '做完了', ask: '在问你' };
 const FEISHU_TEMPLATE = { permission: 'red', done: 'green', ask: 'red', test: 'blue' };
 const PUSH_TTL_S = 3600;          // 一小时没送到（手机关机）就不送了：过时的「做完了」没有意义
 const PUSH_TIMEOUT_MS = 10_000;
@@ -30,18 +30,39 @@ function topicOf(machineId, sessionId) {
   return crypto.createHash('sha256').update(`${machineId}::${sessionId}`).digest('base64url').slice(0, 32);
 }
 
+/** 标题 / 正文的键：按通知种类挑。 */
+const TITLE_KEY = { permission: 'title.permission', done: 'title.done', ask: 'title.ask' };
+const BODY_KEY = { permission: 'body.view', done: 'body.view', ask: 'body.ask' };
+// 状态的中文叫法（历史导出，别的模块没再用；留着兼容旧的 import）。
+const KIND_LABEL = { permission: '等你确认', done: '做完了', ask: '在问你' };
+
 /**
- * @param event { kind, machineId, sessionId, cwd }；kind = 'test' 时是设置页里点的「发一条试试」
+ * 收件人的界面语言（users.language）。只在通知里存 'zh-CN' / 'en' 或 null（没设过），
+ * 其余值一律回落中文 —— 通知正文没有别的语言可选。读不到（relay 没起库）也按中文。
  */
-function describe(event) {
-  if (event.kind === 'test') return { title: 'Hare 通知测试', body: '收到这条说明通知通了' };
-  const name = runningSessionTitle({ sessionId: event.sessionId, cwd: event.cwd });
-  const verb = event.kind === 'ask' ? '点开回答' : '点开查看';
-  return { title: `${name} ${KIND_LABEL[event.kind]}`, body: `${shortMachineId(event.machineId)} · ${verb}` };
+async function userLocale(username) {
+  try {
+    const { getProfile } = require('./auth');
+    const profile = await getProfile(username);
+    return profile?.language === 'en' ? 'en' : 'zh-CN';
+  } catch {
+    return 'zh-CN';
+  }
 }
 
-async function sendPush(device, event) {
-  const { title, body } = describe(event);
+/**
+ * @param event { kind, machineId, sessionId, cwd }；kind = 'test' 时是设置页里点的「发一条试试」
+ * @param locale 收件人的语言（'zh-CN' / 'en'）
+ */
+function describe(event, locale = 'zh-CN') {
+  if (event.kind === 'test') return { title: notify.t(locale, 'test.title'), body: notify.t(locale, 'test.body') };
+  const name = runningSessionTitle({ sessionId: event.sessionId, cwd: event.cwd });
+  const machine = shortMachineId(event.machineId);
+  return { title: notify.t(locale, TITLE_KEY[event.kind], { name }), body: notify.t(locale, BODY_KEY[event.kind], { machine }) };
+}
+
+async function sendPush(device, event, locale) {
+  const { title, body } = describe(event, locale);
   const vapid = store.vapidKeys();
   const payload = {
     title, body, kind: event.kind,
@@ -62,8 +83,8 @@ function feishuSign(secret, timestamp) {
   return crypto.createHmac('sha256', `${timestamp}\n${secret}`).update('').digest('base64');
 }
 
-function feishuCard(cfg, event) {
-  const { title, body } = describe(event);
+function feishuCard(cfg, event, locale = 'zh-CN') {
+  const { title, body } = describe(event, locale);
   const button = (text, base, type) => ({
     tag: 'button', type, text: { tag: 'plain_text', content: text },
     behaviors: [{ type: 'open_url', default_url: openUrl(base, event.machineId, event.sessionId) }],
@@ -74,15 +95,15 @@ function feishuCard(cfg, event) {
     body: {
       elements: [
         { tag: 'markdown', content: body },
-        button('手机打开', `${cfg.origin}/m`, 'primary'),
-        button('电脑打开', `${cfg.origin}/`, 'default'),
+        button(notify.t(locale, 'button.mobile'), `${cfg.origin}/m`, 'primary'),
+        button(notify.t(locale, 'button.desktop'), `${cfg.origin}/`, 'default'),
       ],
     },
   };
 }
 
-async function sendFeishu(cfg, event, { now = Date.now } = {}) {
-  const msg = { msg_type: 'interactive', card: feishuCard(cfg, event) };
+async function sendFeishu(cfg, event, { now = Date.now, locale = 'zh-CN' } = {}) {
+  const msg = { msg_type: 'interactive', card: feishuCard(cfg, event, locale) };
   if (cfg.secret) {
     const timestamp = String(Math.floor(now() / 1000));
     Object.assign(msg, { timestamp, sign: feishuSign(cfg.secret, timestamp) });
@@ -104,20 +125,21 @@ async function sendFeishu(cfg, event, { now = Date.now } = {}) {
  * @returns {Promise<{channel: 'push'|'feishu', endpoint?: string, ok: boolean, error?: string}[]>}
  */
 async function deliver(username, event, { channel, endpoint, now } = {}) {
+  const locale = await userLocale(username);
   const s = store.get(username);
   if (event.kind !== 'test' && !s.kinds[event.kind]) return [];
   const jobs = [];
   if (!channel || channel === 'push') {
     for (const d of s.push) {
       if (endpoint && d.endpoint !== endpoint) continue;
-      jobs.push(sendPush(d, event).then(() => ({ channel: 'push', endpoint: d.endpoint, ok: true }), (e) => {
+      jobs.push(sendPush(d, event, locale).then(() => ({ channel: 'push', endpoint: d.endpoint, ok: true }), (e) => {
         if (GONE.has(e.statusCode)) store.removeDevice(username, d.endpoint);
         return { channel: 'push', endpoint: d.endpoint, ok: false, error: e.statusCode ? `推送服务返回 ${e.statusCode}` : e.message, gone: GONE.has(e.statusCode) };
       }));
     }
   }
   if ((!channel || channel === 'feishu') && s.feishu) {
-    jobs.push(sendFeishu(s.feishu, event, { now }).then(() => ({ channel: 'feishu', ok: true }), e => ({ channel: 'feishu', ok: false, error: e.message })));
+    jobs.push(sendFeishu(s.feishu, event, { now, locale }).then(() => ({ channel: 'feishu', ok: true }), e => ({ channel: 'feishu', ok: false, error: e.message })));
   }
   const results = await Promise.all(jobs);
   for (const r of results) {
