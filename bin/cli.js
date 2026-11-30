@@ -23,7 +23,7 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
 // `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
 // 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
-const rl = ['msg', 'task', 'machines', 'agents', 'zmx', 'doctor', 'setup', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+const rl = ['msg', 'task', 'machines', 'agents', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -338,25 +338,38 @@ if (args[0] === 'msg') {
     console.error(`doctor 失败: ${e.stack || e.message}`);
     process.exitCode = 1;
   });
-} else if (args[0] === 'join') {
-  const { join } = require('../lib/join');
+} else if (args[0] === 'join' || args[0] === 'setup') {
+  // ── hare join / hare setup：一步到位的装机流水（lib/setup.mts，docs/install.md 第 6 节）。
+  // join = 用邀请码加入 relay + 后面全部；setup = 已经加入过的机器重跑后面全部。每步可跳过、可重跑。
   const server = flagValue('server');
   const code = flagValue('code');
-  if (!server || !code) {
-    console.error('用法: hare join --server <dashboard 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
-    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>');
+  if (args[0] === 'join' && (!server || !code)) {
+    console.error('用法: hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
+    console.error('        [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]');
+    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>，或 Dashboard 侧栏「开发机」面板');
     process.exit(1);
   }
-  join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label') })
-    .then(({ machineId, wsUrl, configPath }) => {
-      console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
-      console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
-      const backend = printTerminalBackend();
-      console.log(backend.ok ? '下一步: hare service install   # 交给 launchd / systemd 托管'
-        : '下一步: 先按上面二选一，再 hare service install   # 交给 launchd / systemd 托管');
-      rl.close();
-    })
-    .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
+  if (args.includes('--join-only')) {
+    // 旧行为：只换令牌、写配置
+    require('../lib/join').join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label') })
+      .then(({ machineId, wsUrl, configPath }) => {
+        console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
+        console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
+        const backend = printTerminalBackend();
+        console.log(backend.ok ? '下一步: hare setup   # 托管 + 状态 hook + MCP 工具 + 确认连上'
+          : '下一步: 先按上面二选一，再 hare setup');
+      })
+      .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
+  } else {
+    require('../lib/setup.mts').runSetup({
+      server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'),
+      service: !args.includes('--no-service'), hooks: !args.includes('--no-hooks'), messaging: !args.includes('--no-messaging'),
+      waitSeconds: Number(flagValue('wait', '20')),
+    }).then(({ ok }) => { process.exitCode = ok ? 0 : 1; }, (e) => {
+      console.error(`❌ ${e.stack || e.message}`);
+      process.exitCode = 1;
+    });
+  }
 
 // ── hare invite：管理员签发一次性邀请码 ───────────────
 } else if (args[0] === 'invite') {
@@ -380,9 +393,13 @@ if (args[0] === 'msg') {
     console.log(`\n邀请码: ${invite.code}`);
     console.log(`有效期至: ${until}（一次性，用过即废）`);
     if (invite.machineId) console.log(`仅限机器: ${invite.machineId}`);
-    console.log('\n在新机器上执行：');
-    console.log(`  hare join --server ${invite.httpBase} --code ${invite.code}${machineId ? '' : ' --machine-id <这台机器的名字>'}`);
-    console.log('  hare service install\n');
+    // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
+    const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
+    console.log('\n在新机器上执行（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
+    console.log(`  curl -fsSL ${require('../lib/release-source.mts').installScriptUrl()} | sh -s -- ${joinArgs}`);
+    console.log('已经装了 hare 的机器：');
+    console.log(`  hare join ${joinArgs}`);
+    console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
     rl.close();
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
