@@ -346,11 +346,15 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），�
   pm.create('modern', { cols: 120, rows: 40, command: ['/bin/sh'], cwd: work, onData: () => {} });
   assert.equal(pm._sessions.get('modern')?.backend, 'zmx');
 
-  // 先退出 Dashboard 点的那个命令（这里也是 sh）：包着它的 bash 随即 exec 成登录 shell，会话首进程就是空闲 shell
+  // 先退出 Dashboard 点的那个命令（这里也是 sh）：包着它的 bash 随即 exec 成登录 shell，会话首进程就是空闲 shell。
+  // 「回到登录 shell」以登录 shell 画出的提示符为准，不能看「前台进程组是不是会话首进程」：bash -l 还在加载 profile / nvm、
+  // 里面的 sh 还没起来时它就已经成立（CI 的 runner 上装着 nvm，这一段要几百毫秒），而登录 shell 读 profile 时跑的每个外部命令
+  // 又各自占一会儿前台。两行都提前敲进去：终端输入按顺序消费，exit 给里面的 sh，PS1 那行给登录 shell。
   pm.write('modern', 'exit\r');
-  const restore = agentRestore();
-  await until(() => restore.shellIsForeground(zmxPane('cc-modern')), '命令退出后回到登录 shell');
   pm.write('modern', "PS1='zmx-ready> '; echo modern-says-hi\r");
+  const restore = agentRestore();
+  await until(() => restore.cursorLine('zmx:cc-modern') === 'zmx-ready>', '命令退出后回到登录 shell，提示符画出来了');
+  assert.ok(restore.shellIsForeground(zmxPane('cc-modern')), '登录 shell 在前台');
   pm.write('legacy', 'echo legacy-says-hi\r');
   await until(() => captureSession({ sessionId: 'modern', lines: 20 }).text.includes('modern-says-hi'), 'zmx 会话抓屏');
   await until(() => captureSession({ sessionId: 'legacy', lines: 20 }).text.includes('legacy-says-hi'), 'tmux 会话抓屏');
@@ -380,7 +384,7 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），�
   const modern = panes.get('cc-modern')?.[0] as Pane;
   assert.equal(modern.id, 'zmx:cc-modern');
   assert.equal(panes.get('cc-legacy')?.length, 2);
-  await until(() => restore.cursorLine('zmx:cc-modern') === 'zmx-ready>', 'zmx 会话的光标行');
+  assert.equal(restore.cursorLine('zmx:cc-modern'), 'zmx-ready>', 'zmx 会话的光标行');
   assert.equal(restore.paneBlocker(modern), null, '空闲 shell：可以往里送恢复命令');
   restore.sendLine('zmx:cc-modern', 'echo restored-$((6*7))');
   await until(() => captureSession({ sessionId: 'modern', lines: 20 }).text.includes('restored-42'), 'sendLine 送进 zmx 会话');

@@ -153,7 +153,9 @@ function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
   const fg = proc.foregroundOf(entries.map((e) => e.pid));
   const leaderOf = (e: ZmxEntry): number => fg.get(e.pid)?.tpgid || e.pid;
   const leaders = entries.map(leaderOf);
-  const commands = proc.commandOf(leaders);
+  // 首进程也一起查：组长在两次 ps 之间退出（登录 shell 读 profile 时跑的外部命令就是这样一闪而过）时退回首进程的命令名，
+  // 否则命令名是空串，恢复时报「窗格前台在跑 」却说不出在跑什么
+  const commands = proc.commandOf([...leaders, ...entries.map((e) => e.pid)]);
   const cwds = proc.cwdOf([...leaders, ...entries.map((e) => e.pid)]);
   return entries.map((e) => {
     const leader = leaderOf(e);
