@@ -338,6 +338,15 @@ if (args[0] === 'msg') {
     console.error(`doctor 失败: ${e.stack || e.message}`);
     process.exitCode = 1;
   });
+} else if (args[0] === 'upgrade') {
+  // ── hare upgrade：换到新版本、按顺序重启、没连上就回滚（lib/upgrade.mts，docs/install.md 第 7 节）
+  require('../lib/upgrade.mts').runUpgrade({
+    version: flagValue('version'), ref: flagValue('ref'), bundleUrl: flagValue('bundle-url'),
+    force: args.includes('--force'), timeoutSeconds: Number(flagValue('timeout', '60')),
+  }).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`❌ 升级失败: ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
 } else if (args[0] === 'join' || args[0] === 'setup') {
   // ── hare join / hare setup：一步到位的装机流水（lib/setup.mts，docs/install.md 第 6 节）。
   // join = 用邀请码加入 relay + 后面全部；setup = 已经加入过的机器重跑后面全部。每步可跳过、可重跑。
