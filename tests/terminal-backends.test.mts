@@ -229,8 +229,9 @@ test('新建带命令的会话：命令退出后落回登录 shell（与 tmux �
     const listed = terminal.listSessions().find((s) => s.tmuxName === 'cc-agentish') as ListedSession;
     assert.equal(listed.startCommand, path.basename(process.execPath));
     assert.equal(listed.cwd, work);
-    // 「当前命令」= 终端前台进程组的组长，与 tmux 的 pane_current_command 同义：命令是从 bash -l -c 里起的，组长是那个 bash
-    assert.equal(zmxPane('cc-agentish').command, 'bash');
+    // 「当前命令」= 前台实际在跑的程序。命令是从 bash -l -c 里起的，前台进程组的组长是那层 bash，要往下看到它同组的子进程
+    // （proc.foregroundCommands）—— 报成 bash 的话，投递门控会把正在跑 agent 的会话当成 shell（not_agent）
+    assert.equal(zmxPane('cc-agentish').command, path.basename(process.execPath));
     pm.write('agentish', 'typed');
     await until(() => fs.existsSync(log) && Buffer.from(fs.readFileSync(log, 'utf8').trim(), 'base64').toString() === 'typed', '输入到达程序');
     pm.write('agentish', '\x04');

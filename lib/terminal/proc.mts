@@ -50,10 +50,21 @@ function psColumn(column: string, pids: readonly number[]): Map<number, string> 
   return out;
 }
 
-/** pid → 命令名（路径最后一段；登录 shell 的 argv[0] 带前导 -，去掉，与 tmux 的 pane_current_command 同形）。 */
+/**
+ * ps 的 comm → 命令名：路径取最后一段，登录 shell 的前导 `-` 去掉（与 tmux 的 pane_current_command 同形）。
+ * Linux 上 comm 其实是主线程的名字：新版 Node 把主线程命名为 MainThread，于是所有 node 进程的 comm 都是它 ——
+ * 这时改用可执行文件的名字（/proc/<pid>/exe）。别的进程不这样做：claude 的可执行文件名是版本号，comm 才是 claude。
+ */
+function commandName(pid: number, comm: string): string {
+  const name = (comm.split('/').pop() as string).replace(/^-/, '');
+  if (name !== 'MainThread' || process.platform !== 'linux') return name;
+  try { return fs.readlinkSync(`/proc/${pid}/exe`).split('/').pop() as string; } catch { return name; }
+}
+
+/** pid → 命令名（见 commandName）。 */
 export function commandOf(pids: readonly number[]): Map<number, string> {
   const out = new Map<number, string>();
-  for (const [pid, comm] of psColumn('comm', pids)) out.set(pid, (comm.split('/').pop() as string).replace(/^-/, ''));
+  for (const [pid, comm] of psColumn('comm', pids)) out.set(pid, commandName(pid, comm));
   return out;
 }
 
@@ -72,7 +83,7 @@ function processRows(): ProcessRow[] {
   const rows: ProcessRow[] = [];
   for (const line of (r.stdout || '').split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
-    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), command: ((m[4] as string).split('/').pop() as string).replace(/^-/, '') });
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), pgid: Number(m[3]), command: commandName(Number(m[1]), m[4] as string) });
   }
   return rows;
 }
