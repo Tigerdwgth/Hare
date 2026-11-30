@@ -1,0 +1,18 @@
+{
+  "name": "hare-server",
+  "version": "1.0.0",
+  "description": "Central web server for hare dashboard",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.2",
+    "sql.js": "^1.12.0",
+    "web-push": "^3.6.7",
+    "ws": "^8.16.0"
+  }
+}

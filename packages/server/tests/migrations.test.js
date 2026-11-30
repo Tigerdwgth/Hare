@@ -1,0 +1,212 @@
+// packages/server/tests/migrations.test.js
+// relay 侧的对话迁移编排（docs/agent-tasks.md 第 5 节，packages/server/migrations.js）：
+// 判权（只能迁自己的会话、目标必须是自己的机器、看不见 = 不存在且回 migration_error）、步骤往返与数据面转发、
+// 租约、收尾时任务 / 归属跟到新会话、relay 重启后转回滚并在机器重连时执行。
+// 真 relay + 测试扮演的开发机（按 daemon 的协议回 migrate_step）+ 真浏览器连接（tests/helpers/task-relay.js）。
+// 两台真 daemon + 真 git + 替身 agent 的端到端在根目录 tests/migration-e2e.test.js。
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
+
+let h;
+const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/1'];
+const CONV = '11111111-2222-3333-4444-555555555555';
+
+before(async () => {
+  h = await startTaskRelay({
+    users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
+    machines: ['mA', 'mB', 'mBob', 'mShared'],
+  });
+  h.machineTokens.setDefaultOwner('mA', 'alice');
+  h.machineTokens.setDefaultOwner('mB', 'alice');
+  h.machineTokens.setDefaultOwner('mBob', 'bob');
+  h.owners.setOwner('mA', 'bobs', 'bob');
+  for (const id of ['a1', 'a2', 'a3', 'ctl']) h.owners.setOwner('mA', id, 'alice');
+  h.owners.setOwner('mB', 'b0', 'alice');
+  h.owners.setOwner('mShared', 'sa', 'alice');
+  h.owners.setOwner('mShared', 'sb', 'bob');
+});
+
+after(async () => { await h.stop(); });
+
+/** 扮演 daemon 的迁移模块：按步骤名回 migrate_result；源机按 fileId 供块，目标机 receive 时真的经 relay 拉块。 */
+function daemon(ws, steps, files = {}) {
+  // h.machine 返回前（register 刚到）relay 就可能下发步骤（重连后续跑回滚）：已收到的先补处理
+  for (const msg of ws.msgs.filter((m) => m.type === 'migrate_step')) handle(msg);
+  ws.on('message', (d) => handle(JSON.parse(d)));
+  function handle(msg) {
+    if (msg.type === 'migrate_pull') {
+      const buf = files[msg.fileId];
+      const data = buf.subarray(msg.offset, msg.offset + 4);
+      ws.send(JSON.stringify({ type: 'migrate_chunk', migrationId: msg.migrationId, fileId: msg.fileId, offset: msg.offset, data: data.toString('base64'), eof: msg.offset + 4 >= buf.length }));
+      return;
+    }
+    if (msg.type !== 'migrate_step') return;
+    Promise.resolve().then(() => steps[msg.step](msg.args, msg)).then(
+      (result) => ws.send(JSON.stringify({ type: 'migrate_result', migrationId: msg.migrationId, step: msg.step, ok: true, result })),
+      (e) => ws.send(JSON.stringify({ type: 'migrate_result', migrationId: msg.migrationId, step: msg.step, ok: false, error: { message: e.message } })),
+    );
+  }
+}
+
+/** 目标机 receive：按清单逐块经 relay 拉，拼起来交给 got。 */
+function receiveVia(ws, got) {
+  return (args, msg) => new Promise((resolve) => {
+    const out = {};
+    let pending = args.manifest.length;
+    const onMsg = (d) => {
+      const c = JSON.parse(d);
+      if (c.type !== 'migrate_chunk' || c.migrationId !== msg.migrationId) return;
+      out[c.fileId] = Buffer.concat([out[c.fileId] || Buffer.alloc(0), Buffer.from(c.data, 'base64')]);
+      if (!c.eof) ws.send(JSON.stringify({ type: 'migrate_pull', migrationId: msg.migrationId, fileId: c.fileId, offset: c.offset + 4 }));
+      else if (--pending === 0) { ws.off('message', onMsg); got(out); resolve({ bytes: 9 }); }
+    };
+    ws.on('message', onMsg);
+    for (const f of args.manifest) ws.send(JSON.stringify({ type: 'migrate_pull', migrationId: msg.migrationId, fileId: f.id, offset: 0 }));
+    ws.send(JSON.stringify({ type: 'migrate_progress', migrationId: msg.migrationId, bytes: 0, totalBytes: 9 }));
+  });
+}
+
+const PREP = { cwd: '/w/a', files: [{ kind: 'conversation', path: `${CONV}.jsonl`, size: 9 }], totalBytes: 9, agentVersion: '2.1.0', launchArgs: [], tmuxName: 'cc-a1',
+  repo: { root: '/w', relCwd: 'a', origin: 'git@x:o/r.git', branch: 'main', head: 'h', unpushed: 0, dirty: 0, untracked: 0, skipped: [] }, warnings: [], blockers: [] };
+const PROBE = { blockers: [], warnings: [], targetCwd: '/t/a', agentVersion: '2.1.0', git: { mode: 'worktree', targetRepo: '/t', branch: 'hare/migrate/11111111', worktree: '/t.hare' } };
+
+test('判权：bob 看不见 alice 的会话 → migration_error not_found（不是 pty_error）；非自己的机器 / 共用账号机器在候选里灰掉；不能迁调用方自己', async () => {
+  const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('bobs')], { capabilities: CAPS });
+  await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  await h.machine('mBob', [S('x')], { capabilities: CAPS });
+  await h.machine('mShared', [S('sa'), S('sb')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  const bob = await h.browser('bob');
+  try {
+    assert.ok(alice.msgs.some((m) => m.type === 'migrations' && Array.isArray(m.migrations)), '握手时推全量迁移列表');
+    const denied = await bob.req('migrate_plan', { machineId: 'mA', sessionId: 'a1', to: 'mB' }, ['migration_error', 'pty_error', 'migration']);
+    assert.equal(denied.type, 'migration_error');
+    assert.equal(denied.error.code, 'not_found');
+    const unknown = await alice.req('migrate_confirm', { migrationId: 'mg-nope00' }, ['migration_error', 'migration']);
+    assert.equal(unknown.error.code, 'not_found');
+
+    const cands = await alice.req('migrate_candidates', { machineId: 'mA', sessionId: 'a1' }, ['migration_candidates', 'migration_error']);
+    assert.equal(cands.type, 'migration_candidates', JSON.stringify(cands));
+    const by = Object.fromEntries(cands.machines.map((c) => [c.machineId, c]));
+    assert.deepEqual(by.mB.blockers, []);
+    assert.ok(by.mBob.blockers.some((b) => b.includes('不是你的机器')));
+    assert.ok(by.mShared.blockers.some((b) => b.includes('共用账号')));
+    assert.equal(cands.machines[0].machineId, 'mB', '能用的排前面');
+
+    // agent 入口：不能迁自己所在的会话
+    const self = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { machineId: 'mA', sessionId: 'a1' }, to: 'mB' });
+    assert.equal(self.error.code, 'bad_request');
+  } finally {
+    h.closeAll();
+  }
+});
+
+test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结 / 打包 / 目标经 relay 拉块 / 落地 / 启动（验证中）/ 收尾；任务与归属跟到新会话；租约随状态', async () => {
+  const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('ctl')], { capabilities: CAPS });
+  const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  const payload = Buffer.from('对话内容');
+  let received = null;
+  const seen = [];
+  daemon(mA, {
+    prepare: () => (seen.push('A:prepare'), PREP),
+    freeze: () => (seen.push('A:freeze'), { mode: 'shell' }),
+    pack: () => (seen.push('A:pack'), { manifest: [{ id: 'f0', kind: 'conversation', size: payload.length, sha256: 'x' }], totalBytes: payload.length }),
+    finish: (args) => (seen.push(`A:finish→${args.targetSessionId}`), { pending: [] }),
+  }, { f0: payload });
+  daemon(mB, {
+    probe: () => (seen.push('B:probe'), PROBE),
+    receive: receiveVia(mB, (out) => { received = out; seen.push('B:receive'); }),
+    apply: () => (seen.push('B:apply'), { targetCwd: '/t.hare/a', warnings: [] }),
+    start: async (args, msg) => {
+      seen.push('B:start');
+      mB.send(JSON.stringify({ type: 'migrate_progress', migrationId: msg.migrationId, phase: 'verifying', tmuxSession: args.sessionName }));
+      await waitFor(() => h.relay._migrations.records.get(msg.migrationId).state === 'verifying', '进入验证');
+      // 验证期间：租约挡住派活
+      const blocked = await mA.call('ctl', 'agent_task_create', { title: 'x', assignTo: { machineId: 'mA', sessionId: 'a1' } });
+      seen.push(`lease:${blocked.error?.code}`);
+      return { tmuxSession: 'cc-a1', sessionId: 'a1', targetCwd: '/t.hare/a', command: `claude --resume ${CONV} …` };
+    },
+  });
+  try {
+    const task = (await mA.call('ctl', 'agent_task_create', { title: '跟随', assignTo: { machineId: 'mA', sessionId: 'a1' } })).result.task;
+    const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1' }, ['migration', 'migration_error']);
+    assert.equal(planned.migration.target.machineId, 'mB', '不给 to：用推荐第一的机器');
+    const id = planned.migration.id;
+    const rec = () => h.relay._migrations.records.get(id);
+    await waitFor(() => rec().state === 'planned', 'planned');
+    assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '规划阶段不占租约（冻结时才占）');
+    assert.equal(rec().plan.resumeCommand.includes(`--resume ${CONV}`), true);
+    // 同一对话不能再发起一次
+    const dup = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1', to: 'mB' }, ['migration', 'migration_error']);
+    assert.equal(dup.error.code, 'conflict');
+
+    await alice.req('migrate_confirm', { migrationId: id }, ['migration', 'migration_error']);
+    await waitFor(() => rec().state === 'done', 'done', 5000);
+    assert.deepEqual(seen, ['A:prepare', 'B:probe', 'A:freeze', 'A:pack', 'B:receive', 'B:apply', 'B:start', 'lease:migrating', 'A:finish→a1']);
+    assert.equal(received.f0.toString(), '对话内容', '数据块经 relay 原样转发');
+    const states = rec().events.map((e) => e.kind);
+    assert.deepEqual(states, ['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'done']);
+    assert.equal(h.owners.getOwner('mB', 'a1'), 'alice', '新会话登记同一个主人');
+    assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
+    assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
+    const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;
+    assert.ok(!('_manifest' in pushed), '内部字段不下发');
+  } finally {
+    h.closeAll();
+  }
+});
+
+test('relay 在传输中重启：重放后转回滚，机器重连时先清目标、再拉起源 → rolled_back；目标在跑又联系不上时不拉起源（两边都不跑）', async () => {
+  const mA = await h.machine('mA', [S('a2', { conversationId: '22222222-2222-3333-4444-555555555555' })], { capabilities: CAPS });
+  const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  daemon(mA, { prepare: () => PREP, freeze: () => ({ mode: 'shell' }), pack: () => new Promise(() => {}) });
+  daemon(mB, { probe: () => PROBE });
+  const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a2', to: 'mB' }, ['migration']);
+  const id = planned.migration.id;
+  await waitFor(() => h.relay._migrations.records.get(id).state === 'planned', 'planned');
+  await alice.req('migrate_confirm', { migrationId: id }, ['migration']);
+  await waitFor(() => h.relay._migrations.records.get(id).state === 'copying', 'copying');
+
+  await h.restart();
+  const rec = () => h.relay._migrations.records.get(id);
+  assert.equal(rec().state, 'rolling_back');
+  assert.equal(rec().error.step, 'copying');
+  assert.equal(h.relay._migrations.blockingMigration('mA', 'a2').id, id, '回滚没完成前租约还在');
+  const order = [];
+  // 源先上线：目标还没清理，但 copying 阶段目标不可能在跑 → 可以先拉起源
+  const A2 = await h.machine('mA', [S('a2', { conversationId: '22222222-2222-3333-4444-555555555555' })], { capabilities: CAPS });
+  daemon(A2, { relaunch: () => (order.push('A:relaunch'), { relaunched: true }) });
+  const B2 = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  daemon(B2, { rollback: () => (order.push('B:rollback'), { cleaned: true, left: [] }) });
+  h.relay._migrations.onMachineRegistered('mB');
+  await waitFor(() => rec().state === 'rolled_back', 'rolled_back', 5000);
+  assert.ok(order.includes('A:relaunch') && order.includes('B:rollback'));
+  assert.equal(h.relay._migrations.blockingMigration('mA', 'a2'), null);
+  h.closeAll();
+
+  // 目标可能在跑（启动 / 验证阶段失败）且目标离线：不拉起源，等到期 → failed，retry 后机器在线 → rolled_back
+  const m3 = {
+    id: 'mg-test000001', owner: 'alice', createdBy: 'alice', conversationId: '33333333-2222-3333-4444-555555555555', agent: 'claude', short: '33333333',
+    source: { machineId: 'mA', sessionId: 'a3' }, target: { machineId: 'mB', sessionId: null }, state: 'rolling_back', plan: { blockers: [], warnings: [], files: [] },
+    error: { step: 'starting', message: 'x' }, rollback: { sourceRelaunched: false, targetCleaned: false, targetMayRun: true, waitUntil: Date.now() - 1 }, finishPending: [], events: [],
+    createdAt: Date.now(), updatedAt: Date.now(),
+  };
+  h.relay._migrations.records.set(m3.id, m3);
+  const A3 = await h.machine('mA', [S('a3')], { capabilities: CAPS });
+  let relaunched = false;
+  daemon(A3, { relaunch: () => { relaunched = true; return {}; } });
+  await h.relay._migrations._continueRollback(m3);
+  assert.equal(m3.state, 'failed');
+  assert.equal(relaunched, false, '目标可能在跑又联系不上：不拉起源');
+  assert.match(m3.rollback.manual, /确认 mB 上没有在跑对话/);
+  const B3 = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  daemon(B3, { rollback: () => ({ cleaned: true, left: [] }) });
+  const bw = await h.browser('alice');
+  await bw.req('migrate_retry', { migrationId: m3.id }, ['migration']);
+  await waitFor(() => m3.state === 'rolled_back', 'retry 后 rolled_back');
+  assert.equal(relaunched, true);
+  h.closeAll();
+});

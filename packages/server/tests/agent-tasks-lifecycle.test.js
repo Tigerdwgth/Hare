@@ -1,0 +1,276 @@
+// packages/server/tests/agent-tasks-lifecycle.test.js
+// 任务看板随会话 / 机器生命周期的行为与浏览器看板（docs/agent-tasks.md 2.7、2.8、3.3、4.2 节）：
+// 自动指派（只派给「接活」会话、2 秒防抖、同分按字典序）、自动释放（时钟注入）、跟随 conversationId、改名跟随、
+// stop_terminal 立即释放、machine_stats 的存放与按人投影、看板的可见性与 task_error。
+// 真 relay + 测试扮演的开发机 / 真浏览器连接（tests/helpers/task-relay.js）。
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+// 服务端模块（会连带 require auth.js）一律在 startTaskRelay 设好 DB_PATH 之后再取，
+// 否则 auth.js 按默认路径打开 packages/server/users.db，把测试账号写进源码目录
+const { startTaskRelay, waitFor, sleep, S, to } = require('./helpers/task-relay.js');
+
+let h;
+
+before(async () => {
+  h = await startTaskRelay({
+    users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
+    machines: ['mW', 'mX', 'mY', 'mMix', 'mOld'],
+  });
+  for (const id of ['w1', 'w2', 'n1', 'boss']) h.owners.setOwner('mW', id, 'alice');
+  for (const id of ['x1', 'x2']) h.owners.setOwner('mX', id, 'alice');
+  for (const id of ['y1', 'y1-restored', 'y2']) h.owners.setOwner('mY', id, 'alice');
+  h.owners.setOwner('mMix', 'ma', 'alice');
+  h.owners.setOwner('mMix', 'mb', 'bob');
+  h.owners.setOwner('mOld', 'o1', 'alice');
+});
+
+after(async () => { await h.stop(); });
+
+/** 换一个带注入时钟 / 短防抖的任务模块（内存台账），用完还原。 */
+function freshTasks(opts) {
+  const { AgentTasks } = require('../agent-tasks.js');
+  const saved = h.relay._tasks;
+  const tasks = new AgentTasks(h.relay, opts);
+  h.relay._tasks = tasks;
+  return {
+    tasks,
+    restore() { tasks.stop(); h.relay._tasks = saved; },
+  };
+}
+
+test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内派出；同分按字典序；没有候选就留在 todo', async () => {
+  const f = freshTasks({ debounceMs: 40 });
+  const mW = await h.machine('mW', [S('w2'), S('w1'), S('n1'), S('boss', { phase: 'running' })]);
+  const alice = await h.browser('alice');
+  try {
+    // 会话里的 agent 自己标接活；人在页面上给另一个标
+    assert.deepEqual((await mW.call('w2', 'agent_task_worker', { on: true })).result, { machineId: 'mW', sessionId: 'w2', on: true });
+    alice.send(JSON.stringify({ type: 'set_task_worker', requestId: 'sw', machineId: 'mW', sessionId: 'w1', on: true }));
+    await waitFor(() => alice.msgs.find((m) => m.type === 'task_workers' && m.workers.length === 2), 'task_workers 推送');
+
+    const t1 = (await mW.call('boss', 'agent_task_create', { title: '自动一', assignTo: 'auto' })).result.task;
+    assert.equal(t1.auto, true);
+    assert.equal(t1.assignee, null);
+    const d1 = await mW.deliver((m) => m.taskId === t1.id, '自动派出');
+    assert.equal(d1.sessionId, 'w1', '两个接活会话同分：按 machineId/sessionId 字典序');
+    assert.equal(d1.fromUser, 'alice', '自动指派的派活消息 fromUser = 任务主人');
+    assert.equal(f.tasks.store.get(t1.id).events.find((e) => e.kind === 'assigned').actor, 'system');
+
+    const t2 = (await mW.call('boss', 'agent_task_create', { title: '自动二', auto: true })).result.task;
+    const d2 = await mW.deliver((m) => m.taskId === t2.id);
+    assert.equal(d2.sessionId, 'w2', 'w1 已有派活在途，不再派');
+    const t3 = (await mW.call('boss', 'agent_task_create', { title: '自动三', auto: true })).result.task;
+    await sleep(150);
+    assert.equal(f.tasks.store.get(t3.id).assignee, null, '没有空闲的接活会话：留在 todo');
+    assert.ok(!mW.msgs.some((m) => m.type === 'msg_deliver' && m.sessionId === 'n1'), '非接活会话从不被派');
+
+    // w1 做完 → 变回 idle → 第三个派给它
+    mW.receipt('msg_delivered', d1.messageId, { sessionId: 'w1', via: 'tmux' });
+    await waitFor(() => f.tasks.store.get(t1.id).status === 'in_progress', 'w1 进行中');
+    await mW.call('w1', 'agent_task_update', { id: t1.id, status: 'done', result: 'ok' });
+    await mW.sessions([S('w2', { phase: 'running' }), S('w1', { phase: 'running' }), S('n1'), S('boss', { phase: 'running' })]);
+    await mW.sessions([S('w2', { phase: 'running' }), S('w1'), S('n1'), S('boss', { phase: 'running' })]);
+    const d3 = await mW.deliver((m) => m.taskId === t3.id, 'w1 空闲后派第三个');
+    assert.equal(d3.sessionId, 'w1');
+    assert.ok(!alice.msgs.some((m) => m.type === 'pty_error'));
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('stop_terminal：认领的任务立即释放（released），接活标记清掉；pty_kill 照常下发', async () => {
+  const f = freshTasks({});
+  const mX = await h.machine('mX', [S('x1'), S('x2')]);
+  const alice = await h.browser('alice');
+  try {
+    await mX.call('x1', 'agent_task_worker', { on: true });
+    const t = (await mX.call('x2', 'agent_task_create', { title: '被停掉的' })).result.task;
+    await mX.call('x1', 'agent_task_claim', { id: t.id });
+    alice.send(JSON.stringify({ type: 'stop_terminal', machineId: 'mX', sessionId: 'x1' }));
+    await waitFor(() => mX.msgs.find((m) => m.type === 'pty_kill' && m.sessionId === 'x1'), 'pty_kill');
+    await waitFor(() => f.tasks.store.get(t.id).status === 'todo', '释放');
+    const live = f.tasks.store.get(t.id);
+    assert.equal(live.assignee, null);
+    assert.deepEqual([live.events.at(-1).kind, live.events.at(-1).actor], ['released', 'alice']);
+    assert.equal(f.tasks.store.isWorker('mX', 'x1'), false);
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('自动释放（时钟注入）：会话从在线机器的列表里消失 30 分钟 → auto_released；机器离线 30 分钟不释放', async () => {
+  const clock = { t: 1_000_000_000 };
+  const f = freshTasks({ now: () => clock.t });
+  let mX = await h.machine('mX', [S('x1'), S('x2')]);
+  try {
+    const gone = (await mX.call('x2', 'agent_task_create', { title: '会话没了' })).result.task;
+    await mX.call('x1', 'agent_task_claim', { id: gone.id });
+    await mX.sessions([S('x2')]);                         // x1 从列表里消失
+    clock.t += 29 * 60_000;
+    f.tasks.tick();
+    assert.equal(f.tasks.store.get(gone.id).status, 'in_progress', '29 分钟不释放');
+    clock.t += 60_000;
+    f.tasks.tick();
+    const rel = f.tasks.store.get(gone.id);
+    assert.equal(rel.status, 'todo');
+    assert.equal(rel.assignee, null);
+    assert.deepEqual([rel.events.at(-1).kind, rel.events.at(-1).actor], ['auto_released', 'system']);
+
+    // 机器离线：不计时
+    await mX.sessions([S('x1'), S('x2')]);
+    const off = (await mX.call('x2', 'agent_task_create', { title: '机器断网' })).result.task;
+    await mX.call('x1', 'agent_task_claim', { id: off.id });
+    mX.terminate();
+    await waitFor(() => !h.relay.machines.has('mX'), '断线');
+    clock.t += 31 * 60_000;
+    f.tasks.tick();
+    assert.equal(f.tasks.store.get(off.id).status, 'in_progress', '机器离线时不释放');
+    mX = await h.machine('mX', [S('x1'), S('x2')]);
+    f.tasks.tick();
+    assert.equal(f.tasks.store.get(off.id).status, 'in_progress', '回来后会话还在');
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('跟随 conversationId：同一对话出现在新会话（agents restore 换了会话名）→ assignee 指过去；会话改名 → 任务与接活标记跟着改', async () => {
+  const f = freshTasks({});
+  const mY = await h.machine('mY', [S('y1', { conversationId: 'conv-1' }), S('y2')]);
+  try {
+    const t = (await mY.call('y2', 'agent_task_create', { title: '跟着对话走' })).result.task;
+    await mY.call('y1', 'agent_task_claim', { id: t.id });
+    assert.equal(f.tasks.store.get(t.id).assignee.conversationId, 'conv-1', '认领时记下对话 ID');
+    await mY.sessions([S('y1-restored', { conversationId: 'conv-1' }), S('y2')]);
+    await waitFor(() => f.tasks.store.get(t.id).assignee.sessionId === 'y1-restored', '跟过去');
+    assert.equal(f.tasks.store.get(t.id).status, 'in_progress');
+    assert.match(f.tasks.store.get(t.id).events.at(-1).text, /对话 conv-1 出现在 mY\/y1-restored/);
+
+    // 改名：daemon 发 session_renamed（归属台账由 relay 迁移）
+    await mY.call('y1-restored', 'agent_task_worker', { on: true });
+    mY.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'y1-restored', newSessionId: 'y1-renamed' }));
+    await waitFor(() => f.tasks.store.get(t.id).assignee.sessionId === 'y1-renamed', '改名跟随');
+    assert.equal(f.tasks.store.isWorker('mY', 'y1-renamed'), true);
+    assert.equal(f.tasks.store.isWorker('mY', 'y1-restored'), false);
+    h.owners.renameSession('mY', 'y1-renamed', 'y1-restored');
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('machine_stats：存在机器表、按看的人投影忙闲数（只数自己看得见的会话）；machine_list 带 stats / load / capabilities；旧 daemon 为 null；断线即清', async () => {
+  const mMix = await h.machine('mMix', [S('ma', { phase: 'running' }), S('mb'), S('free', { phase: 'waiting' })]);
+  const mOld = await h.machine('mOld', [S('o1')], { capabilities: [] });
+  const alice = await h.browser('alice');
+  const bob = await h.browser('bob');
+  const admin = await h.browser('admin');
+  try {
+    const first = alice.msgs.find((m) => m.type === 'machine_list');
+    const old = first.machines.find((m) => m.machineId === 'mOld');
+    assert.deepEqual(old, { machineId: 'mOld', defaultWorkDir: '', stats: null, capabilities: [], load: { agentSessions: 1, running: 0, idle: 1, waiting: 0 } });
+    mMix.send(JSON.stringify({
+      type: 'machine_stats', at: 123, os: { platform: 'linux', arch: 'x64', release: '6.8' },
+      cpu: { cores: 64, load1: 12.4, util: 0.19 }, mem: { totalMB: 515000, availMB: 402000 },
+      gpus: [{ index: 3, busId: '00000000:81:00.0', name: 'NVIDIA L20', util: 0, memUsedMB: 512, memTotalMB: 46068 }],
+      gpuError: null, disk: [{ path: '/', freeGB: 31 }], agents: { claude: '2.1.329' }, sneaky: 'x',
+    }));
+    const a = await waitFor(() => alice.msgs.find((m) => m.type === 'machine_stats'), 'alice 收到 machine_stats');
+    const b = await waitFor(() => bob.msgs.find((m) => m.type === 'machine_stats'), 'bob 收到 machine_stats');
+    const ad = await waitFor(() => admin.msgs.find((m) => m.type === 'machine_stats'), 'admin 收到 machine_stats');
+    assert.equal(a.machineId, 'mMix');
+    assert.equal(a.stats.cpu.util, 0.19);
+    assert.equal(a.stats.sneaky, undefined);
+    assert.deepEqual(a.load, { agentSessions: 1, running: 1, idle: 0, waiting: 0 }, 'alice 只数 ma');
+    assert.deepEqual(b.load, { agentSessions: 1, running: 0, idle: 1, waiting: 0 }, 'bob 只数 mb');
+    assert.deepEqual(ad.load, { agentSessions: 3, running: 1, idle: 1, waiting: 1 }, '管理员全量视图');
+    assert.equal(h.relay.machines.get('mMix').stats.gpus[0].name, 'NVIDIA L20');
+
+    const late = await h.browser('bob');
+    const list = late.msgs.find((m) => m.type === 'machine_list').machines.find((m) => m.machineId === 'mMix');
+    assert.equal(list.stats.mem.availMB, 402000, '新连上的浏览器第一份 machine_list 就有 stats');
+    assert.deepEqual(list.capabilities, ['messaging/1', 'tasks/1', 'stats/1']);
+    assert.deepEqual(list.load, { agentSessions: 1, running: 0, idle: 1, waiting: 0 });
+
+    // agent 视角：list_sessions 的 machines[].load / agents
+    const ls = await mMix.call('ma', 'agent_list_sessions', { filter: {} });
+    const info = ls.result.machines.find((m) => m.machineId === 'mMix');
+    assert.deepEqual(info.agents, { claude: '2.1.329' });
+    assert.equal(info.load.cpu.cores, 64);
+    assert.equal(info.load.agentSessions, 1, '共用账号机器上 alice 的 agent 只够得着 ma');
+
+    mMix.terminate();
+    await waitFor(() => late.msgs.filter((m) => m.type === 'machine_list').some((m) => !m.machines.some((x) => x.machineId === 'mMix')), '断线后列表里没了');
+    assert.equal(h.relay.machines.get('mMix'), undefined);
+    void mOld;
+  } finally { h.closeAll(); }
+});
+
+test('浏览器看板：连上就收到按人过滤的 tasks；管理员看全部（隐藏他人会话后只看自己的）；看不见的任务 / 会话回 task_error(not_found)，从不回 pty_error', async () => {
+  const f = freshTasks({});
+  const mW = await h.machine('mW', [S('w1'), S('w2'), S('n1'), S('boss')]);
+  try {
+    const aliceTask = (await h.browser('alice')).req;
+    const ra = await aliceTask('create_task', { title: 'alice 的' });
+    assert.equal(ra.task.reviewer, 'human', '人建的任务默认需要人审');
+    const bob = await h.browser('bob');
+    const rb = await bob.req('create_task', { title: 'bob 的', priority: 'P0' });
+    assert.equal(rb.task.owner, 'bob');
+
+    const alice = await h.browser('alice');
+    const tAlice = alice.msgs.find((m) => m.type === 'tasks');
+    assert.deepEqual(tAlice.tasks.map((t) => t.title), ['alice 的']);
+    assert.equal(tAlice.tasks[0].events, undefined, '全量是摘要');
+    const admin = await h.browser('admin');
+    assert.deepEqual(admin.msgs.find((m) => m.type === 'tasks').tasks.map((t) => t.title).sort(), ['alice 的', 'bob 的']);
+    const adminOwn = await h.browser('admin', { ownOnly: true });
+    assert.deepEqual(adminOwn.msgs.find((m) => m.type === 'tasks').tasks, []);
+
+    // 单条推送只给看得见的人
+    alice.msgs.length = 0;
+    bob.msgs.length = 0;
+    await bob.req('update_task', { taskId: rb.task.id, ifVersion: 1, note: 'bob 的备注' });
+    await waitFor(() => bob.msgs.find((m) => m.type === 'task' && m.task.id === rb.task.id), 'bob 收到推送');
+    await sleep(30);
+    assert.ok(!alice.msgs.some((m) => m.type === 'task' && m.task.id === rb.task.id), 'alice 收不到 bob 的任务');
+
+    // 越权：任务 / 会话
+    const e1 = await alice.req('get_task', { taskId: rb.task.id }, ['task_error', 'task']);
+    const e2 = await alice.req('get_task', { taskId: 'T-99999' }, ['task_error', 'task']);
+    assert.deepEqual({ ...e1, requestId: 0, taskId: 0 }, { ...e2, requestId: 0, taskId: 0 });
+    assert.equal(e1.error.code, 'not_found');
+    const full = await alice.req('get_task', { taskId: ra.task.id }, ['task', 'task_error']);
+    assert.equal(full.type, 'task');
+    assert.ok(Array.isArray(full.task.events));
+    const sw = await bob.req('set_task_worker', { machineId: 'mW', sessionId: 'w1', on: true }, ['task_error', 'task_workers']);
+    assert.equal(sw.type, 'task_error');
+    const asg = await bob.req('assign_task', { taskId: rb.task.id, machineId: 'mW', sessionId: 'w1' });
+    assert.equal(asg.error.code, 'not_found');
+    const own = await alice.req('assign_task', { taskId: ra.task.id, machineId: 'mW', sessionId: 'w1', note: '交给 w1' });
+    assert.equal(own.type, 'task_result');
+    assert.deepEqual(own.task.events.map((e) => e.kind), ['created', 'assigned', 'dispatched']);
+    assert.ok(![alice, bob].some((b) => b.msgs.some((m) => m.type === 'pty_error')));
+
+    // 推荐：会话候选带理由 / blockers；新建会话的机器推荐
+    const sg = await alice.req('suggest_task', { taskId: ra.task.id }, ['task_suggestions', 'task_error']);
+    assert.equal(sg.type, 'task_suggestions');
+    assert.equal(sg.taskId, ra.task.id);
+    assert.ok(sg.sessions.every((c) => Array.isArray(c.reasons) && Array.isArray(c.blockers)));
+    assert.ok(sg.sessions.find((c) => c.sessionId === 'w1').blockers.includes('已有进行中的任务'));
+    assert.ok(sg.machines.some((c) => c.machineId === 'mW'));
+    const ms = await alice.req('suggest_machines', { purpose: 'new_session' }, ['machine_suggestions', 'task_error']);
+    assert.equal(ms.type, 'machine_suggestions');
+    assert.ok(ms.machines.some((c) => c.machineId === 'mW'));
+    const bad = await alice.req('suggest_machines', { purpose: 'migrate' }, ['machine_suggestions', 'task_error']);
+    assert.equal(bad.error.code, 'bad_request');
+    // agent 侧机器推荐只在「我的机器」里挑
+    const st = await mW.call('boss', 'agent_suggest_target', { purpose: 'task' });
+    assert.ok(st.result.machines.every((c) => c.machineId !== 'mOld'));
+    // 字段类型不对的整条丢弃（STRING_FIELDS）
+    alice.send(JSON.stringify({ type: 'create_task', requestId: 'typed', title: { evil: 1 } }));
+    await sleep(30);
+    assert.ok(!alice.msgs.some((m) => m.requestId === 'typed'));
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('旧 relay 兼容面：没有 tasks 的 relay 不发 tasks/1；旧 daemon 的会话不能被指派（unsupported_daemon），人仍可手动改状态', async () => {
+  const mOld = await h.machine('mOld', [S('o1')], { capabilities: ['messaging/1'] });
+  const alice = await h.browser('alice');
+  try {
+    const r = await alice.req('create_task', { title: '派给旧 daemon', assign: to('mOld', 'o1') });
+    assert.equal(r.error.code, 'unsupported_daemon');
+    const ok = await alice.req('create_task', { title: '手动拖' });
+    const moved = await alice.req('update_task', { taskId: ok.task.id, ifVersion: 1, status: 'in_progress' });
+    assert.equal(moved.task.status, 'in_progress');
+  } finally { h.closeAll(); }
+});

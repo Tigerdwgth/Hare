@@ -1,0 +1,158 @@
+// packages/server/tests/helpers/task-relay.js
+// 任务看板测试用的真 relay：真 HTTP + 真 WebSocket 握手 + 真 sql.js 临时库 + 真 tasks.jsonl（临时数据目录）。
+// 开发机一端由测试扮演 —— 它就是一条带 x-machine-token 的 WS 连接，收发线上同一套 register / active_sessions /
+// agent_* / msg_* 协议（与 agent-messaging.test.js 同一做法）。浏览器是带 JWT 的真 WS 连接。
+// 调用前不要先 require 服务端模块：DB_PATH 要先设好（每个测试文件一个进程，各用各的临时目录）。
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(fn, what, ms = 3000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const hit = fn();
+    if (hit) return hit;
+    await sleep(5);
+  }
+  throw new Error(`超时：${what}`);
+}
+
+/**
+ * @param {{ users: Array<[string, string, string?]>, machines: string[] }} opts  users: [名字, 密码, 角色]
+ */
+async function startTaskRelay({ users, machines }) {
+  const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-tasks-')));
+  process.env.DB_PATH = path.join(dataDir, 'users.db');
+  process.env.JWT_SECRET = 'task-relay-test-secret';
+  const WebSocket = require('ws');
+  const auth = require('../../auth.js');
+  const owners = require('../../session-owners.js');
+  const machineTokens = require('../../machine-tokens.js');
+  const { app } = require('../../index.js');
+  const { RelayServer } = require('../../relay.js');
+  for (const [u, p, role] of users) await auth.createUser(u, p, role || null);
+  await owners.init();
+  await machineTokens.init();
+  const tokens = {};
+  for (const id of machines) tokens[id] = machineTokens.redeemInvite(machineTokens.createInvite({ machineId: id }).code).machineToken;
+
+  const h = { dataDir, owners, machineTokens, tokens, jwts: {}, sockets: [], relay: null, server: null, port: 0 };
+
+  async function listen() {
+    h.server = http.createServer(app);
+    h.relay = new RelayServer();
+    global.relayServer = h.relay;
+    await h.relay.initTasks(dataDir);
+    await h.relay.initMigrations(dataDir);
+    h.relay.attachToHttpServer(h.server);
+    await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
+    h.port = h.server.address().port;
+  }
+
+  function request(method, pathname, { token, body } = {}) {
+    return new Promise((resolve, reject) => {
+      const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+      const headers = {};
+      if (payload) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = payload.length; }
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const r = http.request({ host: '127.0.0.1', port: h.port, path: pathname, method, headers }, (res) => {
+        let text = '';
+        res.on('data', (c) => { text += c; });
+        res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
+      });
+      r.on('error', reject);
+      if (payload) r.write(payload);
+      r.end();
+    });
+  }
+
+  function track(ws) {
+    ws.msgs = [];
+    ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
+    ws.on('error', () => {});
+    h.sockets.push(ws);
+    return ws;
+  }
+
+  /** 扮演一台开发机：握手 → register（能力）→ active_sessions。 */
+  h.machine = async (machineId, sessions, { capabilities = ['messaging/1', 'tasks/1', 'stats/1'] } = {}) => {
+    const ws = track(new WebSocket(`ws://127.0.0.1:${h.port}/ws`, {
+      headers: { 'x-machine-token': tokens[machineId], 'x-machine-id': machineId },
+    }));
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('close', reject); });
+    ws.send(JSON.stringify({ type: 'register', machineId, capabilities }));
+    ws.send(JSON.stringify({ type: 'active_sessions', sessions }));
+    await waitFor(() => {
+      const m = h.relay.machines.get(machineId);
+      return m && m.ws.readyState === 1 && m.sessionsKnown && m.sessions.length === sessions.length;
+    }, `${machineId} 上线`);
+    ws.machineId = machineId;
+    let seq = 0;
+    ws.call = async (fromSessionId, type, body = {}) => {
+      const requestId = `${machineId}-${fromSessionId}-${++seq}-${Math.random().toString(36).slice(2, 6)}`;
+      ws.send(JSON.stringify({ type, requestId, fromSessionId, ...body }));
+      return waitFor(() => ws.msgs.find((m) => m.type === 'agent_result' && m.requestId === requestId), `${type} 回执`);
+    };
+    ws.sessions = async (list) => {
+      ws.send(JSON.stringify({ type: 'active_sessions', sessions: list }));
+      await waitFor(() => JSON.stringify(h.relay.machines.get(machineId)?.sessions) === JSON.stringify(list), `${machineId} 会话更新`);
+    };
+    ws.receipt = (type, messageId, extra = {}) => ws.send(JSON.stringify({ type, messageId, ...extra }));
+    ws.deliver = (pred, what = 'msg_deliver') => waitFor(() => ws.msgs.find((m) => m.type === 'msg_deliver' && pred(m)), what);
+    return ws;
+  };
+
+  h.login = async (username, password) => {
+    h.jwts[username] = (await request('POST', '/api/login', { body: { username, password } })).body.token;
+  };
+
+  h.browser = async (username, { ownOnly = false } = {}) => {
+    const ws = track(new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${encodeURIComponent(h.jwts[username])}${ownOnly ? '&ownOnly=1' : ''}`));
+    await waitFor(() => ws.msgs.find((m) => m.type === 'tasks'), `${username} 握手收到 tasks`);
+    let seq = 0;
+    /** 发一条看板请求，等同 requestId 的 task_result / task_error（或给定的回执类型）。 */
+    ws.req = async (type, body = {}, replyTypes = ['task_result', 'task_error']) => {
+      const requestId = `${username}-${++seq}`;
+      ws.send(JSON.stringify({ type, requestId, ...body }));
+      return waitFor(() => ws.msgs.find((m) => replyTypes.includes(m.type) && m.requestId === requestId), `${type} 回执`);
+    };
+    return ws;
+  };
+
+  h.closeAll = () => { for (const ws of h.sockets.splice(0)) ws.terminate(); };
+
+  /** 模拟 relay 重启：关掉 http 与 relay 的定时器，用同一个数据目录起一个新的。 */
+  h.restart = async () => {
+    h.closeAll();
+    h.relay._agents.stop();
+    h.relay._tasks.stop();
+    h.relay._tasks.store.close();
+    h.relay._migrations.stop();
+    await new Promise((r) => h.server.close(r));
+    await listen();
+  };
+
+  h.stop = async () => {
+    h.closeAll();
+    h.relay._agents.stop();
+    h.relay._tasks.stop();
+    h.relay._tasks.store.close();
+    h.relay._migrations.stop();
+    await new Promise((r) => h.server.close(r));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  };
+
+  h.request = request;
+  await listen();
+  for (const [u, p] of users) await h.login(u, p);
+  return h;
+}
+
+/** 测试里的会话行（与 lib/ws-client 的 active_sessions 同形）。 */
+const S = (sessionId, extra = {}) => ({ sessionId, cwd: `/w/${sessionId}`, mtime: 1, tool: 'claude', phase: 'idle', agent: 'claude', ...extra });
+const to = (machineId, sessionId) => ({ machineId, sessionId });
+
+module.exports = { startTaskRelay, waitFor, sleep, S, to };
