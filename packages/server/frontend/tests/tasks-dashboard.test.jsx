@@ -161,7 +161,14 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     const settings = host.querySelector('[role="dialog"][aria-label="设置"]');
     expect(settings.querySelector('.machine-load-row')).toBeNull();
     expect(settings.textContent).toContain('没有负载数据');
-    await click(buttons(settings).find(b => b.textContent === '关闭'));
+    // 账号也在设置里：侧栏顶部不再常驻头像行；点「个人信息」→ 设置关掉、个人信息弹窗打开
+    expect(host.querySelector('button[aria-label="个人信息"]')).toBeNull();
+    expect(settings.querySelector('[aria-label="账号"]').textContent).toContain('alice');
+    await click(buttons(settings).find(b => b.textContent === '个人信息'));
+    expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
+    expect(host.textContent).toContain('个人信息');
+    await click(host.querySelector('button[aria-label="设置"]'));
+    await click(buttons(host.querySelector('[role="dialog"][aria-label="设置"]')).find(b => b.textContent === '关闭'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
     await contextMenu(item('train'));
     expect(menuItem('📌 置顶')).toBeTruthy();

@@ -12,8 +12,6 @@ import SessionTabs from './SessionTabs';
 import MachineSelector from './MachineSelector';
 import ChangePasswordModal from './ChangePasswordModal';
 import ProfileModal from './ProfileModal';
-import Avatar from './Avatar';
-import { displayNameOf } from './profile';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
@@ -848,34 +846,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </button>
             )}
 
-            {/* 当前用户：头像 + 昵称，点开改自己的个人信息。
-                profile 还没拉回来时用 whoami 给的用户名顶上，头像自然是默认那只兔子 ——
-                这一行不该出现「先空着、拉回来再冒出来」的跳变。 */}
-            <button
-              type="button"
-              className="sidebar-btn"
-              onClick={() => setShowProfileModal(true)}
-              title="个人信息"
-              aria-label="个人信息"
-              style={{
-                display: 'flex', alignItems: 'center', gap: '0.5rem',
-                width: '100%', marginTop: '0.6rem', padding: '4px 6px',
-                background: 'none', border: '1px solid transparent',
-                borderRadius: T.radiusSm, cursor: 'pointer',
-                color: T.textSecondary, fontFamily: T.fontSans,
-                justifyContent: sidebar.collapsed ? 'center' : 'flex-start',
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}
-            >
-              <Avatar profile={profile || { username }} size={22} radius="50%" />
-              {!sidebar.collapsed && (
-                <span style={{
-                  flex: 1, minWidth: 0, textAlign: 'left',
-                  fontSize: '0.78rem', fontWeight: 500,
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }}>{displayNameOf(profile || { username }) || '未登录'}</span>
-              )}
-            </button>
           </div>
 
           {/* 工具栏 */}
@@ -917,7 +887,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowSettings(true)}
-              title="设置（开发机负载）"
+              title="设置（个人信息 / 开发机负载）"
               aria-label="设置"
               style={{
                 background: 'none', border: '1px solid transparent',
@@ -1428,6 +1398,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <SettingsModal
+          profile={profile || { username }}
+          onOpenProfile={() => { setShowSettings(false); setShowProfileModal(true); }}
           machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
           loads={machineLoad} onClose={() => setShowSettings(false)}
         />
