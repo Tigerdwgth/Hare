@@ -1,4 +1,14 @@
 #!/usr/bin/env node
+// 先查 Node 版本：后端有 TypeScript（.mts），Node ≥ 22.18 才能直接跑（docs/typescript.md）。
+// 低于它时下面任何一个 require('*.mts') 都只会抛 ERR_UNKNOWN_FILE_EXTENSION，看不出是 Node 太旧。
+{
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  if (major < 22 || (major === 22 && minor < 18)) {
+    console.error(`❌ Hare 需要 Node ≥ 22.18，这个是 ${process.version}（${process.execPath}）。`);
+    console.error('   用安装脚本装的 hare 启动器会自带一份满足要求的 Node（docs/install.md）；或把 PATH 里的 node 升级到 22.18 以上（Node 20 已停止维护）。');
+    process.exit(1);
+  }
+}
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,8 +21,9 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
-// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）
-const rl = ['msg', 'task', 'machines', 'agents', 'zmx'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
+// 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
+const rl = ['msg', 'task', 'machines', 'agents', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -263,35 +274,8 @@ function flagValue(name, fallback = null) {
   return eq ? eq.slice(name.length + 3) : fallback;
 }
 
-/** 读一行不回显的输入（密码）。拿不到 TTY 时退回普通可见输入，而不是直接失败。 */
-function promptHidden(question) {
-  return new Promise((resolve) => {
-    if (!process.stdin.isTTY) {
-      const r = readline.createInterface({ input: process.stdin, output: process.stdout });
-      r.question(question, (a) => { r.close(); resolve(a.trim()); });
-      return;
-    }
-    process.stdout.write(question);
-    process.stdin.setRawMode(true);
-    process.stdin.resume();
-    let value = '';
-    const onData = (chunk) => {
-      const ch = chunk.toString('utf8');
-      if (ch === '\r' || ch === '\n' || ch === '\u0004') {
-        process.stdin.setRawMode(false);
-        process.stdin.pause();
-        process.stdin.removeListener('data', onData);
-        process.stdout.write('\n');
-        resolve(value.trim());
-        return;
-      }
-      if (ch === '\u0003') { process.stdout.write('\n'); process.exit(130); }
-      if (ch === '\u007f') { value = value.slice(0, -1); return; }
-      value += ch;
-    };
-    process.stdin.on('data', onData);
-  });
-}
+// 读一行不回显的输入（密码）：lib/prompt.mts（`hare server init` 也用它）
+const { promptHidden } = require('../lib/prompt.mts');
 
 // ── hare join：用一次性邀请码把这台机器装上 ───────────
 // 以前这一步是：照抄 40 行 config.json、让管理员改 dashboard 的 systemd unit 加一条
@@ -321,25 +305,67 @@ if (args[0] === 'msg') {
     console.error(`hare zmx 失败: ${e.message}`);
     process.exitCode = 1;
   }
-} else if (args[0] === 'join') {
-  const { join } = require('../lib/join');
-  const server = flagValue('server');
-  const code = flagValue('code');
-  if (!server || !code) {
-    console.error('用法: hare join --server <dashboard 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
-    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>');
+} else if (args[0] === 'doctor') {
+  // ── hare doctor：逐项自检并给修法（docs/install.md 第 5 节）
+  require('../lib/doctor.mts').runDoctorCli(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`doctor 失败: ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
+} else if (args[0] === 'server') {
+  // ── hare server init：数据目录、管理员、托管，打印访问地址（lib/server-init.mts，docs/install.md 第 9 节）
+  if (args[1] !== 'init') {
+    console.error('用法: hare server init [--admin <用户名>] [--port 3000] [--host 0.0.0.0] [--data-dir <目录>] [--no-service]');
+    console.error('  前台直接跑 relay 仍是 hare --server start');
     process.exit(1);
   }
-  join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label') })
-    .then(({ machineId, wsUrl, configPath }) => {
-      console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
-      console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
-      const backend = printTerminalBackend();
-      console.log(backend.ok ? '下一步: hare service install   # 交给 launchd / systemd 托管'
-        : '下一步: 先按上面二选一，再 hare service install   # 交给 launchd / systemd 托管');
-      rl.close();
-    })
-    .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
+  require('../lib/server-init.mts').runServerInit({
+    admin: flagValue('admin'), port: Number(flagValue('port', '3000')), host: flagValue('host', '0.0.0.0'),
+    dataDir: flagValue('data-dir'), service: !args.includes('--no-service'),
+  }).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`❌ ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
+} else if (args[0] === 'upgrade') {
+  // ── hare upgrade：换到新版本、按顺序重启、没连上就回滚（lib/upgrade.mts，docs/install.md 第 7 节）
+  require('../lib/upgrade.mts').runUpgrade({
+    version: flagValue('version'), ref: flagValue('ref'), bundleUrl: flagValue('bundle-url'),
+    force: args.includes('--force'), timeoutSeconds: Number(flagValue('timeout', '60')),
+  }).then((code) => { process.exitCode = code; }, (e) => {
+    console.error(`❌ 升级失败: ${e.stack || e.message}`);
+    process.exitCode = 1;
+  });
+} else if (args[0] === 'join' || args[0] === 'setup') {
+  // ── hare join / hare setup：一步到位的装机流水（lib/setup.mts，docs/install.md 第 6 节）。
+  // join = 用邀请码加入 relay + 后面全部；setup = 已经加入过的机器重跑后面全部。每步可跳过、可重跑。
+  const server = flagValue('server');
+  const code = flagValue('code');
+  if (args[0] === 'join' && (!server || !code)) {
+    console.error('用法: hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
+    console.error('        [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]');
+    console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>，或 Dashboard 侧栏「开发机」面板');
+    process.exit(1);
+  }
+  if (args.includes('--join-only')) {
+    // 旧行为：只换令牌、写配置
+    require('../lib/join').join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label') })
+      .then(({ machineId, wsUrl, configPath }) => {
+        console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
+        console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
+        const backend = printTerminalBackend();
+        console.log(backend.ok ? '下一步: hare setup   # 托管 + 状态 hook + MCP 工具 + 确认连上'
+          : '下一步: 先按上面二选一，再 hare setup');
+      })
+      .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
+  } else {
+    require('../lib/setup.mts').runSetup({
+      server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'),
+      service: !args.includes('--no-service'), hooks: !args.includes('--no-hooks'), messaging: !args.includes('--no-messaging'),
+      waitSeconds: Number(flagValue('wait', '20')),
+    }).then(({ ok }) => { process.exitCode = ok ? 0 : 1; }, (e) => {
+      console.error(`❌ ${e.stack || e.message}`);
+      process.exitCode = 1;
+    });
+  }
 
 // ── hare invite：管理员签发一次性邀请码 ───────────────
 } else if (args[0] === 'invite') {
@@ -363,9 +389,16 @@ if (args[0] === 'msg') {
     console.log(`\n邀请码: ${invite.code}`);
     console.log(`有效期至: ${until}（一次性，用过即废）`);
     if (invite.machineId) console.log(`仅限机器: ${invite.machineId}`);
-    console.log('\n在新机器上执行：');
-    console.log(`  hare join --server ${invite.httpBase} --code ${invite.code}${machineId ? '' : ' --machine-id <这台机器的名字>'}`);
-    console.log('  hare service install\n');
+    // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
+    const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
+    console.log('\n在新机器上执行（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
+    // 新机器照这台机器的装法装：Release 整包装的就装最新 Release；按 ref 装的装同一个 ref；git 检出的装 main 的源码
+    const build = require('../lib/version-info.mts').buildInfo();
+    const refArg = build.source === 'release' ? '' : `--ref ${build.source === 'ref' ? build.ref : 'main'} `;
+    console.log(`  curl -fsSL ${require('../lib/release-source.mts').installScriptUrl()} | sh -s -- ${refArg}${joinArgs}`);
+    console.log('已经装了 hare 的机器：');
+    console.log(`  hare join ${joinArgs}`);
+    console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
     rl.close();
   })().catch((e) => { console.error(`❌ 签发失败: ${e.message}`); process.exit(1); });
 
@@ -427,6 +460,7 @@ if (args[0] === 'msg') {
     if (running) console.log(`PID: ${readPidFile()?.pid}`);
     console.log(`日志: ${getLogPath()}`);
     printTerminalBackend();
+    console.log('完整自检（Node、托管、relay 连通与令牌、hook、磁盘）: hare doctor');
     rl.close();
   }
 } else if (args.includes('--server')) {
@@ -556,7 +590,7 @@ if (args[0] === 'msg') {
     process.exit(1);
   }
 } else if (args.includes('--install-status-hooks')) {
-  installStatusHooks({ statusScript: path.join(__dirname, '..', 'hooks', 'status.js') }).then((result) => {
+  installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);
     console.log('已开的 Claude Code 会话下次工具调用时自动生效；已开的 Codex、OpenCode 会话需要重开。');
   }).catch((error) => {

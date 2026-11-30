@@ -5,6 +5,8 @@ config.json
 scope_version_cache.json
 tmp/
 .worktrees/
+# scripts/pack-release.mts 的默认输出
+dist-release/
 
 # Local credentials
 .env

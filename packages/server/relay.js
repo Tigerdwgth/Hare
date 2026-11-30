@@ -13,6 +13,23 @@ const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const sitePreview = require('./site-preview.mts');
+const versionInfo = require('../../lib/version-info.mts');
+
+const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
+
+/**
+ * register 里 daemon 自报的版本信息（docs/install.md 第 10 节）：只留认识的字段、只要短字符串。
+ * 旧 daemon 不报，为 null。
+ */
+function sanitizeDaemonInfo(info) {
+  if (!info || typeof info !== 'object') return null;
+  const out = {};
+  for (const key of DAEMON_INFO_FIELDS) {
+    const v = info[key];
+    out[key] = typeof v === 'string' && v.length <= 80 ? v : null;
+  }
+  return out;
+}
 
 // 会话对象的 id 字段名不统一：active_sessions 用 sessionId，session_list 用 id。
 function sessionIdOf(s) {
@@ -752,6 +769,7 @@ class RelayServer {
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [],
+      daemon: null,
       // 点了「停止」、已经把 pty_kill 发出去、还没看到它从列表里消失的会话（_confirmStops）。随连接：
       // 机器在确认之前断线就不清 —— 拿不准停没停掉时，留着记录比清错了好收拾
       pendingStops: new Set(),
@@ -821,6 +839,7 @@ class RelayServer {
       // stats 随连接（断线即没）；load 在 PROJECTIONS.machine_list 里按看的人现算
       machines: Array.from(this.machines.entries()).map(([machineId, m]) => ({
         machineId, defaultWorkDir: m.defaultWorkDir || '', stats: m.stats || null, capabilities: [...(m.capabilities || [])],
+        daemon: m.daemon || null,
       })),
     };
   }
@@ -982,6 +1001,11 @@ class RelayServer {
       if (!m) return;
       if (msg.defaultWorkDir) m.defaultWorkDir = msg.defaultWorkDir;
       m.capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter(c => typeof c === 'string') : [];
+      m.daemon = sanitizeDaemonInfo(msg.daemon);
+      const relayBuild = versionInfo.buildInfo();
+      if (m.daemon && !versionInfo.sameBuild(m.daemon, relayBuild)) {
+        console.log(`[relay] machine ${machineId} 的代码版本 ${versionInfo.describe(m.daemon)} 与 relay ${versionInfo.describe(relayBuild)} 不同`);
+      }
       this._broadcastMachineList();          // machine_list 带 capabilities，能力变了也要重推
       this._agents.onMachineRegistered(machineId);
       this._migrations.onMachineRegistered(machineId);   // relay 重启后等它重连来做的回滚
@@ -1460,5 +1484,5 @@ class RelayServer {
 
 module.exports = {
   RelayServer, addMachineTokens, hasMachineToken, authenticateMachine,
-  sessionIdOf, BROWSER_POLICY, PANE_ACTIONS,
+  sessionIdOf, sanitizeDaemonInfo, BROWSER_POLICY, PANE_ACTIONS,
 };

@@ -168,7 +168,7 @@
         {
           "@type": "Question",
           "name": "How do I install it? Is it on npm?",
-          "acceptedAnswer": { "@type": "Answer", "text": "It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 22.18 or later and a terminal backend: zmx (the default) or tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux)." }
+          "acceptedAnswer": { "@type": "Answer", "text": "With a one-line install script that brings its own Node (a private copy when the one on your PATH is older than 22.18) and zmx. Install it on one machine and run hare server init to start the relay; on every dev machine run the line that hare invite prints, which joins the relay, hands the daemon to launchd (macOS) or systemd (Linux) and installs the status hooks and MCP tools. Use hare doctor to check a machine and hare upgrade to upgrade." }
         },
         {
           "@type": "Question",
@@ -531,39 +531,32 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="sec-no">04 / Quick start</span>
-      <h2 id="qs-title">Install from the repository</h2>
-      <p>Hare is not published to npm yet, so you install it from the repository. It needs Node.js ≥ 22.18 and a terminal backend: zmx (the default) or tmux. Every <code>hare …</code> below is the same as <code>node &lt;repo&gt;/bin/cli.js …</code>. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
+      <h2 id="qs-title">Install with one command</h2>
+      <p>Hare runs on macOS and Linux (arm64 / x86_64). The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
     </div>
     <ol class="steps">
       <li>
         <div>
-          <h3>Install (on every machine)</h3>
-          <div class="code"><pre><code>git clone https://github.com/Tigerdwgth/Hare.git
-cd Hare
-npm install        <span class="c"># node-pty is a native module; platforms without a prebuilt binary compile it locally</span>
-npm link           <span class="c"># optional: put the `hare` command on your PATH</span></code></pre></div>
-        </div>
-      </li>
-      <li>
-        <div>
-          <h3>Start the relay (one machine only)</h3>
-          <p>Pick a machine that every dev machine and your browser can reach. The relay has its own dependencies; the repository ships a prebuilt front end.</p>
-          <div class="code"><pre><code>npm install --prefix packages/server
-node packages/server/index.js --create-user &lt;username&gt;   <span class="c"># the first user in an empty database becomes the administrator</span>
-PORT=3000 HOST=0.0.0.0 node packages/server/index.js       <span class="c"># to serve only inside Tailscale, set HOST to the Tailscale IP</span></code></pre></div>
-          <p>For a long-running setup, write a systemd service as described in the README's deployment section, or use <code>sudo hare --deploy dashboard</code>.</p>
+          <h3>Start the relay (one machine)</h3>
+          <p>Pick a machine that every dev machine and your browser can reach.</p>
+          <div class="code"><pre><code>curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --no-zmx
+hare server init --admin alice   <span class="c"># data directory, first administrator, a launchd / systemd user service, then prints the address</span></code></pre></div>
         </div>
       </li>
       <li>
         <div>
           <h3>Add a dev machine</h3>
-          <div class="code"><pre><code>hare invite --server http://&lt;relay-host&gt;:3000 --user &lt;admin&gt;   <span class="c"># an admin issues a one-time invite code (from any machine)</span>
-hare join --server http://&lt;relay-host&gt;:3000 --code &lt;code&gt;      <span class="c"># the new machine trades the code for its own token and writes its config</span>
-hare service install             <span class="c"># hand the daemon to launchd / systemd</span>
-hare --install-status-hooks      <span class="c"># install status hooks for Claude Code / Codex / OpenCode</span>
-hare --install-messaging         <span class="c"># register Hare's MCP tools with the three agents</span>
-hare --install-agent-restore     <span class="c"># optional: reattach conversations after a tmux crash (edits ~/.tmux.conf)</span></code></pre></div>
-          <p>Invite codes can also be issued from the machines panel in the Dashboard sidebar. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.</p>
+          <div class="code"><pre><code>hare invite --server http://relay.example.com:3000 --user alice   <span class="c"># issues an invite code and prints the next line</span>
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code &lt;code&gt;</code></pre></div>
+          <p>Run the second line on the new dev machine: it joins the relay, hands the daemon to the service manager, installs the status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirms that the relay sees the machine online. It can be re-run; steps already done are skipped. Invite codes can also be issued from the "开发机" (Dev machines) panel in the Dashboard sidebar.</p>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Check and upgrade</h3>
+          <div class="code"><pre><code>hare doctor              <span class="c"># checks Node, zmx, the service, relay reachability and the token, hooks and disk space, with a fix for each</span>
+hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessions keep running), automatic rollback if it does not reconnect</span></code></pre></div>
+          <p><code>--ref main</code> installs the source of the main branch (it runs <code>npm ci</code> on the machine). Behind a slow or blocked network, put <code>HARE_NODE_MIRROR=…</code>, <code>HARE_NPM_REGISTRY=…</code> or <code>HARE_GITHUB_PROXY=…</code> in front of <code>sh</code>.</p>
         </div>
       </li>
       <li>
@@ -697,7 +690,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       </details>
       <details>
         <summary>How do I install it? Is it on npm?</summary>
-        <div class="a"><p>It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 22.18 or later and a terminal backend: zmx (the default) or tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux).</p></div>
+        <div class="a"><p>With a one-line install script that brings its own Node (a private copy when the one on your PATH is older than 22.18) and zmx. Install it on one machine and run hare server init to start the relay; on every dev machine run the line that hare invite prints, which joins the relay, hands the daemon to launchd (macOS) or systemd (Linux) and installs the status hooks and MCP tools. Use hare doctor to check a machine and hare upgrade to upgrade.</p></div>
       </details>
       <details>
         <summary>Can several people share one deployment?</summary>

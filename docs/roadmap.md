@@ -583,15 +583,38 @@ OpenCode 插件没有会话结束事件，人主动退出 opencode 后条目仍�
 
 ## 装机与分发
 
-装机是「邀请码 → `join` → `service install`」三步。
+装机是「安装脚本 + `hare join`」一条命令，自检 `hare doctor`、升级 `hare upgrade`（设计与已做的部分见 [install.md](install.md)）。下面是还没做的。
 
-### 版本握手与 `hare update`
+### 发布第一个 Release
 
-开发机 `register` 消息里带了能力清单（`capabilities`，如 `tasks/1`、`migrate/1`），**不带版本号和提交号**。各机器 `package.json` 写的版本号都一样，
-relay 看不出哪台机器的代码旧了。症状不是报错，是「某台机器没有某个功能」—— 得登上去 grep 才知道。
+安装脚本与 `hare upgrade` 默认取 GitHub Release 的整包 `hare.tar.gz`（`.github/workflows/release.yml` 在推 `v*` tag 时打包上传），但现在**一个 Release 都还没有**，
+所以 README 里的命令都带着 `--ref main`（装 main 的源码、本机 `npm ci`）。打第一个 tag 之后：README / 官网 / `website/llms*.txt` 去掉 `--ref main`；
+确认 release workflow 真的跑通（它只能在推 tag 之后验证，本地验证的是它调用的 `scripts/pack-release.mts`）。
 
-要做的是两件事：① `register` 带上 version / commit，relay 比对后在机器列表上打「旧版本」徽章、日志打一行；
-② 一条 `hare update`（从 release 拉包换目录 + 重启托管服务），替掉现在逐个文件 rsync 的手术 —— 那个手术在 2026-09-25 已经把一台机器的 daemon 打挂过一次。
+### 前端显示各开发机的版本
+
+daemon 注册时已经上报 `daemon: { version, commit, node, backend, … }`，relay 存在机器表里、`GET /api/machines` 与 `machine_list` 都透传，
+版本与 relay 不同时 relay 日志里记一行；`hare doctor` 也会提示。还差 Dashboard「开发机」面板里显示这几项、对旧版本打徽章（前端这一期没改）。
+
+### 已部署机器迁到安装脚本的目录结构
+
+现有开发机都是 git 检出（有的带本地改动），`hare upgrade` 不管它们：升级仍是 `git pull` + 重启。迁法是在每台机器上跑一次安装脚本（新目录在 `~/.local/share/hare`，
+与原检出互不影响），再 `hare setup` 重写托管单元（MCP 注册是先删后加，会跟着换）。卡在**状态 hook**：`addStatusHandlers` 只认安装目录与本仓库下的 `status.js`，
+指向旧检出的那几条认不出来，`hare setup` 会再加一套、每个事件上报两次；要么先手工删掉旧条目（rename-to-hare.md 3.4 那样 `sed`），
+要么让 `hare setup` 认出「指向另一份 Hare 检出的 status.js」并换掉它 —— 后者还没做。没有 ssh 的容器迁好之后就能经网页终端 `hare upgrade`（自带回滚，不再需要手写切换脚本）。
+
+### 安装脚本的托管地址
+
+一行命令从 `raw.githubusercontent.com` 取脚本；国内网络常常连不上这个域名，现在只能手动加代理前缀取脚本（`curl -fsSL <代理前缀>/https://raw.githubusercontent.com/…`），
+脚本里的下载才能再用 `HARE_GITHUB_PROXY`。要不要把脚本另放一个国内可达的地址（例如官网 GitHub Pages 同目录）待定。
+
+### 源码安装的校验
+
+`--ref` 取的 GitHub 源码包没有校验和，只靠 HTTPS；Release 整包核对的是同一个 Release 里的 `.sha256`，防截断与损坏、不防发布源本身被替换。要防后者得给 Release 加签名。
+
+### Docker / compose
+
+relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Docker、验证机不能装全局软件，写出来无法实测，这一期没做。
 
 ### daemon 还是旧版的开发机
 
@@ -611,23 +634,15 @@ relay 看不出哪台机器的代码旧了。症状不是报错，是「某台�
 
 ### 状态与代码分离
 
-relay 的 `users.db` 默认落在 `packages/server/users.db`，也就是**代码树里**；`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 跟它同目录。
-2026-06-01 全部账号丢失就是改名搬目录时没带它；今天任何一次 `rsync --delete packages/server/` 还能再丢一次。现在只能靠 `DB_PATH` 环境变量手动挪。
-要把默认位置挪到 `~/.hare/`（或 `/var/lib/hare`）并在启动时自动搬一次。这件事要配数据迁移，所以单独做。
+`hare server init` 起的 relay 数据目录在 `~/.hare/relay/`，不在代码树里。但直接跑 `packages/server/index.js`、没设 `DB_PATH` 的老部署，
+`users.db`（以及 `jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`）仍默认在 `packages/server/` 下 ——
+2026-06-01 全部账号丢失就是改名搬目录时没带它；任何一次 `rsync --delete packages/server/` 还能再丢一次。
+要把**默认**位置也挪出代码树并在启动时自动搬一次，这件事要配数据迁移，所以单独做。
 
-### 客户端真正可分发
+### npm 包与 `pg`
 
-`npm publish` 没做，装机前要 clone 仓库（没有 GitHub 凭据的机器只能走 `git bundle` 手搬）。要先解决三件事：
-
-- relay 里有 `.mts`（`session-folders.mts`），而 Node **不给 `node_modules` 下的文件剥类型**：从 npm 包装上之后
-  `require('./session-folders.mts')` 报 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`，relay 起不来（22.18 与 25 实测都是这样）。
-  发包之前得加一步把 `.mts` 编译成 `.js`（发布产物里不带 `.mts`），或者换成「发 GitHub Release tarball、解压到非 `node_modules` 目录」。
-  `files` 白名单本身已经装得下 CLI 与 relay 引用到的每一个文件（`tests/package-files.test.mts` 按 `npm pack --dry-run` 的真实输出核对）。
-- `packages/server` 的依赖（express、sql.js、web-push 等）在它自己的 `package.json` 里，根目录 `npm install` 不会装。
-- `node-pty` 是原生模块：新机器 `npm install` 要么有匹配 Node ABI 的 prebuild、要么得现场编译。先把目标机器集合
-  （macOS arm64 / Linux x64 × 几个 Node 大版本）的 prebuild 覆盖情况摸清，再决定是发 npm 还是发 GitHub Release tarball。
-
-另外 daemon 和 relay 都用不到 `pg`（只有 `lib/token-storage.js` 引用它），可以降成可选依赖。
+结论是发 Release 整包、不发 npm（[install.md](install.md) 第 8 节）：`node_modules` 下的 `.mts` 不剥类型，发 npm 得先加编译步骤，而真正难的 Node 版本、zmx、托管 npm 也解决不了。
+另外 daemon 和 relay 都用不到 `pg`（只有 `lib/token-storage.js` 引用它），可以降成可选依赖，整包能再小一点。
 
 ### 前端产物由 CI 发布
 

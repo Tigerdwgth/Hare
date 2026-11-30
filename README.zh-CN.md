@@ -92,38 +92,45 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 ## 快速开始
 
-还没有发布到 npm，要从仓库安装。需要 Node ≥ 22.18 和一个终端后端：zmx（默认）或 tmux。
+支持 macOS 与 Linux（arm64 / x86_64）。三条命令：起 relay、加开发机、升级。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的，不动系统那份）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。
 
-**终端后端：zmx（默认）与 tmux。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要安装 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2）。请用官方二进制安装：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。不想用 zmx 的机器在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }`。已有的 tmux 会话在任何配置下都照常可用；zmx 会话没有分屏。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
+**终端后端：zmx（默认）与 tmux。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2），安装脚本会装好它；自己装时用官方二进制：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。不想用 zmx 的机器在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }`。已有的 tmux 会话在任何配置下都照常可用；zmx 会话没有分屏。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
 
-### 安装
+### 起 relay
 
-```bash
-git clone https://github.com/Tigerdwgth/Hare.git
-cd Hare
-npm install        # 依赖里的 node-pty 是原生模块，没有预编译包的平台要现场编译
-npm link           # 可选：把 `hare` 命令放进 PATH
-```
-
-下文的 `hare …` 都等于 `node <仓库>/bin/cli.js …`。没有执行 `npm link` 的机器用后一种写法。
-
-### 中央服务器
-
-relay 只需要一台所有开发机和浏览器都连得上的机器。步骤见下文[部署](#部署)。
-
-### 接入一台开发机
+找一台所有开发机和浏览器都连得上的机器：
 
 ```bash
-hare invite --server http://<relay 地址>:3000 --user <管理员>   # 管理员签发一次性邀请码（哪台机器上跑都行）
-hare join --server http://<relay 地址>:3000 --code <邀请码>     # 新机器用邀请码换自己的 token，并写好配置
-hare service install             # 交给 launchd / systemd 托管 daemon
-hare --install-status-hooks      # 给 Claude Code / Codex / OpenCode 装状态 hook
-hare --install-messaging         # 给三家 agent 注册 hare 的 MCP 工具
-hare --install-agent-restore     # 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --no-zmx
+hare server init --admin alice      # 数据目录、第一个管理员（会问密码）、托管成 launchd / systemd 用户服务，最后打印访问地址
 ```
 
-邀请码也可以由管理员在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。
-没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`；relay 的装法见[部署](#部署)。
+浏览器打开它打印的地址（手机版是 `/m`），用 alice 登录。HTTPS 与公网访问见[部署](#部署)。
+
+### 加一台开发机
+
+```bash
+hare invite --server http://relay.example.com:3000 --user alice    # 在任何一台装了 hare 的机器上签发邀请码，它会打印下一行
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <邀请码>   # 在新开发机上执行
+```
+
+第二行装好之后接着做 `hare join`：用邀请码加入 relay → 自检终端后端 → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
+
+邀请码也可以在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
+
+### 自检与升级
+
+```bash
+hare doctor                 # 逐项检查 Node、node-pty、zmx、托管、relay 连通与令牌、hook / MCP、磁盘，每项给修法（--json 机器可读）
+hare upgrade --ref main     # 换到新版本并重启 daemon（会话不受影响），限定时间内没连上 relay 就自动回滚
+```
+
+先升 relay 所在的机器（那里的 `upgrade` 先重启 relay、再重启 daemon），再升各开发机。
+
+- `--ref main` 装的是 main 分支的源码，会在本机执行 `npm ci`（要能连 npm registry）。还没有发布过 Release 整包；发布之后不带 `--ref` 就是装最新 Release，整包自带全部依赖、目标机不用连 npm。
+- 国内网络：把镜像变量放在 `sh` 前面，例如 `curl -fsSL … | HARE_NODE_MIRROR=https://npmmirror.com/mirrors/node HARE_NPM_REGISTRY=https://registry.npmmirror.com sh -s -- …`；GitHub 慢时加 `HARE_GITHUB_PROXY=<代理前缀>`，或用标准的 `https_proxy`。下载失败时脚本会把这几个变量列出来。
+- 装在 `~/.local/share/hare`（`HARE_PREFIX` 可改），`hare` 命令链接在 `~/.local/bin`；配置与状态照旧在 `~/.hare`。目录结构、所有选项与镜像变量见 [docs/install.md](docs/install.md)。
+- 从 git 检出运行（开发 Hare 本身）：`git clone` 后在根目录与 `packages/server` 各 `npm install`，下文的 `hare …` 换成 `node <仓库>/bin/cli.js …`；`hare join` / `doctor` / `server init` 同样可用，`upgrade` 只管安装脚本装的目录。
 
 ### Claude Code 的本地 hook（可选）
 
@@ -155,11 +162,16 @@ hare machines [--suggest new|task|migrate]      # 机器负载与推荐
 hare agents restore [--dry-run] [--session <tmux 会话名>]   # 崩溃后接回对话
 hare agents migrate …                           # 跨机迁移（--help 看参数）
 
-# 装机
-hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]
-hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]
+# 装机、自检、升级
+hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]   # 打印新机器上的一行安装命令
+hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]   # 加入 + 托管 + hook + MCP + 确认连上
+          [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]
+hare setup [--no-service] [--no-hooks] [--no-messaging]   # 已加入的机器重跑 join 除加入以外的各步
+hare doctor [--json]                                   # 逐项自检并给修法；有问题时退出码 1
+hare upgrade [--version <vX.Y.Z> | --ref <分支|tag|提交> | --bundle-url <地址>] [--timeout <秒>] [--force]
 
 # relay
+hare server init --admin <用户名> [--port 3000] [--host 0.0.0.0] [--data-dir <目录>] [--no-service]
 hare --server start|stop|status          # 前台起 relay，端口和绑定地址读 config.json 的 server 段
 sudo hare --deploy dashboard             # 把 relay 写成 systemd 服务 claude-dashboard
 
@@ -221,52 +233,18 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 
 ### relay（中央服务器）
 
-**1. 装依赖。** relay 和前端各有自己的 `package.json`：
+用[起 relay](#起-relay) 的两条命令。`hare server init` 做三件事，重跑不会重复建用户：
 
-```bash
-git clone https://github.com/Tigerdwgth/Hare.git /opt/hare
-cd /opt/hare
-npm install
-npm install --prefix packages/server
-```
+- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 都在这里，不在代码目录里，升级换代码不会丢账号；
+- **第一个管理员**：库里还没有用户时才建，密码在终端里输两次，或用环境变量 `HARE_ADMIN_PASSWORD`；
+- **托管**（用户级，不要 root），环境里写好 `DB_PATH` / `PORT` / `HOST`。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。
 
-仓库里带着构建好的前端 `packages/server/frontend/dist/`。改了前端才需要重新构建：
+| 平台 | 托管文件 | 重启 relay | 日志 |
+|---|---|---|---|
+| macOS | `~/Library/LaunchAgents/com.hare.relay.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.relay` | `<数据目录>/relay.log` |
+| Linux | `~/.config/systemd/user/hare-relay.service` | `systemctl --user restart hare-relay` | `journalctl --user -u hare-relay -f` |
 
-```bash
-cd packages/server/frontend && npm install && npm run build
-```
-
-**2. 建管理员账号。** 空库里的第一个用户自动是管理员：
-
-```bash
-node packages/server/index.js --create-user <用户名>      # 之后再建管理员要加 --admin
-```
-
-**3. 写成 systemd 服务。**
-
-```bash
-cat > /etc/systemd/system/claude-dashboard.service << 'EOF'
-[Unit]
-Description=Hare relay
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/hare
-Environment=PORT=3000
-Environment=HOST=0.0.0.0
-ExecStart=<node 的绝对路径> packages/server/index.js
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable --now claude-dashboard
-journalctl -u claude-dashboard -f        # 看日志
-```
+Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 relay 也能跑。
 
 relay 认这几个环境变量：
 
@@ -274,17 +252,23 @@ relay 认这几个环境变量：
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
-| `DB_PATH` | `packages/server/users.db` | 账号库的位置。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 和它放在同一个目录 |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 和它放在同一个目录 |
 | `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
 
-账号库默认在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。
+**从 git 检出部署**（不用安装脚本时）：
 
-`sudo hare --deploy dashboard` 可以代替第 3 步：它检测 Tailscale IP、生成同名的服务并启动。它要求 `config.json` 里先填好 `server.machineTokens`，并且会把这份名单写进服务文件。
+```bash
+git clone https://github.com/Tigerdwgth/Hare.git /opt/hare && cd /opt/hare
+npm install && npm install --prefix packages/server
+node bin/cli.js server init --admin alice     # 同上；或者 node packages/server/index.js --create-user alice 再自己写服务
+```
 
-**4. （可选）反向代理。** 要把 WebSocket 的升级头转过去：
+没设 `DB_PATH` 时账号库在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。仓库里带着构建好的前端 `packages/server/frontend/dist/`，改了前端才需要 `cd packages/server/frontend && npm install && npm run build`。
+`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。
 
+**（可选）反向代理。** 要把 WebSocket 的升级头转过去：
 ```nginx
 location / {
     proxy_pass http://localhost:3000;
@@ -297,16 +281,16 @@ location / {
 
 ### 开发机
 
-按[接入一台开发机](#接入一台开发机)的几条命令装。`service install` 之后：
+按[加一台开发机](#加一台开发机)的命令装。托管装好之后：
 
 | 平台 | 托管文件 | 重启 daemon |
 |---|---|---|
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。
+Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。Linux 的单元带 `KillMode=process`：重启 daemon 不会结束 zmx / tmux 里的会话。
 
-`lib/`、`hooks/`、`bin/` 的代码跑在开发机上。更新这些代码后，每台开发机都要同步并重启 daemon；tmux 里的会话不受影响。
+升级用 `hare upgrade`（见[自检与升级](#自检与升级)）：会话不受影响，没连上 relay 就自动回滚。git 检出的机器 `git pull` 后重启 daemon。
 
 ### 访问
 

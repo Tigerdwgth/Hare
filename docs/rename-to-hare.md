@@ -157,7 +157,7 @@ crontab -e                             # 手动删掉留下的那行注释：# v
 手写的 unit（例如只写了 `ProgramArguments` 没有 `VIBEANYTHING_HOME` 的 plist）同理：卸掉，换 `hare service install`。
 relay 的 `claude-dashboard.service`：把里面的 `WorkingDirectory` / `ExecStart` 路径改成新目录，`systemctl daemon-reload && systemctl restart claude-dashboard`。
 
-验证：`hare --daemon status`，`tail ~/.hare/daemon.log` 里有「WebSocket 连接成功」。
+验证：`hare doctor`（逐项检查 Node、托管单元、relay 连通与令牌、hook；每项给修法），或 `hare --daemon status` + `tail ~/.hare/daemon.log` 里有「WebSocket 连接成功」。
 
 ### 3.4 Claude / Codex / OpenCode 的 hook 与 MCP 注册
 

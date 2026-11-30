@@ -27,6 +27,9 @@
 
 ### 1.2 安装 zmx
 
+**用安装脚本装 Hare 的机器不用单独装**（[install.md](install.md) 第 4 节）：PATH 里没有 ≥ 1.0.0 的 zmx 时它下载官方 1.0.2、核对写死的 sha256，放在 `<HARE_PREFIX>/bin/zmx`；
+`hare` 启动器把这个目录放在 PATH 最前面，托管单元跑的也是启动器，所以 daemon 一定找得到它。`hare upgrade` 从不动 zmx。
+
 **版本固定**：Hare 按 1.0.2 实测。不要用会自动升级的装法 —— **升级 zmx 可能结束所有正在跑的 zmx 会话**（官方已知问题：
 新版本若改了 IPC 协议，旧守护进程会被结束；重启恢复对这种情况无效，见第 9 节），升级前先在 Dashboard 里收尾。
 
@@ -72,6 +75,8 @@ socket 目录太深或不属于当前用户 —— 都**直接报错退出**，�
 | `hare join` | 装机完成后打印同样的自检；zmx 不可用时「下一步」提示先二选一再 `hare service install` |
 | `hare service install` | **按将要写进托管单元的 PATH** 查 zmx（`assertTerminalBackendReady`）：找不到 / 太旧就不装（装上也只会被 launchd / systemd 反复拉起、反复报错退出）。zmx 装在常见位置（`~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.nix-profile/bin`）却不在这个 PATH 里时明说是 PATH 的问题。装成功后把自检结果打在提示里 |
 | `hare --daemon status` | 状态之后打印自检（当前 shell 的 PATH） |
+| `hare doctor` | 装了托管时**按托管单元里的 PATH** 查（没装时按当前 PATH），另查 socket 目录留给会话名的长度、tmux 后端的 `tmux -V`（[install.md](install.md) 第 5 节） |
+| `hare join` / `hare setup` | 流水的第 2 步；不可用时停在这里，不装托管 |
 | `hare --daemon start` | 1.3 的报错 |
 
 systemd user unit 另加了 `KillMode=process`：zmx 会话的守护进程（以及 daemon 顺带起来的 tmux server）是从 daemon 的进程树
