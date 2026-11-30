@@ -58,6 +58,8 @@ export default {
   selectPaneLeft: '切换到左边的分屏',
   selectPaneRight: '切换到右边的分屏',
   killPaneTitle: '删除当前分屏（窗格内运行的进程会一起结束；只剩一个窗格时不允许删）',
+  killPaneAria: '删除当前分屏',
+  openSidebar: '打开侧栏',
   killPaneConfirm: '删除当前分屏？该窗格内正在运行的进程会一起结束。',
   splitNeedsTerminal: '请先点一个终端，再分屏',
   splitNotConnected: '还没连上服务器，无法分屏',

@@ -17,7 +17,7 @@ export default {
   trustRisk: '这台机器上不同用户的会话共用一个系统账号，打开后它们的 agent 可以互相冒充并触达对方在其他机器上的会话；只在这些用户互相信任时打开。',
   labelPlaceholder: '备注（可选，如「实验室 4090」）',
   labelAria: '新机器备注',
-  addMachine: '＋ 添加开发机',
+  addMachine: '添加开发机',
   /** 邀请码说明：scope 为空或 inviteScope */
   inviteHeading: '邀请码（一次性，{time} 前有效{scope}）—— 只显示这一次',
   inviteScope: '，仅限 {machineId}',

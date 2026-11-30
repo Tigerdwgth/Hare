@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { Icon } from './icons';
 
 export default function AddUser({ token, onClose }) {
   const T = useTheme();
@@ -75,14 +76,15 @@ export default function AddUser({ token, onClose }) {
           </div>
           <button
             onClick={onClose}
+            aria-label={t('common.close')}
+            title={t('common.close')}
             style={{
               background: T.bgHover, border: `1px solid ${T.border}`,
               color: T.textMuted, borderRadius: '6px',
               cursor: 'pointer', width: '28px', height: '28px',
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '0.85rem',
             }}
-          >✕</button>
+          ><Icon name="close" size={15} /></button>
         </div>
 
         {/* 消息 */}

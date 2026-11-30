@@ -134,7 +134,7 @@ describe('task board in English', () => {
 
     await click(button('Hand over to…', drawer));
     expect($(drawer, '[role="listbox"]').getAttribute('aria-label')).toBe('Assign to');
-    expect(button('▸ ★ Recommended', drawer)).toBeTruthy();
+    expect(button('Recommended', drawer)).toBeTruthy();
 
     await click(button('Cancel task', drawer));
     expect(notices).toContain('confirm:Cancel task T-2 "Resume training"?');
@@ -245,7 +245,7 @@ describe('migration in English', () => {
     expect(dialog.textContent).toContain('Not cleaned up');
     expect(button('Retry rollback', dialog)).toBeTruthy();
     expect($$(dialog, '.migrate-step-label').map(s => s.textContent)).toEqual(['Freezing', 'Transferring', 'Starting', 'Verifying', 'Wrapping up']);
-    expect(button('▸ Log (1)', dialog)).toBeTruthy();
+    expect(button('Log (1)', dialog)).toBeTruthy();
     expect($(host, '.sess-migration-badge').textContent).toBe('Migration failed');
     expect(host.textContent).not.toMatch(CJK);
   });
@@ -255,10 +255,10 @@ describe('migration in English', () => {
     act(() => root.render(<MigrationHarness migrationId="mg-1" />));
     deliver({ type: 'migrations', migrations: [migration({ state: 'done', target: { machineId: 'gpubox1', sessionId: 'rover-2' }, plan: PLAN, updatedAt: Date.now() })] });
     expect($(host, '.sess-migration-badge').textContent).toBe('已迁到 gpubox1');
-    expect($(host, '.migrate-done').textContent).toContain('✓ 已迁到 gpubox1/rover-2');
+    expect($(host, '.migrate-done').textContent).toContain('已迁到 gpubox1/rover-2');
     act(() => chooseLocale('en'));
     expect($(host, '.sess-migration-badge').textContent).toBe('Moved to gpubox1');
-    expect($(host, '.migrate-done').textContent).toContain('✓ Migrated to gpubox1/rover-2');
+    expect($(host, '.migrate-done').textContent).toContain('Migrated to gpubox1/rover-2');
     expect(button('Open the new session')).toBeTruthy();
     expect(host.textContent).not.toMatch(CJK);
   });

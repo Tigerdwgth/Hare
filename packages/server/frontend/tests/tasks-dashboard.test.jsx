@@ -373,7 +373,7 @@ describe('看板', () => {
     await click(card('T-1'));
     const d = drawer('T-1');
     await click(byText('指派…', d));
-    await click(byText('▸ ★ 推荐', d));
+    await click(byText('推荐', d));
     const [sreq] = sent('suggest_task');
     expect(sreq).toEqual({ type: 'suggest_task', requestId: expect.any(String), taskId: 'T-1' });
     expect(d.textContent).toContain('正在计算…');

@@ -317,7 +317,7 @@ describe('新 relay', () => {
     expect(sessionBtns.map(b => b.dataset.session)).toEqual(['workbox/cc-one', 'workbox/cc-two']);
     expect(sessionBtns.every(b => parseFloat(b.style.minHeight) >= 44)).toBe(true);
 
-    await click(byText('▸ ★ 推荐', menu));
+    await click(byText('推荐', menu));
     expect(sent('suggest_task')).toEqual([{ type: 'suggest_task', requestId: expect.any(String), taskId: 'T-1' }]);
     expect(menu.textContent).toContain('正在计算…');
     await act(async () => {

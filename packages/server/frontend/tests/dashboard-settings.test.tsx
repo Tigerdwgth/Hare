@@ -87,7 +87,7 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
   test('点 ⚙：设置打开，抽屉和它的遮罩同时收起，不再压在设置上面', async () => {
     window.innerWidth = 600;
     await boot();
-    await click(must($$(host, 'button').find(b => b.textContent?.trim() === '☰'), '☰ 按钮'));
+    await click(must(host.querySelector<HTMLElement>('button[aria-label="打开侧栏"]'), '打开侧栏按钮'));
     // 抽屉 = ⚙ 所在的那个 position:fixed 的侧栏
     const drawer = must(settingsButton().closest<HTMLElement>('div[style*="position: fixed"]'), '侧栏抽屉');
     expect(drawer.style.transform).toBe('translateX(0)');
@@ -103,7 +103,7 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
   test('宽窗口没有抽屉：照旧只打开设置', async () => {
     window.innerWidth = 1280;
     await boot();
-    expect($$(host, 'button').find(b => b.textContent?.trim() === '☰')).toBeUndefined();
+    expect(host.querySelector('button[aria-label="打开侧栏"]')).toBeNull();
     await click(settingsButton());
     expect(settingsDialog()).toBeTruthy();
   });

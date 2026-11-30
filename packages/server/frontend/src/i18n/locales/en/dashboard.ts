@@ -52,6 +52,8 @@ const en: DomainShape<typeof zh> = {
   selectPaneLeft: 'Focus the pane on the left',
   selectPaneRight: 'Focus the pane on the right',
   killPaneTitle: 'Close the current pane (processes running in it end too; the last pane cannot be closed)',
+  killPaneAria: 'Close the current pane',
+  openSidebar: 'Open sidebar',
   killPaneConfirm: 'Close the current pane? Processes running in it will end too.',
   splitNeedsTerminal: 'Click a terminal first, then split it',
   splitNotConnected: 'Not connected to the server yet, cannot split',

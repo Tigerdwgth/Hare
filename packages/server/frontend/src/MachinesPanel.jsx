@@ -5,6 +5,7 @@ import { shortMachineId, machineTitle } from './machine-name';
 import { useT } from './i18n/react';
 import { t as tNow, formatRelativeTime, formatDateTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
+import { Icon } from './icons';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
 //
@@ -165,7 +166,7 @@ export default function MachinesPanel({ token, onClose }) {
             }}
           />
           <button type="button" disabled={busy} onClick={() => createInvite(null)}
-            style={btn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}>{t('machines.addMachine')}</button>
+            style={btn({ border: `1px solid ${T.borderAccent}`, color: T.accent, display: 'inline-flex', alignItems: 'center', gap: '5px' })}><Icon name="plus" size={14} />{t('machines.addMachine')}</button>
         </div>
 
         {invite && (

@@ -9,16 +9,18 @@ import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
 import { docKindOf } from './docs/doc-paths';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
-// 目录树里的小幽灵按钮（▶ 启动 / vim / ↑ 上级 / 🏠 家目录）同款
+// 目录树里的小幽灵按钮（启动 / vim / 上一级 / 家目录）同款
 const iconBtn = (T, fontSize = '0.7rem') => ({
   background: 'none', border: `1px solid ${T.border}`,
   color: T.textMuted, borderRadius: '4px',
   cursor: 'pointer', padding: '1px 6px', fontSize,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   flexShrink: 0, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
 });
 
-// ▶ 启动菜单。原来是按钮旁的 absolute 定位、right:0 横排一行，选项一多（codex/claude/gemini/
+// 启动菜单（播放图标按钮）。原来是按钮旁的 absolute 定位、right:0 横排一行，选项一多（codex/claude/gemini/
 // opencode/bash/zsh）就向左伸出侧栏，被侧栏的 overflow 裁掉，codex 那一头完全看不到。
 // 现在竖排、挂到 body 上用 fixed 定位，按实测尺寸夹进视口：不受侧栏宽度、滚动容器、父级 transform 影响。
 function LaunchMenu({ path, onLaunch, T }) {
@@ -65,9 +67,11 @@ function LaunchMenu({ path, onLaunch, T }) {
         ref={anchorRef}
         className="dir-launch"
         title={t('terminal.browserLaunchIn', { path })}
+        aria-label={t('terminal.browserLaunchIn', { path })}
+        aria-haspopup="menu"
         onClick={handleOpen}
-        style={iconBtn(T, '0.65rem')}
-      >▶</button>
+        style={iconBtn(T)}
+      ><Icon name="play" size={11} /></button>
       {open && createPortal(
         <div
           ref={menuRef}
@@ -158,11 +162,11 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
               <>
                 <span
                   onClick={() => setExpanded(p => ({ ...p, [entry.path]: !p[entry.path] }))}
-                  style={{ color: T.textMuted, fontSize: '0.6rem', width: '10px', userSelect: 'none', flexShrink: 0 }}
+                  style={{ color: T.textMuted, width: '12px', userSelect: 'none', flexShrink: 0, display: 'inline-flex' }}
                 >
-                  {expanded[entry.path] ? '▼' : '▶'}
+                  <Icon name={expanded[entry.path] ? 'chevron-down' : 'chevron-right'} size={12} />
                 </span>
-                <span style={{ fontSize: '0.72rem' }}>📁</span>
+                <Icon name={expanded[entry.path] ? 'folder-open' : 'folder'} size={14} style={{ color: T.textMuted, flexShrink: 0 }} />
                 <span
                   style={{ flex: 1, color: T.textSecondary, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}
                   onClick={() => setExpanded(p => ({ ...p, [entry.path]: !p[entry.path] }))}
@@ -175,8 +179,8 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
               </>
             ) : (
               <>
-                <span style={{ width: '10px', flexShrink: 0 }} />
-                <span style={{ fontSize: '0.72rem' }}>{isDoc(entry.name) ? '📄' : '📃'}</span>
+                <span style={{ width: '12px', flexShrink: 0 }} />
+                <Icon name={isDoc(entry.name) ? 'file-text' : 'file'} size={14} style={{ color: isDoc(entry.name) ? T.accent : T.textMuted, flexShrink: 0 }} />
                 <span
                   style={{
                     flex: 1, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
@@ -325,7 +329,7 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
 
       {/* 目录树 */}
       <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: '0.5rem' }}>
-        {/* 面包屑：路径每一段都可点，跳上几级不用连按 ↑ */}
+        {/* 面包屑：路径每一段都可点，跳上几级不用连按「上一级」 */}
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '1px', marginBottom: '0.3rem' }}>
           {breadcrumbs(treeRoot).map((seg, i) => (
             <span key={`${seg.path || 'gap'}-${i}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
@@ -349,20 +353,22 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
             </span>
           ))}
         </div>
-        {/* 路径栏：↑ 上级 / 🏠 默认工作目录 / 可编辑路径 / ▶ 就地启动。
-            ▶ 直接在输入框里的目录开终端 —— 不必先回上一级再到树里找那一行。 */}
+        {/* 路径栏：上一级 / 默认工作目录 / 可编辑路径 / 就地启动。
+            启动按钮直接在输入框里的目录开终端 —— 不必先回上一级再到树里找那一行。 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.4rem' }}>
           <button
             title={t('terminal.browserParent')}
+            aria-label={t('terminal.browserParent')}
             onClick={() => goTo(parentDir(treeRoot))}
-            style={iconBtn(T, '0.75rem')}
-          >↑</button>
+            style={iconBtn(T)}
+          ><Icon name="arrow-up" size={13} /></button>
           {homeDir && (
             <button
               title={t('terminal.browserHome', { path: homeDir })}
+              aria-label={t('terminal.browserHome', { path: homeDir })}
               onClick={() => goTo(homeDir)}
               style={iconBtn(T)}
-            >🏠</button>
+            ><Icon name="home" size={13} /></button>
           )}
           <input
             className="path-input"

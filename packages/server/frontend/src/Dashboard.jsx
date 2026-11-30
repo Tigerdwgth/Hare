@@ -94,6 +94,8 @@ const splitBtnStyle = (T, enabled, { danger = false } = {}) => ({
   fontSize: '0.72rem',
   fontWeight: 500,
   fontFamily: T.fontSans,
+  // 方向箭头保留字符（它就是「往哪边」本身），按文字画，别让系统换成彩色表情
+  fontVariantEmoji: 'text',
   opacity: enabled ? 1 : 0.65,
   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
 });
@@ -759,13 +761,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         {/* 移动端汉堡按钮 */}
         {isMobile && (
           <button onClick={() => setMobileMenuOpen(true)}
+            aria-label={t('dashboard.openSidebar')} title={t('dashboard.openSidebar')}
             style={{
               position: 'fixed', top: 8, left: 8, zIndex: 1001,
               background: T.bgCard, border: `1px solid ${T.border}`,
               color: T.textPrimary, borderRadius: T.radiusSm,
-              cursor: 'pointer', padding: '6px 10px', fontSize: '1rem',
+              cursor: 'pointer', padding: '6px 8px', display: 'inline-flex',
             }}>
-            ☰
+            <Icon name="menu" size={18} />
           </button>
         )}
 
@@ -1090,9 +1093,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 title={splitEnabled
                   ? t('dashboard.killPaneTitle')
                   : splitState.reason}
-                style={splitBtnStyle(T, splitEnabled, { danger: true })}
+                aria-label={t('dashboard.killPaneAria')}
+                style={{ ...splitBtnStyle(T, splitEnabled, { danger: true }), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
               >
-                ✕
+                <Icon name="close" size={12} />
               </button>
             </div>
             )}

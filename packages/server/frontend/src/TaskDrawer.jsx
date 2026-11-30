@@ -4,6 +4,7 @@ import { taskStatusLabel, formatEventTime, requirementsText } from './tasks';
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from './TaskParts';
 import { reviewerText } from './task-ui';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 看板右侧的任务抽屉（docs/agent-tasks.md 6.1）：正文、事件时间线、操作。
 // 打开时发 get_task 拿全部事件（看板列表里的是不带 events 的摘要）。
@@ -45,7 +46,7 @@ export default function TaskDrawer({ task, tasks, activeSessions, now, onOpenSes
         <PriorityTag priority={task.priority} />
         <span className="task-status" style={{ fontSize: '0.7rem', color: T.accent }}>{taskStatusLabel(task.status)}</span>
         <span style={{ flex: 1 }} />
-        <button type="button" onClick={onClose} title={t('tasks.closeEsc')} aria-label={t('tasks.closeDrawer')} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.85rem' }}>✕</button>
+        <button type="button" onClick={onClose} title={t('tasks.closeEsc')} aria-label={t('tasks.closeDrawer')} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={15} /></button>
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>

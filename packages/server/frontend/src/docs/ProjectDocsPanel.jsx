@@ -7,6 +7,7 @@ import DocList from './DocList';
 import DocViewer from './DocViewer';
 import useDocNavigation from './useDocNavigation';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 
 // 桌面版的「项目文档」面板：文档清单 + 一篇文档，和终端并排（docs/project-docs.md）。
 // 面板窄的时候清单在上、文档在下；展开成整宽（或拖得够宽）时清单在左、文档在右。
@@ -17,6 +18,7 @@ const barBtn = (T) => ({
   background: 'none', border: `1px solid ${T.border}`, color: T.textSecondary,
   borderRadius: T.radiusSm, cursor: 'pointer', padding: '2px 8px',
   fontSize: '0.72rem', fontFamily: T.fontSans, whiteSpace: 'nowrap', flexShrink: 0,
+  display: 'inline-flex', alignItems: 'center', gap: '3px',
 });
 
 /**
@@ -68,12 +70,12 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{root ? basename(root) : ''}</span>
         <button type="button" onClick={toggleList} aria-pressed={!listCollapsed} title={listCollapsed ? t('docs.showList') : t('docs.hideList')} style={barBtn(T)}>
-          {listCollapsed ? t('docs.listCollapsed') : t('docs.listExpanded')}
+          <Icon name={listCollapsed ? 'chevron-right' : 'chevron-down'} size={12} />{t('docs.list')}
         </button>
         <button type="button" onClick={onToggleExpand} aria-pressed={expanded} title={expanded ? t('docs.sideBySideTitle') : t('docs.expandTitle')} style={barBtn(T)}>
           {expanded ? t('docs.sideBySide') : t('docs.expand')}
         </button>
-        <button type="button" onClick={onClose} title={t('docs.closePanel')} aria-label={t('docs.closePanel')} style={barBtn(T)}>✕</button>
+        <button type="button" onClick={onClose} title={t('docs.closePanel')} aria-label={t('docs.closePanel')} style={barBtn(T)}><Icon name="close" size={13} /></button>
       </div>
 
       {!cwd && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.noCwd')}</div>}

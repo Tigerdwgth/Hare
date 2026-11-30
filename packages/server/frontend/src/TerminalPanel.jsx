@@ -691,6 +691,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
     background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)',
     color: '#e6edf3', borderRadius: '6px', cursor: 'pointer',
     padding: '0', fontSize: '1.1rem', fontFamily: 'monospace',
+    // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
+    fontVariantEmoji: 'text',
     minHeight: '40px', minWidth: '44px',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
@@ -794,10 +796,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
         background: '#0d1117', flexShrink: 0,
         overflowX: 'auto', WebkitOverflowScrolling: 'touch',
       }}>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title="↑">↑</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title="↓">↓</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title="←">←</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title="→">→</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title={t('mobile.keyDown')}>↓</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title={t('mobile.keyLeft')}>←</button>
+        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title={t('mobile.keyRight')}>→</button>
         {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
             不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
         <button

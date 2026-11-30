@@ -1,9 +1,9 @@
-// i18n-allow-file: 表情 → 图标的对照数据（按源码 / 词条里的原文匹配），不在界面上显示
 import type { IconName } from './icon-paths';
 
 // 界面里原来当图标用的表情 / 符号字符 → 顶替它的线性图标。
-// 后续把剩下的表情换掉时（逐处清单见 docs/roadmap.md「界面图标」一节），替换脚本和守护测试都从这里取对照，
-// 不要各写一份。同一个表情在个别地方表达的意思不同时，这里给的是**默认**图标，例外在 LEGACY_EMOJI_EXCEPTIONS 里。
+// 2026-11-30 起 src/ 的代码与词条里这些字符已清零，tests/icons.test.tsx 的全量守护从这里取对照（不要另写一份）；
+// 有意保留字符的几处（键帽、分屏方向、句中的排版箭头、像素小镇）登记在那份测试的 KEPT 白名单里，带理由。
+// 同一个表情在个别地方表达的意思不同时，这里给的是**默认**图标，例外在 LEGACY_EMOJI_EXCEPTIONS 里。
 export const LEGACY_EMOJI_ICONS = {
   // 侧栏工具条、顶栏
   '🔑': 'key',
@@ -38,7 +38,7 @@ export const LEGACY_EMOJI_ICONS = {
   '⧉': 'copy',
   '🚚': 'truck',
   '↳': 'folder-out',
-  '＋': 'plus',
+  '＋': 'plus', // i18n-allow: 对照数据（全角加号算中日韩字符），不在界面上显示
   '✓': 'check',
   '✕': 'close',
   '■': 'stop',
@@ -57,7 +57,7 @@ export const LEGACY_EMOJI_ICONS = {
   '▾': 'chevron-down',
   '▴': 'chevron-up',
   '▼': 'chevron-down',
-  // 方向与键位（终端键盘条；键帽要不要换成图标见 docs/roadmap.md）
+  // 方向与键位（终端键盘条的键帽保留字符，图标留给按钮以外的地方用）
   '↑': 'arrow-up',
   '↓': 'arrow-down',
   '←': 'arrow-left',

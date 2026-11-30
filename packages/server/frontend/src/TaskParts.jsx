@@ -8,6 +8,7 @@ import {
 } from './tasks';
 import { priorityColor } from './task-ui';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 
 // 任务看板桌面版（TaskBoard / TaskDrawer）与手机版（MobileTasks）共用的小部件：
 // 优先级色、认领者（带状态灯）、事件时间线、指派 / 交接 / 自动派、通过 / 打回 / 取消 / 重开按钮。
@@ -213,8 +214,8 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
       <button
         type="button" aria-expanded={showSuggest}
         onClick={() => { if (!showSuggest) tasks.suggest(task.id); setShowSuggest(v => !v); }}
-        style={{ display: 'flex', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer', color: T.accent, fontSize: '0.76rem', fontWeight: 600, ...rowSize, ...(large ? { alignItems: 'center' } : {}) }}
-      >{showSuggest ? '▾' : '▸'} ★ {t('tasks.recommended')}</button>
+        style={{ display: 'flex', alignItems: 'center', gap: '4px', width: '100%', padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer', color: T.accent, fontSize: '0.76rem', fontWeight: 600, ...rowSize }}
+      ><Icon name={showSuggest ? 'chevron-down' : 'chevron-right'} size={12} /><Icon name="star" size={13} />{t('tasks.recommended')}</button>
       {showSuggest && (
         <div aria-label={t('tasks.suggestionsLabel')} style={{ paddingLeft: '8px' }}>
           {(!suggestion || suggestion.loading) && <div style={hint}>{t('tasks.computing')}</div>}

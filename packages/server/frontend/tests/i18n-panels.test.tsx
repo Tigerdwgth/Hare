@@ -91,7 +91,7 @@ describe('Dev machines panel', () => {
     expect(text).toContain('Still on the legacy global token');
     expect(button('Rotate token')).toBeTruthy();
     expect(button('Reinstall with code')).toBeTruthy();
-    expect(button('＋ Add dev machine')).toBeTruthy();
+    expect(button('Add dev machine')).toBeTruthy();
     const row = $(host, '[data-machine="workbox"]');
     expect($(row, 'input[type="checkbox"]').getAttribute('aria-label')).toBe('Trust the shared account on workbox');
     expect($(row, '[role="status"]').textContent).toContain('can only reach sessions on this machine');
@@ -107,7 +107,7 @@ describe('Dev machines panel', () => {
     });
     await render(<MachinesPanel token="jwt" onClose={() => {}} />);
     await flush();
-    await click(button('＋ Add dev machine'));
+    await click(button('Add dev machine'));
     const text = host.textContent ?? '';
     expect(text).toContain(`Invite code (single use, valid until ${formatDateTime(expiresAt, { timeStyle: 'short' }, 'en')}). It is shown only once.`);
     expect(text).toContain('Run on the new machine:');

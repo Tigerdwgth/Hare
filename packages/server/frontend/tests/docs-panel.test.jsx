@@ -93,6 +93,8 @@ const row = (rel) => host.querySelector(`[data-doc-list] [data-doc-path="${rel}"
 const viewerPath = () => host.querySelector('[data-doc-viewer]')?.getAttribute('data-doc-viewer');
 const body = () => host.querySelector('.md-body');
 const button = (text) => Array.from(host.querySelectorAll('button')).find(b => b.textContent.trim() === text);
+/** 文档标题栏的「回到上一篇」（图标按钮，按 aria-label 找） */
+const backButton = () => host.querySelector('button[aria-label="回到上一篇"]');
 const click = (el) => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
 const abs = (rel) => path.join(backend.repo, rel);
 
@@ -155,7 +157,10 @@ describe('文档清单', { skip }, () => {
 
   test('清单可以收起，收起状态按浏览器记住', async () => {
     await open();
-    click(button('清单 ▾'));
+    // 清单按钮：展开时 aria-pressed=true、向下的箭头；收起后 aria-pressed=false、向右的箭头
+    expect(button('清单').getAttribute('aria-pressed')).toBe('true');
+    expect(button('清单').querySelector('[data-icon="chevron-down"]')).toBeTruthy();
+    click(button('清单'));
     await waitFor(() => !host.querySelector('[data-doc-list]'), '清单收起');
     expect(localStorage.getItem('hare-docs-list-collapsed')).toBe('1');
     expect(viewerPath()).toBe(abs('README.md'));   // 文档还在
@@ -164,7 +169,8 @@ describe('文档清单', { skip }, () => {
     mount();
     await waitFor(() => body()?.querySelector('h1'), '重新打开后文档出来');
     expect(host.querySelector('[data-doc-list]')).toBeNull();
-    expect(button('清单 ▸')).toBeTruthy();
+    expect(button('清单').getAttribute('aria-pressed')).toBe('false');
+    expect(button('清单').querySelector('[data-icon="chevron-right"]')).toBeTruthy();
   });
 
   test('不在任何项目里的目录：给出没有文档的说明；目录不存在：给出读取失败的原因', async () => {
@@ -209,7 +215,7 @@ describe('看文档', { skip }, () => {
 
   test('文档里指向别的文档的链接在面板里打开，能一步步退回；回到第一篇后没有返回按钮', async () => {
     await open();
-    expect(button('←')).toBeUndefined();
+    expect(backButton()).toBeNull();
     const link = Array.from(body().querySelectorAll('a')).find(a => a.textContent === '设计');
     click(link);
     await waitFor(() => viewerPath() === abs('docs/design.md') && body()?.querySelector('h2'), '链接在面板里打开');
@@ -217,11 +223,11 @@ describe('看文档', { skip }, () => {
     // 再从设计文档点回首页
     click(Array.from(body().querySelectorAll('a')).find(a => a.textContent === '首页'));
     await waitFor(() => viewerPath() === abs('README.md') && body()?.querySelector('h1')?.textContent === '示例项目', '回到首页');
-    click(button('←'));
+    click(backButton());
     await waitFor(() => viewerPath() === abs('docs/design.md'), '退回设计文档');
-    click(button('←'));
+    click(backButton());
     await waitFor(() => viewerPath() === abs('README.md'), '退回 README');
-    await waitFor(() => button('←') === undefined, '第一篇没有返回按钮');
+    await waitFor(() => backButton() === null, '第一篇没有返回按钮');
   });
 
   test('目录：列出标题，开关状态按浏览器记住', async () => {
@@ -324,7 +330,7 @@ describe('文档驱动的动作', { skip }, () => {
     const calls = [];
     await open({ onToggleExpand: () => calls.push('expand'), onClose: () => calls.push('close') });
     click(button('展开'));
-    click(button('✕'));
+    click(host.querySelector('button[aria-label="关闭文档面板"]'));
     expect(calls).toEqual(['expand', 'close']);
     root.unmount();
     root = createRoot(host);
@@ -433,7 +439,7 @@ describe('「目录」Tab 的预览（没有会话，只有一个文件路径）
 
     click(Array.from(body().querySelectorAll('a')).find(a => a.textContent === '首页'));
     await waitFor(() => viewerPath() === abs('README.md') && body()?.querySelector('pre code .hljs-keyword'), '链接在预览里打开');
-    click(button('←'));
+    click(backButton());
     await waitFor(() => viewerPath() === abs('docs/design.md'), '退回');
   });
 
@@ -483,7 +489,7 @@ describe('手机版的文档页（会话 ⋯ →「项目文档」）', { skip }
     // 文档里的链接照样在这一页里打开，可以退回
     click(Array.from(body().querySelectorAll('a')).find(a => a.textContent === '首页'));
     await waitFor(() => viewerPath() === abs('README.md'), '链接打开');
-    click(button('←'));
+    click(backButton());
     // 「目录」按钮要等退回的那篇正文从开发机读回来、解析出标题才有，只等 data-doc-viewer 换路径不够：
     // 全量并行跑、机器忙时下面点「目录」会落在正文到之前（Node 22 全量跑时出现过）
     await waitFor(() => viewerPath() === abs('docs/design.md') && button('目录'), '退回且目录按钮出现');

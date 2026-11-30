@@ -79,7 +79,7 @@ const en: DomainShape<typeof zh> = {
   browserRecent: 'Recent',
   browserParent: 'Parent folder',
   browserHome: 'Back to the default working directory {path}',
-  browserPathPlaceholder: 'Enter a path to browse, or click ▶ to launch here',
+  browserPathPlaceholder: 'Enter a path to browse, or use the launch button to start here',
 };
 
 export default en;

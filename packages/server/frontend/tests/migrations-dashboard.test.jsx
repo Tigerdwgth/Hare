@@ -1,5 +1,5 @@
 // 桌面版 agent 跨机迁移（docs/agent-tasks.md 5 / 6.1）的端到端接线：relay 推来的 migrations / migration /
-// migration_candidates / migration_error → 会话右键「🚚 迁移到… / 迁移中…」、懒加载的迁移对话框（候选 → 计划 → 确认 →
+// migration_candidates / migration_error → 会话右键「迁移到… / 迁移中…」、懒加载的迁移对话框（候选 → 计划 → 确认 →
 // 逐步进度 → 结果）、会话行上的迁移标记、重连后补拉 list_migrations、旧 relay 不出任何入口。
 // App → Dashboard → SessionTabs / MigrateDialog 全是真组件，事件真派发；替身只有宿主 API（tests/support/dashboard-harness.js）。
 // 迁移对象照 relay 契约的 wire 形状写全字段。
@@ -181,7 +181,8 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     await emit(candidates(creq));
     const rows = Array.from(dialog().querySelectorAll('.migrate-candidate'));
     expect(rows.map(r => r.dataset.machine)).toEqual(['GpuRig', 'node01', 'edgebox']);
-    expect(rows[0].querySelector('.migrate-recommended').textContent).toBe('★ 推荐');
+    expect(rows[0].querySelector('.migrate-recommended').textContent).toBe('推荐');
+    expect(rows[0].querySelector('.migrate-recommended [data-icon="star"]')).toBeTruthy();
     expect(rows[1].querySelector('.migrate-recommended')).toBeNull();
     expect(rows[0].querySelector('.migrate-candidate-reasons').textContent).toBe('同一 origin 的仓库已在 · GPU 空闲');
     expect(rows[2].disabled).toBe(true);
@@ -231,7 +232,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
 
     // 会话行上的标记；关掉对话框迁移不停，右键变「迁移中…」，点开看同一条（不再请求候选）
     expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('迁移中 → GpuRig');
-    await click(byText('✕', dialog()) || dialog().querySelector('[aria-label="关闭迁移对话框"]'));
+    await click(dialog().querySelector('[aria-label="关闭迁移对话框"]'));
     expect(dialog()).toBeNull();
     await contextMenu(item('rover'));
     expect(menuItem('迁移到…')).toBeUndefined();
@@ -258,7 +259,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(item('rover').querySelector('.sess-migration-badge').textContent).toBe('已迁到 GpuRig');
     await click(byText('重试收尾', dialog()));
     expect(sent('migrate_retry')).toEqual([{ type: 'migrate_retry', requestId: expect.any(String), migrationId: 'mg-3f9a1c2e' }]);
-    await click(byText('▸ 过程记录（2）', dialog()));
+    await click(byText('过程记录（2）', dialog()));
     expect(dialog().querySelector('.migrate-events').textContent).toContain('新会话已回复「已就绪」');
 
     // 打开新会话
