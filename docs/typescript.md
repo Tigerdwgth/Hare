@@ -122,9 +122,11 @@ TypeScript 从 JS 组件的解构参数推断 props 时有两个坑（以 `Sessi
 - **`node_modules` 里的 TS 文件 Node 不剥类型**（报 `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`），这是 Node 有意的限制。
   所以**现在的方案下「从 npm 包启动 relay」跑不通**：把 `npm pack` 打出的包解到 `node_modules/hare/` 下，
   `require('hare/packages/server/session-folders.mts')` 在 Node 22.18 和 25 上都直接报这个错（2026-11-30 实测）；
-  另外 `packages/server` 的依赖（express、sql.js 等）也不在根 `package.json` 里。Hare 现在只从仓库检出运行（`git clone` / rsync），不受影响。
-  `package.json` 的 `files` 白名单仍然要装得下 relay 引用到的每个文件（`tests/package-files.test.mts` 核对），
-  但真要发 npm 包，得先加一步把 `.mts` 编译成 `.js` 再发，见 [roadmap.md](roadmap.md)「客户端真正可分发」。
+  另外 `packages/server` 的依赖（express、sql.js 等）也不在根 `package.json` 里。
+  所以 **Hare 不发 npm 包**，「无构建」的约定在发布时也不变：发的是 GitHub Release 整包（`scripts/pack-release.mts`），
+  安装脚本把它解到 `<HARE_PREFIX>/versions/<版本>/` 下 —— 那里不在 `node_modules` 里，`.mts` 照常由 Node 剥类型直接跑；
+  git 检出的运行方式也照旧。结论与理由见 [install.md](install.md) 第 8 节。
+  整包里的文件就是 `package.json` 的 `files` 白名单，所以它仍然要装得下 CLI 与 relay 引用到的每个文件（`tests/package-files.test.mts` 核对）。
 - Node 运行时**不读 tsconfig**：`paths` 别名之类只影响类型检查、不影响运行，所以不要用。
 - 测试脚本：根目录与 `packages/server` 的 `npm test` 是 `node --test "tests/*.test.js" "tests/*.test.mts"`，两种后缀都跑。
 - 前端 eslint 对 `.ts` / `.tsx` 用 `typescript-eslint` 官方 `recommended`（flat config，见 `packages/server/frontend/eslint.config.js`）。

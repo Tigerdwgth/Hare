@@ -77,6 +77,11 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    `~/.local/bin` 不在 PATH 里时打印要加的那一行，不替用户改 shell 配置。
 6. **`--server` 与 `--code` 都给了**：接着执行 `hare join`（即第 6 节的一步到位流水）。
 
+**重跑**：已经装过（`current` 存在）时不再取代码，只修 Node / zmx / 启动器并照常执行 join；升级用 `hare upgrade`。
+`--machine-id` / `--label` 的值不能含空白（POSIX sh 没有数组，原样转给 join 的参数是按空格拆的；带空格的备注装好后单独 `hare join`）。
+
+**取脚本本身**：一行命令从 `raw.githubusercontent.com` 取脚本，这个域名在国内网络里常常连不上，要在地址前面加代理前缀；脚本里的下载再用 `HARE_GITHUB_PROXY`。
+
 **镜像与网络**：`HARE_NODE_MIRROR`（如 `https://npmmirror.com/mirrors/node`）、`HARE_GITHUB_PROXY`（加在 `https://github.com/…` 前面的前缀）、
 `HARE_NPM_REGISTRY`（只有 `--ref` 源码安装用得到）；`https_proxy` 等标准变量照常生效。curl 带 `--retry 3`、`--connect-timeout 20`，
 低于 1KB/s 持续 60 秒判失败（不会无限挂住）；下载失败时报出地址并提示这几个变量。
@@ -115,7 +120,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 4. **状态 hook**（`--no-hooks` 跳过）、5. **MCP 工具**（`--no-messaging` 跳过）：原有的幂等安装；
 6. **确认连上**：轮询 `/api/machines/self`，20 秒内看到本机在线就报 ✅，否则提示 `hare doctor`。
 
-`--join-only` 只做第 1 步（旧行为）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
+`--join-only` 只做第 1 步（旧行为）。`hare invite` 打印的一行安装命令按签发那台机器的装法带参数：Release 整包装的不带 `--ref`，按 ref 装的带同一个 `--ref`，
+git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
 会改 `~/.tmux.conf` 的 `--install-agent-restore` 不在流水里，最后只打印一行提示，仍要用户自己执行。
 
 ## 7. `hare upgrade`
@@ -186,3 +192,7 @@ daemon 的 `register` 多带一个 `daemon` 字段：`{ version, commit, node, p
   daemon 起来连上 → 新建 zmx 会话 → `hare upgrade` 到新包（会话还活着）→ 坏包升级自动回滚 → `hare doctor` 全绿。托管用 PATH 最前面的 launchctl / systemctl 替身。
 - 私有 Node / zmx 下载路径：`HARE_TEST_DOWNLOADS` 指向放着官方包的目录时才跑（测试里不上外网）；Linux 验证机上用真实网络（npmmirror、GitHub）从零跑一遍。
 - `release.yml` 只能在推 tag 之后验证；本地验证的是它调用的 `scripts/pack-release.mts`。
+- Linux 验证机（Ubuntu x86_64，PATH 里的 node 是 20.x、外网慢）上在临时目录里真跑过一遍：安装脚本从 npmmirror 装私有 Node 24、从 GitHub 装 zmx（都核对 sha256），
+  `server init` → 起 relay → `hare invite` → 带 `--server/--code` 重跑安装脚本完成 join → 新建 zmx 会话 → 升级 → 坏包自动回滚（会话一直活着、经新 daemon 照样能输入）→ `hare doctor` 没有 ❌；
+  另用 `--ref main` + npmmirror 的 registry 跑过源码安装。Node 20 直接跑 `bin/cli.js` 时给出「需要 ≥ 22.18」的说明而不是 `ERR_UNKNOWN_FILE_EXTENSION`。
+  托管（systemd）的真实安装没有在验证机上做（多人共用的生产机），用的是 `--no-service`；托管那一步由 `tests/setup.test.mts` 的 systemctl / launchctl 替身覆盖。

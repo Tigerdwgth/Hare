@@ -162,7 +162,7 @@
         {
           "@type": "Question",
           "name": "怎么安装？发布到 npm 了吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上，以及 zmx（默认的终端后端）或 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "用一行安装脚本：它自己准备 Node（PATH 里没有 22.18 以上的就装一份私有的）和 zmx。先在一台机器上装好后执行 hare server init 起 relay；每台开发机执行管理员 hare invite 打印的那一行命令，它会加入 relay、把 daemon 交给 launchd（macOS）或 systemd（Linux）托管、装好状态 hook 与 MCP 工具。之后用 hare doctor 自检、hare upgrade 升级。" }
         },
         {
           "@type": "Question",
@@ -523,39 +523,32 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="sec-no">04 / 快速开始</span>
-      <h2 id="qs-title">从仓库安装</h2>
-      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 22.18，以及 zmx（默认的终端后端）或 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+      <h2 id="qs-title">一行命令安装</h2>
+      <p>支持 macOS 与 Linux（arm64 / x86_64）。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
     </div>
     <ol class="steps">
       <li>
         <div>
-          <h3>安装（每台机器都要）</h3>
-          <div class="code"><pre><code>git clone https://github.com/Tigerdwgth/Hare.git
-cd Hare
-npm install        <span class="c"># 依赖里的 node-pty 是原生模块，没有预编译包的平台要现场编译</span>
-npm link           <span class="c"># 可选：把 `hare` 命令放进 PATH</span></code></pre></div>
-        </div>
-      </li>
-      <li>
-        <div>
           <h3>起中央服务器 relay（只要一台）</h3>
-          <p>选一台所有开发机和浏览器都连得上的机器。relay 有自己的依赖；仓库里带着构建好的前端。</p>
-          <div class="code"><pre><code>npm install --prefix packages/server
-node packages/server/index.js --create-user &lt;用户名&gt;   <span class="c"># 空库里的第一个用户自动是管理员</span>
-PORT=3000 HOST=0.0.0.0 node packages/server/index.js    <span class="c"># 只想在 Tailscale 内网访问，就把 HOST 填成 Tailscale IP</span></code></pre></div>
-          <p>要长期运行，按 README「部署」一节写成 systemd 服务，或用 <code>sudo hare --deploy dashboard</code>。</p>
+          <p>选一台所有开发机和浏览器都连得上的机器。</p>
+          <div class="code"><pre><code>curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --no-zmx
+hare server init --admin alice   <span class="c"># 数据目录、第一个管理员、launchd / systemd 用户服务，最后打印访问地址</span></code></pre></div>
         </div>
       </li>
       <li>
         <div>
-          <h3>接入一台开发机</h3>
-          <div class="code"><pre><code>hare invite --server http://&lt;relay 地址&gt;:3000 --user &lt;管理员&gt;   <span class="c"># 管理员签发一次性邀请码（哪台机器上跑都行）</span>
-hare join --server http://&lt;relay 地址&gt;:3000 --code &lt;邀请码&gt;     <span class="c"># 新机器用邀请码换自己的 token，并写好配置</span>
-hare service install             <span class="c"># 交给 launchd / systemd 托管 daemon</span>
-hare --install-status-hooks      <span class="c"># 给 Claude Code / Codex / OpenCode 装状态 hook</span>
-hare --install-messaging         <span class="c"># 给三家 agent 注册 hare 的 MCP 工具</span>
-hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）</span></code></pre></div>
-          <p>邀请码也可以在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。</p>
+          <h3>加一台开发机</h3>
+          <div class="code"><pre><code>hare invite --server http://relay.example.com:3000 --user alice   <span class="c"># 签发邀请码，并打印下一行</span>
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code &lt;邀请码&gt;</code></pre></div>
+          <p>第二行在新开发机上执行：加入 relay、托管 daemon、给本机的 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具，并确认 relay 上看得到它在线；可以重跑，做过的步骤会跳过。邀请码也可以在 Dashboard 侧栏的「开发机」面板里签发。</p>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>自检与升级</h3>
+          <div class="code"><pre><code>hare doctor              <span class="c"># 逐项检查 Node、zmx、托管、relay 连通与令牌、hook、磁盘，每项给修法</span>
+hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话不受影响），没连上就自动回滚</span></code></pre></div>
+          <p><code>--ref main</code> 装的是 main 分支的源码（本机 <code>npm ci</code>）。国内网络可以在 <code>sh</code> 前面加 <code>HARE_NODE_MIRROR=https://npmmirror.com/mirrors/node HARE_NPM_REGISTRY=https://registry.npmmirror.com</code>。</p>
         </div>
       </li>
       <li>
@@ -681,7 +674,7 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
       </details>
       <details>
         <summary>怎么安装？发布到 npm 了吗？</summary>
-        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上，以及 zmx（默认的终端后端）或 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
+        <div class="a"><p>用一行安装脚本：它自己准备 Node（PATH 里没有 22.18 以上的就装一份私有的）和 zmx。先在一台机器上装好后执行 hare server init 起 relay；每台开发机执行管理员 hare invite 打印的那一行命令，它会加入 relay、把 daemon 交给 launchd（macOS）或 systemd（Linux）托管、装好状态 hook 与 MCP 工具。之后用 hare doctor 自检、hare upgrade 升级。</p></div>
       </details>
       <details>
         <summary>可以多人共用吗？</summary>

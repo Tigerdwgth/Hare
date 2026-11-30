@@ -93,38 +93,45 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 ## Quick start
 
-Hare is not published to npm yet, so it is installed from the repository. It needs Node ≥ 22.18 and a terminal backend: zmx (the default) or tmux.
+Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile.
 
-**Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2). Install the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting; zmx sessions have no split panes. See [docs/terminal-backends.md](docs/terminal-backends.md).
+**Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2); the install script sets it up. To install it yourself, use the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting; zmx sessions have no split panes. See [docs/terminal-backends.md](docs/terminal-backends.md).
 
-### Install
+### Start the relay
+
+Pick one machine that every dev machine and your browser can reach:
 
 ```bash
-git clone https://github.com/Tigerdwgth/Hare.git
-cd Hare
-npm install        # node-pty is a native module; platforms without a prebuilt binary compile it locally
-npm link           # optional: put the `hare` command on your PATH
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --no-zmx
+hare server init --admin alice      # data directory, first administrator (asks for a password), a launchd / systemd user service, then prints the address
 ```
 
-Every `hare …` below equals `node <repo>/bin/cli.js …`; use the latter on machines where you did not run `npm link`.
-
-### Central server
-
-The relay needs one machine that every dev machine and your browser can reach. The steps are in [Deployment](#deployment).
+Open the printed address in a browser (mobile: `/m`) and log in as alice. HTTPS and public access are covered in [Deployment](#deployment).
 
 ### Add a dev machine
 
 ```bash
-hare invite --server http://<relay-host>:3000 --user <admin>   # an admin issues a one-time invite code (from any machine)
-hare join --server http://<relay-host>:3000 --code <code>      # the new machine trades the code for its own token and writes its config
-hare service install             # hand the daemon to launchd / systemd
-hare --install-status-hooks      # install status hooks for Claude Code / Codex / OpenCode
-hare --install-messaging         # register Hare's MCP tools with the three agents
-hare --install-agent-restore     # optional: reattach conversations after a tmux crash (edits ~/.tmux.conf)
+hare invite --server http://relay.example.com:3000 --user alice    # on any machine with hare: issues an invite code and prints the next line
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <code>   # on the new dev machine
 ```
 
-An administrator can also issue invite codes from the "Dev machines" panel in the Dashboard sidebar (monitor icon, "＋ Add dev machine"); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.
-A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file). Setting up the relay itself is covered in [Deployment](#deployment).
+After installing, the second line runs `hare join`: it joins the relay with the invite code → checks the terminal backend → hands the daemon to launchd / systemd → installs the status hooks and MCP tools for whichever of Claude Code / Codex / OpenCode the machine has → confirms that the relay sees the machine online. Every step can be re-run and steps already done are skipped (the same invite code is never spent twice). In a container without a usable systemd user instance it starts the daemon in the background instead and says why. `--no-service`, `--no-hooks` and `--no-messaging` skip a step.
+
+An administrator can also issue invite codes from the "开发机" (Dev machines) panel in the Dashboard sidebar (monitor icon) ("＋ 添加开发机", Add dev machine); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools. A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file).
+
+### Check and upgrade
+
+```bash
+hare doctor                 # checks Node, node-pty, zmx, the service, relay reachability and the token, hooks / MCP and disk space, with a fix for each (--json for machines)
+hare upgrade --ref main     # switches to the new version and restarts the daemon (sessions keep running); rolls back if it does not reconnect in time
+```
+
+Upgrade the relay machine first (there `upgrade` restarts the relay before the daemon), then the dev machines.
+
+- `--ref main` installs the source of the main branch and runs `npm ci` on the machine (it needs access to an npm registry). No release bundle has been published yet; once one is, leaving out `--ref` installs the latest release, which carries every dependency so the machine does not need npm.
+- Slow or blocked networks: put mirror variables in front of `sh`, e.g. `curl -fsSL … | HARE_NODE_MIRROR=https://npmmirror.com/mirrors/node HARE_NPM_REGISTRY=https://registry.npmmirror.com sh -s -- …`; add `HARE_GITHUB_PROXY=<prefix>` when GitHub is slow, or use the standard `https_proxy`. When a download fails the script lists these variables.
+- Hare is installed in `~/.local/share/hare` (`HARE_PREFIX` changes it) and the `hare` command is linked into `~/.local/bin`; configuration and state stay in `~/.hare`. The layout, every option and the mirror variables are in [docs/install.md](docs/install.md).
+- Running from a git checkout (to work on Hare itself): after `git clone`, run `npm install` in the repository root and in `packages/server`, and replace `hare …` below with `node <repo>/bin/cli.js …`. `hare join`, `doctor` and `server init` work the same way; `upgrade` only manages the directory the install script created.
 
 ### Local hooks for Claude Code (optional)
 
@@ -156,11 +163,16 @@ hare machines [--suggest new|task|migrate]      # machine load and recommendatio
 hare agents restore [--dry-run] [--session <tmux session>]   # reattach conversations after a crash
 hare agents migrate …                           # cross-machine migration (see --help)
 
-# onboarding
-hare invite --server <relay> --user <admin> [--machine-id <machine>] [--label <note>] [--ttl <minutes>]
-hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]
+# onboarding, checks, upgrades
+hare invite --server <relay> --user <admin> [--machine-id <machine>] [--label <note>] [--ttl <minutes>]   # prints the one-line install for the new machine
+hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]   # join + service + hooks + MCP + online check
+          [--no-service] [--no-hooks] [--no-messaging] [--wait <seconds>] [--join-only]
+hare setup [--no-service] [--no-hooks] [--no-messaging]   # re-run every join step except joining, on a machine that already joined
+hare doctor [--json]                                   # step-by-step self check with fixes; exit code 1 when something is wrong
+hare upgrade [--version <vX.Y.Z> | --ref <branch|tag|commit> | --bundle-url <url>] [--timeout <seconds>] [--force]
 
 # relay
+hare server init --admin <user> [--port 3000] [--host 0.0.0.0] [--data-dir <dir>] [--no-service]
 hare --server start|stop|status          # run the relay in the foreground; port and bind address come from the server section of config.json
 sudo hare --deploy dashboard             # write the relay as the systemd service claude-dashboard
 
@@ -217,52 +229,18 @@ When a Codex session prints a model capacity error (`model at capacity`) or a 42
 
 ### Relay (central server)
 
-**1. Install dependencies.** The relay and the front end each have their own `package.json`:
+Use the two commands in [Start the relay](#start-the-relay). `hare server init` does three things, and re-running it never creates a second user:
 
-```bash
-git clone https://github.com/Tigerdwgth/Hare.git /opt/hare
-cd /opt/hare
-npm install
-npm install --prefix packages/server
-```
+- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
+- **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
+- **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same).
 
-The repository ships a prebuilt front end in `packages/server/frontend/dist/`. Rebuild only if you change the front end:
+| Platform | Service file | Restart the relay | Log |
+|---|---|---|---|
+| macOS | `~/Library/LaunchAgents/com.hare.relay.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.relay` | `<data directory>/relay.log` |
+| Linux | `~/.config/systemd/user/hare-relay.service` | `systemctl --user restart hare-relay` | `journalctl --user -u hare-relay -f` |
 
-```bash
-cd packages/server/frontend && npm install && npm run build
-```
-
-**2. Create the administrator account.** The first user in an empty database automatically becomes the administrator:
-
-```bash
-node packages/server/index.js --create-user <username>      # later administrators need --admin
-```
-
-**3. Write a systemd service.**
-
-```bash
-cat > /etc/systemd/system/claude-dashboard.service << 'EOF'
-[Unit]
-Description=Hare relay
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/opt/hare
-Environment=PORT=3000
-Environment=HOST=0.0.0.0
-ExecStart=<absolute path of node> packages/server/index.js
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable --now claude-dashboard
-journalctl -u claude-dashboard -f        # follow the log
-```
+On a Linux server also run `sudo loginctl enable-linger <user>` once, so the relay keeps running when nobody is logged in.
 
 The relay reads these environment variables:
 
@@ -270,17 +248,23 @@ The relay reads these environment variables:
 |---|---|---|
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Bind address. To serve only inside a Tailscale network, set it to this machine's Tailscale IP (`tailscale ip -4`) |
-| `DB_PATH` | `packages/server/users.db` | Location of the account database. `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live in the same directory |
+| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
 
-The account database sits inside the code directory by default, so do not overwrite `packages/server/` with `rsync --delete` when you update the code.
+**From a git checkout** (without the install script):
 
-`sudo hare --deploy dashboard` can replace step 3: it detects the Tailscale IP, generates a service of the same name and starts it. It requires `server.machineTokens` to be filled in `config.json` first, and it writes that list into the service file.
+```bash
+git clone https://github.com/Tigerdwgth/Hare.git /opt/hare && cd /opt/hare
+npm install && npm install --prefix packages/server
+node bin/cli.js server init --admin alice     # as above; or node packages/server/index.js --create-user alice and write the service yourself
+```
 
-**4. (Optional) Reverse proxy.** Forward the WebSocket upgrade headers:
+Without `DB_PATH` the account database sits inside the code directory, so do not overwrite `packages/server/` with `rsync --delete` when you update the code. The repository ships a prebuilt front end in `packages/server/frontend/dist/`; rebuild only if you change the front end (`cd packages/server/frontend && npm install && npm run build`).
+`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`.
 
+**(Optional) Reverse proxy.** Forward the WebSocket upgrade headers:
 ```nginx
 location / {
     proxy_pass http://localhost:3000;
@@ -293,16 +277,16 @@ location / {
 
 ### Dev machines
 
-Install with the commands in [Add a dev machine](#add-a-dev-machine). After `service install`:
+Install with the commands in [Add a dev machine](#add-a-dev-machine). Once the service is installed:
 
 | Platform | Service file | Restart the daemon |
 |---|---|---|
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`.
+On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`. The Linux unit carries `KillMode=process`: restarting the daemon does not end the sessions in zmx or tmux.
 
-The code in `lib/`, `hooks/` and `bin/` runs on the dev machines. After updating it, sync every dev machine and restart its daemon; the sessions in tmux are not affected.
+Upgrade with `hare upgrade` (see [Check and upgrade](#check-and-upgrade)): sessions are not affected, and it rolls back when the new version does not reach the relay. On a git checkout, `git pull` and restart the daemon.
 
 ### Access
 

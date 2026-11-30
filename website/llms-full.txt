@@ -88,41 +88,38 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 - Node.js >= 22.18 and a terminal backend on every dev machine: zmx (default for new sessions) or tmux (existing tmux sessions keep working).
 - Daemon service management: launchd (macOS) or a systemd user unit (Linux).
-- Not published to npm; installed from the repository. The dependency `node-pty` is a native module and is compiled locally where no prebuilt binary exists.
+- Not published to npm. Installed with `install.sh`, which sets up Node (a private copy when the one on PATH is older than 22.18) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits shell profiles.
 
 ## Install
-
-Every `hare …` command equals `node <repo>/bin/cli.js …`.
-
-```bash
-git clone https://github.com/Tigerdwgth/Hare.git
-cd Hare
-npm install
-npm link           # optional: put `hare` on PATH
-```
 
 Relay (one machine that every dev machine and browser can reach):
 
 ```bash
-npm install --prefix packages/server
-node packages/server/index.js --create-user <username>   # first user in an empty database is the administrator
-PORT=3000 HOST=0.0.0.0 node packages/server/index.js
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --no-zmx
+hare server init --admin alice      # data directory ~/.hare/relay, first administrator, launchd / systemd user service, prints the address
 ```
-
-Relay environment variables: `PORT` (default 3000), `HOST` (default 0.0.0.0), `DB_PATH` (default `packages/server/users.db`; `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` live next to it), `JWT_SECRET` (generated on first start if unset), `SSL_CERT` / `SSL_KEY` (HTTPS when both files exist), `MACHINE_TOKENS` (legacy machine credentials).
 
 Each dev machine:
 
 ```bash
-hare invite --server http://<relay-host>:3000 --user <admin>   # an admin issues a one-time invite code
-hare join --server http://<relay-host>:3000 --code <code>      # trade the code for this machine's token, write config
-hare service install             # hand the daemon to launchd / systemd
-hare --install-status-hooks      # status hooks for Claude Code / Codex / OpenCode
-hare --install-messaging         # register Hare's MCP tools with the three agents
-hare --install-agent-restore     # optional: reattach conversations after a tmux crash (edits ~/.tmux.conf)
+hare invite --server http://relay.example.com:3000 --user alice    # on any machine with hare; prints the next line
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <code>
 ```
 
-Then open `http://<relay-host>:3000` (mobile: `/m`). Web Push and clipboard reading need https (`SSL_CERT` / `SSL_KEY`, or a TLS reverse proxy such as `tailscale serve`). The README recommends keeping the relay and dev machines inside one Tailscale network with no public port.
+The second line installs and then runs `hare join`: join the relay with the one-time code, check the terminal backend, hand the daemon to launchd / systemd, install status hooks and MCP tools for Claude Code / Codex / OpenCode, and confirm that the relay sees the machine online. Every step can be re-run; finished steps are skipped.
+
+Checks and upgrades:
+
+```bash
+hare doctor                 # Node, node-pty, zmx, service, relay reachability and token, hooks / MCP, disk; a fix for each (--json)
+hare upgrade --ref main     # atomic switch, restart (sessions keep running), rollback when the new daemon does not reconnect in time
+```
+
+`--ref main` installs the main branch from source and runs `npm ci`. No release bundle has been published yet; once one is, leaving out `--ref` installs the latest release, which carries every dependency. Mirrors for slow networks: `HARE_NODE_MIRROR`, `HARE_NPM_REGISTRY`, `HARE_GITHUB_PROXY`, or the standard `https_proxy`. Installed under `~/.local/share/hare`; configuration and state stay in `~/.hare`. Details: `docs/install.md`.
+
+Relay environment variables: `PORT` (default 3000), `HOST` (default 0.0.0.0), `DB_PATH` (default `packages/server/users.db`; `server init` sets `~/.hare/relay/users.db`; `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` live next to it), `JWT_SECRET` (generated on first start if unset), `SSL_CERT` / `SSL_KEY` (HTTPS when both files exist), `MACHINE_TOKENS` (legacy machine credentials).
+
+Open `http://relay.example.com:3000` (mobile: `/m`). Web Push and clipboard reading need https (`SSL_CERT` / `SSL_KEY`, or a TLS reverse proxy such as `tailscale serve`). The README recommends keeping the relay and dev machines inside one Tailscale network with no public port.
 
 ## Commands
 
@@ -143,8 +140,12 @@ hare agents restore [--dry-run] [--session <tmux session>]
 hare agents migrate …
 
 hare invite --server <relay> --user <admin> [--machine-id <id>] [--label <text>] [--ttl <minutes>]
-hare join --server <relay> --code <code> [--machine-id <name>] [--label <text>]
+hare join --server <relay> --code <code> [--machine-id <name>] [--label <text>] [--no-service] [--no-hooks] [--no-messaging] [--join-only]
+hare setup
+hare doctor [--json]
+hare upgrade [--version <vX.Y.Z> | --ref <ref> | --bundle-url <url>] [--timeout <seconds>]
 
+hare server init --admin <user> [--port 3000] [--host 0.0.0.0] [--data-dir <dir>] [--no-service]
 hare --server start|stop|status
 sudo hare --deploy dashboard
 
