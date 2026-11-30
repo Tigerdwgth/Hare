@@ -34,6 +34,7 @@
     "hooks/**/*.mts",
     "packages/server/*.mts",
     "packages/server/tests/**/*.mts",
+    "packages/server/frontend/scripts/**/*.mts",
     "tests/**/*.mts"
   ]
 }
