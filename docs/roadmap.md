@@ -719,8 +719,9 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 - **迁移计划与事件说明没有 code**：迁移计划的 `plan.warnings` / `plan.blockers`、`plan.git.skipped[].reason`（如「疑似凭据」）、`rollback.manual`、
   过程记录 `events[].text` 现在是拼好的中文句子，见下一条「relay 里还没带 code 的说明文字」，前后端一起改。
 - **relay 里还没带 code 的说明文字**：任务看板与迁移的推荐理由 / 阻挡原因（`task_suggestions` 与迁移候选的 `reasons` / `blockers`，如「不是你的机器……」）、
-  任务事件文字（`task.events[].text`，如「自动指派：…」）、迁移的 `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、
-  `machine_suggestion` 的 `reasons`。这些是拼出来的句子，要改成「code + 参数」的结构化理由，前后端一起改。
+  迁移的 `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、`machine_suggestion` 的 `reasons`。这些是拼出来的句子，
+  要改成「code + 参数」的结构化理由，前后端一起改。任务事件流里的**系统事件说明**（`task.events[].text`）已带 code（见 i18n.md 第 5 节），
+  但自动指派里嵌的推荐理由（「自动指派：…」）仍跟着上一条一起待做。
 - **通知设置的校验错误没有 code**：`notify-store.js` 的校验函数返回中文字符串（飞书 webhook 地址不对、签名密钥太长、`origin` / `base` 不合法……），
   测试通知的结果（`notify-delivery.js`：「推送服务返回 …」「飞书返回 …」）同样是原文。
 - **发给 agent 的指令**：「继续」键（桌面工具条与手机键盘条）发进终端的是中文「继续」，不随界面语言变；要不要按用户语言发、发什么，待定。
