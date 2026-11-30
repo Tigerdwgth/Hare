@@ -5,11 +5,15 @@
 //  · iPhone / iPad（iOS 16.4+）：只有「添加到主屏幕」后从主屏幕图标打开的页面才有推送（manifest display=standalone）；
 //  · 请求通知权限必须在用户点按钮的那一下里发起。
 
-export const PUSH_UNSUPPORTED = {
-  insecure: '要用 https 地址打开这个页面才能开推送',
-  iosBrowser: 'iPhone 要先在 Safari 里「分享 → 添加到主屏幕」，再从主屏幕图标打开，才能开推送',
-  noApi: '这个浏览器不支持网页推送',
-};
+import { t } from './i18n';
+import { describeServerMessage } from './i18n/server-errors';
+
+/** 开不了推送的原因 → 说明文字。取值的那一刻按当前界面语言取词（显示它的组件要订阅语言）。 */
+export const PUSH_UNSUPPORTED = Object.freeze({
+  get insecure() { return t('notify.pushInsecure'); },
+  get iosBrowser() { return t('notify.pushIosBrowser'); },
+  get noApi() { return t('notify.pushNoApi'); },
+});
 
 /** 这台设备能不能开推送；不能的话给原因（PUSH_UNSUPPORTED 的键）。 */
 export function pushSupport(win = window) {
@@ -39,7 +43,7 @@ async function api(token, method, path, body) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || `请求失败（HTTP ${res.status}）`);
+  if (!res.ok) throw new Error(describeServerMessage(data, t('notify.requestFailedHttp', { status: res.status })));
   return data;
 }
 
@@ -62,7 +66,7 @@ export async function currentSubscription() {
 /** 开推送：要权限 → 注册 Service Worker → 订阅 → 报给服务端。必须在点击事件里调用。 */
 export async function enablePush(token, vapidPublicKey) {
   const permission = await Notification.requestPermission();
-  if (permission !== 'granted') throw new Error(permission === 'denied' ? '通知权限被拒了，要去系统设置里打开' : '没有允许通知');
+  if (permission !== 'granted') throw new Error(t(permission === 'denied' ? 'notify.permissionDenied' : 'notify.permissionNotGranted'));
   await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription()
