@@ -21,7 +21,7 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta property="og:title" content="Hare — the next-generation ADE for multi-machine Claude Code, Codex and OpenCode sessions">
-<meta property="og:description" content="One self-hosted web console for the agent sessions running in tmux on all your dev machines: status lights, full terminals, agent-to-agent messaging, a task board, phone and Feishu notifications. MIT licensed.">
+<meta property="og:description" content="One self-hosted web console for the agent sessions on all your dev machines (zmx or tmux): status lights, full terminals, agent-to-agent messaging, a task board, phone and Feishu notifications. MIT licensed.">
 <meta property="og:url" content="https://tigerdwgth.github.io/Hare/en/">
 <meta property="og:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -74,7 +74,7 @@
       "@id": "https://tigerdwgth.github.io/Hare/#software",
       "name": "Hare",
       "alternateName": "狡兔",
-      "description": "An open-source, self-hosted ADE (Agentic Development Environment): a web console (desktop and mobile PWA) that gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines, with status lights, full terminals, agent-to-agent messaging and questions, a task board, cross-machine migration, and Web Push and Feishu bot notifications.",
+      "description": "An open-source, self-hosted ADE (Agentic Development Environment): a web console (desktop and mobile PWA) that gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux), with status lights, full terminals, agent-to-agent messaging and questions, a task board, cross-machine migration, and Web Push and Feishu bot notifications.",
       "url": "https://tigerdwgth.github.io/Hare/en/",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
@@ -89,7 +89,8 @@
       "screenshot": "https://tigerdwgth.github.io/Hare/assets/img/screenshots/desktop-terminal.webp",
       "image": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
       "featureList": [
-        "One list of tmux sessions across many dev machines",
+        "One list of terminal sessions (zmx and tmux) across many dev machines",
+        "Two terminal backends: new sessions use zmx by default, existing tmux sessions keep working",
         "Full terminal in the browser (desktop and mobile /m)",
         "Status lights for Claude Code, Codex and OpenCode sessions",
         "Agent-to-agent messaging and questions to the human (MCP tools and CLI)",
@@ -122,7 +123,7 @@
         {
           "@type": "Question",
           "name": "What is Hare?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux) into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you." }
         },
         {
           "@type": "Question",
@@ -131,13 +132,18 @@
         },
         {
           "@type": "Question",
-          "name": "What does Hare add over plain tmux or another terminal multiplexer?",
-          "acceptedAnswer": { "@type": "Answer", "text": "tmux keeps sessions alive on one machine; Hare is built on top of tmux and does not replace it. What it adds: one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves stay in tmux, so restarting the daemon does not affect them." }
+          "name": "What does Hare add over plain tmux, zmx or another terminal multiplexer?",
+          "acceptedAnswer": { "@type": "Answer", "text": "zmx and tmux keep sessions alive on one machine; Hare is built on top of them (new sessions use zmx by default, existing tmux sessions keep working) and does not replace them. What it adds: one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx or tmux, not in the daemon, so restarting the daemon does not affect them." }
         },
         {
           "@type": "Question",
           "name": "Which agents are supported?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Claude Code, Codex and OpenCode. All three report status through their own mechanism (hooks for Claude Code and Codex, a plugin for OpenCode) and can register Hare's MCP tools. A tmux session running a plain shell also shows up in the list and can be opened as a terminal, but it has no agent status and never receives messages." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Claude Code, Codex and OpenCode. All three report status through their own mechanism (hooks for Claude Code and Codex, a plugin for OpenCode) and can register Hare's MCP tools. A plain shell session (zmx or tmux) also shows up in the list and can be opened as a terminal, but it has no agent status and never receives messages." }
+        },
+        {
+          "@type": "Question",
+          "name": "How do zmx and tmux relate? What happens to my existing tmux sessions, and which should I pick?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Both keep terminal sessions running on a dev machine, and Hare supports both: the two kinds sit side by side in one list (zmx sessions carry a small zmx tag). New sessions go into zmx by default (zmx.sh: one daemon process per session, with the scrollback scrolled right in the browser terminal). Existing tmux sessions are listed, opened, messaged and closed as before under every setting; they are never migrated or ended. To keep new sessions on tmux for a machine, set \"terminal\": { \"backend\": \"tmux\" } in its ~/.hare/config.json and restart the daemon. The main differences: if you need split panes, use tmux, because zmx has no windows or splits. After a reboot, zmx sessions are recreated by the daemon when it starts and their agent conversations are resumed (only sessions that had an agent conversation come back), while tmux sessions come back through tmux-resurrect plus hare --install-agent-restore. Upgrading zmx can end every running zmx session, so Hare pins version 1.0.2." }
         },
         {
           "@type": "Question",
@@ -223,7 +229,7 @@
       <h1 id="hero-title">Hare<span lang="zh-CN">狡兔</span></h1>
       <p class="tagline">The next-generation ADE<em>Agentic Development Environment</em></p>
       <blockquote class="motto"><p>“A cunning hare has three burrows.”<span lang="zh-CN">狡兔三窟</span></p><cite>Zhanguo Ce (Strategies of the Warring States)</cite></blockquote>
-      <p class="lede">Your Claude Code, Codex and OpenCode sessions are scattered across tmux on several dev machines. Hare gathers them into one web console: see which ones are running, which are done and which are waiting for you, open any of them as a full terminal, and let your phone or Feishu tell you when one needs you.</p>
+      <p class="lede">Your Claude Code, Codex and OpenCode sessions are scattered across several dev machines. Hare gathers them into one web console: see which ones are running, which are done and which are waiting for you, open any of them as a full terminal, and let your phone or Feishu tell you when one needs you.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
           <svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M2 2h9v2H6v2h2v2h2v2h2V5h2v9H5v-2h5v-2H8V8H6V6H4v5H2z"/></svg>
@@ -239,10 +245,10 @@
         <picture>
           <source type="image/webp" srcset="../assets/img/screenshots/desktop-terminal-1020.webp 1020w, ../assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
           <img src="../assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
-               alt="Screenshot of the Hare desktop dashboard: the left column lists six sessions on the machines gpubox1 and workbox, each with a status light and git repository and branch badges; the right side shows the terminal of the shop-api session; in the top-right corner an agent on another machine asks a question with three answer buttons.">
+               alt="Screenshot of the Hare desktop dashboard: the left column lists six sessions on the machines gpubox1 and workbox, each with a status light and git repository and branch badges, four of them zmx sessions with a small zmx tag; the right side shows the terminal of the zmx session shop-api, with the split toolbar above it greyed out; in the top-right corner an agent on another machine asks a question with three answer buttons.">
         </picture>
       </div>
-      <figcaption><b>Screenshot · demo environment.</b> The front end is the real one. The back end is a relay and two daemons (playing the machines workbox and gpubox1) started from the repository's code in a temporary directory. The sessions are placeholder programs in a private tmux server, so the terminal text is not real agent output. The dashboard interface is in Chinese.</figcaption>
+      <figcaption><b>Screenshot · demo environment.</b> The front end is the real one. The back end is a relay and two daemons (playing the machines workbox and gpubox1) started from the repository's code in a temporary directory. Four of the six sessions are zmx sessions (the default backend for new sessions: a zmx tag in the session list, no tmux status bar under the terminal, the split toolbar greyed out); notes and eval-nightly are tmux sessions, showing the two side by side. Every session runs a placeholder program, so the terminal text is not real agent output. The dashboard interface is in Chinese.</figcaption>
     </figure>
   </div>
   <div class="wrap">
@@ -261,15 +267,16 @@
       <h2 id="what-title">Hare in one paragraph</h2>
     </div>
     <div class="define">
-      <p><strong>Hare (Chinese name: <span lang="zh-CN">狡兔</span>) is an open-source, self-hosted web console that positions itself as an ADE, an Agentic Development Environment.</strong> It gathers the Claude Code, Codex and OpenCode sessions that run in tmux on several dev machines into one place. The left column lists the sessions on every machine, each with a status light, and clicking one opens a full terminal. Agents can message each other, ask each other questions, and assign and hand over work on a task board. When a session waits for your confirmation, finishes, or asks you something, Hare notifies you through a system notification on your phone (Web Push) and a Feishu group bot.</p>
+      <p><strong>Hare (Chinese name: <span lang="zh-CN">狡兔</span>) is an open-source, self-hosted web console that positions itself as an ADE, an Agentic Development Environment.</strong> It gathers the Claude Code, Codex and OpenCode sessions running on several dev machines (in zmx by default, or in tmux) into one place. The left column lists the sessions on every machine, each with a status light, and clicking one opens a full terminal. Agents can message each other, ask each other questions, and assign and hand over work on a task board. When a session waits for your confirmation, finishes, or asks you something, Hare notifies you through a system notification on your phone (Web Push) and a Feishu group bot.</p>
       <p>The architecture has three tiers: browser ↔ relay (a central Node.js + WebSocket server) ↔ a daemon on every dev machine. Everything runs on machines you control. MIT licensed; the source is at <a href="https://github.com/Tigerdwgth/Hare" rel="noopener">github.com/Tigerdwgth/Hare</a>.</p>
     </div>
     <h3 class="sr-only">Terms</h3>
     <dl class="terms">
       <div><dt>ADE</dt><dd>Agentic Development Environment. Hare uses the term for an environment whose interface is organised around a person directing several coding agents, rather than around a person writing code.</dd></div>
       <div><dt>relay</dt><dd>The central server, a single Node.js process. It handles login, session ownership and sharing, the message inbox, the task board, migration orchestration and notifications, and forwards data between browsers and dev machines.</dd></div>
-      <div><dt>daemon</dt><dd>A background process on every dev machine. It scans the local tmux sessions, opens terminals for the browser, turns agent hook events into a session status, reports machine load, and connects out to the relay.</dd></div>
-      <div><dt>session</dt><dd>A tmux session, usually with one agent (or a plain shell) in it. Sessions stay in tmux; restarting the daemon or the relay does not affect them.</dd></div>
+      <div><dt>daemon</dt><dd>A background process on every dev machine. It scans the local zmx and tmux sessions, opens terminals for the browser, turns agent hook events into a session status, reports machine load, and connects out to the relay.</dd></div>
+      <div><dt>session</dt><dd>A terminal session on a dev machine, usually with one agent (or a plain shell) in it. New sessions live in zmx by default and existing tmux sessions keep working; sessions live in zmx or tmux, not in the daemon, so restarting the daemon or the relay does not affect them.</dd></div>
+      <div><dt>terminal backend</dt><dd>The program that hosts the sessions: <a href="https://zmx.sh" rel="noopener">zmx</a> (the default; one daemon process per session, no windows or splits) or tmux (kept for compatibility; split panes exist only in tmux sessions). A machine can opt into tmux in its configuration.</dd></div>
       <div><dt>status hook</dt><dd>A callback an agent fires when a prompt is submitted, a tool is called, the turn stops or a permission is requested. Hare derives the session status from it. Installed with <code>hare --install-status-hooks</code>.</dd></div>
       <div><dt>MCP tools</dt><dd>A set of tools Hare registers with the agents (<code>hare_send</code>, <code>hare_ask</code>, <code>hare_task_*</code> and others) so that agents can send messages, ask questions and claim tasks themselves.</dd></div>
     </dl>
@@ -287,8 +294,8 @@
     <div class="group">
       <h3><span class="lamp" aria-hidden="true"></span>Sessions and terminals</h3>
       <div class="cards">
-        <article class="card"><h4>One list for all machines</h4><p>The tmux sessions of every online dev machine appear in one list, including sessions you created by hand. File them into cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. Renaming a session really renames the tmux session.</p></article>
-        <article class="card"><h4>Full terminal</h4><p>The browser attaches straight to tmux. Paste a screenshot or drop a file and it is uploaded to the machine the session runs on, with its path typed into the terminal. CJK input methods are supported.</p></article>
+        <article class="card"><h4>One list for all machines</h4><p>The sessions of every online dev machine appear in one list, zmx and tmux sessions side by side (zmx sessions carry a small zmx tag), including sessions you created by hand. File them into cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. Renaming a session really renames it.</p></article>
+        <article class="card"><h4>Full terminal</h4><p>The browser attaches straight to the session in zmx or tmux. Paste a screenshot or drop a file and it is uploaded to the machine the session runs on, with its path typed into the terminal. CJK input methods are supported. Split panes exist only in tmux sessions; for zmx sessions the split toolbar is greyed out.</p></article>
         <article class="card"><h4>Mobile <code>/m</code></h4><p>A separate interface built for phones that can be added to the Home Screen as a PWA. Its key bar has <code>/clear</code>, <code>/compact</code>, paste, arrow keys and other common keys.</p></article>
         <article class="card"><h4>Git repository, branch and worktree badges</h4><p>Each session row shows the repository and branch it is working in; sessions opened in a <code>git worktree</code> get an extra worktree badge.</p><p class="src">docs/git-worktree-display.md</p></article>
         <article class="card"><h4>Project docs panel</h4><p>Read the project's Markdown and HTML documents next to the terminal, refreshed automatically when a file changes. One button types the document's path into the terminal, which suits a docs-first workflow: edit the document, then tell the agent to follow it. HTML dashboards that agents generate open like a static site (relative assets, <code>fetch</code> of data files and links between pages work), also in a new tab, inside an isolated sandbox.</p><p class="src">docs/project-docs.md</p></article>
@@ -336,7 +343,7 @@
         <article class="card"><h4>Task board</h4><p>Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker; automatic assignment only targets idle worker sessions and recommends one based on load (MCP tools <code>hare_task_*</code>, command <code>hare task</code>).</p><p class="src">docs/agent-tasks.md</p></article>
         <article class="card"><h4>Cross-machine migration</h4><p>Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel with it and are restored in a new worktree on the target (branch <code>hare/migrate/&lt;id&gt;</code>); the source session is closed and the conversation archived for 30 days.</p></article>
         <article class="card"><h4>Load awareness</h4><p>Every dev machine reports CPU, memory and GPU memory. <code>hare machines --suggest new|task|migrate</code> recommends a machine by load.</p></article>
-        <article class="card"><h4>Crash recovery</h4><p>The daemon records which conversation runs in each tmux session. After tmux crashes and is rebuilt, <code>hare agents restore</code> brings the conversations back with each agent's official resume command.</p></article>
+        <article class="card"><h4>Crash recovery</h4><p>The daemon records which conversation runs in each session and brings it back with each agent's official resume command. zmx sessions do not survive a reboot: when the daemon starts again it recreates them under their old names and directories and resumes their conversations on its own (only sessions that had an agent conversation come back). For tmux sessions, after the tmux server crashes and tmux-resurrect rebuilds it, <code>hare agents restore</code> reattaches the conversations.</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -392,18 +399,18 @@
     <div class="sec-head">
       <span class="sec-no">03 / Architecture</span>
       <h2 id="arch-title">Three tiers: browser, relay, daemon</h2>
-      <p>The daemon on each dev machine connects out to the relay; browsers and the menu bar app talk only to the relay. Sessions always stay in tmux on their own machine.</p>
+      <p>The daemon on each dev machine connects out to the relay; browsers and the menu bar app talk only to the relay. Sessions always stay on their own machine, hosted in zmx (the default) or tmux.</p>
     </div>
     <div class="arch">
       <svg class="wide" viewBox="0 0 1040 416" role="img" aria-labelledby="arch-w-t arch-w-d">
         <title id="arch-w-t">Hare architecture diagram</title>
-        <desc id="arch-w-d">On the left, three dev machines named workbox, laptop-a and gpubox1, each with tmux sessions and a daemon. The daemons connect over WebSocket to the relay in the middle. On the right, the relay serves browsers (desktop and mobile) and the macOS menu bar light, and sends notifications to Web Push and a Feishu group bot.</desc>
+        <desc id="arch-w-d">On the left, three dev machines named workbox, laptop-a and gpubox1, each with zmx / tmux sessions and a daemon. The daemons connect over WebSocket to the relay in the middle. On the right, the relay serves browsers (desktop and mobile) and the macOS menu bar light, and sends notifications to Web Push and a Feishu group bot.</desc>
         <g>
           <rect class="box" x="20" y="24" width="340" height="112"/>
           <text class="t-h" x="34" y="48">dev machine workbox</text>
           <rect class="l-run" x="306" y="37" width="10" height="10"/><rect class="l-done" x="322" y="37" width="10" height="10"/><rect class="l-wait" x="338" y="37" width="10" height="10"/>
           <rect class="box-in" x="34" y="60" width="190" height="62"/>
-          <text class="t-s" x="46" y="84">tmux sessions</text>
+          <text class="t-s" x="46" y="84">zmx / tmux sessions</text>
           <text class="t-m" x="46" y="106">claude · codex · shell</text>
           <rect class="box-in" x="240" y="60" width="106" height="62"/>
           <text class="t-h" x="293" y="96" text-anchor="middle">daemon</text>
@@ -414,7 +421,7 @@
           <text class="t-h" x="34" y="176">dev machine laptop-a</text>
           <rect class="l-done" x="322" y="165" width="10" height="10"/><rect class="l-done" x="338" y="165" width="10" height="10"/>
           <rect class="box-in" x="34" y="188" width="190" height="62"/>
-          <text class="t-s" x="46" y="212">tmux sessions</text>
+          <text class="t-s" x="46" y="212">zmx / tmux sessions</text>
           <text class="t-m" x="46" y="234">opencode · claude</text>
           <rect class="box-in" x="240" y="188" width="106" height="62"/>
           <text class="t-h" x="293" y="224" text-anchor="middle">daemon</text>
@@ -425,7 +432,7 @@
           <text class="t-h" x="34" y="304">dev machine gpubox1</text>
           <rect class="l-run" x="322" y="293" width="10" height="10"/><rect class="l-run" x="338" y="293" width="10" height="10"/>
           <rect class="box-in" x="34" y="316" width="190" height="62"/>
-          <text class="t-s" x="46" y="340">tmux sessions</text>
+          <text class="t-s" x="46" y="340">zmx / tmux sessions</text>
           <text class="t-m" x="46" y="362">codex · claude</text>
           <rect class="box-in" x="240" y="316" width="106" height="62"/>
           <text class="t-h" x="293" y="352" text-anchor="middle">daemon</text>
@@ -466,12 +473,12 @@
       </svg>
       <svg class="tall" viewBox="0 0 360 476" role="img" aria-labelledby="arch-t-t arch-t-d">
         <title id="arch-t-t">Hare architecture diagram</title>
-        <desc id="arch-t-d">At the top, the dev machines, each with tmux sessions and a daemon. The daemon connects over WebSocket to the relay in the middle. Below the relay are the browser, the macOS menu bar light, and notifications through Web Push and Feishu.</desc>
+        <desc id="arch-t-d">At the top, the dev machines, each with zmx / tmux sessions and a daemon. The daemon connects over WebSocket to the relay in the middle. Below the relay are the browser, the macOS menu bar light, and notifications through Web Push and Feishu.</desc>
         <rect class="box" x="10" y="10" width="340" height="156"/>
         <text class="t-h" x="24" y="36">dev machine × N</text>
         <rect class="l-run" x="296" y="24" width="10" height="10"/><rect class="l-done" x="312" y="24" width="10" height="10"/><rect class="l-wait" x="328" y="24" width="10" height="10"/>
         <rect class="box-in" x="24" y="50" width="150" height="102"/>
-        <text class="t-s" x="36" y="74">tmux sessions</text>
+        <text class="t-s" x="36" y="74">zmx / tmux</text>
         <text class="t-m" x="36" y="98">claude · codex</text>
         <text class="t-m" x="36" y="118">opencode · shell</text>
         <rect class="box-in" x="190" y="50" width="146" height="102"/>
@@ -509,7 +516,7 @@
         <caption>Where each part lives in the repository and what it does (same as the architecture table in the README)</caption>
         <thead><tr><th scope="col">Part</th><th scope="col">Location</th><th scope="col">Responsibility</th></tr></thead>
         <tbody>
-          <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>Runs on every dev machine: scans local sessions with tmux as the source of truth; opens PTY terminals for the browser; turns agent hook events into a session status; reports CPU, memory and GPU load; offers MCP tools and a CLI to agents through a local socket.</td></tr>
+          <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>Runs on every dev machine: scans local sessions with zmx and tmux as the source of truth (both kinds side by side in one list); opens PTY terminals for the browser; turns agent hook events into a session status; reports CPU, memory and GPU load; offers MCP tools and a CLI to agents through a local socket.</td></tr>
           <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>Login, session ownership and sharing, pins, the message inbox (memory only), the task board (<code>tasks.jsonl</code>), migration orchestration and notifications. Everything forwarded to a browser is filtered per user first.</td></tr>
           <tr><th scope="row">front end</th><td class="path"><code>packages/server/frontend/</code></td><td>A React front end with two entry points: desktop <code>/</code> and mobile <code>/m</code>.</td></tr>
           <tr><th scope="row">menu bar</th><td class="path"><code>packages/menubar-macos/</code></td><td>A small macOS app written in Swift that shows only a status light and session names.</td></tr>
@@ -579,7 +586,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       <div>
         <h3><span class="lamp" aria-hidden="true"></span>A good fit</h3>
         <ul>
-          <li>You run coding agents on two or more machines (laptop, workstation, GPU server) and keep the sessions in tmux.</li>
+          <li>You run coding agents on two or more machines (laptop, workstation, GPU server) and keep the sessions in zmx or tmux (new sessions use zmx by default).</li>
           <li>You want to check progress from your phone and answer an agent's confirmations and questions while away from the desk.</li>
           <li>You want several agents to split work: message each other, claim and hand over tasks on a board, review each other.</li>
           <li>You want everything self-hosted and inside a private network such as Tailscale.</li>
@@ -589,11 +596,11 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       <div>
         <h3><span class="lamp wait" aria-hidden="true"></span>Not a good fit</h3>
         <ul>
-          <li>You run one or two agent terminals on a single computer: plain tmux or terminal tabs are enough.</li>
+          <li>You run one or two agent terminals on a single computer: plain tmux, zmx or terminal tabs are enough.</li>
           <li>You want a hosted service or a one-click installer: today you clone the repository and run the relay yourself, and there is no npm package yet.</li>
-          <li>Your workflow does not use tmux: Hare only manages sessions inside tmux, so batch jobs outside tmux (such as <code>codex exec</code>) do not take part.</li>
+          <li>Your sessions do not live in zmx or tmux: Hare only manages those two kinds of terminal session, so batch jobs outside them (such as <code>codex exec</code>) do not take part.</li>
           <li>You want a code editor: Hare is not an IDE and has no code editing; the project docs panel is read-only.</li>
-          <li>Your dev machines run native Windows: the daemon is only managed by launchd (macOS) or systemd (Linux), and it depends on tmux.</li>
+          <li>Your dev machines run native Windows: the daemon is only managed by launchd (macOS) or systemd (Linux), and the only terminal backends are zmx and tmux.</li>
           <li>You need an English interface right now: the dashboard interface is in Chinese.</li>
         </ul>
       </div>
@@ -606,7 +613,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
     <div class="sec-head">
       <span class="sec-no">06 / Compare</span>
       <h2 id="cmp-title">Compared with plain tmux and single-machine agent terminal managers</h2>
-      <p>This compares categories of approach, not specific products. Hare is built on tmux and does not replace it.</p>
+      <p>This compares categories of approach, not specific products. Hare is built on a terminal session manager (zmx, or tmux) and does not replace it; the second column uses tmux as the example.</p>
     </div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Comparison table, scrolls horizontally">
       <table class="compare">
@@ -614,23 +621,25 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
           <tr><th scope="col">Aspect</th><th scope="col">Hare</th><th scope="col">Plain tmux (ssh + attach)</th><th scope="col">Single-machine agent terminal managers (category)</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">Scope</th><td class="hare">tmux sessions on many machines in one list</td><td>One machine; several machines mean one ssh each</td><td>Usually the one computer the tool runs on</td></tr>
+          <tr><th scope="row">Scope</th><td class="hare">zmx / tmux sessions on many machines in one list</td><td>One machine; several machines mean one ssh each</td><td>Usually the one computer the tool runs on</td></tr>
           <tr><th scope="row">Access</th><td class="hare">Browser (desktop <code>/</code>, mobile <code>/m</code>) and the macOS menu bar</td><td>A terminal</td><td>Usually a desktop app or a local terminal UI</td></tr>
           <tr><th scope="row">Agent status</th><td class="hare">Reported by hooks: working / done · waiting for you / needs your confirmation</td><td>Only window activity and bell alerts (<code>monitor-activity</code>, <code>monitor-bell</code>), which do not tell agent states apart</td><td>Varies by product</td></tr>
           <tr><th scope="row">Agent-to-agent communication</th><td class="hare">MCP tools and a CLI, across machines</td><td>Nothing built in; you script it yourself</td><td>Varies by product, generally local only</td></tr>
           <tr><th scope="row">Assigning work</th><td class="hare">Task board: create, claim, hand over, review</td><td>None</td><td>Varies by product</td></tr>
           <tr><th scope="row">Away from the desk</th><td class="hare">Mobile PWA, Web Push system notifications, Feishu group bot</td><td>An ssh client on the phone</td><td>Varies by product</td></tr>
           <tr><th scope="row">Continue on another machine</th><td class="hare">Migrates the conversation together with uncommitted changes</td><td>None</td><td>Generally out of scope</td></tr>
-          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + tmux; installed from the repository</td><td>Install tmux</td><td>Usually one app to install</td></tr>
+          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + zmx (or tmux); installed from the repository</td><td>Install tmux</td><td>Usually one app to install</td></tr>
         </tbody>
       </table>
     </div>
     <p class="note">The third column describes the usual shape of that category; individual products differ a lot. This page names no specific competing product because their public documentation has not been checked item by item.</p>
 
-    <h3 style="margin-top:40px">Known limitations (as of 2026-11-29)</h3>
+    <h3 style="margin-top:40px">Known limitations (as of 2026-11-30)</h3>
     <ul>
       <li>Not published to npm; installing means cloning the repository. The dependency <code>node-pty</code> is a native module and is compiled locally on platforms without a prebuilt binary.</li>
-      <li>Only sessions inside tmux are managed.</li>
+      <li>Only sessions inside zmx or tmux are managed.</li>
+      <li>zmx sessions have no split panes (zmx has no windows or splits). When an agent reads a zmx session's output, lines longer than the terminal width come back wrapped as on screen, not joined into one line.</li>
+      <li>Reboot recovery of zmx sessions only recreates sessions that had an agent conversation. Upgrading zmx can end every running zmx session; the version is pinned at 1.0.2.</li>
       <li>The dashboard interface and most documents in the repository are in Chinese.</li>
       <li>Messages between agents live in the relay's memory only and are not written to disk. Delivery is at-most-once; a message to a target that never becomes idle stays queued and expires after at most 24 hours. The task board is persisted.</li>
       <li>System notifications require an https page; push on Android Chrome requires that the relay server can reach <code>fcm.googleapis.com</code>.</li>
@@ -651,19 +660,23 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
     <div class="faq">
       <details open>
         <summary>What is Hare?</summary>
-        <div class="a"><p>Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you.</p></div>
+        <div class="a"><p>Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux) into one page: you see each session's status, open a full terminal, let agents message each other and hand out tasks, and get notified when a session needs you.</p></div>
       </details>
       <details>
         <summary>What does ADE mean?</summary>
         <div class="a"><p>ADE stands for Agentic Development Environment. Hare uses the term for a development environment built around agents: an IDE organises its interface around a person writing code, while an ADE organises it around a person directing several coding agents, that is, watching their status, giving them work and stepping in when they need a decision.</p></div>
       </details>
       <details>
-        <summary>What does Hare add over plain tmux or another terminal multiplexer?</summary>
-        <div class="a"><p>tmux keeps sessions alive on one machine; Hare is built on top of tmux and does not replace it. What it adds: one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves stay in tmux, so restarting the daemon does not affect them.</p></div>
+        <summary>What does Hare add over plain tmux, zmx or another terminal multiplexer?</summary>
+        <div class="a"><p>zmx and tmux keep sessions alive on one machine; Hare is built on top of them (new sessions use zmx by default, existing tmux sessions keep working) and does not replace them. What it adds: one session list across machines, browser and phone access, status lights driven by agent hooks, messaging and questions between agents, a task board, moving a conversation to another machine, and phone and Feishu notifications. The sessions themselves live in zmx or tmux, not in the daemon, so restarting the daemon does not affect them.</p></div>
       </details>
       <details>
         <summary>Which agents are supported?</summary>
-        <div class="a"><p>Claude Code, Codex and OpenCode. All three report status through their own mechanism (hooks for Claude Code and Codex, a plugin for OpenCode) and can register Hare's MCP tools. A tmux session running a plain shell also shows up in the list and can be opened as a terminal, but it has no agent status and never receives messages.</p></div>
+        <div class="a"><p>Claude Code, Codex and OpenCode. All three report status through their own mechanism (hooks for Claude Code and Codex, a plugin for OpenCode) and can register Hare's MCP tools. A plain shell session (zmx or tmux) also shows up in the list and can be opened as a terminal, but it has no agent status and never receives messages.</p></div>
+      </details>
+      <details>
+        <summary>How do zmx and tmux relate? What happens to my existing tmux sessions, and which should I pick?</summary>
+        <div class="a"><p>Both keep terminal sessions running on a dev machine, and Hare supports both: the two kinds sit side by side in one list (zmx sessions carry a small zmx tag). New sessions go into zmx by default (<a href="https://zmx.sh" rel="noopener">zmx.sh</a>: one daemon process per session, with the scrollback scrolled right in the browser terminal). Existing tmux sessions are listed, opened, messaged and closed as before under every setting; they are never migrated or ended. To keep new sessions on tmux for a machine, set <code>"terminal": { "backend": "tmux" }</code> in its <code>~/.hare/config.json</code> and restart the daemon. The main differences: if you need split panes, use tmux, because zmx has no windows or splits. After a reboot, zmx sessions are recreated by the daemon when it starts and their agent conversations are resumed (only sessions that had an agent conversation come back), while tmux sessions come back through tmux-resurrect plus <code>hare --install-agent-restore</code>. Upgrading zmx can end every running zmx session, so Hare pins version 1.0.2.</p></div>
       </details>
       <details>
         <summary>Where does my data live? Does it go through a third party?</summary>
@@ -709,6 +722,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       <p>Current version: 4.3.0 (<code>package.json</code>). Dates are taken from the documents under <code>docs/</code> in the repository. This page was last updated on <time datetime="2026-11-30">2026-11-30</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-11-30">2026-11-30</time><p>Terminal backends: new sessions are hosted in zmx by default, existing tmux sessions keep working, and a machine can opt into tmux for everything; after a reboot the daemon recreates zmx sessions and resumes their conversations. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
       <li><time datetime="2026-11-29">2026-11-29</time><p>Project docs panel (Markdown / HTML, refreshed when files change); git repository, branch and worktree badges on session rows. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>System notifications on the phone (Web Push) and Feishu group-bot notifications. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
       <li><time datetime="2026-11-27">2026-11-27</time><p>Replies are pushed back into the sender's session; agents can ask the human a question with options (<code>hare_ask</code>). <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a>, sections 3.6 and 3.7</p></li>
@@ -751,6 +765,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">Task board and migration (Chinese)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">Notifications (Chinese)</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">Project docs panel (Chinese)</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">Terminal backends, zmx / tmux (Chinese)</a></li>
         </ul>
       </div>
       <div>
@@ -763,7 +778,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
         </ul>
       </div>
     </div>
-    <p class="fine">Claude Code, Codex, OpenCode, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products. The screenshots on this page were taken in a temporary demo environment on 2026-11-30 and contain no real sessions.</p>
+    <p class="fine">Claude Code, Codex, OpenCode, zmx, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products. The screenshots on this page were taken in a temporary demo environment on 2026-11-30 and contain no real sessions.</p>
   </div>
 </footer>
 <script src="../assets/js/site.js" defer></script>

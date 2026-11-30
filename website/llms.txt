@@ -1,13 +1,13 @@
 # Hare
 
-> Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed. The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
+> Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux) into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed. The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
 
 Base URL: https://tigerdwgth.github.io/Hare/
 
-Key facts, all taken from the repository at https://github.com/Tigerdwgth/Hare (version 4.3.0, checked 2026-11-29):
+Key facts, all taken from the repository at https://github.com/Tigerdwgth/Hare (version 4.3.0, checked 2026-11-30):
 
-- Architecture: browser <-> relay (central Node.js + WebSocket server, `packages/server/`) <-> one daemon per dev machine (`lib/`, `hooks/`, `bin/`). Sessions stay in tmux; the daemon connects out to the relay.
-- Supported agents: Claude Code, Codex, OpenCode. Plain shell tmux sessions are listed too but have no agent status.
+- Architecture: browser <-> relay (central Node.js + WebSocket server, `packages/server/`) <-> one daemon per dev machine (`lib/`, `hooks/`, `bin/`). Sessions live in a terminal backend on each machine, zmx (the default for new sessions) or tmux (existing tmux sessions keep working; both kinds appear side by side), not in the daemon; the daemon connects out to the relay.
+- Supported agents: Claude Code, Codex, OpenCode. Plain shell sessions (zmx or tmux) are listed too but have no agent status.
 - Requirements: Node.js >= 22.18 and a terminal backend: zmx (default) or tmux. Daemon service management: launchd (macOS) or systemd user units (Linux).
 - Install: not on npm yet. `git clone https://github.com/Tigerdwgth/Hare.git && cd Hare && npm install`, then `hare invite` / `hare join` / `hare service install`.
 - MCP tools (16): `hare_whoami`, `hare_list_sessions`, `hare_send`, `hare_read_output`, `hare_wait`, `hare_inbox`, `hare_reply`, `hare_ask`, `hare_task_list`, `hare_task_get`, `hare_task_create`, `hare_task_claim`, `hare_task_update`, `hare_task_review`, `hare_suggest_target`, `hare_migrate`.
@@ -35,6 +35,7 @@ Name: "Hare" (狡兔). Category: self-hosted multi-machine dashboard for coding-
 - [Project docs panel](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/project-docs.md): which files are listed, rendering, HTML dashboards served as a static site, limits (Chinese)
 - [Git and worktree badges](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/git-worktree-display.md): what the session rows show and where the data comes from (Chinese)
 - [Session folders](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/session-folders.md): renaming sessions, cross-machine project folders, pins (Chinese)
+- [Terminal backends](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/terminal-backends.md): zmx as the default for new sessions, tmux kept for existing sessions and as an opt-in, reboot recovery, differences between the two (Chinese)
 - [macOS menu bar light](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/packages/menubar-macos/README.md): meaning of each light, install (Chinese)
 
 ## Source
