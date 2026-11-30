@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
+import brandMark from './assets/brand/mark.svg';
+import brandMarkDark from './assets/brand/mark-dark.svg';
 
 const GRID_BG = (isDark) => isDark
   ? `radial-gradient(ellipse 80% 60% at 50% -10%, rgba(99,102,241,0.18) 0%, transparent 70%),
@@ -85,14 +87,10 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
         )}
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
+          {/* 品牌标志（docs/brand/README.md）：深色界面用杏橙版，浅色用陶橙版 */}
           <img
-            src="/usagi.png" alt="Hare" draggable={false}
-            style={{
-              display: 'inline-block', width: '44px', height: '44px',
-              borderRadius: '10px', objectFit: 'cover',
-              marginBottom: '0.75rem',
-              boxShadow: `0 8px 24px rgba(99,102,241,0.4)`,
-            }}
+            src={isDark !== false ? brandMarkDark : brandMark} alt="Hare" draggable={false}
+            style={{ display: 'inline-block', width: '56px', height: '56px', marginBottom: '0.5rem' }}
           />
           <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: '1.05rem', letterSpacing: '-0.01em' }}>
             Hare（狡兔）
