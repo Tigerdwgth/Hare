@@ -3,6 +3,7 @@ import { FULL_VIEWPORT_HEIGHT, TERMINAL_INPUT_FONT_SIZE } from './mobile-layout-
 import { formatTextBlock } from './terminal-io';
 import { isMacPlatform } from './terminal-clipboard-keys';
 import { createBackspacePress } from './terminal-ime';
+import { filesFromDataTransfer } from './terminal-upload';
 
 // 终端输入框（composer）。桌面版 TerminalPanel 与手机版 MobileTerminal 共用同一份。
 //
@@ -46,6 +47,11 @@ import { createBackspacePress } from './terminal-ime';
 //
 // ── 多行 ──
 // Enter 发送，Shift+Enter 换行（手机软键盘没有 Shift，工具条上有换行键，走 insertNewline）。
+//
+// ── 附件：粘贴 / 拖进来的图片、文档 ──
+// 调用方给了 onFiles 时，往框里粘贴或拖入文件由它接管（上传到开发机），并通过 tray 把「待发送的附件」
+// 画在框的正上方（和框一样盖在终端上，不改终端高度）；回车时 composeLine 把附件路径拼进这一行，
+// 返回 null 表示还有附件在传、这次不发。纯文字的粘贴不受影响。没给 onFiles（手机版）时行为不变。
 //
 // ── Esc 永远给终端 ──
 // 不管框里有没有字，Esc 都发给程序（打断 Claude Code 等），框里的字原样保留。
@@ -97,6 +103,10 @@ const BLUR_BORDER = 'rgba(255,255,255,0.15)';
  * @param {string} [props.placeholder]
  * @param {string} [props.focusBorderColor]
  * @param {string} [props.blurBorderColor]
+ * @param {(files: File[]) => void} [props.onFiles] 粘贴 / 拖进输入框的文件（已滤掉目录）
+ * @param {(text: string) => string|null} [props.composeLine] 回车时把框里的字变成真正要发的一行；null = 这次不发
+ * @param {() => void} [props.onLineSent] 一行非空内容发出去之后
+ * @param {React.ReactNode} [props.tray] 画在输入框正上方的内容（附件条）
  * @param {React.Ref} ref 暴露 { sendLine, insertNewline, focus, clear }，供外部「⏎」按钮调用
  */
 const TerminalComposer = forwardRef(function TerminalComposer({
@@ -107,8 +117,13 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   placeholder = '输入内容，回车发送',
   focusBorderColor = FOCUS_BORDER,
   blurBorderColor = BLUR_BORDER,
+  onFiles,
+  composeLine,
+  onLineSent,
+  tray,
 }, ref) {
   const inputRef = useRef(null);
+  const wrapRef = useRef(null);
   const composingRef = useRef(false);
   // IME 组合中按下的回车：见文件头「Android 回车竞态」
   const enterPendingRef = useRef(false);
@@ -121,11 +136,18 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   function fitHeight() {
     const el = inputRef.current;
     if (!el) return;
-    if (!el.value) { el.style.height = ''; return; }
+    if (!el.value) { el.style.height = ''; syncTrayOffset(el); return; }
     const top = el.scrollTop;   // 超过上限时框内有滚动位置，height:auto 会把它打回去
     el.style.height = 'auto';
     if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
     el.scrollTop = top;
+    syncTrayOffset(el);
+  }
+
+  // 附件条贴着框的上沿：框长高了它跟着往上让，不被框盖住
+  function syncTrayOffset(el) {
+    const h = el.offsetHeight;
+    if (h > 0) wrapRef.current?.style.setProperty('--composer-h', `${h}px`);
   }
 
   // 宽度变了（旋转屏幕、拖分栏、面板从隐藏切回来）折行就变了，要重量
@@ -152,13 +174,24 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   function sendLine() {
     const el = inputRef.current;
     if (!el) return;
-    const val = el.value;
+    const val = composeLine ? composeLine(el.value) : el.value;
+    if (val === null) return;   // 还有附件在传：字留在框里，传完再按一次
     if (val) {
       onBeforeSendLine();
       if (onSendText(formatTextBlock(val, isBracketedPaste())) === false) return;
       setValue('');
+      onLineSent?.();
     }
     onSendText('\r');
+  }
+
+  // 粘贴 / 拖入：有文件就交给调用方，纯文字走浏览器默认
+  function takeFiles(e, dt) {
+    if (!onFiles) return;
+    const files = filesFromDataTransfer(dt);
+    if (!files.length) return;
+    e.preventDefault();
+    onFiles(files);
   }
 
   // 在输入框光标处插入字符（组合模式下 Tab 当作普通字符编辑）
@@ -245,7 +278,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
 
   return (
     // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面
-    <div style={{ position: 'relative', flex: 1, minWidth: 0, height: mergedStyle.minHeight, zIndex: 30 }}>
+    <div ref={wrapRef} style={{ position: 'relative', flex: 1, minWidth: 0, height: mergedStyle.minHeight, zIndex: 30 }}>
+      {tray && (
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: `calc(var(--composer-h, ${mergedStyle.minHeight}) + 4px)` }}>
+          {tray}
+        </div>
+      )}
       <textarea
         ref={inputRef}
         rows={1}
@@ -260,6 +298,9 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         onFocus={(e) => { e.target.style.borderColor = focusBorderColor; }}
         onBlur={(e) => { e.target.style.borderColor = blurBorderColor; }}
         onInput={fitHeight}
+        onPaste={(e) => takeFiles(e, e.clipboardData)}
+        onDragOver={(e) => { if (onFiles && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
+        onDrop={(e) => takeFiles(e, e.dataTransfer)}
         onCompositionStart={() => { composingRef.current = true; }}
         onCompositionEnd={(e) => {
           composingRef.current = false;
