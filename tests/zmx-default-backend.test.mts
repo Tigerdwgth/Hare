@@ -158,20 +158,28 @@ test('显式写 tmux：新会话落在 tmux；还活着的 zmx 会话照常列�
 
 test('没装 tmux 的机器 + 默认配置：daemon 正常起来，会话进 zmx，日志里没有 tmux 相关的报错', { skip }, async () => {
   await rig.stopDaemon();
-  // PATH：去掉所有装着 tmux 的目录（含私有 tmux 的 shim），zmx 经一个只放了它的目录找到
-  const zmxOnly = path.join(rig.data, 'zmx-only');
-  fs.mkdirSync(zmxOnly);
-  fs.symlinkSync(zmxIso.real, path.join(zmxOnly, 'zmx'));
-  const dirs = (process.env.PATH || '').split(':').filter((d) => d && !fs.existsSync(path.join(d, 'tmux')));
-  const pathEnv = [zmxOnly, path.dirname(process.execPath), ...dirs].join(':');
+  // PATH：一个目录，里面是当前 PATH 上**除了 tmux 之外**所有命令的软链接（同名取 PATH 里靠前的那个）。
+  // 不能整目录去掉装着 tmux 的目录：Linux 上 tmux 装在 /usr/bin，和 bash / ps 等 daemon 要用的命令在一起
+  // （macOS 上 tmux 在 /opt/homebrew/bin，整目录去掉碰巧没事）。
+  const noTmux = path.join(rig.data, 'no-tmux-bin');
+  fs.mkdirSync(noTmux);
+  const dirs = [path.dirname(zmxIso.real), path.dirname(process.execPath), ...(process.env.PATH || '').split(':')];
+  for (const dir of dirs.filter((d) => d && d !== tmuxIso.shimDir && fs.existsSync(d))) {
+    for (const name of fs.readdirSync(dir)) {
+      const link = path.join(noTmux, name);
+      if (name !== 'tmux' && !fs.existsSync(link)) fs.symlinkSync(path.join(dir, name), link);
+    }
+  }
+  const pathEnv = noTmux;
   assert.equal(findsOn(pathEnv, 'tmux'), false, '前提：这个 PATH 里找不到 tmux');
-  assert.equal(findsOn(pathEnv, 'zmx'), true);
+  for (const cmd of ['zmx', 'bash', 'ps']) assert.equal(findsOn(pathEnv, cmd), true, `前提：这个 PATH 里找得到 ${cmd}`);
 
   rig.writeConfig();
   const logFrom = rig.logMark();
   await rig.startDaemon({ PATH: pathEnv });
   rig.toRelay({ type: 'open_terminal', sessionId: 'notmux', cols: 100, rows: 30, command: ['/bin/sh'], cwd: rig.data });
-  await until(() => rig.sessionOf('notmux'), '新会话进列表');
+  const ptyErrors = (): string => rig.browser.msgs.filter((m) => m.type === 'pty_error').map((m) => m.error).join('\n');
+  await until(() => rig.sessionOf('notmux'), '新会话进列表', 15000, ptyErrors);
   assert.equal(rig.sessionOf('notmux')?.backend, 'zmx');
   assert.equal((await ask('notmux', 'echo "n[$((3+4))]"', /n\[(\d+)\]/))[1], '7');
   await sleep(6000);   // 让状态轮询（2.5 秒一轮）跑上两轮

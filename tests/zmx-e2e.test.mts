@@ -181,7 +181,9 @@ before(async () => {
   logs.zagent = path.join(DATA, 'zagent.log');
   const tmuxNew = (name: string, command: string): void => assert.equal(
     tmuxEnv.tmux(['new-session', '-d', '-s', name, '-c', DATA, '-x', '160', '-y', '40', command], { env: childEnv(), stdio: 'ignore' }).status, 0, `建 tmux 会话 ${name} 失败`);
-  tmuxNew('cc-tagent', `env LINE_AGENT_LOG=${JSON.stringify(logs.tagent)} ${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`);
+  // exec：让 agent 自己成为窗格进程（终端前台进程组的组长）。tmux 用 `$SHELL -c` 跑这条命令，macOS 的 /bin/sh（bash）
+  // 会把最后一条简单命令直接 exec，Linux 的 dash 不会 —— 那样窗格的当前命令是 sh，投递按普通 shell 拒绝（not_agent）
+  tmuxNew('cc-tagent', `exec env LINE_AGENT_LOG=${JSON.stringify(logs.tagent)} ${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`);
   tmuxNew('cc-tsender', 'sleep 100000');
 
   // ── zmx 会话（私有目录）：像用户在自己终端里 `hare zmx attach <名字> <命令>` 那样建 ──

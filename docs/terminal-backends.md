@@ -77,6 +77,8 @@ socket 目录太深或不属于当前用户 —— 都**直接报错退出**，�
 systemd user unit 另加了 `KillMode=process`：zmx 会话的守护进程（以及 daemon 顺带起来的 tmux server）是从 daemon 的进程树
 fork 出去的，虽然 `setsid` 脱离了终端，却还在这个 unit 的 cgroup 里，默认的 `KillMode=control-group` 会在
 `systemctl --user restart hare-daemon` 时把它们连同里面的 agent 一起杀掉。macOS 的 launchd 只结束 job 的进程组，不受影响。
+Linux（systemd 249）上用瞬时用户单元实测过：单元里 fork 出的 zmx 会话守护进程确实落在单元的 cgroup 里；`KillMode=process` 时
+`systemctl --user stop` 之后会话还在，默认的 `control-group` 时会话随单元一起没了。
 
 ### 1.5 回到 tmux
 
@@ -318,8 +320,7 @@ daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一�
 - **活跃度精度**：zmx 没有「最后输出时间」，按屏幕内容采样（运行中的会话每 2.5 秒一次）。只在屏幕外滚动、屏幕内容恰好不变的输出看不出来（实际不会持续 15 秒）。
 - **列表开销**：每个 zmx 会话一次 `zmx history --screen`（约 1.5 ms）+ 每轮一次 `ps` / `lsof`（macOS 约 10 ms）。
 - **只支持 zmx ≥ 1.0.0**；daemon 启动时检查版本，运行中换了 zmx 版本要重启 daemon。
-- **Linux 上只在 CI 里跑过**：本层的手工验证都在 macOS arm64 上；Linux 的覆盖来自 CI（ubuntu，官方 x86_64 二进制）。
-  systemd unit 的 `KillMode=process` 没有在真机上验证过「restart 不杀 zmx 会话」。
+- **平台**：zmx 相关测试在 macOS arm64 与 Linux x86_64（Ubuntu 22.04、systemd 249、官方 1.0.2 二进制）上都跑过；CI 跑 ubuntu。
 
 ## 10. 待实现
 
