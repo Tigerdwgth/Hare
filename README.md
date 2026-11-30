@@ -347,7 +347,12 @@ The interface text and the documents below are currently in Chinese.
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
+| [docs/typescript.md](docs/typescript.md) | TypeScript conventions: new code is written in TypeScript and run by Node directly (no build step), how to type-check, and how new TS and existing JS modules import each other |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap: everything that is not implemented yet is listed there; this file only describes what already works |
+
+## Project history
+
+Development started in February 2026; the GitHub repository was created on 2026-02-26. The project was called VibeAnything until it was renamed Hare on 2026-11-29 ([docs/rename-to-hare.md](docs/rename-to-hare.md)). The public git history was restarted at the rename, so commit dates do not show how old the project is.
 
 ## License
 

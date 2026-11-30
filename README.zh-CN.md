@@ -351,7 +351,12 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
+| [docs/typescript.md](docs/typescript.md) | TypeScript 约定：新代码一律用 TypeScript 写、由 Node 直接运行（没有构建步骤），怎么做类型检查，新 TS 与旧 JS 模块怎么互相引用 |
 | [docs/roadmap.md](docs/roadmap.md) | 待实现清单：还没做的事都列在这里，本文件只写已经能用的功能 |
+
+## 项目历史
+
+项目从 2026 年 2 月开始开发，GitHub 仓库创建于 2026-02-26。它原名 VibeAnything，2026-11-29 改名为 Hare（[docs/rename-to-hare.md](docs/rename-to-hare.md)）。公开的 git 历史在改名时重新开始，所以从提交日期看不出项目的实际年龄。
 
 ## License
 
