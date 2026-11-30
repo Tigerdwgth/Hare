@@ -21,6 +21,8 @@ import { sessionLightStyle, sessionLightTitle } from '../session-light';
 import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession,
 } from '../session-list-utils';
+import { useT } from '../i18n/react';
+import { formatRelativeTime } from '../i18n';
 
 // 手机版的机器选择 + 会话列表（置顶组 + 项目文件夹 + 选中机器上没归类的会话）+ 新建会话。
 //
@@ -38,15 +40,10 @@ import {
 // 而且手机上没有「所有开发机」这个选项，跟着切的话一个跨机器的文件夹永远看不全。
 // 胶囊只决定最下面那段：选中机器上没归进文件夹的会话。
 
+// 行尾那一小列：刚刚 / 5m / 3h / 2d（紧凑形式，两种语言都由 i18n 的 formatRelativeTime 给出）
 function timeAgo(ts) {
   if (!ts) return '';
-  const diff = Date.now() - new Date(ts).getTime();
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return '刚刚';
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
 }
 
 const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
@@ -65,6 +62,7 @@ function hasRunning(node) {
 
 // machineLoad：有负载数据（新 relay）时胶囊里多一行 CPU / 内存 / GPU 与「跑 / 闲 / 等」，没数据的机器写「—」
 function MachineChips({ machines, selected, onSelect, machineLoad, T }) {
+  const t = useT();
   return (
     <div style={{
       display: 'flex', gap: '6px', padding: '8px 12px',
@@ -100,13 +98,14 @@ function MachineChips({ machines, selected, onSelect, machineLoad, T }) {
         );
       })}
       {machines.length === 0 && (
-        <span style={{ color: T.textMuted, fontSize: '0.8rem', padding: '6px 2px' }}>没有在线的开发机</span>
+        <span style={{ color: T.textMuted, fontSize: '0.8rem', padding: '6px 2px' }}>{t('mobile.noOnlineMachines')}</span>
       )}
     </div>
   );
 }
 
 function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
+  const t = useT();
   const [cwd, setCwd] = useState(
     () => loadLastDir(machine?.machineId) || machine?.defaultWorkDir || ''
   );
@@ -123,7 +122,7 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
 
   return (
     <div style={{ padding: '12px', borderBottom: `1px solid ${T.border}`, background: T.bgCard }}>
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>启动命令</div>
+      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
         {CLI_CMDS.map(({ label }) => (
           <button
@@ -141,7 +140,7 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
         ))}
       </div>
 
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>工作目录（开发机上的绝对路径）</div>
+      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
       <input
         value={cwd}
         onChange={e => setCwd(e.target.value)}
@@ -180,7 +179,7 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
             border: `1px solid ${T.border}`, background: 'transparent',
             color: T.textSecondary, fontSize: '0.85rem', fontFamily: T.fontSans,
           }}
-        >取消</button>
+        >{t('common.cancel')}</button>
         <button
           type="button"
           disabled={!canCreate}
@@ -191,19 +190,20 @@ function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
             color: canCreate ? '#fff' : T.textMuted,
             fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
-        >在这里启动</button>
+        >{t('mobile.launchHere')}</button>
       </div>
     </div>
   );
 }
 
 function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
+  const t = useT();
   const total = countSessions(node);
   const running = hasRunning(node);
   return (
     <div
       onClick={() => onToggle(node.id)}
-      aria-label={`文件夹 ${node.name}`}
+      aria-label={t('mobile.folderAria', { name: node.name })}
       style={{
         display: 'flex', alignItems: 'center', gap: '8px',
         minHeight: '46px', padding: `8px 4px 8px ${10 + depth * INDENT_PX}px`,
@@ -231,7 +231,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
       <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>{total}</span>
       <button
         type="button"
-        aria-label={`文件夹操作 ${node.name}`}
+        aria-label={t('mobile.folderActionsAria', { name: node.name })}
         onClick={(e) => { e.stopPropagation(); onMenu(node); }}
         style={{
           minWidth: '40px', minHeight: '40px', flexShrink: 0,
@@ -245,6 +245,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
 function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, migrationBadge, T }) {
+  const t = useT();
   return (
     <div
       onClick={() => onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd)}
@@ -268,12 +269,12 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
         <div style={{
           color: T.textPrimary, fontSize: '0.88rem', fontWeight: 500,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>共享</span>}</div>
+        }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</div>
         {/* 有 git 标记（仓库 ⑂ 分支 + 工作树，docs/git-worktree-display.md）时允许换行：一行放不下，cwd 落到下一行 */}
         <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '3px 6px', minWidth: 0 }}>
           <MigrationBadge badge={migrationBadge} size="md" />
           {machineLabel && (
-            <span title={`开发机 ${machineId}`} style={{
+            <span title={t('mobile.machineTitle', { machineId })} style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '4px',
               padding: '0 4px', fontSize: '0.64rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{machineLabel}</span>
@@ -290,8 +291,8 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
       {isOpen && (
         <button
           type="button"
-          title="关闭标签（不杀进程）"
-          aria-label="关闭标签"
+          title={t('mobile.closeTabKeepProcess')}
+          aria-label={t('mobile.closeTab')}
           onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
           style={{
             minWidth: '38px', minHeight: '38px', flexShrink: 0,
@@ -303,7 +304,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           放一个一碰就中的按钮。「移动到文件夹」也在这里。 */}
       <button
         type="button"
-        aria-label="会话操作"
+        aria-label={t('mobile.sessionActionsAria')}
         onClick={(e) => { e.stopPropagation(); onMenu(session); }}
         style={{
           minWidth: '38px', minHeight: '38px', flexShrink: 0,
@@ -336,6 +337,7 @@ export default function MobileSessionList({
   onViewDocs,
 }) {
   const T = useTheme();
+  const t = useT();
   const [creating, setCreating] = useState(false);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
@@ -387,41 +389,41 @@ export default function MobileSessionList({
     const pinned = isPinned(session);
     const items = [{
       key: 'pin',
-      label: pinned ? '取消置顶' : '置顶',
-      hint: pinned ? '回到所在开发机的列表里' : '放到列表最上面，换开发机也看得到',
+      label: pinned ? t('mobile.unpin') : t('mobile.pin'),
+      hint: pinned ? t('mobile.unpinHint') : t('mobile.pinHint'),
       onSelect: () => { close(); onPinSession(session.machineId, session.sessionId, !pinned); },
     }, {
       key: 'rename',
-      label: '重命名',
-      hint: '改 tmux 名',
+      label: t('common.rename'),
+      hint: t('mobile.renameSessionHint'),
       onSelect: () => setSheet({ kind: 'rename-session', session }),
     }];
     // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪
     if (foldersAvailable) {
       items.push({
         key: 'move',
-        label: '移动到文件夹…',
-        hint: folderPaths.find(f => f.id === session.folderId)?.label || '没归类',
+        label: t('mobile.moveToFolderEllipsis'),
+        hint: folderPaths.find(f => f.id === session.folderId)?.label || t('mobile.unfiled'),
         onSelect: () => setSheet({ kind: 'move-session', session }),
       });
     }
     if (session.canShare) {
-      items.unshift({ key: 'share', label: '共享窗口…', onSelect: () => setSheet({ kind: 'share', session }) });
+      items.unshift({ key: 'share', label: t('mobile.shareWindow'), onSelect: () => setSheet({ kind: 'share', session }) });
     }
     if (onViewMessages) {
       const unread = messageBadges?.get(sessionKey(session.machineId, session.sessionId))?.unread || 0;
       items.unshift({
         key: 'messages',
-        label: '消息',
-        hint: unread ? `${unread} 条未读` : '这个会话收发的会话间消息',
+        label: t('mobile.messages'),
+        hint: unread ? t('mobile.unreadCount', { count: unread }) : t('mobile.messagesHint'),
         onSelect: () => { close(); onViewMessages(session.machineId, session.sessionId); },
       });
     }
     if (onViewDocs) {
       items.push({
         key: 'docs',
-        label: '项目文档',
-        hint: '这个会话所在项目的 README、CLAUDE.md、docs/ 等',
+        label: t('mobile.projectDocs'),
+        hint: t('mobile.projectDocsHint'),
         onSelect: () => { close(); onViewDocs(session); },
       });
     }
@@ -429,13 +431,13 @@ export default function MobileSessionList({
       const on = taskActions.isWorker(session.machineId, session.sessionId);
       items.push({
         key: 'assign-task',
-        label: '派任务给它…',
-        hint: '挑一个待办任务，或新建一个',
+        label: t('mobile.assignTask'),
+        hint: t('mobile.assignTaskHint'),
         onSelect: () => { close(); taskActions.onAssignTask(session.machineId, session.sessionId); },
       }, {
         key: 'task-worker',
-        label: '接活',
-        hint: on ? '自动指派会派给它' : '标上后自动指派才会派给它',
+        label: t('mobile.worker'),
+        hint: on ? t('mobile.workerOnHint') : t('mobile.workerOffHint'),
         checked: on,
         onSelect: () => { close(); taskActions.onToggleWorker(session.machineId, session.sessionId, !on); },
       });
@@ -443,7 +445,7 @@ export default function MobileSessionList({
     if (openSessionKeys.has(sessionKey(session.machineId, session.sessionId))) {
       items.push({
         key: 'close',
-        label: '关闭标签（不杀进程）',
+        label: t('mobile.closeTabKeepProcess'),
         onSelect: () => { close(); onCloseTab(session.machineId, session.sessionId); },
       });
     }
@@ -451,8 +453,8 @@ export default function MobileSessionList({
     if (canStopSession(session)) {
       items.push({
         key: 'stop',
-        label: '停止会话',
-        hint: '杀掉里面跑的进程',
+        label: t('mobile.stopSession'),
+        hint: t('mobile.stopSessionHint'),
         danger: true,
         onSelect: () => { close(); onStop(session.machineId, session.sessionId); },
       });
@@ -465,28 +467,28 @@ export default function MobileSessionList({
     return [
       {
         key: 'new-child',
-        label: '在里面新建子文件夹',
+        label: t('mobile.newSubfolder'),
         onSelect: () => setSheet({ kind: 'create-folder', parentId: node.id, parentName: node.name }),
       },
       {
         key: 'rename',
-        label: '重命名',
+        label: t('common.rename'),
         onSelect: () => setSheet({ kind: 'rename-folder', node }),
       },
       {
         key: 'move',
-        label: '移动到…',
+        label: t('mobile.moveToEllipsis'),
         onSelect: () => setSheet({ kind: 'move-folder', node }),
       },
       {
         key: 'delete',
-        label: '删除文件夹',
-        hint: '里面的东西挪到上一层',
+        label: t('mobile.deleteFolder'),
+        hint: t('mobile.deleteFolderHint'),
         danger: true,
         onSelect: () => {
           close();
           // 删除不丢会话（服务端把子文件夹和会话提到上一层），但树结构变了要确认一下
-          if (window.confirm(`删除文件夹「${node.name}」？里面的会话和子文件夹会挪到上一层，不会被杀掉。`)) {
+          if (window.confirm(t('mobile.deleteFolderConfirm', { name: node.name }))) {
             onDeleteFolder(node.id);
           }
         },
@@ -545,7 +547,7 @@ export default function MobileSessionList({
           padding: `8px 12px 8px ${12 + (depth + 1) * INDENT_PX}px`,
           color: T.textMuted, fontSize: '0.74rem',
           borderBottom: `1px solid ${T.border}`,
-        }}>空文件夹 —— 在会话的 ⋯ 里选「移动到文件夹」放东西进来</div>
+        }}>{t('mobile.emptyFolder')}</div>
       );
     }
     return rows;
@@ -592,20 +594,20 @@ export default function MobileSessionList({
         <span style={{
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
           letterSpacing: '0.06em', textTransform: 'uppercase',
-        }}>会话 {sessions.length}</span>
+        }}>{t('mobile.sessionsHeader', { count: sessions.length })}</span>
         {foldersAvailable && (
           <button
             type="button"
             onClick={() => setSheet({ kind: 'create-folder', parentId: null })}
             style={headerBtn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}
-          >＋ 文件夹</button>
+          >{t('mobile.newFolderButton')}</button>
         )}
         <button
           type="button"
           onClick={() => setCreating(v => !v)}
           disabled={!machine}
           style={headerBtn(creating ? { background: T.accentDim } : {})}
-        >{creating ? '收起' : '＋ 新建'}</button>
+        >{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
       {actionError && (
@@ -616,7 +618,7 @@ export default function MobileSessionList({
             fontSize: '0.76rem', fontFamily: T.fontSans, flexShrink: 0,
             borderBottom: `1px solid ${T.border}`,
           }}
-        >{actionError}（点一下关掉）</div>
+        >{t('mobile.tapToDismiss', { error: actionError })}</div>
       )}
 
       {creating && machine && (
@@ -637,7 +639,7 @@ export default function MobileSessionList({
           <>
             <button
               type="button"
-              aria-label={`${pinnedCollapsed ? '展开' : '收起'}置顶`}
+              aria-label={pinnedCollapsed ? t('mobile.expandPinned') : t('mobile.collapsePinned')}
               aria-expanded={!pinnedCollapsed}
               onClick={() => setPinnedCollapsed(!pinnedCollapsed)}
               style={{
@@ -652,7 +654,7 @@ export default function MobileSessionList({
                 transform: pinnedCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
               }}>▶</span>
               <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.9rem' }}>📌</span>
-              <span style={{ flex: 1, minWidth: 0 }}>置顶</span>
+              <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.pinnedSection')}</span>
               {/* 折叠时里面有正在跑的会话也要看得见，与文件夹行同一个规矩 */}
               {pinnedCollapsed && pinnedSessions.some(s => s.isRunning) && (
                 <span style={{
@@ -669,7 +671,7 @@ export default function MobileSessionList({
           <>
             <button
               type="button"
-              aria-label={`${foldersCollapsed ? '展开' : '收起'}项目文件夹`}
+              aria-label={foldersCollapsed ? t('mobile.expandProjectFolders') : t('mobile.collapseProjectFolders')}
               aria-expanded={!foldersCollapsed}
               onClick={() => setFoldersCollapsed(!foldersCollapsed)}
               style={{
@@ -684,7 +686,7 @@ export default function MobileSessionList({
                 transform: foldersCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
               }}>▶</span>
               <span aria-hidden="true" style={{ flexShrink: 0, fontSize: '0.9rem' }}>🗂</span>
-              <span style={{ flex: 1, minWidth: 0 }}>项目文件夹</span>
+              <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.projectFolders')}</span>
               {foldersCollapsed && folderSessions.some(s => s.isRunning) && (
                 <span style={{
                   width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
@@ -698,7 +700,7 @@ export default function MobileSessionList({
             <div className="machine-section" style={{
               padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
               color: T.textMuted, fontSize: '0.7rem', fontFamily: T.fontSans,
-            }}>{shortMachineId(selectedMachine)} 上没归进文件夹的会话</div>
+            }}>{t('mobile.unfiledOnMachine', { machine: shortMachineId(selectedMachine) })}</div>
           </>
         )}
         {ownerSections ? ownerSections.flatMap(sec => [
@@ -711,15 +713,15 @@ export default function MobileSessionList({
           }}>
             <span aria-hidden="true">👤</span>
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {sec.owner === UNOWNED_OWNER_KEY ? '无主' : sec.owner === selfUsername ? `${sec.owner}（我）` : sec.owner}
+              {sec.owner === UNOWNED_OWNER_KEY ? t('mobile.unowned') : sec.owner === selfUsername ? t('mobile.ownerSelf', { owner: sec.owner }) : sec.owner}
             </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{sec.sessions.length} 会话</span>
+            <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{t('mobile.ownerSessionCount', { count: sec.sessions.length })}</span>
           </div>,
           ...sec.sessions.map(s => renderSession(s, 0)),
         ]) : sessions.map(s => renderSession(s, 0))}
         {sessions.length === 0 && ![...pinnedSessions, ...folderSessions].some(s => s.machineId === selectedMachine) && (
           <div style={{ padding: '32px 16px', textAlign: 'center', color: T.textMuted, fontSize: '0.85rem' }}>
-            这台开发机上没有运行中的会话，点右上角「＋ 新建」开一个
+            {t('mobile.noSessionsOnMachine')}
           </div>
         )}
       </div>
@@ -735,55 +737,55 @@ export default function MobileSessionList({
       )}
       {sheet?.kind === 'move-session' && (
         <MobileActionSheet
-          title="移动到文件夹"
+          title={t('mobile.moveToFolder')}
           subtitle={getRunningSessionTitle(sheet.session)}
-          items={targetItems({ currentId: sheet.session.folderId, rootLabel: '不放进文件夹（回到所在开发机的列表）' })}
+          items={targetItems({ currentId: sheet.session.folderId, rootLabel: t('mobile.leaveFolder') })}
           onClose={close}
         />
       )}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}
-          subtitle={`${countSessions(sheet.node)} 个会话`}
+          subtitle={t('mobile.folderSessionCount', { count: countSessions(sheet.node) })}
           items={folderMenuItems(sheet.node)}
           onClose={close}
         />
       )}
       {sheet?.kind === 'move-folder' && (
         <MobileActionSheet
-          title="把文件夹移动到"
+          title={t('mobile.moveFolderTo')}
           subtitle={sheet.node.name}
-          items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: '最外层' })}
+          items={targetItems({ currentId: sheet.node.parentId, excludeId: sheet.node.id, rootLabel: t('mobile.topLevel') })}
           onClose={close}
         />
       )}
       {sheet?.kind === 'create-folder' && (
         <MobilePromptSheet
-          title="新建文件夹"
-          subtitle={sheet.parentName ? `建在「${sheet.parentName}」里` : '建在最外层，哪台开发机上的会话都能放进来'}
-          placeholder="文件夹名"
-          confirmLabel="创建"
+          title={t('mobile.newFolder')}
+          subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
+          placeholder={t('mobile.folderName')}
+          confirmLabel={t('mobile.createConfirm')}
           onConfirm={(name) => { close(); onCreateFolder(name, sheet.parentId); }}
           onClose={close}
         />
       )}
       {sheet?.kind === 'rename-session' && (
         <MobilePromptSheet
-          title="重命名会话"
+          title={t('mobile.renameSession')}
           // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的 tmux 会话名，
           // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
-          subtitle={`tmux 名 ${sheet.session.sessionId}`}
+          subtitle={t('mobile.tmuxName', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}
-          placeholder="会话名"
+          placeholder={t('mobile.sessionName')}
           onConfirm={(name) => { close(); onRenameSession(sheet.session.machineId, sheet.session.sessionId, name); }}
           onClose={close}
         />
       )}
       {sheet?.kind === 'rename-folder' && (
         <MobilePromptSheet
-          title="重命名文件夹"
+          title={t('mobile.renameFolder')}
           initial={sheet.node.name}
-          placeholder="文件夹名"
+          placeholder={t('mobile.folderName')}
           onConfirm={(name) => { close(); onRenameFolder(sheet.node.id, name); }}
           onClose={close}
         />

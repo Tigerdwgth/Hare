@@ -14,6 +14,8 @@ import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { MIGRATION_REQUEST_TYPES } from '../migrations';
 import { stopErrorText } from '../session-list-utils';
+import { t } from '../i18n';
+import { describeServerMessage } from '../i18n/server-errors';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
 // 桌面版 Dashboard 把连接和界面揉在一个组件里，手机版把连接独立成 hook，
@@ -116,9 +118,9 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       } else if (msg.type === 'folder_error') {
         // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
         // 改成把错误交给界面用行内提示显示。
-        setActionError(msg.error || '文件夹操作失败');
+        setActionError(describeServerMessage(msg, t('mobile.folderActionFailed')));
       } else if (msg.type === 'rename_error') {
-        setActionError(msg.error || '重命名失败');
+        setActionError(describeServerMessage(msg, t('mobile.renameFailed')));
       } else if (msg.type === 'session_renamed') {
         // 改名成功。会话列表由开发机随后推的 active_sessions 刷新，这里只管一件
         // 列表管不了的事：把开着的那个标签指向新名（旧名已经不存在了）。
@@ -135,14 +137,14 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         // 消息 / 看板 / 迁移请求被拒（会话不归自己）：不是终端出错，不能走下面的关会话
         console.warn('[mobile] 会话间消息请求被拒:', msg.action, msg.sessionId, msg.error);
       } else if (msg.type === 'pty_error' && msg.action === 'stop_terminal') {
-        setActionError(stopErrorText(msg.error));
+        setActionError(stopErrorText(describeServerMessage(msg)));
       } else if (msg.type === 'pty_error' && msg.action === 'scroll_to_bottom') {
         // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关会话
         console.warn('[mobile] 退出复制模式失败:', msg.sessionId, msg.error);
       } else if (msg.type === 'pty_error' && String(msg.action || '').startsWith('pty_')) {
         // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input …）：PTY 起不来、tmux 报错之类。
         // 不是「无权」，不能静默关会话 —— 否则点开只看到一闪就没了。与桌面版 Dashboard 同一判定。
-        setActionError(`终端操作失败：${msg.error || '未知错误'}`);
+        setActionError(t('mobile.terminalActionFailed', { error: describeServerMessage(msg, t('mobile.unknownError')) }));
       } else if (msg.type === 'pty_error' && msg.sessionId) {
         // 不弹窗：localStorage 里可能存着隔离前打开的旧会话，每次重连都会重发
         // open_terminal，弹窗会被刷屏。直接把这个无权会话关掉。

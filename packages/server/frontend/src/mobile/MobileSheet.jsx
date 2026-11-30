@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
+import { useT } from '../i18n/react';
 
 // 手机版的底部动作面板（bottom sheet），替代桌面版的右键菜单。
 //
@@ -67,6 +68,7 @@ function Shell({ title, subtitle, onClose, children }) {
  */
 export function MobileActionSheet({ title, subtitle, items, onClose }) {
   const T = useTheme();
+  const t = useT();
   return (
     <Shell title={title} subtitle={subtitle} onClose={onClose}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
@@ -89,8 +91,12 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
               flex: 1, minWidth: 0,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{item.label}</span>
+            {/* 提示最多占一半多一点，放不下就省略（英文提示普遍比中文长，不能把左边的动作名挤没） */}
             {item.hint && (
-              <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>{item.hint}</span>
+              <span title={item.hint} style={{
+                color: T.textMuted, fontSize: '0.72rem', flexShrink: 1, minWidth: 0, maxWidth: '60%',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>{item.hint}</span>
             )}
             {item.checked && <span style={{ color: T.accent, flexShrink: 0 }}>✓</span>}
           </button>
@@ -104,7 +110,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
           border: `1px solid ${T.border}`, background: 'transparent',
           color: T.textSecondary, fontSize: '0.88rem', fontFamily: T.fontSans, flexShrink: 0,
         }}
-      >取消</button>
+      >{t('common.cancel')}</button>
     </Shell>
   );
 }
@@ -113,8 +119,9 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
  * 输入面板（新建 / 重命名文件夹）。
  * 不用 window.prompt：iOS 上它是系统弹窗，会打断页面、样式也不受控。
  */
-export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, confirmLabel = '确定', onConfirm, onClose }) {
+export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, confirmLabel, onConfirm, onClose }) {
   const T = useTheme();
+  const t = useT();
   const [value, setValue] = useState(initial);
   const inputRef = useRef(null);
 
@@ -162,7 +169,7 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
               border: `1px solid ${T.border}`, background: 'transparent',
               color: T.textSecondary, fontSize: '0.88rem', fontFamily: T.fontSans,
             }}
-          >取消</button>
+          >{t('common.cancel')}</button>
           <button
             type="button"
             disabled={!value.trim()}
@@ -173,7 +180,7 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
               color: value.trim() ? '#fff' : T.textMuted,
               fontSize: '0.88rem', fontWeight: 600, fontFamily: T.fontSans,
             }}
-          >{confirmLabel}</button>
+          >{confirmLabel ?? t('common.ok')}</button>
         </div>
       </div>
     </Shell>

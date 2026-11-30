@@ -1,11 +1,13 @@
 import { KEY_SEQUENCES } from './key-sequences';
 import { SLASH_COMMANDS } from '../slash-commands';
+import { useT } from '../i18n/react';
 
 // 手机版终端的常用按键工具条。
 //
 // 单行 + 横向滚动：小屏上多行堆叠会被视口截断，用户根本够不着下面那排（2026-03-18 踩过）。
 // 每个按钮 onPointerDown 里 preventDefault —— 不这么做，按下时焦点会从输入框跑掉，
 // 手机上表现为「点一下方向键，键盘就收了」。
+// 按钮上的字：键名（Esc、Tab、^C、斜杠命令）两种语言一样，其余走词条且选短词，长说明放 title。
 
 const btnBase = {
   background: 'rgba(255,255,255,0.08)',
@@ -65,6 +67,7 @@ export default function MobileKeyBar({
   onSendText, onSendToProgram, onSendLine, onInsertNewline, onPickImage, onCopyAll, onCopyCommand, onPaste, onSlashCommand, onScrollToBottom,
   directKeyboard, onToggleDirectKeyboard,
 }) {
+  const t = useT();
   const send = (seq) => () => onSendText(seq);
   return (
     <div
@@ -84,18 +87,18 @@ export default function MobileKeyBar({
     >
       <KeyButton label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} tone={TONE_TEXT} />
       <KeyButton label="⇥" title="Tab" onClick={send(KEY_SEQUENCES.tab)} />
-      <KeyButton label="↑" title="上方向键" onClick={send(KEY_SEQUENCES.up)} />
-      <KeyButton label="↓" title="下方向键" onClick={send(KEY_SEQUENCES.down)} />
-      <KeyButton label="←" title="左方向键" onClick={send(KEY_SEQUENCES.left)} />
-      <KeyButton label="⇧←" title="Shift+左方向键（回答 Codex 问题）" onClick={send(KEY_SEQUENCES.shiftLeft)} />
-      <KeyButton label="→" title="右方向键" onClick={send(KEY_SEQUENCES.right)} />
+      <KeyButton label="↑" title={t('mobile.keyUp')} onClick={send(KEY_SEQUENCES.up)} />
+      <KeyButton label="↓" title={t('mobile.keyDown')} onClick={send(KEY_SEQUENCES.down)} />
+      <KeyButton label="←" title={t('mobile.keyLeft')} onClick={send(KEY_SEQUENCES.left)} />
+      <KeyButton label="⇧←" title={t('mobile.keyShiftLeft')} onClick={send(KEY_SEQUENCES.shiftLeft)} />
+      <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} />
       {/* 手指往上滑看历史之后，tmux 停在 copy-mode 就不跟新输出了；方向键是发给程序的
           按键，回不到底部。这个按钮走 tmux 控制通路，一步跳回最新。 */}
-      <KeyButton label="⤓" title="回到最新输出（退出 tmux 复制模式，跳到最底部）" onClick={onScrollToBottom} tone={TONE_ENTER} />
-      <KeyButton label="^C" title="Ctrl+C（中断当前命令）" onClick={send(KEY_SEQUENCES.ctrlC)} tone={TONE_DANGER} />
-      <KeyButton label="⏎" title="回车：发送输入框内容（空框 = 发一个回车）" onClick={onSendLine} tone={TONE_ENTER} />
-      <KeyButton label="换行" title="在输入框里换行（不发送）" onClick={onInsertNewline} tone={TONE_TEXT} />
-      <KeyButton label="继续" title="向终端发送「继续」+ 回车" onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={TONE_RESUME} />
+      <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={TONE_ENTER} />
+      <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={TONE_DANGER} />
+      <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={TONE_ENTER} />
+      <KeyButton label={t('mobile.newlineKey')} title={t('mobile.newlineTitle')} onClick={onInsertNewline} tone={TONE_TEXT} />
+      <KeyButton label={t('mobile.resumeKey')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={TONE_RESUME} />
       <Divider />
       {/* 斜杠命令与桌面版同一份实现（slash-commands.js）：先 Ctrl+C 打断再发，
           否则 Claude Code 停在补全菜单上时会把这行字当普通输入吃掉。 */}
@@ -103,21 +106,19 @@ export default function MobileKeyBar({
         <KeyButton
           key={cmd}
           label={cmd}
-          title={`先 Ctrl+C 打断，再发送 ${cmd}`}
+          title={t('mobile.slashTitle', { cmd })}
           onClick={() => onSlashCommand(cmd)}
           tone={TONE_TEXT}
         />
       ))}
       <Divider />
-      <KeyButton label="＋图片" title="从相册选图上传到这台开发机，并把路径敲进终端" onClick={onPickImage} tone={TONE_TEXT} />
-      <KeyButton label="复制" title="复制选中内容；没有选中则复制整个终端缓冲（长按终端某行可选中该行）" onClick={onCopyAll} tone={TONE_TEXT} />
-      <KeyButton label="复制命令" title="先长按终端里命令的任意一行选中，再点这里：把整条命令拼成一行复制（去缩进、拼回被折断的行）" onClick={onCopyCommand} tone={TONE_TEXT} />
-      <KeyButton label="粘贴" title="把剪贴板内容敲进终端（HTTP 页面读不到剪贴板时会弹出手动粘贴框）" onClick={onPaste} tone={TONE_TEXT} />
+      <KeyButton label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} tone={TONE_TEXT} />
+      <KeyButton label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} tone={TONE_TEXT} />
+      <KeyButton label={t('mobile.copyCommandKey')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} tone={TONE_TEXT} />
+      <KeyButton label={t('mobile.pasteKey')} title={t('mobile.pasteTitle')} onClick={onPaste} tone={TONE_TEXT} />
       <KeyButton
-        label="⌨直连"
-        title={directKeyboard
-          ? '当前：按键直达终端（TUI 的 y/n、vim 用这个）。点此切回输入框模式'
-          : '当前：输入框模式（打整行再发）。点此让按键直达终端'}
+        label={t('mobile.directKey')}
+        title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')}
         onClick={onToggleDirectKeyboard}
         tone={directKeyboard ? { ...TONE_TEXT, ...TONE_ACTIVE } : TONE_TEXT}
       />
