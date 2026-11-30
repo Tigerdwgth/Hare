@@ -2,8 +2,9 @@ import type { CSSProperties } from 'react';
 import { useTheme } from './theme';
 import RailButton from './RailButton';
 import { useT } from './i18n/react';
+import { Icon, type IconName } from './icons';
 
-// 视图切换：📚 文档（开关：在终端旁边并排打开项目文档）+ 终端 / 像素 / 用量 / 看板 / 预览（互斥的主视图）。
+// 视图切换：文档（开关：在终端旁边并排打开项目文档）+ 终端 / 像素 / 用量 / 看板 / 预览（互斥的主视图）。
 //
 // 三种摆法，同一份按钮定义：
 //   sidebar —— 侧栏顶部，换行排开（桌面默认；原来在顶栏右侧，2026-11-29 用户要求挪到左边）
@@ -15,14 +16,14 @@ export type ViewSwitcherLayout = 'sidebar' | 'rail' | 'bar';
 
 export interface ViewOption<K extends string> {
   key: K;
-  /** 一个 emoji / 字符 */
-  icon: string;
+  /** 线性图标（src/icons） */
+  icon: IconName;
   name: string;
   /** 窄条里的名字（按钮只有 42px 宽，英文要更短的说法）；不给就用 name */
   railName?: string;
 }
 
-/** 📚 文档开关：它不是主视图，和终端并排打开 */
+/** 文档开关：它不是主视图，和终端并排打开 */
 export interface DocsToggle {
   /** 文档面板开着 */
   shown: boolean;
@@ -51,6 +52,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
     fontSize: bar ? '0.68rem' : '0.72rem',
     fontWeight: 500, fontFamily: T.fontSans,
     whiteSpace: 'nowrap', flexShrink: 0,
+    display: 'inline-flex', alignItems: 'center', gap: '5px', minHeight: '28px',
     transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
   };
   const docsTitle = docs.enabled
@@ -60,7 +62,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
   if (rail) {
     return (
       <div role="group" aria-label={t('dashboard.viewSwitch')} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-        <RailButton icon="📚" name={t('dashboard.docs')} active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
+        <RailButton icon="book" name={t('dashboard.docs')} active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
         {views.map(({ key, icon, name, railName }) => (
           <RailButton key={key} icon={icon} name={railName || name} title={name} aria-label={name} active={viewMode === key} aria-pressed={viewMode === key} onClick={() => onSelect(key)} />
         ))}
@@ -68,7 +70,8 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
     );
   }
 
-  const text = (icon: string, name: string) => `${icon} ${name}`;
+  // 图标 + 名字；图标跟着按钮的文字颜色走（激活态是强调色）
+  const text = (icon: IconName, name: string) => <><Icon name={icon} size={14} />{name}</>;
 
   return (
     <div
@@ -93,7 +96,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
           cursor: docs.enabled ? 'pointer' : 'not-allowed',
           opacity: docs.enabled ? 1 : 0.45,
         }}
-      >{text('📚', t('dashboard.docs'))}</button>
+      >{text('book', t('dashboard.docs'))}</button>
       {views.map(({ key, icon, name }) => {
         const on = viewMode === key;
         return (
@@ -103,9 +106,9 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
             aria-pressed={on} aria-label={name}
             style={{
               ...base,
-              background: on ? T.bgHover : 'none',
-              border: `1px solid ${on ? T.border : 'transparent'}`,
-              color: on ? T.textPrimary : T.textMuted,
+              background: on ? T.accentDim : 'none',
+              border: `1px solid ${on ? T.borderAccent : 'transparent'}`,
+              color: on ? T.accent : T.textMuted,
               cursor: 'pointer',
             }}
           >{text(icon, name)}</button>

@@ -26,15 +26,14 @@
 <meta property="og:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Hare pixel-hare logo with the line: one console for the Claude Code, Codex and OpenCode sessions on every dev machine">
+<meta property="og:image:alt" content="The Hare 'three burrows' logo (a mound with three openings, the middle one shaped like a hare) with the line: one console for the Claude Code, Codex and OpenCode sessions on every dev machine">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hare — the next-generation ADE for multi-machine agent sessions">
 <meta name="twitter:description" content="One self-hosted web console for Claude Code, Codex and OpenCode sessions on all your dev machines: status lights, terminals, agent messaging, task board, notifications.">
 <meta name="twitter:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
-<meta name="twitter:image:alt" content="The Hare pixel-hare logo with a one-line description">
-<link rel="icon" href="../favicon.ico" sizes="any">
-<link rel="icon" type="image/svg+xml" href="../assets/img/logo.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="../assets/img/favicon-32.png">
+<meta name="twitter:image:alt" content="The Hare 'three burrows' logo with a one-line description">
+<link rel="icon" href="../favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="../assets/img/favicon.svg">
 <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
 <link rel="stylesheet" href="../assets/css/site.css">
 <script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -192,7 +191,8 @@
 <header class="top">
   <div class="wrap">
     <a class="brand" href="./" aria-label="Hare home">
-      <img src="../assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-light" src="../assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-dark" src="../assets/img/logo-dark.svg" width="30" height="30" alt="">
       Hare
     </a>
     <nav class="nav" aria-label="On this page">
@@ -723,9 +723,10 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
 </main>
 
 <div class="town" aria-hidden="true">
-  <div class="hop"><img src="../assets/img/logo.svg" width="40" height="40" alt=""></div>
-  <div class="hop b"><img src="../assets/img/logo.svg" width="40" height="40" alt=""></div>
-  <div class="hop c"><img src="../assets/img/logo.svg" width="40" height="40" alt=""></div>
+  <div class="wrap">
+    <img class="burrow logo-light" src="../assets/img/logo.svg" width="56" height="56" alt="">
+    <img class="burrow logo-dark" src="../assets/img/logo-dark.svg" width="56" height="56" alt="">
+  </div>
 </div>
 <footer>
   <div class="wrap">
@@ -763,7 +764,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
         </ul>
       </div>
     </div>
-    <p class="fine">Claude Code, Codex, OpenCode, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products. The screenshots on this page were taken in a temporary demo environment on 2026-11-29 and contain no real sessions.</p>
+    <p class="fine">Claude Code, Codex, OpenCode, tmux, Feishu and other names belong to their respective owners; Hare is an independent open-source project and is not affiliated with the providers of those products. The screenshots on this page were taken in a temporary demo environment on 2026-11-30 and contain no real sessions.</p>
   </div>
 </footer>
 <script src="../assets/js/site.js" defer></script>

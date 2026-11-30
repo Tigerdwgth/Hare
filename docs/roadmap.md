@@ -6,7 +6,7 @@
 | 主题 | 小节 |
 |---|---|
 | 会话与终端 | [会话归属隔离](#会话归属隔离)、[终端滚动](#终端滚动)、[终端上传](#终端上传)、[会话置顶](#会话置顶)、[项目文件夹（跨开发机）](#项目文件夹跨开发机)、[会话的 git 仓库 / 分支 / 工作树标记](#会话的-git-仓库--分支--工作树标记)、[项目文档](#项目文档)、[终端后端（zmx / tmux）](#终端后端zmx--tmux) |
-| 界面 | [界面多语言](#界面多语言)、[个人信息](#个人信息)、[像素小镇](#像素小镇)、[手机版 `/m`](#手机版-m)、[macOS 菜单栏状态灯](#macos-菜单栏状态灯) |
+| 界面 | [界面多语言](#界面多语言)、[界面图标（表情 → 线性图标）](#界面图标表情--线性图标)、[个人信息](#个人信息)、[像素小镇](#像素小镇)、[手机版 `/m`](#手机版-m)、[macOS 菜单栏状态灯](#macos-菜单栏状态灯) |
 | 提醒与协作 | [手机 / 飞书通知](#手机--飞书通知)、[会话间消息](#会话间消息)、[任务看板与跨机迁移](#任务看板与跨机迁移)、[崩溃恢复后接回 agent 对话](#崩溃恢复后接回-agent-对话) |
 | 工程 | [装机与分发](#装机与分发)、[测试与 CI](#测试与-ci)、[2026-11 全面审核遗留](#2026-11-全面审核遗留)、[TypeScript 接入的遗留](#typescript-接入的遗留) |
 
@@ -398,6 +398,82 @@ tmux 分屏（`split_terminal` / `select_pane` / `kill_pane`）没有入口 —�
 ### 「完成 · 等你」已读跨端同步
 
 菜单栏点开菜单算看过、Dashboard 打开终端算看过，两边各记各的。要同步得由 relay 按用户记一份「已看到哪次 Stop」，随 `active_sessions` 投影下发。
+
+## 界面图标（表情 → 线性图标）
+
+2026-11-30 已换成 `src/icons` 线性图标的：桌面侧栏工具条（改密码 / 添加用户 / 设置 / 开发机 / 退出）、视图切换（文档 / 终端 / 像素 / 用量 / 看板 / 预览）、
+侧栏窄条的页签与消息、顶栏的提示音与主题、终端区的空状态、手机顶栏（会话列表 / 消息 / 看板 / 主题）、登录页的主题按钮。
+图标规范、对照表与接法见 [`src/icons/README.md`](../packages/server/frontend/src/icons/README.md)；`ContextMenu` 与手机的 `MobileActionSheet` 已支持菜单项的 `icon` 字段。
+
+下面这些还是表情或符号字符。大多和文字写在同一个字符串里（「📌 置顶」），等中英文切换把文案搬进词条之后一次换掉：
+调用处去掉字符串里的表情、给菜单项补 `icon`、给按钮放 `<Icon>`，再把文件加进 `tests/icons.test.tsx` 的守护清单。图标名都已经画好、登记在
+`src/icons/legacy-emoji.ts`（`LEGACY_EMOJI_ICONS` 是默认对照，`LEGACY_EMOJI_EXCEPTIONS` 是同一个表情换了意思的几处）。
+
+### 右键菜单与手机操作菜单
+
+| 文件 | 现在 | 该用的图标 |
+|---|---|---|
+| `src/SessionTabs.jsx` 会话菜单 | `📌 置顶` / `取消置顶` | `pin` / `pin-off` |
+| 同上 | `✉ 查看消息` | `mail` |
+| 同上 | `📋 派任务给它…` | `clipboard` |
+| 同上 | `接活` / `接活 ✓`（✓ 表示已开） | `inbox`（开着时另加 `check` 或改成勾选态） |
+| 同上 | `🚚 迁移到…` / `🚚 迁移中…` | `truck` |
+| 同上 | `共享窗口…` | `share` |
+| 同上 | `✎ 重命名` | `pencil` |
+| `src/session-conversation.js` | `⧉ 复制对话 ID（…）` | `copy` |
+| `src/SessionTabs.jsx` 会话菜单的文件夹段 | `↳ 移出文件夹`、`📁 <文件夹>`、当前所在的 `✓ <文件夹>` | `folder-out`、`folder`、`check` |
+| `src/SessionTabs.jsx` 文件夹菜单 | `✎ 重命名`、`＋ 新建子文件夹`、`🗑 删除文件夹` | `pencil`、`folder-plus`、`trash` |
+| `src/mobile/MobileSessionList.jsx` 会话 ⋯ 菜单（没有表情，可直接补 `icon`） | 重命名 / 移动到文件夹… / 共享窗口… / 消息 / 项目文档 / 派任务给它… / 接活 / 关闭标签 / 停止会话 | `pencil` / `folder` / `share` / `mail` / `book` / `clipboard` / `inbox` / `close` / `stop` |
+| 同上，文件夹 ⋯ 菜单 | 在里面新建子文件夹 / 重命名 / 移动到… / 删除文件夹 | `folder-plus` / `pencil` / `folder-out` / `trash` |
+| `src/mobile/MobileSheet.jsx` | 选中项的 `✓` | `check` |
+
+### 会话行、分组与列表
+
+| 文件 | 现在 | 该用的图标 |
+|---|---|---|
+| `src/SessionTabs.jsx` | 置顶行的 `📌`（点了取消置顶）、置顶组标题的 `📌` | `pin-off`、`pin` |
+| 同上 | 已开会话的 `✕`（关标签）、`■`（停止） | `close`、`stop` |
+| 同上 | 分组 / 文件夹的展开箭头 `▸` `▾` | `chevron-right` / `chevron-down` |
+| 同上 | 文件夹行与项目标题的 `📁`、新建按钮 `＋📁`（空状态提示里也写着「＋📁」） | `folder`、`folder-plus` |
+| 同上 | 按人分组的 `👤` | `user` |
+| 同上 | 历史会话的 `▶ 新建`、`↩ 恢复`、`✕ 删除` | `play`、`restore`、`trash` |
+| `src/mobile/MobileSessionList.jsx` | 展开箭头 `▶`、`📁` / `📂`、置顶组 `📌`、文件夹组 `🗂`、按人分组 `👤` | `chevron-right`、`folder` / `folder-open`、`pin`、`folders`、`user` |
+| 同上 | 行尾 `⋯`、关标签 `✕`、`＋ 文件夹`、`＋ 新建`（两处提示文字里也提到 ⋯ 和「＋ 新建」） | `more`、`close`、`folder-plus`、`plus` |
+| `src/SessionMessageBadge.jsx` | 等回复 `⇄`、排队中 `⏸` | `swap`、`pause` |
+| `src/MigrationBadge.jsx` | `🚚 <状态>` | `truck` |
+| `src/FileBrowser.jsx` | `▶`（在此目录开终端）、`▼` `▶` 展开、`📁`、`📄` / `📃`、`↑`（上一级）、`🏠` | `play`、`chevron-down` / `chevron-right`、`folder`、`file-text` / `file`、`arrow-up`、`home` |
+| `src/ComposerAttachments.tsx` | 附件卡片的 `📄` / `📎`、`✕` | `file-text` / `paperclip`、`close` |
+| `src/UsagePanel.jsx` | `👥 全员` / `👤 仅我` | `users` / `user` |
+| `src/Dashboard.jsx` 顶栏 | `🙈 只看我的` / `👥 全部会话` | `eye-off` / `users` |
+| `src/Dashboard.jsx` 侧栏 | 消息入口 `✉ 消息` | `mail` |
+
+### 面板标题、对话框与提示条
+
+| 文件 | 现在 | 该用的图标 |
+|---|---|---|
+| `src/MigrateDialog.jsx` | 标题 `🚚 迁移`、`★ 推荐`、步骤标记 `✓` `●` `○` `✕`、`✓ 已迁到`、`▾` `▸` 过程记录、关闭 `✕` | `truck`、`star`、`check` / `circle-dot` / `circle` / `x-circle`、`check-circle`、`chevron-down` / `chevron-right`、`close` |
+| `src/TaskParts.jsx` | `▾` `▸` `★ 推荐` | `chevron-down` / `chevron-right`、`star` |
+| `src/TaskBoard.jsx` | `▾` `▸ 已取消`、`＋ 新建任务`、`＋ 新建任务派给它`、关闭 `✕` | `chevron-*`、`plus`、`close` |
+| `src/mobile/MobileTasks.jsx` | `＋ 新建任务`、`＋ 新建任务派给它` | `plus` |
+| `src/MachinesPanel.jsx` | `＋ 添加开发机` | `plus` |
+| `src/QuestionStack.jsx`、`src/mobile/MobileQuestions.jsx` | 「N 个问题等你回答」后面的 `▸` `▾` / `▾` `▴` | `chevron-right` / `chevron-down` / `chevron-up` |
+| `src/docs/ProjectDocsPanel.jsx` | `清单 ▸` / `清单 ▾`、关闭 `✕` | `chevron-right` / `chevron-down`、`close` |
+| `src/docs/DocViewer.jsx` | 回上一篇 `←`、`▼` `▶` 未加载资源 | `arrow-left`、`chevron-down` / `chevron-right` |
+| `src/AddUser.jsx`、`src/MessagesPanel.jsx`（两处）、`src/NoticeStack.jsx`、`src/SessionSharing.jsx`、`src/TaskCreateForm.jsx`、`src/TaskDrawer.jsx` | 关闭 `✕` | `close` |
+| `src/MessageThreads.jsx` | 线程行「发起方 → 接收方」的 `→`（装饰） | `arrow-right` |
+
+### 键帽与分屏方向（要不要换待定）
+
+这些是「按键本身」的符号，单色、系统字体里渲染一致，换不换图标看效果再定；图标已经画好。
+
+| 文件 | 现在 | 可用的图标 |
+|---|---|---|
+| `src/Dashboard.jsx` 顶栏分屏 | `↑` `↓` `←` `→`（新建 / 切换）、删除分屏 `✕` | `arrow-*`、`close` |
+| `src/Dashboard.jsx` 窄窗口 | 抽屉按钮 `☰`（还没有 `aria-label`，换图标时要补） | `menu` |
+| `src/TerminalPanel.jsx` 触屏键盘条 | `↑` `↓` `←` `→`、`⤓ 最新`、`⏎`、`⇥` | `arrow-*`、`arrow-down-to-line`、`corner-down-left`、`arrow-right-to-line` |
+| `src/mobile/MobileKeyBar.jsx` | `⇥` `↑` `↓` `←` `⇧←` `→` `⤓` `⏎`、`＋图片`、`⌨直连` | 同上，`image`、`keyboard` |
+
+像素小镇（`src/pixel-office/` 等）里的字符与像素角色不在这张表里。
 
 ## 手机 / 飞书通知
 

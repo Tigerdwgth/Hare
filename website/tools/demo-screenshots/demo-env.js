@@ -194,6 +194,9 @@ process.on('SIGINT', () => shutdown(0));
     fs.writeFileSync(path.join(m.hareHome, 'config.json'), JSON.stringify({
       machineId: m.id,
       centralServer: { enabled: true, url: `ws://127.0.0.1:${port}/ws`, machineToken: tokens[m.id], machineId: m.id },
+      // 演示会话都建在私有 tmux 里；新建会话的默认后端是 zmx（docs/terminal-backends.md），演示环境的 PATH 里没有它，
+      // 不显式选 tmux 的话 daemon 会拒绝启动
+      terminal: { backend: 'tmux' },
     }), { mode: 0o600 });
     const log = fs.openSync(path.join(m.base, 'daemon.log'), 'a');
     m.daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: m.env(), stdio: ['ignore', log, log] });

@@ -53,8 +53,8 @@ describe('mobile.html', () => {
   test('品牌与图标与桌面版一致', () => {
     expect(html).toMatch(/<title>Hare<\/title>/);
     expect(read('index.html')).toMatch(/<title>Hare<\/title>/);
-    expect(html).toMatch(/href="\/usagi\.png"/);
-    expect(html).toMatch(/href="\/favicon-32\.png"/);
+    expect(html).toMatch(/rel="icon"\s+type="image\/svg\+xml"\s+href="\/favicon\.svg"/);
+    expect(html).toMatch(/rel="icon"\s+href="\/favicon\.ico"/);
     expect(html).toMatch(/rel="apple-touch-icon"\s+href="\/apple-touch-icon\.png"/);
   });
 
@@ -71,11 +71,11 @@ describe('mobile.webmanifest', () => {
     expect(manifest.display).toBe('standalone');
   });
 
-  test('图标指向仓库里真实存在的那三个文件', () => {
+  test('图标指向仓库里真实存在的三个文件：192 / 512 各一张，另有一张 maskable', () => {
     const srcs = manifest.icons.map(i => i.src);
-    expect(srcs).toContain('/usagi.png');
-    expect(srcs).toContain('/apple-touch-icon.png');
-    expect(srcs).toContain('/favicon-32.png');
+    expect(srcs).toContain('/icon-192.png');
+    expect(srcs).toContain('/icon-512.png');
+    expect(manifest.icons.find(i => i.purpose === 'maskable')?.src).toBe('/icon-maskable-512.png');
     for (const icon of manifest.icons) {
       expect(() => read(`public${icon.src}`)).not.toThrow();
     }

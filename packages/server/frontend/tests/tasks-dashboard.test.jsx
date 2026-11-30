@@ -39,7 +39,7 @@ const ws = () => FakeWebSocket.instances.at(-1);
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const buttons = (scope = host) => Array.from(scope.querySelectorAll('button'));
 const byText = (text, scope = host) => buttons(scope).find(b => b.textContent.trim() === text);
-const boardTab = () => buttons().find(b => b.textContent === '📋 看板');
+const boardTab = () => host.querySelector('[aria-label="视图切换"] button[aria-label="看板"]') ?? undefined;
 const item = (name) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(name));
 const board = () => host.querySelector('[role="region"][aria-label="任务看板"]');
 const column = (status) => host.querySelector(`[data-column="${status}"]`);

@@ -14,6 +14,7 @@ import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
+import { Icon } from '../icons';
 import ProfileModal from '../ProfileModal';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { lazyPanel } from '../lazy-chunk';
@@ -85,7 +86,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
   const [profile, setProfile] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  // 会话间消息：整页（顶栏 ✉）与某个会话的底部面板（⋯ →「消息」）
+  // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageSession, setMessageSession] = useState(null);   // { machineId, sessionId } | null
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
@@ -320,7 +321,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           title={t('mobile.sessionList')}
           aria-label={t('mobile.sessionList')}
           style={TOPBAR_BTN(T)}
-        >☰</button>
+        ><Icon name="menu" size={20} /></button>
         {/* 站点图标那一格改成当前用户的头像，点开就是个人信息 ——
             手机版顶栏只有这么宽，塞不下第二个入口。没设过头像时显示的还是那只兔子。 */}
         <button
@@ -352,7 +353,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             aria-label={messaging.unreadTotal ? t('mobile.messagesUnread', { count: messaging.unreadTotal }) : t('mobile.messages')}
             style={{ ...TOPBAR_BTN(T), position: 'relative' }}
           >
-            ✉
+            <Icon name="mail" size={20} />
             {messaging.unreadTotal > 0 && (
               <span style={{
                 position: 'absolute', top: '6px', right: '2px',
@@ -371,10 +372,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             title={t('mobile.taskBoard')}
             aria-label={t('mobile.boardShort')}
             style={TOPBAR_BTN(T)}
-          >📋</button>
+          ><Icon name="board" size={20} /></button>
         )}
         <button type="button" onClick={onToggleTheme} title={t('mobile.toggleTheme')} aria-label={t('mobile.toggleTheme')} style={TOPBAR_BTN(T)}>
-          {isDark ? '☀' : '🌙'}
+          <Icon name={isDark ? 'sun' : 'moon'} size={20} />
         </button>
         {/* 顶栏不放退出按钮（用户 2026-09-22 明确要求去掉）：它紧挨着高频的主题按钮，
             误触一下就要重登一次。token 被撤销时 useRelay 收到 4001 → 续期被拒 → 自动退出登录，

@@ -127,6 +127,10 @@ test('pty_open 时 node-pty spawn 失败：回 pty_error，fd 恢复后同一会
   const relay = await connectRelay();
   const id = `hare-wsg-${process.pid}`;
   killExact(`cc-${id}`);
+  // 先等连上之后的第一份负载上报：那一轮是异步子进程采集（agent 版本探测、nvidia-smi 等），子进程在跑时占着管道 fd。
+  // 在它们退出之前就把 fd 用光，它们一退就还回几个 fd，pty_open 反而 spawn 成功，等不到 pty_error
+  // （有 GPU 的 Linux 机器上 nvidia-smi 慢，整个文件跑时必现）。下一轮采集在 15 秒后，本用例用不了那么久。
+  await relay.waitFor((m) => m.type === 'machine_stats', 15000);
   const hogs = [];
   try {
     try {

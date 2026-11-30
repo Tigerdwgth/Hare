@@ -17,11 +17,12 @@ import { t } from './i18n';
  */
 
 /**
- * 站点默认头像：侧边栏左上角那只兔子。
- * 没设过头像的用户显示它 —— 库里存的是 null 而不是这个路径，将来换默认图时
- * 存量用户才会跟着一起换（见 auth.js 的 migrateProfileColumns）。
+ * 站点默认头像：陶橙底上的白色「三窟」标志（public/default-avatar.png，由 scripts/brand-icons.mts 导出）。
+ * 铺满底色、标志缩在中间，裁成圆形或圆角方块都完整。
+ * 没设过头像的用户显示它 —— 库里存的是 null 而不是这个路径，所以换默认图时
+ * 存量用户会跟着一起换（见 auth.js 的 migrateProfileColumns）。
  */
-export const DEFAULT_AVATAR = '/usagi.png';
+export const DEFAULT_AVATAR = '/default-avatar.png';
 
 export const NICKNAME_MAX_LENGTH = 24;
 

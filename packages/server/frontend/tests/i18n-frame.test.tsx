@@ -241,8 +241,8 @@ describe('desktop Dashboard frame in English', () => {
     expect(host.textContent).toContain('Pick a session or start a new terminal');
     expect(host.querySelector('button[aria-label="Change password"]')).not.toBeNull();
     expect(host.querySelector('button[aria-label="Sign out"]')).not.toBeNull();
-    expect(host.querySelector('[role="group"][aria-label="Views"]')?.textContent).toContain('⌨ Terminal');
-    expect(buttonWithText('📚 Docs')?.getAttribute('title')).toBe('Open a session first');
+    expect(host.querySelector('[role="group"][aria-label="Views"]')?.textContent).toBe('DocsTerminalPixelUsage');
+    expect(buttonWithText('Docs')?.getAttribute('title')).toBe('Open a session first');
     const options = [...host.querySelectorAll('select option')].map(o => o.textContent);
     // 机器下拉的会话数来自 sessions 消息（这里没推），两台都是 0
     expect(options).toEqual(['All dev machines', 'gpubox1 (0 sessions)', 'workbox (0 sessions)']);
@@ -254,7 +254,7 @@ describe('desktop Dashboard frame in English', () => {
     // 折叠成窄条：英文短名，完整名字在 title / aria-label
     await click(host.querySelector('button[title="Collapse sidebar"]'));
     const rail = [...host.querySelectorAll('button.sidebar-btn')].map(b => [b.getAttribute('aria-label'), b.textContent]);
-    expect(rail).toEqual(expect.arrayContaining([['Terminal', '⌨Term'], ['Sessions', '🖥Sessions'], ['Docs', '📚Docs']]));
+    expect(rail).toEqual(expect.arrayContaining([['Terminal', 'Term'], ['Sessions', 'Sessions'], ['Docs', 'Docs']]));
     expect(host.textContent).not.toMatch(HAN);
   });
 });

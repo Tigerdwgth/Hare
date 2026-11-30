@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/lockup-dark.svg">
+    <img src="docs/brand/lockup.svg" alt="Hare" width="240">
+  </picture>
+</p>
+
 # Hare
 
 English | [简体中文](README.zh-CN.md)
@@ -50,7 +57,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Sessions on different machines can be pinned together to the top of the list. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
-| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "📚 Docs" button at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
+| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "Docs" button (book icon) at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
 | HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
 | Mobile `/m` | A separate interface built for phones. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
 
@@ -78,10 +85,10 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Feature | Description |
 |---|---|
 | Crash recovery | The daemon records which conversation runs in each tmux session. After tmux crashes and is rebuilt, `hare agents restore` resumes the original conversations with `claude --resume`, `codex resume` and `opencode --session` |
-| Usage statistics | The "📊 Usage" view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
+| Usage statistics | The "Usage" view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
-| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the ⚙ "Settings" panel in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
+| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the "Settings" panel (gear icon) in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
 | Interface language | English and Simplified Chinese. The first time you open the Dashboard (desktop or mobile) you choose one, pre-selected from your browser language; switch at any time in Settings on desktop or in your profile on mobile, or with the small switch on the sign-in page. The choice is stored with your account, so it follows you to other devices ([docs/i18n.md](docs/i18n.md)) |
 
 ## Quick start
@@ -116,7 +123,7 @@ hare --install-messaging         # register Hare's MCP tools with the three agen
 hare --install-agent-restore     # optional: reattach conversations after a tmux crash (edits ~/.tmux.conf)
 ```
 
-An administrator can also issue invite codes from the 🖥 panel in the Dashboard sidebar ("＋ Add dev machine"); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.
+An administrator can also issue invite codes from the "Dev machines" panel in the Dashboard sidebar (monitor icon, "＋ Add dev machine"); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.
 A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file). Setting up the relay itself is covered in [Deployment](#deployment).
 
 ### Local hooks for Claude Code (optional)
@@ -157,7 +164,7 @@ hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]
 hare --server start|stop|status          # run the relay in the foreground; port and bind address come from the server section of config.json
 sudo hare --deploy dashboard             # write the relay as the systemd service claude-dashboard
 
-# usage reports (the data behind the "📊 Usage" view)
+# usage reports (the data behind the "Usage" view)
 hare --usage-report               # collect and report once, right now
 hare --usage-schedule install     # macOS: hourly report through launchd; status / remove to inspect or uninstall
 hare --crontab install            # Linux: hourly report, plus daemon autostart and a 5-minute watchdog; status / remove to inspect or uninstall
@@ -167,7 +174,7 @@ hare --crontab install            # Linux: hourly report, plus daemon autostart 
 
 ## Usage statistics
 
-The "📊 Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by user, date and model. The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
+The "Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by user, date and model. The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
 
 Prerequisite:
 

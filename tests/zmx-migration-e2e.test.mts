@@ -86,10 +86,24 @@ async function startAgentOnA(name: string, { asFirstProcess = false }: { asFirst
     const s = sessionOf('zmig-a', sid);
     return s?.conversationId && s.phase === 'idle' ? s : null;
   }, `${name} 的对话 ID 上报`);
+  const from = alice.msgs.length;
   zA.type(name, `暗号是 ${SECRET}，只回复收到`);
   await until(() => A.agentLog().some((e) => e.prompt === `暗号是 ${SECRET}，只回复收到`), `${name} 收到暗号`);
-  await until(() => sessionOf('zmig-a', sid)?.phase === 'idle', `${name} 答完回到 idle`);
+  await turnDone(name, from);
   return entry.conversationId as string;
+}
+
+/**
+ * 等 name 这一轮（浏览器消息 from 之后）真的结束，同 tests/migration-e2e.test.js 的 turnDone。
+ * 只等 phase === 'idle' 不够：替身先记下 prompt 才报 UserPromptSubmit，那一刻浏览器手里最新的还是这一轮之前的 idle，
+ * 立刻返回后马上 migrate，relay 收到的却是 running —— 确认被拒 busy（CI 的 Node 22.18 上出现过）。
+ * daemon 消费一个 hook 时先发 active_sessions、再发 hook_event，relay 按序处理再转给浏览器，
+ * 所以看到这一轮的 Stop 就说明 relay 已经拿到这一轮结束后的状态；CLI 的迁移请求也走同一个 daemon，排在它后面。
+ */
+async function turnDone(name: string, from: number): Promise<void> {
+  await until(() => alice.msgs.slice(from).some((m) => m.type === 'hook_event' && m.machineId === 'zmig-a'
+    && m.hookEvent === 'Stop' && m.tmuxSession === name), `${name} 答完暗号那一轮：Stop 到达`);
+  await until(() => sessionOf('zmig-a', name.replace(/^cc-/, ''))?.phase === 'idle', `${name} 答完暗号那一轮：回到 idle`);
 }
 
 async function askSecret(machine: MigrationMachine, zmx: IsolatedZmx, name: string): Promise<string> {

@@ -242,8 +242,10 @@ describe.skipIf(!haveTmuxAndPty())('真 tmux + node-pty + xterm：复现并验�
     dir = mkdtempSync(join(tmpdir(), 'hare-cmdcopy-'));
     const file = join(dir, 'out.txt');
     writeFileSync(file, text);
+    // 没有 tail 时不能留下空命令（`cat …; ; sleep 60`）：tmux 用 default-shell（= $SHELL）跑这一串，
+    // zsh 容忍空命令，bash / dash 报语法错，会话一起来就退出（GitHub 的 Ubuntu runner 上 $SHELL 是 bash）
     tmux('new-session', '-d', '-s', 's', '-x', String(COLS), '-y', String(ROWS),
-      `cat ${file}; ${tail}; sleep 60`);
+      [`cat ${file}`, tail, 'sleep 60'].filter(Boolean).join('; '));
     proc = pty.spawn('tmux', ['-f', '/dev/null', '-L', SOCKET, 'attach-session', '-t', 's'], {
       cols: COLS, rows: ROWS, env: { ...process.env, TERM: 'xterm-256color' },
     });

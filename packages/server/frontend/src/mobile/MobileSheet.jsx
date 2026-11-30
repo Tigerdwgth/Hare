@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { useT } from '../i18n/react';
+import { Icon } from '../icons';
 
 // 手机版的底部动作面板（bottom sheet），替代桌面版的右键菜单。
 //
@@ -64,11 +65,14 @@ function Shell({ title, subtitle, onClose, children }) {
 
 /**
  * 动作列表面板。
- * @param {{key:string,label:string,hint?:string,danger?:boolean,checked?:boolean,indent?:number,onSelect:()=>void}[]} items
+ * icon 是 src/icons 的图标名：有一项带图标，就给每行留出图标那一栏（没图标的行空着），文字对齐同一列。
+ * @param {{title?: string, subtitle?: string, onClose: () => void,
+ *   items: {key:string,label:string,icon?:import('../icons').IconName,hint?:string,danger?:boolean,checked?:boolean,indent?:number,onSelect:()=>void}[]}} props
  */
 export function MobileActionSheet({ title, subtitle, items, onClose }) {
   const T = useTheme();
   const t = useT();
+  const withIcons = items.some(item => item.icon);
   return (
     <Shell title={title} subtitle={subtitle} onClose={onClose}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
@@ -87,6 +91,11 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
               fontSize: '0.88rem', fontFamily: T.fontSans, textAlign: 'left',
             }}
           >
+            {withIcons && (
+              <span data-menu-icon style={{ width: '18px', height: '18px', flexShrink: 0, display: 'inline-flex' }}>
+                {item.icon && <Icon name={item.icon} size={18} />}
+              </span>
+            )}
             <span style={{
               flex: 1, minWidth: 0,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
