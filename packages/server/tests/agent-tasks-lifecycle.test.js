@@ -158,7 +158,7 @@ test('machine_stats：存在机器表、按看的人投影忙闲数（只数自�
   try {
     const first = alice.msgs.find((m) => m.type === 'machine_list');
     const old = first.machines.find((m) => m.machineId === 'mOld');
-    assert.deepEqual(old, { machineId: 'mOld', defaultWorkDir: '', stats: null, capabilities: [], load: { agentSessions: 1, running: 0, idle: 1, waiting: 0 } });
+    assert.deepEqual(old, { machineId: 'mOld', defaultWorkDir: '', stats: null, capabilities: [], daemon: null, load: { agentSessions: 1, running: 0, idle: 1, waiting: 0 } });
     mMix.send(JSON.stringify({
       type: 'machine_stats', at: 123, os: { platform: 'linux', arch: 'x64', release: '6.8' },
       cpu: { cores: 64, load1: 12.4, util: 0.19 }, mem: { totalMB: 515000, availMB: 402000 },

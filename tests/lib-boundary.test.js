@@ -14,8 +14,10 @@ function jsFiles(dir) {
   });
 }
 
-// 唯一例外：`hare --server` 在本机起 relay，要的就是 packages/server，且是按需 require（daemon 不走这条路）
-const ALLOWED = new Set(['bin/cli.js → ../packages/server/index']);
+// 例外只有在本机起 / 建 relay 的命令：要的就是 packages/server，且都是按需 require（daemon 不走这两条路）
+//   `hare --server`：bin/cli.js 起 relay；
+//   `hare server init`：bin/cli.js 只在这个子命令里加载 lib/server-init.mts，它在建管理员那一步才 require auth.js（空库时写第一个用户）
+const ALLOWED = new Set(['bin/cli.js → ../packages/server/index', 'lib/server-init.mts → ../packages/server/auth.js']);
 
 test('lib/、hooks/、bin/ 不 require packages/server/ 下的任何文件', () => {
   const root = path.join(__dirname, '..');
