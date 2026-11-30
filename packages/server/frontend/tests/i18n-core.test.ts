@@ -62,8 +62,9 @@ describe('两种语言的词条一致（类型层面之外的运行时核对）'
 
   test('英文词条里没有汉字（漏翻的会在这里露出来）', () => {
     const han = /[一-鿿]/;
-    // 例外：给第一次打开的人看的标题两种语言都写（还不知道他读哪种）
-    const bilingual = new Set(['language.chooseTitle']);
+    // 例外：给第一次打开的人看的标题两种语言都写（还不知道他读哪种）；
+    // 手机键盘条「继续」键的说明要写出它真正发进终端的那两个字（发给 agent 的指令本身不随界面语言变）
+    const bilingual = new Set(['language.chooseTitle', 'mobile.resumeTitle']);
     for (const [domain, entries] of Object.entries(en)) {
       for (const [key, entry] of Object.entries(entries)) {
         if (bilingual.has(`${domain}.${key}`)) continue;
