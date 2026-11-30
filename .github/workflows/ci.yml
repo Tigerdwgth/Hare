@@ -105,7 +105,11 @@ jobs:
       DB_PASSWORD: ci-only-postgres
 
     steps:
+      # 完整历史：tests/site-preview-e2e.test.mts 的「旧 daemon」是从 git 历史里检出的、还没有直接浏览功能的那一版 lib/
+      # （兼容性要对着真的旧代码测，旧代码只在历史里）。默认的 fetch-depth: 1 只有一个提交，检出旧版本时 git 报 128
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v6
         with:
