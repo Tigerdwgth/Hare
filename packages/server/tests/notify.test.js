@@ -2,22 +2,23 @@
 // 手机 / 飞书通知（docs/notifications.md）的真实链路：真 relay + 真开发机 WS 协议 + 真 HTTP 设置接口 + 真 sql.js 库、
 // 真 web-push 库加密签名。推送服务与飞书服务器各用一个本机服务端扮演：
 //  · 推送服务（HTTPS，自签证书）按 RFC 8291 用设备私钥**真解密**消息体、按 RFC 8292 用公钥**真验** VAPID 签名；
-//  · 飞书（HTTP）按官方文档的算法重算签名比对，回官方格式的 { code, msg }。
+//  · 飞书（同样 HTTPS）按官方文档的算法重算签名比对，回官方格式的 { code, msg }。
+// 两者都经 outbound-guard 的公开配置放行（helpers/local-https.mts：追加 localhost:<端口>、允许回环、信任这张证书）。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('node:crypto');
 const https = require('node:https');
 const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const ece = require('http_ece');
+const { makeCert, allowLocal } = require('./helpers/local-https.mts');
 const { startTaskRelay, waitFor, sleep, S } = require('./helpers/task-relay');
 
 let h;
 let push;          // 本机推送服务
 let store;
 let delivery;
+let cert;          // 本机推送服务 / 飞书服务端共用的自签证书
+let restoreOutbound;
 const ORIGIN = 'https://hare.example.ts.net';
 
 /** 一台「设备」：浏览器 PushManager.subscribe 生成的那对密钥（P-256 + 16 字节 auth）。 */
@@ -47,26 +48,23 @@ function openPush(req, device) {
 }
 
 before(async () => {
-  // 推送服务：自签证书，测试进程信任它（web-push 走 https.globalAgent）
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'hare-push-'));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-    '-keyout', path.join(dir, 'k.pem'), '-out', path.join(dir, 'c.pem'), '-days', '1', '-subj', '/CN=localhost',
-    '-addext', 'subjectAltName=DNS:localhost'], { stdio: 'ignore' });
-  const cert = fs.readFileSync(path.join(dir, 'c.pem'));
-  https.globalAgent.options.ca = cert;
-  push = { requests: [], status: new Map() };
-  push.server = https.createServer({ key: fs.readFileSync(path.join(dir, 'k.pem')), cert }, (req, res) => {
+  // 推送服务：自签证书，经 outbound-guard 的配置信任它（relay 发推送用的是 outbound-guard 给的 Agent，不是 https.globalAgent）
+  const pair = makeCert(['localhost']);
+  cert = pair.cert;
+  push = { requests: [], status: new Map(), headers: new Map() };
+  push.server = https.createServer(pair, (req, res) => {
     const chunks = [];
     req.on('data', c => chunks.push(c));
     req.on('end', () => {
       req.body = Buffer.concat(chunks);
       push.requests.push(req);
-      res.writeHead(push.status.get(req.url) || 201).end();
+      res.writeHead(push.status.get(req.url) || 201, push.headers.get(req.url) || {}).end();
     });
   });
   await new Promise(r => push.server.listen(0, '127.0.0.1', r));
   push.port = push.server.address().port;
-  fs.rmSync(dir, { recursive: true, force: true });
+  push.pair = pair;
+  restoreOutbound = allowLocal({ push: [push.port] }, cert);
 
   h = await startTaskRelay({ users: [['alice', 'pw-alice'], ['bob', 'pw-bob']], machines: ['m1'] });
   store = require('../notify-store');
@@ -75,6 +73,7 @@ before(async () => {
 });
 
 after(async () => {
+  restoreOutbound();
   await h.stop();
   push.server.close();
 });
@@ -93,12 +92,12 @@ test('设置接口：只改自己的；飞书地址 / 订阅不合法回 400；w
   assert.strictEqual(r.status, 400);
   r = await h.request('PUT', '/api/notify/feishu', { token: tok, body: { webhook: 'https://open.feishu.cn/open-apis/bot/v2/hook/0123abcd-ef', secret: 's3', origin: `${ORIGIN}/m` } });
   assert.strictEqual(r.status, 400, 'origin 只能是 scheme://host');
-  r = await h.request('PUT', '/api/notify/feishu', { token: tok, body: { webhook: 'https://open.feishu.cn/open-apis/bot/v2/hook/0123abcd-ef', secret: 's3', origin: ORIGIN } });
+  r = await h.request('PUT', '/api/notify/feishu', { token: tok, body: { webhook: 'https://open.feishu.cn/open-apis/bot/v2/hook/0123abcd-ef', secret: 'sec-not-leaked-3', origin: ORIGIN } });
   // 这个地址是假的：断言失败也要立刻删掉，否则后面的用例会真往飞书发请求
   try {
     assert.strictEqual(r.status, 200);
     assert.deepStrictEqual(r.body.feishu, { webhookTail: 'bcd-ef', signed: true, origin: ORIGIN });
-    assert.ok(!JSON.stringify(r.body).includes('s3'));
+    assert.ok(!JSON.stringify(r.body).includes('sec-not-leaked-3'), '密钥不出服务器（密钥写得长一些：两个字符的 s3 会偶尔出现在随机的 VAPID 公钥里）');
     assert.strictEqual((await h.request('GET', '/api/notify', { token: h.jwts.bob })).body.feishu, null, 'bob 看不到 alice 的');
   } finally {
     r = await h.request('DELETE', '/api/notify/feishu', { token: tok });
@@ -205,32 +204,141 @@ test('解密后的通知内容：只有会话名 + 状态 + 机器，点开是�
 test('飞书：签名按官方算法、卡片只有会话名与跳转按钮；飞书回错误码时报出来', async () => {
   const got = [];
   let reply = { code: 0, msg: 'success', data: {} };
-  const srv = http.createServer((req, res) => {
+  const srv = https.createServer(push.pair, (req, res) => {
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', () => { got.push({ headers: req.headers, body: JSON.parse(raw) }); res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply)); });
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const cfg = { webhook: `http://127.0.0.1:${srv.address().port}/open-apis/bot/v2/hook/x`, secret: 'sec-1', origin: ORIGIN };
-  const now = () => 1_700_000_000_123;
-  await delivery.sendFeishu(cfg, { kind: 'permission', machineId: 'gpu-node-05.x.ts.net', sessionId: 'fix-bug', cwd: '/w' }, { now });
-  const { body } = got[0];
-  assert.strictEqual(body.timestamp, '1700000000');
-  const expect = crypto.createHmac('sha256', `1700000000\nsec-1`).update(Buffer.alloc(0)).digest('base64');
-  assert.strictEqual(body.sign, expect);
-  assert.strictEqual(body.msg_type, 'interactive');
-  assert.strictEqual(body.card.header.title.content, 'fix-bug 等你确认');
-  assert.strictEqual(body.card.header.template, 'red');
-  const [md, phone, desk] = body.card.body.elements;
-  assert.strictEqual(md.content, 'gpu-node-05 · 点开查看');
-  assert.strictEqual(phone.behaviors[0].default_url, `${ORIGIN}/m?open=${encodeURIComponent('gpu-node-05.x.ts.net::fix-bug')}`);
-  assert.strictEqual(desk.behaviors[0].default_url, `${ORIGIN}/?open=${encodeURIComponent('gpu-node-05.x.ts.net::fix-bug')}`);
+  const restore = allowLocal({ push: [push.port], feishu: [srv.address().port] }, cert);
+  try {
+    const cfg = { webhook: `https://localhost:${srv.address().port}/open-apis/bot/v2/hook/x`, secret: 'sec-1', origin: ORIGIN };
+    const now = () => 1_700_000_000_123;
+    await delivery.sendFeishu(cfg, { kind: 'permission', machineId: 'gpu-node-05.x.ts.net', sessionId: 'fix-bug', cwd: '/w' }, { now });
+    const { body } = got[0];
+    assert.strictEqual(body.timestamp, '1700000000');
+    const expect = crypto.createHmac('sha256', `1700000000\nsec-1`).update(Buffer.alloc(0)).digest('base64');
+    assert.strictEqual(body.sign, expect);
+    assert.strictEqual(body.msg_type, 'interactive');
+    assert.strictEqual(body.card.header.title.content, 'fix-bug 等你确认');
+    assert.strictEqual(body.card.header.template, 'red');
+    const [md, phone, desk] = body.card.body.elements;
+    assert.strictEqual(md.content, 'gpu-node-05 · 点开查看');
+    assert.strictEqual(phone.behaviors[0].default_url, `${ORIGIN}/m?open=${encodeURIComponent('gpu-node-05.x.ts.net::fix-bug')}`);
+    assert.strictEqual(desk.behaviors[0].default_url, `${ORIGIN}/?open=${encodeURIComponent('gpu-node-05.x.ts.net::fix-bug')}`);
 
-  reply = { code: 19021, msg: 'sign match fail or timestamp is not within one hour from current time' };
-  await assert.rejects(delivery.sendFeishu(cfg, { kind: 'test' }), /飞书返回 19021/);
-  // 没配密钥：不带 timestamp / sign
-  reply = { code: 0, msg: 'success' };
-  await delivery.sendFeishu({ ...cfg, secret: '' }, { kind: 'done', machineId: 'm1', sessionId: 's', cwd: '' });
-  assert.ok(!('sign' in got[2].body) && !('timestamp' in got[2].body));
-  srv.close();
+    reply = { code: 19021, msg: 'sign match fail or timestamp is not within one hour from current time' };
+    await assert.rejects(delivery.sendFeishu(cfg, { kind: 'test' }), /飞书返回 19021/);
+    // 没配密钥：不带 timestamp / sign
+    reply = { code: 0, msg: 'success' };
+    await delivery.sendFeishu({ ...cfg, secret: '' }, { kind: 'done', machineId: 'm1', sessionId: 's', cwd: '' });
+    assert.ok(!('sign' in got[2].body) && !('timestamp' in got[2].body));
+  } finally {
+    restore();
+    srv.close();
+  }
+});
+
+// ── 目的地址的守门（outbound-guard.mts，docs/notifications.md 第 6 节）──────────────
+
+test('设置接口：推送订阅不是已知推送服务、飞书 webhook 不是官方域名 → 400 + code（中英词条按 code 渲染）', async () => {
+  const tok = h.jwts.alice;
+  const sub = (endpoint) => ({ subscription: { endpoint, keys: makeDevice('x').subscription.keys }, base: `${ORIGIN}/m` });
+  for (const endpoint of [
+    'https://10.0.0.5/push/x', 'https://169.254.169.254/latest/meta-data/', 'https://localhost/push', 'https://2130706433/push',
+    'https://fcm.googleapis.com.evil.example/fcm/send/x', 'https://evilpush.apple.com/x', 'https://fcm.googleapis.com:8443/fcm/send/x',
+    'https://user@fcm.googleapis.com/fcm/send/x', 'http://fcm.googleapis.com/fcm/send/x',
+  ]) {
+    const r = await h.request('POST', '/api/notify/devices', { token: tok, body: sub(endpoint) });
+    assert.strictEqual(r.status, 400, endpoint);
+    assert.strictEqual(r.body.code, 'push_endpoint_not_allowed', endpoint);
+    assert.strictEqual(typeof r.body.params.host, 'string');
+  }
+  assert.strictEqual(store.get('alice').push.some(d => !d.endpoint.startsWith(`https://localhost:${push.port}/`)), false, '一条都没存进去');
+  for (const webhook of [
+    'https://open.feishu.cn.evil.example/open-apis/bot/v2/hook/abcdefgh', 'https://10.0.0.5/open-apis/bot/v2/hook/abcdefgh',
+    'http://open.feishu.cn/open-apis/bot/v2/hook/abcdefgh', 'https://open.feishu.cn/open-apis/bot/v2/hook/abcdefgh?x=1',
+  ]) {
+    const r = await h.request('PUT', '/api/notify/feishu', { token: tok, body: { webhook, origin: ORIGIN } });
+    assert.strictEqual(r.status, 400, webhook);
+    assert.strictEqual(r.body.code, 'feishu_webhook_not_allowed', webhook);
+  }
+  // Lark（国际版）的官方地址照样收
+  let r = await h.request('PUT', '/api/notify/feishu', { token: tok, body: { webhook: 'https://open.larksuite.com/open-apis/bot/v2/hook/0123abcd-ef', origin: ORIGIN } });
+  try {
+    assert.strictEqual(r.status, 200);
+  } finally {
+    r = await h.request('DELETE', '/api/notify/feishu', { token: tok });
+  }
+});
+
+test('存量数据：库里已有的不合规订阅 / webhook 在载入时滤掉并记一行日志，relay 照常起来', async () => {
+  const good = makeDevice('legacy-good').subscription;
+  store.mutate('bob', (s) => {
+    s.push = [
+      { endpoint: 'https://192.168.1.20/push/legacy', keys: good.keys, base: `${ORIGIN}/m`, ua: '', createdAt: 1 },
+      { endpoint: good.endpoint, keys: good.keys, base: `${ORIGIN}/m`, ua: '', createdAt: 2 },
+    ];
+    s.feishu = { webhook: 'https://hooks.example.net/open-apis/bot/v2/hook/abcdefgh', secret: '', origin: ORIGIN };
+  });
+  const warned = [];
+  const orig = console.warn;
+  console.warn = (...a) => { warned.push(a.join(' ')); };
+  try {
+    await store.init();
+  } finally {
+    console.warn = orig;
+  }
+  assert.deepStrictEqual(store.get('bob').push.map(d => d.endpoint), [good.endpoint]);
+  assert.strictEqual(store.get('bob').feishu, null);
+  assert.ok(warned.some(l => /bob：1 个推送订阅不是已知的推送服务（192\.168\.1\.20）/.test(l)), warned.join('\n'));
+  assert.ok(warned.some(l => /bob：飞书 webhook 不是官方地址（hooks\.example\.net）/.test(l)), warned.join('\n'));
+  store.mutate('bob', (s) => { s.push = []; });
+});
+
+test('发送前再查一次 DNS：白名单里的主机名解析到元数据 / 内网地址就不发', async () => {
+  const outbound = require('../outbound-guard.mts');
+  const looked = [];
+  const before = outbound.configureOutbound({
+    lookup: async (host) => { looked.push(host); return [{ address: '169.254.169.254', family: 4 }]; },
+  });
+  try {
+    store.mutate('bob', (s) => {
+      s.push = [{ endpoint: 'https://fcm.googleapis.com/fcm/send/rebound', keys: makeDevice('r').subscription.keys, base: `${ORIGIN}/m`, ua: '', createdAt: 1 }];
+      s.feishu = { webhook: 'https://open.feishu.cn/open-apis/bot/v2/hook/rebound1', secret: '', origin: ORIGIN };
+    });
+    const results = await delivery.deliver('bob', { kind: 'test' });
+    assert.deepStrictEqual(looked.sort(), ['fcm.googleapis.com', 'open.feishu.cn']);
+    assert.strictEqual(results.length, 2);
+    for (const r of results) {
+      assert.strictEqual(r.ok, false);
+      assert.match(r.error, /解析到 169\.254\.169\.254 是保留 \/ 链路本地 \/ 元数据 \/ 映射地址，不发/);
+    }
+    assert.strictEqual(store.get('bob').push.length, 1, '不是 404 / 410，订阅不删');
+  } finally {
+    outbound.configureOutbound(before);
+    store.mutate('bob', (s) => { s.push = []; s.feishu = null; });
+  }
+});
+
+test('推送服务回跳转：不跟随，按失败报出来，跳转目标收不到请求', async () => {
+  let hit = 0;
+  const target = http.createServer((req, res) => { hit += 1; res.end(); });
+  await new Promise(r => target.listen(0, '127.0.0.1', r));
+  const dev = makeDevice('redirected');
+  const pathname = new URL(dev.subscription.endpoint).pathname;
+  push.status.set(pathname, 307);
+  push.headers.set(pathname, { Location: `http://127.0.0.1:${target.address().port}/steal` });
+  try {
+    assert.strictEqual((await h.request('POST', '/api/notify/devices', { token: h.jwts.bob, body: { subscription: dev.subscription, base: `${ORIGIN}/m` } })).status, 200);
+    const results = await delivery.deliver('bob', { kind: 'test' }, { channel: 'push' });
+    assert.deepStrictEqual(results.map(r => [r.ok, r.error]), [[false, '推送服务返回 307']]);
+    await sleep(100);
+    assert.strictEqual(hit, 0);
+  } finally {
+    push.status.delete(pathname);
+    push.headers.delete(pathname);
+    store.mutate('bob', (s) => { s.push = []; });
+    target.close();
+  }
 });

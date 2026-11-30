@@ -127,6 +127,8 @@ hare upgrade --ref main     # 换到新版本并重启 daemon（会话不受影�
 
 先升 relay 所在的机器（那里的 `upgrade` 先重启 relay、再重启 daemon），再升各开发机。
 
+**行为变化：daemon 现在校验 relay 的 TLS 证书。** 以前 `wss://` 上任何证书都接受。relay 用自签 / 内网 CA 证书的开发机升级后会连不上，daemon 日志和 `hare doctor` 会说明原因。在[配置文件](#配置文件)里二选一：`centralServer.caFile`（信任那个 CA）或 `centralServer.insecureSkipTlsVerify`（关掉校验，不推荐），再重启 daemon。明文 `ws://` 的 relay 不受影响（[docs/install.md](docs/install.md) 第 13 节）。
+
 - `--ref main` 装的是 main 分支的源码，会在本机执行 `npm ci`（要能连 npm registry）。还没有发布过 Release 整包；发布之后不带 `--ref` 就是装最新 Release，整包自带全部依赖、目标机不用连 npm。
 - 国内网络：把镜像变量放在 `sh` 前面，例如 `curl -fsSL … | HARE_NODE_MIRROR=https://npmmirror.com/mirrors/node HARE_NPM_REGISTRY=https://registry.npmmirror.com sh -s -- …`；GitHub 慢时加 `HARE_GITHUB_PROXY=<代理前缀>`，或用标准的 `https_proxy`。下载失败时脚本会把这几个变量列出来。
 - 装在 `~/.local/share/hare`（`HARE_PREFIX` 可改），`hare` 命令链接在 `~/.local/bin`；配置与状态照旧在 `~/.hare`。目录结构、所有选项与镜像变量见 [docs/install.md](docs/install.md)。
@@ -166,6 +168,7 @@ hare agents migrate …                           # 跨机迁移（--help 看参
 hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]   # 打印新机器上的一行安装命令
 hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]   # 加入 + 托管 + hook + MCP + 确认连上
           [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]
+          [--ca-file <CA 证书>] [--insecure-skip-tls-verify]                    # wss:// 的 relay 用自签 / 内网 CA 证书时
 hare setup [--no-service] [--no-hooks] [--no-messaging]   # 已加入的机器重跑 join 除加入以外的各步
 hare doctor [--json]                                   # 逐项自检并给修法；有问题时退出码 1
 hare upgrade [--version <vX.Y.Z> | --ref <分支|tag|提交> | --bundle-url <地址>] [--timeout <秒>] [--force]
@@ -235,7 +238,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 
 用[起 relay](#起-relay) 的两条命令。`hare server init` 做三件事，重跑不会重复建用户：
 
-- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 都在这里，不在代码目录里，升级换代码不会丢账号；
+- **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl`（每小时的流量汇总，[docs/traffic-stats.md](docs/traffic-stats.md)）都在这里，不在代码目录里，升级换代码不会丢账号；
 - **第一个管理员**：库里还没有用户时才建，密码在终端里输两次，或用环境变量 `HARE_ADMIN_PASSWORD`；
 - **托管**（用户级，不要 root），环境里写好 `DB_PATH` / `PORT` / `HOST`。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。
 
@@ -252,10 +255,14 @@ relay 认这几个环境变量：
 |---|---|---|
 | `PORT` | `3000` | 监听端口 |
 | `HOST` | `0.0.0.0` | 绑定地址。只想在 Tailscale 内网里访问，就填这台机器的 Tailscale IP（`tailscale ip -4`） |
-| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json` 和它放在同一个目录 |
+| `DB_PATH` | `packages/server/users.db` | 账号库的位置（`server init` 写成 `~/.hare/relay/users.db`）。`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl` 和它放在同一个目录 |
 | `JWT_SECRET` | 首次启动自动生成 | 不设时生成一把随机密钥，存在账号库旁边的 `jwt-secret` 里 |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | 两个文件都存在时用 HTTPS 监听 |
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
+| `HARE_PUSH_EXTRA_HOSTS` | 空 | Web Push 订阅额外接受的推送服务主机，逗号分隔：`push.example.com`、`*.push.example.com`（子域）、`push.example.com:8443`（只认这个端口）。默认只收已知的推送服务（[docs/notifications.md](docs/notifications.md) 第 6 节） |
+| `HARE_FEISHU_EXTRA_HOSTS` | 空 | 飞书机器人 webhook 额外接受的主机，写法同上。默认只收 `open.feishu.cn` 与 `open.larksuite.com` |
+| `HARE_OUTBOUND_ALLOW_PRIVATE` | 关 | 设为 `1` 时通知可以发往回环、私有网段、CGNAT 与 IPv6 ULA 地址（自建推送服务在内网时）。链路本地与云厂商元数据地址仍然拒绝 |
+| `HARE_OUTBOUND_CA_FILE` | 无 | 这些请求额外信任的 CA 证书（PEM），自建推送服务用内网 CA 时 |
 
 **从 git 检出部署**（不用安装脚本时）：
 
@@ -309,6 +316,8 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | `defaultWorkDir` | 用户主目录 | 文件浏览器的起始目录 |
 | `centralServer.enabled` / `url` / `machineToken` | 关 | daemon 连哪个 relay。`url` 形如 `ws://<relay 地址>:3000/ws` |
 | `centralServer.socks5Proxy` | 无 | 经 SOCKS5 代理连 relay（没有 Tailscale 网卡的容器里用） |
+| `centralServer.caFile` | 无 | `wss://` 的 relay 用自签 / 内网 CA 证书时，额外信任的 CA 证书（PEM；自签就是证书本身）。系统 CA 照样信任；相对路径按 `~/.hare` 算。`hare join --ca-file <文件>` 会写入 |
+| `centralServer.insecureSkipTlsVerify` | `false` | **不校验** relay 的证书。能篡改网络的人可以冒充 relay、拿走机器令牌并在这台机器上执行命令；`hare doctor` 会标红。`hare join --insecure-skip-tls-verify` 会写入 |
 | `hooks.*` | 全开 | 向导装哪些 Claude Code hook |
 | `pythonFormatter` | `black` | Python 格式化工具的命令名 |
 | `dangerousPatterns` | 见下节 | 危险命令的匹配串 |
@@ -345,6 +354,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/notifications.md](docs/notifications.md) | 手机系统通知（Web Push）与飞书群机器人 |
 | [docs/session-messaging.md](docs/session-messaging.md) | 会话间消息、投递规则、向人提问 |
 | [docs/agent-tasks.md](docs/agent-tasks.md) | 任务看板、负载感知、跨机迁移 |
+| [docs/traffic-stats.md](docs/traffic-stats.md) | relay 流量统计：记什么（只有元数据）、每小时一行的 `traffic.jsonl`、管理员接口 `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |

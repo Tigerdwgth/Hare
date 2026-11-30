@@ -10,6 +10,7 @@
 //   3. 隔离：每个响应都带 CSP sandbox（不含 allow-same-origin）等一组头（site-preview-http.mts）。
 //   4. 刷新：记下每张凭据实际取过哪些文件、各自的 etag；前端定时发 site_changes，relay 让开发机重新 stat 这些文件，报出变了的。
 import crypto from 'node:crypto';
+import type { TrafficMeter } from './traffic-stats.mts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import auth from './auth.js';
 import {
@@ -97,6 +98,8 @@ export interface RelayLike {
   _sendTo(browser: BrowserEntry | undefined, msg: object): boolean;
   /** 会话归属与共享的唯一判据（session-owners.canAccess，含管理员的「隐藏他人会话」） */
   _canAccess(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
+  /** 流量统计（traffic-stats.mts）：转给浏览器的文件字节记在 http / preview 下。 */
+  traffic: Pick<TrafficMeter, 'ingress'>;
 }
 
 type Msg = Record<string, any>;
@@ -448,7 +451,8 @@ export class SitePreview {
       }
       res.setHeader('Content-Length', size === 0 ? 0 : end - start + 1);
       if (req.method === 'HEAD' || size === 0) { res.end(); return; }
-      await this._pipe(res, stream, meta, start, end);
+      const written = await this._pipe(res, stream, meta, start, end);
+      this.relay.traffic.ingress('http', 'preview', written, claims.u, claims.m);
     } finally {
       res.off('close', onClose);
       this.streams.delete(streamId);
@@ -470,7 +474,8 @@ export class SitePreview {
    * 把 [start, end] 写给浏览器：先用 site_meta 顺带的那一块（起点对得上时），其余按块拉，同时最多 STREAM_WINDOW 块在路上；
    * 浏览器读得慢（write 返回 false）就等 drain 再拉，relay 不替它攒数据。中途出错只能断开连接（响应头已经发出去了）。
    */
-  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number) {
+  /** @returns 实际写给浏览器的字节数（中途断开时是断开前写出去的那些） */
+  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number): Promise<number> {
     let pos = start;
     if (typeof meta.data === 'string' && meta.offset === start) {
       const first = Buffer.from(meta.data, 'base64').subarray(0, end - start + 1);
@@ -506,6 +511,7 @@ export class SitePreview {
       for (const job of inflight) job.w.reject(e as Error);
       res.destroy();
     }
+    return pos - start;
   }
 }
 

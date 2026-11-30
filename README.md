@@ -128,6 +128,8 @@ hare upgrade --ref main     # switches to the new version and restarts the daemo
 
 Upgrade the relay machine first (there `upgrade` restarts the relay before the daemon), then the dev machines.
 
+**Behaviour change: the daemon now verifies the relay's TLS certificate.** It used to accept any certificate on `wss://`. A dev machine whose relay uses a self-signed or internal-CA certificate stops connecting after the upgrade; the daemon log and `hare doctor` name the reason. Fix it with one of `centralServer.caFile` (trust that CA) or `centralServer.insecureSkipTlsVerify` (turn verification off, not recommended) in [Configuration file](#configuration-file), then restart the daemon. Relays on plain `ws://` are not affected ([docs/install.md](docs/install.md) section 13).
+
 - `--ref main` installs the source of the main branch and runs `npm ci` on the machine (it needs access to an npm registry). No release bundle has been published yet; once one is, leaving out `--ref` installs the latest release, which carries every dependency so the machine does not need npm.
 - Slow or blocked networks: put mirror variables in front of `sh`, e.g. `curl -fsSL … | HARE_NODE_MIRROR=https://npmmirror.com/mirrors/node HARE_NPM_REGISTRY=https://registry.npmmirror.com sh -s -- …`; add `HARE_GITHUB_PROXY=<prefix>` when GitHub is slow, or use the standard `https_proxy`. When a download fails the script lists these variables.
 - Hare is installed in `~/.local/share/hare` (`HARE_PREFIX` changes it) and the `hare` command is linked into `~/.local/bin`; configuration and state stay in `~/.hare`. The layout, every option and the mirror variables are in [docs/install.md](docs/install.md).
@@ -167,6 +169,7 @@ hare agents migrate …                           # cross-machine migration (see
 hare invite --server <relay> --user <admin> [--machine-id <machine>] [--label <note>] [--ttl <minutes>]   # prints the one-line install for the new machine
 hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]   # join + service + hooks + MCP + online check
           [--no-service] [--no-hooks] [--no-messaging] [--wait <seconds>] [--join-only]
+          [--ca-file <CA certificate>] [--insecure-skip-tls-verify]                    # wss:// relay with a self-signed / internal-CA certificate
 hare setup [--no-service] [--no-hooks] [--no-messaging]   # re-run every join step except joining, on a machine that already joined
 hare doctor [--json]                                   # step-by-step self check with fixes; exit code 1 when something is wrong
 hare upgrade [--version <vX.Y.Z> | --ref <branch|tag|commit> | --bundle-url <url>] [--timeout <seconds>] [--force]
@@ -231,7 +234,7 @@ When a Codex session prints a model capacity error (`model at capacity`) or a 42
 
 Use the two commands in [Start the relay](#start-the-relay). `hare server init` does three things, and re-running it never creates a second user:
 
-- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
+- **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
 - **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
 - **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same).
 
@@ -248,10 +251,14 @@ The relay reads these environment variables:
 |---|---|---|
 | `PORT` | `3000` | Listening port |
 | `HOST` | `0.0.0.0` | Bind address. To serve only inside a Tailscale network, set it to this machine's Tailscale IP (`tailscale ip -4`) |
-| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl` and `project-folders.json` live in the same directory |
+| `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
+| `HARE_PUSH_EXTRA_HOSTS` | empty | Extra push-service hosts accepted for Web Push subscriptions, comma separated: `push.example.com`, `*.push.example.com` (subdomains), `push.example.com:8443` (only that port). By default only the known push services are accepted ([docs/notifications.md](docs/notifications.md) section 6) |
+| `HARE_FEISHU_EXTRA_HOSTS` | empty | Extra hosts accepted for Feishu bot webhooks, same syntax. By default only `open.feishu.cn` and `open.larksuite.com` |
+| `HARE_OUTBOUND_ALLOW_PRIVATE` | off | `1` lets notifications reach loopback, private, CGNAT and IPv6 ULA addresses (a self-hosted push service on the LAN). Link-local and cloud metadata addresses stay blocked |
+| `HARE_OUTBOUND_CA_FILE` | none | An extra CA certificate (PEM) trusted for those requests, for a self-hosted push service with an internal CA |
 
 **From a git checkout** (without the install script):
 
@@ -305,6 +312,8 @@ A dev machine's configuration is `~/.hare/config.json` (`HARE_HOME` moves the di
 | `defaultWorkDir` | home directory | Where the file browser starts |
 | `centralServer.enabled` / `url` / `machineToken` | off | Which relay the daemon connects to. `url` looks like `ws://<relay-host>:3000/ws` |
 | `centralServer.socks5Proxy` | none | Connect to the relay through a SOCKS5 proxy (for containers without a Tailscale interface) |
+| `centralServer.caFile` | none | An extra CA certificate (PEM) to trust for a `wss://` relay with a self-signed or internal-CA certificate (for a self-signed certificate, the certificate itself). The system CAs stay trusted; a relative path is relative to `~/.hare`. `hare join --ca-file <file>` writes it |
+| `centralServer.insecureSkipTlsVerify` | `false` | **Do not verify** the relay's certificate. Anyone who can tamper with the network can then impersonate the relay, take the machine token and run commands on this machine; `hare doctor` marks it red. `hare join --insecure-skip-tls-verify` writes it |
 | `hooks.*` | all on | Which Claude Code hooks the wizard installs |
 | `pythonFormatter` | `black` | Command name of the Python formatter |
 | `dangerousPatterns` | see the next section | Substrings that mark a command as dangerous |
@@ -341,6 +350,7 @@ The documents below are written in Chinese.
 | [docs/notifications.md](docs/notifications.md) | Phone system notifications (Web Push) and the Feishu group bot |
 | [docs/session-messaging.md](docs/session-messaging.md) | Messaging between sessions, delivery rules, questions to the human |
 | [docs/agent-tasks.md](docs/agent-tasks.md) | Task board, load awareness, cross-machine migration |
+| [docs/traffic-stats.md](docs/traffic-stats.md) | Relay traffic statistics: what is counted (metadata only), the hourly `traffic.jsonl`, the admin endpoint `GET /api/admin/traffic` |
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |

@@ -480,7 +480,8 @@ tmux 分屏（`split_terminal` / `select_pane` / `kill_pane`）没有入口 —�
 设计见 [notifications.md](notifications.md)。
 
 - **安卓 Chrome 推送**：推送服务是 Google 的 FCM。relay 所在网络访问不到 `fcm.googleapis.com` 时发不出去；
-  要么给 relay 配一个出口代理（`web-push` 的 `proxy` 选项，还没接），要么安卓改用飞书。
+  要么给 relay 配一个出口代理（还没接；要接在 `outbound-guard.mts` 里：`web-push` 自己的 `proxy` 选项会顶掉守门用的 Agent，
+  经代理时「按检查过的地址连接」也要改成让代理只连白名单主机），要么安卓改用飞书。
 - **订阅轮换**：浏览器换了推送订阅（`pushsubscriptionchange`）时 Service Worker 拿不到登录票据，没法自己报给服务端。现在要人重新点一次「开启」。
 - **真机走查**：iPhone 加到主屏幕后开推送、点通知跳到会话，以及飞书真群机器人，都还没在真设备上走一遍。
 - **人在电脑前时不推**：现在不看你是不是正开着那个会话的终端，坐在电脑前也会收到手机通知。
@@ -682,7 +683,6 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - **登录票放在 WebSocket 地址的查询串里**（`?token=`），会进反向代理的访问日志。要改成连上后第一条消息再交票，前后端协议一起改。
 - **WebSocket 不校验 Origin**；单条消息上限是 `ws` 默认的 100MB，应按上传上限收紧。
 - **用量上报不限制写哪个用户名和机器**：见上文[会话列表之外的隔离面](#会话列表之外的隔离面)。
-- **开发机连 relay 时 `rejectUnauthorized:false`**，令牌可能被中间人截获。
 - **`lib/deploy.js`（`--deploy dashboard`）把 `MACHINE_TOKENS` 写进 `/etc/systemd/system/claude-dashboard.service`**（所有用户可读），应改用 0600 的 `EnvironmentFile`。
 - **桌面版界面字体从 Google Fonts 加载**（见上文[等宽字体自托管](#等宽字体自托管)）、Markdown 预览会加载文件里的外链图片：都会把访问暴露给第三方。
 
@@ -697,7 +697,7 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 
 ### 性能
 
-- 每个浏览器连上，relay 都让所有开发机全量重扫一次；relay 重启后大家一起重连会形成风暴。应改为 relay 缓存每台机器最近一份列表直接下发。
+- 每个浏览器连上，relay 都让所有开发机全量重扫一次；relay 重启后浏览器一起重连时，每个浏览器都会再触发一轮全量重扫（开发机的重连已经在 1 秒内随机错开，见 [install.md](install.md) 第 14 节）。应改为 relay 缓存每台机器最近一份列表直接下发。
 - 会话的 `mtime` 每分钟都变，导致开发机几乎每分钟都要重发一次完整列表；可以只在会话增减、状态变化时发，时间由前端按上次值推算。
 - `SessionTabs` 回调没有 memo，任意状态变化都会重渲染整棵会话列表。
 
@@ -737,7 +737,7 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
   迁移的 `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、`machine_suggestion` 的 `reasons`。这些是拼出来的句子，
   要改成「code + 参数」的结构化理由，前后端一起改。任务事件流里的**系统事件说明**（`task.events[].text`）已带 code（见 i18n.md 第 5 节），
   但自动指派里嵌的推荐理由（「自动指派：…」）仍跟着上一条一起待做。
-- **通知设置的校验错误没有 code**：`notify-store.js` 的校验函数返回中文字符串（飞书 webhook 地址不对、签名密钥太长、`origin` / `base` 不合法……），
+- **通知设置的校验错误没有 code**（推送订阅地址 / 飞书 webhook 不在白名单这两条已带 code）：`notify-store.js` 其余校验函数返回中文字符串（签名密钥太长、`origin` / `base` 不合法……），
   测试通知的结果（`notify-delivery.js`：「推送服务返回 …」「飞书返回 …」）同样是原文。
 - **发给 agent 的指令**：「继续」键（桌面工具条与手机键盘条）发进终端的是中文「继续」，不随界面语言变；要不要按用户语言发、发什么，待定。
 - **命令行**：安装向导、`hare` 各子命令的输出、daemon 与 relay 的日志都只有中文。

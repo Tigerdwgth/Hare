@@ -71,9 +71,11 @@ export interface RealRelay {
     machines: Map<string, { sessions?: RelaySession[] }>;
     _agents: { store: { get(id: string): { via?: string | null; status?: string } | null } };
   };
+  server: import('node:http').Server;
   port: number;
   machineToken: string;
   wsUrl: string;
+  httpBase: string;
   /** 对 relay 发一个 HTTP 请求（JSON 进、JSON 出）。 */
   request(method: string, pathname: string, opts?: { token?: string; body?: unknown }): Promise<{ status: number; body: any }>;
   openAdminBrowser(): Promise<BrowserSocket>;
@@ -81,7 +83,7 @@ export interface RealRelay {
 }
 
 /** 本进程里起真 relay（调用前不要加载服务端模块：DB_PATH 要先设好，real-relay.js 自己设）。 */
-export function startRealRelay(opts: { dataDir: string; machineId: string }): Promise<RealRelay> {
+export function startRealRelay(opts: { dataDir: string; machineId: string; tls?: { key: string; cert: string } }): Promise<RealRelay> {
   return require('./real-relay.js').startRealRelay(opts);
 }
 

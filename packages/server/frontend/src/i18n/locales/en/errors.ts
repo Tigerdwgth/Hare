@@ -35,6 +35,8 @@ const en: DomainShape<typeof zh> = {
   machine_not_registered: 'Machine not registered: {machineId}',
   push_not_subscribed: 'This device has not subscribed to push notifications yet',
   feishu_not_configured: 'No Feishu bot is set up yet',
+  push_endpoint_not_allowed: 'Push subscription address rejected ({host}): only https addresses of known push services are accepted',
+  feishu_webhook_not_allowed: 'The webhook must be a Feishu / Lark group bot address (https://open.feishu.cn/open-apis/bot/v2/hook/… or https://open.larksuite.com/…)',
   usage_query_failed: 'Could not load usage',
   session_forbidden: 'You do not have access to this session',
   folder_not_found: 'Folder not found, or it is not yours',

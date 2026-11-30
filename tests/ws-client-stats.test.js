@@ -144,7 +144,7 @@ test('断线即停采停发；重连后第一份立即发（relay 断线已清�
     assert.strictEqual(relay.client.isConnected(), false);
     assert.strictEqual(relay.client._stats.timer, null);
     const before = statsMsgs(relay.received).length;
-    // ws-client 固定 5 秒后重连；保底是 60 秒，所以重连后能马上收到，只可能是「新连接的第一份必发」
+    // 断线后第一次重连在 1 秒内（lib/reconnect-backoff.mts）；保底是 60 秒，所以重连后能马上收到，只可能是「新连接的第一份必发」
     const again = await relay.waitFor((m) => m.type === 'machine_stats' && m._conn === 2, 12_000);
     const reg2 = relay.received.find((m) => m.type === 'register' && m._conn === 2);
     assert.ok(reg2 && again._rx - reg2._rx < 3000, '重连后第一份负载应在几秒内到达');

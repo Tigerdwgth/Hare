@@ -41,7 +41,8 @@ usage() {
   cat <<'EOF'
 用法: install.sh [选项]
   --server <地址> --code <邀请码>   装好后接着加入 relay（其余 hare join 的选项原样传过去：
-                                    --machine-id --label --no-service --no-hooks --no-messaging --wait）
+                                    --machine-id --label --no-service --no-hooks --no-messaging --wait
+                                    --ca-file <CA 证书> --insecure-skip-tls-verify）
   --version <v4.3.0>                装指定的 Release（默认最新）
   --ref <分支|tag|提交>             装 GitHub 上某个 ref 的源码（本机 npm ci，需要能连 npm registry）
   --prefix <目录>                   安装目录（默认 ~/.local/share/hare，也可用 HARE_PREFIX）
@@ -378,10 +379,10 @@ main() {
       --prefix) PREFIX=${2:?--prefix 后面要跟目录}; shift 2 ;;
       --private-node) PRIVATE_NODE=1; shift ;;
       --no-zmx) NO_ZMX=1; shift ;;
-      --machine-id|--label|--wait)
+      --machine-id|--label|--wait|--ca-file)
         case "${2:?$1 后面要跟值}" in *[[:space:]]*) die "$1 的值不能含空白（要带空格的备注，装好后单独跑 hare join）" ;; esac
         JOIN_ARGS="${JOIN_ARGS} $1 $2"; shift 2 ;;
-      --no-service|--no-hooks|--no-messaging) JOIN_ARGS="${JOIN_ARGS} $1"; shift ;;
+      --no-service|--no-hooks|--no-messaging|--insecure-skip-tls-verify) JOIN_ARGS="${JOIN_ARGS} $1"; shift ;;
       -h|--help) usage; return 0 ;;
       *) usage >&2; die "不认识的参数: $1" ;;
     esac

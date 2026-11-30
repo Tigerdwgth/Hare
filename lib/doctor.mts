@@ -18,6 +18,8 @@ import { terminalSettings } from './terminal/settings.mts';
 import * as zx from './terminal/zmx-exec.mts';
 import { buildInfo, describe, sameBuild } from './version-info.mts';
 import { fetchSelf, describeSelf } from './relay-self.mts';
+import { relayTlsOptions, resolveCaFile, tlsFixes } from './relay-http.mts';
+import type { RelayTlsSettings } from './relay-http.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -200,19 +202,44 @@ function checkConfig(): Check[] {
   return out;
 }
 
+/** 连 relay 的这条路本身安不安全：明文、关了证书校验、CA 文件读不出来（docs/install.md「relay 证书校验」）。 */
+export function checkRelayTransport(cs: RelayTlsSettings & { url?: string }): Check[] {
+  const g = 'relay';
+  if (!cs.url) return [];
+  if (/^(ws|http):/i.test(cs.url)) {
+    return [bad('warn', g, 'relay.plaintext', `relay 地址是明文的 ${cs.url}：终端内容和机器令牌在路上都不加密`,
+      '只走 Tailscale / WireGuard 这类本身加密的私有网络、或 relay 就在这台机器上时可以不管；\n'
+      + '要经过不可信的网络（公网、公共 Wi-Fi、别人管的内网）时给 relay 配证书（SSL_CERT / SSL_KEY，或前面放 TLS 反代），再 hare join --server https://…')];
+  }
+  if (cs.insecureSkipTlsVerify === true) {
+    return [bad('fail', g, 'relay.tls', '已关闭 relay 证书校验（centralServer.insecureSkipTlsVerify = true）：能劫持网络的人可以冒充 relay、拿到机器令牌并在这台机器上执行命令',
+      `把 relay 的 CA 证书（自签就是证书本身）配进 ${paths.getConfigPath()} 的 centralServer.caFile，或给 relay 换公共 CA 签的证书；\n然后删掉 insecureSkipTlsVerify、重启 daemon`)];
+  }
+  try {
+    relayTlsOptions(cs);
+  } catch (e) {
+    return [bad('fail', g, 'relay.tls', (e as Error).message, '改对 centralServer.caFile 的路径（PEM 格式的 CA 证书），再重启 daemon')];
+  }
+  return [ok(g, 'relay.tls', cs.caFile ? `校验 relay 证书（系统 CA + ${resolveCaFile(cs.caFile)}）` : '校验 relay 证书（系统 CA）')];
+}
+
 async function checkRelay(daemonRunning: boolean): Promise<Check[]> {
   const g = 'relay';
   const r = await fetchSelf();
   if (r.kind === 'unconfigured') return [];
+  const transport = checkRelayTransport(configLib.loadConfig().centralServer || {});
+  // caFile 读不出来：上面那一项已经报了
+  if (r.kind === 'tls-config') return transport;
+  if (r.kind === 'tls') return [...transport, bad('fail', g, 'relay', `${describeSelf(r)}，daemon 连不上`, tlsFixes())];
   if (r.kind === 'unreachable') {
-    return [bad('fail', g, 'relay', describeSelf(r), '确认 relay 在跑、这台机器能访问到它的地址；容器里没有 Tailscale 网卡时在 config.json 配 centralServer.socks5Proxy')];
+    return [...transport, bad('fail', g, 'relay', describeSelf(r), '确认 relay 在跑、这台机器能访问到它的地址；容器里没有 Tailscale 网卡时在 config.json 配 centralServer.socks5Proxy')];
   }
   if (r.kind === 'unauthorized') {
-    return [bad('fail', g, 'relay.token', describeSelf(r), `管理员签发一个指名本机的邀请码（hare invite --machine-id ${configLib.getMachineId()}），再 hare join`)];
+    return [...transport, bad('fail', g, 'relay.token', describeSelf(r), `管理员签发一个指名本机的邀请码（hare invite --machine-id ${configLib.getMachineId()}），再 hare join`)];
   }
-  if (r.kind === 'unsupported' || r.kind === 'http') return [bad('warn', g, 'relay', describeSelf(r), '升级 relay（docs/install.md 第 7 节）')];
+  if (r.kind === 'unsupported' || r.kind === 'http') return [...transport, bad('warn', g, 'relay', describeSelf(r), '升级 relay（docs/install.md 第 7 节）')];
   const mine = buildInfo();
-  const out: Check[] = [ok(g, 'relay', `relay ${r.httpBase} 可达，认这台机器的令牌（${r.body.machineId}）；relay 版本 ${describe(r.body.relay)}`)];
+  const out: Check[] = [...transport, ok(g, 'relay', `relay ${r.httpBase} 可达，认这台机器的令牌（${r.body.machineId}）；relay 版本 ${describe(r.body.relay)}`)];
   if (!sameBuild(r.body.relay, mine)) {
     out.push(bad('warn', g, 'relay.version', `relay 的版本 ${describe(r.body.relay)} 与本机代码 ${describe(mine)} 不同`, '两边升到同一个版本（先 relay、后各开发机：hare upgrade）'));
   }

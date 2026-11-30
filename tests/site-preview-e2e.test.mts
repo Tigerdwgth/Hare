@@ -409,9 +409,21 @@ test('大文件按块传：内容逐字节一致、经过了多块、传完开�
     }
     return orig(machineId, msg);
   };
+  // 流量统计（packages/server/traffic-stats.mts）：转给浏览器的文件字节记在 http / preview 下，归到凭据里的机器与用户（grantFor 是管理员申请的）
+  type Counter = { frames: number, bytes: number };
+  const previewCounts = () => {
+    const cur = relayEnv.relay.traffic.recent(1).current;
+    const pick = (c: Counter | undefined) => c || { frames: 0, bytes: 0 };
+    return { total: pick(cur.total.http.preview), machine: pick(cur.machines[MACHINE]?.http.preview), user: pick(cur.users.admin?.http.preview) };
+  };
+  const countedBefore = previewCounts();
   try {
     const r = await get(`${base}board/video.mp4`);
     assert.equal(r.status, 200);
+    const countedAfter = previewCounts();
+    for (const k of ['total', 'machine', 'user'] as const) {
+      assert.deepEqual(countedAfter[k], { frames: countedBefore[k].frames + 1, bytes: countedBefore[k].bytes + BIG.length }, `流量统计 ${k}`);
+    }
     assert.equal(r.headers['content-type'], 'video/mp4');
     assert.equal(r.headers['content-length'], String(BIG.length));
     assert.equal(sha(r.body), sha(BIG));

@@ -46,13 +46,57 @@
 |---|---|---|
 | GET | `/api/notify` | `{ vapidPublicKey, kinds, feishu: { webhookTail, signed, origin } \| null, devices: [{ endpoint, base, ua, createdAt }] }`，飞书密钥不返回 |
 | PUT | `/api/notify/kinds` | `{ kinds: { permission?, done?, ask? } }` |
-| PUT / DELETE | `/api/notify/feishu` | `{ webhook, secret?, origin }`；webhook 只收 `open.feishu.cn` / `open.larksuite.com` 的机器人地址 |
-| POST / DELETE | `/api/notify/devices` | `{ subscription: PushSubscription.toJSON(), base, ua }` / `{ endpoint }`；每人最多 10 台，删除是幂等的 |
+| PUT / DELETE | `/api/notify/feishu` | `{ webhook, secret?, origin }`；webhook 只收 `open.feishu.cn` / `open.larksuite.com` 的机器人地址（第 6 节），不合规回 400 + `code: feishu_webhook_not_allowed` |
+| POST / DELETE | `/api/notify/devices` | `{ subscription: PushSubscription.toJSON(), base, ua }` / `{ endpoint }`；每人最多 10 台，删除是幂等的。endpoint 不是已知推送服务回 400 + `code: push_endpoint_not_allowed`、`params.host` |
 | POST | `/api/notify/test` | `{ channel: 'push' \| 'feishu', endpoint? }`，发一条「通知测试」，回每个通道的结果 |
 
 ## 5. 测试
 
 - `packages/server/tests/notify.test.js`：真 relay + 真开发机 WS 协议 + 真设置接口 + 真 sql.js 库 + 真 `web-push`；
-  本机 HTTPS 推送服务端用设备私钥真解密、用公钥真验 VAPID 签名；本机 HTTP 服务端按官方算法重算飞书签名。
+  本机 HTTPS 推送服务端用设备私钥真解密、用公钥真验 VAPID 签名；本机 HTTPS 服务端按官方算法重算飞书签名。两者都经 outbound-guard 的公开配置放行
+  （`tests/helpers/local-https.mts`：追加 `localhost:<端口>`、允许回环、信任现生成的证书）；同一文件里还测了不合规地址被拒、存量数据载入时过滤、
+  发送前 DNS 解析到元数据地址不发、推送服务回跳转不跟随。
+- `packages/server/tests/outbound-guard.test.mts`：白名单与各种绕法、特殊网段、混合解析结果、按检查过的地址连接（SNI / Host 用原主机名、只解析一次）、不跟随跳转。
 - `packages/server/frontend/tests/server-parity.test.js`：服务端阶段判据 / 会话名与前端逐条对拍。
 - `packages/server/frontend/tests/notification-settings.test.jsx`：设置界面（飞书、种类、不支持推送时的说明）。
+
+## 6. 目的地址的守门（防 SSRF）
+
+推送订阅的 `endpoint` 与飞书 webhook 都是用户提交的，relay 之后会向它们发 POST。不设防时任何登录用户都能让 relay 去请求内网地址；
+多租户托管时这就是 SSRF 跳板。所有「relay 代用户发请求」的地方都走 `packages/server/outbound-guard.mts`：
+
+1. **地址**（保存设置时，以及每次发送前）：
+   - 必须是**规范写法**：原文与 WHATWG URL 解析后的 `href` 完全一致。大写主机名、全角字符、国际化域名、十进制 / 八进制 / 十六进制的 IP、反斜杠、
+     写出来的默认端口一律不收（`web-push` 内部用旧的 `url.parse`，两个解析器对怪写法的理解可能不同）；
+   - `https`，不带用户名 / 密码，不指定端口（追加的主机可以指定端口，只认那一个），主机名不以点结尾；
+   - 主机名属于这一类的白名单（下表），或 relay 环境变量追加的（`HARE_PUSH_EXTRA_HOSTS` / `HARE_FEISHU_EXTRA_HOSTS`，见 README 的 relay 环境变量表）。
+2. **连接**：解析一次 DNS，所有结果都要通过检查（混合应答里有一个内网地址也拒），然后**按这次解析出的地址连接**（Agent 的 `lookup` 只回这组地址），
+   SNI、证书校验与 Host 头用原主机名 —— 校验的地址就是连接的地址，DNS 重绑定换不了目标。不跟随跳转。
+
+| 类别 | 默认收 | 出处（2026-11-30 查证） |
+|---|---|---|
+| Chrome / Edge（FCM） | `fcm.googleapis.com` | Chromium `components/push_messaging/push_messaging_constants.cc`：`https://fcm.googleapis.com/fcm/send/`、`https://fcm.googleapis.com/wp/` |
+| Firefox（autopush） | `updates.push.services.mozilla.com` | mozilla-services/autopush-rs `docs/src/http.md`：`https://updates.push.services.mozilla.com/wpush/v1/…` |
+| Safari / iOS（APNs） | `*.push.apple.com` | Apple「Sending web push notifications in web apps and browsers」：allow access for `https://*.push.apple.com` |
+| Windows（WNS） | `*.notify.windows.com` | Microsoft Learn「Adding WNS Traffic to the Firewall Allowlist」：CloudServiceDNS `*.notify.windows.com` |
+| 飞书 / Lark 机器人 | `open.feishu.cn`、`open.larksuite.com` | 两边开放平台的「自定义机器人使用指南」里的 webhook 示例 |
+
+`*.` 只匹配子域，不含它本身。对照：开源推送服务 ntfy（`server/server_webpush.go`）用的是同一组，另收 Chromium 的 staging 主机 `jmt17.google.com`
+与 Mozilla 旧的 `*.mozaws.net`，这里不收。飞书 webhook 另外还要求路径是 `/open-apis/bot/v2/hook/<8–64 位>`、不带查询串。
+
+解析出的地址，下面这些一律拒：
+
+| 总是拒 | 默认拒，`HARE_OUTBOUND_ALLOW_PRIVATE=1` 时放行 |
+|---|---|
+| `0.0.0.0/8`、链路本地 `169.254.0.0/16`（含元数据 `169.254.169.254`）、组播 / 保留 `224.0.0.0/3`、`192.0.0.0/24`（含 `192.0.0.192`）、文档与基准网段、`192.88.99.0/24`、阿里云元数据 `100.100.100.200`、Azure `168.63.129.16`；IPv6 的未指定、映射 `::ffff:0:0/96`、NAT64、6to4、Teredo、文档、丢弃、链路本地 / 站点本地、组播、AWS IMDS `fd00:ec2::254`，以及 `2000::/3` 以外的一切 | 回环 `127.0.0.0/8`、`::1`；RFC 1918；CGNAT `100.64.0.0/10`；ULA `fc00::/7` |
+
+**存量数据**：relay 启动载入通知设置时，不在白名单里的订阅 / webhook 从内存里滤掉，并按用户记一行日志
+（`[notify] alice：1 个推送订阅不是已知的推送服务（…），不再给它们发`），relay 照常启动；库里的那条等这个用户下次改设置时被覆盖。发送前也会再查一次，
+所以白名单收紧之后，已经存着的旧数据同样收不到请求。
+
+**升级影响**：只影响指向白名单外主机的订阅 / webhook —— 正常浏览器产生的订阅都在白名单里，不受影响。自建推送服务（例如在内网跑 autopush）的，
+在 relay 的环境变量里追加主机（必要时 `HARE_OUTBOUND_ALLOW_PRIVATE=1`、`HARE_OUTBOUND_CA_FILE`）。飞书测试通知从全局 `fetch` 改成了 `https.request`，
+请求内容不变。
+
+以后 relay 再有代用户发请求的地方（自定义 webhook、回调……），在 `outbound-guard.mts` 的 `Channel` 里加一类白名单，用它的 `prepare` / `post`，别直接 `fetch`。
+

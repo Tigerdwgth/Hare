@@ -342,12 +342,15 @@ if (args[0] === 'msg') {
   if (args[0] === 'join' && (!server || !code)) {
     console.error('用法: hare join --server <relay 地址> --code <邀请码> [--machine-id <名字>] [--label <备注>]');
     console.error('        [--no-service] [--no-hooks] [--no-messaging] [--wait <秒>] [--join-only]');
+    console.error('        [--ca-file <CA 证书>] [--insecure-skip-tls-verify]   # relay 用自签 / 内网 CA 证书时');
     console.error('  邀请码由管理员签发: hare invite --server <地址> --user <管理员>，或 Dashboard 侧栏「开发机」面板');
     process.exit(1);
   }
+  // relay 的证书规则（docs/install.md「relay 证书校验」）：写进 centralServer.caFile / insecureSkipTlsVerify
+  const tlsFlags = { caFile: flagValue('ca-file') || undefined, insecureSkipTlsVerify: args.includes('--insecure-skip-tls-verify') };
   if (args.includes('--join-only')) {
     // 旧行为：只换令牌、写配置
-    require('../lib/join').join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label') })
+    require('../lib/join').join({ server, code, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags })
       .then(({ machineId, wsUrl, configPath }) => {
         console.log(`✅ 装机完成: ${machineId} → ${wsUrl}`);
         console.log(`配置已写入 ${configPath}（只写了 machineId 与 centralServer，其余走默认值）`);
@@ -358,7 +361,7 @@ if (args[0] === 'msg') {
       .catch((e) => { console.error(`❌ 装机失败: ${e.message}`); process.exit(1); });
   } else {
     require('../lib/setup.mts').runSetup({
-      server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'),
+      server, code: args[0] === 'join' ? code : null, machineId: flagValue('machine-id'), label: flagValue('label'), ...tlsFlags,
       service: !args.includes('--no-service'), hooks: !args.includes('--no-hooks'), messaging: !args.includes('--no-messaging'),
       waitSeconds: Number(flagValue('wait', '20')),
     }).then(({ ok }) => { process.exitCode = ok ? 0 : 1; }, (e) => {
@@ -374,6 +377,7 @@ if (args[0] === 'msg') {
   const username = flagValue('user');
   if (!server || !username) {
     console.error('用法: hare invite --server <dashboard 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]');
+    console.error('        [--ca-file <CA 证书>] [--insecure-skip-tls-verify]   # relay 用自签 / 内网 CA 证书时（不给就用本机配置里的）');
     console.error('  --machine-id 指名某台机器：此码只能换成它的 token，也是给已有机器换 token 的唯一途径');
     process.exit(1);
   }
@@ -383,6 +387,7 @@ if (args[0] === 'msg') {
     const invite = await requestInvite({
       server, username, password, machineId,
       label: flagValue('label'),
+      caFile: flagValue('ca-file') || undefined, insecureSkipTlsVerify: args.includes('--insecure-skip-tls-verify'),
       ttlMinutes: flagValue('ttl') ? Number(flagValue('ttl')) : undefined,
     });
     const until = new Date(invite.expiresAt).toLocaleString();
@@ -484,8 +489,9 @@ if (args[0] === 'msg') {
     startServer({ port, host, machineTokens: tokens, preview: serverCfg.preview });
     fs.mkdirSync(path.dirname(pidPath), { recursive: true });
     fs.writeFileSync(pidPath, String(process.pid));
-    process.on('SIGTERM', () => { try { fs.unlinkSync(pidPath); } catch {} process.exit(0); });
-    process.on('SIGINT', () => { try { fs.unlinkSync(pidPath); } catch {} process.exit(0); });
+    // 退出由 startServer 的信号处理负责（先以 1012 关掉所有连接，半秒后退出），这里只清 pid 文件
+    process.on('SIGTERM', () => { try { fs.unlinkSync(pidPath); } catch {} });
+    process.on('SIGINT', () => { try { fs.unlinkSync(pidPath); } catch {} });
   } else if (sub === 'stop') {
     if (!fs.existsSync(pidPath)) { console.log('Server 未运行'); process.exit(0); }
     const pid = parseInt(fs.readFileSync(pidPath, 'utf-8').trim(), 10);
