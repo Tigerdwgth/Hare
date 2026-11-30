@@ -77,10 +77,15 @@ function keyArgIndex(call: ts.CallExpression): number | undefined {
   return undefined;
 }
 
+// 标记后面的理由。写在 JSX 注释里时，注释的结尾符号（星号斜杠、右花括号）不算理由。
+function reasonOf(raw: string | undefined): string | null {
+  return raw?.replace(/\*\/\}?\s*$/, '').trim() || null;
+}
+
 function allowReason(lines: readonly string[], line: number): string | null | undefined {
   for (const candidate of [lines[line], lines[line - 1]]) {
     const m = candidate === undefined ? null : ALLOW_LINE.exec(candidate);
-    if (m) return m[1]?.trim() || null;
+    if (m) return reasonOf(m[1]);
   }
   return undefined;
 }
@@ -98,7 +103,7 @@ export function scanSource(file: string, code: string, hasKey: (key: string) => 
   };
 
   const head = lines.slice(0, 15).map((l) => ALLOW_FILE.exec(l)).find(Boolean);
-  const fileReason = head ? head[1]?.trim() || null : undefined;
+  const fileReason = head ? reasonOf(head[1]) : undefined;
   if (fileReason === null) result.allowWithoutReason.push({ file, line: 1, column: 1, text: 'i18n-allow-file' });
 
   const visit = (node: ts.Node): void => {

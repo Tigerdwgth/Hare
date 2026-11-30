@@ -1,5 +1,7 @@
 // packages/server/profile-rules.js
-// 个人信息（昵称 / 头像）的校验规则 —— 服务端权威实现，HTTP 路由与 auth 层共用一份。
+// 个人信息（昵称 / 头像 / 界面语言）的校验规则 —— 服务端权威实现，HTTP 路由与 auth 层共用一份。
+//
+// 校验失败时除了中文 error 还带稳定的 code（和可选的 params），前端按当前界面语言渲染（docs/i18n.md 第 5 节）。
 //
 // 头像为什么以 data URI 存进 users 表而不是落盘成文件：
 // 部署流程（见 CLAUDE.md）只把 users.db 当持久数据，frontend/dist 是 `rsync --delete`
@@ -12,6 +14,8 @@
 const NICKNAME_MAX_LENGTH = 24;
 const AVATAR_MAX_BYTES = 256 * 1024;
 const AVATAR_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
+// 界面语言（与前端 src/i18n/types.ts 的 LOCALES 一致，tests/i18n-server-parity.test.ts 对拍）
+const LANGUAGES = ['zh-CN', 'en'];
 
 const DATA_URI_RE = /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+);base64,([\s\S]*)$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -24,13 +28,13 @@ const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
  */
 function validateNickname(raw) {
   if (raw === null || raw === undefined) return { ok: true, value: null };
-  if (typeof raw !== 'string') return { ok: false, error: '昵称必须是字符串' };
-  if (CONTROL_CHAR_RE.test(raw)) return { ok: false, error: '昵称不能包含换行或控制字符' };
+  if (typeof raw !== 'string') return { ok: false, error: '昵称必须是字符串', code: 'nickname_not_string' };
+  if (CONTROL_CHAR_RE.test(raw)) return { ok: false, error: '昵称不能包含换行或控制字符', code: 'nickname_control_chars' };
   const value = raw.trim();
   if (!value) return { ok: true, value: null };
   // 按码点数而不是 .length：一个 emoji 在 UTF-16 里占 2，按 .length 算会平白少让人打几个字。
   if (Array.from(value).length > NICKNAME_MAX_LENGTH) {
-    return { ok: false, error: `昵称最多 ${NICKNAME_MAX_LENGTH} 个字符` };
+    return { ok: false, error: `昵称最多 ${NICKNAME_MAX_LENGTH} 个字符`, code: 'nickname_too_long', params: { max: NICKNAME_MAX_LENGTH } };
   }
   return { ok: true, value };
 }
@@ -87,43 +91,68 @@ function checkImageBytes(mime, buf) {
 }
 
 /**
+ * 校验界面语言。null / 空串 = 清空（回到「没选过」，前端按设备上的选择或浏览器语言来）。
+ * @param {unknown} raw
+ * @returns {{ok: true, value: string|null} | {ok: false, error: string, code: string, params: object}}
+ */
+function validateLanguage(raw) {
+  if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
+  if (typeof raw === 'string' && LANGUAGES.includes(raw)) return { ok: true, value: raw };
+  return {
+    ok: false,
+    error: `不支持的界面语言：${String(raw).slice(0, 32)}（可选 ${LANGUAGES.join(' / ')}）`,
+    code: 'unsupported_language',
+    params: { languages: LANGUAGES.join(' / ') },
+  };
+}
+
+/**
+ * 头像校验失败：细节（哪个字节不对）只有中文原文里有；code 统一是 avatar_invalid，前端给一句通用说明。
+ * 超过大小上限单独一个 code，因为那是用户能自己解决的。
+ */
+function avatarError(error) {
+  return { ok: false, error, code: 'avatar_invalid' };
+}
+
+/**
  * 校验头像 data URI。空值 = 恢复默认头像，不是错误。
  * @param {unknown} raw
  * @returns {{ok: true, value: string|null} | {ok: false, error: string}}
  */
 function validateAvatar(raw) {
   if (raw === null || raw === undefined || raw === '') return { ok: true, value: null };
-  if (typeof raw !== 'string') return { ok: false, error: '头像必须是 data URI 字符串' };
+  if (typeof raw !== 'string') return avatarError('头像必须是 data URI 字符串');
 
   const m = DATA_URI_RE.exec(raw.trim());
-  if (!m) return { ok: false, error: '头像必须是 data:<mime>;base64,<数据> 格式' };
+  if (!m) return avatarError('头像必须是 data:<mime>;base64,<数据> 格式');
 
   const mime = m[1].toLowerCase();
   if (!AVATAR_MIMES.includes(mime)) {
-    return { ok: false, error: `头像格式只支持 ${AVATAR_MIMES.join(' / ')}` };
+    return avatarError(`头像格式只支持 ${AVATAR_MIMES.join(' / ')}`);
   }
 
   const b64 = m[2].replace(/\s+/g, '');
-  if (!b64) return { ok: false, error: '头像数据为空' };
-  if (!BASE64_RE.test(b64)) return { ok: false, error: '头像数据不是合法的 base64' };
+  if (!b64) return avatarError('头像数据为空');
+  if (!BASE64_RE.test(b64)) return avatarError('头像数据不是合法的 base64');
   // 长度不是 4 的倍数 = 一定丢了字符。零成本自检，放在解码之前。
   const expected = decodedByteLength(b64);
-  if (expected === null) return { ok: false, error: '头像数据被截断（base64 长度不是 4 的倍数）' };
+  if (expected === null) return avatarError('头像数据被截断（base64 长度不是 4 的倍数）');
   if (expected > AVATAR_MAX_BYTES) {
-    return { ok: false, error: `头像不能超过 ${Math.floor(AVATAR_MAX_BYTES / 1024)}KB` };
+    const maxKb = Math.floor(AVATAR_MAX_BYTES / 1024);
+    return { ok: false, error: `头像不能超过 ${maxKb}KB`, code: 'avatar_too_large', params: { max: maxKb } };
   }
 
   const buf = Buffer.from(b64, 'base64');
   // Buffer.from 对非法 base64 是静默丢弃而不是抛错，长度对不上说明中间混了脏字符。
-  if (buf.length !== expected) return { ok: false, error: '头像数据被截断或含非法字符' };
+  if (buf.length !== expected) return avatarError('头像数据被截断或含非法字符');
 
   const bytesError = checkImageBytes(mime, buf);
-  if (bytesError) return { ok: false, error: bytesError };
+  if (bytesError) return avatarError(bytesError);
 
   return { ok: true, value: `data:${mime};base64,${b64}` };
 }
 
 module.exports = {
-  NICKNAME_MAX_LENGTH, AVATAR_MAX_BYTES, AVATAR_MIMES,
-  validateNickname, validateAvatar,
+  NICKNAME_MAX_LENGTH, AVATAR_MAX_BYTES, AVATAR_MIMES, LANGUAGES,
+  validateNickname, validateAvatar, validateLanguage,
 };

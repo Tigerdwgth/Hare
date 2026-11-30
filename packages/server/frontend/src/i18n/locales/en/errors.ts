@@ -1,8 +1,49 @@
-// 「errors」功能域的英文词条：键集合必须与 ../zh-CN/errors.ts 一致（类型检查会核对）
+// Errors sent by the relay: keys are the server's `code` values; the key set must match ../zh-CN/errors.ts
 import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  admin_required: 'Admin rights required',
+  server_internal: 'Internal server error',
+  user_not_found: 'No such user: {username}',
+  credentials_required: 'Enter a username and a password',
+  username_too_short: 'The username must be at least {min} characters',
+  password_too_short: 'The password must be at least {min} characters',
+  registration_closed: 'Sign-up is closed. Ask an administrator for an account',
+  username_taken: 'That username is taken',
+  register_failed: 'Sign-up failed',
+  create_user_failed: 'Could not create the user',
+  invalid_credentials: 'Wrong username or password',
+  user_gone: 'This user no longer exists. Please sign in again',
+  nickname_not_string: 'The nickname must be text',
+  nickname_control_chars: 'The nickname cannot contain line breaks or control characters',
+  nickname_too_long: 'The nickname can be at most {max} characters',
+  avatar_invalid: 'This avatar image is not valid. Try another one',
+  avatar_too_large: 'The avatar must be smaller than {max} KB',
+  unsupported_language: 'Unsupported language (choose {languages})',
+  no_profile_fields: 'Nothing to change (nickname / avatar / language)',
+  save_failed: 'Could not save',
+  relay_unavailable: 'The relay is not available',
+  share_forbidden: 'Only the session owner or an admin can manage sharing',
+  session_not_found: 'Session not found',
+  share_user_required: 'Choose a user to share with',
+  unshare_user_required: 'Choose a user to stop sharing with',
+  passwords_required: 'Enter your current and your new password',
+  wrong_old_password: 'The current password is wrong',
+  change_password_failed: 'Could not change the password',
+  machine_offline: 'Dev machine {machineId} is offline',
+  machine_not_registered: 'Machine not registered: {machineId}',
+  push_not_subscribed: 'This device has not subscribed to push notifications yet',
+  feishu_not_configured: 'No Feishu bot is set up yet',
+  usage_query_failed: 'Could not load usage',
+  session_forbidden: 'You do not have access to this session',
+  folder_not_found: 'Folder not found, or it is not yours',
+  folder_save_failed: 'Could not save; the change did not take effect: {detail}',
+  too_many_folders: 'Too many folders (limit {max}). Delete some first',
+  others_hidden: 'Other people\'s sessions are hidden',
+  legacy_page_folders: 'This page is out of date and cannot see the new project folders. Reload the page before organizing folders',
+  machine_unavailable: 'Dev machine offline',
+  reserved_session_name: 'Names starting with "{prefix}" are reserved for sessions the Dashboard creates. Pick another name',
 };
 
 export default en;

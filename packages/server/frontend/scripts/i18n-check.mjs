@@ -5,11 +5,12 @@
 // 逻辑在 ./i18n-scan.ts（有类型检查与单测），这里只管读文件和打印。
 
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, basename } from 'node:path';
+import { join, relative, resolve, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scanSource, mergeResults, passes, shouldScan, collectDomainKeys } from './i18n-scan.ts';
 
-const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+// 不用 new URL('..', import.meta.url)：在 jsdom 环境（单测）里全局 URL 是 jsdom 的，拼不出 file: 地址
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function* walk(dir) {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {

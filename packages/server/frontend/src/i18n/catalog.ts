@@ -43,8 +43,12 @@ function pluralRules(locale: Locale): Intl.PluralRules {
 export function lookup(locale: Locale, key: string): Entry | undefined {
   const dot = key.indexOf('.');
   if (dot <= 0) return undefined;
-  const domain = (CATALOGS[locale] as Readonly<Record<string, Readonly<Record<string, Entry>>>>)[key.slice(0, dot)];
-  return domain?.[key.slice(dot + 1)];
+  // 只认自有属性：'errors.constructor' 这种来自服务端的 code 不能摸到 Object.prototype 上去
+  const catalog = CATALOGS[locale] as Readonly<Record<string, Readonly<Record<string, Entry>>>>;
+  const domainName = key.slice(0, dot);
+  const name = key.slice(dot + 1);
+  if (!Object.hasOwn(catalog, domainName) || !Object.hasOwn(catalog[domainName], name)) return undefined;
+  return catalog[domainName][name];
 }
 
 /** 带数量的词条按 Intl.PluralRules 挑形式；那一类没写就用 other。 */
