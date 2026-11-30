@@ -50,6 +50,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 置顶 | 不同机器上的会话可以一起置顶到列表最上面。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
 | 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「📚 文档」，手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
+| HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
 | 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
 
 ### 状态感知
@@ -322,12 +323,14 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | `fileAccess.blockedDirs` / `blockedSystemPaths` | `.ssh`、`.gnupg`、`.aws` 等 | 文件浏览和文档面板读不到的路径 |
 | `fileAccess.maxFileSizeKB` | `100` | 文件浏览里读单个文件的大小上限 |
 | `fileAccess.maxDocSizeKB` / `maxHtmlSizeKB` / `maxAssetSizeKB` | `2048` / `8192` / `5120` | 项目文档面板里 markdown、HTML、单个引用资源的大小上限 |
+| `fileAccess.maxSiteFileMB` | `512` | HTML 看板单个文件的大小上限（MB） |
 | `fileAccess.maxUploadMB` | `20` | 单个粘贴 / 拖入文件的大小上限 |
 | `fileAccess.uploadDir` | `<HARE_HOME>/uploads` | 上传落盘目录 |
 | `usage.*` | 见[用量统计](#用量统计) | 用量采集 |
 | `migration.workspaceRoots` | `defaultWorkDir` | 这台机器作迁移目标时，新 worktree 可以落在哪些目录下 |
 | `agentRestore.commands.<agent>` | 官方恢复命令 | 接回对话时用自己的启动器，例如 `"codex": "mycodex resume {id}"` |
 | `server.port` / `host` / `machineTokens` | `3000` / `0.0.0.0` / `[]` | 只有 `--server start` 和 `--deploy dashboard` 读这一段；直接跑 `packages/server/index.js` 时用上面的环境变量 |
+| `server.preview.tokenTtlMinutes` / `maxStreamsPerMachine` / `maxQueuedPerMachine` / `openTimeoutMs` / `chunkTimeoutMs` | `60` / `16` / `64` / `15000` / `30000` | HTML 看板：预览链接的有效期、每台开发机同时在传的文件数、排队上限、超时 |
 
 ## 危险命令拦截规则
 
