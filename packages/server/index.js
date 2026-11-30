@@ -7,6 +7,7 @@ const owners = require('./session-owners');
 const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
+const { isSharedAccount } = require('./agent-identity');
 const { sessionIdOf, hasMachineToken } = require('./relay');
 const usage = require('./usage-store');
 const { createStaticHandler, NO_CACHE } = require('./static-assets');
@@ -422,10 +423,14 @@ app.post('/api/machines/join', (req, res) => {
 });
 
 // 台账 + 在线状态。不含任何 token 材料。
+// sharedAccount：这台机器此刻是否被判为共用账号（在线会话的主人不止一人；离线为 false），
+// 面板据此提示管理员「它发起的 agent 请求现在只能触达本机」，配合 trustSharedAccount 开关看。
 app.get('/api/machines', authMiddleware, adminMiddleware, (req, res) => {
   const relay = global.relayServer;
   const online = new Set(relay ? [...relay.machines.keys()] : []);
-  const machines = machineTokens.listMachines().map(m => ({ ...m, online: online.has(m.machineId) }));
+  const machines = machineTokens.listMachines().map(m => ({
+    ...m, online: online.has(m.machineId), sharedAccount: relay ? isSharedAccount(relay, m.machineId) : false,
+  }));
   // 还在用旧全局 token 的机器不在台账里，但它们确实在线 —— 列出来才知道还剩几台没换装
   const legacy = [...online].filter(id => !machineTokens.hasMachine(id)).map(machineId => ({ machineId }));
   res.json({ machines, legacyMachines: legacy, pendingInvites: machineTokens.listPendingInvites() });
@@ -452,6 +457,23 @@ app.put('/api/machines/:machineId/default-owner', authMiddleware, adminMiddlewar
   machineTokens.setDefaultOwner(machineId, owner);
   res.json({ ok: true, machineId, defaultOwner: owner });
 }));
+
+// 打开 / 关闭一台机器的「信任共用账号」（docs/session-messaging.md 4.2 节）。
+// body: { trusted: true | false }。默认关：机器上的会话主人不止一人（共用一个 Unix 账号，进程能互相冒充）时，
+// 它发起的 agent 请求只能触达本机；打开后不再有这条限制，其余判权（按会话主人 ownOnly）照旧。
+// 判权每次请求现算、直接读台账缓存，改完对已连接的机器立即生效。只对台账里的机器生效（旧全局 token 的机器没有台账行）。
+app.put('/api/machines/:machineId/trust-shared-account', authMiddleware, adminMiddleware, (req, res) => {
+  const { machineId } = req.params;
+  const trusted = req.body?.trusted;
+  if (typeof trusted !== 'boolean') return res.status(400).json({ error: 'trusted 必须是 true 或 false' });
+  if (!machineTokens.hasMachine(machineId)) return res.status(404).json({ error: `机器未登记: ${machineId}` });
+  machineTokens.setTrustSharedAccount(machineId, trusted);
+  console.log(`[machines] ${req.user.username} 把 ${machineId} 的「信任共用账号」${trusted ? '打开' : '关闭'}`);
+  const relay = global.relayServer;
+  res.json({
+    ok: true, machineId, trustSharedAccount: trusted, sharedAccount: relay ? isSharedAccount(relay, machineId) : false,
+  });
+});
 
 // ── 用量台账（Claude Code / Codex）────────────────────────────
 // 上报口用 machineToken 鉴权而不是 JWT：采集器跑在 cron 里，24h 就过期的 JWT

@@ -13,7 +13,7 @@
 // 权限（设计 2.4 节）：看板按人分。agent 一律 ownOnly，只碰 task.owner === 代理身份的任务；
 // 只能派给「有效主人 === task.owner」的会话（共享来的会话不行）。不存在与无权都回 not_found（逐字一致）。
 const path = require('node:path');
-const { AgentError, effectiveOwner, canReach, sessionIdOf } = require('./agent-identity');
+const { AgentError, effectiveOwner, canReach, reachHint, sessionIdOf } = require('./agent-identity');
 const {
   createTaskStore, summary, full, workerKey, TERMINAL, PRIORITIES, STATUSES, MAX_TITLE, MAX_TEXT,
 } = require('./task-store');
@@ -176,7 +176,9 @@ class AgentTasks {
     if (!isRef(r)) throw bad('目标会话格式不对（要 {machineId, sessionId}）');
     const reach = who.human ? this.relay._canAccess(who.browser, r.machineId, r.sessionId) : canReach(who.caller, r.machineId, r.sessionId);
     const entry = reach ? this._sessionEntry(r) : null;
-    if (!entry) throw new AgentError('not_found', `会话 ${refText(r)} 不存在或无权访问`);
+    if (!entry) {
+      throw new AgentError('not_found', `会话 ${refText(r)} 不存在或无权访问`, who.human ? undefined : reachHint(who.caller, r.machineId));
+    }
     if (effectiveOwner(r.machineId, r.sessionId)?.owner !== task.owner) {
       throw new AgentError('assignee_not_owner', `会话 ${refText(r)} 的主人不是任务主人 ${task.owner}，不能派给它`,
         '任务只能派给任务主人自己的会话（共享来的会话不行）');

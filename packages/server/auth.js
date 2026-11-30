@@ -107,7 +107,8 @@ async function getDb() {
     label TEXT,
     created_by TEXT,
     created_at INTEGER NOT NULL,
-    last_seen INTEGER
+    last_seen INTEGER,
+    trust_shared_account INTEGER NOT NULL DEFAULT 0
   )`);
   // 一次性邀请码。同样只存 sha256；machine_id 可空（空 = 装机时由客户端提出自己的名字）。
   _db.run(`CREATE TABLE IF NOT EXISTS machine_invites (
@@ -124,6 +125,7 @@ async function getDb() {
   migrateProfileColumns(_db);
   migrateTokenVersionColumn(_db);
   migrateMachineDefaultOwnerColumn(_db);
+  migrateMachineTrustSharedAccountColumn(_db);
   _tokenVersions = loadTokenVersions(_db);
   _roles = loadRoles(_db);
   return _db;
@@ -168,6 +170,14 @@ function migrateTokenVersionColumn(db) {
 function migrateMachineDefaultOwnerColumn(db) {
   if (tableColumns(db, 'machine_tokens').includes('default_owner')) return;
   db.run('ALTER TABLE machine_tokens ADD COLUMN default_owner TEXT');
+  saveDb(db);
+}
+
+// machine_tokens.trust_shared_account 迁移：0 = 不信任（默认，存量机器行为不变），1 = 管理员信任这台机器的共用账号，
+// 它上面的 agent 请求不再被「共用账号只能触达本机」限制（docs/session-messaging.md 4.2 节）。
+function migrateMachineTrustSharedAccountColumn(db) {
+  if (tableColumns(db, 'machine_tokens').includes('trust_shared_account')) return;
+  db.run('ALTER TABLE machine_tokens ADD COLUMN trust_shared_account INTEGER NOT NULL DEFAULT 0');
   saveDb(db);
 }
 

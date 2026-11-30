@@ -902,7 +902,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowMachines(true)}
-              title="开发机（装机邀请码 / 撤销）"
+              title="开发机（装机邀请码 / 撤销 / 信任共用账号）"
               aria-label="开发机"
               style={{
                 background: 'none', border: '1px solid transparent',

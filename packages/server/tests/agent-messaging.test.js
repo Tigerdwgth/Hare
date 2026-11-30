@@ -156,7 +156,11 @@ test('身份：机器连上就收到 relay_hello；调用方会话必须在上�
   try {
     assert.ok(mA.msgs.some((m) => m.type === 'relay_hello' && m.capabilities.includes('messaging/1')));
     const who = await mA.call('a1', 'agent_whoami');
-    assert.deepEqual(who.result, { ref: 'mA/a1', machineId: 'mA', sessionId: 'a1', principal: 'alice', ownerSource: 'ledger', sharedAccount: true });
+    const { SHARED_ACCOUNT_HINT } = require('../agent-identity.js');
+    assert.deepEqual(who.result, {
+      ref: 'mA/a1', machineId: 'mA', sessionId: 'a1', principal: 'alice', ownerSource: 'ledger',
+      sharedAccount: true, sharedAccountHint: SHARED_ACCOUNT_HINT,
+    });
     assert.equal((await mA.call('ghost', 'agent_whoami')).error.code, 'not_in_session');
     const free = await mA.call('free', 'agent_whoami');
     assert.equal(free.error.code, 'no_owner');
