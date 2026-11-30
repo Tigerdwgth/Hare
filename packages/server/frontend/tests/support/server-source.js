@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const LIB_DIR = path.resolve(SERVER_DIR, '..', '..', 'lib');
 const require = createRequire(import.meta.url);
 
 /** @param {string} name packages/server 下的文件名 @returns {string} */
@@ -16,4 +17,14 @@ export function readServerSource(name) {
 /** @param {string} name packages/server 下的 CommonJS 模块 @returns {any} */
 export function requireServer(name) {
   return require(path.join(SERVER_DIR, name));
+}
+
+/** @param {string} name 仓库根 lib/ 下的文件名（.mts 也可，Node ≥ 22.18 直接剥类型跑） @returns {string} */
+export function readLibSource(name) {
+  return readFileSync(path.join(LIB_DIR, name), 'utf8');
+}
+
+/** @param {string} name 仓库根 lib/ 下的模块（.mts 由 Node 剥类型后 require） @returns {any} */
+export function requireLib(name) {
+  return require(path.join(LIB_DIR, name));
 }

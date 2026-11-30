@@ -716,12 +716,8 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 已落地的部分见 [i18n.md](i18n.md)：Dashboard 的界面（桌面版、手机版、登录页）中文 / 英文，第一次使用时选择、设置里切换、偏好存在账号里；
 relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 
-- **开发机 daemon 发来的文字没有 code**，英文界面下显示中文 / 工具原文。要 daemon 带 code，意味着部署到每台开发机并重启 daemon：
-  - `pty_error`：`lib/ws-client.js` 把开发机上抛出的 `error.message` 原样发出（tmux / zmx 的报错、分屏 / 窗格操作失败、`Access denied` 等）；
-  - `rename_error`：`lib/pty-manager.js` 的「名称不能为空」、撞名等；
-  - `dir_entries` / `file_content` 的 `Access denied`、`Not a regular file`；
-  - 迁移计划的 `plan.warnings` / `plan.blockers`、`plan.git.skipped[].reason`（如「疑似凭据」）、`rollback.manual`、过程记录 `events[].text`；
-  - 文档清单的 `gitError`。
+- **迁移计划与事件说明没有 code**：迁移计划的 `plan.warnings` / `plan.blockers`、`plan.git.skipped[].reason`（如「疑似凭据」）、`rollback.manual`、
+  过程记录 `events[].text` 现在是拼好的中文句子，见下一条「relay 里还没带 code 的说明文字」，前后端一起改。
 - **relay 里还没带 code 的说明文字**：任务看板与迁移的推荐理由 / 阻挡原因（`task_suggestions` 与迁移候选的 `reasons` / `blockers`，如「不是你的机器……」）、
   任务事件文字（`task.events[].text`，如「自动指派：…」）、迁移的 `finishPending` 与 `error.message`（如「relay 重启时收尾未完成」）、
   `machine_suggestion` 的 `reasons`。这些是拼出来的句子，要改成「code + 参数」的结构化理由，前后端一起改。

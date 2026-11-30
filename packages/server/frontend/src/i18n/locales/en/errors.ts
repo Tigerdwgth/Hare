@@ -44,6 +44,25 @@ const en: DomainShape<typeof zh> = {
   legacy_page_folders: 'This page is out of date and cannot see the new project folders. Reload the page before organizing folders',
   machine_unavailable: 'Dev machine offline',
   reserved_session_name: 'Names starting with "{prefix}" are reserved for sessions the Dashboard creates. Pick another name',
+  // ── Errors sent by the dev-machine daemon (DAEMON_ERROR_CODES in lib/daemon-errors.mts)
+  pty_split_unsupported: 'Splitting panes isn\'t supported in zmx sessions (zmx has no windows or panes — open a new session instead)',
+  pty_pane_unsupported: 'This pane action isn\'t supported in zmx sessions (zmx has no windows or panes)',
+  pty_single_pane: 'This session has only one pane, so there is no pane to close (closing it would end the whole session)',
+  invalid_message_field: 'Invalid value for field {field}',
+  rename_empty_name: 'The name cannot be empty',
+  rename_session_not_found: 'Session not found: {sessionId}',
+  rename_name_taken: 'A session with that name already exists: {name}',
+  rename_failed: 'Couldn\'t rename: {detail}',
+  access_denied: 'Access denied',
+  not_regular_file: 'Not a regular file',
+  file_too_large: 'File too large ({size} KB, limit {limit} KB)',
+  path_not_absolute: 'The directory must be an absolute path',
+  not_a_directory: 'Not a directory',
+  not_in_project_root: 'Not inside the project root',
+  missing_asset_path: 'No file path given',
+  unsupported_asset_type: 'Unsupported asset type: {ext}',
+  file_not_found: 'File not found',
+  project_docs_git_error: 'Couldn\'t get git status: {detail}',
 };
 
 export default en;

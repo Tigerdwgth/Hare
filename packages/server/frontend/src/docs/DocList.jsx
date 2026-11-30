@@ -2,14 +2,21 @@ import { useMemo } from 'react';
 import { useTheme } from '../theme';
 import { groupDocs, docLabel, docAbsPath, formatRelativeTime, formatSize, describeCaps, GIT_MARKS } from './doc-paths';
 import { useT } from '../i18n/react';
+import { describeServerMessage } from '../i18n/server-errors';
 
 // 项目文档清单：按「核心 / docs/ / 其它目录」分组，每篇带 git 状态标记与修改时间，可按路径过滤。
 
 const toneColor = (T, tone) => ({ warning: T.warning, success: T.success, muted: T.textMuted }[tone]);
 
+/** git 状态读取失败时的说明：旧 daemon 只给字符串；新 daemon 带 code，按当前语言渲染。 */
+function gitErrorText(gitError, t) {
+  if (typeof gitError === 'string') return t('docs.gitStatusFailed', { error: gitError });
+  return describeServerMessage(gitError, t('docs.gitStatusFailed', { error: gitError?.error || '' }));
+}
+
 /**
  * @param {object} props
- * @param {{ root: string, docs: object[], capsHit: object[], gitError?: string, receivedAt: number }} props.list
+ * @param {{ root: string, docs: object[], capsHit: object[], gitError?: string | { error: string, code: string, params?: object }, receivedAt: number }} props.list
  *        开发机回的清单，receivedAt 是收到它的时刻
  * @param {string} props.filter
  * @param {(text: string) => void} props.onFilter
@@ -99,7 +106,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
         {(notes.length > 0 || list.gitError) && (
           <div role="note" style={{ margin: '8px 10px 0', padding: '6px 8px', border: `1px dashed ${T.border}`, borderRadius: T.radiusSm, color: T.warning, fontSize: '0.7rem', lineHeight: 1.5 }}>
             {notes.map(note => <div key={note}>{note}</div>)}
-            {list.gitError && <div>{t('docs.gitStatusFailed', { error: list.gitError })}</div>}
+            {list.gitError && <div>{gitErrorText(list.gitError, t)}</div>}
           </div>
         )}
       </div>

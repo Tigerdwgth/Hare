@@ -273,7 +273,7 @@ describe('看文档', { skip }, () => {
       await waitFor(() => Array.from(body()?.querySelectorAll('a') || []).some(a => a.textContent === '大文档'), '索引文档渲染');
       click(Array.from(body().querySelectorAll('a')).find(a => a.textContent === '大文档'));
       const alert = await waitFor(() => Array.from(host.querySelectorAll('[role="alert"]')).find(n => n.textContent.includes('文件读取失败')), '读取失败的说明');
-      expect(alert.textContent).toBe('文件读取失败：File too large (2049KB > 2048KB)');
+      expect(alert.textContent).toBe('文件读取失败：文件太大（2049KB，上限 2048KB）');
     } finally {
       fs.rmSync(big);
       fs.rmSync(abs('docs/index.md'));

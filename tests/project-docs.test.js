@@ -308,7 +308,8 @@ test('git 出错时把原因带回去，文档照常列出', { skip: skipGit }, 
   // 明明不是仓库却按仓库问：git status 会失败
   const r = await docs.listProjectDocs({ root, git: true });
   assert.deepEqual(paths(r.docs), ['README.md']);
-  assert.match(r.gitError, /not a git repository/i);
+  assert.match(r.gitError.error, /not a git repository/i);
+  assert.strictEqual(r.gitError.code, 'project_docs_git_error');
   assert.ok(!('git' in r.docs[0]));
 });
 
