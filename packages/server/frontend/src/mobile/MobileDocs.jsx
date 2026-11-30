@@ -23,8 +23,10 @@ const topBtn = (T) => ({
  * @param {string} props.cwd        会话所在目录（项目根由开发机按它现算）；空串表示这个会话没有目录信息
  * @param {(path: string) => boolean} props.onInsertPath  把文档路径敲进这个会话的终端
  * @param {() => void} props.onClose
+ * @param {import('../docs/site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
+ * @param {string} [props.sessionId]  从哪个会话进来的（申请预览凭据时 relay 按它的归属校验）
  */
-export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, onClose }) {
+export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, onClose, sitePreview, sessionId }) {
   const T = useTheme();
   const { list, error } = useProjectDocs(client, machineId, cwd, true);
   const { current, canGoBack, open, back } = useDocNavigation();
@@ -92,6 +94,8 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
           onOpenDoc={openDoc}
           onBack={canGoBack ? back : undefined}
           onInsertPath={onInsertPath}
+          sitePreview={sitePreview}
+          sessionId={sessionId}
           touch
         />
       )}

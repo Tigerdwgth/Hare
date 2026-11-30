@@ -4,9 +4,14 @@ import { copyTextToClipboard } from '../clipboard';
 import { docKindOf, displayPath } from './doc-paths';
 import MarkdownDoc, { HEADING_ID_PREFIX } from './MarkdownDoc';
 import HtmlDoc from './HtmlDoc';
+import SiteFrame from './SiteFrame';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
 // 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
+//
+// HTML 有两条路（docs/project-docs.md 第 11 节）：relay 与这台开发机的 daemon 都支持时**直接浏览**（SiteFrame：
+// iframe 指向 relay 上的真实地址，相对资源、fetch、模块脚本、页间跳转都照常）；有一端是旧版本时退回**单文件方式**
+//（HtmlDoc：正文经 read_file 读回来，图片 / 样式 / 脚本内联成 data: URL 塞进 srcdoc），并在上方说明原因。
 
 const REFRESH_INTERVAL_MS = 3000;   // 隔多久问一次「这篇文档变了没有」
 const UPDATED_HINT_MS = 5000;       // 「已更新」提示留多久
@@ -42,13 +47,20 @@ const headerBtn = (T, touch, active = false) => ({
  *        不给就没有这个按钮
  * @param {React.ReactNode} [props.actions]   标题栏最右边由外面放的按钮（展开 / 关闭）
  * @param {boolean} [props.touch]             手机上：标题栏按钮放大
+ * @param {import('./site-preview').SiteSupport} [props.sitePreview]  HTML 走直接浏览还是单文件方式（site-preview.ts 的 siteSupport）
+ * @param {string} [props.sessionId]          从会话打开时的会话：申请预览凭据时 relay 按它的归属校验
  */
 export default function DocViewer({
   client, machineId, path, hash = '', seq = 0, root, assetCwd, visible,
   onOpenDoc, onBack, onInsertPath, actions, touch = false,
+  sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
   const kind = docKindOf(path);
+  // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化
+  const direct = kind === 'html' && sitePreview.mode === 'site';
+  const legacyNote = kind === 'html' && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
+  const [siteUrl, setSiteUrl] = useState(null);
   // { path, content, mtime, version }；version 每换一次内容加一（图片等资源跟着重读）
   const [doc, setDoc] = useState(null);
   const [error, setError] = useState(null);
@@ -65,7 +77,7 @@ export default function DocViewer({
   const handledReloadRef = useRef(0);   // 已经处理到第几次手动刷新
   const docRef = useRef(null);
   useEffect(() => { docRef.current = doc; }, [doc]);
-  const ready = doc?.path === path;
+  const ready = direct || doc?.path === path;
 
   const showFlash = useCallback((text) => setFlash({ text, at: Date.now() }), []);
   useEffect(() => {
@@ -99,6 +111,7 @@ export default function DocViewer({
 
   // 打开 / 手动刷新 / 重连后：读正文。手里已经有这一篇时读失败不清屏，只在标题栏提示
   useEffect(() => {
+    if (direct) { setError(null); setRefreshError(null); setUpdated(false); return undefined; }
     let cancelled = false;
     const samePath = docRef.current?.path === path;
     if (!samePath) {
@@ -120,11 +133,11 @@ export default function DocViewer({
       },
     );
     return () => { cancelled = true; };
-  }, [client, machineId, path, reloadSeq, applyRead]);
+  }, [client, machineId, path, reloadSeq, applyRead, direct]);
 
   // 自动刷新：面板看得见、标签页在前台时，隔几秒带着手里的修改时间去问一次，变了才拿回正文
   useEffect(() => {
-    if (!visible || !ready) return undefined;
+    if (!visible || !ready || direct) return undefined;
     let cancelled = false;
     let busy = false;
     const tick = () => {
@@ -137,7 +150,7 @@ export default function DocViewer({
     };
     const timer = setInterval(tick, REFRESH_INTERVAL_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [client, machineId, path, visible, ready, applyRead]);
+  }, [client, machineId, path, visible, ready, applyRead, direct]);
 
   // 文档引用的图片 / 样式 / 脚本：同一版正文里同一个文件只读一次；正文一变就重读
   const version = doc?.version;
@@ -163,10 +176,10 @@ export default function DocViewer({
   // 用 useLayoutEffect：新文档第一次画出来就已经在顶上；用 useEffect 的话是「先画、稍后再滚」，
   // 这中间用户（或测试）动过的滚动位置会被迟到的归零冲掉（11-29 全量跑测试时负载高，撞上过）。
   useLayoutEffect(() => {
-    if (!ready || !scrollRef.current) return;
+    if (!ready || direct || !scrollRef.current) return;
     if (hash) scrollToAnchor(hash);
     else scrollRef.current.scrollTop = 0;
-  }, [ready, path, hash, seq, scrollToAnchor]);
+  }, [ready, direct, path, hash, seq, scrollToAnchor]);
 
   const copyPath = useCallback((target, okText) => {
     copyTextToClipboard(target, {
@@ -187,6 +200,12 @@ export default function DocViewer({
       copyPath(target.path, `不是文档，已复制它的路径：${displayPath(target.path, root)}`);
     }
   }, [scrollToAnchor, onOpenDoc, copyPath, root]);
+
+  const markUpdated = useCallback(() => setUpdated(true), []);
+  const openInNewTab = () => {
+    // noopener：新标签页里的预览页拿不到 Dashboard 的 window；它自己也运行在不透明源里（relay 给的 CSP sandbox）
+    if (siteUrl) window.open(new URL(siteUrl, window.location.href).href, '_blank', 'noopener,noreferrer');
+  };
 
   const toggleToc = () => {
     const next = !tocOpen;
@@ -221,9 +240,18 @@ export default function DocViewer({
           >把路径给 agent</button>
         )}
         <button type="button" onClick={() => copyPath(path, '已复制路径')} title={path} style={headerBtn(T, touch)}>复制路径</button>
+        {direct && siteUrl && (
+          <button type="button" onClick={openInNewTab} title="在浏览器的新标签页里整页打开（预览链接一段时间后过期，过期了回到这里重新打开）" style={headerBtn(T, touch)}>新标签页</button>
+        )}
         <button type="button" onClick={() => setReloadSeq(n => n + 1)} title="重新读一遍（文档变了会自动刷新，一般不用点）" style={headerBtn(T, touch)}>刷新</button>
         {actions}
       </div>
+
+      {legacyNote && (
+        <div role="note" data-site-legacy style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>
+          {legacyNote}
+        </div>
+      )}
 
       {skipped.length > 0 && (
         <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: '0.72rem', flexShrink: 0 }}>
@@ -250,7 +278,14 @@ export default function DocViewer({
         {!error && !ready && (
           <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>加载中…</div>
         )}
-        {!error && ready && kind === 'html' && (
+        {!error && direct && (
+          <SiteFrame
+            client={client} machineId={machineId} path={path} hash={hash} cwd={assetCwd} sessionId={sessionId}
+            visible={visible} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
+            onRefreshError={setRefreshError} onUrl={setSiteUrl}
+          />
+        )}
+        {!error && ready && !direct && kind === 'html' && (
           <HtmlDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (

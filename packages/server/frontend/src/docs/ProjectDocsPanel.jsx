@@ -29,20 +29,22 @@ const barBtn = (T) => ({
  * @param {() => void} props.onToggleExpand
  * @param {() => void} props.onClose
  * @param {(path: string) => boolean} [props.onInsertPath]  把文档路径敲进会话的终端
+ * @param {import('./site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
+ * @param {string} [props.sessionId]  面板跟着的那个会话（申请预览凭据时 relay 按它的归属校验）
  */
-export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, expanded, onToggleExpand, onClose, onInsertPath }) {
+export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, expanded, onToggleExpand, onClose, onInsertPath, sitePreview, sessionId }) {
   const T = useTheme();
   const { list, error } = useProjectDocs(client, machineId, cwd, visible);
   const nav = useDocNavigation();
   const [filter, setFilter] = useState('');
   const [listCollapsed, setListCollapsed] = useState(() => localStorage.getItem(LIST_COLLAPSED_KEY) === '1');
-  const { current, open } = nav;
+  const { current, open, openIfEmpty } = nav;
 
   // 清单到手、还什么都没开：先开第一篇（README / CLAUDE.md 这些置顶的排在最前）
   const first = list?.docs[0];
   useEffect(() => {
-    if (!current && first) open(docAbsPath(list.root, first.path));
-  }, [current, first, list?.root, open]);
+    if (!current && first) openIfEmpty(docAbsPath(list.root, first.path));
+  }, [current, first, list?.root, openIfEmpty]);
 
   const toggleList = () => {
     const next = !listCollapsed;
@@ -106,6 +108,8 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
               onOpenDoc={open}
               onBack={nav.canGoBack ? nav.back : undefined}
               onInsertPath={onInsertPath}
+              sitePreview={sitePreview}
+              sessionId={sessionId}
             />
           )}
         </div>

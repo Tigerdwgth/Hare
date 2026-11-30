@@ -1,0 +1,165 @@
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
+import { useTheme } from '../theme';
+import { SITE_SANDBOX, docRequestFrom, pageUrl } from './site-preview';
+
+// 直接浏览 HTML 看板（docs/project-docs.md 第 11 节）：iframe 指向 relay 上的真实地址 /preview/<凭据>/<路径>，
+// 页面里的相对资源、fetch 数据、模块脚本、页间跳转、锚点都由浏览器照常处理，不再内联、不再注入脚本。
+//
+// 这里管四件事：
+//   · 申请预览凭据（开发机定项目根）；快到期、过期、被作废时换一张新的并重新载入；
+//   · 自动刷新：定时问 relay「这张凭据取过的文件里哪些变了」（含页面脚本 fetch 的数据文件），变了就重新载入
+//     iframe 里当前那一页（relay 记得它，页间跳转之后也不会被拽回入口页）；
+//   · 页面里指向 markdown 的链接：relay 给的中转页会请父页面打开那一篇，这里只认这个 iframe 发来的、项目根里的 markdown；
+//   · 把「在新标签页打开」用的地址报给外面（DocViewer 的标题栏）。
+
+const CHECK_INTERVAL_MS = 3000;     // 隔多久问一次「变了没有」（与 markdown 正文的刷新同一节奏）
+const RENEW_BEFORE_MS = 60_000;     // 凭据还剩这么久就换新的
+
+interface Grant { token: string, url: string, base: string, root: string, rel: string, expiresAt: number }
+
+interface DocClient {
+  grantSite(machineId: string, opts: { path: string, cwd?: string, sessionId?: string }): Promise<Grant>;
+  siteChanges(machineId: string, token: string): Promise<{ changed?: string[], page?: string | null, code?: string, tracked?: number }>;
+}
+
+interface Props {
+  client: DocClient;
+  machineId: string;
+  path: string;            // html 在开发机上的绝对路径
+  hash?: string;           // 打开后滚到哪个锚点（交给浏览器）
+  cwd?: string;            // 会话所在目录：开发机按它定项目根（不在那个项目里就按文件所在目录）
+  sessionId?: string;      // 从会话打开时带上，relay 按会话归属校验
+  visible: boolean;        // 看不见时不轮询
+  reloadSeq: number;       // 每次「刷新」按钮加一
+  onOpenDoc: (path: string, hash: string) => void;
+  onUpdated: () => void;
+  onRefreshError: (message: string | null) => void;
+  onUrl: (url: string | null) => void;
+}
+
+function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
+  const T = useTheme();
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [grant, setGrant] = useState<Grant | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // 每次加一就重新挂一个 iframe（= 重新载入）。page 是要载入的那一页（null = 入口页 + 锚点）
+  const [load, setLoad] = useState<{ seq: number, page: string | null }>({ seq: 0, page: null });
+  const grantRef = useRef<Grant | null>(null);
+  const pageRef = useRef<string | null>(null);   // relay 报的、iframe 里最近在看的那一页
+  const handledReloadRef = useRef(reloadSeq);
+
+  const request = useCallback(() => client.grantSite(machineId, { path, cwd, sessionId }), [client, machineId, path, cwd, sessionId]);
+
+  /** 换一张新凭据并重新载入（页面停在哪一页就载入哪一页）。失败时旧页面留着，标题栏提示。 */
+  const renew = useCallback(async () => {
+    try {
+      const g = await request();
+      grantRef.current = g;
+      setGrant(g);
+      setLoad(l => ({ seq: l.seq + 1, page: pageRef.current }));
+      onRefreshError(null);
+    } catch (e) {
+      onRefreshError((e as Error).message);
+    }
+  }, [request, onRefreshError]);
+
+  // 打开（或换了一篇）：申请凭据
+  useEffect(() => {
+    let cancelled = false;
+    grantRef.current = null;
+    pageRef.current = null;
+    setGrant(null);
+    setError(null);
+    request().then(
+      (g) => {
+        if (cancelled) return;
+        grantRef.current = g;
+        setGrant(g);
+        setLoad(l => ({ seq: l.seq + 1, page: null }));
+      },
+      (e: Error) => { if (!cancelled) setError(e.message); },
+    );
+    return () => { cancelled = true; };
+  }, [request]);
+
+  // 标题栏的「刷新」：重新载入当前那一页（凭据快到期就顺手换一张）
+  useEffect(() => {
+    if (handledReloadRef.current === reloadSeq) return;
+    handledReloadRef.current = reloadSeq;
+    const g = grantRef.current;
+    if (!g) return;
+    if (g.expiresAt - Date.now() < RENEW_BEFORE_MS) renew();
+    else setLoad(l => ({ seq: l.seq + 1, page: pageRef.current }));
+  }, [reloadSeq, renew]);
+
+  // 自动刷新与续期：面板看得见、标签页在前台时才问
+  useEffect(() => {
+    if (!visible || !grant) return undefined;
+    let cancelled = false;
+    let busy = false;
+    const tick = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      const g = grantRef.current;
+      if (!g) return;
+      busy = true;
+      try {
+        if (g.expiresAt - Date.now() < RENEW_BEFORE_MS) { await renew(); return; }
+        const r = await client.siteChanges(machineId, g.token);
+        if (cancelled || grantRef.current !== g) return;
+        if (r.code) { await renew(); return; }   // 凭据过期 / 被作废（改了密码之后重新登录过）
+        if (r.page !== undefined) pageRef.current = r.page ?? null;
+        onRefreshError(null);
+        if (r.changed?.length) {
+          setLoad(l => ({ seq: l.seq + 1, page: pageRef.current }));
+          onUpdated();
+        }
+      } catch (e) {
+        if (!cancelled) onRefreshError((e as Error).message);
+      } finally {
+        busy = false;
+      }
+    };
+    const timer = setInterval(tick, CHECK_INTERVAL_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [client, machineId, visible, grant, renew, onUpdated, onRefreshError]);
+
+  // 页面里点了指向 markdown 的链接：relay 的中转页请父页面打开。只认这个 iframe 发来的
+  useEffect(() => {
+    function onMessage(e: MessageEvent) {
+      const g = grantRef.current;
+      if (!g || e.source !== frameRef.current?.contentWindow) return;
+      const doc = docRequestFrom(e.data, g.root);
+      if (doc) onOpenDoc(doc.path, doc.hash);
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [onOpenDoc]);
+
+  const src = grant ? (load.page ? pageUrl(grant.base, load.page) : grant.url + (hash ? `#${encodeURIComponent(hash)}` : '')) : null;
+  useEffect(() => {
+    onUrl(src);
+    return () => onUrl(null);
+  }, [src, onUrl]);
+
+  if (error) {
+    return <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>预览准备失败：{error}</div>;
+  }
+  if (!src) {
+    return <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>正在准备页面…</div>;
+  }
+  return (
+    <iframe
+      key={load.seq}
+      ref={frameRef}
+      data-site-frame
+      title={path}
+      src={src}
+      sandbox={SITE_SANDBOX}
+      referrerPolicy="no-referrer"
+      // 没写背景色的 HTML 默认是白底黑字，夜间主题下也得给它白底，否则黑字落在深色面板上看不见
+      style={{ flex: 1, width: '100%', minHeight: 0, border: 'none', background: '#fff' }}
+    />
+  );
+}
+
+export default memo(SiteFrame);

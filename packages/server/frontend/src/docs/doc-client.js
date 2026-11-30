@@ -2,6 +2,7 @@
 //   listDocs  → list_project_docs / project_docs（按 requestId 配对）
 //   readAsset → read_project_asset / project_asset（按 requestId 配对）
 //   readFile  → read_file / file_content（按 machineId + path 配对，沿用文件浏览器原有的协议）
+//   grantSite / siteChanges → site_grant / site_granted、site_changes / site_changes_result（直接浏览 HTML 看板，按 requestId 配对）
 // 一条 WebSocket 连接只建一个（useDocClient）：relay 对同一路径的 read_file 只回一次，
 // 所以同一路径的读取要在这里排队，不能让两个组件各发各的。
 import { useMemo } from 'react';
@@ -38,7 +39,10 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   function onMessage(event) {
     const msg = parseWsMessage(event);
     if (!msg) return;
-    if (msg.type === 'project_docs' || msg.type === 'project_asset') {
+    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted') {
+      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(msg.error), { code: msg.code })) : p.resolve(msg)));
+    } else if (msg.type === 'site_changes_result') {
+      // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的
       settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg)));
     } else if (msg.type === 'file_content') {
       settle(byFile, fileKey(msg.machineId, msg.path), (p) => (msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg)));
@@ -92,6 +96,28 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       const requestId = newRequestId();
       const r = await request(byRequestId, requestId, { type: 'read_project_asset', machineId, cwd, path, requestId });
       return `data:${r.mime};base64,${r.data}`;
+    },
+
+    /**
+     * 直接浏览：为开发机上的一个 html（或目录）申请预览凭据。开发机按 cwd（会话所在目录）定项目根，文件不在那个项目里就按文件所在目录定。
+     * 失败时 Error 带 code（offline / machine_outdated / forbidden / not_found …）。
+     * @returns {Promise<{ token: string, url: string, base: string, root: string, rel: string, expiresAt: number, ttlMs: number }>}
+     */
+    grantSite(machineId, { path, cwd, sessionId } = {}) {
+      const requestId = newRequestId();
+      return request(byRequestId, requestId, {
+        type: 'site_grant', machineId, path, requestId,
+        ...(cwd ? { cwd } : {}), ...(sessionId ? { sessionId } : {}),
+      });
+    },
+
+    /**
+     * 这张预览凭据取过的文件里哪些变了（报过的不再报）。凭据过期 / 作废时回执带 code（expired / revoked / invalid）。
+     * @returns {Promise<{ changed: string[], page?: string | null, tracked?: number, code?: string }>}
+     */
+    siteChanges(machineId, token) {
+      const requestId = newRequestId();
+      return request(byRequestId, requestId, { type: 'site_changes', machineId, token, requestId });
     },
 
     /**
