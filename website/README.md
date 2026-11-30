@@ -11,8 +11,8 @@
 | `en/index.html` | 英文首页（`/en/`），与中文版互相用 hreflang 标注 |
 | `404.html` | 404 页（样式内联，链接用绝对地址） |
 | `assets/css/site.css`、`assets/js/site.js` | 样式（深浅色变量都在文件开头）；主题切换与代码块复制 |
-| `assets/img/logo.svg` | 自绘的像素兔标志；`favicon.ico`、`favicon-32.png`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png` 由它导出 |
-| `assets/img/og-image.svg` → `og-image.png` | 1200×630 分享图（改了 SVG 之后用 `tools/demo-screenshots/svg2png.js` 重新导出） |
+| `assets/img/logo.svg`、`logo-dark.svg` | 「三窟」标志（浅底陶橙 / 深底杏橙），与 `favicon.svg`、`favicon.ico`、`favicon-32.png`、`apple-touch-icon.png`、`icon-192.png`、`icon-512.png` 一起由 `node packages/server/frontend/scripts/brand-icons.mts` 从 `docs/brand/` 导出，不要手改（见 [docs/brand/README.md](../docs/brand/README.md)） |
+| `assets/img/og-image.svg` → `og-image.png` | 1200×630 分享图（改了 SVG 之后重跑上面那条 `brand-icons.mts`，或单独用 `tools/demo-screenshots/svg2png.js` 导出） |
 | `assets/img/screenshots/` | 界面截图（WebP），来源见下文 |
 | `robots.txt`、`sitemap.xml` | 给搜索引擎 |
 | `llms.txt`、`llms-full.txt`、`llms-full.zh.txt` | 给 AI 助手：按 llmstxt.org 约定写的索引，以及英文 / 中文的全文 Markdown |
@@ -55,8 +55,7 @@ rm -rf /tmp/hare-demo
 - 演示目录要短，并且路径里不能有真实用户名：会话的工作目录会原样显示在界面上。
 - 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent；
   任务、消息、提问都是用真实的 `hare task` / `hare msg` 命令建的。
-- 应用现用的图标 `/usagi.png` 不是项目自有素材，拍的时候把页面上这张图换成了 `assets/img/logo.svg` 导出的标志
-  （2026-11-29 的界面里只有手机版顶栏还显示它）；页面上的其他内容没有改动。图注里都写明了「演示环境」。
+- 页面上的内容没有任何改动（应用自己的标志、默认头像都是项目自有素材）。图注里都写明了「演示环境」。
 - 私有 tmux 的状态栏默认会显示本机主机名，脚本里已经把 `status-right` 清空。
 
 ## 本地预览

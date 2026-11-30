@@ -26,15 +26,14 @@
 <meta property="og:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Hare 的像素兔标志与一句话介绍：一个控制台管理每台开发机上的 Claude Code、Codex、OpenCode 会话">
+<meta property="og:image:alt" content="Hare 的「三窟」标志（土丘开三个洞口，中间的洞口是一只兔子）与一句话介绍：一个控制台管理每台开发机上的 Claude Code、Codex、OpenCode 会话">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hare（狡兔）— 下一代 ADE：多机 Claude Code / Codex / OpenCode 会话控制台">
 <meta name="twitter:description" content="把多台开发机 tmux 里的 agent 会话汇到一处：状态灯、完整终端、agent 互发消息、任务看板、手机与飞书提醒。自托管，MIT 协议。">
 <meta name="twitter:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
-<meta name="twitter:image:alt" content="Hare 的像素兔标志与一句话介绍">
-<link rel="icon" href="favicon.ico" sizes="any">
-<link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+<meta name="twitter:image:alt" content="Hare 的「三窟」标志与一句话介绍">
+<link rel="icon" href="favicon.ico" sizes="32x32">
+<link rel="icon" type="image/svg+xml" href="assets/img/favicon.svg">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <link rel="stylesheet" href="assets/css/site.css">
 <script>try{var t=localStorage.getItem('hare-site-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
@@ -187,7 +186,8 @@
 <header class="top">
   <div class="wrap">
     <a class="brand" href="./" aria-label="Hare 首页">
-      <img src="assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-light" src="assets/img/logo.svg" width="30" height="30" alt="">
+      <img class="logo-dark" src="assets/img/logo-dark.svg" width="30" height="30" alt="">
       Hare <small>狡兔</small>
     </a>
     <nav class="nav" aria-label="页内导航">
@@ -291,7 +291,7 @@
       </div>
       <figure class="shot">
         <div class="frame">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>📚 文档 · docs/checkout-idempotency.md</span></div>
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>文档 · docs/checkout-idempotency.md</span></div>
           <picture>
             <source type="image/webp" srcset="assets/img/screenshots/desktop-docs-1020.webp 1020w, assets/img/screenshots/desktop-docs.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
             <img src="assets/img/screenshots/desktop-docs.webp" width="2040" height="1275" loading="lazy" decoding="async"
@@ -312,7 +312,7 @@
       </div>
       <figure class="shot">
         <div class="frame">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>🎮 像素 · workbox</span></div>
+          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>像素 · workbox</span></div>
           <picture>
             <source type="image/webp" srcset="assets/img/screenshots/desktop-town-1020.webp 1020w, assets/img/screenshots/desktop-town.webp 2040w" sizes="(max-width: 1160px) calc(100vw - 40px), 1080px">
             <img src="assets/img/screenshots/desktop-town.webp" width="2040" height="1275" loading="lazy" decoding="async"
@@ -374,7 +374,7 @@
       <h3><span class="lamp" aria-hidden="true"></span>运维与账号</h3>
       <div class="cards">
         <article class="card"><h4>账号与装机</h4><p>管理员建用户。新开发机用一次性邀请码接入（默认 30 分钟有效），<code>hare join</code> 会换回只属于这台机器的 token 并写好配置。</p></article>
-        <article class="card"><h4>用量统计</h4><p>「📊 用量」标签页汇总三家 agent 的花费，按用户、日期、模型看。数据由各开发机调用 <a href="https://ccusage.com" rel="noopener">ccusage</a> 读本地日志后上报。</p></article>
+        <article class="card"><h4>用量统计</h4><p>「用量」视图汇总三家 agent 的花费，按用户、日期、模型看。数据由各开发机调用 <a href="https://ccusage.com" rel="noopener">ccusage</a> 读本地日志后上报。</p></article>
         <article class="card"><h4>Codex 自动续跑</h4><p>从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动给它发 <code>continue</code>。可在配置里关闭。</p></article>
         <article class="card"><h4>Claude Code 本地 hook（可选）</h4><p>安装向导可选装：危险命令拦截、Python 自动格式化、<code>git commit</code> 前检查、Write 工具相对路径修正。</p></article>
       </div>
@@ -554,7 +554,7 @@ hare service install             <span class="c"># 交给 launchd / systemd 托�
 hare --install-status-hooks      <span class="c"># 给 Claude Code / Codex / OpenCode 装状态 hook</span>
 hare --install-messaging         <span class="c"># 给三家 agent 注册 hare 的 MCP 工具</span>
 hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后自动接回对话（会改 ~/.tmux.conf）</span></code></pre></div>
-          <p>邀请码也可以在 Dashboard 侧栏的 🖥 面板里点「＋ 添加开发机」签发。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。</p>
+          <p>邀请码也可以在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。</p>
         </div>
       </li>
       <li>
@@ -715,9 +715,10 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
 </main>
 
 <div class="town" aria-hidden="true">
-  <div class="hop"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
-  <div class="hop b"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
-  <div class="hop c"><img src="assets/img/logo.svg" width="40" height="40" alt=""></div>
+  <div class="wrap">
+    <img class="burrow logo-light" src="assets/img/logo.svg" width="56" height="56" alt="">
+    <img class="burrow logo-dark" src="assets/img/logo-dark.svg" width="56" height="56" alt="">
+  </div>
 </div>
 <footer>
   <div class="wrap">
@@ -755,7 +756,7 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
         </ul>
       </div>
     </div>
-    <p class="fine">Claude Code、Codex、OpenCode、tmux、飞书等名称归各自的权利人所有；Hare 是独立的开源项目，与这些产品的提供方没有隶属关系。本页的界面图拍自临时演示环境（截图日期 2026-11-29），不含真实会话。</p>
+    <p class="fine">Claude Code、Codex、OpenCode、tmux、飞书等名称归各自的权利人所有；Hare 是独立的开源项目，与这些产品的提供方没有隶属关系。本页的界面图拍自临时演示环境（截图日期 2026-11-30），不含真实会话。</p>
   </div>
 </footer>
 <script src="assets/js/site.js" defer></script>

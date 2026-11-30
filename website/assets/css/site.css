@@ -13,9 +13,9 @@
   --line: #1d1b16;
   --line-soft: #cfc8b4;
   --shadow: #1d1b16;
-  --accent: #1c6f3f;
+  --accent: #ca4d25;      /* 陶橙：与标志同色（docs/brand/README.md） */
   --accent-ink: #ffffff;
-  --link: #175e36;
+  --link: #a33c1c;        /* 陶橙压暗一档：纸色底上对比度 ≥ 4.5 */
   --lamp-run: #e3a008;
   --lamp-done: #2fa35c;
   --lamp-wait: #d2452f;
@@ -44,9 +44,9 @@
     --line: #6b6753;
     --line-soft: #37362b;
     --shadow: #000000;
-    --accent: #6fdc97;
-    --accent-ink: #0c1a10;
-    --link: #7fe3a4;
+    --accent: #ffab7d;
+    --accent-ink: #3c2923;
+    --link: #ffb892;
     --lamp-run: #f5c33b;
     --lamp-done: #4fd685;
     --lamp-wait: #ff6f5b;
@@ -69,9 +69,9 @@
   --line: #6b6753;
   --line-soft: #37362b;
   --shadow: #000000;
-  --accent: #6fdc97;
-  --accent-ink: #0c1a10;
-  --link: #7fe3a4;
+  --accent: #ffab7d;
+  --accent-ink: #3c2923;
+  --link: #ffb892;
   --lamp-run: #f5c33b;
   --lamp-done: #4fd685;
   --lamp-wait: #ff6f5b;
@@ -128,7 +128,15 @@ code, kbd, pre { font-family: var(--mono); font-size: 0.9em; }
 }
 .top .wrap { display: flex; align-items: center; gap: 14px; min-height: 58px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font: 700 18px/1 var(--mono); }
-.brand img { width: 30px; height: 30px; image-rendering: pixelated; }
+.brand img { width: 30px; height: 30px; }
+/* 标志深浅两版：浅色主题用陶橙版、深色主题用杏橙版（跟随系统；手动切换时由 <html data-theme> 决定） */
+.logo-dark { display: none; }
+:root[data-theme="dark"] .logo-light { display: none; }
+:root[data-theme="dark"] .logo-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-light { display: none; }
+  :root:not([data-theme="light"]) .logo-dark { display: block; }
+}
 .brand small { font-weight: 400; color: var(--muted); font-size: 14px; }
 .nav { display: flex; gap: 2px; margin-left: auto; flex-wrap: wrap; }
 .nav a {
@@ -367,7 +375,7 @@ pre .c { color: var(--code-dim); }
 .log time { font: 700 14px/1.6 var(--mono); display: block; }
 .log p { margin: 2px 0 0; font-size: 15px; color: var(--ink-2); }
 
-/* ── 页脚与像素小镇 ───────────────────────────────────── */
+/* ── 页脚与地面（标志蹲在地面上：土丘的底边对齐地面那条线） ── */
 .town { position: relative; height: 72px; overflow: hidden; border-top: 2px solid var(--line); background: var(--bg-2); }
 .town::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 16px;
@@ -375,13 +383,9 @@ pre .c { color: var(--code-dim); }
     repeating-linear-gradient(90deg, var(--accent) 0 8px, transparent 8px 16px) 0 0 / 100% 4px no-repeat,
     var(--ink);
 }
-.hop { position: absolute; bottom: 16px; width: 40px; height: 40px; image-rendering: pixelated; animation: walk 46s linear infinite; }
-.hop img { display: block; width: 40px; height: 40px; image-rendering: pixelated; animation: hop 0.7s steps(2, jump-none) infinite; }
-.hop.b { animation-duration: 63s; animation-delay: -21s; }
-.hop.c { animation-duration: 54s; animation-delay: -40s; }
-.hop.b img { animation-delay: -0.3s; }
-@keyframes walk { from { left: -48px; } to { left: 100%; } }
-@keyframes hop { 50% { transform: translateY(-6px); } }
+.town .wrap { position: relative; height: 100%; }
+/* 56 像素的标志里土丘底边在 107/128 处，往下错 9 像素正好落在地面（底部 16 像素）上 */
+.burrow { position: absolute; right: 20px; bottom: 7px; width: 56px; height: 56px; }
 footer { background: var(--ink); color: var(--bg); padding: 40px 0 34px; font-size: 15px; }
 :root[data-theme="dark"] footer { background: #0b0c08; color: var(--ink); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) footer { background: #0b0c08; color: var(--ink); } }
@@ -397,8 +401,7 @@ footer a { color: inherit; }
 /* ── 动效与打印 ───────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .lamp.run, .hop, .hop img { animation: none; }
-  .hop { left: 12%; } .hop.b { left: 46%; } .hop.c { left: 78%; }
+  .lamp.run { animation: none; }
   .btn { transition: none; }
 }
 @media print {
