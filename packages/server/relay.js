@@ -531,9 +531,10 @@ class RelayServer {
   }
 
   // 越权时回一条 pty_error，便于前端提示与排障；不透露会话是否存在。
+  // 给人看的错误都带稳定的 code（中文 error 照旧，旧前端只认它），新前端按界面语言渲染（docs/i18n.md 第 5 节）。
   _denyAccess(browser, action, machineId, sessionId) {
     this._sendTo(browser, {
-      type: 'pty_error', action, machineId, sessionId, error: '无权访问该会话',
+      type: 'pty_error', action, machineId, sessionId, error: '无权访问该会话', code: 'session_forbidden',
     });
   }
 
@@ -559,7 +560,7 @@ class RelayServer {
   // 别人的文件夹与不存在的文件夹回同一句，不透露 id 是否存在。
   _denyFolder(browser, action, folderId) {
     this._sendTo(browser, {
-      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的',
+      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的', code: 'folder_not_found',
     });
   }
 
@@ -576,7 +577,10 @@ class RelayServer {
    */
   _folderWriteFailed(browser, msg, e) {
     console.error(`[relay] 项目文件夹 ${msg.type} 保存失败（改动未生效）:`, e);
-    this._sendTo(browser, { type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}` });
+    this._sendTo(browser, {
+      type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}`,
+      code: 'folder_save_failed', params: { detail: String(e.code || e.message) },
+    });
     this._resyncFolders(browser, msg.machineId);
   }
 
@@ -619,6 +623,7 @@ class RelayServer {
         this._sendTo(browser, {
           type: 'folder_error', action: msg.type,
           error: `文件夹太多了（上限 ${projectFolders.MAX_FOLDERS_PER_USER} 个），先删掉一些再建`,
+          code: 'too_many_folders', params: { max: projectFolders.MAX_FOLDERS_PER_USER },
         });
       }
     } else if (typeof msg.folderId !== 'string' || !msg.folderId) {
@@ -912,7 +917,7 @@ class RelayServer {
       this._releaseViewer(browser, watchKey);
       this._sendTo(browser, {
         type: 'pty_error', action: 'scope', machineId, sessionId: id,
-        error: '已隐藏他人会话',
+        error: '已隐藏他人会话', code: 'others_hidden',
       });
     }
     this.refreshSessionLists();
@@ -1194,7 +1199,7 @@ class RelayServer {
       }
     }
     if (FOLDER_TREE_TYPES.has(msg.type) && msg.machineId != null) {
-      this._sendTo(browser, { type: 'folder_error', action: msg.type, error: LEGACY_PAGE_ERROR });
+      this._sendTo(browser, { type: 'folder_error', action: msg.type, error: LEGACY_PAGE_ERROR, code: 'legacy_page_folders' });
       return false;
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
@@ -1258,7 +1263,7 @@ class RelayServer {
         this._sendTo(browser, {
           type: 'pty_error', action: 'split',
           machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable',
+          error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
     } else if (PANE_ACTIONS[msg.type]) {
@@ -1272,7 +1277,7 @@ class RelayServer {
         this._sendTo(browser, {
           type: 'pty_error', action: msg.type,
           machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable',
+          error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
     } else if (msg.type === 'scan_history') {
@@ -1291,7 +1296,8 @@ class RelayServer {
       if (!this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId })) {
         // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
         this._sendTo(browser, {
-          type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId, error: 'Machine unavailable',
+          type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId,
+          error: 'Machine unavailable', code: 'machine_unavailable',
         });
         return;
       }
@@ -1333,7 +1339,7 @@ class RelayServer {
         this._sendTo(browser, {
           type: 'file_uploaded', uploadId: msg.uploadId,
           machineId: msg.machineId, sessionId: msg.sessionId,
-          name: msg.name, error: 'Machine unavailable',
+          name: msg.name, error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
     } else if (msg.type === 'pin_session') {
@@ -1369,6 +1375,7 @@ class RelayServer {
         this._sendTo(browser, {
           type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
           error: `「${RESERVED_TMUX_PREFIX}」开头的名字留给 Dashboard 新建的会话，换一个名字`,
+          code: 'reserved_session_name', params: { prefix: RESERVED_TMUX_PREFIX },
         });
       } else if (this._toMachine(msg.machineId, msg)) {
         this._expectReply(browserId, msg.machineId, msg);

@@ -1,0 +1,63 @@
+// Dev machines: the admin panel (invite codes, token rotation, revoke, shared-account trust) and the load bars.
+// The key set must match ../zh-CN/machines.ts
+import type { DomainShape } from '../../types';
+import type zh from '../zh-CN/machines';
+
+const en: DomainShape<typeof zh> = {
+  title: 'Dev machines',
+  neverConnected: 'Never connected',
+  loadFailed: 'Could not load the dev machines',
+  connectFailed: 'Could not reach the server',
+  inviteFailed: 'Could not issue an invite code',
+  revokeFailed: 'Could not revoke the token',
+  trustFailed: 'Could not change the setting',
+  copyFailed: 'The browser blocked copying. Select the text above and copy it by hand.',
+  revokeConfirm: 'Revoke the token of {machineId}? It goes offline right away and has to be reinstalled with a new invite code.',
+  trustConfirm: 'Trust the shared account on {machineId}?\n{risk}',
+  trustRisk: 'Sessions of different users on this machine run under one system account. Once trusted, their agents can impersonate each other and reach each other\'s sessions on other machines. Turn this on only if these users trust each other.',
+  labelPlaceholder: 'Note (optional, e.g. "lab 4090")',
+  labelAria: 'Note for the new machine',
+  addMachine: '＋ Add dev machine',
+  inviteHeading: 'Invite code (single use, valid until {time}{scope}). It is shown only once.',
+  inviteScope: ', only for {machineId}',
+  runOnNewMachine: 'Run on the new machine:',
+  copyCommand: 'Copy commands',
+  machineIdPlaceholder: '<name-of-this-machine>',
+  loading: 'Loading…',
+  empty: 'No machine has joined with an invite code yet. Click "Add dev machine" above to issue one.',
+  pendingInvites: {
+    one: '{count} invite code has not been used yet{named}. It disappears once used or expired.',
+    other: '{count} invite codes have not been used yet{named}. They disappear once used or expired.',
+  },
+  pendingNamed: ' (for {names})',
+  online: 'Online',
+  offline: 'Offline',
+  installedByTitle: 'Who issued the invite code',
+  installedBy: 'added by {user}',
+  rotateToken: 'Rotate token',
+  rotateTokenTitle: 'Issue a new token for this machine (the old one stops working immediately)',
+  revoke: 'Revoke',
+  legacyHeading: 'Still on the legacy global token (the list in the environment variable, not bound to a machine). They leave this list once reinstalled with an invite code.',
+  reinstallWithCode: 'Reinstall with code',
+  trustToggle: 'Trust shared account',
+  trustToggleAria: 'Trust the shared account on {machineId}',
+  sharedTrusted: 'This machine currently counts as a shared account (it has sessions of several users). It is trusted, so agent requests from it can reach other machines.',
+  sharedUntrusted: 'This machine currently counts as a shared account (it has sessions of several users). Agent requests from it can only reach sessions on this machine, not other machines.',
+
+  countsTitle: 'Visible sessions: running / idle / needs your confirmation',
+  countRunning: 'run {n}',
+  countIdle: 'idle {n}',
+  countWaiting: 'wait {n}',
+  noLoadTitle: 'No load data (the daemon on this dev machine is outdated, or it has just connected)',
+  cpuTitle: 'CPU utilization {pct}',
+  memLabel: 'Mem',
+  memTitle: 'Memory used {pct}',
+  memTitleWithDetail: 'Memory used {pct} ({detail})',
+  memFree: '{avail} free / {total}',
+  gpuTitle: '{label}{bus}: utilization {util} · VRAM {used} / {total}',
+  gpuBus: ' ({busId})',
+  gpuError: 'GPU error',
+  gpuErrorTitle: 'nvidia-smi error: {error}',
+};
+
+export default en;

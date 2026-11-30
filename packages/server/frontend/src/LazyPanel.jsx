@@ -1,6 +1,7 @@
 import { Component, Suspense } from 'react';
 import { useTheme } from './theme';
 import { ChunkLoadError } from './lazy-chunk';
+import { useT } from './i18n/react';
 
 // 懒加载面板（像素小镇 / 用量 / Markdown 预览）的加载失败处理。
 //
@@ -13,14 +14,16 @@ import { ChunkLoadError } from './lazy-chunk';
 
 function LazyFallback() {
   const T = useTheme();
-  return <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.textMuted, fontSize: '0.8rem' }}>加载中…</div>;
+  const t = useT();
+  return <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: T.textMuted, fontSize: '0.8rem' }}>{t('common.loading')}</div>;
 }
 
 function ReloadPrompt({ onReload }) {
   const T = useTheme();
+  const t = useT();
   return (
     <div role="alert" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', color: T.textSecondary, fontSize: '0.82rem' }}>
-      <div>这个页面的文件已在线上更新，当前标签页还是旧版本</div>
+      <div>{t('dashboard.staleBuild')}</div>
       <button
         type="button"
         onClick={onReload}
@@ -29,7 +32,7 @@ function ReloadPrompt({ onReload }) {
           borderRadius: T.radiusPill, cursor: 'pointer', padding: '5px 16px',
           fontSize: '0.8rem', fontWeight: 500, fontFamily: T.fontSans,
         }}
-      >页面已更新，点此刷新</button>
+      >{t('dashboard.reloadPage')}</button>
     </div>
   );
 }

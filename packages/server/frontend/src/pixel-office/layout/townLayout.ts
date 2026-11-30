@@ -24,6 +24,7 @@
  */
 
 import { buildSessionTree, flattenFolderPaths } from '../../folder-tree.js'
+import { translate, type Locale } from '../../i18n'
 
 import { TileType, FurnitureType } from '../types.js'
 import type {
@@ -152,6 +153,36 @@ function hashString(s: string): number {
   return h
 }
 
+// ── 生成器自己起名的房间 ────────────────────────────────────────
+//
+// 「未分类」「空房间」「其他 N 个分类」这三种房间的名字**进数据时一律用简体中文**，显示时才按界面语言取词
+// （townPlaceText，房间名牌用它）。原因：名字进了签名，也进了 capRooms 的排序 ——
+// 要是按界面语言写，换一次语言签名就变、楼层重建，用户在编辑模式里摆过的家具全被冲掉；
+// 以前存下的签名也都是中文名算的，写成别的就是所有人升级后都被冲一次。
+// 分类文件夹的房间用的是文件夹名（用户数据），不在此列。
+
+const ROOT_ROOM = 'root'
+const EMPTY_ROOM = ''
+const MERGED_ROOM = '__more__'
+
+/** 写进楼层数据（签名、排序、存档）的内置房间名：与界面语言无关 */
+const DATA_LOCALE: Locale = 'zh-CN'
+
+/** 房间名牌上显示的名字与悬停全称。内置房间按房间键认（存档是在哪种语言下生成的都一样），其余用存下来的名字。 */
+export function townPlaceText(place: TownPlace, locale: Locale): { label: string; title: string } {
+  const house = place.houseKey ?? ''
+  if (place.key === townRoomKey(house, ROOT_ROOM) || place.key === townRoomKey(house, EMPTY_ROOM)) {
+    const label = translate(locale, place.key === townRoomKey(house, ROOT_ROOM) ? 'pixel.roomUncategorized' : 'pixel.roomEmpty')
+    return { label, title: label }
+  }
+  if (place.key === townRoomKey(house, MERGED_ROOM)) {
+    // 合并房的 title 是被并进来的那些分类的路径，一行一个（capRooms）
+    const count = (place.title || '').split('\n').length
+    return { label: translate(locale, 'pixel.roomMerged', { count }), title: place.title || '' }
+  }
+  return { label: place.label, title: place.title || place.label }
+}
+
 /** 机器短名：剥掉 DNS 域。与侧栏的 machine-name.js 同一条规则（那边是 JS，这里不跨层 import） */
 function shortMachine(machineId: string): string {
   const dot = machineId.indexOf('.')
@@ -231,8 +262,9 @@ export function buildTownSpec(
       }
     }
     visit(rootFolders)
+    const uncategorized = translate(DATA_LOCALE, 'pixel.roomUncategorized')
     if (rootSessions.length || !rooms.length) rooms.push({
-      key: townRoomKey(key, 'root'), label: '未分类', path: '未分类',
+      key: townRoomKey(key, ROOT_ROOM), label: uncategorized, path: uncategorized,
       sessionKeys: rootSessions.map(townSessionKey).sort(),
     })
     return { key, label: shortMachine(key), title: key, rooms }
@@ -314,8 +346,8 @@ function capRooms(rooms: TownRoomSpec[], maxRooms: number, machineKey: string): 
   const keep = ranked.slice(0, Math.max(1, maxRooms - 1))
   const rest = ranked.slice(Math.max(1, maxRooms - 1))
   const merged: TownRoomSpec = {
-    key: townRoomKey(machineKey, '__more__'),
-    label: `其他 ${rest.length} 个分类`,
+    key: townRoomKey(machineKey, MERGED_ROOM),
+    label: translate(DATA_LOCALE, 'pixel.roomMerged', { count: rest.length }),
     path: rest.map((r) => r.path).join('\n'),
     sessionKeys: rest.flatMap((r) => r.sessionKeys).sort((a, b) => a.localeCompare(b)),
   }
@@ -422,7 +454,7 @@ function planOneRoom(
     islandRow,
     seats,
     band,
-    mergedDirs: spec.key.endsWith('|__more__') ? mergedDirs : 0,
+    mergedDirs: spec.key.endsWith(`|${MERGED_ROOM}`) ? mergedDirs : 0,
   }
 }
 
@@ -486,7 +518,7 @@ export function planFloor(
   // 否则这层楼就是一屏实心墙，看着像坏了
   const specRooms: TownRoomSpec[] = spec.rooms.length
     ? spec.rooms
-    : [{ key: townRoomKey(spec.key, ''), label: '空房间', path: '', sessionKeys: [] }]
+    : [{ key: townRoomKey(spec.key, EMPTY_ROOM), label: translate(DATA_LOCALE, 'pixel.roomEmpty'), path: '', sessionKeys: [] }]
   const capped = capRooms(specRooms, Math.min(FLOOR_MAX_ROOMS, maxPerBand * maxBands), spec.key)
   const { rooms, bands } = layoutRooms(capped.rooms, grid, capped.mergedDirs)
   const { seatOfSession, seatsByRoom, unseated } = planSeats(rooms, opts.preferredSeats)

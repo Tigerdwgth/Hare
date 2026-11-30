@@ -59,6 +59,10 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run typecheck
 
+      # 界面上的中文必须走词条（docs/i18n.md 第 6 节）
+      - name: 界面文字覆盖率
+        run: npm run i18n:check
+
       - name: 单元与回归测试（含终端「能选中 / 能点链接」）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm test

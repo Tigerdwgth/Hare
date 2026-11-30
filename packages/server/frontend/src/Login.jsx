@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
+import { useLocaleState, useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
+import { FirstRunLanguage, LanguageSwitch } from './LanguagePicker';
 import { Icon } from './icons';
 import brandMark from './assets/brand/mark.svg';
 import brandMarkDark from './assets/brand/mark-dark.svg';
@@ -15,6 +18,9 @@ const GRID_BG = (isDark) => isDark
 
 export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
   const T = useTheme();
+  const t = useT();
+  // 谁都没选过界面语言（第一次打开）：卡片里先问语言，点一下再出登录表单（docs/i18n.md 第 4 节）
+  const firstRun = useLocaleState().source === 'guess';
   const inputBase = makeInputBase(T);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -36,11 +42,10 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
         const { token } = await res.json();
         onLogin(token);
       } else {
-        const { error: msg } = await res.json();
-        setError(msg || '用户名或密码错误');
+        setError(describeServerMessage(await res.json().catch(() => null), t('auth.badCredentials')));
       }
     } catch {
-      setError('连接服务器失败');
+      setError(t('common.networkError'));
     } finally {
       setLoading(false);
     }
@@ -73,19 +78,21 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
         boxShadow: '0 24px 64px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.04) inset',
         position: 'relative',
       }}>
-        {/* 主题切换 */}
-        {onToggleTheme && (
-          <button
-            onClick={onToggleTheme}
-            title={isDark !== false ? '切换到日间模式' : '切换到夜间模式'}
-            style={{
-              position: 'absolute', top: '1rem', right: '1rem',
-              background: 'none', border: `1px solid ${T.border}`,
-              color: T.textMuted, borderRadius: T.radiusSm,
-              cursor: 'pointer', padding: '5px 7px', display: 'flex', alignItems: 'center',
-            }}
-          ><Icon name={isDark !== false ? 'sun' : 'moon'} size={15} /></button>
-        )}
+        {/* 右上角：界面语言（第一次打开时下面整张卡片就是选语言，这里不重复）与主题切换 */}
+        <div style={{ position: 'absolute', top: '1rem', right: '1rem', display: 'flex', gap: '6px' }}>
+          {!firstRun && <LanguageSwitch />}
+          {onToggleTheme && (
+            <button
+              onClick={onToggleTheme}
+              title={isDark !== false ? t('auth.switchToLight') : t('auth.switchToDark')}
+              style={{
+                background: 'none', border: `1px solid ${T.border}`,
+                color: T.textMuted, borderRadius: T.radiusSm,
+                cursor: 'pointer', padding: '5px 7px', display: 'flex', alignItems: 'center',
+              }}
+            ><Icon name={isDark !== false ? 'sun' : 'moon'} size={15} /></button>
+          )}
+        </div>
         {/* Logo */}
         <div style={{ textAlign: 'center', marginBottom: '1.75rem' }}>
           {/* 品牌标志（docs/brand/README.md）：深色界面用杏橙版，浅色用陶橙版 */}
@@ -94,7 +101,7 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
             style={{ display: 'inline-block', width: '56px', height: '56px', marginBottom: '0.5rem' }}
           />
           <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: '1.05rem', letterSpacing: '-0.01em' }}>
-            Hare（狡兔）
+            {t('auth.brand')}
           </div>
           <div style={{ color: T.textMuted, fontSize: '0.78rem', marginTop: '2px' }}>Dashboard</div>
         </div>
@@ -107,15 +114,16 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
           }}>{error}</div>
         )}
 
+        {firstRun ? <FirstRunLanguage /> : (<>
         <form onSubmit={handleSubmit} autoComplete="on">
           <div style={{ marginBottom: '0.75rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.78rem', marginBottom: '0.35rem', fontWeight: 500 }}>用户名</label>
+            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.78rem', marginBottom: '0.35rem', fontWeight: 500 }}>{t('auth.username')}</label>
             <input
               className="login-input"
               type="text"
               name="username"
               autoComplete="username"
-              placeholder="输入用户名"
+              placeholder={t('auth.usernamePlaceholder')}
               value={username}
               onChange={e => setUsername(e.target.value)}
               autoFocus
@@ -125,13 +133,13 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
             />
           </div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.78rem', marginBottom: '0.35rem', fontWeight: 500 }}>密码</label>
+            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.78rem', marginBottom: '0.35rem', fontWeight: 500 }}>{t('auth.password')}</label>
             <input
               className="login-input"
               type="password"
               name="password"
               autoComplete="current-password"
-              placeholder="输入密码"
+              placeholder={t('auth.passwordPlaceholder')}
               value={password}
               onChange={e => setPassword(e.target.value)}
               style={{ ...inputBase, border: `1px solid ${focused === 'p' ? T.borderAccent : T.border}` }}
@@ -152,14 +160,15 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
               opacity: loading ? 0.7 : 1,
             }}
           >
-            {loading ? '登录中…' : '登录'}
+            {loading ? t('auth.signingIn') : t('auth.signIn')}
           </button>
         </form>
 
         <p style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.8rem', color: T.textMuted }}>
-          没有账号？
-          <span onClick={onRegister} style={{ color: T.accent, cursor: 'pointer', marginLeft: '4px', fontWeight: 500 }}>注册</span>
+          {t('auth.noAccount')}
+          <span onClick={onRegister} style={{ color: T.accent, cursor: 'pointer', marginLeft: '4px', fontWeight: 500 }}>{t('auth.register')}</span>
         </p>
+        </>)}
       </div>
     </div>
   );

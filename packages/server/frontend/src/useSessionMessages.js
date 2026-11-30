@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sessionKey } from './session-key';
+import { useLocale } from './i18n/react';
 import { sessionRefLabel } from './session-list-utils';
 import {
   EMPTY_MESSAGE_STATE, LIST_LIMIT, applyMessageEvent, sortedMessages, groupThreads,
@@ -74,11 +75,14 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
     [sessionsByKey]
   );
 
+  // 徽标里的排队原因（queuedReasons）是按当前语言取好的文字：换语言要重算
+  const locale = useLocale();
   const messages = useMemo(() => sortedMessages(state), [state]);
   const threads = useMemo(() => groupThreads(messages), [messages]);
   const badges = useMemo(
     () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null),
-    [messages, canSee, state.hasMore, state.serverUnread]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- locale 不进函数体，换语言时让排队原因重新取词
+    [messages, canSee, state.hasMore, state.serverUnread, locale]
   );
   const unreadTotal = useMemo(() => totalUnread(badges), [badges]);
 

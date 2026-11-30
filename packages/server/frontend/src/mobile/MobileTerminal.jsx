@@ -17,6 +17,9 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { createUploadTransport } from '../upload-transport';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
+import { useT } from '../i18n/react';
+import { t as tNow } from '../i18n';
+import { describeServerMessage } from '../i18n/server-errors';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -29,6 +32,9 @@ import MobileKeyBar from './MobileKeyBar';
 //    xterm 自己不会同步 textarea 位置，候选框会被画到屏幕外）。
 //  · 触屏没有「拖选」，长按整行选中并复制代替它。
 //  · 相册选图走 <input type="file">：手机上没有拖拽，粘贴也不顺手。
+//
+// 界面文字：渲染里用 useT() 的 t；提示条（notify）的文字用 tNow —— 它们多半在首次挂载时
+// 注册的 xterm 手势回调里触发，那个闭包里的 t 停在挂载那一刻的语言上。
 
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
@@ -39,6 +45,7 @@ const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击�
 export default memo(MobileTerminal);
 
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
+  const t = useT();
   const containerRef = useRef(null);
   const termRef = useRef(null);
   const fitRef = useRef(null);
@@ -116,7 +123,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
     if (!navigator.clipboard?.readText) { setPasteFallback(''); return; }
     navigator.clipboard.readText()
       .then((text) => {
-        if (!text) { notify('剪贴板是空的'); return; }
+        if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
         sendPasted(text);
       })
       .catch(() => setPasteFallback(''));
@@ -134,7 +141,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
   // formatTextBlock），否则每个换行都等于按一次回车，Claude Code 会先把第一行提交出去。
   function sendPasted(text) {
     sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode));
-    notify('已粘贴到终端');
+    notify(tNow('mobile.pastedToTerminal'));
   }
 
   function measureSize() {
@@ -187,13 +194,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
   function uploadFiles(files) {
     for (const file of files) {
       const name = inferFileName(file);
-      notify(`上传中 ${name}…`);
+      notify(tNow('mobile.uploading', { name }));
       uploadRef.current.upload({
         file, name, machineId, sessionId,
         onResult: (result) => {
-          if (!result.ok) { notify(`${name}：${result.error}`, true); return; }
+          // result.error 可能是开发机回执里的原文（file_uploaded.error），也可能是上传通道自己的说明
+          if (!result.ok) { notify(tNow('mobile.uploadFailed', { name, error: describeServerMessage(result) }), true); return; }
           sendToProgram(`${quotePath(result.path)} `);
-          notify(`已插入 ${name}`);
+          notify(tNow('mobile.inserted', { name }));
         },
       });
     }
@@ -331,8 +339,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
       if (longPressFired) {
         // 长按已经把整行选中了，松手这一下（真用户手势）负责复制
         const text = term.getSelection();
-        if (text && text.trim()) copy(text, '已复制该行');
-        else notify('这一行是空的');
+        if (text && text.trim()) copy(text, tNow('mobile.copiedLine'));
+        else notify(tNow('mobile.emptyLine'));
         return;
       }
       if (Date.now() - tapStartTime > TAP_MAX_MS) return;
@@ -533,7 +541,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: '#58a6ff', fontSize: '0.9rem', fontFamily: 'monospace',
             pointerEvents: 'none',
-          }}>松手上传到这台开发机</div>
+          }}>{t('mobile.dropToUpload')}</div>
         )}
         {copyFallback !== null && (
           <div
@@ -553,10 +561,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
               }}
             >
               <div style={{ color: '#e6edf3', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
-                浏览器挡住了自动复制
+                {t('mobile.copyBlockedTitle')}
               </div>
               <div style={{ color: '#8b949e', fontSize: '0.74rem', marginBottom: '10px' }}>
-                页面走的是 HTTP，拿不到剪贴板接口。长按下面的文字选中，再点「拷贝」。
+                {t('mobile.copyBlockedHint')}
               </div>
               {/* 这里必须是真 textarea 且允许原生长按：终端容器上那两条
                   WebkitTouchCallout:none / touchAction:none 会掐掉 iOS 的选择菜单，
@@ -564,7 +572,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
               <textarea
                 readOnly
                 value={copyFallback}
-                aria-label="待复制的内容"
+                aria-label={t('mobile.copyTextAria')}
                 style={{
                   width: '100%', height: '32vh', resize: 'none',
                   background: '#0d1117', color: '#e6edf3',
@@ -582,7 +590,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
                   border: '1px solid rgba(255,255,255,0.12)', background: 'transparent',
                   color: '#8b949e', fontSize: '0.88rem',
                 }}
-              >关闭</button>
+              >{t('common.close')}</button>
             </div>
           </div>
         )}
@@ -609,15 +617,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
               }}
             >
               <div style={{ color: '#e6edf3', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
-                浏览器不让网页读剪贴板
+                {t('mobile.pasteBlockedTitle')}
               </div>
               <div style={{ color: '#8b949e', fontSize: '0.74rem', marginBottom: '10px' }}>
-                页面走的是 HTTP，拿不到剪贴板接口。长按下面的框粘贴，再点「发送到终端」。
+                {t('mobile.pasteBlockedHint')}
               </div>
               <textarea
                 value={pasteFallback}
                 onChange={e => setPasteFallback(e.target.value)}
-                aria-label="要粘贴到终端的内容"
+                aria-label={t('mobile.pasteTextAria')}
                 autoFocus
                 style={{
                   width: '100%', height: '28vh', resize: 'none',
@@ -637,7 +645,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
                     border: '1px solid rgba(255,255,255,0.12)', background: 'transparent',
                     color: '#8b949e', fontSize: '0.88rem',
                   }}
-                >取消</button>
+                >{t('common.cancel')}</button>
                 <button
                   type="button"
                   onClick={submitPaste}
@@ -648,7 +656,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
                     color: pasteFallback ? '#fff' : '#8b949e',
                     fontSize: '0.88rem', fontWeight: 600,
                   }}
-                >发送到终端</button>
+                >{t('mobile.sendToTerminal')}</button>
               </div>
             </div>
           </div>
@@ -674,7 +682,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
-          placeholder={directKeyboard ? '直连模式：按键直达终端' : '输入内容，回车发送'}
+          placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
           inputStyle={{ padding: '10px 12px', minHeight: '42px' }}
         />
       </div>
@@ -693,19 +701,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
           if (!term) return;
           // 有选区（长按选的那一行）就复制它，否则复制整个终端缓冲区，与桌面版「复制」一致
           const sel = term.getSelection();
-          if (sel) { copy(sel, '已复制选中内容'); term.clearSelection(); return; }
+          if (sel) { copy(sel, tNow('mobile.copiedSelection')); term.clearSelection(); return; }
           term.selectAll();
           const all = term.getSelection();
           term.clearSelection();
-          if (all) copy(all.replace(/\s+$/, ''), '已复制终端内容');
+          if (all) copy(all.replace(/\s+$/, ''), tNow('mobile.copiedTerminal'));
         }}
         onCopyCommand={() => {
           const term = termRef.current;
           if (!term) return;
           // 长按只能选一行，selectionAsCommand 会把这一行所在的整条命令找全再拼成一行
           const command = selectionAsCommand(term);
-          if (!command) { notify('先长按命令的任意一行选中它，再点「复制命令」', true); return; }
-          copy(command, '已复制命令');
+          if (!command) { notify(tNow('mobile.selectCommandFirst'), true); return; }
+          copy(command, tNow('mobile.copiedCommand'));
           term.clearSelection();
         }}
         directKeyboard={directKeyboard}

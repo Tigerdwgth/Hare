@@ -27,6 +27,19 @@ if (typeof window !== 'undefined') {
     Object.defineProperty(window, 'localStorage', { value: globalThis.jsdom.window.localStorage, configurable: true });
   }
 
+  // 界面语言（docs/i18n.md）：测试里默认是「这台设备已经选过简体中文」。
+  //   - 存量用例断言的都是中文文案，默认中文它们不用改；
+  //   - 已经选过 = 首次选择框不会冒出来挡在登录页 / 主界面上。
+  // 只把这个状态放进 i18n 的内存里，存储里不留键：有的用例逐个比对 localStorage 的全部内容。
+  // 浏览器语言也设成中文，这样 vi.resetModules() 之后重新加载的 i18n 猜出来的仍是中文。
+  // 首次选择、切到英文、跟着账号走这些行为由 tests/i18n-*.test.tsx 自己重新 bootLocale() 来测。
+  // （动态 import：这个文件也给 node 环境的用例当 setup，那里没有 window，不能加载 i18n。）
+  const { LOCALE_STORAGE_KEY, bootLocale } = await import('../src/i18n');
+  Object.defineProperty(window.navigator, 'languages', { value: ['zh-CN', 'zh'], configurable: true });
+  window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  bootLocale();
+  window.localStorage.removeItem(LOCALE_STORAGE_KEY);
+
   if (!window.ResizeObserver) {
     window.ResizeObserver = class {
       observe() {}

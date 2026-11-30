@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { isSameSession } from './session-key';
+import { t } from './i18n';
 
 // 项目文件夹（跨开发机）：树与「会话 → 文件夹」的归属都记在 relay 上、按登录用户存
 // （packages/server/session-folders.mts）。桌面版（Dashboard）与手机版（mobile/useRelay）共用这一个 hook。
@@ -89,7 +90,7 @@ export default function useProjectFolders<S extends FiledSession>(
   }, [send, setActiveSessions]);
 
   const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
-    send({ type: 'create_folder', name: String(name || '').trim() || '新文件夹', parentId: parentId || null });
+    send({ type: 'create_folder', name: String(name || '').trim() || t('sessions.newFolderName'), parentId: parentId || null });
   }, [send]);
 
   const renameFolder = useCallback((folderId: string, newName: string | null | undefined) => {

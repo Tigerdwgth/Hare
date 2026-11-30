@@ -9,7 +9,7 @@ import { Icon, type IconName } from './icons';
 export interface RailButtonProps extends AriaAttributes {
   /** 线性图标（src/icons） */
   icon: IconName;
-  /** 两个字的名字，也是无障碍名 */
+  /** 短名字（中文两个字），也是无障碍名 */
   name: string;
   /** 选中态：底色 + 描边 */
   active?: boolean;
@@ -46,7 +46,8 @@ export default function RailButton({ icon, name, active = false, accent = false,
       }}
     >
       <Icon name={icon} size={18} />
-      <span style={{ fontSize: '0.62rem', lineHeight: 1.2, fontWeight: 500, whiteSpace: 'nowrap' }}>{name}</span>
+      {/* 英文名字比两个汉字长：放不下时省略号截断（完整名字在 title / aria-label 里），不撑宽按钮 */}
+      <span style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: '0.62rem', lineHeight: 1.2, fontWeight: 500, whiteSpace: 'nowrap' }}>{name}</span>
       {badge && <span style={{ position: 'absolute', top: '3px', right: '5px', width: '7px', height: '7px', borderRadius: '50%', background: T.accent }} />}
     </button>
   );

@@ -8,6 +8,7 @@ import {
   canConfirmMigration, canCancelMigration, retryAction, isRunningMigration, errorStepLabel, gitModeText,
   migrationRefLabel, migrationErrorText, orderMigrationCandidates, recommendedCandidate,
 } from './migrations';
+import { useT } from './i18n/react';
 
 // agent 跨机迁移对话框（docs/agent-tasks.md 5.2 / 5.7 / 6.1）：选目标机 → 看计划 → 确认 → 逐步进度 → 结果。
 // 懒加载；外壳（固定定位的遮罩与卡片）由 Dashboard 给，这里只填满外壳。
@@ -57,19 +58,20 @@ function Notes({ items, tone, className, label }) {
 
 function CandidateList({ candidates, onPick }) {
   const T = useTheme();
-  if (!candidates || candidates.loading) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>正在比较各台机器…</div>;
+  const t = useT();
+  if (!candidates || candidates.loading) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.comparingMachines')}</div>;
   const list = orderMigrationCandidates(candidates.machines);
-  if (!list.length) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>没有可迁去的在线机器</div>;
+  if (!list.length) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.noCandidates')}</div>;
   const top = recommendedCandidate(list);
   return (
-    <div role="listbox" aria-label="目标机器" style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
+    <div role="listbox" aria-label={t('migrate.targetMachines')} style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
       {list.map((c, i) => {
         const blocked = c.blockers?.length > 0;
         return (
           <button
             key={c.machineId} type="button" className="migrate-candidate" data-machine={c.machineId}
             disabled={blocked} onClick={() => onPick(c.machineId)}
-            title={blocked ? `不能迁过去：${c.blockers.join('；')}` : c.machineId}
+            title={blocked ? t('migrate.cannotMigrateTo', { reasons: c.blockers.join(t('tasks.reasonSeparator')) }) : c.machineId}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
               padding: '7px 10px', background: 'none', border: 'none', borderTop: i ? `1px solid ${T.border}` : 'none',
@@ -78,9 +80,9 @@ function CandidateList({ candidates, onPick }) {
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.78rem', color: T.textPrimary }}>
               <span style={{ fontWeight: 600 }}>{shortMachineId(c.machineId)}</span>
-              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: '0.66rem' }}>★ 推荐</span>}
+              {c === top && <span className="migrate-recommended" style={{ color: T.accent, fontSize: '0.66rem' }}>★ {t('migrate.recommended')}</span>}
               <span style={{ flex: 1 }} />
-              <span style={{ color: T.textMuted, fontSize: '0.68rem' }}>{Math.round(c.score ?? 0)} 分</span>
+              <span style={{ color: T.textMuted, fontSize: '0.68rem' }}>{t('migrate.score', { score: Math.round(c.score ?? 0) })}</span>
             </span>
             {c.reasons?.length > 0 && <span className="migrate-candidate-reasons" style={{ fontSize: '0.68rem', color: T.textSecondary }}>{c.reasons.join(' · ')}</span>}
             {blocked && <span className="migrate-candidate-blockers" style={{ fontSize: '0.68rem', color: T.danger }}>{c.blockers.join(' · ')}</span>}
@@ -95,19 +97,25 @@ function CandidateList({ candidates, onPick }) {
 
 function GitSummary({ git }) {
   const T = useTheme();
-  if (!git) return <Row label="代码">{gitModeText(null)}</Row>;
+  const t = useT();
+  if (!git) return <Row label={t('migrate.rowCode')}>{gitModeText(null)}</Row>;
+  const carried = [
+    t('migrate.gitUnpushed', { count: git.unpushed ?? 0 }),
+    t('migrate.gitDirty', { count: git.dirty ?? 0 }),
+    t('migrate.gitUntracked', { count: git.untracked ?? 0 }),
+  ].join(' · ');
   return (
     <>
-      <Row label="代码同步">{gitModeText(git)}</Row>
-      <Row label="仓库" mono>{git.repoRoot} → {git.targetRepo}</Row>
-      <Row label="带过去">
-        <span className="migrate-git-state">未推送提交 {git.unpushed ?? 0} 个 · 未提交改动 {git.dirty ?? 0} 处 · 未跟踪文件 {git.untracked ?? 0} 个</span>
+      <Row label={t('migrate.rowCodeSync')}>{gitModeText(git)}</Row>
+      <Row label={t('migrate.rowRepo')} mono>{git.repoRoot} → {git.targetRepo}</Row>
+      <Row label={t('migrate.rowCarried')}>
+        <span className="migrate-git-state">{carried}</span>
       </Row>
       {git.skipped?.length > 0 && (
-        <Row label="不带">
-          <span style={{ color: T.warning }}>疑似凭据、已跳过 {git.skipped.length} 个：</span>
+        <Row label={t('migrate.rowNotCarried')}>
+          <span style={{ color: T.warning }}>{t('migrate.skippedSecrets', { count: git.skipped.length })}</span>
           <ul className="migrate-skipped" style={{ margin: '2px 0 0', paddingLeft: '1.1rem' }}>
-            {git.skipped.map(s => <li key={s.path}><span style={{ fontFamily: T.fontMono }}>{s.path}</span>（{s.reason}）</li>)}
+            {git.skipped.map(s => <li key={s.path}><span style={{ fontFamily: T.fontMono }}>{s.path}</span>{t('migrate.skippedReason', { reason: s.reason })}</li>)}
           </ul>
         </Row>
       )}
@@ -117,8 +125,9 @@ function GitSummary({ git }) {
 
 function FileTable({ files, totalBytes }) {
   const T = useTheme();
+  const t = useT();
   return (
-    <Section title={`要搬的文件（${files.length} 个，共 ${formatBytes(totalBytes)}）`}>
+    <Section title={t('migrate.filesTitle', { count: files.length, size: formatBytes(totalBytes) })}>
       <div className="migrate-files" style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, maxHeight: '150px', overflowY: 'auto' }}>
         {files.map((f, i) => (
           <div key={`${f.kind}:${f.path}`} className="migrate-file" style={{ display: 'flex', gap: '8px', padding: '3px 8px', fontSize: '0.7rem', borderTop: i ? `1px solid ${T.border}` : 'none' }}>
@@ -134,23 +143,24 @@ function FileTable({ files, totalBytes }) {
 
 function PlanView({ migration }) {
   const T = useTheme();
+  const t = useT();
   const { plan } = migration;
   if (!plan) return null;
   return (
     <div className="migrate-plan" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <Section title="位置">
-        <Row label="源目录" mono>{shortMachineId(migration.source?.machineId)}:{plan.sourceCwd}</Row>
-        <Row label="目标目录" mono><span className="migrate-target-cwd">{shortMachineId(migration.target?.machineId)}:{plan.targetCwd}</span></Row>
+      <Section title={t('migrate.sectionLocation')}>
+        <Row label={t('migrate.rowSourceDir')} mono>{shortMachineId(migration.source?.machineId)}:{plan.sourceCwd}</Row>
+        <Row label={t('migrate.rowTargetDir')} mono><span className="migrate-target-cwd">{shortMachineId(migration.target?.machineId)}:{plan.targetCwd}</span></Row>
         <GitSummary git={plan.git} />
-        {plan.resumeCommand && <Row label="恢复命令" mono>{plan.resumeCommand}</Row>}
+        {plan.resumeCommand && <Row label={t('migrate.rowResume')} mono>{plan.resumeCommand}</Row>}
       </Section>
       <FileTable files={plan.files || []} totalBytes={plan.totalBytes} />
-      {plan.warnings?.length > 0 && <Section title="注意"><Notes items={plan.warnings} tone="warning" className="migrate-warnings" label="注意事项" /></Section>}
+      {plan.warnings?.length > 0 && <Section title={t('migrate.sectionWarnings')}><Notes items={plan.warnings} tone="warning" className="migrate-warnings" label={t('migrate.warningsLabel')} /></Section>}
       {plan.blockers?.length > 0 && (
-        <Section title="无法迁移的原因"><Notes items={plan.blockers} tone="danger" className="migrate-blockers" label="无法迁移的原因" /></Section>
+        <Section title={t('migrate.sectionBlockers')}><Notes items={plan.blockers} tone="danger" className="migrate-blockers" label={t('migrate.sectionBlockers')} /></Section>
       )}
       {!plan.blockers?.length && migration.state === 'planned' && (
-        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>确认后会先结束源机上的 agent 进程（对话文件写完），再搬过去、在目标机恢复。</div>
+        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('migrate.confirmHint')}</div>
       )}
     </div>
   );
@@ -162,9 +172,10 @@ const STEP_MARK = { done: '✓', current: '●', pending: '○', failed: '✕' }
 
 function StepProgress({ migration }) {
   const T = useTheme();
+  const t = useT();
   const pct = progressPercent(migration);
   return (
-    <ol className="migrate-steps" aria-label="迁移进度" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '5px' }}>
+    <ol className="migrate-steps" aria-label={t('migrate.progressLabel')} style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '5px' }}>
       {MIGRATION_STEPS.map(step => {
         const status = stepStatus(migration, step);
         const color = status === 'done' ? T.success : status === 'current' ? T.accent : status === 'failed' ? T.danger : T.textMuted;
@@ -193,18 +204,19 @@ function StepProgress({ migration }) {
 
 function DoneView({ migration, onOpenSession }) {
   const T = useTheme();
+  const t = useT();
   const { target } = migration;
   return (
     <div className="migrate-done" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <div style={{ fontSize: '0.82rem', color: T.success, fontWeight: 600 }}>
-        ✓ 已迁到 <span className="migrate-new-location" style={{ fontFamily: T.fontMono }}>{target?.machineId}/{target?.sessionId}</span>
+        ✓ {t.rich('migrate.migratedTo', { location: <span className="migrate-new-location" style={{ fontFamily: T.fontMono }}>{target?.machineId}/{target?.sessionId}</span> })}
       </div>
       {target?.sessionId && onOpenSession && (
-        <div><button type="button" style={btn(T, 'accent')} onClick={() => onOpenSession({ machineId: target.machineId, sessionId: target.sessionId })}>打开新会话</button></div>
+        <div><button type="button" style={btn(T, 'accent')} onClick={() => onOpenSession({ machineId: target.machineId, sessionId: target.sessionId })}>{t('migrate.openNewSession')}</button></div>
       )}
       {migration.finishPending?.length > 0 && (
-        <Section title="收尾还没做完（新会话已在目标机跑起来，不回滚）">
-          <Notes items={migration.finishPending} tone="warning" className="migrate-finish-pending" label="未完成的收尾" />
+        <Section title={t('migrate.finishPendingTitle')}>
+          <Notes items={migration.finishPending} tone="warning" className="migrate-finish-pending" label={t('migrate.finishPendingLabel')} />
         </Section>
       )}
     </div>
@@ -213,27 +225,28 @@ function DoneView({ migration, onOpenSession }) {
 
 function FailureView({ migration }) {
   const T = useTheme();
+  const t = useT();
   const { error, rollback } = migration;
   const yesNo = (v, yes, no) => <span style={{ color: v ? T.success : T.danger }}>{v ? yes : no}</span>;
   return (
     <div className="migrate-failure" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
       <div style={{ fontSize: '0.82rem', color: T.danger, fontWeight: 600 }}>
-        {migration.state === 'rolling_back' ? '出错了，正在回滚…' : migration.state === 'rolled_back' ? '迁移失败，已回滚' : '迁移失败，回滚也没有完成'}
+        {t(migration.state === 'rolling_back' ? 'migrate.rollingBack' : migration.state === 'rolled_back' ? 'migrate.rolledBack' : 'migrate.failedNoRollback')}
       </div>
-      {error && <Row label="失败在"><span className="migrate-error">「{errorStepLabel(error.step)}」：{error.message}</span></Row>}
+      {error && <Row label={t('migrate.rowFailedAt')}><span className="migrate-error">{t('migrate.failedStep', { step: errorStepLabel(error.step), message: error.message ?? '' })}</span></Row>}
       {rollback && (
         <>
-          <Row label="源会话">{yesNo(rollback.sourceRelaunched, '已在原窗格恢复', '没有恢复')}</Row>
-          <Row label="目标机">{yesNo(rollback.targetCleaned, '本次新建的东西已清理', '没有清理')}</Row>
+          <Row label={t('migrate.rowSourceSession')}>{yesNo(rollback.sourceRelaunched, t('migrate.sourceRestored'), t('migrate.sourceNotRestored'))}</Row>
+          <Row label={t('migrate.rowTargetMachine')}>{yesNo(rollback.targetCleaned, t('migrate.targetCleaned'), t('migrate.targetNotCleaned'))}</Row>
         </>
       )}
       {rollback?.manual && (
-        <Section title="需要手工处理">
+        <Section title={t('migrate.manualTitle')}>
           <div className="migrate-manual" style={{ fontSize: '0.74rem', color: T.textPrimary, whiteSpace: 'pre-wrap', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '6px 8px' }}>{rollback.manual}</div>
         </Section>
       )}
       {migration.state === 'failed' && (
-        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>这个对话两边都暂时不能再跑（防止分叉），处理完后点「重试回滚」。</div>
+        <div style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('migrate.failedHint')}</div>
       )}
     </div>
   );
@@ -241,13 +254,14 @@ function FailureView({ migration }) {
 
 function EventList({ events, now }) {
   const T = useTheme();
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (!events?.length) return null;
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)}
         style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: T.textMuted, fontSize: '0.7rem' }}
-      >{open ? '▾' : '▸'} 过程记录（{events.length}）</button>
+      >{open ? '▾' : '▸'} {t('migrate.eventLog', { count: events.length })}</button>
       {open && (
         <ul className="migrate-events" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, display: 'flex', flexDirection: 'column', gap: '2px' }}>
           {events.map((e, i) => (
@@ -267,40 +281,42 @@ function EventList({ events, now }) {
 /** 当前迁移状态下的按钮。 */
 function Actions({ migration, migrations, onRestart, onClose }) {
   const T = useTheme();
+  const t = useT();
   const retry = retryAction(migration);
   const restart = ['canceled', 'rolled_back', 'blocked'].includes(migration.state);
   return (
     <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-      {canCancelMigration(migration) && <button type="button" style={btn(T)} onClick={() => migrations.cancel(migration.id)}>取消迁移</button>}
-      {restart && <button type="button" style={btn(T)} onClick={onRestart}>重新选择目标机</button>}
+      {canCancelMigration(migration) && <button type="button" style={btn(T)} onClick={() => migrations.cancel(migration.id)}>{t('migrate.cancelMigration')}</button>}
+      {restart && <button type="button" style={btn(T)} onClick={onRestart}>{t('migrate.pickAgain')}</button>}
       {retry && <button type="button" style={btn(T, migration.state === 'failed' ? 'danger' : 'accent')} onClick={() => migrations.retry(migration.id)}>{retry}</button>}
       {(migration.state === 'planned' || migration.state === 'blocked') && (
         <button type="button" style={btn(T, 'accent')} disabled={!canConfirmMigration(migration)}
-          title={canConfirmMigration(migration) ? undefined : '有无法迁移的原因，不能确认'}
+          title={canConfirmMigration(migration) ? undefined : t('migrate.cannotConfirm')}
           onClick={() => migrations.confirm(migration.id)}
-        >确认迁移</button>
+        >{t('migrate.confirmMigration')}</button>
       )}
-      {!canCancelMigration(migration) && <button type="button" style={btn(T)} onClick={onClose}>关闭</button>}
+      {!canCancelMigration(migration) && <button type="button" style={btn(T)} onClick={onClose}>{t('common.close')}</button>}
     </div>
   );
 }
 
 function MigrationBody({ migration, migrations, onOpenSession, onRestart, onClose, now }) {
   const T = useTheme();
+  const t = useT();
   const { state } = migration;
   return (
     <>
       <div style={{ fontSize: '0.76rem', color: T.textSecondary }}>
-        目标 <span style={{ fontFamily: T.fontMono, color: T.textPrimary }}>{migrationRefLabel(migration.target)}</span>
+        {t.rich('migrate.targetIs', { target: <span style={{ fontFamily: T.fontMono, color: T.textPrimary }}>{migrationRefLabel(migration.target)}</span> })}
         <span className="migrate-state" data-state={state} style={{ marginLeft: '10px', color: T.accent }}>{stepLabel(migration)}</span>
       </div>
-      {state === 'planning' && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>正在规划：源机列出要搬的文件，目标机探测目录、agent 版本与登录态…</div>}
+      {state === 'planning' && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.planningHint')}</div>}
       {(state === 'planned' || state === 'blocked') && <PlanView migration={migration} />}
       {state === 'blocked' && !migration.plan && migration.error && <div className="migrate-error" style={{ fontSize: '0.76rem', color: T.danger }}>{migration.error.message}</div>}
       {(isRunningMigration(migration) || state === 'done' || state === 'rolled_back' || state === 'failed') && <StepProgress migration={migration} />}
       {state === 'done' && <DoneView migration={migration} onOpenSession={onOpenSession} />}
       {(state === 'rolling_back' || state === 'rolled_back' || state === 'failed') && <FailureView migration={migration} />}
-      {state === 'canceled' && <div style={{ fontSize: '0.78rem', color: T.textMuted }}>已取消，什么都没动。</div>}
+      {state === 'canceled' && <div style={{ fontSize: '0.78rem', color: T.textMuted }}>{t('migrate.canceledHint')}</div>}
       <EventList events={migration.events} now={now} />
       <Actions migration={migration} migrations={migrations} onRestart={onRestart} onClose={onClose} />
     </>
@@ -315,6 +331,7 @@ function MigrationBody({ migration, migrations, onOpenSession, onRestart, onClos
  */
 export default function MigrateDialog({ session, migrations, migrationId: initialId = null, onOpenSession, onClose }) {
   const T = useTheme();
+  const t = useT();
   const [ownId, setOwnId] = useState(initialId);
   const [planReq, setPlanReq] = useState(null);
   const [now] = useState(() => Date.now());
@@ -340,15 +357,15 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const restart = () => { setOwnId(null); setPlanReq(null); };
 
   return (
-    <div role="dialog" aria-label="迁移会话" className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div role="dialog" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 14px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary }}>🚚 迁移</span>
+        <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary }}>🚚 {t('migrate.title')}</span>
         <span style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(session.machineId)}/{session.title || session.sessionId}
         </span>
         {session.agent && <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
         <span style={{ flex: 1 }} />
-        <button type="button" onClick={onClose} title="关闭（Esc）；进行中的迁移不会因此停下" aria-label="关闭迁移对话框"
+        <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
           style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.9rem' }}>✕</button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -358,12 +375,12 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
           </div>
         )}
         {(picking || planError) && (
-          <Section title="迁到哪台机器">
+          <Section title={t('migrate.pickTarget')}>
             <CandidateList candidates={candidates} onPick={pick} />
           </Section>
         )}
-        {planReq && !migrationId && !planError && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>正在发起规划…</div>}
-        {migrationId && !migration && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>这条迁移记录已经不在了</div>}
+        {planReq && !migrationId && !planError && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.startingPlan')}</div>}
+        {migrationId && !migration && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.migrationGone')}</div>}
         {migration && (
           <MigrationBody migration={migration} migrations={migrations} onOpenSession={onOpenSession} onRestart={restart} onClose={onClose} now={now} />
         )}

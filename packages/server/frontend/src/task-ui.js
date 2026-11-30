@@ -1,5 +1,7 @@
 // 任务看板界面上的小规则（不是组件，单独成文件：组件文件只导出组件，热更新才可用）。
 
+import { t } from './i18n';
+
 /** 优先级的颜色：P0 红、P1 橙、P2 主色、P3 灰。卡片左边的色条与优先级标签共用。 */
 export function priorityColor(T, priority) {
   switch (priority) {
@@ -12,7 +14,7 @@ export function priorityColor(T, priority) {
 
 /** reviewer 的显示：「我」/ 某个会话 / 空串（不需要审）。tasks 是 useTasks 的返回值（拿会话名）。 */
 export function reviewerText(task, tasks) {
-  if (task.reviewer === 'human') return '我';
+  if (task.reviewer === 'human') return t('tasks.reviewerMe');
   if (task.reviewer?.sessionId) return tasks.sessionLabel(task.reviewer);
   return '';
 }

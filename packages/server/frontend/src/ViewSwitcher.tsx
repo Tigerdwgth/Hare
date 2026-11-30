@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useTheme } from './theme';
 import RailButton from './RailButton';
+import { useT } from './i18n/react';
 import { Icon, type IconName } from './icons';
 
 // 视图切换：文档（开关：在终端旁边并排打开项目文档）+ 终端 / 像素 / 用量 / 看板 / 预览（互斥的主视图）。
@@ -18,6 +19,8 @@ export interface ViewOption<K extends string> {
   /** 线性图标（src/icons） */
   icon: IconName;
   name: string;
+  /** 窄条里的名字（按钮只有 42px 宽，英文要更短的说法）；不给就用 name */
+  railName?: string;
 }
 
 /** 文档开关：它不是主视图，和终端并排打开 */
@@ -39,6 +42,7 @@ interface ViewSwitcherProps<K extends string> {
 
 export default function ViewSwitcher<K extends string>({ layout, views, viewMode, onSelect, docs }: ViewSwitcherProps<K>) {
   const T = useTheme();
+  const t = useT();
   const rail = layout === 'rail';
   const bar = layout === 'bar';
 
@@ -52,15 +56,15 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
     transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
   };
   const docsTitle = docs.enabled
-    ? (docs.shown ? '关闭文档面板' : '在终端旁边打开这个会话所在项目的核心文档')
-    : '先打开一个会话';
+    ? t(docs.shown ? 'dashboard.docsClose' : 'dashboard.docsOpen')
+    : t('dashboard.docsNeedSession');
 
   if (rail) {
     return (
-      <div role="group" aria-label="视图切换" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-        <RailButton icon="book" name="文档" active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
-        {views.map(({ key, icon, name }) => (
-          <RailButton key={key} icon={icon} name={name} active={viewMode === key} aria-pressed={viewMode === key} onClick={() => onSelect(key)} />
+      <div role="group" aria-label={t('dashboard.viewSwitch')} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+        <RailButton icon="book" name={t('dashboard.docs')} active={docs.shown} disabled={!docs.enabled} title={docsTitle} aria-pressed={docs.shown} onClick={docs.onToggle} />
+        {views.map(({ key, icon, name, railName }) => (
+          <RailButton key={key} icon={icon} name={railName || name} title={name} aria-label={name} active={viewMode === key} aria-pressed={viewMode === key} onClick={() => onSelect(key)} />
         ))}
       </div>
     );
@@ -71,7 +75,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
 
   return (
     <div
-      role="group" aria-label="视图切换"
+      role="group" aria-label={t('dashboard.viewSwitch')}
       style={{
         display: 'flex', gap: bar ? '2px' : '4px',
         flexDirection: 'row',
@@ -82,7 +86,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
       <button
         type="button" className="view-pill"
         onClick={docs.onToggle} disabled={!docs.enabled}
-        aria-pressed={docs.shown} aria-label="文档"
+        aria-pressed={docs.shown} aria-label={t('dashboard.docs')}
         title={docsTitle}
         style={{
           ...base,
@@ -92,7 +96,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
           cursor: docs.enabled ? 'pointer' : 'not-allowed',
           opacity: docs.enabled ? 1 : 0.45,
         }}
-      >{text('book', '文档')}</button>
+      >{text('book', t('dashboard.docs'))}</button>
       {views.map(({ key, icon, name }) => {
         const on = viewMode === key;
         return (

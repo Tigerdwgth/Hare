@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTheme } from './theme';
 import { copyTextToClipboard } from './clipboard';
 import { shortMachineId, machineTitle } from './machine-name';
+import { useT } from './i18n/react';
+import { t as tNow, formatRelativeTime, formatDateTime } from './i18n';
+import { describeServerMessage } from './i18n/server-errors';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
 //
@@ -11,22 +14,15 @@ import { shortMachineId, machineTitle } from './machine-name';
 //
 // 面板只显示元信息，永远拿不到任何机器的 token —— 列表接口里没有，设计如此。
 
-/** 相对时间，列表里只要「多久没见过」这个量级。 */
+/** 相对时间，列表里只要「多久没见过」这个量级（按当前界面语言，调用时取词）。 */
 function since(ts) {
-  if (!ts) return '从未连接';
-  const m = Math.floor((Date.now() - ts) / 60000);
-  if (m < 1) return '刚刚';
-  if (m < 60) return `${m} 分钟前`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h} 小时前`;
-  return `${Math.floor(h / 24)} 天前`;
+  if (!ts) return tNow('machines.neverConnected');
+  return formatRelativeTime(ts);
 }
-
-/** 开关旁的说明：含义与风险。确认框里也是这句。 */
-const TRUST_RISK = '这台机器上不同用户的会话共用一个系统账号，打开后它们的 agent 可以互相冒充并触达对方在其他机器上的会话；只在这些用户互相信任时打开。';
 
 export default function MachinesPanel({ token, onClose }) {
   const T = useTheme();
+  const t = useT();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,11 +36,11 @@ export default function MachinesPanel({ token, onClose }) {
     try {
       const res = await fetch('/api/machines', { headers: authHeaders });
       const body = await res.json();
-      if (!res.ok) { setError(body.error || '读取失败'); return; }
+      if (!res.ok) { setError(describeServerMessage(body, tNow('machines.loadFailed'))); return; }
       setData(body);
       setError('');
     } catch {
-      setError('连接失败');
+      setError(tNow('machines.connectFailed'));
     }
   }, [token]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -61,12 +57,12 @@ export default function MachinesPanel({ token, onClose }) {
         body: JSON.stringify({ machineId, label: machineId ? null : (newLabel.trim() || null) }),
       });
       const body = await res.json();
-      if (!res.ok) { setError(body.error || '签发失败'); return; }
+      if (!res.ok) { setError(describeServerMessage(body, t('machines.inviteFailed'))); return; }
       setInvite(body);
       setNewLabel('');
       load();
     } catch {
-      setError('连接失败');
+      setError(t('machines.connectFailed'));
     } finally {
       setBusy(false);
     }
@@ -74,15 +70,15 @@ export default function MachinesPanel({ token, onClose }) {
 
   async function revoke(machineId) {
     // 撤销是不可逆的：那台机器下一次握手就连不上了，要重新装机
-    if (!window.confirm(`撤销 ${machineId} 的 token？它会立刻掉线，需要用新的邀请码重装。`)) return;
+    if (!window.confirm(t('machines.revokeConfirm', { machineId }))) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/machines/${encodeURIComponent(machineId)}`, { method: 'DELETE', headers: authHeaders });
       const body = await res.json();
-      if (!res.ok) setError(body.error || '撤销失败');
+      if (!res.ok) setError(describeServerMessage(body, t('machines.revokeFailed')));
       load();
     } catch {
-      setError('连接失败');
+      setError(t('machines.connectFailed'));
     } finally {
       setBusy(false);
     }
@@ -93,7 +89,7 @@ export default function MachinesPanel({ token, onClose }) {
    * relay 每次请求现算判权，改完对在线机器立即生效，这里只需重新拉一遍台账。
    */
   async function setTrust(machineId, trusted) {
-    if (trusted && !window.confirm(`信任 ${machineId} 的共用账号？\n${TRUST_RISK}`)) return;
+    if (trusted && !window.confirm(t('machines.trustConfirm', { machineId, risk: t('machines.trustRisk') }))) return;
     setBusy(true);
     setError('');
     try {
@@ -102,10 +98,10 @@ export default function MachinesPanel({ token, onClose }) {
       });
       const body = await res.json();
       // 失败不重拉：重拉成功会把这条错误清掉
-      if (!res.ok) { setError(body.error || '设置失败'); return; }
+      if (!res.ok) { setError(describeServerMessage(body, t('machines.trustFailed'))); return; }
       load();
     } catch {
-      setError('连接失败');
+      setError(t('machines.connectFailed'));
     } finally {
       setBusy(false);
     }
@@ -117,12 +113,12 @@ export default function MachinesPanel({ token, onClose }) {
     // 失败一定要给出口：不然用户看到的就是「点了没反应」。
     copyTextToClipboard(text, {
       onSuccess: () => { setCopied(tag); setTimeout(() => setCopied(''), 1500); },
-      onFailure: () => setError('浏览器拒绝了复制，手动选中上面那段文字即可'),
+      onFailure: () => setError(t('machines.copyFailed')),
     });
   }
 
   const joinCommand = invite
-    ? `hare join --server ${location.origin} --code ${invite.code}${invite.machineId ? '' : ' --machine-id <这台机器的名字>'}`
+    ? `hare join --server ${location.origin} --code ${invite.code}${invite.machineId ? '' : ` --machine-id ${t('machines.machineIdPlaceholder')}`}`
     : '';
 
   const btn = (extra = {}) => ({
@@ -146,8 +142,8 @@ export default function MachinesPanel({ token, onClose }) {
         color: T.textPrimary, fontFamily: T.fontSans,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', marginBottom: '12px' }}>
-          <strong style={{ flex: 1, fontSize: '0.95rem' }}>开发机</strong>
-          <button type="button" onClick={onClose} style={btn()}>关闭</button>
+          <strong style={{ flex: 1, fontSize: '0.95rem' }}>{t('machines.title')}</strong>
+          <button type="button" onClick={onClose} style={btn()}>{t('common.close')}</button>
         </div>
 
         {error && (
@@ -161,15 +157,15 @@ export default function MachinesPanel({ token, onClose }) {
           <input
             value={newLabel}
             onChange={e => setNewLabel(e.target.value)}
-            placeholder="备注（可选，如「实验室 4090」）"
-            aria-label="新机器备注"
+            placeholder={t('machines.labelPlaceholder')}
+            aria-label={t('machines.labelAria')}
             style={{
               flex: 1, minHeight: '32px', padding: '6px 10px', borderRadius: T.radiusSm,
               border: `1px solid ${T.border}`, background: T.bgInput, color: T.textPrimary, fontSize: '0.8rem',
             }}
           />
           <button type="button" disabled={busy} onClick={() => createInvite(null)}
-            style={btn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}>＋ 添加开发机</button>
+            style={btn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}>{t('machines.addMachine')}</button>
         </div>
 
         {invite && (
@@ -178,50 +174,53 @@ export default function MachinesPanel({ token, onClose }) {
             border: `1px solid ${T.borderAccent}`, background: T.accentDim,
           }}>
             <div style={{ fontSize: '0.78rem', color: T.textSecondary, marginBottom: '6px' }}>
-              邀请码（一次性，{new Date(invite.expiresAt).toLocaleTimeString()} 前有效
-              {invite.machineId ? `，仅限 ${invite.machineId}` : ''}）—— 只显示这一次
+              {t('machines.inviteHeading', {
+                time: formatDateTime(invite.expiresAt, { timeStyle: 'short' }),
+                scope: invite.machineId ? t('machines.inviteScope', { machineId: invite.machineId }) : '',
+              })}
             </div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '10px' }}>
               <code style={{ flex: 1, fontFamily: T.fontMono, fontSize: '0.84rem', wordBreak: 'break-all' }}>{invite.code}</code>
               <button type="button" onClick={() => copy(invite.code, 'code')} style={btn()}>
-                {copied === 'code' ? '已复制' : '复制'}
+                {copied === 'code' ? t('common.copied') : t('common.copy')}
               </button>
             </div>
-            <div style={{ fontSize: '0.78rem', color: T.textSecondary, marginBottom: '4px' }}>在新机器上执行：</div>
+            <div style={{ fontSize: '0.78rem', color: T.textSecondary, marginBottom: '4px' }}>{t('machines.runOnNewMachine')}</div>
             <pre style={{
               margin: 0, padding: '8px 10px', borderRadius: T.radiusSm, background: T.bgInput,
               fontFamily: T.fontMono, fontSize: '0.76rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all',
             }}>{`${joinCommand}\nhare service install`}</pre>
             <button type="button" onClick={() => copy(`${joinCommand}\nhare service install`, 'cmd')} style={btn({ marginTop: '8px' })}>
-              {copied === 'cmd' ? '已复制' : '复制命令'}
+              {copied === 'cmd' ? t('common.copied') : t('machines.copyCommand')}
             </button>
           </div>
         )}
 
         {/* 台账 */}
         {!data ? (
-          <div style={{ color: T.textMuted, fontSize: '0.8rem' }}>读取中…</div>
+          <div style={{ color: T.textMuted, fontSize: '0.8rem' }}>{t('machines.loading')}</div>
         ) : (
           <>
             {data.machines.length === 0 && (
               <div style={{ color: T.textMuted, fontSize: '0.8rem', marginBottom: '10px' }}>
-                还没有机器用邀请码装过机。点上面「添加开发机」发一个码。
+                {t('machines.empty')}
               </div>
             )}
             {/* 待用邀请码：签发完没人用、或者码丢了，这里是唯一能看出「外面还有一个有效码」的地方 */}
             {data.pendingInvites?.length > 0 && (
               <div style={{ marginBottom: '8px', fontSize: '0.76rem', color: T.textMuted }}>
-                还有 {data.pendingInvites.length} 个邀请码没被用掉
-                {data.pendingInvites.some(i => i.machineId) && (
-                  <>（指名：{data.pendingInvites.filter(i => i.machineId).map(i => i.machineId).join('、')}）</>
-                )}
-                —— 用掉或过期后自动消失
+                {t('machines.pendingInvites', {
+                  count: data.pendingInvites.length,
+                  named: data.pendingInvites.some(i => i.machineId)
+                    ? t('machines.pendingNamed', { names: data.pendingInvites.filter(i => i.machineId).map(i => i.machineId).join(t('common.listSeparator')) })
+                    : '',
+                })}
               </div>
             )}
             {data.machines.map(m => (
               <div key={m.machineId} data-machine={m.machineId} style={{ padding: '9px 2px', borderTop: `1px solid ${T.border}`, fontSize: '0.82rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span title={m.online ? '在线' : '离线'} style={{
+                  <span title={m.online ? t('machines.online') : t('machines.offline')} style={{
                     width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0,
                     background: m.online ? T.success : T.textMuted,
                   }} />
@@ -231,13 +230,13 @@ export default function MachinesPanel({ token, onClose }) {
                     {m.label && <span style={{ color: T.textMuted, marginLeft: '8px', fontFamily: T.fontSans }}>{m.label}</span>}
                   </span>
                   {m.createdBy && (
-                    <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }} title="谁签发的邀请码">{m.createdBy} 装的</span>
+                    <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }} title={t('machines.installedByTitle')}>{t('machines.installedBy', { user: m.createdBy })}</span>
                   )}
                   <span style={{ color: T.textMuted, fontSize: '0.74rem', flexShrink: 0 }}>{since(m.lastSeen)}</span>
                   <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}
-                    title="给这台机器换一把新 token（旧的当场失效）">换 token</button>
+                    title={t('machines.rotateTokenTitle')}>{t('machines.rotateToken')}</button>
                   <button type="button" disabled={busy} onClick={() => revoke(m.machineId)}
-                    style={btn({ color: T.danger, borderColor: T.danger })}>撤销</button>
+                    style={btn({ color: T.danger, borderColor: T.danger })}>{t('machines.revoke')}</button>
                 </div>
                 <TrustSharedAccount m={m} busy={busy} onChange={trusted => setTrust(m.machineId, trusted)} T={T} />
               </div>
@@ -247,14 +246,14 @@ export default function MachinesPanel({ token, onClose }) {
             {data.legacyMachines?.length > 0 && (
               <div style={{ marginTop: '14px', paddingTop: '10px', borderTop: `1px solid ${T.border}` }}>
                 <div style={{ fontSize: '0.78rem', color: T.textMuted, marginBottom: '6px' }}>
-                  仍在用旧的全局 token（环境变量里那份名单，不绑机器）：换装后就能从这里消失
+                  {t('machines.legacyHeading')}
                 </div>
                 {data.legacyMachines.map(m => (
                   <div key={m.machineId} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 2px', fontSize: '0.82rem' }}>
                     <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: T.warning || T.textMuted, flexShrink: 0 }} />
                     <span style={{ flex: 1, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                       title={machineTitle(m.machineId)}>{shortMachineId(m.machineId)}</span>
-                    <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}>发码换装</button>
+                    <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}>{t('machines.reinstallWithCode')}</button>
                   </div>
                 ))}
               </div>
@@ -271,20 +270,21 @@ export default function MachinesPanel({ token, onClose }) {
  * 整个面板只有管理员打得开（入口按钮与 /api/machines 都要求管理员）。
  */
 function TrustSharedAccount({ m, busy, onChange, T }) {
+  const t = useT();
   const trusted = !!m.trustSharedAccount;
   return (
     <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
-        <input type="checkbox" checked={trusted} disabled={busy} aria-label={`信任 ${m.machineId} 的共用账号`}
+        <input type="checkbox" checked={trusted} disabled={busy} aria-label={t('machines.trustToggleAria', { machineId: m.machineId })}
           onChange={e => onChange(e.target.checked)} />
-        信任共用账号
+        {t('machines.trustToggle')}
       </label>
-      <span style={{ marginLeft: '8px' }}>{TRUST_RISK}</span>
+      <span style={{ marginLeft: '8px' }}>{t('machines.trustRisk')}</span>
       {m.sharedAccount && (
         <div role="status" style={{ marginTop: '4px', color: trusted ? T.textSecondary : (T.warning || T.textSecondary) }}>
           {trusted
-            ? '这台机器现在被判为共用账号（上面有多个用户的会话）；已信任，它发起的 agent 请求可以触达其他机器。'
-            : '这台机器现在被判为共用账号（上面有多个用户的会话）：它发起的 agent 请求只能触达本机会话，发不到其他机器。'}
+            ? t('machines.sharedTrusted')
+            : t('machines.sharedUntrusted')}
         </div>
       )}
     </div>

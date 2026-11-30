@@ -5,6 +5,7 @@ import useProjectDocs from '../docs/useProjectDocs';
 import useDocNavigation from '../docs/useDocNavigation';
 import DocList from '../docs/DocList';
 import DocViewer from '../docs/DocViewer';
+import { useT } from '../i18n/react';
 
 // 手机版的「项目文档」：会话 ⋯ 里进来的全屏页。懒加载；外层的 position: fixed 壳在 MobileShell 里。
 // 屏幕窄，清单和文档不并排：先是清单页，点一篇进文档页，左上角回清单。
@@ -28,6 +29,7 @@ const topBtn = (T) => ({
  */
 export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, onClose, sitePreview, sessionId }) {
   const T = useTheme();
+  const t = useT();
   const { list, error } = useProjectDocs(client, machineId, cwd, true);
   const { current, canGoBack, open, back } = useDocNavigation();
   const [filter, setFilter] = useState('');
@@ -59,22 +61,22 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
         display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
         borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
-        {onDoc && <button type="button" onClick={() => setPage('list')} style={topBtn(T)}>‹ 清单</button>}
+        {onDoc && <button type="button" onClick={() => setPage('list')} style={topBtn(T)}>{t('mobile.docsBackToList')}</button>}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ color: T.textPrimary, fontSize: '0.92rem', fontWeight: 600 }}>项目文档</div>
+          <div style={{ color: T.textPrimary, fontSize: '0.92rem', fontWeight: 600 }}>{t('mobile.projectDocs')}</div>
           <div style={{
             color: T.textMuted, fontSize: '0.72rem', fontFamily: T.fontMono,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{list ? basename(list.root) : cwd}</div>
         </div>
-        <button type="button" onClick={onClose} aria-label="关闭项目文档" style={topBtn(T)}>关闭</button>
+        <button type="button" onClick={onClose} aria-label={t('mobile.closeDocs')} style={topBtn(T)}>{t('common.close')}</button>
       </div>
 
-      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>这个会话没有工作目录信息，定位不到它的项目</div>}
-      {cwd && !list && !error && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>正在读取文档清单…</div>}
+      {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>{t('mobile.docsNoCwd')}</div>}
+      {cwd && !list && !error && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>{t('mobile.docsLoading')}</div>}
       {cwd && error && (
         <div role="alert" style={{ padding: list ? '6px 12px' : '1.2rem', color: T.danger, fontSize: list ? '0.75rem' : '0.88rem', flexShrink: 0 }}>
-          文档清单读取失败：{error}
+          {t('mobile.docsListFailed', { error })}
         </div>
       )}
 

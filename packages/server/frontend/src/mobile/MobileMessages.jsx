@@ -5,6 +5,7 @@ import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from '../MessageThreads';
 import { MobileSheetShell } from './MobileSheet';
+import { useT } from '../i18n/react';
 
 // 手机版的会话间消息（docs/session-messaging.md 6.2），第一期只读。懒加载，不进首屏块。
 //  · 顶栏 ✉ → 整页：全部线程列表 → 点一条进线程页（对话气泡），‹ 返回列表；
@@ -15,6 +16,7 @@ const ROW_MIN_HEIGHT = 56;
 
 function PageHeader({ title, onBack, backLabel }) {
   const T = useTheme();
+  const t = useT();
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px',
@@ -31,7 +33,7 @@ function PageHeader({ title, onBack, backLabel }) {
         flex: 1, minWidth: 0, fontSize: '0.88rem', fontWeight: 600,
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{title}</span>
-      <span style={{ color: T.textMuted, fontSize: '0.68rem', paddingRight: '10px', flexShrink: 0 }}>只读</span>
+      <span style={{ color: T.textMuted, fontSize: '0.68rem', paddingRight: '10px', flexShrink: 0 }}>{t('mobile.readOnly')}</span>
     </div>
   );
 }
@@ -43,14 +45,15 @@ function PageHeader({ title, onBack, backLabel }) {
  */
 export default function MobileMessagesPage({ threads, hasMore, sessionLabel, canSee, onSeen, onOpenSession, onClose }) {
   const T = useTheme();
+  const t = useT();
   const [openId, setOpenId] = useState(null);
   // 线程被 relay 删掉了（终态且已取走）就回到列表，不留一个空页
-  const thread = openId ? threads.find(t => t.threadId === openId) || null : null;
+  const thread = openId ? threads.find(item => item.threadId === openId) || null : null;
 
   if (thread) {
     return (
-      <div role="dialog" aria-label="消息线程" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-        <PageHeader title={`${sessionLabel(thread.from)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel="返回消息列表" />
+      <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+        <PageHeader title={`${sessionLabel(thread.from)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>
@@ -59,25 +62,25 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   }
 
   return (
-    <div role="dialog" aria-label="会话间消息" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-      <PageHeader title="会话间消息" onBack={onClose} backLabel="关闭消息" />
+    <div role="dialog" aria-label={t('mobile.sessionMessages')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+      <PageHeader title={t('mobile.sessionMessages')} onBack={onClose} backLabel={t('mobile.closeMessages')} />
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        {threads.length === 0 && <EmptyThreads text="还没有会话间消息" />}
-        {threads.map(t => (
+        {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
+        {threads.map(item => (
           <div
-            key={t.threadId}
+            key={item.threadId}
             role="button"
-            data-thread-id={t.threadId}
-            onClick={() => setOpenId(t.threadId)}
+            data-thread-id={item.threadId}
+            onClick={() => setOpenId(item.threadId)}
             style={{
               display: 'flex', alignItems: 'center', gap: '8px',
               minHeight: `${ROW_MIN_HEIGHT}px`, padding: '10px 12px',
               borderBottom: `1px solid ${T.border}`,
             }}
           >
-            <UnseenDot show={hasUnseen(t, canSee)} />
+            <UnseenDot show={hasUnseen(item, canSee)} />
             {/* 列表行里会话名不做成链接：整行是「进线程」的大目标，手指点不准两种意思 */}
-            <ThreadHeader thread={t} sessionLabel={sessionLabel} />
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
             <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>›</span>
           </div>
         ))}
@@ -94,15 +97,16 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
  */
 export function MobileSessionMessagesSheet({ session, threads, sessionLabel, onSeen, onOpenSession, onClose }) {
   const T = useTheme();
+  const t = useT();
   const shown = useMemo(() => filterThreads(threads, { session }), [threads, session]);
   return (
-    <MobileSheetShell title="消息" subtitle={sessionLabel(session)} onClose={onClose}>
+    <MobileSheetShell title={t('mobile.messages')} subtitle={sessionLabel(session)} onClose={onClose}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '0 12px' }}>
-        {shown.length === 0 && <EmptyThreads text="这个会话还没有收发过会话间消息" />}
-        {shown.map(t => (
-          <div key={t.threadId} data-thread-id={t.threadId} style={{ borderTop: `1px solid ${T.border}`, padding: '10px 0' }}>
-            <ThreadHeader thread={t} sessionLabel={sessionLabel} />
-            <ThreadConversation thread={t} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
+        {shown.length === 0 && <EmptyThreads text={t('mobile.noSessionMessages')} />}
+        {shown.map(item => (
+          <div key={item.threadId} data-thread-id={item.threadId} style={{ borderTop: `1px solid ${T.border}`, padding: '10px 0' }}>
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
+            <ThreadConversation thread={item} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
           </div>
         ))}
       </div>

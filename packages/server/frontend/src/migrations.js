@@ -1,10 +1,12 @@
 // agent 跨机迁移的纯逻辑（docs/agent-tasks.md 5.2 / 5.7 / 6.1 / 6.2 节）。桌面迁移对话框、会话行标记、手机列表共用，可单测。
 //
 // 前端不保存迁移真值：全量（migrations）与单条变更（migration）都由 relay 按用户投影下发，这里只负责
-// 归并、按会话找迁移、状态 → 中文步骤名、进度、能不能确认 / 取消 / 重试这类按状态机推出来的判断。
+// 归并、按会话找迁移、状态 → 步骤名、进度、能不能确认 / 取消 / 重试这类按状态机推出来的判断。
 
 import { sessionKey } from './session-key';
 import { shortMachineId } from './machine-name';
+import { t } from './i18n';
+import { labelTable, codedErrorText } from './tasks';
 
 /** 浏览器发起的迁移请求：relay 拒绝时回 migration_error；万一回了 pty_error 也不能当成「无权会话」去关终端标签。 */
 export const MIGRATION_REQUEST_TYPES = new Set([
@@ -25,22 +27,22 @@ export const isOpenMigration = (m) => !!m && !TERMINAL_STATES.has(m.state);
 /** 已经开始搬（冻结之后）：界面上显示步骤进度。 */
 export const isRunningMigration = (m) => RUNNING_STATES.has(m?.state);
 
-/** 状态 → 中文步骤名（copying 另带百分比，见 stepLabel）。 */
-export const MIGRATION_STATE_LABEL = {
-  planning: '规划中',
-  planned: '待确认',
-  blocked: '无法迁移',
-  canceled: '已取消',
-  freezing: '冻结',
-  copying: '传输',
-  starting: '启动',
-  verifying: '验证',
-  finishing: '收尾',
-  done: '已完成',
-  rolling_back: '回滚中',
-  rolled_back: '已回滚',
-  failed: '失败',
-};
+/** 状态 → 步骤名（读时按当前语言取词；copying 另带百分比，见 stepLabel）。 */
+export const MIGRATION_STATE_LABEL = labelTable({
+  planning: 'migrate.statePlanning',
+  planned: 'migrate.statePlanned',
+  blocked: 'migrate.stateBlocked',
+  canceled: 'migrate.stateCanceled',
+  freezing: 'migrate.stateFreezing',
+  copying: 'migrate.stateCopying',
+  starting: 'migrate.stateStarting',
+  verifying: 'migrate.stateVerifying',
+  finishing: 'migrate.stateFinishing',
+  done: 'migrate.stateDone',
+  rolling_back: 'migrate.stateRollingBack',
+  rolled_back: 'migrate.stateRolledBack',
+  failed: 'migrate.stateFailed',
+});
 
 /** 确认之后逐步显示的五步（5.2 节 ④–⑨）。 */
 export const MIGRATION_STEPS = ['freezing', 'copying', 'starting', 'verifying', 'finishing'];
@@ -76,7 +78,7 @@ export function stepStatus(m, step) {
   return 'pending';
 }
 
-/** 出错的那一步的中文名：是状态名就翻译，不是（daemon 给的细分步骤）就原样。 */
+/** 出错的那一步的显示名：是状态名就翻译，不是（daemon 给的细分步骤）就原样。 */
 export function errorStepLabel(step) {
   if (!step) return '';
   return MIGRATION_STATE_LABEL[step] || step;
@@ -89,8 +91,8 @@ export const canCancelMigration = (m) => ['planning', 'planned', 'blocked'].incl
 
 /** 能重试的话，按钮上写什么：失败 → 重试回滚；已完成但收尾没做完 → 重试收尾；否则 null。 */
 export function retryAction(m) {
-  if (m?.state === 'failed') return '重试回滚';
-  if (m?.state === 'done' && m.finishPending?.length) return '重试收尾';
+  if (m?.state === 'failed') return t('migrate.retryRollback');
+  if (m?.state === 'done' && m.finishPending?.length) return t('migrate.retryFinish');
   return null;
 }
 
@@ -190,6 +192,7 @@ export function sessionMigrationBadges(list, now = Date.now()) {
     const k = sessionKey(ref.machineId, ref.sessionId);
     if (!map.has(k)) map.set(k, badge);
   };
+  const sep = t('tasks.reasonSeparator');
   for (const m of sortMigrations(list)) {
     const to = shortMachineId(m.target?.machineId);
     const from = shortMachineId(m.source?.machineId);
@@ -197,17 +200,23 @@ export function sessionMigrationBadges(list, now = Date.now()) {
     const base = { migrationId: m.id };
     if (isOpenMigration(m)) {
       const pending = m.state === 'planning' || m.state === 'planned';
-      put(m.source, { ...base, tone: pending ? 'muted' : 'accent', text: `${pending ? '待迁移' : '迁移中'} → ${to}`, title: `迁移到 ${m.target?.machineId}：${step}` });
-      if (isRunningMigration(m)) put(m.target, { ...base, tone: 'accent', text: `迁入中 ← ${from}`, title: `从 ${m.source?.machineId} 迁入：${step}` });
+      put(m.source, {
+        ...base, tone: pending ? 'muted' : 'accent',
+        text: t(pending ? 'migrate.badgePending' : 'migrate.badgeMigrating', { to }),
+        title: t('migrate.badgeMigratingTitle', { target: `${m.target?.machineId}`, step }),
+      });
+      if (isRunningMigration(m)) {
+        put(m.target, { ...base, tone: 'accent', text: t('migrate.badgeIncoming', { from }), title: t('migrate.badgeIncomingTitle', { source: `${m.source?.machineId}`, step }) });
+      }
     } else if (m.state === 'failed') {
-      put(m.source, { ...base, tone: 'danger', text: '迁移失败', title: `迁移到 ${m.target?.machineId} 失败：${m.error?.message || ''}` });
+      put(m.source, { ...base, tone: 'danger', text: t('migrate.badgeFailed'), title: t('migrate.badgeFailedTitle', { target: `${m.target?.machineId}`, reason: m.error?.message || '' }) });
     } else if (m.state === 'done') {
       if (m.finishPending?.length) {
-        put(m.target, { ...base, tone: 'warning', text: '收尾未完', title: `迁移收尾未完成：${m.finishPending.join('；')}` });
+        put(m.target, { ...base, tone: 'warning', text: t('migrate.badgeFinishPending'), title: t('migrate.badgeFinishPendingTitle', { items: m.finishPending.join(sep) }) });
       }
       if (now - (m.updatedAt ?? 0) <= RECENT_DONE_MS) {
-        put(m.source, { ...base, tone: 'muted', text: `已迁到 ${to}`, title: `已迁到 ${m.target?.machineId}/${m.target?.sessionId}` });
-        put(m.target, { ...base, tone: 'muted', text: `迁自 ${from}`, title: `从 ${m.source?.machineId}/${m.source?.sessionId} 迁来` });
+        put(m.source, { ...base, tone: 'muted', text: t('migrate.badgeMigratedTo', { to }), title: t('migrate.badgeMigratedToTitle', { target: `${m.target?.machineId}/${m.target?.sessionId}` }) });
+        put(m.target, { ...base, tone: 'muted', text: t('migrate.badgeMigratedFrom', { from }), title: t('migrate.badgeMigratedFromTitle', { source: `${m.source?.machineId}/${m.source?.sessionId}` }) });
       }
     }
   }
@@ -216,20 +225,21 @@ export function sessionMigrationBadges(list, now = Date.now()) {
 
 // ── 显示用的文字 ───────────────────────────────────────────────
 
-export const FILE_KIND_LABEL = {
-  conversation: '对话记录',
-  bundle: '未推送的提交（bundle）',
-  patch: '未提交的改动（补丁）',
-  untracked: '未跟踪文件',
-};
+export const FILE_KIND_LABEL = labelTable({
+  conversation: 'migrate.fileConversation',
+  bundle: 'migrate.fileBundle',
+  patch: 'migrate.filePatch',
+  untracked: 'migrate.fileUntracked',
+});
 
 /** 代码同步方式的一句话（5.3 节）。 */
 export function gitModeText(git) {
-  if (!git) return '不同步代码';
+  if (!git) return t('migrate.gitNone');
+  const branch = `${git.branch}`;
   switch (git.mode) {
-    case 'worktree': return `目标仓库里开新 worktree（分支 ${git.branch}）`;
-    case 'reuse': return `直接用目标机上的仓库（分支 ${git.branch}，同一提交且干净）`;
-    case 'clone': return `在目标机 clone 仓库后开 worktree（分支 ${git.branch}）`;
+    case 'worktree': return t('migrate.gitWorktree', { branch });
+    case 'reuse': return t('migrate.gitReuse', { branch });
+    case 'clone': return t('migrate.gitClone', { branch });
     default: return git.mode || '';
   }
 }
@@ -240,24 +250,21 @@ export function migrationRefLabel(ref) {
   return ref.sessionId ? `${shortMachineId(ref.machineId)}/${ref.sessionId}` : shortMachineId(ref.machineId);
 }
 
-const ERROR_TEXT = {
-  not_found: '迁移记录不存在或无权访问',
-  denied: '没有权限（只有会话的主人能迁移）',
-  busy: '会话正忙（只有空闲的会话能迁移）',
-  conflict: '这个对话已经在迁移或有任务在途',
-  bad_state: '当前状态不能这样操作',
-  bad_request: '请求不合法',
-  offline: '机器不在线',
-  unsupported_daemon: '那台开发机的 daemon 版本太旧，不支持迁移',
-  rate_limited: '操作太频繁，稍后再试',
-};
+const ERROR_TEXT = labelTable({
+  not_found: 'migrate.errorNotFound',
+  denied: 'migrate.errorDenied',
+  busy: 'migrate.errorBusy',
+  conflict: 'migrate.errorConflict',
+  bad_state: 'migrate.errorBadState',
+  bad_request: 'migrate.errorBadRequest',
+  offline: 'migrate.errorOffline',
+  unsupported_daemon: 'migrate.errorUnsupportedDaemon',
+  rate_limited: 'migrate.errorRateLimited',
+});
 
-/** migration_error 的人话：码对应的说法 + relay 给的说明。 */
+/** migration_error 的人话：码对应的说法（中文界面再括上 relay 给的说明，见 tasks.js 的 codedErrorText）。 */
 export function migrationErrorText(error) {
-  const base = ERROR_TEXT[error?.code] || '';
-  const detail = String(error?.message || '').trim();
-  if (base && detail && detail !== base) return `${base}（${detail}）`;
-  return base || detail || '未知错误';
+  return codedErrorText(ERROR_TEXT[error?.code] || '', error);
 }
 
 /** 候选里排第一、且没有 blockers 的那个（推荐）；都被挡住时为 null。 */

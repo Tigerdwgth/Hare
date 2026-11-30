@@ -3,6 +3,7 @@ import { useTheme } from './theme';
 import { parentDir } from './path-utils';
 import DocViewer from './docs/DocViewer';
 import useDocNavigation from './docs/useDocNavigation';
+import { useT } from './i18n/react';
 
 // 「目录」Tab 里点开一篇 markdown / html 时的预览：盖住终端区，用的是文档面板同一个查看器
 //（同一套渲染、相对链接在预览里接着开、图片经开发机读回、文件变了自动刷新）。
@@ -21,6 +22,7 @@ import useDocNavigation from './docs/useDocNavigation';
  */
 export default function MarkdownPreview({ client, machineId, path, visible, onClose, onInsertPath, sitePreview }) {
   const T = useTheme();
+  const t = useT();
   const { current, canGoBack, open, back } = useDocNavigation();
   useEffect(() => { open(path); }, [path, open]);
   if (!current) return null;
@@ -46,7 +48,7 @@ export default function MarkdownPreview({ client, machineId, path, visible, onCl
             background: T.bgCard, border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: T.radiusSm,
             cursor: 'pointer', padding: '3px 10px', fontSize: '0.72rem', fontFamily: T.fontSans, flexShrink: 0,
           }}
-        >关闭</button>
+        >{t('common.close')}</button>
       )}
     />
   );

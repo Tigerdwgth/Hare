@@ -6,6 +6,7 @@
 
 import { quotePath } from './terminal-upload';
 import type { UploadResult } from './upload-transport';
+import { formatBytes } from './i18n';
 
 /** image：出缩略图；text：预览里显示文字；file：只显示名字和大小 */
 export type AttachmentKind = 'image' | 'text' | 'file';
@@ -57,10 +58,9 @@ export function attachmentKind(file: Pick<File, 'type' | 'name'>): AttachmentKin
   return 'file';
 }
 
+/** 卡片上的文件大小（按当前界面语言，见 i18n/format.ts 的 formatBytes） */
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return formatBytes(bytes);
 }
 
 /** 文字预览：只读文件开头 maxBytes 字节（和上传各读各的，上传那份 base64 发完就不留了） */

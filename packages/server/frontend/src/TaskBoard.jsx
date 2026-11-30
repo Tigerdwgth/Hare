@@ -9,6 +9,7 @@ import { PriorityTag, SessionChip } from './TaskParts';
 import { priorityColor, reviewerText } from './task-ui';
 import TaskDrawer from './TaskDrawer';
 import TaskCreateForm from './TaskCreateForm';
+import { useT } from './i18n/react';
 
 // 桌面版任务看板（docs/agent-tasks.md 6.1）。懒加载，外壳（绝对定位铺满内容区）在 Dashboard 里。
 //
@@ -23,6 +24,7 @@ const SELECT_STYLE = (T) => ({
 
 function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
   const T = useTheme();
+  const t = useT();
   const reviewer = reviewerText(task, tasks);
   const draggable = moveTargets(task).length > 0;
   return (
@@ -57,12 +59,12 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
         {task.assignee
           ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
           : isWaitingForWorker(task)
-            ? <span className="task-waiting" style={{ color: T.warning }}>等空闲 worker</span>
-            : <span style={{ color: T.textMuted }}>未指派</span>}
+            ? <span className="task-waiting" style={{ color: T.warning }}>{t('tasks.waitingForWorker')}</span>
+            : <span style={{ color: T.textMuted }}>{t('tasks.unassigned')}</span>}
         <span style={{ flex: 1 }} />
-        {task.statusSince && <span className="task-since" title="在当前列待了多久" style={{ color: T.textMuted, flexShrink: 0 }}>{formatSince(task.statusSince, now)}</span>}
+        {task.statusSince && <span className="task-since" title={t('tasks.timeInColumn')} style={{ color: T.textMuted, flexShrink: 0 }}>{formatSince(task.statusSince, now)}</span>}
       </div>
-      {reviewer && <div className="task-reviewer" style={{ color: T.textMuted }}>审：{reviewer}</div>}
+      {reviewer && <div className="task-reviewer" style={{ color: T.textMuted }}>{t('tasks.cardReviewer', { reviewer })}</div>}
       {task.lastEvent && (
         <div className="task-last-event" style={{ color: T.textMuted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {eventSummary(task.lastEvent)}
@@ -74,6 +76,7 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
 
 function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
   const T = useTheme();
+  const t = useT();
   const [over, setOver] = useState(false);
   const [showCanceled, setShowCanceled] = useState(false);
   const legal = !!draggedTask && canMoveTask(draggedTask, column.status);
@@ -102,7 +105,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
             <button
               type="button" aria-expanded={showCanceled} onClick={() => setShowCanceled(v => !v)}
               style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.7rem', padding: '2px 0' }}
-            >{showCanceled ? '▾' : '▸'} 已取消 {canceled.length}</button>
+            >{showCanceled ? '▾' : '▸'} {t('tasks.canceledToggle', { count: canceled.length })}</button>
             {showCanceled && <div className="task-canceled-list">{children(canceled)}</div>}
           </div>
         )}
@@ -114,33 +117,34 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
 /** 右键「派任务给它…」：挑一个待办任务派过去，或新建一个直接派给它。 */
 function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
   const T = useTheme();
+  const t = useT();
   const todo = useMemo(() => groupTasksByColumn(tasks.list).todo, [tasks.list]);
   return (
-    <div role="dialog" aria-label="派任务给会话" style={{
+    <div role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
       position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 40,
       width: 'min(420px, calc(100% - 24px))', maxHeight: '70%', display: 'flex', flexDirection: 'column',
       background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>派任务给 {tasks.sessionLabel(target)}</span>
-        <button type="button" aria-label="关闭" onClick={onClose} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer' }}>✕</button>
+        <span style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>{t('tasks.assignDialogTitle', { session: tasks.sessionLabel(target) })}</span>
+        <button type="button" aria-label={t('common.close')} onClick={onClose} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer' }}>✕</button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 8px' }}>
-        {todo.length === 0 && <div style={{ color: T.textMuted, fontSize: '0.74rem', padding: '8px 4px' }}>没有待办任务</div>}
-        {todo.map(t => (
+        {todo.length === 0 && <div style={{ color: T.textMuted, fontSize: '0.74rem', padding: '8px 4px' }}>{t('tasks.noTodoTasks')}</div>}
+        {todo.map(task => (
           <button
-            key={t.id} type="button" data-task-id={t.id}
-            onClick={() => { tasks.assign(t, target); onClose(); }}
+            key={task.id} type="button" data-task-id={task.id}
+            onClick={() => { tasks.assign(task, target); onClose(); }}
             style={{
               display: 'flex', alignItems: 'center', gap: '6px', width: '100%', padding: '6px', marginBottom: '4px',
               background: 'none', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer',
               color: T.textPrimary, fontSize: '0.74rem', textAlign: 'left',
             }}
           >
-            <span style={{ color: T.textMuted, fontFamily: T.fontMono }}>{t.id}</span>
-            <PriorityTag priority={t.priority} />
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.title}</span>
-            {t.assignee && <span style={{ color: T.textMuted, fontSize: '0.66rem' }}>交接</span>}
+            <span style={{ color: T.textMuted, fontFamily: T.fontMono }}>{task.id}</span>
+            <PriorityTag priority={task.priority} />
+            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.title}</span>
+            {task.assignee && <span style={{ color: T.textMuted, fontSize: '0.66rem' }}>{t('tasks.handoverTag')}</span>}
           </button>
         ))}
       </div>
@@ -148,7 +152,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
         <button type="button" onClick={onCreate} style={{
           background: T.accentDim, border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill,
           cursor: 'pointer', padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600,
-        }}>＋ 新建任务派给它</button>
+        }}>{t('tasks.newTaskForSession')}</button>
       </div>
     </div>
   );
@@ -164,6 +168,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
  */
 export default function TaskBoard({ tasks, username, activeSessions, onOpenSession, openTaskId, onOpenTask, assignTarget, onAssignTargetDone }) {
   const T = useTheme();
+  const t = useT();
   const [filter, setFilter] = useState({ machineId: '', agent: '', mine: false });
   const [creating, setCreating] = useState(null);           // null | { target?: {machineId, sessionId} }
   const [draggedId, setDraggedId] = useState(null);
@@ -178,40 +183,40 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
   const options = useMemo(() => filterOptions(tasks.list), [tasks.list]);
   const shown = useMemo(() => filterTasks(tasks.list, { ...filter, username }), [tasks.list, filter, username]);
   const groups = useMemo(() => groupTasksByColumn(shown), [shown]);
-  const draggedTask = draggedId ? tasks.list.find(t => t.id === draggedId) || null : null;
-  const openTask = openTaskId ? tasks.list.find(t => t.id === openTaskId) || null : null;
+  const draggedTask = draggedId ? tasks.list.find(x => x.id === draggedId) || null : null;
+  const openTask = openTaskId ? tasks.list.find(x => x.id === openTaskId) || null : null;
 
-  const renderCards = (list) => list.map(t => (
+  const renderCards = (list) => list.map(task => (
     <TaskCard
-      key={t.id} task={t} tasks={tasks} now={now} dragging={draggedId === t.id}
+      key={task.id} task={task} tasks={tasks} now={now} dragging={draggedId === task.id}
       onOpen={onOpenTask} onOpenSession={onOpenSession}
       onDragStart={setDraggedId} onDragEnd={() => setDraggedId(null)}
     />
   ));
 
   return (
-    <div role="region" aria-label="任务看板" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', background: T.bgBase }}>
+    <div role="region" aria-label={t('tasks.boardTitle')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', position: 'relative', background: T.bgBase }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', padding: '8px 12px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel }}>
-        <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>任务看板</span>
+        <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>{t('tasks.boardTitle')}</span>
         <button
           type="button" onClick={() => setCreating({})}
           style={{
             background: T.accent, border: 'none', color: '#fff', borderRadius: T.radiusPill, cursor: 'pointer',
             padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
-        >＋ 新建任务</button>
+        >{t('tasks.newTaskButton')}</button>
         <span style={{ flex: 1 }} />
-        <select aria-label="按机器过滤" value={filter.machineId} onChange={e => setFilter(f => ({ ...f, machineId: e.target.value }))} style={SELECT_STYLE(T)}>
-          <option value="">全部机器</option>
+        <select aria-label={t('tasks.filterByMachine')} value={filter.machineId} onChange={e => setFilter(f => ({ ...f, machineId: e.target.value }))} style={SELECT_STYLE(T)}>
+          <option value="">{t('tasks.allMachines')}</option>
           {options.machines.map(m => <option key={m} value={m}>{shortMachineId(m)}</option>)}
         </select>
-        <select aria-label="按 agent 过滤" value={filter.agent} onChange={e => setFilter(f => ({ ...f, agent: e.target.value }))} style={SELECT_STYLE(T)}>
-          <option value="">全部 agent</option>
+        <select aria-label={t('tasks.filterByAgent')} value={filter.agent} onChange={e => setFilter(f => ({ ...f, agent: e.target.value }))} style={SELECT_STYLE(T)}>
+          <option value="">{t('tasks.allAgents')}</option>
           {options.agents.map(a => <option key={a} value={a}>{a}</option>)}
         </select>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: T.textSecondary, cursor: 'pointer' }}>
-          <input type="checkbox" aria-label="只看我的" checked={filter.mine} onChange={e => setFilter(f => ({ ...f, mine: e.target.checked }))} />
-          我的
+          <input type="checkbox" aria-label={t('tasks.onlyMineLabel')} checked={filter.mine} onChange={e => setFilter(f => ({ ...f, mine: e.target.checked }))} />
+          {t('tasks.onlyMine')}
         </label>
       </div>
 

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
+import { useT } from '../i18n/react';
 import { SITE_SANDBOX, docRequestFrom, pageUrl } from './site-preview';
 
 // 直接浏览 HTML 看板（docs/project-docs.md 第 11 节）：iframe 指向 relay 上的真实地址 /preview/<凭据>/<路径>，
@@ -39,6 +40,7 @@ interface Props {
 
 function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
   const T = useTheme();
+  const t = useT();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [grant, setGrant] = useState<Grant | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,10 +144,10 @@ function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible
   }, [src, onUrl]);
 
   if (error) {
-    return <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>预览准备失败：{error}</div>;
+    return <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>{t('docs.previewFailed', { error })}</div>;
   }
   if (!src) {
-    return <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>正在准备页面…</div>;
+    return <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.preparingPage')}</div>;
   }
   return (
     <iframe

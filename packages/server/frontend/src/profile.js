@@ -1,5 +1,9 @@
+import { t } from './i18n';
+
 // 个人信息（头像 / 昵称）的前端纯逻辑：显示时的回落规则，以及把用户选的图片
 // 压成可以直接入库的 data URI。组件只管画，规则都在这儿，好单独测。
+//
+// 文案走 i18n（调用那一刻的界面语言）。
 //
 // 校验规则的权威实现在 packages/server/profile-rules.js —— 这边这份只是为了让用户
 // 在点「保存」之前就看到提示，两边万一漂移，以服务端返回的错误为准（弹窗会原样显示）。
@@ -7,8 +11,9 @@
 /**
  * 自己的账号资料（GET / PUT /api/profile 的结果；还没拉回来时调用方只给 username）。
  * nickname、avatar 为 null / 缺省 = 没设过，显示时回落到用户名、默认头像。
+ * language：账号里存的界面语言（'zh-CN' / 'en'），null = 没存过；字段不存在 = relay 是还不认它的旧版本（见 i18n/account.ts）。
  * TS 文件用 `import type { Profile } from './profile'` 引它。
- * @typedef {{ username: string, nickname?: string | null, avatar?: string | null }} Profile
+ * @typedef {{ username: string, nickname?: string | null, avatar?: string | null, language?: string | null }} Profile
  */
 
 /**
@@ -55,12 +60,12 @@ export function usesDefaultAvatar(profile) {
  * 昵称预检。返回错误文案，没问题时返回 null（空串 = 清空，不是错误）。
  */
 export function checkNickname(raw) {
-  if (typeof raw !== 'string') return '昵称必须是文本';
+  if (typeof raw !== 'string') return t('profile.nicknameNotText');
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001F\u007F]/.test(raw)) return '昵称不能包含换行或控制字符';
+  if (/[\u0000-\u001F\u007F]/.test(raw)) return t('profile.nicknameControlChars');
   const value = raw.trim();
   if (!value) return null;
-  if (Array.from(value).length > NICKNAME_MAX_LENGTH) return `昵称最多 ${NICKNAME_MAX_LENGTH} 个字符`;
+  if (Array.from(value).length > NICKNAME_MAX_LENGTH) return t('profile.nicknameTooLong', { max: NICKNAME_MAX_LENGTH });
   return null;
 }
 
@@ -75,12 +80,12 @@ export function squareCropOf(width, height) {
 
 /** 选中的文件能不能当头像。返回错误文案或 null。 */
 export function checkSourceFile(file) {
-  if (!file) return '没有选中文件';
+  if (!file) return t('profile.noFileSelected');
   if (file.type && !ACCEPTED_SOURCE_TYPES.includes(file.type)) {
-    return '只支持 PNG / JPEG / WebP / GIF / BMP 图片';
+    return t('profile.unsupportedImage');
   }
   if (file.size > MAX_SOURCE_BYTES) {
-    return `图片不能超过 ${Math.floor(MAX_SOURCE_BYTES / 1024 / 1024)}MB`;
+    return t('profile.imageTooLarge', { max: Math.floor(MAX_SOURCE_BYTES / 1024 / 1024) });
   }
   return null;
 }
@@ -91,7 +96,7 @@ function loadImageFromFile(file) {
     const url = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('图片解码失败')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(t('profile.imageDecodeFailed'))); };
     img.src = url;
   });
 }
@@ -129,12 +134,12 @@ export async function fileToAvatarDataUrl(file, options = {}) {
   const img = await loadImage(file);
   const width = img.naturalWidth || img.width;
   const height = img.naturalHeight || img.height;
-  if (!width || !height) throw new Error('图片解码失败');
+  if (!width || !height) throw new Error(t('profile.imageDecodeFailed'));
 
   const { sx, sy, side } = squareCropOf(width, height);
   const canvas = createCanvas(size);
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('当前浏览器不支持图片处理');
+  if (!ctx) throw new Error(t('profile.canvasUnsupported'));
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, size, size);
   ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);

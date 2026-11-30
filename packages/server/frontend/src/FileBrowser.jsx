@@ -8,6 +8,7 @@ import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
 import { docKindOf } from './docs/doc-paths';
+import { useT } from './i18n/react';
 
 // 目录树里的小幽灵按钮（▶ 启动 / vim / ↑ 上级 / 🏠 家目录）同款
 const iconBtn = (T, fontSize = '0.7rem') => ({
@@ -21,6 +22,7 @@ const iconBtn = (T, fontSize = '0.7rem') => ({
 // opencode/bash/zsh）就向左伸出侧栏，被侧栏的 overflow 裁掉，codex 那一头完全看不到。
 // 现在竖排、挂到 body 上用 fixed 定位，按实测尺寸夹进视口：不受侧栏宽度、滚动容器、父级 transform 影响。
 function LaunchMenu({ path, onLaunch, T }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);   // null = 还没量过尺寸，先隐身渲染一帧
   const anchorRef = useRef(null);
@@ -62,7 +64,7 @@ function LaunchMenu({ path, onLaunch, T }) {
       <button
         ref={anchorRef}
         className="dir-launch"
-        title={`在 ${path} 启动`}
+        title={t('terminal.browserLaunchIn', { path })}
         onClick={handleOpen}
         style={iconBtn(T, '0.65rem')}
       >▶</button>
@@ -70,7 +72,7 @@ function LaunchMenu({ path, onLaunch, T }) {
         <div
           ref={menuRef}
           role="menu"
-          aria-label={`在 ${path} 启动`}
+          aria-label={t('terminal.browserLaunchIn', { path })}
           onPointerDown={e => e.stopPropagation()}
           style={{
             position: 'fixed',
@@ -105,6 +107,7 @@ function LaunchMenu({ path, onLaunch, T }) {
 
 function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate }) {
   const T = useTheme();
+  const t = useT();
   const [entries, setEntries]   = useState(null);
   const [expanded, setExpanded] = useState({});
 
@@ -132,7 +135,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
   }, [ws, machineId, rootPath]);
 
   if (!entries) return (
-    <div style={{ color: T.textMuted, fontSize: '0.72rem', padding: '0.25rem 0.75rem' }}>加载中…</div>
+    <div style={{ color: T.textMuted, fontSize: '0.72rem', padding: '0.25rem 0.75rem' }}>{t('common.loading')}</div>
   );
 
   // 能在预览里打开的文档：markdown 与 html（与文档面板同一份判据）
@@ -164,7 +167,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
                   style={{ flex: 1, color: T.textSecondary, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}
                   onClick={() => setExpanded(p => ({ ...p, [entry.path]: !p[entry.path] }))}
                   onDoubleClick={() => onNavigate?.(entry.path)}
-                  title="单击展开，双击设为根目录"
+                  title={t('terminal.browserDirTitle')}
                 >
                   {entry.name}
                 </span>
@@ -212,6 +215,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
 // relay 不支持时两者都不给，与原来一样。
 export default function FileBrowser({ ws, machineId, machines, historySessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
+  const t = useT();
   // 机器选择不在这里另立一份：目录树与侧边栏会话共用 Dashboard 的选中机器（machineId
   // prop），否则两处各选各的，「在目录里启动」会落到你以为之外的机器上。
   const homeDir = (machines || []).find(mc => mc.machineId === machineId)?.defaultWorkDir || '';
@@ -281,14 +285,14 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
       )}
       {machineSuggestion && (
         <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: '0.66rem', color: T.textMuted, lineHeight: 1.5 }}>
-          推荐 <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span>
-          {machineSuggestion.reasons?.length > 0 && `：${machineSuggestion.reasons.join(' · ')}`}
+          {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span> })}
+          {machineSuggestion.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: machineSuggestion.reasons.join(' · ') })}
           {machineSuggestion.machineId !== machineId && onSelectMachine && (
             <button
               type="button"
               onClick={() => onSelectMachine(machineSuggestion.machineId)}
               style={{ marginLeft: '6px', background: 'none', border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill, cursor: 'pointer', padding: '0 6px', fontSize: '0.64rem' }}
-            >改用它</button>
+            >{t('terminal.browserUseIt')}</button>
           )}
         </div>
       )}
@@ -296,7 +300,7 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
       {/* 最近目录 — 标签云 */}
       {recentDirs.length > 0 && (
         <div style={{ marginBottom: '0.6rem' }}>
-          <div style={{ color: T.textMuted, fontSize: '0.65rem', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: '0.35rem' }}>最近</div>
+          <div style={{ color: T.textMuted, fontSize: '0.65rem', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: '0.35rem' }}>{t('terminal.browserRecent')}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
             {recentDirs.map(dir => (
               <button
@@ -349,13 +353,13 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
             ▶ 直接在输入框里的目录开终端 —— 不必先回上一级再到树里找那一行。 */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.4rem' }}>
           <button
-            title="上一级目录"
+            title={t('terminal.browserParent')}
             onClick={() => goTo(parentDir(treeRoot))}
             style={iconBtn(T, '0.75rem')}
           >↑</button>
           {homeDir && (
             <button
-              title={`回到默认工作目录 ${homeDir}`}
+              title={t('terminal.browserHome', { path: homeDir })}
               onClick={() => goTo(homeDir)}
               style={iconBtn(T)}
             >🏠</button>
@@ -365,7 +369,7 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
             value={pathValue}
             onChange={e => setDraft(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') goTo(pathValue); }}
-            placeholder="输入路径后回车浏览，或点 ▶ 直接启动"
+            placeholder={t('terminal.browserPathPlaceholder')}
             style={{
               flex: 1, minWidth: 0, background: T.bgInput, border: `1px solid ${T.border}`,
               color: T.textPrimary, borderRadius: T.radiusSm,

@@ -4,6 +4,8 @@
 // 之后的变化走 machine_stats { machineId, stats, load }。旧 relay 的 machine_list 没有 stats 键：
 // 那时 available 为假，界面上不出现负载行，一切照旧。旧 daemon / 刚连上没数据时 stats 为 null → 显示「—」。
 
+import { t } from './i18n';
+
 export const EMPTY_LOAD_STATE = Object.freeze({ available: false, byMachine: {} });
 
 /**
@@ -45,6 +47,7 @@ const ratio = (num, den) => (Number.isFinite(num) && Number.isFinite(den) && den
 
 /**
  * 负载行要画的东西。stats 为 null（旧 daemon / 没数据）时返回 null，界面显示「—」。
+ * 文字（title / memText）按调用那一刻的界面语言取词：渲染时调用，调用方组件要订阅语言（useT）。
  * @returns {null | { cpu: number|null, mem: number|null, memText: string,
  *   gpus: {label:string, util:number|null, mem:number|null, title:string}[], gpuError: string|null }}
  */
@@ -58,11 +61,15 @@ export function loadView(stats) {
     label: gpuLabel(g),
     util: Number.isFinite(g.util) ? clamp01(g.util) : null,
     mem: ratio(g.memUsedMB, g.memTotalMB),
-    title: `${gpuLabel(g)}${g.busId ? `（${g.busId}）` : ''}：利用率 ${pct(g.util)} · 显存 ${gb(g.memUsedMB)} / ${gb(g.memTotalMB)}`,
+    title: t('machines.gpuTitle', {
+      label: gpuLabel(g),
+      bus: g.busId ? t('machines.gpuBus', { busId: g.busId }) : '',
+      util: pct(g.util), used: gb(g.memUsedMB), total: gb(g.memTotalMB),
+    }),
   }));
   return {
     cpu, mem,
-    memText: Number.isFinite(totalMB) && Number.isFinite(availMB) ? `可用 ${gb(availMB)} / ${gb(totalMB)}` : '',
+    memText: Number.isFinite(totalMB) && Number.isFinite(availMB) ? t('machines.memFree', { avail: gb(availMB), total: gb(totalMB) }) : '',
     gpus,
     gpuError: stats.gpuError || null,
   };

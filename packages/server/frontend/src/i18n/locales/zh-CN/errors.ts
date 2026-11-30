@@ -1,0 +1,50 @@
+// relay 发来的错误（docs/i18n.md 第 5 节）：键名 = 服务端消息里的 code，参数 = 服务端的 params。
+// 中文与服务端的中文 error 原文一致（服务端原文是英文的几条给了中文说法）。
+// 加一个 code：服务端 fail(...) / 消息里带上 code，这里两种语言各加一条；tests/i18n-server-codes.test.ts 会核对服务端发出的每个 code 都有词条。
+import type { Domain } from '../../types';
+
+export default {
+  // ── HTTP 接口（packages/server/index.js、profile-rules.js）
+  admin_required: '需要管理员权限',
+  server_internal: '服务器内部错误',
+  user_not_found: '用户不存在: {username}',
+  credentials_required: '用户名和密码不能为空',
+  username_too_short: '用户名至少{min}个字符',
+  password_too_short: '密码至少{min}个字符',
+  registration_closed: '注册已关闭，请联系管理员',
+  username_taken: '用户名已存在',
+  register_failed: '注册失败',
+  create_user_failed: '创建失败',
+  invalid_credentials: '用户名或密码错误',
+  user_gone: '用户已不存在，请重新登录',
+  nickname_not_string: '昵称必须是字符串',
+  nickname_control_chars: '昵称不能包含换行或控制字符',
+  nickname_too_long: '昵称最多 {max} 个字符',
+  avatar_invalid: '头像图片不合法，换一张试试',
+  avatar_too_large: '头像不能超过 {max}KB',
+  unsupported_language: '不支持的界面语言（可选 {languages}）',
+  no_profile_fields: '没有要修改的字段（nickname / avatar / language）',
+  save_failed: '保存失败',
+  relay_unavailable: 'relay 不可用',
+  share_forbidden: '只有窗口所有者或管理员可以管理共享',
+  session_not_found: '窗口不存在',
+  share_user_required: '请选择共享用户',
+  unshare_user_required: '请选择取消共享的用户',
+  passwords_required: '旧密码和新密码不能为空',
+  wrong_old_password: '旧密码错误',
+  change_password_failed: '修改失败',
+  machine_offline: '开发机 {machineId} 不在线',
+  machine_not_registered: '机器未登记: {machineId}',
+  push_not_subscribed: '这台设备还没订阅推送',
+  feishu_not_configured: '还没配飞书机器人',
+  usage_query_failed: '查询失败',
+  // ── WebSocket 回执（packages/server/relay.js）
+  session_forbidden: '无权访问该会话',
+  folder_not_found: '文件夹不存在，或不是你的',
+  folder_save_failed: '保存失败，改动没有生效：{detail}',
+  too_many_folders: '文件夹太多了（上限 {max} 个），先删掉一些再建',
+  others_hidden: '已隐藏他人会话',
+  legacy_page_folders: '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹',
+  machine_unavailable: '开发机不在线',
+  reserved_session_name: '「{prefix}」开头的名字留给 Dashboard 新建的会话，换一个名字',
+} as const satisfies Domain;

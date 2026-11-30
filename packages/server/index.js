@@ -2,7 +2,7 @@
 const express = require('express');
 const path = require('node:path');
 const { createUser, verifyPassword, generateToken, authMiddleware, listUsers, updatePassword, isAdmin, getProfile, updateProfile } = require('./auth');
-const { validateNickname, validateAvatar } = require('./profile-rules');
+const { validateNickname, validateAvatar, validateLanguage } = require('./profile-rules');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
@@ -18,9 +18,17 @@ const app = express();
 // 默认 100kb 装不下一次全量用量上报（几十天 × 多模型），放宽到 2mb。
 app.use(express.json({ limit: '2mb' }));
 
+/**
+ * 回一个错误：中文 error 照旧（旧前端直接显示它），另带稳定的 code（和可选的 params），
+ * 新前端按当前界面语言渲染（docs/i18n.md 第 5 节）。只给用户在界面上碰得到的错误加 code。
+ */
+function fail(res, status, code, error, params) {
+  return res.status(status).json(params ? { error, code, params } : { error, code });
+}
+
 // 仅管理员：会话归属的查看与转交
 function adminMiddleware(req, res, next) {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: '需要管理员权限' });
+  if (!isAdmin(req.user)) return fail(res, 403, 'admin_required', '需要管理员权限');
   next();
 }
 
@@ -31,7 +39,7 @@ function adminMiddleware(req, res, next) {
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch((e) => {
     console.error(`[http] ${req.method} ${req.path} 处理失败:`, e);
-    if (!res.headersSent) res.status(500).json({ error: '服务器内部错误' });
+    if (!res.headersSent) fail(res, 500, 'server_internal', '服务器内部错误');
   });
 }
 
@@ -47,7 +55,7 @@ function requireStrings(body, fields, res) {
 async function ensureUserExists(owner, res) {
   const users = await listUsers();
   if (users.some(u => u.username === owner)) return true;
-  res.status(404).json({ error: `用户不存在: ${owner}` });
+  fail(res, 404, 'user_not_found', `用户不存在: ${owner}`, { username: owner });
   return false;
 }
 
@@ -89,19 +97,19 @@ app.get('/api/build', (req, res) => {
 app.post('/api/register', asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
-  if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
-  if (username.length < 2) return res.status(400).json({ error: '用户名至少2个字符' });
-  if (password.length < 6) return res.status(400).json({ error: '密码至少6个字符' });
+  if (!username || !password) return fail(res, 400, 'credentials_required', '用户名和密码不能为空');
+  if (username.length < 2) return fail(res, 400, 'username_too_short', '用户名至少2个字符', { min: 2 });
+  if (password.length < 6) return fail(res, 400, 'password_too_short', '密码至少6个字符', { min: 6 });
   // 仅当系统无用户时允许开放注册（首次初始化）
   const users = await listUsers();
-  if (users.length > 0) return res.status(403).json({ error: '注册已关闭，请联系管理员' });
+  if (users.length > 0) return fail(res, 403, 'registration_closed', '注册已关闭，请联系管理员');
   try {
     const user = await createUser(username, password);
     const token = generateToken(user);
     res.json({ token, username: user.username });
   } catch (e) {
-    if (e.message?.includes('UNIQUE')) return res.status(409).json({ error: '用户名已存在' });
-    res.status(500).json({ error: '注册失败' });
+    if (e.message?.includes('UNIQUE')) return fail(res, 409, 'username_taken', '用户名已存在');
+    fail(res, 500, 'register_failed', '注册失败');
   }
 }));
 
@@ -109,14 +117,14 @@ app.post('/api/register', asyncRoute(async (req, res) => {
 app.post('/api/admin/users', authMiddleware, adminMiddleware, asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
-  if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
-  if (password.length < 6) return res.status(400).json({ error: '密码至少6个字符' });
+  if (!username || !password) return fail(res, 400, 'credentials_required', '用户名和密码不能为空');
+  if (password.length < 6) return fail(res, 400, 'password_too_short', '密码至少6个字符', { min: 6 });
   try {
     const user = await createUser(username, password);
     res.json({ id: user.id, username: user.username });
   } catch (e) {
-    if (e.message?.includes('UNIQUE')) return res.status(409).json({ error: '用户名已存在' });
-    res.status(500).json({ error: '创建失败' });
+    if (e.message?.includes('UNIQUE')) return fail(res, 409, 'username_taken', '用户名已存在');
+    fail(res, 500, 'create_user_failed', '创建失败');
   }
 }));
 
@@ -124,9 +132,9 @@ app.post('/api/admin/users', authMiddleware, adminMiddleware, asyncRoute(async (
 app.post('/api/login', asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
-  if (!username || !password) return res.status(400).json({ error: 'Missing fields' });
+  if (!username || !password) return fail(res, 400, 'credentials_required', 'Missing fields');
   const user = await verifyPassword(username, password);
-  if (!user) return res.status(401).json({ error: 'Invalid credentials' });
+  if (!user) return fail(res, 401, 'invalid_credentials', 'Invalid credentials');
   const token = generateToken(user);
   res.json({ token, username: user.username });
 }));
@@ -136,26 +144,28 @@ app.post('/api/login', asyncRoute(async (req, res) => {
 // 用户已被删时 getProfile 为空，同样回 401。票已过期 / 已被撤销则在 authMiddleware 就被拒了。
 app.post('/api/session/refresh', authMiddleware, asyncRoute(async (req, res) => {
   const profile = await getProfile(req.user.username);
-  if (!profile) return res.status(401).json({ error: '用户已不存在，请重新登录' });
+  if (!profile) return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
   const { id, username, role } = profile;
   res.json({ token: generateToken({ id, username, role }), username });
 }));
 
 // 当前用户信息。
 // role 仍取自 JWT（授权判定的单一真源就是这张票，和 WS 的 whoami 保持一致）；
-// nickname / avatar 则每次查库 —— token 要隔很久才续期，改完昵称不能等到那时才生效。
+// nickname / avatar / language 则每次查库 —— token 要隔很久才续期，改完昵称不能等到那时才生效。
+// language（界面语言，null = 没存过）总在响应里：前端据「有没有这个字段」判断 relay 认不认语言偏好（docs/i18n.md）。
 app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
   const profile = await getProfile(req.user.username);
-  if (!profile) return res.status(401).json({ error: '用户已不存在，请重新登录' });
+  if (!profile) return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
   res.json({
     username: profile.username,
     role: req.user.role || 'user',
     nickname: profile.nickname,
     avatar: profile.avatar,
+    language: profile.language,
   });
 }));
 
-// 修改自己的个人信息（昵称 / 头像）。只改自己，没有按用户名指定目标的入口。
+// 修改自己的个人信息（昵称 / 头像 / 界面语言）。只改自己，没有按用户名指定目标的入口。
 // 字段语义：不传 = 不动，传 null / '' = 清空并回落默认（默认头像、以用户名当昵称）。
 app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
   const body = req.body || {};
@@ -163,16 +173,21 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
 
   if ('nickname' in body) {
     const checked = validateNickname(body.nickname);
-    if (!checked.ok) return res.status(400).json({ error: checked.error });
+    if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
     patch.nickname = checked.value;
   }
   if ('avatar' in body) {
     const checked = validateAvatar(body.avatar);
-    if (!checked.ok) return res.status(400).json({ error: checked.error });
+    if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
     patch.avatar = checked.value;
   }
+  if ('language' in body) {
+    const checked = validateLanguage(body.language);
+    if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
+    patch.language = checked.value;
+  }
   if (!Object.keys(patch).length) {
-    return res.status(400).json({ error: '没有要修改的字段（nickname / avatar）' });
+    return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language）');
   }
 
   try {
@@ -182,13 +197,14 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       role: req.user.role || 'user',
       nickname: profile.nickname,
       avatar: profile.avatar,
+      language: profile.language,
     });
   } catch (e) {
     if (e.message === 'User not found') {
-      return res.status(401).json({ error: '用户已不存在，请重新登录' });
+      return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
     }
     console.error('[profile] 保存失败:', e);
-    res.status(500).json({ error: '保存失败' });
+    fail(res, 500, 'save_failed', '保存失败');
   }
 }));
 
@@ -235,7 +251,9 @@ app.post('/api/notify/test', authMiddleware, asyncRoute(async (req, res) => {
   const { channel, endpoint } = req.body || {};
   if (channel !== 'push' && channel !== 'feishu') return res.status(400).json({ error: 'channel 须是 push 或 feishu' });
   const results = await notifyDelivery.deliver(req.user.username, { kind: 'test' }, { channel, endpoint });
-  if (!results.length) return res.status(404).json({ error: channel === 'push' ? '这台设备还没订阅推送' : '还没配飞书机器人' });
+  if (!results.length) {
+    return channel === 'push' ? fail(res, 404, 'push_not_subscribed', '这台设备还没订阅推送') : fail(res, 404, 'feishu_not_configured', '还没配飞书机器人');
+  }
   res.json({ results, ...notifyStore.publicView(req.user.username) });
 }));
 
@@ -243,7 +261,7 @@ app.post('/api/notify/test', authMiddleware, asyncRoute(async (req, res) => {
 // 列出 relay 当前已知的全部会话及其归属，无主会话 owner 为 null
 app.get('/api/session-owners', authMiddleware, adminMiddleware, (req, res) => {
   const relay = global.relayServer;
-  if (!relay) return res.status(503).json({ error: 'Relay not available' });
+  if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
   const sessions = relay.getAllSessions().map(s => {
     const sessionId = sessionIdOf(s);
     return { machineId: s.machineId, sessionId, cwd: s.cwd || '', owner: owners.getOwner(s.machineId, sessionId) };
@@ -272,7 +290,7 @@ app.post('/api/session-owners/claim-all', authMiddleware, adminMiddleware, async
   if (!owner) return res.status(400).json({ error: 'owner 不能为空' });
   if (!await ensureUserExists(owner, res)) return;
   const relay = global.relayServer;
-  if (!relay) return res.status(503).json({ error: 'Relay not available' });
+  if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
 
   const claimed = [];
   for (const s of relay.getAllSessions()) {
@@ -295,11 +313,11 @@ function sharingTarget(req, res, next) {
     return res.status(400).json({ error: 'machineId / sessionId 不能为空' });
   }
   if (!owners.canManageSharing(req.user, machineId, sessionId)) {
-    return res.status(403).json({ error: '只有窗口所有者或管理员可以管理共享' });
+    return fail(res, 403, 'share_forbidden', '只有窗口所有者或管理员可以管理共享');
   }
   const exists = owners.getOwner(machineId, sessionId) || global.relayServer?.getAllSessions()
     .some(s => s.machineId === machineId && sessionIdOf(s) === sessionId);
-  if (!exists) return res.status(404).json({ error: '窗口不存在' });
+  if (!exists) return fail(res, 404, 'session_not_found', '窗口不存在');
   req.sharingTarget = { machineId, sessionId };
   next();
 }
@@ -317,7 +335,7 @@ app.get('/api/session-shares', authMiddleware, sharingTarget, asyncRoute(async (
 app.post('/api/session-shares', authMiddleware, sharingTarget, asyncRoute(async (req, res) => {
   const { machineId, sessionId } = req.sharingTarget;
   const { username } = req.body;
-  if (typeof username !== 'string' || !username) return res.status(400).json({ error: '请选择共享用户' });
+  if (typeof username !== 'string' || !username) return fail(res, 400, 'share_user_required', '请选择共享用户');
   if (!await ensureUserExists(username, res)) return;
   owners.addShare(machineId, sessionId, username);
   global.relayServer?.refreshSessionLists();
@@ -327,7 +345,7 @@ app.post('/api/session-shares', authMiddleware, sharingTarget, asyncRoute(async 
 app.delete('/api/session-shares', authMiddleware, sharingTarget, (req, res) => {
   const { machineId, sessionId } = req.sharingTarget;
   const { username } = req.body;
-  if (typeof username !== 'string' || !username) return res.status(400).json({ error: '请选择取消共享的用户' });
+  if (typeof username !== 'string' || !username) return fail(res, 400, 'unshare_user_required', '请选择取消共享的用户');
   owners.removeShare(machineId, sessionId, username);
   global.relayServer?.refreshSessionLists();
   res.json(sharingState(machineId, sessionId));
@@ -338,10 +356,10 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
   const { oldPassword, newPassword } = req.body || {};
   if (!requireStrings(req.body || {}, ['oldPassword', 'newPassword'], res)) return;
   if (!oldPassword || !newPassword) {
-    return res.status(400).json({ error: '旧密码和新密码不能为空' });
+    return fail(res, 400, 'passwords_required', '旧密码和新密码不能为空');
   }
   if (newPassword.length < 6) {
-    return res.status(400).json({ error: '新密码至少6个字符' });
+    return fail(res, 400, 'password_too_short', '新密码至少6个字符', { min: 6 });
   }
 
   try {
@@ -354,9 +372,9 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
     res.json({ success: true, message: '密码修改成功', token: generateToken({ id, username, role }) });
   } catch (e) {
     if (e.message.includes('Invalid old password')) {
-      return res.status(401).json({ error: '旧密码错误' });
+      return fail(res, 401, 'wrong_old_password', '旧密码错误');
     }
-    res.status(500).json({ error: '修改失败' });
+    fail(res, 500, 'change_password_failed', '修改失败');
   }
 }));
 
@@ -368,10 +386,10 @@ app.get('/api/machines/:machineId/directories', authMiddleware, (req, res) => {
   // 通过 relay 向指定机器请求目录列表
   const { RelayServer } = require('./relay');
   const relay = global.relayServer;
-  if (!relay) return res.status(503).json({ error: 'Relay not available' });
+  if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
 
   const machine = relay.getMachine(machineId);
-  if (!machine) return res.status(404).json({ error: 'Machine not found' });
+  if (!machine) return fail(res, 404, 'machine_offline', 'Machine not found', { machineId });
 
   // 发送请求到机器
   machine.ws.send(JSON.stringify({
@@ -448,7 +466,7 @@ app.get('/api/machines', authMiddleware, adminMiddleware, (req, res) => {
 app.delete('/api/machines/:machineId', authMiddleware, adminMiddleware, (req, res) => {
   const { machineId } = req.params;
   const revoked = machineTokens.revokeMachine(machineId);
-  if (!revoked) return res.status(404).json({ error: `机器未登记: ${machineId}` });
+  if (!revoked) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   const disconnected = global.relayServer?.disconnectMachine(machineId) || false;
   res.json({ ok: true, machineId, disconnected });
 });
@@ -459,7 +477,7 @@ app.put('/api/machines/:machineId/default-owner', authMiddleware, adminMiddlewar
   const { machineId } = req.params;
   if (!requireStrings(req.body || {}, ['owner'], res)) return;
   const owner = req.body?.owner || null;
-  if (!machineTokens.hasMachine(machineId)) return res.status(404).json({ error: `机器未登记: ${machineId}` });
+  if (!machineTokens.hasMachine(machineId)) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   if (owner && !await ensureUserExists(owner, res)) return;
   machineTokens.setDefaultOwner(machineId, owner);
   res.json({ ok: true, machineId, defaultOwner: owner });
@@ -473,7 +491,7 @@ app.put('/api/machines/:machineId/trust-shared-account', authMiddleware, adminMi
   const { machineId } = req.params;
   const trusted = req.body?.trusted;
   if (typeof trusted !== 'boolean') return res.status(400).json({ error: 'trusted 必须是 true 或 false' });
-  if (!machineTokens.hasMachine(machineId)) return res.status(404).json({ error: `机器未登记: ${machineId}` });
+  if (!machineTokens.hasMachine(machineId)) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   machineTokens.setTrustSharedAccount(machineId, trusted);
   console.log(`[machines] ${req.user.username} 把 ${machineId} 的「信任共用账号」${trusted ? '打开' : '关闭'}`);
   const relay = global.relayServer;
@@ -518,7 +536,7 @@ app.get('/api/usage/summary', authMiddleware, asyncRoute(async (req, res) => {
     res.json({ ...data, scope: admin ? 'all' : 'self', username: username || null });
   } catch (e) {
     console.error('[usage] 查询失败:', e);
-    res.status(500).json({ error: '查询失败' });
+    fail(res, 500, 'usage_query_failed', '查询失败');
   }
 }));
 

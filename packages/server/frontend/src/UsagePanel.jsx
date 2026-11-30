@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 
 // 用量面板：读 /api/usage/summary，展示 Claude Code、Codex 与 OpenCode 的花费与 token。
 // 数据由各开发机的 ccusage 采集器每小时上报，后端按
@@ -11,10 +13,11 @@ const AGENT_META = {
   opencode: { label: 'OpenCode', color: '#6366f1' },
 };
 
+// label 是函数：渲染时按当前界面语言取词
 const RANGES = [
-  { key: '7', label: '近 7 天', days: 7 },
-  { key: '30', label: '近 30 天', days: 30 },
-  { key: 'all', label: '全部', days: null },
+  { key: '7', label: (t) => t('usage.last7Days'), days: 7 },
+  { key: '30', label: (t) => t('usage.last30Days'), days: 30 },
+  { key: 'all', label: (t) => t('usage.allTime'), days: null },
 ];
 
 // 「近 N 天」的起始日（YYYY-MM-DD，含今天共 N 天）。必须按**本地日期**拼：
@@ -128,6 +131,7 @@ function Section({ T, title, extra, children }) {
 
 export default function UsagePanel({ token, isAdmin, selfUsername }) {
   const T = useTheme();
+  const t = useT();
   const [range, setRange] = useState('30');
   const [scopeAll, setScopeAll] = useState(true);
   const [data, setData] = useState(null);
@@ -149,7 +153,7 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
         const res = await fetch(`/api/usage/summary?${qs}`, {
           headers: { Authorization: `Bearer ${token}` },
         });
-        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+        if (!res.ok) throw new Error(describeServerMessage(await res.json().catch(() => null), `HTTP ${res.status}`));
         const json = await res.json();
         if (!cancelled) setData(json);
       } catch (e) {
@@ -194,16 +198,16 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
       {/* 工具栏 */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.9rem', flexWrap: 'wrap' }}>
         {RANGES.map(r => (
-          <button key={r.key} onClick={() => setRange(r.key)} style={pill(range === r.key)}>{r.label}</button>
+          <button key={r.key} onClick={() => setRange(r.key)} style={pill(range === r.key)}>{r.label(t)}</button>
         ))}
         <div style={{ flex: 1 }} />
         {isAdmin && (
           <button onClick={() => setScopeAll(v => !v)} style={pill(scopeAll)}
-            title={scopeAll ? '当前：全员用量' : '当前：只看自己'}>
-            {scopeAll ? '👥 全员' : '👤 仅我'}
+            title={scopeAll ? t('usage.scopeAllTitle') : t('usage.scopeSelfTitle')}>
+            {scopeAll ? t('usage.scopeAll') : t('usage.scopeSelf')}
           </button>
         )}
-        {loading && <span style={{ fontSize: '0.7rem', color: T.textMuted }}>加载中…</span>}
+        {loading && <span style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('common.loading')}</span>}
       </div>
 
       {error && (
@@ -211,18 +215,18 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
           padding: '0.7rem 0.9rem', marginBottom: '0.85rem',
           background: T.dangerDim, border: `1px solid ${T.danger}`,
           borderRadius: T.radiusMd, fontSize: '0.78rem', color: T.textPrimary,
-        }}>加载失败：{error}</div>
+        }}>{t('usage.loadFailed', { error })}</div>
       )}
 
       {/* 总计 */}
       <div style={{ display: 'flex', gap: '0.6rem', marginBottom: '0.85rem', flexWrap: 'wrap' }}>
-        <StatCard T={T} label="总花费" value={fmtCost(totals.costUSD)}
-          sub={`${users.length} 位用户 · ${dates.length} 天`} />
+        <StatCard T={T} label={t('usage.totalCost')} value={fmtCost(totals.costUSD)}
+          sub={`${t('usage.users', { count: users.length })} · ${t('usage.days', { count: dates.length })}`} />
         <StatCard T={T} label="Claude" value={fmtCost(agentCost.claude)} accent={AGENT_META.claude.color} />
         <StatCard T={T} label="Codex" value={fmtCost(agentCost.codex)} accent={AGENT_META.codex.color} />
         <StatCard T={T} label="OpenCode" value={fmtCost(agentCost.opencode)} accent={AGENT_META.opencode.color} />
-        <StatCard T={T} label="总 Token" value={fmtTokens(totals.totalTokens)}
-          sub={`输出 ${fmtTokens(totals.outputTokens)} · 缓存读 ${fmtTokens(totals.cacheReadTokens)}`} />
+        <StatCard T={T} label={t('usage.totalTokens')} value={fmtTokens(totals.totalTokens)}
+          sub={t('usage.tokenBreakdown', { output: fmtTokens(totals.outputTokens), cacheRead: fmtTokens(totals.cacheReadTokens) })} />
       </div>
 
       {!loading && !error && !users.length && (
@@ -230,12 +234,14 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
           padding: '2rem', textAlign: 'center', color: T.textMuted, fontSize: '0.8rem',
           background: T.bgCard, border: `1px dashed ${T.border}`, borderRadius: T.radiusMd,
         }}>
-          还没有用量数据。在开发机上跑 <code style={{ fontFamily: T.fontMono, color: T.textSecondary }}>hare --usage-report</code> 上报一次。
+          {t.rich('usage.empty', {
+            command: <code style={{ fontFamily: T.fontMono, color: T.textSecondary }}>hare --usage-report</code>,
+          })}
         </div>
       )}
 
       {!!users.length && (
-        <Section T={T} title="按用户" extra={
+        <Section T={T} title={t('usage.byUser')} extra={
           <span style={{ display: 'flex', gap: '0.6rem', fontSize: '0.66rem', color: T.textMuted }}>
             {Object.entries(AGENT_META).map(([k, m]) => (
               <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
@@ -250,13 +256,13 @@ export default function UsagePanel({ token, isAdmin, selfUsername }) {
       )}
 
       {!!dates.length && (
-        <Section T={T} title="每日走势">
+        <Section T={T} title={t('usage.daily')}>
           {dates.map(d => <StackedBar key={d.key} T={T} label={d.key} row={d} max={maxDate} />)}
         </Section>
       )}
 
       {!!models.length && (
-        <Section T={T} title="按模型">
+        <Section T={T} title={t('usage.byModel')}>
           {models.map(m => <StackedBar key={m.key} T={T} label={m.key} row={m} max={maxModel} showTokens />)}
         </Section>
       )}

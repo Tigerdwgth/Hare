@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { isSameSession } from './session-key.js';
+import { t } from './i18n';
 
 export const OPEN_PARAM = 'open';
 export const DEEP_LINK_TIMEOUT_MS = 10_000;
@@ -59,8 +60,8 @@ export function urlWithoutOpenParam(href) {
 export function deepLinkFailureMessage(target, onlineMachines) {
   const online = (onlineMachines || []).some(m => m.machineId === target.machineId);
   return online
-    ? `没找到会话「${target.sessionId}」：可能已经关掉，或不属于你`
-    : `开发机「${target.machineId}」不在线，打不开会话「${target.sessionId}」`;
+    ? t('dashboard.deepLinkNoSession', { session: target.sessionId })
+    : t('dashboard.deepLinkOffline', { machine: target.machineId, session: target.sessionId });
 }
 
 /**

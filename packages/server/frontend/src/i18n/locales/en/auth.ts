@@ -1,0 +1,46 @@
+// Sign-in, registration, password change, admin user creation: the key set must match ../zh-CN/auth.ts
+import type { DomainShape } from '../../types';
+import type zh from '../zh-CN/auth';
+
+const en: DomainShape<typeof zh> = {
+  brand: 'Hare',
+  username: 'Username',
+  password: 'Password',
+  usernamePlaceholder: 'Enter your username',
+  passwordPlaceholder: 'Enter your password',
+  signIn: 'Sign in',
+  signingIn: 'Signing in…',
+  badCredentials: 'Wrong username or password',
+  noAccount: 'No account yet?',
+  register: 'Sign up',
+  switchToLight: 'Switch to light mode',
+  switchToDark: 'Switch to dark mode',
+  registerTitle: 'Create an account',
+  registerUsernamePlaceholder: 'Username (at least 2 characters)',
+  registerPasswordPlaceholder: 'Password (at least 6 characters)',
+  confirmPasswordPlaceholder: 'Confirm password',
+  registering: 'Signing up…',
+  registerFailed: 'Sign-up failed',
+  passwordsDiffer: 'The passwords do not match',
+  passwordTooShort: 'The password must be at least 6 characters',
+  haveAccount: 'Already have an account?',
+  changePasswordTitle: 'Change password',
+  oldPassword: 'Current password',
+  newPassword: 'New password',
+  confirmNewPassword: 'Confirm new password',
+  newPasswordTooShort: 'The new password must be at least 6 characters',
+  newPasswordsDiffer: 'The new passwords do not match',
+  changePasswordFailed: 'Could not change the password',
+  changingPassword: 'Changing…',
+  confirmChange: 'Change password',
+  addUserTitle: 'Add user',
+  addUserSubtitle: 'Create a new sign-in account',
+  addUserPasswordPlaceholder: 'At least 6 characters',
+  userCreated: 'User "{username}" created',
+  createFailed: 'Could not create the user',
+  connectFailed: 'Could not connect',
+  creatingUser: 'Creating…',
+  createUser: 'Create user',
+};
+
+export default en;

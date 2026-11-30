@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './theme';
 import { PUSH_UNSUPPORTED, pushSupport, notifyApi, currentSubscription, enablePush, disablePush } from './notify-client';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 
 // 「个人信息」里的通知设置（桌面版、手机版共用，docs/notifications.md）：
 //  · 这台设备的系统推送（Web Push）开 / 关 / 试一条；
@@ -8,18 +10,20 @@ import { PUSH_UNSUPPORTED, pushSupport, notifyApi, currentSubscription, enablePu
 //  · 推哪几种：等你确认 / 做完了 / agent 在问你。
 // 通知只说哪个会话、什么状态，不带对话内容；发给会话的主人。
 
+// 文字是函数：渲染时按当前界面语言取词
 const KIND_TEXT = [
-  ['permission', '等你确认'],
-  ['done', '做完了'],
-  ['ask', 'agent 在问你'],
+  ['permission', (t) => t('notify.kindPermission')],
+  ['done', (t) => t('notify.kindDone')],
+  ['ask', (t) => t('notify.kindAsk')],
 ];
 
 export default function NotificationSettings({ token }) {
   const T = useTheme();
+  const t = useT();
   const [settings, setSettings] = useState(null);
   const [endpoint, setEndpoint] = useState(null);   // 这台设备本地的订阅
   const [busy, setBusy] = useState('');
-  const [msg, setMsg] = useState(null);             // { ok: boolean, text }
+  const [msg, setMsg] = useState(null);             // { ok: true, key }（成功提示，渲染时取词）| { ok: false, text }
   const [webhook, setWebhook] = useState('');
   const [secret, setSecret] = useState('');
   const [support] = useState(() => pushSupport());
@@ -31,7 +35,8 @@ export default function NotificationSettings({ token }) {
     return () => { alive = false; };
   }, [token, support.ok]);
 
-  const run = async (what, fn, okText) => {
+  /** okKey：成功时显示的词条键（不给就不提示）。 */
+  const run = async (what, fn, okKey) => {
     setBusy(what);
     setMsg(null);
     try {
@@ -39,8 +44,10 @@ export default function NotificationSettings({ token }) {
       if (next?.kinds) setSettings(next);
       if (next?.results) {
         const bad = next.results.filter(r => !r.ok);
-        setMsg(bad.length ? { ok: false, text: bad.map(r => r.error).join('；') } : { ok: true, text: okText });
-      } else if (okText) setMsg({ ok: true, text: okText });
+        setMsg(bad.length
+          ? { ok: false, text: bad.map(r => describeServerMessage(r)).join(t('notify.errorSeparator')) }
+          : { ok: true, key: okKey });
+      } else if (okKey) setMsg({ ok: true, key: okKey });
     } catch (e) {
       setMsg({ ok: false, text: e.message });
     } finally {
@@ -49,7 +56,7 @@ export default function NotificationSettings({ token }) {
   };
 
   if (!settings) {
-    return <Section T={T} title="通知">{msg ? <Note T={T} msg={msg} /> : <span style={{ color: T.textMuted }}>载入中…</span>}</Section>;
+    return <Section T={T} title={t('notify.title')}>{msg ? <Note T={T} msg={msg} /> : <span style={{ color: T.textMuted }}>{t('notify.loading')}</span>}</Section>;
   }
 
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
@@ -64,23 +71,23 @@ export default function NotificationSettings({ token }) {
   };
 
   return (
-    <Section T={T} title="通知">
+    <Section T={T} title={t('notify.title')}>
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.75rem' }}>
-        你的会话等你确认、做完了或 agent 提问时提醒你。只说是哪个会话，不带对话内容。
+        {t('notify.intro')}
       </div>
 
-      <Label T={T}>这台设备的系统通知</Label>
+      <Label T={T}>{t('notify.deviceLabel')}</Label>
       {!support.ok ? (
         <div style={{ fontSize: '0.76rem', color: T.textSecondary, marginBottom: '0.9rem' }}>{PUSH_UNSUPPORTED[support.reason]}</div>
       ) : (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
-          <span style={{ fontSize: '0.78rem', color: pushOn ? T.success : T.textMuted, flex: 1 }}>{pushOn ? '已开启' : '未开启'}</span>
+          <span style={{ fontSize: '0.78rem', color: pushOn ? T.success : T.textMuted, flex: 1 }}>{pushOn ? t('notify.pushOn') : t('notify.pushOff')}</span>
           {pushOn ? (
             <>
               <button type="button" disabled={!!busy} style={btn(false)}
-                onClick={() => run('push-test', () => notifyApi.test(token, 'push', endpoint), '已发出，留意系统通知')}>发一条试试</button>
+                onClick={() => run('push-test', () => notifyApi.test(token, 'push', endpoint), 'notify.pushTestSent')}>{t('notify.sendTest')}</button>
               <button type="button" disabled={!!busy} style={btn(false)}
-                onClick={() => run('push-off', async () => { const s = await disablePush(token); setEndpoint(null); return s; }, '已关闭')}>关闭</button>
+                onClick={() => run('push-off', async () => { const s = await disablePush(token); setEndpoint(null); return s; }, 'notify.turnedOff')}>{t('notify.turnOff')}</button>
             </>
           ) : (
             <button type="button" disabled={!!busy} style={btn(true)}
@@ -88,35 +95,38 @@ export default function NotificationSettings({ token }) {
                 const s = await enablePush(token, settings.vapidPublicKey);
                 setEndpoint((await currentSubscription())?.endpoint || null);
                 return s;
-              }, '已开启')}>开启</button>
+              }, 'notify.turnedOn')}>{t('notify.turnOn')}</button>
           )}
         </div>
       )}
       {settings.devices.length > 0 && (
         <div style={{ fontSize: '0.72rem', color: T.textMuted, marginTop: '-0.6rem', marginBottom: '0.9rem' }}>
-          已开启的设备共 {settings.devices.length} 台
+          {t('notify.devices', { count: settings.devices.length })}
         </div>
       )}
 
-      <Label T={T}>飞书群机器人</Label>
+      <Label T={T}>{t('notify.feishuLabel')}</Label>
       {settings.feishu ? (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
           <span style={{ fontSize: '0.78rem', color: T.success, flex: 1 }}>
-            已配置（…{settings.feishu.webhookTail}{settings.feishu.signed ? '，带签名' : ''}）
+            {t('notify.feishuConfigured', {
+              tail: settings.feishu.webhookTail,
+              signed: settings.feishu.signed ? t('notify.feishuSigned') : '',
+            })}
           </span>
           <button type="button" disabled={!!busy} style={btn(false)}
-            onClick={() => run('feishu-test', () => notifyApi.test(token, 'feishu'), '已发到飞书群')}>发一条试试</button>
+            onClick={() => run('feishu-test', () => notifyApi.test(token, 'feishu'), 'notify.feishuTestSent')}>{t('notify.sendTest')}</button>
           <button type="button" disabled={!!busy} style={btn(false)}
-            onClick={() => run('feishu-off', () => notifyApi.clearFeishu(token), '已移除')}>移除</button>
+            onClick={() => run('feishu-off', () => notifyApi.clearFeishu(token), 'notify.removed')}>{t('notify.remove')}</button>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.9rem' }}>
           <div style={{ fontSize: '0.72rem', color: T.textMuted }}>
-            飞书群 → 设置 → 群机器人 → 添加「自定义机器人」，复制 webhook 地址；建议勾「签名校验」并把密钥填在下面。
+            {t('notify.feishuHowTo')}
           </div>
-          <input aria-label="飞书 webhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…" value={webhook}
+          <input aria-label={t('notify.webhookAria')} placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…" value={webhook}
             onChange={e => setWebhook(e.target.value)} style={input} />
-          <input aria-label="飞书签名密钥" placeholder="签名密钥（可不填）" value={secret}
+          <input aria-label={t('notify.secretAria')} placeholder={t('notify.secretPlaceholder')} value={secret}
             onChange={e => setSecret(e.target.value)} style={input} />
           <button type="button" disabled={!!busy || !webhook.trim()} style={{ ...btn(true), alignSelf: 'flex-start' }}
             onClick={() => run('feishu-save', async () => {
@@ -124,17 +134,17 @@ export default function NotificationSettings({ token }) {
               setWebhook('');
               setSecret('');
               return s;
-            }, '已保存，可以发一条试试')}>保存</button>
+            }, 'notify.feishuSaved')}>{t('common.save')}</button>
         </div>
       )}
 
-      <Label T={T}>推哪几种</Label>
+      <Label T={T}>{t('notify.kindsLabel')}</Label>
       <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
         {KIND_TEXT.map(([k, text]) => (
           <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary, minHeight: '32px' }}>
             <input type="checkbox" checked={settings.kinds[k]} disabled={!!busy}
               onChange={e => run('kinds', () => notifyApi.setKinds(token, { [k]: e.target.checked }))} />
-            {text}
+            {text(t)}
           </label>
         ))}
       </div>
@@ -158,9 +168,10 @@ function Label({ T, children }) {
 }
 
 function Note({ T, msg }) {
+  const t = useT();
   return (
     <div role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '0.75rem', fontSize: '0.76rem', color: msg.ok ? T.success : T.danger }}>
-      {msg.text}
+      {msg.key ? t(msg.key) : msg.text}
     </div>
   );
 }

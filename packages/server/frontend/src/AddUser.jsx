@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
+import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 
 export default function AddUser({ token, onClose }) {
   const T = useTheme();
+  const t = useT();
   const inputBase = makeInputBase(T);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -23,13 +26,13 @@ export default function AddUser({ token, onClose }) {
       });
       const data = await res.json();
       if (res.ok) {
-        setSuccess(`用户 "${data.username}" 创建成功`);
+        setSuccess(t('auth.userCreated', { username: data.username }));
         setUsername(''); setPassword('');
       } else {
-        setError(data.error || '创建失败');
+        setError(describeServerMessage(data, t('auth.createFailed')));
       }
     } catch {
-      setError('连接失败');
+      setError(t('auth.connectFailed'));
     } finally {
       setLoading(false);
     }
@@ -67,8 +70,8 @@ export default function AddUser({ token, onClose }) {
         {/* 标题 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <div>
-            <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: '0.95rem' }}>添加用户</div>
-            <div style={{ color: T.textMuted, fontSize: '0.75rem', marginTop: '2px' }}>创建新的登录账号</div>
+            <div style={{ color: T.textPrimary, fontWeight: 600, fontSize: '0.95rem' }}>{t('auth.addUserTitle')}</div>
+            <div style={{ color: T.textMuted, fontSize: '0.75rem', marginTop: '2px' }}>{t('auth.addUserSubtitle')}</div>
           </div>
           <button
             onClick={onClose}
@@ -100,10 +103,10 @@ export default function AddUser({ token, onClose }) {
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '0.75rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>用户名</label>
+            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
             <input
               className="modal-input"
-              placeholder="输入用户名"
+              placeholder={t('auth.usernamePlaceholder')}
               value={username}
               onChange={e => setUsername(e.target.value)}
               autoFocus
@@ -113,11 +116,11 @@ export default function AddUser({ token, onClose }) {
             />
           </div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>密码</label>
+            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.password')}</label>
             <input
               className="modal-input"
               type="password"
-              placeholder="至少 6 个字符"
+              placeholder={t('auth.addUserPasswordPlaceholder')}
               value={password}
               onChange={e => setPassword(e.target.value)}
               style={{ ...inputBase, border: `1px solid ${focused === 'p' ? T.borderAccent : T.border}` }}
@@ -139,7 +142,7 @@ export default function AddUser({ token, onClose }) {
                 opacity: loading ? 0.7 : 1, transition: 'background 0.15s',
               }}
             >
-              {loading ? '创建中…' : '创建用户'}
+              {loading ? t('auth.creatingUser') : t('auth.createUser')}
             </button>
             <button
               className="modal-cancel"
@@ -153,7 +156,7 @@ export default function AddUser({ token, onClose }) {
                 fontSize: '0.85rem', fontFamily: T.fontSans,
                 transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
               }}
-            >取消</button>
+            >{t('common.cancel')}</button>
           </div>
         </form>
       </div>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { SettingsModal } from './SettingsModal.js'
+import { useT } from '../i18n/react'
 
 interface BottomToolbarProps {
   isEditMode: boolean
@@ -52,6 +53,7 @@ export function BottomToolbar({
   isDebugMode,
   onToggleDebugMode,
 }: BottomToolbarProps) {
+  const t = useT()
   const [hovered, setHovered] = useState<string | null>(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
 
@@ -77,7 +79,7 @@ export function BottomToolbar({
         }
         title="Edit office layout"
       >
-        布局
+        {t('pixel.toolbarLayout')}
       </button>
       <div style={{ position: 'relative' }}>
         <button
@@ -94,7 +96,7 @@ export function BottomToolbar({
           }
           title="Settings"
         >
-          设置
+          {t('pixel.toolbarSettings')}
         </button>
         <SettingsModal
           isOpen={isSettingsOpen}

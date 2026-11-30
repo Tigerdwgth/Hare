@@ -7,8 +7,13 @@
 // 所以同一路径的读取要在这里排队，不能让两个组件各发各的。
 import { useMemo } from 'react';
 import { parseWsMessage } from '../ws-message';
+import { t } from '../i18n';
+import { describeServerMessage } from '../i18n/server-errors';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+/** 回执里给人看的错误：认识的 code 按当前语言，否则开发机 / relay 的原文（i18n/server-errors.ts） */
+const serverError = (msg) => describeServerMessage(msg, msg.error);
 
 let nextRequest = 0;
 /** 浏览器内唯一、别人猜不到的请求号（relay 按它把回执配对回来）。 */
@@ -40,12 +45,12 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     const msg = parseWsMessage(event);
     if (!msg) return;
     if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted') {
-      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(msg.error), { code: msg.code })) : p.resolve(msg)));
+      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
     } else if (msg.type === 'site_changes_result') {
       // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的
-      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg)));
+      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
     } else if (msg.type === 'file_content') {
-      settle(byFile, fileKey(msg.machineId, msg.path), (p) => (msg.error ? p.reject(new Error(msg.error)) : p.resolve(msg)));
+      settle(byFile, fileKey(msg.machineId, msg.path), (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
     }
   }
   // 连接断了：还在等的请求全部按失败结束（重连后是一条新连接、一个新的客户端）
@@ -53,7 +58,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     for (const map of [byRequestId, byFile]) {
       for (const pending of map.values()) {
         clearTimeout(pending.timer);
-        pending.reject(new Error('连接已断开'));
+        pending.reject(new Error(t('docs.disconnected')));
       }
       map.clear();
     }
@@ -65,12 +70,12 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   function request(map, key, payload) {
     return new Promise((resolve, reject) => {
       if (ws?.readyState !== WebSocket.OPEN) {
-        reject(new Error('还没连上服务器'));
+        reject(new Error(t('docs.notConnected')));
         return;
       }
       const timer = setTimeout(() => {
         map.delete(key);
-        reject(new Error('开发机没有回应（可能不在线，或那台机器的 daemon 还没升级到支持项目文档的版本）'));
+        reject(new Error(t('docs.noResponse')));
       }, timeoutMs);
       map.set(key, { resolve, reject, timer });
       ws.send(JSON.stringify(payload));

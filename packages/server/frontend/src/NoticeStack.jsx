@@ -1,4 +1,5 @@
 import { useTheme } from './theme';
+import { useT } from './i18n/react';
 
 // 行内提示的容器：右下角自下往上堆，点哪条关哪条。
 //
@@ -8,6 +9,7 @@ import { useTheme } from './theme';
 
 export default function NoticeStack({ notices, onDismiss }) {
   const T = useTheme();
+  const t = useT();
   if (!notices?.length) return null;
 
   return (
@@ -29,7 +31,7 @@ export default function NoticeStack({ notices, onDismiss }) {
             className="hare-slide-in-right"
             role="status"
             onClick={wholeBlockDismisses ? () => onDismiss(n.id) : undefined}
-            title={wholeBlockDismisses ? '点一下关掉' : undefined}
+            title={wholeBlockDismisses ? t('dashboard.noticeDismissTitle') : undefined}
             style={{
               pointerEvents: 'auto', cursor: wholeBlockDismisses ? 'pointer' : 'default',
               display: 'flex', alignItems: 'center', gap: '10px',
@@ -52,13 +54,13 @@ export default function NoticeStack({ notices, onDismiss }) {
                   border: `1px solid ${T.borderAccent}`, background: 'transparent',
                   color: T.accent, fontSize: '0.76rem', cursor: 'pointer', fontFamily: T.fontSans,
                 }}
-              >{n.actionLabel || '确定'}</button>
+              >{n.actionLabel || t('common.ok')}</button>
             )}
             {n.sticky && (
               <button
                 type="button"
-                aria-label="关闭提示"
-                title="关掉"
+                aria-label={t('dashboard.noticeCloseAria')}
+                title={t('dashboard.noticeCloseTitle')}
                 onClick={(e) => { e.stopPropagation(); onDismiss(n.id); }}
                 style={{
                   flexShrink: 0, background: 'none', border: 'none',

@@ -5,6 +5,7 @@ import { docKindOf, displayPath } from './doc-paths';
 import MarkdownDoc, { HEADING_ID_PREFIX } from './MarkdownDoc';
 import HtmlDoc from './HtmlDoc';
 import SiteFrame from './SiteFrame';
+import { useT } from '../i18n/react';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
 // 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
@@ -56,6 +57,7 @@ export default function DocViewer({
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
+  const t = useT();
   const kind = docKindOf(path);
   // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化
   const direct = kind === 'html' && sitePreview.mode === 'site';
@@ -184,9 +186,9 @@ export default function DocViewer({
   const copyPath = useCallback((target, okText) => {
     copyTextToClipboard(target, {
       onSuccess: () => showFlash(okText),
-      onFailure: () => showFlash(`浏览器不让复制，路径是 ${target}`),
+      onFailure: () => showFlash(t('docs.copyBlocked', { path: target })),
     });
-  }, [showFlash]);
+  }, [showFlash, t]);
 
   const navigate = useCallback((target) => {
     if (target.type === 'anchor') {
@@ -197,9 +199,9 @@ export default function DocViewer({
     } else if (target.kind) {
       onOpenDoc(target.path, target.hash);
     } else {
-      copyPath(target.path, `不是文档，已复制它的路径：${displayPath(target.path, root)}`);
+      copyPath(target.path, t('docs.notDocCopied', { path: displayPath(target.path, root) }));
     }
-  }, [scrollToAnchor, onOpenDoc, copyPath, root]);
+  }, [scrollToAnchor, onOpenDoc, copyPath, root, t]);
 
   const markUpdated = useCallback(() => setUpdated(true), []);
   const openInNewTab = () => {
@@ -221,29 +223,29 @@ export default function DocViewer({
         display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
-        {onBack && <button type="button" onClick={onBack} title="回到上一篇" aria-label="回到上一篇" style={headerBtn(T, touch)}>←</button>}
+        {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={headerBtn(T, touch)}>←</button>}
         <span title={path} style={{
           flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{shown}</span>
-        {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>已更新</span>}
-        {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>刷新失败：{refreshError}</span>}
+        {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.updated')}</span>}
+        {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
         {kind === 'md' && toc.length > 0 && (
-          <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title="这篇文档的标题目录" style={headerBtn(T, touch, tocOpen)}>目录</button>
+          <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
         )}
         {onInsertPath && (
           <button
             type="button"
-            onClick={() => { if (onInsertPath(path)) showFlash('路径已放进终端输入，还没有回车'); }}
-            title="把这篇文档的路径放进会话的终端输入（不回车，接着写你要 agent 做什么）"
+            onClick={() => { if (onInsertPath(path)) showFlash(t('docs.pathInserted')); }}
+            title={t('docs.insertPathTitle')}
             style={headerBtn(T, touch)}
-          >把路径给 agent</button>
+          >{t('docs.insertPath')}</button>
         )}
-        <button type="button" onClick={() => copyPath(path, '已复制路径')} title={path} style={headerBtn(T, touch)}>复制路径</button>
+        <button type="button" onClick={() => copyPath(path, t('docs.pathCopied'))} title={path} style={headerBtn(T, touch)}>{t('docs.copyPath')}</button>
         {direct && siteUrl && (
-          <button type="button" onClick={openInNewTab} title="在浏览器的新标签页里整页打开（预览链接一段时间后过期，过期了回到这里重新打开）" style={headerBtn(T, touch)}>新标签页</button>
+          <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
-        <button type="button" onClick={() => setReloadSeq(n => n + 1)} title="重新读一遍（文档变了会自动刷新，一般不用点）" style={headerBtn(T, touch)}>刷新</button>
+        <button type="button" onClick={() => setReloadSeq(n => n + 1)} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
         {actions}
       </div>
 
@@ -256,7 +258,7 @@ export default function DocViewer({
       {skipped.length > 0 && (
         <div role="alert" style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.warning, fontSize: '0.72rem', flexShrink: 0 }}>
           <button type="button" onClick={() => setSkippedOpen(v => !v)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0, font: 'inherit' }}>
-            {skippedOpen ? '▼' : '▶'} 页面引用的 {skipped.length} 个资源没有加载
+            {skippedOpen ? '▼' : '▶'} {t('docs.skippedResources', { count: skipped.length })}
           </button>
           {skippedOpen && (
             <ul style={{ margin: '4px 0 0', paddingLeft: '1.4em', color: T.textSecondary, maxHeight: '8em', overflowY: 'auto' }}>
@@ -272,11 +274,11 @@ export default function DocViewer({
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {error && (
           <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>
-            文件读取失败：{error}
+            {t('docs.readFailed', { error })}
           </div>
         )}
         {!error && !ready && (
-          <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>加载中…</div>
+          <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('common.loading')}</div>
         )}
         {!error && direct && (
           <SiteFrame
@@ -298,7 +300,7 @@ export default function DocViewer({
         )}
 
         {tocOpen && ready && kind === 'md' && toc.length > 0 && (
-          <nav aria-label="文档目录" style={{
+          <nav aria-label={t('docs.tocLabel')} style={{
             position: 'absolute', top: '8px', right: '14px', zIndex: 5,
             width: 'min(260px, 80%)', maxHeight: '70%', overflowY: 'auto',
             background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd,

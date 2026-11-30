@@ -1,6 +1,7 @@
 import { useTheme } from './theme';
 import { shortMachineId, machineTitle } from './machine-name';
 import { loadView, loadCounts, pct } from './machine-load';
+import { useT } from './i18n/react';
 
 // 机器负载的小条（docs/agent-tasks.md 6.1 / 6.2）。桌面「设置」面板（SettingsModal）每台机器一行，
 // 手机机器胶囊里一行精简版。数据与规则在 machine-load.js；没数据（旧 daemon / 离线）显示「—」。
@@ -29,13 +30,14 @@ export function LoadBar({ label, value, title, width = 34 }) {
 /** 「跑 2 · 闲 3 · 等 1」：这个人看得见的会话（relay 现算）。 */
 export function LoadCounts({ load }) {
   const T = useTheme();
+  const t = useT();
   const c = loadCounts(load);
   if (!c) return null;
   return (
-    <span className="load-counts" title="可见会话：在跑 / 空闲 / 等确认" style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
-      <span style={{ color: c.running ? T.working : T.textMuted }}>跑 {c.running}</span>
-      {' · '}闲 {c.idle}{' · '}
-      <span style={{ color: c.waiting ? T.warning : T.textMuted }}>等 {c.waiting}</span>
+    <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
+      <span style={{ color: c.running ? T.working : T.textMuted }}>{t('machines.countRunning', { n: c.running })}</span>
+      {' · '}{t('machines.countIdle', { n: c.idle })}{' · '}
+      <span style={{ color: c.waiting ? T.warning : T.textMuted }}>{t('machines.countWaiting', { n: c.waiting })}</span>
     </span>
   );
 }
@@ -43,14 +45,16 @@ export function LoadCounts({ load }) {
 /** CPU / 内存 / 各张 GPU 的小条；没数据时一个「—」。 */
 export function LoadBars({ stats, compact = false }) {
   const T = useTheme();
+  const t = useT();
   const view = loadView(stats);
-  if (!view) return <span className="load-none" title="没有负载数据（开发机的 daemon 版本较旧，或刚连上）" style={{ color: T.textMuted }}>—</span>;
+  if (!view) return <span className="load-none" title={t('machines.noLoadTitle')} style={{ color: T.textMuted }}>—</span>;
   return (
     <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: compact ? '2px 8px' : '3px 8px' }}>
-      <LoadBar label="CPU" value={view.cpu} title={`CPU 利用率 ${pct(view.cpu)}`} />
-      <LoadBar label="内存" value={view.mem} title={`内存已用 ${pct(view.mem)}${view.memText ? `（${view.memText}）` : ''}`} />
+      <LoadBar label="CPU" value={view.cpu} title={t('machines.cpuTitle', { pct: pct(view.cpu) })} />
+      <LoadBar label={t('machines.memLabel')} value={view.mem}
+        title={view.memText ? t('machines.memTitleWithDetail', { pct: pct(view.mem), detail: view.memText }) : t('machines.memTitle', { pct: pct(view.mem) })} />
       {view.gpus.map(g => <LoadBar key={g.label} label={g.label} value={g.util} title={g.title} width={compact ? 24 : 28} />)}
-      {view.gpuError && <span title={`nvidia-smi 报错：${view.gpuError}`} style={{ color: T.warning }}>GPU 异常</span>}
+      {view.gpuError && <span title={t('machines.gpuErrorTitle', { error: view.gpuError })} style={{ color: T.warning }}>{t('machines.gpuError')}</span>}
     </span>
   );
 }

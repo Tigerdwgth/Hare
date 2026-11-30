@@ -12,6 +12,7 @@
 // loaded === false，界面据此不显示消息入口（LESSONS_LEARNED「新前端配旧后端点了没反应」）。
 
 import { sessionKey } from './session-key';
+import { t } from './i18n';
 
 /** 列表一次拉多少条：relay 的上限（agent-messaging.js BROWSER_LIST_MAX）。 */
 export const LIST_LIMIT = 500;
@@ -251,59 +252,69 @@ export function readReceipts(messages, canSee) {
 }
 
 // ── 人话 ──────────────────────────────────────────────────────
+// 表里存的是词条键，取词在调用那一刻（界面语言随时可能切换）。
 
-const STATUS_LABELS = {
-  queued: '排队中',
-  delivering: '投递中',
-  delivered: '已送达',
-  replied: '已回复',
-  undeliverable: '投递失败',
-  expired: '已过期',
-  unknown: '结果未知',
+const STATUS_LABEL_KEYS = {
+  queued: 'messages.statusQueued',
+  delivering: 'messages.statusDelivering',
+  delivered: 'messages.statusDelivered',
+  replied: 'messages.statusReplied',
+  undeliverable: 'messages.statusUndeliverable',
+  expired: 'messages.statusExpired',
+  unknown: 'messages.statusUnknown',
 };
 
-export const THREAD_STATE_LABELS = {
-  failed: '投递失败',
-  expired: '已过期',
-  pending: '排队中',
-  awaiting: '等回复',
-  replied: '已回复',
-  delivered: '已送达',
+const THREAD_STATE_LABEL_KEYS = {
+  failed: 'messages.threadFailed',
+  expired: 'messages.threadExpired',
+  pending: 'messages.threadPending',
+  awaiting: 'messages.threadAwaiting',
+  replied: 'messages.threadReplied',
+  delivered: 'messages.threadDelivered',
 };
 
 // reason 来自 relay（agent-messaging.js）与开发机投递器（lib/messaging/delivery.js 的门控）
-const REASON_TEXT = {
-  target_running: '对方在忙，排队中',
-  target_busy: '对方刚收到消息还没开始处理，排队中',
-  target_waiting: '对方在等权限确认，排队中',
-  target_unknown: '还不知道对方是否空闲，排队中',
-  no_hook: '对方没有装状态上报，判断不了是否空闲，排队中',
-  human_typing: '有人正在对方终端里打字，排队中',
-  relay_unavailable: '对方开发机暂时连不上服务器，排队中',
-  paste_failed: '粘贴到对方终端失败，稍后重试',
-  target_offline: '对方开发机离线，上线后投递',
-  not_agent: '对方会话里跑的不是 agent（是普通 shell）',
-  session_gone: '对方会话已经不在了',
-  unsupported_daemon: '对方开发机版本太旧，不支持会话间消息',
-  no_receipt: '已粘贴但没收到确认，不确定对方收到没有',
-  target_queue_full: '对方排队的消息太多',
+const REASON_KEYS = {
+  target_running: 'messages.reasonTargetRunning',
+  target_busy: 'messages.reasonTargetBusy',
+  target_waiting: 'messages.reasonTargetWaiting',
+  target_unknown: 'messages.reasonTargetUnknown',
+  no_hook: 'messages.reasonNoHook',
+  human_typing: 'messages.reasonHumanTyping',
+  relay_unavailable: 'messages.reasonRelayUnavailable',
+  paste_failed: 'messages.reasonPasteFailed',
+  target_offline: 'messages.reasonTargetOffline',
+  not_agent: 'messages.reasonNotAgent',
+  session_gone: 'messages.reasonSessionGone',
+  unsupported_daemon: 'messages.reasonUnsupportedDaemon',
+  no_receipt: 'messages.reasonNoReceipt',
+  target_queue_full: 'messages.reasonTargetQueueFull',
 };
 
 export function statusLabel(status) {
-  return STATUS_LABELS[status] || status || '未知';
+  const key = STATUS_LABEL_KEYS[status];
+  if (key) return t(key);
+  return status || t('common.unknown');
+}
+
+/** 线程概括状态的标签；不认识的状态原样显示。 */
+export function threadStateLabel(state) {
+  const key = THREAD_STATE_LABEL_KEYS[state];
+  return key ? t(key) : state;
 }
 
 /** reason 的人话；不认识的原样显示（新增的原因码不该被吞掉）。 */
 export function describeReason(reason) {
   if (!reason) return '';
-  return REASON_TEXT[reason] || reason;
+  const key = REASON_KEYS[reason];
+  return key ? t(key) : reason;
 }
 
 /** 一条消息的状态说明：有原因说原因，否则说状态（「已送达 · 等回复」这类）。 */
 export function describeStatus(m) {
   if (m.reason) return describeReason(m.reason);
-  if (m.status === 'expired') return '24 小时内没送达，已过期';
-  if (isAwaitingReply(m)) return '已送达，等回复';
+  if (m.status === 'expired') return t('messages.describeExpired');
+  if (isAwaitingReply(m)) return t('messages.describeAwaitingReply');
   return statusLabel(m.status);
 }
 

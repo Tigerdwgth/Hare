@@ -15,6 +15,11 @@
 //   · 发给终端的内容同样只留类别，控制字符留名字（DEL / CR / ESC …）。
 // 记录只在本页内存里，最多 MAX_ENTRIES 条，刷新即清空；只有拦下多余退格时才会离开浏览器（TerminalPanel.jsx saveDiagnostics）。
 
+import { t } from './i18n';
+
+// 留痕里的说明文字（框名、字段名、报告抬头）按记下 / 导出那一刻的界面语言写；行的结构两种语言一样，
+// 只有「汉字等其他文字」的类别符号英文里写 L（中文里是 字）。
+
 const MAX_ENTRIES = 400;
 // 文字形状最多留这么多个字符（从末尾数），前面的只报总长度
 const SHAPE_TAIL = 24;
@@ -33,7 +38,7 @@ const NON_PRINTING_CODE = /^(Backspace|Delete|Enter|NumpadEnter|Escape|Tab|Space
 
 function charShape(ch) {
   if (/[A-Za-z]/.test(ch)) return 'a';
-  if (/\p{L}/u.test(ch)) return '字';
+  if (/\p{L}/u.test(ch)) return t('terminal.traceShapeOther');
   if (/\p{N}/u.test(ch)) return '9';
   if (/\s/.test(ch)) return '_';
   return '#';
@@ -44,7 +49,7 @@ export function textShape(text) {
   if (typeof text !== 'string') return '-';
   const chars = Array.from(text);
   const tail = chars.slice(-SHAPE_TAIL).map(charShape).join('');
-  return chars.length > SHAPE_TAIL ? `…${tail}(共${chars.length})` : `"${tail}"`;
+  return chars.length > SHAPE_TAIL ? `…${tail}${t('terminal.traceTotal', { total: chars.length })}` : `"${tail}"`;
 }
 
 /** 发给终端的内容的形状：控制字符留名字，其余同 textShape 的类别。 */
@@ -53,7 +58,7 @@ export function sendShape(data) {
   const parts = chars.slice(0, SHAPE_TAIL).map((ch) => CONTROL_NAMES[ch]
     ? `[${CONTROL_NAMES[ch]}]`
     : (ch < ' ' ? '[^]' : charShape(ch)));
-  return parts.join('') + (chars.length > SHAPE_TAIL ? `…(共${chars.length})` : '');
+  return parts.join('') + (chars.length > SHAPE_TAIL ? `…${t('terminal.traceTotal', { total: chars.length })}` : '');
 }
 
 function keyShape(key) {
@@ -64,22 +69,22 @@ function keyShape(key) {
 
 function codeShape(code) {
   if (!code) return '-';
-  return NON_PRINTING_CODE.test(code) ? code : '字符键';
+  return NON_PRINTING_CODE.test(code) ? code : t('terminal.traceCharKey');
 }
 
 function describeEvent(e) {
   const parts = [e.type];
   if (e.type === 'keydown' || e.type === 'keyup') {
-    parts.push(`键码=${e.keyCode}`, `key=${keyShape(e.key)}`, `code=${codeShape(e.code)}`);
-    if (e.repeat) parts.push('重复');
+    parts.push(t('terminal.traceKeyCode', { code: e.keyCode }), `key=${keyShape(e.key)}`, `code=${codeShape(e.code)}`);
+    if (e.repeat) parts.push(t('terminal.traceRepeat'));
     // 同一次系统按键派发的几个事件 timeStamp 相同，这是认出「补发的按键」的唯一依据
-    parts.push(`戳=${e.timeStamp.toFixed(1)}`);
+    parts.push(t('terminal.traceStamp', { stamp: e.timeStamp.toFixed(1) }));
   } else {
     if (e.inputType) parts.push(e.inputType);
     if (e.data != null) parts.push(`data=${textShape(e.data)}`);
   }
-  if (e.isComposing) parts.push('组合中');
-  if (typeof e.target?.value === 'string') parts.push(`框=${textShape(e.target.value)}`);
+  if (e.isComposing) parts.push(t('terminal.traceComposing'));
+  if (typeof e.target?.value === 'string') parts.push(t('terminal.traceBox', { shape: textShape(e.target.value) }));
   return parts.join(' ');
 }
 
@@ -94,7 +99,7 @@ export function createImeTrace({ max = MAX_ENTRIES, now = () => performance.now(
   const settle = () => {
     pending = pending.filter(({ entry, event }) => {
       if (event.eventPhase !== 0) return true;   // 还在派发（嵌套派发时会遇到）
-      if (event.defaultPrevented) entry.text += ' →已取消';
+      if (event.defaultPrevented) entry.text += ` ${t('terminal.traceCancelled')}`;
       return false;
     });
   };
@@ -115,7 +120,7 @@ export function createImeTrace({ max = MAX_ENTRIES, now = () => performance.now(
     recordSend(via, data) {
       if (String(data).startsWith('\x1b[<')) return;   // 鼠标上报（点击、滚轮），与输入无关且量大
       settle();
-      push({ at: now(), text: `        ⇒ 发给终端（经${via}） ${sendShape(data)}` });
+      push({ at: now(), text: `        ${t('terminal.traceSent', { via })} ${sendShape(data)}` });
     },
     /** 记一条处理结论（比如「出口拦下一个多余的退格」）。text 由调用方写死，不含用户输入。 */
     note(text) {
@@ -142,8 +147,9 @@ export const imeTrace = createImeTrace();
 // 只认这两个框：xterm 的隐藏输入框，和底部的终端输入框。登录框、改密码框等一律不记。
 function sourceOf(target) {
   if (target?.tagName !== 'TEXTAREA') return null;
-  if (target.classList.contains('xterm-helper-textarea')) return '终端';
-  if (target.getAttribute('aria-label') === '终端输入框') return '输入框';
+  if (target.classList.contains('xterm-helper-textarea')) return t('terminal.traceSourceTerminal');
+  // 输入框的 aria-label 跟着界面语言变（TerminalComposer），按当前语言的那个名字认
+  if (target.getAttribute('aria-label') === t('terminal.composerLabel')) return t('terminal.traceSourceComposer');
   return null;
 }
 
@@ -171,13 +177,13 @@ export function buildDiagnosticReport(win = window, trace = imeTrace) {
     .filter((f) => f.status === 'loaded')
     .map((f) => `${f.family.replace(/"/g, '')} ${f.weight}`);
   return [
-    `时间 ${new Date().toISOString()}`,
-    `浏览器 ${win.navigator.userAgent}`,
-    `屏幕倍率 ${win.devicePixelRatio}，窗口 ${win.innerWidth}x${win.innerHeight}`
-      + (vv ? `，可视 ${vv.width.toFixed(1)}x${vv.height.toFixed(1)}，页面缩放 ${vv.scale}` : ''),
-    `页面高度 ${doc.documentElement.style.getPropertyValue('--app-height') || '（未校准）'}`,
-    `已加载的网页字体 ${fonts.length ? [...new Set(fonts)].join('、') : '无'}`,
-    `── 最近 ${trace.size} 条输入事件（旧→新；文字只留类别：a 拉丁字母 / 字 汉字等 / 9 数字 / _ 空白 / # 符号）──`,
+    t('terminal.reportTime', { time: new Date().toISOString() }),
+    t('terminal.reportBrowser', { ua: win.navigator.userAgent }),
+    t('terminal.reportScreen', { dpr: win.devicePixelRatio, width: win.innerWidth, height: win.innerHeight })
+      + (vv ? t('terminal.reportViewport', { width: vv.width.toFixed(1), height: vv.height.toFixed(1), scale: vv.scale }) : ''),
+    t('terminal.reportPageHeight', { height: doc.documentElement.style.getPropertyValue('--app-height') || t('terminal.reportNotCalibrated') }),
+    t('terminal.reportFonts', { fonts: fonts.length ? [...new Set(fonts)].join(t('common.listSeparator')) : t('common.none') }),
+    t('terminal.reportEvents', { count: trace.size, other: t('terminal.traceShapeOther') }),
     trace.dump(),
     '',
   ].join('\n');

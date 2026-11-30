@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { formatSize } from './composer-attachments';
 import type { AttachmentStatus, ComposerAttachment } from './composer-attachments';
+import type { PlainMessageKey } from './i18n';
+import { useT } from './i18n/react';
 
 // 输入框上方的附件条：粘贴 / 拖进输入框的图片与文档，发送前在这里检查。
 //
@@ -41,6 +43,7 @@ function useObjectUrlSrc(blob: Blob) {
 }
 
 export default function ComposerAttachments({ attachments, onRemove, onRetry, onPreviewClosed }: ComposerAttachmentsProps) {
+  const t = useT();
   const [openId, setOpenId] = useState<string | null>(null);
   const open = attachments.find(a => a.id === openId) || null;
   // 焦点等预览真正卸下之后再还：它还挂着时，往输入框 focus 会被它的焦点限制拉回去
@@ -57,7 +60,7 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
   return (
     <>
       <div
-        role="list" aria-label="待发送的附件"
+        role="list" aria-label={t('terminal.attachmentsLabel')}
         style={{
           display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'flex-end',
           padding: '6px', borderRadius: '8px',
@@ -71,8 +74,8 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
         ))}
         <span style={{ flexBasis: '100%', fontSize: '11px', color: '#8b949e' }}>
           {attachments.some(a => a.status === 'uploading')
-            ? '上传中，传完再按回车'
-            : '回车时路径会和输入框里的文字一起发出；点卡片可以放大检查'}
+            ? t('terminal.attachmentsUploadingHint')
+            : t('terminal.attachmentsReadyHint')}
         </span>
       </div>
       {open && <AttachmentPreview a={open} onClose={() => setOpenId(null)} />}
@@ -81,7 +84,9 @@ export default function ComposerAttachments({ attachments, onRemove, onRetry, on
 }
 
 const STATUS_COLOR: Record<AttachmentStatus, string> = { uploading: '#58a6ff', ready: '#3fb950', error: '#f85149' };
-const STATUS_TEXT: Record<AttachmentStatus, string> = { uploading: '上传中…', ready: '已上传', error: '失败' };
+const STATUS_TEXT: Record<AttachmentStatus, PlainMessageKey> = {
+  uploading: 'terminal.attachmentUploading', ready: 'terminal.attachmentReady', error: 'terminal.attachmentError',
+};
 
 interface AttachmentCardProps {
   a: ComposerAttachment;
@@ -91,11 +96,12 @@ interface AttachmentCardProps {
 }
 
 function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
+  const t = useT();
   const canOpen = a.kind === 'image' || a.kind === 'text';
   return (
     <div
       role="listitem" data-status={a.status}
-      title={a.status === 'error' ? `${a.name}：${a.error}` : (a.path || a.name)}
+      title={a.status === 'error' ? t('terminal.fileError', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
         padding: '4px 22px 4px 4px', borderRadius: '6px', maxWidth: '260px',
@@ -104,7 +110,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
     >
       <button
         type="button" onClick={onOpen} disabled={!canOpen}
-        aria-label={canOpen ? `预览 ${a.name}` : a.name}
+        aria-label={canOpen ? t('terminal.previewName', { name: a.name }) : a.name}
         onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
         style={{
           width: '56px', height: '56px', flexShrink: 0, padding: 0, overflow: 'hidden',
@@ -120,21 +126,21 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       <div style={{ minWidth: 0, fontSize: '12px', lineHeight: '16px', color: '#e6edf3' }}>
         <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.name}</div>
         <div style={{ color: '#8b949e' }}>{formatSize(a.size)}</div>
-        <div style={{ color: STATUS_COLOR[a.status] }}>{a.status === 'error' ? `失败：${a.error}` : STATUS_TEXT[a.status]}</div>
+        <div style={{ color: STATUS_COLOR[a.status] }}>{a.status === 'error' ? t('terminal.attachmentFailed', { error: a.error ?? '' }) : t(STATUS_TEXT[a.status])}</div>
         {a.status === 'error' && a.retryable && (
           <button
-            type="button" onClick={onRetry} aria-label={`重试 ${a.name}`}
+            type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
             onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
             style={{
               marginTop: '2px', padding: '0 8px', minWidth: 0, minHeight: 0, lineHeight: '18px', fontSize: '11px',
               borderRadius: '4px', cursor: 'pointer', background: 'transparent',
               border: '1px solid rgba(88,166,255,0.5)', color: '#58a6ff',
             }}
-          >重试</button>
+          >{t('common.retry')}</button>
         )}
       </div>
       <button
-        type="button" onClick={onRemove} aria-label={`移除 ${a.name}`}
+        type="button" onClick={onRemove} aria-label={t('terminal.removeName', { name: a.name })}
         onPointerDown={e => e.preventDefault()}
         style={{
           position: 'absolute', top: '2px', right: '2px', width: '18px', height: '18px', minWidth: 0, minHeight: 0,
@@ -156,6 +162,7 @@ function focusablesIn(el: HTMLElement): HTMLElement[] {
 }
 
 function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () => void }) {
+  const t = useT();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -185,7 +192,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
   return (
     <div
       ref={dialogRef}
-      role="dialog" aria-modal="true" aria-label={`预览 ${a.name}`} tabIndex={-1}
+      role="dialog" aria-modal="true" aria-label={t('terminal.previewName', { name: a.name })} tabIndex={-1}
       onClick={e => e.target === e.currentTarget && onClose()}
       onKeyDown={onKeyDown}
       style={{
@@ -201,7 +208,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
             padding: '4px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '12px',
             background: 'transparent', border: '1px solid rgba(255,255,255,0.3)', color: '#e6edf3',
           }}
-        >关闭</button>
+        >{t('common.close')}</button>
       </div>
       {a.kind === 'image' ? (
         <ImageOf file={a.file} alt={a.name} style={{ maxWidth: '92vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '6px', background: '#0d1117' }} />
@@ -210,7 +217,7 @@ function AttachmentPreview({ a, onClose }: { a: ComposerAttachment; onClose: () 
           margin: 0, width: 'min(900px, 92vw)', maxHeight: '82vh', overflow: 'auto', padding: '14px 16px',
           borderRadius: '6px', background: '#0d1117', color: '#e6edf3', border: '1px solid rgba(255,255,255,0.12)',
           fontSize: '13px', lineHeight: '19px', fontFamily: '"JetBrains Mono", monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
-        }}>{a.text}{a.textTruncated ? '\n\n…（只显示开头一部分）' : ''}</pre>
+        }}>{a.text}{a.textTruncated ? `\n\n${t('terminal.previewTruncated')}` : ''}</pre>
       )}
     </div>
   );

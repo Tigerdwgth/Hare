@@ -42,6 +42,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 - Project docs panel: read the project's Markdown / HTML documents next to the terminal, refreshed when files change; a button types the document path into the terminal. The panel is read-only.
 - HTML dashboards: agent-generated HTML dashboards open like a static site served from the dev machine through the relay (relative assets, fetch of data files, ES modules, links between pages), in the panel or a new tab. Pages run in a CSP sandbox with an opaque origin behind short-lived preview links, and reload when a file they loaded changes.
 - Mobile interface `/m`, installable as a PWA, with a key bar (`/clear`, `/compact`, paste, arrow keys and others).
+- Interface language: English or Simplified Chinese, chosen on first use, switchable in Settings, stored with the account.
 
 ### Status and notifications
 
@@ -189,7 +190,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 
 - Not on npm; install by cloning the repository.
 - Only sessions inside tmux are managed; batch jobs outside tmux (for example `codex exec`) do not take part.
-- The dashboard interface and most repository documents are in Chinese.
+- The dashboard is in English and Simplified Chinese (chosen on first use, switchable in Settings, stored with the account); most repository documents and the command-line output are in Chinese.
 - Agent-to-agent messages are not persisted; queued messages expire after at most 24 hours.
 - Web Push requires https; push on Android Chrome requires that the relay can reach `fcm.googleapis.com`.
 - The menu bar light is macOS only.
@@ -229,7 +230,7 @@ The third column describes a category in general terms; no specific product is n
 
 **Can several people share a deployment?** Yes: an administrator creates users; sessions are per user and can be shared.
 
-**Is the interface in English?** Not yet; the interface is Chinese.
+**Is the interface in English?** Yes. The dashboard is available in English and Simplified Chinese: you choose on first use and can switch in Settings; the choice is stored with your account. Most documents and the command-line output are still in Chinese.
 
 **What is the license?** MIT. Free, open source, self-hosted only.
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from '../theme';
+import { useT } from '../i18n/react';
 
 // markdown 里的 ```mermaid 代码块 → 图。mermaid 很大（几百 KB），只有文档里真有图时才动态加载，
 // 不进首屏包，也不进文档面板自己的那一块。
@@ -23,6 +24,7 @@ let nextId = 0;
  */
 export default function MermaidBlock({ code }) {
   const T = useTheme();
+  const t = useT();
   const [state, setState] = useState({ status: 'loading' });
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export default function MermaidBlock({ code }) {
   // 还在加载 / 画不出来（多半是图的语法写错了）：把源码原样给出来，画不出来时说明原因
   return (
     <div className="md-mermaid" data-mermaid={state.status}>
-      {state.status === 'error' && <div className="md-mermaid-error">图表渲染失败：{state.error}</div>}
+      {state.status === 'error' && <div className="md-mermaid-error">{t('docs.mermaidFailed', { error: state.error })}</div>}
       <pre><code>{code}</code></pre>
     </div>
   );

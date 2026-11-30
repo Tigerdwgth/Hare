@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTheme } from './theme';
+import { useT } from './i18n/react';
 import QuestionCards from './QuestionCards';
 
 // 桌面版：agent 的提问浮在右上角（NoticeStack 在右下角）。不拦截下面终端的鼠标：容器 pointerEvents:none，
@@ -7,6 +8,7 @@ import QuestionCards from './QuestionCards';
 
 export default function QuestionStack({ questions, answering, onAnswer, sessionLabel, onOpenSession }) {
   const T = useTheme();
+  const t = useT();
   const [collapsedAt, setCollapsedAt] = useState(null);   // 收起时的问题数：之后多出新问题就重新展开
   if (!questions.length) return null;
   const collapsed = collapsedAt !== null && questions.length <= collapsedAt;
@@ -25,7 +27,7 @@ export default function QuestionStack({ questions, answering, onAnswer, sessionL
           padding: '3px 10px', borderRadius: T.radiusPill, border: `1px solid ${T.danger}`, background: T.dangerDim,
           color: T.danger, fontSize: '0.72rem', fontFamily: T.fontSans, cursor: 'pointer',
         }}
-      >{questions.length} 个问题等你回答 {collapsed ? '▸' : '▾'}</button>
+      >{t('messages.pendingQuestions', { count: questions.length })} {collapsed ? '▸' : '▾'}</button>
       {!collapsed && (
         <QuestionCards
           questions={questions} answering={answering} onAnswer={onAnswer}

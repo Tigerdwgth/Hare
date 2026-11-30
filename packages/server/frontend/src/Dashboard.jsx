@@ -36,6 +36,7 @@ import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
+import { AccountLanguageSync } from './LanguagePicker';
 import { TASK_REQUEST_TYPES } from './tasks';
 import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
@@ -43,6 +44,10 @@ import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
 import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
+import { useT } from './i18n/react';
+// ws 的 onmessage 是建连那一刻的闭包：里面取词要用调用那一刻的语言，不能用渲染时的 t
+import { t as tNow } from './i18n';
+import { describeServerMessage } from './i18n/server-errors';
 import { Icon, ICON_BUTTON_BOX } from './icons';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
@@ -59,11 +64,12 @@ const pillStyle = (T, active) => ({
 
 // 分屏工具条的四个方向。「新建」与「切换」两组共用同一份定义 ——
 // 新建走 tmux split-window（切出新窗格），切换走 tmux select-pane（只挪焦点）。
+// newTitle / selectTitle 是词条键，渲染时再取词。
 const SPLIT_DIRECTIONS = [
-  { key: 'up', arrow: '↑', zh: '上' },
-  { key: 'down', arrow: '↓', zh: '下' },
-  { key: 'left', arrow: '←', zh: '左' },
-  { key: 'right', arrow: '→', zh: '右' },
+  { key: 'up', arrow: '↑', newTitle: 'dashboard.splitNewUp', selectTitle: 'dashboard.selectPaneUp' },
+  { key: 'down', arrow: '↓', newTitle: 'dashboard.splitNewDown', selectTitle: 'dashboard.selectPaneDown' },
+  { key: 'left', arrow: '←', newTitle: 'dashboard.splitNewLeft', selectTitle: 'dashboard.selectPaneLeft' },
+  { key: 'right', arrow: '→', newTitle: 'dashboard.splitNewRight', selectTitle: 'dashboard.selectPaneRight' },
 ];
 
 // 「新建 / 切换」这类组内小标签：比 SPLIT 主标签更弱，只用来分隔两组同形箭头
@@ -107,6 +113,7 @@ const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
+  const t = useT();
   const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240, collapsedWidth: 56 });
   // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
   const [railTab, setRailTab] = useState('running');
@@ -134,8 +141,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 线上换了前端产物（部署只 rsync dist、不重启服务）→ 提示这个开着好几天的标签页去刷新。
   // 不自动刷：页面上可能有没发出去的输入框内容，什么时候重载由用户决定。
-  useBuildWatch(() => notify('前端有新版本已上线', 'info', {
-    sticky: true, actionLabel: '刷新', onAction: () => window.location.reload(),
+  useBuildWatch(() => notify(t('dashboard.newBuild'), 'info', {
+    sticky: true, actionLabel: t('common.refresh'), onAction: () => window.location.reload(),
   }));
   // 持久化到 localStorage
   useEffect(() => {
@@ -229,8 +236,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const activeTerminal = useMemo(() => {
     if (!active) return null;
-    return openTerminals.find(t =>
-      t.sessionId === active.sessionId && t.machineId === active.machineId
+    return openTerminals.find(term =>
+      term.sessionId === active.sessionId && term.machineId === active.machineId
     ) || null;
   }, [active, openTerminals]);
 
@@ -335,11 +342,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               ? { machineId: mid, sessionId: newSessionId } : cur));
           }
           if (msg.type === 'rename_error') {
-            notifyRef.current(`重命名失败：${msg.error || '未知错误'}`, 'error');
+            notifyRef.current(tNow('dashboard.renameFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
           }
           if (msg.type === 'folder_error') {
             // 文件夹操作被拒：文件夹已经在别处删掉了、或到了数量上限
-            notifyRef.current(`文件夹操作失败：${msg.error || '未知错误'}`, 'error');
+            notifyRef.current(tNow('dashboard.folderFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
           }
           if (msg.type === 'session_history') {
             const mid = msg.machineId;
@@ -363,9 +370,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
               console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
             } else if (msg.action === 'split') {
-              notifyRef.current(`tmux 分屏失败：${msg.error}`, 'error');
+              notifyRef.current(tNow('dashboard.splitFailed', { reason: describeServerMessage(msg) }), 'error');
             } else if (msg.action === 'kill_pane') {
-              notifyRef.current(`删除分屏失败：${msg.error}`, 'error');
+              notifyRef.current(tNow('dashboard.killPaneFailed', { reason: describeServerMessage(msg) }), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg.error), 'error');
             } else if (msg.action === 'select_pane') {
@@ -378,7 +385,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input / pty_resize …，
               // 见 lib/ws-client.js 的 _handleMessage）：PTY 起不来、tmux 命令报错之类。
               // 这不是「无权」，不能走下面的静默关 tab —— 那样用户点开会话只看到标签一闪就没了。
-              notifyRef.current(`终端操作失败：${msg.error || '未知错误'}`, 'error');
+              notifyRef.current(tNow('dashboard.terminalFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
             } else if (msg.sessionId) {
               // 会话归属鉴权拒绝（relay 回的，action 是浏览器协议的消息名）：不弹窗。localStorage 里可能存着隔离前打开的旧 tab，
               // 每次重连都会重发 open_terminal，弹窗会被刷屏。
@@ -497,7 +504,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 断线重连期间这几个操作发不出去：直接说清楚，不能装作做成了（列表里先摘掉，
   // 下一轮 active_sessions 又冒出来），更不能把还在握手的连接拿去 send —— 那会抛异常
-  const notConnected = () => notify('还没连上服务器，稍后再试', 'error');
+  const notConnected = () => notify(t('dashboard.notConnected'), 'error');
 
   // 「目录」Tab 点开一篇 markdown / html：预览层自己去读（读不到就在原位置说明原因）
   function previewMd(filePath) {
@@ -535,7 +542,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   function deleteSession(machineId, sessionId) {
-    if (!confirm('确定删除此 session？')) return;
+    if (!confirm(t('dashboard.deleteSessionConfirm'))) return;
     if (!sendWs({ type: 'delete_session', machineId, sessionId })) { notConnected(); return; }
     setHistorySessions(prev => prev.filter(s => !isSameSession(s, machineId, sessionId)));
   }
@@ -558,7 +565,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 抽屉里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
   function openSessionFromMessage(ref) {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) { notify('这个会话已经不在了', 'error'); return; }
+    if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     setMessagesOpen(false);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
@@ -568,7 +575,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 卡片 / 抽屉里点认领者 = 打开那个会话的终端（切回终端视图）
   function openSessionFromTask(ref) {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) { notify('这个会话已经不在了', 'error'); return; }
+    if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
   // 会话行与右键菜单里的任务入口（relay 不支持任务时整组不给）
@@ -591,7 +598,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 对话框里「打开新会话」：新会话可能还没出现在列表里（目标机下一轮 active_sessions 才带上）
   function openSessionFromMigration(ref) {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) { notify('新会话还没出现在列表里，稍等几秒再试', 'error'); return; }
+    if (!found) { notify(t('dashboard.migratedNotListed'), 'error'); return; }
     setMigrateTarget(null);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
@@ -620,11 +627,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function splitActiveTerminal(direction) {
     const currentWs = wsRef.current;
     if (!activeTerminal) {
-      notify('请先点一个终端，再分屏');
+      notify(t('dashboard.splitNeedsTerminal'));
       return;
     }
     if (currentWs?.readyState !== WebSocket.OPEN) {
-      notify('还没连上服务器，无法分屏', 'error');
+      notify(t('dashboard.splitNotConnected'), 'error');
       return;
     }
 
@@ -660,7 +667,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function killActivePane() {
     const currentWs = wsRef.current;
     if (!activeTerminal || currentWs?.readyState !== WebSocket.OPEN) return;
-    if (!window.confirm('删除当前分屏？该窗格内正在运行的进程会一起结束。')) return;
+    if (!window.confirm(t('dashboard.killPaneConfirm'))) return;
     currentWs.send(JSON.stringify({
       type: 'kill_pane',
       machineId: activeTerminal.machineId,
@@ -673,14 +680,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // Claude Code 切模型会弹 y/n 确认（实测需要多按一次回车），这里隔 1.2s / 2.6s 各补一个
   // 回车兜底确认 —— 空回车在提示符处无副作用，早发被吞掉第二发还能接住，不用用户再手摁。
   function sendModelCommand(model) {
-    const t = activeTerminal;
+    const term = activeTerminal;
     const currentWs = wsRef.current;
-    if (!t || !canSwitchModel || currentWs?.readyState !== WebSocket.OPEN) return;
+    if (!term || !canSwitchModel || currentWs?.readyState !== WebSocket.OPEN) return;
     const encode = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
     const payload = (data) => JSON.stringify({
       type: 'terminal_input',
-      machineId: t.machineId,
-      sessionId: t.sessionId,
+      machineId: term.machineId,
+      sessionId: term.sessionId,
       data: encode(data),
     });
     currentWs.send(payload('\x03'));
@@ -710,17 +717,20 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     viewMode,
     onSelect: setViewMode,
     views: [
-      { key: 'terminal', icon: 'terminal', name: '终端' },
-      { key: 'pixel', icon: 'gamepad', name: '像素' },
-      { key: 'usage', icon: 'chart', name: '用量' },
-      ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: '看板' }] : []),
-      ...(mdPreview ? [{ key: 'markdown', icon: 'file-text', name: '预览' }] : []),
+      { key: 'terminal', icon: 'terminal', name: t('dashboard.viewTerminal'), railName: t('dashboard.viewTerminalRail') },
+      { key: 'pixel', icon: 'gamepad', name: t('dashboard.viewPixel') },
+      { key: 'usage', icon: 'chart', name: t('dashboard.viewUsage') },
+      ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: t('dashboard.viewTasks') }] : []),
+      ...(mdPreview ? [{ key: 'markdown', icon: 'file-text', name: t('dashboard.viewPreview') }] : []),
     ],
     docs: { shown: docsShown, enabled: !!activeTerminal, onToggle: toggleDocsPanel },
   };
 
   return (
     <>
+      {/* 窄屏（≤ 768px）规则：
+          · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
+          · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         * { box-sizing: border-box; }
@@ -734,10 +744,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
           button, [role="button"], a { min-height: 44px; min-width: 44px; }
-          /* 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，
-             否则整行标题被挤到只剩省略号、文字全部看不见 */
           .sess-item button, .hist-item button, .folder-add-btn { min-width: 0; min-height: 0; }
-          /* 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应 */
           .hist-actions { opacity: 1 !important; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
         }
@@ -795,7 +802,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
               borderRadius: T.radiusSm, transition: 'color 0.15s',
             }}
-            title={sidebar.collapsed ? '展开侧边栏' : '折叠侧边栏'}
+            title={t(sidebar.collapsed ? 'dashboard.expandSidebar' : 'dashboard.collapseSidebar')}
           >
             {sidebar.collapsed ? '»' : '«'}
           </button>
@@ -822,7 +829,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 animation: wsReady ? 'none' : 'pulse 1.5s infinite',
                 display: 'inline-block',
               }} />
-              {wsReady ? (machineId || '已连接') : '连接中…'}
+              {wsReady ? (machineId || t('dashboard.connected')) : t('dashboard.connecting')}
             </div>
             )}
 
@@ -832,8 +839,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 type="button"
                 className="sidebar-btn"
                 onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
-                title="会话间消息（agent 之间互发的消息，只读）"
-                aria-label={messaging.unreadTotal ? `消息，${messaging.unreadTotal} 条未读` : '消息'}
+                title={t('dashboard.messagesTitle')}
+                aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
                 aria-pressed={messagesOpen}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: '5px', marginLeft: '6px',
@@ -845,7 +852,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
                 }}
               >
-                ✉ 消息
+                {t('dashboard.messagesButton')}
                 {messaging.unreadTotal > 0 && (
                   <span style={{
                     minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
@@ -878,8 +885,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowPasswordModal(true)}
-              title="修改密码"
-              aria-label="修改密码"
+              title={t('dashboard.changePassword')}
+              aria-label={t('dashboard.changePassword')}
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
@@ -891,8 +898,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowAddUser(true)}
-              title="添加用户"
-              aria-label="添加用户"
+              title={t('dashboard.addUser')}
+              aria-label={t('dashboard.addUser')}
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
@@ -904,8 +911,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               className="sidebar-btn"
               // 窄窗口（< 768px）里侧栏是 z-index 1000 的抽屉，设置面板只有 80：不收起抽屉，设置就被压在它下面
               onClick={() => { setMobileMenuOpen(false); setShowSettings(true); }}
-              title="设置（账号 / 通知 / 开发机负载）"
-              aria-label="设置"
+              title={t('dashboard.settingsTitle')}
+              aria-label={t('dashboard.settings')}
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
@@ -917,8 +924,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <button
               className="sidebar-btn"
               onClick={() => setShowMachines(true)}
-              title="开发机（装机邀请码 / 撤销 / 信任共用账号）"
-              aria-label="开发机"
+              title={t('dashboard.machinesTitle')}
+              aria-label={t('dashboard.machines')}
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
@@ -928,9 +935,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             )}
             <button
               className="sidebar-btn"
-              onClick={() => { if (window.confirm('退出登录？下次打开要重新输密码。')) onLogout(); }}
-              title="退出登录"
-              aria-label="退出登录"
+              onClick={() => { if (window.confirm(t('dashboard.logoutConfirm'))) onLogout(); }}
+              title={t('dashboard.logout')}
+              aria-label={t('dashboard.logout')}
               style={{
                 background: 'none', border: '1px solid transparent',
                 color: T.textMuted, borderRadius: T.radiusSm,
@@ -987,13 +994,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           ) : (
             // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
-              {[['running', 'sessions', '会话'], ['history', 'history', '历史'], ['files', 'folder', '目录']].map(([key, icon, name]) => (
-                <RailButton key={key} icon={icon} name={name} title={`展开侧栏，看「${name}」`} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+              {[['running', 'sessions', t('sessions.tabSessions')], ['history', 'history', t('sessions.tabHistory')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
+                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (
                 <RailButton
-                  icon="mail" name="消息" active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
-                  title={messaging.unreadTotal ? `会话间消息（${messaging.unreadTotal} 条未读）` : '会话间消息'}
+                  icon="mail" name={t('dashboard.railMessages')} aria-label={t('dashboard.messages')} active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
+                  title={messaging.unreadTotal ? t('dashboard.railMessagesUnread', { count: messaging.unreadTotal }) : t('dashboard.railMessagesTitle')}
                   aria-pressed={messagesOpen}
                   onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
                 />
@@ -1044,14 +1051,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               }}>Split</span>
 
               {/* 新建分屏：在当前窗格的某一侧切出一个新窗格 */}
-              <span style={splitGroupLabelStyle(T)}>新建</span>
-              {SPLIT_DIRECTIONS.map(({ key, arrow, zh }) => (
+              <span style={splitGroupLabelStyle(T)}>{t('dashboard.splitNew')}</span>
+              {SPLIT_DIRECTIONS.map(({ key, arrow, newTitle }) => (
                 <button
                   key={`new-${key}`}
                   className="topbar-btn"
                   onClick={() => splitActiveTerminal(key)}
                   disabled={!splitEnabled}
-                  title={splitEnabled ? `在当前窗格${zh}侧新建分屏` : splitState.reason}
+                  title={splitEnabled ? t(newTitle) : splitState.reason}
                   style={splitBtnStyle(T, splitEnabled)}
                 >
                   {arrow}
@@ -1059,14 +1066,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               ))}
 
               {/* 切换焦点：在已有分屏之间移动，键盘输入随之转到目标窗格 */}
-              <span style={splitGroupLabelStyle(T)}>切换</span>
-              {SPLIT_DIRECTIONS.map(({ key, arrow, zh }) => (
+              <span style={splitGroupLabelStyle(T)}>{t('dashboard.splitSwitch')}</span>
+              {SPLIT_DIRECTIONS.map(({ key, arrow, selectTitle }) => (
                 <button
                   key={`go-${key}`}
                   className="topbar-btn"
                   onClick={() => selectPane(key)}
                   disabled={!splitEnabled}
-                  title={splitEnabled ? `切换到${zh}边的分屏` : splitState.reason}
+                  title={splitEnabled ? t(selectTitle) : splitState.reason}
                   style={splitBtnStyle(T, splitEnabled)}
                 >
                   {arrow}
@@ -1079,7 +1086,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onClick={killActivePane}
                 disabled={!splitEnabled}
                 title={splitEnabled
-                  ? '删除当前分屏（窗格内运行的进程会一起结束；只剩一个窗格时不允许删）'
+                  ? t('dashboard.killPaneTitle')
                   : splitState.reason}
                 style={splitBtnStyle(T, splitEnabled, { danger: true })}
               >
@@ -1105,8 +1112,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   className="view-pill"
                   onClick={toggleHideOthers}
                   title={hideOthers
-                    ? '当前：只看我的会话。服务端已停止下发他人会话的列表、终端数据与提示音（无主会话仍显示）。点击查看全部'
-                    : '当前：查看全部会话（管理员视图）。点击隐藏其他用户的会话'}
+                    ? t('dashboard.hideOthersOnTitle')
+                    : t('dashboard.hideOthersOffTitle')}
                   style={{
                     ...pillStyle(T, hideOthers),
                     padding: isMobile ? '3px 8px' : '3px 12px',
@@ -1115,7 +1122,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     flexShrink: 0,
                   }}
                 >
-                  {hideOthers ? '🙈 只看我的' : '👥 全部会话'}
+                  {t(hideOthers ? 'dashboard.onlyMine' : 'dashboard.allSessions')}
                 </button>
               )}
               <button
@@ -1126,8 +1133,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   setSoundOn(next);
                 }}
                 title={soundOn
-                  ? '提示音：开（只影响这台机器的浏览器，点此静音）'
-                  : '提示音：关（只影响这台机器的浏览器，点此开启）'}
+                  ? t('dashboard.soundOnTitle')
+                  : t('dashboard.soundOffTitle')}
                 style={{
                   background: 'none',
                   border: `1px solid transparent`,
@@ -1146,7 +1153,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               <button
                 className="view-pill"
                 onClick={onToggleTheme}
-                title={isDark ? '切换到日间模式' : '切换到夜间模式'}
+                title={t(isDark ? 'dashboard.toLight' : 'dashboard.toDark')}
                 style={{
                   background: 'none',
                   border: `1px solid transparent`,
@@ -1173,10 +1180,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   onClick={() => sendModelCommand(model)}
                   disabled={!canSwitchModel}
                   title={!activeTerminal
-                    ? '先打开一个 claude 会话'
+                    ? t('dashboard.modelNeedsSession')
                     : activeTool !== 'claude'
-                      ? `只有 claude 会话能切换模型（当前终端是 ${activeTool}）`
-                      : `切换模型为 ${model}（向当前终端发送 /model ${model}）`}
+                      ? t('dashboard.modelOnlyClaude', { tool: activeTool })
+                      : t('dashboard.modelSwitch', { model })}
                   style={{
                     background: bg, border: `1px solid ${bd}`, color: fg,
                     borderRadius: T.radiusPill,
@@ -1201,15 +1208,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
             <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
-              {openTerminals.map(t => (
+              {openTerminals.map(term => (
                 <TerminalPanel
-                  key={sessionKey(t.machineId, t.sessionId)}
-                  machineId={t.machineId}
-                  sessionId={t.sessionId}
-                  command={t.command}
-                  cwd={t.cwd}
+                  key={sessionKey(term.machineId, term.sessionId)}
+                  machineId={term.machineId}
+                  sessionId={term.sessionId}
+                  command={term.command}
+                  cwd={term.cwd}
                   ws={wsRef.current}
-                  visible={isSameSession(active, t.machineId, t.sessionId)}
+                  visible={isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}
               {!active && (
@@ -1225,10 +1232,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     marginBottom: '0.25rem',
                   }}><Icon name="terminal" size={26} /></div>
                   <div style={{ fontSize: '0.9rem', color: T.textSecondary, fontWeight: 500 }}>
-                    选择 Session 或新建终端
+                    {t('dashboard.emptyTitle')}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: T.textMuted }}>
-                    从左侧面板选择，或点击"目录" Tab
+                    {t('dashboard.emptyHint')}
                   </div>
                 </div>
               )}
@@ -1250,7 +1257,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 {!docsExpanded && (
                   <div
                     onPointerDown={docsPanel.onResizeStart}
-                    title="拖动调整文档面板宽度"
+                    title={t('dashboard.docsResize')}
                     style={{
                       position: 'absolute', left: '-4px', top: 0, bottom: 0, zIndex: 2,
                       width: isTouchDevice ? '18px' : '8px', cursor: 'col-resize', touchAction: 'none',
@@ -1291,7 +1298,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   if (found) {
                     openTerminal(found.machineId, sessionId, found.command || getRunningSessionCommand(found), found.cwd);
                   } else {
-                    notify('这个会话已经不在了', 'error');
+                    notify(t('dashboard.sessionGone'), 'error');
                   }
                 }} onCloseSession={(machineId, sessionId) => closeTerminal(machineId, sessionId)} />
                 </LazyPanel>
@@ -1370,6 +1377,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       </div>
 
+      {/* 界面语言跟着账号走：账号里有就用账号的，本机选过就回填，都没有就问一次（docs/i18n.md） */}
+      <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
@@ -1418,7 +1427,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             setShowPasswordModal(false);
             // 改密码会让所有旧票作废；服务端给当前设备补发了新票，存下它，本设备不掉线。
             onTokenRenewed(renewedToken);
-            notify('密码已修改，其他设备需要重新登录');
+            notify(t('dashboard.passwordChanged'));
           }}
         />
       )}

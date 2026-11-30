@@ -6,6 +6,7 @@ import useProjectDocs from './useProjectDocs';
 import DocList from './DocList';
 import DocViewer from './DocViewer';
 import useDocNavigation from './useDocNavigation';
+import { useT } from '../i18n/react';
 
 // 桌面版的「项目文档」面板：文档清单 + 一篇文档，和终端并排（docs/project-docs.md）。
 // 面板窄的时候清单在上、文档在下；展开成整宽（或拖得够宽）时清单在左、文档在右。
@@ -34,6 +35,7 @@ const barBtn = (T) => ({
  */
 export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, expanded, onToggleExpand, onClose, onInsertPath, sitePreview, sessionId }) {
   const T = useTheme();
+  const t = useT();
   const { list, error } = useProjectDocs(client, machineId, cwd, visible);
   const nav = useDocNavigation();
   const [filter, setFilter] = useState('');
@@ -60,25 +62,25 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
         display: 'flex', alignItems: 'center', gap: '6px', padding: '5px 10px',
         borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>
-        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: T.textPrimary, flexShrink: 0 }}>项目文档</span>
+        <span style={{ fontSize: '0.78rem', fontWeight: 600, color: T.textPrimary, flexShrink: 0 }}>{t('docs.panelTitle')}</span>
         <span title={root || cwd} style={{
           flex: 1, minWidth: 0, fontSize: '0.72rem', color: T.textMuted, fontFamily: T.fontMono,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{root ? basename(root) : ''}</span>
-        <button type="button" onClick={toggleList} aria-pressed={!listCollapsed} title={listCollapsed ? '显示文档清单' : '收起文档清单'} style={barBtn(T)}>
-          {listCollapsed ? '清单 ▸' : '清单 ▾'}
+        <button type="button" onClick={toggleList} aria-pressed={!listCollapsed} title={listCollapsed ? t('docs.showList') : t('docs.hideList')} style={barBtn(T)}>
+          {listCollapsed ? t('docs.listCollapsed') : t('docs.listExpanded')}
         </button>
-        <button type="button" onClick={onToggleExpand} aria-pressed={expanded} title={expanded ? '回到和终端并排' : '展开到整宽（盖住终端）'} style={barBtn(T)}>
-          {expanded ? '并排' : '展开'}
+        <button type="button" onClick={onToggleExpand} aria-pressed={expanded} title={expanded ? t('docs.sideBySideTitle') : t('docs.expandTitle')} style={barBtn(T)}>
+          {expanded ? t('docs.sideBySide') : t('docs.expand')}
         </button>
-        <button type="button" onClick={onClose} title="关闭文档面板" aria-label="关闭文档面板" style={barBtn(T)}>✕</button>
+        <button type="button" onClick={onClose} title={t('docs.closePanel')} aria-label={t('docs.closePanel')} style={barBtn(T)}>✕</button>
       </div>
 
-      {!cwd && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>这个会话没有工作目录信息，定位不到它的项目</div>}
-      {cwd && !list && !error && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>正在读取文档清单…</div>}
+      {!cwd && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.noCwd')}</div>}
+      {cwd && !list && !error && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.listLoading')}</div>}
       {cwd && error && (
         <div role="alert" style={{ padding: list ? '4px 10px' : '1rem 1.2rem', color: T.danger, fontSize: list ? '0.7rem' : '0.82rem', flexShrink: 0 }}>
-          文档清单读取失败：{error}
+          {t('docs.listFailed', { error })}
         </div>
       )}
 

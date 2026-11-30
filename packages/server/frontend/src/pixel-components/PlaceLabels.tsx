@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import type { OfficeState } from '../pixel-office/engine/officeState.js'
 import { TILE_SIZE } from '../pixel-office/types.js'
 import { viewportOf, worldToCss, tileCssSize } from '../pixel-office/engine/viewport.js'
+import { townPlaceText } from '../pixel-office/layout/townLayout.js'
+import { useLocale } from '../i18n/react'
 
 // 房间名牌：**这间屋是哪个工作目录**。
 //
@@ -36,6 +38,8 @@ const chipBase: React.CSSProperties = {
 }
 
 export function PlaceLabels({ officeState, containerRef, zoom, panRef, version, dimmed }: PlaceLabelsProps) {
+  // 内置房间（未分类 / 空房间 / 其他 N 个分类）的名字按当前语言显示：换语言只重渲染这层 DOM，楼层不重建
+  const locale = useLocale()
   const nodesRef = useRef(new Map<string, HTMLDivElement>())
   const sizeRef = useRef({ width: 0, height: 0 })
 
@@ -86,32 +90,35 @@ export function PlaceLabels({ officeState, containerRef, zoom, panRef, version, 
 
   return (
     <>
-      {places.map((place) => (
-        <div
-          key={`${place.kind}:${place.key}`}
-          ref={(node) => {
-            const key = `${place.kind}:${place.key}`
-            if (node) nodesRef.current.set(key, node)
-            else nodesRef.current.delete(key)
-          }}
-          title={place.title || place.label}
-          style={{
-            ...chipBase,
-            zIndex: 42,   // 在暗角(40)之上、小人名牌(44)之下
-            opacity: dimmed ? 0.35 : 1,
-            maxWidth: Math.max(48, (place.cols - 1) * tilePx - 4),   // 从第半格起排，右边留到墙
-            fontSize: '11.5px',
-            fontWeight: 700,
-            letterSpacing: 0.2,
-            fontFamily: 'var(--pixel-font, system-ui)',
-            // 与小人名牌同一套令牌：原来写死深色底 + 主题前景色，浅色主题下是黑底黑字
-            color: 'var(--pixel-label-sub, #94a3b8)',
-            background: 'var(--pixel-label-bg, rgba(12,12,20,0.72))',
-            border: '1px solid var(--pixel-border, transparent)',
-            padding: '1px 7px',
-          }}
-        >{place.label}</div>
-      ))}
+      {places.map((place) => {
+        const text = townPlaceText(place, locale)
+        return (
+          <div
+            key={`${place.kind}:${place.key}`}
+            ref={(node) => {
+              const key = `${place.kind}:${place.key}`
+              if (node) nodesRef.current.set(key, node)
+              else nodesRef.current.delete(key)
+            }}
+            title={text.title}
+            style={{
+              ...chipBase,
+              zIndex: 42,   // 在暗角(40)之上、小人名牌(44)之下
+              opacity: dimmed ? 0.35 : 1,
+              maxWidth: Math.max(48, (place.cols - 1) * tilePx - 4),   // 从第半格起排，右边留到墙
+              fontSize: '11.5px',
+              fontWeight: 700,
+              letterSpacing: 0.2,
+              fontFamily: 'var(--pixel-font, system-ui)',
+              // 与小人名牌同一套令牌：原来写死深色底 + 主题前景色，浅色主题下是黑底黑字
+              color: 'var(--pixel-label-sub, #94a3b8)',
+              background: 'var(--pixel-label-bg, rgba(12,12,20,0.72))',
+              border: '1px solid var(--pixel-border, transparent)',
+              padding: '1px 7px',
+            }}
+          >{text.label}</div>
+        )
+      })}
     </>
   )
 }

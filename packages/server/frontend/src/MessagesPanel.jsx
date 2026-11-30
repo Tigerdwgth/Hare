@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { filterThreads, hasUnseen } from './session-messages';
+import { useT } from './i18n/react';
 import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from './MessageThreads';
@@ -13,9 +14,9 @@ import {
 // 第一期只读：人不能从这里发消息（第二期的 send_session_message）。
 
 const KINDS = [
-  { key: 'all', label: '全部' },
-  { key: 'awaiting', label: '等回复的' },
-  { key: 'failed', label: '失败的' },
+  { key: 'all', labelKey: 'messages.filterAll' },
+  { key: 'awaiting', labelKey: 'messages.filterAwaiting' },
+  { key: 'failed', labelKey: 'messages.filterFailed' },
 ];
 
 /**
@@ -30,6 +31,7 @@ export default function MessagesPanel({
   threads, hasMore, sessionFilter, onClearSessionFilter, sessionLabel, canSee, onSeen, onOpenSession, onClose,
 }) {
   const T = useTheme();
+  const t = useT();
   const [kind, setKind] = useState('all');
   const [expanded, setExpanded] = useState(() => new Set());
 
@@ -56,18 +58,18 @@ export default function MessagesPanel({
   return (
     <div
       role="dialog"
-      aria-label="会话间消息"
+      aria-label={t('messages.panelTitle')}
       className="hare-fade"
       style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}
     >
       <style>{`.msg-thread-row:hover { background: ${T.bgHover} !important; } .msg-session-link:hover { text-decoration: underline; }`}</style>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>会话间消息</div>
-          <div style={{ fontSize: '0.64rem', color: T.textMuted, marginTop: '2px' }}>只读 · 消息只在服务器内存里，处理完就会消失</div>
+          <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{t('messages.panelTitle')}</div>
+          <div style={{ fontSize: '0.64rem', color: T.textMuted, marginTop: '2px' }}>{t('messages.panelSubtitle')}</div>
         </div>
         <button
-          type="button" onClick={onClose} title="关闭（Esc）" aria-label="关闭消息面板"
+          type="button" onClick={onClose} title={t('messages.closeTitle')} aria-label={t('messages.closeAria')}
           style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.85rem', padding: '2px 6px' }}
         >✕</button>
       </div>
@@ -85,7 +87,7 @@ export default function MessagesPanel({
               borderRadius: T.radiusPill, cursor: 'pointer', padding: '2px 10px',
               fontSize: '0.7rem', fontFamily: T.fontSans,
             }}
-          >{k.label}</button>
+          >{t(k.labelKey)}</button>
         ))}
         {sessionFilter && (
           <span style={{
@@ -93,9 +95,9 @@ export default function MessagesPanel({
             fontSize: '0.68rem', color: T.textSecondary, border: `1px solid ${T.border}`,
             borderRadius: T.radiusPill, padding: '1px 4px 1px 8px', maxWidth: '60%',
           }}>
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>只看 {sessionLabel(sessionFilter)}</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messages.onlySession', { session: sessionLabel(sessionFilter) })}</span>
             <button
-              type="button" onClick={onClearSessionFilter} aria-label="不再只看这个会话" title="看全部会话"
+              type="button" onClick={onClearSessionFilter} aria-label={t('messages.clearSessionFilterAria')} title={t('messages.clearSessionFilterTitle')}
               style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 4px', fontSize: '0.7rem' }}
             >✕</button>
           </span>
@@ -104,28 +106,28 @@ export default function MessagesPanel({
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
         {shown.length === 0 && (
-          <EmptyThreads text={threads.length === 0 ? '还没有会话间消息' : '没有符合筛选的消息'} />
+          <EmptyThreads text={threads.length === 0 ? t('messages.emptyNoMessages') : t('messages.emptyNoMatch')} />
         )}
-        {shown.map(t => {
-          const open = isOpen(t.threadId);
+        {shown.map(th => {
+          const open = isOpen(th.threadId);
           return (
-            <div key={t.threadId} data-thread-id={t.threadId} style={{ borderBottom: `1px solid ${T.border}` }}>
+            <div key={th.threadId} data-thread-id={th.threadId} style={{ borderBottom: `1px solid ${T.border}` }}>
               <div
                 className="msg-thread-row"
                 role="button" tabIndex={0} aria-expanded={open}
-                onClick={() => { if (!sessionFilter) toggle(t.threadId); }}
-                onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !sessionFilter) { e.preventDefault(); toggle(t.threadId); } }}
+                onClick={() => { if (!sessionFilter) toggle(th.threadId); }}
+                onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !sessionFilter) { e.preventDefault(); toggle(th.threadId); } }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
                   cursor: sessionFilter ? 'default' : 'pointer',
                 }}
               >
-                <UnseenDot show={hasUnseen(t, canSee)} />
-                <ThreadHeader thread={t} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+                <UnseenDot show={hasUnseen(th, canSee)} />
+                <ThreadHeader thread={th} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
               </div>
               {open && (
                 <div style={{ padding: '0 12px 10px' }}>
-                  <ThreadConversation thread={t} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
+                  <ThreadConversation thread={th} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
                 </div>
               )}
             </div>

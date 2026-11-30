@@ -24,15 +24,23 @@ import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
 import { createUploadTransport } from './upload-transport';
 import ComposerAttachments from './ComposerAttachments';
+import { t } from './i18n';
+import { useLocale } from './i18n/react';
 import {
   newAttachment, withUploadResult, retryingAttachment, readTextPreview, composeLineWithAttachments,
 } from './composer-attachments';
+
+// 「继续」按钮发给终端里 agent 的那句话
+// i18n-allow: 发给 agent 的提示词（Claude Code 停在确认点时续跑），不随界面语言变
+const CONTINUE_PROMPT = '继续';
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
 export default memo(TerminalPanel);
 
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true, style }) {
+  // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
+  useLocale();
   const containerRef = useRef(null);
   const termRef = useRef(null);
   const fitRef = useRef(null);
@@ -118,7 +126,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   function sendText(text) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return false;
-    imeTrace.recordSend('输入框', text);
+    imeTrace.recordSend(t('terminal.traceSourceComposer'), text);
     currentWs.send(JSON.stringify({
       type: 'terminal_input',
       machineId,
@@ -181,7 +189,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   const copyAsCommand = () => {
     const term = termRef.current;
     const command = term ? selectionAsCommand(term) : '';
-    if (!command) { notifyUpload('先用鼠标选中命令，再点「复制命令」', true); return; }
+    if (!command) { notifyUpload(t('terminal.selectCommandFirst'), true); return; }
     copyTextToClipboard(command);
     term.clearSelection();
   };
@@ -192,15 +200,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   const uploadFiles = (files, { silent = false } = {}) => {
     for (const file of files) {
       const name = inferFileName(file);
-      notifyUpload(`上传中 ${name}…`);
+      notifyUpload(t('terminal.uploading', { name }));
       uploadRef.current.upload({
         file, name, machineId, sessionId,
         onResult: (result) => {
-          if (!result.ok) notifyUpload(`${name}：${result.error}`, true);
-          else if (silent) notifyUpload('已拦下一次多余的退格，并自动保存了输入诊断');
+          if (!result.ok) notifyUpload(t('terminal.fileError', { name, error: result.error }), true);
+          else if (silent) notifyUpload(t('terminal.strayDeleteSaved'));
           else {
             sendToProgram(`${quotePath(result.path)} `);
-            notifyUpload(`已插入 ${name}`);
+            notifyUpload(t('terminal.inserted', { name }));
           }
         },
       });
@@ -245,7 +253,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   // 回车时要发的那一行 = 附件路径 + 框里的字；还有附件在传就先不发
   const composeLine = (text) => {
     const line = composeLineWithAttachments(text, attachments);
-    if (line === null) notifyUpload('附件还在上传，传完再按回车', true);
+    if (line === null) notifyUpload(t('terminal.attachmentsStillUploading'), true);
     return line;
   };
 
@@ -312,7 +320,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
       if (!data) return;
       const currentWs = wsRef.current;
       if (currentWs?.readyState === WebSocket.OPEN) {
-        imeTrace.recordSend('终端', data);
+        imeTrace.recordSend(t('terminal.traceSourceTerminal'), data);
         currentWs.send(JSON.stringify({
           type: 'terminal_input',
           machineId,
@@ -536,7 +544,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
     let strayDiagSaved = false;
     const imeCommitHandle = attachImeCommitInput(term, containerRef.current, {
       onStrayDelete: () => {
-        imeTrace.note('出口拦下一个多余的退格（DEL）');
+        imeTrace.note(t('terminal.traceStrayDelete'));
         if (strayDiagSaved) return;
         strayDiagSaved = true;
         // 等这次按键的事件都到齐（含 keyup）再导出
@@ -688,6 +696,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
     userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
     transition: 'background 0.1s',
   };
+  // 带文字的按钮（最新 / 换行 / 继续 / 复制 / 复制命令 / 粘贴）：英文比两个汉字宽，留一点内边距、不折行
+  const textBtn = { padding: '0 6px', whiteSpace: 'nowrap' };
 
   return (
     <div style={{
@@ -717,7 +727,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             fontFamily: 'monospace',
             pointerEvents: 'none',
             animation: 'fadeInUp 0.12s ease',
-          }}>已复制</div>
+          }}>{t('common.copied')}</div>
         )}
 
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
@@ -730,7 +740,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: '#58a6ff', fontSize: '0.9rem', fontFamily: 'monospace',
             pointerEvents: 'none',
-          }}>松手上传到这台开发机，并把路径敲进终端</div>
+          }}>{t('terminal.dropHint')}</div>
         )}
 
         {/* 上传进度 / 结果提示 */}
@@ -791,31 +801,31 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
         {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
             不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
         <button
-          style={{ ...mBtnStyle, color: '#58a6ff', borderColor: 'rgba(88,166,255,0.4)', background: 'rgba(88,166,255,0.1)', minWidth: '40px', fontSize: '0.75rem' }}
+          style={{ ...mBtnStyle, ...textBtn, color: '#58a6ff', borderColor: 'rgba(88,166,255,0.4)', background: 'rgba(88,166,255,0.1)', minWidth: '40px', fontSize: '0.75rem' }}
           onPointerDown={e => e.preventDefault()}
           onClick={scrollToBottom}
-          title="回到最新输出（退出 tmux 复制模式，跳到最底部）"
-        >⤓ 最新</button>
+          title={t('terminal.scrollLatestTitle')}
+        >{t('terminal.scrollLatest')}</button>
         {/* 回车：输入框有内容 = 整行发送（composer），空框 = 发一个回车 */}
         <button
           style={{ ...mBtnStyle, color: '#58a6ff', borderColor: 'rgba(88,166,255,0.4)', background: 'rgba(88,166,255,0.1)' }}
           onPointerDown={e => e.preventDefault()}
           onClick={sendLine}
-          title="回车：发送输入框内容（空框 = 发一个回车）"
+          title={t('terminal.enterTitle')}
         >⏎</button>
         <button
-          style={{ ...mBtnStyle, fontSize: '0.8rem' }}
+          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.8rem' }}
           onPointerDown={e => e.preventDefault()}
           onClick={() => composerRef.current.insertNewline()}
-          title="在输入框里换行（不发送）"
-        >换行</button>
+          title={t('terminal.newlineTitle')}
+        >{t('terminal.newline')}</button>
         {/* 继续：向终端发送「继续」+ 回车（Claude Code 停在确认点/checkpoint 时一键续跑） */}
         <button
-          style={{ ...mBtnStyle, color: '#3fb950', borderColor: 'rgba(63,185,80,0.4)', background: 'rgba(63,185,80,0.1)', fontSize: '0.8rem' }}
+          style={{ ...mBtnStyle, ...textBtn, color: '#3fb950', borderColor: 'rgba(63,185,80,0.4)', background: 'rgba(63,185,80,0.1)', fontSize: '0.8rem' }}
           onPointerDown={e => e.preventDefault()}
-          onClick={() => sendToProgram('继续\r')}
-          title="继续：向终端发送「继续」+ 回车"
-        >继续</button>
+          onClick={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
+          title={t('terminal.continueTitle', { text: CONTINUE_PROMPT })}
+        >{t('terminal.continue')}</button>
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
         <button style={{ ...mBtnStyle, color: '#f87171' }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\t')} title="Tab">⇥</button>
@@ -827,12 +837,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             style={btnStyle}
             onPointerDown={e => e.preventDefault()}
             onClick={() => sendSlashCommand(sendText, cmd)}
-            title={`先 Ctrl+C 打断，再发送 ${cmd}`}
+            title={t('terminal.slashTitle', { cmd })}
           >{cmd}</button>
         ))}
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
         <button
-          style={{ ...mBtnStyle, fontSize: '0.75rem', minWidth: '40px' }}
+          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
           onPointerDown={e => e.preventDefault()}
           onClick={() => {
             const term = termRef.current;
@@ -842,33 +852,33 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
             copyTextToClipboard(sel);
             term.clearSelection();
           }}
-        >复制</button>
+        >{t('common.copy')}</button>
         {/* 复制为命令：选中后点它，折成多行的命令（Claude Code 按宽度硬折行并缩进 2 格、
             tmux 滚历史时丢软换行标记）拼回一行可直接粘贴执行。普通复制不动，见 terminal-command-copy.js */}
         <button
-          style={{ ...mBtnStyle, fontSize: '0.75rem', minWidth: '40px' }}
+          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
           onPointerDown={e => e.preventDefault()}
           onClick={copyAsCommand}
-          title="把选中的命令拼成一行再复制（去缩进、拼回被折断的行）；先用鼠标选中命令"
-        >复制命令</button>
+          title={t('terminal.copyCommandTitle')}
+        >{t('terminal.copyCommand')}</button>
         <button
-          style={{ ...mBtnStyle, fontSize: '0.75rem', minWidth: '40px' }}
+          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
           onPointerDown={e => e.preventDefault()}
           onClick={() => {
             // HTTP（非 secure context）下浏览器不给网页读剪贴板，而且**存在也可能当场被拒**。
             // 两条路都要有出口：原来这里是 alert + 空 catch —— 弹窗阻塞整页，被拒时
             // 则一点反应没有（手机版 09-22 栽的就是「失败没出口」，见 LESSONS_LEARNED）。
-            const hint = '浏览器不让网页读剪贴板：点一下终端，直接按 Ctrl+V（Mac 用 Cmd+V）';
+            const hint = t('terminal.pasteBlocked');
             if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
             navigator.clipboard.readText()
               .then(text => {
                 // 和输入框、xterm 原生粘贴同一套规则：多行按 bracketed paste 发，否则每个换行都是一次回车
-                if (text) { sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode)); notifyUpload('已粘贴到终端'); }
-                else notifyUpload('剪贴板是空的');
+                if (text) { sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode)); notifyUpload(t('terminal.pasted')); }
+                else notifyUpload(t('terminal.clipboardEmpty'));
               })
               .catch(() => notifyUpload(hint, true));
           }}
-        >粘贴</button>
+        >{t('terminal.paste')}</button>
       </div>
     </div>
   );

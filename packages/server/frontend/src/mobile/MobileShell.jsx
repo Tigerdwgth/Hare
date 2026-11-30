@@ -16,6 +16,7 @@ import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import ProfileModal from '../ProfileModal';
+import { AccountLanguageSync } from '../LanguagePicker';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
@@ -23,6 +24,7 @@ import MobileQuestions from './MobileQuestions';
 import { useDocClient } from '../docs/doc-client';
 import { siteSupport } from '../docs/site-preview';
 import { insertPathIntoSession } from '../docs/insert-path';
+import { useT } from '../i18n/react';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
@@ -72,6 +74,7 @@ const TOPBAR_BTN = (T) => ({
 
 export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
+  const t = useT();
   const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []));
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
@@ -315,8 +318,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         <button
           type="button"
           onClick={() => setDrawerOpen(v => !v)}
-          title="会话列表"
-          aria-label="会话列表"
+          title={t('mobile.sessionList')}
+          aria-label={t('mobile.sessionList')}
           style={TOPBAR_BTN(T)}
         ><Icon name="menu" size={20} /></button>
         {/* 站点图标那一格改成当前用户的头像，点开就是个人信息 ——
@@ -324,8 +327,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         <button
           type="button"
           onClick={() => setProfileOpen(true)}
-          title="个人信息"
-          aria-label="个人信息"
+          title={t('mobile.profile')}
+          aria-label={t('mobile.profile')}
           style={{ ...TOPBAR_BTN(T), minWidth: '34px' }}
         >
           <Avatar profile={profile || { username }} size={22} radius="50%" />
@@ -335,7 +338,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{title}</span>
         <span
-          title={wsReady ? '已连接' : '连接中…'}
+          title={wsReady ? t('mobile.connected') : t('mobile.connecting')}
           style={{
             width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, marginRight: '4px',
             background: wsReady ? T.success : T.danger,
@@ -346,8 +349,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <button
             type="button"
             onClick={() => { setDrawerOpen(false); setMessagesOpen(true); }}
-            title="会话间消息"
-            aria-label={messaging.unreadTotal ? `消息，${messaging.unreadTotal} 条未读` : '消息'}
+            title={t('mobile.sessionMessages')}
+            aria-label={messaging.unreadTotal ? t('mobile.messagesUnread', { count: messaging.unreadTotal }) : t('mobile.messages')}
             style={{ ...TOPBAR_BTN(T), position: 'relative' }}
           >
             <Icon name="mail" size={20} />
@@ -366,12 +369,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <button
             type="button"
             onClick={() => { setDrawerOpen(false); setTasksOpen(true); }}
-            title="任务看板"
-            aria-label="看板"
+            title={t('mobile.taskBoard')}
+            aria-label={t('mobile.boardShort')}
             style={TOPBAR_BTN(T)}
           ><Icon name="board" size={20} /></button>
         )}
-        <button type="button" onClick={onToggleTheme} title="切换主题" aria-label="切换主题" style={TOPBAR_BTN(T)}>
+        <button type="button" onClick={onToggleTheme} title={t('mobile.toggleTheme')} aria-label={t('mobile.toggleTheme')} style={TOPBAR_BTN(T)}>
           <Icon name={isDark ? 'sun' : 'moon'} size={20} />
         </button>
         {/* 顶栏不放退出按钮（用户 2026-09-22 明确要求去掉）：它紧挨着高频的主题按钮，
@@ -387,7 +390,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             padding: '6px 12px', background: T.dangerDim, color: T.danger,
             fontSize: '0.76rem', flexShrink: 0, borderBottom: `1px solid ${T.border}`,
           }}
-        >{actionError}（点一下关掉）</div>
+        >{t('mobile.tapToDismiss', { error: actionError })}</div>
       )}
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
@@ -490,7 +493,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === docsSession.machineId))}
               onInsertPath={(path) => {
                 const sent = insertPathIntoSession(send, docsSession, path);
-                if (!sent) showActionError('还没连上服务器，稍后再试');
+                if (!sent) showActionError(t('mobile.notConnectedRetry'));
                 return sent;
               }}
               onClose={() => setDocsSession(null)}
@@ -498,6 +501,9 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           </LazyPanel>
         </div>
       )}
+
+      {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
+      <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
         <ProfileModal
@@ -517,7 +523,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           background: T.dangerDim, border: `1px solid ${T.danger}`, color: T.danger,
           borderRadius: T.radiusPill, padding: '4px 14px', fontSize: '0.72rem',
           pointerEvents: 'none',
-        }}>连接中断，正在重连…</div>
+        }}>{t('mobile.reconnecting')}</div>
       )}
     </div>
   );

@@ -88,6 +88,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
 | 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏的「设置」面板里（齿轮图标）；手机版点顶栏的头像。新开发机用一次性邀请码接入 |
+| 界面语言 | 简体中文与英文。第一次打开 Dashboard（桌面版或手机版）时选择，按浏览器语言预选；之后可在桌面版「设置」、手机版「个人信息」或登录页的小开关里随时切换。选择存在账号里，换设备登录也一样（[docs/i18n.md](docs/i18n.md)） |
 
 ## 快速开始
 
@@ -350,7 +351,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 
 ## 文档
 
-界面文字和下面这些文档目前都是中文。
+下面这些文档是中文写的。命令行安装向导与 daemon 的输出目前也只有中文。
 
 | 文档 | 内容 |
 |---|---|
@@ -364,6 +365,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
 | [docs/terminal-backends.md](docs/terminal-backends.md) | 终端后端：新会话默认用 zmx，已有会话与显式配置的机器继续用 tmux；重启后的恢复方式，两种后端的差异 |
+| [docs/i18n.md](docs/i18n.md) | 界面多语言（简体中文 / 英文）：语言怎么选、存在哪，怎么加词条或加一种语言，relay 错误的 code 约定，覆盖率检查 |
 | [docs/typescript.md](docs/typescript.md) | TypeScript 约定：新代码一律用 TypeScript 写、由 Node 直接运行（没有构建步骤），怎么做类型检查，新 TS 与旧 JS 模块怎么互相引用 |
 | [docs/roadmap.md](docs/roadmap.md) | 待实现清单：还没做的事都列在这里，本文件只写已经能用的功能 |
 
