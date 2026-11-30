@@ -11,7 +11,8 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
-const rl = ['msg', 'task', 'machines', 'agents'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+// `zmx` 把终端原样交给 zmx（attach 要独占 stdin）
+const rl = ['msg', 'task', 'machines', 'agents', 'zmx'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -296,6 +297,16 @@ if (args[0] === 'msg') {
     console.error(`agents restore 失败: ${e.message}`);
     process.exitCode = 1;
   });
+} else if (args[0] === 'zmx') {
+  // ── hare zmx <zmx 的参数…>：用 Hare 的 socket 目录跑 zmx（docs/terminal-backends.md「在自己的终端里附着」）。
+  // daemon 建的 zmx 会话在 <HARE_HOME>/zmx 下，不在 zmx 自己的默认目录里；`hare zmx list`、`hare zmx attach <名字>`
+  // 看到的就是 Dashboard 里的那一批。参数原样传给 zmx，退出码原样带回。
+  try {
+    process.exitCode = require('../lib/terminal/zmx-exec.mts').runZmxInTerminal(args.slice(1));
+  } catch (e) {
+    console.error(`hare zmx 失败: ${e.message}`);
+    process.exitCode = 1;
+  }
 } else if (args[0] === 'join') {
   const { join } = require('../lib/join');
   const server = flagValue('server');
@@ -516,6 +527,11 @@ if (args[0] === 'msg') {
     console.log(removing ? '已摘除 agent 对话自动恢复：' : '已接入 agent 对话自动恢复：', result);
     if (!removing && result.tmuxConf === 'changed') {
       console.log('下次 tmux server 启动（崩溃重建 / 开机）时生效；想让正在跑的 server 也用上，执行 tmux source-file ~/.tmux.conf');
+    }
+    // zmx 会话（docs/terminal-backends.md「待实现」）：没有 resurrect 这类重建机制，重启后会话不在了，这里接不回来
+    if (!removing && require('../lib/terminal/settings.mts').terminalSettings().backend === 'zmx') {
+      console.log('注意：这台机器新建会话用的是 zmx。这项自动恢复只对 tmux 会话生效；zmx 会话随开机 / zmx 升级结束后不会被重建，'
+        + '还活着的 zmx 会话里 agent 退出了，可以手动 `hare agents restore` 接回。');
     }
     rl.close();
   } catch (error) {

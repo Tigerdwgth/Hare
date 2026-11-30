@@ -1,0 +1,105 @@
+// lib/terminal/proc.mts
+// 按 pid 查进程信息：终端前台进程组、命令名、当前目录。zmx 后端用它补齐 tmux 用格式串就能拿到的那几项
+// （pane_current_command / pane_current_path 取的都是**前台进程组**的，这里对齐同一语义）。
+//
+// 一次调用查一批 pid（一个会话列表只起一次 ps / lsof），全部带超时；查不到的 pid 不出现在结果里。
+//   前台进程组：`ps -o pid=,tpgid=,tty=`（macOS / Linux 同一写法）
+//   命令名：    `ps -o pid=,comm=`，取路径最后一段，去掉登录 shell 的前导 `-`
+//   当前目录：  Linux 读 /proc/<pid>/cwd；macOS 用 `lsof -a -p <pids> -d cwd -Fpn`
+//               （-b -w：不做会被 NFS 挂载卡住的 stat）
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+
+const TIMEOUT_MS = 3000;
+const MAX_DEPTH = 64;
+
+export interface Foreground {
+  /** 终端前台进程组（= 组长的 pid）；没有控制终端时为 0。 */
+  tpgid: number;
+  /** 终端设备名（ttys012 / pts/3）；没有时为空串。 */
+  tty: string;
+}
+
+function uniquePids(pids: readonly number[]): number[] {
+  return [...new Set(pids)].filter((p) => Number.isInteger(p) && p > 0);
+}
+
+function ps(columns: string, pids: readonly number[]): string {
+  const list = uniquePids(pids);
+  if (!list.length) return '';
+  const r = spawnSync('ps', ['-o', columns, '-p', list.join(',')], { encoding: 'utf8', timeout: TIMEOUT_MS });
+  return r.stdout || '';
+}
+
+/** 每个 pid 所在终端的前台进程组与设备名。 */
+export function foregroundOf(pids: readonly number[]): Map<number, Foreground> {
+  const out = new Map<number, Foreground>();
+  for (const line of ps('pid=,tpgid=,tty=', pids).split('\n')) {
+    const [pid, tpgid, tty] = line.trim().split(/\s+/);
+    if (Number(pid) > 0) out.set(Number(pid), { tpgid: Number(tpgid) || 0, tty: tty && tty !== '??' && tty !== '?' ? tty : '' });
+  }
+  return out;
+}
+
+function psColumn(column: string, pids: readonly number[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const line of ps(`pid=,${column}=`, pids).split('\n')) {
+    const m = /^\s*(\d+)\s+(.*\S)\s*$/.exec(line);
+    if (m) out.set(Number(m[1]), m[2] as string);
+  }
+  return out;
+}
+
+/** pid → 命令名（路径最后一段；登录 shell 的 argv[0] 带前导 -，去掉，与 tmux 的 pane_current_command 同形）。 */
+export function commandOf(pids: readonly number[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const [pid, comm] of psColumn('comm', pids)) out.set(pid, (comm.split('/').pop() as string).replace(/^-/, ''));
+  return out;
+}
+
+/** pid → 完整命令行。 */
+export function argsOf(pids: readonly number[]): Map<number, string> {
+  return psColumn('args', pids);
+}
+
+/** pid → 当前目录。 */
+export function cwdOf(pids: readonly number[], { platform = process.platform }: { platform?: NodeJS.Platform } = {}): Map<number, string> {
+  const list = uniquePids(pids);
+  const out = new Map<number, string>();
+  if (!list.length) return out;
+  if (platform === 'linux') {
+    for (const pid of list) {
+      try { out.set(pid, fs.readlinkSync(`/proc/${pid}/cwd`)); } catch { /* 进程已退出 / 不是自己的 */ }
+    }
+    return out;
+  }
+  const r = spawnSync('lsof', ['-b', '-w', '-a', '-p', list.join(','), '-d', 'cwd', '-Fpn'], { encoding: 'utf8', timeout: TIMEOUT_MS });
+  let pid = 0;
+  for (const line of (r.stdout || '').split('\n')) {
+    if (line[0] === 'p') pid = Number(line.slice(1));
+    else if (line[0] === 'n' && pid) out.set(pid, line.slice(1));
+  }
+  return out;
+}
+
+/** pid → ppid 表（一次 ps 拿全）。 */
+export function parentTable(): Map<number, number> {
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8', timeout: TIMEOUT_MS });
+  const table = new Map<number, number>();
+  for (const line of (r.stdout || '').split('\n')) {
+    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
+    if (Number.isInteger(pid) && Number.isInteger(ppid)) table.set(pid as number, ppid as number);
+  }
+  return table;
+}
+
+/** 从 pid 起（含自己）一路到 1 的祖先链，从近到远。 */
+export function ancestorsOf(pid: number, table: Map<number, number> = parentTable()): number[] {
+  const chain: number[] = [];
+  let cur: number | undefined = pid;
+  for (let i = 0; i < MAX_DEPTH && cur !== undefined && cur > 1; i++) {
+    chain.push(cur);
+    cur = table.get(cur);
+  }
+  return chain;
+}
