@@ -16,6 +16,8 @@
 
 import { parseWsMessage } from './ws-message';
 import { fileToBase64, DEFAULT_MAX_UPLOAD_MB } from './terminal-upload';
+import { t } from './i18n';
+import { describeServerMessage } from './i18n/server-errors';
 
 /** 上传要用到的那一面 WebSocket（测试里是按规范状态机走的替身，见 dashboard-harness.js） */
 export interface UploadSocket {
@@ -60,6 +62,9 @@ interface FileUploadedMessage {
   uploadId: string;
   path?: string;
   error?: string;
+  /** 开发机拒收时的稳定错误码（有词条时按当前语言显示，见 i18n/server-errors.ts） */
+  code?: string;
+  params?: Record<string, string | number>;
 }
 
 function isFileUploaded(msg: unknown): msg is FileUploadedMessage {
@@ -73,9 +78,9 @@ function newUploadId(): string {
 }
 
 /** 回执 → 结局 */
-export function resultFromReceipt(msg: Pick<FileUploadedMessage, 'path' | 'error'>): UploadResult {
-  if (msg.error) return { ok: false, error: msg.error, retryable: false };
-  if (!msg.path) return { ok: false, error: '开发机没有返回路径', retryable: false };
+export function resultFromReceipt(msg: Pick<FileUploadedMessage, 'path' | 'error' | 'code' | 'params'>): UploadResult {
+  if (msg.error) return { ok: false, error: describeServerMessage(msg, msg.error), retryable: false };
+  if (!msg.path) return { ok: false, error: t('terminal.uploadNoPath'), retryable: false };
   return { ok: true, path: msg.path };
 }
 
@@ -115,7 +120,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     };
     const onClose = () => {
       for (const [uploadId, entry] of [...pending]) {
-        if (entry.socket === socket) settle(uploadId, { ok: false, error: '连接断开了，没等到开发机的回执', retryable: true });
+        if (entry.socket === socket) settle(uploadId, { ok: false, error: t('terminal.uploadDisconnected'), retryable: true });
       }
       unwatch(socket);
     };
@@ -125,22 +130,22 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
   }
 
   const isOpen = (socket: UploadSocket | null | undefined): socket is UploadSocket => socket?.readyState === WS_OPEN;
-  const OFFLINE: UploadResult = { ok: false, error: '未连接到服务器', retryable: true };
+  const offline = (): UploadResult => ({ ok: false, error: t('terminal.uploadOffline'), retryable: true });
 
   async function readAndSend(job: UploadJob) {
     if (disposed) return;
     // 没连上就别花几百毫秒读一个注定发不出去的文件
-    if (!isOpen(getSocket())) { job.onResult(OFFLINE); return; }
+    if (!isOpen(getSocket())) { job.onResult(offline()); return; }
     let data: string;
     try {
       data = await fileToBase64(job.file);
     } catch {
-      if (!disposed) job.onResult({ ok: false, error: '读取失败', retryable: false });
+      if (!disposed) job.onResult({ ok: false, error: t('terminal.uploadReadFailed'), retryable: false });
       return;
     }
     if (disposed) return;
     const socket = getSocket();   // 读文件期间可能已经重连过：现取，再确认一次
-    if (!isOpen(socket)) { job.onResult(OFFLINE); return; }
+    if (!isOpen(socket)) { job.onResult(offline()); return; }
     const uploadId = newUploadId();
     watch(socket);
     pending.set(uploadId, { socket, onResult: job.onResult });
@@ -153,7 +158,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     upload(job) {
       if (disposed) return;
       if (job.file.size > MAX_UPLOAD_BYTES) {
-        job.onResult({ ok: false, error: `超过 ${DEFAULT_MAX_UPLOAD_MB}MB，未上传`, retryable: false });
+        job.onResult({ ok: false, error: t('terminal.uploadTooLarge', { mb: DEFAULT_MAX_UPLOAD_MB }), retryable: false });
         return;
       }
       // 一个任务抛了，后面排着的照样要跑：被拒的 promise 上再 .then，回调根本不会执行，整条队列从此哑掉

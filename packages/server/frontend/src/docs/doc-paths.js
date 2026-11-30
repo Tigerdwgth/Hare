@@ -1,6 +1,7 @@
 // 项目文档面板的纯函数：文档类型、文档里的链接 / 图片地址怎么解、清单怎么分组、时间与大小怎么显示。
 // 没有 React 依赖，桌面版与手机版共用。
 import { parentDir } from '../path-utils';
+import { t, formatRelativeTime as formatRelative, formatBytes } from '../i18n';
 
 const MARKDOWN_EXTENSIONS = ['.md', '.markdown', '.mdx'];
 const HTML_EXTENSIONS = ['.html', '.htm'];
@@ -69,38 +70,31 @@ export function resolveDocHref(href, { docPath, root }) {
   return { type: 'file', path, hash, kind: docKindOf(path) };
 }
 
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+const DAY = 24 * 60 * 60_000;
 
-/** 修改时间显示成「刚刚 / 3 分钟前 / 2 小时前 / 5 天前」，超过 30 天给日期。 */
+/** 修改时间显示成「刚刚 / 3 分钟前 / 2 小时前 / 5 天前」（按当前界面语言），超过 30 天给日期（两种语言都是 2026-01-05）。 */
 export function formatRelativeTime(mtime, now = Date.now()) {
-  const diff = now - mtime;
-  if (diff < MINUTE) return '刚刚';
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)} 分钟前`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)} 小时前`;
-  if (diff < 30 * DAY) return `${Math.floor(diff / DAY)} 天前`;
+  if (now - mtime < 30 * DAY) return formatRelative(mtime, { now });
   const d = new Date(mtime);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 export function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return formatBytes(bytes);
 }
 
-// git 状态 → 清单上的标记。clean（干净）不标
+// git 状态 → 清单上的标记。clean（干净）不标。label 是取值时按当前界面语言取词的 getter
+const gitMark = (key, tone) => ({ get label() { return t(key); }, tone });
 export const GIT_MARKS = {
-  modified: { label: '改过未提交', tone: 'warning' },
-  untracked: { label: '新文件', tone: 'success' },
-  added: { label: '新文件', tone: 'success' },
-  ignored: { label: '已忽略', tone: 'muted' },
+  modified: gitMark('docs.gitModified', 'warning'),
+  untracked: gitMark('docs.gitNew', 'success'),
+  added: gitMark('docs.gitNew', 'success'),
+  ignored: gitMark('docs.gitIgnored', 'muted'),
 };
 
 /** 分组标题：根目录那组叫「核心」，其余是目录名。 */
 export function groupLabel(group) {
-  return group === 'core' ? '核心' : `${group}/`;
+  return group === 'core' ? t('docs.groupCore') : `${group}/`;
 }
 
 /**
@@ -131,10 +125,11 @@ export function docLabel(doc) {
  */
 export function describeCaps(capsHit = []) {
   return capsHit.map((c) => {
-    const more = c.dirCount > (c.dirs?.length || 0) ? ` 等 ${c.dirCount} 个目录` : '';
-    if (c.cap === 'maxDocs') return `文档超过 ${c.limit} 篇，只列出了前 ${c.limit} 篇`;
-    if (c.cap === 'maxDepth') return `目录超过 ${c.limit} 层的没有进去：${c.dirs.join('、')}${more}`;
-    if (c.cap === 'maxEntries') return `文档目录里的文件太多，只扫了前 ${c.limit} 项`;
-    return `这些目录读不了：${c.dirs.join('、')}${more}`;
+    const more = c.dirCount > (c.dirs?.length || 0) ? t('docs.capsMoreDirs', { count: c.dirCount }) : '';
+    const dirs = () => c.dirs.join(t('common.listSeparator'));
+    if (c.cap === 'maxDocs') return t('docs.capsMaxDocs', { limit: c.limit });
+    if (c.cap === 'maxDepth') return t('docs.capsMaxDepth', { limit: c.limit, dirs: dirs(), more });
+    if (c.cap === 'maxEntries') return t('docs.capsMaxEntries', { limit: c.limit });
+    return t('docs.capsUnreadable', { dirs: dirs(), more });
   });
 }

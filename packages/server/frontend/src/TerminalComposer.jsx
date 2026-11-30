@@ -4,6 +4,7 @@ import { formatTextBlock } from './terminal-io';
 import { isMacPlatform } from './terminal-clipboard-keys';
 import { createBackspacePress } from './terminal-ime';
 import { filesFromDataTransfer } from './terminal-upload';
+import { useT } from './i18n/react';
 
 // 终端输入框（composer）。桌面版 TerminalPanel 与手机版 MobileTerminal 共用同一份。
 //
@@ -114,7 +115,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onBeforeSendLine,
   isBracketedPaste,
   inputStyle,
-  placeholder = '输入内容，回车发送',
+  placeholder,
   focusBorderColor = FOCUS_BORDER,
   blurBorderColor = BLUR_BORDER,
   onFiles,
@@ -122,6 +123,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onLineSent,
   tray,
 }, ref) {
+  const t = useT();
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
   const composingRef = useRef(false);
@@ -287,8 +289,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
       <textarea
         ref={inputRef}
         rows={1}
-        aria-label="终端输入框"
-        placeholder={placeholder}
+        aria-label={t('terminal.composerLabel')}
+        placeholder={placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

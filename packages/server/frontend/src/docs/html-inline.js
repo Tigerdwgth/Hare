@@ -7,6 +7,7 @@
 // 只换三种：<img src>、<script src>、<link rel=stylesheet href>。站外（http/https）的不动，让浏览器自己取；
 // 其余引用了本地文件的元素（video、iframe、图标……）不换，但会报进 skipped —— 没加载的东西必须让人看得见。
 import { resolveDocHref } from './doc-paths';
+import { t } from '../i18n';
 
 export const DOC_FRAME_SOURCE = 'hare-doc-frame';
 
@@ -26,7 +27,7 @@ const FRAME_BOOTSTRAP = `(function (cfg) {
     e.preventDefault();
     if (href.charAt(0) !== '#') { post({ type: 'link', href: href }); return; }
     var id = href.slice(1);
-    try { id = decodeURIComponent(id); } catch (err) { /* 原样用 */ }
+    try { id = decodeURIComponent(id); } catch (err) { /* keep it as written */ }
     var el = id ? (document.getElementById(id) || document.getElementsByName(id)[0]) : document.documentElement;
     if (el) el.scrollIntoView();
   });
@@ -38,8 +39,6 @@ const FRAME_BOOTSTRAP = `(function (cfg) {
   }, { passive: true });
   if (cfg.scrollY) window.addEventListener('load', function () { window.scrollTo(0, cfg.scrollY); });
 })`;
-
-const UNSUPPORTED_REASON = '这类引用不会内联（只内联图片、样式表、脚本）';
 
 /** 这个元素引用资源用的是哪个属性；能不能内联。 */
 function referenceOf(el) {
@@ -78,7 +77,7 @@ export async function inlineHtmlResources(html, { docPath, root, loadAsset, scro
       el.removeAttribute(attr);
       el.setAttribute('data-hare-not-loaded', url);
     };
-    if (!inlinable) { skip(UNSUPPORTED_REASON); continue; }
+    if (!inlinable) { skip(t('docs.notInlined')); continue; }
     if (!loads.has(target.path)) loads.set(target.path, loadAsset(target.path));
     jobs.push(loads.get(target.path).then(
       (dataUrl) => {

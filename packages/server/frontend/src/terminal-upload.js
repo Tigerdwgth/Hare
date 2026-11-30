@@ -21,6 +21,8 @@
 // text/plain，否则 macOS 复制文件时会把文件名当文本敲进去）；纯文本则原样放行，
 // 保持 xterm 的原生粘贴（含 bracketed paste）不受影响。
 
+import { t } from './i18n';
+
 /** 单个文件大小上限，与开发机侧 _saveUpload 的默认上限保持一致。 */
 export const DEFAULT_MAX_UPLOAD_MB = 20;
 
@@ -102,11 +104,11 @@ export function inferFileName(file, now = new Date()) {
 export function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
+    reader.onerror = () => reject(reader.error || new Error(t('terminal.readFileFailed')));
     reader.onload = () => {
       const result = String(reader.result || '');
       const comma = result.indexOf(',');
-      if (comma < 0) { reject(new Error('读取文件失败')); return; }
+      if (comma < 0) { reject(new Error(t('terminal.readFileFailed'))); return; }
       resolve(result.slice(comma + 1));
     };
     reader.readAsDataURL(file);

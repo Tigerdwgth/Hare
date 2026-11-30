@@ -7,6 +7,7 @@ import { useTheme } from '../theme';
 import { resolveDocHref } from './doc-paths';
 import { splitFrontmatter } from './frontmatter';
 import MermaidBlock from './MermaidBlock';
+import { useT } from '../i18n/react';
 
 // markdown 文档的正文渲染（文档面板、「目录」Tab 的预览、手机版共用这一份）：
 //   代码高亮（rehype-highlight）、标题锚点（rehype-slug）、mermaid 图、frontmatter 元数据块、
@@ -123,6 +124,7 @@ function DocLink(props) {
 
 /** 图片：站外的照常加载；开发机上的经 loadAsset 读成 data: URL，读不到就把原因写在原位置。 */
 function DocImage(props) {
+  const t = useT();
   const { src, alt, ...rest } = domProps(props);
   const ctx = useContext(DocContext);
   const { docPath, root, loadAsset } = ctx;
@@ -144,9 +146,9 @@ function DocImage(props) {
   if (!localPath) return <img {...rest} src={src} alt={alt} referrerPolicy="no-referrer" />;
   if (state.status === 'ok') return <img {...rest} src={state.url} alt={alt} data-doc-src={localPath} />;
   if (state.status === 'error') {
-    return <span className="md-img-note md-img-missing" data-doc-src={localPath} title={localPath}>图片未加载：{src}（{state.error}）</span>;
+    return <span className="md-img-note md-img-missing" data-doc-src={localPath} title={localPath}>{t('docs.imageNotLoaded', { src, error: state.error })}</span>;
   }
-  return <span className="md-img-note" data-doc-src={localPath}>图片加载中…</span>;
+  return <span className="md-img-note" data-doc-src={localPath}>{t('docs.imageLoading')}</span>;
 }
 
 /** 代码块：mermaid 画成图，其余照常（高亮的 span 已由 rehype-highlight 加好）。 */

@@ -4,6 +4,8 @@
 // —— 旧开发机、旧 relay 发来的会话一律按 tmux 处理，界面与从前一样。
 // zmx 不做窗口 / 分屏：zmx 会话的分屏工具条整条禁用，并在提示里说明原因（开发机侧也会明确拒绝）。
 
+import { t } from './i18n';
+
 export type TerminalBackend = 'tmux' | 'zmx';
 
 /** 会话列表项里与后端有关的那个字段（其余字段这里不关心）。 */
@@ -24,7 +26,7 @@ export function supportsSplit(backend: TerminalBackend): boolean {
 /** 会话行上的后端小标记；tmux 会话不显示（与从前一样）。 */
 export function backendBadge(session: BackendTagged | null | undefined): { label: string; title: string } | null {
   if (sessionBackend(session) !== 'zmx') return null;
-  return { label: 'zmx', title: '这个会话托管在 zmx 里（不支持分屏；终端回滚在浏览器里直接滚）' };
+  return { label: 'zmx', title: t('terminal.zmxBadgeTitle') };
 }
 
 export interface SplitToolbarInput {
@@ -40,9 +42,9 @@ export interface SplitToolbarInput {
  * enabled 为 true 时 reason 是 null，按钮用各自的说明文字。
  */
 export function splitToolbarState({ hasTerminal, wsReady, backend }: SplitToolbarInput): { enabled: boolean; reason: string | null } {
-  if (!hasTerminal) return { enabled: false, reason: '先打开并激活一个终端' };
-  if (!supportsSplit(backend)) return { enabled: false, reason: 'zmx 会话不支持分屏（zmx 不做窗口与分屏，需要并排请另开一个会话）' };
+  if (!hasTerminal) return { enabled: false, reason: t('terminal.splitNeedsTerminal') };
+  if (!supportsSplit(backend)) return { enabled: false, reason: t('terminal.splitZmxUnsupported') };
   // 没连上时按钮置灰，提示沿用从前的写法（与有终端但未连上时的旧行为一致）
-  if (!wsReady) return { enabled: false, reason: '先打开并激活一个终端' };
+  if (!wsReady) return { enabled: false, reason: t('terminal.splitNeedsTerminal') };
   return { enabled: true, reason: null };
 }

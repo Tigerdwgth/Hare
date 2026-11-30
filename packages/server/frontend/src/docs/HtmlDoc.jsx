@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
+import { useT } from '../i18n/react';
 import { resolveDocHref } from './doc-paths';
 import { inlineHtmlResources, DOC_FRAME_SOURCE } from './html-inline';
 
@@ -22,6 +23,7 @@ const SANDBOX = 'allow-scripts';
  */
 function HtmlDoc({ content, docPath, root, onNavigate, loadAsset, onSkipped }) {
   const T = useTheme();
+  const t = useT();
   const frameRef = useRef(null);
   const scrollYRef = useRef(0);
   // 换了一篇文档：滚动位置从头算。同一篇刷新时留着，重载后滚回去
@@ -56,7 +58,7 @@ function HtmlDoc({ content, docPath, root, onNavigate, loadAsset, onSkipped }) {
   }, [docPath, root, onNavigate]);
 
   if (srcDoc === null) {
-    return <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>正在准备页面…</div>;
+    return <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.preparingPage')}</div>;
   }
   return (
     <iframe

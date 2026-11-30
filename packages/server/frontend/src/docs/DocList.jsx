@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useTheme } from '../theme';
 import { groupDocs, docLabel, docAbsPath, formatRelativeTime, formatSize, describeCaps, GIT_MARKS } from './doc-paths';
+import { useT } from '../i18n/react';
 
 // 项目文档清单：按「核心 / docs/ / 其它目录」分组，每篇带 git 状态标记与修改时间，可按路径过滤。
 
@@ -18,8 +19,12 @@ const toneColor = (T, tone) => ({ warning: T.warning, success: T.success, muted:
  */
 export default function DocList({ list, filter, onFilter, currentPath, onOpen, touch = false }) {
   const T = useTheme();
-  const groups = useMemo(() => groupDocs(list.docs, filter), [list.docs, filter]);
-  const notes = useMemo(() => describeCaps(list.capsHit), [list.capsHit]);
+  const t = useT();
+  // 组名（「核心」）与上限说明在取词那一刻定了语言：t 跟着语言变，切换语言时重算
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- t 不在函数体里用，但语言一变组名要重取
+  const groups = useMemo(() => groupDocs(list.docs, filter), [list.docs, filter, t]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上
+  const notes = useMemo(() => describeCaps(list.capsHit), [list.capsHit, t]);
   const rowPad = touch ? '10px 14px' : '4px 10px';
   const rowFont = touch ? '0.85rem' : '0.76rem';
 
@@ -30,8 +35,8 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
           type="search"
           value={filter}
           onChange={e => onFilter(e.target.value)}
-          placeholder={`过滤 ${list.docs.length} 篇文档…`}
-          aria-label="过滤文档"
+          placeholder={t('docs.filterPlaceholder', { count: list.docs.length })}
+          aria-label={t('docs.filterLabel')}
           style={{
             width: '100%', boxSizing: 'border-box', padding: touch ? '8px 10px' : '4px 8px',
             background: T.bgInput, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
@@ -43,11 +48,11 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
       <div data-doc-list style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: '6px' }}>
         {list.docs.length === 0 && (
           <div style={{ padding: '10px 12px', color: T.textMuted, fontSize: rowFont }}>
-            这个项目里没有找到核心文档（根目录的 markdown / html，以及 docs/、spec/、design/ 这些目录）
+            {t('docs.noCoreDocs')}
           </div>
         )}
         {list.docs.length > 0 && groups.length === 0 && (
-          <div style={{ padding: '10px 12px', color: T.textMuted, fontSize: rowFont }}>没有匹配「{filter}」的文档</div>
+          <div style={{ padding: '10px 12px', color: T.textMuted, fontSize: rowFont }}>{t('docs.noMatch', { filter })}</div>
         )}
         {groups.map(group => (
           <section key={group.key} data-doc-group={group.key}>
@@ -94,7 +99,7 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
         {(notes.length > 0 || list.gitError) && (
           <div role="note" style={{ margin: '8px 10px 0', padding: '6px 8px', border: `1px dashed ${T.border}`, borderRadius: T.radiusSm, color: T.warning, fontSize: '0.7rem', lineHeight: 1.5 }}>
             {notes.map(note => <div key={note}>{note}</div>)}
-            {list.gitError && <div>git 状态没取到：{list.gitError}</div>}
+            {list.gitError && <div>{t('docs.gitStatusFailed', { error: list.gitError })}</div>}
           </div>
         )}
       </div>
