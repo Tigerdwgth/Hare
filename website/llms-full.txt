@@ -1,6 +1,7 @@
 # Hare — full description
 
 > Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one place. MIT licensed. Source: https://github.com/Tigerdwgth/Hare
+> The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce, Strategies of the Warring States): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
 
 This file is the plain-Markdown version of the project site https://tigerdwgth.github.io/Hare/en/ . Every statement is taken from the repository (README.md, docs/, package.json, bin/cli.js, lib/messaging/) at version 4.3.0 and was checked on 2026-11-29. A Chinese version is at https://tigerdwgth.github.io/Hare/llms-full.zh.txt .
 
@@ -82,7 +83,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 ## Requirements
 
-- Node.js >= 18 and tmux on every machine.
+- Node.js >= 22.18 and tmux on every machine.
 - Daemon service management: launchd (macOS) or a systemd user unit (Linux).
 - Not published to npm; installed from the repository. The dependency `node-pty` is a native module and is compiled locally where no prebuilt binary exists.
 
@@ -204,7 +205,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 | Assigning work | Task board | None | Varies |
 | Away from the desk | Mobile PWA, Web Push, Feishu bot | ssh client on a phone | Varies |
 | Continue on another machine | Conversation migration with uncommitted changes | None | Generally out of scope |
-| Setup cost | Run a relay, install a daemon per machine, Node.js >= 18 + tmux, install from repository | Install tmux | Usually one app |
+| Setup cost | Run a relay, install a daemon per machine, Node.js >= 22.18 + tmux, install from repository | Install tmux | Usually one app |
 
 The third column describes a category in general terms; no specific product is named because none was verified against its public documentation.
 

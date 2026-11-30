@@ -1,6 +1,6 @@
 # Hare
 
-> Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed.
+> Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running in tmux on many dev machines into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed. The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
 
 Base URL: https://tigerdwgth.github.io/Hare/
 
@@ -8,7 +8,7 @@ Key facts, all taken from the repository at https://github.com/Tigerdwgth/Hare (
 
 - Architecture: browser <-> relay (central Node.js + WebSocket server, `packages/server/`) <-> one daemon per dev machine (`lib/`, `hooks/`, `bin/`). Sessions stay in tmux; the daemon connects out to the relay.
 - Supported agents: Claude Code, Codex, OpenCode. Plain shell tmux sessions are listed too but have no agent status.
-- Requirements: Node.js >= 18 and tmux. Daemon service management: launchd (macOS) or systemd user units (Linux).
+- Requirements: Node.js >= 22.18 and tmux. Daemon service management: launchd (macOS) or systemd user units (Linux).
 - Install: not on npm yet. `git clone https://github.com/Tigerdwgth/Hare.git && cd Hare && npm install`, then `hare invite` / `hare join` / `hare service install`.
 - MCP tools (16): `hare_whoami`, `hare_list_sessions`, `hare_send`, `hare_read_output`, `hare_wait`, `hare_inbox`, `hare_reply`, `hare_ask`, `hare_task_list`, `hare_task_get`, `hare_task_create`, `hare_task_claim`, `hare_task_update`, `hare_task_review`, `hare_suggest_target`, `hare_migrate`.
 - The dashboard interface and most repository documents are in Chinese. Command names, tool names and config keys are English.

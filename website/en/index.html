@@ -80,7 +80,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
       "operatingSystem": "macOS, Linux",
-      "softwareRequirements": "Node.js >= 18, tmux",
+      "softwareRequirements": "Node.js >= 22.18, tmux",
       "softwareVersion": "4.3.0",
       "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
       "isAccessibleForFree": true,
@@ -162,7 +162,7 @@
         {
           "@type": "Question",
           "name": "How do I install it? Is it on npm?",
-          "acceptedAnswer": { "@type": "Answer", "text": "It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 18 or later and tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux)." }
+          "acceptedAnswer": { "@type": "Answer", "text": "It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 22.18 or later and tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux)." }
         },
         {
           "@type": "Question",
@@ -221,6 +221,7 @@
       <p class="kicker"><span class="lamp run" aria-hidden="true"></span> Open source · self-hosted · MIT · v4.3.0</p>
       <h1 id="hero-title">Hare<span lang="zh-CN">狡兔</span></h1>
       <p class="tagline">The next-generation ADE<em>Agentic Development Environment</em></p>
+      <blockquote class="motto"><p>“A cunning hare has three burrows.”<span lang="zh-CN">狡兔三窟</span></p><cite>Zhanguo Ce (Strategies of the Warring States)</cite></blockquote>
       <p class="lede">Your Claude Code, Codex and OpenCode sessions are scattered across tmux on several dev machines. Hare gathers them into one web console: see which ones are running, which are done and which are waiting for you, open any of them as a full terminal, and let your phone or Feishu tell you when one needs you.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
@@ -229,7 +230,7 @@
         </a>
         <a class="btn" href="#quickstart">Quick start</a>
       </div>
-      <p class="meta">Needs Node.js ≥ 18 and tmux · desktop browser and mobile PWA · macOS menu bar light</p>
+      <p class="meta">Needs Node.js ≥ 22.18 and tmux · desktop browser and mobile PWA · macOS menu bar light</p>
     </div>
     <figure class="shot">
       <div class="frame">
@@ -522,7 +523,7 @@
     <div class="sec-head">
       <span class="sec-no">04 / Quick start</span>
       <h2 id="qs-title">Install from the repository</h2>
-      <p>Hare is not published to npm yet, so you install it from the repository. It needs Node.js ≥ 18 and tmux. Every <code>hare …</code> below is the same as <code>node &lt;repo&gt;/bin/cli.js …</code>. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
+      <p>Hare is not published to npm yet, so you install it from the repository. It needs Node.js ≥ 22.18 and tmux. Every <code>hare …</code> below is the same as <code>node &lt;repo&gt;/bin/cli.js …</code>. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
     </div>
     <ol class="steps">
       <li>
@@ -619,7 +620,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
           <tr><th scope="row">Assigning work</th><td class="hare">Task board: create, claim, hand over, review</td><td>None</td><td>Varies by product</td></tr>
           <tr><th scope="row">Away from the desk</th><td class="hare">Mobile PWA, Web Push system notifications, Feishu group bot</td><td>An ssh client on the phone</td><td>Varies by product</td></tr>
           <tr><th scope="row">Continue on another machine</th><td class="hare">Migrates the conversation together with uncommitted changes</td><td>None</td><td>Generally out of scope</td></tr>
-          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 18 + tmux; installed from the repository</td><td>Install tmux</td><td>Usually one app to install</td></tr>
+          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + tmux; installed from the repository</td><td>Install tmux</td><td>Usually one app to install</td></tr>
         </tbody>
       </table>
     </div>
@@ -681,7 +682,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       </details>
       <details>
         <summary>How do I install it? Is it on npm?</summary>
-        <div class="a"><p>It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 18 or later and tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux).</p></div>
+        <div class="a"><p>It is not published to npm yet; you install from the repository: git clone, then npm install. It needs Node.js 22.18 or later and tmux. Start the relay on one machine, then on every dev machine run hare join with a one-time invite code and hare service install, which hands the daemon to launchd (macOS) or systemd (Linux).</p></div>
       </details>
       <details>
         <summary>Can several people share one deployment?</summary>

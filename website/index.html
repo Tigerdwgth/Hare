@@ -80,7 +80,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
       "operatingSystem": "macOS, Linux",
-      "softwareRequirements": "Node.js >= 18, tmux",
+      "softwareRequirements": "Node.js >= 22.18, tmux",
       "softwareVersion": "4.3.0",
       "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
       "isAccessibleForFree": true,
@@ -162,7 +162,7 @@
         {
           "@type": "Question",
           "name": "怎么安装？发布到 npm 了吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。" }
         },
         {
           "@type": "Question",
@@ -216,6 +216,7 @@
       <p class="kicker"><span class="lamp run" aria-hidden="true"></span> 开源 · 自托管 · MIT 协议 · v4.3.0</p>
       <h1 id="hero-title">Hare<span>狡兔</span></h1>
       <p class="tagline">下一代 ADE<em>Agentic Development Environment，面向 agent 的开发环境</em></p>
+      <blockquote class="motto"><p>「狡兔有三窟。」<span lang="en">A cunning hare has three burrows.</span></p><cite>《战国策·齐策四》</cite></blockquote>
       <p class="lede">你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的 tmux 里。Hare 把它们汇到一个网页控制台：谁在跑、谁做完了、谁在等你确认，一眼看清；点开就是完整终端，离开电脑时手机和飞书会提醒你。</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
@@ -224,7 +225,7 @@
         </a>
         <a class="btn" href="#quickstart">快速开始</a>
       </div>
-      <p class="meta">需要 Node.js ≥ 18 与 tmux · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
+      <p class="meta">需要 Node.js ≥ 22.18 与 tmux · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
     </div>
     <figure class="shot">
       <div class="frame">
@@ -521,7 +522,7 @@
     <div class="sec-head">
       <span class="sec-no">04 / 快速开始</span>
       <h2 id="qs-title">从仓库安装</h2>
-      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 18 和 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+      <p>还没有发布到 npm，要从仓库安装。需要 Node.js ≥ 22.18 和 tmux。下面的 <code>hare …</code> 都等于 <code>node &lt;仓库&gt;/bin/cli.js …</code>。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
     </div>
     <ol class="steps">
       <li>
@@ -617,7 +618,7 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
           <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
           <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
           <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
-          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 18 + tmux；从仓库安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
+          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + tmux；从仓库安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
         </tbody>
       </table>
     </div>
@@ -678,7 +679,7 @@ hare --install-agent-restore     <span class="c"># 可选：tmux 崩溃重建后
       </details>
       <details>
         <summary>怎么安装？发布到 npm 了吗？</summary>
-        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
+        <div class="a"><p>还没有发布到 npm，要从仓库安装：git clone 之后 npm install，需要 Node.js 22.18 或以上和 tmux。先在一台机器上起 relay，其余每台开发机用一次性邀请码执行 hare join，再执行 hare service install，把 daemon 交给 launchd（macOS）或 systemd（Linux）托管。</p></div>
       </details>
       <details>
         <summary>可以多人共用吗？</summary>

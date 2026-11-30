@@ -2,10 +2,15 @@
 
 [English](README.md) | 简体中文
 
+> 「狡兔有三窟。」——《战国策·齐策四》
+> *A cunning hare has three burrows.*
+>
+> 名字取自这句话：聪明的兔子不会只守一个窝。你的 agent 住在很多个窝里——多台开发机上的 tmux 会话，Hare 是通向它们的同一个入口。
+
 [官网](https://tigerdwgth.github.io/Hare/) · [快速开始](#快速开始) · [命令](#命令) · [部署](#部署) · [文档](#文档)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fa35c.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-2fa35c.svg)](package.json)
+[![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
 Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一个网页里，看状态、开终端、派任务。MIT 协议。
@@ -78,7 +83,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 ## 快速开始
 
-还没有发布到 npm，要从仓库安装。需要 Node ≥ 18 和 tmux。
+还没有发布到 npm，要从仓库安装。需要 Node ≥ 22.18 和 tmux。
 
 ### 安装
 

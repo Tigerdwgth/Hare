@@ -2,10 +2,14 @@
 
 English | [简体中文](README.zh-CN.md)
 
+> *"A cunning hare has three burrows."* (狡兔三窟) — *Zhanguo Ce (Strategies of the Warring States)*
+>
+> The name comes from this proverb: a smart hare never keeps to a single burrow. Your agents live in many burrows — tmux sessions on many machines — and Hare is the one way into all of them.
+
 [Website](https://tigerdwgth.github.io/Hare/en/) · [Quick start](#quick-start) · [Commands](#commands) · [Deployment](#deployment) · [Documentation](#documentation)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-2fa35c.svg)](LICENSE)
-[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-2fa35c.svg)](package.json)
+[![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
 Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions that run in tmux on all your dev machines. Watch their status, open them as terminals, hand out tasks. MIT licensed.
@@ -80,7 +84,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 ## Quick start
 
-Hare is not published to npm yet, so it is installed from the repository. It needs Node ≥ 18 and tmux.
+Hare is not published to npm yet, so it is installed from the repository. It needs Node ≥ 22.18 and tmux.
 
 ### Install
 

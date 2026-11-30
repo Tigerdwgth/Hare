@@ -1,6 +1,7 @@
 # Hare（狡兔）—— 全文说明
 
 > Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机 tmux 里的 Claude Code、Codex、OpenCode 会话汇到一处。MIT 协议。源码：https://github.com/Tigerdwgth/Hare
+> 名字取自「狡兔有三窟」（《战国策·齐策四》，英文 A cunning hare has three burrows）：agent 住在很多个窝里（多台开发机上的会话），Hare 是通向它们的同一个入口。
 
 本文件是项目官网 https://tigerdwgth.github.io/Hare/ 的纯 Markdown 版。每一条陈述都取自仓库（README.zh-CN.md、docs/、package.json、bin/cli.js、lib/messaging/），对应版本 4.3.0，核对日期 2026-11-29。英文版在 https://tigerdwgth.github.io/Hare/llms-full.txt 。
 
@@ -82,7 +83,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ## 系统要求
 
-- 每台机器需要 Node.js ≥ 18 和 tmux。
+- 每台机器需要 Node.js ≥ 22.18 和 tmux。
 - daemon 的系统托管：launchd（macOS）或 systemd 用户级服务（Linux）。
 - 还没有发布到 npm，要从仓库安装。依赖里的 `node-pty` 是原生模块，没有预编译包的平台要现场编译。
 
@@ -204,7 +205,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 | 任务分派 | 任务看板 | 没有 | 视产品而定 |
 | 不在电脑前 | 手机 PWA、Web Push、飞书群机器人 | 手机上的 ssh 客户端 | 视产品而定 |
 | 换机器接着跑 | 迁移对话，连同未提交的改动 | 没有 | 一般不涉及 |
-| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 18 + tmux，从仓库安装 | 装上 tmux 即可 | 通常装一个应用即可 |
+| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + tmux，从仓库安装 | 装上 tmux 即可 | 通常装一个应用即可 |
 
 第三列描述的是一个类别的常见形态；没有点名具体产品，因为没有逐项核实过它们的公开文档。
 
