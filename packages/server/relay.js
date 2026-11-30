@@ -431,6 +431,25 @@ class RelayServer {
   }
 
   /**
+   * 开发机重新连上（daemon 重启 / 断线重连）后的第一份会话列表到了：把还开着这台机器上终端的浏览器重新接回去。
+   * daemon 那边的附着随旧进程 / 旧连接没了，relay 这边的观众身份（browser.watching）还在 —— 不补发 pty_open，
+   * 浏览器里的终端画面就停在断开那一刻，新的输出到不了，直到用户刷新页面或关掉标签重新点开。
+   * 只接列表里还在的会话，并且不带 command / cwd：绝不借这条路新建会话。
+   */
+  _reattachViewers(machineId, sessions) {
+    const alive = new Set(sessions.map(sessionIdOf));
+    for (const [browserId, browser] of this.browsers) {
+      for (const k of browser.watching.keys()) {
+        const { machineId: watched, id: sessionId } = owners.parseKey(k);
+        if (watched !== machineId || !alive.has(sessionId)) continue;
+        const size = this._negotiateSize(machineId, sessionId) || { cols: 220, rows: 50 };
+        this._sessionSizes.set(k, size);
+        this._toMachine(machineId, { type: 'pty_open', sessionId, browserId, cols: size.cols, rows: size.rows });
+      }
+    }
+  }
+
+  /**
    * 某个浏览器不再看这个会话。最后一个观众离开时才关掉开发机上的 PTY ——
    * 没有引用计数的话，一端关 tab 会把另一端的流也掐断；而浏览器直接断线时
    * 从来没人通知开发机，attach 客户端就永远挂在 tmux 上，还继续用它那份
@@ -1120,8 +1139,10 @@ class RelayServer {
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
       if (m) {
+        const firstReport = !m.sessionsKnown;
         m.sessions = msg.sessions || [];
         m.sessionsKnown = true;
+        if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
         // 旧归属补导：旧文件夹导入时没在跑、现在才出现的会话（崩溃恢复）。要在广播之前，投影才带得上
         this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));

@@ -550,3 +550,44 @@ test('等不到回执的 list_dir 登记超时清掉，不随长开的标签页�
   }
   alice.close(); machine.close();
 });
+
+test('开发机重连后（daemon 重启）：还开着终端的浏览器被重新接回去；会话没了的不接，也绝不带 command 新建', async () => {
+  const sessions = [{ sessionId: 'keep-1' }, { sessionId: 'gone-1' }];
+  let machine = await openMachine('legacy-token', 'reattach1', sessions);
+  const admin = await openBrowser('admin');
+  send(admin, { type: 'open_terminal', machineId: 'reattach1', sessionId: 'keep-1', cols: 120, rows: 40 });
+  send(admin, { type: 'open_terminal', machineId: 'reattach1', sessionId: 'gone-1', cols: 120, rows: 40 });
+  const first = await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'keep-1', '第一次打开');
+  await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'gone-1', '第一次打开另一个');
+
+  machine.close();
+  await closedWithin(machine, '旧连接关闭');
+  // daemon 起来了，但还没报会话列表：这时不知道哪些会话还在，不能补发
+  machine = await openMachine('legacy-token', 'reattach1', null);
+  await sleep(100);
+  assert.equal(machine.msgs.some((m) => m.type === 'pty_open'), false, '列表没到之前不补发');
+
+  send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'keep-1' }] });
+  const again = await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'keep-1', '重连后补发 pty_open');
+  assert.equal(again.browserId, first.browserId, '补屏快照要回给原来那个浏览器');
+  assert.deepEqual({ cols: again.cols, rows: again.rows }, { cols: 120, rows: 40 });
+  assert.equal(again.command, undefined, '不带 command：只附着，不新建');
+  await sleep(100);
+  assert.equal(machine.msgs.some((m) => m.type === 'pty_open' && m.sessionId === 'gone-1'), false, '已经不在的会话不接');
+
+  // 之后的列表更新不再补发（只在重连后的第一份列表补一次）
+  const count = machine.msgs.filter((m) => m.type === 'pty_open').length;
+  send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'keep-1' }] });
+  await sleep(100);
+  assert.equal(machine.msgs.filter((m) => m.type === 'pty_open').length, count);
+
+  // 浏览器已经关掉的终端不接
+  send(admin, { type: 'close_terminal', machineId: 'reattach1', sessionId: 'keep-1' });
+  await sleep(50);
+  machine.close();
+  await closedWithin(machine, '第二次关闭');
+  machine = await openMachine('legacy-token', 'reattach1', [{ sessionId: 'keep-1' }]);
+  await sleep(100);
+  assert.equal(machine.msgs.some((m) => m.type === 'pty_open'), false, '没人在看就不接');
+  admin.close(); machine.close();
+});
