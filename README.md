@@ -20,7 +20,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 - **Notifications**: a macOS menu bar status light, system notifications on your phone and a Feishu group bot tell you which session is waiting for you, without opening the page.
 - **Collaboration between agents**: sessions can message each other and hand out tasks, and a conversation can be migrated to another machine and continue there.
 
-> The dashboard interface and the documents under `docs/` are currently written in Chinese. Command names, MCP tool names and configuration keys are in English. Interface labels quoted below are given as they appear on screen, with a translation.
+> The dashboard interface is available in English and Simplified Chinese: you choose one the first time you open it and can switch at any time in Settings; the choice is stored with your account. The documents under `docs/` are written in Chinese, and so is the output of the command-line setup wizard and the daemon. Command names, MCP tool names and configuration keys are in English.
 
 ## Architecture
 
@@ -46,11 +46,11 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Feature | Description |
 |---|---|
 | Multi-machine session list | The tmux sessions of every online dev machine in one list, including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Sessions that are not in a folder are grouped by machine. Renaming really renames the tmux session ([docs/session-folders.md](docs/session-folders.md)) |
-| Full terminal | The browser attaches straight to tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "重试" (retry) button). The "⤓ 最新" (latest) button leaves tmux copy-mode and jumps back to the newest output. CJK input methods are supported |
+| Full terminal | The browser attaches straight to tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "Retry" button). The "⤓ Latest" button leaves tmux copy-mode and jumps back to the newest output. CJK input methods are supported |
 | Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Sessions on different machines can be pinned together to the top of the list. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
-| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "📚 文档" (Docs) button at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
+| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "📚 Docs" button at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
 | HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
 | Mobile `/m` | A separate interface built for phones. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
 
@@ -69,8 +69,8 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 |---|---|
 | Session messaging | An agent can message a session on another machine and wait for the reply, in two ways:<br>• MCP tools `hare_send` / `hare_wait` / `hare_inbox` / `hare_reply` / `hare_read_output` / `hare_list_sessions`<br>• the `hare msg` command<br>A message is delivered only when the target is idle; while the target is running or stopped at a confirmation prompt, the message is queued. Replies are pushed back to the sender, so there is no need to poll with `hare_wait`. Messages live in the relay's memory only and are never written to disk ([docs/session-messaging.md](docs/session-messaging.md)) |
 | Questions to the human | With `hare_ask` or `hare msg ask` an agent asks a question with options. The Dashboard and the phone show the options as buttons and the status light turns red; once you pick an option or type a sentence, the answer is pasted back into the asking session ([docs/session-messaging.md](docs/session-messaging.md), section 3.7) |
-| Task board | Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker ("接活"); automatic assignment only goes to idle worker sessions, and Hare recommends a session and a machine by load (MCP tools `hare_task_*`, command `hare task`, [docs/agent-tasks.md](docs/agent-tasks.md)) |
-| Cross-machine migration | Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel along and are restored in a new worktree on the target (branch `hare/migrate/<id>`). The source session is closed and the conversation archived for 30 days (MCP tool `hare_migrate`, command `hare agents migrate`, or "迁移到…" (Migrate to…) in the Dashboard context menu) |
+| Task board | Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker ("Act as worker" in its context menu); automatic assignment only goes to idle worker sessions, and Hare recommends a session and a machine by load (MCP tools `hare_task_*`, command `hare task`, [docs/agent-tasks.md](docs/agent-tasks.md)) |
+| Cross-machine migration | Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel along and are restored in a new worktree on the target (branch `hare/migrate/<id>`). The source session is closed and the conversation archived for 30 days (MCP tool `hare_migrate`, command `hare agents migrate`, or "Migrate to…" in the Dashboard context menu) |
 | Load awareness | Every dev machine reports CPU, memory and GPU memory. `hare machines --suggest new\|task\|migrate` recommends a machine by load |
 
 ### Operations and accounts
@@ -78,10 +78,11 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Feature | Description |
 |---|---|
 | Crash recovery | The daemon records which conversation runs in each tmux session. After tmux crashes and is rebuilt, `hare agents restore` resumes the original conversations with `claude --resume`, `codex resume` and `opencode --session` |
-| Usage statistics | The "📊 用量" (Usage) view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
+| Usage statistics | The "📊 Usage" view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
-| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the ⚙ "设置" (Settings) panel in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
+| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the ⚙ "Settings" panel in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
+| Interface language | English and Simplified Chinese. The first time you open the Dashboard (desktop or mobile) you choose one, pre-selected from your browser language; switch at any time in Settings on desktop or in your profile on mobile, or with the small switch on the sign-in page. The choice is stored with your account, so it follows you to other devices ([docs/i18n.md](docs/i18n.md)) |
 
 ## Quick start
 
@@ -115,7 +116,7 @@ hare --install-messaging         # register Hare's MCP tools with the three agen
 hare --install-agent-restore     # optional: reattach conversations after a tmux crash (edits ~/.tmux.conf)
 ```
 
-An administrator can also issue invite codes from the 🖥 panel in the Dashboard sidebar ("＋ 添加开发机", Add dev machine); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.
+An administrator can also issue invite codes from the 🖥 panel in the Dashboard sidebar ("＋ Add dev machine"); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools.
 A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file). Setting up the relay itself is covered in [Deployment](#deployment).
 
 ### Local hooks for Claude Code (optional)
@@ -156,7 +157,7 @@ hare join --server <relay> --code <code> [--machine-id <name>] [--label <note>]
 hare --server start|stop|status          # run the relay in the foreground; port and bind address come from the server section of config.json
 sudo hare --deploy dashboard             # write the relay as the systemd service claude-dashboard
 
-# usage reports (the data behind the "📊 用量" Usage view)
+# usage reports (the data behind the "📊 Usage" view)
 hare --usage-report               # collect and report once, right now
 hare --usage-schedule install     # macOS: hourly report through launchd; status / remove to inspect or uninstall
 hare --crontab install            # Linux: hourly report, plus daemon autostart and a 5-minute watchdog; status / remove to inspect or uninstall
@@ -166,7 +167,7 @@ hare --crontab install            # Linux: hourly report, plus daemon autostart 
 
 ## Usage statistics
 
-The "📊 用量" (Usage) view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by user, date and model. The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
+The "📊 Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by user, date and model. The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
 
 Prerequisite:
 
@@ -339,7 +340,7 @@ A dev machine's configuration is `~/.hare/config.json` (`HARE_HOME` moves the di
 
 ## Documentation
 
-The interface text and the documents below are currently in Chinese.
+The documents below are written in Chinese.
 
 | Document | Contents |
 |---|---|
@@ -353,6 +354,7 @@ The interface text and the documents below are currently in Chinese.
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
 | [docs/terminal-backends.md](docs/terminal-backends.md) | Terminal backends: zmx as the default for new sessions, tmux kept for existing sessions and as an opt-in, how sessions are restored after a reboot, and the differences between the two |
+| [docs/i18n.md](docs/i18n.md) | Interface languages (English / Simplified Chinese): how the language is chosen and stored, adding messages or a language, error codes from the relay, the coverage check |
 | [docs/typescript.md](docs/typescript.md) | TypeScript conventions: new code is written in TypeScript and run by Node directly (no build step), how to type-check, and how new TS and existing JS modules import each other |
 | [docs/roadmap.md](docs/roadmap.md) | Roadmap: everything that is not implemented yet is listed there; this file only describes what already works |
 

@@ -173,7 +173,7 @@
         {
           "@type": "Question",
           "name": "Is the interface available in English?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not yet. The dashboard interface and most documents in the repository are written in Chinese. Command names, MCP tool names and configuration keys are in English, and the README comes in English (README.md) and Chinese (README.zh-CN.md)." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. The dashboard (desktop, mobile and the sign-in page) is available in English and Simplified Chinese: you choose a language the first time you open it, pre-selected from your browser language, and can switch at any time in Settings; the choice is stored with your account. Most documents in the repository, and the output of the command-line setup wizard and the daemon, are still in Chinese. Command names, MCP tool names and configuration keys are in English, and the README comes in English (README.md) and Chinese (README.zh-CN.md)." }
         },
         {
           "@type": "Question",
@@ -242,7 +242,7 @@
                alt="Screenshot of the Hare desktop dashboard: the left column lists six sessions on the machines gpubox1 and workbox, each with a status light and git repository and branch badges; the right side shows the terminal of the shop-api session; in the top-right corner an agent on another machine asks a question with three answer buttons.">
         </picture>
       </div>
-      <figcaption><b>Screenshot · demo environment.</b> The front end is the real one. The back end is a relay and two daemons (playing the machines workbox and gpubox1) started from the repository's code in a temporary directory. The sessions are placeholder programs in a private tmux server, so the terminal text is not real agent output. The dashboard interface is in Chinese.</figcaption>
+      <figcaption><b>Screenshot · demo environment.</b> The front end is the real one. The back end is a relay and two daemons (playing the machines workbox and gpubox1) started from the repository's code in a temporary directory. The sessions are placeholder programs in a private tmux server, so the terminal text is not real agent output. The screenshot shows the Chinese interface; the dashboard is also available in English.</figcaption>
     </figure>
   </div>
   <div class="wrap">
@@ -290,6 +290,7 @@
         <article class="card"><h4>One list for all machines</h4><p>The tmux sessions of every online dev machine appear in one list, including sessions you created by hand. File them into cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. Renaming a session really renames the tmux session.</p></article>
         <article class="card"><h4>Full terminal</h4><p>The browser attaches straight to tmux. Paste a screenshot or drop a file and it is uploaded to the machine the session runs on, with its path typed into the terminal. CJK input methods are supported.</p></article>
         <article class="card"><h4>Mobile <code>/m</code></h4><p>A separate interface built for phones that can be added to the Home Screen as a PWA. Its key bar has <code>/clear</code>, <code>/compact</code>, paste, arrow keys and other common keys.</p></article>
+        <article class="card"><h4>English and Chinese interface</h4><p>The desktop page, the mobile page and the sign-in page come in English and Simplified Chinese. You choose once on first use, pre-selected from your browser language, and can switch at any time in Settings; the choice is stored with your account, so it follows you to other devices.</p><p class="src">docs/i18n.md</p></article>
         <article class="card"><h4>Git repository, branch and worktree badges</h4><p>Each session row shows the repository and branch it is working in; sessions opened in a <code>git worktree</code> get an extra worktree badge.</p><p class="src">docs/git-worktree-display.md</p></article>
         <article class="card"><h4>Project docs panel</h4><p>Read the project's Markdown and HTML documents next to the terminal, refreshed automatically when a file changes. One button types the document's path into the terminal, which suits a docs-first workflow: edit the document, then tell the agent to follow it. HTML dashboards that agents generate open like a static site (relative assets, <code>fetch</code> of data files and links between pages work), also in a new tab, inside an isolated sandbox.</p><p class="src">docs/project-docs.md</p></article>
         <article class="card"><h4>Ownership, sharing and pins</h4><p>Every session belongs to one user and can be shared with specific users. Sessions from different machines can be pinned together; pins are stored on the relay, so desktop and phone show the same set.</p></article>
@@ -594,7 +595,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
           <li>Your workflow does not use tmux: Hare only manages sessions inside tmux, so batch jobs outside tmux (such as <code>codex exec</code>) do not take part.</li>
           <li>You want a code editor: Hare is not an IDE and has no code editing; the project docs panel is read-only.</li>
           <li>Your dev machines run native Windows: the daemon is only managed by launchd (macOS) or systemd (Linux), and it depends on tmux.</li>
-          <li>You need an English interface right now: the dashboard interface is in Chinese.</li>
+          <li>You need every part of the product in English: the dashboard is, but most documents and the command-line output are in Chinese.</li>
         </ul>
       </div>
     </div>
@@ -631,7 +632,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
     <ul>
       <li>Not published to npm; installing means cloning the repository. The dependency <code>node-pty</code> is a native module and is compiled locally on platforms without a prebuilt binary.</li>
       <li>Only sessions inside tmux are managed.</li>
-      <li>The dashboard interface and most documents in the repository are in Chinese.</li>
+      <li>The dashboard is in English and Chinese, but most documents in the repository and the command-line output are in Chinese only.</li>
       <li>Messages between agents live in the relay's memory only and are not written to disk. Delivery is at-most-once; a message to a target that never becomes idle stays queued and expires after at most 24 hours. The task board is persisted.</li>
       <li>System notifications require an https page; push on Android Chrome requires that the relay server can reach <code>fcm.googleapis.com</code>.</li>
       <li>When an agent reads another session's output, credential redaction is best-effort: only secrets with a recognisable prefix are caught.</li>
@@ -691,7 +692,7 @@ hare --install-agent-restore     <span class="c"># optional: reattach conversati
       </details>
       <details>
         <summary>Is the interface available in English?</summary>
-        <div class="a"><p>Not yet. The dashboard interface and most documents in the repository are written in Chinese. Command names, MCP tool names and configuration keys are in English, and the README comes in English (README.md) and Chinese (README.zh-CN.md).</p></div>
+        <div class="a"><p>Yes. The dashboard (desktop, mobile and the sign-in page) is available in English and Simplified Chinese: you choose a language the first time you open it, pre-selected from your browser language, and can switch at any time in Settings; the choice is stored with your account. Most documents in the repository, and the output of the command-line setup wizard and the daemon, are still in Chinese. Command names, MCP tool names and configuration keys are in English, and the README comes in English (README.md) and Chinese (README.zh-CN.md).</p></div>
       </details>
       <details>
         <summary>What is the license? Does it cost anything?</summary>

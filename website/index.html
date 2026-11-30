@@ -285,6 +285,7 @@
         <article class="card"><h4>多机会话列表</h4><p>所有在线开发机的 tmux 会话汇在一个列表里，包括手动建的会话。会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改 tmux 会话名。</p></article>
         <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 tmux。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。</p></article>
         <article class="card"><h4>手机版 <code>/m</code></h4><p>单独为手机做的界面，可以加到主屏幕当 PWA 用。工具条上有 <code>/clear</code>、<code>/compact</code>、粘贴、方向键等常用按键。</p></article>
+        <article class="card"><h4>中文 / 英文界面</h4><p>桌面版、手机版和登录页都有中文与英文两种界面。第一次打开时选一次（按浏览器语言预选），之后可以在设置里随时切换；选择存在账号里，换设备登录也一样。</p><p class="src">docs/i18n.md</p></article>
         <article class="card"><h4>git 仓库 / 分支 / 工作树标记</h4><p>会话行上标出它所在的仓库和分支；开在 <code>git worktree</code> 里的会话再加一枚工作树标记。</p><p class="src">docs/git-worktree-display.md</p></article>
         <article class="card"><h4>项目文档面板</h4><p>在终端旁边看这个项目的 Markdown / HTML 文档，文件变了自动刷新；「把路径给 agent」一键把文档路径敲进终端，适合先改文档、再让 agent 照着做。agent 生成的 HTML 看板像静态网站一样直接浏览（相对资源、<code>fetch</code> 取数、多页跳转都能用），也能在新标签页打开，页面跑在隔离的沙箱里。</p><p class="src">docs/project-docs.md</p></article>
         <article class="card"><h4>归属、共享与置顶</h4><p>每个会话属于一个用户，可以共享给指定用户。不同机器上的会话可以一起置顶，置顶记在 relay 上，桌面和手机看到的是同一份。</p></article>
