@@ -64,7 +64,7 @@ test('没有用户时：不给 --admin、不给密码都说清楚要什么', asy
   assert.match(noPassword.out, /在终端里运行，或设环境变量 HARE_ADMIN_PASSWORD/);
 });
 
-test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能登录，hare invite 打印一行安装命令', async () => {
+test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能登录，hare invite 打印一行安装命令（git 检出上签发：装 main 的源码）', async () => {
   const port = await freePort();
   const r = await cli(['server', 'init', '--admin', 'alice', '--port', String(port), '--host', '127.0.0.1', '--no-service'], { HARE_ADMIN_PASSWORD: 'correct-horse' });
   assert.equal(r.code, 0, r.out);
@@ -86,7 +86,7 @@ test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能
   assert.equal(login.status, 200);
   const invite = await cli(['invite', '--server', base, '--user', 'alice'], { HARE_PASSWORD: 'correct-horse' });
   assert.equal(invite.code, 0, invite.out);
-  assert.match(invite.out, new RegExp(`curl -fsSL https://raw\\.githubusercontent\\.com/Tigerdwgth/Hare/main/install\\.sh \\| sh -s -- --server ${base.replace(/[.]/g, '\\.')} --code \\S+`));
+  assert.match(invite.out, new RegExp(`curl -fsSL https://raw\\.githubusercontent\\.com/Tigerdwgth/Hare/main/install\\.sh \\| sh -s -- --ref main --server ${base.replace(/[.]/g, '\\.')} --code \\S+`));
   assert.doesNotMatch(invite.out, /<这台机器/, '命令可以原样复制执行（没有会被 shell 当成重定向的占位符）');
   relay.kill('SIGTERM');
   await new Promise((res) => { relay?.once('exit', res); });

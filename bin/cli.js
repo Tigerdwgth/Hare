@@ -392,7 +392,10 @@ if (args[0] === 'msg') {
     // 不写 --machine-id 占位符：照抄进 shell 时 `<…>` 会被当成重定向。没指名机器时新机器默认用自己的主机名
     const joinArgs = `--server ${invite.httpBase} --code ${invite.code}`;
     console.log('\n在新机器上执行（一条命令：装 Node / zmx / Hare，加入 relay，装托管、状态 hook 与 MCP 工具）：');
-    console.log(`  curl -fsSL ${require('../lib/release-source.mts').installScriptUrl()} | sh -s -- ${joinArgs}`);
+    // 新机器照这台机器的装法装：Release 整包装的就装最新 Release；按 ref 装的装同一个 ref；git 检出的装 main 的源码
+    const build = require('../lib/version-info.mts').buildInfo();
+    const refArg = build.source === 'release' ? '' : `--ref ${build.source === 'ref' ? build.ref : 'main'} `;
+    console.log(`  curl -fsSL ${require('../lib/release-source.mts').installScriptUrl()} | sh -s -- ${refArg}${joinArgs}`);
     console.log('已经装了 hare 的机器：');
     console.log(`  hare join ${joinArgs}`);
     console.log(machineId ? '' : '（机器名默认取新机器的主机名，要换名字在末尾加 --machine-id <名字>）\n');
