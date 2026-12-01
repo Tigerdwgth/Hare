@@ -4,6 +4,10 @@
 import type { Domain } from '../../types';
 
 export default {
+  no_target: "没有可用的目标开发机",
+  no_binding: "会话尚未绑定 Agent 对话",
+  not_agent: "请选择 Agent 会话",
+  migrating: "会话正在迁移",
   migration_agents_disabled: "账号尚未允许 Agent 迁移",
   invalid_worker_limit: "请输入非负整数作为自动工作会话上限",
   invalid_default_harness: "请选择支持的 Agent",

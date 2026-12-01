@@ -150,6 +150,29 @@ async function openBoard() {
   await waitFor(() => board(), '看板');
 }
 
+test('fan-out form preserves child references and per-child dispatch choices in one request', async () => {
+  await boot();
+  await openBoard();
+  await click(byText('拆分并派发'));
+  const form = host.querySelector('form[aria-label="拆分并派发"]');
+  await typeInto(form.querySelector('label input'), 'Release');
+  await click(byText('添加子任务', form));
+  const [first, second] = form.querySelectorAll('fieldset');
+  await typeInto(first.querySelector('input'), 'Prepare');
+  await typeInto(first.querySelector('textarea'), 'Prepare the release');
+  await typeInto(first.querySelector('select'), 'mA::api');
+  await typeInto(second.querySelector('input'), 'Publish');
+  await typeInto(second.querySelector('select[multiple]'), 'child-1');
+  await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  const request = sent('fanout_tasks').at(-1);
+  expect(request).toMatchObject({ title: 'Release', children: [
+    { key: 'child-1', title: 'Prepare', body: 'Prepare the release', assignTo: { machineId: 'mA', sessionId: 'api' } },
+    { key: 'child-2', title: 'Publish', assignTo: 'auto', blockedBy: ['child-1'] },
+  ] });
+  await act(async () => ws().emit({ type: 'task_error', requestId: request.requestId, error: { code: 'dependency_cycle' } }));
+  expect(form.querySelector('label input').value).toBe('Release');
+});
+
 test('task tree expands across columns and opens a focused orchestration with results and blockers', async () => {
   const assignee = { machineId: 'mA', sessionId: 'api' };
   await boot({ tasks: [
@@ -165,6 +188,28 @@ test('task tree expands across columns and opens a focused orchestration with re
   expect(host.querySelector('[aria-label="编排详情"]').textContent).toContain('协调者');
   await click(host.querySelector('[data-tree-task="T-2"] button[data-open-task]'));
   expect(drawer('T-2')).toBeTruthy();
+});
+
+test('reparent a task and repair a canceled prerequisite without losing a rejected edit', async () => {
+  const parent = task({ id: 'T-10', title: 'Batch', progress: { done: 0, total: 1 } });
+  const canceled = task({ id: 'T-11', title: 'Retired', status: 'canceled' });
+  const child = task({ id: 'T-12', title: 'Publish', version: 3, parentId: parent.id, blockedBy: [canceled.id] });
+  await boot({ tasks: [parent, canceled, child] });
+  await openBoard();
+  await click(host.querySelector('[data-tree-task="T-12"] [data-open-task]'));
+  const panel = drawer('T-12');
+  await click(byText('编辑任务关系', panel));
+  const [parentSelect, dependencySelect] = panel.querySelectorAll('select');
+  await typeInto(parentSelect, '');
+  await typeInto(dependencySelect, '');
+  await click(byText('保存', panel));
+  const req = sent('update_task').at(-1);
+  expect(req).toMatchObject({ taskId: child.id, parentId: null, blockedBy: [], ifVersion: 3 });
+  await act(async () => ws().emit({ type: 'task_error', requestId: req.requestId, error: { code: 'conflict' }, task: { ...child, version: 4 } }));
+  expect(parentSelect.value).toBe('');
+  expect(dependencySelect.selectedOptions.length).toBe(0);
+  await click(byText('保存', panel));
+  expect(sent('update_task').at(-1)).toMatchObject({ taskId: child.id, parentId: null, blockedBy: [], ifVersion: 4 });
 });
 
 describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {

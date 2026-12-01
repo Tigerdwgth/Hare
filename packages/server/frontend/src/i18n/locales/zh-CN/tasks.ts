@@ -3,6 +3,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  workerSpawnDetail: "工作会话启动失败：{detail}",
   rebalance: "再均衡建议",
   rebalanceRoute: "将 {session} 迁到 {to}",
   previewMigration: "查看迁到 {to} 的计划",
@@ -29,12 +30,7 @@ export default {
   childNumber: "子任务 {n}",
   addChild: "添加子任务",
   dispatchChildren: "派发子任务",
-  dependencyCycle: "任务依赖成环",
-  dependencyPending: "前置任务尚未完成",
-  childrenUnfinished: "子任务尚未全部完成",
   spawnWorker: "新起工作会话",
-  workerLimitReached: "已达到自动工作会话上限",
-  spawnFailed: "工作会话启动失败",
   // ── 状态名（tasks.js 的 TASK_STATUS_LABEL） ──
   statusTodo: '待办',
   statusInProgress: '进行中',
@@ -172,7 +168,7 @@ export default {
   dispatchAssign: '指派',
   assignToSession: '指派给会话',
   pickSession: '选一个会话…',
-  autoAssignHint: '只派给标了「接活」的空闲会话（会话右键 → 接活）；没有就留在 Todo 等。',
+  autoAssignHint: '优先派给标了「接活」的空闲会话。没有空闲会话时，可在账号上限内自动新起工作会话。',
   fieldCwd: '工作目录要求（可不填）',
   fieldAgent: 'agent 要求',
   anyAgent: '不限',

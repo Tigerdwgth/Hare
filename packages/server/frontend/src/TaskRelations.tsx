@@ -47,7 +47,10 @@ export function RelationEditor({ task, tasks, large = false }: {
       <button type="button" style={button} disabled={busy} onClick={() => {
         if (tasks.update({ id: task.id, version }, draft, {
           onDone: () => { setBusy(false); setDraft(null); },
-          onFail: () => { setBusy(false); setDraft(null); },
+          onFail: (error: { code: string }, current?: { version: number }) => {
+            setBusy(false);
+            if (error.code === 'conflict' && current) setVersion(current.version);
+          },
         })) setBusy(true);
       }}>{t('common.save')}</button>
     </div>

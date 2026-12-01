@@ -60,7 +60,7 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
         const taskId = pending?.taskId || msg.taskId || msg.task?.id;
         if (taskId) dropOverride(taskId, msg.requestId);
         if (msg.type !== 'task_error') { pending?.onDone?.(msg.task ?? msg.parent); return true; }
-        pending?.onFail?.(msg.error);
+        pending?.onFail?.(msg.error, msg.task);
         if (msg.error?.code === 'conflict' && msg.task) {
           noticeRef.current?.(t('tasks.conflictRefreshed', { id: msg.task.id, status: taskStatusLabel(msg.task.status) }), 'error');
         } else {

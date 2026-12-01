@@ -3,6 +3,10 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  no_target: "No target machine is available",
+  no_binding: "The session has no bound agent conversation",
+  not_agent: "Choose an agent session",
+  migrating: "The session is migrating",
   migration_agents_disabled: "Agent migrations are disabled for this account",
   invalid_worker_limit: "Enter a nonnegative integer for the worker limit",
   invalid_default_harness: "Choose a supported agent",

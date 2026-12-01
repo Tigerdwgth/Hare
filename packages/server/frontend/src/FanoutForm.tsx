@@ -24,12 +24,15 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
   const [sending, setSending] = useState(false);
   const { input, label } = taskFormStyles(T, large);
   const sessions: SessionRef[] = assignableSessions(activeSessions);
+  const valid = (parentId || title.trim()) && rows.every(r => r.title.trim()
+    && (!r.target || sessions.some(s => sessionKey(s.machineId, s.sessionId) === r.target)));
   const button = { color: T.textPrimary, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
     padding: '5px 10px', cursor: 'pointer', minHeight: large ? 44 : 28, fontFamily: T.fontSans };
   const change = (key: string, patch: Partial<Row>) => setRows(prev => prev.map(r => r.key === key ? { ...r, ...patch } : r));
   const candidates = tasks.list.filter(task => !isTerminalStatus(task.status));
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!valid || sending) return;
     const children = rows.map(r => {
       const selected = sessions.find(s => sessionKey(s.machineId, s.sessionId) === r.target);
       return { key: r.key, title: r.title.trim(), body: r.body.trim(), reviewer: r.review ? 'human' : null,
@@ -82,7 +85,7 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
       <button type="button" style={button} onClick={() => setRows([...rows, row(++sequence.current)])}>{t('tasks.addChild')}</button>
       <span style={{ flex: 1 }} />
       <button type="button" style={button} onClick={onClose}>{t('common.cancel')}</button>
-      <button type="submit" disabled={sending || (!parentId && !title.trim()) || rows.some(r => !r.title.trim())}
+      <button type="submit" disabled={sending || !valid}
         style={{ ...button, background: T.accentFill, color: T.onAccent }}>{t('tasks.dispatchChildren')}</button>
     </div>
   </form>;

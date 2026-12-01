@@ -21,7 +21,7 @@ function since(ts) {
   return formatRelativeTime(ts);
 }
 
-export default function MachinesPanel({ token, onClose, rebalance }) {
+export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const T = useTheme();
   const t = useT();
   const [data, setData] = useState(null);

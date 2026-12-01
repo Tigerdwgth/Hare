@@ -251,6 +251,10 @@ export function migrationRefLabel(ref) {
 }
 
 const ERROR_TEXT = labelTable({
+  migration_agents_disabled: 'errors.migration_agents_disabled',
+  no_binding: 'errors.no_binding',
+  no_target: 'errors.no_target',
+  not_agent: 'errors.not_agent',
   not_found: 'migrate.errorNotFound',
   denied: 'migrate.errorDenied',
   busy: 'migrate.errorBusy',

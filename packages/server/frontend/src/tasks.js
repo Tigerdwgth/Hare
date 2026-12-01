@@ -265,6 +265,7 @@ export function actorLabel(actor) {
  * 认识的 code 按当前语言渲染，存量数据没有 code、或 code 不认识时显示原文 `text`。
  */
 const EVENT_TEXT = {
+  spawn_failed: 'tasks.workerSpawnDetail',
   task_dispatched: 'tasks.evtDispatched',
   task_dispatch_no_receipt: 'tasks.evtDispatchNoReceipt',
   task_dispatch_delivered: 'tasks.evtDispatchDelivered',
@@ -322,11 +323,13 @@ export function formatEventTime(at, now = Date.now()) {
 }
 
 const ERROR_TEXT = labelTable({
-  dependency_cycle: 'tasks.dependencyCycle',
-  task_blocked: 'tasks.dependencyPending',
-  children_unfinished: 'tasks.childrenUnfinished',
-  worker_limit: 'tasks.workerLimitReached',
-  spawn_failed: 'tasks.spawnFailed',
+  dependency_cycle: 'errors.dependency_cycle',
+  task_blocked: 'errors.task_blocked',
+  children_unfinished: 'errors.children_unfinished',
+  worker_limit: 'errors.worker_limit',
+  spawn_failed: 'errors.spawn_failed',
+  no_target: 'errors.no_target',
+  migrating: 'errors.migrating',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

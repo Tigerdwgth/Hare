@@ -11,7 +11,8 @@ import { readServerSource as read, requireServer, requireLib } from './support/s
 
 // 已有的、不走 errors 功能域的 code：
 //   not_found —— task_error / migration_error 里 error: { code, message } 的协议码，前端 tasks.js / migrations.js 各有自己的说法表
-const PROTOCOL_CODES = new Set(['not_found']);
+const PROTOCOL_CODES = new Set(['not_found', 'assignee_not_owner', 'bad_request', 'bad_state', 'bad_transition',
+  'busy', 'conflict', 'denied', 'offline', 'rate_limited', 'unsupported_daemon']);
 
 function serverCodes(): Set<string> {
   const codes = new Set<string>();
@@ -22,7 +23,13 @@ function serverCodes(): Set<string> {
   for (const file of ['doc-annotations.mts', 'local-docs.mts']) {
     for (const m of read(file).matchAll(/'(annotation_[a-z_]+)'/g)) codes.add(m[1]);
   }
-  for (const code of PROTOCOL_CODES) codes.delete(code);
+  codes.delete('not_found');
+  for (const file of ['agent-tasks.js', 'task-graph.mts', 'migrations.js']) {
+    for (const m of read(file).matchAll(/new AgentError\('([a-z_]+)'/g)) {
+      if (!PROTOCOL_CODES.has(m[1])) codes.add(m[1]);
+    }
+  }
+  for (const m of read('worker-spawns.mts').matchAll(/\bcode: '([a-z_]+)'/g)) codes.add(m[1]);
   return codes;
 }
 

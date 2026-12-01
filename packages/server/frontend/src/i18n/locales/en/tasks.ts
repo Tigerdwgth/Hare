@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/tasks';
 
 const en: DomainShape<typeof zh> = {
+  workerSpawnDetail: "Could not start worker: {detail}",
   rebalance: "Rebalance suggestions",
   rebalanceRoute: "Move {session} to {to}",
   previewMigration: "Preview migration to {to}",
@@ -29,12 +30,7 @@ const en: DomainShape<typeof zh> = {
   childNumber: "Subtask {n}",
   addChild: "Add subtask",
   dispatchChildren: "Dispatch subtasks",
-  dependencyCycle: "The task dependencies form a cycle",
-  dependencyPending: "Dependencies are still open",
-  childrenUnfinished: "Some subtasks are still open",
   spawnWorker: "Start worker",
-  workerLimitReached: "The automatic worker limit has been reached",
-  spawnFailed: "Could not start the worker session",
   statusTodo: 'To do',
   statusInProgress: 'In progress',
   statusInReview: 'In review',
@@ -160,7 +156,7 @@ const en: DomainShape<typeof zh> = {
   dispatchAssign: 'A session',
   assignToSession: 'Assign to session',
   pickSession: 'Choose a session…',
-  autoAssignHint: 'Only goes to idle sessions marked as workers (right-click a session → Worker); otherwise it waits in Todo.',
+  autoAssignHint: 'Uses an idle worker. If none are available, Hare can start a session within your worker limit.',
   fieldCwd: 'Working directory (optional)',
   fieldAgent: 'Agent',
   anyAgent: 'Any',
