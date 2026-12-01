@@ -120,7 +120,7 @@ test('待用邀请码列表只含未用未过期的', () => {
   assert.deepStrictEqual(pending, ['pending']);
 });
 
-test('pruneInvites 只清过期未用的，不动待用的和用过的记录', () => {
+test('pruneInvites 清理过期码并保留仍然有效的邀请码', () => {
   const now = Date.now();
   ledger.createInvite({ machineId: 'keep', now });
   ledger.createInvite({ machineId: 'gone', ttlMs: 60_000, now: now - 120_000 });
