@@ -11,7 +11,7 @@ const { isSharedAccount } = require('./agent-identity');
 const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay');
 const versionInfo = require('../../lib/version-info.mts');
 const usage = require('./usage-store');
-const { createStaticHandler, NO_CACHE } = require('./static-assets');
+const { createStaticHandler } = require('./static-assets');
 const notifyStore = require('./notify-store');
 const notifyDelivery = require('./notify-delivery');
 
@@ -73,9 +73,20 @@ app.use('/preview', (req, res) => {
 });
 
 // 静态前端：预压缩（.br/.gz）协商 + 带哈希的 /assets 长缓存、入口页 no-cache（见 static-assets.js）
-app.use(createStaticHandler(path.join(__dirname, 'frontend/dist')));
-// 入口页（/m 与 SPA fallback 用 sendFile 发）同样每次向服务器确认：rsync 新 dist 后要立刻拿到新 bundle 名
-const HTML_SEND_OPTS = { cacheControl: false, headers: { 'Cache-Control': NO_CACHE } };
+const serveFrontend = createStaticHandler(path.join(__dirname, 'frontend/dist'));
+function serveEntry(file) {
+  return (req, res, next) => {
+    const originalUrl = req.url;
+    req.url = file;
+    serveFrontend(req, res, err => {
+      req.url = originalUrl;
+      next(err);
+    });
+  };
+}
+const desktopEntry = serveEntry('/index.html');
+app.get('/', desktopEntry);
+app.use(serveFrontend);
 
 // ── 前端版本号 ────────────────────────────────────────────────
 // 部署前端只是 rsync 一份新 dist（express.static 直接生效，不重启服务），所以**开着的
@@ -611,19 +622,13 @@ app.get('/api/usage/summary', authMiddleware, asyncRoute(async (req, res) => {
 // 不是桌面版的响应式变体）。**必须排在下面的 SPA fallback 之前** —— app.get('*')
 // 会把 /m 一起吞掉，用户点进来看到的会是桌面版。
 // /m/* 同样指向它，让手机版将来加前端路由时刷新不会 404。
-app.get(['/m', '/m/*'], (req, res) => {
-  const mobile = path.join(__dirname, 'frontend/dist/mobile.html');
-  const fs = require('node:fs');
-  if (fs.existsSync(mobile)) res.sendFile(mobile, HTML_SEND_OPTS);
-  else res.status(503).send('<h1>Mobile frontend not built yet. Run: cd packages/server/frontend && npm run build</h1>');
+app.get(['/m', '/m/*'], serveEntry('/mobile.html'), (req, res) => {
+  res.status(503).send('<h1>Mobile frontend not built yet. Run: cd packages/server/frontend && npm run build</h1>');
 });
 
 // SPA fallback
-app.get('*', (req, res) => {
-  const dist = path.join(__dirname, 'frontend/dist/index.html');
-  const fs = require('node:fs');
-  if (fs.existsSync(dist)) res.sendFile(dist, HTML_SEND_OPTS);
-  else res.send('<h1>Frontend not built yet. Run: cd frontend && npm run build</h1>');
+app.get('*', desktopEntry, (req, res) => {
+  res.send('<h1>Frontend not built yet. Run: cd frontend && npm run build</h1>');
 });
 
 /**
