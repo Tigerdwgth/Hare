@@ -441,6 +441,16 @@ export function folderOf(username: string, machineId: string, sessionId: string)
   return assignments.get(username)?.get(key(machineId, sessionId)) ?? null;
 }
 
+export function folderSessions(username: string, machineId: string, folderId: string) {
+  const refs = [];
+  for (const [k, id] of assignments.get(username) ?? []) {
+    if (id !== folderId) continue;
+    const [machine, sessionId] = splitKey(k);
+    if (machine === machineId) refs.push({ machineId, sessionId });
+  }
+  return refs;
+}
+
 function countOwned(username: string): number {
   let n = 0;
   for (const f of folders.values()) if (f.owner === username) n++;

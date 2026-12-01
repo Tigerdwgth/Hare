@@ -186,6 +186,35 @@ after(async () => {
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
 
+test('群组发送按主人、机器和文件夹过滤并去重，Dashboard 使用登录身份', { skip }, async () => {
+  const pins = require('../packages/server/session-pins');
+  const folders = require('../packages/server/session-folders.mts');
+  const folder = folders.createFolder('alice', 'Build');
+  pins.pin('alice', MACHINE, 'delta');
+  pins.pin('alice', MACHINE, 'bobs');
+  pins.pin('bob', MACHINE, 'epsilon');
+  for (const id of ['delta', 'epsilon', 'bobs']) folders.assignSession('alice', MACHINE, id, folder.id);
+  folders.assignSession('alice', 'laptop-a', 'other', folder.id);
+  try {
+    const group = `@folder:${MACHINE}/${folder.id}`;
+    const sent = await msg(panes['cc-alpha'], ['send', '@pinned', group, '-m', 'Batch', '--no-reply']);
+    assert.equal(sent.code, 0, sent.out);
+    assert.deepEqual(sent.json.messages.map(m => m.to).sort(), ['delta', 'epsilon'].map(id => `${MACHINE}/${id}`));
+    const { body: { token } } = await request('POST', '/api/login', { body: { username: 'alice', password: 'alice-pass' } });
+    const result = await request('POST', '/api/messages/send', { token, body: { to: ['@pinned'], text: 'Checkpoint' } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.messages.map(m => m.to), [`${MACHINE}/delta`]);
+    assert.equal(relay._agents.store.get(result.body.messages[0].id).fromUser, 'alice');
+    const denied = await request('POST', '/api/messages/send', { token, body: { to: [`${MACHINE}/bobs`], text: 'Private' } });
+    assert.equal(denied.body.messages[0].status, 'denied');
+  } finally {
+    folders.deleteFolder('alice', folder.id);
+    pins.unpin('alice', MACHINE, 'delta');
+    pins.unpin('alice', MACHINE, 'bobs');
+    pins.unpin('bob', MACHINE, 'epsilon');
+  }
+});
+
 test('whoami：在 tmux 窗格里返回 机器/会话 与主人；不在 tmux 里报 not_in_session', { skip }, async () => {
   const r = await msg(panes['cc-alpha'], ['whoami']);
   assert.equal(r.code, 0, r.out + r.err);

@@ -48,6 +48,15 @@ function pinnedAt(username, machineId, sessionId) {
   return pinsByUser.get(username)?.get(key(machineId, sessionId)) ?? null;
 }
 
+function pinnedSessions(username) {
+  const refs = [];
+  for (const k of pinsByUser.get(username)?.keys() ?? []) {
+    const [machineId, sessionId] = k.split('\0');
+    refs.push({ machineId, sessionId });
+  }
+  return refs;
+}
+
 /**
  * 置顶。已经置顶的不动（保留原来的置顶时间 —— 置顶组按它排序，重复点一下不该让会话换位置）。
  * @returns {boolean} 是否真的发生了变化
@@ -134,4 +143,4 @@ function _resetForTest() {
   _saveDb = null;
 }
 
-module.exports = { init, pinnedAt, pin, unpin, renameSession, removeSession, _resetForTest };
+module.exports = { init, pinnedAt, pinnedSessions, pin, unpin, renameSession, removeSession, _resetForTest };

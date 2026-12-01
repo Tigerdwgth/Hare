@@ -11,6 +11,9 @@
 // _sendTo，可见性与投影在 relay.js 的 VISIBILITY / PROJECTIONS 表里统一施加）。
 const { randomUUID } = require('node:crypto');
 const owners = require('./session-owners');
+const { pinnedSessions } = require('./session-pins');
+const { folderSessions } = require('./session-folders.mts');
+const { parseSendTarget, MessagingError } = require('../../lib/messaging/protocol');
 const identity = require('./agent-identity');
 const { AgentQuestions } = require('./agent-questions');
 const { AgentError } = identity;
@@ -55,7 +58,7 @@ const AGENT_POLICY = {
   agent_annotation: { run: '_annotation' },
   agent_whoami:        { run: '_whoami' },
   agent_list_sessions: { run: '_listSessions' },
-  agent_send:          { run: '_send', targets: m => (m.replyTo ? [] : m.to), partial: true },
+  agent_send:          { run: '_send' },
   agent_read_output:   { run: '_readOutput', targets: m => [m.target] },
   agent_wait:          { run: '_wait', targets: m => (m.session ? [m.session] : []) },
   agent_inbox:         { run: '_inbox' },
@@ -322,7 +325,7 @@ class AgentMessaging {
 
   /** 限流：每个发送会话 RATE_LIMIT 条/分钟。count = 这次要新建的消息数。 */
   _takeRate(caller, count) {
-    const k = sessionKey(caller.machineId, caller.sessionId);
+    const k = caller.sessionId ? sessionKey(caller.machineId, caller.sessionId) : JSON.stringify(['user', caller.principal]);
     const t = this.now();
     const recent = (this._rates.get(k) || []).filter(ts => t - ts < RATE_WINDOW_MS);
     if (recent.length + count > RATE_LIMIT) {
@@ -351,14 +354,48 @@ class AgentMessaging {
     }
     const hop = this._hopFor(caller, msg.turnMessageIds);
     if (hop > HOP_LIMIT) throw new AgentError('hop_limit', `消息链已经转了 ${hop} 跳，超过上限 ${HOP_LIMIT}`);
-    const targets = [];
-    for (const t of msg.to) if (!targets.some(x => same(x, t))) targets.push({ machineId: t.machineId, sessionId: t.sessionId });
+    const targets = this._expandTargets(caller, msg.to);
     this._takeRate(caller, targets.length);
     return { messages: targets.map(t => this._sendOne(caller, t, { text: msg.text, hop, expectReply: msg.expectReply !== false })) };
   }
 
+  _expandTargets(caller, to) {
+    const found = new Map();
+    for (const value of to) {
+      if (isRef(value)) {
+        found.set(ref(value), { machineId: value.machineId, sessionId: value.sessionId });
+        continue;
+      }
+      let members;
+      if (value === '@pinned') members = pinnedSessions(caller.principal);
+      else {
+        const match = typeof value === 'string' && /^@folder:([^/]+)\/([^/]+)$/.exec(value);
+        if (!match) throw new AgentError('bad_request', '无效的会话或群组地址');
+        members = folderSessions(caller.principal, match[1], match[2]);
+      }
+      for (const member of members) {
+        if (this._canReach(caller, member.machineId, member.sessionId)) found.set(ref(member), member);
+      }
+    }
+    return [...found.values()];
+  }
+
+  sendFromDashboard(user, body) {
+    if (!Array.isArray(body.to)) throw new AgentError('bad_request', '缺少目标地址');
+    let to;
+    try {
+      to = body.to.map(parseSendTarget);
+    } catch (error) {
+      if (error instanceof MessagingError) throw new AgentError(error.code, error.message);
+      throw error;
+    }
+    return this._send({ user, principal: user.username, shared: false }, { to, text: body.text, expectReply: false });
+  }
+
   _sendOne(caller, t, { text, hop, expectReply }) {
-    const base = { from: { machineId: caller.machineId, sessionId: caller.sessionId }, to: t, principal: caller.principal, text, hop, expectReply };
+    const source = caller.sessionId ? { from: { machineId: caller.machineId, sessionId: caller.sessionId } }
+      : { from: null, fromUser: caller.principal, collected: true };
+    const base = { ...source, to: t, principal: caller.principal, text, hop, expectReply };
     const m = this.relay.machines.get(t.machineId);
     if (!m) {
       // 机器离线：只有台账里登记过、且调用方能触达的会话才排队（等它重连后下发），其余按不存在处理

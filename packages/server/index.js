@@ -24,6 +24,15 @@ app.get('/api/doc-annotation-bridge.js', (_req, res) => {
 });
 require('./folder-panel-http.mts').registerFolderPanelRoutes(app, authMiddleware, () => global.relayServer);
 
+app.post('/api/messages/send', authMiddleware, (req, res, next) => {
+  try {
+    res.json(global.relayServer._agents.sendFromDashboard(req.user, req.body));
+  } catch (error) {
+    if (!(error instanceof require('./agent-identity').AgentError)) return next(error);
+    return fail(res, error.code === 'rate_limited' ? 429 : 400, error.code, error.message);
+  }
+});
+
 /**
  * 回一个错误：中文 error 照旧（旧前端直接显示它），另带稳定的 code（和可选的 params），
  * 新前端按当前界面语言渲染（docs/i18n.md 第 5 节）。只给用户在界面上碰得到的错误加 code。
