@@ -203,7 +203,7 @@ function renderMobile(sessions = SESSIONS) {
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
         machines={[{ machineId: 'workbox', defaultWorkDir: '/Users/kai', sessionCount: sessions.length }]}
-        selectedMachine="workbox" onSelectMachine={() => {}}
+
         sessions={sessions} openSessionKeys={new Set()} activeSessionKey={null}
         onOpen={(...a) => calls.push(['open', ...a])}
         onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} onRenameSession={() => {}}

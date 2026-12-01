@@ -211,7 +211,7 @@ describe('设置面板里的账号页签（SettingsModal）', () => {
           <SettingsModal
             token="tok" profile={profile}
             onProfileSaved={(p) => saved.push(p)} onChangePassword={() => {}}
-            machines={[]} currentMachine="" onSelectMachine={() => {}} loads={{ available: false }}
+            machines={[]} loads={{ available: false }}
             onClose={() => { closed += 1; }}
           />
         </ThemeContext.Provider>

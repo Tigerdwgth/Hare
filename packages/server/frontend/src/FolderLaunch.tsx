@@ -1,7 +1,5 @@
-import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import { shortMachineId } from './machine-name';
 import NewSessionPanel from './NewSessionPanel';
 
 type Machine = { machineId: string; defaultWorkDir?: string };
@@ -13,25 +11,21 @@ export function folderLaunchDirectory(folderId: string, machine: Machine, sessio
   return recent ? recent.cwd : machine.defaultWorkDir || '';
 }
 
-export default function FolderLaunch({ folderId, machines, sessions, onLaunch, onClose }: {
-  folderId: string; machines: Machine[]; sessions: Session[];
-  onLaunch: (machineId: string, cwd: string, command: string[], folderId: string) => void;
+export default function FolderLaunch({ folderId, machines, sessions, sourceDirectory, initialCommand, onLaunch, onClose }: {
+  folderId?: string; sourceDirectory?: { machineId: string; cwd: string }; initialCommand?: string[]; machines: Machine[]; sessions: Session[];
+  onLaunch: (machineId: string, cwd: string, command: string[], folderId?: string) => void;
   onClose: () => void;
 }) {
   const T = useTheme();
   const t = useT();
-  const [machineId, setMachineId] = useState(machines.length ? machines[0].machineId : '');
-  const machine = machines.find(m => m.machineId === machineId);
-  return <div role="dialog" aria-label={t('sessions.launchInFolder')} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: '#0008', display: 'grid', placeItems: 'center' }}>
+  const title = folderId ? t('sessions.launchInFolder') : t('mobile.newSessionButton');
+  return <div role="dialog" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: '#0008', display: 'grid', placeItems: 'center' }}>
     <div style={{ width: 'min(440px, 96vw)', maxHeight: '90vh', overflowY: 'auto', background: T.bgCard, color: T.textPrimary, padding: 16, borderRadius: T.radiusSm }}>
-      <h3>{t('sessions.launchInFolder')}</h3>
-      <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => setMachineId(e.target.value)} style={{ width: '100%', padding: 10 }}>
-        {machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
-      </select>
-      {machine ? <NewSessionPanel key={machineId} machine={machine} T={T} cwdSuggestions={[]}
-        initialCwd={folderLaunchDirectory(folderId, machine, sessions)} onCancel={onClose}
-        onCreate={(mid, cwd, command) => { onLaunch(mid, cwd, command, folderId); onClose(); }} />
-        : <><p>{t('mobile.noOnlineMachines')}</p><button onClick={onClose}>{t('common.cancel')}</button></>}
+      <h3>{title}</h3>
+      <NewSessionPanel machines={machines} sessions={sessions} T={T} initialCommand={machine => initialCommand && initialCommand[0] === 'vim' && sourceDirectory && sourceDirectory.machineId !== machine.machineId ? undefined : initialCommand}
+        initialDirectory={machine => folderId ? folderLaunchDirectory(folderId, machine, sessions)
+          : sourceDirectory && sourceDirectory.machineId === machine.machineId ? sourceDirectory.cwd : undefined}
+        onCancel={onClose} onCreate={(mid, cwd, command) => { onLaunch(mid, cwd, command, folderId); onClose(); }} />
     </div>
   </div>;
 }

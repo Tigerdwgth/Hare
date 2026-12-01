@@ -47,11 +47,10 @@ export default {
   projectFolders: '项目文件夹',
   expandProjectFolders: '展开项目文件夹',
   collapseProjectFolders: '收起项目文件夹',
-  unfiledOnMachine: '{machine} 上没归进文件夹的会话',
   unowned: '无主',
   ownerSelf: '{owner}（我）',
   ownerSessionCount: { other: '{count} 会话' },
-  noSessionsOnMachine: '这台开发机上没有运行中的会话，点右上角「新建」开一个',
+  noSessions: '没有运行中的会话，点右上角「新建」开一个',
   emptyFolder: '空文件夹 —— 点会话行尾的「会话操作」，选「移动到文件夹」放东西进来',
 
   // ── 会话 ⋯ 面板 ──

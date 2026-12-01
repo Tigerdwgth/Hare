@@ -39,11 +39,6 @@ async function until(pred, what, ms = 30000) {
 
 fs.rmSync(DEMO, { recursive: true, force: true });
 fs.mkdirSync(DEMO, { recursive: true, mode: 0o700 });
-const BIN = path.join(DEMO, 'bin');
-fs.mkdirSync(BIN);
-for (const a of ['claude', 'codex', 'opencode']) {
-  fs.writeFileSync(path.join(BIN, a), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(AGENT)} --as ${a} "$@"\n`, { mode: 0o755 });
-}
 
 function makeMachine(id) {
   const base = path.join(DEMO, id);
@@ -55,14 +50,14 @@ function makeMachine(id) {
   const zdir = path.join(base, 'z');
   const shim = path.join(base, 'shim');
   for (const d of [home, hareHome, ipc, shim, zdir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(shim, 'tmux'), `#!/bin/sh\nexec ${JSON.stringify(REAL_TMUX)} -S ${JSON.stringify(sock)} -f /dev/null "$@"\n`, { mode: 0o755 });
-  // daemon 经 HARE_ZMX_DIR 已经显式给 ZMX_DIR；替身再写死一次，会话里随手敲的 zmx 也落不到默认目录
-  fs.writeFileSync(path.join(shim, 'zmx'), `#!/bin/sh\nZMX_DIR=${JSON.stringify(zdir)} exec ${JSON.stringify(REAL_ZMX)} "$@"\n`, { mode: 0o755 });
+  // 调用真实二进制；私有 socket 由每个调用的环境和参数指定。
+  fs.symlinkSync(REAL_TMUX, path.join(shim, 'tmux'));
+  fs.symlinkSync(REAL_ZMX, path.join(shim, 'zmx'));
   const env = (extra = {}) => ({
     PATH: `${shim}:${NODE_DIR}:/usr/bin:/bin:/usr/sbin:/sbin`,
     HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc,
     [ENV_SOCKET]: sock, [ENV_CONF]: '/dev/null', [ENV_GUARD]: '1',
-    HARE_ZMX_DIR: zdir, HARE_ZMX_GUARD: '1',
+    HARE_ZMX_DIR: zdir, ZMX_DIR: zdir, HARE_ZMX_GUARD: '1',
     LANG: 'en_US.UTF-8', TERM: 'xterm-256color', USER, LOGNAME: USER, SHELL: '/bin/zsh',
     DEMO_REPO_ROOT: ROOT, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Hare Demo', GIT_AUTHOR_EMAIL: 'demo@example.com',
@@ -209,25 +204,37 @@ process.on('SIGINT', () => shutdown(0));
   fs.writeFileSync(path.join(evals, 'README.md'), '# evals\n\nDemo evaluation repo.\n');
   gb.sh('git init -q -b main && git add -A && git commit -q -m "init"', evals);
 
+  // 真实历史文件，由 daemon 扫描；ID 对应下面已有的演示会话，恢复只会重新连接它们。
+  for (const [m, sessionId, cwd, summary] of [
+    [wb, 'shop-api', shop, 'Review checkout idempotency'],
+    [gb, 'eval-nightly', evals, 'Compare evaluation baselines'],
+  ]) {
+    const project = path.join(m.home, '.claude', 'projects', 'demo');
+    fs.mkdirSync(project, { recursive: true });
+    fs.writeFileSync(path.join(project, `${sessionId}.jsonl`), JSON.stringify({
+      sessionId, cwd, timestamp: new Date().toISOString(), type: 'user', message: { content: summary },
+    }) + '\n');
+  }
+
   // ── 演示会话：zmx 为主（新建会话的默认后端），notes / eval-nightly 是 tmux 会话（「已有的 tmux 会话照常可用」）──
-  const a = (name) => path.join(BIN, name);
-  await wb.zmxSession('shop-api', shop, [a('claude')], { DEMO_MODE: 'running', DEMO_SCRIPT: 'shop-api' }, 'claude');
+  const a = (name) => [process.execPath, AGENT, '--as', name];
+  await wb.zmxSession('shop-api', shop, a('claude'), { DEMO_MODE: 'running', DEMO_SCRIPT: 'shop-api' }, 'claude');
   await sleep(1100);   // 创建时间错开一秒，列表顺序稳定
-  await wb.zmxSession('shop-web', path.join(shop, '.claude/worktrees/fix-cart'), [a('codex')], { DEMO_MODE: 'waiting', DEMO_SCRIPT: 'shop-web' }, 'codex');
+  await wb.zmxSession('shop-web', path.join(shop, '.claude/worktrees/fix-cart'), a('codex'), { DEMO_MODE: 'waiting', DEMO_SCRIPT: 'shop-web' }, 'codex');
   await sleep(1100);
-  await wb.zmxSession('docs-site', docs, [a('opencode')], { DEMO_MODE: 'done', DEMO_SCRIPT: 'docs-site' }, 'opencode');
+  await wb.zmxSession('docs-site', docs, a('opencode'), { DEMO_MODE: 'done', DEMO_SCRIPT: 'docs-site' }, 'opencode');
   await sleep(1100);
   wb.tmuxSession('notes', wb.home, '/bin/zsh -f', { PS1: 'alice@workbox %~ %# ' });
-  await gb.zmxSession('train-rover', rover, [a('codex')], { DEMO_MODE: 'running', DEMO_SCRIPT: 'train-rover' }, 'codex');
+  await gb.zmxSession('train-rover', rover, a('codex'), { DEMO_MODE: 'running', DEMO_SCRIPT: 'train-rover' }, 'codex');
   await sleep(1100);
-  gb.tmuxSession('eval-nightly', evals, a('claude'), { DEMO_MODE: 'done', DEMO_SCRIPT: 'eval-nightly' });
+  gb.tmuxSession('eval-nightly', evals, a('claude').map(v => `'${v.replaceAll("'", "'\"'\"'")}'`).join(' '), { DEMO_MODE: 'done', DEMO_SCRIPT: 'eval-nightly' });
 
   // ── 真 daemon ×2 ──
   for (const m of machines) {
     fs.writeFileSync(path.join(m.hareHome, 'config.json'), JSON.stringify({
       machineId: m.id,
       centralServer: { enabled: true, url: `ws://127.0.0.1:${port}/ws`, machineToken: tokens[m.id], machineId: m.id },
-      // 不写 terminal.backend：新建会话用默认的 zmx（PATH 里是写死私有目录的 zmx 替身），已有的 tmux 会话照常列出
+      // 不写 terminal.backend：新建会话用默认的 zmx（环境显式传入私有 socket 目录），已有的 tmux 会话照常列出
     }), { mode: 0o600 });
     const log = fs.openSync(path.join(m.base, 'daemon.log'), 'a');
     m.daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: m.env(), stdio: ['ignore', log, log] });

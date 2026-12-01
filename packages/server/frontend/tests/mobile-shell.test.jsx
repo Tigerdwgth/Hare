@@ -215,9 +215,9 @@ describe('多机合并', () => {
       });
       ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'g-1', cwd: '/home/sam/x' }] });
     });
-    // 机器胶囊上的数量是从**全部** activeSessions 算的：整表替换会把 workbox 清成 0
-    expect(byText('workbox2')).toBeTruthy();
-    expect(byText('gpubox11')).toBeTruthy();
+    expect(host.textContent).toContain('/work/alpha');
+    expect(host.textContent).toContain('/work/beta');
+    expect(host.textContent).toContain('/home/sam/x');
   });
 });
 
@@ -409,11 +409,7 @@ describe('文件夹', () => {
     expect(host.querySelector('[title="开发机 gpubox1"]')).toBeTruthy();
     expect(host.textContent).toContain('/work/loose');
 
-    // 切到 gpubox1：文件夹原样，下面换成 gpubox1 上没归类的（没有）
-    pick('gpubox1');
-    expect(host.textContent).toContain('/work/web');
-    expect(host.textContent).toContain('/gpu/train');
-    expect(host.textContent).not.toContain('/work/loose');
+
   });
 
   test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常按机器显示', () => {
@@ -552,7 +548,6 @@ describe('会话重命名', () => {
 // sessionId 就是 tmux 名，两台机器上重名很常见。只按 sessionId 认会话时，
 // 点 B 机的 main 会切到已经开着的 A 机 main，打的字发去 A 机。
 describe('两台机器上的同名会话', () => {
-  const chip = (mid) => buttons().find(b => b.textContent.startsWith(mid));
   const decode = (data) => new TextDecoder().decode(Uint8Array.from(atob(data), c => c.charCodeAt(0)));
 
   function feedTwoMachines() {
@@ -567,10 +562,8 @@ describe('两台机器上的同名会话', () => {
   test('先开 A 的 main 再开 B 的 main：两个终端都挂着，可见的是 B，输入发给 B', () => {
     mount();
     feedTwoMachines();
-    click(chip('mA'));
     click(rowByCwd('/a'));
     click(byLabel('会话列表'));
-    click(chip('mB'));
     click(rowByCwd('/b'));
 
     expect(terminals()).toHaveLength(2);
@@ -595,10 +588,8 @@ describe('两台机器上的同名会话', () => {
   test('关掉 B 的 main 只关 B 的标签，当前接力给 A 的 main', () => {
     mount();
     feedTwoMachines();
-    click(chip('mA'));
     click(rowByCwd('/a'));
     click(byLabel('会话列表'));
-    click(chip('mB'));
     click(rowByCwd('/b'));
     click(byLabel('会话列表'));
     click(rowByCwd('/b').querySelector('button[aria-label="关闭标签"]'));
@@ -629,11 +620,11 @@ describe('机器下线', () => {
       ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
       ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b' }] });
     });
-    expect(buttons().some(b => b.textContent.startsWith('mB'))).toBe(true);
+    expect(host.textContent).toContain('/b');
 
     act(() => { ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] }); });
-    // 机器下拉里不再有它（手机版的机器列表还会从会话里补机器，会话没摘掉它就会留着）
-    expect(buttons().some(b => b.textContent.startsWith('mB'))).toBe(false);
+    // 下线机器的会话不再显示
+    expect(host.textContent).not.toContain('/b');
   });
 });
 
@@ -661,8 +652,8 @@ describe('置顶', () => {
       [{ sessionId: 'b1', cwd: '/b', pinnedAt: 1000 }, { sessionId: 'b2', cwd: '/c' }],
     );
     expect(pinnedToggle()).toBeTruthy();
-    // 选中的是 mA：置顶组里是 mB 的 b1，下面是 mA 自己的 a1；mB 没置顶的 b2 不在
-    expect(rowCwds()).toEqual(['/b', '/a']);
+    // 置顶在前，所有机器上未归类的会话都在下面。
+    expect(rowCwds()).toEqual(['/b', '/a', '/c']);
 
     click(rowByCwd('/b'));
     const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
@@ -704,7 +695,7 @@ describe('置顶', () => {
     localStorage.setItem('preferredMachine', 'mA');
     mount();
     feedTwo([{ sessionId: 'a1', cwd: '/a' }], [{ sessionId: 'b1', cwd: '/b' }]);
-    expect(rowCwds()).toEqual(['/a']);
+    expect(rowCwds()).toEqual(['/a', '/b']);
     act(() => {
       ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b', pinnedAt: 5000 }] });
     });
@@ -714,29 +705,11 @@ describe('置顶', () => {
 
 // ── 2026-11-19 走查回归（手机版同类问题） ────────────────────
 describe('走查回归', () => {
-  const chipOrder = () => buttons().map(b => b.textContent).filter(t => /^m[A-Z]\d+$/.test(t)).map(t => t.replace(/\d+$/, ''));
   const pickItem = (text) => {
     const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
     if (!b) throw new Error(`面板里找不到「${text}」`);
     click(b);
   };
-
-  test('机器标签按 machineId 排：开发机断线重连（machine_list 里排到最后）后位置不变', () => {
-    mount();
-    act(() => { ws().onopen?.(); });
-    act(() => {
-      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
-      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
-      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'b1', cwd: '/b' }] });
-    });
-    expect(chipOrder()).toEqual(['mA', 'mB']);
-    // mA 的 daemon 重连：relay 的 machine_list 按连上的先后排，它跑到了后面；随后它重推一次会话
-    act(() => {
-      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mB', defaultWorkDir: '/w' }, { machineId: 'mA', defaultWorkDir: '/w' }] });
-      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'a1', cwd: '/a' }] });
-    });
-    expect(chipOrder()).toEqual(['mA', 'mB']);
-  });
 
   test('新建会话可以选 opencode，启动命令就是 opencode', () => {
     mount();

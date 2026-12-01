@@ -92,11 +92,11 @@ test('桌面：会话没有归属字段（普通用户）时维持按机器显�
   expect([...host.querySelectorAll('button.machine-toggle')].map(b => b.title)).toEqual(['workbox', 'gpu']);
 });
 
-test('手机：项目文件夹在最上面（跨开发机），下面选中机器上没归类的会话按人分段', () => {
+test('手机：项目文件夹在最上面（跨开发机），下面没归类的会话按人分段', () => {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
     <MobileSessionList
       selfUsername="admin"
-      machines={[{ machineId: 'workbox', defaultWorkDir: '/' }]} selectedMachine="workbox" onSelectMachine={() => {}}
+      machines={[{ machineId: 'workbox', defaultWorkDir: '/' }]}
       sessions={SESSIONS.filter(s => s.machineId === 'workbox')}
       folders={FOLDERS} folderSessions={SESSIONS.filter(s => s.folderId === 'fa')}
       openSessionKeys={new Set()} activeSessionKey={null}

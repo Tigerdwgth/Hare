@@ -244,9 +244,7 @@ describe('desktop Dashboard frame in English', () => {
     expect(host.querySelector('button[aria-label="Sign out"]')).not.toBeNull();
     expect(host.querySelector('[role="group"][aria-label="Views"]')?.textContent).toBe('DocsTerminalPixelUsage');
     expect(buttonWithText('Docs')?.getAttribute('title')).toBe('Open a session first');
-    const options = [...host.querySelectorAll('select option')].map(o => o.textContent);
-    // 机器下拉的会话数来自 sessions 消息（这里没推），两台都是 0
-    expect(options).toEqual(['All dev machines', 'gpubox1 (0 sessions)', 'workbox (0 sessions)']);
+    expect(host.querySelector('select')).toBeNull();
 
     await act(async () => { ws().emit({ type: 'rename_error', error: 'name taken' }); });
     expect(host.textContent).toContain('Rename failed: name taken');

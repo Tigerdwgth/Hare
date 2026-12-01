@@ -47,11 +47,10 @@ const en: DomainShape<typeof zh> = {
   projectFolders: 'Project folders',
   expandProjectFolders: 'Expand Project folders',
   collapseProjectFolders: 'Collapse Project folders',
-  unfiledOnMachine: 'Unfiled sessions on {machine}',
   unowned: 'Unowned',
   ownerSelf: '{owner} (me)',
   ownerSessionCount: { one: '{count} session', other: '{count} sessions' },
-  noSessionsOnMachine: 'No running sessions on this dev machine. Tap "New" at the top right to start one.',
+  noSessions: 'No running sessions. Tap "New" at the top right to start one.',
   emptyFolder: 'Empty folder — tap "Session actions" at the end of a session row and choose "Move to folder" to add one',
 
   // ── session ⋯ sheet ──

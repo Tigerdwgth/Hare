@@ -20,10 +20,9 @@ export default {
   machines: '开发机',
   logoutConfirm: '退出登录？下次打开要重新输密码。',
   logout: '退出登录',
-  machineScope: '新建会话 · 历史 · 目录的开发机',
+  machinePreferenceFailed: '无法读取或保存本地偏好；本次选择仍可使用。（PREFERENCE_STORAGE_FAILED）',
   pickMachine: '选择开发机',
   allMachines: '所有开发机',
-  machineOption: { other: '{name}（{count} 个会话）' },
 
   // ── 折叠窄条 ──
   railExpandTo: '展开侧栏，看「{name}」',
