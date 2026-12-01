@@ -9,7 +9,7 @@ export const NAME_LABEL = 'hare.name';
 export const TOOL_LABEL = 'hare.tool';
 
 const PLAIN = /^[A-Za-z0-9-]$/;
-const ENCODED = /^(?:[A-Za-z0-9-]|_[0-9a-f]{1,6}_)*$/;
+const ENCODED = /^(?:[A-Za-z0-9-]|_(?:[0-9a-f]{1,5}|10[0-9a-f]{4})_)*$/;
 const LABEL_VALUE = /^[A-Za-z0-9._-]*$/;
 
 /** 会话名 → 标签值。 */

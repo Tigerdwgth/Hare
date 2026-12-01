@@ -57,6 +57,8 @@ test('会话名标签编码：任意名字 ↔ zmx 标签允许的字符集，�
   }
   assert.equal(encodeNameLabel('abc-123'), 'abc-123', '字母数字与连字符原样');
   assert.equal(decodeNameLabel('_zz_'), null, '不是我们写的值不认');
+  assert.equal(decodeNameLabel('name_110000_'), null);
+  assert.equal(decodeNameLabel('_10ffff_'), String.fromCodePoint(0x10ffff));
   assert.equal(decodeNameLabel(undefined), null);
 });
 
