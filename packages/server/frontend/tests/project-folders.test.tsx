@@ -364,6 +364,74 @@ describe('桌面：拖放归类', () => {
     mouse(document, 'mouseup', end + 1);
   }
 
+  for (const pinned of [false, true]) for (const nested of [false, true]) {
+    const title = `${pinned ? '置顶' : '普通'}${nested ? '嵌套' : '根级'}`;
+    const sourceId = nested ? 'train' : 'arm';
+    const sourceCwd = nested ? '/work/eval' : '/laptop/arm';
+    const sourceMachine = nested ? 'workbox' : LAPTOP;
+    const sourceSession = nested ? 'eval' : 'main';
+    const setup = () => render({
+      projectFolders: FOLDERS.map(f => f.id === 'site' ? { ...f, pinnedOrder: 1 }
+        : pinned && f.id === sourceId ? { ...f, pinnedOrder: 0 } : f),
+      activeSessions: SESSIONS.map((s, folderOrder) => ({ ...s, folderOrder })),
+    });
+    for (const [target, y] of [['title', 610], ['row', 650], ['bottom', 695], ['strip', 710]] as const) {
+      test(`${title}会话移出到 ${target}：提示条出现后列表整体下移`, () => {
+        setup();
+        const from = rowByCwd(sourceCwd);
+        place(from, 100); place(unfiled(), 570, 100);
+        place($(unfiled(), '.unfiled-title'), 570);
+        place(rowByCwd('/work/notes'), 600, 40);
+        mouse(from, 'mousedown', 110); mouse(document, 'mousemove', 120);
+        // The newly mounted strip pushes the unchanged-height list down by 30px.
+        place(unfiled(), 600, 100); place($(unfiled(), '.unfiled-title'), 600);
+        place(rowByCwd('/work/notes'), 630, 40);
+        mouse(document, 'mousemove', y); mouse(document, 'mouseup', y);
+        expect(calls).toEqual([['move-session', sourceMachine, sourceSession, null]]);
+      });
+    }
+    for (const [name, id] of [['空着的', 'empty'], ['官网', 'site']]) test(`${title}会话跨普通和置顶文件夹：${name}`, () => {
+      setup(); place(rowByCwd(sourceCwd), 100); place(folderRow(name), 400);
+      drag(rowByCwd(sourceCwd), folderRow(name));
+      expect(calls).toEqual([['move-session', sourceMachine, sourceSession, id]]);
+    });
+    test(`${title}接收外面的会话`, () => {
+      setup(); place(rowByCwd('/gpu/main'), 500); place(folderRow(nested ? '训练' : '机械臂'), 100);
+      drag(rowByCwd('/gpu/main'), folderRow(nested ? '训练' : '机械臂'));
+      expect(calls).toEqual([['move-session', 'gpubox1', 'main', sourceId]]);
+    });
+    test(`${title}会话上下排序`, () => {
+      render({ projectFolders: FOLDERS.map(f => pinned && f.id === sourceId ? { ...f, pinnedOrder: 0 } : f),
+        activeSessions: SESSIONS.map((s, folderOrder) => ({ ...s, folderOrder, folderId: s.cwd === '/gpu/sweep' ? sourceId : s.folderId })) });
+      place(rowByCwd(sourceCwd), 100); place(rowByCwd('/gpu/sweep'), 150, 40);
+      drag(rowByCwd(sourceCwd), 142);
+      expect(calls).toEqual([['move-session', sourceMachine, sourceSession, sourceId, 0]]);
+    });
+  }
+
+  test('置顶父文件夹内未置顶的子文件夹会话也能移出', () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f) });
+    place(folderRow('机械臂'), 100); place(folderRow('训练'), 130);
+    place(rowByCwd('/work/eval'), 190); place(unfiled(), 500, 100);
+    drag(rowByCwd('/work/eval'), 570);
+    expect(calls).toEqual([['move-session', 'workbox', 'eval', null]]);
+  });
+
+  test('两个置顶文件夹的中部落点嵌套，边缘落点才调整置顶顺序', () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'site' ? { ...f, pinnedOrder: 0 } : f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
+    place(folderRow('训练'), 100); place(folderRow('官网'), 300, 40);
+    drag(folderRow('训练'), 310);
+    expect(calls).toEqual([['move-folder', 'train', 'site']]);
+  });
+
+  for (const kind of ['session', 'folder']) test(`项目区折叠时仍能把置顶区的 ${kind} 拖到移出条`, () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'train' ? { ...f, pinnedOrder: 0 } : f) });
+    click(projectToggle());
+    const from = kind === 'session' ? rowByCwd('/work/eval') : folderRow('训练');
+    place(from, 100); drag(from, kind === 'session' ? STRIP.top : UNNEST.top);
+    expect(calls).toEqual([kind === 'session' ? ['move-session', 'workbox', 'eval', null] : ['move-folder', 'train', null]]);
+  });
+
   test('把另一台开发机上没归类的会话拖进文件夹', () => {
     render();
     const row = rowByCwd('/gpu/main');
@@ -392,7 +460,7 @@ describe('桌面：拖放归类', () => {
   test('置顶文件夹拖拽只改变置顶顺序，不改变原父级', () => {
     render({ projectFolders: FOLDERS.map(f => f.id === 'site' ? { ...f, pinnedOrder: 0 } : f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
     place(folderRow('训练'), 100); place(folderRow('官网'), 300);
-    drag(folderRow('训练'), folderRow('官网'));
+    drag(folderRow('训练'), 292);
     expect(calls).toEqual([['pin-folder', 'train', true, 0]]);
   });
 

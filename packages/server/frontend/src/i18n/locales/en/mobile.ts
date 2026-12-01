@@ -82,7 +82,7 @@ const en: DomainShape<typeof zh> = {
   deleteFolderConfirm: 'Delete folder "{name}"? Its sessions and subfolders move up one level; nothing gets stopped.',
   folderSessionCount: { one: '{count} session', other: '{count} sessions' },
   moveToFolder: 'Move to folder',
-  leaveFolder: 'No folder (back to its dev machine\'s list)',
+  leaveFolder: 'No folder (back to the unfiled list)',
   moveFolderTo: 'Move folder to',
   topLevel: 'Top level',
   newFolder: 'New folder',

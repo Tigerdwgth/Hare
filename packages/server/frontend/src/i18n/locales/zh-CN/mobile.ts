@@ -82,7 +82,7 @@ export default {
   deleteFolderConfirm: '删除文件夹「{name}」？里面的会话和子文件夹会挪到上一层，不会被杀掉。',
   folderSessionCount: { other: '{count} 个会话' },
   moveToFolder: '移动到文件夹',
-  leaveFolder: '不放进文件夹（回到所在开发机的列表）',
+  leaveFolder: '不放进文件夹（回到未归类列表）',
   moveFolderTo: '把文件夹移动到',
   topLevel: '最外层',
   newFolder: '新建文件夹',

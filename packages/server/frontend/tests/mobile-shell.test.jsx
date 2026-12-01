@@ -499,7 +499,7 @@ describe('会话重命名', () => {
   test('⋯ → 重命名 → 输入新名 → 发出 rename_session', () => {
     mount();
     feedSessions();
-    click(Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0]);
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
     pick('重命名');
     const input = host.querySelector('input');
     expect(input.value).toBe('alpha');                 // 预填当前显示名（cc- 会话取 cwd 末段）

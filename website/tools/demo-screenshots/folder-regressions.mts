@@ -34,7 +34,7 @@ async function create(p: Page, name: string) {
   await request(p, [{ type: 'create_folder', name, parentId: null }], `m.type==='project_folders'&&m.folders.some(f=>f.name===${JSON.stringify(name)})`);
   return (await snapshot(p)).folders.find(f => f.name === name);
 }
-async function moveSession(p: Page, machineId: string, folderId: string) {
+async function moveSession(p: Page, machineId: string, folderId: string | null) {
   await request(p, [{ type: 'move_session', machineId, sessionId: 'main', folderId }], `m.type==='active_sessions'&&m.machineId===${JSON.stringify(machineId)}&&m.sessions.some(s=>s.sessionId==='main'&&s.folderId===${JSON.stringify(folderId)})`);
 }
 const folder = (name: string) => `document.querySelector('.folder-row[aria-label="文件夹 ${name}"]')`;
@@ -75,6 +75,145 @@ async function scrolledDrop(p: Page, source: string, target: string, placement: 
   await chrome.sleep(200);
   assert.notEqual(await p.evaluate('folderScroll.scrollTop'), scrolling, 'the list must actually scroll during the drag');
 }
+
+// Wait for browser rendering, not a timed retry of a failed drag.
+const painted = (p: Page) => p.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`);
+async function drop(p: Page, source: string, target: string, fraction = 0.5) {
+  await p.evaluate(`(${source}).scrollIntoView({block:'center'})`);
+  await painted(p);
+  const start = await rect(p, source);
+  await p.s('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
+  await p.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x + 10, y: start.y, buttons: 1 });
+  await painted(p);
+  await p.evaluate(`(${target}).scrollIntoView({block:'center'})`);
+  await painted(p);
+  const end = await rect(p, target, fraction);
+  assert.equal(await p.evaluate(`(${target}).contains(document.elementFromPoint(${end.x},${end.y}))`), true, 'pointer hits the visible destination');
+  await p.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end.x, y: end.y, buttons: 1 });
+  await painted(p);
+  await p.s('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end.x, y: end.y, button: 'left', buttons: 0, clickCount: 1 });
+  await painted(p);
+}
+
+for (const pinned of [false, true]) for (const nested of [false, true]) {
+  test(`${pinned ? 'pinned' : 'ordinary'} ${nested ? 'nested' : 'root'} folder: real session drag destinations`, async t => {
+    const p = await login();
+    const prefix = `${pinned ? 'Pinned' : 'Ordinary'} ${nested ? 'nested' : 'root'}`;
+    const source = await create(p, prefix);
+    const other = await create(p, prefix + ' other');
+    const pin = await create(p, prefix + ' pin');
+    const edits: object[] = [{ type: 'pin_folder', folderId: pin.id, pinned: true }];
+    if (nested) edits.push({ type: 'move_folder', folderId: source.id, parentId: other.id });
+    if (pinned) edits.push({ type: 'pin_folder', folderId: source.id, pinned: true });
+    await request(p, edits, `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(source.id)}&&${nested ? `f.parentId===${JSON.stringify(other.id)}` : 'true'}&&${pinned ? 'f.pinnedOrder!==undefined' : 'true'})&&m.folders.some(f=>f.id===${JSON.stringify(pin.id)}&&f.pinnedOrder!==undefined)`);
+    try {
+      for (const [name, target, destination] of [
+        ['title', `document.querySelector('.unfiled-title')`, null],
+        ['list-bottom', `document.querySelector('.unfiled-list')`, null],
+        ['list-row', `document.querySelector('.unfiled-list .sess-item')`, null],
+        ['strip', `document.querySelector('.project-unfile')`, null],
+        ['ordinary-folder', folder(other.name), other.id],
+        ['pinned-folder', folder(pin.name), pin.id],
+        ['reorder', row('laptop-a'), source.id],
+      ] as const) await t.test(name, async () => {
+        await moveSession(p, 'workbox', source.id);
+        await moveSession(p, 'laptop-a', source.id);
+        await p.goto(url);
+        await drop(p, row('workbox'), target, name === 'reorder' ? 0.8 : name === 'list-bottom' ? 0.99 : 0.5);
+        const sessions = (await snapshot(p)).sessions;
+        assert.equal(sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, destination);
+        if (name === 'reorder') assert.deepEqual(sessions.filter(s=>s.folderId===source.id).sort((a,b)=>a.folderOrder-b.folderOrder).map(s=>s.machineId), ['laptop-a','workbox']);
+      });
+      await t.test('empty-unfiled-list', async () => {
+        const visiblePaths = await p.evaluate(`[...document.querySelectorAll('.unfiled-list .sess-cwd')].map(e=>e.title)`);
+        const loose = (await snapshot(p)).sessions.filter(s=>visiblePaths.includes(s.cwd));
+        for (const session of loose) await request(p, [{type:'move_session', machineId:session.machineId, sessionId:session.sessionId, folderId:source.id}], `m.type==='active_sessions'&&m.machineId===${JSON.stringify(session.machineId)}&&m.sessions.some(s=>s.sessionId===${JSON.stringify(session.sessionId)}&&s.folderId===${JSON.stringify(source.id)})`);
+        await moveSession(p, 'workbox', source.id); await p.goto(url);
+        assert.equal(await p.evaluate(`document.querySelectorAll('.unfiled-list .sess-item').length`), 0);
+        await drop(p, row('workbox'), `document.querySelector('.unfiled-list')`, 0.8);
+        assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, null);
+        for (const session of loose) await request(p, [{type:'move_session', machineId:session.machineId, sessionId:session.sessionId, folderId:null}], `m.type==='active_sessions'&&m.machineId===${JSON.stringify(session.machineId)}&&m.sessions.some(s=>s.sessionId===${JSON.stringify(session.sessionId)}&&s.folderId===null)`);
+      });
+      for (const destination of [other, pin]) await t.test(`folder into ${destination.name} and back to root`, async () => {
+        await request(p, [{type:'move_folder',folderId:source.id,parentId:null}], `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(source.id)}&&f.parentId===null)`);
+        await p.goto(url); await drop(p, folder(source.name), folder(destination.name));
+        let f = (await snapshot(p)).folders.find(f=>f.id===source.id);
+        assert.equal(f.parentId, destination.id); assert.equal(f.pinnedOrder!==undefined, pinned);
+        await p.goto(url); await drop(p, folder(source.name), `document.querySelector('.project-unnest')`);
+        f = (await snapshot(p)).folders.find(f=>f.id===source.id);
+        assert.equal(f.parentId, null); assert.equal(f.pinnedOrder!==undefined, pinned);
+      });
+      await t.test('outside-to-folder', async () => {
+        await moveSession(p, 'workbox', null); await p.goto(url);
+        await drop(p, row('workbox'), folder(source.name));
+        assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, source.id);
+      });
+      await p.shot(path.join(output, `${prefix.replaceAll(' ', '-')}.png`));
+    } finally {
+      for (const f of [source, other, pin]) await request(p, [{type:'delete_folder',folderId:f.id}], `m.type==='project_folders'&&!m.folders.some(f=>f.id===${JSON.stringify(f.id)})`);
+      await p.close();
+    }
+  });
+}
+
+test('pinned folders: center nests, edge reorders, root strip preserves pin; mobile moves sessions out', async t => {
+  const p = await login();
+  const source = await create(p, 'Pin source');
+  const target = await create(p, 'Pin target');
+  for (const f of [source, target]) await request(p, [{type:'pin_folder',folderId:f.id,pinned:true}], `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(f.id)}&&f.pinnedOrder!==undefined)`);
+  try {
+    await t.test('center nests two pins', async () => {
+      await p.goto(url); await drop(p, folder(source.name), folder(target.name));
+      assert.equal((await snapshot(p)).folders.find(f=>f.id===source.id).parentId, target.id);
+    });
+    await t.test('root strip while projects are collapsed', async () => {
+      await request(p, [{type:'move_folder',folderId:source.id,parentId:target.id}], `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(source.id)}&&f.parentId===${JSON.stringify(target.id)})`);
+      await p.goto(url); await p.clickEl('.project-toggle');
+      await drop(p, folder(source.name), `document.querySelector('.project-unnest')`);
+      const f = (await snapshot(p)).folders.find(f=>f.id===source.id);
+      assert.equal(f.parentId, null); assert.equal(typeof f.pinnedOrder, 'number');
+    });
+    await t.test('edge reorders pins', async () => {
+      await p.goto(url); await drop(p, folder(target.name), folder(source.name), 0.1);
+      const pins = (await snapshot(p)).folders.filter(f=>f.pinnedOrder!==undefined).sort((a,b)=>a.pinnedOrder-b.pinnedOrder);
+      assert.ok(pins.findIndex(f=>f.id===target.id)<pins.findIndex(f=>f.id===source.id));
+    });
+    await t.test('unfile strip while projects are collapsed', async () => {
+      await moveSession(p, 'workbox', source.id); await p.goto(url);
+      await drop(p, row('workbox'), `document.querySelector('.project-unfile')`);
+      assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, null);
+    });
+    await t.test('unpinned child inside pinned subtree: drag session out and back in', async () => {
+      const child = await create(p, 'Pin child');
+      try {
+        await request(p, [{type:'move_folder',folderId:child.id,parentId:source.id}], `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(child.id)}&&f.parentId===${JSON.stringify(source.id)})`);
+        await moveSession(p, 'workbox', child.id); await p.goto(url);
+        await drop(p, row('workbox'), `document.querySelector('.project-unfile')`);
+        assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, null);
+        await p.goto(url); await drop(p, row('workbox'), folder(child.name));
+        assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, child.id);
+      } finally { await request(p, [{type:'delete_folder',folderId:child.id}], `m.type==='project_folders'&&!m.folders.some(f=>f.id===${JSON.stringify(child.id)})`); }
+    });
+    await t.test('mobile move menu from pinned folder', async () => {
+      const phone = await login(true);
+      try {
+        for (const destination of [null, target.id]) {
+          await moveSession(phone, 'workbox', source.id); await phone.goto(url+'/m');
+          await phone.evaluate(`[...document.querySelectorAll('button[aria-label="会话操作"]')].find(b=>b.parentElement.textContent.includes('/home/alice/workbox/project')).click()`);
+          await phone.clickEl('button span', '移动到文件夹…');
+          await phone.clickEl('button', destination === null ? '不放进文件夹（回到未归类列表）' : target.name);
+          if (destination !== null) await phone.clickEl('button', '放在最后');
+          await painted(phone);
+          assert.equal((await snapshot(phone)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, destination);
+        }
+        await phone.shot(path.join(output,'pinned-mobile-move.png'));
+      } finally { await phone.close(); }
+    });
+  } finally {
+    for (const f of [source,target]) await request(p, [{type:'delete_folder',folderId:f.id}], `m.type==='project_folders'&&!m.folders.some(f=>f.id===${JSON.stringify(f.id)})`);
+    await p.close();
+  }
+});
 
 for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'}: launch, delete folder, reload and attach; discard old persisted launch destinations`, async () => {
   const p = await login(mobile);
