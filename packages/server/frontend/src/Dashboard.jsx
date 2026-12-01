@@ -6,7 +6,6 @@ import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import TerminalPanel from './TerminalPanel';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
@@ -72,6 +71,7 @@ const pillStyle = (T, active) => ({
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
+const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
 const PixelView = lazyPanel(() => import('./PixelView'));
 const MarkdownPreview = lazyPanel(() => import('./MarkdownPreview'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
@@ -1020,7 +1020,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
             <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
-              {openTerminals.map(term => (
+              <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
@@ -1031,7 +1031,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   ws={wsRef.current}
                   visible={isSameSession(active, term.machineId, term.sessionId)}
                 />
-              ))}
+              ))}</LazyPanel>
               {!active && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',

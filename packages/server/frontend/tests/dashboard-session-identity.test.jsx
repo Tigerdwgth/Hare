@@ -9,7 +9,7 @@
 //  · 机器下线后它的会话一直挂在列表里；
 //  · 历史「▶ 新建」借用了历史会话的 UUID，而不是起一个新会话。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -58,6 +58,7 @@ async function feedTwoMachines() {
 
 const click = async (el) => {
   await act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+  await act(() => vi.dynamicImportSettled());
 };
 /** 会话列表里 cwd 为 cwd 的那一行 */
 const item = (cwd) => {

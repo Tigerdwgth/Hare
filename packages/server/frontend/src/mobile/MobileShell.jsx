@@ -17,7 +17,6 @@ import { splitPinned } from '../session-pins';
 import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
-import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import ProfileModal from '../ProfileModal';
@@ -33,6 +32,7 @@ import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
+const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
@@ -366,7 +366,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         {openTerminals.length === 0 ? (
           <MobileSessionList {...sessionListProps} token={token} />
         ) : (
-          openTerminals.map(t => (
+          <LazyPanel>{openTerminals.map(t => (
             <MobileTerminal
               key={sessionKey(t.machineId, t.sessionId)}
               machineId={t.machineId}
@@ -377,7 +377,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
-          ))
+          ))}</LazyPanel>
         )}
 
         {drawerOpen && openTerminals.length > 0 && (
