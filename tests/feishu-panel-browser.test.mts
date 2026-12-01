@@ -116,7 +116,7 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
       requestId: id, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
       body: Buffer.from(JSON.stringify(data)).toString('base64'),
     });
-    page.on('Fetch.requestPaused', ({ requestId, request }) => {
+    page.on('Fetch.requestPaused', ({ requestId, request }: { requestId: string; request: { url: string } }) => {
       if (request.url === origin + '/api/feishu/embed') {
         void reply(requestId, { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] });
       } else verify.resolve(requestId);
