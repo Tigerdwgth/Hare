@@ -7,7 +7,7 @@ import { FeishuError, FeishuStatus } from './FeishuSync';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
 export interface FolderDocument { id: string; url: string; name: string; documentId: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: FolderDocument[] }
-interface Props { folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void }
+interface Props { folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
 export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
@@ -20,7 +20,7 @@ function EditText({ value, label, save, disabled }: { value: string; label: stri
   const [draft, setDraft] = useState(value);
   return <input aria-label={label} style={input} disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== value) save(draft); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
 }
-export default function FolderProjectPanel({ folder, token, mobile = false, expanded = false, onToggleExpand, onClose }: Props) {
+export default function FolderProjectPanel({ folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
@@ -52,6 +52,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
   return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
     <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
       <strong style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
+      <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={onLaunch}>{t('sessions.newSession')}</button>
       {!mobile && <button style={button} onClick={onToggleExpand}>{t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
       <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
     </header>

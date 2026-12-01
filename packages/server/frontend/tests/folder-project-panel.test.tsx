@@ -28,10 +28,12 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
   const folder: Folder = store.createFolder('alice', 'Project');
   const socket = await h.browser('alice');
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  let launched = '';
+  const setLaunched = (id: string) => { launched = id; };
   function Screen() {
     const [current, setCurrent] = useState(folder);
     useEffect(() => { const receive = (raw: Uint8Array) => { const m = JSON.parse(String(raw)); if (m.type === 'project_folders') setCurrent(m.folders.find((f: Folder) => f.id === folder.id)); }; socket.on('message', receive); return () => { socket.off('message', receive); }; }, []);
-    return <><TodoBadge panel={current.panel} /><FolderProjectPanel folder={current} token={h.jwts.alice} mobile onClose={() => {}} /></>;
+    return <><TodoBadge panel={current.panel} /><FolderProjectPanel folder={current} token={h.jwts.alice} mobile onLaunch={() => setLaunched(current.id)} onClose={() => {}} /></>;
   }
   const field = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
   const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
@@ -39,6 +41,8 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
   const todos = () => store.listFolders('alice')[0].panel.todos;
   try {
     await act(async () => root.render(<Screen />));
+    await click(button('新建会话'));
+    expect(launched).toBe(folder.id);
     expect(host.textContent).toContain('尚未连接飞书');
     expect(button('新建飞书文档')).toBeUndefined();
     expect(host.querySelector('[data-todo-badge]')).toBeNull();
