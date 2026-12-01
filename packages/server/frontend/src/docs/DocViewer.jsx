@@ -302,7 +302,7 @@ function Document({
           />
         )}
         {!error && ready && !direct && kind === 'html' && (
-          <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
+          <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} search={search} hash={hash} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (
           <div ref={scrollRef} data-doc-scroll style={{

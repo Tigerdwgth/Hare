@@ -143,6 +143,25 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     const reopened = new URL(await standalone.evaluate("document.querySelector('iframe[data-site-frame]').src"));
     assert.deepEqual([reopened.search, reopened.hash], [url.search, url.hash]);
   });
+  it('exposes query and fragment to single-file report scripts before they run', async t => {
+    const machine = demo.h.relay.machines.get('workbox');
+    const capabilities = machine.capabilities;
+    const original = fs.readFileSync(demo.html);
+    try {
+      machine.capabilities = capabilities.filter((c: string) => c !== 'site/1');
+      fs.appendFileSync(demo.html, '<script>parent.postMessage({reportLocation:[location.search,location.hash,new URL("relative.css",document.baseURI).href]},"*")</script>');
+      const page = await openDocument(t, 'index.md');
+      await until(page, "document.querySelector('.md-body a')");
+      await page.evaluate("window.addEventListener('message', e => { if (e.data?.reportLocation) window.reportLocation = e.data.reportLocation; })");
+      await page.clickEl('.md-body a', 'Status');
+      await until(page, 'window.reportLocation');
+      assert.deepEqual(await page.evaluate('window.reportLocation'), ['?tab=release&id=3', '#details', origin + '/relative.css']);
+      assert.equal(await page.evaluate("document.querySelector('iframe[srcdoc]').sandbox.value"), 'allow-scripts');
+    } finally {
+      machine.capabilities = capabilities;
+      fs.writeFileSync(demo.html, original);
+    }
+  });
   it('reads linked MDX without opening the annotation editor', async t => {
     const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");

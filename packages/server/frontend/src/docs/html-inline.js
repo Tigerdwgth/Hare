@@ -17,6 +17,8 @@ export const DOC_FRAME_SOURCE = 'hare-doc-frame';
 //   · 滚动位置：报给父页面，文档刷新重载之后滚回原处。
 // 写成字符串而不是函数：构建时的压缩会改写函数体里的标识符，toString() 出来的东西不可靠。
 const FRAME_BOOTSTRAP = `(function (cfg) {
+  var documentUrl = document.currentScript.dataset.documentUrl;
+  if (documentUrl) history.replaceState(null, '', documentUrl);
   function post(msg) { msg.source = cfg.source; parent.postMessage(msg, '*'); }
   document.addEventListener('click', function (e) {
     if (e.defaultPrevented || e.button !== 0 || !e.target.closest) return;
@@ -53,12 +55,14 @@ function referenceOf(el) {
  * @param {object} opts
  * @param {string} opts.docPath  这篇文档在开发机上的绝对路径
  * @param {string} [opts.root]   项目根
+ * @param {string} [opts.search]
+ * @param {string} [opts.hash]
  * @param {(absPath: string) => Promise<string>} opts.loadAsset  读开发机上的文件，给回 data: URL；
  *        根外的、超限的、类型不支持的由它拒绝（原因进 skipped）
  * @param {number} [opts.scrollY] 重载后要滚回的位置
  * @returns {Promise<{ html: string, skipped: Array<{ url: string, reason: string }> }>}
  */
-export async function inlineHtmlResources(html, { docPath, root, loadAsset, scrollY = 0 }) {
+export async function inlineHtmlResources(html, { docPath, root, search = '', hash = '', loadAsset, scrollY = 0 }) {
   // DOMParser 解析出来的文档是惰性的：里面的脚本不执行、资源不加载
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const notLoaded = [];      // 按元素在文档里的顺序记，读取先后不影响报出来的顺序
@@ -90,6 +94,12 @@ export async function inlineHtmlResources(html, { docPath, root, loadAsset, scro
   await Promise.all(jobs);
 
   const boot = doc.createElement('script');
+  if (search || hash) {
+    const url = new URL('about:srcdoc');
+    url.search = search;
+    url.hash = encodeURIComponent(hash);
+    boot.dataset.documentUrl = url.href;
+  }
   boot.textContent = `${FRAME_BOOTSTRAP}(${JSON.stringify({ source: DOC_FRAME_SOURCE, scrollY })});`;
   doc.head.prepend(boot);
   const doctype = doc.doctype ? '<!DOCTYPE html>\n' : '';
