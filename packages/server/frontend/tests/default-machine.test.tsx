@@ -18,7 +18,7 @@ function render(defaultMachine: string | null, online = machines) {
   const profile: Profile = { username: 'alice', defaultMachine };
   act(() => root.render(<ThemeContext.Provider value={DARK}>
     <DefaultMachineProvider token="" profile={profile} onlineMachines={online} onSaved={() => { throw new Error('This scenario does not save'); }}>
-      <NewSessionPanel machines={online} T={DARK} onCreate={mid => created.push(mid)} onCancel={() => root.unmount()} />
+      <NewSessionPanel machines={online} T={DARK} onCreate={mid => { created.push(mid); }} onCancel={() => root.unmount()} />
     </DefaultMachineProvider>
   </ThemeContext.Provider>));
 }
