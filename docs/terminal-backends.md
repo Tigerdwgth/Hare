@@ -1,7 +1,7 @@
 # 终端后端：zmx 与 tmux
 
 > agent 会话（Claude Code / Codex / OpenCode / 普通 shell）托管在「终端后端」里。**默认是 zmx**（<https://zmx.sh> ，
-> 每个会话一个独立守护进程、终端原生回滚、不做窗口与分屏）；**tmux 作为兼容后端保留**。
+> 每个会话一个独立守护进程、终端原生回滚）；**tmux 作为兼容后端保留**。
 > 选择只影响**新建**的会话：已经存在的 tmux 会话在任何配置下都照常列出、照常可用（不杀、不迁），两种会话在同一个列表里并存。
 > 配置里显式写 `"terminal": { "backend": "tmux" }` 的机器，新建会话仍然全部用 tmux。
 >
@@ -245,7 +245,6 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 | 补屏（新观众） | 换 attach 客户端，tmux 重绘整屏 | 同样换客户端；zmx 的回放是**整份回滚历史（最多 10000 行）+ 当前屏 + 终端模式**，浏览器 xterm 直接滚得到历史。换客户端前先给已经在看的观众发 RIS（`\ec`），否则历史在他们那里叠成两份 | `terminal-backends`「网页终端」 |
 | 调尺寸 | `resize-window` | 客户端 PTY `resize` + 给客户端发 `SIGWINCH` 让它把尺寸报给会话。会话尺寸只听 leader 客户端（第 6 节）：Hare 换客户端时旧客户端被杀、leader 空出来，新客户端首包数据后发 `SIGWINCH` 认领（实测 5/5） | `terminal-backends`「网页终端」 |
 | 回到底部（`pty_scroll_bottom`） | 退出 copy-mode | 成功的空操作（没有 copy-mode；前端每次发送整段文字前都会调，不能报错） | 同上 |
-| 分屏 / 切换分屏 / 删除分屏 | `split-window` / `select-pane` / `kill-pane` | **不支持**：daemon 回 `pty_error`「zmx 会话不支持分屏（zmx 不做窗口与分屏，需要分屏请另开一个会话）」；前端对 zmx 会话整条分屏工具条置灰并给同样的提示 | `terminal-zmx-backend`「不支持」、`zmx-e2e`「网页终端经 relay」、前端 `terminal-backend.test.tsx` |
 | hook 状态灯 | `hooks/status.js`：`$TMUX_PANE` → 会话名 | 环境里有 `ZMX_SESSION` 时先认 zmx：按进程祖先找 `zmx list` 给的会话首进程，脱离进程树时按 `ZMX_SESSION` + `ZMX_DIR` 与 Hare 的目录一致；事件里 `tmuxSession` = Hare 会话名、`tmuxPane` = `zmx:<zmx 会话名>`。没有 `ZMX_SESSION` 时 tmux 判定一字不变 | `zmx-e2e`「会话列表」「改名与停止」、`terminal-backends`「会话身份」 |
 | 嵌套（zmx 里起 tmux / tmux 里起 zmx） | — | 环境变量一路继承，光看它分不清里外：两个都有时按**进程祖先**谁近算谁。hook 的 worker 是脱离的，祖先链由 hook 主进程退出前取好经 `HARE_HOOK_ANCESTORS` 传过去（只在两个变量同时存在时才付这次 `ps`） | `terminal-backends`「会话身份」 |
 | 命令行 / MCP 身份（`hare msg whoami` 等） | `$TMUX_PANE`，或沿父进程链找 `pane_pid` | zmx 在用时先按祖先链 / 环境认 zmx 会话，再走原来的 tmux 判定。Codex 的 MCP 白名单环境里没有 `ZMX_SESSION`，靠祖先链认 | `zmx-e2e`「whoami」 |
@@ -263,6 +262,8 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 | 在自己终端里附着 | `tmux attach -t …` | `hare zmx attach <zmx 会话名>`，或 `export ZMX_DIR=…`（第 6 节） | `terminal-backends`「hare zmx」 |
 
 `lib/tmux-codex-whip.js` 在生产代码里没有被引用（只有它自己的测试），没有动。
+
+网页终端通过 `attach-session` 显示整个 tmux 窗口。用户用 tmux 快捷键创建的窗格照常显示，键盘和鼠标输入直接交给 tmux。
 
 ## 8. 重启恢复（zmx 会话）
 

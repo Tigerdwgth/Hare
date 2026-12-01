@@ -2,9 +2,9 @@ const assert = require('node:assert');
 const { test, after } = require('node:test');
 const { spawnSync } = require('node:child_process');
 const {
-  PtyManager, buildSplitWindowArgs, buildSelectPaneArgs, buildKillPaneArgs,
+  PtyManager,
   buildScrollToBottomArgs, buildLoginShellCommand,
-  tmuxName, tmuxPaneCount, sanitizeTmuxName,
+  tmuxName, sanitizeTmuxName,
 } = require('../lib/pty-manager');
 
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
@@ -64,20 +64,6 @@ test('renameTmuxSession 会话不存在返回错误', { skip: hasTmux ? false : 
   const pm = new PtyManager();
   const r = pm.renameTmuxSession(`hare-nonexistent-${process.pid}`, 'whatever');
   assert.strictEqual(r.ok, false);
-});
-
-test('tmuxPaneCount 随分屏增减', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
-  const name = `hare-split-${process.pid}`;
-  iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  iso.tmux(['new-session', '-d', '-s', name, 'sleep 600'], { stdio: 'ignore' });
-  try {
-    assert.strictEqual(tmuxPaneCount(name), 1);
-    // 纵向分屏 → 2 个 pane
-    iso.tmux(['split-window', '-v', '-t', name, 'sleep 600'], { stdio: 'ignore' });
-    assert.strictEqual(tmuxPaneCount(name), 2);
-  } finally {
-    iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  }
 });
 
 test('tmuxName 对不存在的 sessionId 套 cc- 前缀并清洗非法字符', () => {
@@ -260,49 +246,6 @@ test('tmuxName 复用已存在的手动 tmux 会话名（不加 cc- 前缀）', 
   }
 });
 
-test('buildSplitWindowArgs maps split directions to tmux flags', () => {
-  const cases = [
-    { direction: 'up', expected: ['split-window', '-v', '-b'] },
-    { direction: 'down', expected: ['split-window', '-v'] },
-    { direction: 'left', expected: ['split-window', '-h', '-b'] },
-    { direction: 'right', expected: ['split-window', '-h'] },
-  ];
-
-  for (const { direction, expected } of cases) {
-    const args = buildSplitWindowArgs('sess-1', {
-      direction,
-      cwd: '/workspace/app',
-    });
-
-    assert.deepStrictEqual(
-      args.slice(0, expected.length),
-      expected,
-      `unexpected tmux flags for ${direction}`
-    );
-    assert.strictEqual(args[args.indexOf('-t') + 1], `=${tmuxName('sess-1')}:`, '目标要精确匹配会话，不能前缀命中别的会话');
-    assert.strictEqual(args[args.indexOf('-c') + 1], '/workspace/app');
-  }
-});
-
-test('buildSplitWindowArgs includes command context when provided', () => {
-  const args = buildSplitWindowArgs('sess-1', {
-    direction: 'right',
-    cwd: '/workspace/app',
-    command: ['claude', '--resume', 'abc123'],
-    defaultShell: '/bin/zsh',
-  });
-
-  const shellCommand = args.at(-1);
-  // 外层固定 bash：正文是 POSIX 语法，用户的 $SHELL 可能是 fish 之类解析不了的
-  assert.match(shellCommand, /^bash -l -c /);
-  assert.match(shellCommand, /claude/);
-  assert.match(shellCommand, /--resume/);
-  assert.match(shellCommand, /abc123/);
-  // 命令退出后必须落到交互式登录 shell（而非 exec 替换掉直接消失），且落的是用户自己的 shell。
-  // 整段脚本外面还包了一层引号，所以先让真 shell 还原出 bash 实际收到的正文再断言。
-  assert.match(argvSeenByBash(shellCommand)[0], /exec '\/bin\/zsh' -l$/, '命令退出后应 exec 到用户的登录 shell');
-});
-
 // ── 启动命令的引号组装 ──
 // 旧写法把已经加过引号的参数直接拼进一对外层单引号里，靠相邻引号段首尾粘连才碰巧成立；
 // 只要任何一个参数或 cwd 里带空格，粘连就断在那个空格上，后面的 `;` 从字面量变成真正的
@@ -359,17 +302,6 @@ test('buildLoginShellCommand：没有命令时返回 null（不生成半截脚�
   assert.strictEqual(buildLoginShellCommand([], { cwd: '/tmp' }), null);
 });
 
-test('新建会话与分屏共用同一个构造器：同样的 command/cwd 生成同样的脚本', () => {
-  const fromSplit = buildSplitWindowArgs('sess-x', {
-    direction: 'right',
-    cwd: '/workspace/app',
-    command: ['codex'],
-    defaultShell: '/bin/zsh',
-  }).at(-1);
-  const direct = buildLoginShellCommand(['codex'], { cwd: '/workspace/app', defaultShell: '/bin/zsh' });
-  assert.strictEqual(fromSplit, direct, 'split 与新建会话必须共用同一份命令构造逻辑');
-});
-
 test('含空格的工作目录：真 tmux 起会话后确实落在那个目录里', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
   const dir = `/tmp/hare space dir ${process.pid}`;
   const name = `hare-space-${process.pid}`;
@@ -395,84 +327,6 @@ test('含空格的工作目录：真 tmux 起会话后确实落在那个目录�
     iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
     spawnSync('rmdir', [dir]);
   }
-});
-
-// ── 分屏工具条：切换焦点 / 删除当前分屏 ──
-// 顶栏那五个按钮（↑↓←→ 切焦点 + ✕ 删分屏）打到的就是这两个方法。
-
-test('buildSelectPaneArgs 四个方向映射到 tmux 的 -U/-D/-L/-R', () => {
-  assert.deepStrictEqual(buildSelectPaneArgs('s1', 'up'), ['select-pane', '-t', `=${tmuxName('s1')}:`, '-U']);
-  assert.deepStrictEqual(buildSelectPaneArgs('s1', 'down'), ['select-pane', '-t', `=${tmuxName('s1')}:`, '-D']);
-  assert.deepStrictEqual(buildSelectPaneArgs('s1', 'left'), ['select-pane', '-t', `=${tmuxName('s1')}:`, '-L']);
-  assert.deepStrictEqual(buildSelectPaneArgs('s1', 'right'), ['select-pane', '-t', `=${tmuxName('s1')}:`, '-R']);
-});
-
-test('buildSelectPaneArgs 拒绝未知方向（别把 split 的标志混进来）', () => {
-  assert.throws(() => buildSelectPaneArgs('s1', 'sideways'), /Unsupported select direction/);
-  assert.throws(() => buildSelectPaneArgs('s1', undefined), /Unsupported select direction/);
-  // split 用 -v/-h，select 用 -U/-D/-L/-R，两套不能互换
-  assert.notDeepStrictEqual(buildSelectPaneArgs('s1', 'down'), buildSplitWindowArgs('s1', { direction: 'down' }));
-});
-
-test('buildKillPaneArgs 打到当前活动 pane', () => {
-  assert.deepStrictEqual(buildKillPaneArgs('s1'), ['kill-pane', '-t', `=${tmuxName('s1')}:`]);
-});
-
-test('killPane 在只剩一个窗格时拒绝（否则等于把整个会话连同进程一起杀掉）', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
-  const name = `hare-kp1-${process.pid}`;
-  iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  iso.tmux(['new-session', '-d', '-s', name, 'sleep 600'], { stdio: 'ignore' });
-  const pm = new PtyManager();
-  try {
-    assert.strictEqual(tmuxPaneCount(name), 1);
-    assert.throws(() => pm.killPane(name), /只有一个窗格/);
-    // 关键：拒绝之后会话必须还活着
-    assert.strictEqual(iso.tmux(['has-session', '-t', name], { stdio: 'ignore' }).status, 0);
-  } finally {
-    iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  }
-});
-
-test('selectPane 真的挪动焦点；killPane 删掉分屏后窗格数回到 1', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
-  const name = `hare-sp-${process.pid}`;
-  const activeIndex = () => iso.tmux(['display-message', '-p', '-t', name, '#{pane_index}'], { encoding: 'utf8' },
-  ).stdout.trim();
-
-  iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  iso.tmux(['new-session', '-d', '-s', name, 'sleep 600'], { stdio: 'ignore' });
-  const pm = new PtyManager();
-  try {
-    pm.split(name, { direction: 'down', cwd: process.cwd(), command: 'sleep 600' });
-    assert.strictEqual(tmuxPaneCount(name), 2);
-    // 新切出来的窗格成为活动窗格
-    const afterSplit = activeIndex();
-    assert.strictEqual(afterSplit, '1');
-
-    pm.selectPane(name, { direction: 'up' });
-    assert.strictEqual(activeIndex(), '0', '向上切换应回到原窗格');
-
-    pm.selectPane(name, { direction: 'down' });
-    assert.strictEqual(activeIndex(), '1', '再向下切换应回到新窗格');
-
-    // tmux 的 select-pane 到边界是**回绕**的，不是停住 —— 一路按 ↓ 能轮着看完所有窗格。
-    // （这条断言原本按「原地不动」写，被真 tmux 打脸，故记录真实行为。）
-    pm.selectPane(name, { direction: 'down' });
-    assert.strictEqual(activeIndex(), '0', '已在最下方，继续向下回绕到第一个窗格');
-
-    pm.killPane(name);
-    assert.strictEqual(tmuxPaneCount(name), 1, '删掉分屏后只剩一个窗格');
-    assert.strictEqual(iso.tmux(['has-session', '-t', name], { stdio: 'ignore' }).status, 0,
-      '删的是分屏不是会话，会话必须还在');
-  } finally {
-    iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-  }
-});
-
-test('selectPane / killPane 对不存在的会话报错', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
-  const pm = new PtyManager();
-  const missing = `hare-nope-${process.pid}`;
-  assert.throws(() => pm.selectPane(missing, { direction: 'up' }), /tmux session not found/);
-  assert.throws(() => pm.killPane(missing), /tmux session not found/);
 });
 
 // ── 回到最新输出（跳到最底部）──
@@ -616,19 +470,15 @@ test('精确匹配：打开 api 新建自己的 cc-api，不会 attach 进 cc-ap
   }
 });
 
-test('精确匹配：分屏 / 切焦点 / 删分屏 / 回到底部 打到过期会话时报错，不碰 test2', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
+test('精确匹配：回到底部 打到过期会话时报错，不碰 test2', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
   const stale = `hare-pfx${process.pid}`;
   const other = `${stale}2`;
   killExact(other);
   tmuxExact('new-session', '-d', '-s', other, 'sleep 600');
-  tmuxExact('split-window', '-t', `=${other}:`, 'sleep 600');
   const pm = new PtyManager();
   try {
-    assert.throws(() => pm.split(stale, { direction: 'down' }), /tmux session not found/);
-    assert.throws(() => pm.selectPane(stale, { direction: 'up' }), /tmux session not found/);
-    assert.throws(() => pm.killPane(stale), /tmux session not found/);
     assert.throws(() => pm.scrollToBottom(stale), /tmux session not found/);
-    assert.strictEqual(tmuxPaneCount(other), 2, 'test2 的窗格数被改动了');
+    assert.strictEqual(tmuxExact('has-session', '-t', `=${other}`).status, 0);
   } finally {
     killExact(other);
   }

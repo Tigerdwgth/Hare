@@ -23,7 +23,6 @@ import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownS
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
-import { sessionBackend, splitToolbarState } from './terminal-backend';
 import { applyPin } from './session-pins';
 import { parseWsMessage } from './ws-message';
 import { lazyPanel } from './lazy-chunk';
@@ -61,43 +60,6 @@ const pillStyle = (T, active) => ({
   cursor: 'pointer', padding: '3px 12px',
   fontSize: '0.72rem', fontWeight: 500,
   fontFamily: T.fontSans,
-  transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-});
-
-// 分屏工具条的四个方向。「新建」与「切换」两组共用同一份定义 ——
-// 新建走 tmux split-window（切出新窗格），切换走 tmux select-pane（只挪焦点）。
-// newTitle / selectTitle 是词条键，渲染时再取词。
-const SPLIT_DIRECTIONS = [
-  { key: 'up', arrow: '↑', newTitle: 'dashboard.splitNewUp', selectTitle: 'dashboard.selectPaneUp' },
-  { key: 'down', arrow: '↓', newTitle: 'dashboard.splitNewDown', selectTitle: 'dashboard.selectPaneDown' },
-  { key: 'left', arrow: '←', newTitle: 'dashboard.splitNewLeft', selectTitle: 'dashboard.selectPaneLeft' },
-  { key: 'right', arrow: '→', newTitle: 'dashboard.splitNewRight', selectTitle: 'dashboard.selectPaneRight' },
-];
-
-// 「新建 / 切换」这类组内小标签：比 SPLIT 主标签更弱，只用来分隔两组同形箭头
-const splitGroupLabelStyle = (T) => ({
-  fontSize: '0.62rem',
-  color: T.textMuted,
-  opacity: 0.75,
-  marginLeft: '2px',
-});
-
-// 分屏工具条按钮：9 个按钮同款，只有「删除」用危险色区分
-const splitBtnStyle = (T, enabled, { danger = false } = {}) => ({
-  background: enabled ? (danger ? T.dangerDim : 'none') : T.bgCard,
-  border: `1px solid ${enabled ? (danger ? T.danger : 'transparent') : T.border}`,
-  color: enabled ? (danger ? T.danger : T.textSecondary) : T.textMuted,
-  borderRadius: T.radiusPill,
-  cursor: enabled ? 'pointer' : 'not-allowed',
-  // 箭头是等宽符号，给个 minWidth 让 9 个按钮排出来是齐的
-  padding: '3px 8px',
-  minWidth: '26px',
-  fontSize: '0.72rem',
-  fontWeight: 500,
-  fontFamily: T.fontSans,
-  // 方向箭头保留字符（它就是「往哪边」本身），按文字画，别让系统换成彩色表情
-  fontVariantEmoji: 'text',
-  opacity: enabled ? 1 : 0.65,
   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
 });
 
@@ -253,11 +215,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
     return listed?.tool || toolName(activeTerminal.command);
   }, [activeTerminal, activeSessions]);
-  // 当前终端在哪个终端后端里（tmux / zmx，见 terminal-backend.ts）：zmx 会话不支持分屏
-  const activeBackend = useMemo(() => {
-    if (!activeTerminal) return 'tmux';
-    return sessionBackend(activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId)));
-  }, [activeTerminal, activeSessions]);
   // 「Opus / Fable」发的是 claude 的 /model 命令，发给 bash / codex 会被当成普通输入执行
   const canSwitchModel = !!activeTerminal && wsReady && activeTool === 'claude';
 
@@ -375,15 +332,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
               console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
-            } else if (msg.action === 'split') {
-              notifyRef.current(tNow('dashboard.splitFailed', { reason: describeServerMessage(msg) }), 'error');
-            } else if (msg.action === 'kill_pane') {
-              notifyRef.current(tNow('dashboard.killPaneFailed', { reason: describeServerMessage(msg) }), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg.error), 'error');
-            } else if (msg.action === 'select_pane') {
-              // 切换焦点失败只是没动，不值得打断用户
-              console.warn('[dashboard] 切换分屏失败:', msg.error);
             } else if (msg.action === 'scroll_to_bottom') {
               // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关 tab
               console.warn('[dashboard] 退出复制模式失败:', msg.error);
@@ -606,57 +556,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function pinSession(machineId, sessionId, pinned) {
     sendWs({ type: 'pin_session', machineId, sessionId, pinned });
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }
-
-  function splitActiveTerminal(direction) {
-    const currentWs = wsRef.current;
-    if (!activeTerminal) {
-      notify(t('dashboard.splitNeedsTerminal'));
-      return;
-    }
-    if (currentWs?.readyState !== WebSocket.OPEN) {
-      notify(t('dashboard.splitNotConnected'), 'error');
-      return;
-    }
-
-    currentWs.send(JSON.stringify({
-      type: 'split_terminal',
-      machineId: activeTerminal.machineId,
-      sessionId: activeTerminal.sessionId,
-      direction,
-      cwd: activeTerminal.cwd,
-    }));
-  }
-
-  // 在已有分屏之间移动焦点。tmux 到边界会回绕到另一头，只有一个窗格时原地不动，
-  // 两种情况都不报错，所以这里不需要额外判定。
-  // 分屏工具条的可用性：要有激活的终端、ws 通着、且会话所在的后端支持分屏（9 个按钮同一个条件）
-  const splitState = splitToolbarState({ hasTerminal: !!activeTerminal, wsReady, backend: activeBackend });
-  const splitEnabled = splitState.enabled;
-
-  function selectPane(direction) {
-    const currentWs = wsRef.current;
-    if (!activeTerminal || currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({
-      type: 'select_pane',
-      machineId: activeTerminal.machineId,
-      sessionId: activeTerminal.sessionId,
-      direction,
-    }));
-  }
-
-  // 删除当前分屏。会连里面跑着的进程一起收掉，所以先确认。
-  // 只剩一个窗格时删掉等于结束整个会话 —— 那由开发机侧拒绝并回一条 pty_error，
-  // 不在这里猜（前端拿不到实时的 pane 数）。
-  function killActivePane() {
-    const currentWs = wsRef.current;
-    if (!activeTerminal || currentWs?.readyState !== WebSocket.OPEN) return;
-    if (!window.confirm(t('dashboard.killPaneConfirm'))) return;
-    currentWs.send(JSON.stringify({
-      type: 'kill_pane',
-      machineId: activeTerminal.machineId,
-      sessionId: activeTerminal.sessionId,
-    }));
   }
 
   // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
@@ -1025,59 +924,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             background: T.bgPanel, flexShrink: 0,
             gap: isMobile ? '4px' : '8px',
           }}>
-            {/* 分屏 —— 移动端隐藏（手机上一个终端就够用，分屏在窄屏没意义） */}
-            {!isMobile && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-              <span style={{
-                fontSize: '0.68rem', fontWeight: 600,
-                color: T.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase',
-              }}>Split</span>
-
-              {/* 新建分屏：在当前窗格的某一侧切出一个新窗格 */}
-              <span style={splitGroupLabelStyle(T)}>{t('dashboard.splitNew')}</span>
-              {SPLIT_DIRECTIONS.map(({ key, arrow, newTitle }) => (
-                <button
-                  key={`new-${key}`}
-                  className="topbar-btn"
-                  onClick={() => splitActiveTerminal(key)}
-                  disabled={!splitEnabled}
-                  title={splitEnabled ? t(newTitle) : splitState.reason}
-                  style={splitBtnStyle(T, splitEnabled)}
-                >
-                  {arrow}
-                </button>
-              ))}
-
-              {/* 切换焦点：在已有分屏之间移动，键盘输入随之转到目标窗格 */}
-              <span style={splitGroupLabelStyle(T)}>{t('dashboard.splitSwitch')}</span>
-              {SPLIT_DIRECTIONS.map(({ key, arrow, selectTitle }) => (
-                <button
-                  key={`go-${key}`}
-                  className="topbar-btn"
-                  onClick={() => selectPane(key)}
-                  disabled={!splitEnabled}
-                  title={splitEnabled ? t(selectTitle) : splitState.reason}
-                  style={splitBtnStyle(T, splitEnabled)}
-                >
-                  {arrow}
-                </button>
-              ))}
-
-              {/* 删除当前分屏 */}
-              <button
-                className="topbar-btn"
-                onClick={killActivePane}
-                disabled={!splitEnabled}
-                title={splitEnabled
-                  ? t('dashboard.killPaneTitle')
-                  : splitState.reason}
-                aria-label={t('dashboard.killPaneAria')}
-                style={{ ...splitBtnStyle(T, splitEnabled, { danger: true }), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </div>
-            )}
             <div style={{
               display: 'flex', alignItems: 'center',
               justifyContent: isMobile ? 'flex-start' : 'flex-end',

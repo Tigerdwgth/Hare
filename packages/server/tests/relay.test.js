@@ -70,32 +70,6 @@ test('pty_attach only updates watching, no pty_open sent', () => {
   assert.ok(relay.browsers.get(browser.id).watching.has('m1:s1'));
 });
 
-test('split_terminal forwards pty_split to machine', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 'sess-1', 'admin');
-  const browser = fakeBrowser(relay);
-  machine.sent.length = 0;
-
-  relay.handleBrowserMessage(browser.id, JSON.stringify({
-    type: 'split_terminal',
-    machineId: 'm1',
-    sessionId: 'sess-1',
-    direction: 'left',
-    cwd: '/workspace/app',
-    command: ['claude'],
-  }));
-
-  assert.deepStrictEqual(machine.sent, [{
-    type: 'pty_split',
-    browserId: browser.id,
-    sessionId: 'sess-1',
-    direction: 'left',
-    cwd: '/workspace/app',
-    command: ['claude'],
-  }]);
-});
-
 test('close_terminal forwards pty_close to machine', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
@@ -122,53 +96,6 @@ test('delete_session forwards to machine', () => {
   assert.strictEqual(machine.sent.length, 1);
   assert.strictEqual(machine.sent[0].type, 'delete_session');
   assert.strictEqual(machine.sent[0].sessionId, 's1');
-});
-
-test('split_terminal forwards pty_split to machine without command metadata', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 's1', 'admin');
-  const browser = fakeBrowser(relay);
-  machine.sent.length = 0;
-
-  relay.handleBrowserMessage(browser.id, JSON.stringify({
-    type: 'split_terminal',
-    machineId: 'm1',
-    sessionId: 's1',
-    direction: 'left',
-    cwd: '/tmp/project'
-  }));
-
-  assert.strictEqual(machine.sent.length, 1);
-  assert.deepStrictEqual(machine.sent[0], {
-    type: 'pty_split',
-    browserId: browser.id,
-    sessionId: 's1',
-    direction: 'left',
-    cwd: '/tmp/project',
-  });
-});
-
-test('split pty_error is sent only to requesting browser', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  const browser1 = fakeBrowser(relay);
-  const browser2 = fakeBrowser(relay);
-
-  browser1.messages.length = 0;
-  browser2.messages.length = 0;
-
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'pty_error',
-    browserId: browser1.id,
-    action: 'split',
-    sessionId: 'sess-1',
-    error: 'split failed'
-  }));
-
-  assert.strictEqual(browser1.messages.length, 1);
-  assert.strictEqual(browser1.messages[0].type, 'pty_error');
-  assert.strictEqual(browser2.messages.length, 0);
 });
 
 // ── 会话归属隔离 ────────────────────────────────────────────

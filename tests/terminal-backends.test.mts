@@ -162,7 +162,7 @@ test('locate：已有会话在哪个后端就是哪个（tmux 优先），都没
   for (const name of ['cc-intmux', 'both']) tmuxIso.tmux(['kill-session', '-t', `=${name}`]);
 });
 
-test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调尺寸 / 第二个观众补屏 / 分屏不支持 / 回到底部空操作', { skip }, async () => {
+test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调尺寸 / 第二个观众补屏 / 回到底部空操作', { skip }, async () => {
   useBackend('zmx');
   const pm = newManager();
   const cwd = fs.mkdtempSync(path.join(work, 'web-'));
@@ -198,10 +198,7 @@ test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调�
   assert.equal(out1.slice(at).startsWith('\x1bc'), true, '老观众先收到 RIS：清掉自己那份历史，回放不会叠成两份');
   await until(async () => (await ask('stty size', /(\d+) (\d+)/, () => out2))[0] === '24 80', '新客户端认领了尺寸');
 
-  // tmux 才有的操作：明确报不支持；回到底部是空操作（前端每次发整段文字前都会调）
-  assert.throws(() => pm.split('web', { direction: 'right' }), /zmx 会话不支持分屏/);
-  assert.throws(() => pm.selectPane('web', { direction: 'left' }), /zmx 会话不支持切换分屏/);
-  assert.throws(() => pm.killPane('web'), /zmx 会话不支持删除分屏/);
+  // zmx 回到底部是空操作（前端每次发整段文字前都会调）
   assert.doesNotThrow(() => pm.scrollToBottom('web'));
 
   // 关掉网页终端：会话照常活着；再开是 attach 不是新建
@@ -342,14 +339,14 @@ test('改名：zmx 会话改的是会话名（标签），对上层与 tmux 改�
   tmuxIso.tmux(['kill-session', '-t', '=taken']);
 });
 
-test('并存：同一个 PtyManager 里 tmux 会话照旧（分屏可用），新会话进 zmx；抓屏 / 台账 / 恢复都按会话所在的后端走', { skip }, async () => {
+test('并存：同一个 PtyManager 里 tmux 会话照旧，新会话进 zmx；抓屏 / 台账 / 恢复都按会话所在的后端走', { skip }, async () => {
   useBackend('zmx');
   const pm = newManager();
   tmuxIso.tmux(['new-session', '-d', '-s', 'cc-legacy', '-x', '120', '-y', '40', '/bin/sh']);
+  // 用户在 tmux 中自行创建的窗格，恢复台账仍需全部看到。
+  assert.equal(tmuxIso.tmux(['split-window', '-h', '-t', '=cc-legacy:', '/bin/sh']).status, 0);
   assert.deepEqual(pm.create('legacy', { cols: 120, rows: 40, onData: () => {} }), { isNew: false });
   assert.equal(pm._sessions.get('legacy')?.backend, 'tmux');
-  pm.split('legacy', { direction: 'right', cwd: work });
-  assert.equal(ptyManagerModule().tmuxPaneCount('cc-legacy'), 2, 'tmux 会话的分屏照常');
   pm.create('modern', { cols: 120, rows: 40, command: ['/bin/sh'], cwd: work, onData: () => {} });
   assert.equal(pm._sessions.get('modern')?.backend, 'zmx');
 

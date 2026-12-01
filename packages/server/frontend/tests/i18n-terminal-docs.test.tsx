@@ -17,7 +17,6 @@ import ProjectDocsPanel from '../src/docs/ProjectDocsPanel.jsx';
 import { createDocClient } from '../src/docs/doc-client.js';
 import { formatRelativeTime, describeCaps } from '../src/docs/doc-paths.js';
 import { siteSupport } from '../src/docs/site-preview';
-import { splitToolbarState } from '../src/terminal-backend';
 import { createImeTrace, installImeTrace, buildDiagnosticReport } from '../src/ime-trace.js';
 import { $, $$, must } from './support/dom';
 
@@ -243,10 +242,9 @@ describe('非组件文字（英文）', () => {
       .toEqual(['Skipped folders nested deeper than 6 levels: docs/a, docs/b (7 directories in total)']);
   });
 
-  test('HTML 退回单文件方式的原因、分屏工具条的禁用说明', () => {
+  test('HTML 退回单文件方式的原因', () => {
     const relay = siteSupport(null, { capabilities: ['site/1'] });
     expect(relay.mode === 'legacy' && relay.reason).toMatch(/^The Dashboard server \(relay\) is an older version\. HTML is shown as a single file/);
-    expect(splitToolbarState({ hasTerminal: false, wsReady: true, backend: 'tmux' }).reason).toBe('Open and focus a terminal first');
   });
 
   test('输入诊断报告：抬头与事件字段是英文，单条事件用单数', () => {

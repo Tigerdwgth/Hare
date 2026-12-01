@@ -201,7 +201,6 @@ const KEPT: Readonly<Record<string, KeptGlyphs>> = {
   'src/icons/legacy-emoji.ts': { chars: '*', reason: '对照表本身：按原文匹配旧表情的数据' },
   'src/TerminalPanel.jsx': { chars: ['↑', '↓', '←', '→', '⏎', '⇥'], reason: KEY_CAPS },
   'src/mobile/MobileKeyBar.jsx': { chars: ['⇥', '↑', '↓', '←', '→', '⤓', '⏎'], reason: KEY_CAPS },
-  'src/Dashboard.jsx': { chars: ['↑', '↓', '←', '→'], reason: '顶栏分屏的方向箭头：箭头就是「往哪边切 / 往哪边挪焦点」本身，和键帽一样保留字符（font-variant-emoji: text）' },
   'src/i18n/locales/zh-CN/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ 最新」是${KEY_CAPS}；诊断文字里的「→已取消」「旧→新」是${PROSE_ARROW}` },
   'src/i18n/locales/en/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ Latest」是${KEY_CAPS}；诊断文字里的「→cancelled」「oldest→newest」是${PROSE_ARROW}` },
   'src/i18n/locales/zh-CN/migrate.ts': { chars: ['→', '←'], reason: `迁移标记「迁移中 → 目标」「迁入中 ← 来源」：${PROSE_ARROW}；标记前面已有卡车图标` },
@@ -265,8 +264,8 @@ describe('守护：src/ 里登记过的旧表情清零', () => {
     }
   });
 
-  test('键帽与分屏箭头按文字画（font-variant-emoji: text）', () => {
-    for (const file of ['src/TerminalPanel.jsx', 'src/mobile/MobileKeyBar.jsx', 'src/Dashboard.jsx']) {
+  test('键帽按文字画（font-variant-emoji: text）', () => {
+    for (const file of ['src/TerminalPanel.jsx', 'src/mobile/MobileKeyBar.jsx']) {
       expect(readText(`packages/server/frontend/${file}`), file).toMatch(/fontVariantEmoji: 'text'/);
     }
   });

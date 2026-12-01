@@ -9,7 +9,7 @@ require.cache[authPath] = {
   id: authPath, filename: authPath, loaded: true, exports: { verifyToken: () => null },
 };
 
-const { RelayServer, BROWSER_POLICY, PANE_ACTIONS } = require('../packages/server/relay.js');
+const { RelayServer, BROWSER_POLICY } = require('../packages/server/relay.js');
 
 // 最小假 ws：满足 relay 用到的 readyState / send / close / on('pong')。
 function fakeWs() {
@@ -81,45 +81,16 @@ test('getAllSessions 给每个会话打上 machineId 标签', () => {
   assert.ok(all.every(s => s.machineId === 'dev3'));
 });
 
-// 分屏工具条新开的两条通道（切换焦点 / 删除分屏）都是对着别人会话就能造成破坏的操作，
+// 回到最新输出会改变会话的 copy-mode 状态，
 // 必须走会话归属校验，不能图省事标成 open。
-test('select_pane / kill_pane / scroll_to_bottom 走会话归属校验，不是开放通道', () => {
-  for (const type of ['select_pane', 'kill_pane', 'scroll_to_bottom']) {
+test('scroll_to_bottom 走会话归属校验，不是开放通道', () => {
+  for (const type of ['scroll_to_bottom']) {
     const policy = BROWSER_POLICY[type];
     assert.ok(policy, `${type} 必须在 BROWSER_POLICY 里登记，否则会被一律拒绝`);
     assert.ok(!policy.open, `${type} 不能标成开放通道`);
     assert.strictEqual(typeof policy.session, 'function', `${type} 必须声明取 sessionId 的方式`);
     assert.strictEqual(policy.session({ sessionId: 'abc' }), 'abc');
-    // 认领语义只属于「新建会话」，删/切分屏套上去等于把别人的会话认成自己的
+    // 认领语义只属于「新建会话」，回到最新输出套上去等于把别人的会话认成自己的
     assert.ok(!policy.claimSession, `${type} 不该有 claimSession`);
-  }
-});
-
-// relay 把浏览器的窗格操作翻译成开发机侧的消息类型，两边各有一张表。
-// 名字对不上的后果是**静默失灵**：relay 照发不误，开发机认不出就一声不吭地丢掉，
-// 用户看到的是「点了这个按钮没反应」，而日志里什么都没有。所以在这里把两张表对上。
-test('窗格操作的类型名两端必须对得上（对不上就是点了没反应）', () => {
-  // ws-client 只在开发机侧跑，这里单独 require 它的表来比对
-  const { PANE_OPS } = require('../lib/ws-client.js');
-
-  for (const [browserType, machineType] of Object.entries(PANE_ACTIONS)) {
-    assert.ok(
-      PANE_OPS[machineType],
-      `relay 会把 ${browserType} 发成 ${machineType}，但 ws-client 不认这个类型`
-    );
-    assert.strictEqual(
-      typeof PANE_OPS[machineType].run, 'function',
-      `${machineType} 必须声明怎么调 pty-manager`
-    );
-  }
-  // 反向也要成立：开发机认的每种窗格操作都应有浏览器侧的入口，否则是段死代码
-  const emitted = new Set(Object.values(PANE_ACTIONS));
-  for (const machineType of Object.keys(PANE_OPS)) {
-    assert.ok(emitted.has(machineType), `${machineType} 没有任何浏览器入口会触发`);
-  }
-
-  // 每种浏览器侧的类型都必须同时登记在鉴权表里，否则会被一律丢弃
-  for (const browserType of Object.keys(PANE_ACTIONS)) {
-    assert.ok(BROWSER_POLICY[browserType], `${browserType} 没在 BROWSER_POLICY 里登记`);
   }
 });

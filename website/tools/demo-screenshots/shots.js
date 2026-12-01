@@ -2,7 +2,7 @@
 // 官网界面图：对着 demo-env.js 起的演示环境，用无头 Chrome 拍真实前端。
 //   node shots.js <demoDir> <outDir>
 // 不改页面上的任何东西。界面一律按 title / aria-label 定位元素、在页面里调 click()（cdp.js 的 clickEl），
-// 绝不按坐标点 —— 点错一个按钮（例如「新建分屏」）就会开出真实的登录 shell，把主机名拍进去。
+// 绝不按坐标点 —— 点错一个按钮（例如「新建会话」）就会开出真实的登录 shell，把主机名拍进去。
 // 拍完用 cwebp 转成 WebP 放进 website/assets/img/screenshots/（命令见 website/README.md）。
 const fs = require('node:fs');
 const path = require('node:path');

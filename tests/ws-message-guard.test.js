@@ -94,11 +94,6 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       assert.strictEqual(err.browserId, 'b1', '回执要定向回发起的浏览器');
       assert.match(err.error, /类型不合法/);
     }
-    // 分屏 / 窗格操作沿用前端认识的 action 名（换名会被前端当成「会话被拒」关掉 tab）
-    relay.send({ type: 'pty_split', sessionId: 'g7', direction: 5, browserId: 'b1' });
-    assert.strictEqual((await relay.waitFor((m) => m.type === 'pty_error' && m.sessionId === 'g7')).action, 'split');
-    relay.send({ type: 'pty_select_pane', sessionId: 'g8', direction: [], browserId: 'b1' });
-    assert.strictEqual((await relay.waitFor((m) => m.type === 'pty_error' && m.sessionId === 'g8')).action, 'select_pane');
     // 进程还活着且消息循环没坏：再来一条正常请求能拿到回执
     relay.send({ type: 'list_dir', path: process.env.HOME });
     await relay.waitFor((m) => m.type === 'dir_entries' && m.path === process.env.HOME);

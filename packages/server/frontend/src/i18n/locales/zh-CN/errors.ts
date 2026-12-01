@@ -52,9 +52,6 @@ export default {
   machine_unavailable: '开发机不在线',
   reserved_session_name: '「{prefix}」开头的名字留给 Dashboard 新建的会话，换一个名字',
   // ── 开发机 daemon 发来的报错（lib/daemon-errors.mts 的 DAEMON_ERROR_CODES）
-  pty_split_unsupported: 'zmx 会话不支持分屏（zmx 不做窗口与分屏，需要分屏请另开一个会话）',
-  pty_pane_unsupported: 'zmx 会话不支持窗格操作（zmx 不做窗口与分屏）',
-  pty_single_pane: '当前会话只有一个窗格，没有可删除的分屏（删掉它等于结束整个会话）',
   invalid_message_field: '字段 {field} 类型不合法',
   rename_empty_name: '名称不能为空',
   rename_session_not_found: '会话不存在：{sessionId}',

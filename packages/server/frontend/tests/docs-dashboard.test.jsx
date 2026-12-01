@@ -213,7 +213,7 @@ describe('面板的摆法', () => {
     expect(shell().getAttribute('data-docs-shell')).toBe('expanded');
     await click(await waitFor(() => button('并排'), '「并排」按钮'));
     expect(shell().getAttribute('data-docs-shell')).toBe('side');
-    // 页面上有好几个 ✕（关标签、删分屏）：按名字找面板自己的那个
+    // 页面上有好几个 ✕（关标签、关面板）：按名字找面板自己的那个
     await click(host.querySelector('button[aria-label="关闭文档面板"]'));
     expect(shell()).toBeNull();
     expect(stored()).toEqual({ open: false, expanded: false, width: 520 });
