@@ -121,19 +121,41 @@ async function main() {
       fs.writeFileSync(d.md, '# Release notes\n\nThe owner confirmed Friday.\n');
       await until(desktop, "document.querySelector('.annotation-list').textContent.includes('原文已变化')");
       await desktop.clickEl('.folder-doc-viewer button', '返回列表');
+      await mobile.clickEl('.folder-doc-viewer button', '返回列表');
+      await mobile.clickEl('[data-folder-project-panel] article button', 'status.html');
+      await until(mobile,"!!document.querySelector('iframe[data-site-frame]')");
+      // Observe the real sandbox handshake before sending pointer input to the new document.
+      await desktop.evaluate(`window.addEventListener('message', function ready(event) {
+        const frame = document.querySelector('iframe[data-site-frame]');
+        if (frame && event.source === frame.contentWindow && event.data?.source === 'hare-annotations') {
+          window.removeEventListener('message', ready);
+          frame.dataset.demoReady = 'true';
+        }
+      })`);
       await desktop.clickEl('[data-folder-project-panel] article button', 'status.html');
       await until(desktop, "!!document.querySelector('iframe[data-site-frame]')");
-      await until(desktop, "performance.getEntriesByType('resource').some(r=>r.name.includes('/preview/'))");
+      await until(desktop, "!!document.querySelector('iframe[data-demo-ready]')");
+      await desktop.s('Page.bringToFront');
+      await desktop.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
       // Select inside the opaque frame with real pointer events. The parent cannot read its DOM.
       const rect = await desktop.evaluate(
         "(()=>{const r=document.querySelector('iframe[data-site-frame]').getBoundingClientRect();return {x:r.x+58,y:r.y+42};})()",
       );
-      await desktop.s('Page.bringToFront');
-      await desktop.s('Input.dispatchMouseEvent', { type: 'mousePressed', ...rect, button: 'left', clickCount: 2 });
-      await desktop.s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...rect, button: 'left', clickCount: 2 });
+      await desktop.s('Input.dispatchMouseEvent', { type:'mouseMoved', ...rect });
+      for (const clickCount of [1,2]) {
+        await desktop.s('Input.dispatchMouseEvent', { type: 'mousePressed', ...rect, button: 'left', clickCount });
+        await desktop.s('Input.dispatchMouseEvent', { type: 'mouseReleased', ...rect, button: 'left', clickCount });
+      }
       await comment(desktop, 'Keep this dashboard up to date.');
       assert.ok(h.relay.localDocs.store.list('workbox', d.html)[0].quote.exact.trim());
+      await until(mobile,"document.querySelector('.annotation-comment p')?.textContent==='Keep this dashboard up to date.'");
       await desktop.shot(path.join(out, 'html-annotation.png'));
+      const fullPage = await browser.newPage();
+      try {
+        const url = await desktop.evaluate("document.querySelector('.folder-doc-viewer a[target=_blank]').href");
+        await fullPage.goto(url);
+        await until(fullPage,"!!document.querySelector('main .annotation-comment p')");
+      } finally { await fullPage.close(); }
       assert.ok(!(await mobile.evaluate('document.documentElement.scrollWidth>innerWidth')));
       console.log(
         'Verified Markdown and sandboxed HTML selection, live human and CLI replies, mobile assignment, resolve/reopen and relocation.',
