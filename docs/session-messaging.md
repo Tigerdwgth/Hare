@@ -160,7 +160,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
 #### ③ `hare_send` / `msg send <ref…> -m <text>`（或从 stdin 读正文）
 | 参数 | 类型 | 说明 |
 |---|---|---|
-| `to` | string[] | 1–10 个目标，多个即小广播；第二期支持 `"@pinned"`（调用方主人的置顶组）、`"@folder:<machineId>/<folderId>"` |
+| `to` | string[] | 1–10 个地址，支持会话、`@pinned`（调用方主人的置顶会话）及 `@folder:<machineId>/<folderId>`（该机器上直接属于此文件夹的会话）。按主人展开群组，逐会话判权、去重后使用相同队列与限流。浏览器可通过消息面板发送，发送者记为登录用户。 |
 | `text` | string | ≤ 8000 字（Claude hook 注入单段上限 10000 字，留余量，见 [hooks 文档](https://code.claude.com/docs/en/hooks)） |
 | `replyTo` | string? | 回复某条消息时填它的 id（`hare_reply` 的底层） |
 | `expectReply` | bool? | 默认 true；false 时不做自动回复关联 |
@@ -497,7 +497,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 |---|---|---|---|
 | 浏览器 → relay | `list_session_messages` | machineId, sessionId?, before?, limit | `BROWSER_POLICY`：给了 sessionId 就校验 `session`；不给则列出该用户可见的全部 |
 | 浏览器 → relay | `mark_messages_read` | machineId, sessionId, upTo | `session` |
-| 浏览器 → relay | `send_session_message`（第二期） | machineId, sessionId, text | `session`；人在页面上给会话发消息，principal = 浏览器用户 |
+| 浏览器 → relay | HTTP `POST /api/messages/send` | to, text | principal 为登录用户，支持会话地址、置顶组和文件夹组 |
 | relay → 浏览器 | `session_messages` | messages[], unread{} | `PROJECTIONS`：逐条过滤，只留 `canAccess(from) \|\| canAccess(to)` 的 |
 | relay → 浏览器 | `session_message` | message | `VISIBILITY`：同上；新消息、状态变化都推这一种 |
 
@@ -552,10 +552,9 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 - 会话列表标题行的信封图标 + 总未读数进入全部线程列表；终端页先打开会话列表。顶部不显示消息按钮或连接状态点，断线时沿用底部重连提示。
 - 点会话消息徽标也会打开该会话的消息记录，不打开终端。
 
-### 6.3 第二期
+### 6.3 群组发送
 
-- 人在面板里直接给会话发消息（`send_session_message`），适合「同时给 5 个会话下同一条指令」；
-- 「当前工具」显示、拖一组会话成为消息群组。
+桌面消息抽屉与手机消息页共用收件人选择器，可选择一个会话、自己的置顶组或某台机器上的项目文件夹。relay 展开组成员后按主人身份判权。队列接收情况返回给发送人，线程中以用户名显示发送方。
 
 ---
 
@@ -709,15 +708,12 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 ### 第二期：减少粘贴 + 群组
 
 - Claude：`PostToolUse` 注入、`Stop` 续跑、`asyncRewake` 空闲唤醒；Codex：`Stop` 续跑；OpenCode：插件 `session.prompt`（第 3.5 节）。
-- 群组：`@pinned`、`@folder:…`、用户自定义命名组（存 relay，按用户）。
-- 人在页面上发消息、当前工具显示。
+- 用户自定义命名组与当前工具显示。
 
 ### 第三期：迈向 superagent
 
 - Claude Code channels 出预览后作为 Claude 的首选投递通道（MCP 服务加 `claude/channel` 能力即可，核心不变）。
-- `hare_spawn`：在指定机器 / 目录新建一个 agent 会话（复用 `open_terminal` 的认领逻辑，归属记给 principal）。
 - 负载感知：`ls` 增加机器负载与各会话忙闲统计，供上层编排挑「最闲的会话 / 机器」。
-- 任务对象（任务 = 一组消息 + 期望产物 + 截止时间），面板里看任务树。
 
 ---
 
