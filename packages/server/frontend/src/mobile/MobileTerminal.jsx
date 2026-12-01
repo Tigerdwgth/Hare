@@ -134,19 +134,16 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
       .catch(() => setPasteFallback(''));
   }
 
-  /** 手动粘贴面板上点「发送」：把框里的内容敲进终端。 */
-  function submitPaste() {
-    const text = pasteFallback;
-    setPasteFallback(null);
-    if (!text) return;
-    sendPasted(text);
-  }
-
   // 粘贴进来的一段文字和输入框同一套规则：多行按 bracketed paste 发（见 terminal-io.js 的
   // formatTextBlock），否则每个换行都等于按一次回车，Claude Code 会先把第一行提交出去。
   function sendPasted(text) {
-    sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode));
-    notify(tNow('mobile.pastedToTerminal'));
+    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+      setPasteFallback(null);
+      notify(tNow('mobile.pastedToTerminal'));
+    } else {
+      setPasteFallback(text);
+      notify(tNow('mobile.notConnectedRetry'), true);
+    }
   }
 
   function measureSize() {
@@ -639,6 +636,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
                   touchAction: 'auto',
                 }}
               />
+              {notice?.error && <div role="alert" style={{ color: T.danger }}>{notice.text}</div>}
               <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
                 <button
                   type="button"
@@ -651,7 +649,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
                 >{t('common.cancel')}</button>
                 <button
                   type="button"
-                  onClick={submitPaste}
+                  onClick={() => sendPasted(pasteFallback)}
                   disabled={!pasteFallback}
                   style={{
                     flex: 1, minHeight: '46px', borderRadius: '8px', border: 'none',
@@ -664,7 +662,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
             </div>
           </div>
         )}
-        {notice && (
+        {notice && pasteFallback === null && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
             background: notice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,

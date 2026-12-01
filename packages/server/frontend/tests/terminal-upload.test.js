@@ -111,6 +111,13 @@ describe('filesFromDataTransfer', () => {
     expect(files).toHaveLength(0);
   });
 
+  test('同名同大小的两个文件均保留实际字节与顺序', async () => {
+    const dt = makeDataTransfer(['abc', 'xyz'].map(content => ({
+      kind: 'file', file: new File([content], 'notes.txt', { type: 'text/plain' }),
+    })));
+    expect(await Promise.all(filesFromDataTransfer(dt).map(fileToBase64))).toEqual([btoa('abc'), btoa('xyz')]);
+  });
+
   test('纯文本剪贴板里没有文件', () => {
     const dt = makeDataTransfer([{ kind: 'string', type: 'text/plain' }]);
     expect(filesFromDataTransfer(dt)).toHaveLength(0);
