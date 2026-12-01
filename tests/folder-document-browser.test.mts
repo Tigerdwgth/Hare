@@ -114,20 +114,21 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
   it('closes the directory launch menu on a second pointer click on its trigger', async t => {
     const page = await openDashboard(t);
     await page.clickEl('.tab-btn', '目录');
-    const selector = 'button.dir-launch[aria-haspopup=menu]';
+    const selector = 'div:has(> .path-input) > div > button.dir-launch';
     await until(page, `document.querySelector('${selector}')`);
+    await page.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'nearest' })`);
+    await page.clickEl(selector);
+    await until(page, `document.querySelector('${selector}[aria-expanded=true]')`);
     const { x, y } = await page.evaluate(`(() => {
-      const box = document.querySelector('${selector}').getBoundingClientRect();
+      const button = document.querySelector('${selector}');
+      button.addEventListener('pointerdown', () => { window.pressedLaunch = true; }, { once: true });
+      const box = button.getBoundingClientRect();
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     })()`);
-    async function clickTrigger() {
-      for (const type of ['mousePressed', 'mouseReleased'])
-        await page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-    }
-    await clickTrigger();
-    await until(page, "document.querySelector('button.dir-launch[aria-expanded=true]')");
-    await clickTrigger();
-    assert.equal(await page.evaluate("document.querySelector('button.dir-launch[aria-expanded=true]') !== null"), false);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    assert.equal(await page.evaluate('window.pressedLaunch'), true, 'pointer landed on the launch trigger');
+    assert.equal(await page.evaluate(`document.querySelector('${selector}').getAttribute('aria-expanded')`), 'false');
   });
   it('preserves the query when opening an HTML report from Markdown', async t => {
     const page = await openDocument(t, 'index.md');
