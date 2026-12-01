@@ -270,7 +270,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     }
   }
 
-  const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText,
+  const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText, '--hare-placeholder': T.termMuted,
     border: `1px solid ${blurBorderColor ?? T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
 
   return (

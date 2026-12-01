@@ -15,7 +15,7 @@ export default function QuestionStack({ questions, answering, onAnswer, sessionL
   const collapsed = collapsedAt !== null && questions.length <= collapsedAt;
   return (
     <div style={{
-      position: 'fixed', right: '14px', top: '56px', zIndex: 91, width: 'min(380px, 60vw)',
+      position: 'fixed', right: '14px', top: '56px', zIndex: 61, width: 'min(380px, 60vw)',
       maxHeight: '70vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px',
       pointerEvents: 'none',
     }}>

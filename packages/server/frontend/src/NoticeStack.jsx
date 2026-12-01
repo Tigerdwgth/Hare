@@ -16,7 +16,7 @@ export default function NoticeStack({ notices, onDismiss }) {
   return (
     <div
       style={{
-        position: 'fixed', right: '14px', bottom: '14px', zIndex: 90,
+        position: 'fixed', right: '14px', bottom: '14px', zIndex: 60,
         display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end',
         pointerEvents: 'none', maxWidth: 'min(420px, 60vw)',
       }}

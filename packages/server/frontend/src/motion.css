@@ -21,6 +21,10 @@ body { font-family: var(--hare-font); }
   }
   :focus-visible { outline: 2px solid var(--hare-accent) !important; outline-offset: -2px; }
   button, select, input { font-family: inherit; }
+  :is(input, textarea)::placeholder {
+    color: var(--hare-placeholder, var(--hare-muted));
+    opacity: 1;
+  }
 }
 
 .auth-page { height: var(--app-height); overflow-y: auto; display: flex; padding: 16px; background: var(--hare-bg); color: var(--hare-primary); }

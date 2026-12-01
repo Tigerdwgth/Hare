@@ -69,6 +69,24 @@ async function answer(ctx: DesignContext) {
   // Each pass answers a real daemon question. Restore the fixture for the next viewport.
   await ctx.wait('document.querySelector(' + JSON.stringify(group) + ')');
   await ctx.shot('agent-question');
+  if (!ctx.mobile) {
+    await ctx.click('button[aria-label="开发机"]');
+    await ctx.wait('document.querySelector("[data-machine=workbox]")');
+    await ctx.shot('pending-question-modal');
+    if (ctx.before) await ctx.click('.hare-pop button', '关闭');
+    else await ctx.key('Escape');
+    await ctx.wait('!document.querySelector("[data-machine=workbox]")');
+    await ctx.click('button[aria-label="设置"]');
+    await ctx.wait('document.querySelector(".hare-pop")?.textContent.includes("外观")');
+    await ctx.shot('pending-question-settings');
+    // On the original compact desktop the card covers Close; use the modal backdrop.
+    if (ctx.before) {
+      for (const type of ['mousePressed','mouseReleased']) await ctx.page.s('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,x:50,y:50});
+    } else {
+      await ctx.click('.hare-pop button','关闭');
+    }
+    await ctx.wait('!document.querySelector(".hare-pop")');
+  }
   await ctx.click(group + ' button', '只用 v3');
   await ctx.wait('!document.querySelector(' + JSON.stringify(group) + ')');
 }
