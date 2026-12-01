@@ -41,7 +41,7 @@ async function runPair(revision: Revision, device: Device, network: NetworkProfi
         try {
           const screenshot = args.shots && round === 1 && network === 'unlimited' && cache === 'cold'
             ? path.join(args.shots, `${revision.variant}-${device}.png`) : undefined;
-          const sample = await measurePage(page, fixture, device, network, cache === 'warm', screenshot);
+          const sample = await measurePage(page, fixture, device, network, cache === 'warm', revision.variant === 'candidate', screenshot);
           pair.push({ round, variant: revision.variant, device, network, cache, ...sample });
         } finally { await page.close(); }
       }

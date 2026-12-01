@@ -81,7 +81,9 @@ function trackTraffic(page: Page, origin: string) {
     for (const r of files) assert(Number.isFinite(r.bodyBytes), 'Missing Content-Length: ' + r.path);
     return {
       mainBrBytes: main.bodyBytes,
-      staticBodyBytes: files.reduce((sum, r) => sum + (r.cache === 'network' ? r.bodyBytes! : 0), 0),
+      // Multiple weights can share one WOFF2 URL. Chrome reports a logical
+      // response with Content-Length but zero wire bytes for a coalesced fetch.
+      staticBodyBytes: files.reduce((sum, r) => sum + (r.cache === 'network' && r.transferBytes > 0 ? r.bodyBytes! : 0), 0),
       httpTransferBytes: resources.reduce((sum, r) => sum + r.transferBytes, 0),
       externalHttpTransferBytes: resources.reduce((sum, r) => sum + (r.external ? r.transferBytes : 0), 0),
       wsPayloadBytes, cacheHits: assets.filter(r => r.cache === 'hit').length,
@@ -139,7 +141,7 @@ async function phaseDelays(page: Page, fixture: Fixture) {
 }
 
 export async function measurePage(page: Page, fixture: Fixture, device: Device,
-  network: NetworkProfile, warm: boolean, screenshot?: string) {
+  network: NetworkProfile, warm: boolean, checkFonts: boolean, screenshot?: string) {
   const traffic = trackTraffic(page, fixture.origin);
   const mobile = device === 'mobile';
   const url = fixture.origin + (mobile ? '/m' : '/');
@@ -155,9 +157,10 @@ export async function measurePage(page: Page, fixture: Fixture, device: Device,
       localStorage.setItem('token', ${JSON.stringify(fixture.token)});
       localStorage.setItem('hare:locale', 'zh-CN');
       window.loadLcp = 0;
-      new PerformanceObserver(list => {
+      window.loadLcpObserver = new PerformanceObserver(list => {
         for (const entry of list.getEntries()) window.loadLcp = entry.startTime;
-      }).observe({type:'largest-contentful-paint', buffered:true});
+      });
+      window.loadLcpObserver.observe({type:'largest-contentful-paint', buffered:true});
     }` });
   let paints = 0;
   page.on('Tracing.dataCollected', ({ value }) => { paints += value.filter(e => e.name === 'Paint').length; });
@@ -166,27 +169,47 @@ export async function measurePage(page: Page, fixture: Fixture, device: Device,
   await page.s('Page.navigate', { url });
   const rowSelector = mobile ? '[aria-label="会话操作"]' : '.sess-item';
   const folderSelector = mobile ? 'div[aria-label^="文件夹 "]' : '.folder-row';
-  await page.evaluate(`(${whenPainted})(() => document.querySelectorAll('${rowSelector}').length === 300 &&
+  // A trusted input ends LCP observation. On a warm page React can commit the
+  // list before Chrome delivers its first paint timing entry.
+  await page.evaluate(`(${whenPainted})(() => window.loadLcp > 0 &&
+    performance.getEntriesByName('first-contentful-paint').length > 0 && document.querySelectorAll('${rowSelector}').length === 300 &&
     document.querySelectorAll('${folderSelector}').length === 80 && !!document.querySelector('button[aria-label="收起置顶"]'), '300 sessions / 80 folders')`);
   const interactiveMs = await clickPinned(page, true);
   const paint = await page.evaluate(`({
     fcpMs: performance.getEntriesByName('first-contentful-paint')[0].startTime,
-    lcpMs: window.loadLcp, main: new URL(document.querySelector('script[type=module][src]').src).pathname
+    lcpMs: Math.max(window.loadLcp, ...window.loadLcpObserver.takeRecords().map(e => e.startTime)),
+    main: new URL(document.querySelector('script[type=module][src]').src).pathname
   })`);
   assert(paint.fcpMs > 0 && paint.lcpMs > 0, 'Chrome must report FCP and LCP');
-  const {resources, ...bytes} = traffic(paint.main);
-  assert.equal(bytes.cacheHits, warm ? bytes.assetRequests : 0, 'Hashed asset cache hits');
+  const atClick = traffic(paint.main);
   await page.s('Tracing.end');
   await traced;
   const { metrics } = await page.s('Performance.getMetrics');
   const { nodes } = await page.s('Memory.getDOMCounters');
+  // display:swap permits input while the first screen's fonts are in flight.
+  // Charge their completed transfers to the navigation, without adding font
+  // download time to the recorded click.
+  await page.evaluate(`Promise.all([document.fonts.ready, document.readyState === 'complete' ||
+    new Promise(resolve => window.addEventListener('load', resolve, { once: true }))]).then(() => true)`);
+  const {resources, ...bytes} = traffic(paint.main);
+  assert.equal(bytes.cacheHits, warm ? bytes.assetRequests : 0, 'Hashed asset cache hits');
+  if (checkFonts) {
+    if (mobile) {
+      assert(!resources.some(r => r.type === 'Font'), 'Signed-in mobile list uses system fonts');
+    } else {
+      const loaded = await page.evaluate(`Array.from(document.fonts).filter(f => f.status === 'loaded')
+        .map(f => f.family.replace(/['"]/g, ''))`);
+      for (const family of ['Plus Jakarta Sans', 'JetBrains Mono']) assert(loaded.includes(family), family);
+    }
+  }
   await clickPinned(page, false);
   if (screenshot) await page.shot(screenshot);
   const {lampSamples, ...lamp} = await phaseDelays(page, fixture);
   assert.deepEqual(page.logs.filter(e => e.type === 'exception'), []);
   return { metrics: {
     fcpMs: paint.fcpMs, lcpMs: paint.lcpMs, interactiveMs, ...bytes, ...lamp,
-  }, diagnostics: { resources, externalAfterProbe: traffic(paint.main).resources.filter(r => r.external), lampSamples, paints, nodes,
+    firstScreenTransferBytes: bytes.httpTransferBytes + bytes.wsPayloadBytes,
+  }, diagnostics: { resources, httpBytesAtClick: atClick.httpTransferBytes, externalAfterProbe: traffic(paint.main).resources.filter(r => r.external), lampSamples, paints, nodes,
     taskDurationMs: 1000 * metrics.find(m => m.name === 'TaskDuration').value,
   } };
 }
