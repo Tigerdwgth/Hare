@@ -83,6 +83,14 @@ async function launch() {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
       return r.result.value;
     };
+    const waitForEl = async (selector) => {
+      const end = Date.now() + 15000;
+      while (Date.now() < end) {
+        if (await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+        await sleep(50);
+      }
+      throw new Error(`Element did not appear: ${selector}`);
+    };
     const goto = async (url, wait = 1200) => {
       await s('Page.navigate', { url });
       for (let i = 0; i < 100; i++) { if (await evaluate('document.readyState').catch(() => '') === 'complete') break; await sleep(100); }
@@ -112,7 +120,7 @@ async function launch() {
       for (const listener of pageListeners) listeners.delete(listener);
       return send('Target.closeTarget', { targetId });
     };
-    return { s, on, evaluate, goto, shot, clickEl, setViewport, setScheme, logs, close };
+    return { s, on, evaluate, goto, shot, clickEl, waitForEl, setViewport, setScheme, logs, close };
   }
 
   async function close() {

@@ -39,7 +39,7 @@ async function main() {
     await desktop.goto(base + '/', 600);
     if (await desktop.evaluate(`!!document.querySelector('[data-testid="first-run-language"]')`)) await desktop.clickEl('[data-testid="first-run-language"] button[data-locale="zh-CN"]');
     await desktop.clickEl('.folder-row[aria-label="文件夹 Release planning"] button[aria-label="项目面板"]');
-    await sleep(300);
+    await desktop.waitForEl('[data-folder-project-panel] article');
     await desktop.shot(path.join(output, 'desktop-panel.png'));
     await desktop.shot(path.join(output, 'folder-badge.png'), { clip: { x: 0, y: 40, width: 310, height: 300 } });
     if (await desktop.evaluate(`document.querySelectorAll('[data-folder-project-panel]').length`) !== 1) throw new Error('Expected one project panel');
@@ -56,7 +56,7 @@ async function main() {
     await mobile.goto(base + '/m', 700);
     await mobile.clickEl('button[aria-label="文件夹操作 Release planning"]');
     await mobile.clickEl('button', '项目面板');
-    await sleep(200);
+    await mobile.waitForEl('[data-folder-project-panel] article');
     await mobile.shot(path.join(output, 'mobile-fullscreen.png'));
     await mobile.evaluate(`document.querySelector('section[aria-label="文档"]').scrollIntoView({block:'start'})`);
     await mobile.shot(path.join(output, 'mobile-feishu-disconnected.png'));
