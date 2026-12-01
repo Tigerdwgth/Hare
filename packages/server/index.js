@@ -559,22 +559,27 @@ app.put('/api/machines/:machineId/trust-shared-account', authMiddleware, adminMi
 // 上报口用 machineToken 鉴权而不是 JWT：采集器跑在 cron 里，24h 就过期的 JWT
 // 没法无人值守续期；machineToken 和 WS 握手共用同一份名单，装机时已经配好了。
 app.post('/api/usage/report', asyncRoute(async (req, res) => {
-  if (!hasMachineToken(req.headers['x-machine-token'])) {
-    return res.status(401).json({ error: 'invalid machine token' });
+  const token = req.headers['x-machine-token'];
+  if (!hasMachineToken(token)) {
+    return fail(res, 401, 'usage_invalid_token', 'invalid machine token');
   }
   const { records } = req.body || {};
-  if (!Array.isArray(records)) return res.status(400).json({ error: 'records 必须是数组' });
-  if (records.length > 2000) return res.status(413).json({ error: 'records 单次上限 2000 条' });
-  for (const [i, r] of records.entries()) {
+  if (!Array.isArray(records)) return fail(res, 400, 'usage_records_array', 'records 必须是数组');
+  if (records.length > 2000) return fail(res, 413, 'usage_report_limit', 'records 单次上限 2000 条', { max: 2000 });
+  for (const [index, r] of records.entries()) {
     const err = usage.validateRecord(r);
-    if (err) return res.status(400).json({ error: `records[${i}]: ${err}` });
+    if (err) return fail(res, 400, err.code, `records[${index}]: ${err.error}`, { index, field: err.field });
+    const identity = authenticateMachine(token, r.machineId);
+    if (!identity || identity.machineId !== r.machineId) {
+      return fail(res, 403, 'usage_machine_mismatch', `records[${index}]: 无权上报该机器的用量`, { index, field: 'machineId' });
+    }
   }
   try {
     const { written } = await usage.upsertRecords(records);
     res.json({ ok: true, written });
   } catch (e) {
     console.error('[usage] 上报写入失败:', e);
-    res.status(500).json({ error: '写入失败' });
+    fail(res, 500, 'usage_write_failed', '用量写入失败');
   }
 }));
 

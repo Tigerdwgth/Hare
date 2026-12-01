@@ -17,9 +17,16 @@ const records = [
   { username: 'alice', machineId: 'gpubox1', agent: 'claude', date: '2026-10-01', model: 'opus', totalTokens: 5e9, costUSD: 50 },
   { username: 'bob', machineId: 'laptop-a', agent: 'opencode', date: '2026-12-01', model: 'qwen', totalTokens: 6e9, costUSD: 0 },
 ];
+async function postRecords(token: string, rows: unknown) {
+  return fetch(`http://127.0.0.1:${h.port}/api/usage/report`, { method: 'POST', headers: { 'x-machine-token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ records: rows }) });
+}
 async function report() {
-  const response = await fetch(`http://127.0.0.1:${h.port}/api/usage/report`, { method: 'POST', headers: { 'x-machine-token': h.tokens.workbox, 'Content-Type': 'application/json' }, body: JSON.stringify({ records }) });
-  assert.equal(response.status, 200); assert.equal(((await response.json()) as { written: number }).written, records.length);
+  for (const [machineId, token] of Object.entries(h.tokens)) {
+    const rows = records.filter(row => row.machineId === machineId);
+    const response = await postRecords(token, rows);
+    assert.equal(response.status, 200);
+    assert.equal(((await response.json()) as { written: number }).written, rows.length);
+  }
 }
 const summary = (query = '', user = 'alice'): Promise<{status:number; body:Summary}> => h.request('GET', '/api/usage/summary?' + query, { token: h.jwts[user] });
 before(async () => {
@@ -27,6 +34,21 @@ before(async () => {
   await report();
 });
 after(async () => { await h.stop(); });
+test('usage report checks the reporting machine before accepting any rows', async () => {
+  const valid = { ...records[0], costUSD: 1 };
+  // A trailing malformed record keeps this validation probe side-effect free on older relays.
+  const response = await postRecords(h.tokens.workbox, [valid, records[3], null]);
+  assert.equal(response.status, 403);
+  assert.deepEqual((await response.json() as { params: object }).params, { index: 1, field: 'machineId' });
+  assert.equal((await summary('machineId=workbox')).body.totals.costUSD, 60);
+});
+test('usage report validation identifies the record and field for translation', async () => {
+  const response = await postRecords(h.tokens.workbox, [records[0], { ...records[1], totalTokens: -1 }]);
+  assert.equal(response.status, 400);
+  const problem = await response.json() as { code: string; params: object };
+  assert.equal(problem.code, 'usage_nonnegative_number');
+  assert.deepEqual(problem.params, { index: 1, field: 'totalTokens' });
+});
 test('real report is idempotent and persisted; machine ranking and breakdowns reconcile', async () => {
   await report();
   const { status, body } = await summary('since=2026-11-29&until=2026-11-30');
