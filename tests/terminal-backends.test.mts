@@ -418,6 +418,18 @@ test('creating a session under a released display name allocates a separate zmx 
   terminal.zmx.killSession('renamed-work');
 });
 
+test('renaming an attached zmx session by its full name releases its cached aliases', { skip }, () => {
+  useBackend('zmx');
+  const manager = newManager();
+  assert.equal(manager.create('alias-work', { cwd: work, command: ['sleep', '600'] }).isNew, true);
+  assert.equal(manager.renameTmuxSession('cc-alias-work', 'renamed-work').ok, true);
+  assert.equal(manager._sessions.has('alias-work'), false);
+  assert.equal(manager.create('alias-work', { cwd: work, command: ['sleep', '600'] }).isNew, true);
+  assert.notEqual(zmxPane('cc-alias-work').id, zmxPane('renamed-work').id);
+  manager.destroyWithTmux('alias-work');
+  terminal.zmx.killSession('renamed-work');
+});
+
 test('Codex hook and restore keep the conversations of identically named zmx and tmux sessions separate', { skip }, async () => {
   useBackend('zmx');
   const require = createRequire(import.meta.url);
