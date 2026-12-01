@@ -71,6 +71,8 @@ export default {
   rename_name_taken: '已存在同名会话：{name}',
   rename_failed: '改名失败：{detail}',
   access_denied: '访问被拒绝',
+  directory_read_failed: '读取目录失败：{detail}',
+  directory_no_response: '开发机没有返回目录清单',
   not_regular_file: '不是普通文件',
   file_too_large: '文件太大（{size}KB，上限 {limit}KB）',
   path_not_absolute: '目录必须是绝对路径',

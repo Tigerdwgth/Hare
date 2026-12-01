@@ -424,27 +424,31 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
 }));
 
 // 获取指定机器的目录列表
-app.get('/api/machines/:machineId/directories', authMiddleware, (req, res) => {
+app.get('/api/machines/:machineId/directories', authMiddleware, asyncRoute(async (req, res) => {
   const { machineId } = req.params;
   const { path: dirPath } = req.query;
 
-  // 通过 relay 向指定机器请求目录列表
-  const { RelayServer } = require('./relay');
+  if (dirPath !== undefined && typeof dirPath !== 'string')
+    return fail(res, 400, 'invalid_message_field', 'Expected a directory path', { field: 'path' });
   const relay = global.relayServer;
   if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
 
-  const machine = relay.getMachine(machineId);
-  if (!machine) return fail(res, 404, 'machine_offline', 'Machine not found', { machineId });
-
-  // 发送请求到机器
-  machine.ws.send(JSON.stringify({
-    type: 'list_dir',
-    path: dirPath || require('os').homedir()
-  }));
-
-  // 等待响应（简化版，实际应该用 Promise）
-  res.json({ message: 'Request sent, check WebSocket for response' });
-});
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  try {
+    const result = await relay.listDirectory(machineId, dirPath, controller.signal);
+    if (result.error) {
+      const status = { access_denied: 403, file_not_found: 404, not_a_directory: 400 }[result.code] || 502;
+      return fail(res, status, result.code, result.error, result.params);
+    }
+    res.json({ path: result.directory, entries: result.entries });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (error.code === 'machine_offline') return fail(res, 404, error.code, error.message, { machineId });
+    if (error.code === 'directory_no_response') return fail(res, 504, error.code, error.message);
+    throw error;
+  }
+}));
 
 // ── 开发机装机（邀请码 → 绑定机器的长期 token）────────────────
 // 装一台机器以前要：改 dashboard 的 systemd unit 加一条 MACHINE_TOKENS、重启服务

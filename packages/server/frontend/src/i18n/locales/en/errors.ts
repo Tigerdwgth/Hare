@@ -69,6 +69,8 @@ const en: DomainShape<typeof zh> = {
   rename_name_taken: 'A session with that name already exists: {name}',
   rename_failed: 'Couldn\'t rename: {detail}',
   access_denied: 'Access denied',
+  directory_read_failed: 'Could not read directory: {detail}',
+  directory_no_response: 'The machine did not return a directory listing',
   not_regular_file: 'Not a regular file',
   file_too_large: 'File too large ({size} KB, limit {limit} KB)',
   path_not_absolute: 'The directory must be an absolute path',
