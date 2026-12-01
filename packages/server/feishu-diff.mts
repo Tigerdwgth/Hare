@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
+import { setImmediate as yieldToIO } from 'node:timers/promises';
 import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
 import type { Block, Converted, FeishuApi, EditResult } from './feishu-api.mts';
 import type { EditGuard } from './feishu-document.mts';
@@ -10,7 +11,8 @@ function normalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === 'object') {
     const result: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
+    for (const key of Object.keys(value).sort()) {
+      const item = (value as Record<string, unknown>)[key];
       if (key === 'comment_ids' || item === false || (key === 'align' && item === 1)) continue;
       const cleaned = normalize(item);
       if (cleaned && typeof cleaned === 'object' && !Array.isArray(cleaned) && !Object.keys(cleaned).length) continue;
@@ -29,24 +31,63 @@ export function assertBlockUnchanged(baseline: Block, current: Block): void {
   if (!isDeepStrictEqual(blockContent(baseline), blockContent(current)) || !isDeepStrictEqual(baseline.children, current.children)) throw new SyncError('sync_remote_changed');
 }
 export type SequenceEdit = { kind: 'equal' | 'replace'; before: number; after: number } | { kind: 'delete'; before: number } | { kind: 'insert'; after: number };
-// Standard Wagner–Fischer edit distance. Equality is block type + content;
-// substitutions between different types cost delete + insert. No fuzzy scoring.
-export function sequenceDiff<T>(before: T[], after: T[], equal: (a: T, b: T) => boolean, sameType: (a: T, b: T) => boolean): SequenceEdit[] {
-  const cost = Array.from({ length: before.length + 1 }, () => new Uint32Array(after.length + 1));
-  for (let i = 0; i <= before.length; i++) cost[i][after.length] = before.length - i;
-  for (let j = 0; j <= after.length; j++) cost[before.length][j] = after.length - j;
-  for (let i = before.length - 1; i >= 0; i--) for (let j = after.length - 1; j >= 0; j--) {
-    const substitution = equal(before[i], after[j]) ? 0 : sameType(before[i], after[j]) ? 1 : 2;
-    cost[i][j] = Math.min(cost[i + 1][j] + 1, cost[i][j + 1] + 1, cost[i + 1][j + 1] + substitution);
-  }
+// Hirschberg reconstructs the minimum-cost edit script using two score rows.
+// Only the region between unchanged ends needs an alignment.
+export async function sequenceDiff<T>(before: T[], after: T[], equal: (a: T, b: T) => boolean, sameType: (a: T, b: T) => boolean): Promise<SequenceEdit[]> {
   const edits: SequenceEdit[] = [];
-  let i = 0, j = 0;
-  while (i < before.length || j < after.length) {
-    if (i < before.length && j < after.length && equal(before[i], after[j]) && cost[i][j] === cost[i + 1][j + 1]) edits.push({ kind: 'equal', before: i++, after: j++ });
-    else if (i < before.length && j < after.length && sameType(before[i], after[j]) && cost[i][j] === cost[i + 1][j + 1] + 1) edits.push({ kind: 'replace', before: i++, after: j++ });
-    else if (i < before.length && cost[i][j] === cost[i + 1][j] + 1) edits.push({ kind: 'delete', before: i++ });
-    else edits.push({ kind: 'insert', after: j++ });
+  let cellsSinceYield = 0;
+  async function scores(a0: number, a1: number, b0: number, b1: number, reverse: boolean): Promise<Uint32Array> {
+    const width = b1 - b0;
+    const row = Uint32Array.from({ length: width + 1 }, (_, j) => j);
+    for (let i = 0; i < a1 - a0; i++) {
+      const a = before[reverse ? a1 - 1 - i : a0 + i];
+      let diagonal = row[0];
+      row[0]++;
+      for (let j = 1; j <= width; j++) {
+        const b = after[reverse ? b1 - j : b0 + j - 1], above = row[j];
+        row[j] = Math.min(above + 1, row[j - 1] + 1, diagonal + (equal(a, b) ? 0 : sameType(a, b) ? 1 : 2));
+        diagonal = above;
+      }
+      cellsSinceYield += width;
+      if (cellsSinceYield >= 65536) { await yieldToIO(); cellsSinceYield = 0; }
+    }
+    return row;
   }
+  async function splitAt(a0: number, mid: number, a1: number, b0: number, b1: number): Promise<number> {
+    const left = await scores(a0, mid, b0, b1, false), right = await scores(mid, a1, b0, b1, true);
+    const width = b1 - b0;
+    let split = 0;
+    for (let j = 1; j <= width; j++) if (left[j] + right[width - j] < left[split] + right[width - split]) split = j;
+    return b0 + split;
+  }
+  async function align(a0: number, a1: number, b0: number, b1: number): Promise<void> {
+    while (a0 < a1 && b0 < b1 && equal(before[a0], after[b0])) edits.push({ kind: 'equal', before: a0++, after: b0++ });
+    const end = a1;
+    while (a0 < a1 && b0 < b1 && equal(before[a1 - 1], after[b1 - 1])) { a1--; b1--; }
+    if (b0 === b1) {
+      for (let i = a0; i < a1; i++) edits.push({ kind: 'delete', before: i });
+    } else if (a1 - a0 <= 1) {
+      let match = -1;
+      if (a0 !== a1) {
+        for (let j = b0; j < b1; j++) {
+          if (equal(before[a0], after[j])) { match = j; break; }
+          if (match < 0 && sameType(before[a0], after[j])) match = j;
+        }
+        if (match < 0) edits.push({ kind: 'delete', before: a0 });
+      }
+      for (let j = b0; j < b1; j++) {
+        if (j === match) edits.push({ kind: equal(before[a0], after[j]) ? 'equal' : 'replace', before: a0, after: j });
+        else edits.push({ kind: 'insert', after: j });
+      }
+    } else {
+      const mid = a0 + Math.floor((a1 - a0) / 2);
+      const split = await splitAt(a0, mid, a1, b0, b1);
+      await align(a0, mid, b0, split);
+      await align(mid, a1, split, b1);
+    }
+    while (a1 < end) edits.push({ kind: 'equal', before: a1++, after: b1++ });
+  }
+  await align(0, before.length, 0, after.length);
   return edits;
 }
 export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[], desired: Converted, revision: number, readImage: (relative: string) => Promise<ImageFile>, edit: EditGuard): Promise<number> {
@@ -72,9 +113,22 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     }
     return blockContent(content);
   };
-  function tree(b: Block, map: Map<string, Block>, images: Map<string, string>): unknown {
-    return { content: own(b, images), children: children(b).map(child => tree(map.get(child)!, map, images)) };
+  const signatures = new Map<string, number>();
+  function treeIds(map: Map<string, Block>, images: Map<string, string>) {
+    const byId = new Map<string, number>();
+    function identify(id: string): number {
+      const known = byId.get(id);
+      if (known !== undefined) return known;
+      const b = map.get(id)!;
+      const signature = JSON.stringify([own(b, images), children(b).map(identify)]);
+      let value = signatures.get(signature);
+      if (value === undefined) { value = signatures.size; signatures.set(signature, value); }
+      byId.set(id, value);
+      return value;
+    }
+    return identify;
   }
+  const oldId = treeIds(old, previousImages), newId = treeIds(next, desiredImages);
   async function verify(b: Block, subtree = false): Promise<void> {
     assertBlockUnchanged(b, await api.block(id, b.block_id));
     if (subtree) for (const child of children(b)) await verify(old.get(child)!, true);
@@ -117,8 +171,10 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     checkSubtree(block);
     writes.push(() => remove(parent, block));
   }
-  function siblings(parent: string, before: string[], after: string[]): void {
-    const edits = sequenceDiff(before.map(key => old.get(key)!), after.map(key => next.get(key)!), (a, b) => isDeepStrictEqual(tree(a, old, previousImages), tree(b, next, desiredImages)), (a, b) => a.block_type === b.block_type);
+  async function siblings(parent: string, before: string[], after: string[]): Promise<void> {
+    const a = before.map(id => ({ tree: oldId(id), type: old.get(id)!.block_type }));
+    const b = after.map(id => ({ tree: newId(id), type: next.get(id)!.block_type }));
+    const edits = await sequenceDiff(a, b, (left, right) => left.tree === right.tree, (left, right) => left.type === right.type);
     let index = 0;
     const deletions: Block[] = [];
     for (const operation of edits) {
@@ -157,7 +213,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
             current = result.document_revision_id;
           });
         }
-        siblings(original.block_id, children(original), children(wanted));
+        await siblings(original.block_id, children(original), children(wanted));
       } else {
         const at = index;
         writes.push(() => insert(parent, wanted, at)); queueRemoval(parent, original);
@@ -166,7 +222,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     }
     for (const original of deletions) queueRemoval(parent, original);
   }
-  siblings(id, children(old.get(id)!), desired.first_level_block_ids);
+  await siblings(id, children(old.get(id)!), desired.first_level_block_ids);
   for (const write of writes) await write();
   return current;
 }

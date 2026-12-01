@@ -6,8 +6,30 @@ import { FeishuApi, type Block } from '../feishu-api.mts';
 import { blocksToMarkdown } from '../feishu-blocks.mts';
 import { textBlock } from './helpers/feishu-block-fixtures.mts';
 import { isDeepStrictEqual } from 'node:util';
+import { once } from 'node:events';
+import { startTaskRelay } from './helpers/task-relay.js';
 const noCloudAccess = async (): Promise<never> => { throw new Error('Unexpected cloud request or file read'); };
 const api = new FeishuApi('feishu', noCloudAccess);
+
+test('a relay WebSocket heartbeat stays responsive during a 600-paragraph comparison', async t => {
+  const h = await startTaskRelay({ users: [['alice', 'test-password']], machines: [] });
+  t.after(() => h.stop());
+  const browser = await h.browser('alice');
+  const paragraphs = Array.from({ length: 600 }, (_, i) => textBlock('p-' + i, 2, 'text', 'Paragraph ' + i));
+  const root = { block_id: 'doc', block_type: 1, children: paragraphs.map(block => block.block_id) };
+  const desired = paragraphs.map((block, i) => ({ ...block, block_id: 'converted-' + i }));
+  const pong = once(browser, 'pong'), start = performance.now();
+  browser.ping();
+  await Promise.all([
+    updateBlocks(api, 'doc', [root, ...paragraphs], { first_level_block_ids: desired.map(b => b.block_id), blocks: desired },
+      1, noCloudAccess, documentEdits(api, 'doc')),
+    pong.then(() => {
+      const elapsed = Math.round(performance.now() - start);
+      t.diagnostic('WebSocket heartbeat: ' + elapsed + ' ms');
+      assert.ok(elapsed < 500, 'Heartbeat latency: ' + elapsed + ' ms');
+    }),
+  ]);
+});
 
 test('Markdown omits embedded resources and a push retains their existing block IDs', async () => {
   const resources = [18, 30, 43].map(type => ({ block_type: type, block_id: 'resource-' + type }));
@@ -29,13 +51,13 @@ test('removing a parent containing an unrepresentable resource reports the resou
   await assert.rejects(updateBlocks(api, 'doc', baseline, converted, 3, noCloudAccess, documentEdits(api, 'doc')),
     { code: 'sync_block_unsupported', params: { type: 43 } });
 });
-test('standard sequence diff retains equal blocks and identifies only changed/inserted/deleted blocks', () => {
+test('standard sequence diff retains equal blocks and identifies only changed/inserted/deleted blocks', async () => {
   const before = ['a', 'b', 'c'].map((s, i) => textBlock(String(i), 2, 'text', s));
   const after = ['a', 'edited b', 'c', 'new'].map((s, i) => textBlock('new' + i, 2, 'text', s));
-  assert.deepEqual(sequenceDiff(before, after, (a,b) => isDeepStrictEqual(blockContent(a), blockContent(b)), (a,b) => a.block_type === b.block_type), [
+  assert.deepEqual(await sequenceDiff(before, after, (a,b) => isDeepStrictEqual(blockContent(a), blockContent(b)), (a,b) => a.block_type === b.block_type), [
     { kind: 'equal', before: 0, after: 0 }, { kind: 'replace', before: 1, after: 1 }, { kind: 'equal', before: 2, after: 2 }, { kind: 'insert', after: 3 },
   ]);
-  assert.deepEqual(sequenceDiff(['a','b','c'], ['a','c'], (a,b) => a===b, () => true), [{kind:'equal',before:0,after:0},{kind:'delete',before:1},{kind:'equal',before:2,after:1}]);
+  assert.deepEqual(await sequenceDiff(['a','b','c'], ['a','c'], (a,b) => a===b, () => true), [{kind:'equal',before:0,after:0},{kind:'delete',before:1},{kind:'equal',before:2,after:1}]);
 });
 test('target block precondition rejects changed text and changed children before destructive requests', () => {
   const original = textBlock('same-id', 2, 'text', 'baseline');
