@@ -64,10 +64,11 @@ export function resolveDocHref(href, { docPath, root }) {
   const queryAt = withoutHash.indexOf('?');
   const file = decodePart(queryAt === -1 ? withoutHash : withoutHash.slice(0, queryAt));
   let path;
-  if (!file.startsWith('/')) path = normalizePath(`${parentDir(docPath)}/${file}`);
+  if (!file) path = docPath;
+  else if (!file.startsWith('/')) path = normalizePath(`${parentDir(docPath)}/${file}`);
   else if (!root || file === root || file.startsWith(`${root}/`)) path = normalizePath(file);
   else path = normalizePath(`${root}${file}`);
-  return { type: 'file', path, hash, kind: docKindOf(path) };
+  return { type: 'file', path, hash, kind: docKindOf(path), ...(queryAt !== -1 && { search: withoutHash.slice(queryAt) }) };
 }
 
 const DAY = 24 * 60 * 60_000;

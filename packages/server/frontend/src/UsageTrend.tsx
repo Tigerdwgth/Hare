@@ -6,7 +6,7 @@ export type TrendRow = { date: string; key: string; costUSD: number };
 const COLORS = ['#0072b2', '#e69f00', '#009e73', '#cc79a7', '#56b4e9', '#d55e00', '#8b8497'];
 export const usageColor = (index: number) => COLORS[index % COLORS.length];
 export function UsageTrend({ rows, keys, label, since, until }: {
-  rows: TrendRow[]; keys: string[]; label: (key: string) => string; since: string; until: string;
+  rows: TrendRow[]; keys: string[]; label: (key: string) => string; since: string | null; until: string | null;
 }) {
   const T = useTheme();
   const t = useT();
@@ -24,11 +24,9 @@ export function UsageTrend({ rows, keys, label, since, until }: {
   const start = since || rows[0].date;
   const end = until || rows[rows.length - 1].date;
   const dates: string[] = [];
-  const cursor = new Date(`${start}T12:00:00`);
-  while (true) {
-    const date = `${cursor.getFullYear()}-${String(cursor.getMonth()+1).padStart(2, '0')}-${String(cursor.getDate()).padStart(2, '0')}`;
-    if (date > end) break;
-    dates.push(date); cursor.setDate(cursor.getDate()+1);
+  const endTime = Date.parse(end);
+  for (const cursor = new Date(start); cursor.getTime() <= endTime; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    dates.push(cursor.toISOString().slice(0, 10));
   }
   const series = new Map(keys.map((key, index) => [key, index]));
   const values = new Map<string, { index: number; row: TrendRow }[]>();

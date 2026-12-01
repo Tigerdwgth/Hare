@@ -89,6 +89,7 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
           machineId={machineId}
           path={current.path}
           hash={current.hash}
+          search={current.search}
           seq={current.seq}
           root={list.root}
           assetCwd={list.root}

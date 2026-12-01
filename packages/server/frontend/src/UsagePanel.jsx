@@ -30,8 +30,9 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
-  const since = range === 'custom' ? customSince : range === 'all' ? '' : localDaysAgo(Number(range));
-  const until = range === 'all' ? '' : range === 'custom' ? customUntil : localDaysAgo(1);
+  const days = range === 'custom' || range === 'all' ? null : range;
+  const since = range === 'custom' ? customSince : '';
+  const until = range === 'custom' ? customUntil : '';
   const invalidDates = range === 'custom' && (!since || !until || since > until);
   useEffect(() => {
     let cancelled = false;
@@ -40,6 +41,7 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
     async function load() {
       try {
         const qs = new URLSearchParams({ groupBy });
+        if (days) qs.set('days', days);
         if (since) qs.set('since', since);
         if (until) qs.set('until', until);
         for (const id of selected) qs.append('machineId', id);
@@ -53,7 +55,7 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
     }
     load();
     return () => { cancelled = true; };
-  }, [token, since, until, invalidDates, groupBy, selected, isAdmin, scopeAll, selfUsername, revision]);
+  }, [token, days, since, until, invalidDates, groupBy, selected, isAdmin, scopeAll, selfUsername, revision]);
   const machineName = id => shortMachineId(id);
   const label = key => groupBy === 'machine' ? machineName(key) : groupBy === 'harness' ? HARNESSES[key] : key;
   const online = id => onlineMachines.some(m => m.machineId === id);
@@ -78,12 +80,12 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
     {loading && <p role="status">{t('common.loading')}</p>}
     {data && <>
       <div className="usage-overview">
-        {[[t('usage.totalCost'), cost(data.totals.costUSD), t('usage.selectedRange')], [t('usage.totalTokens'), tokens(data.totals.totalTokens), t('usage.tokenBreakdown', { output: tokens(data.totals.outputTokens), cacheRead: tokens(data.totals.cacheReadTokens) })],
+        {[[t('usage.totalCost'), cost(data.totals.costUSD), days && data.until ? (data.since === data.until ? data.until : `${data.since} – ${data.until}`) : t('usage.selectedRange')], [t('usage.totalTokens'), tokens(data.totals.totalTokens), t('usage.tokenBreakdown', { output: tokens(data.totals.outputTokens), cacheRead: tokens(data.totals.cacheReadTokens) })],
           [t('usage.topMachine'), data.byMachine.length ? machineName(data.byMachine[0].machineId) : '—', data.byMachine.length ? cost(data.byMachine[0].costUSD) : '—'],
           [t('usage.topHarness'), data.byAgent.length ? HARNESSES[data.byAgent[0].agent] : '—', data.byAgent.length ? cost(data.byAgent[0].costUSD) : '—']].map(([title,value,sub]) => <article key={title}><h3>{title}</h3><strong>{value}</strong><small>{sub}</small></article>)}
       </div>
       {!data.groups.length ? <p className="usage-empty">{t.rich('usage.empty', { command: <code>hare --usage-report</code> })}</p> : <>
-        <section className="usage-chart"><h3>{t('usage.daily')}</h3><UsageTrend rows={data.trend} keys={data.groups.map(r => r.key)} label={label} since={since} until={until} /></section>
+        <section className="usage-chart"><h3>{t('usage.daily')}</h3><UsageTrend rows={data.trend} keys={data.groups.map(r => r.key)} label={label} since={data.since} until={data.until} /></section>
         <h3>{t(DIMENSIONS[groupBy])}</h3>
         <div className="usage-rows">{data.groups.map((row, index) => {
           const share = data.totals.costUSD > 0 ? row.costUSD / data.totals.costUSD * 100 : 0;
@@ -97,7 +99,7 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
             </div>
             {isMachine && isOpen && <div className="usage-detail">
               <div className="usage-splits">{breakdown(t('usage.byHarness'), data.machineHarnesses.filter(r => r.machine_id === row.key), r => HARNESSES[r.agent])}{breakdown(t('usage.byModel'), data.machineModels.filter(r => r.machine_id === row.key), r => r.model)}</div>
-              <h3>{t('usage.daily')}</h3><UsageTrend rows={data.machineDates.filter(r => r.machine_id === row.key).map(r => ({ ...r, key: r.agent }))} keys={data.machineHarnesses.filter(r => r.machine_id === row.key).map(r => r.agent)} label={key => HARNESSES[key]} since={since} until={until} />
+              <h3>{t('usage.daily')}</h3><UsageTrend rows={data.machineDates.filter(r => r.machine_id === row.key).map(r => ({ ...r, key: r.agent }))} keys={data.machineHarnesses.filter(r => r.machine_id === row.key).map(r => r.agent)} label={key => HARNESSES[key]} since={data.since} until={data.until} />
             </div>}
           </article>;
         })}</div>

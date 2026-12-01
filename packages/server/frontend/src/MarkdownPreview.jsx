@@ -38,6 +38,7 @@ function MachinePreview({ client, machineId, path, selectionSeq, visible, onClos
       machineId={machineId}
       path={current.path}
       hash={current.hash}
+      search={current.search}
       seq={current.seq}
       assetCwd={parentDir(current.path)}
       visible={visible}

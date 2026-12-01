@@ -93,10 +93,10 @@ function rowsOf(result) {
 /**
  * 按所选维度与机器筛选做 SQL 聚合；机器拆分用于展开详情。
  * availableMachines 保留日期 / 用户范围内的全部选项，不受机器勾选影响。
- * @param {{since?:string, until?:string, username?:string, machineIds?:string[], groupBy?:string}} opts
+ * @param {{since?:string, until?:string, days?:number, username?:string, machineIds?:string[], groupBy?:string}} opts
  *   username 传了就只看这个人；普通用户由路由层强制传自己，避免越权看到别人。
  */
-async function querySummary({ since, until, username, machineIds = [], groupBy = 'machine' } = {}) {
+async function querySummary({ since = null, until = null, days, username, machineIds = [], groupBy = 'machine' } = {}) {
   const db = await initUsageTable();
   const where = [];
   const params = [];
@@ -107,6 +107,14 @@ async function querySummary({ since, until, username, machineIds = [], groupBy =
   const availableMachines = rowsOf(db.exec(`SELECT DISTINCT machine_id AS machineId FROM usage_records ${availableClause} ORDER BY machine_id`, params));
   if (machineIds.length) {
     where.push(`machine_id IN (${machineIds.map(() => '?').join(',')})`); params.push(...machineIds);
+  }
+  if (days) {
+    const scope = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    [{ since, until }] = rowsOf(db.exec(
+      `SELECT date(MAX(date), ?) AS since, MAX(date) AS until FROM usage_records ${scope}`,
+      [`-${days - 1} days`, ...params]));
+    where.push('date BETWEEN ? AND ?');
+    params.push(since, until);
   }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
@@ -122,6 +130,7 @@ async function querySummary({ since, until, username, machineIds = [], groupBy =
   const grouped = (columns, order = 'costUSD DESC') => rowsOf(db.exec(
     `SELECT ${columns}, ${agg} FROM usage_records ${clause} GROUP BY ${columns} ORDER BY ${order}`, params));
   return {
+    since, until,
     availableMachines,
     groups: rowsOf(db.exec(`SELECT ${dimension} AS key, ${agg} FROM usage_records ${clause} GROUP BY ${dimension} ORDER BY costUSD DESC`, params)),
     trend: rowsOf(db.exec(`SELECT date, ${dimension} AS key, ${agg} FROM usage_records ${clause} GROUP BY date, ${dimension} ORDER BY date`, params)),

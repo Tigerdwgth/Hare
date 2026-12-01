@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
@@ -100,6 +100,42 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
       await until(async () => signedAfterPoll, 'No new signature request after the connection poll');
       await until(() => page.evaluate(`document.querySelector('${embed} [role=alert]')?.textContent.includes('重新授权飞书')`), 'The embed did not show the new signature result');
     } finally { h.server.off('request', observe); }
+  });
+
+  // Supply the pinned docComponentSdk script to exercise the vendor's iframe
+  // lifecycle offline. The only HTTP fixtures are the two signature responses.
+  it('destroys a Feishu SDK instance once after pending startup finishes', {
+    skip: !process.env.FEISHU_DOC_SDK_PATH && 'Set FEISHU_DOC_SDK_PATH to the pinned official SDK',
+  }, async () => {
+    await page.s('Page.addScriptToEvaluateOnNewDocument', {
+      source: readFileSync(process.env.FEISHU_DOC_SDK_PATH!, 'utf8'),
+    });
+    await page.s('Fetch.enable', { patterns: [{ urlPattern: origin + '/api/feishu/embed' }, { urlPattern: origin + '/open-apis/*' }] });
+    let signatureId: string, verifyId: string;
+    const reply = (id: string, data: object) => page.s('Fetch.fulfillRequest', {
+      requestId: id, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+      body: Buffer.from(JSON.stringify(data)).toString('base64'),
+    });
+    page.on('Fetch.requestPaused', ({ requestId, request }: { requestId: string; request: { url: string } }) => {
+      if (request.url === origin + '/api/feishu/embed') signatureId = requestId;
+      else verifyId = requestId;
+    });
+    // Open from the document list after the account state has loaded, so the
+    // only cleanup observed below is the user leaving that document.
+    await page.evaluate(`history.replaceState({folderDocument:{folderId:${JSON.stringify(visit.folderId)}}}, '')`);
+    await page.s('Page.reload', {});
+    const link = '[data-folder-project-panel] article a[href="' + docUrl + '"]';
+    await visible('[data-folder-project-panel] article [role=status]');
+    await page.clickEl(link);
+    await until(() => !!signatureId, 'The embed did not request a signature');
+    await reply(signatureId!, { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] });
+    await until(() => !!verifyId, 'The SDK did not start signature verification');
+    await page.evaluate('const sdk = window.docComponentSdk; window.resetStates = []; sdk.onReset(() => window.resetStates.push(!!sdk.channel))');
+    await page.clickEl(embed + ' header button[aria-label=返回列表]');
+    assert.deepEqual(await page.evaluate('window.resetStates'), []);
+    await reply(verifyId!, { code: 0, data: {} });
+    await until(() => page.evaluate('window.resetStates.length > 0'), 'Detached SDK did not release its iframe');
+    assert.deepEqual(await page.evaluate('window.resetStates'), [true]);
   });
 
   it('a late connection poll cannot undo a completed disconnect', async () => {

@@ -207,7 +207,7 @@ function Document({
       // 只有 HTML 文档里的链接会走到这里（markdown 的站外链接自己就是开新标签页的 <a>）
       if (EXTERNAL_URL.test(target.url)) window.open(target.url, '_blank', 'noopener,noreferrer');
     } else if (target.kind) {
-      onOpenDoc(target.path, target.hash);
+      onOpenDoc(target.path, target.hash, target.search);
     } else {
       copyPath(target.path, t('docs.notDocCopied', { path: displayPath(target.path, root) }));
     }
@@ -302,7 +302,7 @@ function Document({
           />
         )}
         {!error && ready && !direct && kind === 'html' && (
-          <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
+          <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} search={search} hash={hash} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (
           <div ref={scrollRef} data-doc-scroll style={{

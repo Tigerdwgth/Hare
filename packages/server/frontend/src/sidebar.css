@@ -37,7 +37,7 @@
 .sidebar-compact .folder-children .folder-children { margin-left: 0 !important; border: 0 !important; }
 .sidebar-compact .folder-row,
 .sidebar-compact .sess-item { padding-inline: 3px !important; }
-.sidebar-compact .folder-row:not(:hover):not(:focus-within) button,
+.sidebar-compact .folder-row:not(:hover):not(:focus-within) button:not(.folder-name),
 .sidebar-compact .sess-item:not(:hover):not(:focus-within) .sess-stop { display: none !important; }
 .sidebar-compact .folder-row:focus-within .folder-launch { opacity: 1; pointer-events: auto; }
 .sidebar-compact .sess-item > div:first-child { gap: 3px !important; }

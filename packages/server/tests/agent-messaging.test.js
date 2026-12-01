@@ -132,6 +132,19 @@ after(async () => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });
 
+test('dashboard message is seen by its author while queued', async () => {
+  owners.setOwner('workbox', 'queued', 'alice');
+  const alice = await browser('alice');
+  try {
+    const res = await request('POST', '/api/messages/send', { token: jwts.alice, body: { to: ['workbox/queued'], text: 'hello' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.messages[0].status, 'queued');
+    const id = res.body.messages[0].id;
+    const pushed = await waitFor(alice.msgs, m => m.type === 'session_message' && m.message.id === id, 'dashboard message');
+    assert.equal(pushed.message.seen, true);
+  } finally { closeAll(); }
+});
+
 test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 agent_* 都在 AGENT_POLICY 里登记', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'relay.js'), 'utf8');
   const sendCalls = src.split('\n').filter((l) => l.includes('browser.ws.send('));
@@ -648,6 +661,8 @@ test('提问：参数校验；问题推给看得见提问会话的浏览器（�
     assert.equal(deliver.sessionId, 'a9');
     assert.equal(deliver.from, null);
     assert.equal(deliver.fromUser, 'alice');
+    const answer = await waitFor(alice.msgs, m => m.type === 'session_message' && m.message.id === deliver.messageId, 'answer message');
+    assert.equal(answer.message.seen, true);
     assert.equal(deliver.expectReply, false);
     assert.equal(deliver.text, '问题：先跑哪个实验？\n回答：B：新方法');
     await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.question.id === q.id && m.removed && m.question.status === 'answered', '问题撤下');

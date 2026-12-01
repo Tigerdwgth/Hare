@@ -14,7 +14,8 @@ const urls: string[] = [];
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 beforeAll(async () => {
   h = await startTaskRelay({ users: [['alice','password','admin'],['bob','password']], machines: ['workbox','laptop-a'] });
-  const date = localDaysAgo(1);
+  // The reporting machine is already on the next calendar day.
+  const date = localDaysAgo(0);
   const records = [
     { username:'alice',machineId:'workbox',agent:'claude',model:'opus',date,totalTokens:2e9,costUSD:12.5 },
     { username:'bob',machineId:'laptop-a',agent:'codex',model:'gpt-5',date,totalTokens:3e9,costUSD:30 },
@@ -75,8 +76,14 @@ test('real API: English overview, expanded machine detail, all groupings and mul
 });
 test('ordinary-user scope, date presets/custom, empty state and visible real authentication error',async()=>{
   await render(false,h.jwts.bob);expect(button('Everyone')).toBeUndefined();expect(host.textContent).toContain('USD 30.00');expect(host.textContent).not.toContain('workbox');
-  await click(button('Today'));await ready();expect(new URL(urls.at(-1)!,'http://localhost').searchParams.get('since')).toBe(localDaysAgo(1));
-  await click(button('Last 7 days'));await ready();expect(new URL(urls.at(-1)!,'http://localhost').searchParams.get('since')).toBe(localDaysAgo(7));
+  for (const [name, days] of [['Today', 1], ['Last 7 days', 7], ['Last 30 days', 30]] as const) {
+    await click(button(name)); await ready();
+    expect(host.querySelector('.usage-chart rect')?.getAttribute('aria-label')).toContain(localDaysAgo(0));
+    expect(host.querySelectorAll('.usage-chart svg g')).toHaveLength(days);
+    await click(host.querySelector<HTMLButtonElement>('.usage-expand')!);
+    expect(host.querySelectorAll('.usage-detail svg g')).toHaveLength(days);
+    await click(host.querySelector<HTMLButtonElement>('.usage-expand')!);
+  }
   await click(button('All time'));await ready();
   const allTime = new URL(urls.at(-1)!, 'http://localhost').searchParams; expect(allTime.has('since')).toBe(false); expect(allTime.has('until')).toBe(false);
   await click(button('Custom'));await ready();
