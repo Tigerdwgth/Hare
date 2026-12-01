@@ -111,6 +111,16 @@ function normRef(r) {
   return { machineId: r.machineId, sessionId: r.sessionId };
 }
 
+function movedTaskRefs(task, from, to) {
+  const patch = {};
+  if (sameRef(task.assignee, from)) patch.assignee = { ...task.assignee, ...to };
+  if (sameRef(task.reviewer, from)) patch.reviewer = to;
+  if (sameRef(task.createdBy.ref, from)) patch.createdBy = { ...task.createdBy, ref: to };
+  if (sameRef(task.pendingAssignment?.from, from)) patch.pendingAssignment = { ...task.pendingAssignment, from: to };
+  if (sameRef(task.dispatch?.from, from)) patch.dispatch = { ...task.dispatch, from: to };
+  return patch;
+}
+
 function conflict(task) {
   return new AgentError('conflict', `任务 ${task.id} 已被改动（当前 ${task.status}，版本 ${task.version}）`, undefined, {
     status: task.status, assignee: task.assignee ? { ...task.assignee } : null, version: task.version,
@@ -531,8 +541,8 @@ class AgentTasks {
   /** in_review 上的裁决：approve → done；changes → in_progress，并把意见派回认领者。 */
   _verdictPlan(task, verdict, who, note) {
     if (task.status !== 'in_review') throw badTransition(`任务 ${task.id} 不在 in_review`);
+    this._requireReady(task);
     if (verdict === 'approve') {
-      this._requireReady(task);
       this._requireChildrenDone(task);
       return { patch: { status: 'done' }, events: [{ actor: who.name, kind: 'approved', ...(note ? { text: note } : {}) }], after: null, drop: true };
     }
@@ -1156,7 +1166,7 @@ class AgentTasks {
     for (const task of this.store.all()) {
       const a = task.assignee;
       const tracked = a && (task.status === 'in_progress' || task.status === 'in_review'
-        || (task.status === 'todo' && task.dispatch && !task.dispatch.delivered));
+        || (task.status === 'todo' && (task.pendingAssignment || (task.dispatch && !task.dispatch.delivered))));
       if (!tracked) { this._missing.delete(task.id); continue; }
       const m = this.relay.machines.get(a.machineId);
       const entry = m?.sessionsKnown ? this._sessionEntry(a) : null;
@@ -1182,7 +1192,7 @@ class AgentTasks {
       if (t - since < this.autoReleaseMs) continue;
       this._missing.delete(task.id);
       this._dropPendingDispatch(task);
-      this._commit(task, { status: 'todo', assignee: null, dispatch: null }, [{
+      this._commit(task, { status: 'todo', assignee: null, dispatch: null, pendingAssignment: null }, [{
         actor: SYSTEM, kind: 'auto_released', text: `${refText(a)} 消失超过 ${Math.round(this.autoReleaseMs / 60_000)} 分钟`,
         code: 'task_auto_released', params: { target: refText(a), minutes: Math.round(this.autoReleaseMs / 60_000) },
       }]);
@@ -1206,12 +1216,9 @@ class AgentTasks {
   onSessionRenamed(machineId, oldId, newId) {
     if (!oldId || !newId || oldId === newId) return;
     const old = { machineId, sessionId: oldId };
-    const moved = (r) => (sameRef(r, old) ? { ...r, sessionId: newId } : r);
+    const to = { machineId, sessionId: newId };
     for (const t of this.store.all()) {
-      const patch = {};
-      if (sameRef(t.assignee, old)) patch.assignee = moved(t.assignee);
-      if (sameRef(t.reviewer, old)) patch.reviewer = moved(t.reviewer);
-      if (sameRef(t.createdBy?.ref, old)) patch.createdBy = { ...t.createdBy, ref: moved(t.createdBy.ref) };
+      const patch = movedTaskRefs(t, old, to);
       if (Object.keys(patch).length) this._commit(t, patch);
     }
     if (this.store.isWorker(machineId, oldId)) {
@@ -1228,13 +1235,14 @@ class AgentTasks {
    * 不等源会话从列表里消失后再按 conversationId 找。
    */
   onConversationMoved(from, to, conversationId, agent) {
-    const moved = (r) => ({ ...r, machineId: to.machineId, sessionId: to.sessionId });
     for (const t of this.store.all()) {
-      const patch = {};
-      if (sameRef(t.assignee, from)) patch.assignee = { ...moved(t.assignee), agent: agent || t.assignee.agent, conversationId };
-      if (sameRef(t.reviewer, from)) patch.reviewer = moved(t.reviewer);
+      const patch = movedTaskRefs(t, from, normRef(to));
       if (!Object.keys(patch).length) continue;
-      this._missing.delete(t.id);
+      if (patch.assignee) {
+        patch.assignee.agent = agent || t.assignee.agent;
+        patch.assignee.conversationId = conversationId;
+        this._missing.delete(t.id);
+      }
       this._commit(t, patch, patch.assignee ? [{
         actor: SYSTEM, kind: 'assigned', text: `对话 ${conversationId} 迁移到 ${refText(to)}，任务跟过去（原 ${refText(from)}）`,
         code: 'task_moved_conversation', params: { conversationId, target: refText(to), from: refText(from) },

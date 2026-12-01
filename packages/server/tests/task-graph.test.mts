@@ -88,3 +88,73 @@ test('deferred assignments recheck target ownership, source ownership and shared
       h.owners.setOwner('laptop-a', 'worker', 'alice');
     }
 });
+
+test('deferred assignment releases a missing assignee after the online grace period', async () => {
+  const target = to('laptop-a', 'worker');
+  h.owners.setOwner(target.machineId, target.sessionId, 'alice');
+  const machine = await h.machine(target.machineId, [S(target.sessionId)]);
+  const human = await h.browser('alice');
+  const gate = (await human.req('create_task', { title: 'Check' })).task;
+  const child = (await human.req('create_task', { title: 'Release', blockedBy: [gate.id], assign: target })).task;
+  assert.equal(child.assignee.sessionId, target.sessionId);
+  await machine.sessions([]);
+  await human.req('update_task', { taskId: gate.id, ifVersion: gate.version, status: 'done' });
+  const tasks = h.relay._tasks;
+  const grace = tasks.autoReleaseMs;
+  try {
+    tasks.autoReleaseMs = 0;
+    tasks.tick();
+  } finally {
+    tasks.autoReleaseMs = grace;
+  }
+  const released = tasks.store.get(child.id);
+  assert.equal(released.assignee, null);
+  assert.equal(released.pendingAssignment, null);
+  assert.equal(released.events.at(-1).kind, 'auto_released');
+});
+
+test('renaming the dispatcher preserves deferred assignments and redispatch after restart', async () => {
+  h.owners.setOwner('workbox', 'coordinator', 'alice');
+  const target = to('laptop-a', 'worker');
+  h.owners.setOwner(target.machineId, target.sessionId, 'alice');
+  const source = await h.machine('workbox', [S('coordinator')]);
+  let worker = await h.machine(target.machineId, [S(target.sessionId)]);
+  const human = await h.browser('alice');
+  const gate = (await human.req('create_task', { title: 'Check' })).task;
+  const queued = (await source.call('coordinator', 'agent_task_create', { title: 'Now', assignTo: target })).result.task;
+  const deferred = (await source.call('coordinator', 'agent_task_create', {
+    title: 'Later', assignTo: target, blockedBy: [gate.id],
+  })).result.task;
+  source.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'coordinator', newSessionId: 'kai' }));
+  await source.sessions([S('kai')]);
+  const current = to('workbox', 'kai');
+  assert.deepEqual(h.relay._tasks.store.get(queued.id).dispatch.from, current);
+  assert.deepEqual(h.relay._tasks.store.get(deferred.id).pendingAssignment.from, current);
+  await human.req('update_task', { taskId: gate.id, ifVersion: gate.version, status: 'done' });
+  assert.deepEqual((await worker.deliver(m => m.taskId === deferred.id)).from, current);
+  await h.restart();
+  worker = await h.machine(target.machineId, [S(target.sessionId)]);
+  const resent = await worker.deliver(m => m.taskId === queued.id);
+  assert.equal(resent.messageId, queued.dispatch.messageId);
+  assert.deepEqual(resent.from, current);
+});
+
+test('a changes verdict on a blocked review leaves its dispatch and status intact', async () => {
+  h.owners.setOwner('workbox', 'reviewer', 'alice');
+  const reviewer = await h.machine('workbox', [S('reviewer')]);
+  const human = await h.browser('alice');
+  const gate = (await human.req('create_task', { title: 'Check' })).task;
+  const done = (await human.req('update_task', { taskId: gate.id, ifVersion: gate.version, status: 'done' })).task;
+  const child = (await human.req('create_task', {
+    title: 'Release', blockedBy: [gate.id], reviewer: to('workbox', 'reviewer'),
+  })).task;
+  const started = (await human.req('update_task', { taskId: child.id, ifVersion: child.version, status: 'in_progress' })).task;
+  const review = (await human.req('update_task', { taskId: child.id, ifVersion: started.version, status: 'in_review' })).task;
+  await human.req('update_task', { taskId: gate.id, ifVersion: done.version, status: 'todo' });
+  const verdict = await reviewer.call('reviewer', 'agent_task_review', { id: child.id, verdict: 'changes' });
+  assert.equal(verdict.error?.code, 'task_blocked');
+  assert.equal((await human.req('review_task', { taskId: child.id, ifVersion: review.version, verdict: 'changes' })).error?.code, 'task_blocked');
+  const after = h.relay._tasks.store.get(child.id);
+  assert.equal(after.status, 'in_review');
+  assert.equal(after.dispatch.messageId, review.dispatch.messageId);
+});
