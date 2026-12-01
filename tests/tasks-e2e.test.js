@@ -185,11 +185,11 @@ before(async () => {
 
   // ── 私有 tmux 里的会话 ──
   const base = childEnv();
-  const workerLog = path.join(DATA, 'spawned.log');
+  logs.spawned = path.join(DATA, 'spawned.log');
   for (const harness of ['claude', 'codex', 'opencode']) {
     const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
     fs.writeFileSync(path.join(tmuxEnv.shimDir, harness),
-      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(workerLog)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
   }
   const create = (name, command, extraEnv = {}) => {
     const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
@@ -237,10 +237,15 @@ after(async () => {
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
 
-test('hare_spawn starts a worker on a private socket, reserves quota before dispatch and keeps it after completion', { skip }, async () => {
+test('hare_spawn starts a worker on a private socket, reserves quota before dispatch and keeps it after completion', { skip }, async (t) => {
   const auth = require('../packages/server/auth.js');
+  const { maxAutoWorkers, defaultHarness } = auth.orchestrationSettings('alice');
+  t.after(() => auth.updateProfile('alice', { maxAutoWorkers, defaultHarness }));
   await auth.updateProfile('alice', { maxAutoWorkers: 1, defaultHarness: 'codex' });
   const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  const previousTasks = new Set(relay._tasks.store.all().map(task => task.id));
+  const previousWorkers = new Set(relay._workerSpawns.workers.keys());
   try {
     const migrate = await cli(panes.boss, ['agents', 'migrate', `${MACHINE}/w1`]);
     assert.equal(migrate.json.error.code, 'migration_agents_disabled');
@@ -257,8 +262,9 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     const entry = await until(() => sessionOf(sessionId)?.agent === 'codex' && sessionOf(sessionId), 'spawned codex');
     assert.equal(entry.cwd, home);
     await until(() => taskOf(firstId).status === 'in_progress', 'worker received task');
-    assert.ok(fs.readFileSync(path.join(DATA, 'spawned.log'), 'utf8').includes(firstId));
-    assert.ok(alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)));
+    await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${firstId}"`)), 'worker consumed the assigned task');
+    await until(() => alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)),
+      'browser received the automatic worker marker');
     const pane = tmuxEnv.paneOf(`cc-${sessionId}`);
     assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
     await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
@@ -280,7 +286,19 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: active.assignee.sessionId }));
     await until(() => !sessionOf(active.assignee.sessionId), 'second worker stopped');
   } finally {
-    alice.close();
+    // A failed assertion must not leave an auto task spawning more sessions during the load tests.
+    for (const task of relay._tasks.store.all()) {
+      if (previousTasks.has(task.id) || !task.auto || ['done', 'canceled'].includes(task.status)) continue;
+      const [browserId] = [...relay.browsers].find(([, b]) => b.user.username === 'alice');
+      // Cancel synchronously so a delivery receipt cannot advance the version between read and update.
+      relay.handleBrowserMessage(browserId, JSON.stringify({ type: 'update_task', taskId: task.id, ifVersion: task.version, status: 'canceled' }));
+      assert.equal(taskOf(task.id).status, 'canceled');
+    }
+    for (const [key, worker] of [...relay._workerSpawns.workers]) {
+      if (previousWorkers.has(key)) continue;
+      alice.send(JSON.stringify({ type: 'stop_terminal', machineId: worker.machineId, sessionId: worker.sessionId }));
+      await until(() => !relay._workerSpawns.workers.has(key) && !sessionOf(worker.sessionId), 'remove this test’s worker');
+    }
   }
 });
 
