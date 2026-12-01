@@ -39,7 +39,7 @@ const CONTINUE_PROMPT = '继续';
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
 export default memo(TerminalPanel);
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible = true, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -774,6 +774,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = unde
         background: '#0d1117', flexShrink: 0,
       }}>
         <TerminalComposer
+          skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}

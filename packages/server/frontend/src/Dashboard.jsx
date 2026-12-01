@@ -6,6 +6,7 @@ import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { composerSession } from './composer-session';
 import TerminalPanel from './TerminalPanel';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
@@ -1024,6 +1025,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
               {openTerminals.map(term => (
                 <TerminalPanel
+                  {...composerSession(term, activeSessions, onlineMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
                   sessionId={term.sessionId}

@@ -69,6 +69,9 @@ export default {
   usage_query_failed: '查询失败',
   // ── WebSocket 回执（packages/server/relay.js）
   session_forbidden: '无权访问该会话',
+  composer_session_no_owner: '请先为当前会话设置主人，再选择目标',
+  agent_skills_upgrade: '该机器的 Hare 版本过旧',
+  agent_skills_read_failed: '无法读取该机器的技能和命令',
   folder_invalid_position: '文件夹位置无效',
   folder_not_found: '文件夹不存在，或不是你的',
   folder_save_failed: '保存失败，改动没有生效：{detail}',

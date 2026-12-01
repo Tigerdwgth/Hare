@@ -1,4 +1,6 @@
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import ComposerSkillMenu from './ComposerSkillMenu';
+import { tokenAt } from './composer-menu-data';
 import { FULL_VIEWPORT_HEIGHT, TERMINAL_INPUT_FONT_SIZE } from './mobile-layout-config';
 import { formatTextBlock } from './terminal-io';
 import { isMacPlatform } from './terminal-clipboard-keys';
@@ -55,8 +57,8 @@ import { useTheme } from './theme';
 // 画在框的正上方（和框一样盖在终端上，不改终端高度）；回车时 composeLine 把附件路径拼进这一行，
 // 返回 null 表示还有附件在传、这次不发。纯文字的粘贴不受影响。没给 onFiles（手机版）时行为不变。
 //
-// ── Esc 永远给终端 ──
-// 不管框里有没有字，Esc 都发给程序（打断 Claude Code 等），框里的字原样保留。
+// ── Esc ──
+// 有菜单时先关菜单，否则发给程序（打断 Claude Code 等），框里的字原样保留。
 // 以前框里有字时 Esc 是清空，长文字一按就没了。输入法组合中的 Esc 归输入法（取消候选）。含换行的内容按粘贴发（见 terminal-io.js 的 formatTextBlock），
 // 否则每个换行都等于按一次回车，一段话会被拆成好几条消息提交。
 
@@ -122,12 +124,17 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   composeLine,
   onLineSent,
   tray,
+  skillContext,
 }, ref) {
   const t = useT();
   const T = useTheme();
   const focusColor = focusBorderColor ?? T.termAccent;
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
+  const menuRef = useRef(null);
+  const targetTail = useRef('');
+  const menuId = useId();
+  const [menuToken, setMenuToken] = useState(null);
   const composingRef = useRef(false);
   // IME 组合中按下的回车：见文件头「Android 回车竞态」
   const enterPendingRef = useRef(false);
@@ -171,7 +178,36 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     const el = inputRef.current;
     if (!el) return;
     el.value = text;
+    setMenuToken(null);
     fitHeight();
+  }
+
+  function syncMenu() {
+    if (!skillContext) return;
+    const token = tokenAt(inputRef.current);
+    setMenuToken(skillContext.harness === 'shell' && token?.trigger !== '/' ? null : token);
+  }
+
+  function insertSkill(text, hareTemplate) {
+    const el = inputRef.current;
+    el.setRangeText(text, menuToken.start, menuToken.end, 'end');
+    el.focus();
+    fitHeight();
+    // After filling a session, advance to a machine slot in the same inserted template.
+    const start = hareTemplate ? menuToken.start : el.selectionEnd;
+    const remaining = hareTemplate ? text
+      : menuToken.trigger !== '/' && el.value.startsWith(targetTail.current, start) ? targetTail.current : '';
+    const slot = /(?:^|\s)([@#])(?=\s|$)/u.exec(remaining);
+    targetTail.current = '';
+    if (slot) {
+      const end = slot.index + slot[0].length;
+      const caret = start + end;
+      targetTail.current = remaining.slice(end);
+      el.setSelectionRange(caret, caret);
+      syncMenu();
+    } else {
+      setMenuToken(null);
+    }
   }
 
   // 把框里的内容 + 回车一次发出。空框回车 = 只发回车（等同在终端按一次 Enter）。
@@ -207,6 +243,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
     el.setSelectionRange(start + text.length, start + text.length);
     fitHeight();
+    syncMenu();
   }
 
   useImperativeHandle(ref, () => ({
@@ -233,6 +270,16 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     }
     if (isBackspace && composing) backspacePress.begin(e.nativeEvent);
     else backspacePress.clear();
+    if (menuRef.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      // Enter confirms the IME candidate before it may choose a menu item.
+      if (composing && e.key === 'Enter') { ignoreEnterUntilRef.current = Date.now() + IME_ENTER_ECHO_MS; return; }
+      if (!composing && e.key === 'Enter' && Date.now() < ignoreEnterUntilRef.current) {
+        ignoreEnterUntilRef.current = 0;
+        e.preventDefault();
+        return;
+      }
+      if (!composing && menuRef.current.handleKey(e.key)) { e.preventDefault(); return; }
+    }
     if (e.key === 'Enter') {
       if (e.shiftKey) return;   // 换行走浏览器默认，组合中的 Shift+Enter 也归输入法处理
       // 输入法还在组合：回车先记下来，等 compositionend 一起发，避免这一下回车丢失
@@ -288,10 +335,14 @@ const TerminalComposer = forwardRef(function TerminalComposer({
           {tray}
         </div>
       )}
+      {skillContext && menuToken && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
+        id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
         rows={1}
         aria-label={t('terminal.composerLabel')}
+        aria-autocomplete={skillContext ? 'list' : undefined}
+        aria-controls={menuToken ? menuId : undefined}
         placeholder={placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
@@ -300,8 +351,9 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         enterKeyHint="send"
         style={mergedStyle}
         onFocus={(e) => { e.target.style.borderColor = focusColor; }}
-        onBlur={(e) => { e.target.style.borderColor = blurBorderColor; }}
-        onInput={fitHeight}
+        onBlur={(e) => { e.target.style.borderColor = blurBorderColor; targetTail.current = ''; setMenuToken(null); }}
+        onInput={() => { fitHeight(); syncMenu(); }}
+        onClick={syncMenu}
         onPaste={(e) => takeFiles(e, e.clipboardData)}
         onDragOver={(e) => { if (onFiles && e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
         onDrop={(e) => takeFiles(e, e.dataTransfer)}
@@ -317,7 +369,10 @@ const TerminalComposer = forwardRef(function TerminalComposer({
           }
         }}
         onKeyDown={onKeyDown}
-        onKeyUp={(e) => backspacePress.keyUp(e.nativeEvent)}
+        onKeyUp={(e) => {
+          backspacePress.keyUp(e.nativeEvent);
+          if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) syncMenu();
+        }}
       />
     </div>
   );

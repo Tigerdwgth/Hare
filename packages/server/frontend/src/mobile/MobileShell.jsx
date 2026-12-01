@@ -17,6 +17,7 @@ import { splitPinned } from '../session-pins';
 import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
+import { composerSession } from '../composer-session';
 import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
@@ -373,6 +374,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         ) : (
           openTerminals.map(t => (
             <MobileTerminal
+              {...composerSession(t, activeSessions, onlineMachines)}
               key={sessionKey(t.machineId, t.sessionId)}
               machineId={t.machineId}
               sessionId={t.sessionId}

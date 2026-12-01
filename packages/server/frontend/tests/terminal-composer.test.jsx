@@ -10,6 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createRef } from 'react';
 import TerminalComposer from '../src/TerminalComposer.jsx';
+import { SkillMenuList } from '../src/ComposerSkillMenu';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,6 +47,106 @@ function composition(input, type, data) {
     input.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, data }));
   });
 }
+
+describe('composer skill menu', () => {
+  const agent = { harness: 'claude', machineId: 'workbox', sessionId: 'notes', supportsSkills: false };
+  function type(input, value, caret = value.length) {
+    act(() => {
+      input.focus();
+      input.value = value;
+      input.setSelectionRange(caret, caret);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+  }
+
+  test('opens at a word boundary, filters bilingual names and inserts only the token at the caret', () => {
+    const { input } = render({ skillContext: agent });
+    type(input, 'work/path');
+    expect(host.querySelector('[role=listbox]')).toBeNull();
+    type(input, 'before /whoami after', 14);
+    expect(host.querySelectorAll('[role=option]')).toHaveLength(1);
+    key(input, 'Tab');
+    expect(input.value).toContain('hare_whoami');
+    expect(input.value).toContain('hare msg whoami');
+    expect(input.value.startsWith('before ')).toBe(true);
+    expect(input.value.endsWith(' after')).toBe(true);
+    expect(sent).toEqual([]);
+    key(input, 'Enter');
+    expect(sent.at(-1)).toBe('\r');
+    expect(sent).not.toContain('\x03');
+    type(input, '/会话');
+    expect(host.querySelectorAll('[role=option]').length).toBeGreaterThan(0);
+  });
+
+  test('arrow keys move the selection, Escape closes the list without interrupting', () => {
+    const { input } = render({ skillContext: agent });
+    type(input, '/');
+    const selected = () => host.querySelector('[aria-selected=true]');
+    const first = selected();
+    expect(first).not.toBeNull();
+    key(input, 'ArrowDown');
+    expect(selected()).not.toBe(first);
+    key(input, 'ArrowUp');
+    expect(selected()).toBe(first);
+    key(input, 'Escape');
+    expect(host.querySelector('[role=listbox]')).toBeNull();
+    expect(input.value).toBe('/');
+    expect(sent).toEqual([]);
+  });
+
+  test('shell disables Hare actions and hides agent commands; older daemons explain missing commands', () => {
+    const { input } = render({ skillContext: { ...agent, harness: 'shell' } });
+    type(input, '/');
+    expect(host.querySelectorAll('[role=option][aria-disabled=true]').length).toBeGreaterThan(0);
+    expect(host.textContent).toMatch(/shell/i);
+    expect(host.querySelector('[data-skill-group=agent]')).toBeNull();
+    render({ skillContext: agent });
+    expect(host.querySelector('[data-skill-group=agent]').textContent).toMatch(/过旧|too old/i);
+    expect(host.querySelector('[role=option][aria-disabled=true]')).toBeNull();
+  });
+
+  function listResponse(trigger, query, reply) {
+    const ref = createRef();
+    act(() => root.render(<SkillMenuList context={{ ...agent, supportsSkills: true }}
+      token={{ trigger, query, start: 0, end: query.length + 1 }} ref={ref} id="choices" reply={reply}
+      onInsert={(text) => sent.push(text)} onClose={() => {}} />));
+    return ref;
+  }
+
+  test('clicking a filtered @ session inserts the full, shell-quoted address; Tab selects a machine', () => {
+    const targets = { sessions: [{ machineId: 'laptop-a', sessionId: "kai's notes" }], machines: ['workbox', 'laptop-a'] };
+    listResponse('@', 'notes', targets);
+    const session = host.querySelector('[role=option]');
+    expect(session.textContent).toBe("laptop-a/kai's notes");
+    act(() => session.click());
+    expect(sent[0]).toBe("'laptop-a/kai'\\''s notes'");
+    const ref = listResponse('#', 'work', targets);
+    act(() => ref.current.handleKey('Tab'));
+    expect(sent[1]).toBe('workbox');
+  });
+
+  test('the target picker consumes Enter and Tab while its relay response is pending', () => {
+    const ref = listResponse('@', '', null);
+    expect(ref.current.handleKey('Enter')).toBe(true);
+    expect(ref.current.handleKey('Tab')).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
+  test('agent rows preserve namespaced slash commands and distinguish a native skill with the same name', () => {
+    const skills = [
+      { name: 'review', description: 'Review changes' },
+      { name: 'review', description: 'Inspect a patch', invocation: 'codex-skill' },
+      { name: 'tools:check', description: 'Check a project' },
+    ];
+    listResponse('/', 'review', { skills });
+    const rows = host.querySelectorAll('[data-skill-group=agent] [role=option]');
+    act(() => rows[0].click());
+    act(() => rows[1].click());
+    const ref = listResponse('/', 'tools:check', { skills });
+    act(() => ref.current.handleKey('Enter'));
+    expect(sent).toEqual(['/review ', '$review ', '/tools:check ']);
+  });
+});
 
 beforeEach(() => {
   host = document.createElement('div');

@@ -409,7 +409,7 @@ test('无主会话：没配 defaultOwner 拒绝（no_owner）；管理员配置�
   }
 });
 
-test('MCP：官方 SDK 列出消息、编排、worker 和迁移工具，hare_send + hare_wait、hare_ask 走通', { skip }, async () => {
+test('MCP：官方 SDK 列出消息、编排、worker、批注和迁移工具，hare_send + hare_wait、hare_ask 走通', { skip }, async () => {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'hare-e2e', version: '1.0.0' });
@@ -420,9 +420,9 @@ test('MCP：官方 SDK 列出消息、编排、worker 和迁移工具，hare_sen
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_spawn', 'hare_suggest_target',
+      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_spawn', 'hare_suggest_target',
       'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
-      'hare_wait', 'hare_whoami',
+      'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
     const who = await client.callTool({ name: 'hare_whoami', arguments: {} });
     assert.equal(who.structuredContent.ref, `${MACHINE}/alpha`);

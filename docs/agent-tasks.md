@@ -333,7 +333,8 @@ Hare 不提供定时器（第 1.4 节）。
 `hare_wait` 接受 `tasks: string[]`。用 `task_changed` 等变化，`task_done` 等任一结束，`tasks_done` 等全部结束（命令行 `task wait T-2 T-3 --until any|all`）。返回各子任务状态与结果。结束包括完成和取消，依赖仅在完成时解锁。
 `task new --parent T-1 --blocked-by T-2,T-3` 可单独建子任务，`task links` 与 `hare_task_update` 可修改关系。
 旧日志中没有关系字段的任务作为无依赖的根任务载入。任务树与尚待发送的派活、汇总随 relay 重启恢复。
-`hare task worker on|off` 只在命令行提供（人用的开关，不占 agent 的工具位）。
+`hare_list_sessions` 的返回里每个会话带 `task`（它正在做的任务号）。
+`hare task worker on|off` 与 MCP 工具 `hare_task_worker { on }` 都只设置当前会话是否接受自动指派。
 工具描述里写清「这是跨机器、跨 agent 的工作项看板；你自己拆步骤请继续用你自己的任务清单」，避免 Claude 把两者混用。
 
 ### 3.2 开发机 ↔ relay
