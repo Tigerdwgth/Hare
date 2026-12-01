@@ -47,4 +47,23 @@ test('file requests through the relay and daemon', async t => {
     assert.equal(missing.status, 404);
     assert.equal(missing.body.code, 'file_not_found');
   });
+
+  await t.test('path-only directory replies reach concurrent browser and HTTP callers', async () => {
+    const old = await h.machine('workbox', [], { capabilities: [] });
+    const tab = await h.browser('alice');
+    old.on('message', raw => {
+      const request = JSON.parse(raw.toString());
+      if (request.type !== 'list_dir') return;
+      const entries = fs.readdirSync(request.path).map(name => ({ name, path: path.join(request.path, name) }));
+      old.send(JSON.stringify({ type: 'dir_entries', path: request.path, entries }));
+    });
+    const [browser, http] = await Promise.all([
+      tab.req('list_dir', { machineId: 'workbox', path: h.dataDir }, ['dir_entries']),
+      h.request('GET', '/api/machines/workbox/directories?path=' + encodeURIComponent(h.dataDir), { token: h.jwts.alice }),
+    ]);
+    assert.equal(http.status, 200);
+    assert.equal(http.body.path, h.dataDir);
+    assert.ok(browser.entries.some((entry: { path: string }) => entry.path === file));
+    assert.deepEqual(http.body.entries, browser.entries);
+  });
 });
