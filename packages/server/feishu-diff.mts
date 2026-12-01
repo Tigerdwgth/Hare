@@ -4,7 +4,7 @@ import { setImmediate as yieldToIO } from 'node:timers/promises';
 import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
 import type { Block, Converted, FeishuApi, EditResult } from './feishu-api.mts';
 import type { EditGuard } from './feishu-document.mts';
-import { isOmittedResource } from './feishu-blocks.mts';
+import { isOmittedResource, resourceCaption } from './feishu-blocks.mts';
 
 const textKey = (type: number): string | undefined => type >= 3 && type <= 11 ? `heading${type - 2}` : ({ 2: 'text', 12: 'bullet', 13: 'ordered', 14: 'code', 15: 'quote', 17: 'todo' } as Record<number, string>)[type];
 function normalize(value: unknown): unknown {
@@ -105,6 +105,8 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     // Markdown has no column-width/merge presentation or fold controls. Preserve
     // those cloud properties while comparing the editable cell/text sequence.
     if (b.table) return { block_type: 31, rows: b.table.property.row_size, columns: b.table.property.column_size };
+    const caption = resourceCaption(b);
+    if (caption) return blockContent({ block_id: b.block_id, block_type: 2, text: caption });
     const content = structuredClone(b);
     const key = textKey(b.block_type);
     if (key) {
@@ -165,7 +167,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
   const writes: (() => Promise<void>)[] = [];
   function queueRemoval(parent: string, block: Block): void {
     function checkSubtree(b: Block): void {
-      if (isOmittedResource(b)) throw new SyncError('sync_block_unsupported', { type: b.block_type });
+      if (isOmittedResource(b) || resourceCaption(b)) throw new SyncError('sync_block_unsupported', { type: b.block_type });
       for (const child of children(b)) checkSubtree(old.get(child)!);
     }
     checkSubtree(block);
