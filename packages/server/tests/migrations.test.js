@@ -190,7 +190,7 @@ test('confirmation revalidates the current source and target and invalidates an 
     const check = () => migrations._checkPlannedEndpoints(migrations._browserWho(browser), migrations.get(id));
     h.owners.setOwner('mB', 'other', 'bob');
     await target.sessions([S('b0'), S('other')]);
-    assert.throws(check, { code: 'no_target' });
+    assert.throws(check, { code: 'denied' });
     await target.sessions([S('b0')]);
     h.owners.setOwner('mA', 'a1', 'bob');
     try { assert.throws(check, { code: 'not_found' }); }
@@ -264,24 +264,44 @@ test('confirmation requires current source ownership and current destination acc
   const alice = await h.browser('alice');
   daemon(mA, { prepare: () => PREP });
   daemon(mB, { probe: () => PROBE });
-  try {
+  const migrations = h.relay._migrations;
+  const plan = async () => {
     const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1', to: 'mB' }, ['migration']);
     const id = planned.migration.id;
-    await waitFor(() => h.relay._migrations.records.get(id).state === 'planned', 'planned');
-    const confirm = () => alice.req('migrate_confirm', { migrationId: id }, ['migration_error', 'migration']);
+    await waitFor(() => migrations.get(id).state === 'planned', 'planned');
+    return id;
+  };
+  const confirmBrowser = id => alice.req('migrate_confirm', { migrationId: id }, ['migration_error', 'migration']);
+  const confirmAgent = id => mA.call('ctl', 'agent_migrate', { action: 'confirm', id });
+  const assertInvalidated = id => {
+    assert.equal(migrations.get(id).state, 'blocked');
+    assert.equal(migrations.leaseOf(CONV), null);
+  };
+  try {
+    const profile = await h.request('PATCH', '/api/profile', { token: h.jwts.alice, body: { migration: { allowAgents: true } } });
+    assert.equal(profile.body.migration.allowAgents, true);
+    const sourcePlan = await plan();
     h.owners.setOwner('mA', 'a1', 'bob');
-    assert.equal((await confirm()).error.code, 'not_found');
+    assert.equal((await confirmBrowser(sourcePlan)).error.code, 'not_found');
+    assertInvalidated(sourcePlan);
     h.owners.setOwner('mA', 'a1', 'alice');
+
+    for (const confirm of [confirmBrowser, confirmAgent]) {
+      const targetPlan = await plan();
+      h.owners.setOwner('mB', 'b0', 'bob');
+      h.machineTokens.setDefaultOwner('mB', 'bob');
+      assert.equal((await confirm(targetPlan)).error.code, 'denied');
+      assertInvalidated(targetPlan);
+      h.owners.setOwner('mB', 'b0', 'alice');
+      h.machineTokens.setDefaultOwner('mB', 'alice');
+    }
+
+    const sharedPlan = await plan();
     h.owners.setOwner('mB', 'b0', 'bob');
-    h.machineTokens.setDefaultOwner('mB', 'bob');
-    assert.equal((await confirm()).error.code, 'denied');
-    const agent = await mA.call('ctl', 'agent_migrate', { action: 'confirm', id });
-    assert.equal(agent.error.code, 'denied');
-    h.machineTokens.setDefaultOwner('mB', 'alice');
     await mB.sessions([S('b0'), S('alice-session')]);
-    assert.equal((await confirm()).error.code, 'denied');
+    assert.equal((await confirmBrowser(sharedPlan)).error.code, 'denied');
+    assertInvalidated(sharedPlan);
     assert.equal(mA.msgs.some(m => m.type === 'migrate_step' && m.step === 'freeze'), false);
-    await alice.req('migrate_cancel', { migrationId: id }, ['migration']);
   } finally {
     h.machineTokens.setDefaultOwner('mB', 'alice');
     h.owners.setOwner('mB', 'b0', 'alice');

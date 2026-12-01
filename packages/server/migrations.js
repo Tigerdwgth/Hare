@@ -343,7 +343,11 @@ class AgentMigrations {
     }
     const target = this.candidates(who, m.source.machineId, m.source.sessionId, entry).find(c => c.machineId === m.target.machineId);
     if (!target) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线`);
-    if (target.blockers.length) throw new AgentError('no_target', target.blockers.join('；'));
+    if (target.blockers.length) {
+      const restriction = this._targetRestriction(who, target.machineId, target.mine);
+      if (restriction) throw new AgentError('denied', restriction);
+      throw new AgentError('no_target', target.blockers.join('；'));
+    }
     return entry;
   }
 
