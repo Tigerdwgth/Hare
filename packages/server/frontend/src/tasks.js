@@ -59,7 +59,7 @@ export const TASK_BODY_MAX = 8000;
 /** 浏览器发起的看板请求类型：relay 拒绝时回 task_error；万一回了 pty_error 也不能当成「无权会话」去关终端标签。 */
 export const TASK_REQUEST_TYPES = new Set([
   'list_tasks', 'get_task', 'create_task', 'update_task', 'assign_task', 'review_task',
-  'set_task_worker', 'suggest_task', 'suggest_machines',
+  'set_task_worker', 'suggest_task', 'suggest_machines', 'fanout_tasks', 'spawn_worker',
 ]);
 
 const TERMINAL = new Set(['done', 'canceled']);
@@ -151,6 +151,8 @@ export function applyTaskMessage(state, msg) {
     case 'task_result':
     case 'task_error':
       return msg.task ? upsert(state, msg.task) : state;
+    case 'task_fanout_result':
+      return msg.tasks.reduce(upsert, upsert(state, msg.parent));
     default:
       return state;
   }
@@ -320,6 +322,11 @@ export function formatEventTime(at, now = Date.now()) {
 }
 
 const ERROR_TEXT = labelTable({
+  dependency_cycle: 'tasks.dependencyCycle',
+  task_blocked: 'tasks.dependencyPending',
+  children_unfinished: 'tasks.childrenUnfinished',
+  worker_limit: 'tasks.workerLimitReached',
+  spawn_failed: 'tasks.spawnFailed',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

@@ -9,6 +9,8 @@ import { PriorityTag, SessionChip } from './TaskParts';
 import { priorityColor, reviewerText } from './task-ui';
 import TaskDrawer from './TaskDrawer';
 import TaskCreateForm from './TaskCreateForm';
+import OrchestrationTree from './OrchestrationTree';
+import FanoutForm from './FanoutForm';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 
@@ -174,6 +176,8 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
   const [filter, setFilter] = useState({ machineId: '', agent: '', mine: false });
   const [creating, setCreating] = useState(null);           // null | { target?: {machineId, sessionId} }
   const [draggedId, setDraggedId] = useState(null);
+  const [view, setView] = useState(null);
+  const tree = view === 'tree' || (view === null && tasks.list.some(task => task.parentId));
   const [now, setNow] = useState(() => Date.now());
 
   // 「在当前列待了多久」按分钟走：每分钟重画一次就够
@@ -208,6 +212,8 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
             display: 'inline-flex', alignItems: 'center', gap: '4px',
           }}
         ><Icon name="plus" size={13} />{t('tasks.newTaskButton')}</button>
+        <button type="button" style={SELECT_STYLE(T)} onClick={() => setCreating({ fanout: true })}>{t('tasks.fanout')}</button>
+        <button type="button" style={SELECT_STYLE(T)} onClick={() => setView(tree ? 'columns' : 'tree')}>{t(tree ? 'tasks.columns' : 'tasks.tree')}</button>
         <span style={{ flex: 1 }} />
         <select aria-label={t('tasks.filterByMachine')} value={filter.machineId} onChange={e => setFilter(f => ({ ...f, machineId: e.target.value }))} style={SELECT_STYLE(T)}>
           <option value="">{t('tasks.allMachines')}</option>
@@ -223,6 +229,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         </label>
       </div>
 
+      {tree ? <OrchestrationTree tasks={tasks} visible={shown} now={now} onOpen={onOpenTask} onOpenSession={onOpenSession} /> :
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: '10px', padding: '10px 12px', overflowX: 'auto' }}>
         {TASK_COLUMNS.map(col => (
           <Column
@@ -232,7 +239,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
             onDropTask={(task, status) => { setDraggedId(null); tasks.move(task, status); }}
           >{renderCards}</Column>
         ))}
-      </div>
+      </div>}
 
       {openTask && (
         <div style={{
@@ -255,7 +262,8 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         />
       )}
 
-      {creating && (
+      {creating?.fanout && <FanoutForm tasks={tasks} activeSessions={activeSessions} onClose={() => setCreating(null)} />}
+      {creating && !creating.fanout && (
         <TaskCreateForm
           tasks={tasks} activeSessions={activeSessions} presetTarget={creating.target || null}
           onClose={() => setCreating(null)}

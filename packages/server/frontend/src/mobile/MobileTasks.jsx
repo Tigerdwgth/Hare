@@ -7,6 +7,9 @@ import {
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from '../TaskParts';
 import { priorityColor, reviewerText } from '../task-ui';
 import TaskCreateForm from '../TaskCreateForm';
+import OrchestrationTree from '../OrchestrationTree';
+import FanoutForm from '../FanoutForm';
+import { RelationEditor } from '../TaskRelations';
 import MobileTaskEdit from './MobileTaskEdit';
 import { MobileSheetShell } from './MobileSheet';
 import { useT } from '../i18n/react';
@@ -127,6 +130,7 @@ function TaskDetail({ task, tasks, activeSessions, now, onBack, onEdit, onOpenSe
         {task.body && <div className="task-body" style={{ fontSize: '0.84rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.body}</div>}
         {task.result && <div className="task-result" style={{ fontSize: '0.84rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: T.textSecondary }}>{t('mobile.resultLine', { result: task.result })}</div>}
         <div aria-label={t('mobile.taskActionsAria')} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <RelationEditor task={task} tasks={tasks} large />
           <TaskAssignActions task={task} tasks={tasks} activeSessions={activeSessions} large />
           <TaskMoveActions task={task} tasks={tasks} />
           <TaskStatusActions task={task} tasks={tasks} showReopen large />
@@ -182,6 +186,8 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
+  const [view, setView] = useState(null);
+  const tree = view === 'tree' || (view === null && tasks.list.some(task => task.parentId));
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(null);          // null | { target?: {machineId, sessionId} }
   const [now] = useState(() => Date.now());   // 打开时的时刻；「待了多久」在这一屏里不必实时走
@@ -191,7 +197,9 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
   const openTask = (id) => { setEditing(false); setOpenId(id); };
 
   let content;
-  if (creating) {
+  if (creating?.fanout) {
+    content = <FanoutForm large tasks={tasks} activeSessions={activeSessions} onClose={() => setCreating(null)} />;
+  } else if (creating) {
     content = (
       <TaskCreateForm
         large tasks={tasks} activeSessions={activeSessions} presetTarget={creating.target || null}
@@ -214,6 +222,8 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
         onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession}
       />
     );
+  } else if (tree) {
+    content = <OrchestrationTree large tasks={tasks} visible={tasks.list} now={now} onOpen={openTask} onOpenSession={onOpenSession} />;
   } else {
     content = (
       <div role="region" aria-label={t('mobile.taskListAria')} style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
@@ -234,8 +244,10 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
   return (
     <MobileSheetShell title={onList ? t('mobile.taskBoard') : null} subtitle={onList ? t('mobile.taskCount', { count: tasks.list.length }) : null} onClose={onClose}>
       {onList && (
-        <div style={{ padding: '0 14px 8px', flexShrink: 0 }}>
-          <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), ...PLUS_ROW, width: '100%' }}><Icon name="plus" size={16} />{t('mobile.newTask')}</button>
+        <div style={{ padding: '0 14px 8px', flexShrink: 0, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setCreating({})} style={{ ...sheetBtn(T, 'accent'), ...PLUS_ROW }}><Icon name="plus" size={16} />{t('mobile.newTask')}</button>
+          <button type="button" style={sheetBtn(T)} onClick={() => setCreating({ fanout: true })}>{t('tasks.fanout')}</button>
+          <button type="button" style={sheetBtn(T)} onClick={() => setView(tree ? 'columns' : 'tree')}>{t(tree ? 'tasks.columns' : 'tasks.tree')}</button>
         </div>
       )}
       {content}

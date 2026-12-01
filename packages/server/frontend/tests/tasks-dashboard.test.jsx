@@ -150,6 +150,23 @@ async function openBoard() {
   await waitFor(() => board(), '看板');
 }
 
+test('task tree expands across columns and opens a focused orchestration with results and blockers', async () => {
+  const assignee = { machineId: 'mA', sessionId: 'api' };
+  await boot({ tasks: [
+    task({ id: 'T-1', title: 'Release', assignee, progress: { done: 0, total: 2 } }),
+    task({ id: 'T-2', title: 'Package', parentId: 'T-1', status: 'in_review', assignee, latestReport: 'Package ready' }),
+    task({ id: 'T-3', title: 'Publish', parentId: 'T-1', blockedBy: ['T-2'] }),
+  ] });
+  await openBoard();
+  const tree = host.querySelector('[aria-label="任务树"]');
+  expect(tree.textContent).toContain('Package ready');
+  expect(tree.textContent).toContain('等待 T-2');
+  await click(byText('查看编排', tree));
+  expect(host.querySelector('[aria-label="编排详情"]').textContent).toContain('协调者');
+  await click(host.querySelector('[data-tree-task="T-2"] button[data-open-task]'));
+  expect(drawer('T-2')).toBeTruthy();
+});
+
 describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
   test('没有看板标签、会话行没有任务号、右键没有任务项、没有负载行；打开目录页签不请求推荐机器', async () => {
     await boot({ machines: machinesOld(), withTasks: false });

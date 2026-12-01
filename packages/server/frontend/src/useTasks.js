@@ -52,13 +52,14 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
         setState(prev => applyTaskMessage(prev, msg));
         return true;
       case 'task_result':
+      case 'task_fanout_result':
       case 'task_error': {
         setState(prev => applyTaskMessage(prev, msg));
         const pending = msg.requestId ? pendingRef.current.get(msg.requestId) : null;
         if (pending) pendingRef.current.delete(msg.requestId);
         const taskId = pending?.taskId || msg.taskId || msg.task?.id;
         if (taskId) dropOverride(taskId, msg.requestId);
-        if (msg.type === 'task_result') { pending?.onDone?.(msg.task); return true; }
+        if (msg.type !== 'task_error') { pending?.onDone?.(msg.task ?? msg.parent); return true; }
         pending?.onFail?.(msg.error);
         if (msg.error?.code === 'conflict' && msg.task) {
           noticeRef.current?.(t('tasks.conflictRefreshed', { id: msg.task.id, status: taskStatusLabel(msg.task.status) }), 'error');
@@ -98,6 +99,8 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
   const getTask = useCallback((taskId) => send({ type: 'get_task', taskId }), [send]);
 
   const create = useCallback((fields, callbacks) => request({ type: 'create_task', ...fields }, { kind: t('tasks.actionCreate'), ...callbacks }), [request]);
+  const fanout = (fields, callbacks) => request({ type: 'fanout_tasks', ...fields }, { kind: t('tasks.fanout'), ...callbacks });
+  const spawnWorker = (taskId) => request({ type: 'spawn_worker', taskId }, { kind: t('tasks.spawnWorker'), taskId });
 
   const update = useCallback((task, patch, { kind = t('tasks.actionEdit'), ...callbacks } = {}) => request(
     { type: 'update_task', taskId: task.id, ifVersion: task.version, ...patch },
@@ -167,6 +170,6 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
     list, workers: state.workers, sessionTasks, isWorker,
     suggestions, machineSuggestion, suggestedMachine,
     findSession, sessionLabel,
-    handleMessage, refresh, getTask, create, update, move, assign, review, setWorker, suggest, suggestMachines,
+    handleMessage, refresh, getTask, create, fanout, spawnWorker, update, move, assign, review, setWorker, suggest, suggestMachines,
   };
 }

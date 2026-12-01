@@ -5,6 +5,7 @@ import { TASK_PRIORITIES, DEFAULT_PRIORITY, TASK_TITLE_MAX, TASK_BODY_MAX, assig
 import { taskFormStyles } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
+import { RelationFields } from './TaskRelations';
 
 // 看板顶部「新建任务」（docs/agent-tasks.md 6.1）：标题、正文、优先级、「需要我审」（默认勾 → reviewer:"human"，
 // 设计 2.2 节：人派出去的活多半想自己过目）、指派 / 自动派 / 先不派、cwd 与 agent 要求。
@@ -26,7 +27,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
     title: '', body: '', priority: DEFAULT_PRIORITY, needReview: true,
     dispatch: presetTarget ? 'assign' : 'none',
     targetKey: presetTarget ? sessionKey(presetTarget.machineId, presetTarget.sessionId) : '',
-    cwd: '', agent: '',
+    cwd: '', agent: '', parentId: null, blockedBy: [],
   }));
   const [submitting, setSubmitting] = useState(false);
   const titleRef = useRef(null);
@@ -45,6 +46,8 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
     e.preventDefault();
     if (!canSubmit) return;
     const payload = buildCreatePayload({ ...form, target });
+    if (form.parentId) payload.parentId = form.parentId;
+    if (form.blockedBy.length) payload.blockedBy = form.blockedBy;
     const requestId = tasks.create(payload, {
       onDone: () => onClose(),
       onFail: () => setSubmitting(false),
@@ -119,6 +122,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
           <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
         )}
       </fieldset>
+      {tasks.list.length > 0 && <RelationFields large={large} list={tasks.list} links={form} set={set} />}
       <div style={{ display: 'flex', gap: '8px', flexWrap: large ? 'wrap' : undefined }}>
         <div style={{ flex: 2, minWidth: large ? '100%' : undefined }}>
           <label style={label} htmlFor="task-cwd">{t('tasks.fieldCwd')}</label>

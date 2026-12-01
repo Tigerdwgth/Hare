@@ -5,6 +5,7 @@ import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignAc
 import { reviewerText } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
+import { RelationEditor } from './TaskRelations';
 
 // 看板右侧的任务抽屉（docs/agent-tasks.md 6.1）：正文、事件时间线、操作。
 // 打开时发 get_task 拿全部事件（看板列表里的是不带 events 的摘要）。
@@ -72,6 +73,7 @@ export default function TaskDrawer({ task, tasks, activeSessions, now, onOpenSes
         )}
 
         <div aria-label={t('tasks.actionsLabel')} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <RelationEditor task={task} tasks={tasks} />
           <TaskAssignActions task={task} tasks={tasks} activeSessions={activeSessions} />
           <TaskStatusActions task={task} tasks={tasks} showReopen />
         </div>
