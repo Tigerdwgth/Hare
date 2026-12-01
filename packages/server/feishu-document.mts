@@ -1,11 +1,33 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
-import type { RemoteSnapshot } from './feishu-sync-state.mts';
+import type { Baseline, RemoteSnapshot } from './feishu-sync-state.mts';
 import type { FeishuApi } from './feishu-api.mts';
 
 export class RateLimited extends SyncError {
   retryAfter: number;
   constructor(retryAfter: number) { super('sync_rate_limited'); this.retryAfter = retryAfter; }
+}
+export function* uploadSequence(): Generator<{ kind: 'upload' } | { kind: 'backoff'; milliseconds: number }, void, RateLimited | undefined> {
+  let backoff = 1000;
+  for (;;) {
+    const limited = yield { kind: 'upload' };
+    if (!limited) return;
+    yield { kind: 'backoff', milliseconds: limited.retryAfter || backoff };
+    backoff = Math.min(backoff * 2, 60000);
+  }
+}
+export async function retryUpload<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const sequence = uploadSequence();
+  let step = sequence.next(), result: T | undefined;
+  while (!step.done) {
+    if (step.value.kind === 'backoff') { await delay(step.value.milliseconds, undefined, { signal }); step = sequence.next(); }
+    else {
+      try { result = await operation(); }
+      catch (error) { if (!(error instanceof RateLimited)) throw error; step = sequence.next(error); continue; }
+      step = sequence.next();
+    }
+  }
+  return result!;
 }
 export type EditGuard = <T extends { document_revision_id: number }>(revision: number, operation: () => Promise<T>) => Promise<T>;
 // A revision is advanced once per successful edit request, not once per inserted
@@ -53,12 +75,12 @@ export function documentEdits(api: FeishuApi, id: string, signal?: AbortSignal):
 export interface DocumentPort {
   revision(id: string): Promise<number>;
   read(id: string, filePath: string): Promise<RemoteSnapshot>;
-  write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>): Promise<number>;
+  write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>, baseline: Baseline | null): Promise<{ revision: number; blocks: import('./feishu-api.mts').Block[] }>;
 }
 export type DocumentOperation =
   | { kind: 'revision'; id: string; accept(value: number): void }
   | { kind: 'read'; id: string; path: string; accept(value: RemoteSnapshot): void }
-  | { kind: 'write'; id: string; markdown: string; revision: number; readImage(relative: string): Promise<ImageFile>; accept(value: number): void };
+  | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile>; accept(value: { revision: number; blocks: import('./feishu-api.mts').Block[] }): void };
 export type DocumentRequest = DocumentOperation & { username: string; reject(error: unknown): void };
 // The engine emits document operations; the adapter supplies observations and
 // edit acknowledgments. The same queue is used by the live adapter and input-driven
@@ -67,7 +89,7 @@ export class DocumentChannel {
   queued: DocumentRequest[] = [];
   waiting: ((request: DocumentRequest) => void)[] = [];
   pending = new Set<DocumentRequest>();
-  send<T>(username: string, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
+  send<T>(username: string, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const request = { ...operation, username,
         accept: (value: T) => { this.pending.delete(request); resolve(value); },
@@ -86,7 +108,7 @@ export class DocumentChannel {
     return {
       revision: id => this.send<number>(username, { kind: 'revision', id }),
       read: (id, path) => this.send<RemoteSnapshot>(username, { kind: 'read', id, path }),
-      write: (id, markdown, revision, readImage) => this.send<number>(username, { kind: 'write', id, markdown, revision, readImage }),
+      write: (id, markdown, revision, readImage, baseline) => this.send(username, { kind: 'write', id, markdown, revision, readImage, baseline }),
     };
   }
   close(): void {
@@ -99,7 +121,10 @@ export async function answerDocument(request: DocumentRequest, api: FeishuApi): 
     switch (request.kind) {
       case 'revision': request.accept(await api.revision(request.id)); break;
       case 'read': request.accept(await api.read(request.id, request.path)); break;
-      case 'write': request.accept(await api.write(request.id, request.markdown, request.revision, request.readImage, documentEdits(api, request.id, api.signal))); break;
+      case 'write': {
+        const revision = await api.write(request.id, request.markdown, request.revision, request.readImage, documentEdits(api, request.id, api.signal), request.baseline);
+        request.accept({ revision, blocks: await api.blocks(request.id, revision) }); break;
+      }
     }
   } catch (error) { request.reject(error); }
 }

@@ -1,7 +1,8 @@
+import type { Block } from './feishu-api.mts';
 import type { FileSnapshot, ImageFile } from '../../lib/doc-sync-files.mts';
 export type SyncStatus = 'synced' | 'syncing' | 'conflict' | 'offline' | 'reauthorize' | 'error';
-export interface RemoteSnapshot { revision: number; markdown: string; images: ImageFile[] }
-export interface Baseline { sha256: string; revision: number; markdown: string }
+export interface RemoteSnapshot { revision: number; markdown: string; images: ImageFile[]; blocks?: Block[] }
+export interface Baseline { sha256: string; revision: number; markdown: string; blocks?: Block[] }
 export interface Binding {
   id: string; username: string; machineId: string; root: string; path: string;
   documentId: string; url: string; baseline: Baseline | null;

@@ -58,6 +58,7 @@
     "packages/server/feishu-api.mts",
     "packages/server/feishu-blocks.mts",
     "packages/server/feishu-document.mts",
+    "packages/server/feishu-diff.mts",
     "packages/server/feishu-sync.mts",
     "packages/server/site-preview.mts",
     "packages/server/site-preview-http.mts",

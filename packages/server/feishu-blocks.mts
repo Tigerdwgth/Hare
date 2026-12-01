@@ -14,7 +14,9 @@ interface Element {
 interface Text { elements: Element[]; style?: { done?: boolean; sequence?: string; language?: number } }
 const languages = ['', 'PlainText', 'ABAP', 'Ada', 'Apache', 'Apex', 'Assembly Language', 'Bash', 'CSharp', 'C++', 'C', 'COBOL', 'CSS', 'CoffeeScript', 'D', 'Dart', 'Delphi', 'Django', 'Dockerfile', 'Erlang', 'Fortran', 'FoxPro', 'Go', 'Groovy', 'HTML', 'HTMLBars', 'HTTP', 'Haskell', 'JSON', 'Java', 'JavaScript', 'Julia', 'Kotlin', 'LateX', 'Lisp', 'Logo', 'Lua', 'MATLAB', 'Makefile', 'Markdown', 'Nginx', 'Objective-C', 'OpenEdgeABL', 'PHP', 'Perl', 'PostScript', 'Power Shell', 'Prolog', 'ProtoBuf', 'Python', 'R', 'RPG', 'Ruby', 'Rust', 'SAS', 'SCSS', 'SQL', 'Scala', 'Scheme', 'Scratch', 'Shell', 'Swift', 'Thrift', 'TypeScript', 'VBScript', 'Visual Basic', 'XML', 'YAML', 'CMake', 'Diff', 'Gherkin', 'GraphQL', 'OpenGL Shading Language', 'Properties', 'Solidity', 'TOML'];
 const textKeys: Record<number, string> = { 2: 'text', 12: 'bullet', 13: 'ordered', 14: 'code', 15: 'quote', 17: 'todo', 46: 'agenda_item_title' };
-export const escapeMarkdown = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&#34;').replace(/'/g, '&#39;').replace(/[\\`*_{}\[\]()#+\-.!|~&]/g, '\\$&');
+export const escapeMarkdown = (text: string): string => text.replace(/[\\`*_{}\[\]()#+\-.!|~<>]/g, '\\$&').replace(/&/g, '&amp;').replace(/^[ \t]+|[ \t]+$/gm, spaces => spaces.replace(/ /g, '&#32;').replace(/\t/g, '&#9;')).replace(/\n{2,}/g, lines => '&#10;'.repeat(lines.length));
+export const markdownDestination = (url: string): string => '<' + url.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/</g, '\\<').replace(/>/g, '\\>') + '>';
+
 // Document blocks are already parsed by Feishu. This only serializes that tree;
 // all Markdown input continues to use the official conversion API.
 export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Map<string, string>): string {
@@ -34,7 +36,7 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
           if (style.bold) value = `**${value}**`;
           if (style.italic) value = `*${value}*`;
           if (style.strikethrough) value = `~~${value}~~`;
-          if (style.link) value = `[${value}](${decodeURIComponent(style.link.url)})`;
+          if (style.link) value = `[${value}](${markdownDestination(decodeURIComponent(style.link.url))})`;
         }
         return value;
       }
@@ -42,7 +44,7 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       // The block API has no user display name; never substitute an opaque ID
       // for visible text. These elements require a richer export than Markdown.
       if (element.mention_user || element.reminder || element.undefined_element) throw new SyncError('sync_element_unsupported', { element: Object.keys(element)[0] });
-      if (element.mention_doc) return `[${escapeMarkdown(element.mention_doc.title || '')}](${element.mention_doc.url})`;
+      if (element.mention_doc) return `[${escapeMarkdown(element.mention_doc.title || '')}](${markdownDestination(decodeURIComponent(element.mention_doc.url))})`;
       if (element.inline_block?.block_id) return render(element.inline_block.block_id).trim();
       if (element.file?.source_block_id) return render(element.file.source_block_id).trim();
       throw new SyncError('sync_element_unsupported', { element: Object.keys(element)[0] });
@@ -71,14 +73,14 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       return value + '\n\n' + (nested ? nested.split('\n').map(line => line ? '    ' + line : line).join('\n') : '');
     }
     switch (type) {
-      case 19: return `<div class="callout">\n\n${body()}</div>\n\n`;
+      case 19: return body().trimEnd().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
       case 22: return '---\n\n';
       case 23: { const file = b.file as { name?: string }; return escapeMarkdown(`[${file.name === undefined ? '' : file.name}]`) + '\n\n'; }
-      case 24: return '<table><tbody><tr>\n' + children(b).map(child => `<td>\n\n${render(child)}</td>\n`).join('') + '</tr></tbody></table>\n\n';
+      case 24: return children(b).map(child => render(child)).join('\n');
       case 25: case 32: case 33: case 44: case 45: case 47: case 49: return body();
       case 26: {
         const iframe = b.iframe as { component: { url: string } };
-        return `[${decodeURIComponent(iframe.component.url)}]()\n\n`;
+        return `[${escapeMarkdown(decodeURIComponent(iframe.component.url))}](${markdownDestination(decodeURIComponent(iframe.component.url))})\n\n`;
       }
       case 27: {
         const image = imagePaths.get(id);
@@ -88,21 +90,23 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       case 31: {
         const table = b.table!;
         const cells = table.cells === undefined ? children(b) : table.cells;
-        let result = '<table><tbody>\n';
+        const rows: string[][] = [];
         const covered = new Set<number>();
         for (let row = 0; row < table.property.row_size; row++) {
-          result += '<tr>\n';
+          const values: string[] = [];
           for (let col = 0; col < table.property.column_size; col++) {
             const index = row * table.property.column_size + col;
-            if (covered.has(index)) continue;
+            if (covered.has(index)) { values.push(''); continue; }
             const span = table.property.merge_info === undefined ? { row_span: 1, col_span: 1 } : table.property.merge_info[index];
             for (let r = row; r < row + span.row_span; r++) for (let c = col; c < col + span.col_span; c++) covered.add(r * table.property.column_size + c);
-            const attributes = (span.row_span > 1 ? ` rowspan="${span.row_span}"` : '') + (span.col_span > 1 ? ` colspan="${span.col_span}"` : '');
-            result += `<td${attributes}>\n\n${render(cells[index])}</td>\n`;
+            // GFM cells are inline. Keep merged-cell text at its top-left position;
+            // empty covered cells preserve the column count, not the merge styling.
+            values.push(render(cells[index]).trim().replace(/\n+/g, ' ').replace(/(\\*)\|/g, (_match, slashes: string) => slashes.length % 2 ? slashes + '|' : slashes + '\\|'));
           }
-          result += '</tr>\n';
+          rows.push(values);
         }
-        return result + '</tbody></table>\n\n';
+        const line = (values: string[]) => '| ' + values.join(' | ') + ' |\n';
+        return line(rows[0]) + line(rows[0].map(() => '---')) + rows.slice(1).map(line).join('') + '\n';
       }
       case 34: return body().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
       // The official Markdown exporter omits these external/visual resources.

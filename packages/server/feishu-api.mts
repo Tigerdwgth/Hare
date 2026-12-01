@@ -1,3 +1,5 @@
+import { updateBlocks } from './feishu-diff.mts';
+import type { Baseline } from './feishu-sync-state.mts';
 import https from 'node:https';
 import type { IncomingHttpHeaders } from 'node:http';
 import path from 'node:path';
@@ -6,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { prepare } from './outbound-guard.mts';
 import { SyncError, assetDirectory, type ImageFile } from '../../lib/doc-sync-files.mts';
 import { blocksToMarkdown } from './feishu-blocks.mts';
-import { RateLimited, type EditGuard } from './feishu-document.mts';
+import { retryUpload, RateLimited, type EditGuard } from './feishu-document.mts';
 import type { RemoteSnapshot } from './feishu-sync-state.mts';
 
 export type FeishuDomain = 'feishu' | 'lark';
@@ -62,7 +64,7 @@ export async function exchangeToken(config: FeishuConfig, fields: Record<string,
   return data;
 }
 export interface Block { block_id: string; block_type: number; parent_id?: string; children?: string[]; image?: { token: string }; table?: { property: { merge_info?: { row_span: number; col_span: number }[]; row_size: number; column_size: number }; cells?: string[] }; [key: string]: unknown }
-interface Converted { blocks: Block[]; first_level_block_ids: string[]; block_id_to_image_urls?: { block_id: string; image_url: string }[] }
+export interface Converted { blocks: Block[]; first_level_block_ids: string[]; block_id_to_image_urls?: { block_id: string; image_url: string }[] }
 export interface EditResult { document_revision_id: number; block_id_relations: { temporary_block_id: string; block_id: string }[] }
 export class FeishuApi {
   domain: FeishuDomain;
@@ -137,66 +139,37 @@ export class FeishuApi {
     const images: ImageFile[] = [];
     for (const block of blocks) {
       if (block.block_type !== 27 || !block.image) continue;
-      const token = block.image.token;
-      const result = await feishuRequest(`https://${hosts(this.domain).api}/open-apis/drive/v1/medias/${encodeURIComponent(token)}/download`, 'GET', { Authorization: `Bearer ${await this.token()}` }, undefined, this.signal);
-      if (result.status !== 200) throw new SyncError('sync_api_error', { status: result.status, apiCode: 'media_download' });
-      const mime = String(result.headers['content-type']).split(';')[0];
-      const ext = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'image/bmp': 'bmp', 'image/tiff': 'tiff' } as Record<string, string>)[mime];
-      if (!ext) throw new SyncError('sync_image_format', { mime });
-      const relative = `${assetDirectory(filePath)}/${block.block_id}.${ext}`;
-      images.push({ path: relative, data: result.body.toString('base64') });
+      const image = await this.downloadImage(block.image.token);
+      const relative = `${assetDirectory(filePath)}/${block.block_id}.${image.extension}`;
+      images.push({ path: relative, data: image.data });
       imagePaths.set(block.block_id, path.posix.relative(path.posix.dirname(filePath), relative).split('/').map(encodeURIComponent).join('/'));
     }
     if (await this.revision(id) !== revision) throw new SyncError('sync_remote_changed');
-    return { revision, markdown: blocksToMarkdown(blocks, id, imagePaths), images };
+    return { revision, markdown: blocksToMarkdown(blocks, id, imagePaths), images, blocks };
   }
-  async write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>, edit: EditGuard): Promise<number> {
-    const converted = await this.convert(markdown);
-    const oldBlocks = await this.blocks(id, revision);
-    const root = oldBlocks.find(b => b.block_id === id)!;
-    const oldCount = root.children ? root.children.length : 0;
-    const imageData = new Map<string, ImageFile>();
-    for (const item of converted.block_id_to_image_urls ?? []) {
-      // URLs stay under the project's path policy; no arbitrary relay-side URL fetches.
-      if (/^[a-z][a-z0-9+.-]*:/i.test(item.image_url) || item.image_url.startsWith('//')) throw new SyncError('sync_image_relative');
-      imageData.set(item.block_id, await readImage(decodeURIComponent(item.image_url)));
-    }
-    for (const b of converted.blocks) { delete b.parent_id; delete b.revision_id; if (b.table) delete b.table.property.merge_info; }
-    const byId = new Map(converted.blocks.map(b => [b.block_id, b]));
-    // Batch by complete subtrees: a table's cells must be created in the same request.
-    const subtrees = converted.first_level_block_ids.map(top => {
-      const found: Block[] = [];
-      const collect = (key: string): void => { const b = byId.get(key)!; found.push(b); for (const child of b.children ?? []) collect(child); };
-      collect(top); return { top, blocks: found };
-    });
-    if (subtrees.some(s => s.blocks.length > 1000)) throw new SyncError('sync_block_limit');
-    let currentRevision = revision;
+  async block(id: string, blockId: string): Promise<Block> {
+    const data = await this.request<{ block: Block }>('GET', `docx/v1/documents/${id}/blocks/${blockId}`);
+    return data.block;
+  }
+  async write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>, edit: EditGuard, baseline: Baseline | null = null): Promise<number> {
+    const desired = await this.convert(markdown);
+    const old = baseline && baseline.blocks ? baseline.blocks : await this.blocks(id, baseline ? baseline.revision : revision);
+    return updateBlocks(this, id, old, desired, revision, readImage, edit);
+  }
+  async downloadImage(token: string): Promise<{ data: string; extension: string }> {
+    const result = await feishuRequest(`https://${hosts(this.domain).api}/open-apis/drive/v1/medias/${encodeURIComponent(token)}/download`, 'GET', { Authorization: `Bearer ${await this.token()}` }, undefined, this.signal);
+    if (result.status !== 200) throw new SyncError('sync_api_error', { status: result.status, apiCode: 'media_download' });
+    const mime = String(result.headers['content-type']).split(';')[0];
+    const extension = ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'image/bmp': 'bmp', 'image/tiff': 'tiff' } as Record<string, string>)[mime];
+    if (!extension) throw new SyncError('sync_image_format', { mime });
+    return { data: result.body.toString('base64'), extension };
+  }
 
-    for (let offset = 0; offset < subtrees.length;) {
-      const batch: Block[] = [], children: string[] = [];
-      while (offset < subtrees.length && batch.length + subtrees[offset].blocks.length <= 1000) {
-        children.push(subtrees[offset].top); batch.push(...subtrees[offset].blocks); offset++;
-      }
-      const inserted = await edit(currentRevision, () => this.request<EditResult>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant?document_revision_id=${currentRevision}&client_token=${randomUUID()}`, { children_id: children, descendants: batch, index: -1 }));
-      currentRevision = inserted.document_revision_id;
-      for (const relation of inserted.block_id_relations) {
-        const image = imageData.get(relation.temporary_block_id);
-        if (!image) continue;
-        currentRevision = await this.uploadImage(id, relation.block_id, image, currentRevision, edit);
-      }
-    }
-    // Keep the old body until all new blocks and images have been accepted.
-    if (oldCount) {
-      const deleted = await edit(currentRevision, () => this.request<EditResult>('DELETE', `docx/v1/documents/${id}/blocks/${id}/children/batch_delete?document_revision_id=${currentRevision}`, { start_index: 0, end_index: oldCount }));
-      currentRevision = deleted.document_revision_id;
-    }
-    return currentRevision;
-  }
   async uploadImage(id: string, blockId: string, image: ImageFile, revision: number, edit: EditGuard): Promise<number> {
     const bytes = Buffer.from(image.data, 'base64'), form = new FormData();
     form.set('file_name', path.posix.basename(image.path)); form.set('parent_type', 'docx_image'); form.set('parent_node', blockId); form.set('size', String(bytes.length));
     form.set('extra', JSON.stringify({ drive_route_token: id })); form.set('file', new Blob([bytes]), path.posix.basename(image.path));
-    const uploaded = await this.request<{ file_token: string }>('POST', 'drive/v1/medias/upload_all', form);
+    const uploaded = await retryUpload(() => this.request<{ file_token: string }>('POST', 'drive/v1/medias/upload_all', form), this.signal);
     const edited = await edit(revision, () => this.request<EditResult>('PATCH', `docx/v1/documents/${id}/blocks/${blockId}?document_revision_id=${revision}`, { replace_image: { token: uploaded.file_token } }));
     return edited.document_revision_id;
   }

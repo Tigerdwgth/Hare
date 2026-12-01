@@ -72,7 +72,7 @@ test('Feishu: real relay, daemon files, state decisions, CAS, restart and token 
     await writeMarkdown(file, 'local edit', initial.sha256, []);
     let run = sync.sync(binding.id); await revision(1);
     const push = await sync.documents.next(); assert.equal(push.kind, 'write');
-    if (push.kind === 'write') { assert.equal(push.markdown, 'local edit'); assert.equal(push.revision, 1); push.accept(2); }
+    if (push.kind === 'write') { assert.equal(push.markdown, 'local edit'); assert.equal(push.revision, 1); push.accept({ revision: 2, blocks: [] }); }
     assert.equal((await run).status, 'synced'); assert.equal(binding.baseline!.revision, 2);
     assert.equal(binding.baseline!.sha256, (await readMarkdown(file)).sha256);
     run = sync.sync(binding.id); await revision(2); await run; assert.equal(sync.documents.queued.length, 0, 'no loop push');
@@ -103,7 +103,7 @@ test('Feishu: real relay, daemon files, state decisions, CAS, restart and token 
     assert.equal((await run).status, 'conflict'); assert.equal(sync.documents.queued.length, 0, 'stale choice never writes');
     const currentChoice = { sha256: binding.conflict!.sha256, revision: 4 };
     run = sync.sync(binding.id, 'local', currentChoice); await revision(4);
-    const explicitPush = await sync.documents.next(); assert.equal(explicitPush.kind, 'write'); if (explicitPush.kind === 'write') explicitPush.accept(5);
+    const explicitPush = await sync.documents.next(); assert.equal(explicitPush.kind, 'write'); if (explicitPush.kind === 'write') explicitPush.accept({ revision: 5, blocks: [] });
     assert.equal((await run).status, 'synced'); assert.equal(binding.baseline!.revision, 5);
 
     // A real editor save between observation and daemon write must reject the pull.
@@ -129,7 +129,17 @@ test('Feishu: real relay, daemon files, state decisions, CAS, restart and token 
     const resolved = sync.sync(binding.id, 'remote', { sha256: binding.conflict!.sha256, revision: 8 });
     await revision(8); await remote(8, 'resolved after reconnect');
     assert.equal((await resolved).status, 'synced'); assert.equal((await readMarkdown(file)).content, 'resolved after reconnect');
-    store.remove(binding.id); store.save(b);
+    const active = sync.sync(binding.id);
+    const held = await sync.documents.next(); assert.equal(held.kind, 'revision');
+    const deleting = sync.unbind('alice', binding.id);
+    await assert.rejects(sync.sync(binding.id, 'remote', { sha256: binding.baseline!.sha256, revision: 8 }), /sync_binding_missing/);
+    if (held.kind === 'revision') held.accept(8);
+    await active; await deleting;
+    assert.equal(store.bindings.has(binding.id), false);
+    assert.equal((await readMarkdown(file)).content, 'resolved after reconnect');
+    await assert.rejects(sync.sync(binding.id), /sync_binding_missing/);
+    assert.equal(sync.documents.queued.length, 0);
+    store.save(b);
   });
   await t.test('OAuth browser binding and disconnect revoke pending and exchanging authorizations', async () => {
     const origin = `http://127.0.0.1:${h.port}`;
