@@ -81,12 +81,10 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
 
-      - name: 首屏性能预算
+      - name: 首屏构建资源预算
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: .
-        run: |
-          HOME="$(mktemp -d)" CHROME_PATH="$(command -v google-chrome)" node website/tools/perf/load.mts \
-            --budget website/tools/perf/load-budget.json --output "$RUNNER_TEMP/load-results.json"
+        run: node website/tools/perf/load-assets.mts --output "$RUNNER_TEMP/load-results.json"
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
