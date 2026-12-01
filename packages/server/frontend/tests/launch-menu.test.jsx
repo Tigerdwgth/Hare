@@ -88,7 +88,7 @@ describe('▶ 启动菜单', () => {
     expect(labels).toEqual(CLI_CMDS.map(c => c.label));
     expect(labels).toContain('opencode');
     const btn = Array.from(menu.querySelectorAll('button')).find(b => b.textContent === 'opencode');
-    await act(async () => { btn.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); });
+    await act(async () => { btn.click(); });
     expect(launches).toEqual([['/work', ['opencode'], 'm1']]);
   });
 });

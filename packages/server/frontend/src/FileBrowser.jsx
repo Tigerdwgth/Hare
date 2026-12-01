@@ -10,6 +10,7 @@ import { shortMachineId } from './machine-name';
 import { docKindOf } from './docs/doc-paths';
 import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
+import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
 
 // 目录树里的小幽灵按钮（启动 / vim / 上一级 / 家目录）同款
@@ -94,7 +95,7 @@ function LaunchMenu({ path, onLaunch, T }) {
             <button
               key={label}
               role="menuitem"
-              onPointerDown={e => { e.stopPropagation(); onLaunch(path, cmd); setOpen(false); }}
+              onClick={e => { e.stopPropagation(); onLaunch(path, cmd); setOpen(false); }}
               style={{
                 background: 'none', border: `1px solid ${T.borderAccent}`,
                 color: T.accent, borderRadius: '4px',
@@ -113,7 +114,7 @@ function LaunchMenu({ path, onLaunch, T }) {
 function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate }) {
   const T = useTheme();
   const t = useT();
-  const [entries, setEntries]   = useState(null);
+  const [listing, setListing] = useState(null);
   const [expanded, setExpanded] = useState({});
 
   useEffect(() => {
@@ -122,7 +123,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
       const msg = parseWsMessage(e);
       // machineId + path 一起认：别的机器（或别的浏览器）列同一路径的回执不能塞进这棵树
       if (msg?.type === 'dir_entries' && msg.machineId === machineId && msg.path === rootPath) {
-        setEntries(msg.entries || []);
+        setListing(msg);
       }
     };
     const request = () => ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath }));
@@ -139,17 +140,20 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
     };
   }, [ws, machineId, rootPath]);
 
-  if (!entries) return (
+  if (!listing) return (
     <div style={{ color: T.textMuted, fontSize: '0.72rem', padding: '0.25rem 0.75rem' }}>{t('common.loading')}</div>
   );
+  if (listing.error) return <div role="alert" style={{ color: T.danger }}>{describeServerMessage(listing)}</div>;
 
   // 能在预览里打开的文档：markdown 与 html（与文档面板同一份判据）
   const isDoc = (name) => docKindOf(name) !== null;
 
   return (
     <div>
-      <style>{`.dir-row:hover { background: ${T.bgHover} !important; } .dir-launch:hover { background: ${T.accentDim} !important; color: ${T.accent} !important; }`}</style>
-      {entries.map(entry => (
+      <style>{`.dir-row:hover { background: ${T.bgHover} !important; } .dir-launch:hover { background: ${T.accentDim} !important; color: ${T.accent} !important; }
+        .dir-entry { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 0.75rem; text-align: left; cursor: pointer; }
+        .dir-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`}</style>
+      {listing.entries.map(entry => (
         <div key={entry.path}>
           <div
             className="dir-row"
@@ -161,37 +165,25 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
           >
             {entry.type === 'dir' ? (
               <>
-                <span
-                  onClick={() => setExpanded(p => ({ ...p, [entry.path]: !p[entry.path] }))}
-                  style={{ color: T.textMuted, width: '12px', userSelect: 'none', flexShrink: 0, display: 'inline-flex' }}
-                >
-                  <Icon name={expanded[entry.path] ? 'chevron-down' : 'chevron-right'} size={12} />
-                </span>
-                <Icon name={expanded[entry.path] ? 'folder-open' : 'folder'} size={14} style={{ color: T.textMuted, flexShrink: 0 }} />
-                <span
-                  style={{ flex: 1, color: T.textSecondary, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer' }}
+                <button type="button" className="dir-entry" aria-expanded={!!expanded[entry.path]}
+                  style={{ display: 'flex', alignItems: 'center', gap: 4, color: T.textSecondary }}
                   onClick={() => setExpanded(p => ({ ...p, [entry.path]: !p[entry.path] }))}
                   onDoubleClick={() => onNavigate?.(entry.path)}
                   title={t('terminal.browserDirTitle')}
                 >
-                  {entry.name}
-                </span>
+                  <Icon name={expanded[entry.path] ? 'chevron-down' : 'chevron-right'} size={12} style={{ color: T.textMuted, flexShrink: 0 }} />
+                  <Icon name={expanded[entry.path] ? 'folder-open' : 'folder'} size={14} style={{ color: T.textMuted, flexShrink: 0 }} />
+                  <span className="dir-name">{entry.name}</span>
+                </button>
                 <LaunchMenu path={entry.path} onLaunch={onLaunch} T={T} />
               </>
             ) : (
               <>
                 <span style={{ width: '12px', flexShrink: 0 }} />
                 <Icon name={isDoc(entry.name) ? 'file-text' : 'file'} size={14} style={{ color: isDoc(entry.name) ? T.accent : T.textMuted, flexShrink: 0 }} />
-                <span
-                  style={{
-                    flex: 1, fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                    color: isDoc(entry.name) ? T.accent : T.textMuted,
-                    cursor: isDoc(entry.name) ? 'pointer' : 'default',
-                  }}
-                  onClick={() => isDoc(entry.name) && onPreviewMd?.(entry.path)}
-                >
-                  {entry.name}
-                </span>
+                {isDoc(entry.name)
+                  ? <button type="button" className="dir-entry dir-name" style={{ color: T.accent }} onClick={() => onPreviewMd(entry.path)}>{entry.name}</button>
+                  : <span className="dir-name" style={{ flex: 1, fontSize: '0.75rem', color: T.textMuted }}>{entry.name}</span>}
                 <button
                   className="dir-launch"
                   title={`vim ${entry.path}`}
@@ -382,9 +374,8 @@ function MachineFiles({ ws, machineId, machines, historySessions, onLaunch, onPr
           />
           <LaunchMenu path={pathValue.trim()} onLaunch={launchWithMachine} T={T} />
         </div>
-        {/* key 带 machineId：换机器时整棵树重挂，不留着上一台机器的列表和展开状态 */}
         <DirTree
-          key={machineId}
+          key={treeRoot}
           ws={ws}
           machineId={machineId}
           rootPath={treeRoot}
