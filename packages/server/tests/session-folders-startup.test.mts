@@ -123,7 +123,7 @@ const filingOf = (inbox: Inbox, sessionId: string) => {
   return sessions?.find(s => s.sessionId === sessionId)?.folderId;
 };
 
-test('生产启动入口：文件夹与归属写进 project-folders.json，relay 进程重启后原样回来；同目录开发机格式的旧文件不动', async () => {
+test('生产启动入口：relay 进程重启后恢复项目文件夹、会话归属和账号默认开发机', async () => {
   const daemonFile = path.join(dataDir, 'session-folders.json');
   const daemonData = JSON.stringify({ folders: [{ id: 'd1', name: '开发机的', parentId: null }], assignments: { main: 'd1' } });
   fs.writeFileSync(daemonFile, daemonData);
@@ -146,13 +146,22 @@ test('生产启动入口：文件夹与归属写进 project-folders.json，relay
     alice.ws.send(JSON.stringify({ type: 'move_session', machineId: 'workbox', sessionId: 'new-shell-1', folderId: folder.id }));
     await waitFor(() => filingOf(alice, 'new-shell-1') === folder.id, '会话进了文件夹');
     assert.ok(fs.existsSync(path.join(dataDir, 'project-folders.json')));
+    const saved = await fetch(`http://127.0.0.1:${relay.port}/api/profile`, {
+      method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ defaultMachine: 'workbox' }),
+    });
+    assert.equal(saved.status, 200);
     alice.ws.terminate();
     machine.ws.terminate();
     await stopRelay(relay);
 
     relay = await startRelay();
     assert.match(relay.log(), /项目文件夹已载入 1 个、归属 1 条/);
-    const again = await connect(`ws://127.0.0.1:${relay.port}/ws?token=${encodeURIComponent(await login(relay, 'alice', 'alice-pass'))}`);
+    const nextToken = await login(relay, 'alice', 'alice-pass');
+    const me = await fetch(`http://127.0.0.1:${relay.port}/api/me`, { headers: { Authorization: `Bearer ${nextToken}` } });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json() as { defaultMachine: string }).defaultMachine, 'workbox');
+    const again = await connect(`ws://127.0.0.1:${relay.port}/ws?token=${encodeURIComponent(nextToken)}`);
     const machineAgain = await connect(`ws://127.0.0.1:${relay.port}/ws`, { 'x-machine-token': MACHINE_TOKEN, 'x-machine-id': 'workbox' });
     machineAgain.ws.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'new-shell-1' }] }));
     // 树在会话列表之前就到了（启动链在监听之前载入）
