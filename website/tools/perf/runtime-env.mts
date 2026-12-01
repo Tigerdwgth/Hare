@@ -151,11 +151,13 @@ export async function createRuntimeEnv(dist: string) {
     cleanups.push(() => browser.close());
     async function openPage(initScript?: string) {
       const page = await browser.newPage({ width: 1440, height: 900, scale: 1, isolated: true });
-      await page.goto(base + '/favicon-32.png', 0);
-      await page.evaluate('localStorage.setItem("token",' + JSON.stringify(h.jwts[username]) + ');' +
-        'localStorage.setItem("hare:locale","zh-CN"); localStorage.setItem("theme","dark")');
+      const bootstrap = await page.s('Page.addScriptToEvaluateOnNewDocument', {
+        source: 'localStorage.setItem("token",' + JSON.stringify(h.jwts[username]) + ');' +
+          'localStorage.setItem("hare:locale","zh-CN"); localStorage.setItem("theme","dark")',
+      });
       if (initScript) await page.s('Page.addScriptToEvaluateOnNewDocument', { source: initScript });
       await page.goto(base, 0);
+      await page.s('Page.removeScriptToEvaluateOnNewDocument', { identifier: bootstrap.identifier });
       await page.evaluate(`new Promise((resolve, reject) => {
         const deadline = performance.now() + 30000;
         function ready() {
