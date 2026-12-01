@@ -66,6 +66,45 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
     await until(() => host.querySelector('a')?.textContent === 'Project notes');
     expect(host.querySelector('a')!.target).toBe('_blank');
+    const documents = () => host.querySelector('section[aria-label="飞书文档"]')!;
+    const row = () => documents().querySelector('article')!;
+    const docButton = (label: string) => row().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    const storedDocs = () => store.listFolders('alice')[0].panel.documents;
+    const key = async (input: HTMLInputElement, key: string, isComposing = false) => act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true, cancelable: true }));
+    });
+    expect(row().textContent).toBe('Project notes');
+    expect(row().querySelector('input')).toBeNull();
+    for (const label of ['改名', '上移', '下移', '删除条目']) expect(docButton(label).title).toBe(label);
+    await click(docButton('改名'));
+    let nameInput = row().querySelector('input')!;
+    expect(document.activeElement).toBe(nameInput);
+    expect([nameInput.selectionStart, nameInput.selectionEnd]).toEqual([0, 'Project notes'.length]);
+    expect(row().querySelector('a')).toBeNull();
+    await fill(nameInput, 'Discarded'); await key(nameInput, 'Escape');
+    expect(row().querySelector('input')).toBeNull();
+    expect(row().textContent).toBe('Project notes');
+    expect(storedDocs()[0].name).toBe('Project notes');
+    await click(docButton('改名')); nameInput = row().querySelector('input')!;
+    await fill(nameInput, '中文标题'); await key(nameInput, 'Enter', true);
+    expect(document.activeElement).toBe(nameInput);
+    expect(storedDocs()[0].name).toBe('Project notes');
+    await key(nameInput, 'Enter');
+    await until(() => row().querySelector('input') === null && row().textContent === '中文标题');
+    expect(storedDocs()[0].name).toBe('中文标题');
+    await click(docButton('改名')); nameInput = row().querySelector('input')!;
+    await fill(nameInput, ''); await act(async () => nameInput.blur());
+    await until(() => row().querySelector('input') === null);
+    expect(storedDocs()[0].name).toBe('');
+    expect(row().querySelector('a')!.textContent).toBe('https://workbox.feishu.cn/wiki/ABC');
+    await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/docx/DEF');
+    await fill(field('显示名（可选）'), 'Second document'); await submit(1);
+    await until(() => documents().querySelectorAll('article').length === 2 && !docButton('下移').disabled);
+    await click(docButton('下移')); await until(() => row().textContent === 'Second document' && !docButton('删除条目').disabled);
+    expect(storedDocs()[0].name).toBe('Second document');
+    await click(docButton('删除条目')); await until(() => documents().querySelectorAll('article').length === 1);
+    expect(storedDocs()).toHaveLength(1);
+
     expect(host.querySelector('article')!.draggable).toBe(false);
   } finally { await act(async () => root.unmount()); socket.terminate(); host.remove(); }
 });
