@@ -146,24 +146,11 @@ const nodeOf = (tree, id) => {
 
 test('buildProjectTree：一个文件夹里放着几台开发机的会话；没归类的（含指向已删文件夹的）留给按机器显示', () => {
   const tree = buildProjectTree(PROJECT_FOLDERS, PROJECT_SESSIONS);
-  assert.deepEqual(tree.rootFolders.map(n => n.name), ['官网', '机械臂', '空着的']);
+  assert.deepEqual(tree.rootFolders.map(n => n.name), ['机械臂', '官网', '空着的']);
   assert.deepEqual(ids(nodeOf(tree, 'train').sessions), ['gpubox1/sweep', 'workbox/eval']);
   assert.deepEqual(ids(nodeOf(tree, 'arm').sessions), ['laptop-a/main']);
   assert.deepEqual(ids(tree.unfiled), ['gpubox1/main', 'workbox/stale']);
   assert.equal(tree.shown.length, 4);
-  assert.equal(tree.hiddenCount, 0);
-});
-
-test('buildProjectTree：选了某台开发机时文件夹里只留它的会话，文件夹一个不少，挡住了几个会话数得出来', () => {
-  const tree = buildProjectTree(PROJECT_FOLDERS, PROJECT_SESSIONS, 'gpubox1');
-  assert.deepEqual(tree.rootFolders.map(n => n.name), ['官网', '机械臂', '空着的'], '筛完变空的文件夹也留着');
-  assert.deepEqual(ids(nodeOf(tree, 'train').sessions), ['gpubox1/sweep']);
-  assert.deepEqual(nodeOf(tree, 'arm').sessions, []);
-  assert.deepEqual(nodeOf(tree, 'site').sessions, []);
-  assert.deepEqual(ids(tree.shown), ['gpubox1/sweep']);
-  assert.equal(tree.hiddenCount, 3);
-  // 机器筛选只管文件夹里面；没归类的会话原样交回（它们本来就按开发机分组）
-  assert.deepEqual(ids(tree.unfiled), ['gpubox1/main', 'workbox/stale']);
 });
 
 test('resolveDrop：任何开发机上的会话都能拖进任何文件夹；已经在那个文件夹里就不动', () => {
@@ -211,4 +198,25 @@ test('foldersByMachine：每台机器只取装着它的会话的文件夹，连�
   assert.deepEqual(map['laptop-a'].map(f => f.id), ['arm', 'site']);
   assert.deepEqual(map.workbox.map(f => f.id), ['arm', 'train'], '指向已删文件夹的会话不带出任何文件夹');
   assert.deepEqual(foldersByMachine(null, PROJECT_SESSIONS), {});
+});
+
+test('保存的顺序优先于名字、机器和传入会话的次序', () => {
+  const folders = [{ id: 'z', name: 'Z', parentId: null }, { id: 'a', name: 'A', parentId: null }];
+  const sessions = [
+    { machineId: 'gpubox1', sessionId: 'main', folderId: 'z', folderOrder: 9 },
+    { machineId: 'workbox', sessionId: 'main', folderId: 'z', folderOrder: 2 },
+  ];
+  const tree = buildProjectTree(folders, sessions);
+  assert.deepEqual(tree.rootFolders.map(f => f.id), ['z', 'a']);
+  assert.deepEqual(tree.shown.map(s => s.machineId), ['workbox', 'gpubox1']);
+});
+
+test('跨机同名会话排序用完整身份与全局位置，跳过隐藏记录仍落在目标前后', () => {
+  const drag = { kind: 'session', machineId: 'workbox', id: 'main', folderId: 'arm', index: 2 };
+  const drop = { kind: 'session', machineId: 'gpubox1', id: 'main', folderId: 'train', index: 8 };
+  assert.deepEqual(resolveDrop(drag, drop, PROJECT_FOLDERS, 'before'), {
+    type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: 'train', position: 7,
+  });
+  assert.equal(resolveDrop(drag, drop, PROJECT_FOLDERS, 'after').position, 8);
+  assert.equal(resolveDrop({ ...drag, index: 10 }, drop, PROJECT_FOLDERS, 'before').position, 8);
 });

@@ -260,7 +260,7 @@ const GPU_ROW = '/home/sam/train';
 const FOLDER_SESSIONS = [
   { ...SESSIONS[0], folderId: 'f-sub' },
   { machineId: 'gpubox1', sessionId: 'train', cwd: GPU_ROW, folderId: 'f-sub', isRunning: false, mtime: new Date().toISOString() },
-];
+].map((s, folderOrder) => ({ ...s, folderOrder }));
 const LOOSE_SESSIONS = [{ ...SESSIONS[1], folderId: null }];
 
 function renderWithFolders(overrides = {}) {
@@ -375,6 +375,7 @@ describe('项目文件夹', () => {
     expect(sheetItem('移动到文件夹').textContent).toContain('没归类');
     click(sheetItem('移动到文件夹'));
     click(sheetItem('杂项'));
+    click(sheetItem('放在最后'));
     expect(calls).toEqual([['moveSession', 'workbox', 'my-shell', 'f-misc']]);
   });
 
@@ -384,6 +385,7 @@ describe('项目文件夹', () => {
     expect(sheetItem('移动到文件夹').textContent).toContain('工作 / 子项目');
     click(sheetItem('移动到文件夹'));
     click(sheetItem('杂项'));
+    click(sheetItem('放在最后'));
     expect(calls).toEqual([['moveSession', 'gpubox1', 'train', 'f-misc']]);
   });
 
@@ -402,6 +404,7 @@ describe('项目文件夹', () => {
     click(row('/home/sam/top').querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('移动到文件夹'));
     click(sheetItem('工作'));
+    click(sheetItem('放在最后'));
     expect(calls).toEqual([['moveSession', 'gpubox1', 'top', 'f-work']]);
   });
 
@@ -415,10 +418,12 @@ describe('项目文件夹', () => {
     expect(labels.some(t => t === '工作')).toBe(false);
     expect(labels.some(t => t === '子项目')).toBe(false);
     click(sheetItem('杂项'));
+    click(sheetItem('放在最后'));
     click(folderMenu('子项目'));
     click(sheetItem('移动到…'));
     click(sheetItem('最外层'));
-    expect(calls).toEqual([['moveFolder', 'f-work', 'f-misc'], ['moveFolder', 'f-sub', null]]);
+    click(sheetItem('放在最后'));
+    expect(calls).toEqual([['moveFolder', 'f-work', 'f-misc', 0], ['moveFolder', 'f-sub', null, 2]]);
   });
 
   test('＋ 文件夹 → 输入名字 → 建在最外层，不带机器名', () => {
@@ -529,5 +534,39 @@ describe('项目文件夹', () => {
     expect(byText('文件夹')).toBeUndefined();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
     expect(buttons().some(b => b.textContent.includes('移动到文件夹'))).toBe(false);
+  });
+});
+
+describe('文件夹排序菜单与启动', () => {
+  test('会话上移 / 下移按完整机器身份提交位置', () => {
+    renderWithFolders();
+    click(row(GPU_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('上移'));
+    expect(calls).toEqual([['moveSession', 'gpubox1', 'train', 'f-sub', 0]]);
+    calls.length = 0;
+    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('下移'));
+    expect(calls[0].slice(0, 2)).toEqual(['moveSession', 'workbox']);
+    expect(calls[0].slice(-2)).toEqual(['f-sub', 1]);
+  });
+
+  test('文件夹上移；移动到目标后可选具体同级之前的位置', () => {
+    renderWithFolders();
+    click(folderMenu('杂项')); click(sheetItem('上移'));
+    expect(calls).toEqual([['moveFolder', 'f-misc', null, 0]]);
+    calls.length = 0;
+    click(folderMenu('子项目')); click(sheetItem('移动到…')); click(sheetItem('最外层'));
+    click(sheetItem('放在 杂项 前面'));
+    expect(calls).toEqual([['moveFolder', 'f-sub', null, 1]]);
+  });
+
+  test('文件夹启动菜单打开复用表单；选择机器后默认目录跟随它', () => {
+    renderWithFolders();
+    click(folderMenu('子项目')); click(sheetItem('在这里新建会话'));
+    const dialog = host.querySelector('[role="dialog"]');
+    const select = dialog.querySelector('select');
+    act(() => { select.value = 'gpubox1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(dialog.querySelector('input').value).toBe(GPU_ROW);
+    expect([...dialog.querySelectorAll('button')].some(b => b.textContent === 'codex')).toBe(true);
   });
 });
