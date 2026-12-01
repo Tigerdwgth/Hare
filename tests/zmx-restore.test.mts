@@ -116,7 +116,7 @@ before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
     machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso, tmux: null,
-    owned: ['keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试'],
+    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试'],
   });
   argvLog = path.join(rig.data, 'argv.log');
   rig.writeConfig({
@@ -129,6 +129,25 @@ after(async () => {
   if (skip) return;
   // 先收 zmx 会话：rig.close() 出错（daemon 停不下来）也不能把本测试的会话留在机器上
   try { await rig?.close(); } finally { zmxIso.kill(); }
+});
+
+test('daemon archives an unreadable binding format and registers with the relay', { skip }, async () => {
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  for (const bytes of ['{', '{"version":1,"sessions":[]}', '{"version":3,"sessions":{"work":{}}}']) {
+    fs.writeFileSync(file, bytes);
+    try {
+      await rig.startDaemon();
+      const archives = fs.readdirSync(rig.hareHome).filter(name => name.startsWith('agent-bindings.json.bad-'));
+      const archive = archives.find(name => fs.readFileSync(path.join(rig.hareHome, name), 'utf8') === bytes);
+      assert.ok(archive, 'the original bytes can be recovered');
+      assert.ok(rig.logSince().includes(archive), 'startup identifies the archived file');
+      await dashboardSession('rebuilt');
+      rig.toRelay({ type: 'stop_terminal', sessionId: 'rebuilt' });
+      await until(() => !rig.bindings()['cc-rebuilt'], 'the rebuilt binding can be removed');
+    } finally {
+      await rig.stopDaemon();
+    }
+  }
 });
 
 test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 agent 对话；用户关掉的不回来；反复重启不重复建、不重复接', { skip }, async () => {

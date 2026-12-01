@@ -63,7 +63,7 @@ export interface Logger {
 }
 
 const ALIVE = '会话还在';
-const { AGENTS, ZMX_PANE_PREFIX, isValidConversationId, isZmxEntry, loadBindings } = bindingsModule;
+const { AGENTS, ZMX_PANE_PREFIX, isValidConversationId, isZmxEntry } = bindingsModule;
 
 /** 只读：算出每个 zmx 条目要不要建回来。新的在前（与 agents restore 一致）。 */
 export function planRecovery({ bindings, alive, bootId, sessionExists, dirExists = fs.existsSync }: RecoveryInput): RecoveryItem[] {
@@ -90,7 +90,7 @@ export function planRecovery({ bindings, alive, bootId, sessionExists, dirExists
  * zmx 不在用、或 `zmx list` 本身失败时什么都不做。
  * @returns 计划（action 为 recreate 的是建成了的；建失败的改成 skip 并写明原因）
  */
-export async function recreateLostSessions({ bindingsFile, log }: { bindingsFile?: string; log: Logger }): Promise<RecoveryItem[]> {
+export async function recreateLostSessions({ bindings, log }: { bindings: RecoveryInput['bindings']; log: Logger }): Promise<RecoveryItem[]> {
   if (!terminal.zmxActive()) return [];
   const alive = terminal.zmxAliveSessions();
   if (!alive) {
@@ -98,7 +98,7 @@ export async function recreateLostSessions({ bindingsFile, log }: { bindingsFile
     return [];
   }
   const plan = planRecovery({
-    bindings: loadBindings(bindingsFile).zmxSessions as Record<string, BindingEntry>,
+    bindings,
     alive, bootId: terminal.currentBootId(), sessionExists: terminal.hasSession,
   });
   for (const item of plan) {

@@ -22,7 +22,7 @@ const evt = (extra) => ({
   hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
 });
 
-test('第一次见到绑定就落盘（0600），同一对话后续事件推进时间但不重新报告绑定', () => {
+test('第一次见到绑定就落盘（0600），同一批心跳立即推进时间并合并落盘', async () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt()), true);
@@ -32,6 +32,9 @@ test('第一次见到绑定就落盘（0600），同一对话后续事件推进�
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 3000 })), false);
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 2500 })), false);
 
+  assert.equal(ledger.get('work').seenAt, 3000);
+  assert.equal(loadBindings(file).sessions.work.seenAt, 1000, 'only identity changes require an immediate write');
+  await new Promise(resolve => setImmediate(resolve));
   const entry = loadBindings(file).sessions.work;
   assert.deepEqual({ agent: entry.agent, conversationId: entry.conversationId, cwd: entry.cwd, seenAt: entry.seenAt },
     { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 3000 });
