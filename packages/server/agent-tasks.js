@@ -119,7 +119,7 @@ function conflict(task) {
 class AgentTasks {
   /**
    * @param relay RelayServer
-   * @param {{ now?: () => number, store?: object, debounceMs?: number, autoReleaseMs?: number,
+   * @param {{ now?: () => number, store?: ReturnType<typeof createTaskStore>, debounceMs?: number, autoReleaseMs?: number,
    *           checkIntervalMs?: number, purgeIntervalMs?: number }} opts
    */
   constructor(relay, {
