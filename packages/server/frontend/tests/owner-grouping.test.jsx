@@ -51,7 +51,7 @@ test('桌面：按人分组，自己在前、无主垫底；各人的组里只�
   const carol = ownerContent('carol');
   expect(carol.querySelector('.folder-row')).toBeNull();
   // 同一个人跨两台机器聚在一组
-  expect([...carol.querySelectorAll('button.machine-toggle')].map(b => b.title)).toEqual(['workbox', 'gpu']);
+  expect([...carol.querySelectorAll('.sess-machine')].map(b => b.textContent)).toEqual(['gpu', 'workbox']);
   // 组标题已经说明归属，行内不再重复归属徽章
   expect(carol.querySelector('.sess-item').textContent).not.toContain('carol');
 });
@@ -66,7 +66,7 @@ test('桌面：管理员自己的项目文件夹在各人的分组上面；放�
   expect(filed.textContent).toContain('/proj-gpu');
   expect(filed.textContent).toContain('carol');
   expect(ownerContent('carol').textContent).not.toContain('/proj-gpu/');
-  expect([...ownerContent('carol').querySelectorAll('.sess-cwd')].map(e => e.textContent)).toEqual(['/proj-work', '/proj-gpu-3']);
+  expect([...ownerContent('carol').querySelectorAll('.sess-cwd')].map(e => e.textContent)).toEqual(['/proj-gpu-3', '/proj-work']);
 });
 
 test('桌面：新建文件夹的入口只有项目文件夹那一层的一个，各人的组里没有', () => {
@@ -86,10 +86,10 @@ test('桌面：折叠某人的分组，刷新后保持', () => {
   expect(ownerToggle('carol').textContent).toContain('3 会话');
 });
 
-test('桌面：会话没有归属字段（普通用户）时维持按机器显示', () => {
+test('桌面：会话没有归属字段（普通用户）时平铺并逐行标机器', () => {
   renderDesktop(SESSIONS.map(({ owner, ...s }) => s));
   expect(host.querySelector('button.owner-toggle')).toBeNull();
-  expect([...host.querySelectorAll('button.machine-toggle')].map(b => b.title)).toEqual(['workbox', 'gpu']);
+  expect([...host.querySelectorAll('.unfiled-list .sess-machine')].map(b => b.textContent)).toEqual(['gpu', 'gpu', 'workbox', 'workbox']);
 });
 
 test('手机：项目文件夹在最上面（跨开发机），下面没归类的会话按人分段', () => {

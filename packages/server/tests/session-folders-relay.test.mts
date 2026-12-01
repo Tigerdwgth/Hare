@@ -321,3 +321,77 @@ test('deleting a folder refreshes remaining positions on other machines before t
   assert.equal(store.orderOf('alice', 'workbox', 'main'), 0);
   assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 1);
 });
+
+
+test('folder pins sync per user, reorder independently, survive move/restart, and clean up on delete', async () => {
+  const parent = store.createFolder('alice', 'Parent')!;
+  const child = store.createFolder('alice', 'Child', parent.id)!;
+  const other = store.createFolder('alice', 'Other')!;
+  const alice = await h.browser('alice'), phone = await h.browser('alice'), bob = await h.browser('bob');
+  const order = (ws: TrackedSocket) => lastTree(ws).filter(f => f.pinnedOrder !== undefined).sort((a, b) => a.pinnedOrder! - b.pinnedOrder!).map(f => f.id);
+  send(alice, { type: 'pin_folder', folderId: child.id, pinned: true });
+  await waitFor(() => order(phone)[0] === child.id, 'nested folder pin synchronized');
+  send(phone, { type: 'pin_folder', folderId: other.id, pinned: true, position: 0 });
+  await waitFor(() => order(alice)[0] === other.id, 'pin ordering synchronized');
+  assert.equal(lastTree(alice).find(f => f.id === child.id)!.parentId, parent.id);
+  send(bob, { type: 'pin_folder', folderId: child.id, pinned: false });
+  await waitFor(() => bob.msgs.some(m => m.type === 'folder_error'), 'other user rejected');
+  send(alice, { type: 'pin_folder', folderId: other.id, pinned: true, position: -1 });
+  await waitFor(() => alice.msgs.some(m => m.code === 'folder_invalid_position'), 'invalid pin position rejected');
+  send(alice, { type: 'pin_folder', folderId: child.id, pinned: 'false' });
+  send(alice, { type: 'pin_folder', folderId: 123, pinned: false });
+  send(alice, { type: 'move_folder', folderId: child.id, parentId: other.id });
+  await waitFor(() => lastTree(phone).find(f => f.id === child.id)!.parentId === other.id, 'move retains pin');
+  assert.deepEqual(order(phone), [other.id, child.id]);
+  await restartRelay();
+  const fresh = await h.browser('alice');
+  assert.deepEqual(order(fresh), [other.id, child.id]);
+  send(fresh, { type: 'pin_folder', folderId: child.id, pinned: false });
+  await waitFor(() => order(fresh).length === 1, 'unpin');
+  assert.equal(lastTree(fresh).find(f => f.id === child.id)!.parentId, other.id);
+  send(fresh, { type: 'delete_folder', folderId: other.id });
+  await waitFor(() => !lastTree(fresh).some(f => f.id === other.id), 'delete pin');
+  assert.equal(lastTree(fresh).find(f => f.id === child.id)!.parentId, null);
+  store.init(h.dataDir);
+  assert.equal(store.listFolders('alice').some(f => f.pinnedOrder !== undefined), false);
+});
+
+test('failed pin write leaves both devices and disk unchanged', async () => {
+  const folder = store.createFolder('alice', 'Project')!;
+  const alice = await h.browser('alice'), phone = await h.browser('alice');
+  const file = path.join(h.dataDir, store.FILE_NAME), saved = fs.readFileSync(file);
+  fs.rmSync(file); fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
+  try {
+    send(alice, { type: 'pin_folder', folderId: folder.id, pinned: true });
+    await waitFor(() => alice.msgs.some(m => m.code === 'folder_save_failed'), 'failed pin reported');
+    assert.equal(store.listFolders('alice')[0].pinnedOrder, undefined);
+    assert.equal(lastTree(phone)[0].pinnedOrder, undefined);
+  } finally { fs.rmSync(file, { recursive: true }); fs.writeFileSync(file, saved); }
+  store.init(h.dataDir);
+  assert.equal(store.listFolders('alice')[0].pinnedOrder, undefined);
+});
+
+test('v2 migration preserves ordering and launch intents; v3 rejects invalid pin orders before loading', () => {
+  const first = store.createFolder('alice', 'First')!;
+  const second = store.createFolder('alice', 'Second', first.id)!;
+  store.reserveLaunch('alice', 'workbox', 'new-shell', second.id);
+  const file = path.join(h.dataDir, store.FILE_NAME);
+  const old = JSON.parse(fs.readFileSync(file, 'utf8')); old.version = 2;
+  fs.writeFileSync(file, JSON.stringify(old));
+  store.init(h.dataDir);
+  const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(migrated, { ...old, version: 3 });
+  assert.equal(store.pendingLaunch('workbox', 'new-shell')!.folderId, second.id);
+  store.pinFolder('alice', second.id, true);
+  store.pinFolder('alice', first.id, true);
+  store.pinFolder('alice', second.id, false);
+  assert.deepEqual(store.listFolders('alice').map(f => f.id), [first.id, second.id]);
+  for (const orders of [[-1, 1], [0, 0], ['0', 1]]) {
+    const bad = structuredClone(migrated);
+    bad.folders.forEach((f: { pinnedOrder: unknown }, i: number) => { f.pinnedOrder = orders[i]; });
+    const raw = JSON.stringify(bad); fs.writeFileSync(file, raw);
+    assert.throws(() => store.init(h.dataDir), /置顶顺序/);
+    assert.deepEqual(store.listFolders('alice'), []);
+    assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  }
+});

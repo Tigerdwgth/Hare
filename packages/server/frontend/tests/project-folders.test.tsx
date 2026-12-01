@@ -70,6 +70,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
         onRenameFolder={(...a: unknown[]) => calls.push(['rename-folder', ...a])}
         onDeleteFolder={(...a: unknown[]) => calls.push(['delete-folder', ...a])}
         onMoveFolder={(...a: unknown[]) => calls.push(['move-folder', ...a])}
+        onPinFolder={(...a: unknown[]) => calls.push(['pin-folder', ...a])}
         onLaunchFolder={(...a: unknown[]) => calls.push(['launch-folder', ...a])}
         {...overrides}
       />
@@ -83,8 +84,7 @@ const rightClick = (el: Element) => act(() => { el.dispatchEvent(new window.Mous
 const projectToggleOrNull = () => host.querySelector<HTMLElement>('button.project-toggle');
 const projectToggle = () => must(projectToggleOrNull(), '项目文件夹的折叠按钮');
 const projectContent = () => controlledBy(projectToggle());
-const machineToggle = (machineId: string) => $$(host, 'button.machine-toggle').find(b => b.title === machineId);
-const machineContent = (machineId: string) => controlledBy(must(machineToggle(machineId), `开发机 ${machineId} 的分组`));
+const unfiled = () => $(host, '.unfiled-list');
 const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.folder-row[aria-label="文件夹 ${name}"]`);
 const folderRow = (name: string) => must(folderRowOrNull(name), `文件夹 ${name}`);
 const folderNode = (name: string) => must(folderRow(name).parentElement, `文件夹 ${name} 的节点`);
@@ -103,12 +103,31 @@ const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
 describe('桌面：项目文件夹这一层', () => {
-  test('层级顺序：置顶组 → 项目文件夹 → 按开发机；文件夹不挂在任何一台机器下面', () => {
+  test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {
+    const folders = FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f);
+    render({ projectFolders: folders });
+    const pinned = controlledBy($(host, '.pinned-toggle'));
+    expect(pinned.contains(folderNode('机械臂'))).toBe(true);
+    expect(pinned.contains(folderNode('训练'))).toBe(true);
+    expect(cwds(pinned)).toEqual(['/gpu/sweep', '/work/eval', '/laptop/arm', '/work/top']);
+    expect(projectContent().contains(folderNode('机械臂'))).toBe(false);
+    rightClick(folderRow('机械臂')); click(menuItem('取消置顶文件夹'));
+    expect(calls).toEqual([['pin-folder', 'arm', false]]);
     render();
-    const order = $$(host, 'button.pinned-toggle, button.project-toggle, button.machine-toggle').map(b => b.className);
-    expect(order).toEqual(['pinned-toggle', 'project-toggle', 'machine-toggle', 'machine-toggle']);
+    expect(projectContent().contains(folderNode('机械臂'))).toBe(true);
+    rightClick(folderRow('训练')); click(menuItem('置顶文件夹'));
+    expect(calls.at(-1)).toEqual(['pin-folder', 'train', true]);
+    render({ projectFolders: folders.map(f => f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
+    expect($$(host, '.folder-row').filter(e => e.textContent!.includes('训练')).length).toBe(1);
+    expect(folderNode('机械臂').contains(folderRow('训练'))).toBe(false);
+  });
+
+  test('层级顺序：置顶组 → 项目文件夹 → 未归类；文件夹不挂在任何一台机器下面', () => {
+    render();
+    const order = $$(host, 'button.pinned-toggle, button.project-toggle, section.unfiled-list').map(b => b.className);
+    expect(order).toEqual(['pinned-toggle', 'project-toggle', 'unfiled-list']);
     expect(projectToggle().textContent).toContain('项目文件夹');
-    for (const mid of ['gpubox1', 'workbox']) expect(machineContent(mid).querySelector('.folder-row')).toBeNull();
+    expect(unfiled().querySelector('.folder-row')).toBeNull();
   });
 
   test('一个文件夹里放着几台开发机的会话，每一行标出它在哪台机器上（短名，完整名在悬停提示里）', () => {
@@ -122,17 +141,13 @@ describe('桌面：项目文件夹这一层', () => {
     expect(folderNode('机械臂').contains(folderRow('训练'))).toBe(true);
   });
 
-  test('归进文件夹的会话不在开发机分组里再出现一次；没归类的仍按开发机显示，行上不标机器名', () => {
+  test('未归类跨机平铺，每行标机器，不重复文件夹里的会话', () => {
     render();
-    // 文件夹按名字排（官网、机械臂、空着的），文件夹里先子文件夹后会话
     expect(cwds(projectContent())).toEqual(['/laptop/web', '/gpu/sweep', '/work/eval', '/laptop/arm']);
-    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/main']);
-    expect(cwds(machineContent('workbox'))).toEqual(['/work/notes']);
-    expect(machineToggle(LAPTOP)).toBeUndefined();   // 这台机器的会话全在文件夹里，不留空分组
-    expect(machineContent('gpubox1').querySelector('.sess-machine')).toBeNull();
+    expect(cwds(unfiled())).toEqual(['/gpu/main', '/work/notes']);
+    expect($$(unfiled(), '.sess-machine').map(e => e.textContent)).toEqual(['gpubox1', 'workbox']);
     expect(projectToggle().textContent).toContain('4 会话');
     expect(projectToggle().textContent).toContain('1 工作中');
-    expect(machineToggle('workbox')?.textContent).toContain('1 会话');
   });
 
   test('置顶的会话只在置顶组里（它归在哪个文件夹的记录留着，取消置顶就回到那个文件夹）', () => {
@@ -147,8 +162,8 @@ describe('桌面：项目文件夹这一层', () => {
     expect(folderRowOrNull('空着的')).not.toBeNull();
     render({ projectFolders: [] });
     expect($(projectContent(), '.project-empty').textContent).toContain('还没有文件夹');
-    // 没有文件夹时所有会话都按开发机显示
-    expect(cwds(machineContent(LAPTOP))).toEqual(['/laptop/arm', '/laptop/web']);
+    // 没有文件夹时所有会话平铺
+    expect(cwds(unfiled())).toEqual(['/gpu/main', '/gpu/sweep', '/laptop/arm', '/laptop/web', '/work/eval', '/work/notes']);
   });
 
   test('点文件夹里的一行：按它自己的开发机打开（两台机器上同名的 main 不会开错）', () => {
@@ -164,10 +179,10 @@ describe('桌面：项目文件夹这一层', () => {
     expect(rowByCwd('/gpu/main').style.borderLeft).toContain('transparent');
   });
 
-  test('relay 不支持项目文件夹（没推过树）时：没有这一层，会话全按开发机显示，右键菜单里没有文件夹项', () => {
+  test('relay 不支持项目文件夹（没推过树）时：没有这一层，会话全部平铺，右键菜单里没有文件夹项', () => {
     render({ projectFolders: null });
     expect(projectToggleOrNull()).toBeNull();
-    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/sweep', '/gpu/main']);
+    expect(cwds(unfiled())).toEqual(['/gpu/main', '/gpu/sweep', '/laptop/arm', '/laptop/web', '/work/eval', '/work/notes']);
     rightClick(rowByCwd('/gpu/sweep'));
     expect(menuItemsWithIcon('folder')).toEqual([]);
     expect(menuItems().some(t => t.includes('移出文件夹'))).toBe(false);
@@ -374,14 +389,33 @@ describe('桌面：拖放归类', () => {
     expect(calls).toEqual([]);
   });
 
-  test('把文件夹里的会话拖到下面的开发机分组上：移出文件夹', () => {
+  test('置顶文件夹拖拽只改变置顶顺序，不改变原父级', () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'site' ? { ...f, pinnedOrder: 0 } : f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
+    place(folderRow('训练'), 100); place(folderRow('官网'), 300);
+    drag(folderRow('训练'), folderRow('官网'));
+    expect(calls).toEqual([['pin-folder', 'train', true, 0]]);
+  });
+
+  test('把文件夹里的会话拖到未归类列表标题上：移出文件夹', () => {
     render();
     const row = ownRow('机械臂', 0);
-    const group = must(must(machineToggle('workbox'), 'workbox 的分组').parentElement?.parentElement, 'workbox 分组的外框');
+    const group = unfiled();
     place(row, 100);
     place(group, 600, 80);
     drag(row, group);
     expect(calls).toEqual([['move-session', LAPTOP, 'main', null]]);
+  });
+
+  test('未归类会话行不会抢列表的移出放置区；空列表也能接收', () => {
+    for (const empty of [false, true]) {
+      render({ activeSessions: empty ? SESSIONS.filter(s => s.folderId) : SESSIONS });
+      calls.length = 0; rects.clear();
+      const row = ownRow('机械臂', 0);
+      place(row, 100); place(unfiled(), 500, 100);
+      if (!empty) place(rowByCwd('/work/notes'), 520, 40);
+      drag(row, 525);
+      expect(calls).toEqual([['move-session', LAPTOP, 'main', null]]);
+    }
   });
 
   test('拖动文件夹里的会话时出现「拖到这里移出文件夹」的放置区，放上去就移出；平时不显示', () => {
@@ -456,7 +490,7 @@ describe('桌面：拖放归类', () => {
     }
   });
 
-  test('旧 relay（没推过项目文件夹）：会话拖不起来，拖到开发机分组上也不发 move_session（否则旧 daemon 会删掉磁盘上的旧归类）', () => {
+  test('旧 relay（没推过项目文件夹）：会话拖不起来，拖到未归类列表上也不发 move_session（否则旧 daemon 会删掉磁盘上的旧归类）', () => {
     // 旧 relay 原样下发开发机上的旧 folderId
     const legacy = [
       { machineId: 'workbox', sessionId: 'eval', cwd: '/work/eval', folderId: 'legacy-1', isRunning: false },
@@ -464,7 +498,7 @@ describe('桌面：拖放归类', () => {
     ];
     render({ projectFolders: null, activeSessions: legacy });
     const row = rowByCwd('/work/eval');
-    const group = must(must(machineToggle('gpubox1'), 'gpubox1 的分组').parentElement?.parentElement, 'gpubox1 分组的外框');
+    const group = unfiled();
     place(row, 100);
     place(group, 400, 80);
     drag(row, group);

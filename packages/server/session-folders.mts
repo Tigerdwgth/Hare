@@ -31,10 +31,12 @@ interface FolderRecord {
   name: string;
   parentId: string | null;
   createdAt: number;
+  pinnedOrder?: number;
 }
 
-/** 发给界面的文件夹：只有这三个字段（`project_folders` 消息里的一项）。 */
+/** 发给界面的文件夹：包含可选的置顶顺序（`project_folders` 消息里的一项）。 */
 export interface FolderView {
+  pinnedOrder?: number;
   id: string;
   name: string;
   parentId: string | null;
@@ -58,7 +60,7 @@ interface OrganizedRow {
   sessionId: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 2）。 */
+/** project-folders.json 的整体结构（FORMAT_VERSION = 3）。 */
 interface DataFile {
   version: number;
   folders: (FolderRecord & { order: number })[];
@@ -93,7 +95,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 2;
+const FORMAT_VERSION = 3;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -252,7 +254,7 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== 1 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== 2 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
     folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
   };
@@ -268,13 +270,21 @@ function parseState(file: string, raw: string): State {
     }
     return rows.sort((a, b) => Number((a as Record<string, unknown>).order) - Number((b as Record<string, unknown>).order));
   };
+  const pinOrders = new Set<string>();
   for (const f of ordered(data.folders, 'folders')) {
     if (!isRecord(f) || !isText(f.id) || !isText(f.owner) || typeof f.name !== 'string'
       || !(f.parentId === null || isText(f.parentId)) || typeof f.createdAt !== 'number') {
       throw corrupt(file, `文件夹记录格式不对：${JSON.stringify(f)}`);
     }
     if (state.folders.has(f.id)) throw corrupt(file, `文件夹 id 重复：${f.id}`);
-    state.folders.set(f.id, { id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt });
+    if (data.version === FORMAT_VERSION && f.pinnedOrder !== undefined) {
+      if (!Number.isSafeInteger(f.pinnedOrder) || Number(f.pinnedOrder) < 0) throw corrupt(file, '文件夹置顶顺序无效');
+      const pinKey = `${f.owner}:${f.pinnedOrder}`;
+      if (pinOrders.has(pinKey)) throw corrupt(file, '文件夹置顶顺序重复');
+      pinOrders.add(pinKey);
+    }
+    state.folders.set(f.id, { id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
+      ...(data.version === FORMAT_VERSION && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
   }
   for (const f of state.folders.values()) {
     const seen = new Set<string>([f.id]);
@@ -299,7 +309,7 @@ function parseState(file: string, raw: string): State {
     mine.set(k, a.folderId);
     state.assignments.set(a.owner, mine);
   }
-  if (data.version === FORMAT_VERSION) for (const row of arrayAt(file, data.launches, 'launches')) {
+  if (data.version !== 1) for (const row of arrayAt(file, data.launches, 'launches')) {
     if (!isRecord(row) || !isText(row.owner) || !isText(row.machineId) || !isText(row.sessionId) || !isText(row.folderId)
       || state.folders.get(row.folderId)?.owner !== row.owner) throw corrupt(file, '启动归属无效');
     const k = key(row.machineId, row.sessionId);
@@ -364,7 +374,7 @@ export function init(dataDir: string): { folders: number; assignments: number } 
     if (e instanceof SyntaxError) throw corrupt(file, `不是合法的 JSON（${e.message}）`);
     throw e;
   }
-  if (JSON.parse(raw).version === 1) {
+  if (JSON.parse(raw).version !== FORMAT_VERSION) {
     // Validate the whole file before migration; persist before exposing the new state.
     install(state);
     try { writeFileAtomic(file, JSON.stringify(snapshot(), null, 2)); } catch (error) { clear(); throw error; }
@@ -407,11 +417,11 @@ export function ownsFolder(username: string, folderId: string | null | undefined
   return ownedFolder(username, folderId) !== undefined;
 }
 
-/** 这个人的整棵树，数组顺序就是保存的顺序。只给界面要的三个字段。 */
+/** 这个人的整棵树，数组顺序就是保存的顺序。只给界面要的字段。 */
 export function listFolders(username: string): FolderView[] {
   const out: FolderView[] = [];
   for (const f of folders.values()) {
-    if (f.owner === username) out.push({ id: f.id, name: f.name, parentId: f.parentId });
+    if (f.owner === username) out.push({ id: f.id, name: f.name, parentId: f.parentId, ...(f.pinnedOrder === undefined ? {} : { pinnedOrder: f.pinnedOrder }) });
   }
   return out;
 }
@@ -483,6 +493,21 @@ export function renameFolder(username: string, folderId: string, name: unknown):
   if (!trimmed || cleanName(trimmed) === folder.name) return false;
   touch();
   folder.name = cleanName(trimmed);
+  commit();
+  return true;
+}
+
+/** Pin order is independent of the original parent and sibling order. */
+export function pinFolder(username: string, folderId: string, pinned: boolean, position?: number): boolean {
+  const folder = ownedFolder(username, folderId);
+  if (!folder) return false;
+  if ((folder.pinnedOrder !== undefined) === pinned && position === undefined) return false;
+  const pins = [...folders.values()].filter(f => f.owner === username && f.pinnedOrder !== undefined && f.id !== folderId)
+    .sort((a, b) => a.pinnedOrder! - b.pinnedOrder!);
+  touch();
+  if (pinned) pins.splice(position === undefined ? pins.length : position, 0, folder);
+  else delete folder.pinnedOrder;
+  pins.forEach((f, i) => { f.pinnedOrder = i; });
   commit();
   return true;
 }
