@@ -68,7 +68,12 @@ function createAppendLog({ file, mode = 0o600 }) {
       try {
         fs.writeFileSync(fd, line);
       } catch (error) {
-        if (fs.fstatSync(fd).size !== size) fs.ftruncateSync(fd, size);
+        if (fs.fstatSync(fd).size !== size) {
+          fs.ftruncateSync(fd, size);
+          // 截断不移动 fd 的偏移；Darwin 检查下次写入的大小限制时仍会用这个旧位置。
+          fs.closeSync(fd);
+          fd = null;
+        }
         throw error;
       }
       lines++;
