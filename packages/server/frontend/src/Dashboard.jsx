@@ -113,7 +113,19 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
-    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+    let nextExpiry = Infinity;
+    for (const s of activeSessions) {
+      launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+      if (s._optimistic) nextExpiry = Math.min(nextExpiry, Date.parse(s.mtime) + 10_000);
+    }
+    if (nextExpiry === Infinity) return;
+    // A relay snapshot replaces the optimistic row and cancels its expiry.
+    // Opening a running session has no placeholder and needs no timer.
+    const expiry = setTimeout(() => {
+      const now = Date.now();
+      setActiveSessions(prev => prev.filter(s => !s._optimistic || Date.parse(s.mtime) + 10_000 > now));
+    }, Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(expiry);
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
@@ -429,9 +441,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (prev.some(s => isSameSession(s, machineId, sessionId))) return prev;
           return [...prev, { sessionId, machineId, cwd, folderId, mtime: new Date().toISOString(), _optimistic: true }];
         });
-        setTimeout(() => {
-          setActiveSessions(prev => prev.filter(s => !(isSameSession(s, machineId, sessionId) && s._optimistic)));
-        }, 10000);
       }
     }
     setActive({ machineId, sessionId });
