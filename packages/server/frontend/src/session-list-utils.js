@@ -1,4 +1,4 @@
-import { shortMachineId } from './machine-name';
+import { shortMachineId, compareMachineId } from './machine-name';
 import { t } from './i18n';
 
 const SESSION_PREFIXES = [
@@ -134,4 +134,13 @@ export function stopErrorText(error) {
 export function sessionRefLabel(session, ref) {
   const name = session ? getRunningSessionTitle(session) : (stripSessionPrefix(ref.sessionId) || ref.sessionId);
   return `${shortMachineId(ref.machineId)}/${name}`;
+}
+
+/** mtime is epoch milliseconds from the daemon, or ISO text for a pending restore. */
+export function compareSessionActivity(a, b) {
+  const time = s => s.mtime == null ? 0 : new Date(s.mtime).getTime();
+  return time(b) - time(a)
+    || compareMachineId(a.machineId, b.machineId)
+    || getRunningSessionTitle(a).localeCompare(getRunningSessionTitle(b), 'en', { numeric: true })
+    || a.sessionId.localeCompare(b.sessionId, 'en');
 }

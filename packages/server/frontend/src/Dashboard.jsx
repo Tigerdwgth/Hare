@@ -860,6 +860,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onRenameFolder={projectFolders.renameFolder}
                 onDeleteFolder={projectFolders.deleteFolder}
                 onMoveFolder={projectFolders.moveFolder}
+                onPinFolder={projectFolders.pinFolder}
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machines={onlineMachines}

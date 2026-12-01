@@ -52,24 +52,24 @@ const item = (text) => {
   if (!el) throw new Error(`找不到含「${text}」的会话行`);
   return el;
 };
-const machineGroupOrder = () => Array.from(host.querySelectorAll('button.machine-toggle')).map(b => b.title);
+const sessionMachineOrder = () => Array.from(host.querySelectorAll('.unfiled-list .sess-machine')).map(b => b.textContent);
 
-describe('开发机分组顺序不随推送乱跳', () => {
-  test('任意一台机器再推一次列表，分组顺序不变（按 machineId 排）', async () => {
+describe('相同时间的平铺列表顺序不随推送乱跳', () => {
+  test('任意一台机器再推一次列表，已有会话顺序不变（同时间按 machineId 排）', async () => {
     await boot();
     await emit({ type: 'machine_list', machines: [{ machineId: 'gpu-b' }, { machineId: 'edgebox' }, { machineId: 'workbox' }] });
     // 首轮恰好按字母序到达：旧代码这时的顺序也是对的，乱跳发生在之后的周期推送
     await emit({ type: 'active_sessions', machineId: 'edgebox', sessions: [{ sessionId: 'a1', cwd: '/a', tool: 'bash' }] });
     await emit({ type: 'active_sessions', machineId: 'gpu-b', sessions: [{ sessionId: 'b1', cwd: '/b', tool: 'bash' }] });
     await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'm1', cwd: '/m', tool: 'bash' }] });
-    const before = machineGroupOrder();
+    const before = sessionMachineOrder();
     expect(before).toEqual(['edgebox', 'gpu-b', 'workbox']);
 
     // 周期推送：旧代码在这里变成 edgebox, workbox, gpu-b（刚推送的被挪到末尾）
     await emit({ type: 'active_sessions', machineId: 'gpu-b', sessions: [{ sessionId: 'b1', cwd: '/b', tool: 'bash' }, { sessionId: 'b2', cwd: '/b2', tool: 'bash' }] });
-    expect(machineGroupOrder()).toEqual(before);
+    expect(sessionMachineOrder()).toEqual(['edgebox', 'gpu-b', 'gpu-b', 'workbox']);
     await emit({ type: 'active_sessions', machineId: 'edgebox', sessions: [{ sessionId: 'a1', cwd: '/a', tool: 'bash' }] });
-    expect(machineGroupOrder()).toEqual(before);
+    expect(sessionMachineOrder()).toEqual(['edgebox', 'gpu-b', 'gpu-b', 'workbox']);
   });
 
   test('首轮到达顺序不是字母序时也按 machineId 排（各设备、每次刷新看到的一样）', async () => {
@@ -77,7 +77,7 @@ describe('开发机分组顺序不随推送乱跳', () => {
     await emit({ type: 'machine_list', machines: [{ machineId: 'gpu-10' }, { machineId: 'gpu-2' }] });
     await emit({ type: 'active_sessions', machineId: 'gpu-10', sessions: [{ sessionId: 'x', cwd: '/x', tool: 'bash' }] });
     await emit({ type: 'active_sessions', machineId: 'gpu-2', sessions: [{ sessionId: 'y', cwd: '/y', tool: 'bash' }] });
-    expect(machineGroupOrder()).toEqual(['gpu-2', 'gpu-10']);
+    expect(sessionMachineOrder()).toEqual(['gpu-2', 'gpu-10']);
   });
 });
 

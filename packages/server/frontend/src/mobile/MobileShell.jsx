@@ -246,6 +246,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onRenameFolder: projectFolders.renameFolder,
     onDeleteFolder: projectFolders.deleteFolder,
     onMoveFolder: projectFolders.moveFolder,
+    onPinFolder: projectFolders.pinFolder,
     actionError,
     onClearActionError: clearActionError,
     // 跨机迁移只读：会话行上的迁移状态（迁移中 → 目标机 / 已迁到 …）；relay 不支持时不给

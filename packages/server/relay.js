@@ -80,6 +80,7 @@ const BROWSER_POLICY = {
   create_folder:   { noMachine: true, folders: m => [m.parentId] },
   rename_folder:   { noMachine: true, folders: m => [m.folderId] },
   delete_folder:   { noMachine: true, folders: m => [m.folderId] },
+  pin_folder:      { noMachine: true, folders: m => [m.folderId] },
   // 移动的目标父级同样要是自己的，否则会把文件夹塞进别人的树里
   move_folder:     { noMachine: true, folders: m => [m.folderId, m.parentId] },
   // 文件浏览器：普通用户本来就能在任意开发机上新建会话（机器没有归属概念），所以请求不按
@@ -218,8 +219,8 @@ const VISIBILITY = {
   migration: (relay, b, msg) => relay._migrations._sees(b, msg.migration?.owner),
 };
 
-// 改项目文件夹树的四种请求（_editFolderTree）
-const FOLDER_TREE_TYPES = new Set(['create_folder', 'rename_folder', 'move_folder', 'delete_folder']);
+// 改项目文件夹树的请求（_editFolderTree）
+const FOLDER_TREE_TYPES = new Set(['create_folder', 'rename_folder', 'move_folder', 'delete_folder', 'pin_folder']);
 // 项目文件夹上线前的旧页面发来的文件夹请求（带 machineId）：旧页面会把 folder_error 显示成「文件夹操作失败：…」
 const LEGACY_PAGE_ERROR = '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹';
 // 「cc-」开头的 tmux 名是 Dashboard 新建会话的专用格式：开发机扫描时会把前缀去掉当 sessionId（cc-review → review），
@@ -674,6 +675,8 @@ class RelayServer {
       return;
     } else if (msg.type === 'rename_folder') {
       projectFolders.renameFolder(username, msg.folderId, msg.newName);
+    } else if (msg.type === 'pin_folder') {
+      projectFolders.pinFolder(username, msg.folderId, msg.pinned, msg.position);
     } else if (msg.type === 'move_folder') {
       projectFolders.moveFolder(username, msg.folderId, msg.parentId || null, msg.position);
     } else {
@@ -1325,6 +1328,7 @@ class RelayServer {
       this._resyncFolders(browser, msg.machineId);
       return;
     }
+    if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
     if (!this._authorize(browser, msg)) return;
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);

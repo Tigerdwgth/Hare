@@ -53,8 +53,7 @@ const fire = (el: Element, type: 'click' | 'contextmenu') => act(async () => {
 const projectToggleOrNull = () => host.querySelector<HTMLElement>('button.project-toggle');
 const projectToggle = () => must(projectToggleOrNull(), '项目文件夹的折叠按钮');
 const projectContent = () => controlledBy(projectToggle());
-const machineToggle = (machineId: string) => $$(host, 'button.machine-toggle').find(b => b.title === machineId);
-const machineContent = (machineId: string) => controlledBy(must(machineToggle(machineId), `开发机 ${machineId} 的分组`));
+const unfiled = () => $(host, '.unfiled-list');
 const cwds = (el: ParentNode) => $$(el, '.sess-item .sess-cwd').map(e => e.textContent);
 const rowByCwd = (cwd: string) => must($$(host, '.sess-item').find(r => $(r, '.sess-cwd').textContent === cwd), `cwd 为 ${cwd} 的会话行`);
 const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.folder-row[aria-label="文件夹 ${name}"]`);
@@ -80,12 +79,12 @@ async function boot({ withFolders = true } = {}) {
 }
 
 describe('项目文件夹：整页接线', () => {
-  test('默认显示全部：一个文件夹里是两台开发机的会话；没归类的仍按开发机显示', async () => {
+  test('默认显示全部：一个文件夹里是两台开发机的会话；没归类的平铺并标机器', async () => {
     await boot();
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
     expect(projectToggle().querySelector('.project-filter')).toBeNull();
-    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
-    expect(machineToggle('workbox')).toBeUndefined();   // workbox 的会话全在文件夹里
+    expect(cwds(unfiled())).toEqual(['/gpu/scratch']);
+    expect(unfiled().textContent).not.toContain('/w/');
   });
 
   test('右键任意开发机上的会话 → 放进文件夹：发 move_session（带它自己的机器），这一行立刻进文件夹', async () => {
@@ -100,7 +99,7 @@ describe('项目文件夹：整页接线', () => {
     await fire(rowByCwd('/w/sim'), 'contextmenu');
     await fire(menuItem('移出文件夹'), 'click');
     expect(sent('move_session')[1]).toEqual({ type: 'move_session', machineId: 'workbox', sessionId: 'sim', folderId: null });
-    expect(machineToggle('workbox')).not.toBeUndefined();
+    expect(cwds(unfiled())).toEqual(['/w/sim']);
   });
 
   test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
@@ -125,7 +124,7 @@ describe('项目文件夹：整页接线', () => {
     ] });
     await emit({ type: 'project_folders', folders: [TREE[0], { id: 'new', name: '新文件夹', parentId: null }] });
     expect(folderRowOrNull('官网')).toBeNull();
-    expect(cwds(machineContent('workbox'))).toEqual(['/w/web']);
+    expect(cwds(unfiled())).toEqual(['/gpu/scratch', '/w/web']);
   });
 
   test('文件夹操作被 relay 拒绝（folder_error）：给一条提示，树以 relay 重推的为准', async () => {
@@ -140,7 +139,7 @@ describe('项目文件夹：整页接线', () => {
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
     await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([]);
-    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
+    expect(cwds(unfiled())).toEqual(['/gpu/scratch']);
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
   });
 
@@ -172,10 +171,10 @@ describe('项目文件夹：整页接线', () => {
     expect(host.textContent).toContain('停止失败：无权访问该会话');
   });
 
-  test('旧 relay（从不推 project_folders）：没有项目文件夹这一层，会话全按开发机显示，菜单里没有文件夹项', async () => {
+  test('旧 relay（从不推 project_folders）：没有项目文件夹这一层，会话全部平铺，菜单里没有文件夹项', async () => {
     await boot({ withFolders: false });
     expect(projectToggleOrNull()).toBeNull();
-    expect(cwds(machineContent('workbox'))).toEqual(['/w/sim', '/w/web']);
+    expect(cwds(unfiled())).toEqual(['/gpu/scratch', '/gpu/train', '/w/sim', '/w/web']);
     await fire(rowByCwd('/w/sim'), 'contextmenu');
     expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();
     expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();

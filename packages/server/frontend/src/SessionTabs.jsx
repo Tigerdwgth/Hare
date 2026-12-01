@@ -4,7 +4,7 @@ import { useTheme } from './theme';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
 import FileBrowser from './FileBrowser';
 import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
-import { buildProjectTree, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import { splitPinned, isPinned } from './session-pins';
@@ -97,7 +97,7 @@ const itemStyle = (T, selected) => ({
 // 去除 sessionId 中的工具前缀（cc-、codex- 等）
 // （终端类型徽章已移除：它常与真实打开的进程不符，且行内已有红绿灯状态点）
 
-// ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 按开发机分组；重命名 + 拖拽 ──
+// ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 未归类列表；重命名 + 拖拽 ──
 
 // inline 文本编辑（重命名会话/文件夹共用）
 function EditableText({ value, onSubmit, onCancel, T }) {
@@ -140,7 +140,7 @@ function SessionBackendBadge({ session, T }) {
   );
 }
 
-// 会话右键菜单：置顶组、项目文件夹、开发机分组三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
+// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
 // 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
 // 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
 function sessionMenuItems(callbacks, session, machineId, onRename) {
@@ -174,10 +174,10 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // isOpened：该会话是否已在浏览器中打开（machineId + sessionId 在 openTerminals 里）
 // onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示关闭按钮
 // scope：按归属人分组时的组名（null = 不分组）。已按人分组的行不再重复归属徽章。
-// showMachine：行内标出会话在哪台开发机上 —— 置顶组、项目文件夹里混着几台机器的会话，要标；开发机分组里不用。
+// showMachine：行内标出会话在哪台开发机上 —— 所有会话行都标出机器短名。
 // onUnpin marks a pinned row. Filing it also removes the pin so the destination is visible.
 // filing：能不能拖去归类。relay 不支持项目文件夹（旧版本）时为假 —— 旧 relay 下发的 folderId 是开发机上的旧归类，
-//   拖到开发机分组上就会发出 move_session(folderId:null)，旧 daemon 随即把磁盘上的旧归类删掉。
+//   拖到未归类列表上就会发出 move_session(folderId:null)，旧 daemon 随即把磁盘上的旧归类删掉。
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
@@ -292,7 +292,7 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
             }}><Icon name="stop" size={12} /></button>
         )}
       </div>
-      {/* 第二行：[机器名（置顶组 / 项目文件夹）] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
+      {/* 第二行：[机器名] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
           （工作树标记常与 cwd 同一行），侧栏窄的时候分支 / 工作树名也看得全。没有标记的行与从前完全一样。 */}
       <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
         {showMachine && (
@@ -318,7 +318,7 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
   );
 }
 
-// 一组会话行。置顶组、文件夹、开发机分组都渲染同一个 SessionItem，差别只在 rowProps
+// 一组会话行。置顶组、文件夹、未归类列表都渲染同一个 SessionItem，差别只在 rowProps
 // （scope / showMachine / onUnpin）。list 是所在分组的状态：{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }。
 // 会话各带各的 machineId —— 一组里可能混着几台开发机的会话。
 function SessionRows({ sessions, list, rowProps, T }) {
@@ -343,7 +343,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
   });
 }
 
-// 分组标题按钮（开发机组、置顶组、项目文件夹共用）：整条可点，折叠 / 展开下面的内容。
+// 分组标题按钮（置顶组、项目文件夹共用）：整条可点，折叠 / 展开下面的内容。
 // highlighted：当前会话在这一组里。
 function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, contentId, highlighted, children, T }) {
   return (
@@ -388,7 +388,7 @@ function GroupCounts({ sessions, T }) {
   );
 }
 
-// 一个分组自己的右键菜单 + inline 改名状态（置顶组、项目文件夹、开发机分组各持有一份）。
+// 一个分组自己的右键菜单 + inline 改名状态（置顶组、项目文件夹、未归类列表各持有一份）。
 function useGroupMenu() {
   const [menu, setMenu] = useState(null);             // { x, y, target }
   const [editingKey, setEditingKey] = useState(null); // 'sess:<sessionKey>' | 'folder:<id>'
@@ -402,15 +402,32 @@ function menuItemsForSession(callbacks, target, setEditingKey) {
   return sessionMenuItems(callbacks, session, machineId, () => setEditingKey(`sess:${sessionKey(machineId, session.sessionId)}`));
 }
 
-// 置顶组：列表最上面，聚合各台开发机上被置顶的会话（数据与规则见 session-pins.js）。
-// 没有置顶的会话时整组不渲染。
-function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
+function folderGroupMenu(menu, callbacks, setEditingKey, t) {
+  const { target } = menu;
+  if (target.type !== 'folder') return menuItemsForSession(callbacks, target, setEditingKey);
+  return [
+    { label: t(target.node.pinnedOrder === undefined ? 'sessions.pinFolder' : 'sessions.unpinFolder'), icon: 'pin', onClick: () => callbacks.onPinFolder(target.node.id, target.node.pinnedOrder === undefined) },
+    { label: t('sessions.menuRename'), icon: 'pencil', onClick: () => setEditingKey(`folder:${target.node.id}`) },
+    { label: t('sessions.launchInFolder'), icon: 'plus', onClick: () => callbacks.onLaunchFolder(target.node.id) },
+    { label: t('sessions.menuNewSubfolder'), icon: 'folder-plus', onClick: () => callbacks.onCreateFolder(t('sessions.newFolderName'), target.node.id) },
+    null,
+    { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
+      if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
+    } },
+  ];
+}
+
+// 置顶组：文件夹子树在前，单独置顶的会话在后；没有置顶内容时不渲染。
+function PinnedGroup({ sessions, folders, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
   const contentId = useId();
   const [collapsed, changeCollapsed] = useStoredCollapse('pinnedCollapsed');
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
-  const containsActive = sessions.some(s => isSameSession(active, s.machineId, s.sessionId));
+  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
+  const allSessions = [...sessionsInFolders(folders), ...sessions];
+  const containsActive = allSessions.some(s => isSameSession(active, s.machineId, s.sessionId));
 
   return (
     <div style={{ marginBottom: '0.75rem' }}>
@@ -426,11 +443,12 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
           <Icon name="pin" size={13} />
           <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
           {containsActive && <span title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-          <GroupCounts sessions={sessions} T={T} />
+          <GroupCounts sessions={allSessions} T={T} />
         </GroupToggle>
       </div>
       <div id={contentId} hidden={collapsed}>
         {!collapsed && <div className="hare-expand">
+          {folders.map(node => <FolderNode key={node.id} node={node} depth={0} collapse={collapse} list={list} T={T} />)}
           <SessionRows
             sessions={sessions} T={T}
             list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }}
@@ -438,7 +456,7 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
           />
         </div>}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -447,8 +465,8 @@ function PinnedGroup({ sessions, active, openSessionKeys, callbacks }) {
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
 function FolderNode({ node, depth, collapse, list, T }) {
-  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id } });
-  const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id } });
+  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
+  const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   const collapsed = collapse.isCollapsed(node.id);
@@ -521,13 +539,13 @@ function DropStrip({ drop, className, text, T }) {
   );
 }
 
-// 项目文件夹：置顶组下面、开发机分组上面的一层（数据与规则见 docs/session-folders.md）。
+// 项目文件夹：置顶组下面、未归类列表上面的一层（数据与规则见 docs/session-folders.md）。
 // 树是登录用户自己的、不挂在任何一台开发机下面，一个文件夹里可以放任意几台机器的会话；
-// 没归进文件夹的会话仍在下面按开发机显示。
+// 没归进文件夹的会话仍在下面平铺显示。
 //
 // tree: all machines, in relay order.
 // draggingFiled：正在拖一个已经在文件夹里的会话 —— 这时最下面多出一条「移出文件夹」的放置区
-//   （下面的开发机分组同样能接，但会话全在文件夹里时一个开发机分组都没有，得有个固定的地方）。
+//   未归类列表也接受拖放；这条提示明确标出操作。
 // draggingNested：正在拖一个嵌在别的文件夹里的文件夹 —— 这时最下面多出一条「移到最外层」的放置区。
 //   根级没有别的放置办法：树把这一层占满了，文件夹节点又包住各自的全部后代，「根级空白处」实际上不存在
 //   （按真实布局只剩底部 2px，往最后一个文件夹下面拖不是落在它上面就是落到树外面）。
@@ -544,21 +562,6 @@ function ProjectFolderGroup({ tree, draggingFiled, draggingNested, active, openS
   const unfileDrop = useDroppable({ id: 'drop-unfile', data: { kind: 'unfile' } });
   const containsActive = tree.shown.some(s => isSameSession(active, s.machineId, s.sessionId));
   const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
-
-  const menuItems = () => {
-    if (!menu) return [];
-    const { target } = menu;
-    if (target.type !== 'folder') return menuItemsForSession(callbacks, target, setEditingKey);
-    return [
-      { label: t('sessions.menuRename'), icon: 'pencil', onClick: () => setEditingKey(`folder:${target.node.id}`) },
-      { label: t('sessions.launchInFolder'), icon: 'plus', onClick: () => callbacks.onLaunchFolder(target.node.id) },
-      { label: t('sessions.menuNewSubfolder'), icon: 'folder-plus', onClick: () => callbacks.onCreateFolder(t('sessions.newFolderName'), target.node.id) },
-      null,
-      { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
-        if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
-      } },
-    ];
-  };
 
   return (
     <div style={{ marginBottom: '0.75rem' }}>
@@ -601,67 +604,42 @@ function ProjectFolderGroup({ tree, draggingFiled, draggingNested, active, openS
           {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text={t('sessions.dropToUnfile')} T={T} />}
         </div>}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
 }
 
-// 单台机器的运行中分组：这台机器上没归进文件夹的会话 + 右键菜单。
-// 整组是一个放置目标：把文件夹里的会话拖到任何一个开发机分组上 = 移出文件夹（它随后出现在自己那台机器的分组里）。
-function MachineRunningGroup({ machineId, scope = null, sessions, active, openSessionKeys, callbacks }) {
+// 未归类列表及其标题都是移出文件夹的放置目标。
+function UnfiledList({ children }) {
   const T = useTheme();
   const t = useT();
-  const contentId = useId();
-  const [collapsed, storeCollapsed] = useStoredCollapse(
-    scope == null ? `machineCollapsed:${machineId}` : `machineCollapsed:${scope}:${machineId}`
-  );
-  const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
-  const changeCollapsed = (next) => {
-    storeCollapsed(next);
-    setMenu(null);
-  };
-  const containsActive = active?.machineId === machineId && sessions.some(s => s.sessionId === active.sessionId);
-  const unfileDrop = useDroppable({ id: `drop-machine:${scope ?? ''}:${machineId}`, data: { kind: 'unfile' } });
-
-  return (
-    <div ref={unfileDrop.setNodeRef} style={{ marginBottom: '0.75rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-        <GroupToggle
-          className="machine-toggle"
-          ariaLabel={t(collapsed ? 'sessions.expandMachine' : 'sessions.collapseMachine', { machine: machineId })}
-          title={machineId}
-          collapsed={collapsed}
-          onToggle={() => changeCollapsed(!collapsed)}
-          contentId={contentId} highlighted={containsActive} T={T}
-        >
-          <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{shortMachineId(machineId)}</span>
-          {containsActive && <span title={t('sessions.currentMachineTitle')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-          <GroupCounts sessions={sessions} T={T} />
-        </GroupToggle>
-      </div>
-      <div id={contentId} hidden={collapsed}>
-        {!collapsed && <div className="hare-expand" style={{ background: unfileDrop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
-          <SessionRows
-            sessions={sessions} T={T} rowProps={{ scope }}
-            list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }}
-          />
-        </div>}
-      </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
-    </div>
-  );
+  const drop = useDroppable({ id: 'drop-unfiled', data: { kind: 'unfile' } });
+  return <section ref={drop.setNodeRef} className="unfiled-list" aria-label={t('sessions.unfiled')}
+    style={{ background: drop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, minHeight: '40px' }}>
+    <div className="unfiled-title" style={{ padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.unfiled')}</div>
+    {children}
+  </section>;
 }
 
-// 管理员看全部会话时的一级分组：一个归属人一组，组内再按开发机分
-function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callbacks }) {
+function FlatSessionRows({ scope = null, sessions, active, openSessionKeys, callbacks }) {
+  const T = useTheme();
+  const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
+  return <>
+    <SessionRows sessions={sessions} T={T} rowProps={{ scope, showMachine: true }}
+      list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }} />
+    {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
+  </>;
+}
+
+// 管理员看全部会话时的一级分组：一个归属人一组，组内平铺会话
+function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
   const contentId = useId();
   const [collapsed, changeCollapsed] = useStoredCollapse(`ownerCollapsed:${owner}`);
   const unowned = owner === UNOWNED_OWNER_KEY;
   const label = unowned ? t('sessions.unowned') : isSelf ? t('sessions.ownerSelf', { owner }) : owner;
-  const all = machines.flatMap(m => m.sessions);
-  const containsActive = machines.some(m => active?.machineId === m.machineId && m.sessions.some(s => s.sessionId === active.sessionId));
+  const containsActive = sessions.some(s => active?.machineId === s.machineId && s.sessionId === active.sessionId);
 
   return (
     <div style={{ marginBottom: '0.75rem' }}>
@@ -685,24 +663,19 @@ function OwnerGroup({ owner, isSelf, machines, active, openSessionKeys, callback
         <Icon name="user" size={13} />
         <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
         {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-        <GroupCounts sessions={all} T={T} />
+        <GroupCounts sessions={sessions} T={T} />
       </button>
       <div id={contentId} hidden={collapsed} className="hare-expand" style={{ paddingLeft: '0.5rem' }}>
-        {!collapsed && machines.map(m => (
-          <MachineRunningGroup
-            key={m.machineId} machineId={m.machineId} scope={owner}
-            sessions={m.sessions} active={active}
-            openSessionKeys={openSessionKeys} callbacks={callbacks}
-          />
-        ))}
+        {!collapsed && <FlatSessionRows scope={owner} sessions={sessions} active={active}
+          openSessionKeys={openSessionKeys} callbacks={callbacks} />}
       </div>
     </div>
   );
 }
 
-// 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 按开发机。
+// 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
@@ -719,15 +692,11 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
   const openSessionKeys = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
   // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
   const { pinned, rest } = splitPinned(activeSessions);
-  // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的才按开发机显示
+  // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的按最近活动时间平铺
   const folders = projectFolders || [];
-  const tree = buildProjectTree(folders, rest);
-  const byMachine = tree.unfiled.reduce((acc, s) => {
-    const mid = s.machineId || 'local';
-    (acc[mid] = acc[mid] || []).push(s);
-    return acc;
-  }, {});
-  // 管理员看全部会话：先按人分组再按机器（不需要分组时为 null，见 groupRunningByOwner）
+  const fullTree = buildProjectTree(folders, rest);
+  const { rootFolders, pinnedFolders } = splitPinnedFolders(fullTree.rootFolders, folders);
+  const tree = { ...fullTree, rootFolders, shown: sessionsInFolders(rootFolders) };
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 
   const dropPlacement = useRef('inside');
@@ -747,6 +716,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
     setDragging(null);
     const action = resolveDrop(event.active.data.current, event.over?.data.current, folders, dropPlacement.current);
     if (action?.type === 'move_session') onMoveSession(action.machineId, action.sessionId, action.folderId, ...(action.position === undefined ? [] : [action.position]));
+    else if (action?.type === 'pin_folder') onPinFolder(action.folderId, true, action.position);
     else if (action?.type === 'move_folder') onMoveFolder(action.folderId, action.parentId, ...(action.position === undefined ? [] : [action.position]));
   };
 
@@ -756,14 +726,14 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
-    onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onLaunchFolder,
+    onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onLaunchFolder,
     folderPaths: projectFolders ? flattenFolderPaths(projectFolders) : null,
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .machine-toggle:hover, .pinned-toggle:hover, .project-toggle:hover { border-color: ${T.accent} !important; } .machine-toggle:focus-visible, .pinned-toggle:focus-visible, .project-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover, .project-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible, .project-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}
@@ -771,8 +741,8 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDragging(null)}
       >
-        {pinned.length > 0 && (
-          <PinnedGroup sessions={pinned} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+        {(pinned.length > 0 || pinnedFolders.length > 0) && (
+          <PinnedGroup folders={pinnedFolders} sessions={pinned} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
         )}
         {projectFolders && (
           <ProjectFolderGroup
@@ -782,18 +752,13 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
             active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
           />
         )}
-        {ownerGroups ? ownerGroups.map(g => (
-          <OwnerGroup
-            key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
-            machines={g.machines} active={active}
-            openSessionKeys={openSessionKeys} callbacks={callbacks}
-          />
-        )) : Object.entries(byMachine).map(([machineId, sess]) => (
-          <MachineRunningGroup
-            key={machineId} machineId={machineId} sessions={sess} active={active}
-            openSessionKeys={openSessionKeys} callbacks={callbacks}
-          />
-        ))}
+        <UnfiledList>
+          {ownerGroups ? ownerGroups.map(g => (
+            <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
+              sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+          )) : <FlatSessionRows sessions={tree.unfiled} active={active}
+            openSessionKeys={openSessionKeys} callbacks={callbacks} />}
+        </UnfiledList>
       </DndContext>
       {activeSessions.length === 0 && <EmptyState text={t('sessions.noRunning')} />}
     </div>
@@ -954,7 +919,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
@@ -1006,7 +971,7 @@ export default function SessionTabs({ initialTab = 'running', token, selfUsernam
       </div>
 
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'history' && <HistoryTab historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>

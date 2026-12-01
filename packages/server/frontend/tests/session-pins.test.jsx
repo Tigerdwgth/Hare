@@ -100,16 +100,15 @@ function renderDesktop(overrides = {}) {
 
 const pinnedToggle = () => host.querySelector('button.pinned-toggle');
 const pinnedContent = () => document.getElementById(pinnedToggle().getAttribute('aria-controls'));
-const machineToggle = (machineId) => [...host.querySelectorAll('button.machine-toggle')].find(b => b.title === machineId);
-const machineContent = (machineId) => document.getElementById(machineToggle(machineId).getAttribute('aria-controls'));
+const unfiled = () => host.querySelector('.unfiled-list');
 const rowsIn = (el) => [...el.querySelectorAll('.sess-item')];
 const rowByCwd = (el, cwd) => rowsIn(el).find(r => r.textContent.includes(cwd));
 const menuItem = (text) => [...document.querySelectorAll('.hare-pop > div')].find(d => d.textContent === text);
 
 describe('桌面：置顶组', () => {
-  test('排在所有开发机分组上面，把不同开发机上置顶的会话聚在一起', () => {
+  test('排在未归类列表上面，把不同开发机上置顶的会话聚在一起', () => {
     renderDesktop();
-    const toggles = [...host.querySelectorAll('button.pinned-toggle, button.machine-toggle')];
+    const toggles = [...host.querySelectorAll('button.pinned-toggle, .unfiled-list')];
     expect(toggles[0]).toBe(pinnedToggle());
     expect(pinnedToggle().textContent).toContain('置顶');
     expect(pinnedToggle().textContent).toContain('3 会话');
@@ -124,23 +123,19 @@ describe('桌面：置顶组', () => {
     const badges = rowsIn(pinnedContent()).map(r => r.querySelector('.sess-machine'));
     expect(badges.map(b => b.textContent)).toEqual(['gpubox1', 'gpubox1', 'workbox']);
     expect(badges[0].title).toBe('开发机 gpubox1.example.com');
-    // 开发机分组里的行不标机器（组标题就是机器）
-    expect(rowByCwd(machineContent('workbox'), '/mac/web').querySelector('.sess-machine')).toBeNull();
+    expect(rowByCwd(unfiled(), '/mac/web').querySelector('.sess-machine').textContent).toBe('workbox');
   });
 
-  test('置顶的会话不在原来的开发机分组里再出现一次，分组计数也只算剩下的', () => {
+  test('置顶的会话不在未归类列表里再出现一次', () => {
     renderDesktop();
-    expect(rowsIn(machineContent('workbox')).map(r => r.querySelector('[title^="/"]').textContent)).toEqual(['/mac/web']);
-    expect(machineToggle('workbox').textContent).toContain('1 会话');
-    // gpu 上的会话全被置顶了：这台机器的分组不再单独出现
-    expect(machineToggle('gpubox1')).toBeUndefined();
+    expect(rowsIn(unfiled()).map(r => r.querySelector('[title^="/"]').textContent)).toEqual(['/srv/relay', '/mac/web']);
     expect(host.querySelectorAll('.sess-item')).toHaveLength(SESSIONS.length);
   });
 
   test('没有置顶的会话时不出现置顶组', () => {
     renderDesktop({ activeSessions: UNPINNED });
     expect(pinnedToggle()).toBeNull();
-    expect(host.querySelectorAll('button.machine-toggle')).toHaveLength(3);
+    expect(rowsIn(unfiled())).toHaveLength(5);
   });
 
   test('点置顶组里的一行：按它自己的开发机打开（两台机器上同名的 main 不会开错）', () => {
@@ -163,7 +158,7 @@ describe('桌面：置顶组', () => {
 
   test('右键普通会话 →「置顶」，带对 machineId / sessionId / true', () => {
     renderDesktop();
-    rightClick(rowByCwd(machineContent('workbox'), '/mac/web'));
+    rightClick(rowByCwd(unfiled(), '/mac/web'));
     click(menuItem('置顶'));
     expect(calls).toEqual([['pin', 'workbox', 'web', true]]);
   });
@@ -204,8 +199,8 @@ describe('桌面：置顶组', () => {
     root = createRoot(host);
     renderDesktop();
     expect(pinnedToggle().getAttribute('aria-expanded')).toBe('false');
-    // 收起的只是置顶组，开发机分组照常
-    expect(rowsIn(machineContent('workbox'))).toHaveLength(1);
+    // 收起的只是置顶组，未归类列表照常
+    expect(rowsIn(unfiled())).toHaveLength(2);
   });
 
   test('管理员按人分组时：置顶组仍在最上面，置顶的会话不在各人的分组里重复，行上保留归属', () => {
@@ -270,7 +265,7 @@ describe('手机：置顶组', () => {
     expect(mobilePinnedToggle().textContent).toContain('置顶');
     expect(mobilePinnedToggle().textContent).toContain('3');
     expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual([
-      '/gpu/train', '/gpu/main', '/mac/main', '/mac/web', '/srv/relay',
+      '/gpu/train', '/gpu/main', '/mac/main', '/srv/relay', '/mac/web',
     ]);
     expect(mobileRow('/gpu/train').querySelector('[title="开发机 gpubox1"]').textContent).toBe('gpubox1');
     expect(mobileRow('/mac/web').querySelector('[title^="开发机"]').textContent).toBe('workbox');
@@ -304,7 +299,7 @@ describe('手机：置顶组', () => {
     expect(mobilePinnedToggle().querySelectorAll('span[style*="border-radius: 50%"]')).toHaveLength(0);
     click(mobilePinnedToggle());
     expect(mobilePinnedToggle().getAttribute('aria-expanded')).toBe('false');
-    expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual(['/mac/web', '/srv/relay']);
+    expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual(['/srv/relay', '/mac/web']);
     expect(mobilePinnedToggle().querySelectorAll('span[style*="border-radius: 50%"]')).toHaveLength(1);
   });
 
