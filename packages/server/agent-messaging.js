@@ -24,7 +24,7 @@ const CAPABILITY = 'messaging/1';
  * replyTo / auto 与任务的 status 消息。没声明的机器维持老行为：回信只进收件箱，等发送方 wait / inbox 来取。
  */
 const PUSH_CAPABILITY = 'msg-push/1';
-const MAX_TEXT = 8000;
+const { MAX_TEXT } = require('../../lib/messaging/protocol');
 const MAX_TARGETS = 10;
 const HOP_LIMIT = 6;
 const RATE_LIMIT = 20;                  // 每个发送会话每分钟
@@ -704,6 +704,7 @@ class AgentMessaging {
   }
 
   _cancel(machineId, msg) {
+    this.relay.localDocs.cancel(machineId, msg.requestId);
     this.questions.cancelWait(machineId, msg.requestId);
     const w = this._waits.get(msg.requestId);
     if (w && w.machineId === machineId) {
@@ -817,7 +818,7 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
+    const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }
 

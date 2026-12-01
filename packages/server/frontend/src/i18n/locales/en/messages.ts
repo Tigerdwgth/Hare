@@ -27,6 +27,7 @@ const en: DomainShape<typeof zh> = {
   reasonTargetOffline: "The recipient's dev machine is offline; it will be delivered once the machine is back",
   reasonNotAgent: 'The recipient session is not running an agent (it is a plain shell)',
   reasonSessionGone: 'The recipient session no longer exists',
+  reasonDeliveryFailed: 'The machine could not deliver the message',
   reasonUnsupportedDaemon: "The recipient's dev machine runs a daemon too old for session messages",
   reasonNoReceipt: 'Pasted, but no receipt came back, so it may not have arrived',
   reasonTargetQueueFull: 'Too many messages are queued for the recipient',

@@ -286,6 +286,7 @@ const REASON_KEYS = {
   target_offline: 'messages.reasonTargetOffline',
   not_agent: 'messages.reasonNotAgent',
   session_gone: 'messages.reasonSessionGone',
+  delivery_failed: 'messages.reasonDeliveryFailed',
   unsupported_daemon: 'messages.reasonUnsupportedDaemon',
   no_receipt: 'messages.reasonNoReceipt',
   target_queue_full: 'messages.reasonTargetQueueFull',

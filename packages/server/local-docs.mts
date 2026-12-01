@@ -2,6 +2,7 @@ import protocol from '../../lib/messaging/protocol.js';
 import { randomUUID } from 'node:crypto';
 import { AnnotationStore, AnnotationError, documentRef, type Author } from './doc-annotations.mts';
 const shellArg = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+type CallerRequest = { machineId: string; requestId: string };
 
 /** Documents use the existing authenticated file-browser permission, with daemon filesystem checks. */
 export class LocalDocs {
@@ -9,13 +10,13 @@ export class LocalDocs {
   store = new AnnotationStore();
   pending = new Map<
     string,
-    { machineId: string; resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+    { machineId: string; caller?: CallerRequest; resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
   subscriptions = new WeakMap<object, Map<string, { active: boolean }>>();
   constructor(relay: any) {
     this.relay = relay;
   }
-  check(machineId: string, file: string): Promise<{ path: string }> {
+  check(machineId: string, file: string, caller?: CallerRequest): Promise<{ path: string }> {
     if (!this.relay.machines.has(machineId)) return Promise.reject(new AnnotationError('annotation_offline'));
     if (!this.relay.machines.get(machineId).capabilities?.includes('local-docs/1'))
       return Promise.reject(new AnnotationError('annotation_upgrade'));
@@ -25,7 +26,7 @@ export class LocalDocs {
         this.pending.delete(requestId);
         reject(new AnnotationError('annotation_no_response'));
       }, 15000);
-      this.pending.set(requestId, { machineId, resolve, reject, timer });
+      this.pending.set(requestId, { machineId, caller, resolve, reject, timer });
       this.relay._toMachine(machineId, { type: 'local_doc_check', requestId, path: file });
     });
   }
@@ -50,11 +51,19 @@ export class LocalDocs {
   }
   closed(machineId: string) {
     for (const [id, p] of this.pending)
-      if (p.machineId === machineId) {
+      if (p.machineId === machineId || p.caller?.machineId === machineId) {
         clearTimeout(p.timer);
         this.pending.delete(id);
         p.reject(new AnnotationError('annotation_offline'));
       }
+  }
+  cancel(machineId: string, requestId: string) {
+    for (const [id, p] of this.pending) {
+      if (p.caller?.machineId !== machineId || p.caller.requestId !== requestId) continue;
+      clearTimeout(p.timer);
+      this.pending.delete(id);
+      p.reject(new AnnotationError('cancelled'));
+    }
   }
   watching(browser: object, msg: any) {
     return this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]))?.active === true;
@@ -157,7 +166,7 @@ export class LocalDocs {
       const fileMachine = msg.documentMachine;
       documentRef(fileMachine, msg.path);
       if (caller.shared && fileMachine !== machineId) throw new AnnotationError('annotation_forbidden');
-      const { path: file } = await this.check(fileMachine, msg.path);
+      const { path: file } = await this.check(fileMachine, msg.path, { machineId, requestId: msg.requestId });
       if (!['list', 'read', 'reply', 'resolve'].includes(msg.action)) throw new AnnotationError('annotation_invalid');
       let threads = this.store.list(fileMachine, file);
       if (msg.action === 'list') threads = threads.filter((t) => !t.resolved);
