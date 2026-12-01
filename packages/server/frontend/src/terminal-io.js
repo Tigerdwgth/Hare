@@ -1,6 +1,9 @@
 // 终端与 relay 之间的字节搬运：编码、解码、尺寸测量、写入合批。
 // 桌面版（TerminalPanel.jsx）与手机版（src/mobile/MobileTerminal.jsx）共用。
 
+import { parseWsMessage } from './ws-message';
+import { sessionKey } from './session-key';
+
 // 尺寸下限，与 relay 的 sanitizeSize 保持一致。容器还没布局好时 fit 出来的
 // 假尺寸（线上实测发出过 10x6）一旦进到 tmux，会把整个窗口压成 10 列 ——
 // 该会话的所有观众（包括本机真实终端）当场错位，而且不会自愈。
@@ -203,5 +206,35 @@ export function createPtyWriteBatcher(getTerm, {
       // 卸载前把残留数据写完，否则最后一帧的输出会丢
       if (buf.length > 0) flush();
     },
+  };
+}
+
+const outputRoutes = new WeakMap();
+
+/** One message listener per socket, regardless of how many terminals retain a buffer. */
+export function subscribePtyOutput(ws, machineId, sessionId, getTerm) {
+  let route = outputRoutes.get(ws);
+  if (!route) {
+    const writers = new Map();
+    const receive = event => {
+      const msg = parseWsMessage(event);
+      if (!msg || msg.type !== 'pty_data' || !msg.data) return;
+      const writer = writers.get(sessionKey(msg.machineId, msg.sessionId));
+      if (writer) writer.push(decodePtyData(msg.data));
+    };
+    route = { writers, receive };
+    outputRoutes.set(ws, route);
+    ws.addEventListener('message', receive);
+  }
+  const key = sessionKey(machineId, sessionId);
+  const writer = createPtyWriteBatcher(getTerm);
+  route.writers.set(key, writer);
+  return () => {
+    route.writers.delete(key);
+    writer.dispose();
+    if (!route.writers.size) {
+      ws.removeEventListener('message', route.receive);
+      outputRoutes.delete(ws);
+    }
   };
 }

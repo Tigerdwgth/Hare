@@ -1,5 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { parseWsMessage } from './ws-message';
 
 // 尺寸停止变化多久之后才 fit + 通知 tmux（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
@@ -14,7 +13,7 @@ import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
-  encodeInput, decodePtyData, measureTerminalSize, createPtyWriteBatcher, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand } from './terminal-command-copy';
@@ -37,7 +36,15 @@ const CONTINUE_PROMPT = '继续';
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
-export default memo(TerminalPanel);
+export default memo(TerminalTab);
+
+function TerminalTab({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible = true, style }) {
+  // Saved tabs have no PTY subscription until first shown. Keep the terminal mounted
+  // after that point so switching away preserves output, selection and the composer.
+  const [visited, setVisited] = useState(visible);
+  if (visible && !visited) setVisited(true);
+  return visited ? <TerminalPanel {...{ machineId, sessionId, ws, command, cwd, folderId, visible, style }} /> : null;
+}
 
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
@@ -603,27 +610,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = unde
   // 关键：先注册 listener，再发 open_terminal，保证 pty_data 不丢失
   useEffect(() => {
     if (!ws) return;
-    // 同一帧内到达的多条 pty_data 合成一次 write（见 terminal-io.js）
-    const writer = createPtyWriteBatcher(() => termRef.current);
-    function onMessage(e) {
-      try {
-        const msg = parseWsMessage(e);
-        if (!msg) return;
-        if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
-          writer.push(decodePtyData(msg.data));
-        }
-        // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
-      } catch { /* 非本会话或非 JSON 的消息，忽略 */ }
-    }
-    ws.addEventListener('message', onMessage);
+    const unsubscribe = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
 
     // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。
     // 新连接上的 relay 不认识旧连接的观众身份，重连必须重新 open。
     openedRef.current = false;
-    // 后台 tab（display:none）量不到尺寸，就**不开** —— 不再拿默认值凑一个假尺寸出去。
-    // openTerminals 存在 localStorage，一次页面加载会挂载全部已打开会话的面板，
-    // 从前它们每个都会带着猜出来的 120x40 去开 PTY，把对应的 tmux 窗口永久钉死。
-    // 这一刻开不了没关系：visible 效应会在它真正显示出来时带真实尺寸开。
+    // 重连时已挂载的后台 tab 仍然量不到尺寸，等下一次显示再开。
     function tryOpen() {
       const size = measureSize();
       if (size) sendOpenTerminal(size);
@@ -635,11 +627,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = unde
     }
 
     return () => {
-      ws.removeEventListener('message', onMessage);
+      unsubscribe();
       ws.removeEventListener('open', tryOpen);
-      writer.dispose();   // 取消排队的 RAF，并把残留数据写完
     };
-  }, [sessionId, ws]);
+  }, [machineId, sessionId, ws]);
 
   // visible 变化时 fit + 发 resize + focus
   // 切换 tab 或重开浏览器后，PTY 的 cols 可能与 xterm 不匹配，必须重新发送 resize
