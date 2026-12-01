@@ -109,7 +109,7 @@ test('shouldGroupByOwner：没有归属字段或只有自己时不分组', () =>
   assert.equal(shouldGroupByOwner([UNOWNED_OWNER_KEY], [{ sessionId: 's', owner: null }], 'admin'), true);
 });
 
-test('groupRunningByOwner：人 → 机器两级，同一个人跨机器聚在一组', () => {
+test('groupRunningByOwner：按人平铺，同一个人跨机器聚在一组', () => {
   const sessions = [
     { machineId: 'm1', sessionId: 'a', owner: 'admin' },
     { machineId: 'm1', sessionId: 'b', owner: 'carol' },
@@ -117,7 +117,7 @@ test('groupRunningByOwner：人 → 机器两级，同一个人跨机器聚在�
   ];
   const groups = groupRunningByOwner(sessions, 'admin');
   assert.deepEqual(groups.map(g => g.owner), ['admin', 'carol']);
-  assert.deepEqual(groups[1].machines.map(m => [m.machineId, m.sessions.map(s => s.sessionId)]), [['m1', ['b']], ['m2', ['c']]]);
+  assert.deepEqual(groups[1].sessions.map(s => [s.machineId, s.sessionId]), [['m1', 'b'], ['m2', 'c']]);
   assert.equal(groupRunningByOwner(sessions.map(({ owner, ...s }) => s), 'admin'), null);
 });
 
@@ -144,7 +144,7 @@ const nodeOf = (tree, id) => {
   return walk(tree.rootFolders).find(n => n.id === id);
 };
 
-test('buildProjectTree：一个文件夹里放着几台开发机的会话；没归类的（含指向已删文件夹的）留给按机器显示', () => {
+test('buildProjectTree：一个文件夹里放着几台开发机的会话；没归类的（含指向已删文件夹的）在未归类列表平铺', () => {
   const tree = buildProjectTree(PROJECT_FOLDERS, PROJECT_SESSIONS);
   assert.deepEqual(tree.rootFolders.map(n => n.name), ['机械臂', '官网', '空着的']);
   assert.deepEqual(ids(nodeOf(tree, 'train').sessions), ['gpubox1/sweep', 'workbox/eval']);
@@ -163,13 +163,15 @@ test('resolveDrop：任何开发机上的会话都能拖进任何文件夹；已
   assert.equal(resolveDrop(fromLaptop, { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS), null);
 });
 
-test('resolveDrop：把文件夹里的会话拖到开发机分组 / 「移出文件夹」条上 = 拿出来；本来就没归类的不动', () => {
+test('resolveDrop：把文件夹里的会话拖到未归类列表 / 「移出文件夹」条上 = 拿出来；本来就没归类的不动', () => {
   const filed = { kind: 'session', machineId: 'laptop-a', id: 'main', folderId: 'arm' };
   const loose = { kind: 'session', machineId: 'gpubox1', id: 'main', folderId: null };
   assert.deepEqual(resolveDrop(filed, { kind: 'unfile' }, PROJECT_FOLDERS),
     { type: 'move_session', machineId: 'laptop-a', sessionId: 'main', folderId: null });
   assert.equal(resolveDrop(loose, { kind: 'unfile' }, PROJECT_FOLDERS), null);
-  // 会话放不到项目文件夹的根上：没归类的会话按开发机显示
+  assert.deepEqual(resolveDrop({ ...loose, pinned: true }, { kind: 'unfile' }, PROJECT_FOLDERS),
+    { type: 'move_session', machineId: 'gpubox1', sessionId: 'main', folderId: null });
+  // 会话放不到项目文件夹的根上：移出会话使用未归类列表
   assert.equal(resolveDrop(filed, { kind: 'root' }, PROJECT_FOLDERS), null);
   assert.equal(resolveDrop(loose, { kind: 'root' }, PROJECT_FOLDERS), null);
 });

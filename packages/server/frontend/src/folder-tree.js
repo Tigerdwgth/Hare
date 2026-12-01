@@ -1,3 +1,5 @@
+import { compareSessionActivity } from './session-list-utils';
+
 // folder-tree.js
 // 纯函数：把 relay 下发的平铺 folders + sessions 构建成多级文件夹树，供桌面侧栏、手机列表、像素小镇渲染。
 // 无 React 依赖，可单测（见 tests/folder-tree.test.js）。
@@ -94,10 +96,10 @@ export function buildProjectTree(folders, sessions) {
   const shown = [];
   const visit = nodes => { for (const n of nodes) { shown.push(...n.sessions); visit(n.children); } };
   visit(rootFolders);
-  return { rootFolders, unfiled: rootSessions, shown };
+  return { rootFolders, unfiled: rootSessions.sort(compareSessionActivity), shown };
 }
 
-/** Choose the row under the pointer, not its enclosing machine/group rectangle. */
+/** Choose the row under the pointer, not its enclosing list/group rectangle. */
 export function projectCollision({ pointerCoordinates, droppableContainers, droppableRects }) {
   if (!pointerCoordinates) return [];
   const { x, y } = pointerCoordinates;
@@ -116,8 +118,8 @@ export function projectCollision({ pointerCoordinates, droppableContainers, drop
  * 拖的东西 drag：会话 `{ kind:'session', machineId, id, folderId }` 或文件夹 `{ kind:'folder', id }`。
  * 放的位置 drop：
  *   · `{ kind:'folder', folderId }` 某个文件夹上 —— 会话放进去；文件夹嵌进去（不能进自己的子树）
- *   · `{ kind:'root' }` 拖动嵌套的文件夹时出现的「移到最外层」条 —— 文件夹挪到根级；会话不处理（没归类的会话按开发机显示，根级放不了）
- *   · `{ kind:'unfile' }` 开发机分组、或拖动时出现的「移出文件夹」条 —— 把会话从文件夹里拿出来
+ *   · `{ kind:'root' }` 拖动嵌套的文件夹时出现的「移到最外层」条 —— 文件夹挪到根级；会话不处理
+ *   · `{ kind:'unfile' }` 未归类列表及其标题、或拖动时出现的「移出文件夹」条 —— 把会话从文件夹里拿出来
  * 任何开发机上的会话都能放进任何文件夹：文件夹不属于哪台机器。
  *
  * @returns {{ type:'move_session', machineId, sessionId, folderId } | { type:'move_folder', folderId, parentId } | null}
@@ -144,7 +146,7 @@ export function resolveDrop(drag, drop, folders, placement = 'inside') {
       if (drop.folderId === current && !drag.pinned) return null;
       return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId };
     }
-    if (drop.kind === 'unfile' && current != null) {
+    if (drop.kind === 'unfile' && (current != null || drag.pinned)) {
       return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: null };
     }
     return null;
@@ -218,7 +220,7 @@ export function sortOwnerKeys(keys, selfUsername) {
 
 /**
  * 会话带了归属信息（管理员视图），且出现了自己以外的人或无主会话时才分组；
- * 普通用户、或管理员只看到自己的会话时维持原来的按机器展示。
+ * 普通用户、或管理员只看到自己的会话时直接平铺。
  */
 export function shouldGroupByOwner(ownerKeys, sessions, selfUsername) {
   if (!(Array.isArray(sessions) && sessions.some(s => 'owner' in s))) return false;
@@ -226,23 +228,14 @@ export function shouldGroupByOwner(ownerKeys, sessions, selfUsername) {
 }
 
 /**
- * 运行中列表的两级分组：归属人 → 开发机。不需要分组时返回 null。
+ * 运行中列表只按归属人分组，组内按最近活动时间平铺。不需要分组时返回 null。
  * @param sessions [{ machineId, owner, ... }]（已经去掉置顶的和归进文件夹的）
- * @returns [{ owner: ownerKey, machines: [{ machineId, sessions }] }] | null
+ * @returns [{ owner: ownerKey, sessions }] | null
  */
 export function groupRunningByOwner(sessions, selfUsername) {
-  const byOwner = new Map();   // ownerKey → Map<machineId, sessions[]>
-  for (const [owner, list] of partitionByOwner(sessions)) {
-    const machines = new Map();
-    for (const s of list) {
-      const mid = s.machineId || 'local';
-      if (!machines.has(mid)) machines.set(mid, []);
-      machines.get(mid).push(s);
-    }
-    byOwner.set(owner, machines);
-  }
+  const byOwner = partitionByOwner(sessions);
   if (!shouldGroupByOwner(byOwner.keys(), sessions, selfUsername)) return null;
   return sortOwnerKeys(byOwner.keys(), selfUsername).map(owner => ({
-    owner, machines: [...byOwner.get(owner)].map(([machineId, list]) => ({ machineId, sessions: list })),
+    owner, sessions: byOwner.get(owner).sort(compareSessionActivity),
   }));
 }

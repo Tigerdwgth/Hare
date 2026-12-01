@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, flattenFolderPaths, isDescendant,
-  partitionByOwner, shouldGroupByOwner, sortOwnerKeys, UNOWNED_OWNER_KEY,
+  groupRunningByOwner, UNOWNED_OWNER_KEY,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
@@ -19,7 +19,7 @@ import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
 import { sessionLightStyle, sessionLightTitle } from '../session-light';
 import {
-  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession,
+  getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
@@ -263,12 +263,8 @@ export default function MobileSessionList({
 
   const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
-  // 管理员看全部会话：这台机器上没归类的会话再按归属人分段（不需要分组时为 null，规则同桌面版）
-  const ownerSections = useMemo(() => {
-    const parts = partitionByOwner(sessions);
-    if (!shouldGroupByOwner(parts.keys(), sessions, selfUsername)) return null;
-    return sortOwnerKeys(parts.keys(), selfUsername).map(owner => ({ owner, sessions: parts.get(owner) }));
-  }, [sessions, selfUsername]);
+  const sortedSessions = useMemo(() => [...sessions].sort(compareSessionActivity), [sessions]);
+  const ownerSections = useMemo(() => groupRunningByOwner(sortedSessions, selfUsername), [sortedSessions, selfUsername]);
 
   const close = () => setSheet(null);
 
@@ -631,7 +627,7 @@ export default function MobileSessionList({
             <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{t('mobile.ownerSessionCount', { count: sec.sessions.length })}</span>
           </div>,
           ...sec.sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId))),
-        ]) : sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
+        ]) : sortedSessions.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
         {sessions.length === 0 && pinnedSessions.length === 0 && folderSessions.length === 0 && (
           <div style={{ padding: '32px 16px', textAlign: 'center', color: T.textMuted, fontSize: '0.85rem' }}>
             {t('mobile.noSessions')}

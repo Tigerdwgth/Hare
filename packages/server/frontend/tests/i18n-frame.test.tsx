@@ -91,11 +91,8 @@ describe('sidebar session list in English', () => {
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('Pinned');
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('1 session');
     expect(host.querySelector('.project-toggle')?.textContent).toContain('Project folders');
-    const workbox = [...host.querySelectorAll('button.machine-toggle')].find(b => b.getAttribute('title') === 'workbox')!;
-    expect(workbox.textContent).toContain('2 sessions');
-    expect(workbox.textContent).toContain('1 working');
-    expect(workbox.textContent).toContain('Current');
-    expect(workbox.getAttribute('aria-label')).toBe('Collapse dev machine workbox');
+    expect(host.querySelector('.unfiled-title')?.textContent).toBe('Unfiled');
+    expect(host.querySelector('.unfiled-list')?.querySelectorAll('.sess-machine')).toHaveLength(2);
 
     // 右侧时间列：英文短形式；状态灯三态与 README 一致
     expect(row('/srv/api').textContent).toContain('5m');

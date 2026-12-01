@@ -44,6 +44,7 @@ const en: DomainShape<typeof zh> = {
 
   groupSessions: { one: '{count} session', other: '{count} sessions' },
   groupWorking: { other: '{count} working' },
+  unfiled: 'Unfiled',
   current: 'Current',
   expandPinned: 'Expand pinned',
   collapsePinned: 'Collapse pinned',
@@ -67,9 +68,6 @@ const en: DomainShape<typeof zh> = {
   projectsEmpty: 'No folders yet. Click the New folder button on the right to create one, then drag in sessions from any dev machine',
   dropToRoot: 'Drop here to move to the top level',
   dropToUnfile: 'Drop here to remove from the folder',
-  expandMachine: 'Expand dev machine {machine}',
-  collapseMachine: 'Collapse dev machine {machine}',
-  currentMachineTitle: 'The current session is on this dev machine',
   ownerSelf: '{owner} (me)',
   expandOwner: 'Expand user {owner}',
   collapseOwner: 'Collapse user {owner}',

@@ -1,5 +1,5 @@
 // 「sessions」功能域的简体中文词条（源语言：键与参数以这份为准，见 docs/i18n.md）
-// 侧栏的会话列表：页签、置顶组、项目文件夹、开发机分组、会话行、右键菜单、历史、共享窗口、状态灯。
+// 侧栏的会话列表：页签、置顶组、项目文件夹、未归类列表、会话行、右键菜单、历史、共享窗口、状态灯。
 import type { Domain } from '../../types';
 
 export default {
@@ -49,6 +49,7 @@ export default {
   // ── 分组标题 ──
   groupSessions: { other: '{count} 会话' },
   groupWorking: { other: '{count} 工作中' },
+  unfiled: '未归类',
   current: '当前',
   expandPinned: '展开置顶',
   collapsePinned: '收起置顶',
@@ -73,9 +74,6 @@ export default {
   projectsEmpty: '还没有文件夹。点右边的「新建文件夹」按钮新建一个，再把任意开发机上的会话拖进来',
   dropToRoot: '拖到这里移到最外层',
   dropToUnfile: '拖到这里移出文件夹',
-  expandMachine: '展开开发机 {machine}',
-  collapseMachine: '收起开发机 {machine}',
-  currentMachineTitle: '当前会话所在开发机',
   ownerSelf: '{owner}（我）',
   expandOwner: '展开用户 {owner}',
   collapseOwner: '收起用户 {owner}',

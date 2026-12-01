@@ -240,7 +240,7 @@
         <picture>
           <source type="image/webp" srcset="assets/img/screenshots/desktop-terminal-1020.webp 1020w, assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
           <img src="assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
-               alt="Hare 桌面版界面截图：左栏按机器列出 gpubox1 和 workbox 上的六个会话，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端，顶上的分屏工具条是置灰的；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
+               alt="Hare 桌面版界面截图：左栏平铺 gpubox1 和 workbox 上的六个会话，每行标出机器名，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端，顶上的分屏工具条是置灰的；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
         </picture>
       </div>
       <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。六个会话里四个是 zmx 会话（新会话的默认后端，侧栏带 zmx 小标签；终端底下没有 tmux 状态栏，分屏工具条置灰），notes 和 eval-nightly 两个是 tmux 会话，体现两种会话并存。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
@@ -720,6 +720,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-11-30">2026-11-30</time>。</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-11-30">2026-11-30</time><p>桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>新建会话时在表单里选择开发机并记住上次选择；历史默认显示全部机器，目录页单独选择并记忆开发机。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。 <a href="#quickstart">快速开始</a></p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
