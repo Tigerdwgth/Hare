@@ -18,11 +18,13 @@ const SANDBOX = 'allow-scripts';
  * @param {string} props.content  HTML 原文
  * @param {string} props.docPath  这篇文档在开发机上的绝对路径
  * @param {string} [props.root]   项目根
+ * @param {string} [props.search]
+ * @param {string} [props.hash]
  * @param {(target: object) => void} props.onNavigate  点了页面里的链接（resolveDocHref 的结果）
  * @param {(absPath: string) => Promise<string>} props.loadAsset  读开发机上的图片 / 样式 / 脚本，给回 data: URL
  * @param {(skipped: Array<{ url: string, reason: string }>) => void} props.onSkipped  没加载的资源清单
  */
-function HtmlDoc({ annotated, content, docPath, root, onNavigate, loadAsset, onSkipped }) {
+function HtmlDoc({ annotated, content, docPath, root, search = '', hash = '', onNavigate, loadAsset, onSkipped }) {
   const T = useTheme();
   const t = useT();
   const [annotationId] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join('-'));
@@ -38,13 +40,13 @@ function HtmlDoc({ annotated, content, docPath, root, onNavigate, loadAsset, onS
       scrollDocRef.current = docPath;
       scrollYRef.current = 0;
     }
-    inlineHtmlResources(content, { docPath, root, loadAsset, scrollY: scrollYRef.current }).then(({ html, skipped }) => {
+    inlineHtmlResources(content, { docPath, root, search, hash, loadAsset, scrollY: scrollYRef.current }).then(({ html, skipped }) => {
       if (cancelled) return;
       setSrcDoc(annotated ? html + `<script src="${location.origin}/api/doc-annotation-bridge.js" data-document="${annotationId}"></script>` : html);
       onSkipped(skipped);
     });
     return () => { cancelled = true; };
-  }, [content, docPath, root, loadAsset, onSkipped, annotated, annotationId]);
+  }, [content, docPath, root, search, hash, loadAsset, onSkipped, annotated, annotationId]);
 
   useEffect(() => {
     function onMessage(e) {

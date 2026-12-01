@@ -22,7 +22,7 @@ const evt = (extra) => ({
   hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
 });
 
-test('第一次见到绑定就落盘（0600），同一对话后续事件推进时间但不重新报告绑定', () => {
+test('第一次见到绑定就落盘（0600），同一批心跳立即推进时间并合并落盘', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt()), true);
@@ -32,9 +32,29 @@ test('第一次见到绑定就落盘（0600），同一对话后续事件推进�
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 3000 })), false);
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 2500 })), false);
 
+  assert.equal(ledger.get('work').seenAt, 3000);
+  assert.equal(loadBindings(file).sessions.work.seenAt, 1000, 'only identity changes require an immediate write');
+  ledger.flushSeenAt();
   const entry = loadBindings(file).sessions.work;
   assert.deepEqual({ agent: entry.agent, conversationId: entry.conversationId, cwd: entry.cwd, seenAt: entry.seenAt },
     { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 3000 });
+  const inode = fs.statSync(file).ino;
+  ledger.flushSeenAt();
+  assert.equal(fs.statSync(file).ino, inode, 'an empty batch does not rewrite the ledger');
+});
+
+test('a failed heartbeat flush propagates the storage error and keeps the batch dirty', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 2000 }));
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.mkdirSync(tmp);
+  assert.throws(() => ledger.flushSeenAt(), { code: 'EISDIR' });
+  assert.equal(loadBindings(file).sessions.work.seenAt, 1000);
+  fs.rmdirSync(tmp);
+  ledger.flushSeenAt();
+  assert.equal(loadBindings(file).sessions.work.seenAt, 2000);
 });
 
 test('换了对话就改写；比当前绑定更早触发的迟到事件不能把它改回去', () => {

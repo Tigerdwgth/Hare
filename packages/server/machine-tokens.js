@@ -57,7 +57,7 @@ function randomToken() {
 
 /** 邀请码两端都可能带空格/换行（从终端复制粘贴），统一按大写无空白比对。 */
 function normalizeCode(code) {
-  return String(code || '').trim().replace(/\s+/g, '').replace(/^vai_/i, INVITE_PREFIX);
+  return String(code || '').replace(/\s+/g, '').toUpperCase().replace(/^VAI_/, INVITE_PREFIX);
 }
 
 // ── 落盘 ────────────────────────────────────────────────────
@@ -95,21 +95,13 @@ function writeRedemption(target, machine, codeHash, invite) {
   }
 }
 
-function persistInvite(codeHash) {
-  if (!_db) return;
-  const inv = inviteCache.get(codeHash);
-  if (!inv) {
-    _db.run('DELETE FROM machine_invites WHERE code_hash = ?', [codeHash]);
-  } else {
-    _db.run(
-      `INSERT OR REPLACE INTO machine_invites
-       (code_hash, machine_id, label, created_by, created_at, expires_at, used_at, used_machine_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [codeHash, inv.machineId || null, inv.label || null, inv.createdBy || null,
-        inv.createdAt, inv.expiresAt, inv.usedAt || null, inv.usedMachineId || null]
-    );
-  }
-  _saveDb(_db);
+function writeInvite(codeHash, inv) {
+  _db.run(
+    `INSERT OR REPLACE INTO machine_invites
+     (code_hash, machine_id, label, created_by, created_at, expires_at, used_at, used_machine_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [codeHash, inv.machineId, inv.label, inv.createdBy, inv.createdAt, inv.expiresAt, inv.usedAt, inv.usedMachineId]
+  );
 }
 
 /** 从 users.db 载入两张表。启动时调用一次，返回已登记的机器数。 */
@@ -160,10 +152,19 @@ function createInvite({ machineId = null, label = null, createdBy = null, ttlMs 
   const code = randomCode();
   const codeHash = sha256(code);
   const expiresAt = now + Math.max(60_000, Number(ttlMs) || DEFAULT_INVITE_TTL_MS);
-  inviteCache.set(codeHash, {
+  const invite = {
     machineId: machineId || null, label, createdBy, createdAt: now, expiresAt, usedAt: null, usedMachineId: null,
-  });
-  persistInvite(codeHash);
+  };
+  if (_db) {
+    writeInvite(codeHash, invite);
+    try {
+      _saveDb(_db);
+    } catch (error) {
+      _db.run('DELETE FROM machine_invites WHERE code_hash = ?', [codeHash]);
+      throw error;
+    }
+  }
+  inviteCache.set(codeHash, invite);
   return { code, expiresAt, machineId: machineId || null };
 }
 
@@ -224,16 +225,20 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
   return { machineToken, machineId: target };
 }
 
-/** 清掉已过期且未使用的邀请码。返回清掉的条数。 */
+/** 过期后不再保留邀请码，包括用于提示「已使用」的记录。 */
 function pruneInvites({ now = Date.now() } = {}) {
-  let removed = 0;
-  for (const [codeHash, inv] of [...inviteCache.entries()]) {
-    if (inv.usedAt || inv.expiresAt > now) continue;
-    inviteCache.delete(codeHash);
-    persistInvite(codeHash);
-    removed += 1;
+  const expired = [...inviteCache].filter(([, invite]) => invite.expiresAt <= now);
+  if (_db && expired.length) {
+    _db.run('DELETE FROM machine_invites WHERE expires_at <= ?', [now]);
+    try {
+      _saveDb(_db);
+    } catch (error) {
+      for (const [hash, invite] of expired) writeInvite(hash, invite);
+      throw error;
+    }
   }
-  return removed;
+  for (const [hash] of expired) inviteCache.delete(hash);
+  return expired.length;
 }
 
 /** 还没用、还没过期的邀请码（只回元信息，明文码无法还原）。 */

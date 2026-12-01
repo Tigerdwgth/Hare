@@ -19,6 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { stopChild } = require('./helpers/stop-child.mts');
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 
 const tmuxEnv = createIsolatedTmux('vte2e-');
@@ -143,6 +144,14 @@ const prompts = (name) => (fs.existsSync(logs[name]) ? fs.readFileSync(logs[name
 const taskOf = (id) => relay._tasks.store.get(id);
 const eventKinds = (id) => taskOf(id).events.map((e) => e.kind);
 
+async function checkWorkerDirectory(sessionId, agent, cwd) {
+  const starts = fs.readFileSync(logs.starts, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(starts.find(start => start.as === agent).cwd, cwd, 'worker process cwd');
+  // new-session can return before its child changes directory. Rescan once the worker has consumed a task.
+  relay.refreshSessionLists();
+  await until(() => sessionOf(sessionId)?.cwd === cwd && sessionOf(sessionId).agent === agent, 'relay reports the running worker and its cwd');
+}
+
 async function startRelay() {
   server = http.createServer(app);
   relay = new RelayServer();
@@ -156,7 +165,7 @@ async function startRelay() {
 async function stopRelay() {
   relay._agents.stop();
   relay._tasks.stop();
-  for (const m of relay.machines.values()) m.ws.terminate();
+  relay.closeAll();
   server.closeAllConnections?.();
   await new Promise((r) => server.close(r));
 }
@@ -186,10 +195,11 @@ before(async () => {
   // ── 私有 tmux 里的会话 ──
   const base = childEnv();
   logs.spawned = path.join(DATA, 'spawned.log');
+  logs.starts = path.join(DATA, 'worker-starts.jsonl');
   for (const harness of ['claude', 'codex', 'opencode']) {
     const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
     fs.writeFileSync(path.join(tmuxEnv.shimDir, harness),
-      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} LINE_AGENT_ARGV_LOG=${q(logs.starts)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
   }
   const create = (name, command, extraEnv = {}) => {
     const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
@@ -226,10 +236,7 @@ before(async () => {
 
 after(async () => {
   if (!tmuxEnv) return;
-  if (daemon && daemon.exitCode === null) {
-    daemon.kill('SIGTERM');    // 按 PID 结束我们自己起的 daemon
-    await Promise.race([new Promise((r) => daemon.once('exit', r)), sleep(5000)]);
-  }
+  if (daemon) await stopChild(daemon);
   if (relay) await stopRelay();
   tmuxEnv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
@@ -244,6 +251,8 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
   await auth.updateProfile('alice', { maxAutoWorkers: 1, defaultHarness: 'codex' });
   const alice = await openBrowser('alice', 'alice-pass');
   t.after(() => alice.close());
+  const firstWorkerReport = (id) => alice.msgs.filter(m => m.type === 'active_sessions')
+    .flatMap(m => m.sessions).find(s => s.sessionId === id);
   const previousTasks = new Set(relay._tasks.store.all().map(task => task.id));
   const previousWorkers = new Set(relay._workerSpawns.workers.keys());
   try {
@@ -259,12 +268,12 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     assert.equal(launched.json.worker.machineId, MACHINE);
     const denied = await task('boss', ['spawn', secondId]);
     assert.equal(denied.json.error.code, 'worker_limit');
-    const entry = await until(() => sessionOf(sessionId)?.agent === 'codex' && sessionOf(sessionId), 'spawned codex');
-    assert.equal(entry.cwd, home);
     await until(() => taskOf(firstId).status === 'in_progress', 'worker received task');
     await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${firstId}"`)), 'worker consumed the assigned task');
+    await checkWorkerDirectory(sessionId, 'codex', home);
     await until(() => alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)),
       'browser received the automatic worker marker');
+    assert.equal(firstWorkerReport(sessionId).cwd, home);
     const pane = tmuxEnv.paneOf(`cc-${sessionId}`);
     assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
     await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
@@ -280,9 +289,13 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     const active = await until(() => taskOf(automatic.task.id).status === 'in_progress' && taskOf(automatic.task.id), 'automatic launch and dispatch');
     assert.notEqual(active.assignee.sessionId, sessionId);
     assert.equal(active.assignee.agent, 'claude');
-    assert.equal(sessionOf(active.assignee.sessionId).cwd, DATA);
+    await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${automatic.task.id}"`)), 'second worker consumed the assigned task');
+    await checkWorkerDirectory(active.assignee.sessionId, 'claude', DATA);
     const automaticPane = tmuxEnv.paneOf(`cc-${active.assignee.sessionId}`);
     assert.equal((await cli(automaticPane, ['task', 'done', automatic.task.id])).json.task.status, 'done');
+    assert.equal(firstWorkerReport(active.assignee.sessionId).cwd, DATA);
+    const starts = fs.readFileSync(logs.starts, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(starts.map(({ as, cwd }) => [as, cwd]), [['codex', home], ['claude', DATA]]);
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: active.assignee.sessionId }));
     await until(() => !sessionOf(active.assignee.sessionId), 'second worker stopped');
   } finally {
@@ -301,6 +314,89 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     }
   }
 });
+
+async function checkWorkerStartupFailure(t, retainPane) {
+  const cwd = fs.mkdtempSync(path.join(home, 'worker-'));
+  const marker = path.join(cwd, 'pane');
+  const release = path.basename(cwd);
+  const shim = path.join(tmuxEnv.shimDir, 'tmux');
+  fs.copyFileSync(shim, shim + '.original');
+  // Pause the real pane before its startup shell runs. Only new-session in this cwd
+  // gets the wrapper; tmux still receives the original shell arguments and script.
+  fs.writeFileSync(path.join(cwd, 'hold-worker-start'), [
+    '#!/bin/sh',
+    'printf %s "$TMUX_PANE" > ./pane',
+    'env -u TMUX tmux -S "${TMUX%,*,*}" wait-for "$(basename "$PWD")" || exit 1',
+    'if [ -f ./exit-before-ready ]; then exit 1; fi',
+    'exec /bin/sh "$@"',
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.writeFileSync(shim + '.gate', [
+    '#!/bin/bash',
+    'args=("$@")',
+    'for i in "${!args[@]}"; do',
+    '  if [[ ${args[i]} == -c && -x ${args[i+1]}/hold-worker-start ]]; then gate=${args[i+1]}/hold-worker-start; fi',
+    '  if [[ -n $gate && ${args[i]} == /bin/sh ]]; then args[i]=$gate; break; fi',
+    'done',
+    'exec "$0.original" "${args[@]}"',
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.renameSync(shim + '.gate', shim);
+  t.after(() => {
+    tmuxEnv.tmux(['wait-for', '-S', release]);
+    fs.copyFileSync(shim + '.original', shim + '.restored');
+    fs.renameSync(shim + '.restored', shim);
+  });
+
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  const machine = relay.machines.get(MACHINE).ws;
+  const replies = [];
+  function recordLaunch(raw) {
+    const m = JSON.parse(raw);
+    if (m.type === 'worker_launched' || (m.type === 'pty_error' && m.action === 'launch_worker')) replies.push(m);
+  }
+  machine.on('message', recordLaunch);
+  t.after(() => machine.off('message', recordLaunch));
+  alice.send(JSON.stringify({ type: 'create_task', requestId: 'closed-pane', title: 'worker startup',
+    assign: 'auto', reviewer: null, requirements: { machine: MACHINE, agent: 'codex', cwd } }));
+  const { task: created } = await until(() => alice.msgs.find(m => m.type === 'task_result' && m.requestId === 'closed-pane'), 'create worker task');
+  const pane = await until(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8'), 'worker reached its readiness client');
+  const worker = [...relay._workerSpawns.workers.values()].find(w => w.taskId === created.id);
+  assert.equal(tmuxEnv.paneOf(`cc-${worker.sessionId}`), pane);
+  machine.send(JSON.stringify({ type: 'launch_worker', sessionId: worker.sessionId, agent: 'codex', cwd }));
+  machine.send(JSON.stringify({ type: 'scan_active' }));
+  async function readMarker(requestId) {
+    alice.send(JSON.stringify({ type: 'read_file', machineId: MACHINE, path: marker, requestId }));
+    const reply = await until(() => alice.msgs.find(m => m.type === 'file_content' && m.requestId === requestId), requestId);
+    assert.equal(reply.content, pane);
+  }
+  await readMarker('read while the worker is waiting');
+  const earlyReply = replies.find(m => m.sessionId === worker.sessionId);
+  const prematureSession = sessionOf(worker.sessionId);
+  if (retainPane) {
+    const retained = tmuxEnv.tmux(['set-option', '-w', '-t', pane, 'remain-on-exit', 'on']);
+    assert.equal(retained.status, 0, retained.stderr);
+    fs.writeFileSync(path.join(cwd, 'exit-before-ready'), '');
+    const released = tmuxEnv.tmux(['wait-for', '-S', release]);
+    assert.equal(released.status, 0, released.stderr);
+  } else {
+    const killed = tmuxEnv.tmux(['kill-pane', '-t', pane]);
+    assert.equal(killed.status, 0, killed.stderr);
+  }
+  const failure = await until(() => taskOf(created.id).events.find(e => e.kind === 'dispatch_failed'), 'closed pane rejected the launch');
+  assert.equal(earlyReply, undefined, 'launch must still be pending when the daemon handles the first read');
+  assert.equal(prematureSession, undefined, 'a scan must not publish the pending worker');
+  assert.equal(failure.code, 'spawn_failed');
+  const reply = await until(() => replies.find(m => m.sessionId === worker.sessionId), 'worker launch reply');
+  assert.equal(reply.code, 'spawn_failed');
+  assert.equal(relay._workerSpawns.marked(MACHINE, worker.sessionId), false);
+  assert.notEqual(tmuxEnv.tmux(['has-session', '-t', `=cc-${worker.sessionId}`]).status, 0);
+  await readMarker('read after the failed launch');
+}
+
+test('hare_spawn releases the reservation when a pane closes before readiness and keeps the daemon responsive',
+  { skip }, t => checkWorkerStartupFailure(t, false));
+test('hare_spawn rejects and removes a retained dead pane without publishing it',
+  { skip }, t => checkWorkerStartupFailure(t, true));
 
 test('人在看板上派活 → 粘进 line-agent 窗格（kind="assign" from="alice"）→ 送达即 in_progress → Stop 自动回复记成 report，不生成回发消息', { skip }, async () => {
   const alice = await openBrowser('alice', 'alice-pass');

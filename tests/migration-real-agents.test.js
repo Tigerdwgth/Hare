@@ -14,6 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
+const { stopChild } = require('./helpers/stop-child.mts');
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 const { stageAgentHome, codexThrottled } = require('./helpers/real-agents');
 const { createRelay, until, sleep, git, CLI } = require('./helpers/migration-env');
@@ -176,10 +177,7 @@ after(async () => {
   M.browser?.close();
   const changed = [];
   for (const m of [M.A, M.B].filter(Boolean)) {
-    if (m.daemon.exitCode === null) {
-      m.daemon.kill('SIGTERM');     // 按 PID：自己起的 daemon
-      await Promise.race([new Promise((r) => m.daemon.once('exit', r)), sleep(5000)]);
-    }
+    await stopChild(m.daemon);
     m.tmux.kill();                  // 只是 -S 指定的私有 server
     changed.push(...m.stage.changedOriginals());
     // agent 退出后还可能往临时 HOME 的 Library/ 里补写（macOS），删除要能重试

@@ -282,8 +282,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -440,7 +440,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <LazyPanel>
             <MobileTasksSheet
               rebalance={rebalance}
-              tasks={tasks} activeSessions={activeSessions}
+              tasks={tasks} username={username} activeSessions={activeSessions}
               assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
               onOpenSession={(ref) => { setTasksOpen(false); setTaskAssignTarget(null); openSessionFromMessage(ref); }}
               onClose={() => { setTasksOpen(false); setTaskAssignTarget(null); }}
@@ -502,8 +502,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         }}>{t('common.reconnecting')}</div>
       )}
     </div>
-    </FeishuEnabled.Provider>
     </FolderDocsProvider>
+    </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );
 }

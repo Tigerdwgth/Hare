@@ -38,7 +38,7 @@ describe('文档里的地址', () => {
   test('相对路径按文档所在目录解；带锚点、查询串、转义的中文与空格', () => {
     expect(resolveDocHref('setup.md', ctx)).toEqual({ type: 'file', path: '/w/proj/docs/guide/setup.md', hash: '', kind: 'md' });
     expect(resolveDocHref('../api/v1.md#鉴权', ctx)).toEqual({ type: 'file', path: '/w/proj/docs/api/v1.md', hash: '鉴权', kind: 'md' });
-    expect(resolveDocHref('./report.html?v=2', ctx)).toEqual({ type: 'file', path: '/w/proj/docs/guide/report.html', hash: '', kind: 'html' });
+    expect(resolveDocHref('./report.html?v=2', ctx)).toEqual({ type: 'file', path: '/w/proj/docs/guide/report.html', hash: '', search: '?v=2', kind: 'html' });
     expect(resolveDocHref('%E8%AE%BE%E8%AE%A1%20%E8%AF%B4%E6%98%8E.md', ctx).path).toBe('/w/proj/docs/guide/设计 说明.md');
     expect(resolveDocHref('../../src/main.js', ctx)).toEqual({ type: 'file', path: '/w/proj/src/main.js', hash: '', kind: null });
     expect(resolveDocHref('img/a%zz.png', ctx).path).toBe('/w/proj/docs/guide/img/a%zz.png');   // 转义写坏了：原样用

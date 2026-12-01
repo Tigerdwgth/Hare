@@ -386,6 +386,7 @@ class RelayServer {
     const { reply, field, sessionScoped } = REPLY_MATCH[msg.type];
     const k = this._replyKey(machineId, reply, msg[field], sessionScoped ? msg.sessionId : undefined);
     const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now, browserRequestId };
+    if (msg.type === 'list_dir') pending.directory = this._pathOnlyDirectory(machineId, msg);
     pending.waiting.add(browserId);
     pending.at = now;
     this._pendingReplies.set(k, pending);
@@ -399,10 +400,15 @@ class RelayServer {
     const { promise, resolve, reject } = Promise.withResolvers();
     const abort = () => reject(Object.assign(new Error('Directory request timed out'), { code: 'directory_no_response' }));
     const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
-    this._httpDirectories.set(key, { resolve, offline, machineId });
+    const machine = this.machines.get(machineId);
+    // 旧 daemon 只回显请求路径；显式传入它在 register 中公布的起始目录。
+    if (!path && machine && !machine.capabilities.includes('file-read-id/1')) path = machine.defaultWorkDir;
+    const read = { type: 'list_dir', path, requestId };
+    this._httpDirectories.set(key, { resolve, offline, machineId, directory: this._pathOnlyDirectory(machineId, read) });
     deadline.addEventListener('abort', abort, { once: true });
     try {
-      if (!this._toMachine(machineId, { type: 'list_dir', path, requestId })) offline();
+      if (deadline.aborted) abort();
+      else if (!this._toMachine(machineId, read)) offline();
       return await promise;
     } finally {
       deadline.removeEventListener('abort', abort);
@@ -429,27 +435,58 @@ class RelayServer {
     }
   }
 
-  // Daemons without file-read-id/1 may only echo the path. Keep one read
-  // in flight per path on that connection.
-  _queueFileRead(machine, machineId, browserId, read, requestId) {
-    const waiter = { browserId, read, requestId };
-    const queue = machine.fileReads.get(read.path);
-    if (queue) queue.push(waiter);
-    else if (this._toMachine(machineId, read)) machine.fileReads.set(read.path, [waiter]);
+  _pathOnlyDirectory(machineId, read) {
+    const machine = this.machines.get(machineId);
+    if (machine && !machine.capabilities.includes('file-read-id/1')) return { machine, path: read.path, requestId: read.requestId };
+    return null;
+  }
+
+  _deliverDirectory(machineId, msg) {
+    const listing = { ...msg, directory: msg.directory ?? msg.path };
+    if (msg.requestId != null) return this._deliverReply(machineId, listing);
+    // Old daemons return the same listing for every caller of this path. Use
+    // only live registrations, so one missing reply cannot block future reads.
+    const machine = this.machines.get(machineId);
+    for (const registry of [this._pendingReplies, this._httpDirectories]) {
+      for (const { directory } of registry.values()) {
+        if (directory && directory.machine === machine && directory.path === msg.path) {
+          this._deliverReply(machineId, { ...listing, requestId: directory.requestId });
+        }
+      }
+    }
+  }
+
+  // Conditional reads of the same file can produce different results.
+  _requestFileRead(machineId, read, browserId) {
+    const machine = this.machines.get(machineId);
+    if (!machine) return false;
+    if (machine.capabilities.includes('file-read-id/1')) return this._toMachine(machineId, read);
+    const reads = machine.fileReads;
+    const queue = reads.get(read.path);
+    if (!queue && !this._toMachine(machineId, read)) return false;
+    if (queue) queue.push({ browserId, read });
+    else reads.set(read.path, [{ browserId, read }]);
+    return true;
   }
 
   _deliverFileRead(machineId, msg) {
     const machine = this.machines.get(machineId);
-    const queue = machine.fileReads.get(msg.path);
+    const reads = machine.fileReads;
+    const queue = reads.get(msg.path);
     // A read queued before register may overlap an ID-based read after register.
     if (!queue || (msg.requestId != null && msg.requestId !== queue[0].read.requestId)) {
       this._deliverReply(machineId, msg);
       return;
     }
-    const { browserId, requestId } = queue.shift();
-    this._sendTo(this.browsers.get(browserId), { ...msg, machineId, requestId });
+    const { read } = queue.shift();
+    this._deliverReply(machineId, { ...msg, requestId: read.requestId });
+    while (queue.length) {
+      const key = this._replyKey(machineId, msg.type, queue[0].read.requestId);
+      if (this._pendingReplies.has(key)) break;
+      queue.shift();
+    }
     if (queue.length) this._toMachine(machineId, queue[0].read);
-    else machine.fileReads.delete(msg.path);
+    else reads.delete(msg.path);
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────
@@ -936,7 +973,7 @@ class RelayServer {
     if (prev) {
       console.warn(`[relay] ⚠️  machineId 碰撞: "${machineId}" 已存在，新连接将覆盖旧连接。请在各机器的 ~/.hare/config.json 中设置不同的 machineId。`);
       // 主动关掉旧连接：其 close 回调里有「cur.ws === ws」守卫，不会误删本次注册的新条目。
-      if (prev.ws !== ws) this._cancelDirectories(machineId);
+      if (prev.ws !== ws) this._cancelMachineReplies(machineId);
       if (prev.ws !== ws && prev.ws.readyState === 1) {
         try { prev.ws.close(4000, 'superseded by new connection'); } catch {}
       }
@@ -955,17 +992,28 @@ class RelayServer {
       confirmedStops: new Map(),
     });
     this._broadcastMachineList();
+    let scanHistory = false;
+    for (const browser of this.browsers.values()) {
+      if (!browser.history || browser.history.visible) scanHistory = true;
+      else browser.history.needsScan = true;
+    }
+    if (scanHistory) this._toMachine(machineId, { type: 'scan_history' });
     this._agents.onMachineConnected(machineId);
   }
 
   unregisterMachine(machineId) {
-    this._cancelDirectories(machineId);
+    this._cancelMachineReplies(machineId);
     this.machines.delete(machineId);
-    for (const b of this.browsers.values()) b.sessionSenders?.delete(machineId);
+    for (const b of this.browsers.values()) {
+      b.sessionSenders?.delete(machineId);
+      b.history?.known.delete(machineId);
+    }
     this._broadcastMachineList();
   }
 
-  _cancelDirectories(machineId) {
+  _cancelMachineReplies(machineId) {
+    const prefix = `${machineId}\0`;
+    for (const k of this._pendingReplies.keys()) if (k.startsWith(prefix)) this._pendingReplies.delete(k);
     for (const pending of this._httpDirectories.values()) {
       if (pending.machineId === machineId) pending.offline();
     }
@@ -979,9 +1027,6 @@ class RelayServer {
     this._stopHeartbeat(ws);
     const cur = this.machines.get(machineId);
     if (cur && cur.ws === ws) {
-      // 这台机器的回执不会再来了
-      const prefix = `${machineId}\0`;
-      for (const k of [...this._pendingReplies.keys()]) if (k.startsWith(prefix)) this._pendingReplies.delete(k);
       this.unregisterMachine(machineId);
       this._agents.onMachineClosed(machineId);
       this._migrations.onMachineClosed(machineId);
@@ -1340,6 +1385,10 @@ class RelayServer {
     }
     // 目录列表 / 文件内容 / 删除回执：只回给发起请求的浏览器。以前是无差别广播，
     // 任何人点开一个文件，所有登录用户都收到全文。
+    if (msg.type === 'dir_entries') {
+      this._deliverDirectory(machineId, msg);
+      return;
+    }
     if (msg.type === 'file_content') {
       this._deliverFileRead(machineId, msg);
       return;
@@ -1634,16 +1683,11 @@ class RelayServer {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
       if (msg.type === 'read_file') {
-        const machine = this.machines.get(msg.machineId);
-        if (!machine) return;
         if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
         if (msg.includeProjectRoot === true) read.includeProjectRoot = true;
-        if (!machine.capabilities.includes('file-read-id/1')) {
-          this._queueFileRead(machine, msg.machineId, browserId, read, msg.requestId);
-          return;
-        }
       }
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
+      const sent = read.type === 'list_dir' ? this._toMachine(msg.machineId, read) : this._requestFileRead(msg.machineId, read, browserId);
+      if (sent) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
       const reply = { type: 'agent_skills', machineId, sessionId, requestId };

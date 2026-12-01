@@ -13,6 +13,7 @@ const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
+const { stopChild } = require('./helpers/stop-child.mts');
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 const { LEGACY_SESSION_ENV } = require('../lib/legacy-names');
 
@@ -131,8 +132,7 @@ before(() => {
 
 after(async () => {
   if (skip) return;
-  for (const c of children) if (c.exitCode === null) c.kill('SIGTERM');   // 只按 PID 结束自己起的进程
-  await Promise.all(children.map((c) => (c.exitCode === null ? Promise.race([new Promise((r) => c.once('exit', r)), sleep(5000)]) : null)));
+  await Promise.all(children.map(c => stopChild(c)));
   tmuxNew.kill();
   tmuxOld.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
@@ -165,7 +165,7 @@ test('旧 relay + 新 daemon：本机 socket 立即回 unsupported，不干等�
     assert.ok(t.ms < 5000, `应立即返回，实际 ${t.ms}ms`);
   }
 
-  for (const c of children.splice(0)) { c.kill('SIGTERM'); await new Promise((res) => c.once('exit', res)); }
+  await Promise.all(children.splice(0).map(c => stopChild(c)));
 });
 
 test('新 relay + 旧 daemon 作为目标：send 立即 unsupported_daemon，read 回 unsupported，ls 标 messaging=false', { skip }, async () => {

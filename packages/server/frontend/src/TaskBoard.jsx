@@ -254,7 +254,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         }}>
           <TaskDrawer
             key={openTask.id}
-            task={openTask} tasks={tasks} activeSessions={activeSessions} now={now}
+            task={openTask} tasks={tasks} username={username} activeSessions={activeSessions} now={now}
             onOpenSession={onOpenSession} onClose={() => onOpenTask(null)}
           />
         </div>

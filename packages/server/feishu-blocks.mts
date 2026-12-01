@@ -17,6 +17,18 @@ const textKeys: Record<number, string> = { 2: 'text', 12: 'bullet', 13: 'ordered
 // The block list exposes children, but the embedded resource itself has no Markdown representation.
 const omittedResources = new Set([18, 20, 21, 28, 29, 30, 35, 36, 37, 38, 39, 40, 41, 42, 43, 48, 50, 51, 52, 999]);
 export const isOmittedResource = (block: Block): boolean => omittedResources.has(block.block_type);
+export const blockChildren = (b: Block): string[] => b.table?.cells ?? b.children ?? [];
+// This text is editable in Markdown, but replacing its source block would lose the attachment or embed.
+export function resourceCaption(block: Block): Text | undefined {
+  if (block.block_type === 23) {
+    const file = block.file as { name?: string };
+    return { elements: [{ text_run: { content: '[' + (file.name ?? '') + ']' } }] };
+  }
+  if (block.block_type === 26) {
+    const { component: { url } } = block.iframe as { component: { url: string } };
+    return { elements: [{ text_run: { content: decodeURIComponent(url), text_element_style: { link: { url } } } }] };
+  }
+}
 export const escapeMarkdown = (text: string): string => text.replace(/[\\`*_{}\[\]()#+\-.!|~<>]/g, '\\$&').replace(/&/g, '&amp;').replace(/^[ \t]+|[ \t]+$/gm, spaces => spaces.replace(/ /g, '&#32;').replace(/\t/g, '&#9;')).replace(/\n{2,}/g, lines => '&#10;'.repeat(lines.length));
 export const markdownDestination = (url: string): string => '<' + url.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/</g, '\\<').replace(/>/g, '\\>') + '>';
 
@@ -24,7 +36,6 @@ export const markdownDestination = (url: string): string => '<' + url.replace(/&
 // all Markdown input continues to use the official conversion API.
 export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Map<string, string>): string {
   const byId = new Map(blocks.map(block => [block.block_id, block]));
-  const children = (b: Block): string[] => b.children === undefined ? [] : b.children;
   function elements(text: Text, code = false): string {
     return text.elements.map(element => {
       if (element.text_run) {
@@ -57,7 +68,7 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
     const b = byId.get(id);
     if (!b) throw new SyncError('sync_block_unsupported', { type: 'missing_child' });
     const type = b.block_type;
-    const body = () => sequence(children(b));
+    const body = () => sequence(blockChildren(b));
     if (type === 1) return body(); // Page title is metadata, not a body heading.
     const key = type >= 3 && type <= 11 ? `heading${type - 2}` : textKeys[type];
     if (key) {
@@ -78,13 +89,9 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
     switch (type) {
       case 19: return body().trimEnd().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
       case 22: return '---\n\n';
-      case 23: { const file = b.file as { name?: string }; return escapeMarkdown(`[${file.name === undefined ? '' : file.name}]`) + '\n\n'; }
-      case 24: return children(b).map(child => render(child)).join('\n');
+      case 23: case 26: return elements(resourceCaption(b)!) + '\n\n';
+      case 24: return blockChildren(b).map(child => render(child)).join('\n');
       case 25: case 32: case 33: case 44: case 45: case 47: case 49: return body();
-      case 26: {
-        const iframe = b.iframe as { component: { url: string } };
-        return `[${escapeMarkdown(decodeURIComponent(iframe.component.url))}](${markdownDestination(decodeURIComponent(iframe.component.url))})\n\n`;
-      }
       case 27: {
         const image = imagePaths.get(id);
         if (!image) throw new SyncError('sync_image_export');
@@ -92,7 +99,7 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
       }
       case 31: {
         const table = b.table!;
-        const cells = table.cells === undefined ? children(b) : table.cells;
+        const cells = blockChildren(b);
         const rows: string[][] = [];
         const covered = new Set<number>();
         for (let row = 0; row < table.property.row_size; row++) {

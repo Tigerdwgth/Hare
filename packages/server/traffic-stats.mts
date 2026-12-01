@@ -24,6 +24,7 @@ type ByDirection = Record<Direction, ByType>;
 
 interface Bucket {
   hour: number;
+  names: Record<Direction, Set<string>>;
   total: ByDirection;
   machines: Map<string, ByDirection>;
   users: Map<string, ByDirection>;
@@ -44,11 +45,23 @@ export const OTHER_TYPE = '_other';
 export const INVALID_TYPE = '_invalid';
 
 const emptyDirections = (): ByDirection => ({ b2m: new Map(), m2b: new Map(), http: new Map() });
-const newBucket = (hour: number): Bucket => ({ hour, total: emptyDirections(), machines: new Map(), users: new Map() });
+const newBucket = (hour: number): Bucket => ({
+  hour, names: { b2m: new Set(), m2b: new Set(), http: new Set() }, total: emptyDirections(), machines: new Map(), users: new Map(),
+});
 
-function add(byType: ByType, type: string, bytes: number): void {
+function add(byType: ByType, type: string, bytes: number, frames = 1): void {
   const c = byType.get(type);
-  if (c) { c.frames += 1; c.bytes += bytes; } else byType.set(type, { frames: 1, bytes });
+  if (c) { c.frames += frames; c.bytes += bytes; } else byType.set(type, { frames, bytes });
+}
+
+function typeKey(names: Set<string>, type: unknown, maxTypes: number): string {
+  if (maxTypes === 1) return OTHER_TYPE;
+  if (typeof type !== 'string' || type === INVALID_TYPE) return INVALID_TYPE;
+  if (type.length > MAX_TYPE_LENGTH || type === OTHER_TYPE) return OTHER_TYPE;
+  if (names.has(type)) return type;
+  if (names.size >= maxTypes - 2) return OTHER_TYPE;
+  names.add(type);
+  return type;
 }
 
 function directionsOf(map: Map<string, ByDirection>, key: string): ByDirection {
@@ -75,31 +88,32 @@ function toRecord(b: Bucket): HourRecord {
 const isEmpty = (b: Bucket): boolean => DIRECTIONS.every((d) => b.total[d].size === 0) && b.users.size === 0;
 
 /** 同一小时的几行（relay 在这一小时里重启过）加成一行。 */
-export function mergeRecords(records: HourRecord[]): HourRecord[] {
-  const byHour = new Map<string, HourRecord>();
-  const addAll = (into: Record<Direction, Record<string, Counter>>, from: Record<Direction, Record<string, Counter>>) => {
-    for (const d of DIRECTIONS) {
-      for (const [t, c] of Object.entries(from[d] || {})) {
-        const cur = into[d][t] || (into[d][t] = { frames: 0, bytes: 0 });
-        cur.frames += c.frames;
-        cur.bytes += c.bytes;
+function addRecord(bucket: Bucket, record: HourRecord, maxTypes: number): void {
+  function addAll(into: ByDirection, from: HourRecord['total']): void {
+    for (const dir of DIRECTIONS) {
+      for (const [type, c] of Object.entries(from[dir])) {
+        add(into[dir], typeKey(bucket.names[dir], type, maxTypes), c.bytes, c.frames);
       }
     }
-  };
-  const blank = (): Record<Direction, Record<string, Counter>> => ({ b2m: {}, m2b: {}, http: {} });
-  for (const r of records) {
-    let m = byHour.get(r.hour);
-    if (!m) { m = { hour: r.hour, total: blank(), machines: {}, users: {} }; byHour.set(r.hour, m); }
-    addAll(m.total, r.total);
-    for (const [k, d] of Object.entries(r.machines)) addAll(m.machines[k] || (m.machines[k] = blank()), d);
-    for (const [k, d] of Object.entries(r.users)) addAll(m.users[k] || (m.users[k] = blank()), d);
   }
-  return [...byHour.values()].sort((a, b) => a.hour.localeCompare(b.hour));
+  addAll(bucket.total, record.total);
+  for (const [key, dirs] of Object.entries(record.machines)) addAll(directionsOf(bucket.machines, key), dirs);
+  for (const [key, dirs] of Object.entries(record.users)) addAll(directionsOf(bucket.users, key), dirs);
+}
+
+export function mergeRecords(records: HourRecord[], maxTypes = Infinity): HourRecord[] {
+  const byHour = new Map<string, Bucket>();
+  for (const record of records) {
+    let bucket = byHour.get(record.hour);
+    if (!bucket) { bucket = newBucket(Date.parse(record.hour) / HOUR_MS); byHour.set(record.hour, bucket); }
+    addRecord(bucket, record, maxTypes);
+  }
+  return [...byHour.values()].sort((a, b) => a.hour - b.hour).map(toRecord);
 }
 
 export interface TrafficMeterOptions {
   now?: () => number;
-  /** 每小时每个方向最多记多少种类型（按总量那一份数，`_other` / `_invalid` 也占位），之后新出现的类型都算 `_other`。 */
+  /** 每小时每个方向的类型数上限，由总量和单独投递的类型共用，含预留的 `_other` / `_invalid`。 */
   maxTypes?: number;
   /** traffic.jsonl 保留多少行（≈ 小时数）。 */
   retainHours?: number;
@@ -130,24 +144,18 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
   let history: HourRecord[] = [];
   let timer: NodeJS.Timeout | null = null;
 
-  /** 对端给的类型 → 记账用的类型名（防止撑爆内存）。 */
-  function typeKey(dir: Direction, type: unknown): string {
-    if (typeof type !== 'string') return INVALID_TYPE;
-    if (type.length > MAX_TYPE_LENGTH) return OTHER_TYPE;
-    const known = bucket.total[dir];
-    return known.has(type) || known.size < maxTypes ? type : OTHER_TYPE;
-  }
-
-  function write(b: Bucket): HourRecord | null {
-    if (isEmpty(b)) return null;
-    const record = toRecord(b);
-    history.push(record);
+  function checkpoint(hour: number): HourRecord | null {
+    const done = bucket;
+    const record = isEmpty(done) ? null : toRecord(done);
+    if (record && file) file.append(record);
+    bucket = newBucket(hour);
+    if (hour === done.hour) bucket.names = done.names;
+    if (!record) return null;
+    const last = history.at(-1);
+    if (last?.hour === record.hour) history[history.length - 1] = mergeRecords([last, record], maxTypes)[0];
+    else history.push(record);
     if (history.length > retainHours) history = history.slice(-retainHours);
-    if (file) {
-      file.append(record);
-      // 压实：行数到上限的两倍时只留最近 retainHours 行（摊下来每行常数开销）
-      if (file.lineCount() > retainHours * 2) file.compact(history);
-    }
+    if (file && file.lineCount() > retainHours * 2) file.compact(history);
     return record;
   }
 
@@ -159,39 +167,42 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
 
   const meter: TrafficMeter = {
     ingress(dir, type, bytes, user, machine) {
-      const key = typeKey(dir, type);
+      const key = typeKey(bucket.names[dir], type, maxTypes);
       add(bucket.total[dir], key, bytes);
       if (machine) add(directionsOf(bucket.machines, machine)[dir], key, bytes);
       if (user) add(directionsOf(bucket.users, user)[dir], key, bytes);
     },
     delivered(type, bytes, user) {
-      add(directionsOf(bucket.users, user).m2b, typeKey('m2b', type), bytes);
+      add(directionsOf(bucket.users, user).m2b, typeKey(bucket.names.m2b, type, maxTypes), bytes);
     },
     tick() {
       const hour = Math.floor(now() / HOUR_MS);
-      if (hour === bucket.hour) return null;
-      const done = bucket;
-      bucket = newBucket(hour);
-      return write(done);
+      return hour === bucket.hour ? null : checkpoint(hour);
     },
     flush() {
-      const done = bucket;
-      bucket = newBucket(Math.floor(now() / HOUR_MS));
-      return write(done);
+      return checkpoint(Math.floor(now() / HOUR_MS));
     },
     recent(hours) {
       const since = (Math.floor(now() / HOUR_MS) - hours) * HOUR_MS;
-      return {
-        hours: mergeRecords(history.filter((r) => Date.parse(r.hour) >= since)),
-        current: toRecord(bucket),
-      };
+      const current = toRecord(bucket);
+      const records = mergeRecords([...history.filter(r => Date.parse(r.hour) >= since), current], maxTypes);
+      return { hours: records.filter(r => r.hour !== current.hour), current: records.find(r => r.hour === current.hour)! };
     },
     init(dataDir) {
       file = createAppendLog({ file: path.join(dataDir, TRAFFIC_FILE) });
       const { records, skipped, truncatedBytes } = file.replay();
-      history = (records as HourRecord[]).slice(-retainHours);
+      history = mergeRecords(records as HourRecord[], maxTypes).slice(-retainHours);
       if (skipped) log(`[traffic] ${TRAFFIC_FILE} 有 ${skipped} 行读不出来，跳过`);
       if (records.length > retainHours) file.compact(history);
+      meter.tick();
+      const currentHour = new Date(bucket.hour * HOUR_MS).toISOString();
+      const saved = history.find(r => r.hour === currentHour);
+      if (saved) {
+        // The append log already owns those bytes. Carry over the type names only.
+        const restored = newBucket(bucket.hour);
+        addRecord(restored, saved, maxTypes);
+        bucket.names = restored.names;
+      }
       schedule();
       return { records: history.length, truncatedBytes };
     },

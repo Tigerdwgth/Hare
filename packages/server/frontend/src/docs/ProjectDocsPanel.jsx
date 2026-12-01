@@ -105,6 +105,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
               machineId={machineId}
               path={current.path}
               hash={current.hash}
+              search={current.search}
               seq={current.seq}
               root={list.root}
               assetCwd={list.root}

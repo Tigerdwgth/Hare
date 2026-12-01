@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
+const { stopChild } = require('./helpers/stop-child.mts');
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 const { startRealRelay } = require('./helpers/real-relay');
 
@@ -89,10 +90,7 @@ before(async () => {
 after(async () => {
   if (!tmuxEnv) return;
   browser?.close();
-  if (daemon && daemon.exitCode === null) {
-    daemon.kill('SIGTERM');   // 按 PID 收自己起的 daemon
-    await Promise.race([new Promise((r) => daemon.once('exit', r)), sleep(5000)]);
-  }
+  if (daemon) await stopChild(daemon);
   await relayEnv?.close();
   tmuxEnv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });

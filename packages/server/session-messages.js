@@ -118,7 +118,7 @@ function createMessageStore({ now = Date.now, maxAgeMs = MAX_AGE_MS, perSessionL
         replyId: null,
         readAt: fields.readAt ?? null,      // 收件方（agent）读到它的时刻：粘贴进窗格或 inbox 读取
         collected: !!fields.collected,      // 发送方已取走终态结果
-        seenBy: new Set(),                  // 在页面上看过它的 dashboard 用户（未读数用）
+        seenBy: new Set(fields.seenBy),     // 在页面上写过或看过它的 dashboard 用户（未读数用）
         taskId: fields.taskId || null,      // 任务派活：所属任务号与动作（assign / handoff / review / changes）
         taskKind: fields.taskKind || null,
         questionId: fields.questionId || null,   // 人对 agent 提问（agent-questions.js）的回答

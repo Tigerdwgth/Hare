@@ -26,9 +26,10 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
   }));
   app.post('/api/feishu/connect', authenticated, route(async (req, res) => {
     const origin = req.get('origin');
-    if (!origin || !['https:', 'http:'].includes(new URL(origin).protocol) || new URL(origin).host !== req.get('host')) throw new SyncError('sync_bad_origin');
+    const url = origin && URL.parse(origin);
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.origin !== origin || url.host !== req.get('host')) throw new SyncError('sync_bad_origin');
     const nonce = oauthNonce(req) || randomBytes(24).toString('base64url');
-    res.set('Set-Cookie', `hare_feishu_nonce=${nonce}; HttpOnly; SameSite=Lax; Path=/api/feishu; Max-Age=300${new URL(origin).protocol === 'https:' ? '; Secure' : ''}`);
+    res.set('Set-Cookie', `hare_feishu_nonce=${nonce}; HttpOnly; SameSite=Lax; Path=/api/feishu; Max-Age=300${url.protocol === 'https:' ? '; Secure' : ''}`);
     res.json({ url: service().authorize(req.user.username, origin, req.body.returnPath === '/m' ? '/m' : '/', nonce) });
   }));
   app.delete('/api/feishu/connection', authenticated, route(async (req, res) => { await service().disconnect(req.user.username); res.json({ ok: true }); }));

@@ -15,12 +15,18 @@ export const sha256 = (content: string | Buffer): string => createHash('sha256')
 export const assetDirectory = (file: string): string => file.replace(/\.(md|markdown)$/i, '') + '.assets';
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif', '.tif', '.tiff']);
 type CheckedFile = FileTarget & { absolute: string };
-function projectFile(root: string, absolutePath: string, access: object, image: boolean): CheckedFile {
-  const absolute = projectDocs.resolveInsideRoot(root, absolutePath, access);
+function checkProjectFile(root: string, absolutePath: string, access: object, image: boolean): CheckedFile | Error {
+  const absolute = projectDocs.checkProjectPath(root, absolutePath, access);
+  if (absolute instanceof Error) return absolute;
   const relative = path.relative(root, absolute).split(path.sep).join('/');
-  if (relative.startsWith('../') || projectDocs.privatePathReason(path.relative(root, absolutePath)) || projectDocs.privatePathReason(relative)) throw new SyncError('sync_bad_path');
-  if (image ? !imageExtensions.has(path.extname(relative).toLowerCase()) : !/\.(md|markdown)$/i.test(relative)) throw new SyncError('sync_bad_path');
+  if (projectDocs.privatePathReason(path.relative(root, absolutePath)) || projectDocs.privatePathReason(relative)) return new SyncError('sync_bad_path');
+  if (image ? !imageExtensions.has(path.extname(relative).toLowerCase()) : !/\.(md|markdown)$/i.test(relative)) return new SyncError('sync_bad_path');
   return { root, path: relative, absolute };
+}
+function projectFile(root: string, absolutePath: string, access: object, image: boolean): CheckedFile {
+  const file = checkProjectFile(root, absolutePath, access, image);
+  if (file instanceof Error) throw file;
+  return file;
 }
 async function checkedPath(target: FileTarget, access: object, image = false): Promise<CheckedFile> {
   if (!path.isAbsolute(target.root) || path.isAbsolute(target.path) || target.path.includes('\\') || target.path.split('/').some(p => !p || p === '..' || p === '.')) throw new SyncError('sync_bad_path');
@@ -48,8 +54,12 @@ function localImageLinks(content: string): ImageLink[] {
   fromMarkdown(content).children.forEach(visit);
   for (const node of images) {
     const url = node.type === 'image' ? node.url : definitions.get(node.identifier)!;
-    if (!url || /^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/')) continue;
-    links.push({ url: decodeURIComponent(url), start: node.position!.start.offset!, end: node.position!.end.offset! });
+    if (!url || /^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || /[?#]/.test(url)) continue;
+    let relative: string;
+    try { relative = decodeURIComponent(url); }
+    catch (error) { if (error instanceof URIError) continue; throw error; }
+    if (path.isAbsolute(relative) || /[\\\0]/.test(relative) || !imageExtensions.has(path.extname(relative).toLowerCase())) continue;
+    links.push({ url: relative, start: node.position!.start.offset!, end: node.position!.end.offset! });
   }
   return links;
 }
@@ -75,16 +85,20 @@ function readChecked(file: CheckedFile, access: object, paths?: Set<string>): Fi
   }
   if (!stat.isFile()) throw new SyncError('sync_bad_path');
   const content = fs.readFileSync(file.absolute, 'utf8');
+  return { root: file.root, path: file.path, content, sha256: fingerprintMarkdown(file, content, access, paths), mtime: stat.mtimeMs };
+}
+function fingerprintMarkdown(file: CheckedFile, content: string, access: object, paths?: Set<string>): string {
   const fingerprints = new Map<string, string | null>();
   for (const link of localImageLinks(content)) {
     const source = path.resolve(path.dirname(file.absolute), link.url);
-    const image = projectFile(file.root, source, access, true);
+    const image = checkProjectFile(file.root, source, access, true);
+    if (image instanceof Error) continue;
     paths?.add(source); paths?.add(image.absolute);
     if (fingerprints.has(image.path)) continue;
     const bytes = imageBytes(image.absolute);
     fingerprints.set(image.path, bytes === null ? null : sha256(bytes));
   }
-  return { root: file.root, path: file.path, content, sha256: snapshotSha256(content, fingerprints), mtime: stat.mtimeMs };
+  return snapshotSha256(content, fingerprints);
 }
 export async function readImage(target: FileTarget, access: object = {}): Promise<ImageFile> {
   const file = await checkedPath(target, access, true);
@@ -135,6 +149,7 @@ export async function writeMarkdown(target: FileTarget, content: string, expecte
   check(references);
   const created: string[] = [];
   const renamed = new Map<string, string>();
+  let digest: string;
   try {
     for (const { source, dest, data } of writes) {
       const absolute = publishImage(dest, data, references, created, access);
@@ -147,6 +162,7 @@ export async function writeMarkdown(target: FileTarget, content: string, expecte
         if (url !== undefined) content = content.slice(0, link.start) + '![](' + url + ')' + content.slice(link.end);
       }
     }
+    digest = fingerprintMarkdown(file, content, access);
     check();
     if (expected === null) {
       try { publishNew(file.absolute, content); }
@@ -159,7 +175,7 @@ export async function writeMarkdown(target: FileTarget, content: string, expecte
     for (const absolute of created) fs.unlinkSync(absolute);
     throw error;
   }
-  return readChecked(file, access);
+  return { root: file.root, path: file.path, content, sha256: digest, mtime: fs.statSync(file.absolute).mtimeMs };
 }
 
 type Message = Record<string, unknown>;

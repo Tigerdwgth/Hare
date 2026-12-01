@@ -340,23 +340,28 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const [ownId, setOwnId] = useState(initialId);
   const [target, setTarget] = useState(initialTarget);
   const [planReq, setPlanReq] = useState(null);
+  const [candidateReq, setCandidateReq] = useState(null);
   const [now] = useState(() => Date.now());
   const { requestCandidates } = migrations;
-  const migrationId = ownId || migrations.migrationIdFor(planReq);
+  const recent = migrations.candidatesFor(session.machineId, session.sessionId);
+  const candidates = recent && recent.requestId === candidateReq ? recent : null;
+  const planReplyError = migrations.errorFor(planReq, null);
+  const replyError = planReq ? planReplyError : candidates?.error;
+  const existing = replyError?.code === 'conflict' && migrations.get(replyError.migrationId);
+  const migrationId = ownId || migrations.migrationIdFor(planReq) || existing?.id;
   const migration = migrations.get(migrationId);
 
   // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）
   const picking = !migrationId && !planReq;
   useEffect(() => {
-    if (picking) requestCandidates(session.machineId, session.sessionId);
+    if (picking) setCandidateReq(requestCandidates(session.machineId, session.sessionId));
   }, [picking, requestCandidates, session.machineId, session.sessionId]);
-  const candidates = migrations.candidatesFor(session.machineId, session.sessionId);
   const dialog = useDialogFocus(onClose);
 
-  const planError = planReq && !migrationId ? migrations.errorFor(planReq, null) : null;
+  const planError = !migrationId && planReplyError;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
   const pick = (to) => setPlanReq(migrations.plan(session.machineId, session.sessionId, to));
-  const restart = () => { setOwnId(null); setPlanReq(null); setTarget(null); };
+  const restart = () => { setOwnId(null); setPlanReq(null); setCandidateReq(null); setTarget(null); };
 
   return (
     <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>

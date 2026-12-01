@@ -26,6 +26,17 @@ before(async () => {
 
 after(async () => { await h.stop(); });
 
+test('worker toggles acknowledge changed and unchanged requests', async () => {
+  await h.machine('mW', [S('w1')]);
+  const alice = await h.browser('alice');
+  try {
+    for (const on of [true, true, false]) {
+      const result = await alice.req('set_task_worker', { machineId: 'mW', sessionId: 'w1', on });
+      assert.equal(result.type, 'task_result');
+    }
+  } finally { h.closeAll(); }
+});
+
 test('任务日志不可写时浏览器收到保存错误，失败的任务和编号均未生效', async () => {
   const fs = require('node:fs');
   const path = require('node:path');

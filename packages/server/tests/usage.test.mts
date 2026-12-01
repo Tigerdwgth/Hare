@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import harness from './helpers/task-relay.js';
 const require = createRequire(import.meta.url);
 interface Row { key: string; costUSD: number; totalTokens: number; machine_id: string; machineId: string }
-interface Summary { totals: Row; groups: Row[]; trend: Row[]; byMachine: Row[]; machineHarnesses: Row[]; machineModels: Row[]; machineDates: Row[]; availableMachines: Row[]; code?: string }
+interface Summary { since: string | null; until: string | null; totals: Row; groups: Row[]; trend: Row[]; byMachine: Row[]; machineHarnesses: Row[]; machineModels: Row[]; machineDates: Row[]; availableMachines: Row[]; code?: string }
 
 let h: Awaited<ReturnType<typeof harness.startTaskRelay>>;
 const records = [
@@ -85,8 +85,19 @@ test('empty selection result and zero-cost tokens remain distinct', async () => 
   const free = await summary('since=2026-12-01&until=2026-12-01','bob');
   assert.equal(free.body.totals.costUSD,0); assert.equal(free.body.totals.totalTokens,6e9); assert.equal(free.body.groups.length,1);
 });
+test('reported-day windows use the latest date within the authorized user and machine selection', async () => {
+  const { body: all } = await summary('days=7');
+  assert.deepEqual([all.since, all.until, all.totals.costUSD], ['2026-11-25', '2026-12-01', 100]);
+  const { body: self } = await summary('days=1&username=alice');
+  assert.deepEqual([self.since, self.until, self.totals.costUSD], ['2026-11-30', '2026-11-30', 20]);
+  const { body: machine } = await summary('days=30&machineId=gpubox1');
+  assert.deepEqual([machine.since, machine.until, machine.totals.costUSD], ['2026-09-02', '2026-10-01', 50]);
+  const { body: empty } = await summary('days=1&username=alice&machineId=gpubox1', 'bob');
+  assert.deepEqual([empty.since, empty.until, empty.groups], [null, null, []]);
+});
 test('query boundary rejects invalid dimensions and structured machine filters with a translated code', async () => {
-  for (const query of ['groupBy=unknown', 'machineId[x]=workbox', 'machineId=', 'groupBy=machine&groupBy=user']) {
+  for (const query of ['groupBy=unknown', 'machineId[x]=workbox', 'machineId=', 'groupBy=machine&groupBy=user',
+    'days=0', 'days=1&days=7', 'days=1&since=2026-11-29', 'days=30&until=2026-11-30']) {
     const result = await summary(query); assert.equal(result.status,400); assert.equal(typeof result.body.code,'string');
   }
   const denied = await h.request('GET','/api/usage/summary'); assert.equal(denied.status,401);

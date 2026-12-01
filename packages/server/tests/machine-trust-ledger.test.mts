@@ -142,3 +142,21 @@ test('invite redemption publishes both ledger changes only after the database is
   assert.equal(committed.resolveToken(replacement.machineToken), 'workbox');
   assert.equal(committed.redeemInvite(next.code).code, 'code_used');
 });
+
+test('invite codes accept mixed case and embedded whitespace', async () => {
+  const ledger = await restart();
+  const { code } = ledger.createInvite({ machineId: 'laptop-a' });
+  const pasted = '  VAI_\n' + code.slice(4).toLowerCase();
+  assert.equal(ledger.redeemInvite(pasted).machineId, 'laptop-a');
+});
+
+test('a redeemed invite keeps its used status only through its original lifetime', async () => {
+  const ledger = await restart();
+  const { code, expiresAt } = ledger.createInvite({ machineId: 'gpubox1', ttlMs: 60_000 });
+  ledger.redeemInvite(code);
+  ledger.pruneInvites({ now: expiresAt - 1 });
+  assert.equal(ledger.redeemInvite(code).code, 'code_used');
+  ledger.pruneInvites({ now: expiresAt });
+  assert.equal(ledger.redeemInvite(code).code, 'invalid_code');
+  assert.deepEqual(await onDisk("SELECT machine_id FROM machine_invites WHERE machine_id = 'gpubox1'"), []);
+});

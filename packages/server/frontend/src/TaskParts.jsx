@@ -255,9 +255,9 @@ function AssignMenu({ task, tasks, activeSessions, onDone, large }) {
 /**
  * 「指派… / 交接给…」+「自动派」，点前者展开指派下拉。任务已结束时什么都不画。
  * 返回片段：放进调用方的纵向 flex 里，按钮行与下拉各占一行。
- * @param {{task:object, tasks:object, activeSessions:object[], large?:boolean}} props
+ * @param {{task:object, tasks:object, username:string, activeSessions:object[], large?:boolean}} props
  */
-export function TaskAssignActions({ task, tasks, activeSessions, large = false }) {
+export function TaskAssignActions({ task, tasks, username, activeSessions, large = false }) {
   const T = useTheme();
   const t = useT();
   const [assigning, setAssigning] = useState(false);
@@ -270,7 +270,7 @@ export function TaskAssignActions({ task, tasks, activeSessions, large = false }
           {task.assignee ? t('tasks.handOverTo') : t('tasks.assignTo')}
         </button>
         <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.assign(task, 'auto')}>{t('tasks.autoAssign')}</button>
-        {task.status === 'todo' && !task.assignee && <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.spawnWorker(task.id)}>{t('tasks.spawnWorker')}</button>}
+        {task.owner === username && task.status === 'todo' && !task.assignee && <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.spawnWorker(task.id)}>{t('tasks.spawnWorker')}</button>}
       </div>
       {assigning && (
         <AssignMenu task={task} tasks={tasks} activeSessions={activeSessions} large={large} onDone={() => setAssigning(false)} />

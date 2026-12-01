@@ -10,7 +10,7 @@ import { launchDirectory } from '../lib/launch-directory.mts';
 import { DaemonError } from '../lib/daemon-errors.mts';
 
 const require = createRequire(import.meta.url);
-const tmp = fs.mkdtempSync('/tmp/hare-cwd-');
+const tmp = fs.realpathSync(fs.mkdtempSync('/tmp/hare-cwd-'));
 process.env.HOME = path.join(tmp, 'home');
 process.env.HARE_HOME = path.join(tmp, 'hare');
 process.env.SHELL = '/bin/sh';
@@ -72,7 +72,7 @@ test('tmux and zmx reject invalid launch directories through real relay and leav
           assert.deepEqual(error.params, { path: cwd });
           assert.equal(pm._sessions.size, 0);
           assert.equal(terminal.listSessions().length, 0, 'no partial tmux or zmx session');
-          const shell = terminal.createShellSessionIn(backend, 'restore', { cwd });
+          const shell = await terminal.createShellSessionIn(backend, 'restore', { cwd });
           assert.equal(shell.ok, false, 'migration / restart creation also rejects the directory');
           assert.equal(terminal.listSessions().length, 0);
         });
@@ -84,6 +84,27 @@ test('tmux and zmx reject invalid launch directories through real relay and leav
       await until(() => !h.relay.machines.has('workbox'));
     });
   } finally { browser.terminate(); await h.close(); }
+});
+
+test('tmux worker readiness survives the worker exiting immediately after exec with a relative TMPDIR', async t => {
+  const saved = process.env.TMPDIR;
+  const previousCwd = process.cwd();
+  fs.mkdirSync(path.join(tmp, 'receipts'));
+  process.chdir(tmp);
+  process.env.TMPDIR = 'receipts';
+  t.after(() => {
+    process.chdir(previousCwd);
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+  });
+  const cwd = path.join(tmp, 'home');
+  const workerName = 'cc-worker-short';
+  const started = await terminal.createShellSessionIn('tmux', workerName, {
+    cwd, argv: ['/bin/sh', '-c', 'pwd > short-worker-cwd'],
+  });
+  assert.deepEqual(started, { backend: 'tmux', ok: true });
+  await until(() => !terminal.tmux.hasSession(workerName));
+  assert.equal(fs.readFileSync(path.join(cwd, 'short-worker-cwd'), 'utf8').trimEnd(), fs.realpathSync(cwd));
 });
 
 test('deleted directory exits the login script without running command or fallback shell', () => {
@@ -129,11 +150,13 @@ test('reattach uses a live client directory when the original launch directory i
 });
 
 test('tmux session directory follows the selected window and its active pane', () => {
-  iso!.startIdleSession('windows', tmp);
+  const selected = path.join(tmp, 'selected-link');
+  fs.symlinkSync(tmp, selected);
+  iso!.startIdleSession('windows', selected);
   const background = path.join(tmp, 'background');
   fs.mkdirSync(background);
   assert.equal(iso!.tmux(['new-window', '-d', '-t', '=windows:', '-c', background,
-    '/bin/sh', '-c', '"$1" -S "$2" wait-for -S background-ready; exec sleep 600',
+    '/bin/sh', '-c', 'unset TMUX; "$1" -S "$2" wait-for -S background-ready; exec sleep 600',
     'sh', iso!.real, iso!.sock]).status, 0);
   assert.equal(iso!.tmux(['wait-for', 'background-ready']).status, 0);
   assert.equal(terminal.tmux.listSessions().find((s: {tmuxName: string}) => s.tmuxName === 'windows').cwd, tmp);

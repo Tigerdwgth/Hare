@@ -7,6 +7,10 @@
 // 例外是会话列表 getTmuxSessions：它原来在 ws-client.js，那个文件太重（连着 ws、relay 协议），整段挪到了这里，
 // ws-client 照旧把它导出。
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { SpawnSyncOptions, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import tmuxExec from '../tmux-exec.js';
 import protocol from '../messaging/protocol.js';
@@ -95,16 +99,55 @@ export function getTmuxSessions(): ListedSession[] {
   } catch { return []; }
 }
 
-const outcomeOf = (r: SpawnSyncReturns<string>): Outcome => (r.status === 0 ? { ok: true } : { ok: false, error: (r.stderr || '').trim() });
+const outcomeOf = (r: SpawnSyncReturns<string>): Outcome => (r.status === 0 ? { ok: true } : { ok: false, error: r.error?.message || r.stderr.trim() });
 
 // ── 会话 ──
 export const hasSession = (name: string): boolean => ptyManager().tmuxHasSession(name);
 export const listSessions = getTmuxSessions;
 export const listNames = (): string[] => getTmuxSessions().map((t) => t.tmuxName);
 
-/** 迁移目标机：新建一个只有 shell 的会话（原 migration/apply.js start 里的那一句）。 */
-export function createShellSession(name: string, { cwd, argv = [] }: ShellSessionOptions = {}): Outcome {
-  return outcomeOf(ptyManager().runTmux(['new-session', '-d', '-s', name, '-c', cwd as string, ...argv], { encoding: 'utf8' }));
+/** Start a migration shell or wait for a worker's original pane to enter its directory. */
+export async function createShellSession(name: string, { cwd, argv = [] }: ShellSessionOptions = {}): Promise<Outcome> {
+  const create = ['new-session', '-d', '-s', name, '-c', cwd as string];
+  const tmux = ptyManager();
+  if (!argv.length) return outcomeOf(tmux.runTmux(create, { encoding: 'utf8' }));
+
+  // new-session returns after fork. Until the pane child calls chdir, pane_current_path
+  // can still report the server's cwd. Signal from inside the pane before execing the worker.
+  let dir = fs.mkdtempSync(path.resolve(os.tmpdir(), 'hare-worker-'));
+  const receipt = path.join(dir, 'ready');
+  let identity: string | undefined;
+  try {
+    const created = await tmuxExec.execTmux([...create, '-P', '-F', '#{pid}:#{pane_id}',
+      '/bin/sh', '-c', ': > "$0" && exec "$@"', receipt, ...argv]);
+    identity = created.stdout.trim();
+    const [, pane] = identity.split(':');
+    // A retained dead pane is still addressable. A restarted server can reuse its ID.
+    while (!fs.existsSync(receipt)) {
+      const { stdout } = await tmuxExec.execTmux(['display-message', '-p', '-t', pane, '#{pid}:#{pane_id}:#{pane_dead}']);
+      if (stdout.trim() !== `${identity}:0`) throw new Error('Worker pane exited before startup');
+      await delay(50);
+    }
+    return { ok: true };
+  } catch (error) {
+    // Seal the receipt directory. A worker that signalled and immediately exited wins;
+    // a late pane can no longer write the receipt or exec after its reservation is freed.
+    fs.renameSync(dir, dir + '.closed');
+    dir += '.closed';
+    if (fs.existsSync(path.join(dir, 'ready'))) return { ok: true };
+    const detail = (error as Error).message;
+    if (identity) {
+      const [, pane] = identity.split(':');
+      try {
+        await tmuxExec.execTmux(['if-shell', '-F', '-t', pane, `#{==:#{pid}:#{pane_id},${identity}}`, `kill-pane -t ${pane}`]);
+      } catch (cleanup) {
+        return { ok: false, error: `${detail} (kill-pane: ${(cleanup as Error).message})` };
+      }
+    }
+    return { ok: false, error: detail };
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
 }
 
 export function killSession(name: string): Outcome {

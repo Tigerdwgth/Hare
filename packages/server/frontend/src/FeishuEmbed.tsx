@@ -19,7 +19,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
     catch (error) { setConnectError(failureOf(error)); setConnecting(false); }
   }
   useEffect(() => {
-    let disposed = false, component: DocComponent | null = null;
+    let disposed = false, mountedComponent: DocComponent | null = null;
     // start() may append the iframe after navigation while SDK authentication is pending.
     const target = document.createElement('div');
     target.style.height = '100%';
@@ -38,20 +38,24 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
         if (disposed) return;
         const Sdk = await loadDocComponent();
         if (disposed) return;
-        component = new Sdk({ src: url, mount: target, auth, theme: T.mode, size: { width: '100%', height: '100%' },
+        const component = new Sdk({ src: url, mount: target, auth, theme: T.mode, size: { width: '100%', height: '100%' },
           config: { extensions: { content: { hyperlinkHandler: 'outer' } } },
           onAuthError: error => fail(componentFailure(error, true)), onError: error => fail(componentFailure(error)),
           onMountSuccess: () => {
             if (disposed) return;
             setError(previous => previous?.code === 'embed_timeout' ? null : previous);
             setReady(true);
-            if (!name) void component!.invoke('GET_SUITE_TITLE').then(result => {
+            if (!name) void component.invoke('GET_SUITE_TITLE').then(result => {
               if (!disposed && result.code === 0) setDocumentTitle(result.data);
             }).catch(error => { if (!disposed) setTitleError(failureOf(error)); });
           },
         });
-        await component.start();
-        if (disposed) { component.destroy(); return; }
+        try { await component.start(); }
+        finally {
+          if (disposed) component.destroy();
+          else mountedComponent = component;
+        }
+        if (disposed) return;
         component.register('HYPERLINK_CLICK', ({ url: href }) => {
           if (disposed) return;
           const document = feishuDocumentUrl(href);
@@ -61,7 +65,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
       } catch (error) { fail(failureOf(error)); }
     }
     void open();
-    return () => { disposed = true; target.remove(); if (component) component.destroy(); };
+    return () => { disposed = true; target.remove(); if (mountedComponent) mountedComponent.destroy(); };
   }, [url, token, connection, attempt, T.mode, name, onDocumentLink]);
   const setupCode = error?.code;
   const needsConnection = setupCode === 'embed_connect' || setupCode === 'sync_reauthorize';

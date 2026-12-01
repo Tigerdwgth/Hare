@@ -10,7 +10,7 @@ process.env.DB_PATH = path.join(dataDir, 'users.db');
 process.env.JWT_SECRET = 'auth-test-secret';
 after(() => fs.rmSync(dataDir, { recursive: true }));
 
-const { createUser, verifyPassword, generateToken, verifyToken, updatePassword, getDb, listUsers } = require('../auth');
+const { createUser, verifyPassword, generateToken, verifyToken, updatePassword, getDb, listUsers, updateProfile, getProfile, tokenVersionOf } = require('../auth');
 
 test('bootstrap insert only creates the first account', async () => {
   await getDb();
@@ -61,6 +61,46 @@ test('generateToken + verifyToken', () => {
 test('verifyToken invalid', () => {
   const result = verifyToken('invalid.token.here');
   assert.equal(result, null);
+});
+
+test('a failed account save preserves the live and persisted accounts', async () => {
+  await createUser('bob', 'initial-password');
+  const previous = await getProfile('bob');
+  const tmp = `${process.env.DB_PATH}.${process.pid}.tmp`;
+  fs.mkdirSync(tmp);
+  try {
+    await assert.rejects(createUser('pending', 'unused-password'), { code: 'EISDIR' });
+    await assert.rejects(updatePassword('bob', 'initial-password', 'changed-password'), { code: 'EISDIR' });
+    await assert.rejects(updateProfile('bob', { nickname: 'changed', maxAutoWorkers: 0 }), { code: 'EISDIR' });
+  } finally {
+    fs.rmdirSync(tmp);
+  }
+  assert.equal(await getProfile('pending'), null);
+  assert.equal(tokenVersionOf('bob'), 0);
+  assert.equal((await verifyPassword('bob', 'initial-password')).tv, 0);
+  assert.deepEqual(await getProfile('bob'), previous);
+  await updateProfile('bob', { accent: 'blue' });
+  const SQL = await require('sql.js')();
+  const persisted = new SQL.Database(fs.readFileSync(process.env.DB_PATH));
+  try {
+    assert.deepEqual(persisted.exec("SELECT username FROM users WHERE username = 'pending'"), []);
+    assert.deepEqual(persisted.exec("SELECT nickname, max_auto_workers, token_version FROM users WHERE username = 'bob'")[0].values, [[null, 2, 0]]);
+  } finally {
+    persisted.close();
+  }
+});
+
+test('restoring an account database also restores its session membership', async () => {
+  await getDb();
+  const backup = fs.readFileSync(process.env.DB_PATH);
+  const account = await createUser('later', 'test-password', 'user');
+  const session = generateToken(account);
+  fs.writeFileSync(process.env.DB_PATH, backup);
+  delete require.cache[require.resolve('../auth')];
+  const restored = require('../auth');
+  await restored.getDb();
+  assert.equal(restored.tokenVersionOf(account.username), null);
+  assert.equal(restored.verifyToken(session), null);
 });
 
 test('saveDb 换文件落盘：写入新库时旧库原地不动，不留临时文件，首建权限 0600', async () => {

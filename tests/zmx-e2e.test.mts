@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { stopChild } from './helpers/stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
@@ -210,10 +211,7 @@ before(async () => {
 after(async () => {
   if (skip) { tmuxOrNull?.kill(); return; }
   browser?.close();
-  if (daemon && daemon.exitCode === null) {
-    daemon.kill('SIGTERM');   // 按 PID 收自己起的 daemon
-    await Promise.race([new Promise((r) => { daemon.once('exit', r); }), sleep(5000)]);
-  }
+  if (daemon) await stopChild(daemon);
   await relayEnv?.close();
   zmxEnv.kill();              // 逐个 zmx kill 本目录里的会话
   tmuxEnv.kill();

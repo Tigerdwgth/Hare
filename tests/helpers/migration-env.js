@@ -15,6 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
+const { stopChild } = require('./stop-child.mts');
 const { createIsolatedTmux } = require('./isolated-tmux');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -122,10 +123,7 @@ function createRelay({ dataDir }) {
     },
     /** 模拟崩溃：SIGKILL（按 PID，只是我们自己起的这个进程）。 */
     async kill(signal = 'SIGKILL') {
-      if (!child || child.exitCode !== null) return;
-      const c = child;
-      c.kill(signal);
-      await Promise.race([new Promise((r) => c.once('exit', r)), sleep(5000)]);
+      if (child) await stopChild(child, signal);
     },
     log: () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : ''),
     async login(username, password) {
@@ -234,9 +232,7 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
       fs.closeSync(fd);
     },
     async stopDaemon() {
-      if (!daemon || daemon.exitCode !== null) return;
-      daemon.kill('SIGTERM');   // 按 PID：我们自己起的 daemon
-      await Promise.race([new Promise((r) => daemon.once('exit', r)), sleep(5000)]);
+      if (daemon) await stopChild(daemon);
     },
     daemonLog: () => fs.readFileSync(path.join(root, 'daemon.log'), 'utf8'),
     /** 建会话：cwd 里起 /bin/sh；给了 typed 就像人一样敲进去（agent 是 shell 的子进程）；给了 command 则它就是窗格初始进程。 */

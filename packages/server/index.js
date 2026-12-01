@@ -643,7 +643,11 @@ app.post('/api/usage/report', asyncRoute(async (req, res) => {
 // 查询口用 JWT。普通用户被强制限定成自己，只有管理员能看全员、并用 ?username= 下钻。
 app.get('/api/usage/summary', authMiddleware, asyncRoute(async (req, res) => {
   // ?since=a&since=b 会被解析成数组，绑进 SQL 时 sql.js 抛错（或被当成 blob）
-  if (['since', 'until', 'username', 'groupBy'].some(key => req.query[key] !== undefined && typeof req.query[key] !== 'string')) {
+  if (['since', 'until', 'days', 'username', 'groupBy'].some(key => req.query[key] !== undefined && typeof req.query[key] !== 'string')) {
+    return fail(res, 400, 'usage_invalid_filter', '用量筛选参数无效');
+  }
+  const { days, since, until } = req.query;
+  if (days !== undefined && (!['1', '7', '30'].includes(days) || since !== undefined || until !== undefined)) {
     return fail(res, 400, 'usage_invalid_filter', '用量筛选参数无效');
   }
   const groupBy = req.query.groupBy || 'machine';
@@ -655,7 +659,7 @@ app.get('/api/usage/summary', authMiddleware, asyncRoute(async (req, res) => {
   const username = admin ? (req.query.username || undefined) : req.user.username;
   try {
     const data = await usage.querySummary({
-      since: req.query.since, until: req.query.until, username, machineIds, groupBy,
+      since, until, days: days && Number(days), username, machineIds, groupBy,
     });
     res.json({ ...data, scope: admin ? 'all' : 'self', username: username || null });
   } catch (e) {
