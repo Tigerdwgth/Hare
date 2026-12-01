@@ -86,14 +86,25 @@ test('tmux and zmx reject invalid launch directories through real relay and leav
   } finally { browser.terminate(); await h.close(); }
 });
 
-test('tmux worker readiness survives the worker exiting immediately after exec', async () => {
+test('tmux worker readiness survives the worker exiting immediately after exec with a relative TMPDIR', async t => {
+  const saved = process.env.TMPDIR;
+  const previousCwd = process.cwd();
+  fs.mkdirSync(path.join(tmp, 'receipts'));
+  process.chdir(tmp);
+  process.env.TMPDIR = 'receipts';
+  t.after(() => {
+    process.chdir(previousCwd);
+    if (saved === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = saved;
+  });
+  const cwd = path.join(tmp, 'home');
   const workerName = 'cc-worker-short';
   const started = await terminal.createShellSessionIn('tmux', workerName, {
-    cwd: tmp, argv: ['/bin/sh', '-c', 'pwd > short-worker-cwd'],
+    cwd, argv: ['/bin/sh', '-c', 'pwd > short-worker-cwd'],
   });
   assert.deepEqual(started, { backend: 'tmux', ok: true });
   await until(() => !terminal.tmux.hasSession(workerName));
-  assert.equal(fs.readFileSync(path.join(tmp, 'short-worker-cwd'), 'utf8').trimEnd(), fs.realpathSync(tmp));
+  assert.equal(fs.readFileSync(path.join(cwd, 'short-worker-cwd'), 'utf8').trimEnd(), fs.realpathSync(cwd));
 });
 
 test('deleted directory exits the login script without running command or fallback shell', () => {

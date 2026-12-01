@@ -115,7 +115,7 @@ export async function createShellSession(name: string, { cwd, argv = [] }: Shell
 
   // new-session returns after fork. Until the pane child calls chdir, pane_current_path
   // can still report the server's cwd. Signal from inside the pane before execing the worker.
-  let dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-worker-'));
+  let dir = fs.mkdtempSync(path.resolve(os.tmpdir(), 'hare-worker-'));
   const receipt = path.join(dir, 'ready');
   let identity: string | undefined;
   try {
