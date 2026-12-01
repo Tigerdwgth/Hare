@@ -272,7 +272,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       // 日志里只打地址不打查询串：票就在查询串里（浏览器的 WebSocket 设不了请求头），
       // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
       console.log('[dashboard] WebSocket connecting to:', endpoint);
-      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}`);
+      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1&capability=history-subscription%2F1`);
       wsRef.current = ws;
 
       ws.onopen = () => {

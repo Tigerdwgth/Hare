@@ -21,3 +21,19 @@ test('不同事件各自解析', () => {
   expect(parseWsMessage(e1).n).toBe(1);
   expect(parseWsMessage(e2).n).toBe(2);
 });
+
+test('negotiated session updates preserve row order, isolate sockets and expand once for all listeners', () => {
+  const socket = new EventTarget();
+  const read = (target, data) => {
+    const event = new MessageEvent('message', { data: JSON.stringify(data) });
+    target.dispatchEvent(event);
+    return parseWsMessage(event);
+  };
+  const snapshot = { type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'one' }, { sessionId: 'two' }] };
+  const delta = { type: 'active_sessions_delta', machineId: 'workbox', length: 2, changes: [[1, { sessionId: 'two', isRunning: true }]] };
+  read(socket, snapshot);
+  expect(read(socket, delta)).toEqual({ ...snapshot, sessions: [snapshot.sessions[0], delta.changes[0][1]] });
+  expect(read(new EventTarget(), delta)).toBeNull();
+  read(socket, { type: 'machine_list', machines: [] });
+  expect(read(socket, delta)).toBeNull();
+});

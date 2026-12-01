@@ -15,6 +15,7 @@ const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const sitePreview = require('./site-preview.mts');
+const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
@@ -165,7 +166,7 @@ const REPLY_TTL_MS = 5 * 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -482,6 +483,20 @@ class RelayServer {
     // 投影只取决于连接的身份（用户名、角色、隐藏开关）：广播时同一身份的多个连接
     // （桌面 + 手机 + 几个标签页）共用一份投影结果，不必各自过滤、各自序列化一遍
     const identity = projected && `${browser.user.username}\0${browser.user.role}\0${!!browser.ownOnly}`;
+    if (msg.type === 'active_sessions' && browser.sessionSenders) {
+      let sender = browser.sessionSenders.get(msg.machineId);
+      if (!sender) {
+        sender = new SessionListSender();
+        browser.sessionSenders.set(msg.machineId, sender);
+      }
+      const rows = project(this, browser, msg).sessions;
+      const update = sender.update(rows, true, false);
+      if (!update) return false;
+      const payload = JSON.stringify({ ...update, machineId: msg.machineId });
+      browser.ws.send(payload);
+      this.traffic.delivered(update.type, Buffer.byteLength(payload), browser.user.username);
+      return true;
+    }
     let payload = projected?.get(identity);
     if (payload === undefined) {
       payload = JSON.stringify(project(this, browser, msg));
@@ -616,7 +631,12 @@ class RelayServer {
   _resyncFolders(browser, machineId) {
     this._sendTo(browser, { type: 'project_folders' });
     const m = typeof machineId === 'string' ? this.machines.get(machineId) : null;
-    if (m) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    if (m) {
+      // The page may have optimistically moved a session. It needs the authoritative
+      // rows even if the relay rejected the operation and its projection didn't change.
+      browser.sessionSenders?.delete(machineId);
+      this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
   }
 
   /**
@@ -818,6 +838,7 @@ class RelayServer {
 
   unregisterMachine(machineId) {
     this.machines.delete(machineId);
+    for (const b of this.browsers.values()) b.sessionSenders?.delete(machineId);
     this._broadcastMachineList();
   }
 
@@ -924,9 +945,12 @@ class RelayServer {
     this._toMachines({ type: 'scan_active' });
   }
 
-  _addBrowser(ws, user, ownOnly = false) {
+  _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
-    const browser = { ws, user, ownOnly: !!ownOnly, watching: new Map(), lastListHash: '' };
+    const browser = {
+      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), lastListHash: '',
+      sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
+    };
     this.browsers.set(browserId, browser);
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
@@ -942,8 +966,10 @@ class RelayServer {
     this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
-    // 触发所有在线机器立即推送 active_sessions 和 history
-    this._toMachines({ type: 'scan_active' });
+    // 新连接只收自己的投影。开发机上线即报全量，后续扫描与 hook 持续更新这里的缓存。
+    for (const [machineId, m] of this.machines) {
+      if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
     this._toMachines({ type: 'scan_history' });
     return browserId;
   }
@@ -1156,6 +1182,13 @@ class RelayServer {
     // active_sessions 是前端会话列表的真正数据源 —— 隔离的本体。
     // 开发机实际只发 active_sessions，从不发 session_list —— m.sessions 若只靠
     // updateSessions 填充会永远是空的，getAllSessions()（归属管理 API 的数据源）跟着为空。
+    if (msg.type === 'active_sessions_delta') {
+      const machine = this.machines.get(machineId);
+      if (!machine?.sessionsKnown || !machine.capabilities.includes(SESSION_DELTA_CAPABILITY)) return;
+      const sessions = applySessionDelta(machine.sessions, msg);
+      if (!sessions) return;
+      msg = { type: 'active_sessions', sessions };
+    }
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
       if (m) {
@@ -1561,7 +1594,7 @@ class RelayServer {
       const browserId = this._addBrowser(ws, {
         username: payload.username,
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
-      }, url.searchParams.get('ownOnly') === '1');
+      }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'));
       this._startHeartbeat(ws, `browser(#${browserId})`);
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
