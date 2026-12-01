@@ -58,6 +58,9 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     await act(async () => root.render(<ReturnedPanel />));
     await until('尚未连接飞书账号');
     expect(host.querySelector('[data-feishu-embed] strong')!.textContent).toBe('notes');
+    expect(host.querySelectorAll('[data-folder-project-panel] header')).toHaveLength(1);
+    expect(host.querySelector('header button[aria-label="返回列表"]')).not.toBeNull();
+    expect(componentFailure({ code: '-500', msg: 'load docs component error' }).code).toBe('embed_timeout');
     expect(returningProject()).toBeNull();
     h.relay.feishu.store.connect('alice', { access: 'demo', refresh: 'demo', expiresAt: 0, refreshExpiresAt: 0 });
     h.relay.feishu.store.expire('alice');

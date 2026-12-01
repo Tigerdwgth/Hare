@@ -24,7 +24,7 @@
 }
 .annotation-list button,
 .annotation-list select,
-.folder-doc-viewer button,
+.folder-doc-viewer button:not(.folder-document-header button),
 .local-doc-form button,
 .local-doc-form select {
   font: inherit;

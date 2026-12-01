@@ -1,3 +1,5 @@
+import { createPortal } from 'react-dom';
+import { FolderDocumentTools } from './FolderDocumentHeader';
 import { AddToFolder } from './FolderDocuments';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
@@ -37,6 +39,7 @@ const headerBtn = (T, touch, active = false) => ({
 
 /**
  * @param {object} props
+ * @param {HTMLElement | null} [props.folderToolbar]
  * @param {boolean} [props.annotated]
  * @param {object} props.client      文档客户端（doc-client.js）
  * @param {string} props.machineId
@@ -57,7 +60,7 @@ const headerBtn = (T, touch, active = false) => ({
  */
 export default function DocViewer({
   client, machineId, path, annotated = false, hash = '', seq = 0, root, assetCwd, visible,
-  onOpenDoc, onBack, onInsertPath, actions, touch = false,
+  onOpenDoc, onBack, onInsertPath, actions, folderToolbar, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
@@ -220,18 +223,7 @@ export default function DocViewer({
   };
 
   const shown = displayPath(path, root);
-  return (
-    <div data-doc-viewer={path} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
-      {/* 标题栏 */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
-        padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
-      }}>
-        {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={{ ...headerBtn(T, touch), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="arrow-left" size={14} /></button>}
-        <span title={path} style={{
-          flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{shown}</span>
+  const tools = <>
         {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.updated')}</span>}
         {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
         {kind === 'md' && toc.length > 0 && (
@@ -252,8 +244,21 @@ export default function DocViewer({
         <button type="button" onClick={() => setReloadSeq(n => n + 1)} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
         {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc && doc.path === path ? doc.realPath : undefined} root={root} assetCwd={assetCwd} client={client} />}
         {!annotated && <AddToFolder machineId={machineId} path={path} />}
+  </>;
+  return (
+    <div data-doc-viewer={path} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
+      {folderToolbar ? createPortal(<FolderDocumentTools>{tools}</FolderDocumentTools>, folderToolbar) : <div style={{
+        display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
+        padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
+      }}>
+        {onBack && <button type="button" onClick={onBack} title={t('docs.back')} aria-label={t('docs.back')} style={{ ...headerBtn(T, touch), display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="arrow-left" size={14} /></button>}
+        <span title={path} style={{
+          flex: '1 1 120px', minWidth: 0, fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary,
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>{shown}</span>
+        {tools}
         {actions}
-      </div>
+      </div>}
 
       {legacyNote && (
         <div role="note" data-site-legacy style={{ padding: '5px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgCard, color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>
@@ -298,7 +303,7 @@ export default function DocViewer({
         )}
         {!error && ready && kind !== 'html' && (
           <div ref={scrollRef} data-doc-scroll style={{
-            flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: touch ? '1rem' : '1.2rem 1.6rem',
+            flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
             <MarkdownDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} />

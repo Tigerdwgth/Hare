@@ -1,0 +1,50 @@
+.folder-document-header {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 2px 4px;
+  border-bottom: 1px solid;
+  position: relative;
+  z-index: 6;
+}
+.folder-document-header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-document-header > button, .folder-document-header > a,
+.folder-document-header .folder-document-more {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+.folder-document-header :is(button, a):hover { background-color: #8882; }
+.folder-document-options { display: flex; align-items: center; gap: 4px; }
+.folder-document-header .folder-document-more { display: none; }
+@container (max-width: 600px) {
+  .folder-document-header .folder-document-more { display: inline-grid; }
+  .folder-document-options { display: none; }
+  .folder-document-options[data-open="true"] {
+    display: grid;
+    position: absolute;
+    right: 4px;
+    top: 100%;
+    padding: 6px;
+    border: 1px solid #8886;
+    border-radius: 6px;
+  }
+}
+@media (pointer: coarse) {
+  .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 42px; height: 42px; }
+}
