@@ -1,11 +1,10 @@
-/// <reference types="node" />
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, it, expect } from 'vitest';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { blocksToMarkdown } from '../../feishu-blocks.mts';
-import type { Block } from '../../feishu-api.mts';
+import type { Block } from '../../feishu-blocks.mts';
 const text = (content: string, style = {}) => blocksToMarkdown([
   { block_id: 'doc', block_type: 1, children: ['t'] },
   { block_id: 't', block_type: 2, text: { elements: [{ text_run: { content, text_element_style: style } }] } },

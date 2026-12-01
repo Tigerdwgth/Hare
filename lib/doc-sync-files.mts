@@ -1,3 +1,5 @@
+import { SyncError } from './doc-sync-error.mts';
+export { SyncError } from './doc-sync-error.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -8,13 +10,6 @@ export const DOC_SYNC_FEATURE = 'doc-sync/1';
 export interface FileTarget { root: string; path: string }
 export interface ImageFile { path: string; data: string }
 export interface FileSnapshot extends FileTarget { content: string; sha256: string | null; mtime: number }
-export class SyncError extends Error {
-  code: string;
-  params: Record<string, string | number>;
-  constructor(code: string, params: Record<string, string | number> = {}) {
-    super(code); this.code = code; this.params = params;
-  }
-}
 export const sha256 = (content: string | Buffer): string => createHash('sha256').update(content).digest('hex');
 export const assetDirectory = (file: string): string => file.replace(/\.(md|markdown)$/i, '') + '.assets';
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif', '.tif', '.tiff']);

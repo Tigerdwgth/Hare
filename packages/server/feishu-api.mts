@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepare } from './outbound-guard.mts';
 import { SyncError, assetDirectory, type ImageFile } from '../../lib/doc-sync-files.mts';
-import { blocksToMarkdown } from './feishu-blocks.mts';
+import { blocksToMarkdown, type Block } from './feishu-blocks.mts';
 import { retryUpload, RateLimited, type EditGuard } from './feishu-document.mts';
 import type { RemoteSnapshot } from './feishu-sync-state.mts';
 
@@ -63,7 +63,7 @@ export async function exchangeToken(config: FeishuConfig, fields: Record<string,
   if (!data.refresh_token) throw new SyncError('sync_missing_scope', { scope: 'offline_access' });
   return data;
 }
-export interface Block { block_id: string; block_type: number; parent_id?: string; children?: string[]; image?: { token: string }; table?: { property: { merge_info?: { row_span: number; col_span: number }[]; row_size: number; column_size: number }; cells?: string[] }; [key: string]: unknown }
+export type { Block } from './feishu-blocks.mts';
 export interface Converted { blocks: Block[]; first_level_block_ids: string[]; block_id_to_image_urls?: { block_id: string; image_url: string }[] }
 export interface EditResult { document_revision_id: number; block_id_relations: { temporary_block_id: string; block_id: string }[] }
 export class FeishuApi {

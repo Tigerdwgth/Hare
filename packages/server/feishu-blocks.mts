@@ -1,5 +1,5 @@
-import { SyncError } from '../../lib/doc-sync-files.mts';
-import type { Block } from './feishu-api.mts';
+import { SyncError } from '../../lib/doc-sync-error.mts';
+export interface Block { block_id: string; block_type: number; parent_id?: string; children?: string[]; image?: { token: string }; table?: { property: { merge_info?: { row_span: number; col_span: number }[]; row_size: number; column_size: number }; cells?: string[] }; [key: string]: unknown }
 interface Style { bold?: boolean; italic?: boolean; strikethrough?: boolean; inline_code?: boolean; link?: { url: string } }
 interface Element {
   text_run?: { content: string; text_element_style?: Style };
