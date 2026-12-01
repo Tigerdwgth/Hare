@@ -58,22 +58,15 @@ test('桌面：按人分组，自己在前、无主垫底；各人的组里只�
 
 test('桌面：管理员自己的项目文件夹在各人的分组上面；放进去的别人的会话行上带归属，不在那个人的组里重复', () => {
   renderDesktop();
-  const toggles = [...host.querySelectorAll('button.project-toggle, button.owner-toggle')];
-  expect(toggles[0].className).toBe('project-toggle');
-  const project = document.getElementById(toggles[0].getAttribute('aria-controls'));
+  const toggles = [...host.querySelectorAll('.project-folders, button.owner-toggle')];
+  expect(toggles[0].className).toBe('project-folders');
+  const project = toggles[0];
   expect(project.textContent).toContain('管理员项目');
   const filed = project.querySelector('.sess-item');
   expect(filed.textContent).toContain('/proj-gpu');
   expect(filed.textContent).toContain('carol');
   expect(ownerContent('carol').textContent).not.toContain('/proj-gpu/');
   expect([...ownerContent('carol').querySelectorAll('.sess-cwd')].map(e => e.textContent)).toEqual(['/proj-gpu-3', '/proj-work']);
-});
-
-test('桌面：新建文件夹的入口只有项目文件夹那一层的一个，各人的组里没有', () => {
-  renderDesktop();
-  expect(host.querySelectorAll('.folder-add-btn')).toHaveLength(1);
-  expect(ownerContent('admin（我）').querySelector('.folder-add-btn')).toBeNull();
-  expect(ownerContent('carol').querySelector('.folder-add-btn')).toBeNull();
 });
 
 test('桌面：折叠某人的分组，刷新后保持', () => {

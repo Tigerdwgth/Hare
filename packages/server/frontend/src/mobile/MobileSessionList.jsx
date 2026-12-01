@@ -254,7 +254,6 @@ export default function MobileSessionList({
   const [sheet, setSheet] = useState(null);
   const { isCollapsed, toggle } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const [pinnedCollapsed, setPinnedCollapsed] = useStoredCollapse('pinnedCollapsed');
-  const [foldersCollapsed, setFoldersCollapsed] = useStoredCollapse('projectFoldersCollapsed');
   const foldersAvailable = folders !== null;
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
@@ -264,7 +263,6 @@ export default function MobileSessionList({
   );
 
   const pinnedContents = [...sessionsInFolders(pinnedFolders), ...pinnedSessions];
-  const ordinaryContents = sessionsInFolders(rootFolders);
   const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
   const sortedSessions = useMemo(() => [...sessions].sort(compareSessionActivity), [sessions]);
@@ -513,9 +511,10 @@ export default function MobileSessionList({
         {foldersAvailable && (
           <button
             type="button"
+            aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
             onClick={() => setSheet({ kind: 'create-folder', parentId: null })}
             style={headerBtn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}
-          ><Icon name="folder-plus" size={15} />{t('mobile.newFolderButton')}</button>
+          ><Icon name="folder-plus" size={15} /></button>
         )}
         <button
           type="button"
@@ -583,34 +582,15 @@ export default function MobileSessionList({
             {!pinnedCollapsed && pinnedSessions.map(s => renderSession(s, 1, shortMachineId(s.machineId)))}
           </>
         )}
-        {rootFolders.length > 0 && (
+        {foldersAvailable && (
           <>
-            <button
-              type="button"
-              aria-label={foldersCollapsed ? t('mobile.expandProjectFolders') : t('mobile.collapseProjectFolders')}
-              aria-expanded={!foldersCollapsed}
-              onClick={() => setFoldersCollapsed(!foldersCollapsed)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: '8px', width: '100%',
-                minHeight: '46px', padding: '8px 12px 8px 10px', textAlign: 'left',
-                background: T.bgCard, border: 'none', borderBottom: `1px solid ${T.border}`,
-                color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
-              }}
-            >
-              <Icon name="chevron-right" size={14} style={{
-                color: T.textMuted, transform: foldersCollapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
-              }} />
-              <Icon name="folders" size={18} style={{ color: T.textSecondary }} />
-              <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.projectFolders')}</span>
-              {foldersCollapsed && ordinaryContents.some(s => s.isRunning) && (
-                <span style={{
-                  width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
-                  ...sessionLightStyle(T, true, 5),
-                }} />
-              )}
-              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{ordinaryContents.length}</span>
-            </button>
-            {!foldersCollapsed && rootFolders.flatMap(node => renderFolder(node, 1))}
+            {rootFolders.flatMap(node => renderFolder(node, 0))}
+            {folders.length === 0 && <div className="project-empty" style={{ padding: '8px 12px', color: T.textMuted, fontSize: '0.75rem' }}>
+              {t('sessions.projectsEmpty')}
+              <button type="button" onClick={() => setSheet({ kind: 'create-folder', parentId: null })} style={headerBtn({ marginLeft: '6px' })}>
+                {t('sessions.newFolder')}
+              </button>
+            </div>}
             {/* 未归类会话也显示所有开发机，每行标出机器短名 */}
             <div className="machine-section" style={{
               padding: '6px 12px', borderBottom: `1px solid ${T.border}`,

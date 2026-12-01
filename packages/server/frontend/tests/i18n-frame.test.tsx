@@ -90,7 +90,6 @@ describe('sidebar session list in English', () => {
 
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('Pinned');
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('1 session');
-    expect(host.querySelector('.project-toggle')?.textContent).toContain('Project folders');
     expect(host.querySelector('.unfiled-title')?.textContent).toBe('Unfiled');
     expect(host.querySelector('.unfiled-list')?.querySelectorAll('.sess-machine')).toHaveLength(2);
 
@@ -140,7 +139,6 @@ describe('sidebar session list in English', () => {
     renderTabs();
     expect(host.querySelector('.tab-btn')?.textContent).toBe('会话4');
     expect(row('/srv/api').querySelector('span[title]')?.getAttribute('title')).toBe('工作中');
-    expect(host.querySelector('.project-toggle')?.textContent).toContain('项目文件夹');
 
     act(() => chooseLocale('en'));
     expect(host.querySelector('.tab-btn')?.textContent).toBe('Sessions4');

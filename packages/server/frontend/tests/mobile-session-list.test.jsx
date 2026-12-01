@@ -277,7 +277,7 @@ const folderMenu = (name) => folderRow(name).querySelector(`button[aria-label="�
 const hasRow = (cwd) => Array.from(host.querySelectorAll('div')).some(
   d => d.style.borderLeft && d.textContent.includes(cwd)
 );
-const foldersToggle = () => host.querySelector('button[aria-label$="项目文件夹"]');
+const createFolderButton = () => host.querySelector('button[aria-label="新建文件夹"]');
 
 describe('项目文件夹', () => {
   test('按树渲染：子文件夹缩进在父级下；一个文件夹里放着两台开发机的会话，每行标出机器名', () => {
@@ -299,9 +299,9 @@ describe('项目文件夹', () => {
       pinnedSessions: [{ machineId: 'gpubox1', sessionId: 'top', cwd: '/home/sam/top', pinnedAt: 5, mtime: new Date().toISOString() }],
     });
     const text = host.textContent;
-    expect(text.indexOf('置顶')).toBeLessThan(text.indexOf('项目文件夹'));
-    expect(text.indexOf('项目文件夹')).toBeLessThan(text.indexOf(IDLE_ROW));
-    expect(foldersToggle().textContent).toContain('2');
+    expect(text.indexOf('置顶')).toBeLessThan(text.indexOf('工作'));
+    expect(text.indexOf('工作')).toBeLessThan(text.indexOf(IDLE_ROW));
+    expect(folderRow('工作').textContent).toContain('2');
     expect(host.querySelector('.machine-section').textContent).toContain('没归类');
   });
 
@@ -330,19 +330,6 @@ describe('项目文件夹', () => {
     const dot = Array.from(folderRow('工作').querySelectorAll('span'))
       .find(el => el.style.borderRadius === '50%');
     expect(dot).toBeTruthy();
-  });
-
-  test('整段可以收起：文件夹行都消失，标题上留着计数和「里面有在跑的」灯；重新挂载后保持', () => {
-    renderWithFolders();
-    click(foldersToggle());
-    expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();
-    expect(hasRow(RUNNING_ROW)).toBe(false);
-    expect(foldersToggle().textContent).toContain('2');
-    expect(Array.from(foldersToggle().querySelectorAll('span')).some(el => el.style.borderRadius === '50%')).toBe(true);
-    act(() => root.unmount());
-    root = createRoot(host);
-    renderWithFolders();
-    expect(foldersToggle().getAttribute('aria-expanded')).toBe('false');
   });
 
   test('空文件夹给出怎么放东西进去的提示，而不是一片空白', () => {
@@ -409,7 +396,7 @@ describe('项目文件夹', () => {
 
   test('＋ 文件夹 → 输入名字 → 建在最外层，不带机器名', () => {
     renderWithFolders();
-    click(byText('文件夹'));
+    click(createFolderButton());
     type(host.querySelector('input'), '新分组');
     click(sheetItem('创建'));
     expect(calls).toEqual([['createFolder', '新分组', null]]);
@@ -418,7 +405,7 @@ describe('项目文件夹', () => {
 
   test('一台开发机都不在线时也能建文件夹（它不挂在机器下面）', () => {
     renderWithFolders({ machines: [], sessions: [], folderSessions: [] });
-    expect(byText('文件夹').disabled).toBe(false);
+    expect(createFolderButton().disabled).toBe(false);
     expect(byText('新建').disabled).toBe(true);
   });
 
@@ -433,7 +420,7 @@ describe('项目文件夹', () => {
   // 把它当成提交，建出来的就是「xiangmu」而不是「项目」。
   test('输入法组合中的回车不提交；组合结束后的回车才提交', () => {
     renderWithFolders();
-    click(byText('文件夹'));
+    click(createFolderButton());
     const input = host.querySelector('input');
     type(input, 'xiangmu');
     act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })); });
@@ -491,19 +478,24 @@ describe('项目文件夹', () => {
     expect(cleared).toEqual([1]);
   });
 
-  test('一个文件夹都还没建时就是平铺列表，不多出空壳；「＋ 文件夹」入口在', () => {
+  test('没有文件夹时显示平铺列表、提示与新建按钮', () => {
     renderWithFolders({ folders: [], folderSessions: [], sessions: SESSIONS });
     expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();
-    expect(foldersToggle()).toBeNull();
-    expect(host.querySelector('.machine-section')).toBeNull();
+    expect(host.querySelector('.project-empty').textContent).toContain('还没有文件夹');
+    expect(host.querySelector('.machine-section').textContent).toContain('没归类');
     expect(hasRow(RUNNING_ROW)).toBe(true);
     expect(hasRow(IDLE_ROW)).toBe(true);
-    expect(byText('文件夹')).toBeTruthy();
+    expect(createFolderButton().title).toBe('新建文件夹');
+    expect(createFolderButton().parentElement).toBe(byText('新建').parentElement);
+    click(host.querySelector('.project-empty button'));
+    type(host.querySelector('input'), '第一个文件夹');
+    click(sheetItem('创建'));
+    expect(calls).toEqual([['createFolder', '第一个文件夹', null]]);
   });
 
   test('relay 不支持项目文件夹（没推过树）时：没有「＋ 文件夹」，会话 ⋯ 里也没有「移动到文件夹」', () => {
     render();                                  // 不传 folders
-    expect(byText('文件夹')).toBeUndefined();
+    expect(createFolderButton()).toBeNull();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
     expect(buttons().some(b => b.textContent.includes('移动到文件夹'))).toBe(false);
   });

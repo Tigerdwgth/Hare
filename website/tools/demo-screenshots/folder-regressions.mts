@@ -166,9 +166,9 @@ test('pinned folders: center nests, edge reorders, root strip preserves pin; mob
       await p.goto(url); await drop(p, folder(source.name), folder(target.name));
       assert.equal((await snapshot(p)).folders.find(f=>f.id===source.id).parentId, target.id);
     });
-    await t.test('root strip while projects are collapsed', async () => {
+    await t.test('root strip below top-level folders', async () => {
       await request(p, [{type:'move_folder',folderId:source.id,parentId:target.id}], `m.type==='project_folders'&&m.folders.some(f=>f.id===${JSON.stringify(source.id)}&&f.parentId===${JSON.stringify(target.id)})`);
-      await p.goto(url); await p.clickEl('.project-toggle');
+      await p.goto(url);
       await drop(p, folder(source.name), `document.querySelector('.project-unnest')`);
       const f = (await snapshot(p)).folders.find(f=>f.id===source.id);
       assert.equal(f.parentId, null); assert.equal(typeof f.pinnedOrder, 'number');
@@ -178,7 +178,7 @@ test('pinned folders: center nests, edge reorders, root strip preserves pin; mob
       const pins = (await snapshot(p)).folders.filter(f=>f.pinnedOrder!==undefined).sort((a,b)=>a.pinnedOrder-b.pinnedOrder);
       assert.ok(pins.findIndex(f=>f.id===target.id)<pins.findIndex(f=>f.id===source.id));
     });
-    await t.test('unfile strip while projects are collapsed', async () => {
+    await t.test('unfile strip below top-level folders', async () => {
       await moveSession(p, 'workbox', source.id); await p.goto(url);
       await drop(p, row('workbox'), `document.querySelector('.project-unfile')`);
       assert.equal((await snapshot(p)).sessions.find(s=>s.machineId==='workbox'&&s.sessionId==='main').folderId, null);

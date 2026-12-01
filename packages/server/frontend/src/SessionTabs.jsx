@@ -343,7 +343,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
   });
 }
 
-// 分组标题按钮（置顶组、项目文件夹共用）：整条可点，折叠 / 展开下面的内容。
+// 置顶组标题按钮：整条可点，折叠 / 展开下面的内容。
 // highlighted：当前会话在这一组里。
 function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, contentId, highlighted, children, T }) {
   return (
@@ -539,7 +539,7 @@ function DropStrip({ drop, className, text, T }) {
   );
 }
 
-// 项目文件夹：置顶组下面、未归类列表上面的一层（数据与规则见 docs/session-folders.md）。
+// 顶层文件夹：置顶组下面、未归类列表上面（数据与规则见 docs/session-folders.md）。
 // 树是登录用户自己的、不挂在任何一台开发机下面，一个文件夹里可以放任意几台机器的会话；
 // 没归进文件夹的会话仍在下面平铺显示。
 //
@@ -548,60 +548,31 @@ function DropStrip({ drop, className, text, T }) {
 //   未归类列表也接受拖放；这条提示明确标出操作。
 // draggingNested：正在拖一个嵌在别的文件夹里的文件夹 —— 这时最下面多出一条「移到最外层」的放置区。
 //   根级没有别的放置办法：树把这一层占满了，文件夹节点又包住各自的全部后代，「根级空白处」实际上不存在
-//   （按真实布局只剩底部 2px，往最后一个文件夹下面拖不是落在它上面就是落到树外面）。
-function ProjectFolderGroup({ tree, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
+//   往最后一个文件夹下面拖不是落在它上面就是落到树外面。
+function ProjectFolders({ tree, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
-  const contentId = useId();
   const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
-  const [collapsed, storeCollapsed] = useStoredCollapse('projectFoldersCollapsed');
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
-  const changeCollapsed = (next) => { storeCollapsed(next); setMenu(null); };
   // 两条放置区只在拖到相应的东西时挂出来（draggingNested / draggingFiled）
   const rootDrop = useDroppable({ id: 'drop-project-root', data: { kind: 'root' } });
   const unfileDrop = useDroppable({ id: 'drop-unfile', data: { kind: 'unfile' } });
-  const containsActive = tree.shown.some(s => isSameSession(active, s.machineId, s.sessionId));
   const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
 
   return (
-    <div style={{ marginBottom: '0.75rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '4px' }}>
-        <GroupToggle
-          className="project-toggle"
-          ariaLabel={t(collapsed ? 'sessions.expandProjects' : 'sessions.collapseProjects')}
-          title={t('sessions.projectsTitle')}
-          collapsed={collapsed}
-          onToggle={() => changeCollapsed(!collapsed)}
-          contentId={contentId} highlighted={containsActive} T={T}
-        >
-          <Icon name="folder" size={13} />
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.projectsHeading')}</span>
-          {containsActive && <span title={t('sessions.currentInProjects')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-          <GroupCounts sessions={tree.shown} T={T} />
-        </GroupToggle>
-        <button
-          type="button"
-          className="folder-add-btn"
-          onClick={() => { changeCollapsed(false); callbacks.onCreateFolder(t('sessions.newFolderName'), null); }}
-          title={t('sessions.newFolder')}
-          aria-label={t('sessions.newFolder')}
-          style={{ background: 'none', border: `1px solid ${T.border}`, color: T.textMuted, borderRadius: '4px', cursor: 'pointer', padding: '0 7px', minHeight: '34px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}
-        >
-          <Icon name="folder-plus" size={15} />
-        </button>
-      </div>
-      <div id={contentId} hidden={collapsed}>
-        {!collapsed && <div className="hare-expand" style={{ borderRadius: T.radiusSm, paddingBottom: '2px', minHeight: '8px' }}>
-          {tree.rootFolders.map(node => (
-            <FolderNode key={node.id} node={node} depth={0} collapse={collapse} list={list} T={T} />
-          ))}
-          {tree.rootFolders.length === 0 && (
-            <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
-              {t('sessions.projectsEmpty')}
-            </div>
-          )}
-        </div>}
-      </div>
+    <div className="project-folders" style={{ marginBottom: '0.75rem' }}>
+      {tree.rootFolders.map(node => (
+        <FolderNode key={node.id} node={node} depth={0} collapse={collapse} list={list} T={T} />
+      ))}
+      {tree.rootFolders.length === 0 && tree.pinnedFolders.length === 0 && (
+        <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
+          {t('sessions.projectsEmpty')}
+          <button type="button" onClick={() => callbacks.onCreateFolder(t('sessions.newFolderName'), null)}
+            style={{ marginLeft: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '4px 6px', cursor: 'pointer' }}>
+            {t('sessions.newFolder')}
+          </button>
+        </div>
+      )}
       {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text={t('sessions.dropToRoot')} T={T} />}
       {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text={t('sessions.dropToUnfile')} T={T} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
@@ -696,7 +667,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
   const folders = projectFolders || [];
   const fullTree = buildProjectTree(folders, rest);
   const { rootFolders, pinnedFolders } = splitPinnedFolders(fullTree.rootFolders, folders);
-  const tree = { ...fullTree, rootFolders, shown: sessionsInFolders(rootFolders) };
+  const tree = { ...fullTree, rootFolders, pinnedFolders };
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 
   const dropPlacement = useRef('inside');
@@ -738,7 +709,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover, .project-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible, .project-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}
@@ -750,7 +721,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
           <PinnedGroup folders={pinnedFolders} sessions={pinned} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
         )}
         {projectFolders && (
-          <ProjectFolderGroup
+          <ProjectFolders
             tree={tree}
             draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
             draggingNested={dragging?.kind === 'folder' && folders.some(f => f.id === dragging.id && f.parentId != null)}

@@ -413,12 +413,12 @@ describe('文件夹', () => {
 
   });
 
-  test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常按机器显示', () => {
+  test('relay 没推过 project_folders（旧版本）：没有文件夹入口，会话照常平铺显示', () => {
     mount();
     feedSessions();
-    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '文件夹')).toBe(false);
+    expect(Boolean(host.querySelector('button[aria-label="新建文件夹"]'))).toBe(false);
     act(() => { ws().emit({ type: 'project_folders', folders: [] }); });
-    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '文件夹')).toBe(true);
+    expect(Boolean(host.querySelector('button[aria-label="新建文件夹"]'))).toBe(true);
   });
 
   test('移动会话真的发出 move_session（带机器与目标文件夹），这一行立刻进文件夹', () => {
@@ -443,7 +443,7 @@ describe('文件夹', () => {
     mount();
     feedSessions();
     act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
-    pick('文件夹');
+    act(() => host.querySelector('button[aria-label="新建文件夹"]').click());
     const input = host.querySelector('input');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     act(() => { setter.call(input, '机械臂'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
