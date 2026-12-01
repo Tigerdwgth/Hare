@@ -177,7 +177,8 @@ jobs:
           ZMX_DIR="$(mktemp -d)" "$HOME/.local/bin/zmx" version
 
       # 根测试跨三个 workspace。项目面板的 Chromium 用例会用 Vite 构建临时前端，
-      # 服务端则只需 bcryptjs 等运行时依赖。
+      # packages/server 的 feishu-live.test.mts 用前端真实的 Markdown 渲染（react-markdown + jsdom）对照飞书官方导出，
+      # 所以前端依赖完整安装；服务端只需 bcryptjs 等运行时依赖。
       - name: 安装依赖（根 + server + frontend）
         id: deps
         run: |
