@@ -163,3 +163,68 @@ test('journal：迁移 id 白名单（拒绝路径穿越）；超过 30 天的�
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('clone rollback preserves a checkout path claimed or replaced by another process', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-clone-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const origin = path.join(dir, 'origin.git');
+  git(dir, ['init', '--bare', '-b', 'main', origin]);
+  const clonePath = path.join(dir, 'checkout');
+  const runApply = (state) => gitSync.applyRepo({
+    probe: { mode: 'clone', clonePath, repo: clonePath }, src: { origin, head: 'abcdef' },
+    files: { untracked: [] }, record: patch => Object.assign(state, patch),
+  });
+  const marker = path.join(clonePath, 'notes');
+  fs.mkdirSync(clonePath);
+  fs.writeFileSync(marker, 'independent work');
+  const collision = {};
+  await assert.rejects(runApply(collision));
+  await gitSync.rollbackRepo(collision);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'independent work');
+
+  fs.renameSync(clonePath, path.join(dir, 'saved'));
+  const acquired = {};
+  await assert.rejects(runApply(acquired), /HEAD/);
+  fs.renameSync(clonePath, path.join(dir, 'old-checkout'));
+  fs.renameSync(path.join(dir, 'saved'), clonePath);
+  const left = await gitSync.rollbackRepo(acquired);
+  assert.ok(left.some(line => line.includes(clonePath)));
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'independent work');
+});
+
+test('archive and unarchive retries preserve every mapped transcript', async (t) => {
+  const { archiveConversation } = require('../lib/migration/prepare');
+  const journal = require('../lib/migration/journal');
+  const cli = require('../lib/migration/cli');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-archive-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const previous = process.env.HARE_HOME;
+  process.env.HARE_HOME = dir;
+  t.after(() => { if (previous === undefined) delete process.env.HARE_HOME; else process.env.HARE_HOME = previous; });
+  const id = 'mg-archive1';
+  const primary = path.join(dir, 'primary.jsonl');
+  const sidecar = path.join(dir, 'sidecar.jsonl');
+  const source = { agent: 'claude', conversationId: 'sample', manifest: [primary, sidecar].map(abs => ({ abs, kind: 'conversation', base: 'project' })) };
+  fs.writeFileSync(primary, 'primary');
+  fs.writeFileSync(sidecar, 'sidecar');
+  const archive = journal.archiveDirOf(id);
+  const occupied = path.join(archive, 'files', '1-sidecar.jsonl');
+  fs.mkdirSync(occupied, { recursive: true });
+  assert.throws(() => archiveConversation(source, id));
+  assert.equal(fs.existsSync(primary), false);
+  fs.rmdirSync(occupied);
+  const retried = archiveConversation(source, id);
+  assert.equal(retried.archived, 2);
+  assert.equal(await cli.run('unarchive', [id]), 0);
+  assert.equal(fs.readFileSync(primary, 'utf8'), 'primary');
+  assert.equal(fs.readFileSync(sidecar, 'utf8'), 'sidecar');
+});
+
+test('migration publishes a credential-free HTTPS origin from the source repository', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-origin-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  git(dir, ['init', '-b', 'main']);
+  git(dir, ['remote', 'add', 'origin', 'https://alice:example@relay.example.com:8443/work.git?demo=value#demo']);
+  const info = await gitSync.inspectRepo(dir);
+  assert.equal(info.origin, 'https://relay.example.com:8443/work.git');
+});
