@@ -124,16 +124,16 @@ describe('桌面侧栏的会话行', () => {
     expect(new Set(chips.map(c => `${c.ref}|${c.worktree}`)).size).toBe(4);
   });
 
-  test('不在 git 里的会话：没有 git 标记，第二行显示机器和 cwd、不换行', () => {
+  test('不在 git 里的会话：没有 git 标记，第二行显示机器、harness 和 cwd，允许换行', () => {
     renderDesktop();
     const row = rowByCwd('/Users/kai/tmp/notes');
     expect(chipOf(row)).toBeNull();
     // 行里的线性图标（停止按钮）带 data-icon；git 标记自己的分支 / 工作树小图不带
     expect(row.querySelector('svg:not([data-icon])')).toBeNull();
     const detailLine = row.children[1];
-    expect(detailLine.children).toHaveLength(2);
-    expect(detailLine.style.flexWrap).toBe('nowrap');
-    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'sess-cwd']);
+    expect(detailLine.children).toHaveLength(3);
+    expect(detailLine.style.flexWrap).toBe('wrap');
+    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-cwd']);
   });
 
   test('标记在第二行、每段文字都可收缩省略：第一行的状态灯、标题、时间、按钮不受它影响', () => {
@@ -144,8 +144,8 @@ describe('桌面侧栏的会话行', () => {
     // 第一行原有的东西都还在：状态灯（带悬停说明的圆点）、停止按钮
     expect(titleLine.querySelector(`[title="${SESSION_IDLE_LABEL}"]`)).not.toBeNull();
     expect(titleLine.querySelector('button.sess-stop')).not.toBeNull();
-    // 第二行依次是：机器、分支胶囊、工作树标记、cwd；放不下时后面的换到下一行，而不是被挤没
-    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
+    // 第二行依次是：机器、harness、分支胶囊、工作树标记、cwd；放不下时后面的换到下一行，而不是被挤没
+    expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
     expect(detailLine.style.flexWrap).toBe('wrap');
     expect(detailLine.style.minWidth).toBe('0px');
     expect(row.querySelector('.sess-cwd').textContent).toBe(`${WT_CODEX}/src`);
@@ -174,6 +174,7 @@ describe('桌面侧栏的会话行', () => {
     expect(rows()).toHaveLength(5);
     const filed = rowByCwd(`${WT_CODEX}/src`);
     expect(filed.closest('.folder-node')).not.toBeNull();
+    expect(filed.querySelector('.session-harness').textContent).toBe('Codex');
     expect(filed.querySelector('.sess-machine').textContent).toBe('workbox');
     expect(chipOf(filed)).toEqual({ repo: 'shop', ref: 'codex/checkout-flow', worktree: 'checkout-flow' });
   });
@@ -185,7 +186,7 @@ describe('桌面侧栏的会话行', () => {
     const row = pinned.querySelector('.sess-item');
     expect(row.querySelector('.sess-machine').textContent).toBe('workbox');
     expect(chipOf(row)).toEqual({ repo: 'shop', ref: 'worktree-fix-cart', worktree: 'fix-cart' });
-    expect([...row.children[1].children].map(c => c.className)).toEqual(['sess-machine', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
+    expect([...row.children[1].children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
   });
 
   test('列表刷新后分支变了，标记跟着变', () => {

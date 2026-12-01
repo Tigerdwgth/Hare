@@ -3,6 +3,11 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/sessions';
 
 const en: DomainShape<typeof zh> = {
+  harnessClaude: 'Claude',
+  harnessCodex: 'Codex',
+  harnessOpenCode: 'OpenCode',
+  harnessGemini: 'Gemini',
+  harnessTerminal: 'Terminal',
   tabSessions: 'Sessions',
   tabHistory: 'History',
   tabFiles: 'Files',

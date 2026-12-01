@@ -225,7 +225,7 @@ process.on('SIGINT', () => shutdown(0));
   await wb.zmxSession('docs-site', docs, a('opencode'), { DEMO_MODE: 'done', DEMO_SCRIPT: 'docs-site' }, 'opencode');
   await sleep(1100);
   wb.tmuxSession('notes', wb.home, '/bin/zsh -f', { PS1: 'alice@workbox %~ %# ' });
-  await gb.zmxSession('train-rover', rover, a('codex'), { DEMO_MODE: 'running', DEMO_SCRIPT: 'train-rover' }, 'codex');
+  await gb.zmxSession('train-rover', rover, a('gemini'), { DEMO_MODE: 'running', DEMO_SCRIPT: 'train-rover' }, 'gemini');
   await sleep(1100);
   gb.tmuxSession('eval-nightly', evals, a('claude').map(v => `'${v.replaceAll("'", "'\"'\"'")}'`).join(' '), { DEMO_MODE: 'done', DEMO_SCRIPT: 'eval-nightly' });
 

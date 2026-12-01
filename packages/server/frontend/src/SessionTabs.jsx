@@ -1,3 +1,4 @@
+import SessionHarnessBadge from './SessionHarnessBadge';
 import { TodoBadge } from './FolderProjectPanel';
 import { useState, useRef, useEffect, useId } from 'react';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -293,9 +294,8 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
             }}><Icon name="stop" size={12} /></button>
         )}
       </div>
-      {/* 第二行：[机器名] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
-          （工作树标记常与 cwd 同一行），侧栏窄的时候分支 / 工作树名也看得全。没有标记的行与从前完全一样。 */}
-      <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
+      {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
         {showMachine && (
           <span
             className="sess-machine"
@@ -305,12 +305,13 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
               padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
+        <SessionHarnessBadge session={session} />
         <SessionBackendBadge session={session} T={T} />
         <SessionGitChip session={session} />
         <div
           className="sess-cwd"
           title={getRunningSessionDetail(session)}
-          style={{ flex: session.git ? '1 1 3.5rem' : 1, minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ flex: '1 1 3.5rem', minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
           {getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId)}
         </div>
@@ -786,7 +787,8 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
             fontSize: '0.62rem', fontWeight: 500, flexShrink: 0,
           }}>{s.gitBranch}</span>
         )}
-        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>
+        <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, color: T.textMuted, fontSize: '0.62rem' }}>
+          <SessionHarnessBadge session={s} />
           <span title={s.machineId}>{shortMachineId(s.machineId)}</span> · {s.timestamp?.slice(0, 10)}
         </span>
       </div>

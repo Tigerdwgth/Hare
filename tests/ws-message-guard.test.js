@@ -305,3 +305,21 @@ test('doc sync messages validate fields and return their own request-scoped erro
     assert.equal(ok.code, undefined);
   } finally { await relay.close(); }
 });
+
+test('harness identity follows shell hooks, agent-only changes and SessionEnd', { skip: !hasTmux }, async () => {
+  const name = 'harness-shell';
+  iso.tmux(['new-session', '-d', '-s', name, '-c', root, '/bin/bash --noprofile --norc'], { stdio: 'ignore' });
+  const relay = await connectRelay();
+  const report = agent => relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === name && s.agent === agent));
+  try {
+    relay.send({ type: 'scan_active' });
+    await report('shell');
+    relay.client.updateHookState('conversation', 'done', name, 1, { hookEvent: 'Stop', agent: 'claude' });
+    await report('claude');
+    relay.client.updateHookState('conversation', 'done', name, 2, { hookEvent: 'Stop', agent: 'codex' });
+    await report('codex');
+    relay.received.length = 0;
+    relay.client.updateHookState('conversation', 'done', name, 3, { hookEvent: 'SessionEnd', agent: 'codex' });
+    await report('shell');
+  } finally { await relay.close(); killExact(name); }
+});

@@ -54,6 +54,8 @@ node website/tools/demo-screenshots/shots.js /tmp/hare-demo /tmp/hare-shots
 node website/tools/demo-screenshots/pin-shots.mts /tmp/hare-demo /tmp/hare-shots # 文件夹置顶、手机排序、桌面拖拽与取消置顶
 node website/tools/demo-screenshots/flat-shots.mts /tmp/hare-demo /tmp/hare-shots # shots.js 后验证平铺、拖出文件夹、管理员视图
 node website/tools/demo-screenshots/selection-shots.mts /tmp/hare-demo /tmp/hare-shots # 真实浏览器验证就地选择并截图
+# 验证 harness 标签、深浅色、240px 侧栏、390px 手机及真实 hook 切换（先将前端构建到临时目录）
+node website/tools/demo-screenshots/harness-shots.mts /tmp/hare-demo /tmp/hare-build /tmp/hare-harness-shots
 kill <demo-env 的 PID>       # 按 PID 停掉自己起的 daemon、逐个 zmx kill 私有目录里的会话、按 socket 关掉私有 tmux，再删掉 /tmp/hare-demo
 # 转成站点用的 WebP：桌面图 2040 宽（另出一份 1020 宽的 *-1020.webp），手机图 780 宽
 for f in desktop-terminal desktop-docs desktop-board desktop-town; do

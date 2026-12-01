@@ -4,6 +4,11 @@ import type { Domain } from '../../types';
 
 export default {
   // ── 页签 ──
+  harnessClaude: 'Claude',
+  harnessCodex: 'Codex',
+  harnessOpenCode: 'OpenCode',
+  harnessGemini: 'Gemini',
+  harnessTerminal: '终端',
   tabSessions: '会话',
   tabHistory: '历史',
   tabFiles: '目录',
