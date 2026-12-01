@@ -50,7 +50,6 @@ export default {
   uploadTooLarge: '超过 {mb}MB，未上传',
   readFileFailed: '读取文件失败',
   // ── 终端后端（tmux / zmx） ──
-  zmxBadgeTitle: '这个会话托管在 zmx 里（终端回滚在浏览器里直接滚）',
   // ── 输入诊断留痕（ime-trace.js：自动存到开发机的诊断文件） ──
   traceSourceTerminal: '终端',
   traceSourceComposer: '输入框',

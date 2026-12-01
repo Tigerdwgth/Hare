@@ -41,7 +41,6 @@ export default {
   restoring: '恢复中…',
   sharedBy: '由 {user} 共享',
   sharedBadge: '共享',
-  ownerTitle: '归属：{owner}',
   unownedTitle: '无主会话：仅管理员可见，建议转交给使用者',
   unowned: '无主',
   unpinTitle: '取消置顶',
