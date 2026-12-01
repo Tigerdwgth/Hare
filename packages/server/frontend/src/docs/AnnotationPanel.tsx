@@ -20,7 +20,8 @@ interface Thread {
   resolved: boolean;
   comments: Comment[];
 }
-type Request = (fields: Record<string, unknown>) => Promise<any>;
+type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
+type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
 
 function ThreadCard({
   thread,
@@ -177,7 +178,7 @@ export function AnnotationPanel({
     [draft, setDraft] = useState(''),
     [busy, setBusy] = useState(false);
   const ranges = useRef(new Map<string, Range>()),
-    pending = useRef(new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>());
+    pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
   const request: Request = useCallback(
     (fields) =>
       new Promise((resolve, reject) => {
@@ -214,7 +215,7 @@ export function AnnotationPanel({
     ws.addEventListener('close', close);
     request({ action: 'subscribe' }).then(
       (r) => {
-        if (active) {
+        if (active && 'threads' in r) {
           setThreads(r.threads);
           setUsername(r.username);
           setError('');
