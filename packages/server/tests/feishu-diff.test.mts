@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sequenceDiff, assertBlockUnchanged, blockContent, updateBlocks } from '../feishu-diff.mts';
+import { sequenceDiff, assertBlockUnchanged, blockContent, insertionDescendants, updateBlocks } from '../feishu-diff.mts';
 import { RateLimited, uploadSequence, documentEdits } from '../feishu-document.mts';
 import { FeishuApi, type Block } from '../feishu-api.mts';
 import { blocksToMarkdown } from '../feishu-blocks.mts';
@@ -81,6 +81,26 @@ test('target block precondition rejects changed text and changed children before
   assertBlockUnchanged(original, structuredClone(original));
   assert.throws(() => assertBlockUnchanged(original, textBlock('same-id', 2, 'text', 'collaborator')), /sync_remote_changed/);
   assert.throws(() => assertBlockUnchanged({...original,children:['a']}, {...original,children:['a','b']}), /sync_remote_changed/);
+});
+test('table cell order and protected descendants are checked when cells are stored on the table', async () => {
+  const table = { block_id: 'table', block_type: 31, table: { property: { row_size: 1, column_size: 1 }, cells: ['cell'] } };
+  assert.throws(() => assertBlockUnchanged(table, { ...table, table: { ...table.table, cells: ['moved'] } }), { code: 'sync_remote_changed' });
+  const root = { block_id: 'doc', block_type: 1, children: ['table'] };
+  const cell = { block_id: 'cell', block_type: 32, children: ['attachment'], table_cell: {} };
+  const file = { block_id: 'attachment', block_type: 23, file: { name: 'notes.pdf' } };
+  await assert.rejects(updateBlocks(api, 'doc', [root, table, cell, file],
+    { first_level_block_ids: ['table'], blocks: [table, { ...cell, children: [] }] }, 1, noCloudAccess, documentEdits(api, 'doc')),
+    { code: 'sync_block_unsupported', params: { type: 23 } });
+});
+test('table inserts link every converted table cell and its text in the descendant request', () => {
+  const table = { block_id: 'table', block_type: 31, table: { property: { row_size: 1, column_size: 1 }, cells: ['cell'] } };
+  const cell = { block_id: 'cell', block_type: 32, children: ['text'], table_cell: {} };
+  const text = textBlock('text', 2, 'text', 'Heading');
+  const blocks: Block[] = [table, cell, text];
+  const [insert, ...descendants] = insertionDescendants(table, new Map(blocks.map(b => [b.block_id, b])));
+  assert.deepEqual(insert.children, ['cell']);
+  assert.equal(Object.hasOwn(insert.table!, 'cells'), false);
+  assert.deepEqual(descendants, [cell, text]);
 });
 test('upload throttling retries the same stage with Retry-After and exponential backoff, without revision increments', () => {
   const stage = uploadSequence();

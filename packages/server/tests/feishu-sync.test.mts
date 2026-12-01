@@ -141,6 +141,16 @@ test('Feishu: real relay, daemon files, state decisions, CAS, restart and token 
     assert.equal(sync.documents.queued.length, 0);
     store.save(b);
   });
+  await t.test('OAuth connect requires a canonical HTTP origin for its callback', async () => {
+    const origin = `http://127.0.0.1:${h.port}`;
+    for (const invalid of [origin + '/notes', origin + '/', origin + '?view=m', origin + '#notes', 'null']) {
+      const response = await fetch(origin + '/api/feishu/connect', { method: 'POST',
+        headers: { Authorization: `Bearer ${h.jwts.alice}`, Origin: invalid, 'Content-Type': 'application/json' }, body: '{}' });
+      assert.equal(response.status, 400);
+      assert.equal(((await response.json()) as { code: string }).code, 'sync_bad_origin');
+      assert.equal(response.headers.has('set-cookie'), false);
+    }
+  });
   await t.test('OAuth browser binding and disconnect revoke pending and exchanging authorizations', async () => {
     const origin = `http://127.0.0.1:${h.port}`;
     const connected = await fetch(origin + '/api/feishu/connect', { method: 'POST', headers: { Authorization: `Bearer ${h.jwts.alice}`, Origin: origin, 'Content-Type': 'application/json' }, body: '{}' });

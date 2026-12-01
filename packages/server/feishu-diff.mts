@@ -4,7 +4,7 @@ import { setImmediate as yieldToIO } from 'node:timers/promises';
 import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
 import type { Block, Converted, FeishuApi, EditResult } from './feishu-api.mts';
 import type { EditGuard } from './feishu-document.mts';
-import { isOmittedResource, resourceCaption } from './feishu-blocks.mts';
+import { blockChildren, isOmittedResource, resourceCaption } from './feishu-blocks.mts';
 
 const textKey = (type: number): string | undefined => type >= 3 && type <= 11 ? `heading${type - 2}` : ({ 2: 'text', 12: 'bullet', 13: 'ordered', 14: 'code', 15: 'quote', 17: 'todo' } as Record<number, string>)[type];
 function normalize(value: unknown): unknown {
@@ -28,7 +28,7 @@ export function blockContent(block: Block): unknown {
   return normalize(content);
 }
 export function assertBlockUnchanged(baseline: Block, current: Block): void {
-  if (!isDeepStrictEqual(blockContent(baseline), blockContent(current)) || !isDeepStrictEqual(baseline.children, current.children)) throw new SyncError('sync_remote_changed');
+  if (!isDeepStrictEqual(blockContent(baseline), blockContent(current)) || !isDeepStrictEqual(blockChildren(baseline), blockChildren(current))) throw new SyncError('sync_remote_changed');
 }
 export type SequenceEdit = { kind: 'equal' | 'replace'; before: number; after: number } | { kind: 'delete'; before: number } | { kind: 'insert'; after: number };
 // Hirschberg reconstructs the minimum-cost edit script using two score rows.
@@ -90,6 +90,24 @@ export async function sequenceDiff<T>(before: T[], after: T[], equal: (a: T, b: 
   await align(0, before.length, 0, after.length);
   return edits;
 }
+export function insertionDescendants(block: Block, byId: Map<string, Block>): Block[] {
+  const descendants: Block[] = [];
+  function collect(b: Block): void {
+    const copy = structuredClone(b);
+    delete copy.parent_id;
+    delete copy.revision_id;
+    const children = blockChildren(b);
+    if (copy.table) {
+      copy.children = [...children];
+      delete copy.table.cells;
+      delete copy.table.property.merge_info;
+    }
+    descendants.push(copy);
+    for (const child of children) collect(byId.get(child)!);
+  }
+  collect(block);
+  return descendants;
+}
 export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[], desired: Converted, revision: number, readImage: (relative: string) => Promise<ImageFile>, edit: EditGuard): Promise<number> {
   const old = new Map(baseline.map(b => [b.block_id, b])), next = new Map(desired.blocks.map(b => [b.block_id, b]));
   const imageURLs = new Map((desired.block_id_to_image_urls === undefined ? [] : desired.block_id_to_image_urls).map(image => [image.block_id, image.image_url]));
@@ -99,7 +117,6 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     if (/^[a-z][a-z0-9+.-]*:/i.test(source) || source.startsWith('//')) throw new SyncError('sync_image_relative');
     const image = await readImage(decodeURIComponent(source)); imageFiles.set(blockId, image); desiredImages.set(blockId, image.data);
   }
-  const children = (b: Block): string[] => b.children === undefined ? [] : b.children;
   const own = (b: Block, images: Map<string, string>): unknown => {
     if (b.block_type === 27 && images.has(b.block_id)) return { block_type: 27, source: images.get(b.block_id) };
     // Markdown has no column-width/merge presentation or fold controls. Preserve
@@ -122,7 +139,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
       const known = byId.get(id);
       if (known !== undefined) return known;
       const b = map.get(id)!;
-      const signature = JSON.stringify([own(b, images), children(b).map(identify)]);
+      const signature = JSON.stringify([own(b, images), blockChildren(b).map(identify)]);
       let value = signatures.get(signature);
       if (value === undefined) { value = signatures.size; signatures.set(signature, value); }
       byId.set(id, value);
@@ -133,17 +150,11 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
   const oldId = treeIds(old, previousImages), newId = treeIds(next, desiredImages);
   async function verify(b: Block, subtree = false): Promise<void> {
     assertBlockUnchanged(b, await api.block(id, b.block_id));
-    if (subtree) for (const child of children(b)) await verify(old.get(child)!, true);
+    if (subtree) for (const child of blockChildren(b)) await verify(old.get(child)!, true);
   }
   let current = revision;
   async function insert(parent: string, block: Block, index: number): Promise<void> {
-    const descendants: Block[] = [];
-    function collect(b: Block): void {
-      const copy = structuredClone(b); delete copy.parent_id; delete copy.revision_id;
-      if (copy.table) { delete copy.table.cells; delete copy.table.property.merge_info; }
-      descendants.push(copy); for (const child of children(b)) collect(next.get(child)!);
-    }
-    collect(block);
+    const descendants = insertionDescendants(block, next);
     if (descendants.length > 1000) throw new SyncError('sync_block_limit');
     const result = await edit(current, () => api.request<EditResult>('POST', `docx/v1/documents/${id}/blocks/${parent}/descendant?document_revision_id=${current}&client_token=${randomUUID()}`, { children_id: [block.block_id], descendants, index }));
     current = result.document_revision_id;
@@ -156,7 +167,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
   }
   async function remove(parent: string, block: Block): Promise<void> {
     const result = await edit(current, async () => {
-      const parentBlock = await api.block(id, parent), index = children(parentBlock).indexOf(block.block_id);
+      const parentBlock = await api.block(id, parent), index = blockChildren(parentBlock).indexOf(block.block_id);
       if (index < 0) throw new SyncError('sync_remote_changed');
       await verify(block, true);
       if (await api.revision(id) !== current) throw new SyncError('sync_remote_changed');
@@ -168,7 +179,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
   function queueRemoval(parent: string, block: Block): void {
     function checkSubtree(b: Block): void {
       if (isOmittedResource(b) || resourceCaption(b)) throw new SyncError('sync_block_unsupported', { type: b.block_type });
-      for (const child of children(b)) checkSubtree(old.get(child)!);
+      for (const child of blockChildren(b)) checkSubtree(old.get(child)!);
     }
     checkSubtree(block);
     writes.push(() => remove(parent, block));
@@ -189,7 +200,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
       const original = old.get(before[operation.before])!;
       if (operation.kind === 'delete') {
         // Its position still counts in the actual cloud parent's child list.
-        if (!isOmittedResource(original) || children(original).length) deletions.push(original);
+        if (!isOmittedResource(original) || blockChildren(original).length) deletions.push(original);
         index++;
         continue;
       }
@@ -215,7 +226,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
             current = result.document_revision_id;
           });
         }
-        await siblings(original.block_id, children(original), children(wanted));
+        await siblings(original.block_id, blockChildren(original), blockChildren(wanted));
       } else {
         const at = index;
         writes.push(() => insert(parent, wanted, at)); queueRemoval(parent, original);
@@ -224,7 +235,7 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     }
     for (const original of deletions) queueRemoval(parent, original);
   }
-  await siblings(id, children(old.get(id)!), desired.first_level_block_ids);
+  await siblings(id, blockChildren(old.get(id)!), desired.first_level_block_ids);
   for (const write of writes) await write();
   return current;
 }
