@@ -207,7 +207,7 @@ hare --crontab install            # Linux: hourly report, plus daemon autostart 
 
 ## Usage statistics
 
-The "Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by user, date and model. The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
+The "Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by machine, user, harness or model, with daily stacked trends. Desktop and `/m` share machine multiselect, today / 7-day / 30-day / custom ranges, and expandable machine details. Totals use USD and billion tokens. See [Usage views and API](docs/usage.md). The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
 
 Prerequisite:
 

@@ -40,6 +40,7 @@ export default {
   feishu_not_configured: '还没配飞书机器人',
   push_endpoint_not_allowed: '推送订阅地址被拒（{host}）：只收已知推送服务的 https 地址',
   feishu_webhook_not_allowed: 'webhook 须是飞书 / Lark 群机器人地址（https://open.feishu.cn/open-apis/bot/v2/hook/… 或 https://open.larksuite.com/…）',
+  usage_invalid_filter: "用量筛选参数无效",
   usage_query_failed: '查询失败',
   // ── WebSocket 回执（packages/server/relay.js）
   session_forbidden: '无权访问该会话',

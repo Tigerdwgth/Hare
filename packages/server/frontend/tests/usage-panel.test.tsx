@@ -1,0 +1,66 @@
+import { beforeAll, afterAll, beforeEach, afterEach, test, expect } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import UsagePanel, { localDaysAgo } from '../src/UsagePanel.jsx';
+import { ThemeContext, DARK } from '../src/theme.js';
+import { chooseLocale } from '../src/i18n';
+import { requireServer } from './support/server-source';
+const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
+let h: Awaited<ReturnType<typeof startTaskRelay>>;
+const realFetch = globalThis.fetch;
+let host: HTMLDivElement, root: Root;
+const urls: string[] = [];
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+beforeAll(async () => {
+  h = await startTaskRelay({ users: [['alice','password','admin'],['bob','password']], machines: ['workbox','laptop-a'] });
+  const date = localDaysAgo(1);
+  const records = [
+    { username:'alice',machineId:'workbox',agent:'claude',model:'opus',date,totalTokens:2e9,costUSD:12.5 },
+    { username:'bob',machineId:'laptop-a',agent:'codex',model:'gpt-5',date,totalTokens:3e9,costUSD:30 },
+  ];
+  const res = await realFetch(`http://127.0.0.1:${h.port}/api/usage/report`, { method:'POST',headers:{'Content-Type':'application/json','x-machine-token':h.tokens.workbox},body:JSON.stringify({records}) });
+  expect(res.status).toBe(200);
+  // Resolve jsdom's relative URLs; authentication, HTTP and storage remain real.
+  globalThis.fetch = (url, init) => { urls.push(String(url)); return realFetch(new URL(String(url), `http://127.0.0.1:${h.port}`),init); };
+});
+afterAll(async () => { globalThis.fetch=realFetch; await h.stop(); });
+beforeEach(() => { chooseLocale('en'); host=document.createElement('div');document.body.append(host);root=createRoot(host); });
+afterEach(async () => { await act(async()=>root.unmount());host.remove();chooseLocale('zh-CN'); });
+async function waitFor(fn:()=>boolean) {
+  const end=Date.now()+4000;
+  while(!fn()) { if(Date.now()>end) throw new Error(host.textContent || 'UI did not update'); await act(async()=>{await new Promise(r=>setTimeout(r,10));}); }
+}
+const button=(text:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===text)!;
+async function click(el:HTMLElement) { expect(el).toBeTruthy();await act(async()=>el.click()); }
+async function ready() { await waitFor(()=>!!host.querySelector('.usage-overview')); }
+async function render(admin=true, token=h.jwts.alice) {
+  await act(async()=>root.render(<ThemeContext.Provider value={DARK}><UsagePanel token={token} isAdmin={admin} selfUsername={admin?'alice':'bob'} onlineMachines={[{machineId:'workbox'}]} /></ThemeContext.Provider>));await ready();
+}
+test('real API: English overview, expanded machine detail, all groupings and multiselect',async()=>{
+  await render();
+  expect(host.textContent).toContain('USD 42.50');expect(host.textContent).toContain('5.00B tokens');
+  expect(host.textContent).toContain('Online');expect(host.textContent).toContain('Offline');expect(host.textContent).not.toMatch(/[一-鿿]/);
+  await click(host.querySelector<HTMLButtonElement>('.usage-expand[title="workbox"]')!);
+  expect(host.querySelector('.usage-detail')!.textContent).toContain('opus');
+  expect(host.querySelector('.usage-detail')!.textContent).toContain('Claude Code');
+  expect(host.querySelectorAll('.usage-trend svg').length).toBe(2);
+  for(const name of ['By user','By harness','By model','By machine']) { await click(button(name));await ready();expect(button(name).getAttribute('aria-pressed')).toBe('true'); }
+  await click(host.querySelector<HTMLInputElement>('.usage-filter input')!);await ready();
+  expect(host.querySelectorAll('.usage-row').length).toBe(1);expect(new URL(urls.at(-1)!, 'http://localhost').searchParams.getAll('machineId')).toHaveLength(1);
+  await click(host.querySelectorAll<HTMLInputElement>('.usage-filter input')[1]);await ready();expect(host.querySelectorAll('.usage-row').length).toBe(2);
+  await click(button('Everyone'));await ready();expect(host.textContent).toContain('USD 12.50');expect(host.textContent).not.toContain('USD 42.50');
+  await act(async()=>chooseLocale('zh-CN'));expect(host.textContent).toContain('按开发机');expect(host.textContent).toContain('仅我');
+});
+test('ordinary-user scope, date presets/custom, empty state and visible real authentication error',async()=>{
+  await render(false,h.jwts.bob);expect(button('Everyone')).toBeUndefined();expect(host.textContent).toContain('USD 30.00');expect(host.textContent).not.toContain('workbox');
+  await click(button('Today'));await ready();expect(new URL(urls.at(-1)!,'http://localhost').searchParams.get('since')).toBe(localDaysAgo(1));
+  await click(button('Last 7 days'));await ready();expect(new URL(urls.at(-1)!,'http://localhost').searchParams.get('since')).toBe(localDaysAgo(7));
+  await click(button('All time'));await ready();
+  const allTime = new URL(urls.at(-1)!, 'http://localhost').searchParams; expect(allTime.has('since')).toBe(false); expect(allTime.has('until')).toBe(false);
+  await click(button('Custom'));await ready();
+  const dates=host.querySelectorAll<HTMLInputElement>('input[type=date]');
+  await act(async()=>{for(const el of dates){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,'2020-01-01');el.dispatchEvent(new Event('input',{bubbles:true}));}});
+  await ready();expect(host.querySelector('code')!.textContent).toBe('hare --usage-report');
+  await act(async()=>root.render(<UsagePanel token="invalid" isAdmin={false} selfUsername="bob" />));
+  await waitFor(()=>!!host.querySelector('[role=alert]'));expect(host.textContent).toContain('Could not load usage');expect(host.querySelector('.usage-overview')).toBeNull();
+});

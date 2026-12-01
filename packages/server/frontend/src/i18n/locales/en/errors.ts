@@ -38,6 +38,7 @@ const en: DomainShape<typeof zh> = {
   feishu_not_configured: 'No Feishu bot is set up yet',
   push_endpoint_not_allowed: 'Push subscription address rejected ({host}): only https addresses of known push services are accepted',
   feishu_webhook_not_allowed: 'The webhook must be a Feishu / Lark group bot address (https://open.feishu.cn/open-apis/bot/v2/hook/… or https://open.larksuite.com/…)',
+  usage_invalid_filter: "Invalid usage filter",
   usage_query_failed: 'Could not load usage',
   session_forbidden: 'You do not have access to this session',
   folder_invalid_position: 'Invalid folder position',

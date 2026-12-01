@@ -63,7 +63,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 ### 运维与账号
 
 - 崩溃恢复：daemon 记下每个会话里在跑哪个对话，用 `claude --resume`、`codex resume`、`opencode --session` 接回原对话。zmx 会话机器重启后就没了，daemon 再次启动时按原名、原目录把它们建回来并自动接回对话（只恢复跑过 agent 对话的会话）；tmux 会话在 tmux server 崩溃、由 tmux-resurrect 重建后（钩子由 `--install-agent-restore` 接入），由 `hare agents restore` 接回。
-- 用量统计：「用量」标签页按用户、日期、模型汇总三家 agent 的花费；数据由各开发机调用 ccusage（https://ccusage.com）采集后上报。
+- 用量统计：「用量」标签页按开发机、用户、harness、模型汇总三家 agent 的花费；桌面与手机版均支持机器多选、日期范围、每日堆叠趋势和机器展开明细；数据由各开发机调用 ccusage（https://ccusage.com）采集后上报。
 - Codex 自动续跑：从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动发 `continue`（可在配置里关闭）。
 - 可选的 Claude Code 本地 hook：危险命令拦截、Python 自动格式化、`git commit` 前检查、Write 工具相对路径修正。
 - 账号：管理员建用户；新开发机用一次性邀请码接入（默认 30 分钟有效）。

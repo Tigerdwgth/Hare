@@ -96,20 +96,23 @@ function rowsOf(result) {
 }
 
 /**
- * 聚合查询。三个视角一次给全，前端不用来回打接口：
- *   byUser  —— 谁花得多（这就是「统计大家的用量」）
- *   byDate  —— 每天的走势，agent 分开
- *   byModel —— 钱花在哪个模型上
- * @param {{since?:string, until?:string, username?:string}} opts
+ * 按所选维度与机器筛选做 SQL 聚合；机器拆分用于展开详情。
+ * availableMachines 保留日期 / 用户范围内的全部选项，不受机器勾选影响。
+ * @param {{since?:string, until?:string, username?:string, machineIds?:string[], groupBy?:string}} opts
  *   username 传了就只看这个人；普通用户由路由层强制传自己，避免越权看到别人。
  */
-async function querySummary({ since, until, username } = {}) {
+async function querySummary({ since, until, username, machineIds = [], groupBy = 'machine' } = {}) {
   const db = await initUsageTable();
   const where = [];
   const params = [];
   if (since) { where.push('date >= ?'); params.push(since); }
   if (until) { where.push('date <= ?'); params.push(until); }
   if (username) { where.push('username = ?'); params.push(username); }
+  const availableClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const availableMachines = rowsOf(db.exec(`SELECT DISTINCT machine_id AS machineId FROM usage_records ${availableClause} ORDER BY machine_id`, params));
+  if (machineIds.length) {
+    where.push(`machine_id IN (${machineIds.map(() => '?').join(',')})`); params.push(...machineIds);
+  }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const agg = `SUM(input_tokens) AS inputTokens,
@@ -120,16 +123,18 @@ async function querySummary({ since, until, username } = {}) {
                SUM(total_tokens) AS totalTokens,
                SUM(cost_usd) AS costUSD`;
 
+  const dimension = { machine: 'machine_id', user: 'username', harness: 'agent', model: 'model' }[groupBy];
+  const grouped = (columns, order = 'costUSD DESC') => rowsOf(db.exec(
+    `SELECT ${columns}, ${agg} FROM usage_records ${clause} GROUP BY ${columns} ORDER BY ${order}`, params));
   return {
-    byUser: rowsOf(db.exec(
-      `SELECT username, agent, ${agg} FROM usage_records ${clause}
-       GROUP BY username, agent ORDER BY costUSD DESC`, params)),
-    byDate: rowsOf(db.exec(
-      `SELECT date, agent, ${agg} FROM usage_records ${clause}
-       GROUP BY date, agent ORDER BY date ASC`, params)),
-    byModel: rowsOf(db.exec(
-      `SELECT model, agent, ${agg} FROM usage_records ${clause}
-       GROUP BY model, agent ORDER BY costUSD DESC`, params)),
+    availableMachines,
+    groups: rowsOf(db.exec(`SELECT ${dimension} AS key, ${agg} FROM usage_records ${clause} GROUP BY ${dimension} ORDER BY costUSD DESC`, params)),
+    trend: rowsOf(db.exec(`SELECT date, ${dimension} AS key, ${agg} FROM usage_records ${clause} GROUP BY date, ${dimension} ORDER BY date`, params)),
+    byMachine: grouped('machine_id').map(({ machine_id, ...row }) => ({ machineId: machine_id, ...row })),
+    byAgent: grouped('agent'),
+    machineHarnesses: grouped('machine_id, agent'),
+    machineModels: grouped('machine_id, model'),
+    machineDates: grouped('machine_id, date, agent', 'date'),
     totals: rowsOf(db.exec(
       `SELECT ${agg} FROM usage_records ${clause}`, params))[0] || null,
   };

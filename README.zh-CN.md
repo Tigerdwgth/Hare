@@ -206,8 +206,7 @@ hare --crontab install            # Linux：每小时上报一次，同时装 da
 
 ## 用量统计
 
-Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，按用户、
-日期、模型三个维度看。数据由每台开发机上的采集器上报：调 [ccusage](https://ccusage.com)
+Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，支持按开发机、用户、harness、模型切换，并显示每日堆叠趋势。桌面与 `/m` 均可多选开发机，选择今天、近 7 天、近 30 天或自定义范围，展开机器查看 harness、模型与每日明细。金额用 USD，token 用 billion。详见[用量视图与接口](docs/usage.md)。数据由每台开发机上的采集器上报：调 [ccusage](https://ccusage.com)
 读本地会话日志，归一化后 POST 到 `/api/usage/report`。
 
 前置条件：

@@ -32,7 +32,8 @@ import { useT } from '../i18n/react';
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
-// 任务看板（列表 + 详情）：只在点开「看板」时才用到
+// 用量与任务看板均在打开时加载。
+const UsagePanel = lazyPanel(() => import('../UsagePanel'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
@@ -88,6 +89,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageSession, setMessageSession] = useState(null);   // { machineId, sessionId } | null
+  const [usageOpen, setUsageOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
   const [taskAssignTarget, setTaskAssignTarget] = useState(null);   // 会话 ⋯「派任务给它…」的会话 { machineId, sessionId }
   const [docsSession, setDocsSession] = useState(null);         // 会话 ⋯「项目文档」的会话 { machineId, sessionId, cwd }
@@ -128,7 +130,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, relayFeatures, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -226,7 +228,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     ? getRunningSessionTitle(activeSession)
     : (activeTerminal ? activeTerminal.sessionId : 'Hare');
 
-  const titleView = docsSession ? t('dashboard.docs')
+  const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   useDocumentTitle(drawerOpen ? null : activeSession, titleView);
@@ -294,7 +296,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       }}>
         <button
           type="button"
-          onClick={() => setDrawerOpen(v => !v)}
+          onClick={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
           title={t('mobile.sessionList')}
           aria-label={t('mobile.sessionList')}
           style={TOPBAR_BTN(T)}
@@ -323,10 +325,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             animation: wsReady ? 'none' : 'pulse 1.5s infinite',
           }}
         />
+        <button type="button" onClick={() => { setDrawerOpen(false); setUsageOpen(true); }} aria-label={t('dashboard.viewUsage')} style={TOPBAR_BTN(T)}><Icon name="chart" size={20} /></button>
         {messaging.available && (
           <button
             type="button"
-            onClick={() => { setDrawerOpen(false); setMessagesOpen(true); }}
+            onClick={() => { setUsageOpen(false); setDrawerOpen(false); setMessagesOpen(true); }}
             title={t('mobile.sessionMessages')}
             aria-label={messaging.unreadTotal ? t('mobile.messagesUnread', { count: messaging.unreadTotal }) : t('mobile.messages')}
             style={{ ...TOPBAR_BTN(T), position: 'relative' }}
@@ -346,7 +349,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         {tasks.available && (
           <button
             type="button"
-            onClick={() => { setDrawerOpen(false); setTasksOpen(true); }}
+            onClick={() => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); }}
             title={t('mobile.taskBoard')}
             aria-label={t('mobile.boardShort')}
             style={TOPBAR_BTN(T)}
@@ -410,6 +413,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             </div>
           </>
         )}
+
+        {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+          <button onClick={() => setUsageOpen(false)} aria-label={t('common.close')} style={{ ...TOPBAR_BTN(T), alignSelf: 'flex-end' }}><Icon name="close" size={20} /></button>
+          <LazyPanel><UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} /></LazyPanel>
+        </div>}
 
         {/* 会话间消息整页：盖在列表 / 终端上面（终端保持挂载，不量尺寸、不 resize） */}
         {messagesOpen && messaging.available && (

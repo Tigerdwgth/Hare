@@ -1166,7 +1166,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {viewMode === 'usage' && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
-                  <UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} />
+                  <UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} />
                 </LazyPanel>
               </div>
             )}
