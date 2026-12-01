@@ -101,10 +101,9 @@ async function launch() {
   }
 
   async function close() {
-    try { await send('Browser.close'); } catch { /* ignore */ }
-    await sleep(300);
-    if (proc.exitCode === null) proc.kill('SIGTERM');   // 只按我们自己起的 PID
-    await sleep(300);
+    const exited = new Promise(resolve => proc.once('exit', resolve));
+    await send('Browser.close');
+    await exited;
     fs.rmSync(profile, { recursive: true, force: true });
   }
   return { newPage, close, sleep };

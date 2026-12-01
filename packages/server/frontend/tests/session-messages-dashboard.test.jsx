@@ -36,7 +36,7 @@ afterEach(() => {
 const ws = () => FakeWebSocket.instances.at(-1);
 const sent = (type) => ws().sent.filter(m => m.type === type);
 const buttons = () => Array.from(host.querySelectorAll('button'));
-const entry = () => buttons().find(b => b.textContent.startsWith('消息'));
+const entry = () => buttons().find(b => b.title.startsWith('会话间消息'));
 const item = (name) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(name));
 const drawer = () => host.querySelector('[role="dialog"][aria-label="会话间消息"]');
 const threadRows = () => Array.from(drawer()?.querySelectorAll('[data-thread-id]') || []);
@@ -103,7 +103,7 @@ describe('新 relay', () => {
     expect(badge.textContent).toContain('1');
     expect(badge.querySelector('[aria-label="有排队中的消息"]').title).toBe('1 条消息排队中：对方在忙，排队中');
     expect(item('api').querySelector('.sess-msg-badge')).toBeNull();
-    expect(entry().textContent).toBe('消息1');
+    expect(entry().textContent).toBe('1');
 
     await click(entry());
     await waitFor(() => drawer(), '消息抽屉');
@@ -125,7 +125,7 @@ describe('新 relay', () => {
     // relay 记下已读后给这个用户的所有页面重推一份列表
     await act(async () => { ws().emit(list([message({ seen: true })])); });
     expect(item('train').querySelector('.sess-msg-badge').textContent).not.toMatch(/\d/);
-    expect(entry().textContent).toBe('消息');
+    expect(entry().textContent).toBe('');
     expect(sent('mark_messages_read')).toHaveLength(1);
   });
 
@@ -139,7 +139,7 @@ describe('新 relay', () => {
     const failed = message({ id: 'm2', threadId: 't2', from: ref('train'), to: { machineId: 'mB', sessionId: 'gone' }, text: '结果在 /tmp/x', status: 'undeliverable', reason: 'session_gone', seen: false, createdAt: 1_700_000_100_000 });
     await act(async () => { ws().emit({ type: 'session_message', message: failed }); });
     // 发给别人会话（不在自己列表里）的消息不算自己的未读
-    expect(entry().textContent).toBe('消息');
+    expect(entry().textContent).toBe('');
     expect(host.textContent).not.toContain('对方会话已经不在了');   // 没有弹提示
 
     await click(entry());
@@ -222,10 +222,13 @@ describe('新 relay', () => {
     await boot();
     await act(async () => { ws().emit(list([message()])); });
     const first = ws();
+    expect(host.textContent).not.toContain('连接中断，正在重连…');
     await act(async () => { first.close(); });
+    expect(host.textContent).toContain('连接中断，正在重连…');
     await act(async () => { await sleep(1100); });
     expect(ws()).not.toBe(first);
     await act(async () => { ws().open(); });
+    expect(host.textContent).not.toContain('连接中断，正在重连…');
     expect(sent('list_session_messages')).toHaveLength(1);
   });
 });

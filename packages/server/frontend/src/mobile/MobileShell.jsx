@@ -132,7 +132,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -264,6 +264,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     // 跨机迁移只读：会话行上的迁移状态（迁移中 → 目标机 / 已迁到 …）；relay 不支持时不给
     migrationBadges: migrations.available ? migrations.sessionBadges : undefined,
     // relay 不支持会话间消息时都不给：列表里没有徽标，⋯ 里没有「消息」
+    onViewAllMessages: messaging.available
+      ? () => { setUsageOpen(false); setDrawerOpen(false); setMessagesOpen(true); }
+      : undefined,
+    unreadMessages: messaging.unreadTotal,
     messageBadges: messaging.available ? messaging.badges : undefined,
     onViewMessages: messaging.available
       ? (machineId, sessionId) => { setDrawerOpen(false); setMessageSession({ machineId, sessionId }); }
@@ -321,34 +325,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{title}</span>
         {activeSession && <SessionHarnessBadge session={activeSession} />}
-        <span
-          title={wsReady ? t('mobile.connected') : t('mobile.connecting')}
-          style={{
-            width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0, marginRight: '4px',
-            background: wsReady ? T.success : T.danger,
-            animation: wsReady ? 'none' : 'pulse 1.5s infinite',
-          }}
-        />
         <button type="button" onClick={() => { setDrawerOpen(false); setUsageOpen(true); }} aria-label={t('dashboard.viewUsage')} style={TOPBAR_BTN(T)}><Icon name="chart" size={20} /></button>
-        {messaging.available && (
-          <button
-            type="button"
-            onClick={() => { setUsageOpen(false); setDrawerOpen(false); setMessagesOpen(true); }}
-            title={t('mobile.sessionMessages')}
-            aria-label={messaging.unreadTotal ? t('mobile.messagesUnread', { count: messaging.unreadTotal }) : t('mobile.messages')}
-            style={{ ...TOPBAR_BTN(T), position: 'relative' }}
-          >
-            <Icon name="mail" size={20} />
-            {messaging.unreadTotal > 0 && (
-              <span style={{
-                position: 'absolute', top: '6px', right: '2px',
-                minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                background: T.accentFill, color: T.onAccent, fontSize: '0.6rem', fontWeight: 600,
-                lineHeight: '16px', textAlign: 'center',
-              }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
-            )}
-          </button>
-        )}
         {/* 任务看板：relay 没推过 tasks（旧版本）时不出现 */}
         {tasks.available && (
           <button
@@ -508,14 +485,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       )}
 
       {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}
-      {!wsReady && (
-        <div style={{
+      {disconnected && (
+        <div role="status" style={{
           position: 'fixed', bottom: 'calc(8px + var(--safe-bottom))', left: '50%',
           transform: 'translateX(-50%)', zIndex: 60,
           background: T.dangerDim, border: `1px solid ${T.danger}`, color: T.danger,
           borderRadius: T.radiusPill, padding: '4px 14px', fontSize: '0.72rem',
           pointerEvents: 'none',
-        }}>{t('mobile.reconnecting')}</div>
+        }}>{t('common.reconnecting')}</div>
       )}
     </div>
     </FeishuEnabled.Provider>

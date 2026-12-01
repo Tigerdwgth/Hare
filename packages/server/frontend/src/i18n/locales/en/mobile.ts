@@ -7,8 +7,6 @@ const en: DomainShape<typeof zh> = {
   // ── top bar & connection ──
   sessionList: 'Sessions',
   profile: 'Profile',
-  connected: 'Connected',
-  connecting: 'Connecting…',
   sessionMessages: 'Session messages',
   messages: 'Messages',
   messagesUnread: { other: 'Messages, {count} unread' },
@@ -16,7 +14,6 @@ const en: DomainShape<typeof zh> = {
   boardShort: 'Board',
   toggleTheme: 'Toggle theme',
   notConnectedRetry: 'Not connected to the server yet. Try again shortly.',
-  reconnecting: 'Connection lost, reconnecting…',
   tapToDismiss: '{error} (tap to dismiss)',
 
   // ── relay errors ──

@@ -101,7 +101,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, migrationBadge, T }) {
+function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   return (
     <div
@@ -121,7 +121,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           ...sessionLightStyle(T, session.isRunning, 5, session.askOpen),
         }}
       />
-      <SessionMessageBadge badge={msgBadge} size="md" />
+      <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{
           color: T.textPrimary, fontSize: '0.88rem', fontWeight: 500,
@@ -244,7 +244,7 @@ export default function MobileSessionList({
   onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
   actionError, onClearActionError,
   // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
-  messageBadges, onViewMessages,
+  messageBadges, onViewMessages, onViewAllMessages, unreadMessages = 0,
   // 跨机迁移状态（只读）：relay 不支持时不给
   migrationBadges,
   // 任务看板（与桌面右键同两项）：{ isWorker, onToggleWorker, onAssignTask }；relay 不支持任务时不给
@@ -486,6 +486,7 @@ export default function MobileSessionList({
         depth={depth}
         isOpen={openSessionKeys.has(sessionKey(s.machineId, s.sessionId))}
         isActive={activeSessionKey === sessionKey(s.machineId, s.sessionId)}
+        onViewMessages={onViewMessages}
         msgBadge={messageBadges?.get(sessionKey(s.machineId, s.sessionId))}
         migrationBadge={migrationBadges?.get(sessionKey(s.machineId, s.sessionId))}
         onOpen={onOpen}
@@ -518,6 +519,18 @@ export default function MobileSessionList({
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
           letterSpacing: '0.06em', textTransform: 'uppercase',
         }}>{t('mobile.sessionsHeader', { count: sessions.length })}</span>
+        {onViewAllMessages && <button
+          type="button" onClick={onViewAllMessages} title={t('mobile.sessionMessages')}
+          aria-label={unreadMessages ? t('mobile.messagesUnread', { count: unreadMessages }) : t('mobile.messages')}
+          style={headerBtn({ position: 'relative' })}
+        >
+          <Icon name="mail" size={15} />
+          {unreadMessages > 0 && <span style={{
+            position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
+            borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
+            fontSize: '0.6rem', lineHeight: '14px',
+          }}>{unreadMessages > 99 ? '99+' : unreadMessages}</span>}
+        </button>}
         {machineLoad?.available && <button aria-label={t('settings.tabLoad')} onClick={() => setShowLoad(v => !v)} style={headerBtn()}><Icon name="monitor" size={15} /></button>}
         {foldersAvailable && (
           <button
