@@ -99,7 +99,7 @@ async function openDocsForA() {
   const req = await waitFor(() => sent('list_project_docs')[0], '面板去要文档清单');
   await act(async () => { ws().emit({ ...DOCS_A, requestId: req.requestId }); });
   await waitFor(() => sent('read_file').some(m => m.path === '/proj/a/README.md'), '面板去读第一篇');
-  await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/proj/a/README.md', content: '# A 项目\n', mtime: 1, size: 9 }); });
+  await act(async () => { ws().emit({ type: 'file_content', requestId: sent('read_file').findLast(m => m.path === '/proj/a/README.md').requestId, machineId: 'mA', path: '/proj/a/README.md', content: '# A 项目\n', mtime: 1, size: 9 }); });
   await waitFor(() => host.querySelector('.md-body h1'), '第一篇渲染出来');
   return req;
 }
@@ -252,7 +252,7 @@ describe('把路径给 agent', () => {
     await openDocsForA();
     await click(host.querySelector('[data-doc-path="docs/my plan.md"]'));
     await waitFor(() => sent('read_file').some(m => m.path === '/proj/a/docs/my plan.md'), '读第二篇');
-    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/proj/a/docs/my plan.md', content: '# 计划\n', mtime: 2, size: 9 }); });
+    await act(async () => { ws().emit({ type: 'file_content', requestId: sent('read_file').findLast(m => m.path === '/proj/a/docs/my plan.md').requestId, machineId: 'mA', path: '/proj/a/docs/my plan.md', content: '# 计划\n', mtime: 2, size: 9 }); });
     await waitFor(() => host.querySelector('.md-body h1')?.textContent === '计划', '第二篇渲染出来');
 
     const before = ws().sent.length;

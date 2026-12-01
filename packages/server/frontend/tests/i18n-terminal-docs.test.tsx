@@ -171,7 +171,7 @@ describe('项目文档面板（英文）', () => {
         };
       }
       if (msg.type === 'read_file') {
-        return { type: 'file_content', machineId: msg.machineId, path: msg.path, content: '# Demo\n\nHello docs.\n\n## Usage\n\nRun it.\n', mtime: now, size: 40 };
+        return { type: 'file_content', requestId: msg.requestId, machineId: msg.machineId, path: msg.path, content: '# Demo\n\nHello docs.\n\n## Usage\n\nRun it.\n', mtime: now, size: 40 };
       }
       return null;
     });

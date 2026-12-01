@@ -451,7 +451,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 「目录」Tab 点开一篇 markdown / html：预览层自己去读（读不到就在原位置说明原因）
   function previewMd(filePath, machineId) {
-    setMdPreview({ machineId, path: filePath });
+    setMdPreview(prev => ({ machineId, path: filePath, seq: prev ? prev.seq + 1 : 1 }));
     setViewMode('markdown');
   }
 
@@ -1179,6 +1179,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     client={docClient}
                     machineId={mdPreview.machineId}
                     path={mdPreview.path}
+                    selectionSeq={mdPreview.seq}
                     visible
                     onClose={() => { setMdPreview(null); setViewMode('terminal'); }}
                     onInsertPath={activeTerminal ? insertDocPath : undefined}
