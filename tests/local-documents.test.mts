@@ -104,7 +104,7 @@ test(
       fs.writeFileSync(tree, JSON.stringify(old));
       folders.init(h.dataDir);
       const migrated = JSON.parse(fs.readFileSync(tree, 'utf8'));
-      assert.equal(migrated.version, 5);
+      assert.equal(migrated.version, 6);
       assert.deepEqual(migrated.folders[0].panel.documents, [{ ...old.folders[0].panel.documents[0], kind: 'feishu' }]);
     } finally {
       await d.close();
