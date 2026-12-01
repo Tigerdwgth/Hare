@@ -18,8 +18,14 @@ beforeAll(async () => {
     { username:'alice',machineId:'workbox',agent:'claude',model:'opus',date,totalTokens:2e9,costUSD:12.5 },
     { username:'bob',machineId:'laptop-a',agent:'codex',model:'gpt-5',date,totalTokens:3e9,costUSD:30 },
   ];
-  const res = await realFetch(`http://127.0.0.1:${h.port}/api/usage/report`, { method:'POST',headers:{'Content-Type':'application/json','x-machine-token':h.tokens.workbox},body:JSON.stringify({records}) });
-  expect(res.status).toBe(200);
+  for (const record of records) {
+    const res = await realFetch(`http://127.0.0.1:${h.port}/api/usage/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-machine-token': h.tokens[record.machineId] },
+      body: JSON.stringify({ records: [record] }),
+    });
+    expect(res.status).toBe(200);
+  }
   // Resolve jsdom's relative URLs; authentication, HTTP and storage remain real.
   globalThis.fetch = (url, init) => { urls.push(String(url)); return realFetch(new URL(String(url), `http://127.0.0.1:${h.port}`),init); };
 });

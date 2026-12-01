@@ -67,7 +67,7 @@ test('pty_attach only updates watching, no pty_open sent', () => {
     type: 'pty_attach', machineId: 'm1', sessionId: 's1'
   }));
   assert.strictEqual(machine.sent.length, 0, 'should NOT send pty_open to machine');
-  assert.ok(relay.browsers.get(browser.id).watching.has('m1:s1'));
+  assert.ok(relay.browsers.get(browser.id).watching.has(owners.key('m1', 's1')));
 });
 
 test('close_terminal forwards pty_close to machine', () => {
@@ -192,7 +192,7 @@ test('越权 pty_attach 无法加入 watching（否则能偷看 pty_data）', ()
     type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',
   }));
 
-  assert.strictEqual(relay.browsers.get(bob.id).watching.has('m1:a-sess'), false);
+  assert.strictEqual(relay.browsers.get(bob.id).watching.has(owners.key('m1', 'a-sess')), false);
 });
 
 test('越权 open_terminal（attach 他人已有会话）被拒绝且不改归属', () => {

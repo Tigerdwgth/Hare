@@ -738,13 +738,36 @@ class RelayServer {
    * （以后这台机器上再出现同名会话，不该一出现就是置顶的、躺在别的项目的文件夹里）。还在列表里的继续等。
    */
   _confirmStops(machineId, m) {
-    for (const sessionId of [...m.pendingStops]) {
-      if (this._machineHasSession(machineId, sessionId)) continue;
-      m.pendingStops.delete(sessionId);
-      pins.removeSession(machineId, sessionId);
-      this._safely('项目文件夹 removeSession', () => {
-        for (const username of projectFolders.removeSession(machineId, sessionId)) this._pushSessions(username);
-      });
+    for (const saved of pins.pendingStops(machineId)) {
+      const { id, sessionId, actor } = saved;
+      let snapshot = saved.snapshot;
+      try {
+        if (!snapshot) {
+          snapshot = m.confirmedStops.get(id);
+          if (!snapshot) {
+            if (this._machineHasSession(machineId, sessionId)) continue;
+            snapshot = {
+              filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
+              work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
+            };
+            m.confirmedStops.set(id, snapshot);
+          }
+          pins.saveStop(id, { ...saved, snapshot });
+          m.confirmedStops.delete(id);
+        }
+        this._tasks.onSessionGone(machineId, sessionId, actor, snapshot.work);
+        this._agents.onSessionGone(machineId, sessionId, snapshot.inbox);
+        pins.removeSession(machineId, sessionId, snapshot.pins);
+        for (const username of projectFolders.removeSession(machineId, sessionId, snapshot.filings)) this._pushSessions(username);
+        pins.saveStop(id, null);
+      } catch (error) {
+        for (const browser of this.browsers.values()) {
+          const user = browser.user.username;
+          if (user === actor || projectFolders.folderOf(user, machineId, sessionId)) {
+            this._folderWriteFailed(browser, { type: 'stop_terminal', machineId }, error);
+          }
+        }
+      }
     }
   }
 
@@ -852,9 +875,8 @@ class RelayServer {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [],
       daemon: null,
-      // 点了「停止」、已经把 pty_kill 发出去、还没看到它从列表里消失的会话（_confirmStops）。随连接：
-      // 机器在确认之前断线就不清 —— 拿不准停没停掉时，留着记录比清错了好收拾
-      pendingStops: new Set(),
+      // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
+      confirmedStops: new Map(),
     });
     this._broadcastMachineList();
     this._agents.onMachineConnected(machineId);
@@ -1492,7 +1514,7 @@ class RelayServer {
       // 停止进程：kill tmux session（真正终止 claude），不走引用计数
       browser.watching.delete(watchKey());
       this._sessionSizes.delete(watchKey());
-      if (!this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId })) {
+      if (this.machines.get(msg.machineId)?.ws.readyState !== 1) {
         // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
         this._sendTo(browser, {
           type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId,
@@ -1501,14 +1523,15 @@ class RelayServer {
         return;
       }
       // 置顶、归类等开发机确认会话真没了再清（_confirmStops）：pty_kill 没有回执，下一轮 active_sessions 里没有它就是停掉了
-      this.machines.get(msg.machineId).pendingStops.add(msg.sessionId);
-      // 发给它、还在排队的消息不会有人收了；它认领的任务立即释放
-      this._agents.onSessionGone(msg.machineId, msg.sessionId);
-      this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
+      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username };
+      try { pins.saveStop(stop.id, stop); } catch (error) {
+        this._folderWriteFailed(browser, msg, error);
+        return;
+      }
+      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);
-        this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
       }
     } else if (TASK_BROWSER_TYPES.has(msg.type)) {
       this._tasks.handleBrowser(browser, msg);

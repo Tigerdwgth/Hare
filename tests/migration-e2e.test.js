@@ -149,8 +149,8 @@ before(async () => {
   await B.startDaemon();
   await until(() => sessionOf('mig-a', 'ctl') && sessionOf('mig-b', 'keep'), '两台 daemon 连上并上报会话', 30_000,
     () => `${A.daemonLog().slice(-1500)}\n${B.daemonLog().slice(-1500)}\n${relay.log().slice(-1500)}`);
-  await until(() => [...alice.msgs].reverse().find((m) => m.type === 'machine_list')?.machines.filter((m) => m.capabilities.includes('migrate/1')).length === 2,
-    '两台都声明 migrate/1');
+  await until(() => [...alice.msgs].reverse().find((m) => m.type === 'machine_list')?.machines.filter((m) => m.capabilities.includes('migrate/2')).length === 2,
+    '两台都声明 migrate/2');
 });
 
 // 每条用例自己一条浏览器连接：哪条用例里连接断了（被 relay 判心跳超时、relay 被杀），下一条照样从一条活连接开始，

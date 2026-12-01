@@ -91,7 +91,7 @@ async function getDb() {
   // 开发机的长期 token（装机时由一次性邀请码换取）。
   // 存 token 的 sha256 而不是明文：token 只在换取那一刻显示一次，库被看到也冒充不了机器。
   // machine_id 是主键 —— 一台机器一把 token，换新即覆盖，撤销就是删这一行。
-  // 通知设置（notify-store.js）：每个用户一行 JSON —— 推哪几种、飞书机器人、各设备的 Web Push 订阅。
+  // 通知类型和飞书机器人按用户存储；notify-store 单独记录推送设备的归属。
   _db.run(`CREATE TABLE IF NOT EXISTS notify_settings (
     username TEXT PRIMARY KEY,
     data TEXT NOT NULL
@@ -124,6 +124,10 @@ async function getDb() {
   migrateRoleColumn(_db);
   migrateProfileColumns(_db);
   migrateTokenVersionColumn(_db);
+  if (!tableColumns(_db, 'session_owners').includes('migration_id')) {
+    _db.run('ALTER TABLE session_owners ADD COLUMN migration_id TEXT');
+    saveDb(_db);
+  }
   migrateMachineDefaultOwnerColumn(_db);
   migrateMachineTrustSharedAccountColumn(_db);
   _tokenVersions = loadTokenVersions(_db);
@@ -240,35 +244,35 @@ function saveDb(db) {
   }
 }
 
-async function createUser(username, password, role = null) {
+async function createUser(username, password, role = null, { onlyIfEmpty = false } = {}) {
   const db = await getDb();
+  // 注册关闭后不再为公开请求计算哈希；最终决定仍由插入语句作出。
+  if (onlyIfEmpty && _roles.size) return null;
   const hash = await bcrypt.hash(password, 12);
-  // 首个用户自动成为 admin（空库初始化场景）
-  const existing = db.exec('SELECT COUNT(*) FROM users');
-  const count = existing.length ? existing[0].values[0][0] : 0;
-  const finalRole = role || (count === 0 ? 'admin' : 'user');
-  db.run('INSERT INTO users (username, password_hash, created_at, role) VALUES (?, ?, ?, ?)',
-    [username, hash, Date.now(), finalRole]);
+  const inserted = db.exec(`INSERT INTO users (username, password_hash, created_at, role)
+    SELECT ?, ?, ?, COALESCE(?, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'user' ELSE 'admin' END)
+    ${onlyIfEmpty ? 'WHERE NOT EXISTS (SELECT 1 FROM users)' : ''}
+    RETURNING id, role`, [username, hash, Date.now(), role]);
+  if (!inserted.length) return null;
+  const [id, finalRole] = inserted[0].values[0];
   saveDb(db);
   _roles.set(username, finalRole);
-  const rows = db.exec('SELECT last_insert_rowid() as id');
-  const id = rows[0]?.values[0][0];
   return { id, username, role: finalRole };
 }
 
 async function verifyPassword(username, password) {
   const db = await getDb();
-  const rows = db.exec('SELECT id, username, password_hash, role FROM users WHERE username = ?', [username]);
+  const rows = db.exec('SELECT id, username, password_hash, role, token_version FROM users WHERE username = ?', [username]);
   if (!rows.length || !rows[0].values.length) return null;
-  const [id, uname, hash, role] = rows[0].values[0];
+  const [id, uname, hash, role, tv] = rows[0].values[0];
   const ok = await bcrypt.compare(password, hash);
-  return ok ? { id, username: uname, role: role || 'user' } : null;
+  return ok && tv === currentTokenVersion(uname) ? { id, username: uname, role, tv } : null;
 }
 
-// tv 由这里统一盖章，调用方（登录 / 注册 / 续期 / 改密码）不用各自记得带。
+// 登录、续期、改密沿用已验证的版本；新建账户尚无旧凭据。
 function generateToken(payload) {
   if (!_tokenVersions) throw new Error('token_version 尚未载入，须先 await getDb()');
-  return jwt.sign({ ...payload, tv: currentTokenVersion(payload.username) }, jwtSecret(), { expiresIn: SESSION_LIFETIME });
+  return jwt.sign({ ...payload, tv: payload.tv ?? currentTokenVersion(payload.username) }, jwtSecret(), { expiresIn: SESSION_LIFETIME });
 }
 
 // 同步校验（relay 握手要用）：签名 + 有效期 + tv 与当前版本一致。
@@ -330,10 +334,10 @@ async function listUsers() {
 
 async function updatePassword(username, oldPassword, newPassword) {
   const db = await getDb();
-  const rows = db.exec('SELECT id, username, password_hash FROM users WHERE username = ?', [username]);
+  const rows = db.exec('SELECT password_hash FROM users WHERE username = ?', [username]);
   if (!rows.length || !rows[0].values.length) throw new Error('User not found');
 
-  const [id, uname, hash] = rows[0].values[0];
+  const [hash] = rows[0].values[0];
 
   // 验证旧密码
   const valid = await bcrypt.compare(oldPassword, hash);
@@ -341,10 +345,13 @@ async function updatePassword(username, oldPassword, newPassword) {
 
   // 更新密码，同一条语句里 token_version +1：其他设备手里的票立即作废
   const newHash = await bcrypt.hash(newPassword, 12);
-  db.run('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE username = ?', [newHash, username]);
-  _tokenVersions.set(username, db.exec('SELECT token_version FROM users WHERE username = ?', [username])[0].values[0][0]);
+  const updated = db.exec(`UPDATE users SET password_hash = ?, token_version = token_version + 1
+    WHERE username = ? AND password_hash = ? RETURNING id, role, token_version`, [newHash, username, hash]);
+  if (!updated.length) throw new Error('Invalid old password');
+  const [id, role, tv] = updated[0].values[0];
+  _tokenVersions.set(username, tv);
   saveDb(db);
-  return true;
+  return { id, username, role, tv };
 }
 
 /** The scheduler and migration state machine read these in the same synchronous turn as a reservation. */

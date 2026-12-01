@@ -194,12 +194,15 @@ class AgentTasks {
     if (!this._capable(r.machineId)) {
       throw new AgentError('unsupported_daemon', `机器 ${r.machineId} 的 daemon 版本不支持任务`, '升级该机器的 hare 并重启 daemon');
     }
-    // 对话租约（docs/agent-tasks.md 5.6）：迁移进行中（或回滚没完成）的会话不接新活
-    const moving = this.relay._migrations?.blockingMigration(r.machineId, r.sessionId);
+    this._requireUnleased(r);
+    return entry;
+  }
+
+  _requireUnleased(r) {
+    const moving = this.relay._migrations.blockingMigration(r.machineId, r.sessionId);
     if (moving) {
       throw new AgentError('migrating', `会话 ${refText(r)} 的对话正在迁移（${moving.id}，${moving.state}）`, '迁移结束后再派');
     }
-    return entry;
   }
 
   _assigneeOf(r, entry) {
@@ -535,6 +538,7 @@ class AgentTasks {
     }
     const back = task.assignee && this._sessionEntry(task.assignee) && this._capable(task.assignee.machineId)
       ? { kind: 'changes', to: normRef(task.assignee), note } : null;
+    if (back) this._requireUnleased(back.to);
     return {
       patch: { status: 'in_progress' }, events: [{ actor: who.name, kind: 'changes_requested', ...(note ? { text: note } : {}) }],
       after: back, drop: true,
@@ -803,6 +807,7 @@ class AgentTasks {
 
   /** 认领：指定任务号，或 next（在同一个同步段里挑最合适的 todo 并认领）。 */
   _claim(caller, who, msg) {
+    this._requireUnleased(caller);
     if (!msg.allowMultiple) {
       const busy = this.store.all().find(t => t.status === 'in_progress' && sameRef(t.assignee, caller));
       if (busy) {
@@ -875,7 +880,9 @@ class AgentTasks {
     for (const [machineId, m] of this.relay.machines) {
       for (const s of m.sessions || []) {
         const sid = sessionIdOf(s);
-        if (sid && canSee(machineId, sid)) out.push(this._sessionInput(machineId, s));
+        if (sid && canSee(machineId, sid) && !this.relay._migrations.blockingMigration(machineId, sid)) {
+          out.push(this._sessionInput(machineId, s));
+        }
       }
     }
     return out;
@@ -1240,16 +1247,29 @@ class AgentTasks {
     }
   }
 
-  /** 会话被人停止 / 删除：它认领的任务立即释放（released），接活标记清掉。 */
-  onSessionGone(machineId, sessionId, actor) {
+  sessionWork(machineId, sessionId) {
+    const tasks = this.store.all().filter(t => sameRef(t.assignee, { machineId, sessionId })
+      && (t.status === 'in_progress' || (t.status === 'todo' && t.dispatch && !t.dispatch.delivered)));
+    return {
+      tasks: tasks.map(t => ({ id: t.id, claimedAt: t.claimedAt, dispatchId: t.dispatch?.messageId ?? null })),
+      worker: this.store.workerGeneration(machineId, sessionId),
+    };
+  }
+
+  /** 只释放已经退出的那一代会话原有的任务和接活标记。 */
+  onSessionGone(machineId, sessionId, actor, work = this.sessionWork(machineId, sessionId)) {
     const r = { machineId, sessionId };
-    for (const t of this.store.all()) {
-      if (!sameRef(t.assignee, r)) continue;
+    for (const prior of work.tasks) {
+      const t = this.store.get(prior.id);
+      if (!t || !sameRef(t.assignee, r) || t.claimedAt !== prior.claimedAt || (t.dispatch?.messageId ?? null) !== prior.dispatchId) continue;
       if (t.status !== 'in_progress' && !(t.status === 'todo' && t.dispatch && !t.dispatch.delivered)) continue;
       this._dropPendingDispatch(t);
       this._commit(t, { status: 'todo', assignee: null, dispatch: null }, [{ actor, kind: 'released', text: `会话 ${refText(r)} 被停止或删除`, code: 'task_session_stopped', params: { target: refText(r) } }]);
     }
-    if (this.store.setWorker(machineId, sessionId, false)) this._publishWorkers();
+    if (work.worker !== null && work.worker === this.store.workerGeneration(machineId, sessionId)) {
+      this.store.setWorker(machineId, sessionId, false);
+      this._publishWorkers();
+    }
   }
 
   // ── agent_list_sessions / agent_wait 用 ─────────────────────

@@ -3,6 +3,7 @@ import { useTheme, makeInputBase } from './theme';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { useLocaleState, useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { currentSubscription } from './notify-client';
 import { FirstRunLanguage, LanguageSwitch } from './LanguagePicker';
 import { Icon } from './icons';
 import { rgba } from './accent/color';
@@ -18,7 +19,7 @@ const GRID_BG = (T, isDark) => isDark
      linear-gradient(rgba(0,0,0,0.04) 1px, transparent 1px),
      linear-gradient(90deg, rgba(0,0,0,0.04) 1px, transparent 1px)`;
 
-export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
+export default function Login({ onLogin, onRegister, isDark, onToggleTheme, initialError = '' }) {
   const T = useTheme();
   const t = useT();
   // 谁都没选过界面语言（第一次打开）：卡片里先问语言，点一下再出登录表单（docs/i18n.md 第 4 节）
@@ -26,7 +27,7 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
   const inputBase = makeInputBase(T);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError]       = useState('');
+  const [error, setError]       = useState(initialError);
   const [loading, setLoading]   = useState(false);
   const [focused, setFocused]   = useState('');
 
@@ -35,10 +36,11 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
     setError('');
     setLoading(true);
     try {
+      const subscription = await currentSubscription();
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, ...(subscription && { subscription: subscription.toJSON() }) }),
       });
       if (res.ok) {
         const { token } = await res.json();

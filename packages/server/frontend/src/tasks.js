@@ -330,6 +330,7 @@ const ERROR_TEXT = labelTable({
   spawn_failed: 'errors.spawn_failed',
   no_target: 'errors.no_target',
   migrating: 'errors.migrating',
+  save_failed: 'errors.save_failed',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

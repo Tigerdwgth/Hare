@@ -45,7 +45,7 @@ const PANES = new Set(['agent', 'active', 'all']);
 const UNTIL = new Set(['reply', 'idle', 'running', 'any', 'task_changed', 'task_done', 'tasks_done']);
 const TASK_UNTIL = new Set(['task_changed', 'task_done', 'tasks_done']);
 const TASKS_CAPABILITY = 'tasks/1';
-const MIGRATE_CAPABILITY = 'migrate/1';
+const { MIGRATE_CAPABILITY } = require('../../lib/messaging/protocol');
 const LIST_DEFAULT = 50;
 const LIST_MAX = 200;
 const BROWSER_LIST_DEFAULT = 100;
@@ -761,6 +761,8 @@ class AgentMessaging {
   _handleReceipt(machineId, msg) {
     const m = str(msg.messageId) && this.store.get(msg.messageId);
     if (!m || m.to.machineId !== machineId) return;      // 只认消息的目标机器
+    // 改名后，原队列可能在收到撤回前报出一次失败；新队列的送达结果仍在路上。
+    if ((msg.type === 'msg_undeliverable' || msg.type === 'msg_deferred') && str(msg.sessionId) && msg.sessionId !== m.to.sessionId) return;
     const t = this.now();
     let changed = false;
     if (msg.type === 'msg_delivering' && m.status === 'queued') {
@@ -908,8 +910,7 @@ class AgentMessaging {
   }
 
   onSessionRenamed(machineId, oldId, newId) {
-    for (const m of this.store.renameSession(machineId, oldId, newId)) this._push(m);
-    this.questions.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
+    this.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
   }
 
   /**
@@ -918,8 +919,9 @@ class AgentMessaging {
    */
   onSessionMoved(from, to) {
     this.questions.onSessionMoved(from, to);
+    const queued = new Set(this.store.to(from.machineId, from.sessionId).filter(m => m.status === 'queued').map(m => m.id));
     for (const m of this.store.moveSession(from.machineId, from.sessionId, to.machineId, to.sessionId)) {
-      if (m.status === 'queued' && m.to.machineId === to.machineId && m.to.sessionId === to.sessionId) {
+      if (queued.has(m.id)) {
         this.relay._toMachine(from.machineId, { type: 'msg_cancel', messageId: m.id });
         if (m.reason === 'target_offline') this.store.update(m.id, { reason: null });
         this._dispatch(m);
@@ -929,10 +931,18 @@ class AgentMessaging {
   }
 
   /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
-  onSessionGone(machineId, sessionId) {
-    this.questions.onSessionGone(machineId, sessionId);
-    for (const m of this.store.to(machineId, sessionId)) {
-      if (!PENDING_STATUSES.has(m.status)) continue;
+  sessionInbox(machineId, sessionId) {
+    return {
+      questions: this.questions.idsForSession(machineId, sessionId),
+      messages: this.store.to(machineId, sessionId).filter(m => PENDING_STATUSES.has(m.status)).map(m => m.id),
+    };
+  }
+
+  onSessionGone(machineId, sessionId, inbox = this.sessionInbox(machineId, sessionId)) {
+    this.questions.onSessionGone(machineId, sessionId, inbox.questions);
+    for (const id of inbox.messages) {
+      const m = this.store.get(id);
+      if (!m || !same(m.to, { machineId, sessionId }) || !PENDING_STATUSES.has(m.status)) continue;
       this.relay._toMachine(machineId, { type: 'msg_cancel', messageId: m.id });
       this.store.update(m.id, { status: 'undeliverable', reason: 'session_gone' });
       this._disarmDelivering(m.id);

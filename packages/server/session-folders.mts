@@ -62,15 +62,17 @@ interface OrganizedRow {
   owner: string;
   machineId: string;
   sessionId: string;
+  generation: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 5）。 */
+/** project-folders.json 的整体结构。 */
 interface DataFile {
   version: number;
   folders: (FolderRecord & { order: number })[];
   assignments: AssignmentRow[];
   organized: OrganizedRow[];
   launches: LaunchRow[];
+  transferReceipts: string[];
   imported: {
     folders: { machineId: string; folderId: string; to: string }[];
     sessions: { machineId: string; sessionId: string }[];
@@ -99,7 +101,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 5;
+const FORMAT_VERSION = 6;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -114,21 +116,24 @@ const folders = new Map<string, FolderRecord>();
 const assignments = new Map<string, Map<string, string>>();
 // username → 这个人亲手整理过的会话 key（放进过、拿出过）。旧归属的导入以它为准：
 // 用户明确「移出文件夹」之后 assignments 里就没有这条了，光看「现在有没有归类」分不出「从没整理过」和「整理成了不归类」
-const organized = new Map<string, Set<string>>();
+const organized = new Map<string, Map<string, string>>();
 // 旧文件夹的导入台账：key(machineId, 旧 folderId) → 新 id。导入后新文件夹被删了也留着，否则下次上线又导一遍
 const importedFolders = new Map<string, string>();
 // 已经处理过旧归属的会话：key(machineId, sessionId)。用户把它从文件夹里拖出来之后不能被旧数据再塞回去
 const importedSessions = new Set<string>();
 const launches = new Map<string, LaunchRow>();
+// 已随归属原子写入、尚待迁移日志确认的迁移 ID。
+const transferReceipts = new Set<string>();
 
 /** 内存状态的一份深拷贝：commit 落盘失败时用它退回改动之前。 */
 interface State {
   folders: Map<string, FolderRecord>;
   assignments: Map<string, Map<string, string>>;
-  organized: Map<string, Set<string>>;
+  organized: Map<string, Map<string, string>>;
   importedFolders: Map<string, string>;
   importedSessions: Set<string>;
   launches: Map<string, LaunchRow>;
+  transferReceipts: Set<string>;
 }
 
 // 本次改动之前的状态（第一次改内存之前由 touch() 拍下，commit 之后清掉）
@@ -154,9 +159,10 @@ function cloneState(): State {
   return {
     folders: new Map([...folders].map(([id, f]) => [id, structuredClone(f)])),
     assignments: new Map([...assignments].map(([u, mine]) => [u, new Map(mine)])),
-    organized: new Map([...organized].map(([u, keys]) => [u, new Set(keys)])),
+    organized: new Map([...organized].map(([u, keys]) => [u, new Map(keys)])),
     importedFolders: new Map(importedFolders),
     importedSessions: new Set(importedSessions),
+    transferReceipts: new Set(transferReceipts),
     launches: new Map([...launches].map(([k, v]) => [k, { ...v }])),
   };
 }
@@ -169,6 +175,7 @@ function install(state: State): void {
   for (const [k, to] of state.importedFolders) importedFolders.set(k, to);
   for (const k of state.importedSessions) importedSessions.add(k);
   for (const [k, v] of state.launches) launches.set(k, v);
+  for (const id of state.transferReceipts) transferReceipts.add(id);
 }
 
 /** 马上要改内存了：先拍下改之前的样子（同一次改动只拍一次）。 */
@@ -203,9 +210,9 @@ function snapshot(): DataFile {
   }
   const touched: OrganizedRow[] = [];
   for (const [owner, keys] of organized) {
-    for (const k of keys) {
+    for (const [k, generation] of keys) {
       const [machineId, sessionId] = splitKey(k);
-      touched.push({ owner, machineId, sessionId });
+      touched.push({ owner, machineId, sessionId, generation });
     }
   }
   return {
@@ -214,6 +221,7 @@ function snapshot(): DataFile {
     assignments: rows,
     organized: touched,
     launches: [...launches.values()],
+    transferReceipts: [...transferReceipts],
     imported: {
       folders: [...importedFolders].map(([k, to]) => {
         const [machineId, folderId] = splitKey(k);
@@ -234,6 +242,7 @@ function clear(): void {
   importedFolders.clear();
   importedSessions.clear();
   launches.clear();
+  transferReceipts.clear();
 }
 
 // ── 载入与校验 ──────────────────────────────────────────────
@@ -258,10 +267,16 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== 5 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
-    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
+    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(), transferReceipts: new Set(),
   };
+  if (data.version === FORMAT_VERSION) {
+    for (const id of arrayAt(file, data.transferReceipts, 'transferReceipts')) {
+      if (!isText(id)) throw corrupt(file, '迁移回执 ID 无效');
+      state.transferReceipts.add(id);
+    }
+  }
   const ordered = (value: unknown, label: string): unknown[] => {
     const rows = arrayAt(file, value, label);
     if (data.version === 1) return rows;
@@ -291,7 +306,7 @@ function parseState(file: string, raw: string): State {
       f.panel.documents = f.panel.documents.map((row: unknown) => isRecord(row) ? { ...row, kind: 'feishu' } : row);
     }
     if (Number(data.version) >= 4) {
-      try { validatePanel(f.panel); } catch (error) { throw corrupt(file, String(error)); }
+      try { validatePanel(f.panel, data.version === 4 || data.version === 5); } catch (error) { throw corrupt(file, String(error)); }
     }
     state.folders.set(f.id, { panel: Number(data.version) >= 4 ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
       ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
@@ -330,8 +345,9 @@ function parseState(file: string, raw: string): State {
     if (!isRecord(o) || !isText(o.owner) || !isText(o.machineId) || !isText(o.sessionId)) {
       throw corrupt(file, `整理记录格式不对：${JSON.stringify(o)}`);
     }
-    const keys = state.organized.get(o.owner) ?? new Set<string>();
-    keys.add(key(o.machineId, o.sessionId));
+    if (o.generation !== undefined && !isText(o.generation)) throw corrupt(file, '整理记录代次无效');
+    const keys = state.organized.get(o.owner) ?? new Map<string, string>();
+    keys.set(key(o.machineId, o.sessionId), o.generation === undefined ? 'initial' : o.generation);
     state.organized.set(o.owner, keys);
   }
   if (!isRecord(data.imported)) throw corrupt(file, 'imported 不是对象');
@@ -406,10 +422,10 @@ function mineOf(username: string): Map<string, string> {
   return mine;
 }
 
-function organizedOf(username: string): Set<string> {
+function organizedOf(username: string): Map<string, string> {
   let keys = organized.get(username);
   if (!keys) {
-    keys = new Set();
+    keys = new Map();
     organized.set(username, keys);
   }
   return keys;
@@ -449,6 +465,11 @@ export function folderSessions(username: string, machineId: string, folderId: st
     if (machine === machineId) refs.push({ machineId, sessionId });
   }
   return refs;
+}
+
+export function hasSessionAssignment(machineId: string, sessionId: string): boolean {
+  const session = key(machineId, sessionId);
+  return [...assignments.values()].some(mine => mine.has(session));
 }
 
 function countOwned(username: string): number {
@@ -595,7 +616,7 @@ export function assignSession(username: string, machineId: string, sessionId: st
     insertAt(mine, k, folderId, [...mine.keys()].filter(id => id !== k), position);
   }
   else mineOf(username).delete(k);
-  organizedOf(username).add(k);
+  organizedOf(username).set(k, randomUUID());
   commit();
   return true;
 }
@@ -618,7 +639,7 @@ export function confirmLaunch(machineId: string, sessionId: string): void {
   if (!launch) return;
   touch();
   mineOf(launch.owner).set(k, launch.folderId);
-  organizedOf(launch.owner).add(k);
+  organizedOf(launch.owner).set(k, randomUUID());
   launches.delete(k);
   commit();
 }
@@ -660,26 +681,38 @@ export function renameSession(machineId: string, oldId: string, newId: string): 
   if (!affected.length && !marked) return [];
   touch();
   for (const mine of assignments.values()) moveEntry(mine, from, to);
-  for (const keys of organized.values()) moveMember(keys, from, to);
+  for (const keys of organized.values()) moveEntry(keys, from, to);
   moveMember(importedSessions, from, to);
   commit();
   return affected;
 }
 
 /** Replace target with source state, including an unfiled source; preserve each user's source position. */
-export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }): string[] {
+export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }, migrationId: string): string[] {
+  if (transferReceipts.has(migrationId)) return [];
   const from = key(source.machineId, source.sessionId), to = key(target.machineId, target.sessionId);
   const affected = [...assignments].filter(([, mine]) => mine.has(from) || mine.has(to)).map(([owner]) => owner);
-  if (!affected.length || from === to) return [];
   touch();
   for (const owner of affected) {
     moveEntry(mineOf(owner), from, to);
-    organizedOf(owner).add(from);
-    organizedOf(owner).add(to);
+    organizedOf(owner).set(from, randomUUID());
+    organizedOf(owner).set(to, randomUUID());
   }
-  importedSessions.add(to);
+  if (affected.length) importedSessions.add(to);
+  transferReceipts.add(migrationId);
   commit();
   return affected;
+}
+
+/** 迁移日志落盘后，收回已确认的回执；崩溃后启动时同样清理。 */
+export function forgetTransferReceipts(confirmed: (id: string) => boolean): void {
+  for (const id of transferReceipts) {
+    if (confirmed(id)) {
+      touch();
+      transferReceipts.delete(id);
+    }
+  }
+  commit();
 }
 
 /**
@@ -687,13 +720,24 @@ export function transferSession(source: { machineId: string; sessionId: string }
  * 不清的话，以后这台机器上再建一个同名 tmux 会话，会一出现就躺在别的项目的文件夹里。
  * @returns 受影响的用户名
  */
-export function removeSession(machineId: string, sessionId: string): string[] {
+export function sessionFilings(machineId: string, sessionId: string) {
   const k = key(machineId, sessionId);
-  const affected = [...assignments].filter(([, mine]) => mine.has(k)).map(([u]) => u);
-  if (!affected.length && ![...organized.values()].some(keys => keys.has(k))) return [];
-  touch();
-  for (const mine of assignments.values()) mine.delete(k);
-  for (const keys of organized.values()) keys.delete(k);
+  return [...new Set([...assignments.keys(), ...organized.keys()])].flatMap(owner => {
+    const folderId = folderOf(owner, machineId, sessionId);
+    const generation = organized.get(owner)?.get(k) ?? null;
+    return folderId !== null || generation !== null ? [{ owner, folderId, generation }] : [];
+  });
+}
+
+export function removeSession(machineId: string, sessionId: string, expected = sessionFilings(machineId, sessionId)): string[] {
+  const k = key(machineId, sessionId);
+  const affected: string[] = [];
+  for (const { owner, folderId, generation } of expected) {
+    if ((organized.get(owner)?.get(k) ?? null) !== generation || folderOf(owner, machineId, sessionId) !== folderId) continue;
+    touch();
+    if (assignments.get(owner)?.delete(k)) affected.push(owner);
+    organized.get(owner)?.delete(k);
+  }
   commit();
   return affected;
 }

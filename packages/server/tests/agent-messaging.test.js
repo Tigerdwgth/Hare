@@ -426,8 +426,16 @@ test('会话改名：消息跟到新 sessionId；浏览器推送按可见性过�
     await sleep(30);
     assert.ok(!bob.msgs.some((m) => m.type === 'session_message'), 'bob 看不到 alice 会话之间的消息');
 
+    mA.send(JSON.stringify({ type: 'msg_deferred', messageId: id, sessionId: 'a1', reason: 'busy' }));
     mA.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'a1', newSessionId: 'a1-new' }));
     await waitFor([1], () => relay._agents.store.get(id).to.sessionId === 'a1-new', '迁移');
+    await waitFor(mA.msgs, m => m.type === 'msg_deliver' && m.messageId === id && m.sessionId === 'a1-new', '改名后重投');
+    assert.deepEqual(mA.msgs.filter(m => m.messageId === id).map(m => [m.type, m.sessionId]), [
+      ['msg_deliver', 'a1'], ['msg_cancel', undefined], ['msg_deliver', 'a1-new'],
+    ]);
+    mA.send(JSON.stringify({ type: 'msg_undeliverable', messageId: id, sessionId: 'a1', reason: 'session_gone' }));
+    mA.send(JSON.stringify({ type: 'msg_delivered', messageId: id, sessionId: 'a1-new', via: 'tmux' }));
+    await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', '新名上的送达回执生效');
     owners.renameSession('mA', 'a1-new', 'a1');   // 还原归属，免得影响后面的用例
     relay._agents.onSessionRenamed('mA', 'a1-new', 'a1');
 

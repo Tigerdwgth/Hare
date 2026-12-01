@@ -41,24 +41,19 @@ async function initUsageTable() {
  * token 一旦泄漏，脏数据会直接污染所有人的统计。
  */
 function validateRecord(r) {
-  if (!r || typeof r !== 'object') return '记录必须是对象';
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { code: 'usage_record_object', error: '记录必须是对象' };
   // 文本字段必须是字符串：数组会被 sql.js 当 blob 写进去，对象则在绑定时抛错 ——
   // 那时同一批里前面的记录已经写进内存库，下一次落盘会把半批数据带上
   for (const k of ['username', 'machineId', 'agent', 'date', 'model']) {
-    if (r[k] != null && typeof r[k] !== 'string') return `${k} 必须是字符串`;
+    if (r[k] != null && typeof r[k] !== 'string') return { code: 'usage_field_text', field: k, error: `${k} 必须是字符串` };
+    if (!r[k]) return { code: 'usage_field_required', field: k, error: `${k} 不能为空` };
   }
-  if (!r.username) return 'username 不能为空';
-  if (!r.machineId) return 'machineId 不能为空';
-  if (!AGENTS.has(r.agent)) return `agent 必须是 claude、codex 或 opencode，收到 ${r.agent}`;
-  if (!DATE_RE.test(r.date || '')) return `date 必须是 YYYY-MM-DD，收到 ${r.date}`;
-  if (!r.model) return 'model 不能为空';
+  if (!AGENTS.has(r.agent)) return { code: 'usage_unknown_agent', field: 'agent', error: 'agent 必须是 claude、codex 或 opencode' };
+  if (!DATE_RE.test(r.date)) return { code: 'usage_date_format', field: 'date', error: 'date 必须是 YYYY-MM-DD' };
   for (const k of ['inputTokens', 'outputTokens', 'cacheReadTokens',
-    'cacheCreationTokens', 'reasoningTokens', 'totalTokens']) {
+    'cacheCreationTokens', 'reasoningTokens', 'totalTokens', 'costUSD']) {
     const v = r[k];
-    if (v != null && (!Number.isFinite(v) || v < 0)) return `${k} 必须是非负数，收到 ${v}`;
-  }
-  if (r.costUSD != null && (!Number.isFinite(r.costUSD) || r.costUSD < 0)) {
-    return `costUSD 必须是非负数，收到 ${r.costUSD}`;
+    if (v != null && (!Number.isFinite(v) || v < 0)) return { code: 'usage_nonnegative_number', field: k, error: `${k} 必须是非负数` };
   }
   return null;
 }

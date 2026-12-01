@@ -12,6 +12,7 @@
 //   - 压实：写临时文件 → fsync → rename 覆盖。rename 是原子的，任何时刻文件要么是旧的完整日志、要么是新快照。
 const fs = require('node:fs');
 const path = require('node:path');
+const { writeFileAtomic } = require('../../lib/atomic-file');
 
 /**
  * @param {{ file: string, mode?: number }} opts
@@ -62,7 +63,14 @@ function createAppendLog({ file, mode = 0o600 }) {
     /** 追加一条记录（同步写完才返回）。 */
     append(record) {
       if (fd === null) open();
-      fs.writeSync(fd, `${JSON.stringify(record)}\n`);
+      const line = `${JSON.stringify(record)}\n`;
+      const size = fs.fstatSync(fd).size;
+      try {
+        fs.writeFileSync(fd, line);
+      } catch (error) {
+        if (fs.fstatSync(fd).size !== size) fs.ftruncateSync(fd, size);
+        throw error;
+      }
       lines++;
     },
 
@@ -71,17 +79,9 @@ function createAppendLog({ file, mode = 0o600 }) {
 
     /** 用一份快照替换整个日志：临时文件写完并 fsync 后 rename 覆盖。 */
     compact(records) {
-      const tmp = `${file}.${process.pid}.tmp`;
       const body = records.map(r => `${JSON.stringify(r)}\n`).join('');
-      const tfd = fs.openSync(tmp, 'w', mode);
-      try {
-        fs.writeSync(tfd, body);
-        fs.fsyncSync(tfd);
-      } finally {
-        fs.closeSync(tfd);
-      }
+      writeFileAtomic(file, body, { mode });
       if (fd !== null) { fs.closeSync(fd); fd = null; }
-      fs.renameSync(tmp, file);
       open();
       lines = records.length;
     },

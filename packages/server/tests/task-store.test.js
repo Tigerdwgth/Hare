@@ -104,6 +104,17 @@ test('保留期：done / canceled 30 天后在启动时删除并压实；进行�
   assert.equal(third.create(draft(), { actor: 'alice', kind: 'created' }).id, 'T-4', '压实后 meta 保住了任务号');
 });
 
+test('同一作者的相邻备注合并超长时，两条原文写盘并能完整重放', () => {
+  const { store, file } = open();
+  const task = store.create(draft(), { actor: 'alice', kind: 'created' });
+  const notes = ['一'.repeat(8000), '完整的第二条'];
+  for (const text of notes) store.update(task, {}, [{ actor: 'alice', kind: 'note', text }]);
+  store.close();
+  const { store: loaded } = open({ file });
+  assert.deepEqual(loaded.get(task.id).events.slice(1).map(e => e.text), notes);
+  loaded.close();
+});
+
 test('运行中 purgeExpired：写 del 行并返回被删的 { id, owner }', () => {
   const { store, file, clock } = open();
   const t = store.create(draft('bob'), { actor: 'bob', kind: 'created' });

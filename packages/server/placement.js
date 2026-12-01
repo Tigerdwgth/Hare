@@ -11,7 +11,8 @@ const { compareVersions } = require('../../lib/version-compare');
 const AGENT_KINDS = new Set(['claude', 'codex', 'opencode']);
 const MIN_DISK_GB = 2;
 const PURPOSES = new Set(['new_session', 'task', 'migrate']);
-const PURPOSE_CAPS = { task: ['messaging/1', 'tasks/1'], migrate: ['migrate/1'], new_session: [] };
+const { MIGRATE_CAPABILITY } = require('../../lib/messaging/protocol');
+const PURPOSE_CAPS = { task: ['messaging/1', 'tasks/1'], migrate: [MIGRATE_CAPABILITY], new_session: [] };
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : null);

@@ -179,7 +179,7 @@ before(async () => {
   await B.startDaemon();
   await until(() => sessionOf('zmig-a', 'ctl')?.backend === 'zmx' && sessionOf('zmig-b', 'keep'), '两台 daemon 连上并上报会话');
   await until(() => [...alice.msgs].reverse().find((m) => m.type === 'machine_list')?.machines
-    ?.filter((m) => m.capabilities.includes('migrate/1')).length === 2, '两台都声明 migrate/1');
+    ?.filter((m) => m.capabilities.includes('migrate/2')).length === 2, '两台都声明 migrate/2');
 });
 
 test('automatic placement starts a zmx worker on the requested machine and dispatches into the new terminal', { skip }, async () => {

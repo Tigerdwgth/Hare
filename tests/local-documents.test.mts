@@ -104,7 +104,7 @@ test(
       fs.writeFileSync(tree, JSON.stringify(old));
       folders.init(h.dataDir);
       const migrated = JSON.parse(fs.readFileSync(tree, 'utf8'));
-      assert.equal(migrated.version, 5);
+      assert.equal(migrated.version, 6);
       assert.deepEqual(migrated.folders[0].panel.documents, [{ ...old.folders[0].panel.documents[0], kind: 'feishu' }]);
       await t.test('dotted paths share browser subscriptions, CLI replies and migrated threads', async () => {
         const alias = md.replace('/review.md', '/./review.md');
