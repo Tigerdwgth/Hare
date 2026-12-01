@@ -184,7 +184,7 @@ async function codex(items: Items, home: string, projects: string[], env: NodeJS
   const disabledPaths = new Set([...enabled].filter(([, active]) => !active).map(([path]) => path));
   const location = { invocation: 'codex-skill' as const, recursive: true, disabledPaths };
   const roots = [join(user, 'skills/.system'), join(user, 'skills'), join(home, '.agents/skills'),
-    ...projects.map(dir => join(dir, '.agents/skills'))];
+    ...projects.flatMap(dir => [join(dir, '.codex/skills'), join(dir, '.agents/skills')])];
   for (const dir of roots) {
     await skillDirs(items, dir, location);
   }
@@ -210,14 +210,17 @@ async function opencode(items: Items, home: string, projects: string[], env: Nod
   for (const dir of [home, ...projects]) {
     for (const base of ['.agents', '.claude']) await skillDirs(items, join(dir, base, 'skills'), { recursive: true });
   }
-  for (const dir of [user, ...projects.map(dir => join(dir, '.opencode')), ...(env.OPENCODE_CONFIG_DIR ? [env.OPENCODE_CONFIG_DIR] : [])]) {
+  const names = ['opencode.json', 'opencode.jsonc'];
+  for (const file of names) await settingsFile(join(user, file));
+  if (env.OPENCODE_CONFIG) await settingsFile(env.OPENCODE_CONFIG);
+  const local = env.OPENCODE_DISABLE_PROJECT_CONFIG === 'true' ? [] : projects;
+  for (const dir of local) for (const file of names) await settingsFile(join(dir, file));
+  const directories = [user, ...local.map(dir => join(dir, '.opencode'))];
+  if (env.OPENCODE_CONFIG_DIR) directories.push(env.OPENCODE_CONFIG_DIR);
+  for (const dir of directories) {
+    if (dir !== user) for (const file of names) await settingsFile(join(dir, file));
     for (const sub of ['skill', 'skills']) await skillDirs(items, join(dir, sub), { recursive: true });
     for (const sub of ['command', 'commands']) await markdownCommands(commandItems, join(dir, sub), '', '/');
-    for (const file of ['opencode.json', 'opencode.jsonc']) await settingsFile(join(dir, file));
-    if (dir === user && env.OPENCODE_CONFIG) await settingsFile(env.OPENCODE_CONFIG);
-    if (basename(dir) === '.opencode') {
-      for (const file of ['opencode.json', 'opencode.jsonc']) await settingsFile(join(dirname(dir), file));
-    }
   }
   for (const item of commandItems.values()) add(items, item);
 }

@@ -57,13 +57,14 @@ test('Codex lists namespaced top-level prompts and user, system, and repo skill 
   await file(home, '.codex/skills/.system/helper/SKILL.md', skill('helper', 'system'));
   await file(home, '.agents/skills/ideas/SKILL.md', skill('ideas', 'user'));
   await file(project, '.agents/skills/review-code/SKILL.md', skill('review-code', 'project'));
+  await file(project, '.codex/skills/project-only/SKILL.md', skill('project-only', 'project config'));
   await file(project, '.agents/skills/shadow/SKILL.md', skill('ideas', 'disabled project copy'));
   await file(home, '.codex/config.toml', `[[skills.config]]\npath = ${JSON.stringify(join(project, '.agents/skills/shadow/SKILL.md'))}\nenabled = false\n`);
   await symlink(join(project, '.agents/skills'), join(project, '.agents/skills/loop'));
   const rows = await list('codex');
   assert.ok(rows.some(r => r.name === 'prompts:audit' && !r.invocation));
   assert.ok(!rows.some(r => r.name.includes('other')));
-  for (const name of ['helper', 'ideas', 'review-code']) {
+  for (const name of ['helper', 'ideas', 'review-code', 'project-only']) {
     assert.ok(rows.some(r => r.name === name && r.invocation === 'codex-skill'));
   }
   assert.equal(rows.filter(r => r.name === 'review-code').length, 1);
@@ -75,7 +76,7 @@ test('OpenCode reads user and project Markdown commands and configured JSONC com
   const { home, project, file, list } = await fixture(t);
   await file(home, '.config/opencode/commands/lint.md', '---\ndescription: Global lint\n---\nBody');
   await file(project, '.opencode/commands/lint.md', '---\ndescription: Project lint\n---\nBody');
-  await file(project, 'opencode.jsonc', '{ // project settings\n "command": { "check": { "description":"Run checks","template":"Secret template", }, }, }');
+  await file(project, 'opencode.jsonc', '{ // project settings\n "command": { "check": { "description":"Run checks","template":"Secret template", }, "lint": {"template":"Configuration lint"}, }, }');
   const rows = await list('opencode');
   assert.deepEqual(rows.filter(r => r.name === 'lint'), [{ name: 'lint', description: 'Project lint' }]);
   assert.ok(rows.some(r => r.name === 'check' && r.description === 'Run checks'));
