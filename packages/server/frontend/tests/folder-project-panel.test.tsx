@@ -72,7 +72,11 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
     await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
-    expect(host.querySelector('a')!.target).toBe('_blank');
+    await click(host.querySelector('a')!);
+    await until(() => !!host.querySelector('[data-feishu-embed] [role=alert]'));
+    expect(host.querySelector('[data-feishu-embed] a')!.getAttribute('target')).toBe('_blank');
+    await click(button('返回列表'));
+    expect(host.querySelector('[data-feishu-embed]')).toBeNull();
     const documents = () => host.querySelector('section[aria-label="飞书文档"]')!;
     const row = () => documents().querySelector('article')!;
     const docButton = (label: string) => row().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;

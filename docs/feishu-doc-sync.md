@@ -24,10 +24,11 @@ HARE_FEISHU_DOMAIN=feishu
 | `docs:document.media:upload` | 上传本地图片 | 同步必需 |
 | `docs:document.media:download` | 下载云端图片 | 同步必需 |
 | `wiki:node:read` | 解析知识库链接 | 同步必需 |
+| `drive:drive` | 云文档网页组件，包括编辑和评论 | 中国区面板嵌入需要用户身份权限 |
 | `docs:document.content:read` | 真实验收中对照官方 Markdown 导出 | 验收额外权限 |
 | `space:document:delete` | 删除验收创建的临时文档 | 验收额外权限；正常同步与解绑不删除云文档 |
 
-Hare 的 OAuth 请求前六项。运行完整真实验收时，应另行取得同一专用应用下、包含后两项的用户 token，放到 `HARE_FEISHU_TEST_USER_TOKEN` 环境变量。后台开通完整八项并不代表既有用户 token 自动取得新增授权。既有 lark-cli 应用的用户 token 缺少转块权限，不能替代专用应用的完整验收 token。
+Hare 的 OAuth 请求前六项，中国区应用另请求 `drive:drive`。运行完整真实验收时，应另行取得同一专用应用下、包含后两项的用户 token，放到 `HARE_FEISHU_TEST_USER_TOKEN` 环境变量。后台开通上述权限并不代表既有用户 token 自动取得新增授权。既有 lark-cli 应用的用户 token 缺少转块权限，不能替代专用应用的完整验收 token。
 
 开发者后台的 OAuth 重定向地址格式是 `https://<relay 外部主机>[:端口]/api/feishu/callback`，例如：
 
@@ -42,6 +43,18 @@ OAuth state 同时绑定 Hare 用户和发起浏览器的 HttpOnly nonce cookie�
 飞书使用 v3 令牌接口，Lark 使用其公开的 v2 接口。access token 到期前刷新，刷新请求按具体 refresh token 合并。旧请求的结果不能覆盖新连接，授权错误也只失效该次请求实际使用的凭据。保留原有 `JWT_SECRET` 或自动生成的 `jwt-secret` 文件；HKDF 派生 AES-256-GCM 密钥，更换 secret 后无法解密的连接显示需要重新授权。区域出站白名单只放行对应的 `open.*`、`accounts.*` 官方主机。
 
 桌面版打开「设置 → 飞书同步 → 连接飞书账号」，手机版在个人信息设置中连接。「断开账号」删除 token、暂停绑定；「解除绑定」只删除 Hare 的关联。
+
+## 在 Hare 里嵌入查看
+
+打开项目文件夹的面板，点文档名即可在面板内进入飞书编辑器。桌面可沿用并排或展开布局，手机在项目全屏页内查看。「返回列表」回到项目，「新标签页在飞书打开」打开原文。文档、编辑和评论权限都随当前连接的飞书账号。
+
+1. 为中国区企业自建应用开通用户身份权限 `drive:drive`，把使用者加入应用可用范围，按租户要求发布版本、完成管理员审批。
+2. 在开发者后台「安全设置」登记 OAuth 重定向 URL `https://<relay 外部主机>/api/feishu/callback`。在 Hare 设置的「飞书同步」中连接账号，已连接的用户重新授权新增权限。组件接入指南未将网页应用能力或 H5 可信域名列为普通 Web 页面必备项。如果后台提示域名不匹配，在安全设置中核对 H5 可信域名与实际访问的 `https://<relay 外部主机>`。
+3. 文档所有者在飞书分享设置中授予该账号相应权限。需要修改正文时授予编辑权限，需要划词评论与回复时允许该用户评论。
+
+relay 签名使用当前用户的 JSAPI ticket，页面只收到调用官方 SDK 所需的鉴权参数。桌面和手机共用固定版本 1.0.13。若反向代理对 Hare 页面设置了 CSP，请在 `script-src` 允许 `https://sf1-scmcdn-cn.feishucdn.com`，在 `connect-src` 允许 `https://open.feishu.cn` 和 `https://internal-api-space.feishu.cn`，在 `frame-src` 允许所用文档的飞书主机及实际重定向的文档主机。relay 自身仅对站点预览路由设置 sandbox CSP。
+
+项目面板接收 docx 和 wiki 链接。此 SDK 的生产鉴权服务位于飞书中国区，Lark 文档保留外部打开入口。桌面和手机的评论操作使用各自的飞书界面。[官方组件接入](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/introduction) · [组件鉴权](https://open.feishu.cn/document/uYjL24iN/uUDO3YjL1gzN24SN4cjN)
 
 ## 建立绑定和导入
 
