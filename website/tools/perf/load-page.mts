@@ -90,15 +90,20 @@ function trackTraffic(page: Page, origin: string) {
   };
 }
 
-async function clickPinned(page: Page, expanded: boolean) {
+async function togglePinned(page: Page, expanded: boolean) {
   const current = expanded ? '收起置顶' : '展开置顶';
   const next = expanded ? '展开置顶' : '收起置顶';
-  const {x, y} = await page.evaluate(`(() => {
-    const rect = document.querySelector('button[aria-label="${current}"]').getBoundingClientRect();
-    return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+  // A font swap can move the target between a coordinate lookup and pointerup.
+  // Enter exercises the real focused button across that layout change.
+  const focused = await page.evaluate(`(() => {
+    const button = document.querySelector('button[aria-label="${current}"]');
+    button.focus({preventScroll:true});
+    return document.activeElement === button;
   })()`);
-  await page.s('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
-  await page.s('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  assert(focused, 'Pin group control must receive focus');
+  const key = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 };
+  await page.s('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...key });
+  await page.s('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
   return page.evaluate(`(${whenPainted})(() => Boolean(document.querySelector('button[aria-label="${next}"]')), 'pin group toggle')`);
 }
 
@@ -172,7 +177,7 @@ export async function measurePage(page: Page, fixture: Fixture, device: Device,
   await page.evaluate(`(${whenPainted})(() => window.loadLcp > 0 &&
     performance.getEntriesByName('first-contentful-paint').length > 0 && document.querySelectorAll('${rowSelector}').length === 300 &&
     document.querySelectorAll('${folderSelector}').length === 80 && !!document.querySelector('button[aria-label="收起置顶"]'), '300 sessions / 80 folders')`);
-  const interactiveMs = await clickPinned(page, true);
+  const interactiveMs = await togglePinned(page, true);
   const paint = await page.evaluate(`({
     fcpMs: performance.getEntriesByName('first-contentful-paint')[0].startTime,
     lcpMs: Math.max(window.loadLcp, ...window.loadLcpObserver.takeRecords().map(e => e.startTime)),
@@ -200,7 +205,7 @@ export async function measurePage(page: Page, fixture: Fixture, device: Device,
       for (const family of ['Plus Jakarta Sans', 'JetBrains Mono']) assert(loaded.includes(family), family);
     }
   }
-  await clickPinned(page, false);
+  await togglePinned(page, false);
   if (screenshot) await page.shot(screenshot);
   const {lampSamples, ...lamp} = await phaseDelays(page, fixture);
   assert.deepEqual(page.logs.filter(e => e.type === 'exception'), []);
