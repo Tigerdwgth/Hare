@@ -39,6 +39,10 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
   const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
   const submit = async (index: number) => act(async () => { host.querySelectorAll('form')[index].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
   const todos = () => store.listFolders('alice')[0].panel.todos;
+  // Store writes and WebSocket broadcasts can precede the HTTP response that
+  // clears busy. Observe both the rendered result and enabled controls before
+  // the next interaction; clicking a disabled button is intentionally a no-op.
+  const settled = (fn: () => boolean) => until(() => fn() && !field('添加待办，回车确认').disabled);
   try {
     await act(async () => root.render(<Screen />));
     await click(button('新建会话'));
@@ -47,24 +51,26 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     expect(button('新建飞书文档')).toBeUndefined();
     expect(host.querySelector('[data-todo-badge]')).toBeNull();
     await fill(field('添加待办，回车确认'), 'First'); await submit(0);
-    await until(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
+    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
     await fill(field('添加待办，回车确认'), 'Second'); await submit(0);
-    await until(() => host.querySelector('[data-todo-badge]')?.textContent === '2');
-    await click(button('下移')); await until(() => field('编辑待办').value === 'Second' && !field('添加待办，回车确认').disabled);
+    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2');
+    await click(button('下移')); await settled(() => field('编辑待办').value === 'Second');
     await click(host.querySelector('input[type=checkbox]')!);
-    await until(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
+    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
     expect(todos()[0].completedAt).toBeGreaterThanOrEqual(todos()[0].createdAt);
     await click(button('隐藏已完成')); expect(localStorage.getItem('hare-project-hide-completed')).toBe('1');
     expect(host.querySelectorAll('input[type=checkbox]').length).toBe(1);
     await click(button('显示已完成'));
-    await click(host.querySelector('input[type=checkbox]')!); await until(() => todos()[0].completedAt === null);
+    await click(host.querySelector('input[type=checkbox]')!); await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2');
+    expect(todos()[0].completedAt).toBeNull();
     const edit = field('编辑待办'); await fill(edit, 'Renamed');
     await act(async () => { edit.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
-    await until(() => todos()[0].text === 'Renamed');
-    await click(button('删除条目')); await until(() => host.querySelectorAll('input[type=checkbox]').length === 1);
+    await settled(() => field('编辑待办').value === 'Renamed' && field('编辑待办') !== edit);
+    expect(todos()[0].text).toBe('Renamed');
+    await click(button('删除条目')); await settled(() => host.querySelectorAll('input[type=checkbox]').length === 1);
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
-    await until(() => host.querySelector('a')?.textContent === 'Project notes');
+    await settled(() => host.querySelector('a')?.textContent === 'Project notes');
     expect(host.querySelector('a')!.target).toBe('_blank');
     expect(host.querySelector('article')!.draggable).toBe(false);
   } finally { await act(async () => root.unmount()); socket.terminate(); host.remove(); }
