@@ -111,28 +111,29 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
       source: readFileSync(process.env.FEISHU_DOC_SDK_PATH!, 'utf8'),
     });
     await page.s('Fetch.enable', { patterns: [{ urlPattern: origin + '/api/feishu/embed' }, { urlPattern: origin + '/open-apis/*' }] });
-    const verify = Promise.withResolvers<string>();
+    let signatureId: string, verifyId: string;
     const reply = (id: string, data: object) => page.s('Fetch.fulfillRequest', {
       requestId: id, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
       body: Buffer.from(JSON.stringify(data)).toString('base64'),
     });
     page.on('Fetch.requestPaused', ({ requestId, request }: { requestId: string; request: { url: string } }) => {
-      if (request.url === origin + '/api/feishu/embed') {
-        void reply(requestId, { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] });
-      } else verify.resolve(requestId);
+      if (request.url === origin + '/api/feishu/embed') signatureId = requestId;
+      else verifyId = requestId;
     });
     // Open from the document list after the account state has loaded, so the
     // only cleanup observed below is the user leaving that document.
     await page.evaluate(`history.replaceState({folderDocument:{folderId:${JSON.stringify(visit.folderId)}}}, '')`);
     await page.s('Page.reload', {});
     const link = '[data-folder-project-panel] article a[href="' + docUrl + '"]';
-    await visible(link);
+    await visible('[data-folder-project-panel] article [role=status]');
     await page.clickEl(link);
-    await until(() => page.evaluate('!!window.docComponentSdk'), 'SDK constructor did not run');
-    await page.evaluate('window.resetStates = []; window.docComponentSdk.onReset(() => window.resetStates.push(!!window.docComponentSdk.channel))');
+    await until(() => !!signatureId, 'The embed did not request a signature');
+    await reply(signatureId!, { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] });
+    await until(() => !!verifyId, 'The SDK did not start signature verification');
+    await page.evaluate('const sdk = window.docComponentSdk; window.resetStates = []; sdk.onReset(() => window.resetStates.push(!!sdk.channel))');
     await page.clickEl(embed + ' header button[aria-label=返回列表]');
     assert.deepEqual(await page.evaluate('window.resetStates'), []);
-    await reply(await verify.promise, { code: 0, data: {} });
+    await reply(verifyId!, { code: 0, data: {} });
     await until(() => page.evaluate('window.resetStates.length > 0'), 'Detached SDK did not release its iframe');
     assert.deepEqual(await page.evaluate('window.resetStates'), [true]);
   });
