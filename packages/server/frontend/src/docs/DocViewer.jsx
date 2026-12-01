@@ -7,6 +7,7 @@ import HtmlDoc from './HtmlDoc';
 import SiteFrame from './SiteFrame';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
+import { FeishuToolbar } from '../FeishuSync';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
 // 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
@@ -108,7 +109,7 @@ export default function DocViewer({
       else if (r.mtime !== prev.mtime) setDoc({ ...prev, mtime: r.mtime });
       return;
     }
-    setDoc({ path, content: r.content, mtime: r.mtime, version: samePath ? prev.version + 1 : 1 });
+    setDoc({ path, realPath: r.realPath, content: r.content, mtime: r.mtime, version: samePath ? prev.version + 1 : 1 });
     if (samePath) setUpdated(true);
   }, [path]);
 
@@ -247,6 +248,7 @@ export default function DocViewer({
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
         <button type="button" onClick={() => setReloadSeq(n => n + 1)} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
+        {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc && doc.path === path ? doc.realPath : undefined} root={root} assetCwd={assetCwd} client={client} />}
         {actions}
       </div>
 

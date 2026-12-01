@@ -299,6 +299,12 @@ function deriveSecret(label) {
   return require('node:crypto').createHmac('sha256', jwtSecret()).update(`hare:${label}`).digest();
 }
 
+/** Separate HKDF key material for encrypted account credentials. */
+function deriveHkdfSecret(label) {
+  return Buffer.from(require('node:crypto').hkdfSync('sha256', jwtSecret(), 'hare', label, 32));
+}
+
+
 function authMiddleware(req, res, next) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
@@ -386,7 +392,7 @@ async function updateProfile(username, patch = {}) {
 }
 
 module.exports = {
-  createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret,
+  createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret, deriveHkdfSecret,
   listUsers, updatePassword, getDb, saveDb, isAdmin, getRole,
   getProfile, updateProfile,
 };

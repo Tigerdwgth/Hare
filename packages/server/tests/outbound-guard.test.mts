@@ -167,7 +167,7 @@ test('按检查时解析出的地址连接，SNI 与 Host 用原主机名；只�
   // 第一次解析到本机测试服务端；之后再问就「换」成元数据地址 —— 如果连接时又解析了一次，就会连去别处或被拒
   const rebinding: outbound.Lookup = async () => { lookups += 1; return [{ address: lookups === 1 ? '127.0.0.1' : '169.254.169.254', family: 4 }]; };
   const before = outbound.configureOutbound({
-    hosts: { push: [...defaults.hosts.push, { host: 'fcm.googleapis.com', suffix: false, port }], feishu: defaults.hosts.feishu },
+    hosts: { 'feishu-docs': outbound.configFromEnv({}).hosts['feishu-docs'], push: [...defaults.hosts.push, { host: 'fcm.googleapis.com', suffix: false, port }], feishu: defaults.hosts.feishu },
     allowPrivate: true,
     ca: [...tls.rootCertificates, pair.cert],
     lookup: rebinding,

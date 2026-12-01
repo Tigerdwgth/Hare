@@ -30,7 +30,7 @@ export function allowLocal(ports: Partial<Record<Channel, number[]>>, cert: stri
   const base = outbound.configFromEnv({});
   const extra = (ch: Channel): HostRule[] => (ports[ch] || []).map((port) => ({ host: 'localhost', suffix: false, port }));
   const before = outbound.configureOutbound({
-    hosts: { push: [...base.hosts.push, ...extra('push')], feishu: [...base.hosts.feishu, ...extra('feishu')] },
+    hosts: { 'feishu-docs': outbound.configFromEnv({}).hosts['feishu-docs'], push: [...base.hosts.push, ...extra('push')], feishu: [...base.hosts.feishu, ...extra('feishu')] },
     allowPrivate: true,
     ca: [...tls.rootCertificates, cert],
   });

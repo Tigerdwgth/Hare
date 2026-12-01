@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import FeishuSettings from './FeishuSync';
+import { FeishuEnabled } from './feishu';
 import { useTheme } from './theme';
 import { MachineLoadRow } from './MachineLoad';
 import { ProfileEditor } from './ProfileModal';
@@ -24,7 +26,7 @@ import type { Profile } from './profile';
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
 //   点一行 = 选这台机器，与侧栏的下拉是同一个选择；面板不关，方便连着看几台。
 //   loads：useMachineLoad 的结果。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
-type SettingsTab = 'account' | 'appearance' | 'notify' | 'load';
+type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'feishu';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
   ['account', 'settings.tabAccount'], ['appearance', 'settings.tabAppearance'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad'],
 ];
@@ -64,9 +66,10 @@ export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword,
   machines, currentMachine, onSelectMachine, loads, isDark, onToggleTheme, onClose,
 }: SettingsModalProps) {
+  const feishu = useContext(FeishuEnabled);
   const T = useTheme();
   const t = useT();
-  const [tab, setTab] = useState<SettingsTab>('account');
+  const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
   const hasLoad = loads.available && machines.length > 0;
 
   return (
@@ -97,7 +100,7 @@ export default function SettingsModal({
         </div>
 
         <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: `1px solid ${T.border}` }}>
-          {TABS.map(([key, label]) => (
+          {(feishu ? [...TABS, ['feishu', 'feishu.title'] as const] : TABS).map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}
               onClick={() => setTab(key)}
@@ -150,6 +153,7 @@ export default function SettingsModal({
             </section>
           )}
 
+          {tab === 'feishu' && <FeishuSettings token={token} />}
           {tab === 'load' && (
             <section aria-label={t('settings.tabLoad')}>
               <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.6rem' }}>

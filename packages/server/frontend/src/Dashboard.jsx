@@ -1,3 +1,4 @@
+import { FeishuEnabled } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import TerminalPanel from './TerminalPanel';
@@ -131,7 +132,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [wsReady, setWsReady]               = useState(false);
   const [showAddUser, setShowAddUser]       = useState(false);
   const [showMachines, setShowMachines]     = useState(false);   // 开发机台账（仅管理员）
-  const [showSettings, setShowSettings]     = useState(false);   // 设置面板（开发机负载）
+  const [showSettings, setShowSettings]     = useState(new URLSearchParams(location.search).has('feishu'));   // 设置面板（开发机负载）
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
@@ -739,7 +740,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
 
   return (
-    <>
+    <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
@@ -1453,6 +1454,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }}
         />
       )}
-    </>
+    </FeishuEnabled.Provider>
   );
 }

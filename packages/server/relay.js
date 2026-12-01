@@ -1,4 +1,5 @@
 // packages/server/relay.js
+const { FeishuSync } = require('./feishu-sync.mts');
 const { WebSocketServer } = require('ws');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
@@ -309,6 +310,8 @@ class RelayServer {
    *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
    */
   constructor({ preview, traffic } = {}) {
+    /** @type {import('./feishu-sync.mts').FeishuSync | null} */
+    this.feishu = null;
     // 没 initTraffic 时只在内存里计数（单测）
     this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
@@ -789,6 +792,8 @@ class RelayServer {
     this._pingTimers.delete(ws);
   }
 
+  async initFeishu() { this.feishu = await FeishuSync.create(this); }
+
   registerMachine(machineId, ws, defaultWorkDir = '') {
     const prev = this.machines.get(machineId);
     if (prev) {
@@ -837,6 +842,7 @@ class RelayServer {
       this._migrations.onMachineClosed(machineId);
       this._tasks.onMachineClosed(machineId);
       this.site.onMachineClosed(machineId);
+      if (this.feishu) this.feishu.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
       this._broadcastSessionList();
     }
@@ -858,6 +864,7 @@ class RelayServer {
    * （lib/reconnect-backoff.mts），而不是当成网络故障；不发这个码的话它们只看得到 1006。
    */
   closeAll(code = 1012, reason = 'service restart') {
+    if (this.feishu) this.feishu.close();
     for (const m of this.machines.values()) { try { m.ws.close(code, reason); } catch {} }
     for (const b of this.browsers.values()) { try { b.ws.close(code, reason); } catch {} }
   }
@@ -929,7 +936,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE] });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE, ...(this.feishu ? ['feishu-doc-sync/1'] : [])] });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
@@ -1057,6 +1064,7 @@ class RelayServer {
       }
       this._broadcastMachineList();          // machine_list 带 capabilities，能力变了也要重推
       this._agents.onMachineRegistered(machineId);
+      if (this.feishu) this.feishu.onMachineRegistered(machineId);
       this._migrations.onMachineRegistered(machineId);   // relay 重启后等它重连来做的回滚
       return;
     }
@@ -1070,6 +1078,7 @@ class RelayServer {
       this._tasks.onLoadChanged();
       return;
     }
+    if (this.feishu && this.feishu.handleMachineMessage(machineId, msg)) return;
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
