@@ -559,7 +559,14 @@ class AgentMessaging {
   /** 每会话上限挤掉的旧消息：还在排队的让目标机撤回。 */
   _evicted(list) {
     for (const m of list) {
-      if (PENDING_STATUSES.has(m.status)) this.relay._toMachine(m.to.machineId, { type: 'msg_cancel', messageId: m.id });
+      if (PENDING_STATUSES.has(m.status)) {
+        this.relay._toMachine(m.to.machineId, { type: 'msg_cancel', messageId: m.id });
+        this._disarmDelivering(m.id);
+        if (m.taskId) {
+          const status = m.status === 'delivering' ? 'unknown' : 'undeliverable';
+          this.relay._tasks.onTaskMessageChanged({ ...m, status, reason: 'evicted' });
+        }
+      }
       this._push(m, true);
     }
   }
@@ -646,14 +653,14 @@ class AgentMessaging {
       taskSnap: taskIds.length ? this.relay._tasks.waitSnapshot(caller, taskIds) : null,
     };
     w.startPhase = w.session ? this._phaseOf(w.session) : null;
-    const now = this._evalWait(w);
+    const now = this._evalWait(w, true);
     if (now) return now;
     w.timer = setTimeout(() => {
       this._waits.delete(w.requestId);
       this._reply(machineId, w.requestId, {
         result: {
-          status: 'timeout', messages: ids.map(id => this._waitSummary(caller, id)),
-          ...(taskIds.length ? { tasks: this.relay._tasks.waitSummaries(caller, taskIds) } : {}),
+          status: 'timeout', messages: ids.map(id => this._waitSummary(w.caller, id)),
+          ...(taskIds.length ? { tasks: this.relay._tasks.waitSummaries(w.caller, taskIds) } : {}),
         },
       });
       this._collect();
@@ -670,7 +677,7 @@ class AgentMessaging {
   }
 
   /** 条件满足时返回结果（并把取走的消息标为已收），否则 null。 */
-  _evalWait(w) {
+  _evalWait(w, checkPhase) {
     for (const id of w.ids) {
       const m = this.store.get(id);
       // 不是自己发的与不存在一样：relay 重启后消息丢失也落在这里（unknown）
@@ -697,7 +704,7 @@ class AgentMessaging {
       const hit = this.relay._tasks.evalWait(w.caller, w.tasks, w.taskSnap, w.until);
       if (hit) return hit;
     }
-    if (w.session && w.until !== 'reply' && !TASK_UNTIL.has(w.until)) {
+    if (checkPhase && w.session && w.until !== 'reply' && !TASK_UNTIL.has(w.until)) {
       const phase = this._phaseOf(w.session);
       const hit = phase === null
         || (w.until === 'idle' && phase === 'idle')
@@ -709,9 +716,10 @@ class AgentMessaging {
   }
 
   /** 状态有变化时重看所有挂起的 wait。挂起的条数很少（每个 agent 至多一两个），全量看即可。 */
-  _checkWaits() {
+  _checkWaits(sessionMachineId, sessionId) {
     for (const w of [...this._waits.values()]) {
-      const result = this._evalWait(w);
+      const checkPhase = w.session && w.session.machineId === sessionMachineId && (!sessionId || w.session.sessionId === sessionId);
+      const result = this._evalWait(w, checkPhase);
       if (!result) continue;
       clearTimeout(w.timer);
       this._waits.delete(w.requestId);
@@ -900,11 +908,11 @@ class AgentMessaging {
         this._replyError(p.machineId, p.requestId, new AgentError('target_offline', `机器 ${machineId} 断开了`));
       }
     }
-    this._checkWaits();   // 等这台机器上会话状态的 wait：会话没了
+    this._checkWaits(machineId);
   }
 
-  onSessionsUpdated() {
-    if (this._waits.size) this._checkWaits();
+  onSessionsUpdated(machineId) {
+    if (this._waits.size) this._checkWaits(machineId);
   }
 
   /** 任务有变化（agent-tasks.js 调用）：等任务的 wait 重看一遍。 */
@@ -921,6 +929,11 @@ class AgentMessaging {
    * 与会话改名同一个搬法（store.moveSession），排队中的让源机撤回、发到目标机。
    */
   onSessionMoved(from, to) {
+    for (const w of this._waits.values()) {
+      // machineId 仍是接收 RPC 的原连接；caller 与 session 跟着对话走。
+      if (same(w.caller, from)) w.caller = { ...w.caller, machineId: to.machineId, sessionId: to.sessionId };
+      if (same(w.session, from)) w.session = { machineId: to.machineId, sessionId: to.sessionId };
+    }
     this.questions.onSessionMoved(from, to);
     const queued = new Set(this.store.to(from.machineId, from.sessionId).filter(m => m.status === 'queued').map(m => m.id));
     for (const m of this.store.moveSession(from.machineId, from.sessionId, to.machineId, to.sessionId)) {
@@ -931,6 +944,8 @@ class AgentMessaging {
       }
       this._push(m);
     }
+    // 改名回执常先于新会话列表到达，只有目的会话已上报时才按现有 phase 唤醒。
+    if (this._waits.size && this._phaseOf(to) !== null) this._checkWaits(to.machineId, to.sessionId);
   }
 
   /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */

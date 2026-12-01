@@ -1,6 +1,7 @@
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTaskRelay, S, to } from './helpers/task-relay.js';
+import { startTaskRelay, S, to, waitFor } from './helpers/task-relay.js';
+import { PER_SESSION_LIMIT, type createMessageStore } from '../session-messages.js';
 
 let h: Awaited<ReturnType<typeof startTaskRelay>>;
 before(async () => {
@@ -157,4 +158,54 @@ test('a changes verdict on a blocked review leaves its dispatch and status intac
   const after = h.relay._tasks.store.get(child.id);
   assert.equal(after.status, 'in_review');
   assert.equal(after.dispatch.messageId, review.dispatch.messageId);
+});
+
+test('evicting a task dispatch releases queued work and records a missing delivery receipt', async () => {
+  const sessions = ['queued', 'delivering'];
+  for (const name of sessions) h.owners.setOwner('workbox', name, 'alice');
+  const machine = await h.machine('workbox', sessions.map(name => S(name)));
+  const human = await h.browser('alice');
+  for (const name of sessions) {
+    const target = to('workbox', name);
+    const task = (await human.req('create_task', { title: 'Check', assign: target })).task;
+    const delivery = await machine.deliver(m => m.taskId === task.id);
+    const agents = h.relay._agents;
+    const messages = agents.store as ReturnType<typeof createMessageStore>;
+    if (name === 'delivering') {
+      machine.receipt('msg_delivering', delivery.messageId, { sessionId: name });
+      await waitFor(() => messages.get(delivery.messageId).status === 'delivering', 'delivery started');
+    }
+    for (let i = 0; i < PER_SESSION_LIMIT; i++) {
+      agents.createUserMessage({ fromUser: 'alice', to: target, principal: 'alice', text: 'Answer', questionId: String(i) });
+    }
+    assert.equal(messages.get(delivery.messageId), null);
+    const updated = h.relay._tasks.store.get(task.id);
+    if (name === 'queued') {
+      assert.equal(updated.assignee, null);
+      assert.equal(updated.dispatch, null);
+      assert.equal(updated.events.at(-1).params.reason, 'evicted');
+    } else {
+      assert.equal(updated.status, 'in_progress');
+      assert.equal(updated.dispatch.delivered, true);
+      assert.ok(updated.events.some((e: { code?: string }) => e.code === 'task_dispatch_no_receipt'));
+    }
+  }
+});
+
+test('wait follows renamed message senders and phase targets across session snapshots', async () => {
+  h.owners.setOwner('workbox', 'author', 'alice');
+  h.owners.setOwner('laptop-a', 'reader', 'alice');
+  const source = await h.machine('workbox', [S('author', { phase: 'running' })]);
+  const reader = await h.machine('laptop-a', [S('reader')]);
+  const sent = await source.call('author', 'agent_send', { to: [to('laptop-a', 'reader')], text: 'Ready?' });
+  const id = sent.result.messages[0].id;
+  const reply = source.call('author', 'agent_wait', { messages: [id], until: 'reply' });
+  const idle = reader.call('reader', 'agent_wait', { session: to('workbox', 'author'), until: 'idle' });
+  await waitFor(() => h.relay._agents._waits.size === 2, 'both waits pending');
+  source.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'author', newSessionId: 'kai' }));
+  await waitFor(() => h.owners.getOwner('workbox', 'kai') === 'alice' && !h.owners.getOwner('workbox', 'author'), 'renamed sender');
+  await reader.call('reader', 'agent_send', { replyTo: id, text: 'Ready.' });
+  await source.sessions([S('kai', { phase: 'idle' })]);
+  assert.equal((await reply).result.reply?.text, 'Ready.');
+  assert.deepEqual((await idle).result.session, { ref: 'workbox/kai', phase: 'idle' });
 });

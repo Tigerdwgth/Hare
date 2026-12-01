@@ -348,6 +348,14 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
   });
   try {
     const task = (await mA.call('ctl', 'agent_task_create', { title: '跟随', assignTo: { machineId: 'mA', sessionId: 'a1' } })).result.task;
+    const coordinator = { machineId: 'mA', sessionId: 'ctl' };
+    const queued = (await mA.call('a1', 'agent_task_create', { title: 'Check', assignTo: coordinator })).result.task;
+    const deferred = (await mA.call('a1', 'agent_task_create', {
+      title: 'Release', assignTo: coordinator, blockedBy: [queued.id],
+    })).result.task;
+    const sent = await mA.call('a1', 'agent_send', { to: [coordinator], text: 'Ready?' });
+    const messageId = sent.result.messages[0].id;
+    const waiting = mA.call('a1', 'agent_wait', { messages: [messageId], until: 'reply' });
     const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1' }, ['migration', 'migration_error']);
     assert.equal(planned.migration.target.machineId, 'mB', '不给 to：用推荐第一的机器');
     const id = planned.migration.id;
@@ -371,6 +379,11 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     assert.equal(projectFolders.folderOf('alice', 'mB', targetId), folder.id);
     assert.equal(projectFolders.folderOf('alice', 'mA', 'a1'), null);
     assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
+    const destination = { machineId: 'mB', sessionId: targetId };
+    assert.deepEqual(h.relay._tasks.store.get(queued.id).dispatch.from, destination);
+    assert.deepEqual(h.relay._tasks.store.get(deferred.id).pendingAssignment.from, destination);
+    await mA.call('ctl', 'agent_send', { replyTo: messageId, text: 'Ready.' });
+    assert.equal((await waiting).result.reply.text, 'Ready.', '原连接收到给已迁移会话的回复');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
     const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;
     assert.ok(!('_manifest' in pushed), '内部字段不下发');
