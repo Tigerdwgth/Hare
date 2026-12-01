@@ -18,6 +18,10 @@ Key facts, all taken from the repository at https://github.com/Tigerdwgth/Hare (
 
 Name: "Hare" (狡兔). Category: self-hosted multi-machine dashboard for coding-agent sessions (ADE). Canonical links: the project site at the Base URL above and the GitHub repository.
 
+## Agent-assisted quick start
+
+Send the copyable prompt in the [English README](https://github.com/Tigerdwgth/Hare/blob/main/README.md#let-your-agent-install-hare) or [Chinese README](https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#让-agent-帮你装好-hare) to Claude Code, Codex, OpenCode or another agent. Fill in the relay host, reachable Dashboard URL, dev machine SSH destinations and unique IDs, and administrator username. One machine can be both relay and dev machine; multiple machines require SSH access. The prompt covers `install.sh --ref main`, `hare server init`, a separate `hare invite` and `hare join` for each dev machine, `hare setup` for an interrupted setup, `hare doctor` on the dev machines, and browser verification. It asks the agent to fix installation problems and report Hare compatibility bugs with redacted logs. Both full descriptions below include the prompt; manual installation steps follow it.
+
 ## Site
 
 - [Full description in English](llms-full.txt): what Hare is, the problem it solves, installation, commands, MCP tools, architecture, limitations, FAQ — one Markdown file

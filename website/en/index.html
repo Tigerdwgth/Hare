@@ -531,9 +531,31 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="sec-no">04 / Quick start</span>
-      <h2 id="qs-title">Install with one command</h2>
+      <h2 id="qs-title">Get started</h2>
       <p>Hare runs on macOS and Linux (arm64 / x86_64). The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
     </div>
+    <div class="agent-quickstart">
+      <h3>Let your agent install Hare</h3>
+      <p>Send the prompt below to any agent you use—Claude Code, Codex, OpenCode, or another. Replace the bracketed fields; for a single machine, list it as both relay and dev machine. For multiple machines, the agent needs SSH access to each one.</p>
+      <div class="code agent-prompt"><pre><code>Please install Hare (https://github.com/Tigerdwgth/Hare) for me. Read its current README and docs/install.md first.
+
+Relay machine: [relay host or SSH destination]
+Dashboard URL: [full URL reachable by the browser and every dev machine, including scheme and port]
+Dev machines: [list each SSH destination and a unique machine ID]
+Dashboard administrator: [admin username]
+
+For a single-machine setup, use the same machine as relay and dev machine. For multiple machines, use SSH to access the relay and every dev machine; run each dev machine's installation as the account that runs its agents.
+
+1. On the relay, run:
+curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main
+Add --no-zmx only if this machine will be a relay only. If hare is not on PATH, use the launcher path printed by the installer.
+2. Run hare server init --admin "[admin username]" to initialize the data directory, create the administrator and start the relay service. Use HARE_ADMIN_PASSWORD for non-interactive password setup and HARE_PASSWORD for hare invite. Follow the README's Deployment section to make the Dashboard URL reachable; if user services are unavailable, use the printed foreground command with a process supervisor.
+3. For each dev machine, issue a separate one-time code with hare invite --server "[Dashboard URL]" --user "[admin username]". Run the printed install command on that dev machine, appending --machine-id "[that machine's unique ID]". If Hare is already installed (including on a shared relay/dev machine), run hare join --server "[Dashboard URL]" --code "[the generated invite code]" --machine-id "[that machine's unique ID]" instead. Complete daemon startup, status hooks, MCP registration and the online check; use hare setup to finish an interrupted setup after joining.
+4. Run hare doctor on every dev machine and resolve its failures. Log into the Dashboard in a browser and confirm that every listed dev machine is online in the Dev machines panel. Give me the access URL and the verification results.
+
+Stay with the installation from start to finish and fix problems as they arise. If you find a Hare compatibility bug, file an issue at https://github.com/Tigerdwgth/Hare/issues with reproduction steps and redacted logs. Keep passwords, tokens and private machine details out of the issue.</code></pre></div>
+    </div>
+    <h3>Manual installation</h3>
     <ol class="steps">
       <li>
         <div>
@@ -716,6 +738,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       <p>Current version: 4.3.0 (<code>package.json</code>). Dates are taken from the documents under <code>docs/</code> in the repository. This page was last updated on <time datetime="2026-11-30">2026-11-30</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-11-30">2026-11-30</time><p>Copy a prompt to have your agent install Hare on one machine or across several machines, then verify the setup in the Dashboard. <a href="#quickstart">Quick start</a></p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>Terminal backends: new sessions are hosted in zmx by default, existing tmux sessions keep working, and a machine can opt into tmux for everything; after a reboot the daemon recreates zmx sessions and resumes their conversations. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
       <li><time datetime="2026-11-29">2026-11-29</time><p>Project docs panel (Markdown / HTML, refreshed when files change); git repository, branch and worktree badges on session rows. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>System notifications on the phone (Web Push) and Feishu group-bot notifications. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
