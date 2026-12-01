@@ -11,7 +11,7 @@ import helper from '../packages/server/tests/helpers/task-relay.js';
 test(
   'local documents: real daemon file checks, private folder, shared threads and session CLI',
   { timeout: 90000 },
-  async () => {
+  async (t) => {
     const d = await startAnnotationDemo();
     try {
       const { h, md, html, dir, add, call } = d;
@@ -106,6 +106,34 @@ test(
       const migrated = JSON.parse(fs.readFileSync(tree, 'utf8'));
       assert.equal(migrated.version, 5);
       assert.deepEqual(migrated.folders[0].panel.documents, [{ ...old.folders[0].panel.documents[0], kind: 'feishu' }]);
+      await t.test('dotted paths share browser subscriptions, CLI replies and migrated threads', async () => {
+        const alias = md.replace('/review.md', '/./review.md');
+        const first = await action(a, alias, { action: 'subscribe' });
+        assert.equal(first.threads[0]?.id, thread.id);
+        const count = a.msgs.length;
+        await call(['reply', ...args, ...id, '-m', 'Alias update']);
+        for (const file of [md, alias]) {
+          await helper.waitFor(() => a.msgs.slice(count).find(m => m.type === 'doc_annotations' && m.path === file), file);
+        }
+        assert.ok((await action(a, alias, { action: 'reply', threadId: thread.id, text: 'Browser reply' })).ok);
+        assert.equal((await call(['read', ...args, ...id])).threads[0].comments.at(-1).text, 'Browser reply');
+        const legacy = JSON.parse(fs.readFileSync(file, 'utf8'));
+        legacy.version = 1;
+        legacy.threads[0].path = alias;
+        fs.writeFileSync(file, JSON.stringify(legacy));
+        saved.init(h.dataDir);
+        assert.equal(saved.list('workbox', md)[0].id, thread.id);
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).threads[0].path, md);
+      });
+      await t.test('assigned multibyte annotation reaches the private agent pane intact', async () => {
+        const discussion = '审阅意见📄'.repeat(1100);
+        await action(a, md, { action: 'create', quote, text: discussion });
+        const threads = (await action(a, md, { action: 'subscribe' })).threads;
+        const assigned = await action(a, md, { action: 'assign', threadId: threads.at(-1).id, target: { machineId: 'workbox', sessionId: 'review' } });
+        assert.equal(assigned.ok, true);
+        const prompts = path.join(dir, 'prompts');
+        await helper.waitFor(() => fs.existsSync(prompts) && fs.readFileSync(prompts, 'utf8').includes(discussion), 'complete multibyte annotation in pane', 10000);
+      });
     } finally {
       await d.close();
     }

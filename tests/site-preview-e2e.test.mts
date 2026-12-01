@@ -396,6 +396,24 @@ test('条件请求：If-None-Match / If-Modified-Since 没变回 304；文件改
   assert.deepEqual(JSON.parse(b.body.toString()), { rows: [2, 7, 1, 8] });
 });
 
+test('annotated iframe validators and byte ranges describe the injected HTML', { skip }, async () => {
+  const { url } = await grant(admin, { path: path.join(REPO, 'board/index.html'), cwd: REPO, annotated: true });
+  const frame = { 'Sec-Fetch-Dest': 'iframe' };
+  const plain = await get(url);
+  const html = await get(url, { ...frame, 'If-None-Match': String(plain.headers.etag) });
+  assert.equal(html.status, 200);
+  assert.match(html.body.toString(), /annotation-bridge/);
+  assert.notEqual(html.headers.etag, plain.headers.etag);
+  for (const response of [plain, html]) assert.match(String(response.headers.vary), /Sec-Fetch-Dest/i);
+  assert.equal((await get(url, { ...frame, 'If-None-Match': String(html.headers.etag) })).status, 304);
+  assert.equal((await get(url, { 'If-None-Match': String(html.headers.etag) })).status, 200);
+  const from = plain.body.length - 2;
+  const part = await get(url, { ...frame, Range: `bytes=${from}-`, 'If-Range': String(html.headers.etag) });
+  assert.equal(part.status, 206);
+  assert.deepEqual(part.body, html.body.subarray(from));
+  assert.equal(part.headers['content-range'], `bytes ${from}-${html.body.length - 1}/${html.body.length}`);
+});
+
 test('大文件按块传：内容逐字节一致、经过了多块、传完开发机上的文件句柄都关了；超过 maxSiteFileMB 回 413', { skip }, async () => {
   const { base } = await grantFor('board/index.html');
   const site = relayEnv.relay.site;

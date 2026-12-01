@@ -370,6 +370,7 @@ export class SitePreview {
         throw new HttpError(503, `开发机 ${claims.m} 的 daemon 不支持直接浏览`, '升级那台机器上的 Hare 并重启 daemon（Node 须 ≥ 22.18）。');
       }
       const dest = String(req.headers['sec-fetch-dest'] || '');
+      res.setHeader('Vary', 'Sec-Fetch-Dest');
       // 页面里点了指向 markdown 的链接：给中转页，让面板用 markdown 渲染器打开（?raw 时给原文）
       if (DOCUMENT_DESTS.has(dest) && MARKDOWN_PATH.test(parsed.rel) && !/[?&]raw(=|&|$)/.test(parsed.query)) {
         const html = markdownStub(parsed.rel);
@@ -409,7 +410,7 @@ export class SitePreview {
       const offset = range && 'start' in range && !req.headers['if-range'] ? range.start : 0;
       const sent = this.relay._toMachine(claims.m, {
         type: 'site_open', streamId, root: claims.r, path: parsed.rel, offset, preload,
-        known: parseEtagList(req.headers['if-none-match'] as string | undefined),
+        known: claims.annotated && frameNav ? [] : parseEtagList(req.headers['if-none-match'] as string | undefined),
       });
       if (!sent) throw new HttpError(503, `开发机 ${claims.m} 不在线`);
       const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
@@ -423,45 +424,48 @@ export class SitePreview {
         res.end();
         return;
       }
-      const { size, mtime, etag, mime } = meta as { size: number, mtime: number, etag: string, mime: string };
-      this._track(claims, meta.served, etag, frameNav && mime.startsWith('text/html') ? parsed.rel + parsed.query : null);
+      const { size, mtime, etag: fileEtag, mime } = meta as { size: number, mtime: number, etag: string, mime: string };
+      this._track(claims, meta.served, fileEtag, frameNav && mime.startsWith('text/html') ? parsed.rel + parsed.query : null);
+      let suffix = Buffer.alloc(0);
+      if (claims.annotated && frameNav && mime.startsWith('text/html')) {
+        const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
+        suffix = Buffer.from(claims.annotated === parsed.rel ? bridgeScript :
+          `<script>parent.postMessage(Object.assign(${page},{hash:location.hash.slice(1)}),'*')</script>`);
+      }
+      const length = size + suffix.length;
+      const etag = suffix.length ? `"${crypto.createHash('sha256').update(fileEtag).update(suffix).digest('hex')}"` : fileEtag;
+      const modified = suffix.length ? undefined : mtime;
       res.setHeader('ETag', etag);
-      res.setHeader('Last-Modified', new Date(mtime).toUTCString());
+      if (modified !== undefined) res.setHeader('Last-Modified', new Date(modified).toUTCString());
       res.setHeader('Cache-Control', 'private, no-cache');   // 每次都问一句「变了没有」（304 很便宜），文件一改就能拿到新的
       res.setHeader('Accept-Ranges', 'bytes');
-      if (meta.notModified || isNotModified(req.headers, etag, mtime)) {
+      if (meta.notModified || isNotModified(req.headers, etag, modified)) {
         res.statusCode = 304;
         res.end();
         return;
       }
       let start = 0;
-      let end = size - 1;
+      let end = length - 1;
       res.setHeader('Content-Type', mime);
-      if (range && rangeStillValid(req.headers, etag, mtime)) {
-        const r = resolveRange(range, size);
+      if (range && rangeStillValid(req.headers, etag, modified)) {
+        const r = resolveRange(range, length);
         if (!r) {
           res.statusCode = 416;
-          res.setHeader('Content-Range', `bytes */${size}`);
+          res.setHeader('Content-Range', `bytes */${length}`);
           res.end();
           return;
         }
         ({ start, end } = r);
         res.statusCode = 206;
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${length}`);
       } else {
         res.statusCode = 200;
       }
-      let suffix = '';
-      if (claims.annotated && frameNav && mime.startsWith('text/html') && res.statusCode === 200) {
-        if (claims.annotated === parsed.rel) suffix = bridgeScript;
-        else {
-          const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
-          suffix = `<script>parent.postMessage(Object.assign(${page},{hash:location.hash.slice(1)}),'*')</script>`;
-        }
-      }
-      res.setHeader('Content-Length', (size === 0 ? 0 : end - start + 1) + Buffer.byteLength(suffix));
-      if (req.method === 'HEAD' || size === 0) { res.end(req.method === 'HEAD' ? undefined : suffix); return; }
-      const written = await this._pipe(res, stream, meta, start, end, suffix);
+      res.setHeader('Content-Length', end - start + 1);
+      if (req.method === 'HEAD') { res.end(); return; }
+      const tail = suffix.subarray(Math.max(0, start - size), Math.max(0, end + 1 - size));
+      if (start >= size) { res.end(tail); return; }
+      const written = await this._pipe(res, stream, meta, start, Math.min(end, size - 1), tail);
       this.relay.traffic.ingress('http', 'preview', written, claims.u, claims.m);
     } finally {
       res.off('close', onClose);
@@ -485,7 +489,7 @@ export class SitePreview {
    * 浏览器读得慢（write 返回 false）就等 drain 再拉，relay 不替它攒数据。中途出错只能断开连接（响应头已经发出去了）。
    */
   /** @returns 实际写给浏览器的字节数（中途断开时是断开前写出去的那些） */
-  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number, suffix = ''): Promise<number> {
+  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number, suffix: Buffer): Promise<number> {
     let pos = start;
     if (typeof meta.data === 'string' && meta.offset === start) {
       const first = Buffer.from(meta.data, 'base64').subarray(0, end - start + 1);

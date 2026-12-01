@@ -24,7 +24,7 @@ const CAPABILITY = 'messaging/1';
  * replyTo / auto 与任务的 status 消息。没声明的机器维持老行为：回信只进收件箱，等发送方 wait / inbox 来取。
  */
 const PUSH_CAPABILITY = 'msg-push/1';
-const MAX_TEXT = 8000;
+const { MAX_TEXT } = require('../../lib/messaging/protocol');
 const MAX_TARGETS = 10;
 const HOP_LIMIT = 6;
 const RATE_LIMIT = 20;                  // 每个发送会话每分钟

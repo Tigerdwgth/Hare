@@ -11,7 +11,7 @@ export class LocalDocs {
     string,
     { machineId: string; resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
-  subscriptions = new WeakMap<object, Map<string, { active: boolean }>>();
+  subscriptions = new WeakMap<object, Map<string, { machineId: string; requested: string; file: string | null }>>();
   constructor(relay: any) {
     this.relay = relay;
   }
@@ -57,15 +57,18 @@ export class LocalDocs {
       }
   }
   watching(browser: object, msg: any) {
-    return this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]))?.active === true;
+    return !!this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]))?.file;
   }
   push(machineId: string, file: string) {
-    this.relay._broadcast({
-      type: 'doc_annotations',
-      machineId,
-      path: file,
-      threads: this.store.list(machineId, file),
-    });
+    const threads = this.store.list(machineId, file);
+    for (const browser of this.relay.browsers.values()) {
+      const subscriptions = this.subscriptions.get(browser);
+      if (!subscriptions) continue;
+      for (const subscription of subscriptions.values()) {
+        if (subscription.machineId === machineId && subscription.file === file)
+          this.relay._sendTo(browser, { type: 'doc_annotations', machineId, path: subscription.requested, threads });
+      }
+    }
   }
   async browser(browser: any, msg: any) {
     const reply = (fields: object) =>
@@ -84,19 +87,19 @@ export class LocalDocs {
           keys = new Map();
           this.subscriptions.set(browser, keys);
         }
-        const subscription = { active: false };
+        const subscription = { machineId: msg.machineId, requested: msg.path, file: null as string | null };
         keys.set(key, subscription);
         try {
-          await this.check(msg.machineId, msg.path);
-          subscription.active = true;
-          reply({ threads: this.store.list(msg.machineId, msg.path), username: browser.user.username });
+          const { path: file } = await this.check(msg.machineId, msg.path);
+          subscription.file = file;
+          reply({ threads: this.store.list(msg.machineId, file), username: browser.user.username });
         } catch (error) {
           if (keys.get(key) === subscription) keys.delete(key);
           throw error;
         }
         return;
       }
-      await this.check(msg.machineId, msg.path);
+      const { path: file } = await this.check(msg.machineId, msg.path);
       if (msg.action === 'assign') {
         const target = msg.target;
         if (
@@ -110,11 +113,11 @@ export class LocalDocs {
         const session = machine && machine.sessions.find((s: any) => (s.sessionId || s.id) === target.sessionId);
         if (!session || !['claude', 'codex', 'opencode'].includes(session.agent))
           throw new AnnotationError('annotation_not_agent');
-        const thread = this.store.list(msg.machineId, msg.path).find((t) => t.id === msg.threadId);
+        const thread = this.store.list(msg.machineId, file).find((t) => t.id === msg.threadId);
         if (!thread) throw new AnnotationError('annotation_not_found');
-        const command = `hare annotations reply --machine ${shellArg(msg.machineId)} --path ${shellArg(msg.path)} --thread ${shellArg(thread.id)} -m 'Your reply'`;
+        const command = `hare annotations reply --machine ${shellArg(msg.machineId)} --path ${shellArg(file)} --thread ${shellArg(thread.id)} -m 'Your reply'`;
         if (!machine.capabilities.includes('local-docs/1')) throw new AnnotationError('annotation_upgrade');
-        const body = `Document: ${msg.path}\nMachine: ${msg.machineId}\nThread: ${thread.id}\nReply using: ${command}\nYou may reply only, or edit the document and reply explaining the changes.\nQuote: ${thread.quote.exact}\n${thread.comments.map((c) => `${c.author.name}: ${c.text}`).join('\n')}`;
+        const body = `Document: ${file}\nMachine: ${msg.machineId}\nThread: ${thread.id}\nReply using: ${command}\nYou may reply only, or edit the document and reply explaining the changes.\nQuote: ${thread.quote.exact}\n${thread.comments.map((c) => `${c.author.name}: ${c.text}`).join('\n')}`;
         // Use the existing delivery limit while preserving the entire quotation and discussion.
         for (let start = 0; start < body.length;) {
           let end = Math.min(start + protocol.MAX_TEXT, body.length);
@@ -139,8 +142,8 @@ export class LocalDocs {
           sessionId: '',
           agent: '',
         };
-        this.store.change(msg.machineId, msg.path, author, msg);
-        this.push(msg.machineId, msg.path);
+        this.store.change(msg.machineId, file, author, msg);
+        this.push(msg.machineId, file);
         reply({ ok: true });
       }
     } catch (e) {
