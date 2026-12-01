@@ -475,7 +475,10 @@ class RelayServer {
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
     if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
-      browser.history.needsScan = true;
+      // Desktop may resume after the reporting machine disconnects. Coalesce
+      // snapshots by machine, then apply current access rules on delivery.
+      // Mobile never subscribes and retains no deferred snapshots.
+      browser.history.deferred?.set(msg.machineId, msg);
       return false;
     }
     const gate = VISIBILITY[msg.type];
@@ -988,7 +991,7 @@ class RelayServer {
     };
     this.browsers.set(browserId, browser);
     if (capabilities.includes(HISTORY_SUBSCRIPTION)) {
-      browser.history = { visible: false, needsScan: true, known: new Map() };
+      browser.history = { visible: false, needsScan: true, known: new Map(), deferred: null };
     }
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
@@ -1482,6 +1485,12 @@ class RelayServer {
       if (known.some(([, digest]) => typeof digest !== 'string' || !/^[\w-]{43}$/.test(digest))) return;
       browser.history.visible = msg.visible;
       browser.history.known = new Map(known.filter(([id]) => this.machines.has(id)));
+      if (!msg.visible) {
+        browser.history.deferred ??= new Map();
+      } else if (browser.history.deferred) {
+        for (const snapshot of browser.history.deferred.values()) this._sendTo(browser, snapshot);
+        browser.history.deferred = null;
+      }
       if (msg.visible && browser.history.needsScan) {
         browser.history.needsScan = false;
         this._toMachines({ type: 'scan_history' });

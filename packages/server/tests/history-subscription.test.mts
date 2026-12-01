@@ -41,6 +41,11 @@ test('history subscription restores the current authorized view after hiding and
     await waitFor(() => scanCount() > last, 'revalidate new scope');
     sendRows();
     assert.deepEqual((await waitFor(() => changedScope.msgs.find(m => m.type === 'session_history'), 'scoped history')).sessions, []);
+    machine.close();
+    await waitFor(() => !h.relay.getMachine('workbox'), 'machine offline');
+    subscribe(tab, true);
+    const lastReport = await waitFor(() => tab.msgs.slice(offset).find(m => m.type === 'session_history'), 'last report before disconnect');
+    assert.deepEqual(lastReport.sessions, first.sessions);
   } finally {
     await h.stop();
   }
