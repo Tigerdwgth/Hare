@@ -30,6 +30,7 @@ export default function MobileApp() {
   return (
     <ThemeContext.Provider value={getTheme(isDark, accent)}>
       <AccentStyle />
+      {session.error && <div role="alert">{session.error}</div>}
       {token
         ? <MobileShell key={session.loginId} token={token} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'

@@ -31,6 +31,7 @@ export default function App() {
   return (
     <ThemeContext.Provider value={theme}>
       <AccentStyle />
+      {session.error && <div role="alert">{session.error}</div>}
       {token
         ? <Dashboard key={session.loginId} token={token} onLogout={handleLogout} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'

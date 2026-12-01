@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/common';
 
 const en: DomainShape<typeof zh> = {
+  signInSaveFailed: 'Could not save your sign-in on this device. Free up browser storage and reload. {error}',
   invalidResponse: 'The server returned an invalid response.',
   invalidTabs: 'Invalid tab list',
   profileLoadFailed: 'Could not load your profile: {error}',

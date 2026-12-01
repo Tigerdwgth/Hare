@@ -5,7 +5,6 @@ import App from '../src/App';
 import MobileApp from '../src/mobile/MobileApp';
 import NotificationSettings from '../src/NotificationSettings';
 import { patchProfile } from '../src/account-preference';
-import { DefaultMachineProvider, DefaultMachineSetting } from '../src/DefaultMachine';
 import { chooseLocale } from '../src/i18n';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness';
 import { requireServer } from './support/server-source';
@@ -72,13 +71,7 @@ test('a full storage quota keeps the opened desktop terminal on screen', async (
     ws.emit({ type: 'machine_list', machines: [{ machineId: 'workbox' }] });
     ws.emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'main', cwd: '/work', tool: 'bash' }] });
   });
-  // Fill the origin's actual Storage quota, including the space used by the key.
-  let lo = 0, hi = 8 * 1024 * 1024;
-  while (lo < hi) {
-    const n = Math.ceil((lo + hi) / 2);
-    try { localStorage.setItem('filler', 'x'.repeat(n)); lo = n; }
-    catch (e) { if ((e as DOMException).name !== 'QuotaExceededError') throw e; hi = n - 1; }
-  }
+  fillQuota();
   await act(async () => host.querySelector<HTMLElement>('.sess-item')!.click());
   expect(host.querySelector('.xterm')).toBeTruthy();
   expect(host.textContent).toMatch(/could not save.*tabs/i);
@@ -92,15 +85,33 @@ test('account writes and notification loads surface invalid JSON', async () => {
 });
 
 test('HTTP machine status lasts until the first complete socket snapshot, including an empty snapshot', async () => {
-  const render = (machines: { machineId: string }[] | null) => act(async () => root.render(
-    <DefaultMachineProvider onlineMachines={machines} token={relay.jwts.alice}
-      profile={{ username: 'alice', defaultMachine: 'workbox' }} onSaved={() => {}}>
-      <DefaultMachineSetting />
-    </DefaultMachineProvider>));
-  await render(null);
-  const option = () => host.querySelector('option[value="workbox"]');
-  await until(() => Boolean(host.querySelector('option[value="laptop-a"]')));
+  await act(async () => root.render(<App />));
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+  const option = () => document.querySelector('option[value="workbox"]');
+  await until(() => Boolean(document.querySelector('option[value="laptop-a"]')));
   expect(option()?.textContent).toContain('Online');
-  await render([]);
+  const ws = FakeWebSocket.instances.at(-1)!;
+  await act(async () => {
+    ws.open();
+    ws.emit({ type: 'machine_list', machines: [] });
+  });
   expect(option()?.textContent).toContain('Offline');
+});
+
+function fillQuota() {
+  // Fill the origin's actual Storage quota, including the space used by the key.
+  let lo = 0, hi = 8 * 1024 * 1024;
+  while (lo < hi) {
+    const n = Math.ceil((lo + hi) / 2);
+    try { localStorage.setItem('filler', 'x'.repeat(n)); lo = n; }
+    catch (e) { if ((e as DOMException).name !== 'QuotaExceededError') throw e; hi = n - 1; }
+  }
+}
+
+test('a full origin during ticket migration keeps the existing signed-in page usable', async () => {
+  fillQuota();
+  await act(async () => root.render(<App />));
+  expect(host.textContent).toMatch(/could not save.*sign-in/i);
+  expect(host.querySelector('.tab-btn')).toBeTruthy();
+  expect(localStorage.getItem('token')).toBe(relay.jwts.alice);
 });

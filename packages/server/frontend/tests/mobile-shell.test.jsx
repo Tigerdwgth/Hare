@@ -391,7 +391,7 @@ describe('断线提示', () => {
 // 每个会话在哪个文件夹跟着 active_sessions 里的 folderId 走。
 describe('文件夹', () => {
   const pick = (text) => {
-    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    const b = Array.from(host.querySelectorAll('.hare-sheet-up button')).find(x => x.textContent.includes(text));
     act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   };
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];

@@ -14,7 +14,12 @@ export function signIn(ticket: string) {
   const previous = readLoginId();
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   localStorage.setItem(ticketKey(id), ticket);
-  localStorage.setItem(LOGIN_ID, id);
+  try {
+    localStorage.setItem(LOGIN_ID, id);
+  } catch (error) {
+    localStorage.removeItem(ticketKey(id));
+    throw error;
+  }
   localStorage.removeItem('token');
   if (previous) localStorage.removeItem(ticketKey(previous));
   window.dispatchEvent(new Event(SESSION_CHANGED));

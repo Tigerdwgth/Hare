@@ -1,4 +1,5 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
+import { t } from './i18n';
 import { clearSignedInState } from './machine-prefs';
 import { useSessionRefresh } from './session-refresh';
 import { LOGIN_ID, SESSION_CHANGED, migrateSessionTicket, readLoginId, readSessionToken, signIn, ticketKey } from './session-ticket';
@@ -16,24 +17,38 @@ function subscribe(change: () => void) {
 }
 
 export function useSignedInSession() {
-  useState(migrateSessionTicket);
+  const [error, setError] = useState<string | null>(() => {
+    try {
+      migrateSessionTicket();
+      return null;
+    } catch (reason) {
+      return t('common.signInSaveFailed', { error: (reason as Error).message });
+    }
+  });
   const token = useSyncExternalStore(subscribe, readSessionToken);
   const loginId = useSyncExternalStore(subscribe, readLoginId);
   const currentToken = useCallback(() => readLoginId() === loginId ? readSessionToken() : null, [loginId]);
   function renew(ticket: string) {
     if (loginId === null || !currentToken()) return;
     const key = ticketKey(loginId);
-    localStorage.setItem(key, ticket);
+    try {
+      localStorage.setItem(key, ticket);
+    } catch (reason) {
+      setError(t('common.signInSaveFailed', { error: (reason as Error).message }));
+      return;
+    }
+    setError(null);
     if (readLoginId() !== loginId) localStorage.removeItem(key);
     window.dispatchEvent(new Event(SESSION_CHANGED));
   }
   function logout() {
-    if (loginId === null || !currentToken()) return;
+    if (!currentToken()) return;
     clearSignedInState();
-    localStorage.removeItem(ticketKey(loginId));
+    localStorage.removeItem(loginId === null ? 'token' : ticketKey(loginId));
+    setError(null);
     localStorage.setItem(LOGIN_ID, '');
     window.dispatchEvent(new Event(SESSION_CHANGED));
   }
   const refresh = useSessionRefresh(Boolean(token), currentToken, renew, logout);
-  return { token, loginId, login: signIn, renew, logout, refresh };
+  return { token, loginId, error, login: signIn, renew, logout, refresh };
 }

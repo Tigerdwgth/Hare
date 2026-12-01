@@ -3,6 +3,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  signInSaveFailed: '无法在此设备上保存登录信息。请清理浏览器存储后刷新。{error}',
   invalidResponse: '服务器返回的数据格式无效。',
   invalidTabs: '标签列表格式无效',
   profileLoadFailed: '无法读取个人资料：{error}',
