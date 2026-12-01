@@ -177,3 +177,11 @@ test('数据文件坏了：relay 启动失败并说明是哪个文件，不当�
   await assert.rejects(startRelay().then(async (relay) => { await stopRelay(relay); }), /文件夹 id 重复：f1/);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
+
+ test('invalid v4 project panel prevents production relay startup', async () => {
+  const file = path.join(dataDir, 'project-folders.json');
+  const data = { version: 4, folders: [{ id: 'project', owner: 'alice', name: 'Project', parentId: null, createdAt: 1, order: 0, panel: { todos: [{ id: 'task', text: 123, createdAt: 1, completedAt: null }], documents: [] } }], assignments: [], launches: [], organized: [], imported: { folders: [], sessions: [] } };
+  const raw = JSON.stringify(data); fs.writeFileSync(file, raw);
+  await assert.rejects(startRelay().then(async relay => { await stopRelay(relay); }), /Invalid todo/);
+  assert.equal(fs.readFileSync(file, 'utf8'), raw);
+});

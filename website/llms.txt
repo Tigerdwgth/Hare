@@ -1,5 +1,7 @@
 # Hare
 
+Each project folder has a personal to-do list and sortable Feishu docx/wiki links, synchronized across devices. Open its project panel beside the terminal or full-screen on mobile. Connected users can create a cloud document named after the folder.
+
 > Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux) into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed. The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
 
 Base URL: https://tigerdwgth.github.io/Hare/

@@ -1,3 +1,4 @@
+import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -85,6 +86,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
+  const [projectId, setProjectId] = useState(null);
   const [sessions, setSessions]             = useState([]);
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
@@ -455,10 +457,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return listed?.git?.root || listed?.cwd || activeTerminal.cwd || '';
   }, [activeTerminal, activeSessions]);
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
-  const docsShown = docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
+  const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
+  const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
   const docsExpanded = docsPanel.expanded || isMobile;
 
   function toggleDocsPanel() {
+    setProjectId(null);
+    if (project) { if (!docsPanel.open) docsPanel.toggleOpen(); setViewMode('terminal'); return; }
     // 在别的视图（像素 / 用量 / 看板）里点「文档」：回到终端视图并把面板打开，而不是把看不见的面板关掉
     if (viewMode !== 'terminal') {
       setViewMode('terminal');
@@ -861,6 +866,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onDeleteFolder={projectFolders.deleteFolder}
                 onMoveFolder={projectFolders.moveFolder}
                 onPinFolder={projectFolders.pinFolder}
+                onOpenProject={id => { setProjectId(id); setViewMode('terminal'); }}
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machines={onlineMachines}
@@ -1078,7 +1084,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
             {/* 项目文档面板：并排时是这一行里定宽的一列（终端照常可用）；展开时盖住整行，终端在下面原样不动。
                 外壳定宽，所以分块加载中的「加载中…」不会挤到终端（见下面消息抽屉的说明） */}
-            {docsShown && (
+            {(docsShown || (project && viewMode === 'terminal')) && (
               <div
                 data-docs-shell={docsExpanded ? 'expanded' : 'side'}
                 style={docsExpanded
@@ -1101,7 +1107,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  <ProjectDocsPanel
+                  {project ? <FolderProjectPanel key={project.id} folder={project} token={token} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
                     key={`${activeTerminal.machineId}\u0000${docsCwd}`}
                     client={docClient}
                     machineId={activeTerminal.machineId}
@@ -1114,7 +1120,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     onInsertPath={insertDocPath}
                     sessionId={activeTerminal.sessionId}
                     sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === activeTerminal.machineId))}
-                  />
+                  />}
                 </LazyPanel>
               </div>
             )}

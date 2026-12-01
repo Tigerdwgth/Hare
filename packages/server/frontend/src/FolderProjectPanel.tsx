@@ -1,0 +1,91 @@
+import { useState, type CSSProperties } from 'react';
+import { Icon } from './icons';
+import { useTheme } from './theme';
+import { useT } from './i18n/react';
+import { useFeishu, failureOf, type Failure } from './feishu';
+import { FeishuError, FeishuStatus } from './FeishuSync';
+export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
+export interface FolderDocument { id: string; url: string; name: string; documentId: string | null }
+export interface FolderPanelData { todos: Todo[]; documents: FolderDocument[] }
+interface Props { folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void }
+const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
+const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
+export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
+  const t = useT();
+  if (!panel) return null;
+  const count = panel.todos.filter(row => row.completedAt === null).length;
+  return count ? <span data-todo-badge aria-label={t('project.pending', { count })} title={t('project.pending', { count })} style={{ flexShrink: 0, borderRadius: 8, padding: '1px 5px', color: '#539a75', background: '#539a7522', fontSize: 11 }}>{count}</span> : null;
+}
+function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string) => void; disabled: boolean }) {
+  const [draft, setDraft] = useState(value);
+  return <input aria-label={label} style={input} disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== value) save(draft); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
+}
+export default function FolderProjectPanel({ folder, token, mobile = false, expanded = false, onToggleExpand, onClose }: Props) {
+  const T = useTheme(), t = useT(), feishu = useFeishu(token);
+  const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
+  const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
+  const [hide, setHide] = useState(() => localStorage.getItem('hare-project-hide-completed') === '1');
+  const [drag, setDrag] = useState<{ collection: string; id: string } | null>(null);
+  async function send(body: object, create = false): Promise<boolean> {
+    setBusy(true); setError(null);
+    try {
+      const response = await fetch(`/api/project-folders/${encodeURIComponent(folder.id)}/${create ? 'documents' : 'items'}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw await response.json();
+      return true;
+    } catch (error) { setError(failureOf(error)); return false; }
+    finally { setBusy(false); }
+  }
+  const move = (collection: string, id: string, position: number) => void send({ collection, action: 'move', id, position });
+  function controls(collection: string, id: string, index: number, length: number, up = index - 1, down = index + 1) {
+    return <div style={{ display: 'flex', gap: 4 }}>
+      <button style={button} disabled={busy || index === 0} aria-label={t('project.up')} onClick={() => move(collection, id, up)}><Icon name="arrow-up" size={14} /></button>
+      <button style={button} disabled={busy || index === length - 1} aria-label={t('project.down')} onClick={() => move(collection, id, down)}><Icon name="arrow-down" size={14} /></button>
+      <button style={button} disabled={busy} aria-label={t('project.delete')} onClick={() => void send({ collection, action: 'delete', id })}><Icon name="close" size={14} /></button>
+    </div>;
+  }
+  function dragging(collection: string, id: string, index: number) {
+    return { draggable: !mobile && !busy, onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', id); setDrag({ collection, id }); }, onDragEnd: () => setDrag(null), onDragOver: (e: React.DragEvent) => { if (drag && drag.collection === collection) e.preventDefault(); }, onDrop: (e: React.DragEvent) => { e.preventDefault(); if (drag && drag.collection === collection && drag.id !== id) move(collection, drag.id, index); setDrag(null); } };
+  }
+  const connected = feishu.state !== null && feishu.state.connection === 'connected';
+  const panel = folder.panel;
+  const shownTodos = panel.todos.filter(row => !hide || row.completedAt === null);
+  return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
+    <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
+      <strong style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
+      {!mobile && <button style={button} onClick={onToggleExpand}>{t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
+      <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
+    </header>
+    <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
+      {error && <FeishuError error={error} />}
+      <section aria-label={t('project.todos')}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><h3>{t('project.todos')}</h3><button style={button} onClick={() => { const next = !hide; setHide(next); try { localStorage.setItem('hare-project-hide-completed', next ? '1' : '0'); } catch (error) { setError(failureOf(error)); } }}>{t(hide ? 'project.showCompleted' : 'project.hideCompleted')}</button></div>
+        <form onSubmit={e => { e.preventDefault(); if (text.trim()) void send({ collection: 'todos', action: 'add', text }).then(ok => { if (ok) setText(''); }); }} style={{ display: 'flex', gap: 8 }}>
+          <input aria-label={t('project.newTodo')} placeholder={t('project.newTodo')} value={text} style={input} disabled={busy} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} /><button style={button} disabled={busy || !text.trim()}>{t('project.add')}</button>
+        </form>
+        {panel.todos.length === 0 && <p style={{ color: T.textMuted }}>{t('project.emptyTodos')}</p>}
+        {shownTodos.map((row, index) => <article key={row.id} {...dragging('todos', row.id, panel.todos.indexOf(row))} style={{ padding: '12px 0', borderBottom: `1px solid ${T.border}` }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" aria-label={row.text} checked={row.completedAt !== null} disabled={busy} onChange={e => void send({ collection: 'todos', action: 'edit', id: row.id, completed: e.target.checked })} /><EditText key={row.text} label={t('project.editTodo')} value={row.text} disabled={busy} save={text => void send({ collection: 'todos', action: 'edit', id: row.id, text })} /></div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><small style={{ flex: 1, color: T.textMuted }}>{t('project.created')} {new Date(row.createdAt).toLocaleString()}{row.completedAt !== null && <><br />{t('project.completed')} {new Date(row.completedAt).toLocaleString()}</>}</small>{controls('todos', row.id, index, shownTodos.length, index > 0 ? panel.todos.indexOf(shownTodos[index - 1]) : 0, index + 1 < shownTodos.length ? panel.todos.indexOf(shownTodos[index + 1]) : 0)}</div>
+        </article>)}
+      </section>
+      <section aria-label={t('project.documents')} style={{ marginTop: 24 }}>
+        <h3>{t('project.documents')}</h3>
+        {feishu.error && <FeishuError error={feishu.error} />}
+        {!connected && <p style={{ color: T.textMuted }}>{t('project.notConnected')}</p>}
+        <form onSubmit={e => { e.preventDefault(); void send({ collection: 'documents', action: 'add', url, name }).then(ok => { if (ok) { setUrl(''); setName(''); } }); }} style={{ display: 'grid', gap: 8 }}>
+          <input aria-label={t('project.link')} placeholder={t('project.link')} type="url" required style={input} value={url} disabled={busy} onChange={e => setUrl(e.target.value)} />
+          {!connected && <input aria-label={t('project.name')} placeholder={t('project.name')} style={input} value={name} disabled={busy} onChange={e => setName(e.target.value)} />}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={button} disabled={busy}>{t('project.add')}</button>{connected && <button type="button" style={button} disabled={busy} onClick={() => void send({}, true)}>{t('project.createDocument')}</button>}</div>
+        </form>
+        {panel.documents.map((row, index) => {
+          const binding = feishu.state && feishu.state.bindings.find(b => b.url === row.url || (row.documentId !== null && new URL(b.url).pathname === `/docx/${row.documentId}`));
+          return <article key={row.id} {...dragging('documents', row.id, index)} style={{ padding: '14px 0', borderBottom: `1px solid ${T.border}` }}>
+            <a style={{ color: T.accent, overflowWrap: 'anywhere' }} href={row.url} target="_blank" rel="noreferrer">{row.name || row.url}</a>
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><EditText key={row.name} value={row.name} label={t('project.name')} disabled={busy} save={name => void send({ collection: 'documents', action: 'edit', id: row.id, name })} />{controls('documents', row.id, index, panel.documents.length)}</div>
+            {binding && <FeishuStatus binding={binding} />}
+          </article>;
+        })}
+      </section>
+    </div>
+  </section>;
+}

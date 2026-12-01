@@ -1,4 +1,9 @@
 export default {
+  folder_item_not_found: "条目已被删除，请使用最新清单。",
+  folder_not_found: "文件夹不存在或不属于你。",
+  folder_save_failed: "保存失败，改动没有生效。",
+  folder_document_unlinked: "飞书文档已创建，但关联保存失败。请用下方链接重新添加。",
+
   "machineOffline": "开发机离线",
   "title": "飞书同步",
   "connected": "已连接飞书账号",

@@ -22,6 +22,7 @@ import { t } from './i18n';
 
 /** 树上的一个文件夹（relay 推来的形态，与 session-folders.mts 的 FolderView 一致）。parentId 为 null = 根级。 */
 export interface ProjectFolder {
+  panel?: import('./FolderProjectPanel').FolderPanelData;
   pinnedOrder?: number;
   id: string;
   name: string;

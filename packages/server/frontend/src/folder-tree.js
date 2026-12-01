@@ -29,7 +29,7 @@ export function buildSessionTree(folders, sessions) {
 
   const byId = new Map();
   for (const f of safeFolders) {
-    byId.set(f.id, { id: f.id, name: f.name, parentId: f.parentId ?? null, children: [], sessions: [] });
+    byId.set(f.id, { id: f.id, name: f.name, ...(f.panel ? { panel: f.panel } : {}), parentId: f.parentId ?? null, children: [], sessions: [] });
   }
 
   const rootFolders = [];

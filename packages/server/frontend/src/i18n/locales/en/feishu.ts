@@ -1,4 +1,9 @@
 export default {
+  folder_item_not_found: "This item was deleted. Use the updated list.",
+  folder_not_found: "Folder not found or not owned by you.",
+  folder_save_failed: "Saving failed. Your change was not applied.",
+  folder_document_unlinked: "The document was created, but its association could not be saved. Add it using the URL below.",
+
   "machineOffline": "Machine offline",
   "title": "Feishu sync",
   "connected": "Feishu account connected",

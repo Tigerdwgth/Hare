@@ -1,0 +1,22 @@
+export default {
+  "title": "项目面板",
+  "todos": "待办",
+  "documents": "飞书文档",
+  "pending": "{count} 项未完成",
+  "up": "上移",
+  "down": "下移",
+  "delete": "删除条目",
+  "close": "关闭项目面板",
+  "newTodo": "添加待办，回车确认",
+  "editTodo": "编辑待办",
+  "add": "添加",
+  "emptyTodos": "还没有待办",
+  "showCompleted": "显示已完成",
+  "hideCompleted": "隐藏已完成",
+  "created": "创建于",
+  "completed": "完成于",
+  "notConnected": "尚未连接飞书。可以添加文档链接，并自行填写显示名。",
+  "link": "飞书 docx / wiki 链接",
+  "name": "显示名（可选）",
+  "createDocument": "新建飞书文档"
+} as const;

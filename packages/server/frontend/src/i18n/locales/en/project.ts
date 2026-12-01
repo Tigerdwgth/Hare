@@ -1,0 +1,22 @@
+export default {
+  "title": "Project panel",
+  "todos": "To-do list",
+  "documents": "Feishu documents",
+  "pending": "{count} unfinished items",
+  "up": "Move up",
+  "down": "Move down",
+  "delete": "Delete item",
+  "close": "Close project panel",
+  "newTodo": "Add a task, press Enter",
+  "editTodo": "Edit task",
+  "add": "Add",
+  "emptyTodos": "No tasks yet",
+  "showCompleted": "Show completed",
+  "hideCompleted": "Hide completed",
+  "created": "Created",
+  "completed": "Completed",
+  "notConnected": "Feishu is not connected. Add document links and choose display names.",
+  "link": "Feishu docx / wiki link",
+  "name": "Display name (optional)",
+  "createDocument": "Create Feishu document"
+} as const;
