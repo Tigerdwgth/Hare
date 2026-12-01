@@ -531,9 +531,20 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="sec-no">04 / Quick start</span>
-      <h2 id="qs-title">Install with one command</h2>
-      <p>Hare runs on macOS and Linux (arm64 / x86_64). The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
+      <h2 id="qs-title">Get started</h2>
+      <p>Hare runs on macOS and Linux (arm64 / x86_64). The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy) and zmx 1.0.2. It never uses sudo or edits your shell profile. Downloads of Node, zmx and Hare release bundles are verified with SHA-256; <code>--ref</code> source archives have no checksum and rely on HTTPS. The steps match the quick start in the <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.md#quick-start" rel="noopener">README</a>.</p>
     </div>
+    <div class="agent-quickstart">
+      <h3>Let your agent install Hare</h3>
+      <p>Replace the bracketed fields and send this prompt to any agent you use: Claude Code, Codex, OpenCode, or another.</p>
+      <div class="code agent-prompt"><pre><code>Please install Hare (https://github.com/Tigerdwgth/Hare) for me, following docs/install.md.
+Set up the relay on [relay machine and SSH access], create administrator [admin username], and make the Dashboard available at [full URL reachable by the browser and dev machines].
+Connect every machine in [dev machine list and SSH access for each]; for a single-machine setup, use the same machine for both roles. Install on remote machines over SSH.
+Run hare doctor on every dev machine, then log into the Dashboard in a browser and confirm they are all online.
+Stay with the installation from start to finish, fix problems as they arise, and give me the access URL and verification results.
+If you find a Hare compatibility bug, file an issue on the project's GitHub with reproduction steps and redacted logs, removing passwords, tokens and private machine details.</code></pre></div>
+    </div>
+    <h3>Manual installation</h3>
     <ol class="steps">
       <li>
         <div>
@@ -591,7 +602,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
         <h3><span class="lamp wait" aria-hidden="true"></span>Not a good fit</h3>
         <ul>
           <li>You run one or two agent terminals on a single computer: plain tmux, zmx or terminal tabs are enough.</li>
-          <li>You want a hosted service or a one-click installer: today you clone the repository and run the relay yourself, and there is no npm package yet.</li>
+          <li>You want an officially hosted service: Hare requires you to run a relay and install a daemon on every dev machine; the install script handles installation.</li>
           <li>Your sessions do not live in zmx or tmux: Hare only manages those two kinds of terminal session, so batch jobs outside them (such as <code>codex exec</code>) do not take part.</li>
           <li>You want a code editor: Hare is not an IDE and has no code editing; the project docs panel is read-only.</li>
           <li>Your dev machines run native Windows: the daemon is only managed by launchd (macOS) or systemd (Linux), and the only terminal backends are zmx and tmux.</li>
@@ -622,7 +633,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
           <tr><th scope="row">Assigning work</th><td class="hare">Task board: create, claim, hand over, review</td><td>None</td><td>Varies by product</td></tr>
           <tr><th scope="row">Away from the desk</th><td class="hare">Mobile PWA, Web Push system notifications, Feishu group bot</td><td>An ssh client on the phone</td><td>Varies by product</td></tr>
           <tr><th scope="row">Continue on another machine</th><td class="hare">Migrates the conversation together with uncommitted changes</td><td>None</td><td>Generally out of scope</td></tr>
-          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + zmx (or tmux); installed from the repository</td><td>Install tmux</td><td>Usually one app to install</td></tr>
+          <tr><th scope="row">Setup cost</th><td class="hare">You run a relay yourself and install a daemon on every dev machine; Node.js ≥ 22.18 + zmx (or tmux); installed with the install script</td><td>Install tmux</td><td>Usually one app to install</td></tr>
         </tbody>
       </table>
     </div>
@@ -630,7 +641,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
 
     <h3 style="margin-top:40px">Known limitations (as of 2026-11-30)</h3>
     <ul>
-      <li>Not published to npm; installing means cloning the repository. The dependency <code>node-pty</code> is a native module and is compiled locally on platforms without a prebuilt binary.</li>
+      <li>Not published to npm; use the install script. The dependency <code>node-pty</code> is a native module and is compiled locally on platforms without a prebuilt binary.</li>
       <li>Only sessions inside zmx or tmux are managed.</li>
       <li>zmx sessions have no split panes (zmx has no windows or splits). When an agent reads a zmx session's output, lines longer than the terminal width come back wrapped as on screen, not joined into one line.</li>
       <li>Reboot recovery of zmx sessions only recreates sessions that had an agent conversation. Upgrading zmx can end every running zmx session; the version is pinned at 1.0.2.</li>
@@ -716,6 +727,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       <p>Current version: 4.3.0 (<code>package.json</code>). Dates are taken from the documents under <code>docs/</code> in the repository. This page was last updated on <time datetime="2026-11-30">2026-11-30</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-11-30">2026-11-30</time><p>Copy a prompt to have your agent install Hare on one machine or across several machines, then verify the setup in the Dashboard. <a href="#quickstart">Quick start</a></p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>Terminal backends: new sessions are hosted in zmx by default, existing tmux sessions keep working, and a machine can opt into tmux for everything; after a reboot the daemon recreates zmx sessions and resumes their conversations. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
       <li><time datetime="2026-11-29">2026-11-29</time><p>Project docs panel (Markdown / HTML, refreshed when files change); git repository, branch and worktree badges on session rows. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>System notifications on the phone (Web Push) and Feishu group-bot notifications. <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>

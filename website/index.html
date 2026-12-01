@@ -530,9 +530,20 @@
   <div class="wrap">
     <div class="sec-head">
       <span class="sec-no">04 / 快速开始</span>
-      <h2 id="qs-title">一行命令安装</h2>
-      <p>支持 macOS 与 Linux（arm64 / x86_64）。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+      <h2 id="qs-title">从这里开始</h2>
+      <p>支持 macOS 与 Linux（arm64 / x86_64）。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；<code>--ref</code> 源码包没有校验和，仅靠 HTTPS。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
     </div>
+    <div class="agent-quickstart">
+      <h3>让 agent 帮你装好 Hare</h3>
+      <p>替换方括号里的内容，把这段话发给你用的 agent：Claude Code、Codex、OpenCode……都可以。</p>
+      <div class="code agent-prompt"><pre><code>帮我安装 Hare（https://github.com/Tigerdwgth/Hare），按 docs/install.md 的步骤来。
+在 [relay 机器及 SSH 方式] 装好 relay，创建管理员 [管理员用户名]，将 Dashboard 配置在 [浏览器和开发机都能访问的完整地址]。
+把 [开发机列表及各自的 SSH 方式] 中每台机器接进来；单机时 relay 和开发机填同一台，远程机器请通过 SSH 完成安装。
+在每台开发机运行 hare doctor，并在浏览器里登录 Dashboard，确认所有开发机都在线。
+全过程你盯着，有问题直接修复，最后把访问地址和验证结果给我。
+如果是 Hare 本身的兼容性问题，顺手在项目 GitHub 提 issue，附复现步骤和脱敏日志，隐去密码、令牌和机器的私有信息。</code></pre></div>
+    </div>
+    <h3>手动安装</h3>
     <ol class="steps">
       <li>
         <div>
@@ -590,7 +601,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         <h3><span class="lamp wait" aria-hidden="true"></span>不适合</h3>
         <ul>
           <li>只在一台电脑上开一两个 agent 终端：直接用 tmux、zmx 或终端标签页就够了。</li>
-          <li>想要托管服务或一键安装包：现在要 clone 仓库、自己起 relay，还没有发布到 npm。</li>
+          <li>想要官方托管服务：Hare 需要自行部署 relay，并在每台开发机安装 daemon；可用安装脚本完成安装。</li>
           <li>会话不在 zmx / tmux 里的工作流：Hare 只管理这两种终端会话，不在其中的批量任务（比如 <code>codex exec</code>）不参与。</li>
           <li>想要代码编辑器：Hare 不是 IDE，不提供代码编辑；项目文档面板只能看、不能改。</li>
           <li>原生 Windows 开发机：daemon 的系统托管只有 launchd（macOS）和 systemd（Linux）两种，终端后端也只有 zmx 和 tmux。</li>
@@ -620,7 +631,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
           <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
           <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
-          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx（或 tmux）；从仓库安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
+          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx（或 tmux）；通过安装脚本安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
         </tbody>
       </table>
     </div>
@@ -628,7 +639,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
 
     <h3 style="margin-top:40px">已知限制（截至 2026-11-30）</h3>
     <ul>
-      <li>还没有发布到 npm，装机要 clone 仓库；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
+      <li>还没有发布到 npm，使用安装脚本安装；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
       <li>只管理 zmx 或 tmux 里的会话。</li>
       <li>zmx 会话没有分屏（zmx 不做窗口与分屏）；读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
       <li>zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，版本固定在 1.0.2。</li>
@@ -709,6 +720,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-11-30">2026-11-30</time>。</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-11-30">2026-11-30</time><p>复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。 <a href="#quickstart">快速开始</a></p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
       <li><time datetime="2026-11-29">2026-11-29</time><p>项目文档面板（Markdown / HTML，文件变了自动刷新）；会话行上的 git 仓库 / 分支 / 工作树标记。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>手机系统通知（Web Push）与飞书群机器人通知。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
