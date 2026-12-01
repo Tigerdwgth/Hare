@@ -405,7 +405,7 @@ test('读输出：pty_capture 转给目标机，结果只认目标机；目标�
 test('未登记的 agent_* 一律丢弃（不回任何东西）；坏参数回 bad_request', async () => {
   const mA = await machine('mA', [S('a1')]);
   try {
-    mA.send(JSON.stringify({ type: 'agent_spawn', requestId: 'x1', fromSessionId: 'a1' }));
+    mA.send(JSON.stringify({ type: 'agent_unregistered', requestId: 'x1', fromSessionId: 'a1' }));
     await sleep(50);
     assert.ok(!mA.msgs.some((m) => m.requestId === 'x1'));
     assert.equal((await mA.call('a1', 'agent_send', { to: [{ machineId: 1 }], text: 'x' })).error.code, 'bad_request');

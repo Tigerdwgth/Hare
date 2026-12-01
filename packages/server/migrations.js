@@ -576,7 +576,17 @@ class AgentMigrations {
   }
 
   rebalanceSuggestions(browser) {
-    const who = this._browserWho(browser);
+    return this._rebalance(this._browserWho(browser));
+  }
+
+  agentSuggestions(caller) {
+    // A local-only caller cannot reach both ends of any cross-machine migration.
+    if (caller.shared) return [];
+    return this._rebalance({ principal: caller.principal, admin: false,
+      canSee: (mid, sid) => canReach(caller, mid, sid) }, caller);
+  }
+
+  _rebalance(who, self = null) {
     const suggestions = [];
     const now = this.now();
     const fresh = pressure => pressure && now - pressure.receivedAt <= 90_000;
@@ -584,6 +594,7 @@ class AgentMigrations {
       if (!fresh(machine.pressure) || !machine.pressure.sustained || !this._capable(machineId)) continue;
       for (const entry of machine.sessions) {
         const sessionId = sessionIdOf(entry);
+        if (self && self.machineId === machineId && self.sessionId === sessionId) continue;
         if (entry.phase !== 'idle' || !AGENT_KINDS.has(entry.agent) || !entry.conversationId
           || !who.canSee(machineId, sessionId) || effectiveOwner(machineId, sessionId)?.owner !== who.principal
           || this.leaseOf(entry.conversationId)) continue;

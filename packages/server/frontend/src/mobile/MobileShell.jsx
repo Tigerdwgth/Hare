@@ -412,6 +412,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
             <LazyPanel>
               <MobileMessagesPage
+                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
                 threads={messaging.threads}
                 hasMore={messaging.hasMore}
                 sessionLabel={messaging.sessionLabel}

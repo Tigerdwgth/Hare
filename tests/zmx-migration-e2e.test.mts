@@ -182,6 +182,17 @@ before(async () => {
     ?.filter((m) => m.capabilities.includes('migrate/1')).length === 2, '两台都声明 migrate/1');
 });
 
+test('automatic placement starts a zmx worker on the requested machine and dispatches into the new terminal', { skip }, async () => {
+  const title = 'check automatic placement';
+  alice.send(JSON.stringify({ type: 'create_task', requestId: 'zmx-worker', title, assign: 'auto', reviewer: null,
+    requirements: { machine: 'zmig-b', cwd: B.work, agent: 'claude' } }));
+  await until(() => B.agentLog().some(e => e.prompt?.includes(title) && e.prompt.includes('kind="assign"')), 'zmx worker receives assignment');
+  const list = alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b');
+  const worker = list?.sessions?.find(s => s.sessionId.startsWith('worker-'));
+  assert.equal(worker?.backend, 'zmx');
+  assert.equal(worker?.agent, 'claude');
+});
+
 after(async () => {
   if (skip) return;
   alice?.close();

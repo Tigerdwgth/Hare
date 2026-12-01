@@ -648,7 +648,8 @@ class AgentTasks {
       case 'agent_suggest_target': {
         if (!PURPOSES.has(msg.purpose)) throw bad(`purpose 只能是 ${[...PURPOSES].join(' / ')}`);
         const req = cleanRequirements(msg.requirements);
-        return { machines: this._rankMachines(caller.principal, msg.purpose, req, (m, s) => canReach(caller, m, s), true) };
+        return { machines: this._rankMachines(caller.principal, msg.purpose, req, (m, s) => canReach(caller, m, s), true),
+          ...(msg.purpose === 'migrate' ? { rebalanceSuggestions: this.relay._migrations.agentSuggestions(caller) } : {}) };
       }
       default: throw bad(`未知请求 ${msg.type}`);
     }

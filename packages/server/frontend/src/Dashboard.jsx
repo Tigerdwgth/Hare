@@ -1160,6 +1160,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               }}>
               <LazyPanel>
                 <MessagesPanel
+                  groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
                   threads={messaging.threads}
                   hasMore={messaging.hasMore}
                   sessionFilter={messageFilter}

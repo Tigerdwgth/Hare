@@ -249,7 +249,7 @@ describe('会话间消息与提问卡片：英文界面', () => {
     renderPanel(threadFixture(), true);
     const panel = $(host, '[role="dialog"]');
     expect(panel.getAttribute('aria-label')).toBe('Session messages');
-    expect(panel.textContent).toContain("Read-only · Messages live only in the relay's memory and disappear once handled");
+    expect(panel.textContent).toContain('Messages disappear once handled');
     expect($$(host, '.view-pill').map((b) => b.textContent)).toEqual(['All', 'Awaiting reply', 'Failed']);
     expect(panel.textContent).toContain('Only workbox/api');
 

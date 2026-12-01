@@ -58,13 +58,14 @@ const keyOf = (ref) => sessionKey(ref.machineId, ref.sessionId);
 
 /** 消息 m 是否与这个会话有关（发出或收到）。 */
 export function involves(m, machineId, sessionId) {
-  return (m.from.machineId === machineId && m.from.sessionId === sessionId)
+  return (m.from && m.from.machineId === machineId && m.from.sessionId === sessionId)
     || (m.to.machineId === machineId && m.to.sessionId === sessionId);
 }
 
 function isMessage(m) {
-  return !!m && typeof m.id === 'string' && m.from && m.to
-    && typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'
+  return !!m && typeof m.id === 'string' && m.to
+    && (m.from ? typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'
+      : m.from === null && typeof m.fromUser === 'string')
     && typeof m.to.machineId === 'string' && typeof m.to.sessionId === 'string';
 }
 
@@ -205,7 +206,7 @@ export function sessionBadges(messages, canSee, serverUnread = null) {
     if (toVisible && !m.seen) badge(m.to).unread += 1;
     if (isAwaitingReply(m)) {
       if (toVisible) badge(m.to).awaiting = true;
-      if (canSee(m.from.machineId, m.from.sessionId)) badge(m.from).awaiting = true;
+      if (m.from && canSee(m.from.machineId, m.from.sessionId)) badge(m.from).awaiting = true;
     }
     if (toVisible && PENDING_STATUSES.has(m.status)) {
       const b = badge(m.to);
