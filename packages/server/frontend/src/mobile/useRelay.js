@@ -78,7 +78,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const handleSessionMessage = messaging.handleMessage;
   // 任务看板（与桌面版共用 useTasks）：relay 没推过 tasks 时 available 为假，手机上没有「看板」入口。
   // 看板操作失败的提示走同一条行内提示（actionError）。
-  const tasks = useTasks(send, activeSessions, { onNotice: setActionError });
+  const tasks = useTasks(send, wsReady, activeSessions, { onNotice: setActionError });
   const handleTaskMessage = tasks.handleMessage;
   // 跨机迁移（与桌面版共用 useMigrations）：手机上只读 —— 会话行显示迁移状态，不提供发起入口（设计 6.2）。
   // relay 没推过 migrations 时 available 为假，行上没有标记；重连后自己补拉一次 list_migrations。

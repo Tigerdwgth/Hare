@@ -15,25 +15,35 @@ import {
 // 写操作一律带 requestId；relay 回 task_result / task_error。拖列是乐观的：先把卡片画到新列，
 // 回 task_error 时撤掉乐观值，conflict 附带的最新 task 由 applyTaskMessage 归并 —— 卡片弹回并按最新状态重画。
 
-const OPTIMISTIC_TTL_MS = 15_000;   // relay 一直不回（断线等）时，乐观的列不能永远挂着
-
 let requestSeq = 0;
 const nextRequestId = () => `tr-${Date.now().toString(36)}-${(++requestSeq).toString(36)}`;
 
 /**
  * @param {(payload: object) => boolean} send 连接开着才发，返回是否发出去了（须是稳定引用）
+ * @param {boolean} wsReady
  * @param {object[]} activeSessions 当前用户看得见的会话（显示认领者、算可派目标）
  * @param {{ onNotice?: (text: string, level?: 'error'|'info') => void }} [options] 看板操作的结果提示
  */
-export default function useTasks(send, activeSessions, { onNotice } = {}) {
+export default function useTasks(send, wsReady, activeSessions, { onNotice } = {}) {
   const [state, setState] = useState(EMPTY_TASK_STATE);
   const [overrides, setOverrides] = useState({});        // taskId → { status, requestId }：拖列的乐观值
   const [suggestions, setSuggestions] = useState({});    // taskId → { requestId, loading, sessions, machines }
   const [machineSuggestion, setMachineSuggestion] = useState(null);   // { requestId, machines } 最近一次
   const pendingRef = useRef(new Map());                  // requestId → { kind, taskId, onDone, onFail }
+  const haveSnapshot = useRef(false);
   const machineReqRef = useRef(null);
   const noticeRef = useRef(onNotice);
   useEffect(() => { noticeRef.current = onNotice; });
+
+  useEffect(() => {
+    if (wsReady) return;
+    haveSnapshot.current = false;
+    if (!pendingRef.current.size) return;
+    for (const { onFail } of pendingRef.current.values()) onFail?.({ code: 'unconfirmed' });
+    pendingRef.current.clear();
+    setOverrides({});
+    noticeRef.current?.(t('tasks.unconfirmed'), 'error');
+  }, [wsReady]);
 
   const dropOverride = useCallback((taskId, requestId) => {
     setOverrides(prev => {
@@ -47,6 +57,9 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
   const handleMessage = useCallback((msg) => {
     switch (msg.type) {
       case 'tasks':
+        haveSnapshot.current = true;
+        setState(prev => applyTaskMessage(prev, msg));
+        return true;
       case 'task':
       case 'task_workers':
         setState(prev => applyTaskMessage(prev, msg));
@@ -86,7 +99,7 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
   /** 发一个带 requestId 的写请求；没连上时直接提示。kind 是失败提示里的动作名（调用方按当前语言取好的文字）。 */
   const request = useCallback((payload, { kind, taskId, onDone, onFail } = {}) => {
     const requestId = nextRequestId();
-    if (!send({ ...payload, requestId })) {
+    if (!haveSnapshot.current || !send({ ...payload, requestId })) {
       noticeRef.current?.(t('tasks.notConnected'), 'error');
       return null;
     }
@@ -109,8 +122,7 @@ export default function useTasks(send, activeSessions, { onNotice } = {}) {
     const requestId = update(task, { status }, { kind: t('tasks.actionMove') });
     if (!requestId) return;
     setOverrides(prev => ({ ...prev, [task.id]: { status, requestId } }));
-    setTimeout(() => dropOverride(task.id, requestId), OPTIMISTIC_TTL_MS);
-  }, [update, dropOverride]);
+  }, [update]);
 
   /** 指派：target = {machineId, sessionId}（有认领者时就是交接）或 'auto'。 */
   const assign = useCallback((task, target, note) => {

@@ -24,16 +24,21 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   // agent 向人提的问题（id → question）与回答的回执（questionId → { pending } | { error }）
   const [questionMap, setQuestionMap] = useState(() => new Map());
   const [answering, setAnswering] = useState(() => new Map());
+  const connection = useRef(0);
 
   const handleMessage = useCallback((msg) => {
     if (msg.type === 'session_questions' || msg.type === 'session_question') {
       setQuestionMap(prev => applyQuestionEvent(prev, msg));
+      if (msg.type === 'session_questions') {
+        const current = connection.current;
+        setAnswering(prev => new Map([...prev].filter(([, entry]) => entry.connection === current)));
+      }
       return true;
     }
     if (msg.type === 'session_question_result') {
       setAnswering(prev => {
         const next = new Map(prev);
-        if (msg.error) next.set(msg.questionId, { error: msg.error });
+        if (msg.error) next.set(msg.questionId, { error: msg.error, connection: connection.current });
         else next.delete(msg.questionId);
         return next;
       });
@@ -56,12 +61,16 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
       type: 'answer_session_question', requestId: q.id, machineId: q.from.machineId, sessionId: q.from.sessionId,
       questionId: q.id, ...(Number.isInteger(choice) ? { choice } : { text }),
     });
-    setAnswering(prev => new Map(prev).set(q.id, sent ? { pending: true } : { error: 'offline' }));
+    const entry = { connection: connection.current, ...(sent ? { pending: true } : { error: 'offline' }) };
+    setAnswering(prev => new Map(prev).set(q.id, entry));
   }, [send]);
 
   useEffect(() => {
     if (wsReady) refresh();
-    else sentReceiptsRef.current.clear();
+    else {
+      connection.current++;
+      sentReceiptsRef.current.clear();
+    }
   }, [wsReady, refresh]);
 
   useEffect(() => {

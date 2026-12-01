@@ -367,6 +367,20 @@ describe('看板', () => {
     expect(openTerminals()).toEqual([expect.objectContaining({ machineId: 'mA', sessionId: 'train' })]);
   });
 
+  test('重连后的全量列表立即替代旧连接上未确认的拖列', async () => {
+    await boot();
+    await openBoard();
+    await drag(card('T-2'), 'dragstart');
+    await drag(column('done'), 'drop');
+    expect(columnIds('done')).toContain('T-2');
+    await act(async () => ws().close());
+    await act(async () => sleep(1100));
+    await act(async () => ws().open());
+    await act(async () => ws().emit({ type: 'tasks', tasks: fixtures(), workers: [] }));
+    expect(columnIds('in_progress')).toContain('T-2');
+    expect(card('T-2').dataset.pending).toBeUndefined();
+  });
+
   test('指派：第一项「推荐」展开 suggest_task 的排序与理由，blockers 灰显不可点；选中发 assign_task；自动派', async () => {
     await boot();
     await openBoard();

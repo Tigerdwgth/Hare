@@ -180,7 +180,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [messageFilter, setMessageFilter] = useState(null);   // { machineId, sessionId } | null
   // 任务看板（docs/agent-tasks.md 6.1）。relay 没推过 tasks（旧版本）时 available 为假：
   // 没有「看板」标签、会话行没有任务号、右键菜单没有任务项。看板请求的错误走 task_error → 行内提示。
-  const tasks = useTasks(sendWs, activeSessions, { onNotice: notify });
+  const tasks = useTasks(sendWs, wsReady, activeSessions, { onNotice: notify });
   const handleTaskMessage = tasks.handleMessage;          // 引用稳定，同上
   const [openTaskId, setOpenTaskId] = useState(null);     // 看板抽屉里开着的任务
   const [assignTarget, setAssignTarget] = useState(null); // 右键「派任务给它…」的会话 { machineId, sessionId }
