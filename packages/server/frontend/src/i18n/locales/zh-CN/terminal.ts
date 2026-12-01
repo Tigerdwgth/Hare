@@ -30,6 +30,17 @@ export default {
   clipboardEmpty: '剪贴板是空的',
   // ── 输入框 ──
   composerLabel: '终端输入框',
+  skillsLabel: '技能菜单',
+  skillsA2a: 'Hare 互通',
+  skillsOrchestration: 'Hare 编排',
+  skillsAgent: 'Agent 技能',
+  skillsSessions: '选择会话',
+  skillsMachines: '选择开发机',
+  skillsOldDaemon: '该机器的 Hare 版本过旧，无法列出 Agent 技能。',
+  skillsShell: '当前是 Shell 会话。Hare 工具指令需要由 Agent 执行。',
+  skillsLoading: '正在读取…',
+  skillsNoMatches: '没有匹配项',
+  skillsActivate: '请用 activate_skill 调用 {name}。',
   composerPlaceholder: '输入内容，回车发送',
   // ── 输入框上方的附件条 ──
   attachmentsLabel: '待发送的附件',

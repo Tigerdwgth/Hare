@@ -386,7 +386,7 @@ test('两个会话同时认领同一个任务：恰好一个成功，另一个 c
   assert.equal((await task('boss', ['cancel', id])).json.task.status, 'canceled');
 });
 
-test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，16 个工具（含 hare_migrate、hare_ask）；建 / 查 / 列 / 推荐 / 等任务变化走通', { skip }, async () => {
+test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，接活 / 建任务 / 查 / 列 / 推荐 / 等任务变化走通', { skip }, async () => {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'hare-tasks-e2e', version: '1.0.0' });
@@ -397,13 +397,17 @@ test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，16 个工具（含 hare_mi
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_suggest_target',
+      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_suggest_target',
       'hare_task_claim', 'hare_task_create', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
-      'hare_wait', 'hare_whoami',
+      'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
     for (const t of tools.filter((x) => x.name.startsWith('hare_task_'))) {
       assert.match(t.description, /跨机器、跨 agent 的工作项/, t.name);
       assert.match(t.description, /自己拆步骤请继续用你自己的任务清单/, t.name);
+    }
+    for (const on of [true, false]) {
+      const worker = await client.callTool({ name: 'hare_task_worker', arguments: { on } });
+      assert.equal(worker.structuredContent.on, on);
     }
     const created = await client.callTool({ name: 'hare_task_create', arguments: { title: '来自 MCP', body: '正文', priority: 'P0', requirements: { agent: 'claude' } } });
     assert.ok(!created.isError, JSON.stringify(created.structuredContent));

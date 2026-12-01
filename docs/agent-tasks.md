@@ -320,7 +320,7 @@ MCP 工具每多一个，三家 agent 每一轮都要多带一段 schema，所�
 | `hare_task_review` | `task approve T-42 [-m]` / `task reject T-42 -m 意见` | 只有 reviewer 会话能调 |
 
 另：`hare_wait` 加参数 `tasks: string[]`、`until` 增加 `task_changed | task_done`；`hare_list_sessions` 的返回里每个会话带 `task`（它正在做的任务号）。
-`hare task worker on|off` 只在命令行提供（人用的开关，不占 agent 的工具位）。
+`hare task worker on|off` 与 MCP 工具 `hare_task_worker { on }` 都只设置当前会话是否接受自动指派。
 工具描述里写清「这是跨机器、跨 agent 的工作项看板；你自己拆步骤请继续用你自己的任务清单」，避免 Claude 把两者混用。
 
 ### 3.2 开发机 ↔ relay

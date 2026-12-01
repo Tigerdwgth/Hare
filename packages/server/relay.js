@@ -7,6 +7,7 @@ const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
+const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
 const { sanitizeStats, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
@@ -71,6 +72,8 @@ const BROWSER_POLICY = {
   delete_session:  { session: m => m.sessionId, ownerOnly: true },
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
   upload_file:     { session: m => m.sessionId },
+  list_agent_skills: { session: m => m.sessionId, composerReply: 'agent_skills' },
+  list_composer_targets: { session: m => m.sessionId, composerReply: 'composer_targets' },
   rename_session:  { session: m => m.sessionId },
   // 项目文件夹（session-folders.mts）：树与「会话 → 文件夹」的归属都记在 relay 上、按用户隔离，
   // 这五条由 relay 自己处理，不再转给开发机。归类要同时满足：看得见这个会话 + 目标是自己的文件夹
@@ -146,6 +149,7 @@ function isClaimableSessionId(id) {
 // 开发机对这几类请求的回执不带 browserId（machine 协议里没有这个字段），relay 记下
 // 「谁在等哪条回执」，回执到达时只发给这些浏览器。键里带上用来配对的字段（daemon 原样回传）。
 const REPLY_MATCH = {
+  list_agent_skills: { reply: 'agent_skills', field: 'requestId', sessionScoped: true },
   list_dir:       { reply: 'dir_entries',     field: 'path' },
   read_file:      { reply: 'file_content',    field: 'path' },
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
@@ -355,8 +359,9 @@ class RelayServer {
   }
 
   // ── 定向回执 ────────────────────────────────────────────────
-  _replyKey(machineId, replyType, value) {
-    return `${machineId}\0${replyType}\0${value ?? ''}`;
+  _replyKey(machineId, replyType, value, sessionId) {
+    const match = sessionId === undefined ? value : JSON.stringify([sessionId, value]);
+    return `${machineId}\0${replyType}\0${match ?? ''}`;
   }
 
   /** 请求已转给开发机：记下这个浏览器在等它的回执。顺手清掉等太久、已经不会来的登记。 */
@@ -365,8 +370,8 @@ class RelayServer {
     for (const [k, p] of this._pendingReplies) {
       if (now - p.at > this._replyTtlMs) this._pendingReplies.delete(k);
     }
-    const { reply, field } = REPLY_MATCH[msg.type];
-    const k = this._replyKey(machineId, reply, msg[field]);
+    const { reply, field, sessionScoped } = REPLY_MATCH[msg.type];
+    const k = this._replyKey(machineId, reply, msg[field], sessionScoped ? msg.sessionId : undefined);
     const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now };
     pending.waiting.add(browserId);
     pending.at = now;
@@ -375,12 +380,17 @@ class RelayServer {
 
   /** 回执只发给在等它的浏览器；没人等（例如 HTTP 接口发起的 list_dir）就丢弃。 */
   _deliverReply(machineId, msg) {
-    const { field } = REPLY_MATCH[REPLY_TYPES[msg.type]];
-    const k = this._replyKey(machineId, msg.type, msg[field]);
+    const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
+    const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
     this._pendingReplies.delete(k);
-    for (const browserId of pending.waiting) this._sendTo(this.browsers.get(browserId), { ...msg, machineId });
+    for (const browserId of pending.waiting) {
+      const browser = this.browsers.get(browserId);
+      if (sessionScoped && !this._canAccess(browser, machineId, msg.sessionId)) {
+        this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, requestId: msg.requestId, code: 'session_forbidden' });
+      } else this._sendTo(browser, { ...msg, machineId });
+    }
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────
@@ -1080,6 +1090,21 @@ class RelayServer {
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
     if (this.localDocs.machine(machineId, msg)) return;
     if (this.site.handleMachineMessage(machineId, msg)) return;
+    if (msg.type === 'agent_skills') {
+      if (typeof msg.sessionId !== 'string' || typeof msg.requestId !== 'string') return;
+      const { sessionId, requestId, type } = msg;
+      const validSkills = Array.isArray(msg.skills) && msg.skills.every(skill => skill && typeof skill.name === 'string'
+        && typeof skill.description === 'string' && (skill.descriptionZh === undefined || typeof skill.descriptionZh === 'string')
+        && (skill.invocation === undefined || ['codex-skill', 'gemini-skill'].includes(skill.invocation)));
+      if (typeof msg.code === 'string') {
+        this._deliverReply(machineId, { type, sessionId, requestId, code: msg.code, params: msg.params });
+      } else if (validSkills) {
+        this._deliverReply(machineId, { type, sessionId, requestId, skills: msg.skills });
+      } else {
+        this._deliverReply(machineId, { type, sessionId, requestId, code: 'invalid_message_field', params: { field: 'skills' } });
+      }
+      return;
+    }
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
     if (msg.type === 'session_list') {
@@ -1296,6 +1321,7 @@ class RelayServer {
     if (policy.session) {
       const sessionId = policy.session(msg);
       if (typeof sessionId !== 'string' || !sessionId) return false;
+      if (policy.composerReply && (typeof msg.requestId !== 'string' || !msg.requestId)) return false;
       if (policy.claimSession && this._isUnclaimedNewSession(msg.machineId, sessionId)) {
         // 无主、且机器确认没有这个会话 = 新建，归创建者所有
         if (!isClaimableSessionId(sessionId)) {
@@ -1305,7 +1331,9 @@ class RelayServer {
         owners.claimOwner(msg.machineId, sessionId, browser.user.username);
       } else if (!this._canAccess(browser, msg.machineId, sessionId)) {
         // 台账里已有主人时绝不改归属：非主人、非管理员、未被共享的一律拒绝
-        this._denyAccess(browser, msg.type, msg.machineId, sessionId);
+        if (policy.composerReply) {
+          this._sendTo(browser, { type: policy.composerReply, machineId: msg.machineId, sessionId, requestId: msg.requestId, code: 'session_forbidden' });
+        } else this._denyAccess(browser, msg.type, msg.machineId, sessionId);
         return false;
       }
       if (policy.ownerOnly && !owners.canControl(browser.user, msg.machineId, sessionId, { ownOnly: !!browser.ownOnly })) {
@@ -1396,6 +1424,17 @@ class RelayServer {
       this._toMachines({ type: 'scan_history' });
     } else if (msg.type === 'list_dir') {
       if (this._toMachine(msg.machineId, { type: 'list_dir', path: msg.path })) this._expectReply(browserId, msg.machineId, msg);
+    } else if (msg.type === 'list_agent_skills') {
+      const { sessionId, machineId, requestId } = msg;
+      const reply = { type: 'agent_skills', machineId, sessionId, requestId };
+      const machine = this.machines.get(machineId);
+      if (!machine) this._sendTo(browser, { ...reply, code: 'machine_unavailable' });
+      else if (!this._machineHasSession(machineId, sessionId)) this._sendTo(browser, { ...reply, code: 'session_not_found' });
+      else if (!machine.capabilities.includes('agent-skills/1')) this._sendTo(browser, { ...reply, code: 'agent_skills_upgrade' });
+      else if (this._toMachine(machineId, { type: msg.type, sessionId, requestId })) this._expectReply(browserId, machineId, msg);
+      else this._sendTo(browser, { ...reply, code: 'machine_unavailable' });
+    } else if (msg.type === 'list_composer_targets') {
+      this._listComposerTargets(browser, msg);
     } else if (msg.type === 'pty_attach') {
       if (!browser.watching.has(watchKey())) browser.watching.set(watchKey(), null);
     } else if (msg.type === 'close_terminal') {
@@ -1495,6 +1534,31 @@ class RelayServer {
         this._expectReply(browserId, msg.machineId, msg);
       }
     }
+  }
+
+  _listComposerTargets(browser, { machineId, sessionId, requestId }) {
+    const reply = { type: 'composer_targets', machineId, sessionId, requestId };
+    let caller;
+    try { caller = identity.resolveCaller(this, machineId, { fromSessionId: sessionId }); }
+    catch (error) {
+      if (!(error instanceof identity.AgentError)) throw error;
+      if (error.code === 'no_owner') this._sendTo(browser, { ...reply, code: 'composer_session_no_owner' });
+      else this._sendTo(browser, { ...reply, code: 'session_not_found' });
+      return;
+    }
+    const machines = [];
+    const sessions = [];
+    for (const [target, machine] of this.machines) {
+      if (caller.shared && target !== machineId) continue;
+      machines.push(target);
+      for (const entry of machine.sessions) {
+        const id = sessionIdOf(entry);
+        if (id && this._canAccess(browser, target, id) && identity.canReach(caller, target, id)) {
+          sessions.push({ machineId: target, sessionId: id });
+        }
+      }
+    }
+    this._sendTo(browser, { ...reply, sessions, machines });
   }
 
   /**
