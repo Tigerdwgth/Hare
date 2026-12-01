@@ -68,7 +68,7 @@ test('v3 migration preserves pins; malformed panels reject complete load and lea
   const old = { version: 3, folders: [{ id: 'project', owner: 'alice', name: 'Project', parentId: null, createdAt: 1, order: 0, pinnedOrder: 0 }], assignments: [], launches: [], organized: [], imported: { folders: [], sessions: [] } };
   fs.writeFileSync(file, JSON.stringify(old)); folders.init(dir);
   const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.equal(migrated.version, 5); assert.equal(migrated.folders[0].pinnedOrder, 0); assert.deepEqual(migrated.folders[0].panel, emptyPanel());
+  assert.equal(migrated.version, 6); assert.equal(migrated.folders[0].pinnedOrder, 0); assert.deepEqual(migrated.folders[0].panel, emptyPanel());
   for (const panel of [{ todos: [], documents: null }, { todos: [{ id: 'one', text: 'Task', createdAt: 2, completedAt: 1 }], documents: [] }, { todos: [{ id: 'one', text: 'Task', createdAt: 1, completedAt: null }, { id: 'one', text: 'Duplicate', createdAt: 1, completedAt: null }], documents: [] }, { todos: [], documents: [{ id: 'doc', url: 'javascript:alert(1)', name: '', documentId: null }] }]) {
     const raw = JSON.stringify({ ...migrated, folders: [{ ...migrated.folders[0], panel }] });
     fs.writeFileSync(file, raw); assert.throws(() => folders.init(dir), /损坏/); assert.deepEqual(folders.listFolders('alice'), []); assert.equal(fs.readFileSync(file, 'utf8'), raw);

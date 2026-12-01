@@ -6,6 +6,8 @@
 // 两台真 daemon + 真 git + 替身 agent 的端到端在根目录 tests/migration-e2e.test.js。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
 
 let h;
@@ -29,6 +31,41 @@ before(async () => {
 });
 
 after(async () => { await h.stop(); });
+
+test('folder transfer survives restart between the folder commit and the migration checkpoint', async () => {
+  projectFolders.init(h.dataDir);
+  const folder = projectFolders.createFolder('alice', 'Project');
+  const source = { machineId: 'workbox', sessionId: 'main' };
+  const target = { machineId: 'laptop-a', sessionId: 'main' };
+  projectFolders.assignSession('alice', source.machineId, source.sessionId, folder.id);
+  const record = { id: 'mg-abc1234567', state: 'finishing', owner: 'alice', source, target, events: [], updatedAt: Date.now() };
+  fs.appendFileSync(path.join(h.dataDir, 'migrations.jsonl'), JSON.stringify({ m: record }) + '\n');
+  projectFolders.transferSession(source, target, record.id);
+  projectFolders.init(h.dataDir);
+  await h.restart();
+  try {
+    const browser = await h.browser('alice');
+    await browser.req('migrate_retry', { migrationId: record.id }, ['migration']);
+    await waitFor(() => h.relay._migrations.get(record.id).state === 'done', 'finish retried');
+    assert.equal(projectFolders.folderOf('alice', target.machineId, target.sessionId), folder.id);
+    assert.equal(projectFolders.folderOf('alice', source.machineId, source.sessionId), null);
+  } finally { h.closeAll(); }
+});
+
+test('replay expires completed migration history by its persisted update time', async () => {
+  const file = path.join(h.dataDir, 'migrations.jsonl');
+  const old = Date.now() - 40 * 86400_000, recent = Date.now() - 2 * 86400_000;
+  const rows = [['old', 'done', old], ['recent', 'done', recent], ['unresolved', 'failed', old], ['plan', 'planned', old]];
+  fs.appendFileSync(file, rows.map(([id, state, updatedAt]) => JSON.stringify({ m: { id, state, updatedAt, events: [] } })).join('\n') + '\n');
+  await h.restart();
+  const migrations = h.relay._migrations;
+  assert.equal(migrations.get('old'), null);
+  assert.equal(migrations.get('recent').updatedAt, recent);
+  assert.equal(migrations.get('unresolved').updatedAt, old);
+  assert.equal(migrations.get('plan').state, 'canceled');
+  assert.ok(migrations.get('plan').updatedAt > recent);
+  assert.ok(!fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).some(row => JSON.parse(row).m.id === 'old'));
+});
 
 /** 扮演 daemon 的迁移模块：按步骤名回 migrate_result；源机按 fileId 供块，目标机 receive 时真的经 relay 拉块。 */
 function daemon(ws, steps, files = {}) {

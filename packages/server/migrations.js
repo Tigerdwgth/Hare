@@ -106,12 +106,13 @@ class AgentMigrations {
         this._event(m, 'done', '目标已验证；relay 重启时源机收尾未完成，可重试收尾');
       } else if (m.state === 'rolling_back') {
         m.rollback = { ...(m.rollback || {}), waitUntil: t + this.rollbackWaitMs };
-      }
+      } else continue;
       m.updatedAt = t;
     }
     const keep = [...this.records.values()].filter(m => !(TERMINAL.has(m.state) && m.state !== 'failed' && t - m.updatedAt > KEEP_DONE_MS));
     this.records = new Map(keep.map(m => [m.id, m]));
     this.log.compact(keep.map(m => ({ m })));
+    projectFolders.forgetTransferReceipts(id => !this.records.has(id) || this.records.get(id).foldersTransferred);
     return { migrations: this.records.size };
   }
 
@@ -382,11 +383,12 @@ class AgentMigrations {
   async _finish(m) {
     // Retrying source cleanup must not repeat replacement after the source assignment has been consumed.
     if (!m.foldersTransferred) {
-      for (const username of projectFolders.transferSession(m.source, m.target)) {
+      for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
         this.relay._pushSessions(username);
       }
       m.foldersTransferred = true;
       this._save(m);
+      projectFolders.forgetTransferReceipts(id => id === m.id);
     }
     try {
       const fin = await this._step(m, 'source', 'finish', { targetMachineId: m.target.machineId, targetSessionId: m.target.sessionId });

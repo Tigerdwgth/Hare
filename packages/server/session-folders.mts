@@ -64,13 +64,14 @@ interface OrganizedRow {
   sessionId: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 5）。 */
+/** project-folders.json 的整体结构。 */
 interface DataFile {
   version: number;
   folders: (FolderRecord & { order: number })[];
   assignments: AssignmentRow[];
   organized: OrganizedRow[];
   launches: LaunchRow[];
+  transferReceipts: string[];
   imported: {
     folders: { machineId: string; folderId: string; to: string }[];
     sessions: { machineId: string; sessionId: string }[];
@@ -99,7 +100,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 5;
+const FORMAT_VERSION = 6;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -120,6 +121,8 @@ const importedFolders = new Map<string, string>();
 // 已经处理过旧归属的会话：key(machineId, sessionId)。用户把它从文件夹里拖出来之后不能被旧数据再塞回去
 const importedSessions = new Set<string>();
 const launches = new Map<string, LaunchRow>();
+// 已随归属原子写入、尚待迁移日志确认的迁移 ID。
+const transferReceipts = new Set<string>();
 
 /** 内存状态的一份深拷贝：commit 落盘失败时用它退回改动之前。 */
 interface State {
@@ -129,6 +132,7 @@ interface State {
   importedFolders: Map<string, string>;
   importedSessions: Set<string>;
   launches: Map<string, LaunchRow>;
+  transferReceipts: Set<string>;
 }
 
 // 本次改动之前的状态（第一次改内存之前由 touch() 拍下，commit 之后清掉）
@@ -157,6 +161,7 @@ function cloneState(): State {
     organized: new Map([...organized].map(([u, keys]) => [u, new Set(keys)])),
     importedFolders: new Map(importedFolders),
     importedSessions: new Set(importedSessions),
+    transferReceipts: new Set(transferReceipts),
     launches: new Map([...launches].map(([k, v]) => [k, { ...v }])),
   };
 }
@@ -169,6 +174,7 @@ function install(state: State): void {
   for (const [k, to] of state.importedFolders) importedFolders.set(k, to);
   for (const k of state.importedSessions) importedSessions.add(k);
   for (const [k, v] of state.launches) launches.set(k, v);
+  for (const id of state.transferReceipts) transferReceipts.add(id);
 }
 
 /** 马上要改内存了：先拍下改之前的样子（同一次改动只拍一次）。 */
@@ -214,6 +220,7 @@ function snapshot(): DataFile {
     assignments: rows,
     organized: touched,
     launches: [...launches.values()],
+    transferReceipts: [...transferReceipts],
     imported: {
       folders: [...importedFolders].map(([k, to]) => {
         const [machineId, folderId] = splitKey(k);
@@ -234,6 +241,7 @@ function clear(): void {
   importedFolders.clear();
   importedSessions.clear();
   launches.clear();
+  transferReceipts.clear();
 }
 
 // ── 载入与校验 ──────────────────────────────────────────────
@@ -258,10 +266,16 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== 5 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
-    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
+    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(), transferReceipts: new Set(),
   };
+  if (data.version === FORMAT_VERSION) {
+    for (const id of arrayAt(file, data.transferReceipts, 'transferReceipts')) {
+      if (!isText(id)) throw corrupt(file, '迁移回执 ID 无效');
+      state.transferReceipts.add(id);
+    }
+  }
   const ordered = (value: unknown, label: string): unknown[] => {
     const rows = arrayAt(file, value, label);
     if (data.version === 1) return rows;
@@ -657,10 +671,10 @@ export function renameSession(machineId: string, oldId: string, newId: string): 
 }
 
 /** Replace target with source state, including an unfiled source; preserve each user's source position. */
-export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }): string[] {
+export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }, migrationId: string): string[] {
+  if (transferReceipts.has(migrationId)) return [];
   const from = key(source.machineId, source.sessionId), to = key(target.machineId, target.sessionId);
   const affected = [...assignments].filter(([, mine]) => mine.has(from) || mine.has(to)).map(([owner]) => owner);
-  if (!affected.length || from === to) return [];
   touch();
   for (const owner of affected) {
     moveEntry(mineOf(owner), from, to);
@@ -668,8 +682,20 @@ export function transferSession(source: { machineId: string; sessionId: string }
     organizedOf(owner).add(to);
   }
   importedSessions.add(to);
+  transferReceipts.add(migrationId);
   commit();
   return affected;
+}
+
+/** 迁移日志落盘后，收回已确认的回执；崩溃后启动时同样清理。 */
+export function forgetTransferReceipts(confirmed: (id: string) => boolean): void {
+  for (const id of transferReceipts) {
+    if (confirmed(id)) {
+      touch();
+      transferReceipts.delete(id);
+    }
+  }
+  commit();
 }
 
 /**
