@@ -1,5 +1,6 @@
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
-import fontStylesheet from './assets/fonts/fonts.css?url';
+import { preload } from 'react-dom';
+import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -85,6 +86,7 @@ const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
+  preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
@@ -655,7 +657,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
-      <link rel="stylesheet" href={fontStylesheet} />
       <style>{`
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
