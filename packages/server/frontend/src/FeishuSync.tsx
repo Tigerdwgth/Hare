@@ -1,8 +1,8 @@
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Failure, type FeishuState } from './feishu';
+import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Conflict, type Failure, type FeishuState } from './feishu';
 import type { PlainMessageKey } from './i18n';
 import zh from './i18n/locales/zh-CN/feishu';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
@@ -21,7 +21,19 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
 }
 export function FeishuConflict({ binding, onClose, onChanged }: { binding: Binding; onClose: () => void; onChanged: () => Promise<void> }) {
   const t = useT(), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
-  const conflict = binding.conflict;
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  const revision = binding.conflict?.revision, sha256 = binding.conflict?.sha256;
+  useEffect(() => {
+    let active = true;
+    setConflict(null);
+    setError(null);
+    if (revision !== undefined) {
+      feishuRequest<{ conflict: Conflict | null }>(`/bindings/${binding.id}/conflict`)
+        .then(result => { if (active) setConflict(result.conflict); })
+        .catch(error => { if (active) setError(failureOf(error)); });
+    }
+    return () => { active = false; };
+  }, [binding.id, revision, sha256]);
   async function choose(choice: 'local' | 'remote') {
     if (!conflict) return;
     setBusy(true); setError(null);

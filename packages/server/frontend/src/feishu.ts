@@ -2,11 +2,13 @@ import { createContext, useContext, useCallback, useEffect, useState } from 'rea
 export const FeishuEnabled = createContext(false);
 export interface Failure { code: string; params: Record<string, string | number>; at?: number }
 export type SyncStatus = 'synced' | 'syncing' | 'conflict' | 'offline' | 'reauthorize' | 'error';
+export interface ConflictVersion { sha256: string | null; revision: number }
+export interface Conflict extends ConflictVersion { local: string; remote: string }
 export interface Binding {
   id: string; machineId: string; root: string; path: string; url: string;
   status: SyncStatus; lastSyncAt: number | null; online: boolean;
   error: Failure | null;
-  conflict: { local: string; remote: string; sha256: string | null; revision: number } | null;
+  conflict: ConflictVersion | null;
 }
 export interface FeishuState { enabled: boolean; connection: 'connected' | 'disconnected' | 'reauthorize'; machines: string[]; bindings: Binding[] }
 export async function feishuRequest<T>(route = '', method = 'GET', body?: object, token = localStorage.getItem('token')): Promise<T> {
