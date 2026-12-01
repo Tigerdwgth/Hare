@@ -319,6 +319,8 @@ td.hare { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .arch .l-wait { fill: var(--lamp-wait); }
 
 /* 快速开始 */
+.agent-quickstart { margin-bottom: 28px; }
+.agent-prompt pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 44px; }
 .steps { list-style: none; counter-reset: step; padding: 0; margin: 0; display: grid; gap: 22px; }
 .steps > li { counter-increment: step; margin: 0; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 16px; }
 .steps > li::before {
