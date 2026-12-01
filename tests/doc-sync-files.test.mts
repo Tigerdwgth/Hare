@@ -6,6 +6,26 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DocSyncFiles, readMarkdown, writeMarkdown, readImage, SyncError, sha256 } from '../lib/doc-sync-files.mts';
 
+test('doc sync: ordinary Markdown image destinations survive write, read and watch', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-image-links-')));
+  const events: Record<string, unknown>[] = [];
+  const daemon = new DocSyncFiles(message => events.push(message), () => ({}));
+  t.after(() => { daemon.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const file = { root, path: 'notes.md' };
+  const urls = ['50%off.png', '%FF.png', 'diagram.pdf', './logo', 'shot.png?raw=1', 'shot.png#part', '#part', '../other.png', '.draft/art.png'];
+  const content = urls.map(url => `![diagram](${url})`).join('\n\n');
+  const published = await writeMarkdown(file, content, null, []);
+  assert.equal(published.content, content);
+  assert.equal(published.sha256, sha256(content));
+  assert.deepEqual(await readMarkdown(file), published);
+  await daemon.watch([file]);
+  assert.deepEqual(events, []);
+  assert.equal(daemon.watchers.length, 1);
+  fs.mkdirSync(path.join(root, 'directory.png'));
+  await assert.rejects(writeMarkdown(file, '![](directory.png)', published.sha256, []), { code: 'sync_bad_path' });
+  assert.equal(fs.readFileSync(path.join(root, file.path), 'utf8'), content);
+});
+
 test('doc sync: a failed multi-image pull leaves every published image intact', async t => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-image-commit-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
