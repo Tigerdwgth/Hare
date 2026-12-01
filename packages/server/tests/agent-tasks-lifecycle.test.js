@@ -1,7 +1,7 @@
 // packages/server/tests/agent-tasks-lifecycle.test.js
 // 任务看板随会话 / 机器生命周期的行为与浏览器看板（docs/agent-tasks.md 2.7、2.8、3.3、4.2 节）：
 // 自动指派（只派给「接活」会话、2 秒防抖、同分按字典序）、自动释放（时钟注入）、跟随 conversationId、改名跟随、
-// stop_terminal 立即释放、machine_stats 的存放与按人投影、看板的可见性与 task_error。
+// stop_terminal 确认后释放、machine_stats 的存放与按人投影、看板的可见性与 task_error。
 // 真 relay + 测试扮演的开发机 / 真浏览器连接（tests/helpers/task-relay.js）。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -101,7 +101,7 @@ test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内
   } finally { h.closeAll(); f.restore(); }
 });
 
-test('stop_terminal：认领的任务立即释放（released），接活标记清掉；pty_kill 照常下发', async () => {
+test('删除活跃会话的历史保留任务，停止经名单确认后释放并清除接活标记', async () => {
   const f = freshTasks({});
   const mX = await h.machine('mX', [S('x1'), S('x2')]);
   const alice = await h.browser('alice');
@@ -109,14 +109,80 @@ test('stop_terminal：认领的任务立即释放（released），接活标记�
     await mX.call('x1', 'agent_task_worker', { on: true });
     const t = (await mX.call('x2', 'agent_task_create', { title: '被停掉的' })).result.task;
     await mX.call('x1', 'agent_task_claim', { id: t.id });
+    alice.send(JSON.stringify({ type: 'delete_session', machineId: 'mX', sessionId: 'x1' }));
+    await waitFor(() => mX.msgs.some(m => m.type === 'delete_session'), 'delete_session');
+    assert.equal(f.tasks.store.get(t.id).status, 'in_progress');
+    mX.send(JSON.stringify({ type: 'session_deleted', sessionId: 'x1' }));
+    await waitFor(() => alice.msgs.some(m => m.type === 'session_deleted'), 'session_deleted');
+    assert.equal(f.tasks.store.isWorker('mX', 'x1'), true);
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: 'mX', sessionId: 'x1' }));
     await waitFor(() => mX.msgs.find((m) => m.type === 'pty_kill' && m.sessionId === 'x1'), 'pty_kill');
+    assert.equal(f.tasks.store.get(t.id).status, 'in_progress');
+    await mX.sessions([S('x2')]);
     await waitFor(() => f.tasks.store.get(t.id).status === 'todo', '释放');
     const live = f.tasks.store.get(t.id);
     assert.equal(live.assignee, null);
     assert.deepEqual([live.events.at(-1).kind, live.events.at(-1).actor], ['released', 'alice']);
     assert.equal(f.tasks.store.isWorker('mX', 'x1'), false);
   } finally { h.closeAll(); f.restore(); }
+});
+
+test('自动派活和主动认领遵守从迁移日志恢复的租约', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = to('mW', 'w1');
+  const m = { id: 'held', owner: 'alice', createdBy: 'alice', source, target: to('mX', 'x1'),
+    conversationId: 'conv-held', state: 'failed', events: [], createdAt: Date.now(), updatedAt: Date.now(),
+    rollback: { targetCleaned: false, sourceRelaunched: false, targetMayRun: true } };
+  fs.appendFileSync(path.join(h.dataDir, 'migrations.jsonl'), JSON.stringify({ m }) + '\n');
+  await h.restart();
+  const machine = await h.machine('mW', [S('w1'), S('w2')]);
+  const browser = await h.browser('alice');
+  try {
+    for (const sessionId of ['w1', 'w2']) await machine.call(sessionId, 'agent_task_worker', { on: true });
+    const auto = await browser.req('create_task', { title: '派给可用会话', assign: 'auto' });
+    const delivery = await machine.deliver(d => d.taskId === auto.task.id);
+    assert.equal(delivery.sessionId, 'w2');
+    const todo = await browser.req('create_task', { title: '手动认领' });
+    const claim = await machine.call('w1', 'agent_task_claim', { id: todo.task.id });
+    assert.equal(claim.error.code, 'migrating');
+  } finally {
+    h.closeAll();
+    fs.truncateSync(path.join(h.dataDir, 'migrations.jsonl'));
+    await h.restart();
+  }
+});
+
+test('停止确认时文件夹保存失败会通知用户，重启后同名会话也能清除旧归属', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const folders = require('../session-folders.mts');
+  const pins = require('../session-pins.js');
+  folders.init(h.dataDir);
+  await pins.init();
+  const machine = await h.machine('mX', [S('x1')]);
+  const browser = await h.browser('alice');
+  const file = path.join(h.dataDir, folders.FILE_NAME);
+  const folder = folders.createFolder('alice', 'Work');
+  folders.assignSession('alice', 'mX', 'x1', folder.id);
+  browser.send(JSON.stringify({ type: 'stop_terminal', machineId: 'mX', sessionId: 'x1' }));
+  await waitFor(() => machine.msgs.some(m => m.type === 'pty_kill'), 'pty_kill');
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file);
+  try {
+    await machine.sessions([]);
+    await waitFor(() => browser.msgs.some(m => m.action === 'stop_terminal' && m.code === 'folder_save_failed'), '清理失败通知');
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+    h.closeAll();
+  }
+  await h.restart();
+  folders.init(h.dataDir);
+  await pins.init();
+  await h.machine('mX', [S('x1')]);
+  assert.equal(folders.folderOf('alice', 'mX', 'x1'), null);
+  h.closeAll();
 });
 
 test('自动释放（时钟注入）：会话从在线机器的列表里消失 30 分钟 → auto_released；机器离线 30 分钟不释放', async () => {

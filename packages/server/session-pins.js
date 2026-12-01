@@ -17,6 +17,8 @@ let _saveDb = null;
 
 // username → Map<key(machineId, sessionId), pinnedAt>
 const pinsByUser = new Map();
+// 已经确认停止但文件夹清理还没有落盘。放在 SQLite 里，project-folders.json 写不动时也能记住。
+const folderCleanups = new Map();
 
 /** 只在内存里用的键。用 \0 分隔：机器名和会话名里都不可能出现它，不会两两拼出同一个键。 */
 function key(machineId, sessionId) {
@@ -32,6 +34,12 @@ async function init() {
   const { getDb, saveDb } = require('./auth');
   _saveDb = saveDb;
   _db = await getDb();
+  _db.run('CREATE TABLE IF NOT EXISTS stopped_session_cleanup (machine_id TEXT, session_id TEXT, actor TEXT NOT NULL, PRIMARY KEY (machine_id, session_id))');
+  folderCleanups.clear();
+  const stops = _db.exec('SELECT machine_id, session_id, actor FROM stopped_session_cleanup');
+  for (const [machineId, sessionId, actor] of stops[0]?.values || []) {
+    folderCleanups.set(JSON.stringify([machineId, sessionId]), { machineId, sessionId, actor });
+  }
   pinsByUser.clear();
   const rows = _db.exec('SELECT username, machine_id, session_id, pinned_at FROM session_pins');
   let count = 0;
@@ -127,11 +135,30 @@ function removeSession(machineId, sessionId) {
   return affected;
 }
 
+function setFolderCleanup(machineId, sessionId, actor) {
+  const id = JSON.stringify([machineId, sessionId]);
+  if (_db) {
+    if (actor === null) {
+      _db.run('DELETE FROM stopped_session_cleanup WHERE machine_id = ? AND session_id = ?', [machineId, sessionId]);
+    } else {
+      _db.run('INSERT OR REPLACE INTO stopped_session_cleanup VALUES (?, ?, ?)', [machineId, sessionId, actor]);
+    }
+    save();
+  }
+  if (actor === null) folderCleanups.delete(id);
+  else folderCleanups.set(id, { machineId, sessionId, actor });
+}
+
+function pendingFolderCleanups(machineId) {
+  return [...folderCleanups.values()].filter(stop => stop.machineId === machineId);
+}
+
 /** 测试用：清空内存缓存并解绑 db（不动库里的数据）。 */
 function _resetForTest() {
   pinsByUser.clear();
+  folderCleanups.clear();
   _db = null;
   _saveDb = null;
 }
 
-module.exports = { init, pinnedAt, pin, unpin, renameSession, removeSession, _resetForTest };
+module.exports = { init, pinnedAt, pin, unpin, renameSession, removeSession, setFolderCleanup, pendingFolderCleanups, _resetForTest };
