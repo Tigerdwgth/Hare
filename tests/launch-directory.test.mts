@@ -10,7 +10,7 @@ import { launchDirectory } from '../lib/launch-directory.mts';
 import { DaemonError } from '../lib/daemon-errors.mts';
 
 const require = createRequire(import.meta.url);
-const tmp = fs.mkdtempSync('/tmp/hare-cwd-');
+const tmp = fs.realpathSync(fs.mkdtempSync('/tmp/hare-cwd-'));
 process.env.HOME = path.join(tmp, 'home');
 process.env.HARE_HOME = path.join(tmp, 'hare');
 process.env.SHELL = '/bin/sh';
@@ -150,11 +150,13 @@ test('reattach uses a live client directory when the original launch directory i
 });
 
 test('tmux session directory follows the selected window and its active pane', () => {
-  iso!.startIdleSession('windows', tmp);
+  const selected = path.join(tmp, 'selected-link');
+  fs.symlinkSync(tmp, selected);
+  iso!.startIdleSession('windows', selected);
   const background = path.join(tmp, 'background');
   fs.mkdirSync(background);
   assert.equal(iso!.tmux(['new-window', '-d', '-t', '=windows:', '-c', background,
-    '/bin/sh', '-c', '"$1" -S "$2" wait-for -S background-ready; exec sleep 600',
+    '/bin/sh', '-c', 'unset TMUX; "$1" -S "$2" wait-for -S background-ready; exec sleep 600',
     'sh', iso!.real, iso!.sock]).status, 0);
   assert.equal(iso!.tmux(['wait-for', 'background-ready']).status, 0);
   assert.equal(terminal.tmux.listSessions().find((s: {tmuxName: string}) => s.tmuxName === 'windows').cwd, tmp);

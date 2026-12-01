@@ -166,13 +166,10 @@ test('agents restore proceeds after an abandoned empty PID lock', { skip }, asyn
 test('agents restore waits for a starting pane and sends the bound conversation once', { skip }, async () => {
   const { createBindingLedger } = require('../lib/agent-bindings');
   const { restoreAgents } = require('../lib/agent-restore');
-  const launcher = path.join(DATA, 'tmux');
-  const gate = path.join(DATA, 'startup.fifo');
-  fs.copyFileSync('/bin/sh', launcher);
-  fs.chmodSync(launcher, 0o700);
-  assert.equal(spawnSync('mkfifo', [gate]).status, 0);
   const name = 'starting-pane';
-  const made = tmux(['new-session', '-d', '-s', name, '-c', projDir, launcher, '-c', 'read -r line < "$1"; exec /bin/sh -i', 'launcher', gate]);
+  // Keep a real tmux client in the foreground until restore holds its lock.
+  const made = tmux(['new-session', '-d', '-s', name, '-c', projDir, 'env', '-u', 'TMUX',
+    tmuxEnv.real, '-S', tmuxEnv.sock, 'wait-for', 'starting-pane']);
   assert.equal(made.status, 0, made.stderr);
   try {
     const pane = tmuxEnv.paneOf(name);
@@ -188,7 +185,8 @@ test('agents restore waits for a starting pane and sends the bound conversation 
       const concurrent = await runCli(['agents', 'restore', '--session', name, '--json']);
       assert.equal(concurrent.json.locked, true);
     } finally {
-      fs.writeFileSync(gate, 'ready\n');
+      const ready = tmux(['respawn-pane', '-k', '-t', pane, '-c', projDir, '/bin/sh', '-i']);
+      assert.equal(ready.status, 0, ready.stderr);
       const result = await restoring;
       assert.equal(result.plan[0].started, true);
     }

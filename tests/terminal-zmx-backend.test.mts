@@ -3,7 +3,7 @@
 //   私有 socket 目录（helpers/isolated-zmx.mts，/tmp 下的短路径），会话里跑的是真程序（真 shell、fixtures/raw-input.mts），
 //   结束时逐个 `zmx kill` 本目录里的会话。机器上没装 zmx 时整份明确跳过。
 // 接口说明与两种后端的对照见 docs/terminal-backends.md。
-import { test, before, after } from 'node:test';
+import { test, beforeEach, afterEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,8 +19,7 @@ import * as zx from '../lib/terminal/zmx-exec.mts';
 import * as terminal from '../lib/terminal/index.mts';
 
 const skip = zmxSkipReason();
-// 跳过时是 null：下面要 zmx 的用例都带 skip，不会碰它
-const iso = (skip ? null : createIsolatedZmx('hzb-')) as IsolatedZmx;
+let iso: IsolatedZmx;
 const RAW = path.join(import.meta.dirname, 'fixtures', 'raw-input.mts');
 const work = skip ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'hare-zmxb-'));
 
@@ -39,13 +38,18 @@ const received = (log: string): string => (fs.existsSync(log)
   ? Buffer.concat(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => Buffer.from(l, 'base64'))).toString()
   : '');
 
-before(() => {
-  if (!skip) iso.useInProcess();
+beforeEach(() => {
+  if (skip) return;
+  iso = createIsolatedZmx('hzb-')!;
+  iso.useInProcess();
+});
+
+afterEach(() => {
+  if (!skip) iso.kill();
 });
 
 after(() => {
   if (skip) return;
-  iso.kill();
   fs.rmSync(work, { recursive: true, force: true });
 });
 
@@ -118,13 +122,16 @@ test('新建：命令 / 目录 / 环境变量都到位，会话里有 ZMX_SESSIO
   // 与网页终端新建会话同一条路：node-pty 起 attach 客户端，命令是参数数组（zmx 直接 exec，不过 shell）
   const spec = zmx.attachSpec(plan.real, {
     env: { ...process.env, HARE_PROBE: '带空格 的值', ZMX_SESSION: 'outer', TMUX: '/tmp/none,1,0', TMUX_PANE: '%9' },
-    create: { labels: plan.labels, argv: ['/bin/sh', '-c', `printf '%s|%s|%s|%s' "$HARE_PROBE" "$ZMX_SESSION" "$PWD" "\${TMUX_PANE:-none}" > ${JSON.stringify(out)}; exec sleep 600`] },
+    create: { labels: plan.labels, argv: ['/bin/sh', '-c', `printf '%s|%s|%s|%s' "$HARE_PROBE" "$ZMX_SESSION" "$PWD" "\${TMUX_PANE:-none}" > ${JSON.stringify(out)}; echo session-ready; exec sleep 600`] },
   });
   const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env: spec.env });
+  let output = '';
+  client.onData(data => { output += data; });
   try {
     assert.equal(zmx.waitForSession(plan.real, { labels: plan.labels }), true);
     assert.equal(zmx.waitForSession(plan.real, { labels: concurrent.labels, timeoutMs: 0 }), false);
-    await until(() => fs.existsSync(out) && fs.readFileSync(out, 'utf8').split('|').length === 4, '会话里的命令跑起来');
+    // The session can write its file before zmx accepts the terminal client.
+    await until(() => output.includes('session-ready'), 'attach 客户端收到会话输出');
     assert.equal(fs.readFileSync(out, 'utf8'), `带空格 的值|cc-newbie|${cwd}|none`);
 
     const entry = zmx.findByReal('cc-newbie') as zmx.ZmxEntry;
