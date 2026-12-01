@@ -1,5 +1,5 @@
 // 「dashboard」功能域的简体中文词条（源语言：键与参数以这份为准，见 docs/i18n.md）
-// 桌面版主框架：侧栏顶部与工具栏、折叠窄条、视图切换、顶栏（分屏 / 提示音 / 主题 / 模型）、空状态、行内提示。
+// 桌面版主框架：侧栏顶部与工具栏、折叠窄条、视图切换、顶栏（提示音 / 主题 / 模型）、空状态、行内提示。
 import type { Domain } from '../../types';
 
 export default {
@@ -46,25 +46,7 @@ export default {
   docsNeedSession: '先打开一个会话',
   docsResize: '拖动调整文档面板宽度',
 
-  // ── 分屏 ──
-  splitNew: '新建',
-  splitSwitch: '切换',
-  splitNewUp: '在当前窗格上侧新建分屏',
-  splitNewDown: '在当前窗格下侧新建分屏',
-  splitNewLeft: '在当前窗格左侧新建分屏',
-  splitNewRight: '在当前窗格右侧新建分屏',
-  selectPaneUp: '切换到上边的分屏',
-  selectPaneDown: '切换到下边的分屏',
-  selectPaneLeft: '切换到左边的分屏',
-  selectPaneRight: '切换到右边的分屏',
-  killPaneTitle: '删除当前分屏（窗格内运行的进程会一起结束；只剩一个窗格时不允许删）',
-  killPaneAria: '删除当前分屏',
   openSidebar: '打开侧栏',
-  killPaneConfirm: '删除当前分屏？该窗格内正在运行的进程会一起结束。',
-  splitNeedsTerminal: '请先点一个终端，再分屏',
-  splitNotConnected: '还没连上服务器，无法分屏',
-  splitFailed: 'tmux 分屏失败：{reason}',
-  killPaneFailed: '删除分屏失败：{reason}',
 
   // ── 顶栏 ──
   hideOthersOnTitle: '当前：只看我的会话。服务端已停止下发他人会话的列表、终端数据与提示音（无主会话仍显示）。点击查看全部',

@@ -49,9 +49,6 @@ const en: DomainShape<typeof zh> = {
   machine_unavailable: 'Dev machine offline',
   reserved_session_name: 'Names starting with "{prefix}" are reserved for sessions the Dashboard creates. Pick another name',
   // ── Errors sent by the dev-machine daemon (DAEMON_ERROR_CODES in lib/daemon-errors.mts)
-  pty_split_unsupported: 'Splitting panes isn\'t supported in zmx sessions (zmx has no windows or panes — open a new session instead)',
-  pty_pane_unsupported: 'This pane action isn\'t supported in zmx sessions (zmx has no windows or panes)',
-  pty_single_pane: 'This session has only one pane, so there is no pane to close (closing it would end the whole session)',
   invalid_message_field: 'Invalid value for field {field}',
   rename_empty_name: 'The name cannot be empty',
   rename_session_not_found: 'Session not found: {sessionId}',

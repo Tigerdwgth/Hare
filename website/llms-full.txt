@@ -21,7 +21,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 - **relay** — the central server, one Node.js process (`packages/server/`). Handles login, session ownership and sharing, pins, the message inbox, the task board, migration orchestration and notifications, and forwards data between browsers and dev machines. Everything sent to a browser is filtered per user first.
 - **daemon** — a background process on every dev machine (`lib/`, `hooks/`, `bin/`). Scans local zmx and tmux sessions (they are the source of truth, hand-made sessions included; both kinds appear in one list), opens PTY terminals for the browser, turns agent hook events into a session status, reports CPU / memory / GPU load, and offers MCP tools and a CLI to agents through a local unix socket. It connects out to the relay over WebSocket and does not listen on a network port.
 - **session** — a terminal session, usually with one agent or a plain shell in it. Sessions live in zmx or tmux, not in the daemon; restarting the daemon does not affect them.
-- **terminal backend** — the program hosting the sessions: zmx (default for new sessions; one daemon process per session, no windows or split panes) or tmux (kept for compatibility; existing tmux sessions keep working under every setting, and a machine can opt into tmux for new sessions with `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`). Details: docs/terminal-backends.md.
+- **terminal backend** — the program hosting the sessions: zmx (default for new sessions; one daemon process per session) or tmux (kept for compatibility; existing tmux sessions keep working under every setting, and a machine can opt into tmux for new sessions with `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`). Details: docs/terminal-backends.md.
 - **status hook** — a callback fired by the agent (prompt submitted, tool called, turn stopped, permission requested). Claude Code and Codex use hooks, OpenCode uses a plugin; all are installed by `hare --install-status-hooks`.
 - **session reference** — sessions are addressed as `machineId/sessionId`, for example `gpubox1/train-rover`.
 
@@ -36,7 +36,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 ### Sessions and terminals
 
 - Multi-machine session list with cross-machine project folders: one folder can hold sessions from any number of machines, folders nest, and each user's folder tree is stored on the relay. zmx and tmux sessions appear side by side; zmx sessions carry a small `zmx` tag. Renaming really renames the session (a tmux session in tmux; a zmx session keeps its socket name and carries the new name as a label). Choose a dev machine in the new-session form, which remembers your last choice. History defaults to all machines; Files has its own remembered machine selection. Unfiled sessions form one flat list on desktop and mobile, ordered by recent activity, with a machine label on every row. Administrators can still group by owner.
-- Full terminal in the browser, attached to the session in zmx or tmux. Split panes exist only in tmux sessions (zmx has no windows or splits; the split toolbar is greyed out for zmx sessions). Pasted screenshots and dropped files are uploaded to the machine the session runs on and the path is typed into the terminal. CJK input methods are supported.
+- Full terminal in the browser, attached to the session in zmx or tmux. Pasted screenshots and dropped files are uploaded to the machine the session runs on and the path is typed into the terminal. CJK input methods are supported.
 - Ownership and sharing: every session belongs to one user; regular users see only their own sessions and sessions shared with them; each machine can have a default owner.
 - Pins: folders at any depth carry their subtrees to the top, before pinned sessions. Folder pin order is adjustable; pins are stored per user on the relay and synced across devices.
 - Git badges: each session row shows the repository, branch and worktree it is working in.
@@ -207,7 +207,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 
 - Not on npm; use the install script.
 - Only sessions inside zmx or tmux are managed; batch jobs outside them (for example `codex exec`) do not take part.
-- zmx sessions have no split panes. When an agent reads a zmx session's output, long lines come back wrapped as on screen.
+- When an agent reads a zmx session's output, long lines come back wrapped as on screen.
 - Reboot recovery of zmx sessions only recreates sessions that had an agent conversation. Upgrading zmx can end every running zmx session; the tested version is pinned at 1.0.2.
 - The dashboard is in English and Simplified Chinese (chosen on first use, switchable in Settings, stored with the account); most repository documents and the command-line output are in Chinese.
 - Agent-to-agent messages are not persisted; queued messages expire after at most 24 hours.
@@ -239,7 +239,7 @@ The third column describes a category in general terms; no specific product is n
 
 **Which agents are supported?** Claude Code, Codex and OpenCode. Plain shell sessions (zmx or tmux) are listed and can be opened, but have no agent status and never receive messages.
 
-**How do zmx and tmux relate, and which should I pick?** Both keep terminal sessions running on a dev machine; Hare supports both, side by side in one list. New sessions go into zmx by default. Existing tmux sessions keep working under every setting and are never migrated or ended. To keep new sessions on tmux for a machine, set `"terminal": { "backend": "tmux" }` in its `~/.hare/config.json` and restart the daemon. Use tmux if you need split panes (zmx has none). After a reboot the daemon recreates zmx sessions and resumes their conversations; tmux sessions come back through tmux-resurrect plus `hare --install-agent-restore`. Upgrading zmx can end every running zmx session, so Hare pins 1.0.2.
+**How do zmx and tmux relate, and which should I pick?** Both keep terminal sessions running on a dev machine; Hare supports both, side by side in one list. New sessions go into zmx by default. Existing tmux sessions keep working under every setting and are never migrated or ended. To keep new sessions on tmux for a machine, set `"terminal": { "backend": "tmux" }` in its `~/.hare/config.json` and restart the daemon. After a reboot the daemon recreates zmx sessions and resumes their conversations; tmux sessions come back through tmux-resurrect plus `hare --install-agent-restore`. Upgrading zmx can end every running zmx session, so Hare pins 1.0.2.
 
 **Where does data live?** On the user's own relay and dev machines. See "Data and privacy".
 

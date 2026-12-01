@@ -143,7 +143,7 @@
         {
           "@type": "Question",
           "name": "zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？",
-          "acceptedAnswer": { "@type": "Answer", "text": "两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（zmx.sh，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 ~/.hare/config.json 里写 \"terminal\": { \"backend\": \"tmux\" } 并重启 daemon。区别主要有三点：要分屏就用 tmux，zmx 不做窗口和分屏；机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 hare --install-agent-restore 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（zmx.sh，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 ~/.hare/config.json 里写 \"terminal\": { \"backend\": \"tmux\" } 并重启 daemon。机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 hare --install-agent-restore 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。" }
         },
         {
           "@type": "Question",
@@ -240,10 +240,10 @@
         <picture>
           <source type="image/webp" srcset="assets/img/screenshots/desktop-terminal-1020.webp 1020w, assets/img/screenshots/desktop-terminal.webp 2040w" sizes="(max-width: 960px) calc(100vw - 40px), 580px">
           <img src="assets/img/screenshots/desktop-terminal.webp" width="2040" height="1275" fetchpriority="high" decoding="async"
-               alt="Hare 桌面版界面截图：左栏平铺 gpubox1 和 workbox 上的六个会话，每行标出机器名，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端，顶上的分屏工具条是置灰的；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
+               alt="Hare 桌面版界面截图：左栏平铺 gpubox1 和 workbox 上的六个会话，每行标出机器名，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
         </picture>
       </div>
-      <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。六个会话里四个是 zmx 会话（新会话的默认后端，侧栏带 zmx 小标签；终端底下没有 tmux 状态栏，分屏工具条置灰），notes 和 eval-nightly 两个是 tmux 会话，体现两种会话并存。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
+      <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。六个会话里四个是 zmx 会话（新会话的默认后端，侧栏带 zmx 小标签；终端底下没有 tmux 状态栏），notes 和 eval-nightly 两个是 tmux 会话，体现两种会话并存。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
     </figure>
   </div>
   <div class="wrap">
@@ -271,7 +271,7 @@
       <div><dt>relay</dt><dd>中央服务器，一个 Node.js 进程。负责账号登录、会话归属与共享、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。</dd></div>
       <div><dt>daemon</dt><dd>跑在每台开发机上的后台进程。扫描本机的 zmx 与 tmux 会话、给浏览器开终端、读 agent 的 hook 事件算出状态、上报负载，并主动连到 relay。</dd></div>
       <div><dt>会话</dt><dd>开发机上的一个终端会话，里面通常跑着一个 agent（或普通 shell）。新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用；会话托管在 zmx / tmux 里、不在 daemon 里，daemon 或 relay 重启都不影响它。</dd></div>
-      <div><dt>终端后端</dt><dd>托管会话的程序：<a href="https://zmx.sh" rel="noopener">zmx</a>（默认，每个会话一个独立守护进程，不做窗口与分屏）或 tmux（兼容保留，分屏只在 tmux 会话里有）。某台机器可以在配置里显式选 tmux。</dd></div>
+      <div><dt>终端后端</dt><dd>托管会话的程序：<a href="https://zmx.sh" rel="noopener">zmx</a>（默认，每个会话一个独立守护进程）或 tmux（兼容保留）。某台机器可以在配置里显式选 tmux。</dd></div>
       <div><dt>状态 hook</dt><dd>agent 在提交 prompt、调用工具、停下、请求权限时触发的回调。Hare 用它得到会话状态，由 <code>hare --install-status-hooks</code> 安装。</dd></div>
       <div><dt>MCP 工具</dt><dd>Hare 注册给 agent 的一组工具（<code>hare_send</code>、<code>hare_ask</code>、<code>hare_task_*</code> 等），让 agent 自己发消息、提问、认领任务。</dd></div>
     </dl>
@@ -290,7 +290,7 @@
       <h3><span class="lamp" aria-hidden="true"></span>会话聚合与终端</h3>
       <div class="cards">
         <article class="card"><h4>多机会话列表</h4><p>所有在线开发机的会话汇在一个列表里，zmx 会话与 tmux 会话并存（zmx 会话带一个 zmx 小标签），包括手动建的会话。会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改会话名。新建会话时在表单里选择开发机并记住上次选择；历史默认显示全部机器，目录页单独选择并记忆开发机。</p></article>
-        <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 zmx 或 tmux 里的会话。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。分屏只在 tmux 会话里有，zmx 会话的分屏工具条是置灰的。</p></article>
+        <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 zmx 或 tmux 里的会话。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。</p></article>
         <article class="card"><h4>手机版 <code>/m</code></h4><p>单独为手机做的界面，可以加到主屏幕当 PWA 用。工具条上有 <code>/clear</code>、<code>/compact</code>、粘贴、方向键等常用按键。</p></article>
         <article class="card"><h4>中文 / 英文界面</h4><p>桌面版、手机版和登录页都有中文与英文两种界面。第一次打开时选一次（按浏览器语言预选），之后可以在设置里随时切换；选择存在账号里，换设备登录也一样。</p><p class="src">docs/i18n.md</p></article>
         <article class="card"><h4>git 仓库 / 分支 / 工作树标记</h4><p>会话行上标出它所在的仓库和分支；开在 <code>git worktree</code> 里的会话再加一枚工作树标记。</p><p class="src">docs/git-worktree-display.md</p></article>
@@ -641,7 +641,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <ul>
       <li>还没有发布到 npm，使用安装脚本安装；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
       <li>只管理 zmx 或 tmux 里的会话。</li>
-      <li>zmx 会话没有分屏（zmx 不做窗口与分屏）；读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
+      <li>读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
       <li>zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，版本固定在 1.0.2。</li>
       <li>agent 之间的消息只存在 relay 的内存里，不落盘；投递是「至多一次」，对方一直不空闲时消息会排队，最长 24 小时后过期。任务看板是落盘的。</li>
       <li>系统通知要求页面是 https；安卓 Chrome 的推送要求 relay 所在的服务器连得上 <code>fcm.googleapis.com</code>。</li>
@@ -678,7 +678,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？</summary>
-        <div class="a"><p>两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（<a href="https://zmx.sh" rel="noopener">zmx.sh</a>，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 <code>~/.hare/config.json</code> 里写 <code>"terminal": { "backend": "tmux" }</code> 并重启 daemon。区别主要有三点：要分屏就用 tmux，zmx 不做窗口和分屏；机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 <code>hare --install-agent-restore</code> 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。</p></div>
+        <div class="a"><p>两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（<a href="https://zmx.sh" rel="noopener">zmx.sh</a>，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 <code>~/.hare/config.json</code> 里写 <code>"terminal": { "backend": "tmux" }</code> 并重启 daemon。机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 <code>hare --install-agent-restore</code> 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。</p></div>
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
@@ -722,6 +722,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <ol class="log">
       <li><time datetime="2026-11-30">2026-11-30</time><p>任意层级的项目文件夹可置顶，带子树显示在置顶会话前；桌面拖拽、手机上移下移排序，跨设备同步。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。</p></li>
+      <li><time datetime="2026-11-30">2026-11-30</time><p>终端顶部精简，保留完整的 tmux 窗口显示与「最新输出」操作。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>新建会话时在表单里选择开发机并记住上次选择；历史默认显示全部机器，目录页单独选择并记忆开发机。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。 <a href="#quickstart">快速开始</a></p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>

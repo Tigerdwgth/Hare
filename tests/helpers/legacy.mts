@@ -110,9 +110,6 @@ export interface PtyManagerLike {
   create(sessionId: string, opts?: PtyOpenOptions): { isNew: boolean };
   write(sessionId: string, data: string): void;
   resize(sessionId: string, cols: number, rows: number): void;
-  split(sessionId: string, opts?: { direction?: string; cwd?: string; command?: string[] }): void;
-  selectPane(sessionId: string, opts?: { direction?: string }): void;
-  killPane(sessionId: string): void;
   scrollToBottom(sessionId: string): void;
   has(sessionId: string): boolean;
   renameTmuxSession(sessionId: string, newName: string): RenameResult;
@@ -126,7 +123,6 @@ export interface PtyManagerLike {
 
 export interface PtyManagerModule {
   PtyManager: new (opts?: { codexWhip?: { enabled?: boolean; cooldownMs?: number } }) => PtyManagerLike;
-  tmuxPaneCount(name: string): number;
 }
 export const ptyManagerModule = (): PtyManagerModule => require('../../lib/pty-manager.js');
 

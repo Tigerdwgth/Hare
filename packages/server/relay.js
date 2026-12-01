@@ -61,9 +61,6 @@ const BROWSER_POLICY = {
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
   release_size:    { session: m => m.sessionId },
-  split_terminal:  { session: m => m.sessionId },
-  select_pane:     { session: m => m.sessionId },
-  kill_pane:       { session: m => m.sessionId },
   // 把窗格拉回最新输出（退出 tmux copy-mode）。同样只能对自己的会话做 ——
   // 别人正翻着历史，不该被另一个人一键拽回底部。
   scroll_to_bottom: { session: m => m.sessionId },
@@ -169,15 +166,6 @@ const REPLY_TTL_MS = 5 * 60_000;
 const QUIET_LOG_TYPES = new Set(['active_sessions', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
-
-// 浏览器的窗格操作 → 转给开发机时的消息类型。三者走同一条通道（同样的鉴权、同样的
-// 「机器不在线」回执），差别只在开发机侧调哪个 tmux 子命令 —— 登记在这里，
-// 回执里的 action 直接用浏览器发来的类型名，两端命名不会各写各的。
-const PANE_ACTIONS = {
-  select_pane:      'pty_select_pane',
-  kill_pane:        'pty_kill_pane',
-  scroll_to_bottom: 'pty_scroll_bottom',
-};
 
 // ── relay → 浏览器的出站投影表 ────────────────────────────────
 // 「这条消息发给某个身份时该长什么样」。所有下行都走 _sendTo，投影在那里统一施加，
@@ -1386,25 +1374,10 @@ class RelayServer {
       if (!browser.watching.has(watchKey())) return;
       browser.watching.set(watchKey(), null);
       this._syncSessionSize(msg.machineId, msg.sessionId);
-    } else if (msg.type === 'split_terminal') {
+    } else if (msg.type === 'scroll_to_bottom') {
       const sent = this._toMachine(msg.machineId, {
-        type: 'pty_split', browserId,
-        sessionId: msg.sessionId, direction: msg.direction,
-        cwd: msg.cwd, command: msg.command,
-      });
-      if (!sent) {
-        this._sendTo(browser, {
-          type: 'pty_error', action: 'split',
-          machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable', code: 'machine_unavailable',
-        });
-      }
-    } else if (PANE_ACTIONS[msg.type]) {
-      // 窗格操作（焦点移动 / 删除分屏 / 回到最新输出）。与 split_terminal 同一条通道，
-      // 差别只在开发机侧调的 tmux 子命令，所以这里只做类型翻译。
-      const sent = this._toMachine(msg.machineId, {
-        type: PANE_ACTIONS[msg.type], browserId,
-        sessionId: msg.sessionId, direction: msg.direction,
+        type: 'pty_scroll_bottom', browserId,
+        sessionId: msg.sessionId,
       });
       if (!sent) {
         this._sendTo(browser, {
@@ -1593,5 +1566,5 @@ class RelayServer {
 
 module.exports = {
   RelayServer, addMachineTokens, hasMachineToken, authenticateMachine,
-  sessionIdOf, sanitizeDaemonInfo, BROWSER_POLICY, PANE_ACTIONS,
+  sessionIdOf, sanitizeDaemonInfo, BROWSER_POLICY,
 };

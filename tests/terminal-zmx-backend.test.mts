@@ -284,9 +284,3 @@ test('codex 续跑：错误行号按整份回滚算，重看多少遍都是同�
   assert.equal(zmx.whipErrorLines('nobody', matchesWhipError).size, 0);
   zmx.killSession('cc-whip');
 });
-
-test('zmx 没有的操作明确报不支持（分屏 / 切换分屏 / 删除分屏）', { skip }, () => {
-  for (const op of [zmx.split, zmx.selectPane, zmx.killPane]) {
-    assert.throws(() => op(), /zmx 会话不支持/);
-  }
-});

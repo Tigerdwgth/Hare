@@ -31,33 +31,6 @@ test('handles pty_input message', () => {
   assert.deepStrictEqual(written, [{ id: 'sess1', data: 'ls\n' }]);
 });
 
-test('handles pty_split message', () => {
-  const splitCalls = [];
-  const client = createClient({
-    create: () => {},
-    write: () => {},
-    resize: () => {},
-    destroy: () => {},
-    split: (sessionId, options) => splitCalls.push({ sessionId, options }),
-  });
-
-  client._handleMessage(JSON.stringify({
-    type: 'pty_split',
-    sessionId: 'sess1',
-    direction: 'up',
-    cwd: '/workspace/app',
-    command: ['claude'],
-  }));
-
-  assert.deepStrictEqual(splitCalls, [{
-    sessionId: 'sess1',
-    options: {
-      direction: 'up',
-      cwd: '/workspace/app',
-      command: ['claude'],
-    },
-  }]);
-});
 
 test('scanSessionHistory returns filePath field', async () => {
   const sessions = await scanSessionHistory();

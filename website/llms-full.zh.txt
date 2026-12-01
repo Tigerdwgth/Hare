@@ -21,7 +21,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 - **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
 - **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。以 zmx 和 tmux 为准扫描本机会话（包括手动建的，两种会话在同一个列表里并存），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
 - **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话。
-- **终端后端**：托管会话的程序。zmx 是新建会话的默认后端（每个会话一个独立守护进程，不做窗口与分屏）；tmux 兼容保留，已有的 tmux 会话在任何配置下都照常可用，某台机器也可以在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 让新会话也用 tmux。详见 docs/terminal-backends.md。
+- **终端后端**：托管会话的程序。zmx 是新建会话的默认后端（每个会话一个独立守护进程）；tmux 兼容保留，已有的 tmux 会话在任何配置下都照常可用，某台机器也可以在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 让新会话也用 tmux。详见 docs/terminal-backends.md。
 - **状态 hook**：agent 在提交 prompt、调用工具、一轮结束、请求权限时触发的回调。Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `hare --install-status-hooks` 安装。
 - **会话地址**：`机器名/会话名`，例如 `gpubox1/train-rover`。
 
@@ -36,7 +36,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 ### 会话聚合与终端
 
 - 多机会话列表，会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；zmx 会话与 tmux 会话并存，zmx 会话带一个 `zmx` 小标签。重命名会真的改会话名（tmux 会话改的是 tmux 会话名；zmx 会话的 socket 名不变，新名字记在标签里）。 桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。新建会话时在表单里选择开发机并记住上次选择；历史默认显示全部机器，目录页单独选择并记忆开发机。
-- 浏览器里的完整终端，直接 attach 到 zmx 或 tmux 里的会话。分屏只在 tmux 会话里有（zmx 不做窗口与分屏，zmx 会话的分屏工具条置灰）。粘贴截图或拖入文件时，文件传到会话所在的开发机，并把路径敲进终端。支持中文输入法。
+- 浏览器里的完整终端，直接 attach 到 zmx 或 tmux 里的会话。粘贴截图或拖入文件时，文件传到会话所在的开发机，并把路径敲进终端。支持中文输入法。
 - 归属与共享：每个会话属于一个用户；普通用户只看得到自己的会话和别人共享给自己的会话；每台机器可以设一个默认主人。
 - 置顶：任意层级的文件夹带子树置顶，排在置顶会话前面，可调整置顶顺序；按用户记在 relay 上，跨设备同步。
 - git 标记：会话行上显示它所在的仓库、分支和工作树。
@@ -207,7 +207,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 - 还没有发布到 npm，使用安装脚本安装。
 - 只管理 zmx 或 tmux 里的会话；不在其中的批量任务（比如 `codex exec`）不参与。
-- zmx 会话没有分屏；agent 读 zmx 会话的输出时，长行按屏幕折行返回。
+- agent 读 zmx 会话的输出时，长行按屏幕折行返回。
 - zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，实测版本固定在 1.0.2。
 - Dashboard 界面支持中文与英文（第一次使用时选择，可在设置里切换，偏好跟着账号走）；仓库里的大部分文档与命令行输出是中文。
 - agent 之间的消息不落盘；排队的消息最长 24 小时后过期。
@@ -239,7 +239,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 **支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话（zmx 或 tmux）也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
 
-**zmx 和 tmux 是什么关系？该选哪个？** 两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，在同一个列表里并存。新建的会话默认放进 zmx；已有的 tmux 会话在任何配置下都照常可用，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 并重启 daemon。要分屏就用 tmux（zmx 没有分屏）。机器重启后，zmx 会话由 daemon 建回并接回对话；tmux 会话靠 tmux-resurrect 加 `hare --install-agent-restore` 恢复。升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 固定 1.0.2。
+**zmx 和 tmux 是什么关系？该选哪个？** 两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，在同一个列表里并存。新建的会话默认放进 zmx；已有的 tmux 会话在任何配置下都照常可用，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 并重启 daemon。机器重启后，zmx 会话由 daemon 建回并接回对话；tmux 会话靠 tmux-resurrect 加 `hare --install-agent-restore` 恢复。升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 固定 1.0.2。
 
 **数据放在哪里？** 在用户自己的 relay 和开发机上，见「数据与隐私」。
 

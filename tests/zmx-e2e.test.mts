@@ -314,7 +314,7 @@ test('zmx 里的普通 shell：永不粘贴，返回 undeliverable(not_agent)，
   assert.equal(zmxEnv.screen('cc-zshell'), before);
 });
 
-test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表；输出 / 输入 / 调尺寸通；分屏明确报不支持；回到底部不报错', { skip }, async () => {
+test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表；输出 / 输入 / 调尺寸通；回到底部不报错', { skip }, async () => {
   const from = browser.msgs.length;
   toRelay({ type: 'open_terminal', sessionId: 'webby', cols: 110, rows: 32, command: ['/bin/sh'], cwd: DATA });
   await until(() => sessionOf('webby'), '新会话进列表');
@@ -333,13 +333,6 @@ test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表；输
   toRelay({ type: 'terminal_resize', sessionId: 'webby', cols: 96, rows: 28, declare: true });
   await until(async () => (await ask('stty size', /(\d+) (\d+)/))[0] === '28 96', '调尺寸生效');
 
-  const errAt = browser.msgs.length;
-  toRelay({ type: 'split_terminal', sessionId: 'webby', direction: 'right' });
-  const err = await until(() => browser.msgs.slice(errAt).find((m) => m.type === 'pty_error' && m.sessionId === 'webby'), '分屏的错误回执');
-  assert.equal(err.action, 'split');
-  assert.match(err.error || '', /zmx 会话不支持分屏/);
-  toRelay({ type: 'kill_pane', sessionId: 'webby' });
-  await until(() => browser.msgs.slice(errAt).find((m) => m.type === 'pty_error' && /不支持删除分屏/.test(m.error || '')), '删除分屏的错误回执');
   const quietAt = browser.msgs.length;
   toRelay({ type: 'scroll_to_bottom', sessionId: 'webby' });
   assert.equal((await ask('echo still-$((20+3))', /still-(\d+)/))[1], '23', '回到底部之后输入照常');

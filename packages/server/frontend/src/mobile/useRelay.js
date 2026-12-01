@@ -22,7 +22,7 @@ import { describeServerMessage } from '../i18n/server-errors';
 // 界面组件只消费状态、调用 send()。
 //
 // 协议与桌面版完全一致（同一个 relay、同一份 BROWSER_POLICY），差别只在
-// 手机版用不到的消息（文件浏览、历史会话、分屏、用量）不订阅也不处理。
+// 手机版用不到的消息（文件浏览、历史会话、用量）不订阅也不处理。
 
 const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1000;
