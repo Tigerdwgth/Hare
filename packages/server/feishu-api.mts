@@ -82,7 +82,7 @@ export class FeishuApi {
       body = Buffer.from(await req.arrayBuffer());
     } else if (data !== undefined) { headers['Content-Type'] = 'application/json'; body = Buffer.from(JSON.stringify(data)); }
     if (body) headers['Content-Length'] = String(body.length);
-    const result = await feishuRequest(`https://${hosts(this.domain).api}/open-apis/${route}`, method, headers, body, this.signal, method === 'GET' || route === 'docx/v1/documents/blocks/convert');
+    const result = await feishuRequest(`https://${hosts(this.domain).api}/open-apis/${route}`, method, headers, body, this.signal, method === 'GET' || route === 'docx/v1/documents/blocks/convert' || route === 'jssdk/ticket/get');
     const envelope = JSON.parse(result.body.toString()) as Envelope<T>;
     if (envelope.code !== 0 || result.status >= 400) {
       if ([99991663, 99991668, 99991669, 99991671, 99991677].includes(envelope.code) || result.status === 401) { this.unauthorized(access); throw new SyncError('sync_reauthorize'); }
