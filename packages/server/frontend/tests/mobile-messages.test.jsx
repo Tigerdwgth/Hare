@@ -110,7 +110,7 @@ describe('新 relay', () => {
     expect(rows[0].textContent).toContain('workbox/alpha');
     expect(rows[0].textContent).toContain('workbox/beta');
     expect(rows[0].textContent).toContain('已回复');
-    expect(sent('mark_messages_read')).toHaveLength(0);
+    expect(sent('mark_messages_seen')).toHaveLength(0);
     expect(rows[0].tagName).toBe('BUTTON');
 
     await click(rows[0]);
@@ -121,9 +121,9 @@ describe('新 relay', () => {
     expect(bubbles[1].textContent).toContain('少了一个 fixture');
     // 只读：线程页里没有输入框
     expect(threadPage().querySelector('textarea, input')).toBeNull();
-    expect(sent('mark_messages_read')).toEqual([
-      { type: 'mark_messages_read', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m1'] },
-      { type: 'mark_messages_read', machineId: 'workbox', sessionId: 'cc-one', messageIds: ['m2'] },
+    expect(sent('mark_messages_seen')).toEqual([
+      { type: 'mark_messages_seen', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m1'] },
+      { type: 'mark_messages_seen', machineId: 'workbox', sessionId: 'cc-one', messageIds: ['m2'] },
     ]);
 
     await click(host.querySelector('button[aria-label="返回消息列表"]'));
@@ -147,9 +147,9 @@ describe('新 relay', () => {
     const threads = Array.from(host.querySelectorAll('[data-thread-id]')).map(t => t.dataset.threadId);
     expect(threads).toEqual(['t3', 't1']);
     expect(host.querySelector('[data-message-id="m3"] [data-message-status]').textContent).toBe('有人正在对方终端里打字，排队中');
-    expect(sent('mark_messages_read')).toEqual([
-      { type: 'mark_messages_read', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m3'] },
-      { type: 'mark_messages_read', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m1'] },
+    expect(sent('mark_messages_seen')).toEqual([
+      { type: 'mark_messages_seen', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m3'] },
+      { type: 'mark_messages_seen', machineId: 'workbox', sessionId: 'cc-two', messageIds: ['m1'] },
     ]);
 
     // 点气泡上的会话名 = 打开那个会话的终端

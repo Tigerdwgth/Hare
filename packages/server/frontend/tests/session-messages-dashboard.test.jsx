@@ -114,7 +114,7 @@ describe('新 relay', () => {
     expect(row.textContent).toContain('训练跑完了吗');
     expect(row.querySelector('[data-thread-state]').textContent).toBe('排队中');
     // 只列出来、没展开，不算看过
-    expect(sent('mark_messages_read')).toHaveLength(0);
+    expect(sent('mark_messages_seen')).toHaveLength(0);
 
     const link = row.querySelector('.msg-session-link');
     const key = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
@@ -123,15 +123,15 @@ describe('新 relay', () => {
     expect(row.querySelector('[data-message-id]')).toBeNull();
     await click(row.querySelector('[role="button"]'));
     expect(row.querySelector('[data-message-status]').textContent).toBe('对方在忙，排队中');
-    expect(sent('mark_messages_read')).toEqual([
-      { type: 'mark_messages_read', machineId: 'mA', sessionId: 'train', messageIds: ['m1'] },
+    expect(sent('mark_messages_seen')).toEqual([
+      { type: 'mark_messages_seen', machineId: 'mA', sessionId: 'train', messageIds: ['m1'] },
     ]);
 
     // relay 记下已读后给这个用户的所有页面重推一份列表
     await act(async () => { ws().emit(list([message({ seen: true })])); });
     expect(item('train').querySelector('.sess-msg-badge').textContent).not.toMatch(/\d/);
     expect(entry().textContent).toBe('');
-    expect(sent('mark_messages_read')).toHaveLength(1);
+    expect(sent('mark_messages_seen')).toHaveLength(1);
   });
 
   test('状态推送：送达后两端亮 ⇄；投递失败只在抽屉里标红（不弹提示）；筛选；removed 后线程消失', async () => {
@@ -176,7 +176,7 @@ describe('新 relay', () => {
     expect(drawer().textContent).toContain('只看 mA/train');
     expect(threadRows().map(r => r.dataset.threadId)).toEqual(['t1']);
     expect(threadRows()[0].querySelector('[data-message-id="m1"]')).toBeTruthy();
-    expect(sent('mark_messages_read')).toHaveLength(1);
+    expect(sent('mark_messages_seen')).toHaveLength(1);
     expect(drawer().parentElement.style.position).toBe('absolute');
 
     // 去掉会话筛选：两个线程都在，回到折叠
@@ -200,13 +200,13 @@ describe('新 relay', () => {
     ]);
   });
 
-  test('消息请求被拒（pty_error action=mark_messages_read）不当成「无权会话」去关终端标签', async () => {
+  test('消息请求被拒（pty_error action=mark_messages_seen）不当成「无权会话」去关终端标签', async () => {
     await boot();
     await act(async () => { ws().emit(list([])); });
     await click(item('train'));
     expect(JSON.parse(localStorage.getItem('openTerminals'))).toHaveLength(1);
     await act(async () => {
-      ws().emit({ type: 'pty_error', action: 'mark_messages_read', machineId: 'mA', sessionId: 'train', error: '无权访问该会话' });
+      ws().emit({ type: 'pty_error', action: 'mark_messages_seen', machineId: 'mA', sessionId: 'train', error: '无权访问该会话' });
     });
     expect(JSON.parse(localStorage.getItem('openTerminals'))).toHaveLength(1);
   });

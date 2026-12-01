@@ -491,7 +491,7 @@ test('浏览器：主人看得到消息推送与列表、未读数；别人看�
     assert.ok(list.messages.some((m) => m.id === id));
     assert.deepEqual(list.unread.find((u) => u.sessionId === 'epsilon'), { machineId: MACHINE, sessionId: 'epsilon', count: 1 });
 
-    alice.send(JSON.stringify({ type: 'mark_messages_read', machineId: MACHINE, sessionId: 'epsilon', messageIds: [id] }));
+    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: MACHINE, sessionId: 'epsilon', messageIds: [id] }));
     await until(() => alice.msgs.filter((m) => m.type === 'session_messages').some((m) => !m.sessionId
       && !m.unread.some((u) => u.sessionId === 'epsilon')), '已读后未读数清零');
 

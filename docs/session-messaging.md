@@ -496,7 +496,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | 方向 | type | 字段 | 鉴权 / 可见性 |
 |---|---|---|---|
 | 浏览器 → relay | `list_session_messages` | machineId, sessionId?, before?, limit | `BROWSER_POLICY`：给了 sessionId 就校验 `session`；不给则列出该用户可见的全部 |
-| 浏览器 → relay | `mark_messages_read` | machineId, sessionId, messageIds（该会话实际展示的未读消息 ID 列表） | `session` |
+| 浏览器 → relay | `mark_messages_seen` | machineId, sessionId, messageIds（该会话实际展示的未读消息 ID 列表） | `session` |
 | 浏览器 → relay | `send_session_message`（第二期） | machineId, sessionId, text | `session`；人在页面上给会话发消息，principal = 浏览器用户 |
 | relay → 浏览器 | `session_messages` | messages[], unread{} | `PROJECTIONS`：逐条过滤，只留 `canAccess(from) \|\| canAccess(to)` 的 |
 | relay → 浏览器 | `session_message` | message | `VISIBILITY`：同上；新消息、状态变化都推这一种 |
@@ -533,7 +533,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 ### 6.1 桌面
 
 - **会话行徽标**（`SessionTabs.jsx` 的 `SessionItem`，`:83`，状态灯在 `:117`）：灯的右侧加一个小徽标
-  - 数字：发给该会话、主人还没在页面上看过的消息数（`mark_messages_read` 清零）；
+  - 数字：发给该会话、主人还没在页面上看过的消息数（`mark_messages_seen` 清零）；
   - `⇄`：该会话有「已送达、等回复」的对话；
   - 灰色 `⏸`：有排队中的消息（悬停显示原因：对方在忙 / 等权限 / 有人在打字）。
 - **消息面板**：侧栏 SESSIONS 工具栏的信封图标（带总未读数，折叠侧栏时也保留消息入口），点开是右侧抽屉，不挤压终端区域（终端区变窄会触发 resize、连累其他观众，LESSONS_LEARNED「2026-11-05」）：

@@ -102,7 +102,7 @@ const BROWSER_POLICY = {
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
   list_session_messages: { optionalSession: m => m.sessionId, noMachine: true },
-  mark_messages_read:    { session: m => m.sessionId },
+  mark_messages_seen:    { session: m => m.sessionId },
   // agent 向人提的问题（agent-questions.js）：列表逐条按提问会话的可见性过滤；回答要能访问提问的会话
   list_session_questions:  { noMachine: true },
   answer_session_question: { session: m => m.sessionId },
@@ -1470,7 +1470,7 @@ class RelayServer {
         type: 'session_question_result', ...(msg.requestId != null ? { requestId: msg.requestId } : {}),
         questionId: typeof msg.questionId === 'string' ? msg.questionId : null, ...(error ? { error } : {}),
       });
-    } else if (msg.type === 'mark_messages_read') {
+    } else if (msg.type === 'mark_messages_seen') {
       if (!Array.isArray(msg.messageIds) || !msg.messageIds.every(id => typeof id === 'string')) return;
       // 已读记在用户名下：同一个人的桌面、手机、别的标签页都要立刻看到未读数变化
       if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.messageIds)) {

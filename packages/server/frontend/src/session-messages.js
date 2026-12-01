@@ -22,7 +22,7 @@ export const LIST_LIMIT = 500;
  * 不是终端出错，不能走「无权即关 tab」。
  */
 export const MESSAGING_REQUEST_TYPES = new Set([
-  'list_session_messages', 'mark_messages_read', 'list_session_questions', 'answer_session_question',
+  'list_session_messages', 'mark_messages_seen', 'list_session_questions', 'answer_session_question',
 ]);
 
 /**
@@ -236,7 +236,7 @@ export function totalUnread(badges) {
 }
 
 /**
- * 看过这些消息后要发的 mark_messages_read：每个「接收会话可见、还没看过」的会话一条，
+ * 看过这些消息后要发的 mark_messages_seen：每个「接收会话可见、还没看过」的会话一条，
  * 只确认线程里实际展示过的消息。
  * @returns {{machineId:string, sessionId:string, messageIds:string[]}[]}
  */

@@ -112,7 +112,7 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   const markSeen = useCallback((list) => {
     for (const r of readReceipts(list, canSee)) {
       const messageIds = r.messageIds.filter(id => !sentReceiptsRef.current.has(id));
-      if (messageIds.length && send({ type: 'mark_messages_read', ...r, messageIds })) {
+      if (messageIds.length && send({ type: 'mark_messages_seen', ...r, messageIds })) {
         for (const id of messageIds) sentReceiptsRef.current.add(id);
       }
     }
