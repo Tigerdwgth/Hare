@@ -45,7 +45,7 @@ const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击�
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible }) {
   const t = useT();
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
@@ -681,6 +681,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
         borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0d1117', flexShrink: 0,
       }}>
         <TerminalComposer
+          skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
