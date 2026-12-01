@@ -40,6 +40,7 @@ export default async function mobile(ctx: DesignContext) {
   await shotStage('mobile-question', '[role=group] button[title]');
   await tap('[role=group] button', '只用 v3');
   await disappears('[role=group] button[title]');
+  if (!before) await appears('div:has(> button[aria-label="eval-nightly"]) > .sess-msg-badge');
   await shotStage('mobile-sessions', label('文件夹操作 Project'));
   if (!before) {
     // Round the original 390px demo rows up to whole CSS pixels.
@@ -83,7 +84,8 @@ export default async function mobile(ctx: DesignContext) {
   await disappears(project);
   await tap('button[title="会话间消息"]');
   await shotStage('mobile-messages', '[data-thread-id]');
-  await tap('[data-thread-id]');
+  const trainingThread = await page.evaluate(`[...document.querySelectorAll('[data-thread-id]')].find(row => row.textContent.includes('train-rover')).dataset.threadId`);
+  await tap('[data-thread-id=' + JSON.stringify(trainingThread) + ']');
   await shotStage('mobile-thread', label('返回消息列表'));
   await tap(label('返回消息列表')); await appears(label('关闭消息'));
   await tap(label('关闭消息')); await disappears(label('关闭消息'));

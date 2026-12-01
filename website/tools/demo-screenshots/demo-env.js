@@ -279,6 +279,9 @@ process.on('SIGINT', () => shutdown(0));
   await t(wb, 'shop-api', ['new', '-t', '把支付回调的重试改成指数退避', '--priority', 'P3']);
 
   await wb.cli('shop-api', ['msg', 'send', 'gpubox1/train-rover', '-m', '扫描跑完后把最好的一组 lr 和验证集 loss 发我，我要写进结账服务的推荐模型配置。']);
+  if (process.argv[3] === 'design' && process.argv[4] === 'mobile') {
+    await wb.cli('shop-api', ['msg', 'send', 'gpubox1/eval-nightly', '-m', '请核对评测表的划分。']);
+  }
   await gb.cli('eval-nightly', ['msg', 'ask', '-m', '评测结果里有 v2 和 v3 两个划分，对比表用哪一个？', '--options', '只用 v3|v2 和 v3 都列|先只出 v2']);
 
   if (process.argv[3] === 'feishu') await require('./feishu-fixtures.mts').installFeishuFixtures(relay, shop);

@@ -139,7 +139,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</div>
         {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '3px 6px', marginTop: T.space1, minWidth: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: `3px ${T.space1}px`, marginTop: T.space1, minWidth: 0 }}>
           <MigrationBadge badge={migrationBadge} size="md" />
           {machineLabel && (
             <span title={t('mobile.machineTitle', { machineId })} style={{
@@ -150,7 +150,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.72rem' }}>{t('tasks.autoWorker')}</span>}
           <SessionGitChip session={session} size="md" />
           <div style={{
-            flex: '1 1 2rem', minWidth: 0,
+            flex: '1 1 3ch', minWidth: 0,
             color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontMono,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{getRunningSessionDetail(session)}</div>

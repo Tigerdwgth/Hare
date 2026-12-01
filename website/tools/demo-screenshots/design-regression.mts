@@ -23,7 +23,7 @@ async function capture(suite: string, width: number, theme: string) {
   await fs.mkdir(home);
   const env = { ...process.env, HOME: home, CODEX_HOME:path.join(home,'.codex') };
   delete env.TMUX;
-  const demo = spawn(process.execPath,[path.join(directory,'demo-env.js'),demoDir,'design'],{
+  const demo = spawn(process.execPath,[path.join(directory,'demo-env.js'),demoDir,'design',phase === 'after' ? suite : ''],{
     env, stdio:['ignore','pipe','inherit'],
   });
   const stopped = once(demo,'exit');
