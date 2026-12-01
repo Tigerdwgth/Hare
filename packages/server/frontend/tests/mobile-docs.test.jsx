@@ -63,8 +63,6 @@ const SESSIONS = [
 describe('会话 ⋯ 里的「项目文档」', () => {
   const baseProps = {
     machines: [{ machineId: 'workbox', defaultWorkDir: '/work', sessionCount: 2 }],
-    selectedMachine: 'workbox',
-    onSelectMachine: () => {},
     sessions: SESSIONS.map(s => ({ ...s, machineId: 'workbox' })),
     openSessionKeys: new Set(),
     activeSessionKey: null,

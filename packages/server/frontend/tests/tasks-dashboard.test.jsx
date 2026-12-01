@@ -1,7 +1,7 @@
 // 桌面版任务看板 + 负载感知（docs/agent-tasks.md 6.1）的端到端接线：relay 推来的 tasks / task / task_workers /
 // task_result / task_error / *_suggestions / machine_list(stats) / machine_stats → 「看板」标签、四列卡片、拖列、
 // 抽屉、推荐、会话行任务号、右键「派任务给它… / 接活」、机器负载条、新建会话的推荐机器。
-// App → Dashboard → SessionTabs / MachineSelector / TaskBoard / TaskDrawer 全是真组件，事件真派发；
+// App → Dashboard → SessionTabs / TaskBoard / TaskDrawer 全是真组件，事件真派发；
 // 替身只有宿主 API（见 tests/support/dashboard-harness.js）。消息形状照三方契约（任务对象全字段、候选、stats）。
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
@@ -155,7 +155,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();
     expect(host.querySelector('.sess-task-badge')).toBeNull();
-    expect(host.querySelector('select')).toBeTruthy();   // 机器下拉照旧
+    expect(host.querySelector('select')).toBeNull();   // 机器下拉照旧
     // 负载在「设置」面板里；旧 relay 没有负载字段 → 面板里一句说明，不画空行
     await click(host.querySelector('button[aria-label="设置"]'));
     const settings = host.querySelector('[role="dialog"][aria-label="设置"]');
@@ -468,9 +468,9 @@ describe('会话行', () => {
 describe('机器负载', () => {
   test('在「设置」面板里：每台机器一行 CPU / 内存 / GPU（nvidia-smi 编号 + 型号）与跑 / 闲 / 等；旧 daemon 显示「—」；machine_stats 更新', async () => {
     await boot();
-    // 侧栏不常驻负载行（机器一多会挤掉会话列表），只留机器下拉；负载在 ⚙ 设置里
+    // 侧栏不常驻负载行（机器一多会挤掉会话列表），没有全局机器选择；负载在 ⚙ 设置里
     expect(host.querySelector('.machine-load-row')).toBeNull();
-    expect(host.querySelector('select')).toBeTruthy();
+    expect(host.querySelector('select')).toBeNull();
     await click(host.querySelector('button[aria-label="设置"]'));
     await click(Array.from(host.querySelectorAll('[role="dialog"][aria-label="设置"] [role="tab"]')).find(b => b.textContent === '开发机负载'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"] [aria-label="开发机负载"]')).toBeTruthy();
@@ -490,14 +490,10 @@ describe('机器负载', () => {
     expect(rowA.querySelector('.load-counts').textContent).toBe('跑 2 · 闲 1 · 等 1');
     expect(host.querySelector('.machine-load-row[data-machine-id="mB"]').textContent).toContain('GPU 异常');
 
-    // 点负载行 = 选这台机器（与侧栏的下拉同一个选择）；面板不关，方便连着看几台
-    await click(rowA);
-    expect(localStorage.getItem('preferredMachine')).toBe('mA');
-    expect(host.querySelector('.machine-load-row[data-machine-id="mA"]').getAttribute('aria-pressed')).toBe('true');
-    expect(host.querySelector('select').value).toBe('mA');
+
   });
 
-  test('新建会话（目录页签）默认落在推荐的第一名，旁边一行理由；已明确选过机器的人不改，给个「改用它」', async () => {
+  test('目录页推荐仅作提示，不改默认选择', async () => {
     await boot();
     await click(byText('目录'));
     const [req] = sent('suggest_machines');
@@ -512,7 +508,7 @@ describe('机器负载', () => {
       });
     });
     expect(host.querySelector('.machine-suggestion').textContent).toContain('推荐 mB：CPU 空闲 81% · L20 空闲显存 45GB');
-    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mB', 'mB']);
+    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA']);
     expect(localStorage.getItem('preferredMachine')).toBeNull();   // 推荐不是用户的选择，不写进偏好
   });
 
@@ -524,20 +520,20 @@ describe('机器负载', () => {
     await act(async () => {
       ws().emit({ type: 'machine_suggestions', requestId: req.requestId, purpose: 'new_session', machines: [{ machineId: 'mB', score: 80, reasons: ['CPU 空闲 81%'], blockers: [] }] });
     });
-    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA', 'mA']);
+    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA']);
     await click(byText('改用它'));
-    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mB', 'mB']);
+    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mB']);
   });
 
   test('没收到回复（或候选全被挡住）就维持原来的默认机器', async () => {
     await boot();
     await click(byText('目录'));
-    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA', 'mA']);
+    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA']);
     const [req] = sent('suggest_machines');
     await act(async () => {
       ws().emit({ type: 'machine_suggestions', requestId: req.requestId, purpose: 'new_session', machines: [{ machineId: 'mB', score: 0, reasons: [], blockers: ['磁盘不足 2GB'] }] });
     });
-    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA', 'mA']);
+    expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA']);
     expect(host.querySelector('.machine-suggestion')).toBeNull();
   });
 });

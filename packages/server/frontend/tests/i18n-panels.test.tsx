@@ -153,7 +153,7 @@ describe('Machine load', () => {
 
   test('row: short labels, counts and English tooltips; switches with the language', async () => {
     chooseLocale('zh-CN');
-    await render(<MachineLoadRow machineId="workbox" entry={{ stats, load: { running: 2, idle: 1, waiting: 0 } }} selected={false} onSelect={() => {}} />);
+    await render(<MachineLoadRow machineId="workbox" entry={{ stats, load: { running: 2, idle: 1, waiting: 0 } }} />);
     expect($(host, '.load-counts').textContent).toBe('跑 2 · 闲 1 · 等 0');
     act(() => chooseLocale('en'));
     expect($(host, '.load-counts').textContent).toBe('run 2 · idle 1 · wait 0');

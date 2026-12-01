@@ -51,6 +51,7 @@ website/tools/set-base-url.sh https://hare.example.com/
 npm install && npm install --prefix packages/server    # 仓库根目录执行，演示环境要用到这两处依赖
 node website/tools/demo-screenshots/demo-env.js /tmp/hare-demo &     # 打印 READY 之后再拍；记下 PID
 node website/tools/demo-screenshots/shots.js /tmp/hare-demo /tmp/hare-shots
+node website/tools/demo-screenshots/selection-shots.mts /tmp/hare-demo /tmp/hare-shots # 真实浏览器验证就地选择并截图
 kill <demo-env 的 PID>       # 按 PID 停掉自己起的 daemon、逐个 zmx kill 私有目录里的会话、按 socket 关掉私有 tmux，再删掉 /tmp/hare-demo
 # 转成站点用的 WebP：桌面图 2040 宽（另出一份 1020 宽的 *-1020.webp），手机图 780 宽
 for f in desktop-terminal desktop-docs desktop-board desktop-town; do
@@ -64,7 +65,7 @@ done
 
 - 演示目录要短，并且路径里不能有真实用户名：会话的工作目录会原样显示在界面上；zmx 按「socket 目录 + 会话名」算
   unix socket 路径（上限 104 字节），目录深了 daemon 会拒绝启动。
-- 每一次 zmx 调用都显式带私有目录（`HARE_ZMX_DIR` / `ZMX_DIR`；PATH 里的 zmx 替身也写死了这个目录），不碰 zmx 的默认目录。
+- 每一次 zmx 调用都显式带私有目录（`HARE_ZMX_DIR` / `ZMX_DIR`；PATH 里的入口链接到真实二进制，由进程环境传入私有目录），不碰 zmx 的默认目录。
 - 会话里跑的是占位程序 `demo-agent.js`（打印一段演示文字，经真实的 `hooks/status.js` 上报状态），不是真实 agent。
   zmx 会话里按绝对路径直接启动它，不靠 PATH 让 shell 去找名叫 claude / codex 的命令（登录 shell 会把真程序排在前面）。
   任务、消息、提问都是用真实的 `hare task` / `hare msg` 命令建的。

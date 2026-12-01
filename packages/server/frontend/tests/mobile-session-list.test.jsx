@@ -28,8 +28,6 @@ const SESSIONS = [
 function render(overrides = {}) {
   const props = {
     machines: MACHINES,
-    selectedMachine: 'workbox',
-    onSelectMachine: (m) => calls.push(['machine', m]),
     sessions: SESSIONS,
     openSessionKeys: new Set([sessionKey('workbox', 'my-shell')]),
     activeSessionKey: sessionKey('workbox', 'my-shell'),
@@ -94,18 +92,6 @@ afterEach(() => {
 });
 
 describe('机器选择', () => {
-  test('每台在线开发机一个胶囊，带会话数', () => {
-    render();
-    expect(byText('workbox2')).toBeTruthy();       // 名字 + 数量在同一个按钮里
-    expect(byText('gpubox11')).toBeTruthy();
-  });
-
-  test('点另一台机器会切过去', () => {
-    render();
-    click(byText('gpubox11'));
-    expect(calls).toEqual([['machine', 'gpubox1']]);
-  });
-
   test('一台机器都没在线时说清楚，而不是空白一片', () => {
     render({ machines: [], sessions: [] });
     expect(host.textContent).toContain('没有在线的开发机');
@@ -211,13 +197,17 @@ describe('新建会话', () => {
     expect(host.textContent).not.toContain('工作目录');
   });
 
-  // 面板开着时切机器胶囊：预填的是上一台机器的目录，不换掉就会把会话开到
+  // 面板开着时切表单机器：预填的是上一台机器的目录，不换掉就会把会话开到
   // 新机器上一个不存在的路径里（macOS 的 /Users/... 拿去 Linux 开发机上）
   test('面板开着时切到另一台机器：目录换成那台机器的默认目录，创建也落在那台', () => {
     render();
     click(byText('新建'));
     expect(host.querySelector('input[placeholder="/home/you/project"]').value).toBe('/Users/kai');
-    render({ selectedMachine: 'gpubox1', sessions: [] });
+    act(() => {
+      const select = host.querySelector('select');
+      select.value = 'gpubox1';
+      select.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
     expect(host.querySelector('input[placeholder="/home/you/project"]').value).toBe('/home/sam');
     click(byText('在这里启动'));
     expect(calls).toEqual([['create', 'gpubox1', '/home/sam', expect.any(Array)]]);
@@ -246,8 +236,7 @@ describe('空列表', () => {
 // 手机上没有右键也不能拖拽（拖拽 sensor 会和列表滚动抢手势），所有文件夹操作都走
 // 「⋯ → 底部面板」。这里断言的就是那条唯一通路：点下去到底调了什么、带了什么参数。
 // 文件夹是登录用户自己的一棵树，不挂在哪台开发机下面：操作都不带机器名，
-// 这一段也不跟着上面的机器胶囊切换（与 MobileShell 喂给它的形状一致：
-// folderSessions = 所有开发机上归了类的会话，sessions = 选中机器上没归类的）。
+// 与 MobileShell 的输入一致：folderSessions 是归类会话，sessions 是所有机器上的未归类会话。
 
 const FOLDERS = [
   { id: 'f-work', name: '工作', parentId: null },
@@ -300,12 +289,12 @@ describe('项目文件夹', () => {
     expect(pad(folderRow('子项目'))).toBeGreaterThan(pad(folderRow('工作')));
     expect(row(RUNNING_ROW).querySelector('[title="开发机 workbox"]').textContent).toBe('workbox');
     expect(row(GPU_ROW).querySelector('[title="开发机 gpubox1"]').textContent).toBe('gpubox1');
-    // 没归类的会话仍在列表里（不会因为有了文件夹就消失），行上不标机器名
+    // 没归类的会话仍在列表里（不会因为有了文件夹就消失），行上同样标出机器名
     expect(hasRow(IDLE_ROW)).toBe(true);
-    expect(row(IDLE_ROW).querySelector('[title^="开发机 "]')).toBeNull();
+    expect(row(IDLE_ROW).querySelector('[title="开发机 workbox"]').textContent).toBe('workbox');
   });
 
-  test('排在置顶组下面、选中机器的会话上面；计数是所有开发机上归了类的会话', () => {
+  test('排在置顶组下面、未归类会话上面；计数是所有开发机上归了类的会话', () => {
     renderWithFolders({
       pinnedSessions: [{ machineId: 'gpubox1', sessionId: 'top', cwd: '/home/sam/top', pinnedAt: 5, mtime: new Date().toISOString() }],
     });
@@ -313,17 +302,9 @@ describe('项目文件夹', () => {
     expect(text.indexOf('置顶')).toBeLessThan(text.indexOf('项目文件夹'));
     expect(text.indexOf('项目文件夹')).toBeLessThan(text.indexOf(IDLE_ROW));
     expect(foldersToggle().textContent).toContain('2');
-    expect(host.querySelector('.machine-section').textContent).toContain('workbox 上没归进文件夹的会话');
+    expect(host.querySelector('.machine-section').textContent).toContain('没归类');
   });
 
-  test('切到另一台开发机：文件夹这一段原样留着（别的机器上的会话还在里面），下面换成那台机器的会话', () => {
-    renderWithFolders({ selectedMachine: 'gpubox1', sessions: [] });
-    expect(hasRow(RUNNING_ROW)).toBe(true);
-    expect(hasRow(GPU_ROW)).toBe(true);
-    expect(hasRow(IDLE_ROW)).toBe(false);
-    // gpubox1 的会话全在文件夹里：不说「这台开发机上没有运行中的会话」
-    expect(host.textContent).not.toContain('这台开发机上没有运行中的会话');
-  });
 
   test('点文件夹里另一台机器上的会话：按它自己的机器打开，不是当前选中的那台', () => {
     renderWithFolders();
@@ -434,18 +415,9 @@ describe('项目文件夹', () => {
     expect(calls).toEqual([['createFolder', '新分组', null]]);
   });
 
-  // 文件夹不属于哪台机器：面板开着时选中的机器变了（它掉线，回落到另一台），面板里的文件夹照样有效
-  test('新建文件夹面板开着时选中机器变了：面板还在，建出来的还是同一棵树里的文件夹', () => {
-    renderWithFolders();
-    click(byText('文件夹'));
-    renderWithFolders({ selectedMachine: 'gpubox1', sessions: [] });
-    type(host.querySelector('input'), '新分组');
-    click(sheetItem('创建'));
-    expect(calls).toEqual([['createFolder', '新分组', null]]);
-  });
 
   test('一台开发机都不在线时也能建文件夹（它不挂在机器下面）', () => {
-    renderWithFolders({ machines: [], selectedMachine: '', sessions: [], folderSessions: [] });
+    renderWithFolders({ machines: [], sessions: [], folderSessions: [] });
     expect(byText('文件夹').disabled).toBe(false);
     expect(byText('新建').disabled).toBe(true);
   });

@@ -21,9 +21,9 @@ let calls;
 const SESSIONS = [
   { machineId: 'workbox', sessionId: 'web', cwd: '/mac/web', isRunning: true },
   { machineId: 'workbox', sessionId: 'main', cwd: '/mac/main', isRunning: false, pinnedAt: 3000 },
-  { machineId: 'gpu.tailnet.ts.net', sessionId: 'train', cwd: '/gpu/train', isRunning: true, pinnedAt: 1000 },
-  { machineId: 'gpu.tailnet.ts.net', sessionId: 'main', cwd: '/gpu/main', isRunning: false, pinnedAt: 2000 },
-  { machineId: 'bastion', sessionId: 'relay', cwd: '/srv/relay', isRunning: false },
+  { machineId: 'gpubox1', sessionId: 'train', cwd: '/gpu/train', isRunning: true, pinnedAt: 1000 },
+  { machineId: 'gpubox1', sessionId: 'main', cwd: '/gpu/main', isRunning: false, pinnedAt: 2000 },
+  { machineId: 'laptop-a', sessionId: 'relay', cwd: '/srv/relay', isRunning: false },
 ];
 
 /** 同一批会话，一个都没置顶时的样子（relay 对没置顶的会话不带 pinnedAt 字段）。 */
@@ -52,7 +52,7 @@ describe('切分规则', () => {
   test('带 pinnedAt 的是置顶的；置顶组按置顶先后排，其余保持原顺序', () => {
     const { pinned, rest } = splitPinned(SESSIONS);
     expect(pinned.map(s => `${s.machineId}/${s.sessionId}`)).toEqual([
-      'gpu.tailnet.ts.net/train', 'gpu.tailnet.ts.net/main', 'workbox/main',
+      'gpubox1/train', 'gpubox1/main', 'workbox/main',
     ]);
     expect(rest.map(s => s.sessionId)).toEqual(['web', 'relay']);
   });
@@ -120,10 +120,10 @@ describe('桌面：置顶组', () => {
   });
 
   test('每一行标出会话在哪台开发机上（短名），完整机器名放在悬停提示里', () => {
-    renderDesktop();
+    renderDesktop({ activeSessions: SESSIONS.map(s => s.machineId === 'gpubox1' ? { ...s, machineId: 'gpubox1.example.com' } : s) });
     const badges = rowsIn(pinnedContent()).map(r => r.querySelector('.sess-machine'));
-    expect(badges.map(b => b.textContent)).toEqual(['gpu', 'gpu', 'workbox']);
-    expect(badges[0].title).toBe('开发机 gpu.tailnet.ts.net');
+    expect(badges.map(b => b.textContent)).toEqual(['gpubox1', 'gpubox1', 'workbox']);
+    expect(badges[0].title).toBe('开发机 gpubox1.example.com');
     // 开发机分组里的行不标机器（组标题就是机器）
     expect(rowByCwd(machineContent('workbox'), '/mac/web').querySelector('.sess-machine')).toBeNull();
   });
@@ -133,7 +133,7 @@ describe('桌面：置顶组', () => {
     expect(rowsIn(machineContent('workbox')).map(r => r.querySelector('[title^="/"]').textContent)).toEqual(['/mac/web']);
     expect(machineToggle('workbox').textContent).toContain('1 会话');
     // gpu 上的会话全被置顶了：这台机器的分组不再单独出现
-    expect(machineToggle('gpu.tailnet.ts.net')).toBeUndefined();
+    expect(machineToggle('gpubox1')).toBeUndefined();
     expect(host.querySelectorAll('.sess-item')).toHaveLength(SESSIONS.length);
   });
 
@@ -148,7 +148,7 @@ describe('桌面：置顶组', () => {
     click(rowByCwd(pinnedContent(), '/gpu/main'));
     click(rowByCwd(pinnedContent(), '/mac/main'));
     expect(calls.map(c => c.slice(0, 3))).toEqual([
-      ['open', 'gpu.tailnet.ts.net', 'main'],
+      ['open', 'gpubox1', 'main'],
       ['open', 'workbox', 'main'],
     ]);
   });
@@ -173,7 +173,7 @@ describe('桌面：置顶组', () => {
     rightClick(rowByCwd(pinnedContent(), '/gpu/train'));
     expect(menuItem('置顶')).toBeUndefined();
     click(menuItem('取消置顶'));
-    expect(calls).toEqual([['pin', 'gpu.tailnet.ts.net', 'train', false]]);
+    expect(calls).toEqual([['pin', 'gpubox1', 'train', false]]);
   });
 
   test('行上的 📌 一点即取消置顶，不会顺带把会话打开', () => {
@@ -192,7 +192,7 @@ describe('桌面：置顶组', () => {
       input.value = 'gpu-main';
       input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(calls).toEqual([['rename', 'gpu.tailnet.ts.net', 'main', 'gpu-main']]);
+    expect(calls).toEqual([['rename', 'gpubox1', 'main', 'gpu-main']]);
   });
 
   test('置顶组可以收起，刷新（重新挂载）后保持', () => {
@@ -227,19 +227,18 @@ describe('桌面：置顶组', () => {
 
 const MACHINES = [
   { machineId: 'workbox', defaultWorkDir: '/Users/kai', sessionCount: 2 },
-  { machineId: 'gpu.tailnet.ts.net', defaultWorkDir: '/home/sam', sessionCount: 2 },
-  { machineId: 'bastion', defaultWorkDir: '/root', sessionCount: 1 },
+  { machineId: 'gpubox1', defaultWorkDir: '/home/sam', sessionCount: 2 },
+  { machineId: 'laptop-a', defaultWorkDir: '/root', sessionCount: 1 },
 ];
 
-/** 与 MobileShell 喂给它的形状一致：置顶的单独给，sessions 只有选中机器上没置顶的。 */
-function renderMobile(selectedMachine = 'workbox', overrides = {}) {
+/** 与 MobileShell 喂给它的形状一致：置顶的单独给，sessions 包含所有机器上没置顶的。 */
+function renderMobile(overrides = {}) {
   const { pinned, rest } = splitPinned(SESSIONS);
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <MobileSessionList
-        machines={MACHINES} selectedMachine={selectedMachine}
-        onSelectMachine={(m) => calls.push(['machine', m])}
-        sessions={rest.filter(s => s.machineId === selectedMachine)}
+        machines={MACHINES}
+        sessions={rest}
         pinnedSessions={pinned}
         openSessionKeys={new Set()} activeSessionKey={null}
         onOpen={(...a) => calls.push(['open', ...a])}
@@ -267,31 +266,25 @@ const sheetItem = (text) => [...host.querySelectorAll('button')].find(b => b.que
 
 describe('手机：置顶组', () => {
   test('排在列表最上面，聚合所有开发机上置顶的会话，并标出各自在哪台机器', () => {
-    renderMobile('workbox');
+    renderMobile();
     expect(mobilePinnedToggle().textContent).toContain('置顶');
     expect(mobilePinnedToggle().textContent).toContain('3');
     expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual([
-      '/gpu/train', '/gpu/main', '/mac/main', '/mac/web',
+      '/gpu/train', '/gpu/main', '/mac/main', '/mac/web', '/srv/relay',
     ]);
-    expect(mobileRow('/gpu/train').querySelector('[title="开发机 gpu.tailnet.ts.net"]').textContent).toBe('gpu');
-    expect(mobileRow('/mac/web').querySelector('[title^="开发机"]')).toBeNull();
+    expect(mobileRow('/gpu/train').querySelector('[title="开发机 gpubox1"]').textContent).toBe('gpubox1');
+    expect(mobileRow('/mac/web').querySelector('[title^="开发机"]').textContent).toBe('workbox');
   });
 
-  test('切到另一台开发机，置顶组原样留着，下面换成那台机器的会话', () => {
-    renderMobile('bastion');
-    expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual([
-      '/gpu/train', '/gpu/main', '/mac/main', '/srv/relay',
-    ]);
-  });
 
   test('点置顶组里另一台机器上的会话：按它自己的机器打开，不是当前选中的那台', () => {
-    renderMobile('workbox');
+    renderMobile();
     click(mobileRow('/gpu/main'));
-    expect(calls[0].slice(0, 3)).toEqual(['open', 'gpu.tailnet.ts.net', 'main']);
+    expect(calls[0].slice(0, 3)).toEqual(['open', 'gpubox1', 'main']);
   });
 
   test('会话 ⋯ →「置顶」，带对 machineId / sessionId / true，面板随即收起', () => {
-    renderMobile('workbox');
+    renderMobile();
     click(mobileRow('/mac/web').querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('置顶'));
     expect(calls).toEqual([['pin', 'workbox', 'web', true]]);
@@ -299,36 +292,36 @@ describe('手机：置顶组', () => {
   });
 
   test('置顶的会话 ⋯ →「取消置顶」；别的操作（重命名等）照常在', () => {
-    renderMobile('workbox');
+    renderMobile();
     click(mobileRow('/gpu/train').querySelector('button[aria-label="会话操作"]'));
     expect(sheetItem('重命名')).toBeTruthy();
     click(sheetItem('取消置顶'));
-    expect(calls).toEqual([['pin', 'gpu.tailnet.ts.net', 'train', false]]);
+    expect(calls).toEqual([['pin', 'gpubox1', 'train', false]]);
   });
 
   test('置顶组可以收起：行真的从列表里消失，里面有在跑的会话时留一个灯', () => {
-    renderMobile('workbox');
+    renderMobile();
     expect(mobilePinnedToggle().querySelectorAll('span[style*="border-radius: 50%"]')).toHaveLength(0);
     click(mobilePinnedToggle());
     expect(mobilePinnedToggle().getAttribute('aria-expanded')).toBe('false');
-    expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual(['/mac/web']);
+    expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual(['/mac/web', '/srv/relay']);
     expect(mobilePinnedToggle().querySelectorAll('span[style*="border-radius: 50%"]')).toHaveLength(1);
   });
 
   test('没有置顶的会话时不出现置顶组', () => {
-    renderMobile('workbox', { pinnedSessions: [] });
+    renderMobile({ pinnedSessions: [] });
     expect(mobilePinnedToggle()).toBeNull();
   });
 
-  test('这台机器的会话全被置顶了：不说「这台开发机上没有运行中的会话」', () => {
-    renderMobile('gpu.tailnet.ts.net');
+  test('有置顶会话时不显示空提示；所有列表都空才显示', () => {
+    renderMobile();
     expect(host.textContent).not.toContain('没有运行中的会话');
-    renderMobile('bastion', { sessions: [] });
+    renderMobile({ sessions: [], pinnedSessions: [] });
     expect(host.textContent).toContain('没有运行中的会话');
   });
 
   test('新建会话的目录快捷选项里，这台机器上被置顶的会话的目录也在', () => {
-    renderMobile('workbox');
+    renderMobile();
     click([...host.querySelectorAll('button')].find(b => b.textContent === '新建'));
     const chips = [...host.querySelectorAll('button')].map(b => b.textContent);
     expect(chips).toContain('/mac/web');
@@ -337,7 +330,7 @@ describe('手机：置顶组', () => {
   });
 
   test('已打开 / 当前会话的标记在置顶组里照常（按 machineId + sessionId 认）', () => {
-    renderMobile('workbox', {
+    renderMobile({
       openSessionKeys: new Set([sessionKey('workbox', 'main')]),
       activeSessionKey: sessionKey('workbox', 'main'),
     });

@@ -1,6 +1,6 @@
 // 桌面版项目文件夹（docs/session-folders.md）的整页接线：relay 推来的 project_folders + 各机器的 active_sessions
-// 项目文件夹始终跨开发机；顶部机器选择只影响启动、历史和目录。
-// App → Dashboard → MachineSelector / SessionTabs 全是真组件，事件真派发；替身只有宿主 API
+// 项目文件夹始终跨开发机；新建表单与目录各自选择机器。
+// App → Dashboard → SessionTabs 全是真组件，事件真派发；替身只有宿主 API
 // （见 tests/support/dashboard-harness.js）。组件本身的细节在 project-folders.test.tsx。
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
@@ -61,14 +61,6 @@ const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.fold
 const folderRow = (name: string) => must(folderRowOrNull(name), `文件夹 ${name}`);
 const menuItemOrUndefined = (text: string) => $$(document, '.hare-pop > div').find(d => (d.textContent ?? '').includes(text));
 const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「${text}」`);
-const machineSelect = () => $(host, 'select', HTMLSelectElement);
-/** 像用户在下拉里选一样：走 React 认的原生 value setter，再派发 change */
-const selectMachine = (value: string) => act(async () => {
-  const setValue = must(Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set, 'select.value 的 setter');
-  setValue.call(machineSelect(), value);
-  machineSelect().dispatchEvent(new window.Event('change', { bubbles: true }));
-});
-
 const MACHINES = [{ machineId: 'gpubox1', defaultWorkDir: '/home/sam' }, { machineId: 'workbox', defaultWorkDir: '/w' }];
 const TREE: ProjectFolder[] = [{ id: 'arm', name: '机械臂', parentId: null }, { id: 'site', name: '官网', parentId: null }];
 
@@ -88,8 +80,7 @@ async function boot({ withFolders = true } = {}) {
 }
 
 describe('项目文件夹：整页接线', () => {
-  test('选「所有开发机」：一个文件夹里是两台开发机的会话；没归类的仍按开发机显示', async () => {
-    localStorage.setItem('preferredMachine', '');   // 明确选过「所有开发机」
+  test('默认显示全部：一个文件夹里是两台开发机的会话；没归类的仍按开发机显示', async () => {
     await boot();
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
     expect(projectToggle().querySelector('.project-filter')).toBeNull();
@@ -97,18 +88,7 @@ describe('项目文件夹：整页接线', () => {
     expect(machineToggle('workbox')).toBeUndefined();   // workbox 的会话全在文件夹里
   });
 
-  test('切换启动目标机、默认第一台都不筛项目文件夹', async () => {
-    await boot();
-    for (const mid of ['gpubox1', 'workbox', '']) {
-      await selectMachine(mid);
-      expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
-      expect(projectToggle().querySelector('.project-filter')).toBeNull();
-      expect(projectContent().querySelector('.project-hidden')).toBeNull();
-    }
-  });
-
   test('右键任意开发机上的会话 → 放进文件夹：发 move_session（带它自己的机器），这一行立刻进文件夹', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
     await fire(menuItem('官网'), 'click');
@@ -124,7 +104,6 @@ describe('项目文件夹：整页接线', () => {
   });
 
   test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     await fire($(host, '[aria-label="新建文件夹"]'), 'click');
     expect(sent('create_folder')).toEqual([{ type: 'create_folder', name: '新文件夹', parentId: null }]);
@@ -150,14 +129,12 @@ describe('项目文件夹：整页接线', () => {
   });
 
   test('文件夹操作被 relay 拒绝（folder_error）：给一条提示，树以 relay 重推的为准', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     await emit({ type: 'folder_error', action: 'rename_folder', folderId: 'gone', error: '文件夹不存在，或不是你的' });
     expect(host.textContent).toContain('文件夹操作失败：文件夹不存在，或不是你的');
   });
 
   test('断线时在右键菜单里归类：没发出去，本地也不改（不留一个 relay 不知道的假归类）', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     await dropAndReconnecting();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
@@ -168,7 +145,6 @@ describe('项目文件夹：整页接线', () => {
   });
 
   test('重连到的是旧 relay（relay 回退了）：这条连接上 whoami 之后先到 session_list，文件夹这一层收起来，不留点了没反应的入口', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     expect(projectToggleOrNull()).not.toBeNull();
     await dropAndReconnecting();
@@ -189,7 +165,6 @@ describe('项目文件夹：整页接线', () => {
   });
 
   test('停止被 relay 拒绝（机器下线 / 共享进来的会话）：给一条「停止失败」的提示，不当作停掉了', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot();
     await emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'gpubox1', sessionId: 'scratch', error: 'Machine unavailable' });
     expect(host.textContent).toContain('停止失败：开发机不在线');
@@ -198,7 +173,6 @@ describe('项目文件夹：整页接线', () => {
   });
 
   test('旧 relay（从不推 project_folders）：没有项目文件夹这一层，会话全按开发机显示，菜单里没有文件夹项', async () => {
-    localStorage.setItem('preferredMachine', '');
     await boot({ withFolders: false });
     expect(projectToggleOrNull()).toBeNull();
     expect(cwds(machineContent('workbox'))).toEqual(['/w/sim', '/w/web']);

@@ -10,14 +10,13 @@ import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
 import SessionTabs from './SessionTabs';
-import MachineSelector from './MachineSelector';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
 import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
-import { resolveDefaultMachine, loadPreferredMachine, savePreferredMachine, loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
+import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
@@ -169,7 +168,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
   const [launchFolder, setLaunchFolder] = useState(null);
-  const [selectedMachine, setSelectedMachine] = useState(() => loadPreferredMachine() || '');
+  const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
@@ -238,11 +237,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     // 与会话分组同一顺序（machineId），不随 machine_list 的连接先后变（见 machine-name.js）
     return Array.from(map.values()).sort((a, b) => compareMachineId(a.machineId, b.machineId));
   }, [onlineMachines, sessions]);
-
-  const filteredSessions = useMemo(() => {
-    if (!selectedMachine) return sessions;
-    return sessions.filter(s => s.machineId === selectedMachine);
-  }, [sessions, selectedMachine]);
 
   const activeTerminal = useMemo(() => {
     if (!active) return null;
@@ -444,21 +438,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     };
   }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
 
-  // 在线机器列表到达/变化后确定默认开发机：优先用户上次的选择，其次推荐机器，再其次列表第一台。
-  // 选中的机器掉线时也在这里回落，避免侧边栏与目录树空着却没有任何提示。
-  // 新建会话（目录页签）拿到了推荐机器（suggest_machines 的第一名）时，从没选过机器的人默认落在它上面；
-  // 没收到回复（旧 relay）或推荐的机器不在线，就取列表第一台。
-  const suggestedDefault = tasks.suggestedMachine?.machineId || null;
-  useEffect(() => {
-    const resolved = resolveDefaultMachine(machines, loadPreferredMachine(), suggestedDefault);
-    if (resolved !== selectedMachine) setSelectedMachine(resolved);
-  }, [machines, suggestedDefault]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function chooseMachine(mid) {
-    setSelectedMachine(mid);
-    savePreferredMachine(mid);
-  }
-
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表。
   // 本地先清空列表只为即时反馈，紧接着就会被服务端下发的数据覆盖。
@@ -474,12 +453,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     messaging.refresh();
     if (tasks.available) tasks.refresh();   // 看板也按可见范围投影，同理重拉
     if (migrations.available) migrations.refresh();   // 迁移记录同理
-  }
-
-  // 「现在该对哪台机器操作」的唯一答案：选中的机器；选了「所有开发机」时取第一台在线的。
-  // 各处再各写一条回退链会各给各的答案（历史上回退到过并不存在的 'local-dev'）。
-  function currentMachineId() {
-    return selectedMachine || resolveDefaultMachine(machines, null);
   }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
@@ -506,9 +479,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (isMobile) setMobileMenuOpen(false);
   }
 
-  function launchInDir(cwd, command, overrideMachineId, folderId) {
-    // FileBrowser 传入 overrideMachineId 时优先使用（保证目录树选择的机器与启动目标一致）
-    const mid = overrideMachineId || currentMachineId();
+  function launchInDir(cwd, command, mid, folderId) {
     const launchCommand = getLaunchCommand(command);
     const sessionId = createSessionId(launchCommand);
     openTerminal(mid, sessionId, launchCommand, cwd, folderId);
@@ -519,8 +490,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const notConnected = () => notify(t('dashboard.notConnected'), 'error');
 
   // 「目录」Tab 点开一篇 markdown / html：预览层自己去读（读不到就在原位置说明原因）
-  function previewMd(filePath) {
-    setMdPreview({ machineId: currentMachineId(), path: filePath });
+  function previewMd(filePath, machineId) {
+    setMdPreview({ machineId, path: filePath });
     setViewMode('markdown');
   }
 
@@ -964,17 +935,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* Session Tabs */}
           {!sidebar.collapsed ? (
             <>
-              {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-              <MachineSelector
-                machines={machines}
-                currentMachine={selectedMachine}
-                onSelect={chooseMachine}
-              />
+              {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
+              <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', margin: '6px 8px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
+              </button>
               <SessionTabs
                 initialTab={railTab}
                 token={token}
                 selfUsername={username}
-                sessions={filteredSessions}
                 activeSessions={activeSessions}
                 projectFolders={projectFolders.folders}
                 historySessions={historySessions}
@@ -993,11 +962,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onMoveFolder={projectFolders.moveFolder}
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
-                machineId={currentMachineId()}
-                machines={machines}
-                onLaunch={launchInDir}
+                machines={onlineMachines}
+                onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
-                onSelectMachine={chooseMachine}
                 messageBadges={messaging.available ? messaging.badges : undefined}
                 onViewMessages={messaging.available ? viewSessionMessages : undefined}
                 taskActions={taskActions}
@@ -1255,6 +1222,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   </div>
                   <div style={{ fontSize: '0.78rem', color: T.textMuted }}>
                     {t('dashboard.emptyHint')}
+                    <button onClick={() => setNewSession({})} style={{ display: 'block', margin: '12px auto', color: T.accent, background: T.bgCard, border: `1px solid ${T.border}`, padding: '8px 16px', borderRadius: T.radiusSm }}>{t('mobile.newSessionButton')}</button>
                   </div>
                 </div>
               )}
@@ -1400,6 +1368,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
+      {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
+        onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
@@ -1408,7 +1378,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           profile={profile || { username }}
           onProfileSaved={setProfile}
           onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
-          machines={machines} currentMachine={selectedMachine} onSelectMachine={chooseMachine}
+          machines={machines}
           loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
           onClose={() => setShowSettings(false)}
         />

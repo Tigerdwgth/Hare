@@ -2,14 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { createSessionId, getLaunchCommand } from '../launch-config';
 import {
-  resolveDefaultMachine, loadPreferredMachine, savePreferredMachine, saveLastDir,
+  saveLastDir,
   MOBILE_OPEN_KEY, MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY,
 } from '../machine-prefs';
 import { getRunningSessionTitle, getRunningSessionCommand, stopSessionPrompt } from '../session-list-utils';
 import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
 import { buildProjectTree } from '../folder-tree';
-import { compareMachineId } from '../machine-name';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import MobileTerminal from './MobileTerminal';
@@ -79,10 +78,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []).map(({ folderId, ...term }) => term));
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
-  // 只存「用户明确选过什么」：null = 从没选过，'' = 明确选了「所有开发机」。
-  // 真正生效的机器由 resolveDefaultMachine 从它和在线列表推出来（见下面的 selectedMachine），
-  // 不用 effect 去回写 state —— 那会多一轮渲染，且选中的机器掉线时容易和列表打架。
-  const [savedMachine, setSavedMachine] = useState(loadPreferredMachine);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
   const [profile, setProfile] = useState(null);
@@ -163,44 +158,16 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     }
   }, [active]);
 
-  // 机器列表：在线机器为准，会话数从 active_sessions 算
-  const machines = useMemo(() => {
-    const map = new Map();
-    for (const m of onlineMachines) {
-      map.set(m.machineId, { machineId: m.machineId, defaultWorkDir: m.defaultWorkDir || '', sessionCount: 0 });
-    }
-    for (const s of activeSessions) {
-      if (!map.has(s.machineId)) map.set(s.machineId, { machineId: s.machineId, defaultWorkDir: '', sessionCount: 0 });
-      map.get(s.machineId).sessionCount += 1;
-    }
-    // 按 machineId 排：machine_list 的顺序是连上 relay 的先后，开发机断线重连就跑到最后，
-    // 机器标签会在手指下面换位置（与桌面版分组同一规则，见 machine-name.js）
-    return Array.from(map.values()).sort((a, b) => compareMachineId(a.machineId, b.machineId));
-  }, [onlineMachines, activeSessions]);
-
-  // 当前该看哪台开发机：用户上次的选择 → 列表里第一台在线的（列表按机器名排）。
-  // 选中的机器掉线时自动回落，否则列表空着还没有任何提示。
-  const selectedMachine = useMemo(
-    () => resolveDefaultMachine(machines, savedMachine),
-    [machines, savedMachine]
-  );
-
-  // 置顶的会话单独成组、不跟着机器胶囊切换：切到哪台开发机，置顶组都在列表最上面
   const { pinned: pinnedSessions, rest: unpinnedSessions } = useMemo(
     () => splitPinned(activeSessions),
     [activeSessions]
   );
 
-  // 归进项目文件夹的会话（来自所有开发机）同样单独成段、不跟着机器胶囊切换；
-  // 剩下没归类的才按选中的机器显示
+  // 项目文件夹与未归类列表都包含全部开发机。
   const projectTree = useMemo(
     () => buildProjectTree(projectFolders.folders, unpinnedSessions),
     [projectFolders.folders, unpinnedSessions]
   );
-
-  const visibleSessions = useMemo(() => (
-    selectedMachine ? projectTree.unfiled.filter(s => s.machineId === selectedMachine) : projectTree.unfiled
-  ), [projectTree, selectedMachine]);
 
   const openSessionKeys = useMemo(
     () => new Set(openTerminals.map(t => sessionKey(t.machineId, t.sessionId))),
@@ -213,11 +180,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
-
-  function chooseMachine(mid) {
-    setSavedMachine(mid);
-    savePreferredMachine(mid);
-  }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
@@ -263,12 +225,9 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const sessionListProps = {
     selfUsername: username,
-    machines,
-    selectedMachine,
-    onSelectMachine: chooseMachine,
-    // 机器负载（relay 不带负载字段时 available 为假，胶囊照旧）
+    machines: onlineMachines,
     machineLoad,
-    sessions: visibleSessions,
+    sessions: projectTree.unfiled,
     pinnedSessions,
     onPinSession: pinSession,
     openSessionKeys,

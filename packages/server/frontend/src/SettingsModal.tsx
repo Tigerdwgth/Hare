@@ -22,7 +22,7 @@ import type { Profile } from './profile';
 //
 // 开发机负载（docs/agent-tasks.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
-//   点一行 = 选这台机器，与侧栏的下拉是同一个选择；面板不关，方便连着看几台。
+//   同时展示所有在线机器的负载。
 //   loads：useMachineLoad 的结果。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
 type SettingsTab = 'account' | 'appearance' | 'notify' | 'load';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
@@ -50,9 +50,6 @@ interface SettingsModalProps {
   onChangePassword: () => void;
   /** 在线的开发机 */
   machines: ReadonlyArray<{ machineId: string }>;
-  /** 侧栏下拉里选中的机器；'' = 所有开发机 */
-  currentMachine: string;
-  onSelectMachine: (machineId: string) => void;
   loads: MachineLoads;
   /** 当前是不是深色主题，以及切换它（和顶栏的主题按钮同一份状态） */
   isDark: boolean;
@@ -62,7 +59,7 @@ interface SettingsModalProps {
 
 export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword,
-  machines, currentMachine, onSelectMachine, loads, isDark, onToggleTheme, onClose,
+  machines, loads, isDark, onToggleTheme, onClose,
 }: SettingsModalProps) {
   const T = useTheme();
   const t = useT();
@@ -158,7 +155,6 @@ export default function SettingsModal({
               {hasLoad && machines.map(m => (
                 <MachineLoadRow
                   key={m.machineId} machineId={m.machineId} entry={loads.byMachine[m.machineId]}
-                  selected={currentMachine === m.machineId} onSelect={onSelectMachine}
                 />
               ))}
             </section>

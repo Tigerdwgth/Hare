@@ -19,10 +19,9 @@ const en: DomainShape<typeof zh> = {
   machines: 'Dev machines',
   logoutConfirm: 'Sign out? You will need your password next time.',
   logout: 'Sign out',
-  machineScope: 'Machine for new sessions · history · files',
+  machinePreferenceFailed: 'Could not read or save local preferences. Your selection still works for this visit. (PREFERENCE_STORAGE_FAILED)',
   pickMachine: 'Dev machine',
   allMachines: 'All dev machines',
-  machineOption: { one: '{name} ({count} session)', other: '{name} ({count} sessions)' },
 
   railExpandTo: 'Expand the sidebar: {name}',
   railMessages: 'Inbox',

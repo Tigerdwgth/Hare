@@ -2,8 +2,6 @@ import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
 import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
-import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from '../launch-config';
-import { loadLastDir } from '../machine-prefs';
 import {
   buildSessionTree, flattenFolderPaths, isDescendant,
   partitionByOwner, shouldGroupByOwner, sortOwnerKeys, UNOWNED_OWNER_KEY,
@@ -18,7 +16,7 @@ import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
 import SessionMessageBadge from '../SessionMessageBadge';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
-import { LoadBars, LoadCounts } from '../MachineLoad';
+import { MachineLoadRow } from '../MachineLoad';
 import { sessionLightStyle, sessionLightTitle } from '../session-light';
 import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession,
@@ -27,21 +25,7 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
 
-// 手机版的机器选择 + 会话列表（置顶组 + 项目文件夹 + 选中机器上没归类的会话）+ 新建会话。
-//
-// 项目文件夹与桌面版是同一份（relay 的 session-folders.mts 按用户存，project_folders 下发），
-// 两边看到的树一模一样；不同的是**怎么操作**：
-//
-//  · 桌面版靠拖拽把会话拖进文件夹、靠右键菜单改名删除。
-//  · 手机上这两样都不能照搬：拖拽库的 sensor 会和列表滚动抢同一串 touch 事件
-//    （2026-08-23 的「会话列表滑不动」就是这么来的），右键菜单在触屏上根本不存在。
-//    所以这里一律走「点行尾的更多按钮 → 底部面板里选」——不抢手势，目标也比拖一段距离更准。
-//
-// 置顶组（见 ../session-pins.js）排在列表最上面，聚合**所有**开发机上置顶的会话；
-// 项目文件夹紧随其后，里面同样是**所有**开发机上的会话（每行标出机器名）。
-// 这两段都不跟着上面的机器胶囊切换 —— 置顶和项目文件夹就是为了不用先想「它在哪台机器上」再去找，
-// 而且手机上没有「所有开发机」这个选项，跟着切的话一个跨机器的文件夹永远看不全。
-// 胶囊只决定最下面那段：选中机器上没归进文件夹的会话。
+// 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
 // 行尾那一小列：刚刚 / 5m / 3h / 2d（紧凑形式，两种语言都由 i18n 的 formatRelativeTime 给出）
 function timeAgo(ts) {
@@ -62,51 +46,6 @@ function countSessions(node) {
 function hasRunning(node) {
   return node.sessions.some(s => s.isRunning) || node.children.some(hasRunning);
 }
-
-// machineLoad：有负载数据（新 relay）时胶囊里多一行 CPU / 内存 / GPU 与「跑 / 闲 / 等」，没数据的机器写「—」
-function MachineChips({ machines, selected, onSelect, machineLoad, T }) {
-  const t = useT();
-  return (
-    <div style={{
-      display: 'flex', gap: '6px', padding: '8px 12px',
-      overflowX: 'auto', WebkitOverflowScrolling: 'touch',
-      borderBottom: `1px solid ${T.border}`, flexShrink: 0,
-    }}>
-      {machines.map(m => {
-        const active = selected === m.machineId;
-        return (
-          <button
-            key={m.machineId}
-            type="button"
-            onClick={() => onSelect(m.machineId)}
-            style={{
-              flexShrink: 0, minHeight: '36px',
-              padding: '6px 14px', borderRadius: T.radiusPill,
-              background: active ? T.accentDim : 'transparent',
-              border: `1px solid ${active ? T.borderAccent : T.border}`,
-              color: active ? T.accent : T.textSecondary,
-              fontSize: '0.8rem', fontWeight: 500, fontFamily: T.fontSans,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {m.machineId}
-            <span style={{ color: T.textMuted, marginLeft: '6px', fontSize: '0.72rem' }}>{m.sessionCount}</span>
-            {machineLoad?.available && (
-              <span className="chip-load" style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '3px', fontSize: '0.6rem', fontWeight: 400 }}>
-                <LoadCounts load={machineLoad.byMachine[m.machineId]?.load} />
-                <LoadBars stats={machineLoad.byMachine[m.machineId]?.stats} compact />
-              </span>
-            )}
-          </button>
-        );
-      })}
-      {machines.length === 0 && (
-        <span style={{ color: T.textMuted, fontSize: '0.8rem', padding: '6px 2px' }}>{t('mobile.noOnlineMachines')}</span>
-      )}
-    </div>
-  );
-}
-
 
 function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
   const t = useT();
@@ -285,7 +224,7 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, close, t }
 
 export default function MobileSessionList({
   token, selfUsername,
-  machines, selectedMachine, onSelectMachine, machineLoad,
+  machines, machineLoad,
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession,
@@ -307,6 +246,7 @@ export default function MobileSessionList({
   const T = useTheme();
   const t = useT();
   const [creating, setCreating] = useState(false);
+  const [showLoad, setShowLoad] = useState(false);
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
@@ -315,12 +255,7 @@ export default function MobileSessionList({
   const [foldersCollapsed, setFoldersCollapsed] = useStoredCollapse('projectFoldersCollapsed');
   const foldersAvailable = folders !== null;
 
-  const machine = useMemo(
-    () => machines.find(m => m.machineId === selectedMachine) || null,
-    [machines, selectedMachine]
-  );
-
-  // 项目文件夹的树：所有开发机上归了类的会话都在里面（不跟着机器胶囊切换）
+  // 项目文件夹的树：所有开发机上归了类的会话都在里面
   const { rootFolders } = useMemo(
     () => buildSessionTree(folders || [], folderSessions),
     [folders, folderSessions]
@@ -334,18 +269,6 @@ export default function MobileSessionList({
     if (!shouldGroupByOwner(parts.keys(), sessions, selfUsername)) return null;
     return sortOwnerKeys(parts.keys(), selfUsername).map(owner => ({ owner, sessions: parts.get(owner) }));
   }, [sessions, selfUsername]);
-
-  // 新建会话时的目录快捷选项：这台机器上已有会话的 cwd（最常见的就是接着在同一个项目里开一个）
-  // 这台机器上被置顶的、归进文件夹的会话不在 sessions 里，一样算进来
-  const cwdSuggestions = useMemo(() => {
-    const seen = [];
-    const elsewhere = [...pinnedSessions, ...folderSessions].filter(p => p.machineId === selectedMachine);
-    for (const s of [...sessions, ...elsewhere]) {
-      const dir = String(s.cwd || '').trim();
-      if (dir && !seen.includes(dir)) seen.push(dir);
-    }
-    return seen.slice(0, 6);
-  }, [sessions, pinnedSessions, folderSessions, selectedMachine]);
 
   const close = () => setSheet(null);
 
@@ -565,9 +488,9 @@ export default function MobileSessionList({
 
   const headerBtn = (extra = {}) => ({
     minHeight: '36px', padding: '6px 12px', borderRadius: T.radiusPill,
-    border: `1px solid ${machine ? T.borderAccent : T.border}`,
+    border: `1px solid ${machines.length ? T.borderAccent : T.border}`,
     background: 'transparent',
-    color: machine ? T.accent : T.textMuted,
+    color: machines.length ? T.accent : T.textMuted,
     fontSize: '0.78rem', fontWeight: 600, fontFamily: T.fontSans,
     whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px',
     ...extra,
@@ -575,7 +498,7 @@ export default function MobileSessionList({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
-      <MachineChips machines={machines} selected={selectedMachine} onSelect={onSelectMachine} machineLoad={machineLoad} T={T} />
+
 
       <div style={{
         display: 'flex', alignItems: 'center', gap: '6px',
@@ -585,6 +508,7 @@ export default function MobileSessionList({
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
           letterSpacing: '0.06em', textTransform: 'uppercase',
         }}>{t('mobile.sessionsHeader', { count: sessions.length })}</span>
+        {machineLoad?.available && <button aria-label={t('settings.tabLoad')} onClick={() => setShowLoad(v => !v)} style={headerBtn()}><Icon name="monitor" size={15} /></button>}
         {foldersAvailable && (
           <button
             type="button"
@@ -595,7 +519,7 @@ export default function MobileSessionList({
         <button
           type="button"
           onClick={() => setCreating(v => !v)}
-          disabled={!machine}
+          disabled={machines.length === 0}
           style={headerBtn(creating ? { background: T.accentDim } : {})}
         ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
@@ -611,13 +535,14 @@ export default function MobileSessionList({
         >{t('mobile.tapToDismiss', { error: actionError })}</div>
       )}
 
-      {creating && machine && (
+      {machines.length === 0 && <p>{t('mobile.noOnlineMachines')}</p>}
+      {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
+        {machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={machineLoad.byMachine[m.machineId]} />)}
+      </div>}
+      {creating && (
         <NewSessionPanel
-          // 按机器重挂：工作目录是按「这台机器上次用的目录」预填的，面板开着时切了机器胶囊，
-          // 留着上一台的路径会把会话开到新机器上一个不存在（或别人的）目录里
-          key={machine.machineId}
-          machine={machine}
-          cwdSuggestions={cwdSuggestions}
+          machines={machines}
+          sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
           onCancel={() => setCreating(false)}
           onCreate={(mid, cwd, cmd) => { setCreating(false); onCreate(mid, cwd, cmd); }}
           T={T}
@@ -684,11 +609,11 @@ export default function MobileSessionList({
               <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{folderSessions.length}</span>
             </button>
             {!foldersCollapsed && rootFolders.flatMap(node => renderFolder(node, 1))}
-            {/* 下面换成选中那台开发机上没归类的会话：给一行小标题，和上面跨机器的两段分开 */}
+            {/* 未归类会话也显示所有开发机，每行标出机器短名 */}
             <div className="machine-section" style={{
               padding: '6px 12px', borderBottom: `1px solid ${T.border}`,
               color: T.textMuted, fontSize: '0.7rem', fontFamily: T.fontSans,
-            }}>{t('mobile.unfiledOnMachine', { machine: shortMachineId(selectedMachine) })}</div>
+            }}>{t('mobile.unfiled')}</div>
           </>
         )}
         {ownerSections ? ownerSections.flatMap(sec => [
@@ -705,11 +630,11 @@ export default function MobileSessionList({
             </span>
             <span style={{ fontSize: '0.68rem', fontWeight: 400, color: T.textMuted }}>{t('mobile.ownerSessionCount', { count: sec.sessions.length })}</span>
           </div>,
-          ...sec.sessions.map(s => renderSession(s, 0)),
-        ]) : sessions.map(s => renderSession(s, 0))}
-        {sessions.length === 0 && ![...pinnedSessions, ...folderSessions].some(s => s.machineId === selectedMachine) && (
+          ...sec.sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId))),
+        ]) : sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
+        {sessions.length === 0 && pinnedSessions.length === 0 && folderSessions.length === 0 && (
           <div style={{ padding: '32px 16px', textAlign: 'center', color: T.textMuted, fontSize: '0.85rem' }}>
-            {t('mobile.noSessionsOnMachine')}
+            {t('mobile.noSessions')}
           </div>
         )}
       </div>

@@ -1,6 +1,6 @@
 // 手机版任务看板 + 机器负载（docs/agent-tasks.md 6.2）的端到端接线：useRelay → MobileShell 顶栏「看板」→
 // 懒加载的底部面板（按状态分组的列表 → 详情：正文、时间线、编辑、指派 / 交接 / 自动派、移到、通过 / 打回 / 取消 / 重开；
-// 新建任务；会话 ⋯ 的「派任务给它… / 接活」）；机器胶囊里的负载。每个写操作都断言发出去的 WS 消息原样，
+// 新建任务；会话 ⋯ 的「派任务给它… / 接活」）；负载面板。每个写操作都断言发出去的 WS 消息原样，
 // 以及 relay 回 task / task_result / task_error 之后界面怎么变。
 // useRelay / MobileShell / MobileSessionList / MobileTasks 全是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
 // 任务对象、stats 照三方契约写全字段。
@@ -136,16 +136,17 @@ async function boot({ newRelay = true } = {}) {
   });
 }
 
-test('旧 relay：顶栏没有「看板」，机器胶囊没有负载', async () => {
+test('旧 relay：顶栏没有「看板」，没有负载面板入口', async () => {
   await boot({ newRelay: false });
   expect(entry()).toBeNull();
-  expect(host.querySelector('.chip-load')).toBeNull();
+  expect(host.querySelector('[aria-label="开发机负载"]')).toBeNull();
 });
 
 describe('新 relay', () => {
-  test('机器胶囊里的负载：有数据的画 CPU / 内存与跑 / 闲 / 等，旧 daemon 写「—」', async () => {
+  test('负载面板：有数据的画 CPU / 内存与跑 / 闲 / 等，旧 daemon 写「—」', async () => {
     await boot();
-    const chips = Array.from(host.querySelectorAll('.chip-load'));
+    await click(host.querySelector('[aria-label="开发机负载"]'));
+    const chips = ['gpu', 'workbox'].map(mid => host.querySelector(`.machine-load-row[data-machine-id="${mid}"]`));
     expect(chips).toHaveLength(2);
     expect(chips[1].querySelector('[data-load="CPU"]').textContent).toBe('CPU31%');   // 按 machineId 排：gpu、workbox
     expect(chips[1].querySelector('[data-load="内存"]').textContent).toBe('内存50%');

@@ -2,23 +2,26 @@ import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from './launch-config';
+import useMachinePreference from './useMachinePreference';
+import { shortMachineId } from './machine-name';
 import { loadLastDir } from './machine-prefs';
 
-export default function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd }: {
-  machine: { machineId: string; defaultWorkDir?: string } | null;
+function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND }: {
+  machine: { machineId: string; defaultWorkDir?: string };
   onCreate: (machineId: string, cwd: string, command: string[]) => void;
   onCancel: () => void;
   cwdSuggestions: string[];
   T: ReturnType<typeof useTheme>;
   initialCwd?: string;
+  initialCommand?: string[];
 }) {
   const t = useT();
   const [cwd, setCwd] = useState(
-    () => initialCwd ?? (loadLastDir(machine?.machineId) || machine?.defaultWorkDir || '')
+    () => initialCwd ?? (loadLastDir(machine.machineId) || machine.defaultWorkDir || '')
   );
-  const [cmdLabel, setCmdLabel] = useState(CLI_CMDS[0]?.label || DEFAULT_LAUNCH_COMMAND[0]);
+  const [command, setCommand] = useState(initialCommand);
 
-  const canCreate = !!machine && !!cwd.trim();
+  const canCreate = !!cwd.trim();
   const inputStyle = {
     width: '100%', padding: '10px 12px', minHeight: '44px',
     borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
@@ -29,18 +32,19 @@ export default function NewSessionPanel({ machine, onCreate, onCancel, cwdSugges
 
   return (
     <div style={{ padding: '12px', borderBottom: `1px solid ${T.border}`, background: T.bgCard }}>
+      {!CLI_CMDS.some(c => c.cmd[0] === command[0]) && <div>{command.join(' ')}</div>}
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-        {CLI_CMDS.map(({ label }) => (
+        {CLI_CMDS.map(({ label, cmd }) => (
           <button
             key={label}
             type="button"
-            onClick={() => setCmdLabel(label)}
+            onClick={() => setCommand(cmd)}
             style={{
               minHeight: '38px', padding: '6px 14px', borderRadius: T.radiusPill,
-              background: cmdLabel === label ? T.accentDim : 'transparent',
-              border: `1px solid ${cmdLabel === label ? T.borderAccent : T.border}`,
-              color: cmdLabel === label ? T.accent : T.textSecondary,
+              background: command[0] === label ? T.accentDim : 'transparent',
+              border: `1px solid ${command[0] === label ? T.borderAccent : T.border}`,
+              color: command[0] === label ? T.accent : T.textSecondary,
               fontSize: '0.8rem', fontFamily: T.fontMono,
             }}
           >{label}</button>
@@ -90,7 +94,7 @@ export default function NewSessionPanel({ machine, onCreate, onCancel, cwdSugges
         <button
           type="button"
           disabled={!canCreate}
-          onClick={() => onCreate(machine!.machineId, cwd.trim(), CLI_CMDS.find(c => c.label === cmdLabel)?.cmd || DEFAULT_LAUNCH_COMMAND)}
+          onClick={() => onCreate(machine.machineId, cwd.trim(), command)}
           style={{
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
             background: canCreate ? T.accentFill : T.bgHover,
@@ -103,3 +107,32 @@ export default function NewSessionPanel({ machine, onCreate, onCancel, cwdSugges
   );
 }
 
+
+type Machine = { machineId: string; defaultWorkDir?: string };
+type Session = { machineId: string; cwd: string };
+
+export default function NewSessionPanel({ machines, sessions = [], initialDirectory, initialCommand, onCreate, onCancel, T }: {
+  machines: Machine[];
+  sessions?: Session[];
+  initialDirectory?: (machine: Machine) => string | undefined;
+  initialCommand?: string[] | ((machine: Machine) => string[] | undefined);
+  onCreate: (machineId: string, cwd: string, command: string[]) => void;
+  onCancel: () => void;
+  T: ReturnType<typeof useTheme>;
+}) {
+  const t = useT();
+  const { machineId, choose, storageFailed } = useMachinePreference(machines, 'launch');
+  const machine = machines.find(m => m.machineId === machineId);
+  const cwdSuggestions = [...new Set(sessions.filter(s => s.machineId === machineId).map(s => s.cwd).filter(Boolean))].slice(0, 6);
+  return <div>
+    <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
+      style={{ maxWidth: '100%', fontSize: '16px', margin: '8px 12px', padding: '6px 8px', background: T.bgInput, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+      {machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
+    </select>
+    {storageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
+    {machine ? <SessionFields key={machineId} machine={machine} cwdSuggestions={cwdSuggestions}
+      initialCwd={initialDirectory ? initialDirectory(machine) : undefined} initialCommand={typeof initialCommand === 'function' ? initialCommand(machine) : initialCommand}
+      T={T} onCreate={onCreate} onCancel={onCancel} />
+      : <><p>{t('mobile.noOnlineMachines')}</p><button onClick={onCancel}>{t('common.cancel')}</button></>}
+  </div>;
+}

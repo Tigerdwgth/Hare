@@ -5,7 +5,7 @@
 **Goal:** Add machine/directory switching and password change functionality to Dashboard
 
 **Architecture:**
-- Frontend: Add machine selector dropdown and password change modal in React
+- Frontend: Select machines in launch and file controls; add password change modal in React
 - Backend: Add directory listing API and password update endpoint with validation
 - Security: Verify old password before allowing change, validate directory access
 
@@ -174,131 +174,10 @@ git commit -m "feat(api): add password change endpoint with validation"
 
 ---
 
-## Task 3: Frontend - Add Machine Selector Component
+## Task 3: Frontend - Machine selection at the point of use
 
-**Files:**
-- Create: `packages/server/frontend/src/MachineSelector.jsx`
-- Modify: `packages/server/frontend/src/Dashboard.jsx`
-
-**Step 1: Create MachineSelector component**
-
-Create `packages/server/frontend/src/MachineSelector.jsx`:
-
-```jsx
-import { useTheme } from './theme';
-
-export default function MachineSelector({ machines, currentMachine, onSelect }) {
-  const T = useTheme();
-
-  if (!machines || machines.length <= 1) return null;
-
-  return (
-    <div style={{ marginBottom: '1rem' }}>
-      <label style={{
-        display: 'block',
-        color: T.textSecondary,
-        fontSize: '0.8rem',
-        marginBottom: '0.5rem'
-      }}>
-        选择开发机
-      </label>
-      <select
-        value={currentMachine || ''}
-        onChange={(e) => onSelect(e.target.value)}
-        style={{
-          width: '100%',
-          padding: '0.5rem',
-          background: T.bgBase,
-          border: `1px solid ${T.border}`,
-          borderRadius: T.radiusSm,
-          color: T.textPrimary,
-          fontSize: '0.875rem',
-          cursor: 'pointer'
-        }}
-      >
-        <option value="">所有开发机</option>
-        {machines.map(m => (
-          <option key={m.machineId} value={m.machineId}>
-            {m.machineId} ({m.sessionCount} sessions)
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-```
-
-**Step 2: Integrate into Dashboard**
-
-Modify `packages/server/frontend/src/Dashboard.jsx`:
-
-Add import:
-```javascript
-import MachineSelector from './MachineSelector';
-```
-
-Add state:
-```javascript
-const [selectedMachine, setSelectedMachine] = useState('');
-```
-
-Add machine list computation:
-```javascript
-const machines = useMemo(() => {
-  const map = new Map();
-  sessions.forEach(s => {
-    if (!map.has(s.machineId)) {
-      map.set(s.machineId, { machineId: s.machineId, sessionCount: 0 });
-    }
-    map.get(s.machineId).sessionCount++;
-  });
-  return Array.from(map.values());
-}, [sessions]);
-
-const filteredSessions = useMemo(() => {
-  if (!selectedMachine) return sessions;
-  return sessions.filter(s => s.machineId === selectedMachine);
-}, [sessions, selectedMachine]);
-```
-
-Add component before session list:
-```jsx
-<MachineSelector
-  machines={machines}
-  currentMachine={selectedMachine}
-  onSelect={setSelectedMachine}
-/>
-```
-
-Use `filteredSessions` instead of `sessions` in the session list.
-
-**Step 3: Build and test**
-
-```bash
-cd packages/server/frontend
-npm run build
-```
-
-Expected: Build succeeds
-
-**Step 4: Deploy and verify**
-
-```bash
-# Copy to server
-scp -r dist/ root@SERVER_IP_REDACTED:/opt/hare/packages/server/frontend/
-
-# Restart server and test in browser
-```
-
-Expected: See machine selector dropdown in Dashboard
-
-**Step 5: Commit**
-
-```bash
-git add packages/server/frontend/src/MachineSelector.jsx \
-        packages/server/frontend/src/Dashboard.jsx
-git commit -m "feat(ui): add machine selector dropdown to filter sessions"
-```
+The implemented UI selects the machine inside the new-session form and the Files tab.
+History defaults to all machines and has its own filter. See [session-folders.md](../session-folders.md).
 
 ---
 
@@ -548,13 +427,12 @@ git commit -m "feat(ui): add password change modal with validation"
 
 ## Task 5: Integration Testing
 
-**Step 1: Test machine selector**
+**Step 1: Test local machine choices**
 
-1. Open Dashboard with multiple machines connected
-2. Select a machine from dropdown
-3. Verify only that machine's sessions are shown
-4. Select "所有开发机"
-5. Verify all sessions are shown
+1. Open Dashboard with multiple machines connected; the session list includes all machines.
+2. Open the new-session form and select its target machine.
+3. Verify that History defaults to all machines and its chips filter only history.
+4. Select a machine in Files; reopen it and verify that the selection is remembered.
 
 **Step 2: Test password change**
 
@@ -580,10 +458,10 @@ Add to README.md:
 ```markdown
 ## 新功能
 
-### 开发机切换
-- Dashboard 顶部显示开发机选择器
-- 可以按开发机筛选 session 列表
-- 显示每台机器的 session 数量
+### 开发机选择
+- 新建会话表单选择目标开发机
+- 历史页默认全部机器，页内筛选
+- 目录页独立选择并记住开发机
 
 ### 修改密码
 - 登录后点击"修改密码"按钮
@@ -596,7 +474,7 @@ Add to README.md:
 
 ```bash
 git add README.md
-git commit -m "docs: document machine selector and password change features"
+git commit -m "docs: document local machine choices and password change features"
 ```
 
 ---

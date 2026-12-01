@@ -11,7 +11,7 @@ const en: DomainShape<typeof zh> = {
   tabLoad: 'Machine load',
   signInAccount: 'Signed in as {username}',
   changePassword: 'Change password',
-  loadHint: 'Click a machine to show only its sessions in the sidebar; pick "All dev machines" in the sidebar drop-down to see everything again.',
+  loadHint: 'Current load on all online dev machines.',
   noLoad: 'No load data: this version of the Dashboard does not report dev machine load yet.',
 };
 

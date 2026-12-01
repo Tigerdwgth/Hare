@@ -8,6 +8,7 @@ import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
 import { docKindOf } from './docs/doc-paths';
+import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 
@@ -214,14 +215,27 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
   );
 }
 
-// machineSuggestion / onRequestMachineSuggestion：新建会话的推荐机器（docs/agent-tasks.md 4.3 / 6.1）。
-// 打开这个页签时请求一次；回来的第一名在用户从没选过机器时成为默认机器（Dashboard 里），这里写一行理由。
-// relay 不支持时两者都不给，与原来一样。
-export default function FileBrowser({ ws, machineId, machines, historySessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
+// 目录页独立记住目标机；按机器重挂内容，目录与回执不会沿用上一台。
+export default function FileBrowser(props) {
   const T = useTheme();
   const t = useT();
-  // 机器选择不在这里另立一份：目录树与侧边栏会话共用 Dashboard 的选中机器（machineId
-  // prop），否则两处各选各的，「在目录里启动」会落到你以为之外的机器上。
+  const { machineId, choose, storageFailed } = useMachinePreference(props.machines, 'files');
+  return <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ padding: '6px 8px', borderBottom: `1px solid ${T.border}` }}>
+      <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
+        style={{ maxWidth: '100%', padding: '3px 6px', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, color: T.textPrimary, fontSize: '0.75rem' }}>
+        {props.machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
+      </select>
+      {storageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
+    </div>
+    {machineId ? <MachineFiles key={machineId} {...props} machineId={machineId} onSelectMachine={choose} />
+      : <p>{t('mobile.noOnlineMachines')}</p>}
+  </div>;
+}
+
+function MachineFiles({ ws, machineId, machines, historySessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
+  const T = useTheme();
+  const t = useT();
   const homeDir = (machines || []).find(mc => mc.machineId === machineId)?.defaultWorkDir || '';
 
   // 起始目录：这台机器上次浏览到哪就回哪 → 其次开发机配置的 defaultWorkDir
@@ -231,13 +245,18 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
     if (remembered) return remembered;
     const m = (machines || []).find(mc => mc.machineId === mid);
     if (m?.defaultWorkDir) return m.defaultWorkDir;
-    const recent = [...new Set((historySessions || []).map(s => s.cwd).filter(Boolean))];
+    const recent = [...new Set((historySessions || []).filter(s => s.machineId === mid).map(s => s.cwd).filter(Boolean))];
     return recent[0] || '/';
   };
   // treeRoot = 当前浏览的目录；draft = 用户正在输入的草稿（null 表示没在编辑）。
   // 两个 state 各自独立，不需要每次导航都成对同步。
   const [treeRoot, setTreeRoot] = useState(() => getInitialPath(machineId));
   const [draft, setDraft] = useState(null);
+  const [directoryStorageFailed, setDirectoryStorageFailed] = useState(false);
+  useEffect(() => {
+    try { saveLastDir(machineId, treeRoot); setDirectoryStorageFailed(false); }
+    catch { setDirectoryStorageFailed(true); }
+  }, [machineId, treeRoot]);
   const pathValue = draft ?? treeRoot;
 
   const goTo = (path) => {
@@ -245,15 +264,11 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
     if (!p) return;
     setTreeRoot(p);
     setDraft(null);
-    saveLastDir(machineId, p);
   };
-
-  // 切换机器时回到该机器自己的起始目录（上次浏览的位置优先）
-  useEffect(() => { goTo(getInitialPath(machineId)); }, [machineId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { onRequestMachineSuggestion?.(); }, [onRequestMachineSuggestion]);
 
-  // 始终携带当前选中机器启动，避免使用 Dashboard 侧边栏选中的机器
+  // 把来源机器和路径交给启动表单；换目标机后使用那台机器自己的默认目录。
   const launchWithMachine = (path, cmd) => onLaunch(path, cmd, machineId);
 
   const recentDirs = useMemo(() => [...new Set((historySessions || [])
@@ -266,27 +281,9 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
       padding: '0.5rem',
       fontSize: '0.78rem',
     }}>
+      {directoryStorageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
       <style>{`.recent-tag:hover { background: ${T.accentDim} !important; border-color: ${T.borderAccent} !important; color: ${T.accent} !important; } .path-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 2px ${T.accentDim}; } .crumb:hover { background: ${T.bgHover} !important; color: ${T.accent} !important; }`}</style>
 
-      {/* 开发机选择 */}
-      {machines && machines.length > 1 && (
-        <div style={{ marginBottom: '0.5rem' }}>
-          <select
-            value={machineId}
-            onChange={e => onSelectMachine?.(e.target.value)}
-            style={{
-              width: '100%', padding: '3px 6px',
-              background: T.bgBase, border: `1px solid ${T.border}`,
-              borderRadius: T.radiusSm, color: T.textPrimary,
-              fontSize: '0.75rem', cursor: 'pointer',
-            }}
-          >
-            {machines.map(m => (
-              <option key={m.machineId} value={m.machineId}>{m.machineId}</option>
-            ))}
-          </select>
-        </div>
-      )}
       {machineSuggestion && (
         <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: '0.66rem', color: T.textMuted, lineHeight: 1.5 }}>
           {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span> })}
@@ -392,7 +389,7 @@ export default function FileBrowser({ ws, machineId, machines, historySessions, 
           machineId={machineId}
           rootPath={treeRoot}
           onLaunch={launchWithMachine}
-          onPreviewMd={onPreviewMd}
+          onPreviewMd={path => onPreviewMd(path, machineId)}
           onNavigate={goTo}
         />
       </div>

@@ -804,8 +804,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
 function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
   const T = useTheme();
   const t = useT();
-  // 选中的机器：只显示这台的历史，避免所有机器堆一起要往下翻。null = 还没选/默认第一台
-  const [selectedMachine, setSelectedMachine] = useState(null);
+  const [historyMachine, setHistoryMachine] = useState('');
 
   const byMachine = historySessions.reduce((acc, s) => {
     const mid = s.machineId || 'local';
@@ -814,12 +813,12 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
   }, {});
 
   const machineIds = Object.keys(byMachine);
-  // 默认选第一台机器（机器列表变化时若当前选中的已不存在，回落到第一台）
-  const curMachine = (selectedMachine && byMachine[selectedMachine]) ? selectedMachine : machineIds[0];
+  const curMachine = byMachine[historyMachine] ? historyMachine : '';
+  const visibleHistory = curMachine ? byMachine[curMachine] : historySessions;
 
   const renderSession = (s) => (
     <div
-      key={s.sessionId}
+      key={sessionKey(s.machineId, s.sessionId)}
       className="hist-item"
       style={{
         ...itemStyle(T, isSameSession(active, s.machineId || 'local', s.sessionId)),
@@ -839,7 +838,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
           }}>{s.gitBranch}</span>
         )}
         <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>
-          {s.timestamp?.slice(0, 10)}
+          <span title={s.machineId}>{shortMachineId(s.machineId)}</span> · {s.timestamp?.slice(0, 10)}
         </span>
       </div>
       {s.summary ? (
@@ -900,19 +899,20 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
         .hist-btn:hover { background: ${T.bgBase} !important; }
         .mach-chip:hover { border-color: ${T.accent} !important; }
       `}</style>
-      {/* 机器选择器：一排芯片，选中某台才显示它的历史，不用往下翻 */}
-      {machineIds.length > 1 && (
+      {/* 筛选仅影响历史；默认看全部机器。 */}
+      {machineIds.length > 0 && (
         <div style={{
           display: 'flex', gap: '4px', flexWrap: 'wrap',
           padding: '6px 8px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
         }}>
-          {machineIds.map(mid => {
+          {['', ...machineIds].map(mid => {
             const sel = mid === curMachine;
             return (
               <button
                 key={mid}
                 className="mach-chip"
-                onClick={() => setSelectedMachine(mid)}
+                onClick={() => setHistoryMachine(mid)}
+                aria-pressed={sel}
                 title={mid}
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: '4px',
@@ -925,19 +925,19 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
                   maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 }}
               >
-                {shortMachineId(mid)}
+                {mid ? shortMachineId(mid) : t('dashboard.allMachines')}
                 <span style={{
                   background: sel ? T.accentFill : 'rgba(128,128,128,0.18)',
                   color: sel ? T.onAccent : T.textMuted,
                   borderRadius: T.radiusPill, padding: '0 5px', fontSize: '0.58rem', fontWeight: 600,
-                }}>{byMachine[mid].length}</span>
+                }}>{mid ? byMachine[mid].length : historySessions.length}</span>
               </button>
             );
           })}
         </div>
       )}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-        {curMachine && byMachine[curMachine]?.map(renderSession)}
+        {visibleHistory.map(renderSession)}
         {historySessions.length === 0 && <EmptyState text={t('sessions.noHistory')} />}
       </div>
     </div>
@@ -954,7 +954,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ initialTab = 'running', token, selfUsername, sessions, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onLaunchFolder, ws, machineId, machines, onLaunch, onPreviewMd, onSelectMachine, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
@@ -1008,7 +1008,7 @@ export default function SessionTabs({ initialTab = 'running', token, selfUsernam
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'history' && <HistoryTab historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
-      {tab === 'files'   && <FileBrowser ws={ws} machineId={machineId} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} onSelectMachine={onSelectMachine} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
+      {tab === 'files'   && <FileBrowser ws={ws} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );
 }

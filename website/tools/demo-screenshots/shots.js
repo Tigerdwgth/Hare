@@ -20,8 +20,8 @@ if (!DEMO || !OUT) { console.error('usage: node shots.js <demoDir> <outDir>'); p
   async function open(opts, url, wait = 6000) {
     const p = await b.newPage(opts);
     await p.goto(`${base}/favicon-32.png`, 300);          // 先落到同源页面上，才能写 localStorage
-    // 默认开发机记成 workbox（machine-prefs.js 的 preferredMachine），手机版不用点机器胶囊
-    await p.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('theme', 'dark'); localStorage.setItem('preferredMachine', 'workbox'); 1`);
+    // 新建表单的上次选择记成 workbox；会话列表始终显示全部机器
+    await p.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('theme', 'dark'); localStorage.setItem('hare:locale', 'zh-CN'); localStorage.setItem('preferredMachine', 'workbox'); 1`);
     await p.goto(base + url, wait);
     await sleep(400);
     return p;
@@ -53,7 +53,7 @@ if (!DEMO || !OUT) { console.error('usage: node shots.js <demoDir> <outDir>'); p
   await p.shot(path.join(OUT, 'desktop-town.png'));
   if (p.logs.length) console.log('console:', JSON.stringify(p.logs.slice(0, 8)));
   await p.close();
-  // ③ 手机：会话列表（workbox）与终端（zmx 会话 train-rover）
+  // ③ 手机：会话列表（全部开发机）与终端（zmx 会话 train-rover）
   const l = await open(M, '/m', 5000);
   await sleep(1500);
   await l.shot(path.join(OUT, 'mobile-list.png'));

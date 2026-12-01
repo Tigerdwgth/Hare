@@ -1,4 +1,4 @@
-// 前端偏好记忆：默认开发机、每台机器上次浏览的目录、管理员的「隐藏他人会话」。
+// 前端偏好记忆：新建表单的开发机、目录页的开发机、每台机器上次浏览的目录、管理员的「隐藏他人会话」。
 // 前端偏好只从这里读写，不在组件里散着裸 localStorage。
 // resolveDefaultMachine 是纯函数（不碰 localStorage），可单测。
 
@@ -17,24 +17,17 @@ function store() {
   return typeof localStorage === 'undefined' ? null : localStorage;
 }
 
-/**
- * 选出当前该用哪台开发机。
- * 优先级：用户上次的明确选择（含「所有开发机」= 空串）→ 调用方给的首选机器（在线才算）→ 第一台在线机器。
- * 没有任何记忆时也要落在某一台上，不停在「所有开发机」：那样侧边栏会话与目录树混着几台机器的内容。
- * 记住的机器已离线时不能硬留：列表和目录树都会空着且没有任何提示。
- * 这里不认任何写死的机器名 —— 哪台算首选是部署的事，由调用方给（例如 relay 推荐的机器）。
- *
- * @param {{machineId:string}[]} machines 在线机器列表
- * @param {string|null} saved localStorage 里的选择；null = 从没选过，'' = 明确选了「所有」
- * @param {string|null} [preferredId] 没有可用的记忆时的首选机器；不给或不在线就取列表第一台
- */
-export function resolveDefaultMachine(machines, saved, preferredId = null) {
-  if (saved === '') return '';
-  const ids = (machines || []).map(m => m.machineId).filter(Boolean);
-  if (!ids.length) return saved || '';       // 机器列表还没到，先不改动选择
-  if (saved && ids.includes(saved)) return saved;
-  if (preferredId && ids.includes(preferredId)) return preferredId;
-  return ids[0];
+/** 只选在线机器：上次的明确选择，其次列表第一台。旧的「全部」记忆视为未选。 */
+export function resolveDefaultMachine(machines, saved) {
+  return machines.find(m => m.machineId === saved)?.machineId || (machines.length ? machines[0].machineId : '');
+}
+
+export function loadFileMachine() {
+  return store()?.getItem('fileBrowserMachine') ?? null;
+}
+
+export function saveFileMachine(machineId) {
+  store()?.setItem('fileBrowserMachine', machineId);
 }
 
 export function loadPreferredMachine() {

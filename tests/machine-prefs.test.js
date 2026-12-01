@@ -22,31 +22,13 @@ test('用户选过的机器在线则沿用', () => {
   assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, 'gpubox1-dev'), 'gpubox1-dev');
 });
 
-test('明确选了「所有开发机」（空串）不会被改成某一台', () => {
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, ''), '');
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, '', 'workbox'), '', '给了首选机器也不改');
+test('旧的全部选择、已离线的机器都使用第一台在线机器', () => {
+  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, ''), 'gpubox1-dev');
+  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, 'laptop-a'), 'gpubox1-dev');
 });
 
-test('记住的机器已离线时回落：有在线的首选机器用它，否则列表第一台', () => {
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, 'edgebox'), 'gpubox1-dev');
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, 'edgebox', 'workbox'), 'workbox');
-});
-
-test('首选机器由调用方给（例如 relay 推荐的那台），在线才算', () => {
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, null, 'workbox'), 'workbox');
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, null, '不存在的机器'), 'gpubox1-dev');
-  assert.strictEqual(prefs.resolveDefaultMachine(MACHINES, 'gpubox1-dev', 'workbox'), 'gpubox1-dev', '记住的选择优先于首选机器');
-});
-
-test('只有一台在线时就是它', () => {
-  const only = [{ machineId: 'gpubox1-dev' }];
-  assert.strictEqual(prefs.resolveDefaultMachine(only, null), 'gpubox1-dev');
-  assert.strictEqual(prefs.resolveDefaultMachine(only, 'workbox'), 'gpubox1-dev');
-  assert.strictEqual(prefs.resolveDefaultMachine(only, null, 'workbox'), 'gpubox1-dev');
-});
-
-test('机器列表还没到时保持原选择，不提前钉死', () => {
-  assert.strictEqual(prefs.resolveDefaultMachine([], 'workbox'), 'workbox');
+test('没有在线机器时不返回离线的记忆', () => {
+  assert.strictEqual(prefs.resolveDefaultMachine([], 'workbox'), '');
   assert.strictEqual(prefs.resolveDefaultMachine([], null), '');
 });
 

@@ -232,7 +232,8 @@ describe('历史会话的「▶ 新建」', () => {
     });
     await click(tabBtn('历史'));
     const btn = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
-    await click(btn('新建'));
+    await click(host.querySelector('.hist-btn'));
+    await click(btn('在这里启动'));
     await act(async () => { await sleep(150); });
     const [created] = sent('open_terminal');
     expect(created.machineId).toBe('mA');

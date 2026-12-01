@@ -72,8 +72,6 @@ function renderList(overrides: Record<string, unknown> = {}) {
   const noop = () => {};
   const props = {
     machines: MACHINES,
-    selectedMachine: 'workbox',
-    onSelectMachine: noop,
     sessions: SESSIONS,
     openSessionKeys: new Set([sessionKey('workbox', 'my-shell')]),
     activeSessionKey: sessionKey('workbox', 'my-shell'),
@@ -96,7 +94,7 @@ describe('会话列表（英文）', () => {
     expect(text).toContain('Folder');
     expect(text).toContain('New');
     expect(text).toContain('Project folders');
-    expect(text).toContain('Unfiled sessions on workbox');
+    expect(text).toContain('Unfiled');
     // 行尾的紧凑相对时间：5m / 3h，刚改过的是 now
     expect(row('/home/kai/alpha').textContent).toContain('5m');
     expect(row('/home/kai/tmp').textContent).toContain('3h');
@@ -235,7 +233,7 @@ describe('MobileShell（英文）', () => {
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Profile"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Toggle theme"]')).toBeTruthy();
-    expect(host.textContent).toContain('No running sessions on this dev machine.');
+    expect(host.textContent).toContain('No running sessions.');
 
     await act(async () => { $(host, 'button[aria-label="Board"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     await waitFor(() => host.querySelector('[role="region"][aria-label="Task list"]'), '任务列表');

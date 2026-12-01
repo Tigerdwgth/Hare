@@ -4,7 +4,7 @@ import { loadView, loadCounts, pct } from './machine-load';
 import { useT } from './i18n/react';
 
 // 机器负载的小条（docs/agent-tasks.md 6.1 / 6.2）。桌面「设置」面板（SettingsModal）每台机器一行，
-// 手机机器胶囊里一行精简版。数据与规则在 machine-load.js；没数据（旧 daemon / 离线）显示「—」。
+// 手机负载面板共用同一行。数据与规则在 machine-load.js；没数据（旧 daemon / 离线）显示「—」。
 
 function levelColor(T, x) {
   if (!Number.isFinite(x)) return T.textMuted;
@@ -59,22 +59,19 @@ export function LoadBars({ stats, compact = false }) {
   );
 }
 
-/** 桌面「设置」面板：一台机器一行，点一下选中它（与侧栏的下拉同一个选择）。 */
-export function MachineLoadRow({ machineId, entry, selected, onSelect }) {
+/** 桌面「设置」面板：一台机器一行，只展示负载。 */
+export function MachineLoadRow({ machineId, entry }) {
   const T = useTheme();
   return (
-    <button
-      type="button"
+    <div
       className="machine-load-row"
       data-machine-id={machineId}
-      aria-pressed={selected}
-      onClick={() => onSelect(machineId)}
       title={machineTitle(machineId)}
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '3px', width: '100%',
-        padding: '5px 6px', marginBottom: '3px', textAlign: 'left', cursor: 'pointer',
-        background: selected ? T.accentDim : 'transparent',
-        border: `1px solid ${selected ? T.borderAccent : T.border}`, borderRadius: T.radiusSm,
+        padding: '5px 6px', marginBottom: '3px', textAlign: 'left',
+        background: 'transparent',
+        border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
         color: T.textSecondary, fontFamily: T.fontSans, fontSize: '0.62rem',
       }}
     >
@@ -85,6 +82,6 @@ export function MachineLoadRow({ machineId, entry, selected, onSelect }) {
         <LoadCounts load={entry?.load} />
       </span>
       <LoadBars stats={entry?.stats} />
-    </button>
+    </div>
   );
 }
