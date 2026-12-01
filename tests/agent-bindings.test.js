@@ -129,6 +129,22 @@ test('damaged binding files surface the error and retain the original bytes', ()
   }
 });
 
+test('v1 bindings migrate once using the recorded backend of each pane', () => {
+  const file = tmpFile();
+  const legacy = { version: 1, sessions: {
+    one: { tmuxPane: '%1', conversationId: 'one' }, two: { tmuxPane: 'zmx:work', conversationId: 'two' },
+  } };
+  fs.writeFileSync(file, JSON.stringify(legacy));
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.get('two', 'tmux'), null);
+  assert.deepEqual(ledger.get('two', 'zmx'), legacy.sessions.two);
+  const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(migrated, { version: 2, sessions: { one: legacy.sessions.one }, zmxSessions: { two: legacy.sessions.two } });
+  const inode = fs.statSync(file).ino;
+  createBindingLedger({ file });
+  assert.equal(fs.statSync(file).ino, inode);
+});
+
 test('an earlier Stop cannot reopen an ended binding after a daemon restart', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });

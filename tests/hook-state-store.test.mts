@@ -122,7 +122,7 @@ test('moving an idle agent to a second pane persists its delivery address', { sk
   const tmux = createIsolatedTmux('hs-pane-')!;
   tmux.useInProcess();
   try {
-    tmux.startIdleSession('work', dir);
+    assert.equal(tmux.tmux(['new-session', '-ds', 'work', '-c', dir, 'sleep 600']).status, 0);
     const firstPane = tmux.paneOf('work');
     const secondPane = tmux.tmux(['split-window', '-t', firstPane, '-dP', '-F', '#{pane_id}', 'sleep 600']).stdout.trim();
     const { WsClient } = require('../lib/ws-client.js');
