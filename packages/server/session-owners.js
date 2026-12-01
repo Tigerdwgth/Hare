@@ -16,14 +16,14 @@
 let _db = null;
 let _saveDb = null;
 
-/** 台账的线格式 key。sessionId 自身可以含冒号，只按第一个冒号切。 */
+/** 内存台账和观众表共用的键。两个标识都可以含分隔符。 */
 function key(machineId, id) {
-  return `${machineId}:${id}`;
+  return JSON.stringify([machineId, id]);
 }
 
 function parseKey(k) {
-  const idx = k.indexOf(':');
-  return { machineId: k.slice(0, idx), id: k.slice(idx + 1) };
+  const [machineId, id] = JSON.parse(k);
+  return { machineId, id };
 }
 
 /**
@@ -143,7 +143,7 @@ function createLedger({ table, idColumn, rootAllowed = false }) {
 
 const sessions = createLedger({ table: 'session_owners', idColumn: 'session_id' });
 const folders  = createLedger({ table: 'folder_owners',  idColumn: 'folder_id', rootAllowed: true });
-const shares = new Map(); // machineId:sessionId → Set<username>
+const shares = new Map(); // key(machineId, sessionId) → Set<username>
 
 function getShares(machineId, sessionId) {
   return [...(shares.get(key(machineId, sessionId)) || [])];
