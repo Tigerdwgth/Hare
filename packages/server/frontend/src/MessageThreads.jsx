@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useTheme } from './theme';
-import { threadStateLabel, describeStatus, statusTone } from './session-messages';
+import { threadStateLabel, describeStatus, statusTone, senderLabel } from './session-messages';
 import { formatClock, formatDateTime } from './i18n';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
@@ -74,7 +74,8 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
       style={{ display: 'flex', flexDirection: 'column', alignItems: leftSide ? 'flex-start' : 'flex-end', gap: '2px' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.66rem', color: T.textMuted, maxWidth: '100%' }}>
-        <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+        {message.from ? <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+          : <span>{senderLabel(message, sessionLabel)}</span>}
         {message.auto && (
           <span title={t('messages.autoReplyTitle')} style={{
             flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: '0.6rem',
@@ -102,13 +103,15 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
  */
 export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen }) {
   useEffect(() => { onSeen?.(thread.messages); }, [thread.messages, onSeen]);
-  const starter = thread.from;
+  const starter = thread.first;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '8px 4px 4px' }}>
       {thread.messages.map(m => (
         <Bubble
           key={m.id} message={m}
-          leftSide={m.from.machineId === starter.machineId && m.from.sessionId === starter.sessionId}
+          leftSide={m.from && starter.from
+            ? m.from.machineId === starter.from.machineId && m.from.sessionId === starter.from.sessionId
+            : m.from === starter.from && m.fromUser === starter.fromUser}
           sessionLabel={sessionLabel} onOpenSession={onOpenSession}
         />
       ))}
@@ -124,7 +127,8 @@ export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '0.72rem' }}>
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
-          <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+          {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+            : <span>{senderLabel(thread.first, sessionLabel)}</span>}
         </span>
         <Icon name="arrow-right" size={12} style={{ color: T.textMuted }} />
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>

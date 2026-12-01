@@ -927,12 +927,12 @@ class AgentMessaging {
     return this.listMessage({ limit: BROWSER_LIST_MAX });
   }
 
-  /** mark_messages_read：把发给该会话、upTo 之前（含）的消息记为这个用户已看。 */
-  markRead(username, machineId, sessionId, upTo) {
-    const limit = Number.isFinite(upTo) ? upTo : Infinity;
+  /** 只确认这次展开、且确实发给该接收会话的消息。 */
+  markRead(username, machineId, sessionId, messageIds) {
     let changed = false;
-    for (const m of this.store.to(machineId, sessionId)) {
-      if (m.createdAt > limit || m.seenBy.has(username)) continue;
+    for (const id of messageIds) {
+      const m = this.store.get(id);
+      if (!m || m.to.machineId !== machineId || m.to.sessionId !== sessionId || m.seenBy.has(username)) continue;
       m.seenBy.add(username);
       changed = true;
     }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
-import { filterThreads, hasUnseen } from '../session-messages';
+import { filterThreads, hasUnseen, senderLabel } from '../session-messages';
 import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from '../MessageThreads';
@@ -53,7 +53,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   if (thread) {
     return (
       <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-        <PageHeader title={`${sessionLabel(thread.from)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
+        <PageHeader title={`${senderLabel(thread.first, sessionLabel)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>

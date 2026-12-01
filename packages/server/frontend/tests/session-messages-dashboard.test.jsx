@@ -119,7 +119,7 @@ describe('新 relay', () => {
     await click(row.querySelector('[role="button"]'));
     expect(row.querySelector('[data-message-status]').textContent).toBe('对方在忙，排队中');
     expect(sent('mark_messages_read')).toEqual([
-      { type: 'mark_messages_read', machineId: 'mA', sessionId: 'train', upTo: 1_700_000_000_000 },
+      { type: 'mark_messages_read', machineId: 'mA', sessionId: 'train', messageIds: ['m1'] },
     ]);
 
     // relay 记下已读后给这个用户的所有页面重推一份列表

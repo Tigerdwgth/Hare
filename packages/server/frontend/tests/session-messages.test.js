@@ -79,6 +79,16 @@ describe('applyMessageEvent', () => {
     expect(s.byId.size).toBe(1);
     expect(applyMessageEvent(s, push({ id: 'y' }))).toBe(s);
   });
+
+  test('人的回答与系统任务通知进入会话筛选、未读和等待回复徽标', () => {
+    const answer = msg({ from: null, fromUser: 'alice', questionId: 'Q', status: 'delivered' });
+    const notice = msg({ from: null, taskKind: 'notify' });
+    const state = applyMessageEvent(applyMessageEvent(EMPTY_MESSAGE_STATE, list([answer])), push(notice));
+    const messages = sortedMessages(state);
+    expect(messages.map(m => m.id)).toEqual([answer.id, notice.id]);
+    expect(filterThreads(groupThreads(messages), { session: answer.to })).toHaveLength(2);
+    expect(totalUnread(sessionBadges(messages, all))).toBe(2);
+  });
 });
 
 describe('groupThreads / filterThreads', () => {
@@ -148,7 +158,7 @@ describe('sessionBadges / totalUnread / readReceipts', () => {
     expect(totalUnread(badges)).toBe(7);
   });
 
-  test('已读回执：每个接收会话一条，upTo 取最新一条未读的 createdAt；看过的、看不见的不发', () => {
+  test('已读回执只含实际展开的未读消息 ID，按可见接收会话归组', () => {
     const a = msg({ createdAt: 50 });
     const b = msg({ createdAt: 70 });
     const c = msg({ createdAt: 90, seen: true });
@@ -156,8 +166,8 @@ describe('sessionBadges / totalUnread / readReceipts', () => {
     const hidden = msg({ to: { machineId: 'mX', sessionId: 'x' } });
     const receipts = readReceipts([a, b, c, d, hidden], (mid) => mid !== 'mX');
     expect(receipts).toEqual([
-      { machineId: 'mB', sessionId: 'b1', upTo: 70 },
-      { machineId: 'mB', sessionId: 'b2', upTo: 60 },
+      { machineId: 'mB', sessionId: 'b1', messageIds: [a.id, b.id] },
+      { machineId: 'mB', sessionId: 'b2', messageIds: [d.id] },
     ]);
   });
 });

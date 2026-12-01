@@ -496,7 +496,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | 方向 | type | 字段 | 鉴权 / 可见性 |
 |---|---|---|---|
 | 浏览器 → relay | `list_session_messages` | machineId, sessionId?, before?, limit | `BROWSER_POLICY`：给了 sessionId 就校验 `session`；不给则列出该用户可见的全部 |
-| 浏览器 → relay | `mark_messages_read` | machineId, sessionId, upTo | `session` |
+| 浏览器 → relay | `mark_messages_read` | machineId, sessionId, messageIds（该会话实际展示的未读消息 ID 列表） | `session` |
 | 浏览器 → relay | `send_session_message`（第二期） | machineId, sessionId, text | `session`；人在页面上给会话发消息，principal = 浏览器用户 |
 | relay → 浏览器 | `session_messages` | messages[], unread{} | `PROJECTIONS`：逐条过滤，只留 `canAccess(from) \|\| canAccess(to)` 的 |
 | relay → 浏览器 | `session_message` | message | `VISIBILITY`：同上；新消息、状态变化都推这一种 |

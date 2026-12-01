@@ -58,13 +58,13 @@ const keyOf = (ref) => sessionKey(ref.machineId, ref.sessionId);
 
 /** 消息 m 是否与这个会话有关（发出或收到）。 */
 export function involves(m, machineId, sessionId) {
-  return (m.from.machineId === machineId && m.from.sessionId === sessionId)
+  return (m.from && m.from.machineId === machineId && m.from.sessionId === sessionId)
     || (m.to.machineId === machineId && m.to.sessionId === sessionId);
 }
 
 function isMessage(m) {
-  return !!m && typeof m.id === 'string' && m.from && m.to
-    && typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'
+  return !!m && typeof m.id === 'string' && m.to
+    && (m.from === null || (m.from && typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'))
     && typeof m.to.machineId === 'string' && typeof m.to.sessionId === 'string';
 }
 
@@ -205,7 +205,7 @@ export function sessionBadges(messages, canSee, serverUnread = null) {
     if (toVisible && !m.seen) badge(m.to).unread += 1;
     if (isAwaitingReply(m)) {
       if (toVisible) badge(m.to).awaiting = true;
-      if (canSee(m.from.machineId, m.from.sessionId)) badge(m.from).awaiting = true;
+      if (m.from && canSee(m.from.machineId, m.from.sessionId)) badge(m.from).awaiting = true;
     }
     if (toVisible && PENDING_STATUSES.has(m.status)) {
       const b = badge(m.to);
@@ -237,18 +237,22 @@ export function totalUnread(badges) {
 
 /**
  * 看过这些消息后要发的 mark_messages_read：每个「接收会话可见、还没看过」的会话一条，
- * upTo 取其中最新那条的 createdAt（relay 把该会话 upTo 之前的都记为已看）。
- * @returns {{machineId:string, sessionId:string, upTo:number}[]}
+ * 只确认线程里实际展示过的消息。
+ * @returns {{machineId:string, sessionId:string, messageIds:string[]}[]}
  */
 export function readReceipts(messages, canSee) {
   const map = new Map();
   for (const m of messages) {
     if (m.seen || !canSee(m.to.machineId, m.to.sessionId)) continue;
     const k = keyOf(m.to);
-    const cur = map.get(k);
-    if (!cur || m.createdAt > cur.upTo) map.set(k, { machineId: m.to.machineId, sessionId: m.to.sessionId, upTo: m.createdAt });
+    if (!map.has(k)) map.set(k, { ...m.to, messageIds: [] });
+    map.get(k).messageIds.push(m.id);
   }
   return [...map.values()];
+}
+
+export function senderLabel(message, sessionLabel) {
+  return message.from ? sessionLabel(message.from) : message.fromUser || t('messages.systemSender');
 }
 
 // ── 人话 ──────────────────────────────────────────────────────

@@ -4,6 +4,7 @@ import type { Domain } from '../../types';
 export default {
   // 单条消息的状态（session-messages.js 的 statusLabel）
   statusQueued: '排队中',
+  systemSender: '系统',
   statusDelivering: '投递中',
   statusDelivered: '已送达',
   statusReplied: '已回复',

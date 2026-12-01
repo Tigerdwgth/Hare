@@ -4,6 +4,7 @@ import type zh from '../zh-CN/messages';
 
 const en: DomainShape<typeof zh> = {
   statusQueued: 'Queued',
+  systemSender: 'System',
   statusDelivering: 'Delivering',
   statusDelivered: 'Delivered',
   statusReplied: 'Replied',

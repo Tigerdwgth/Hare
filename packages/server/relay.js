@@ -1469,8 +1469,9 @@ class RelayServer {
         questionId: typeof msg.questionId === 'string' ? msg.questionId : null, ...(error ? { error } : {}),
       });
     } else if (msg.type === 'mark_messages_read') {
+      if (!Array.isArray(msg.messageIds) || !msg.messageIds.every(id => typeof id === 'string')) return;
       // 已读记在用户名下：同一个人的桌面、手机、别的标签页都要立刻看到未读数变化
-      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.upTo)) {
+      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.messageIds)) {
         const list = this._agents.listAllMessages();
         for (const b of this.browsers.values()) {
           if (b.user.username === browser.user.username) this._sendTo(b, list);
