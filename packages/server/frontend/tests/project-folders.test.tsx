@@ -640,3 +640,15 @@ describe('桌面：拖放归类', () => {
     expect(calls.map(c => [c[0], c[1], c[2], c[4]])).toEqual([['open', 'gpubox1', 'main', '/gpu/main']]);
   });
 });
+
+for (const pinned of [false, true]) test(`folder plus launches root and nested folders without collapsing them (pinned=${pinned})`, () => {
+  render({ projectFolders: FOLDERS.map(f => f.id === 'arm' && pinned ? { ...f, pinnedOrder: 0 } : f) });
+  for (const [name, id] of [['机械臂', 'arm'], ['训练', 'train']]) {
+    const button = $(folderRow(name), 'button[aria-label="在这里新建会话"]');
+    expect(button.title).toBe('在这里新建会话');
+    click(button);
+    expect(calls.at(-1)).toEqual(['launch-folder', id]);
+    expect(ownRows('训练')).toHaveLength(2);
+    expect(folderRowOrNull('训练')).not.toBeNull();
+  }
+});

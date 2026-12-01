@@ -53,6 +53,8 @@ const en: DomainShape<typeof zh> = {
   pinnedTitle: 'Pinned folders and sessions',
   pinnedHeading: 'Pinned',
   currentInPinned: 'The current session is in the pinned group',
+  launchInFolderButton: 'New session here',
+  newSession: 'New session',
   launchInFolder: 'New session here…',
   moveUp: 'Move up',
   moveDown: 'Move down',

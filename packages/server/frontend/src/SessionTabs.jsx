@@ -506,6 +506,10 @@ function FolderNode({ node, depth, collapse, list, T }) {
           <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</span>
         )}
         <TodoBadge panel={node.panel} />
+        <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
+          onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
+          onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onLaunchFolder(node.id); }}
+          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: 26, minHeight: 26, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         {count > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{count}</span>}
       </div>
@@ -713,7 +717,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-      <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
+      <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}

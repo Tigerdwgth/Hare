@@ -40,3 +40,28 @@ test('mobile folder pins precede pinned sessions and use pin ordering in the act
     expect(calls.at(-1)).toEqual(['child', false]);
   } finally { act(() => root.unmount()); host.remove(); }
 });
+
+for (const pinned of [false, true]) test(`mobile folder plus opens shared form and preserves destination (pinned=${pinned})`, () => {
+  localStorage.clear();
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host), calls: unknown[][] = [];
+  const folders = [
+    { id: 'parent', name: 'Parent', parentId: null, ...(pinned ? { pinnedOrder: 0 } : {}) },
+    { id: 'child', name: 'Child', parentId: 'parent' },
+  ];
+  const click = (el: Element) => act(() => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  try {
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} folders={folders}
+      folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onCreate={(...args: unknown[]) => calls.push(args)} /></ThemeContext.Provider>));
+    for (const [name, id] of [['Parent', 'parent'], ['Child', 'child']]) {
+      click(host.querySelector(`[aria-label="文件夹 ${name}"] button[aria-label="在这里新建会话"]`)!);
+      const dialog = host.querySelector('[role="dialog"]')!;
+      expect(dialog).not.toBeNull();
+      click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'bash')!);
+      click([...dialog.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!);
+      expect(calls.at(-1)).toEqual(['workbox', '/home/alice', ['bash'], id]);
+      expect(host.querySelector('[aria-label="文件夹 Child"]')).not.toBeNull();
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+    }
+  } finally { act(() => root.unmount()); host.remove(); }
+});

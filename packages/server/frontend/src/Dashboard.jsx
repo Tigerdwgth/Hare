@@ -850,7 +850,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* Session Tabs */}
           {!sidebar.collapsed ? (
             <>
-              {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
               <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
                   style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
@@ -1124,7 +1123,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  {project ? <FolderProjectPanel key={project.id} folder={project} token={token} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
+                  {project ? <FolderProjectPanel key={project.id} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
                     key={`${activeTerminal.machineId}\u0000${docsCwd}`}
                     client={docClient}
                     machineId={activeTerminal.machineId}
@@ -1239,6 +1238,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
+      {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}

@@ -48,7 +48,7 @@ function hasRunning(node) {
   return node.sessions.some(s => s.isRunning) || node.children.some(hasRunning);
 }
 
-function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
+function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
   const t = useT();
   const total = countSessions(node);
   const running = hasRunning(node);
@@ -73,6 +73,9 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
         fontFamily: T.fontSans, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{node.name}</span>
       <TodoBadge panel={node.panel} />
+      <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
+        onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
+        style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
       {/* 折叠状态下里面有正在跑的会话时点一下，免得把活儿藏起来看不见 */}
       {collapsed && running && (
         <span style={{
@@ -451,6 +454,7 @@ export default function MobileSessionList({
         key={`f:${node.id}`}
         node={node} depth={depth} collapsed={collapsed}
         onToggle={toggle}
+        onLaunch={setLaunchFolder}
         onMenu={(n) => setSheet({ kind: 'folder', node: n })}
         T={T}
       />,
@@ -644,7 +648,7 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} folder={project} token={token} mobile onClose={() => setProjectId(null)} /></div>}
+      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} /></div>}
       {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet

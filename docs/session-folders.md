@@ -63,7 +63,10 @@ relay 保存成功后向该用户所有连接推送 `project_folders`，桌面�
 
 ### 在这里新建会话
 
-桌面文件夹右键、手机文件夹 ⋯ 都有「在这里新建会话…」。启动表单列出所有在线开发机，与普通新建共用同一份机器记忆。
+桌面文件夹行右侧在悬停时显示「+」，键盘 Tab 聚焦按钮时也显示；手机文件夹行右侧的「+」常显。
+普通、嵌套与置顶区的文件夹都支持直接点击「+」新建。桌面和手机的项目面板顶部也有「新建会话」按钮；
+桌面收起侧栏后仍可从面板新建。文件夹右键菜单和手机 ⋯ 菜单继续提供「在这里新建会话…」。
+所有入口打开同一份启动表单，列出所有在线开发机，与普通新建共用同一份机器记忆。
 选择机器后，工作目录预填这个文件夹在这台机器上最近活跃会话的目录（包括置顶会话）；没有会话时使用机器上报的
 `defaultWorkDir`。目录可以编辑。agent 与 shell 选项沿用现有的 `CLI_CMDS` 和共享启动表单。
 
@@ -287,3 +290,6 @@ zmx 会话的 socket 名不变、新名字写进标签 `hare.name`（[terminal-b
   `tests/session-folders-e2e.test.mts`（真 relay + 真 daemon + 真 tmux + 真的旧数据文件）、
   `packages/server/frontend/tests/` 下的 `folder-tree.test.js`、`project-folders.test.tsx`（含真 dnd-kit 拖放）、
   `project-folders-dashboard.test.tsx`（整页接线）、`mobile-session-list.test.jsx`、`mobile-shell.test.jsx`
+
+文件夹启动的真实浏览器回归：`node website/tools/demo-screenshots/folder-launch-regressions.mts <截图目录>`。
+脚本自建临时 relay、真实 daemon 与私有 tmux，仅启动 bash，覆盖桌面 / 手机的行内「+」、菜单和项目面板入口及 relay 归属。

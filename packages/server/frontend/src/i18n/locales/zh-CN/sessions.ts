@@ -58,6 +58,8 @@ export default {
   pinnedTitle: '置顶的文件夹和会话',
   pinnedHeading: '置顶',
   currentInPinned: '当前会话在置顶组里',
+  launchInFolderButton: '在这里新建会话',
+  newSession: '新建会话',
   launchInFolder: '在这里新建会话…',
   moveUp: '上移',
   moveDown: '下移',
