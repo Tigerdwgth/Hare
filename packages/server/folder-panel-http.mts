@@ -1,3 +1,5 @@
+import { AnnotationError } from './doc-annotations.mts';
+import type { LocalDocs } from './local-docs.mts';
 import * as folders from './session-folders.mts';
 import { parseEdit } from './folder-panel.mts';
 import { hosts } from './feishu-api.mts';
@@ -7,7 +9,7 @@ interface Request { user: { username: string }; params: { folderId: string }; bo
 interface Response { status(code: number): Response; json(body: object): void }
 type Handler = (req: Request, res: Response, next: (error?: unknown) => void) => void;
 interface App { post(path: string, ...handlers: Handler[]): void }
-interface Relay { feishu: FeishuSync | null; _pushProjectFolders(username: string): void }
+interface Relay { localDocs: LocalDocs; feishu: FeishuSync | null; _pushProjectFolders(username: string): void }
 export function registerFolderPanelRoutes(app: App, authenticated: Handler, current: () => Relay): void {
   const route = (create: boolean): Handler => (req, res) => {
     void (async () => {
@@ -25,7 +27,8 @@ export function registerFolderPanelRoutes(app: App, authenticated: Handler, curr
       } else {
         const edit = parseEdit(req.body);
         let resolved: { name: string; documentId: string } | undefined;
-        if (edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected') {
+        if (edit.collection === 'documents' && edit.kind === 'local' && edit.action === 'add') edit.path = (await relay.localDocs.check(edit.machineId!, edit.path!)).path;
+        if (edit.kind !== 'local' && edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected') {
           const api = sync.api(owner), documentId = await api.resolve(edit.url!);
           resolved = { name: (await api.document(documentId)).title, documentId };
         }
@@ -33,7 +36,7 @@ export function registerFolderPanelRoutes(app: App, authenticated: Handler, curr
       }
       relay._pushProjectFolders(owner);
       res.json({ ok: true });
-    })().catch(error => res.status(error instanceof SyncError ? 400 : 500).json(error instanceof SyncError ? syncErrorFields(error) : { code: 'folder_save_failed', params: { detail: String(error) } }));
+    })().catch(error => res.status(error instanceof SyncError || error instanceof AnnotationError ? 400 : 500).json(error instanceof SyncError ? syncErrorFields(error) : error instanceof AnnotationError ? { code: error.code, params: error.params } : { code: 'folder_save_failed', params: { detail: String(error) } }));
   };
   app.post('/api/project-folders/:folderId/items', authenticated, route(false));
   app.post('/api/project-folders/:folderId/documents', authenticated, route(true));

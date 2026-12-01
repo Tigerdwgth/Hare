@@ -1,3 +1,4 @@
+import { FolderDocsProvider } from './docs/FolderDocuments';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -635,6 +636,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   return (
     <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
@@ -1275,6 +1277,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         />
       )}
     </FeishuEnabled.Provider>
+    </FolderDocsProvider>
     </DefaultMachineProvider>
   );
 }

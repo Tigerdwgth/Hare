@@ -810,7 +810,7 @@ test('写进 users.db 同目录的 project-folders.json：重新载入后树、�
   store.assignSession('alice', 'gpubox1', 'train', sub.id);
   store.importLegacyFolders('workbox', [{ id: 'w1', name: '旧分组', parentId: null }], () => 'alice');
   store.importLegacyAssignments('workbox', [{ sessionId: 'old-s', folderId: 'w1' }]);
-  assert.equal(onDisk().version, 4);
+  assert.equal(onDisk().version, 5);
   assert.equal(onDisk().folders.length, 4);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 
@@ -854,7 +854,7 @@ const folderRow = (id: string, owner: string, parentId: string | null = null) =>
 
 test('能解析、但内容坏了的数据文件同样拒绝载入：版本不认识、id 重复、归属指向别人的文件夹、父级不存在或成环', () => {
   const cases: [string, Record<string, unknown>, RegExp][] = [
-    ['版本', { version: 5 }, /不认识的版本 5/],
+    ['版本', { version: 6 }, /不认识的版本 6/],
     ['重复 id', { folders: [folderRow('f1', 'alice'), folderRow('f1', 'bob')] }, /文件夹 id 重复：f1/],
     ['跨主人归属', {
       folders: [folderRow('f1', 'alice')],
@@ -1023,7 +1023,7 @@ test('v1 migrates once to persisted v2 display order; v2 order survives rename, 
   };
   fs.writeFileSync(file, JSON.stringify(old));
   store.init(dir);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 4);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 5);
   assert.deepEqual(store.listFolders('alice').map(f => f.id), ['a', 'z']);
   assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
   store.moveFolder('alice', 'z', null, 0);

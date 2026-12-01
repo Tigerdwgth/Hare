@@ -1,0 +1,177 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import atomic from '../../lib/atomic-file.js';
+
+export interface Quote {
+  exact: string;
+  prefix: string;
+  suffix: string;
+  start: number;
+}
+export interface Author {
+  username: string;
+  kind: 'human' | 'agent';
+  name: string;
+  machineId: string;
+  sessionId: string;
+  agent: string;
+}
+export interface Comment {
+  id: string;
+  author: Author;
+  text: string;
+  createdAt: number;
+  editedAt: number | null;
+}
+export interface Thread {
+  id: string;
+  machineId: string;
+  path: string;
+  quote: Quote;
+  resolved: boolean;
+  comments: Comment[];
+}
+export class AnnotationError extends Error {
+  code: string;
+  params: Record<string, string | number>;
+  constructor(code: string, detail = '', params: Record<string, string | number> = { detail }) {
+    super(detail || code);
+    this.code = code;
+    this.params = params;
+  }
+}
+const obj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
+const text = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
+const time = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+export function validQuote(x: unknown): x is Quote {
+  return (
+    obj(x) &&
+    text(x.exact) &&
+    typeof x.prefix === 'string' &&
+    typeof x.suffix === 'string' &&
+    Number.isSafeInteger(x.start) &&
+    x.start >= 0
+  );
+}
+export function documentRef(machineId: unknown, file: unknown): asserts machineId is string {
+  if (
+    !text(machineId) ||
+    typeof file !== 'string' ||
+    !path.posix.isAbsolute(file) ||
+    !/\.(md|markdown|html|htm)$/i.test(file)
+  )
+    throw new AnnotationError('annotation_invalid');
+}
+export class AnnotationStore {
+  file!: string;
+  threads: Thread[] = [];
+  init(dir: string) {
+    const file = path.join(dir, 'doc-annotations.json');
+    let data: unknown;
+    try {
+      data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.file = file;
+        this.threads = [];
+        return;
+      }
+      throw e;
+    }
+    if (!obj(data) || data.version !== 1 || !Array.isArray(data.threads)) throw new Error('Invalid annotation store');
+    const ids = new Set<string>();
+    for (const t of data.threads) {
+      if (
+        !obj(t) ||
+        !text(t.id) ||
+        ids.has(t.id) ||
+        !validQuote(t.quote) ||
+        typeof t.resolved !== 'boolean' ||
+        !Array.isArray(t.comments) ||
+        !t.comments.length
+      )
+        throw new Error('Invalid annotation thread');
+      ids.add(t.id);
+      documentRef(t.machineId, t.path);
+      for (const c of t.comments) {
+        if (
+          !obj(c) ||
+          !text(c.id) ||
+          ids.has(c.id) ||
+          !text(c.text) ||
+          !time(c.createdAt) ||
+          !(c.editedAt === null || time(c.editedAt)) ||
+          !obj(c.author)
+        )
+          throw new Error('Invalid annotation comment');
+        ids.add(c.id);
+        const a = c.author;
+        if (
+          !text(a.username) ||
+          !text(a.name) ||
+          !['human', 'agent'].includes(a.kind) ||
+          !['machineId', 'sessionId', 'agent'].every((k) => typeof a[k] === 'string') ||
+          (a.kind === 'agent' && (!a.machineId || !a.sessionId || !a.agent))
+        )
+          throw new Error('Invalid annotation author');
+      }
+    }
+    this.file = file;
+    this.threads = data.threads;
+  }
+  list(machineId: string, file: string) {
+    return structuredClone(this.threads.filter((t) => t.machineId === machineId && t.path === file));
+  }
+  change(machineId: string, file: string, author: Author, input: Record<string, any>): Thread[] {
+    const next = structuredClone(this.threads);
+    if (['create', 'reply', 'edit'].includes(input.action) && (!text(input.text) || !input.text.trim()))
+      throw new AnnotationError('annotation_invalid');
+    const comment = (): Comment => ({
+      id: randomUUID(),
+      author,
+      text: input.text,
+      createdAt: Date.now(),
+      editedAt: null,
+    });
+    if (input.action === 'create') {
+      if (!validQuote(input.quote)) throw new AnnotationError('annotation_invalid');
+      next.push({
+        id: randomUUID(),
+        machineId,
+        path: file,
+        quote: input.quote,
+        resolved: false,
+        comments: [comment()],
+      });
+    } else {
+      const t = next.find((t) => t.id === input.threadId && t.machineId === machineId && t.path === file);
+      if (!t) throw new AnnotationError('annotation_not_found');
+      if (input.action === 'reply') t.comments.push(comment());
+      else if (input.action === 'resolve') {
+        if (typeof input.resolved !== 'boolean') throw new AnnotationError('annotation_invalid');
+        t.resolved = input.resolved;
+      } else if (input.action === 'edit' || input.action === 'delete') {
+        const i = t.comments.findIndex((c) => c.id === input.commentId);
+        if (i < 0) throw new AnnotationError('annotation_not_found');
+        const a = t.comments[i].author;
+        if (
+          a.kind !== author.kind ||
+          a.username !== author.username ||
+          (a.kind === 'agent' && (a.machineId !== author.machineId || a.sessionId !== author.sessionId))
+        )
+          throw new AnnotationError('annotation_forbidden');
+        if (input.action === 'edit') {
+          t.comments[i].text = input.text;
+          t.comments[i].editedAt = Date.now();
+        } else {
+          t.comments.splice(i, 1);
+          if (!t.comments.length) next.splice(next.indexOf(t), 1);
+        }
+      } else throw new AnnotationError('annotation_invalid');
+    }
+    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, threads: next }, null, 2));
+    this.threads = next;
+    return this.list(machineId, file);
+  }
+}

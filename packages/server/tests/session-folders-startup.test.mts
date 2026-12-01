@@ -185,3 +185,13 @@ test('数据文件坏了：relay 启动失败并说明是哪个文件，不当�
   await assert.rejects(startRelay().then(async relay => { await stopRelay(relay); }), /Invalid todo/);
   assert.equal(fs.readFileSync(file, 'utf8'), raw);
 });
+
+test('invalid document annotations prevent production relay startup without replacing the file', async () => {
+  const file = path.join(dataDir, 'doc-annotations.json');
+  const raw = JSON.stringify({ version: 1, threads: [{}] });
+  fs.writeFileSync(file, raw);
+  try {
+    await assert.rejects(startRelay().then(stopRelay), /Invalid annotation thread/);
+    assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  } finally { fs.unlinkSync(file); }
+});

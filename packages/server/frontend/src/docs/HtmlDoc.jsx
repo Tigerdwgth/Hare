@@ -14,6 +14,7 @@ const SANDBOX = 'allow-scripts';
 
 /**
  * @param {object} props
+ * @param {boolean} [props.annotated]
  * @param {string} props.content  HTML 原文
  * @param {string} props.docPath  这篇文档在开发机上的绝对路径
  * @param {string} [props.root]   项目根
@@ -21,9 +22,10 @@ const SANDBOX = 'allow-scripts';
  * @param {(absPath: string) => Promise<string>} props.loadAsset  读开发机上的图片 / 样式 / 脚本，给回 data: URL
  * @param {(skipped: Array<{ url: string, reason: string }>) => void} props.onSkipped  没加载的资源清单
  */
-function HtmlDoc({ content, docPath, root, onNavigate, loadAsset, onSkipped }) {
+function HtmlDoc({ annotated, content, docPath, root, onNavigate, loadAsset, onSkipped }) {
   const T = useTheme();
   const t = useT();
+  const [annotationId] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join('-'));
   const frameRef = useRef(null);
   const scrollYRef = useRef(0);
   // 换了一篇文档：滚动位置从头算。同一篇刷新时留着，重载后滚回去
@@ -38,11 +40,11 @@ function HtmlDoc({ content, docPath, root, onNavigate, loadAsset, onSkipped }) {
     }
     inlineHtmlResources(content, { docPath, root, loadAsset, scrollY: scrollYRef.current }).then(({ html, skipped }) => {
       if (cancelled) return;
-      setSrcDoc(html);
+      setSrcDoc(annotated ? html + `<script src="${location.origin}/api/doc-annotation-bridge.js" data-document="${annotationId}"></script>` : html);
       onSkipped(skipped);
     });
     return () => { cancelled = true; };
-  }, [content, docPath, root, loadAsset, onSkipped]);
+  }, [content, docPath, root, loadAsset, onSkipped, annotated, annotationId]);
 
   useEffect(() => {
     function onMessage(e) {
@@ -63,6 +65,7 @@ function HtmlDoc({ content, docPath, root, onNavigate, loadAsset, onSkipped }) {
   return (
     <iframe
       ref={frameRef}
+      data-annotation-id={annotationId}
       title={docPath}
       sandbox={SANDBOX}
       srcDoc={srcDoc}

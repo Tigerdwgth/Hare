@@ -1,3 +1,4 @@
+import { AddToFolder } from './FolderDocuments';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { copyTextToClipboard } from '../clipboard';
@@ -36,6 +37,7 @@ const headerBtn = (T, touch, active = false) => ({
 
 /**
  * @param {object} props
+ * @param {boolean} [props.annotated]
  * @param {object} props.client      文档客户端（doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.path        文档在开发机上的绝对路径
@@ -54,7 +56,7 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {string} [props.sessionId]          从会话打开时的会话：申请预览凭据时 relay 按它的归属校验
  */
 export default function DocViewer({
-  client, machineId, path, hash = '', seq = 0, root, assetCwd, visible,
+  client, machineId, path, annotated = false, hash = '', seq = 0, root, assetCwd, visible,
   onOpenDoc, onBack, onInsertPath, actions, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
@@ -244,11 +246,12 @@ export default function DocViewer({
           >{t('docs.insertPath')}</button>
         )}
         <button type="button" onClick={() => copyPath(path, t('docs.pathCopied'))} title={path} style={headerBtn(T, touch)}>{t('docs.copyPath')}</button>
-        {direct && siteUrl && (
+        {direct && !annotated && siteUrl && (
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
         <button type="button" onClick={() => setReloadSeq(n => n + 1)} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
         {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc && doc.path === path ? doc.realPath : undefined} root={root} assetCwd={assetCwd} client={client} />}
+        {!annotated && <AddToFolder machineId={machineId} path={path} />}
         {actions}
       </div>
 
@@ -285,13 +288,13 @@ export default function DocViewer({
         )}
         {!error && direct && (
           <SiteFrame
-            client={client} machineId={machineId} path={path} hash={hash} cwd={assetCwd} sessionId={sessionId}
+            annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} cwd={assetCwd} sessionId={sessionId}
             visible={visible} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
             onRefreshError={setRefreshError} onUrl={setSiteUrl}
           />
         )}
         {!error && ready && !direct && kind === 'html' && (
-          <HtmlDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
+          <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (
           <div ref={scrollRef} data-doc-scroll style={{

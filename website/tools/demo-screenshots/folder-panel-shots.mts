@@ -48,7 +48,7 @@ async function main() {
     await desktop.clickEl('.folder-row[aria-label="文件夹 Release planning"] button[aria-label="项目面板"]');
     await desktop.clickEl('[data-folder-project-panel] button', '展开');
     await desktop.shot(path.join(output, 'desktop-expanded.png'));
-    await desktop.clickEl('section[aria-label="飞书文档"] article:first-of-type button[aria-label="改名"]');
+    await desktop.clickEl('section[aria-label="文档"] article:first-of-type button[aria-label="改名"]');
     await desktop.shot(path.join(output, 'desktop-editing.png'));
     await desktop.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await desktop.clickEl('[data-folder-project-panel] button', '并排');
@@ -58,10 +58,10 @@ async function main() {
     await mobile.clickEl('button', '项目面板');
     await sleep(200);
     await mobile.shot(path.join(output, 'mobile-fullscreen.png'));
-    await mobile.evaluate(`document.querySelector('section[aria-label="飞书文档"]').scrollIntoView({block:'start'})`);
+    await mobile.evaluate(`document.querySelector('section[aria-label="文档"]').scrollIntoView({block:'start'})`);
     await mobile.shot(path.join(output, 'mobile-feishu-disconnected.png'));
     for (const page of [desktop, mobile]) {
-      if (await page.evaluate(`Array.from(document.querySelectorAll('section[aria-label="飞书文档"] article')).some(row => row.scrollWidth > row.clientWidth)`)) throw new Error('Document row overflows');
+      if (await page.evaluate(`Array.from(document.querySelectorAll('section[aria-label="文档"] article')).some(row => row.scrollWidth > row.clientWidth)`)) throw new Error('Document row overflows');
     }
     if (await mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('Mobile page overflows');
     for (const [device, page] of [['desktop', desktop], ['mobile', mobile]] as const) {

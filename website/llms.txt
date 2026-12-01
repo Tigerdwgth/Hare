@@ -9,6 +9,7 @@ Base URL: https://tigerdwgth.github.io/Hare/
 Key facts, all taken from the repository at https://github.com/Tigerdwgth/Hare (version 4.3.0, checked 2026-11-30):
 
 - Architecture: browser <-> relay (central Node.js + WebSocket server, `packages/server/`) <-> one daemon per dev machine (`lib/`, `hooks/`, `bin/`). Sessions live in a terminal backend on each machine, zmx (the default for new sessions) or tmux (existing tmux sessions keep working; both kinds appear side by side), not in the daemon; the daemon connects out to the relay.
+- Open local Markdown and HTML in a project folder, highlight text, and discuss it with people and agent sessions on desktop or mobile.
 - Usage: desktop and mobile group reported USD spending and billion tokens by machine, user, harness or model, with machine multiselect, date ranges and daily stacked trends.
 - On desktop and mobile, the envelope in the session-list toolbar opens all message threads. A session’s badge or message menu item opens its history.
 - Supported agents: Claude Code, Codex, OpenCode. Plain shell sessions (zmx or tmux) are listed too but have no agent status.

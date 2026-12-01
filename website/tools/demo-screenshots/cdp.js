@@ -42,8 +42,9 @@ async function launch() {
     ws.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
-  async function newPage({ width = 1440, height = 900, scale = 2, mobile = false, dark = true } = {}) {
-    const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  async function newPage({ width = 1440, height = 900, scale = 2, mobile = false, dark = true, isolated = false } = {}) {
+    const context = isolated ? await send('Target.createBrowserContext', { disposeOnDetach:true }) : {};
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', ...context });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
     const logs = [];

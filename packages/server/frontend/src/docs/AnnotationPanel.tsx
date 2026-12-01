@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useT } from '../i18n/react';
+import { describeServerMessage } from '../i18n/server-errors';
+import { useTheme } from '../theme';
+import SessionHarnessBadge from '../SessionHarnessBadge';
+import { parseWsMessage } from '../ws-message';
+import { quoteRange, quoteSelection, type TextQuote } from '../../../annotation-dom.mts';
+import type { DocSession } from './FolderDocuments';
+import './annotations.css';
+
+interface Comment {
+  id: string;
+  text: string;
+  createdAt: number;
+  author: { kind: 'human' | 'agent'; name: string; username: string; agent: string };
+}
+interface Thread {
+  id: string;
+  quote: TextQuote;
+  resolved: boolean;
+  comments: Comment[];
+}
+type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
+type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
+
+function ThreadCard({
+  thread,
+  missing,
+  username,
+  sessions,
+  request,
+  locate,
+}: {
+  thread: Thread;
+  missing: boolean;
+  username: string;
+  sessions: DocSession[];
+  request: Request;
+  locate: () => void;
+}) {
+  const t = useT();
+  const [draft, setDraft] = useState(''),
+    [edit, setEdit] = useState<string | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [assigned, setAssigned] = useState(false);
+  const [target, setTarget] = useState('');
+  const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
+  const chosen = sessions.find((s) => key(s) === target) || sessions[0];
+  async function apply(fields: Record<string, unknown>) {
+    setBusy(true);
+    setError('');
+    try {
+      await request({ ...fields, threadId: thread.id });
+      if (fields.action === 'edit' || fields.action === 'reply') {
+        setDraft('');
+        setEdit(null);
+      }
+      if (fields.action === 'assign') setAssigned(true);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <article data-thread={thread.id} tabIndex={-1}>
+      <button className="quote-link" onClick={locate} disabled={missing}>
+        “{thread.quote.exact}”
+      </button>
+      {missing && <small>{t('project.changed')}</small>}
+      {thread.resolved && <small>{t('project.resolved')}</small>}
+      {thread.comments.map((c) => (
+        <div key={c.id} className="annotation-comment">
+          <strong>{c.author.name}</strong>
+          {c.author.kind === 'agent' && <SessionHarnessBadge session={{ agent: c.author.agent }} />}{' '}
+          <time>{new Date(c.createdAt).toLocaleString()}</time>
+          <p>{c.text}</p>
+          {c.author.kind === 'human' && c.author.username === username && (
+            <>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setEdit(c.id);
+                  setDraft(c.text);
+                }}
+              >
+                {t('project.editComment')}
+              </button>
+              <button disabled={busy} onClick={() => void apply({ action: 'delete', commentId: c.id })}>
+                {t('project.delete')}
+              </button>
+            </>
+          )}
+        </div>
+      ))}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void apply(edit ? { action: 'edit', commentId: edit, text: draft } : { action: 'reply', text: draft });
+        }}
+      >
+        <textarea
+          aria-label={t(edit ? 'project.editComment' : 'project.reply')}
+          placeholder={t(edit ? 'project.editComment' : 'project.reply')}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button disabled={busy || !draft.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
+        {edit && (
+          <button
+            type="button"
+            onClick={() => {
+              setEdit(null);
+              setDraft('');
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+        )}
+      </form>
+      <button disabled={busy} onClick={() => void apply({ action: 'resolve', resolved: !thread.resolved })}>
+        {t(thread.resolved ? 'project.reopen' : 'project.resolve')}
+      </button>
+      <select
+        aria-label={t('project.agentSession')}
+        value={chosen ? key(chosen) : ''}
+        onChange={(e) => {
+          setTarget(e.target.value);
+          setAssigned(false);
+        }}
+      >
+        {sessions.map((s) => (
+          <option key={key(s)} value={key(s)}>
+            {s.sessionId} · {s.agent}
+          </option>
+        ))}
+      </select>
+      <button
+        disabled={busy || !chosen}
+        onClick={() =>
+          void apply({ action: 'assign', target: { machineId: chosen.machineId, sessionId: chosen.sessionId } })
+        }
+      >
+        {t('project.assign')}
+      </button>
+      {assigned && <small role="status">{t('project.assigned')}</small>}
+      {error && <p role="alert">{error}</p>}
+    </article>
+  );
+}
+
+export function AnnotationPanel({
+  ws,
+  machineId,
+  path,
+  folderId,
+  sessions,
+  children,
+}: {
+  ws: WebSocket | null;
+  machineId: string;
+  path: string;
+  folderId: string | null;
+  sessions: DocSession[];
+  children: ReactNode;
+}) {
+  const t = useT(),
+    theme = useTheme(),
+    view = useRef<HTMLDivElement>(null),
+    list = useRef<HTMLElement>(null);
+  const [threads, setThreads] = useState<Thread[]>([]),
+    [username, setUsername] = useState(''),
+    [error, setError] = useState(''),
+    [missing, setMissing] = useState<string[]>([]);
+  const [quote, setQuote] = useState<TextQuote | null>(null),
+    [composing, setComposing] = useState<TextQuote | null>(null),
+    [draft, setDraft] = useState(''),
+    [busy, setBusy] = useState(false);
+  const ranges = useRef(new Map<string, Range>()),
+    pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
+  const request: Request = useCallback(
+    (fields) =>
+      new Promise((resolve, reject) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          reject(new Error(t('docs.disconnected')));
+          return;
+        }
+        const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+        pending.current.set(requestId, { resolve, reject });
+        ws.send(JSON.stringify({ type: 'doc_annotation', requestId, machineId, path, ...fields }));
+      }),
+    [ws, machineId, path, t],
+  );
+  useEffect(() => {
+    if (!ws) return;
+    let active = true;
+    function message(e: MessageEvent) {
+      const msg = parseWsMessage(e);
+      if (!msg) return;
+      if (msg.type === 'doc_annotations' && msg.machineId === machineId && msg.path === path) setThreads(msg.threads);
+      if (msg.type === 'doc_annotation_result') {
+        const p = pending.current.get(msg.requestId);
+        if (!p) return;
+        pending.current.delete(msg.requestId);
+        if (msg.error) p.reject(new Error(describeServerMessage(msg)));
+        else p.resolve(msg);
+      }
+    }
+    function close() {
+      for (const p of pending.current.values()) p.reject(new Error(t('docs.disconnected')));
+      pending.current.clear();
+    }
+    ws.addEventListener('message', message);
+    ws.addEventListener('close', close);
+    request({ action: 'subscribe' }).then(
+      (r) => {
+        if (active && 'threads' in r) {
+          setThreads(r.threads);
+          setUsername(r.username);
+          setError('');
+        }
+      },
+      (e) => {
+        if (active) setError(e.message);
+      },
+    );
+    return () => {
+      active = false;
+      ws.removeEventListener('message', message);
+      ws.removeEventListener('close', close);
+      close();
+      if (ws.readyState === WebSocket.OPEN)
+        ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
+    };
+  }, [ws, request, machineId, path, t]);
+  function focusThread(id: string) {
+    const card = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-thread]')).find(
+      (n) => n.dataset.thread === id,
+    );
+    if (card) {
+      card.focus();
+      card.scrollIntoView({ block: 'nearest' });
+    }
+  }
+  useEffect(
+    () => () => {
+      framePort.current?.close();
+    },
+    [],
+  );
+  const framePort = useRef<MessagePort | null>(null);
+  const postFrame = (fields: object) => framePort.current?.postMessage(fields);
+  useEffect(() => {
+    const container = view.current!;
+    function paint() {
+      const body = container.querySelector('.md-body');
+      if (!body) return;
+      const found = new Map<string, Range>(),
+        absent: string[] = [];
+      for (const thread of threads) {
+        const r = quoteRange(body, thread.quote);
+        if (r) found.set(thread.id, r);
+        else absent.push(thread.id);
+      }
+      ranges.current = found;
+      setMissing(absent);
+      if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
+    }
+    const observer = new MutationObserver(paint);
+    observer.observe(container, { childList: true, subtree: true, characterData: true });
+    paint();
+    const anchors = threads.map(({ id, quote }) => ({ id, quote }));
+    const send = () => postFrame({ type: 'threads', threads: anchors });
+    function frame(e: MessageEvent) {
+      const iframe = container.querySelector('iframe');
+      if (
+        !iframe ||
+        e.source !== iframe.contentWindow ||
+        e.origin !== 'null' ||
+        e.data?.source !== 'hare-annotations' ||
+        !e.ports[0]
+      )
+        return;
+      const expected = iframe.hasAttribute('srcdoc') ? iframe.dataset.annotationId : new URL(iframe.src).pathname;
+      if (!expected || e.data.document !== expected) return;
+      framePort.current?.close();
+      const port = e.ports[0];
+      framePort.current = port;
+      port.onmessage = ({ data: d }) => {
+        if (!d || typeof d !== 'object') return;
+        if (d.type === 'located' && Array.isArray(d.missing))
+          setMissing(d.missing.filter((id: unknown) => typeof id === 'string'));
+        if (d.type === 'focus' && typeof d.id === 'string') focusThread(d.id);
+        if (d.type === 'selection') {
+          const q = d.quote;
+          if (q === null) setQuote(null);
+          else if (
+            q &&
+            typeof q.exact === 'string' &&
+            q.exact.trim() &&
+            typeof q.prefix === 'string' &&
+            typeof q.suffix === 'string' &&
+            Number.isSafeInteger(q.start)
+          )
+            setQuote(q);
+        }
+      };
+      send();
+    }
+    function selection() {
+      const body = container.querySelector('.md-body');
+      if (body) setQuote(quoteSelection(body));
+    }
+    function click(e: MouseEvent) {
+      for (const [id, r] of ranges.current)
+        if (
+          Array.from(r.getClientRects()).some(
+            (b) => e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom,
+          )
+        ) {
+          focusThread(id);
+          break;
+        }
+    }
+    document.addEventListener('selectionchange', selection);
+    container.addEventListener('click', click);
+    window.addEventListener('message', frame);
+    send();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('selectionchange', selection);
+      container.removeEventListener('click', click);
+      window.removeEventListener('message', frame);
+      globalThis.CSS?.highlights?.delete('hare-annotations');
+    };
+  }, [threads]);
+  const agents = sessions
+    .filter((s) => ['claude', 'codex', 'opencode'].includes(String(s.agent)))
+    .sort(
+      (a, b) =>
+        Number(b.folderId === folderId) - Number(a.folderId === folderId) ||
+        new Date(b.mtime || 0).getTime() - new Date(a.mtime || 0).getTime(),
+    );
+  return (
+    <div
+      className="annotated-document"
+      style={
+        {
+          '--annotation-border': theme.border,
+          '--annotation-bg': theme.bgPanel,
+          '--annotation-accent': theme.accent,
+        } as React.CSSProperties
+      }
+    >
+      <div className="annotation-body" ref={view}>
+        {children}
+      </div>
+      {quote && !composing && (
+        <button
+          className="annotation-float"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setComposing(quote);
+            setDraft('');
+            setQuote(null);
+          }}
+        >
+          {t('project.annotate')}
+        </button>
+      )}
+      <aside className="annotation-list" ref={list}>
+        <b>{t('project.annotations')}</b>
+        {error && <p role="alert">{error}</p>}
+        {composing && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                await request({ action: 'create', quote: composing, text: draft });
+                setComposing(null);
+                setDraft('');
+                setQuote(null);
+                setError('');
+              } catch (e) {
+                setError((e as Error).message);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <blockquote>{composing.exact}</blockquote>
+            <textarea
+              autoFocus
+              aria-label={t('project.annotate')}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button disabled={busy || !draft.trim()}>{t('project.add')}</button>
+            <button type="button" onClick={() => setComposing(null)}>
+              {t('common.cancel')}
+            </button>
+          </form>
+        )}
+        {threads.map((thread) => (
+          <ThreadCard
+            key={thread.id}
+            thread={thread}
+            missing={missing.includes(thread.id)}
+            sessions={agents}
+            username={username}
+            request={request}
+            locate={() => {
+              const r = ranges.current.get(thread.id);
+              if (r) r.startContainer.parentElement!.scrollIntoView({ block: 'center' });
+              else postFrame({ type: 'focus', id: thread.id });
+            }}
+          />
+        ))}
+      </aside>
+    </div>
+  );
+}

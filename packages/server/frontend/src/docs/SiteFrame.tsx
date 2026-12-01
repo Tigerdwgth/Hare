@@ -19,11 +19,12 @@ const RENEW_BEFORE_MS = 60_000;     // 凭据还剩这么久就换新的
 interface Grant { token: string, url: string, base: string, root: string, rel: string, expiresAt: number }
 
 interface DocClient {
-  grantSite(machineId: string, opts: { path: string, cwd?: string, sessionId?: string }): Promise<Grant>;
+  grantSite(machineId: string, opts: { path: string, cwd?: string, sessionId?: string, annotated?: boolean }): Promise<Grant>;
   siteChanges(machineId: string, token: string): Promise<{ changed?: string[], page?: string | null, code?: string, tracked?: number }>;
 }
 
 interface Props {
+  annotated?: boolean;
   client: DocClient;
   machineId: string;
   path: string;            // html 在开发机上的绝对路径
@@ -38,7 +39,7 @@ interface Props {
   onUrl: (url: string | null) => void;
 }
 
-function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
+function SiteFrame({ annotated, client, machineId, path, hash = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
   const T = useTheme();
   const t = useT();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -50,7 +51,7 @@ function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible
   const pageRef = useRef<string | null>(null);   // relay 报的、iframe 里最近在看的那一页
   const handledReloadRef = useRef(reloadSeq);
 
-  const request = useCallback(() => client.grantSite(machineId, { path, cwd, sessionId }), [client, machineId, path, cwd, sessionId]);
+  const request = useCallback(() => client.grantSite(machineId, { path, cwd, sessionId, annotated }), [client, machineId, path, cwd, sessionId, annotated]);
 
   /** 换一张新凭据并重新载入（页面停在哪一页就载入哪一页）。失败时旧页面留着，标题栏提示。 */
   const renew = useCallback(async () => {
@@ -130,12 +131,12 @@ function SiteFrame({ client, machineId, path, hash = '', cwd, sessionId, visible
     function onMessage(e: MessageEvent) {
       const g = grantRef.current;
       if (!g || e.source !== frameRef.current?.contentWindow) return;
-      const doc = docRequestFrom(e.data, g.root);
+      const doc = docRequestFrom(e.data, g.root, annotated);
       if (doc) onOpenDoc(doc.path, doc.hash);
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [onOpenDoc]);
+  }, [onOpenDoc, annotated]);
 
   const src = grant ? (load.page ? pageUrl(grant.base, load.page) : grant.url + (hash ? `#${encodeURIComponent(hash)}` : '')) : null;
   useEffect(() => {

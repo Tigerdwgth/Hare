@@ -19,6 +19,9 @@ function serverCodes(): Set<string> {
   for (const file of ['relay.js', 'profile-rules.js']) {
     for (const m of read(file).matchAll(/\bcode: '([a-z_]+)'/g)) codes.add(m[1]);
   }
+  for (const file of ['doc-annotations.mts', 'local-docs.mts']) {
+    for (const m of read(file).matchAll(/'(annotation_[a-z_]+)'/g)) codes.add(m[1]);
+  }
   for (const code of PROTOCOL_CODES) codes.delete(code);
   return codes;
 }

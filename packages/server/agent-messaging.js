@@ -52,6 +52,7 @@ const BROWSER_LIST_MAX = 500;
  *   targets: 要校验可达的目标会话（任一不可达整条请求 denied）；partial: 目标逐个判，结果里逐个标 denied
  *   noCaller: 不需要认定调用方身份（取消挂起） */
 const AGENT_POLICY = {
+  agent_annotation: { run: '_annotation' },
   agent_whoami:        { run: '_whoami' },
   agent_list_sessions: { run: '_listSessions' },
   agent_send:          { run: '_send', targets: m => (m.replyTo ? [] : m.to), partial: true },
@@ -234,6 +235,8 @@ class AgentMessaging {
   }
 
   /** agent_task_* / agent_suggest_target：身份已认定，交给任务模块（它同步返回结果或抛 AgentError）。 */
+  _annotation(caller, msg, machineId) { this.relay.localDocs.agent(caller, msg, machineId); }
+
   _task(caller, msg, machineId) {
     if (!this.relay._tasks) throw new AgentError('unsupported', '这个 relay 没有启用任务看板');
     return this.relay._tasks.handleAgent(caller, msg, machineId);
@@ -403,6 +406,7 @@ class AgentMessaging {
       this._reportTask(orig, msg.text, { auto: false });
       return { messages: [{ id: null, to: null, status: 'reported', taskId: orig.taskId, replyTo: orig.id }] };
     }
+    if (!orig.from) throw new AgentError('bad_request', 'Use the reply command in the document annotation message');
     if (orig.hop + 1 > HOP_LIMIT) throw new AgentError('hop_limit', `消息链已经转了 ${orig.hop + 1} 跳，超过上限 ${HOP_LIMIT}`);
     this._takeRate(caller, 1);
     const r = this._createReply(orig, msg.text, { auto: false, principal: caller.principal });
