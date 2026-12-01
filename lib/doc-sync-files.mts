@@ -58,8 +58,13 @@ export function snapshotSha256(content: string, images: Iterable<[string, string
   return fingerprints.length ? sha256(JSON.stringify([sha256(content), fingerprints])) : sha256(content);
 }
 function imageBytes(absolute: string): Buffer | null {
-  try { return fs.readFileSync(absolute); }
+  let fd: number;
+  try { fd = fs.openSync(absolute, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  try {
+    if (!fs.fstatSync(fd).isFile()) throw new SyncError('sync_bad_path');
+    return fs.readFileSync(fd);
+  } finally { fs.closeSync(fd); }
 }
 function readChecked(file: CheckedFile, access: object, paths?: Set<string>): FileSnapshot {
   let stat: fs.Stats;

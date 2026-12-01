@@ -48,6 +48,12 @@ test('doc sync: an image-only edit changes the snapshot and rejects a stale pull
   assert.notEqual((await readMarkdown(file)).sha256, original.sha256);
   assert.equal(fs.readFileSync(path.join(root, file.path), 'utf8'), content);
   assert.equal(fs.readFileSync(image, 'utf8'), 'locally edited');
+  fs.unlinkSync(image);
+  const missing = await readMarkdown(file);
+  fs.mkdirSync(image);
+  await assert.rejects(() => readMarkdown(file), (error: unknown) => error instanceof SyncError && error.code === 'sync_bad_path');
+  fs.rmdirSync(image);
+  assert.equal((await readMarkdown(file)).sha256, missing.sha256);
 });
 
 test('doc sync: watches track renamed image saves and follow new Markdown references', async t => {
