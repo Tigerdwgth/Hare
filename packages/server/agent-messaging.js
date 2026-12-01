@@ -397,7 +397,7 @@ class AgentMessaging {
 
   _sendOne(caller, t, { text, hop, expectReply }) {
     const source = caller.sessionId ? { from: { machineId: caller.machineId, sessionId: caller.sessionId } }
-      : { from: null, fromUser: caller.principal, collected: true };
+      : { from: null, fromUser: caller.principal, seenBy: [caller.principal], collected: true };
     const base = { ...source, to: t, principal: caller.principal, text, hop, expectReply };
     const m = this.relay.machines.get(t.machineId);
     if (!m) {
@@ -532,7 +532,7 @@ class AgentMessaging {
     const push = this.canPush(to);
     return this._create({
       from: null, fromUser, to: { machineId: to.machineId, sessionId: to.sessionId }, principal, text: text.slice(0, MAX_TEXT),
-      hop: 0, expectReply: false, questionId, collected: true,
+      hop: 0, expectReply: false, questionId, collected: true, seenBy: [fromUser],
       ...(push ? { status: 'queued' } : { status: 'delivered', via: 'inbox' }),
     });
   }
