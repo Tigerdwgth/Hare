@@ -266,7 +266,7 @@ test('buildLoginShellCommand：cwd 带空格时整段脚本仍只是一个 argv 
   const argv = argvSeenByBash(cmd);
   assert.strictEqual(argv.length, 1, `脚本被拆成了 ${argv.length} 个词：${JSON.stringify(argv)}`);
   // cd 的目标必须整体带引号，否则 `cd /tmp/带` 失败、&& 短路掉用户真正要跑的命令
-  assert.match(argv[0], /cd '\/tmp\/带 空格 目录' && /);
+  assert.match(argv[0], /cd -- '\/tmp\/带 空格 目录' \|\| exit \$\?; /);
 });
 
 test('buildLoginShellCommand：参数带空格不许把命令腰斩', () => {
@@ -285,7 +285,7 @@ test('buildLoginShellCommand：参数带单引号也能原样还原', () => {
   assert.strictEqual(argv.length, 1);
   // 再让 shell 把内层脚本分一次词，确认 codex 会拿到原样的第三个参数
   const inner = spawnSync('/bin/sh', ['-c',
-    argv[0].replace(/^.*&& /, "printf '%s@@' ").replace(/; exec .*$/, '')
+    argv[0].replace(/^.*exit \$\?; /, "printf '%s@@' ").replace(/; exec .*$/, '')
   ], { encoding: 'utf8' });
   assert.strictEqual(inner.status, 0, inner.stderr);
   assert.deepStrictEqual(inner.stdout.split('@@').slice(0, 3), ['codex', '-c', "model='o3'"]);

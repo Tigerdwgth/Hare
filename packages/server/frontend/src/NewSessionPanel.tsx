@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from './launch-config';
@@ -8,7 +8,7 @@ import { loadLastDir } from './machine-prefs';
 
 function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND }: {
   machine: { machineId: string; defaultWorkDir?: string };
-  onCreate: (machineId: string, cwd: string, command: string[]) => void;
+  onCreate: (machineId: string, cwd: string, command: string[]) => void | Promise<void>;
   onCancel: () => void;
   cwdSuggestions: string[];
   T: ReturnType<typeof useTheme>;
@@ -21,7 +21,21 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   );
   const [command, setCommand] = useState(initialCommand);
 
-  const canCreate = !!cwd.trim();
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const directoryInput = useRef<HTMLInputElement>(null);
+  const canCreate = !!cwd.trim() && !pending;
+  async function submit() {
+    setPending(true);
+    setError('');
+    try {
+      await onCreate(machine.machineId, cwd.trim(), command);
+      onCancel();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+      directoryInput.current?.focus();
+    } finally { setPending(false); }
+  }
   const inputStyle = {
     width: '100%', padding: '10px 12px', minHeight: '44px',
     borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
@@ -53,14 +67,18 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
 
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
       <input
+        ref={directoryInput}
+        aria-label={t('mobile.workDirLabel')}
+        aria-invalid={!!error}
         value={cwd}
-        onChange={e => setCwd(e.target.value)}
+        onChange={e => { setCwd(e.target.value); setError(''); }}
         placeholder="/home/you/project"
         autoCapitalize="off"
         autoCorrect="off"
         spellCheck={false}
         style={inputStyle}
       />
+      {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
       {cwdSuggestions.length > 0 && (
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
           {cwdSuggestions.map(dir => (
@@ -94,7 +112,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
         <button
           type="button"
           disabled={!canCreate}
-          onClick={() => onCreate(machine.machineId, cwd.trim(), command)}
+          onClick={submit}
           style={{
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
             background: canCreate ? T.accentFill : T.bgHover,
@@ -116,7 +134,7 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
   sessions?: Session[];
   initialDirectory?: (machine: Machine) => string | undefined;
   initialCommand?: string[] | ((machine: Machine) => string[] | undefined);
-  onCreate: (machineId: string, cwd: string, command: string[]) => void;
+  onCreate: (machineId: string, cwd: string, command: string[]) => void | Promise<void>;
   onCancel: () => void;
   T: ReturnType<typeof useTheme>;
 }) {

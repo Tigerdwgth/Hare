@@ -4,6 +4,10 @@
 import type { Domain } from '../../types';
 
 export default {
+  launch_directory_missing: '目录不存在：{path}',
+  launch_not_directory: '不是目录：{path}',
+  launch_directory_denied: '无权限进入目录：{path}',
+
   // ── HTTP 接口（packages/server/index.js、profile-rules.js）
   admin_required: '需要管理员权限',
   server_internal: '服务器内部错误',

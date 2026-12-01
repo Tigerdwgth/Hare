@@ -41,7 +41,7 @@ test('mobile folder pins precede pinned sessions and use pin ordering in the act
   } finally { act(() => root.unmount()); host.remove(); }
 });
 
-for (const pinned of [false, true]) test(`mobile folder plus opens shared form and preserves destination (pinned=${pinned})`, () => {
+for (const pinned of [false, true]) test(`mobile folder plus opens shared form and preserves destination (pinned=${pinned})`, async () => {
   localStorage.clear();
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host), calls: unknown[][] = [];
@@ -58,7 +58,7 @@ for (const pinned of [false, true]) test(`mobile folder plus opens shared form a
       const dialog = host.querySelector('[role="dialog"]')!;
       expect(dialog).not.toBeNull();
       click([...dialog.querySelectorAll('button')].find(b => b.textContent === 'bash')!);
-      click([...dialog.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!);
+      await act(async () => [...dialog.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!.click());
       expect(calls.at(-1)).toEqual(['workbox', '/home/alice', ['bash'], id]);
       expect(host.querySelector('[aria-label="文件夹 Child"]')).not.toBeNull();
       expect(host.querySelector('[role="dialog"]')).toBeNull();

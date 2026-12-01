@@ -3,6 +3,10 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  launch_directory_missing: 'Directory does not exist: {path}',
+  launch_not_directory: 'Not a directory: {path}',
+  launch_directory_denied: 'Permission denied entering directory: {path}',
+
   admin_required: 'Admin rights required',
   server_internal: 'Internal server error',
   user_not_found: 'No such user: {username}',

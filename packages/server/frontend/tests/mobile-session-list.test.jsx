@@ -187,12 +187,12 @@ describe('新建会话', () => {
     expect(host.querySelector('input[placeholder="/home/you/project"]').value).toBe('/Users/kai/tmp');
   });
 
-  test('选 CLI + 填目录 → 带着机器/目录/命令创建，并收起面板', () => {
+  test('选 CLI + 填目录 → 带着机器/目录/命令创建，并收起面板', async () => {
     render();
     click(byText('新建'));
     click(byText('bash'));
     type(host.querySelector('input[placeholder="/home/you/project"]'), '/srv/app');
-    click(byText('在这里启动'));
+    await act(async () => byText('在这里启动').click());
     expect(calls).toEqual([['create', 'workbox', '/srv/app', ['bash']]]);
     expect(host.textContent).not.toContain('工作目录');
   });

@@ -1,3 +1,4 @@
+import { launchSession } from '../launch-session';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled } from '../feishu';
@@ -207,11 +208,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
 
-  function createSession(machineId, cwd, command, folderId) {
+  async function createSession(machineId, cwd, command, folderId) {
     const launchCommand = getLaunchCommand(command);
+    const sessionId = createSessionId(launchCommand);
+    await launchSession(ws, { machineId, sessionId, command: launchCommand, cwd, folderId });
     saveLastDir(machineId, cwd);
-    // open_terminal 由 MobileTerminal 在注册 listener 之后发送（保证时序）
-    openTerminal(machineId, createSessionId(launchCommand), launchCommand, cwd, folderId);
+    openTerminal(machineId, sessionId, launchCommand, cwd, folderId);
   }
 
   function handleStop(machineId, sessionId) {
