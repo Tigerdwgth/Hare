@@ -233,7 +233,8 @@ test('folder launch: validate before forwarding, assign on confirmation before t
     const sessionId = `codex-${folderId}`;
     const previous = alice.msgs.length;
     send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId, folderId, command: ['/bin/sh'] });
-    await waitFor(() => alice.msgs.slice(previous).some(m => m.type === 'folder_error'), 'invalid destination rejected');
+    const error = await waitFor(() => alice.msgs.slice(previous).find(m => m.type === 'folder_error'), 'invalid destination rejected');
+    assert.deepEqual([error.machineId, error.sessionId], ['workbox', sessionId]);
     assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === sessionId), false);
     assert.equal(h.owners.getOwner('workbox', sessionId), null);
   }
@@ -287,7 +288,8 @@ test('launch write failure prevents forwarding; confirmation failure keeps the d
   const saved = fs.readFileSync(file);
   fs.rmSync(file); fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
   send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-bash-failed', folderId: project.id, command: ['/bin/sh'] });
-  await waitFor(() => alice.msgs.some(m => m.code === 'folder_save_failed'), 'failed write shown');
+  const reservation = await waitFor(() => alice.msgs.find(m => m.code === 'folder_save_failed'), 'failed write shown');
+  assert.deepEqual([reservation.machineId, reservation.sessionId], ['workbox', 'new-bash-failed']);
   assert.equal(machine.msgs.some(m => m.type === 'pty_open'), false);
   fs.rmSync(file, { recursive: true }); fs.writeFileSync(file, saved);
   send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-bash-confirm', folderId: project.id, command: ['/bin/sh'] });
@@ -295,6 +297,8 @@ test('launch write failure prevents forwarding; confirmation failure keeps the d
   const intent = fs.readFileSync(file);
   fs.rmSync(file); fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
   await machine.sessions([S('new-bash-confirm')]);
+  const confirmation = await waitFor(() => alice.msgs.filter(m => m.code === 'folder_save_failed')[1], 'confirmation failure shown');
+  assert.deepEqual([confirmation.machineId, confirmation.sessionId], ['workbox', 'new-bash-confirm']);
   assert.equal(store.folderOf('alice', 'workbox', 'new-bash-confirm'), null);
   assert.equal(store.pendingLaunch('workbox', 'new-bash-confirm')!.folderId, project.id);
   fs.rmSync(file, { recursive: true }); fs.writeFileSync(file, intent);

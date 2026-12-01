@@ -606,9 +606,10 @@ class RelayServer {
 
   // 文件夹越权：单独一种消息类型，前端弹提示（不会误伤终端 tab 的关闭逻辑）。
   // 别人的文件夹与不存在的文件夹回同一句，不透露 id 是否存在。
-  _denyFolder(browser, action, folderId) {
+  _denyFolder(browser, msg, folderId) {
     this._sendTo(browser, {
-      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的', code: 'folder_not_found',
+      type: 'folder_error', action: msg.type, folderId, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: '文件夹不存在，或不是你的', code: 'folder_not_found',
     });
   }
 
@@ -626,7 +627,8 @@ class RelayServer {
   _folderWriteFailed(browser, msg, e) {
     console.error(`[relay] 项目文件夹 ${msg.type} 保存失败（改动未生效）:`, e);
     this._sendTo(browser, {
-      type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}`,
+      type: 'folder_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: `保存失败，改动没有生效：${e.code || e.message}`,
       code: 'folder_save_failed', params: { detail: String(e.code || e.message) },
     });
     this._resyncFolders(browser, msg.machineId);
@@ -1089,7 +1091,7 @@ class RelayServer {
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
       const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
       if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
-        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId: msg.sessionId }, error);
       }
     }
     if (msg.type === 'pty_data') {
@@ -1172,7 +1174,7 @@ class RelayServer {
             projectFolders.confirmLaunch(machineId, sessionId);
           } catch (error) {
             for (const b of this.browsers.values()) if (b.user.username === launch.owner) {
-              this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+              this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId }, error);
             }
           }
         }
@@ -1287,7 +1289,7 @@ class RelayServer {
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
       if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
-      this._denyFolder(browser, msg.type, folderId);
+      this._denyFolder(browser, msg, folderId);
       // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
       // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
       this._resyncFolders(browser, msg.machineId);
