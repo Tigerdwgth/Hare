@@ -342,7 +342,9 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const [planReq, setPlanReq] = useState(null);
   const [now] = useState(() => Date.now());
   const { requestCandidates } = migrations;
-  const migrationId = ownId || migrations.migrationIdFor(planReq);
+  const planReplyError = migrations.errorFor(planReq, null);
+  const existing = planReplyError?.code === 'conflict' && migrations.get(planReplyError.migrationId);
+  const migrationId = ownId || migrations.migrationIdFor(planReq) || existing?.id;
   const migration = migrations.get(migrationId);
 
   // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）
@@ -353,7 +355,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const candidates = migrations.candidatesFor(session.machineId, session.sessionId);
   const dialog = useDialogFocus(onClose);
 
-  const planError = planReq && !migrationId ? migrations.errorFor(planReq, null) : null;
+  const planError = !migrationId && planReplyError;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
   const pick = (to) => setPlanReq(migrations.plan(session.machineId, session.sessionId, to));
   const restart = () => { setOwnId(null); setPlanReq(null); setTarget(null); };

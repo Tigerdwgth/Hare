@@ -101,7 +101,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
   );
 }
 
-function TaskDetail({ task, tasks, activeSessions, now, onBack, onEdit, onOpenSession }) {
+function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit, onOpenSession }) {
   const T = useTheme();
   const t = useT();
   const { getTask } = tasks;
@@ -133,7 +133,7 @@ function TaskDetail({ task, tasks, activeSessions, now, onBack, onEdit, onOpenSe
         {task.result && <div className="task-result" style={{ fontSize: '0.84rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: T.textSecondary }}>{t('mobile.resultLine', { result: task.result })}</div>}
         <div aria-label={t('mobile.taskActionsAria')} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <RelationEditor task={task} tasks={tasks} large />
-          <TaskAssignActions task={task} tasks={tasks} activeSessions={activeSessions} large />
+          <TaskAssignActions task={task} tasks={tasks} username={username} activeSessions={activeSessions} large />
           <TaskMoveActions task={task} tasks={tasks} />
           <TaskStatusActions task={task} tasks={tasks} showReopen large />
         </div>
@@ -184,7 +184,7 @@ function AssignToSession({ target, tasks, onCreate, onClose }) {
  *          onOpenSession?:(ref:{machineId:string, sessionId:string})=>void,
  *          assignTarget?:{machineId:string, sessionId:string}|null, onAssignTargetDone?:()=>void}} props
  */
-export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone, rebalance }) {
+export default function MobileTasksSheet({ tasks, username, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone, rebalance }) {
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
@@ -220,7 +220,7 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
   } else if (task) {
     content = (
       <TaskDetail
-        key={task.id} task={task} tasks={tasks} activeSessions={activeSessions} now={now}
+        key={task.id} task={task} tasks={tasks} username={username} activeSessions={activeSessions} now={now}
         onBack={() => setOpenId(null)} onEdit={() => setEditing(true)} onOpenSession={onOpenSession}
       />
     );

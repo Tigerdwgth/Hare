@@ -21,11 +21,11 @@ function MetaRow({ label, children }) {
 }
 
 /**
- * @param {{task:object, tasks:object, activeSessions:object[], now:number,
+ * @param {{task:object, tasks:object, username:string, activeSessions:object[], now:number,
  *          onOpenSession:(ref:object)=>void, onClose:()=>void}} props
  */
 // 换一个任务时由调用方按 task.id 重挂（key），展开中的指派下拉随之收起。
-export default function TaskDrawer({ task, tasks, activeSessions, now, onOpenSession, onClose }) {
+export default function TaskDrawer({ task, tasks, username, activeSessions, now, onOpenSession, onClose }) {
   const T = useTheme();
   const t = useT();
   const { getTask } = tasks;
@@ -74,7 +74,7 @@ export default function TaskDrawer({ task, tasks, activeSessions, now, onOpenSes
 
         <div aria-label={t('tasks.actionsLabel')} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
           <RelationEditor task={task} tasks={tasks} />
-          <TaskAssignActions task={task} tasks={tasks} activeSessions={activeSessions} />
+          <TaskAssignActions task={task} tasks={tasks} username={username} activeSessions={activeSessions} />
           <TaskStatusActions task={task} tasks={tasks} showReopen />
         </div>
 
