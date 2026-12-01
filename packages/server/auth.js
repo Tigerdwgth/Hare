@@ -124,6 +124,10 @@ async function getDb() {
   migrateRoleColumn(_db);
   migrateProfileColumns(_db);
   migrateTokenVersionColumn(_db);
+  if (!tableColumns(_db, 'session_owners').includes('migration_id')) {
+    _db.run('ALTER TABLE session_owners ADD COLUMN migration_id TEXT');
+    saveDb(_db);
+  }
   migrateMachineDefaultOwnerColumn(_db);
   migrateMachineTrustSharedAccountColumn(_db);
   _tokenVersions = loadTokenVersions(_db);

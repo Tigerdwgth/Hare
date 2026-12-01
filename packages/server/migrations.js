@@ -92,6 +92,10 @@ class AgentMigrations {
     for (const r of records) if (r && r.m && str(r.m.id)) this.records.set(r.m.id, r.m);
     const t = this.now();
     for (const m of this.records.values()) {
+      // v5 移动归属后才写完成标记。源已空时无法区分已移动和原先就未归类，保留现有目标。
+      if (m.foldersTransferred === undefined && (m.state === 'finishing' || (m.state === 'done' && m.finishPending?.length))) {
+        m.foldersTransferred = !projectFolders.hasSessionAssignment(m.source.machineId, m.source.sessionId);
+      }
       if (m.state === 'planning' || m.state === 'planned') {
         this._event(m, 'canceled', 'relay 重启，计划作废（重新发起即可）');
         m.state = 'canceled';
@@ -260,7 +264,7 @@ class AgentMigrations {
       id: `mg-${crypto.randomBytes(5).toString('hex')}`, owner: who.principal, createdBy: who.name,
       conversationId: entry.conversationId, agent: entry.agent, short: shortId(entry.conversationId),
       source: { machineId, sessionId }, target: { machineId: target, sessionId: null },
-      state: 'planning', plan: null, progress: null, error: null, rollback: null, finishPending: [],
+      state: 'planning', plan: null, progress: null, error: null, rollback: null, finishPending: [], foldersTransferred: false,
       createdAt: t, updatedAt: t, events: [],
     };
     this._event(m, 'planning', `${who.name} 发起：${refText(m.source)} → ${target}`);
@@ -383,7 +387,7 @@ class AgentMigrations {
         sessionName = `${desired}-m${suffix === 1 ? '' : suffix}`;
       }
       this._setState(m, 'starting', `代码与对话已落地到 ${machineId}:${applied.targetCwd}，启动 agent`);
-      owners.setOwner(machineId, m.target.sessionId, m.owner);
+      owners.reserveMigrationTarget(machineId, m.target.sessionId, m.owner, m.id);
       const started = await this._step(m, 'target', 'start', {
         sessionName, sourceMachineId: m.source.machineId, sourceCwd: m.plan.sourceCwd,
         targetMachineId: m.target.machineId, launchArgs: m.plan.launchArgs, verifyTimeoutMs: this.verifyTimeoutMs,
@@ -408,16 +412,15 @@ class AgentMigrations {
   }
 
   async _finish(m) {
-    // Retrying source cleanup must not repeat replacement after the source assignment has been consumed.
-    if (!m.foldersTransferred) {
-      for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
-        this.relay._pushSessions(username);
-      }
-      m.foldersTransferred = true;
-      this._save(m);
-      projectFolders.forgetTransferReceipts(id => id === m.id);
-    }
     try {
+      if (!m.foldersTransferred) {
+        for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
+          this.relay._pushSessions(username);
+        }
+        m.foldersTransferred = true;
+        this._save(m);
+        projectFolders.forgetTransferReceipts(id => id === m.id);
+      }
       const fin = await this._step(m, 'source', 'finish', { targetMachineId: m.target.machineId, targetSessionId: m.target.sessionId });
       m.finishPending = fin.pending || [];
     } catch (e) {
@@ -443,10 +446,10 @@ class AgentMigrations {
       if (!rb.targetCleaned && this._online(m.target.machineId)) {
         try {
           const r = await this._step(m, 'target', 'rollback', {});
-          rb.targetCleaned = !!r.cleaned;
-          if (rb.targetCleaned && m.target.sessionId && owners.getOwner(m.target.machineId, m.target.sessionId) === m.owner) {
-            owners.removeOwner(m.target.machineId, m.target.sessionId);
+          if (r.cleaned && m.target.sessionId) {
+            owners.releaseMigrationTarget(m.target.machineId, m.target.sessionId, m.id);
           }
+          rb.targetCleaned = !!r.cleaned;
           if (!r.cleaned) rb.manual = `目标机 ${m.target.machineId} 上没清干净：${(r.left || []).join('；')}`;
         } catch (e) { errors.push(`目标机回滚：${e.message}`); }
       }

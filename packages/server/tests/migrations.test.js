@@ -38,7 +38,7 @@ test('folder transfer survives restart between the folder commit and the migrati
   const source = { machineId: 'workbox', sessionId: 'main' };
   const target = { machineId: 'laptop-a', sessionId: 'main' };
   projectFolders.assignSession('alice', source.machineId, source.sessionId, folder.id);
-  const record = { id: 'mg-abc1234567', state: 'finishing', owner: 'alice', source, target, events: [], updatedAt: Date.now() };
+  const record = { id: 'mg-abc1234567', state: 'finishing', owner: 'alice', source, target, foldersTransferred: false, events: [], updatedAt: Date.now() };
   fs.appendFileSync(path.join(h.dataDir, 'migrations.jsonl'), JSON.stringify({ m: record }) + '\n');
   projectFolders.transferSession(source, target, record.id);
   projectFolders.init(h.dataDir);
@@ -50,6 +50,72 @@ test('folder transfer survives restart between the folder commit and the migrati
     assert.equal(projectFolders.folderOf('alice', target.machineId, target.sessionId), folder.id);
     assert.equal(projectFolders.folderOf('alice', source.machineId, source.sessionId), null);
   } finally { h.closeAll(); }
+});
+
+test('recovery preserves a completed v5 folder transfer without a migration checkpoint', async () => {
+  projectFolders.init(h.dataDir);
+  const folder = projectFolders.createFolder('alice', 'Project');
+  const source = { machineId: 'workbox', sessionId: 'draft' };
+  const target = { machineId: 'laptop-a', sessionId: 'draft' };
+  projectFolders.assignSession('alice', source.machineId, source.sessionId, folder.id);
+  const record = { id: 'mg-abc1234568', state: 'finishing', owner: 'alice', source, target, events: [], updatedAt: Date.now() };
+  fs.appendFileSync(path.join(h.dataDir, 'migrations.jsonl'), JSON.stringify({ m: record }) + '\n');
+  projectFolders.transferSession(source, target, record.id);
+  const file = path.join(h.dataDir, projectFolders.FILE_NAME);
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  old.version = 5;
+  delete old.transferReceipts;
+  fs.writeFileSync(file, JSON.stringify(old));
+  projectFolders.init(h.dataDir);
+  await h.restart();
+  try {
+    const browser = await h.browser('alice');
+    await browser.req('migrate_retry', { migrationId: record.id }, ['migration']);
+    await waitFor(() => h.relay._migrations.get(record.id).state === 'done', 'finish retried');
+    projectFolders.init(h.dataDir);
+    assert.equal(projectFolders.folderOf('alice', target.machineId, target.sessionId), folder.id);
+  } finally { h.closeAll(); }
+});
+
+test('rolling back a reservation preserves a later independent claim even by the same account', async () => {
+  const target = { machineId: 'mB', sessionId: 'replacement' };
+  const source = { machineId: 'mA', sessionId: 'former' };
+  const record = { id: 'mg-abc1234569', state: 'starting', owner: 'alice', source, target, events: [], updatedAt: Date.now() };
+  fs.appendFileSync(path.join(h.dataDir, 'migrations.jsonl'), JSON.stringify({ m: record }) + '\n');
+  h.owners.reserveMigrationTarget(target.machineId, target.sessionId, 'alice', record.id);
+  h.owners.removeOwner(target.machineId, target.sessionId);
+  h.owners.claimOwner(target.machineId, target.sessionId, 'alice');
+  h.owners.addShare(target.machineId, target.sessionId, 'bob');
+  await h.restart();
+  try {
+    const machine = await h.machine('mB', [], { capabilities: CAPS });
+    daemon(machine, { rollback: () => ({ cleaned: true, left: [] }) });
+    await waitFor(() => h.relay._migrations.get(record.id).rollback.targetCleaned, 'rollback confirmation');
+    assert.equal(h.owners.getOwner(target.machineId, target.sessionId), 'alice');
+    assert.deepEqual(h.owners.getShares(target.machineId, target.sessionId), ['bob']);
+  } finally { h.closeAll(); }
+});
+
+test('matching migration reservation is released with its shares in one database write', async () => {
+  const machineId = 'workbox', sessionId = 'reserved', id = 'mg-abc123456a';
+  h.owners.reserveMigrationTarget(machineId, sessionId, 'alice', id);
+  h.owners.addShare(machineId, sessionId, 'bob');
+  const db = path.join(h.dataDir, 'users.db');
+  fs.renameSync(db, db + '.saved');
+  fs.mkdirSync(db);
+  try {
+    assert.throws(() => h.owners.releaseMigrationTarget(machineId, sessionId, id), { code: 'EISDIR' });
+    await h.owners.init();
+    assert.equal(h.owners.getOwner(machineId, sessionId), 'alice');
+    assert.deepEqual(h.owners.getShares(machineId, sessionId), ['bob']);
+  } finally {
+    fs.rmdirSync(db);
+    fs.renameSync(db + '.saved', db);
+  }
+  h.owners.releaseMigrationTarget(machineId, sessionId, id);
+  await h.owners.init();
+  assert.equal(h.owners.getOwner(machineId, sessionId), null);
+  assert.deepEqual(h.owners.getShares(machineId, sessionId), []);
 });
 
 test('replay expires completed migration history by its persisted update time', async () => {

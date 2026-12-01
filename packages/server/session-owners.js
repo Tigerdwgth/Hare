@@ -30,8 +30,7 @@ function parseKey(k) {
  * 一本归属台账 = 一张表 + 一份内存缓存 + 一套可见性判定。
  * @param rootAllowed 允许「空 id」（文件夹的根级）无条件通过
  */
-function createLedger({ table, idColumn, rootAllowed = false }) {
-  const cache = new Map();
+function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() }) {
 
   function persist(rows) {
     if (!_db) return;
@@ -141,7 +140,8 @@ function createLedger({ table, idColumn, rootAllowed = false }) {
   };
 }
 
-const sessions = createLedger({ table: 'session_owners', idColumn: 'session_id' });
+const sessionOwners = new Map();
+const sessions = createLedger({ table: 'session_owners', idColumn: 'session_id', cache: sessionOwners });
 const folders  = createLedger({ table: 'folder_owners',  idColumn: 'folder_id', rootAllowed: true });
 const shares = new Map(); // key(machineId, sessionId) → Set<username>
 
@@ -203,6 +203,40 @@ async function init() {
 const getOwner       = (machineId, sessionId)        => sessions.get(machineId, sessionId);
 const setOwner       = (machineId, sessionId, owner) => sessions.set(machineId, sessionId, owner);
 const setOwners      = (entries)                     => sessions.setMany(entries);
+
+// 名称已排除终端、归属和共享台账的占用。普通认领和转交写入新行，清掉旧迁移的标记。
+function reserveMigrationTarget(machineId, sessionId, owner, migrationId) {
+  _db.run('INSERT INTO session_owners (machine_id, session_id, owner, created_at, migration_id) VALUES (?, ?, ?, ?, ?)',
+    [machineId, sessionId, owner, Date.now(), migrationId]);
+  try { _saveDb(_db); }
+  catch (error) {
+    _db.run('DELETE FROM session_owners WHERE machine_id = ? AND session_id = ? AND migration_id = ?', [machineId, sessionId, migrationId]);
+    throw error;
+  }
+  sessionOwners.set(key(machineId, sessionId), owner);
+}
+
+function releaseMigrationTarget(machineId, sessionId, migrationId) {
+  const row = _db.exec('SELECT owner, created_at FROM session_owners WHERE machine_id = ? AND session_id = ? AND migration_id = ?',
+    [machineId, sessionId, migrationId]);
+  if (!row.length) return;
+  const [owner, createdAt] = row[0].values[0];
+  try {
+    _db.run('DELETE FROM session_owners WHERE machine_id = ? AND session_id = ?', [machineId, sessionId]);
+    _db.run('DELETE FROM session_shares WHERE machine_id = ? AND session_id = ?', [machineId, sessionId]);
+    _saveDb(_db);
+  } catch (error) {
+    _db.run('INSERT OR REPLACE INTO session_owners (machine_id, session_id, owner, created_at, migration_id) VALUES (?, ?, ?, ?, ?)',
+      [machineId, sessionId, owner, createdAt, migrationId]);
+    for (const username of getShares(machineId, sessionId)) {
+      _db.run('INSERT OR REPLACE INTO session_shares (machine_id, session_id, username) VALUES (?, ?, ?)', [machineId, sessionId, username]);
+    }
+    throw error;
+  }
+  const k = key(machineId, sessionId);
+  sessionOwners.delete(k);
+  shares.delete(k);
+}
 function removeOwner(machineId, sessionId) {
   const removed = sessions.remove(machineId, sessionId);
   if (shares.delete(key(machineId, sessionId))) persistShares(machineId, sessionId);
@@ -340,7 +374,7 @@ function _resetForTest() {
 
 module.exports = {
   init, key, parseKey,
-  getOwner, setOwner, setOwners, claimOwner, removeOwner, renameSession, listOwners, canAccess, canControl,
+  getOwner, setOwner, setOwners, claimOwner, removeOwner, reserveMigrationTarget, releaseMigrationTarget, renameSession, listOwners, canAccess, canControl,
   getShares, addShare, removeShare, canManageSharing,
   getFolderOwner, setFolderOwner, setFolderOwners, removeFolderOwner,
   listFolderOwners, canAccessFolder, folderLedgerSize, inferFolderOwners,
