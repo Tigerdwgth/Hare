@@ -166,8 +166,8 @@ async function setup() {
   fs.appendFileSync(path.join(repoA, 'README.md'), 'dirty\n');
   M.repoA = repoA;
   M.browser = await relay.browser('alice', 'alice-pass');
-  await until(() => [...M.browser.msgs].reverse().find((m) => m.type === 'machine_list')?.machines.filter((m) => m.capabilities.includes('migrate/1')).length === 2,
-    '两台 daemon 连上并声明 migrate/1', 30_000);
+  await until(() => [...M.browser.msgs].reverse().find((m) => m.type === 'machine_list')?.machines.filter((m) => m.capabilities.includes('migrate/2')).length === 2,
+    '两台 daemon 连上并声明 migrate/2', 30_000);
 }
 
 after(async () => {

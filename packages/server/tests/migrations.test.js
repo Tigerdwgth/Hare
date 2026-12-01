@@ -11,7 +11,7 @@ const path = require('node:path');
 const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
 
 let h;
-const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/1'];
+const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/2'];
 const projectFolders = require('../session-folders.mts');
 const CONV = '11111111-2222-3333-4444-555555555555';
 
@@ -107,7 +107,37 @@ function receiveVia(ws, got) {
 
 const PREP = { cwd: '/w/a', files: [{ kind: 'conversation', path: `${CONV}.jsonl`, size: 9 }], totalBytes: 9, agentVersion: '2.1.0', launchArgs: [], tmuxName: 'cc-a1',
   repo: { root: '/w', relCwd: 'a', origin: 'git@x:o/r.git', branch: 'main', head: 'h', unpushed: 0, dirty: 0, untracked: 0, skipped: [] }, warnings: [], blockers: [] };
-const PROBE = { blockers: [], warnings: [], targetCwd: '/t/a', agentVersion: '2.1.0', git: { mode: 'worktree', targetRepo: '/t', branch: 'hare/migrate/11111111', worktree: '/t.hare' } };
+const PROBE = { blockers: [], warnings: [], targetCwd: '/t/a', agentVersion: '2.1.0', git: { mode: 'worktree', targetRepo: '/t', branch: 'hare/migrate/21111111', worktree: '/t.hare' } };
+
+test('confirmation revalidates the current source and target and invalidates an outdated plan', async () => {
+  const source = await h.machine('mA', [S('a1', { conversationId: CONV })], { capabilities: CAPS });
+  const target = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  daemon(source, { prepare: () => PREP });
+  daemon(target, { probe: () => PROBE });
+  try {
+    const plan = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1', to: 'mB' }, ['migration']);
+    const id = plan.migration.id;
+    const migrations = h.relay._migrations;
+    await waitFor(() => migrations.get(id).state === 'planned', 'planned');
+    const browser = [...h.relay.browsers.values()].find(b => b.user.username === 'alice');
+    const check = () => migrations._checkPlannedEndpoints(migrations._browserWho(browser), migrations.get(id));
+    h.owners.setOwner('mB', 'other', 'bob');
+    await target.sessions([S('b0'), S('other')]);
+    assert.throws(check, { code: 'no_target' });
+    await target.sessions([S('b0')]);
+    h.owners.setOwner('mA', 'a1', 'bob');
+    try { assert.throws(check, { code: 'not_found' }); }
+    finally { h.owners.setOwner('mA', 'a1', 'alice'); }
+    // The owner still has a terminal but closed the conversation that was approved.
+    await source.sessions([S('a1', { agent: 'shell' })]);
+    const reply = await alice.req('migrate_confirm', { migrationId: id }, ['migration', 'migration_error']);
+    assert.equal(reply.type, 'migration_error');
+    assert.equal(migrations.get(id).state, 'blocked');
+    assert.equal(migrations.leaseOf(CONV), null);
+    assert.ok(!source.msgs.some(m => m.step === 'freeze'));
+  } finally { h.closeAll(); }
+});
 
 test('判权：bob 看不见 alice 的会话 → migration_error not_found（不是 pty_error）；非自己的机器 / 共用账号机器在候选里灰掉；不能迁调用方自己', async () => {
   const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('bobs')], { capabilities: CAPS });
@@ -147,6 +177,9 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
   projectFolders.init(h.dataDir);
   const folder = projectFolders.createFolder('alice', 'Project');
   projectFolders.assignSession('alice', 'mA', 'a1', folder.id);
+  h.owners.setOwner('mB', 'a1', 'bob');
+  h.owners.addShare('mB', 'a1-m', 'bob');
+  const targetId = 'a1-m3';
   const payload = Buffer.from('对话内容');
   let received = null;
   const seen = [];
@@ -159,15 +192,18 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
   daemon(mB, {
     probe: () => (seen.push('B:probe'), PROBE),
     receive: receiveVia(mB, (out) => { received = out; seen.push('B:receive'); }),
-    apply: () => (seen.push('B:apply'), { targetCwd: '/t.hare/a', warnings: [] }),
+    apply: () => (seen.push('B:apply'), { targetCwd: '/t.hare/a', warnings: [], occupiedSessionIds: ['a1-m2'] }),
     start: async (args, msg) => {
       seen.push('B:start');
+      assert.equal(args.sessionName, `cc-${targetId}`);
+      assert.equal(h.owners.getOwner('mB', targetId), 'alice', 'owner registered before the daemon starts the terminal');
+      assert.deepEqual(h.owners.getShares('mB', targetId), []);
       mB.send(JSON.stringify({ type: 'migrate_progress', migrationId: msg.migrationId, phase: 'verifying', tmuxSession: args.sessionName }));
       await waitFor(() => h.relay._migrations.records.get(msg.migrationId).state === 'verifying', '进入验证');
       // 验证期间：租约挡住派活
       const blocked = await mA.call('ctl', 'agent_task_create', { title: 'x', assignTo: { machineId: 'mA', sessionId: 'a1' } });
       seen.push(`lease:${blocked.error?.code}`);
-      return { tmuxSession: 'cc-a1', sessionId: 'a1', targetCwd: '/t.hare/a', command: `claude --resume ${CONV} …` };
+      return { targetCwd: '/t.hare/a', command: `claude --resume ${CONV} …` };
     },
   });
   try {
@@ -185,12 +221,14 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
 
     await alice.req('migrate_confirm', { migrationId: id }, ['migration', 'migration_error']);
     await waitFor(() => rec().state === 'done', 'done', 5000);
-    assert.deepEqual(seen, ['A:prepare', 'B:probe', 'A:freeze', 'A:pack', 'B:receive', 'B:apply', 'B:start', 'lease:migrating', 'A:finish→a1']);
+    assert.deepEqual(seen, ['A:prepare', 'B:probe', 'A:freeze', 'A:pack', 'B:receive', 'B:apply', 'B:start', 'lease:migrating', `A:finish→${targetId}`]);
     assert.equal(received.f0.toString(), '对话内容', '数据块经 relay 原样转发');
     const states = rec().events.map((e) => e.kind);
     assert.deepEqual(states, ['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'done']);
-    assert.equal(h.owners.getOwner('mB', 'a1'), 'alice', '新会话登记同一个主人');
-    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id);
+    assert.equal(h.owners.getOwner('mB', 'a1'), 'bob', '保留历史归属');
+    assert.deepEqual(h.owners.getShares('mB', 'a1-m'), ['bob'], '保留历史共享');
+    assert.equal(h.owners.getOwner('mB', targetId), 'alice', '新会话登记同一个主人');
+    assert.equal(projectFolders.folderOf('alice', 'mB', targetId), folder.id);
     assert.equal(projectFolders.folderOf('alice', 'mA', 'a1'), null);
     assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
@@ -199,7 +237,7 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     assert.deepEqual(rec().finishPending, ['archive pending']);
     await alice.req('migrate_retry', { migrationId: id }, ['migration']);
     await waitFor(() => rec().state === 'done', 'finish retried');
-    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id, 'retry must not replace the target with the already-consumed source');
+    assert.equal(projectFolders.folderOf('alice', 'mB', targetId), folder.id, 'retry must not replace the target with the already-consumed source');
     await h.restart();
     projectFolders.init(h.dataDir);
     const sourceAgain = await h.machine('mA', [S('a1')], { capabilities: CAPS });
@@ -207,7 +245,7 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     const browserAgain = await h.browser('alice');
     await browserAgain.req('migrate_retry', { migrationId: id }, ['migration']);
     await waitFor(() => rec().state === 'done' && rec().finishPending.length === 0, 'finish retried after restart');
-    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id, 'persisted completion survives relay restart');
+    assert.equal(projectFolders.folderOf('alice', 'mB', targetId), folder.id, 'persisted completion survives relay restart');
 
 
   } finally {
