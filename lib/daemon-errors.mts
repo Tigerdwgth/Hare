@@ -7,6 +7,9 @@
 // 所以在这里加一个 code，就要在 frontend/src/i18n/locales/{zh-CN,en}/errors.ts 各加一条，漏了哪边测试会红。
 
 export const DAEMON_ERROR_CODES = [
+  'launch_directory_missing',
+  'launch_not_directory',
+  'launch_directory_denied',
   // ── 消息字段校验（lib/ws-client.js 的 assertMessageFields）
   'invalid_message_field',   // 字段 X 类型不合法
   // ── 会话改名（lib/pty-manager.js 的 renameTmuxSession）

@@ -95,6 +95,16 @@ async function main() {
         await click('[role="dialog"] input');
         await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65, commands: ['selectAll'] });
         await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65 });
+        await page.s('Input.insertText', { text: '/tmp/hare-directory-does-not-exist' });
+        const beforeInvalid = iso.tmux(['list-sessions', '-F', '#{session_name}']).stdout;
+        await click('[role="dialog"] button', '在这里启动');
+        await until(() => page.evaluate(`document.querySelector('[role="dialog"] [role="alert"]')?.textContent === '目录不存在：/tmp/hare-directory-does-not-exist'`), 'inline missing-directory error');
+        assert.equal(await page.evaluate(`document.activeElement === document.querySelector('[role="dialog"] input')`), true, 'directory receives focus');
+        assert.equal(iso.tmux(['list-sessions', '-F', '#{session_name}']).stdout, beforeInvalid, 'failed launch leaves no session');
+        await page.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        await page.shot(path.join(output, label + '-missing-directory.png'));
+        await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65, commands: ['selectAll'] });
+        await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65 });
         await page.s('Input.insertText', { text: tmp });
         await page.shot(path.join(output, label + '-form.png'));
         assert.equal(await page.evaluate(`document.querySelector('[role=dialog] input').value`), tmp);

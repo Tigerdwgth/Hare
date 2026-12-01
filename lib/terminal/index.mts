@@ -11,6 +11,8 @@
 // 从没用过 zmx 的机器上这个目录不存在，下面每个函数都直接落到 tmux 分支，一次 zmx 都不调，行为与引入本层之前相同。
 // 反过来，tmux 一侧总是先问：没装 tmux 的机器上那些调用只是拿到空结果（spawn 失败），不报错、不写日志。
 import fs from 'node:fs';
+import { launchDirectory } from '../launch-directory.mts';
+import { DaemonError } from '../daemon-errors.mts';
 import { createRequire } from 'node:module';
 import * as tmux from './tmux-backend.mts';
 import * as zmx from './zmx-backend.mts';
@@ -147,6 +149,12 @@ export function createShellSession(name: string, opts: ShellSessionOptions = {})
 
 /** 在指定的后端里建只有登录 shell 的会话（zmx 会话的重启恢复按台账建回 zmx，不看现在配置的后端）。 */
 export function createShellSessionIn(backend: BackendId, name: string, opts: ShellSessionOptions = {}): Outcome & { backend: BackendId } {
+  try {
+    opts = { ...opts, cwd: launchDirectory(opts.cwd || process.env.HOME || '/') };
+  } catch (error) {
+    if (error instanceof DaemonError) return { backend, ok: false, error: error.message };
+    throw error;
+  }
   // zmx 会话的环境就是建它的那个客户端的环境：与网页终端新建会话用同一份清洗过的环境
   if (backend === 'zmx') return { backend, ...zmx.createShellSession(name, { ...opts, env: ptyManager().getCleanEnv() }) };
   return { backend, ...tmux.createShellSession(name, opts) };

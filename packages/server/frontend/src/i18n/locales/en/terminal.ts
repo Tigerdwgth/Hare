@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/terminal';
 
 const en: DomainShape<typeof zh> = {
+  launchExited: 'The session exited during startup',
   selectCommandFirst: 'Select a command with the mouse first, then click "Copy cmd"',
   uploading: 'Uploading {name}…',
   fileError: '{name}: {error}',

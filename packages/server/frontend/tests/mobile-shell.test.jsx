@@ -354,7 +354,7 @@ describe('关闭会话', () => {
 });
 
 describe('新建会话', () => {
-  test('选 CLI + 目录 → 生成会话并直接进终端，目录被记住', () => {
+  test('选 CLI + 目录 → 生成会话并直接进终端，目录被记住', async () => {
     mount();
     feedSessions([]);
     click(byText('新建'));
@@ -362,6 +362,9 @@ describe('新建会话', () => {
     const dir = host.querySelector('input[placeholder="/home/you/project"]');
     expect(dir.value).toBe('/work');                 // 预填机器的默认工作目录
     click(byText('在这里启动'));
+    expect(terminals()).toHaveLength(0);
+    const requested = ws().sent.find(m => m.type === 'open_terminal');
+    await act(async () => ws().emit({ type: 'active_sessions', machineId: requested.machineId, sessions: [{ sessionId: requested.sessionId, cwd: requested.cwd }] }));
 
     expect(terminals()).toHaveLength(1);
     const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
@@ -712,12 +715,15 @@ describe('走查回归', () => {
     click(b);
   };
 
-  test('新建会话可以选 opencode，启动命令就是 opencode', () => {
+  test('新建会话可以选 opencode，启动命令就是 opencode', async () => {
     mount();
     feedSessions([]);
     click(byText('新建'));
     click(byText('opencode'));
     click(byText('在这里启动'));
+    expect(terminals()).toHaveLength(0);
+    const requested = ws().sent.find(m => m.type === 'open_terminal');
+    await act(async () => ws().emit({ type: 'active_sessions', machineId: requested.machineId, sessions: [{ sessionId: requested.sessionId, cwd: requested.cwd }] }));
     const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
     expect(saved[0].command).toEqual(['opencode']);
     expect(saved[0].sessionId).toMatch(/^new-opencode-\d+$/);

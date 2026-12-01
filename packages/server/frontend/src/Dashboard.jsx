@@ -1,3 +1,4 @@
+import { launchSession, isPendingLaunchError } from './launch-session';
 import { useDocumentTitle } from './useDocumentTitle';
 import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled } from './feishu';
@@ -330,7 +331,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             }
             window.dispatchEvent(new CustomEvent('hook:event', { detail: msg }));
           }
-          if (msg.type === 'pty_error') {
+          if (msg.type === 'pty_error' && !isPendingLaunchError(ws, msg)) {
             if (MESSAGING_REQUEST_TYPES.has(msg.action) || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action)) {
               // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
@@ -433,9 +434,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (isMobile) setMobileMenuOpen(false);
   }
 
-  function launchInDir(cwd, command, mid, folderId) {
+  async function launchInDir(cwd, command, mid, folderId) {
     const launchCommand = getLaunchCommand(command);
     const sessionId = createSessionId(launchCommand);
+    await launchSession(wsRef.current, { machineId: mid, sessionId, command: launchCommand, cwd, folderId });
     openTerminal(mid, sessionId, launchCommand, cwd, folderId);
   }
 

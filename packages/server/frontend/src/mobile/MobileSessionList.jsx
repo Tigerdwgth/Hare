@@ -555,7 +555,7 @@ export default function MobileSessionList({
           machines={machines}
           sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
           onCancel={() => setCreating(false)}
-          onCreate={(mid, cwd, cmd) => { setCreating(false); onCreate(mid, cwd, cmd); }}
+          onCreate={onCreate}
           T={T}
         />
       )}

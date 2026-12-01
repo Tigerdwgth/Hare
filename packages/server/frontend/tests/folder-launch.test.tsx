@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { test, expect } from 'vitest';
@@ -16,14 +17,14 @@ test('folder launch uses the latest directory on that machine, including pinned 
   expect(folderLaunchDirectory('project', { machineId: 'laptop-a', defaultWorkDir: '/home/alice' }, sessions)).toBe('/home/alice');
 });
 
-test('shared launch form selects any online machine, permits editing cwd, and passes folderId with the existing command', () => {
+test('shared launch form selects any online machine, permits editing cwd, and passes folderId with the existing command', async () => {
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
   const calls: unknown[][] = [];
   const machines = [{ machineId: 'workbox', defaultWorkDir: '/home/alice' }, { machineId: 'gpubox1', defaultWorkDir: '/home/alice/train' }];
   try {
     act(() => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch folderId="project" machines={machines} sessions={[]}
-      onLaunch={(...args) => calls.push(args)} onClose={() => calls.push(['close'])} /></ThemeContext.Provider>));
+      onLaunch={(...args) => { calls.push(args); }} onClose={() => calls.push(['close'])} /></ThemeContext.Provider>));
     const select = host.querySelector('select')!;
     act(() => { select.value = 'gpubox1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
     const input = host.querySelector('input')!;
@@ -35,7 +36,40 @@ test('shared launch form selects any online machine, permits editing cwd, and pa
     const buttons = [...host.querySelectorAll('button')];
     for (const option of CLI_CMDS) expect(buttons.some(b => b.textContent === option.label)).toBe(true);
     act(() => buttons.find(b => b.textContent === 'bash')!.click());
-    act(() => buttons.find(b => b.textContent === '在这里启动')!.click());
+    await act(async () => buttons.find(b => b.textContent === '在这里启动')!.click());
     expect(calls).toEqual([['gpubox1', '/home/alice/edited', ['bash'], 'project'], ['close']]);
   } finally { act(() => root.unmount()); host.remove(); }
+});
+
+test('directory failure stays in the form, focuses the directory and permits a corrected retry', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { launchDirectory } = await import('../../../../lib/launch-directory.mts');
+  const { describeServerMessage } = await import('../src/i18n/server-errors');
+  const dir = mkdtempSync('/tmp/hare-form-');
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let closed = false;
+  const launched: string[] = [];
+  try {
+    await act(async () => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch machines={[{ machineId: 'workbox', defaultWorkDir: dir + '/missing' }]} sessions={[]}
+      onLaunch={async (_mid, cwd) => {
+        try { launched.push(launchDirectory(cwd)); }
+        catch (error) { throw new Error(describeServerMessage(error as Error)); }
+      }} onClose={() => { closed = true; }} /></ThemeContext.Provider>));
+    const launch = [...host.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!;
+    await act(async () => launch.click());
+    expect(closed).toBe(false);
+    expect(host.querySelector('[role=alert]')!.textContent).toBe('目录不存在：' + dir + '/missing');
+    const input = host.querySelector('input')!;
+    expect(document.activeElement).toBe(input);
+    expect(launch.disabled).toBe(false);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, dir);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => launch.click());
+    expect(launched).toEqual([dir]);
+    expect(closed).toBe(true);
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); rmSync(dir, { recursive: true }); }
 });

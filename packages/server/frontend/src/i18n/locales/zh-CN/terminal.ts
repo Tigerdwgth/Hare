@@ -3,6 +3,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  launchExited: '会话在启动时已退出',
   // ── 终端面板 ──
   selectCommandFirst: '先用鼠标选中命令，再点「复制命令」',
   uploading: '上传中 {name}…',

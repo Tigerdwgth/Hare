@@ -1,3 +1,4 @@
+import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeActiveSessions, dropOfflineMachines, setSessionRunning } from '../session-merge';
 import { isSameSession } from '../session-key';
@@ -132,6 +133,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
           const running = msg.hookState === HOOK_STATE_RUNNING;
           setActiveSessions(prev => setSessionRunning(prev, msg.machineId, msg.sessionId, running));
         }
+      } else if (isPendingLaunchError(wsRef.current, msg)) {
+        // The launch form displays this request's error in place.
       } else if (msg.type === 'pty_error' && (MESSAGING_REQUEST_TYPES.has(msg.action)
         || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action))) {
         // 消息 / 看板 / 迁移请求被拒（会话不归自己）：不是终端出错，不能走下面的关会话

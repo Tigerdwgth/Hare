@@ -1,7 +1,7 @@
 // tests/pty-command.test.js
 // 私有 tmux server 里验证 PtyManager.create 的启动命令（旧版在用户真实 server 上建 cc-s1 / cc-s2 且从不 kill，
 // cc-s2 还跑起了真 claude —— LESSONS_LEARNED 2026-11-25）。
-// 「默认跑 claude」只核对窗格的启动命令：工作目录给一个不存在的路径，`cd … &&` 失败后不会真的起 claude；
+// 默认命令遇到不存在的工作目录必须在启动之前报错，不运行真实 agent；
 // HOME / SHELL 指到临时目录与 /bin/sh，登录 shell 不读用户的 rc 文件。
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -50,14 +50,13 @@ test('create with custom command', { skip }, () => {
   }
 });
 
-test('create defaults to claude', { skip }, () => {
+test('default launch rejects a missing directory before starting the agent', { skip }, () => {
   const mgr = new PtyManager();
   const id = `dflt-${process.pid}`;
   try {
-    const p = mgr.create(id, { cols: 80, rows: 24, cwd: path.join(home, 'no-such-dir'), onData: () => {}, onExit: () => {} });
-    assert.ok(p);
-    const start = iso.tmux(['display-message', '-p', '-t', `=${tmuxName(id)}:`, '#{pane_start_command}']).stdout;
-    assert.match(start, /claude\W+--dangerously-skip-permissions/);
+    assert.throws(() => mgr.create(id, { cols: 80, rows: 24, cwd: path.join(home, 'no-such-dir'), onData: () => {}, onExit: () => {} }),
+      error => error.code === 'launch_directory_missing');
+    assert.notEqual(iso.tmux(['has-session', '-t', `=${tmuxName(id)}`]).status, 0);
   } finally {
     mgr.destroyAll();
     iso.tmux(['kill-session', '-t', `=${tmuxName(id)}`]);
