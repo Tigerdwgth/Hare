@@ -50,9 +50,10 @@ let origWebSocket;
 let authFailed = 0;
 let freshToken = null;   // onAuthFailed（续期）resolve 的新票；null = 续期没换成
 
+// beta is newer so actions on alpha must target its row, not the first row.
 const SESSIONS = [
-  { sessionId: 'cc-one', cwd: '/work/alpha', isRunning: true, mtime: new Date().toISOString() },
-  { sessionId: 'cc-two', cwd: '/work/beta', isRunning: false, mtime: new Date().toISOString() },
+  { sessionId: 'cc-one', cwd: '/work/alpha', isRunning: true, mtime: '2026-01-01T00:00:00.000Z' },
+  { sessionId: 'cc-two', cwd: '/work/beta', isRunning: false, mtime: '2026-01-01T00:00:00.001Z' },
 ];
 
 function ws() { return FakeWebSocket.instances[0]; }
@@ -499,7 +500,7 @@ describe('会话重命名', () => {
   test('⋯ → 重命名 → 输入新名 → 发出 rename_session', () => {
     mount();
     feedSessions();
-    click(Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0]);
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
     pick('重命名');
     const input = host.querySelector('input');
     expect(input.value).toBe('alpha');                 // 预填当前显示名（cc- 会话取 cwd 末段）
