@@ -11,6 +11,7 @@ import { test, expect, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MarkdownDoc from '../src/docs/MarkdownDoc.jsx';
+import useDocNavigation from '../src/docs/useDocNavigation.js';
 import { ThemeContext, DARK } from '../src/theme.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,6 +22,24 @@ let root;
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+test('Back restores a different query on the same document and skips anchor-only moves', () => {
+  let nav;
+  function Preview() {
+    nav = useDocNavigation();
+    return null;
+  }
+  host = document.createElement('div');
+  root = createRoot(host);
+  act(() => root.render(<Preview />));
+  act(() => nav.open('/report.html', '', '?tab=release'));
+  act(() => nav.open('/report.html', '', '?tab=build'));
+  act(() => nav.open('/report.html', 'details', '?tab=build'));
+  expect(nav.canGoBack).toBe(true);
+  act(() => nav.back());
+  expect(nav.current.search).toBe('?tab=release');
+  expect(nav.canGoBack).toBe(false);
 });
 
 test('预览注入的每一条样式规则、逗号分开的每一段选择器，都限定在 .md-body 里', () => {
