@@ -1,4 +1,5 @@
 export default {
+  forward: "前进",
   "documents": "文档",
   "addLocal": "添加本地文档",
   "localPath": "文件绝对路径",

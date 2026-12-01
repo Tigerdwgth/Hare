@@ -4,12 +4,13 @@ import { useT } from '../i18n/react';
 import { useTheme } from '../theme';
 import './folder-document.css';
 
-export function FolderDocumentHeader({ name, url, externalLabel, onBack, actions, children }: {
-  name: string; url: string; externalLabel: string; onBack: () => void; actions?: ReactNode; children?: ReactNode;
+export function FolderDocumentHeader({ name, url, externalLabel, onBack, actions, children, historyControls }: {
+  name: string; url: string; externalLabel: string; onBack: () => void; actions?: ReactNode; children?: ReactNode; historyControls?: ReactNode;
 }) {
   const t = useT(), theme = useTheme();
   return <header className="folder-document-header" style={{ background: theme.bgPanel, borderColor: theme.border }}>
-    <button onClick={onBack} aria-label={t('project.backList')} title={t('project.backList')}><Icon name="arrow-left" /></button>
+    <button onClick={onBack} aria-label={t('project.backList')} title={t('project.backList')}><Icon name={historyControls ? 'folder' : 'arrow-left'} /></button>
+    {historyControls}
     <strong title={name}>{name}</strong>
     {children}
     <a href={url} target="_blank" rel="noopener noreferrer" aria-label={externalLabel} title={externalLabel}><Icon name="external" /></a>

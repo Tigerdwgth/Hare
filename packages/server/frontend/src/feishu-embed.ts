@@ -1,12 +1,24 @@
 import type { Failure } from './feishu';
 export const DOC_COMPONENT_SDK = 'https://sf1-scmcdn-cn.feishucdn.com/obj/feishu-static/docComponentSdk/lib/1.0.13.js';
 export interface ComponentAuth { appId: string; openId: string; signature: string; timestamp: number; nonceStr: string; url: string; jsApiList: string[] }
+export function feishuDocumentUrl(value: string): URL | null {
+  if (!URL.canParse(value, location.href)) return null;
+  const url = new URL(value, location.href);
+  return url.protocol === 'https:' && !url.username && !url.password && /(^|\.)feishu\.cn$/.test(url.hostname)
+    && /^\/(?:drive\/)?(docx|wiki)\/[a-zA-Z0-9]+\/?$/.test(url.pathname) ? url : null;
+}
 interface ComponentOptions {
+  config: { extensions: { content: { hyperlinkHandler: 'outer' } } };
   src: string; mount: HTMLElement; auth: ComponentAuth; size: { width: string; height: string }; theme: string;
   onAuthError: (error: unknown) => void; onError: (error: unknown) => void;
   onMountSuccess: () => void;
 }
-export interface DocComponent { start(): Promise<void>; destroy(): void }
+export interface DocComponent {
+  start(): Promise<void>;
+  destroy(): void;
+  register(event: 'HYPERLINK_CLICK', handler: (link: { url: string }) => void): void;
+  invoke(event: 'GET_SUITE_TITLE'): Promise<{code: number; data: string}>;
+}
 type Constructor = new (options: ComponentOptions) => DocComponent;
 declare global { interface Window { DocComponentSdk?: Constructor } }
 let loading: Promise<Constructor> | null = null;

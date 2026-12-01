@@ -1,4 +1,5 @@
 export default {
+  forward: "Forward",
   "documents": "Documents",
   "addLocal": "Add local document",
   "localPath": "Absolute file path",

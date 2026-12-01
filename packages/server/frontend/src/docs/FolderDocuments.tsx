@@ -170,18 +170,19 @@ export function FolderDocumentViewer({
   initialPath,
   folderId,
   mobile,
-  onBack, actions,
+  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '',
 }: {
   machineId: string;
   initialPath: string;
   folderId: string | null;
   mobile: boolean;
-  onBack?: () => void; actions?: ReactNode;
+  onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string;
+  onLocalLink?: (path: string, hash: string) => void; onDocumentLink?: (url: string) => void;
 }) {
   const ctx = useContext(Docs)!,
     t = useT(),
     theme = useTheme();
-  const [location, navigate] = useState({ path: initialPath, hash: '', seq: 0 });
+  const [location, navigate] = useState({ path: initialPath, hash: initialHash, seq: 0 });
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const machine = ctx.machines.find((m) => m.machineId === machineId);
   const params = new URLSearchParams({ machine: machineId, document: location.path });
@@ -198,7 +199,7 @@ export function FolderDocumentViewer({
         color: theme.textPrimary,
       }}
     >
-      {onBack && <FolderDocumentHeader onBack={onBack} name={location.path.split('/').pop()!} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
+      {onBack && <FolderDocumentHeader historyControls={historyControls} onBack={onBack} name={location.path.split('/').pop()!} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
         <div ref={setToolbar} />
       </FolderDocumentHeader>}
       {machine ? (
@@ -223,7 +224,8 @@ export function FolderDocumentViewer({
               sitePreview={siteSupport(ctx.features, machine)}
               folderToolbar={toolbar}
               annotated
-              onOpenDoc={(path: string, hash: string) => navigate((prev) => ({ path, hash, seq: prev.seq + 1 }))}
+              onDocumentLink={onDocumentLink}
+              onOpenDoc={onLocalLink ?? ((path: string, hash: string) => navigate((prev) => ({ path, hash, seq: prev.seq + 1 })))}
             />
           </Suspense>
         </AnnotationPanel>

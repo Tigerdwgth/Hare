@@ -257,7 +257,7 @@ export default function MobileSessionList({
   const t = useT();
   const [creating, setCreating] = useState(false);
   const [showLoad, setShowLoad] = useState(false);
-  const { projectId, initialDocumentId, setProjectId } = useFeishuProjectSelection();
+  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const project = folders && folders.find(f => f.id === projectId && f.panel);
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
@@ -664,7 +664,7 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} initialDocumentId={initialDocumentId} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} /></div>}
+      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} /></div>}
       {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
