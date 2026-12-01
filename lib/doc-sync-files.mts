@@ -18,18 +18,21 @@ export class SyncError extends Error {
 export const sha256 = (content: string | Buffer): string => createHash('sha256').update(content).digest('hex');
 export const assetDirectory = (file: string): string => file.replace(/\.(md|markdown)$/i, '') + '.assets';
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp', '.avif', '.tif', '.tiff']);
-function checkedPath(target: FileTarget, access: object, image = false): FileTarget & { absolute: string } {
+async function checkedPath(target: FileTarget, access: object, image = false): Promise<FileTarget & { absolute: string }> {
   if (!path.isAbsolute(target.root) || path.isAbsolute(target.path) || target.path.includes('\\') || target.path.split('/').some(p => !p || p === '..' || p === '.')) throw new SyncError('sync_bad_path');
-  const root = fs.realpathSync(target.root);
+  const suppliedRoot = fs.realpathSync(target.root);
+  const root = fs.realpathSync((await projectDocs.resolveProjectRoot(suppliedRoot)).root);
   if (!fs.statSync(root).isDirectory()) throw new SyncError('sync_bad_path');
-  const absolute = projectDocs.resolveInsideRoot(root, target.path, access);
+  const absolute = projectDocs.resolveInsideRoot(root, path.resolve(suppliedRoot, target.path), access);
   const relative = path.relative(root, absolute).split(path.sep).join('/');
-  if (relative.startsWith('../') || projectDocs.privatePathReason(target.path) || projectDocs.privatePathReason(relative)) throw new SyncError('sync_bad_path');
+  if (relative.startsWith('../') || projectDocs.privatePathReason(path.relative(root, path.resolve(suppliedRoot, target.path))) || projectDocs.privatePathReason(relative)) throw new SyncError('sync_bad_path');
   if (image ? !imageExtensions.has(path.extname(relative).toLowerCase()) : !/\.(md|markdown)$/i.test(relative)) throw new SyncError('sync_bad_path');
   return { root, path: relative, absolute };
 }
-export function readMarkdown(target: FileTarget, access: object = {}): FileSnapshot {
-  const file = checkedPath(target, access);
+export async function readMarkdown(target: FileTarget, access: object = {}): Promise<FileSnapshot> {
+  return readChecked(await checkedPath(target, access));
+}
+function readChecked(file: FileTarget & { absolute: string }): FileSnapshot {
   let stat: fs.Stats;
   try { stat = fs.statSync(file.absolute); }
   catch (error) {
@@ -40,24 +43,25 @@ export function readMarkdown(target: FileTarget, access: object = {}): FileSnaps
   const content = fs.readFileSync(file.absolute, 'utf8');
   return { root: file.root, path: file.path, content, sha256: sha256(content), mtime: stat.mtimeMs };
 }
-export function readImage(target: FileTarget, access: object = {}): ImageFile {
-  const file = checkedPath(target, access, true);
+export async function readImage(target: FileTarget, access: object = {}): Promise<ImageFile> {
+  const file = await checkedPath(target, access, true);
   if (!fs.statSync(file.absolute).isFile()) throw new SyncError('sync_bad_path');
   return { path: file.path, data: fs.readFileSync(file.absolute).toString('base64') };
 }
-export function writeMarkdown(target: FileTarget, content: string, expected: string | null, images: ImageFile[], access: object = {}): FileSnapshot {
-  const file = checkedPath(target, access);
-  const current = readMarkdown(target, access);
-  if (current.sha256 !== expected) throw new SyncError('sync_precondition', { currentSha256: current.sha256 === null ? 'missing' : current.sha256 });
+export async function writeMarkdown(target: FileTarget, content: string, expected: string | null, images: ImageFile[], access: object = {}): Promise<FileSnapshot> {
+  const file = await checkedPath(target, access);
   const assets = assetDirectory(file.path) + '/';
-  const writes = images.map(image => {
-    const dest = checkedPath({ root: file.root, path: image.path }, access, true);
+  const writes = await Promise.all(images.map(async image => {
+    const dest = await checkedPath({ root: file.root, path: image.path }, access, true);
     if (!dest.path.startsWith(assets)) throw new SyncError('sync_bad_path');
     return { dest, data: Buffer.from(image.data, 'base64') };
-  });
+  }));
+  // No awaits between the precondition and atomic replacement.
+  const current = readChecked(file);
+  if (current.sha256 !== expected) throw new SyncError('sync_precondition', { currentSha256: current.sha256 === null ? 'missing' : current.sha256 });
   for (const { dest, data } of writes) atomicFile.writeFileAtomic(dest.absolute, data);
   atomicFile.writeFileAtomic(file.absolute, content);
-  return readMarkdown(target, access);
+  return readChecked(file);
 }
 
 type Message = Record<string, unknown>;
@@ -71,21 +75,25 @@ export const DOC_SYNC_FIELDS: Record<string, Record<string, (v: unknown) => bool
 };
 export class DocSyncFiles {
   watchers: fs.FSWatcher[] = [];
+  watchVersion = 0;
   send: (message: Message) => void;
   access: () => object;
   constructor(send: (message: Message) => void, access: () => object) { this.send = send; this.access = access; }
-  close(): void { for (const watcher of this.watchers) watcher.close(); this.watchers = []; }
-  watch(files: FileTarget[]): void {
+  close(): void { this.watchVersion++; for (const watcher of this.watchers) watcher.close(); this.watchers = []; }
+  async watch(files: FileTarget[]): Promise<void> {
     this.close();
+    const version = this.watchVersion;
     for (const target of files) {
       try {
-        const file = checkedPath(target, this.access());
-        let last = readMarkdown(target, this.access()).sha256;
+        const file = await checkedPath(target, this.access());
+        // A disconnect or newer watch list may arrive while git resolves the root.
+        if (version !== this.watchVersion) return;
+        let last = readChecked(file).sha256;
         // Watch the directory so editor save-by-rename keeps the subscription alive.
         const watcher = fs.watch(path.dirname(file.absolute), (_event, name) => {
           if (name !== null && name.toString() !== path.basename(file.absolute)) return;
           try {
-            const snapshot = readMarkdown(target, this.access());
+            const snapshot = readChecked(file);
             if (snapshot.sha256 === last) return;
             last = snapshot.sha256;
             this.send({ type: 'doc_sync_changed', ...target, sha256: last });
@@ -96,7 +104,7 @@ export class DocSyncFiles {
       } catch (error) { this.send({ type: 'doc_sync_changed', ...target, ...syncErrorFields(error) }); }
     }
   }
-  handle(msg: Message): void {
+  async handle(msg: Message): Promise<void> {
     try {
       for (const [field, valid] of Object.entries(DOC_SYNC_FIELDS[msg.type as string])) {
         if (!valid(msg[field])) throw new SyncError('sync_invalid_field', { field });
@@ -104,10 +112,10 @@ export class DocSyncFiles {
       const target = { root: msg.root as string, path: msg.path as string };
       let result: object;
       switch (msg.type) {
-        case 'doc_sync_read': result = readMarkdown(target, this.access()); break;
-        case 'doc_sync_image': result = readImage(target, this.access()); break;
-        case 'doc_sync_write': result = writeMarkdown(target, msg.content as string, msg.expected as string | null, msg.images as ImageFile[], this.access()); break;
-        case 'doc_sync_watch': this.watch(msg.files as FileTarget[]); result = {}; break;
+        case 'doc_sync_read': result = await readMarkdown(target, this.access()); break;
+        case 'doc_sync_image': result = await readImage(target, this.access()); break;
+        case 'doc_sync_write': result = await writeMarkdown(target, msg.content as string, msg.expected as string | null, msg.images as ImageFile[], this.access()); break;
+        case 'doc_sync_watch': await this.watch(msg.files as FileTarget[]); result = {}; break;
         default: return;
       }
       this.send({ type: 'doc_sync_result', requestId: msg.requestId, ...result });

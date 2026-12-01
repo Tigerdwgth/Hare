@@ -44,11 +44,17 @@ export class FeishuStore {
   expire(username: string): void {
     this.db.run('UPDATE feishu_connections SET reauthorize=1 WHERE username=?', [username]); auth.saveDb(this.db);
   }
+  expireIfCurrent(username: string, access: string): void {
+    const s = this.db.prepare('SELECT encrypted FROM feishu_connections WHERE username=?');
+    let encrypted: string | undefined;
+    try { s.bind([username]); if (s.step()) encrypted = s.get()[0] as string; } finally { s.free(); }
+    if (encrypted && openTokens(encrypted, this.key, username).access === access) this.expire(username);
+  }
   disconnect(username: string): void {
     this.db.run('DELETE FROM feishu_connections WHERE username=?', [username]); auth.saveDb(this.db);
   }
   save(b: Binding): void {
-    this.db.run('INSERT INTO feishu_bindings VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data', [b.id, b.username, b.machineId, b.root, b.path, b.documentId, JSON.stringify(b)]);
+    this.db.run('INSERT INTO feishu_bindings VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET root=excluded.root, path=excluded.path, data=excluded.data', [b.id, b.username, b.machineId, b.root, b.path, b.documentId, JSON.stringify(b)]);
     auth.saveDb(this.db); this.bindings.set(b.id, b);
   }
   remove(id: string): void { this.db.run('DELETE FROM feishu_bindings WHERE id=?', [id]); auth.saveDb(this.db); this.bindings.delete(id); }

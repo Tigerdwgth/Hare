@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { documentEdits } from '../feishu-document.mts';
 import { FeishuApi, type FeishuDomain } from '../feishu-api.mts';
 const token = process.env.HARE_FEISHU_TEST_USER_TOKEN;
 test('real Feishu: create, push, cloud edit, pull, image roundtrip, delete', { skip: !token, timeout: 120000 }, async t => {
@@ -13,7 +14,7 @@ test('real Feishu: create, push, cloud edit, pull, image roundtrip, delete', { s
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
   const readImage = async (relative: string) => ({ path: relative, data: png });
   await t.test('official markdown conversion and push', async () => {
-    await api.write(id, '# Local edit\n\nText from markdown.\n', await api.revision(id), readImage);
+    await api.write(id, '# Local edit\n\nText from markdown.\n', await api.revision(id), readImage, documentEdits(api, id));
     assert.match((await api.read(id, 'notes.md')).markdown, /Text from markdown/);
   });
   await t.test('independent cloud text edit and pull', async () => {
@@ -28,7 +29,7 @@ test('real Feishu: create, push, cloud edit, pull, image roundtrip, delete', { s
     const inserted = await api.request<{ document_revision_id: number; block_id_relations: { block_id: string }[] }>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant`, {
       children_id: ['image'], descendants: [{ block_id: 'image', block_type: 27, image: {} }], index: -1,
     });
-    await api.uploadImage(id, inserted.block_id_relations[0].block_id, { path: 'pixel.png', data: png }, inserted.document_revision_id);
+    await api.uploadImage(id, inserted.block_id_relations[0].block_id, { path: 'pixel.png', data: png }, inserted.document_revision_id, documentEdits(api, id));
     const remote = await api.read(id, 'notes.md');
     assert.equal(remote.images.length, 1); assert.match(remote.markdown, /notes\.assets\//);
     assert.equal(remote.images[0].data, png);
@@ -40,4 +41,117 @@ test('real Feishu: create, push, cloud edit, pull, image roundtrip, delete', { s
 test('real Feishu: wiki link resolves to a docx', { skip: !token || !process.env.HARE_FEISHU_TEST_WIKI_URL }, async () => {
   const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
   assert.ok(await api.resolve(process.env.HARE_FEISHU_TEST_WIKI_URL!));
+});
+
+// These fixtures are real create requests, not recorded HTTP replies. Read-only
+// blocks and resources requiring another workspace are itemized in the report.
+test('real Feishu: block serializer text parity, image placement and revision accounting', { skip: !token, timeout: 180000 }, async t => {
+  const { formatBlocks, textBlock } = await import('./helpers/feishu-block-fixtures.mts');
+  const { blocksToMarkdown } = await import('../feishu-blocks.mts');
+  const { exportBody } = await import('../feishu-api.mts');
+  const { acceptEditRevision } = await import('../feishu-document.mts');
+  const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
+  const title = `hare-sync-test-formats-${randomUUID()}`, id = await api.create(title);
+  t.after(async () => { await api.delete(id); t.diagnostic('Format document deleted.'); });
+  const blocks = formatBlocks();
+  // Put the image between text paragraphs, not merely at the end of the body.
+  blocks.splice(1, 0, { block_id: 'image', block_type: 27, image: { token: '' } });
+  const children = new Set(blocks.flatMap(b => b.children === undefined ? [] : b.children));
+  const before = await api.revision(id);
+  const inserted = await documentEdits(api, id)(before, () => api.request<{ document_revision_id: number; block_id_relations: { temporary_block_id: string; block_id: string }[] }>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant?document_revision_id=${before}`, { children_id: blocks.filter(b => !children.has(b.block_id)).map(b => b.block_id), descendants: blocks, index: -1 }));
+  assert.equal(inserted.document_revision_id, before + 1, 'one batch with nested table/grid and many blocks = one revision');
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
+  const imageId = inserted.block_id_relations.find(r => r.temporary_block_id === 'image')!.block_id;
+  let revision = await api.uploadImage(id, imageId, { path: 'pixel.png', data: png }, inserted.document_revision_id, documentEdits(api, id));
+  assert.equal(revision, inserted.document_revision_id + 1, 'media upload does not advance the document; image patch advances once');
+  const remote = await api.read(id, 'docs/formats.md');
+  const exported = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
+  const withoutImage = remote.markdown.replace(/!\[\]\(formats\.assets\/[^)]+\)\n\n/g, '');
+  assert.equal(withoutImage.trimEnd(), exportBody(exported.content, title).trimEnd(), 'all core block text and formatting matches official export');
+  assert.equal(remote.images[0].data, png);
+  assert.ok(remote.markdown.indexOf('![](') < remote.markdown.indexOf('# Heading 1'), 'image retains its block position');
+  const listed = await api.blocks(id, revision);
+  t.diagnostic('Compared block types: ' + [...new Set(listed.map(b => b.block_type))].sort((a,b) => a-b).join(', '));
+  const tableId = inserted.block_id_relations.find(r => r.temporary_block_id === 'table')!.block_id;
+  const merged = await documentEdits(api, id)(revision, () => api.request<{ document_revision_id: number }>('PATCH', `docx/v1/documents/${id}/blocks/${tableId}?document_revision_id=${revision}`, { merge_table_cells: { row_start_index: 0, row_end_index: 1, column_start_index: 0, column_end_index: 2 } }));
+  revision = merged.document_revision_id;
+  const mergedBlocks = await api.blocks(id, revision);
+  const mergedOfficial = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
+  const mergedText = blocksToMarkdown(mergedBlocks, id, new Map([[imageId, 'formats.assets/pixel.png']]));
+  assert.equal(mergedText.replace('![](formats.assets/pixel.png)\n\n', '').trimEnd(), exportBody(mergedOfficial.content, title).trimEnd(), 'merged table text and spans match');
+  // Independently delete multiple existing blocks and verify the increment.
+  const deleted = await documentEdits(api, id)(revision, () => api.request<{ document_revision_id: number }>('DELETE', `docx/v1/documents/${id}/blocks/${id}/children/batch_delete?document_revision_id=${revision}`, { start_index: 0, end_index: 2 }));
+  assert.equal(deleted.document_revision_id, revision + 1);
+  // The actual service accepts an old revision. Its returned revision must NOT
+  // be adopted as ours, and the remaining old body must remain present.
+  const collaborative = await api.request<{ document_revision_id: number }>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant?document_revision_id=${deleted.document_revision_id}`, { children_id: ['collaborator'], descendants: [textBlock('collaborator', 2, 'text', 'Collaborator text')], index: -1 });
+  const ours = await api.request<{ document_revision_id: number }>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant?document_revision_id=${deleted.document_revision_id}`, { children_id: ['ours'], descendants: [textBlock('ours', 2, 'text', 'Our appended text')], index: -1 });
+  assert.equal(ours.document_revision_id, collaborative.document_revision_id + 1);
+  assert.throws(() => acceptEditRevision(deleted.document_revision_id, ours.document_revision_id));
+  const concurrentBody = (await api.read(id, 'formats.md')).markdown;
+  assert.match(concurrentBody, /Collaborator text/); assert.match(concurrentBody, /Our appended text/);
+  // An old-revision insertion is transformed against concurrent edits; order is not promised.
+});
+
+test('real Feishu: additional creatable block types match official export text', { skip: !token, timeout: 180000 }, async t => {
+  const { blocksToMarkdown } = await import('../feishu-blocks.mts');
+  const { exportBody } = await import('../feishu-api.mts');
+  const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
+  const title = `hare-sync-test-resources-${randomUUID()}`, id = await api.create(title);
+  t.after(async () => { await api.delete(id); t.diagnostic('Resource document deleted.'); });
+  for (const block of [
+    { block_type: 23, file: {} },
+    { block_type: 18, bitable: { view_type: 1 } },
+    { block_type: 30, sheet: { row_size: 2, column_size: 2 } },
+    { block_type: 43, board: {} },
+    { block_type: 26, iframe: { component: { type: 7, url: encodeURIComponent('https://example.com') } } },
+  ]) {
+    const before = await api.revision(id);
+    const created = await api.request<{ document_revision_id: number }>('POST', `docx/v1/documents/${id}/blocks/${id}/children`, { children: [block], index: -1 });
+    t.diagnostic(`Block ${block.block_type}: revision delta ${created.document_revision_id - before}`);
+  }
+  const revision = await api.revision(id), blocks = await api.blocks(id, revision);
+  const official = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
+  assert.equal(blocksToMarkdown(blocks, id, new Map()).trimEnd(), exportBody(official.content, title).trimEnd());
+  t.diagnostic('Compared additional block types: ' + [...new Set(blocks.map(b => b.block_type))].sort((a,b) => a-b).join(', '));
+});
+
+test('real Feishu: local relative image Markdown push, cloud edit and pull through relay/daemon', { skip: !token, timeout: 180000 }, async t => {
+  const { startTaskRelay } = await import('./helpers/task-relay.js');
+  const fs = await import('node:fs'); const path = await import('node:path');
+  const h = await startTaskRelay({ users: [['alice', 'test-password']], machines: ['workbox'] });
+  const { FeishuSync } = await import('../feishu-sync.mts');
+  const { FeishuStore } = await import('../feishu-store.mts');
+  const auth = await import('../auth.js');
+  const { answerDocument } = await import('../feishu-document.mts');
+  const { DocSyncFiles, DOC_SYNC_FIELDS, DOC_SYNC_FEATURE, readMarkdown, writeMarkdown } = await import('../../../lib/doc-sync-files.mts');
+  const sync = new FeishuSync(h.relay, new FeishuStore(await auth.getDb(), Buffer.alloc(32, 1)), { appId: 'test-app', appSecret: 'test-secret', domain: 'feishu' });
+  h.relay.feishu = sync;
+  const machine = await h.machine('workbox', [], { capabilities: [DOC_SYNC_FEATURE] });
+  const daemon = new DocSyncFiles(msg => machine.send(JSON.stringify(msg)), () => ({}));
+  machine.on('message', raw => { const msg = JSON.parse(raw.toString()); if (Object.hasOwn(DOC_SYNC_FIELDS, msg.type)) void daemon.handle(msg); });
+  t.after(async () => { daemon.close(); sync.close(); await h.stop(); });
+  const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
+  const id = await api.create(`hare-sync-test-local-image-${randomUUID()}`);
+  t.after(async () => { await api.delete(id); t.diagnostic('Local image document deleted.'); });
+  const root = path.join(h.dataDir, 'project'); fs.mkdirSync(root);
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aL1sAAAAASUVORK5CYII=';
+  const file = { root, path: 'notes.md' };
+  await writeMarkdown(file, '# Image roundtrip\n\nBefore\n\n![](notes.assets/source.png)\n\nAfter\n', null, [{ path: 'notes.assets/source.png', data: png }]);
+  sync.store.save({ id: 'live-binding', username: 'alice', machineId: 'workbox', ...file, documentId: id, url: `https://www.feishu.cn/docx/${id}`, baseline: null, status: 'syncing', lastSyncAt: null, error: null, conflict: null });
+  const push = sync.sync('live-binding', 'local');
+  await answerDocument(await sync.documents.next(), api); // real revision
+  await answerDocument(await sync.documents.next(), api); // real convert + image read/upload + replacement
+  const pushed = await push;
+  assert.equal(pushed.status, 'synced', JSON.stringify(pushed.error));
+  const cloud = await api.read(id, 'notes.md'); assert.equal(cloud.images.length, 1); assert.equal(cloud.images[0].data, png);
+  await documentEdits(api, id)(cloud.revision, () => api.request<{document_revision_id:number}>('POST', `docx/v1/documents/${id}/blocks/${id}/descendant`, { children_id: ['cloud'], descendants: [{ block_id: 'cloud', block_type: 2, text: { elements: [{ text_run: { content: 'Cloud text after image push' } }] } }], index: -1 }));
+  const pull = sync.sync('live-binding');
+  await answerDocument(await sync.documents.next(), api); await answerDocument(await sync.documents.next(), api);
+  assert.equal((await pull).status, 'synced');
+  const pulled = await readMarkdown(file);
+  assert.match(pulled.content, /Before[\s\S]*!\[\]\(notes\.assets\/[^)]+\)[\s\S]*After[\s\S]*Cloud text/);
+  const imagePath = /!\[\]\(([^)]+)\)/.exec(pulled.content)![1];
+  assert.equal(fs.readFileSync(path.join(root, imagePath)).toString('base64'), png);
+  assert.equal(sync.store.owned('live-binding', 'alice').baseline!.sha256, pulled.sha256);
 });

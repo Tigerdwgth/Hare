@@ -30,3 +30,24 @@ test('official Markdown export removes page-title metadata exactly once', () => 
   assert.equal(exportBody('# Body heading\n\nBody', ''), '# Body heading\n\nBody');
   assert.throws(() => exportBody('# Wrong title\n\nBody', 'Title'));
 });
+
+
+test('edit orchestration: throttle always rechecks the version; foreign edits stop subsequent writes', async () => {
+  const { editSequence, RateLimited } = await import('../feishu-document.mts');
+  const retry = editSequence(10);
+  assert.deepEqual(retry.next().value, { kind: 'revision' });
+  assert.deepEqual(retry.next(10).value, { kind: 'write' });
+  assert.deepEqual(retry.next(new RateLimited(2500)).value, { kind: 'backoff', milliseconds: 2500 });
+  assert.deepEqual(retry.next(0).value, { kind: 'revision' });
+  assert.throws(() => retry.next(11), /sync_remote_changed/, 'no stale write after throttling');
+  const changed = editSequence(10); changed.next(); changed.next(10);
+  assert.throws(() => changed.next(12), /sync_remote_changed/, 'never adopt collaborator revision in an edit response');
+  const success = editSequence(10); success.next(); success.next(10);
+  assert.equal(success.next(11).done, true);
+  const repeated = editSequence(10); repeated.next(); repeated.next(10);
+  assert.equal((repeated.next(new RateLimited(0)).value as {milliseconds:number}).milliseconds, 1000);
+  repeated.next(0); repeated.next(10);
+  assert.equal((repeated.next(new RateLimited(0)).value as {milliseconds:number}).milliseconds, 2000);
+  assert.deepEqual(repeated.next(0).value, { kind: 'revision' });
+  repeated.next(10); assert.equal(repeated.next(11).done, true);
+});

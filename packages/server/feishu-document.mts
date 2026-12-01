@@ -1,0 +1,105 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
+import type { RemoteSnapshot } from './feishu-sync-state.mts';
+import type { FeishuApi } from './feishu-api.mts';
+
+export class RateLimited extends SyncError {
+  retryAfter: number;
+  constructor(retryAfter: number) { super('sync_rate_limited'); this.retryAfter = retryAfter; }
+}
+export type EditGuard = <T extends { document_revision_id: number }>(revision: number, operation: () => Promise<T>) => Promise<T>;
+// A revision is advanced once per successful edit request, not once per inserted
+// block. Never adopt an unexpected returned revision as our own baseline.
+export function acceptEditRevision(before: number, after: number): void {
+  if (after !== before + 1) throw new SyncError('sync_remote_changed');
+}
+type EditStep = { kind: 'revision' | 'write' } | { kind: 'backoff'; milliseconds: number };
+export function* editSequence(revision: number): Generator<EditStep, void, number | RateLimited> {
+  let backoff = 1000;
+  for (;;) {
+    const observed = yield { kind: 'revision' };
+    if (observed !== revision) throw new SyncError('sync_remote_changed');
+    const result = yield { kind: 'write' };
+    if (result instanceof RateLimited) {
+      yield { kind: 'backoff', milliseconds: result.retryAfter || backoff };
+      backoff = Math.min(backoff * 2, 60000);
+      continue;
+    }
+    acceptEditRevision(revision, result);
+    return;
+  }
+}
+export function documentEdits(api: FeishuApi, id: string, signal?: AbortSignal): EditGuard {
+  return async <T extends { document_revision_id: number }>(revision: number, operation: () => Promise<T>): Promise<T> => {
+    const sequence = editSequence(revision);
+    let step = sequence.next(), result: T | undefined;
+    while (!step.done) {
+      if (step.value.kind === 'revision') step = sequence.next(await api.revision(id));
+      else if (step.value.kind === 'backoff') {
+        await delay(step.value.milliseconds, undefined, { signal });
+        step = sequence.next(0);
+      } else {
+        try { result = await operation(); }
+        catch (error) {
+          if (!(error instanceof RateLimited)) throw error;
+          step = sequence.next(error); continue;
+        }
+        step = sequence.next(result!.document_revision_id);
+      }
+    }
+    return result!;
+  };
+}
+export interface DocumentPort {
+  revision(id: string): Promise<number>;
+  read(id: string, filePath: string): Promise<RemoteSnapshot>;
+  write(id: string, markdown: string, revision: number, readImage: (relative: string) => Promise<ImageFile>): Promise<number>;
+}
+export type DocumentOperation =
+  | { kind: 'revision'; id: string; accept(value: number): void }
+  | { kind: 'read'; id: string; path: string; accept(value: RemoteSnapshot): void }
+  | { kind: 'write'; id: string; markdown: string; revision: number; readImage(relative: string): Promise<ImageFile>; accept(value: number): void };
+export type DocumentRequest = DocumentOperation & { username: string; reject(error: unknown): void };
+// The engine emits document operations; the adapter supplies observations and
+// edit acknowledgments. The same queue is used by the live adapter and input-driven
+// integration tests, without replacing the engine, filesystem, or Feishu HTTP.
+export class DocumentChannel {
+  queued: DocumentRequest[] = [];
+  waiting: ((request: DocumentRequest) => void)[] = [];
+  pending = new Set<DocumentRequest>();
+  send<T>(username: string, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const request = { ...operation, username,
+        accept: (value: T) => { this.pending.delete(request); resolve(value); },
+        reject: (error: unknown) => { this.pending.delete(request); reject(error); },
+      } as DocumentRequest;
+      this.pending.add(request);
+      const waiting = this.waiting.shift();
+      if (waiting) waiting(request); else this.queued.push(request);
+    });
+  }
+  next(): Promise<DocumentRequest> {
+    const queued = this.queued.shift();
+    return queued ? Promise.resolve(queued) : new Promise(resolve => this.waiting.push(resolve));
+  }
+  port(username: string): DocumentPort {
+    return {
+      revision: id => this.send<number>(username, { kind: 'revision', id }),
+      read: (id, path) => this.send<RemoteSnapshot>(username, { kind: 'read', id, path }),
+      write: (id, markdown, revision, readImage) => this.send<number>(username, { kind: 'write', id, markdown, revision, readImage }),
+    };
+  }
+  close(): void {
+    for (const request of this.pending) request.reject(new SyncError('sync_offline'));
+    this.queued = [];
+  }
+}
+export async function answerDocument(request: DocumentRequest, api: FeishuApi): Promise<void> {
+  try {
+    switch (request.kind) {
+      case 'revision': request.accept(await api.revision(request.id)); break;
+      case 'read': request.accept(await api.read(request.id, request.path)); break;
+      case 'write': request.accept(await api.write(request.id, request.markdown, request.revision, request.readImage, documentEdits(api, request.id, api.signal))); break;
+    }
+  } catch (error) { request.reject(error); }
+}

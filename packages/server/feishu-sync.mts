@@ -1,3 +1,4 @@
+import { DocumentChannel, answerDocument } from './feishu-document.mts';
 import { randomUUID, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import auth from './auth.js';
@@ -17,11 +18,12 @@ export class FeishuSync {
   config: FeishuConfig;
   pending = new Map<string, Pending>();
   running = new Map<string, Promise<Binding>>();
-  refreshes = new Map<string, Promise<string>>();
-  states = new Map<string, { username: string; redirect: string; returnPath: string; expires: number; tv: number }>();
+  refreshes = new Map<string, { refresh: string; promise: Promise<string> }>();
+  states = new Map<string, { username: string; redirect: string; returnPath: string; expires: number; tv: number; nonce: string; exchanging: boolean }>();
   controller = new AbortController();
   timer: NodeJS.Timeout;
   creating = false;
+  documents = new DocumentChannel();
   constructor(relay: Relay, store: FeishuStore, config: FeishuConfig) {
     this.relay = relay; this.store = store; this.config = config;
     this.timer = setInterval(() => { for (const b of store.bindings.values()) void this.sync(b.id); }, 20000);
@@ -30,53 +32,75 @@ export class FeishuSync {
   static async create(relay: Relay): Promise<FeishuSync | null> {
     const config = feishuConfig();
     if (!config) return null;
-    return new FeishuSync(relay, new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), config);
+    const sync = new FeishuSync(relay, new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), config);
+    sync.serveDocuments();
+    return sync;
+  }
+  serveDocuments(): void {
+    const consume = async (): Promise<void> => {
+      while (!this.controller.signal.aborted) {
+        const request = await this.documents.next();
+        void answerDocument(request, this.api(request.username));
+      }
+    };
+    void consume();
   }
   close(): void {
     clearInterval(this.timer); this.controller.abort();
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new SyncError('sync_offline')); }
-    this.pending.clear(); this.states.clear();
+    this.pending.clear(); this.states.clear(); this.documents.close();
   }
-  api(username: string): FeishuApi { return new FeishuApi(this.config.domain, () => this.accessToken(username), this.controller.signal); }
+  api(username: string): FeishuApi { return new FeishuApi(this.config.domain, () => this.accessToken(username), this.controller.signal, access => this.store.expireIfCurrent(username, access)); }
   async accessToken(username: string): Promise<string> {
-    const existing = this.refreshes.get(username);
-    if (existing) return existing;
     const tokens = this.store.connection(username);
     if (!tokens) throw new SyncError('sync_reauthorize');
+    const existing = this.refreshes.get(username);
+    if (existing && existing.refresh === tokens.refresh) return existing.promise;
     if (tokens.expiresAt > Date.now() + 60000) return tokens.access;
-    if (tokens.refreshExpiresAt <= Date.now()) { this.store.expire(username); throw new SyncError('sync_reauthorize'); }
+    if (tokens.refreshExpiresAt <= Date.now()) { this.store.expireIfCurrent(username, tokens.access); throw new SyncError('sync_reauthorize'); }
     const refresh = (async () => {
       try {
         const response = await exchangeToken(this.config, { grant_type: 'refresh_token', refresh_token: tokens.refresh }, this.controller.signal);
         const next = tokensFrom(response);
         // Disconnect/reconnect while a refresh is in flight must not restore the old account.
-        const current = this.store.connection(username);
-        if (!current || current.refresh !== tokens.refresh) throw new SyncError('sync_reauthorize');
-        this.store.connect(username, next); return next.access;
+        this.finishRefresh(username, tokens, next); return next.access;
       } catch (error) {
-        if (error instanceof SyncError && error.code === 'sync_reauthorize') this.store.expire(username);
+        if (error instanceof SyncError && error.code === 'sync_reauthorize') this.store.expireIfCurrent(username, tokens.access);
         throw error;
-      } finally { this.refreshes.delete(username); }
+      } finally { if (this.refreshes.get(username)?.refresh === tokens.refresh) this.refreshes.delete(username); }
     })();
-    this.refreshes.set(username, refresh); return refresh;
+    this.refreshes.set(username, { refresh: tokens.refresh, promise: refresh }); return refresh;
   }
-  authorize(username: string, origin: string, returnPath: string): string {
+  finishRefresh(username: string, previous: Tokens, next: Tokens): void {
+    const current = this.store.connection(username);
+    if (!current || current.refresh !== previous.refresh) throw new SyncError('sync_connection_changed');
+    this.store.connect(username, next);
+  }
+  authorize(username: string, origin: string, returnPath: string, nonce: string): string {
     for (const [key, state] of this.states) if (state.expires < Date.now()) this.states.delete(key);
     const state = randomBytes(24).toString('base64url');
     const redirect = `${origin}/api/feishu/callback`;
-    this.states.set(state, { username, redirect, returnPath: returnPath === '/m' ? '/m' : '/', expires: Date.now() + 300000, tv: auth.tokenVersionOf(username)! });
+    this.states.set(state, { username, redirect, returnPath: returnPath === '/m' ? '/m' : '/', expires: Date.now() + 300000, tv: auth.tokenVersionOf(username)!, nonce, exchanging: false });
     const url = new URL(`https://${hosts(this.config.domain).accounts}/open-apis/authen/v1/authorize`);
     url.search = new URLSearchParams({ client_id: this.config.appId, response_type: 'code', redirect_uri: redirect, scope: SCOPES.join(' '), state }).toString();
     return url.href;
   }
-  async callback(stateKey: string, code: string, denied: boolean): Promise<string> {
-    const state = this.states.get(stateKey); this.states.delete(stateKey);
-    if (!state || state.expires < Date.now() || auth.tokenVersionOf(state.username) !== state.tv) throw new SyncError('sync_oauth_state');
-    if (denied) return `${state.returnPath}?feishu=denied`;
-    const response = await exchangeToken(this.config, { grant_type: 'authorization_code', code, redirect_uri: state.redirect }, this.controller.signal);
-    this.store.connect(state.username, tokensFrom(response));
-    for (const b of this.store.bindings.values()) if (b.username === state.username) void this.sync(b.id);
-    return `${state.returnPath}?feishu=connected`;
+  async callback(stateKey: string, code: string, denied: boolean, nonce: string): Promise<string> {
+    const state = this.states.get(stateKey);
+    if (!state || !nonce || state.nonce !== nonce || state.exchanging || state.expires < Date.now() || auth.tokenVersionOf(state.username) !== state.tv) throw new SyncError('sync_oauth_state');
+    state.exchanging = true;
+    try {
+      if (denied) return `${state.returnPath}?feishu=denied`;
+      const response = await exchangeToken(this.config, { grant_type: 'authorization_code', code, redirect_uri: state.redirect }, this.controller.signal);
+      // Disconnect removes even authorizations whose token exchange is in flight.
+      this.finishAuthorization(stateKey, state, tokensFrom(response));
+      for (const b of this.store.bindings.values()) if (b.username === state.username) void this.sync(b.id);
+      return `${state.returnPath}?feishu=connected`;
+    } finally { this.states.delete(stateKey); }
+  }
+  finishAuthorization(stateKey: string, state: NonNullable<ReturnType<typeof this.states.get>>, tokens: Tokens): void {
+    if (this.states.get(stateKey) !== state || auth.tokenVersionOf(state.username) !== state.tv) throw new SyncError('sync_oauth_state');
+    this.store.connect(state.username, tokens);
   }
   connectionStatus(username: string): 'connected' | 'disconnected' | 'reauthorize' {
     try { return this.store.connection(username) ? 'connected' : 'disconnected'; }
@@ -137,9 +161,9 @@ export class FeishuSync {
   }
   failed(b: Binding, error: unknown): void {
     const failure = syncErrorFields(error);
+    if (failure.code === 'sync_reauthorize' && this.connectionStatus(b.username) === 'connected') failure.code = 'sync_connection_changed';
     b.error = { ...failure, at: Date.now() };
     b.status = failure.code === 'sync_reauthorize' ? 'reauthorize' : failure.code === 'sync_offline' ? 'offline' : failure.code === 'sync_precondition' || failure.code === 'sync_remote_changed' ? 'conflict' : 'error';
-    if (b.status === 'reauthorize') this.store.expire(b.username);
     this.store.save(b);
   }
   async bind(username: string, input: BindInput): Promise<Binding> {
@@ -168,17 +192,23 @@ export class FeishuSync {
   }
   sync(id: string, choice?: 'local' | 'remote', expected?: { sha256: string | null; revision: number }): Promise<Binding> {
     const active = this.running.get(id);
-    if (active) return active;
+    if (active && !choice) return active;
     const b = this.store.bindings.get(id)!;
-    const run = this.perform(b, choice, expected).finally(() => this.running.delete(id));
+    const run = (active ? active.then(() => this.perform(b, choice, expected)) : this.perform(b, choice, expected))
+      .then(result => structuredClone(result))
+      .finally(() => { if (this.running.get(id) === run) this.running.delete(id); });
     this.running.set(id, run); return run;
   }
   async perform(b: Binding, choice?: 'local' | 'remote', expected?: { sha256: string | null; revision: number }): Promise<Binding> {
     try {
       if (!this.online(b.machineId)) { b.status = 'offline'; this.store.save(b); return b; }
-      await this.accessToken(b.username);
       b.status = 'syncing'; this.store.save(b);
-      const local = await this.readLocal(b), api = this.api(b.username), revision = await api.revision(b.documentId);
+      const local = await this.readLocal(b);
+      if (b.root !== local.root || b.path !== local.path) {
+        b.root = local.root; b.path = local.path; this.store.save(b);
+        await this.watch(b.machineId);
+      }
+      const api = this.documents.port(b.username), revision = await api.revision(b.documentId);
       const staleChoice = expected && (expected.sha256 !== local.sha256 || expected.revision !== revision);
       const decision = staleChoice ? 'conflict' : decideSync(b.baseline, local, revision, true, choice);
       if (decision === 'missing') throw new SyncError('sync_file_missing');
@@ -197,7 +227,15 @@ export class FeishuSync {
       } else if (decision === 'pull') {
         await this.applyRemote(b, local, await api.read(b.documentId, b.path));
       } else { b.status = 'synced'; b.error = null; this.store.save(b); }
-    } catch (error) { this.failed(b, error); }
+    } catch (error) {
+      if (error instanceof SyncError && ['sync_remote_changed', 'sync_precondition'].includes(error.code)) {
+        try {
+          const local = await this.readLocal(b), remote = await this.documents.port(b.username).read(b.documentId, b.path);
+          b.conflict = { local: local.content, remote: remote.markdown, sha256: local.sha256, revision: remote.revision };
+          this.failed(b, error);
+        } catch (readError) { this.failed(b, readError); }
+      } else this.failed(b, error);
+    }
     return b;
   }
   // A remote observation enters here after the official adapter has fetched a stable revision.
@@ -215,9 +253,10 @@ export class FeishuSync {
     this.store.remove(id); await this.watch(b.machineId);
   }
   async disconnect(username: string): Promise<void> {
-    await Promise.all([...this.store.bindings.values()].filter(b => b.username === username).map(b => this.running.get(b.id)));
+    for (const [key, state] of this.states) if (state.username === username) this.states.delete(key);
     this.store.disconnect(username);
     for (const b of this.store.bindings.values()) if (b.username === username) { b.status = 'reauthorize'; this.store.save(b); }
+    await Promise.all([...this.store.bindings.values()].filter(b => b.username === username).map(b => this.running.get(b.id)));
   }
 }
 function tokensFrom(response: Awaited<ReturnType<typeof exchangeToken>>): Tokens {
