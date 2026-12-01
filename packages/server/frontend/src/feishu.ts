@@ -15,6 +15,34 @@ export async function feishuRequest<T>(route = '', method = 'GET', body?: object
   if (!response.ok) throw data;
   return data as T;
 }
+export interface FeishuProject { folderId: string; documentId: string }
+// OAuth returns to / or /m. Keep the panel selection in the tab that started it.
+const returnKey = 'hare-feishu-project-return';
+export async function connectFeishu(token: string, project?: FeishuProject) {
+  const { url } = await feishuRequest<{ url: string }>('/connect', 'POST', { returnPath: location.pathname }, token);
+  if (project) sessionStorage.setItem(returnKey, JSON.stringify(project));
+  else sessionStorage.removeItem(returnKey);
+  location.href = url;
+}
+export function returningProject(): FeishuProject | null {
+  if (new URLSearchParams(location.search).get('feishu') !== 'connected') return null;
+  const saved = sessionStorage.getItem(returnKey);
+  return saved === null ? null : JSON.parse(saved);
+}
+export function useFeishuProjectSelection() {
+  const [selection, setSelection] = useState<{ folderId: string; documentId?: string } | null>(returningProject);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('feishu')) return;
+    if (returningProject()) {
+      url.searchParams.delete('feishu');
+      history.replaceState(history.state, '', url);
+    }
+    sessionStorage.removeItem(returnKey);
+  }, []);
+  return { projectId: selection?.folderId, initialDocumentId: selection?.documentId,
+    setProjectId: (folderId: string | null) => setSelection(folderId ? { folderId } : null) };
+}
 export function failureOf(error: unknown): Failure {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error as Failure;
   return { code: 'sync_failed', params: { detail: error instanceof Error ? error.message : String(error) } };

@@ -2,7 +2,7 @@ import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
 import FolderProjectPanel from './FolderProjectPanel';
-import { FeishuEnabled } from './feishu';
+import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import TerminalPanel from './TerminalPanel';
@@ -89,7 +89,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
-  const [projectId, setProjectId] = useState(null);
+  const { projectId, initialDocumentId, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
@@ -99,7 +99,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
   const [showMachines, setShowMachines]     = useState(false);   // 开发机台账（仅管理员）
-  const [showSettings, setShowSettings]     = useState(new URLSearchParams(location.search).has('feishu'));   // 设置面板（开发机负载）
+  const [showSettings, setShowSettings]     = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());   // 设置面板（开发机负载）
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
@@ -1103,7 +1103,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  {project ? <FolderProjectPanel key={project.id} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
+                  {project ? <FolderProjectPanel key={project.id} initialDocumentId={initialDocumentId} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
                     key={`${activeTerminal.machineId}\u0000${docsCwd}`}
                     client={docClient}
                     machineId={activeTerminal.machineId}

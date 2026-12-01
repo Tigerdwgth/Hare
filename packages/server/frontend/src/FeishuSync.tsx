@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import { feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Failure, type FeishuState } from './feishu';
+import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Failure, type FeishuState } from './feishu';
 import type { PlainMessageKey } from './i18n';
 import zh from './i18n/locales/zh-CN/feishu';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
@@ -76,7 +76,7 @@ export default function FeishuSettings({ token }: { token: string }) {
   const t = useT(), { state, error, reload } = useFeishu(token), [actionError, setActionError] = useState<Failure | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
   if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
   const callback = new URLSearchParams(location.search).get('feishu');
-  function connect() { setBusy(true); void feishuRequest<{ url: string }>('/connect', 'POST', { returnPath: location.pathname }, token).then(r => { location.href = r.url; }).catch(error => { setActionError(failureOf(error)); setBusy(false); }); }
+  function connect() { setBusy(true); void connectFeishu(token).catch(error => { setActionError(failureOf(error)); setBusy(false); }); }
   return <section aria-label={t('feishu.title')}><h3>{t('feishu.title')}</h3><p>{t(`feishu.${state.connection}`)}</p>
     {callback && callback !== 'connected' && <FeishuError error={{ code: callback === 'denied' ? 'sync_oauth_denied' : callback, params: {} }} />}
     {error && <FeishuError error={error} />}{actionError && <FeishuError error={actionError} />}

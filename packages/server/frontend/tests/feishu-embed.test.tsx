@@ -1,31 +1,70 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { returningProject, useFeishuProjectSelection } from '../src/feishu';
+import FolderProjectPanel from '../src/FolderProjectPanel';
 import FeishuEmbed from '../src/FeishuEmbed';
 import { FeishuError } from '../src/FeishuSync';
 import { componentFailure } from '../src/feishu-embed';
 import { requireServer } from './support/server-source';
 const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-test('real component and HTTP relay: missing credentials, disconnected account, reload and back', async () => {
+test('real component and HTTP relay: connect, reauthorize, retry a failed load and restore the selected document', async () => {
   const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
   const originalFetch = globalThis.fetch;
   const origin = `http://127.0.0.1:${h.port}`;
   // Supply jsdom's missing browser origin; the endpoint and credentials are real.
-  globalThis.fetch = (url, init) => originalFetch(new URL(String(url), origin), { ...init, headers: { ...init!.headers, Origin: origin }, body: JSON.stringify({ url: `${origin}/m?open=notes` }) });
+  let relayOrigin = origin;
+  globalThis.fetch = (url, init) => originalFetch(new URL(String(url), relayOrigin), {
+    ...init, headers: { ...init!.headers, Origin: origin },
+    body: url === '/api/feishu/embed' ? JSON.stringify({ url: origin + location.pathname }) : init!.body,
+  });
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
   let backed = false;
   const until = async (text: string) => { const deadline = Date.now() + 5000; while (!host.textContent!.includes(text)) { if (Date.now() > deadline) throw new Error(host.textContent!); await act(async () => { await new Promise(r => setTimeout(r, 10)); }); } };
   try {
-    await act(async () => root.render(<FeishuEmbed url="https://workbox.feishu.cn/docx/DocumentExampleToken12345" name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
+    const project = { folderId: 'workbox', documentId: 'notes' };
+    const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label);
+    const render = (key: string, connection: 'disconnected' | 'reauthorize') => act(async () =>
+      root.render(<FeishuEmbed key={key} project={project} connection={connection} url="https://workbox.feishu.cn/docx/DocumentExampleToken12345"
+        name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
+    await render('setup', 'disconnected');
     await until('HARE_FEISHU_APP_ID');
+    expect(button('重新加载')).toBeUndefined();
     const external = host.querySelector('a')!;
     expect(external.target).toBe('_blank'); expect(external.rel).toContain('noopener'); expect(external.href).toContain('/docx/DocumentExampleToken12345');
     const { FeishuSync } = requireServer('feishu-sync.mts'), { FeishuStore } = requireServer('feishu-store.mts'), auth = requireServer('auth.js');
     h.relay.feishu = new FeishuSync(h.relay, new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), { appId: 'test-app', appSecret: 'test-secret', domain: 'feishu' });
-    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '重新加载')!.click());
-    await until('连接飞书账号');
+    relayOrigin = 'http://localhost:1';
+    await render('load', 'disconnected');
+    await until('重新加载');
+    relayOrigin = origin;
+    await act(async () => button('重新加载')!.click());
+    await until('尚未连接飞书账号');
+    expect(button('重新加载')).toBeUndefined();
     expect(document.querySelector('script[src*="docComponentSdk"]')).toBeNull();
+    await act(async () => button('连接飞书')!.click());
+    await vi.waitFor(() => expect(sessionStorage.length).toBeGreaterThan(0));
+    expect([...h.relay.feishu.states.values()]).toMatchObject([{ username: 'alice', returnPath: '/' }]);
+    expect(returningProject()).toBeNull();
+    history.replaceState(null, '', '/?feishu=connected');
+    expect(returningProject()).toEqual(project);
+    function ReturnedPanel() {
+      const { projectId, initialDocumentId } = useFeishuProjectSelection();
+      return projectId === project.folderId && <FolderProjectPanel folder={{ id: project.folderId, name: 'workbox', panel: {
+        todos: [], documents: ['first', project.documentId].map(id => ({ id, url: external.href, name: id, documentId: null })),
+      } }} initialDocumentId={initialDocumentId} token={h.jwts.alice} onLaunch={() => {}} onClose={() => {}} />;
+    }
+    await act(async () => root.render(<ReturnedPanel />));
+    await until('尚未连接飞书账号');
+    expect(host.querySelector('[data-feishu-embed] strong')!.textContent).toBe('notes');
+    expect(returningProject()).toBeNull();
+    h.relay.feishu.store.connect('alice', { access: 'demo', refresh: 'demo', expiresAt: 0, refreshExpiresAt: 0 });
+    h.relay.feishu.store.expire('alice');
+    await render('expired', 'reauthorize');
+    await until('重新授权飞书');
+    expect(button('连接飞书')).toBeUndefined();
+    expect(button('重新加载')).toBeUndefined();
     await act(async () => host.querySelector('button')!.click()); expect(backed).toBe(true);
     for (const [code, expected] of [['4', '阅读权限'], ['1002', '文档已删除'], ['-100', '不支持此文档地址']]) {
       await act(async () => root.render(<FeishuError error={componentFailure({ code, msg: 'Provider error' })} />));
