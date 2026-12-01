@@ -107,7 +107,13 @@ export default function MessagesPanel({
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
         {shown.length === 0 && (
-          <EmptyThreads text={threads.length === 0 ? t('messages.emptyNoMessages') : t('messages.emptyNoMatch')} />
+          <>
+            <EmptyThreads text={threads.length === 0 ? t('messages.emptyNoMessages') : t('messages.emptyNoMatch')} />
+            {threads.length > 0 && <div style={{ textAlign: 'center' }}>
+              <button type="button" style={{ background: T.bgHover, color: T.accent, border: 'none', borderRadius: T.radiusSm, padding: '4px 12px', cursor: 'pointer' }}
+                onClick={() => { setKind('all'); onClearSessionFilter(); }}>{t('messages.resetFilters')}</button>
+            </div>}
+          </>
         )}
         {shown.map(th => {
           const open = isOpen(th.threadId);
@@ -117,7 +123,7 @@ export default function MessagesPanel({
                 className="msg-thread-row"
                 role="button" tabIndex={0} aria-expanded={open}
                 onClick={() => { if (!sessionFilter) toggle(th.threadId); }}
-                onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !sessionFilter) { e.preventDefault(); toggle(th.threadId); } }}
+                onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !sessionFilter) { e.preventDefault(); toggle(th.threadId); } }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
                   cursor: sessionFilter ? 'default' : 'pointer',

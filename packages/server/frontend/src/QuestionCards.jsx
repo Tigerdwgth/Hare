@@ -56,7 +56,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
       style={{
         pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: md ? '8px' : '6px',
         padding: md ? '12px' : '10px 12px', borderRadius: T.radiusMd, background: T.bgCard,
-        border: `1px solid ${T.danger}`, boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+        border: `1px solid ${T.border}`, boxShadow: md ? undefined : T.shadow,
         fontFamily: T.fontSans, color: T.textPrimary, wordBreak: 'break-word',
       }}
     >
@@ -83,6 +83,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
       <div style={{ display: 'flex', gap: '6px' }}>
         <input
           value={text} onChange={(e) => setText(e.target.value)} disabled={pending} maxLength={2000}
+          aria-label={t('messages.answerWritePlaceholder')}
           placeholder={q.options.length ? t('messages.answerOrWritePlaceholder') : t('messages.answerWritePlaceholder')}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submitText(); } }}
           style={{

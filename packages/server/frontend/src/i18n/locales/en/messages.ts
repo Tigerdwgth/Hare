@@ -37,6 +37,7 @@ const en: DomainShape<typeof zh> = {
   closeTitle: 'Close (Esc)',
   closeAria: 'Close the messages panel',
   filterAll: 'All',
+  resetFilters: 'Clear filters',
   filterAwaiting: 'Awaiting reply',
   filterFailed: 'Failed',
   onlySession: 'Only {session}',

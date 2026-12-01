@@ -66,7 +66,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
         position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 41,
         width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 60px)', overflowY: 'auto',
         display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px',
-        background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
+        background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center' }}>
