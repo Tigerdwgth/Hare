@@ -71,11 +71,11 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
   }
 
   // 图标 + 名字；图标跟着按钮的文字颜色走（激活态是强调色）
-  const text = (icon: IconName, name: string) => <><Icon name={icon} size={14} />{name}</>;
+  const text = (icon: IconName, name: string) => <><Icon name={icon} size={14} /><span>{name}</span></>;
 
   return (
     <div
-      role="group" aria-label={t('dashboard.viewSwitch')}
+      className="view-switcher" role="group" aria-label={t('dashboard.viewSwitch')}
       style={{
         display: 'flex', gap: bar ? '2px' : '4px',
         flexDirection: 'row',
@@ -103,7 +103,7 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
           <button
             key={key} type="button" className="view-pill"
             onClick={() => onSelect(key)}
-            aria-pressed={on} aria-label={name}
+            aria-pressed={on} aria-label={name} title={name}
             style={{
               ...base,
               background: on ? T.accentDim : 'none',

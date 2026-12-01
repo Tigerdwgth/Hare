@@ -48,6 +48,7 @@ import { MESSAGING_REQUEST_TYPES } from './session-messages';
 import useMigrations from './useMigrations';
 import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
+import './sidebar.css';
 import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
 import { useT } from './i18n/react';
@@ -85,7 +86,7 @@ const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
-  const sidebar = useResizable({ min: 160, max: 400, defaultWidth: 240, collapsedWidth: 56 });
+  const sidebar = useResizable({ collapsedWidth: 56 });
   // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
   const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
@@ -620,6 +621,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
   useDocumentTitle(titleSession, viewTitles[viewMode]);
 
+  const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
+  const moreActions = useRef(null);
+  const toolbarActions = [
+    { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
+    ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => setShowAddUser(true) }] : []),
+    { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
+    ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => setShowMachines(true) }] : []),
+    { icon: 'power', label: t('dashboard.logout'), run: () => { if (window.confirm(t('dashboard.logoutConfirm'))) onLogout(); } },
+  ];
+  const toolbarButton = { ...ICON_BUTTON_BOX, color: T.textMuted, borderRadius: T.radiusSm,
+    background: 'none', border: '1px solid transparent', cursor: 'pointer' };
+
   // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
   const viewSwitcher = {
     viewMode,
@@ -653,7 +666,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
         .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
-          button, [role="button"], a { min-height: 44px; min-width: 44px; }
+          button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
           .sess-item button, .hist-item button, .folder-add-btn { min-width: 0; min-height: 0; }
           .hist-actions { opacity: 1 !important; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
@@ -686,7 +699,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         )}
 
         {/* ── 左侧面板 ── */}
-        <div style={{
+        <div className={compact ? 'sidebar-compact' : undefined} style={{
           width: isMobile ? '280px' : `${sidebar.width}px`,
           flexShrink: 0,
           background: T.bgPanel,
@@ -725,7 +738,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           )}
           {!isMobile && (
             <div style={{
-              padding: sidebar.collapsed ? (relayState === 'disconnected' ? '8px 0' : '34px 0 8px') : '8px 32px 8px 12px',
+              padding: sidebar.collapsed ? (relayState === 'disconnected' ? '8px 0' : '34px 0 8px') : compact ? '8px 32px 8px 6px' : '8px 32px 8px 12px',
               borderBottom: `1px solid ${T.border}`,
             }}>
               <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
@@ -764,68 +777,30 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
               </button>
             )}
-            <button
-              className="sidebar-btn"
-              onClick={() => setShowPasswordModal(true)}
-              title={t('dashboard.changePassword')}
-              aria-label={t('dashboard.changePassword')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', ...ICON_BUTTON_BOX,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}><Icon name="key" /></button>
-            {/* 添加用户走 /api/admin/users（服务端只放行管理员）：普通用户点了只会收到 403，按钮也只给管理员 */}
-            {isAdmin && (
-            <button
-              className="sidebar-btn"
-              onClick={() => setShowAddUser(true)}
-              title={t('dashboard.addUser')}
-              aria-label={t('dashboard.addUser')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', ...ICON_BUTTON_BOX,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}><Icon name="user-plus" /></button>
-            )}
-            <button
-              className="sidebar-btn"
-              // 窄窗口（< 768px）里侧栏是 z-index 1000 的抽屉，设置面板只有 80：不收起抽屉，设置就被压在它下面
-              onClick={() => { setMobileMenuOpen(false); setShowSettings(true); }}
-              title={t('dashboard.settingsTitle')}
-              aria-label={t('dashboard.settings')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', ...ICON_BUTTON_BOX,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}><Icon name="settings" /></button>
-            {/* 开发机台账 + 发装机邀请码。只有管理员能签发，所以按钮也只给管理员。 */}
-            {isAdmin && (
-            <button
-              className="sidebar-btn"
-              onClick={() => setShowMachines(true)}
-              title={t('dashboard.machinesTitle')}
-              aria-label={t('dashboard.machines')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', ...ICON_BUTTON_BOX,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}><Icon name="monitor" /></button>
-            )}
-            <button
-              className="sidebar-btn"
-              onClick={() => { if (window.confirm(t('dashboard.logoutConfirm'))) onLogout(); }}
-              title={t('dashboard.logout')}
-              aria-label={t('dashboard.logout')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                color: T.textMuted, borderRadius: T.radiusSm,
-                cursor: 'pointer', ...ICON_BUTTON_BOX,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}><Icon name="power" /></button>
+            {toolbarActions.filter(action => !compact || action.icon === 'settings').map(action => (
+              <button key={action.icon} className="sidebar-btn" onClick={action.run}
+                title={action.title ?? action.label} aria-label={action.label} style={toolbarButton}>
+                <Icon name={action.icon} />
+              </button>
+            ))}
+            {compact && <>
+              <button className="sidebar-btn" popoverTarget="sidebar-more" title={t('common.more')}
+                aria-label={t('common.more')} style={toolbarButton}
+                onClick={e => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  moreActions.current.style.top = rect.bottom + 'px';
+                  moreActions.current.style.left = Math.max(4, rect.right - 160) + 'px';
+                }}><Icon name="more" /></button>
+              <div id="sidebar-more" popover="auto" ref={moreActions} aria-label={t('common.more')}
+                style={{ margin: 0, width: 160, padding: 4, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                {toolbarActions.filter(action => action.icon !== 'settings').map(action => (
+                  <button key={action.icon} className="sidebar-btn" style={{ ...toolbarButton, width: '100%', gap: 8, justifyContent: 'start', paddingLeft: 8 }}
+                    onClick={() => { moreActions.current.hidePopover(); action.run(); }}>
+                    <Icon name={action.icon} />{action.label}
+                  </button>
+                ))}
+              </div>
+            </>}
           </div>
           )}
 
@@ -843,7 +818,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <Icon name="folder-plus" size={14} />
                 </button>}
               </div>
-              <SessionTabs
+              <SessionTabs compact={compact}
                 initialTab={railTab}
                 token={token}
                 selfUsername={username}
