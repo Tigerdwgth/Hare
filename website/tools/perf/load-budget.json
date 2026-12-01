@@ -1,13 +1,13 @@
 {
   "desktop": {
-    "mainBrBytes": 41603,
-    "eagerBytes": 180162,
-    "eagerRequests": 9,
+    "mainBrBytes": 41680,
+    "eagerBytes": 212606,
+    "eagerRequests": 10,
     "eagerTerminalAssets": 0
   },
   "mobile": {
-    "mainBrBytes": 12394,
-    "eagerBytes": 151603,
+    "mainBrBytes": 12462,
+    "eagerBytes": 151719,
     "eagerRequests": 6,
     "eagerTerminalAssets": 0
   }
