@@ -43,7 +43,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     cleanup.defer(() => browser.close());
   });
   async function openDocument(t: TestContext, name: string) {
-    const page = await browser.newPage({ width: 1300, height: 800, scale: 1 });
+    const page = await browser.newPage({ width: 1300, height: 800, scale: 1, signal: t.signal });
     t.after(() => page.close());
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(demo.h.jwts.alice)}); localStorage.setItem('viewMode','terminal')`);
@@ -82,7 +82,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await page.clickEl('.md-body a', 'Chapter');
     const position = "document.querySelector('[data-doc-scroll]')?.scrollTop";
     await until(page, position + ' > 0');
-    const standalone = await browser.newPage();
+    const standalone = await browser.newPage({ signal: t.signal });
     t.after(() => standalone.close());
     await standalone.goto(await page.evaluate("document.querySelector('.folder-document-header a[target=_blank]').href"), 0);
     await until(standalone, "!!document.querySelector('#doc-deep')");

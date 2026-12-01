@@ -20,3 +20,33 @@ test('closing Chromium settles outstanding and subsequent DevTools commands', {
   await rejected;
   await assert.rejects(browser.newPage());
 });
+
+test('only cancellation during an outstanding command disconnects the shared browser', {
+  skip: !existsSync(chrome) && 'Chrome unavailable',
+}, async () => {
+  const browser = await cdp.launch();
+  try {
+    const finished = new AbortController();
+    const first = await browser.newPage({ signal: finished.signal });
+    async function targets() {
+      const { targetInfos } = await first.s('Target.getTargets', {});
+      return targetInfos.filter((target: { type: string }) => target.type === 'page')
+        .map((target: { targetId: string }) => target.targetId).sort();
+    }
+    const initialTargets = await targets();
+    await assert.rejects(browser.newPage({ isolated: true, width: -1 }), /width/i);
+    assert.deepEqual(await targets(), initialTargets);
+    await first.close();
+    finished.abort();
+
+    const pending = new AbortController();
+    const next = await browser.newPage({ signal: pending.signal });
+    const rejected = assert.rejects(next.evaluate('window.started = true; new Promise(() => {})'), /case deadline/);
+    assert.equal(await next.evaluate('window.started'), true);
+    pending.abort(new Error('case deadline'));
+    await rejected;
+    await assert.rejects(browser.newPage());
+  } finally {
+    await browser.close();
+  }
+});

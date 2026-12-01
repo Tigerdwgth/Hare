@@ -144,7 +144,7 @@ before(async () => {
 });
 
 async function openPage(t: TestContext) {
-  const page = await browser.newPage({ width: 1000, height: 800, scale: 1 });
+  const page = await browser.newPage({ width: 1000, height: 800, scale: 1, signal: t.signal });
   t.after(() => page.close());
   return page;
 }

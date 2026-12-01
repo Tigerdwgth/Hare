@@ -67,7 +67,7 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     chrome = await launch();
     suite.defer(() => chrome.close());
   });
-  beforeEach(async () => {
+  beforeEach(async t => {
     const { FeishuSync } = require('../packages/server/feishu-sync.mts');
     const sync = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
     h.relay.feishu = sync;
@@ -77,7 +77,7 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
       documentId: 'DocExample', url: wikiUrl, baseline: null, status: 'conflict', lastSyncAt: null,
       error: { code: 'sync_block_unsupported', params: { type: 99 }, at: 1 },
       conflict: { local: 'first', remote: 'second', sha256: 'example', revision: 1 } });
-    page = await chrome.newPage({ isolated: true });
+    page = await chrome.newPage({ isolated: true, signal: t.signal });
     resources.defer(() => page.close());
     await page.s('Network.setBlockedURLs', { urls: ['https://*'] });
     await page.goto(origin);
