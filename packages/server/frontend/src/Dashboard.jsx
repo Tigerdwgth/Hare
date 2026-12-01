@@ -1,4 +1,5 @@
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
+import fontStylesheet from './assets/fonts/fonts.css?url';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -654,8 +655,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
+      <link rel="stylesheet" href={fontStylesheet} />
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }

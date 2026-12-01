@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import { rgba } from './accent/color';
 import brandMark from './assets/brand/mark.svg';
 import brandMarkDark from './assets/brand/mark-dark.svg';
+import fontStylesheet from './assets/fonts/fonts.css?url';
 
 // 顶部一团强调色的光晕 + 细网格。光晕用强调色的填充色（src/accent），跟着用户选的强调色变
 const GRID_BG = (T, isDark) => isDark
@@ -61,8 +62,8 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
       backgroundSize: '100% 100%, 32px 32px, 32px 32px',
       fontFamily: T.fontSans,
     }}>
+      <link rel="stylesheet" href={fontStylesheet} />
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         .login-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 3px ${T.accentDim}; }
         .login-btn:hover:not(:disabled) { background: ${T.accentFillHover} !important; transform: translateY(-1px); box-shadow: 0 4px 20px ${rgba(T.accentFill, 0.35)}; }
         .login-btn { transition: all 0.15s ease; }
