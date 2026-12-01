@@ -190,6 +190,23 @@ test('clone rollback preserves a checkout path claimed or replaced by another pr
   const left = await gitSync.rollbackRepo(acquired);
   assert.ok(left.some(line => line.includes(clonePath)));
   assert.equal(fs.readFileSync(marker, 'utf8'), 'independent work');
+
+  fs.renameSync(clonePath, path.join(dir, 'independent'));
+  const seed = path.join(dir, 'seed');
+  git(dir, ['clone', origin, seed]);
+  git(seed, ['commit', '--allow-empty', '-m', 'seed']);
+  git(seed, ['push', 'origin', 'main']);
+  const complete = {};
+  await gitSync.applyRepo({
+    probe: { mode: 'clone', repo: clonePath, clonePath, branchName: 'hare/migrate/demo', worktree: path.join(dir, 'worktree') },
+    src: { origin, head: git(seed, ['rev-parse', 'HEAD']) }, files: { untracked: [] },
+    record: patch => Object.assign(complete, patch),
+  });
+  const rollingBack = gitSync.rollbackRepo(complete);
+  fs.renameSync(clonePath, path.join(dir, 'displaced'));
+  fs.renameSync(path.join(dir, 'independent'), clonePath);
+  assert.ok((await rollingBack).some(line => line.includes(clonePath)));
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'independent work');
 });
 
 test('archive and unarchive retries preserve every mapped transcript', async (t) => {
