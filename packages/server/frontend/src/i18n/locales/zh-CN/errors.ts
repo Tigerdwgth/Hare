@@ -4,6 +4,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  invalid_default_machine: '请选择已登记的开发机',
   // ── HTTP 接口（packages/server/index.js、profile-rules.js）
   admin_required: '需要管理员权限',
   server_internal: '服务器内部错误',

@@ -1,3 +1,4 @@
+import { DefaultMachineSetting } from './DefaultMachine';
 import { useContext, useState } from 'react';
 import FeishuSettings from './FeishuSync';
 import { FeishuEnabled } from './feishu';
@@ -115,6 +116,7 @@ export default function SettingsModal({
           {tab === 'account' && (
             <section aria-label={t('settings.tabAccount')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ProfileEditor token={token} profile={profile} onSaved={onProfileSaved} />
+              <DefaultMachineSetting />
               <div style={{
                 display: 'flex', alignItems: 'center', gap: '0.6rem',
                 marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,

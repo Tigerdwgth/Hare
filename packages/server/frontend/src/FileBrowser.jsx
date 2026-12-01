@@ -219,7 +219,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
 export default function FileBrowser(props) {
   const T = useTheme();
   const t = useT();
-  const { machineId, choose, storageFailed } = useMachinePreference(props.machines, 'files');
+  const { machineId, choose, storageFailed } = useMachinePreference(props.machines);
   return <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
     <div style={{ padding: '6px 8px', borderBottom: `1px solid ${T.border}` }}>
       <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}

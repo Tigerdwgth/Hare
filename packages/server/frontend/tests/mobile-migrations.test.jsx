@@ -8,7 +8,6 @@ import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
-import { savePreferredMachine } from '../src/machine-prefs.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -69,8 +68,6 @@ const doneBeta = () => migration({
 });
 
 async function boot({ withMigrations = true } = {}) {
-  // 这个人上次选的是 workbox。没有记忆时落在机器列表的第一台（按名字排，不认写死的机器名），这里要看的是 workbox 上的会话
-  savePreferredMachine('workbox');
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>

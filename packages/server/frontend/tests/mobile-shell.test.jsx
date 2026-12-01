@@ -9,7 +9,6 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { savePreferredMachine } from '../src/machine-prefs.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -393,8 +392,6 @@ describe('文件夹', () => {
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
 
   test('一个文件夹里放着两台开发机的会话：选中哪台都看得到整个文件夹，行上标出机器名', () => {
-    // 这个人上次选的是 workbox（没有记忆时落在机器列表的第一台，不认写死的机器名）
-    savePreferredMachine('workbox');
     mount();
     act(() => {
       ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '机械臂', parentId: null }] });

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from './launch-config';
-import useMachinePreference from './useMachinePreference';
+import { useLaunchMachine, defaultFirst, SetDefaultMachine } from './DefaultMachine';
 import { shortMachineId } from './machine-name';
 import { loadLastDir } from './machine-prefs';
 
@@ -121,15 +121,19 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
   T: ReturnType<typeof useTheme>;
 }) {
   const t = useT();
-  const { machineId, choose, storageFailed } = useMachinePreference(machines, 'launch');
+  const { machineId, choose, defaultMachine } = useLaunchMachine(machines);
+  const offline = defaultMachine !== null && !machines.some(m => m.machineId === defaultMachine);
+  const options = defaultFirst(offline ? [{ machineId: defaultMachine }, ...machines] : machines, defaultMachine);
   const machine = machines.find(m => m.machineId === machineId);
   const cwdSuggestions = [...new Set(sessions.filter(s => s.machineId === machineId).map(s => s.cwd).filter(Boolean))].slice(0, 6);
   return <div>
     <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
       style={{ maxWidth: '100%', fontSize: '16px', margin: '8px 12px', padding: '6px 8px', background: T.bgInput, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
-      {machines.map(m => <option key={m.machineId} value={m.machineId}>{shortMachineId(m.machineId)}</option>)}
+      {!machineId && <option value="" disabled>{t('mobile.noOnlineMachines')}</option>}
+      {options.map(m => <option key={m.machineId} value={m.machineId} disabled={offline && m.machineId === defaultMachine}>{shortMachineId(m.machineId)}{m.machineId === defaultMachine ? ` · ${t('settings.machineDefault')}` : ''}</option>)}
     </select>
-    {storageFailed && <p role="alert" style={{ color: T.danger }}>{t('dashboard.machinePreferenceFailed')}</p>}
+    <SetDefaultMachine machineId={machineId} />
+    {offline && <p style={{ margin: '0 12px 8px', fontSize: '0.75rem', color: T.textMuted }}>{t('settings.defaultMachineOffline', { name: shortMachineId(defaultMachine) })}</p>}
     {machine ? <SessionFields key={machineId} machine={machine} cwdSuggestions={cwdSuggestions}
       initialCwd={initialDirectory ? initialDirectory(machine) : undefined} initialCommand={typeof initialCommand === 'function' ? initialCommand(machine) : initialCommand}
       T={T} onCreate={onCreate} onCancel={onCancel} />

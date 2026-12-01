@@ -9,12 +9,13 @@ import { t } from './i18n';
 // 在点「保存」之前就看到提示，两边万一漂移，以服务端返回的错误为准（弹窗会原样显示）。
 
 /**
- * 自己的账号资料（GET / PUT /api/profile 的结果；还没拉回来时调用方只给 username）。
+ * 自己的账号资料（GET /api/me、PATCH /api/profile 的结果；还没拉回来时调用方只给 username）。
  * nickname、avatar 为 null / 缺省 = 没设过，显示时回落到用户名、默认头像。
  * language：账号里存的界面语言（'zh-CN' / 'en'），null = 没存过；字段不存在 = relay 是还不认它的旧版本（见 i18n/account.ts）。
  * accent：账号里存的强调色（预设名或 '#rrggbb'，见 accent/presets.ts），语义同 language。
+ * defaultMachine：新建会话默认开发机的完整 ID，null = 未设置。
  * TS 文件用 `import type { Profile } from './profile'` 引它。
- * @typedef {{ username: string, nickname?: string | null, avatar?: string | null, language?: string | null, accent?: string | null }} Profile
+ * @typedef {{ username: string, nickname?: string | null, avatar?: string | null, language?: string | null, accent?: string | null, defaultMachine?: string | null }} Profile
  */
 
 /**

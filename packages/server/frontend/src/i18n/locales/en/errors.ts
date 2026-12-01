@@ -3,6 +3,8 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  invalid_default_machine: 'Choose a registered machine',
+
   admin_required: 'Admin rights required',
   server_internal: 'Internal server error',
   user_not_found: 'No such user: {username}',
