@@ -244,6 +244,17 @@ function saveDb(db) {
   }
 }
 
+// sql.js exports committed changes. Restore the affected row on an export
+// or filesystem error before any other caller can observe or save it.
+function saveAccountChange(db, undo) {
+  try {
+    saveDb(db);
+  } catch (error) {
+    undo();
+    throw error;
+  }
+}
+
 async function createUser(username, password, role = null, { onlyIfEmpty = false } = {}) {
   const db = await getDb();
   // 注册关闭后不再为公开请求计算哈希；最终决定仍由插入语句作出。
@@ -255,7 +266,7 @@ async function createUser(username, password, role = null, { onlyIfEmpty = false
     RETURNING id, role`, [username, hash, Date.now(), role]);
   if (!inserted.length) return null;
   const [id, finalRole] = inserted[0].values[0];
-  saveDb(db);
+  saveAccountChange(db, () => db.run('DELETE FROM users WHERE id = ?', [id]));
   _roles.set(username, finalRole);
   return { id, username, role: finalRole };
 }
@@ -285,7 +296,7 @@ function verifyToken(token) {
   } catch {
     return null;
   }
-  return (payload.tv ?? 0) === currentTokenVersion(payload.username) ? payload : null;
+  return (payload.tv ?? 0) === tokenVersionOf(payload.username) ? payload : null;
 }
 
 /**
@@ -349,8 +360,8 @@ async function updatePassword(username, oldPassword, newPassword) {
     WHERE username = ? AND password_hash = ? RETURNING id, role, token_version`, [newHash, username, hash]);
   if (!updated.length) throw new Error('Invalid old password');
   const [id, role, tv] = updated[0].values[0];
+  saveAccountChange(db, () => db.run('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?', [hash, tv - 1, id]));
   _tokenVersions.set(username, tv);
-  saveDb(db);
   return { id, username, role, tv };
 }
 
@@ -392,24 +403,26 @@ async function getProfile(username) {
  */
 async function updateProfile(username, patch = {}) {
   const db = await getDb();
-  const current = await getProfile(username);
-  if (!current) throw new Error('User not found');
-
-  const sets = [];
-  const params = [];
-  if ('nickname' in patch) { sets.push('nickname = ?'); params.push(patch.nickname ?? null); }
-  if ('avatar' in patch)   { sets.push('avatar = ?');   params.push(patch.avatar ?? null); }
-  if ('language' in patch) { sets.push('language = ?'); params.push(patch.language ?? null); }
-  if ('defaultMachine' in patch) { sets.push('default_machine = ?'); params.push(patch.defaultMachine); }
-  if ('defaultHarness' in patch) { sets.push('default_harness = ?'); params.push(patch.defaultHarness); }
-  if ('maxAutoWorkers' in patch) { sets.push('max_auto_workers = ?'); params.push(patch.maxAutoWorkers); }
-  if ('migration' in patch) { sets.push('migration_allow_agents = ?'); params.push(Number(patch.migration.allowAgents)); }
-  if ('accent' in patch)   { sets.push('accent = ?');   params.push(patch.accent ?? null); }
-  if (!sets.length) return current;
-
-  params.push(username);
-  db.run(`UPDATE users SET ${sets.join(', ')} WHERE username = ?`, params);
-  saveDb(db);
+  const changes = {};
+  if ('nickname' in patch) changes.nickname = patch.nickname ?? null;
+  if ('avatar' in patch) changes.avatar = patch.avatar ?? null;
+  if ('language' in patch) changes.language = patch.language ?? null;
+  if ('defaultMachine' in patch) changes.default_machine = patch.defaultMachine;
+  if ('defaultHarness' in patch) changes.default_harness = patch.defaultHarness;
+  if ('maxAutoWorkers' in patch) changes.max_auto_workers = patch.maxAutoWorkers;
+  if ('migration' in patch) changes.migration_allow_agents = Number(patch.migration.allowAgents);
+  if ('accent' in patch) changes.accent = patch.accent ?? null;
+  const columns = Object.keys(changes);
+  if (!columns.length) {
+    const profile = await getProfile(username);
+    if (!profile) throw new Error('User not found');
+    return profile;
+  }
+  const previous = db.exec(`SELECT ${columns.join(', ')} FROM users WHERE username = ?`, [username]);
+  if (!previous.length) throw new Error('User not found');
+  const update = `UPDATE users SET ${columns.map(col => col + ' = ?').join(', ')} WHERE username = ?`;
+  db.run(update, [...Object.values(changes), username]);
+  saveAccountChange(db, () => db.run(update, [...previous[0].values[0], username]));
   return getProfile(username);
 }
 

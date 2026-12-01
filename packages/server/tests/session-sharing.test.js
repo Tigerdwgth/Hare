@@ -8,15 +8,16 @@ const { execFileSync } = require('node:child_process');
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-sharing-'));
 process.env.DB_PATH = path.join(tempDir, 'users.db');
 const { app } = require('../index');
-const { getDb, generateToken } = require('../auth');
+const { createUser, generateToken } = require('../auth');
 const owners = require('../session-owners');
 const { RelayServer } = require('../relay');
 after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
 test('共享 API 保留归属、只授权目标用户，持久化并即时撤销终端访问', async t => {
-  const db = await getDb();
-  for (const username of ['alice', 'bob', 'charlie']) {
-    db.run('INSERT INTO users (username, password_hash, created_at, role) VALUES (?, ?, ?, ?)', [username, 'unused', 1, 'user']);
+  const tokens = new Map();
+  for (const username of ['alice', 'bob', 'charlie', 'admin']) {
+    const actor = await createUser(username, 'test-password', username === 'admin' ? 'admin' : 'user');
+    tokens.set(username, generateToken(actor));
   }
   await owners.init();
   owners.setOwner('m1', '示例会话', 'alice');
@@ -37,7 +38,7 @@ test('共享 API 保留归属、只授权目标用户，持久化并即时撤销
     const payload = { ...target, ...fields };
     const res = await fetch(method === 'GET' ? `${base}?${new URLSearchParams(payload)}` : base, {
       method,
-      headers: { Authorization: `Bearer ${generateToken({ username: actor, role: actor === 'admin' ? 'admin' : 'user' })}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${tokens.get(actor)}`, 'Content-Type': 'application/json' },
       ...(method === 'GET' ? {} : { body: JSON.stringify(payload) }),
     });
     return { status: res.status, body: await res.json() };
@@ -50,7 +51,7 @@ test('共享 API 保留归属、只授权目标用户，持久化并即时撤销
   const state = await request('alice', 'GET');
   assert.deepEqual(state.body.users, ['bob']);
   assert.equal(state.body.owner, 'alice');
-  assert.deepEqual(state.body.availableUsers, ['alice', 'bob', 'charlie']);
+  assert.deepEqual(state.body.availableUsers, ['alice', 'bob', 'charlie', 'admin']);
   assert.equal((await request('bob', 'POST', { username: 'charlie' })).status, 403);
   const active = bobMessages.filter(m => m.type === 'active_sessions').at(-1);
   assert.deepEqual(active.sessions.map(s => s.sessionId), ['示例会话']);

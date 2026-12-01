@@ -267,7 +267,7 @@ test('没设 JWT_SECRET：首次生成 0600 密钥文件并跨进程复用，旧
     const env = { ...process.env, DB_PATH: path.join(dir, 'users.db') };
     delete env.JWT_SECRET;
     const run = (code) => execFileSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), env, encoding: 'utf8' }).trim();
-    const signed = run(`const a=require('./auth');a.getDb().then(()=>console.log(a.generateToken({id:1,username:'u',role:'admin'})))`);
+    const signed = run(`const a=require('./auth');a.createUser('alice','test-password').then(user=>console.log(a.generateToken(user)))`);
     const secretFile = path.join(dir, 'jwt-secret');
     assert.equal(fs.statSync(secretFile).mode & 0o777, 0o600);
     assert.ok(fs.readFileSync(secretFile, 'utf8').trim().length >= 64);
@@ -291,9 +291,17 @@ test('登录等接口字段类型不对回 400，async 处理器抛错回 500，
   assert.equal((await request('POST', '/api/admin/users', { token: tokens.admin, body: { username: { $: 1 }, password: 'abcdefg' } })).status, 400);
   assert.equal((await request('POST', '/api/session-owners', { token: tokens.admin, body: { machineId: 'm', sessionId: ['s'], owner: 'bob' } })).status, 400);
 
-  // 票是本服务签的、但载荷里 username 是对象：查库时 sql.js 绑定抛错
+  // 认证只接受当前库中的用户。
   const odd = jwt.sign({ id: 1, username: {}, role: 'user' }, process.env.JWT_SECRET);
-  assert.equal((await request('GET', '/api/me', { token: odd })).status, 500);
+  assert.equal((await request('GET', '/api/me', { token: odd })).status, 401);
+
+  const tmp = `${process.env.DB_PATH}.${process.pid}.tmp`;
+  fs.mkdirSync(tmp);
+  try {
+    assert.equal((await request('PATCH', '/api/profile', { token: tokens.alice, body: { nickname: 'Alice' } })).status, 500);
+  } finally {
+    fs.rmdirSync(tmp);
+  }
 
   assert.equal((await request('POST', '/api/login', { body: { username: 'alice', password: 'alice-pass' } })).status, 200, '服务还活着');
 });
