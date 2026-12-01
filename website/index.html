@@ -531,28 +531,17 @@
     <div class="sec-head">
       <span class="sec-no">04 / 快速开始</span>
       <h2 id="qs-title">从这里开始</h2>
-      <p>支持 macOS 与 Linux（arm64 / x86_64）。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
+      <p>支持 macOS 与 Linux（arm64 / x86_64）。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；<code>--ref</code> 源码包没有校验和，仅靠 HTTPS。步骤与 <a href="https://github.com/Tigerdwgth/Hare/blob/main/README.zh-CN.md#%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B" rel="noopener">README 的「快速开始」</a>一致。</p>
     </div>
     <div class="agent-quickstart">
       <h3>让 agent 帮你装好 Hare</h3>
-      <p>把下面这段话发给你用的 agent 就行，Claude Code、Codex、OpenCode……都可以。替换方括号里的内容；单机把同一台填作 relay 和开发机，多机则需要 agent 能 SSH 登录每一台。</p>
-      <div class="code agent-prompt"><pre><code>帮我安装 Hare（https://github.com/Tigerdwgth/Hare）。先阅读项目当前的 README 和 docs/install.md。
-
-relay 机器：[relay 机器地址或 SSH 目标]
-Dashboard 地址：[浏览器和所有开发机都能访问的完整 URL，含协议和端口]
-开发机列表：[逐台填写 SSH 目标和不重复的机器 ID]
-Dashboard 管理员：[管理员用户名]
-
-只有一台机器时，relay 和开发机填同一台。多机时，你需要能通过 SSH 登录 relay 和每台开发机；开发机上的安装用运行 agent 的那个系统账号执行。
-
-1. 在 relay 机器上执行：
-curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main
-只有这台机器专门做 relay 时才加 --no-zmx。hare 不在 PATH 里时，用安装脚本打印的启动器路径。
-2. 执行 hare server init --admin "[管理员用户名]"，初始化数据目录、创建管理员并启动 relay 服务。非交互设密码用 HARE_ADMIN_PASSWORD，hare invite 读密码用 HARE_PASSWORD。按 README 的「部署」一节配置 Dashboard 地址的访问；没有可用的用户级服务时，用它打印的前台命令配合进程监管启动。
-3. 为每台开发机分别执行 hare invite --server "[Dashboard 地址]" --user "[管理员用户名]"，各领一个一次性邀请码。在对应开发机执行它打印的安装命令，末尾加 --machine-id "[该机的不重复 ID]"。已经装过 Hare 的机器（包括 relay 兼开发机）改用 hare join --server "[Dashboard 地址]" --code "[刚生成的邀请码]" --machine-id "[该机的不重复 ID]"。完成 daemon 启动、状态 hook、MCP 注册和在线确认；加入后中断的配置用 hare setup 补完。
-4. 在每台开发机运行 hare doctor，修好报错；在浏览器登录 Dashboard，确认「开发机」面板里上述机器全部在线，最后把访问地址和验证结果给我。
-
-全过程你盯着，有问题直接修复。如果发现 Hare 本身的兼容性问题，顺手到 https://github.com/Tigerdwgth/Hare/issues 提 issue，附复现步骤和脱敏日志，不要带上密码、令牌或机器的私有信息。</code></pre></div>
+      <p>替换方括号里的内容，把这段话发给你用的 agent：Claude Code、Codex、OpenCode……都可以。</p>
+      <div class="code agent-prompt"><pre><code>帮我安装 Hare（https://github.com/Tigerdwgth/Hare），按 docs/install.md 的步骤来。
+在 [relay 机器及 SSH 方式] 装好 relay，创建管理员 [管理员用户名]，将 Dashboard 配置在 [浏览器和开发机都能访问的完整地址]。
+把 [开发机列表及各自的 SSH 方式] 中每台机器接进来；单机时 relay 和开发机填同一台，远程机器请通过 SSH 完成安装。
+在每台开发机运行 hare doctor，并在浏览器里登录 Dashboard，确认所有开发机都在线。
+全过程你盯着，有问题直接修复，最后把访问地址和验证结果给我。
+如果是 Hare 本身的兼容性问题，顺手在项目 GitHub 提 issue，附复现步骤和脱敏日志，隐去密码、令牌和机器的私有信息。</code></pre></div>
     </div>
     <h3>手动安装</h3>
     <ol class="steps">
@@ -612,7 +601,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         <h3><span class="lamp wait" aria-hidden="true"></span>不适合</h3>
         <ul>
           <li>只在一台电脑上开一两个 agent 终端：直接用 tmux、zmx 或终端标签页就够了。</li>
-          <li>想要托管服务或一键安装包：现在要 clone 仓库、自己起 relay，还没有发布到 npm。</li>
+          <li>想要官方托管服务：Hare 需要自行部署 relay，并在每台开发机安装 daemon；可用安装脚本完成安装。</li>
           <li>会话不在 zmx / tmux 里的工作流：Hare 只管理这两种终端会话，不在其中的批量任务（比如 <code>codex exec</code>）不参与。</li>
           <li>想要代码编辑器：Hare 不是 IDE，不提供代码编辑；项目文档面板只能看、不能改。</li>
           <li>原生 Windows 开发机：daemon 的系统托管只有 launchd（macOS）和 systemd（Linux）两种，终端后端也只有 zmx 和 tmux。</li>
@@ -642,7 +631,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
           <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
           <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
-          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx（或 tmux）；从仓库安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
+          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx（或 tmux）；通过安装脚本安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
         </tbody>
       </table>
     </div>
@@ -650,7 +639,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
 
     <h3 style="margin-top:40px">已知限制（截至 2026-11-30）</h3>
     <ul>
-      <li>还没有发布到 npm，装机要 clone 仓库；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
+      <li>还没有发布到 npm，使用安装脚本安装；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
       <li>只管理 zmx 或 tmux 里的会话。</li>
       <li>zmx 会话没有分屏（zmx 不做窗口与分屏）；读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
       <li>zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，版本固定在 1.0.2。</li>

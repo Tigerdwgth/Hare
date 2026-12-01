@@ -89,32 +89,21 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 - 每台机器需要 Node.js ≥ 22.18，以及 zmx（默认的终端后端）或 tmux。
 - daemon 的系统托管：launchd（macOS）或 systemd 用户级服务（Linux）。
-- 没有发布到 npm。用 `install.sh` 安装：它准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。
+- 没有发布到 npm。用 `install.sh` 安装：它准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；`--ref` 源码包没有校验和，仅靠 HTTPS。
 
 ## 安装
 
 ### 让 agent 帮你装好 Hare
 
-把下面这段话发给你用的 agent 就行，Claude Code、Codex、OpenCode……都可以。替换方括号里的内容；单机把同一台填作 relay 和开发机，多机则需要 agent 能 SSH 登录每一台。
+替换方括号里的内容，把这段话发给你用的 agent：Claude Code、Codex、OpenCode……都可以。
 
 ```text
-帮我安装 Hare（https://github.com/Tigerdwgth/Hare）。先阅读项目当前的 README 和 docs/install.md。
-
-relay 机器：[relay 机器地址或 SSH 目标]
-Dashboard 地址：[浏览器和所有开发机都能访问的完整 URL，含协议和端口]
-开发机列表：[逐台填写 SSH 目标和不重复的机器 ID]
-Dashboard 管理员：[管理员用户名]
-
-只有一台机器时，relay 和开发机填同一台。多机时，你需要能通过 SSH 登录 relay 和每台开发机；开发机上的安装用运行 agent 的那个系统账号执行。
-
-1. 在 relay 机器上执行：
-curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main
-只有这台机器专门做 relay 时才加 --no-zmx。hare 不在 PATH 里时，用安装脚本打印的启动器路径。
-2. 执行 hare server init --admin "[管理员用户名]"，初始化数据目录、创建管理员并启动 relay 服务。非交互设密码用 HARE_ADMIN_PASSWORD，hare invite 读密码用 HARE_PASSWORD。按 README 的「部署」一节配置 Dashboard 地址的访问；没有可用的用户级服务时，用它打印的前台命令配合进程监管启动。
-3. 为每台开发机分别执行 hare invite --server "[Dashboard 地址]" --user "[管理员用户名]"，各领一个一次性邀请码。在对应开发机执行它打印的安装命令，末尾加 --machine-id "[该机的不重复 ID]"。已经装过 Hare 的机器（包括 relay 兼开发机）改用 hare join --server "[Dashboard 地址]" --code "[刚生成的邀请码]" --machine-id "[该机的不重复 ID]"。完成 daemon 启动、状态 hook、MCP 注册和在线确认；加入后中断的配置用 hare setup 补完。
-4. 在每台开发机运行 hare doctor，修好报错；在浏览器登录 Dashboard，确认「开发机」面板里上述机器全部在线，最后把访问地址和验证结果给我。
-
-全过程你盯着，有问题直接修复。如果发现 Hare 本身的兼容性问题，顺手到 https://github.com/Tigerdwgth/Hare/issues 提 issue，附复现步骤和脱敏日志，不要带上密码、令牌或机器的私有信息。
+帮我安装 Hare（https://github.com/Tigerdwgth/Hare），按 docs/install.md 的步骤来。
+在 [relay 机器及 SSH 方式] 装好 relay，创建管理员 [管理员用户名]，将 Dashboard 配置在 [浏览器和开发机都能访问的完整地址]。
+把 [开发机列表及各自的 SSH 方式] 中每台机器接进来；单机时 relay 和开发机填同一台，远程机器请通过 SSH 完成安装。
+在每台开发机运行 hare doctor，并在浏览器里登录 Dashboard，确认所有开发机都在线。
+全过程你盯着，有问题直接修复，最后把访问地址和验证结果给我。
+如果是 Hare 本身的兼容性问题，顺手在项目 GitHub 提 issue，附复现步骤和脱敏日志，隐去密码、令牌和机器的私有信息。
 ```
 
 ### 手动安装
@@ -216,7 +205,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 已知限制（截至 2026-11-30）
 
-- 还没有发布到 npm，要 clone 仓库安装。
+- 还没有发布到 npm，使用安装脚本安装。
 - 只管理 zmx 或 tmux 里的会话；不在其中的批量任务（比如 `codex exec`）不参与。
 - zmx 会话没有分屏；agent 读 zmx 会话的输出时，长行按屏幕折行返回。
 - zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，实测版本固定在 1.0.2。
@@ -238,7 +227,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 | 任务分派 | 任务看板 | 没有 | 视产品而定 |
 | 不在电脑前 | 手机 PWA、Web Push、飞书群机器人 | 手机上的 ssh 客户端 | 视产品而定 |
 | 换机器接着跑 | 迁移对话，连同未提交的改动 | 没有 | 一般不涉及 |
-| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + zmx（或 tmux），从仓库安装 | 装上 tmux 即可 | 通常装一个应用即可 |
+| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + zmx（或 tmux），通过安装脚本安装 | 装上 tmux 即可 | 通常装一个应用即可 |
 
 第三列描述的是一个类别的常见形态；没有点名具体产品，因为没有逐项核实过它们的公开文档。
 
@@ -258,7 +247,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 **手机怎么收通知？** Web Push（页面必须是 https；iOS 16.4 及以上要先把页面添加到主屏幕），或飞书自定义群机器人的 webhook。种类：等你确认、做完了、agent 在问你。
 
-**发布到 npm 了吗？** 没有，要从仓库安装。
+**发布到 npm 了吗？** 没有，使用安装脚本安装。
 
 **界面有英文吗？** 有。Dashboard 有中文与英文两种界面：第一次使用时选择，之后可在设置里切换，偏好跟着账号走。仓库里的大部分文档与命令行输出仍是中文。
 

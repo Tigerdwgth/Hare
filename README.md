@@ -96,31 +96,20 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 ### Let your agent install Hare
 
-Send the prompt below to any agent you use—Claude Code, Codex, OpenCode, or another. Replace the bracketed fields; for a single machine, list it as both relay and dev machine. For multiple machines, the agent needs SSH access to each one.
+Replace the bracketed fields and send this prompt to any agent you use: Claude Code, Codex, OpenCode, or another.
 
 ```text
-Please install Hare (https://github.com/Tigerdwgth/Hare) for me. Read its current README and docs/install.md first.
-
-Relay machine: [relay host or SSH destination]
-Dashboard URL: [full URL reachable by the browser and every dev machine, including scheme and port]
-Dev machines: [list each SSH destination and a unique machine ID]
-Dashboard administrator: [admin username]
-
-For a single-machine setup, use the same machine as relay and dev machine. For multiple machines, use SSH to access the relay and every dev machine; run each dev machine's installation as the account that runs its agents.
-
-1. On the relay, run:
-curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main
-Add --no-zmx only if this machine will be a relay only. If hare is not on PATH, use the launcher path printed by the installer.
-2. Run hare server init --admin "[admin username]" to initialize the data directory, create the administrator and start the relay service. Use HARE_ADMIN_PASSWORD for non-interactive password setup and HARE_PASSWORD for hare invite. Follow the README's Deployment section to make the Dashboard URL reachable; if user services are unavailable, use the printed foreground command with a process supervisor.
-3. For each dev machine, issue a separate one-time code with hare invite --server "[Dashboard URL]" --user "[admin username]". Run the printed install command on that dev machine, appending --machine-id "[that machine's unique ID]". If Hare is already installed (including on a shared relay/dev machine), run hare join --server "[Dashboard URL]" --code "[the generated invite code]" --machine-id "[that machine's unique ID]" instead. Complete daemon startup, status hooks, MCP registration and the online check; use hare setup to finish an interrupted setup after joining.
-4. Run hare doctor on every dev machine and resolve its failures. Log into the Dashboard in a browser and confirm that every listed dev machine is online in the Dev machines panel. Give me the access URL and the verification results.
-
-Stay with the installation from start to finish and fix problems as they arise. If you find a Hare compatibility bug, file an issue at https://github.com/Tigerdwgth/Hare/issues with reproduction steps and redacted logs. Keep passwords, tokens and private machine details out of the issue.
+Please install Hare (https://github.com/Tigerdwgth/Hare) for me, following docs/install.md.
+Set up the relay on [relay machine and SSH access], create administrator [admin username], and make the Dashboard available at [full URL reachable by the browser and dev machines].
+Connect every machine in [dev machine list and SSH access for each]; for a single-machine setup, use the same machine for both roles. Install on remote machines over SSH.
+Run hare doctor on every dev machine, then log into the Dashboard in a browser and confirm they are all online.
+Stay with the installation from start to finish, fix problems as they arise, and give me the access URL and verification results.
+If you find a Hare compatibility bug, file an issue on the project's GitHub with reproduction steps and redacted logs, removing passwords, tokens and private machine details.
 ```
 
 ### Manual installation
 
-Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile.
+Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2. It never uses sudo or edits your shell profile. Downloads of Node, zmx and Hare release bundles are verified with SHA-256; `--ref` source archives have no checksum and rely on HTTPS.
 
 **Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2); the install script sets it up. To install it yourself, use the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting; zmx sessions have no split panes. See [docs/terminal-backends.md](docs/terminal-backends.md).
 
