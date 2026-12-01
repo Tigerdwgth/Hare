@@ -655,11 +655,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: ${T.borderHover}; border-radius: ${T.radiusPill}; }
         .sidebar-btn:not(:disabled):hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
@@ -699,10 +698,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         )}
 
         {/* ── 左侧面板 ── */}
-        <div className={compact ? 'sidebar-compact' : undefined} style={{
+        <div className={compact ? 'workspace-sidebar sidebar-compact' : 'workspace-sidebar'} style={{
           width: isMobile ? '280px' : `${sidebar.width}px`,
           flexShrink: 0,
-          background: T.bgPanel,
+          background: T.material,
           borderRight: `1px solid ${T.border}`,
           display: 'flex', flexDirection: 'column',
           transition: sidebar.dragging ? 'none' : 'width 0.2s ease, transform 0.25s ease',
@@ -710,9 +709,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           ...(isMobile ? {
             top: 0, left: 0, bottom: 0, zIndex: 1000,
             transform: mobileMenuOpen ? 'translateX(0)' : 'translateX(-100%)',
-            boxShadow: mobileMenuOpen ? '4px 0 24px rgba(0,0,0,0.5)' : 'none',
+            boxShadow: mobileMenuOpen ? T.shadow : 'none',
           } : {}),
-          animation: isMobile ? 'none' : 'slideIn 0.3s ease',
+          animation: isMobile ? 'none' : 'slideIn var(--hare-dur) var(--hare-ease-out)',
         }}>
           {/* 折叠按钮 */}
           {!isMobile && <button
@@ -720,8 +719,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             style={{
               position: 'absolute', top: '6px', zIndex: 2,
               // 折叠成窄条时居中占满一行，展开时靠右上角
-              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: '24px' }),
-              height: '22px', padding: 0, lineHeight: '20px',
+              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: T.controlSize }),
+              height: T.controlSize, padding: 0, lineHeight: 1,
               background: T.bgHover, border: `1px solid ${T.border}`, color: T.textSecondary,
               cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
               borderRadius: T.radiusSm, transition: 'color 0.15s',
@@ -748,14 +747,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* 工具栏 */}
           {(isMobile || !sidebar.collapsed) && (
           <div style={{
-            padding: '0.5rem 4px',
-            borderBottom: `1px solid ${T.border}`,
-            display: 'flex', alignItems: 'center', gap: '0', flexWrap: 'wrap',
+            padding: '4px 8px',
+            display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px', flexWrap: 'wrap',
           }}>
-            <span style={{
-              flex: 1, fontSize: '0.68rem', fontWeight: 600,
-              color: T.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase',
-            }}>Sessions</span>
             {messaging.available && (
               <button
                 type="button" className="sidebar-btn"
@@ -792,7 +786,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   moreActions.current.style.left = Math.max(4, rect.right - 160) + 'px';
                 }}><Icon name="more" /></button>
               <div id="sidebar-more" popover="auto" ref={moreActions} aria-label={t('common.more')}
-                style={{ margin: 0, width: 160, padding: 4, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                style={{ margin: 0, width: 160, padding: 4, background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusMd }}>
                 {toolbarActions.filter(action => action.icon !== 'settings').map(action => (
                   <button key={action.icon} className="sidebar-btn" style={{ ...toolbarButton, width: '100%', gap: 8, justifyContent: 'start', paddingLeft: 8 }}
                     onClick={() => { moreActions.current.hidePopover(); action.run(); }}>
@@ -809,7 +803,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <>
               <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm }}>
                   <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
@@ -983,8 +977,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </button>
               {/* 快速切换模型：自动向当前终端发 /model opus|fable，省 token */}
               {[
-                { model: 'opus', label: 'Opus', fg: '#818cf8', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
-                { model: 'fable', label: 'Fable', fg: '#fb923c', bg: 'rgba(249,115,22,0.12)', bd: 'rgba(249,115,22,0.3)' },
+                { model: 'opus', label: 'Opus', fg: isDark ? '#a5b4fc' : '#484698', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
+                { model: 'fable', label: 'Fable', fg: T.warning, bg: T.bgCard, bd: T.border },
               ].map(({ model, label, fg, bg, bd }) => (
                 <button
                   key={model}
@@ -1153,7 +1147,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 30,
                 width: 'min(440px, 100%)', display: 'flex', flexDirection: 'column',
                 background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
-                boxShadow: '-8px 0 28px rgba(0,0,0,0.35)',
+                boxShadow: T.shadow,
               }}>
               <LazyPanel>
                 <MessagesPanel
@@ -1214,13 +1208,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (
         <div className="hare-fade migrate-overlay" onClick={closeMigrate} style={{
-          position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.5)',
+          position: 'fixed', inset: 0, zIndex: 1000, background: T.scrim,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
         }}>
           <div className="migrate-shell" onClick={e => e.stopPropagation()} style={{
             width: 'min(620px, 100%)', height: 'min(640px, 100%)', display: 'flex', flexDirection: 'column',
-            background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.5)', overflow: 'hidden',
+            background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
+            boxShadow: T.shadow, overflow: 'hidden',
           }}>
             <LazyPanel>
               <MigrateDialog

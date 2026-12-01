@@ -47,12 +47,12 @@ export default function ViewSwitcher<K extends string>({ layout, views, viewMode
   const bar = layout === 'bar';
 
   const base: CSSProperties = {
-    borderRadius: T.radiusPill,
-    padding: bar ? '3px 8px' : '3px 10px',
-    fontSize: bar ? '0.68rem' : '0.72rem',
+    borderRadius: T.radiusSm,
+    padding: '4px 6px',
+    fontSize: T.fontCaption,
     fontWeight: 500, fontFamily: T.fontSans,
     whiteSpace: 'nowrap', flexShrink: 0,
-    display: 'inline-flex', alignItems: 'center', gap: '5px', minHeight: '28px',
+    display: 'inline-flex', alignItems: 'center', gap: T.space1, minHeight: T.controlSize,
     transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
   };
   const docsTitle = docs.enabled

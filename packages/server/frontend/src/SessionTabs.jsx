@@ -72,7 +72,7 @@ function SessionTaskBadge({ taskIds, onOpenTask, T }) {
       onClick={e => { e.stopPropagation(); onOpenTask?.(first); }}
       onMouseDown={e => e.stopPropagation()}
       style={{
-        color: T.accent, background: T.accentDim, border: 0, borderRadius: T.radiusSm, padding: '0 4px',
+        color: T.accent, background: T.bgCard, border: 0, borderRadius: T.radiusSm, padding: '0 4px',
         fontSize: T.fontCaption, fontFamily: T.fontMono, flexShrink: 0, whiteSpace: 'nowrap', cursor: 'pointer',
       }}
     >{first}{rest.length > 0 ? ` +${rest.length}` : ''}</button>
@@ -269,7 +269,7 @@ function SessionItem({ compact, session, machineId, index, showMachine = false, 
             style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 3px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={12} /></button>
         )}
         {/* 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
-            点击区放大到 22px 见方，并与左边的取消置顶 / 关闭隔开一段 */}
+            点击区采用共用控件尺寸，并与左边的取消置顶 / 关闭隔开一段 */}
         {onStop && canStopSession(session) && (
           <button
             className="sess-stop"
@@ -279,7 +279,7 @@ function SessionItem({ compact, session, machineId, index, showMachine = false, 
             aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
               background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
-              minWidth: '22px', minHeight: '22px', padding: '2px 5px', marginLeft: '4px',
+              minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1, marginLeft: T.space1,
               lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               opacity: showStop ? 1 : 0, pointerEvents: showStop ? 'auto' : 'none',
@@ -513,7 +513,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
           onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
           onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onLaunchFolder(node.id); }}
-          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: 26, minHeight: 26, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
+          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         {count > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{count}</span>}
       </div>
