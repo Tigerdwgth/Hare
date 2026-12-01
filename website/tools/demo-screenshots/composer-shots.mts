@@ -142,6 +142,14 @@ async function main() {
         await has('[id$="-workbox"]');
         await click('[id$="-workbox"]');
         assert.match(await p.evaluate(readInput), /hare annotations list --machine .*workbox/);
+        await replaceInput('/预览迁移计划');
+        await has('[id$="-migrationPlan"]');
+        await click('[id$="-migrationPlan"]');
+        await has('[id$="workbox/review"]');
+        await click('[id$="workbox/review"]');
+        await has('[id$="-workbox"]');
+        await click('[id$="-workbox"]');
+        assert.match(await p.evaluate(readInput), /hare agents migrate ['"]?workbox\/review['"]? --to ['"]?workbox['"]? --dry-run/);
         assert.deepEqual(p.logs.filter(e => e.type === 'exception'), []);
       } finally { await p.close(); }
     }
