@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import harness from './helpers/task-relay.js';
+import protocol from '../../../lib/messaging/protocol.js';
 
 test('only sustained overload recommends an owned idle conversation to a supported healthy target', async () => {
   const h = await harness.startTaskRelay({ machines: ['workbox', 'laptop-a'], users: [['alice', 'alice-pass'], ['bob', 'bob-pass']] });
   try {
-    const caps = { capabilities: ['tasks/1', 'migrate/1', 'stats/1', 'messaging/1'] };
+    const caps = { capabilities: ['tasks/1', protocol.MIGRATE_CAPABILITY, 'stats/1', 'messaging/1'] };
     h.owners.setOwner('workbox', 'worker', 'alice');
     h.owners.setOwner('workbox', 'coordinator', 'alice');
     h.machineTokens.setDefaultOwner('laptop-a', 'alice');
