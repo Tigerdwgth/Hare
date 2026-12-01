@@ -255,9 +255,9 @@ test('带 . 或 : 的 sessionId 不能借 tmux 的 target 语法打到别的会�
 
 test('灯变了只发 active_sessions，不重发 folders；周期轮询没变化什么都不发；scan_active 两样都发', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
   const name = `hare-lamp-${process.pid}`;
-  // 会话开在不属于任何 git 仓库的临时目录里：在仓库目录里，git 信息异步算出来后会补发一条 active_sessions，
-  // 它和下面的断言抢时间（机器忙时落在 scan_active 之后，断言就多看到一条）
-  iso.tmux(['new-session', '-d', '-s', name, '-c', root, 'sleep 600'], { stdio: 'ignore' });
+  // 等窗格命令在非 git 临时目录里启动后再扫描；new-session 返回时 cwd 还可能是 server 的仓库目录，
+  // 那样异步 git 补全和后续 cwd 变化都会正确地触发额外的 active_sessions。
+  iso.startIdleSession(name, root);
   const relay = await connectRelay();
   let n = 0;
   // 消息按发送顺序到达：list_dir 的回执到了，在它之前发出的消息就都已经到了
