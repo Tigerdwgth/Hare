@@ -68,7 +68,7 @@ function type(input, value) {
 
 /** 底部面板里的一项：按钮文字里同时有标签和提示，用 includes 匹配。 */
 function sheetItem(text) {
-  const el = buttons().find(b => b.textContent.includes(text));
+  const el = [...host.querySelectorAll('.hare-sheet-up button')].find(b => b.textContent.includes(text));
   if (!el) throw new Error(`面板里找不到「${text}」`);
   return el;
 }
@@ -142,7 +142,7 @@ describe('打开 / 关闭 / 停止', () => {
     render();
     click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('重命名'));
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     expect(input.value).toBe('my-shell');            // 用户自己起的 tmux 名，标题即原名
     type(input, 'my-dev');
     click(sheetItem('确定'));
@@ -153,7 +153,7 @@ describe('打开 / 关闭 / 停止', () => {
     render();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('重命名'));
-    expect(host.querySelector('input').value).toBe('Hare');
+    expect(host.querySelector('.hare-sheet-up input').value).toBe('Hare');
   });
 
   test('当前会话高亮，其它的不高亮', () => {
@@ -381,7 +381,7 @@ describe('项目文件夹', () => {
     click(folderMenu('工作'));
     click(sheetItem('移动到…'));
     // 目标里不能出现「工作」自己，也不能出现它的子孙「子项目」
-    const labels = buttons().map(b => b.textContent);
+    const labels = [...host.querySelectorAll('.hare-sheet-up button')].map(b => b.textContent);
     expect(labels.some(t => t.includes('杂项'))).toBe(true);
     expect(labels.some(t => t === '工作')).toBe(false);
     expect(labels.some(t => t === '子项目')).toBe(false);
@@ -397,7 +397,7 @@ describe('项目文件夹', () => {
   test('＋ 文件夹 → 输入名字 → 建在最外层，不带机器名', () => {
     renderWithFolders();
     click(createFolderButton());
-    type(host.querySelector('input'), '新分组');
+    type(host.querySelector('.hare-sheet-up input'), '新分组');
     click(sheetItem('创建'));
     expect(calls).toEqual([['createFolder', '新分组', null]]);
   });
@@ -421,7 +421,7 @@ describe('项目文件夹', () => {
   test('输入法组合中的回车不提交；组合结束后的回车才提交', () => {
     renderWithFolders();
     click(createFolderButton());
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     type(input, 'xiangmu');
     act(() => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true })); });
     // Safari 会先发 compositionend 再发 keydown，此时 isComposing 已是 false，只剩 keyCode 229 能认出来
@@ -436,7 +436,7 @@ describe('项目文件夹', () => {
     renderWithFolders();
     click(folderMenu('工作'));
     click(sheetItem('在里面新建子文件夹'));
-    type(host.querySelector('input'), '子分组');
+    type(host.querySelector('.hare-sheet-up input'), '子分组');
     click(sheetItem('创建'));
     expect(calls).toEqual([['createFolder', '子分组', 'f-work']]);
   });
@@ -445,8 +445,8 @@ describe('项目文件夹', () => {
     renderWithFolders();
     click(folderMenu('杂项'));
     click(sheetItem('重命名'));
-    expect(host.querySelector('input').value).toBe('杂项');
-    type(host.querySelector('input'), '归档');
+    expect(host.querySelector('.hare-sheet-up input').value).toBe('杂项');
+    type(host.querySelector('.hare-sheet-up input'), '归档');
     click(sheetItem('确定'));
     expect(calls).toEqual([['renameFolder', 'f-misc', '归档']]);
   });
@@ -488,7 +488,7 @@ describe('项目文件夹', () => {
     expect(createFolderButton().title).toBe('新建文件夹');
     expect(createFolderButton().parentElement).toBe(byText('新建').parentElement);
     click(host.querySelector('.project-empty button'));
-    type(host.querySelector('input'), '第一个文件夹');
+    type(host.querySelector('.hare-sheet-up input'), '第一个文件夹');
     click(sheetItem('创建'));
     expect(calls).toEqual([['createFolder', '第一个文件夹', null]]);
   });

@@ -520,7 +520,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
   return (
     <div style={{
       flex: 1, minHeight: 0, display: visible ? 'flex' : 'none',
-      flexDirection: 'column', background: '#0d1117', overflow: 'hidden',
+      flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <div
@@ -667,8 +667,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
         {notice && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
-            background: notice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
-            color: notice.error ? '#fff' : T.termOnAccent, borderRadius: '6px', padding: '5px 12px',
+            background: notice.error ? T.termDanger : T.termAccentFill,
+            color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
             fontSize: '0.75rem', fontFamily: 'monospace',
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             pointerEvents: 'none',
@@ -678,7 +678,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
 
       <div style={{
         display: 'flex', gap: '6px', padding: '5px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0d1117', flexShrink: 0,
+        borderTop: `1px solid ${T.termBorder}`, background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           ref={composerRef}
@@ -686,7 +686,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = und
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
-          inputStyle={{ padding: '10px 12px', minHeight: '42px' }}
+          inputStyle={{ padding: '10px 12px', minHeight: 44 }}
         />
       </div>
 

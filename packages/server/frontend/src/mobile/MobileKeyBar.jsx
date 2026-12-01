@@ -14,14 +14,9 @@ import { Icon } from '../icons';
 // 「图片」「直连」是动作，用线性图标 + 短词。
 
 const btnBase = {
-  background: 'rgba(255,255,255,0.08)',
-  border: '1px solid rgba(255,255,255,0.18)',
-  color: '#e6edf3',
-  borderRadius: '8px',
   cursor: 'pointer',
   padding: '0 10px',
   fontSize: '1rem',
-  fontFamily: 'monospace',
   fontVariantEmoji: 'text',
   // 44px 是 Apple HIG 的最小可点区域，再小手指点不准
   minHeight: '44px',
@@ -32,6 +27,7 @@ const btnBase = {
 };
 
 function KeyButton({ label, title, onClick, tone, icon }) {
+  const T = useTheme();
   return (
     <button
       type="button"
@@ -39,21 +35,15 @@ function KeyButton({ label, title, onClick, tone, icon }) {
       aria-label={title || label}
       onPointerDown={(e) => e.preventDefault()}
       onClick={onClick}
-      style={{ ...btnBase, ...(tone || {}) }}
+      style={{ ...btnBase, color: T.termText, background: T.termPanel, border: `1px solid ${T.termBorder}`,
+        borderRadius: T.radiusMd, fontFamily: T.fontMono, ...tone }}
     >{icon && <Icon name={icon} size={16} />}{label}</button>
   );
 }
 
 // 回车 / 回到最新：终端区的强调色（深底上的那一份，跟着用户选的强调色变）
 const toneEnter = (T) => ({ color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim });
-const TONE_RESUME = { color: '#3fb950', borderColor: 'rgba(63,185,80,0.45)', background: 'rgba(63,185,80,0.12)', fontSize: '0.8rem' };
-const TONE_DANGER = { color: '#f87171', borderColor: 'rgba(248,113,113,0.45)' };
-const TONE_TEXT = { fontSize: '0.78rem' };
-const TONE_ACTIVE = { color: '#f0b72f', borderColor: 'rgba(240,183,47,0.6)', background: 'rgba(240,183,47,0.12)' };
-
-const Divider = () => (
-  <div style={{ width: '1px', background: 'rgba(255,255,255,0.12)', alignSelf: 'stretch', margin: '4px 2px', flexShrink: 0 }} />
-);
+const Divider = () => <div style={{ width: 1, background: useTheme().termBorder, alignSelf: 'stretch', margin: '4px 2px', flexShrink: 0 }} />;
 
 /**
  * @param {(text: string) => void} props.onSendText 直接发字节给 PTY
@@ -74,25 +64,27 @@ export default function MobileKeyBar({
   directKeyboard, onToggleDirectKeyboard,
 }) {
   const t = useT();
-  const enterTone = toneEnter(useTheme());
+  const T = useTheme();
+  const enterTone = toneEnter(T);
+  const textTone = { fontSize: T.fontCaption };
   const send = (seq) => () => onSendText(seq);
   return (
     <div
       style={{
-        display: 'flex', gap: '6px',
+        display: 'flex', gap: T.space1,
         padding: '6px 8px',
         // 底部横条（iPhone 的 home indicator）不能压住工具条
         paddingBottom: 'calc(6px + var(--safe-bottom))',
         paddingLeft: 'calc(8px + var(--safe-left))',
         paddingRight: 'calc(8px + var(--safe-right))',
-        borderTop: '1px solid rgba(255,255,255,0.08)',
-        background: '#0d1117',
+        borderTop: `1px solid ${T.termBorder}`,
+        background: T.termBase,
         flexShrink: 0,
         overflowX: 'auto',
         WebkitOverflowScrolling: 'touch',
       }}
     >
-      <KeyButton label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} tone={TONE_TEXT} />
+      <KeyButton label="Esc" title="Escape" onClick={send(KEY_SEQUENCES.esc)} tone={textTone} />
       <KeyButton label="⇥" title="Tab" onClick={send(KEY_SEQUENCES.tab)} />
       <KeyButton label="↑" title={t('mobile.keyUp')} onClick={send(KEY_SEQUENCES.up)} />
       <KeyButton label="↓" title={t('mobile.keyDown')} onClick={send(KEY_SEQUENCES.down)} />
@@ -102,10 +94,10 @@ export default function MobileKeyBar({
       {/* 手指往上滑看历史之后，tmux 停在 copy-mode 就不跟新输出了；方向键是发给程序的
           按键，回不到底部。这个按钮走 tmux 控制通路，一步跳回最新。 */}
       <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={enterTone} />
-      <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={TONE_DANGER} />
+      <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={{color:T.termDanger}} />
       <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={enterTone} />
-      <KeyButton label={t('mobile.newlineKey')} title={t('mobile.newlineTitle')} onClick={onInsertNewline} tone={TONE_TEXT} />
-      <KeyButton label={t('mobile.resumeKey')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={TONE_RESUME} />
+      <KeyButton label={t('mobile.newlineKey')} title={t('mobile.newlineTitle')} onClick={onInsertNewline} tone={textTone} />
+      <KeyButton label={t('mobile.resumeKey')} title={t('mobile.resumeTitle')} onClick={() => onSendToProgram(KEY_SEQUENCES.resume)} tone={{...textTone, color: T.termSuccess}} />
       <Divider />
       {/* 斜杠命令与桌面版同一份实现（slash-commands.js）：先 Ctrl+C 打断再发，
           否则 Claude Code 停在补全菜单上时会把这行字当普通输入吃掉。 */}
@@ -115,20 +107,20 @@ export default function MobileKeyBar({
           label={cmd}
           title={t('mobile.slashTitle', { cmd })}
           onClick={() => onSlashCommand(cmd)}
-          tone={TONE_TEXT}
+          tone={textTone}
         />
       ))}
       <Divider />
-      <KeyButton icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} tone={TONE_TEXT} />
-      <KeyButton label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} tone={TONE_TEXT} />
-      <KeyButton label={t('mobile.copyCommandKey')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} tone={TONE_TEXT} />
-      <KeyButton label={t('mobile.pasteKey')} title={t('mobile.pasteTitle')} onClick={onPaste} tone={TONE_TEXT} />
+      <KeyButton icon="image" label={t('mobile.imageKey')} title={t('mobile.imageTitle')} onClick={onPickImage} tone={textTone} />
+      <KeyButton label={t('common.copy')} title={t('mobile.copyTitle')} onClick={onCopyAll} tone={textTone} />
+      <KeyButton label={t('mobile.copyCommandKey')} title={t('mobile.copyCommandTitle')} onClick={onCopyCommand} tone={textTone} />
+      <KeyButton label={t('mobile.pasteKey')} title={t('mobile.pasteTitle')} onClick={onPaste} tone={textTone} />
       <KeyButton
         icon="keyboard"
         label={t('mobile.directKey')}
         title={directKeyboard ? t('mobile.directOnTitle') : t('mobile.directOffTitle')}
         onClick={onToggleDirectKeyboard}
-        tone={directKeyboard ? { ...TONE_TEXT, ...TONE_ACTIVE } : TONE_TEXT}
+        tone={directKeyboard ? { ...textTone, ...enterTone } : textTone}
       />
     </div>
   );
