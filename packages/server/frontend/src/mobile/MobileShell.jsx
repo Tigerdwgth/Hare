@@ -85,7 +85,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []).map(({ folderId, ...term }) => term));
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
-  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!returningProject());
+  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!(returningProject() || history.state?.folderDocument));
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
   const [profile, setProfile] = useState(null);
   const [profileOpen, setProfileOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());

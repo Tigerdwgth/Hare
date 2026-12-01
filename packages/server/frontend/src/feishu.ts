@@ -1,9 +1,9 @@
-import { createContext, useContext, useCallback, useEffect, useState } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
 export const FeishuEnabled = createContext(false);
 export interface Failure { code: string; params: Record<string, string | number>; at?: number }
 export type SyncStatus = 'synced' | 'syncing' | 'conflict' | 'offline' | 'reauthorize' | 'error';
 export interface Binding {
-  id: string; machineId: string; root: string; path: string; url: string;
+  id: string; machineId: string; root: string; path: string; url: string; documentId: string;
   status: SyncStatus; lastSyncAt: number | null; online: boolean;
   error: Failure | null;
   conflict: { local: string; remote: string; sha256: string | null; revision: number } | null;
@@ -54,16 +54,28 @@ export function failureOf(error: unknown): Failure {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error as Failure;
   return { code: 'sync_failed', params: { detail: error instanceof Error ? error.message : String(error) } };
 }
-export function useFeishu(token?: string) {
+export function useFeishu(token = localStorage.getItem('token')) {
   const enabled = useContext(FeishuEnabled);
+  const reads = useMemo(() => ({ active: false, latest: 0 }), [enabled, token]);
   const [state, setState] = useState<FeishuState | null>(null), [error, setError] = useState<Failure | null>(null);
+  const invalidate = useCallback(() => { reads.latest++; }, [reads]);
   const reload = useCallback(async () => {
+    if (!reads.active) return;
+    const id = ++reads.latest;
+    try {
+      const next = await feishuRequest<FeishuState>('', 'GET', undefined, token);
+      if (id === reads.latest) { setState(next); setError(null); }
+    } catch (error) { if (id === reads.latest) setError(failureOf(error)); }
+  }, [reads, token]);
+  useEffect(() => {
+    setState(null); setError(null);
     if (!enabled) return;
-    try { setState(await feishuRequest<FeishuState>('', 'GET', undefined, token)); setError(null); }
-    catch (error) { setError(failureOf(error)); }
-  }, [token, enabled]);
-  useEffect(() => { if (!enabled) return; void reload(); const interval = setInterval(() => void reload(), 5000); return () => clearInterval(interval); }, [reload, enabled]);
-  return { state, error, reload };
+    reads.active = true;
+    void reload();
+    const interval = setInterval(() => void reload(), 5000);
+    return () => { reads.active = false; invalidate(); clearInterval(interval); };
+  }, [enabled, reads, reload, invalidate]);
+  return { state, error, reload, invalidate };
 }
 // Reading positions from the end of each list gives the next match in document order.
 function indexLines(lines: string[]) {

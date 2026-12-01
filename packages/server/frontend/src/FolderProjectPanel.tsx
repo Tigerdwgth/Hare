@@ -151,7 +151,7 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
         </form>
         {panel.documents.map((row, index) => {
           if (row.kind === 'local') return <article key={row.id} {...dragging('documents', row.id, index)} style={{display:'flex', alignItems:'center', gap:8, padding:'12px 0', borderBottom:`1px solid ${T.border}`}}><button style={{...button, flex:1, textAlign:'left', overflowWrap:'anywhere', color:T.accent}} title={row.path} onClick={() => openRow(row.id)}>{row.name || row.path}</button>{controls('documents',row.id,index,panel.documents.length)}</article>;
-          const binding = feishu.state && feishu.state.bindings.find(b => b.url === row.url || (row.documentId !== null && new URL(b.url).pathname === `/docx/${row.documentId}`));
+          const binding = feishu.state && feishu.state.bindings.find(b => row.documentId === null ? b.url === row.url : b.documentId === row.documentId);
           return <article key={row.id} {...dragging('documents', row.id, index)} style={{ padding: '14px 0', borderBottom: `1px solid ${T.border}` }}>
             <DocumentRow onOpen={() => openRow(row.id)} row={row} disabled={busy} save={name => send({ collection: 'documents', action: 'edit', id: row.id, name })} controls={controls('documents', row.id, index, panel.documents.length)} />
             {binding && <FeishuStatus binding={binding} />}
