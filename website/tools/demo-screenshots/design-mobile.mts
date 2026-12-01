@@ -35,6 +35,7 @@ export default async function mobile(ctx: DesignContext) {
   const insert = (text: string) => page.s('Input.insertText', { text });
   const shotStage = async (name: string, selector: string) => { await appears(selector); await shot(name); };
   const menu = '.hare-sheet-up';
+  await wait(`document.querySelectorAll('button[aria-label="会话操作"]').length === 6`);
   await shotStage('mobile-question', '[role=group] button[title]');
   await tap('[role=group] button', '只用 v3');
   await disappears('[role=group] button[title]');
@@ -90,7 +91,7 @@ export default async function mobile(ctx: DesignContext) {
   await tap(label('关闭')); await disappears('.usage-panel');
   await tap('div[aria-label="文件夹 Project"] button[title="在这里新建会话"]');
   const dialog = '[role=dialog]';
-  await shotStage('mobile-create', dialog + ' select');
+  await appears(dialog + ' select');
   // Native select popups are hosted outside the DOM in mobile Chrome.
   // Focus the real picker and use its keyboard type-ahead to select workbox.
   await page.evaluate(`document.querySelector('${dialog} select').focus()`);
@@ -98,6 +99,7 @@ export default async function mobile(ctx: DesignContext) {
     type, key:'w', code:'KeyW', windowsVirtualKeyCode:87, ...(type === 'keyDown' ? {text:'w'} : {}),
   });
   await wait(`document.querySelector('${dialog} select').value === 'workbox'`);
+  await shot('mobile-create');
   await tap(dialog + ' button', 'bash');
   const directory = dialog + ' input[aria-label]';
   await tap(directory);
