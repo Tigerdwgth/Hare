@@ -21,7 +21,6 @@ let chrome: Awaited<ReturnType<typeof launch>>, page: Awaited<ReturnType<typeof 
 let store: import('../packages/server/feishu-store.mts').FeishuStore;
 let visit: { folderId: string; visit: { documentId: string } };
 let origin: string;
-const originalFetch = globalThis.fetch;
 
 async function until(predicate: () => Promise<unknown>, description: string) {
   const end = Date.now() + 10000;
@@ -34,8 +33,8 @@ async function until(predicate: () => Promise<unknown>, description: string) {
 function visible(selector: string) {
   return until(() => page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`), selector);
 }
-function connect() {
-  store.connect('alice', { access: 'example', refresh: 'example', expiresAt: Date.now() + 7200000, refreshExpiresAt: Date.now() + 14400000 });
+function connect(expiresAt = Date.now() + 7200000) {
+  store.connect('alice', { access: 'example', refresh: 'example', expiresAt, refreshExpiresAt: expiresAt });
 }
 async function openSettings() {
   await page.goto(origin + '/?feishu=denied&lang=zh');
@@ -47,27 +46,23 @@ async function restoreDocument(mobile = false) {
 }
 describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome unavailable' }, () => {
   before(async () => {
-    h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+    h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['laptop-a'] });
     await serveFrontend(h.server, h.dataDir);
     const auth = require('../packages/server/auth.js'), folders = require('../packages/server/session-folders.mts');
-    const { FeishuStore } = require('../packages/server/feishu-store.mts'), { FeishuSync } = require('../packages/server/feishu-sync.mts');
+    const { FeishuStore } = require('../packages/server/feishu-store.mts');
     store = new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens'));
-    h.relay.feishu = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
     folders.init(h.dataDir);
     const folder = folders.createFolder('alice', 'Notes');
     for (const [url, name] of [[docUrl, 'Document'], [wikiUrl, 'Wiki']]) {
       folders.updatePanel('alice', folder.id, { collection: 'documents', action: 'add', url, name }, { name, documentId: 'DocExample' });
     }
     visit = { folderId: folder.id, visit: { documentId: folders.listFolders('alice')[0].panel.documents[0].id } };
-    // The local UI and its relay endpoints are under test. Keep requests to Feishu offline.
-    globalThis.fetch = (url, init) => {
-      if (new URL(String(url)).hostname !== '127.0.0.1') throw new Error('External network disabled');
-      return originalFetch(url, init);
-    };
     origin = `http://127.0.0.1:${h.port}`;
     chrome = await launch();
   });
   beforeEach(async () => {
+    const { FeishuSync } = require('../packages/server/feishu-sync.mts');
+    h.relay.feishu = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
     store.disconnect('alice');
     store.save({ id: 'notes', username: 'alice', machineId: 'workbox', root: '/home/alice/project', path: 'notes.md',
       documentId: 'DocExample', url: wikiUrl, baseline: null, status: 'conflict', lastSyncAt: null,
@@ -78,26 +73,28 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     await page.goto(origin);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(h.jwts.alice)}); localStorage.setItem('hare:locale', 'zh-CN')`);
   });
-  afterEach(async () => { await page.close(); });
+  afterEach(async () => { await page.close(); h.relay.feishu!.close(); });
   after(async () => {
-    globalThis.fetch = originalFetch;
     await chrome.close();
-    h.relay.feishu!.close();
     await h.stop();
   });
 
   it('an open document requests a new signature when the account connects elsewhere', async () => {
     await restoreDocument();
     await visible(embed + ' [role=alert] button');
-    const signed = new Promise<void>(resolve => {
-      function observe(req: IncomingMessage) {
-        if (req.url === '/api/feishu/embed') { h.server.off('request', observe); resolve(); }
-      }
-      h.server.on('request', observe);
-    });
-    connect();
-    await until(async () => Promise.race([signed.then(() => true), delay(80, false)]), 'No new signature request after connecting');
-    await until(() => page.evaluate(`!document.querySelector('${embed}').textContent.includes('尚未连接')`), 'Stale connection error');
+    let polled = false, signedAfterPoll = false;
+    function observe(req: IncomingMessage) {
+      if (req.url === '/api/feishu') polled = true;
+      if (polled && req.url === '/api/feishu/embed') signedAfterPoll = true;
+    }
+    h.server.on('request', observe);
+    try {
+      // Polling observes the new connection. Signing then discovers that the stored
+      // authorization has expired, entirely within the real relay.
+      connect(0);
+      await until(async () => signedAfterPoll, 'No new signature request after the connection poll');
+      await until(() => page.evaluate(`document.querySelector('${embed} [role=alert]')?.textContent.includes('重新授权飞书')`), 'The embed did not show the new signature result');
+    } finally { h.server.off('request', observe); }
   });
 
   it('a late connection poll cannot undo a completed disconnect', async () => {
@@ -136,9 +133,9 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
   });
 
   it('mobile reload restores the project document over existing terminals', async () => {
-    h.owners.setOwner('workbox', 'notes', 'alice');
-    await h.machine('workbox', [{ sessionId: 'notes', cwd: '/home/alice/project', agent: 'codex' }]);
-    await page.evaluate('localStorage.setItem("mobileOpenTerminals", JSON.stringify([{machineId:"workbox",sessionId:"notes"}]))');
+    h.owners.setOwner('laptop-a', 'notes', 'alice');
+    await h.machine('laptop-a', [{ sessionId: 'notes', cwd: '/home/alice/project', agent: 'codex' }]);
+    await page.evaluate('localStorage.setItem("mobileOpenTerminals", JSON.stringify([{machineId:"laptop-a",sessionId:"notes"}]))');
     await restoreDocument(true);
     await visible('.xterm');
     await visible(embed);
