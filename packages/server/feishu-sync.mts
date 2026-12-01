@@ -186,8 +186,9 @@ export class FeishuSync {
       } else documentId = await api.resolve(input.link);
       this.store.assertAvailable(input.machineId, local.root, local.path, documentId);
       const b: Binding = { id: randomUUID(), username, machineId: input.machineId, root: local.root, path: local.path, documentId, url: input.mode === 'create' ? `https://${hosts(this.config.domain).docs}/docx/${documentId}` : input.link, baseline: null, status: 'syncing', lastSyncAt: null, error: null, conflict: null };
+      if (input.mode === 'import') b.importPending = true;
       this.store.save(b);
-      await this.sync(b.id, input.mode === 'create' ? 'local' : input.mode === 'import' ? 'remote' : undefined);
+      await this.sync(b.id, input.mode === 'create' ? 'local' : undefined);
       await this.watch(b.machineId);
       return b;
     } finally { this.creating = false; }
@@ -217,12 +218,13 @@ export class FeishuSync {
       }
       const api = this.documents.port(b.username), revision = await api.revision(b.documentId);
       const staleChoice = expected && (expected.sha256 !== local.sha256 || expected.revision !== revision);
-      const decision = staleChoice ? 'conflict' : decideSync(b.baseline, local, revision, true, choice);
+      const importing = b.importPending && !choice;
+      const decision = staleChoice ? 'conflict' : importing ? (local.sha256 === null ? 'pull' : 'conflict') : decideSync(b.baseline, local, revision, true, choice);
       if (decision === 'missing') throw new SyncError('sync_file_missing');
       if (decision === 'conflict') {
         const remote = await api.read(b.documentId, b.path);
-        if (b.baseline === null && local.sha256 !== null && local.content === remote.markdown) this.completed(b, local, remote.revision, remote.blocks);
-        else { b.status = 'conflict'; b.conflict = { local: local.content, remote: remote.markdown, sha256: local.sha256, revision: remote.revision }; this.store.save(b); }
+        if (!b.importPending && !expected && b.baseline === null && local.sha256 !== null && local.content === remote.markdown) this.completed(b, local, remote.revision, remote.blocks);
+        else this.showConflict(b, local, remote);
       } else if (decision === 'push') {
         const next = await api.write(b.documentId, local.content, revision, async relative => {
           const imagePath = path.posix.normalize(path.posix.join(path.posix.dirname(b.path), relative));
@@ -232,7 +234,9 @@ export class FeishuSync {
         }, choice === 'local' ? null : b.baseline);
         this.completed(b, local, next.revision, next.blocks);
       } else if (decision === 'pull') {
-        await this.applyRemote(b, local, await api.read(b.documentId, b.path));
+        const remote = await api.read(b.documentId, b.path);
+        if (expected && expected.revision !== remote.revision) this.showConflict(b, local, remote);
+        else await this.applyRemote(b, local, remote);
       } else { b.status = 'synced'; b.error = null; this.store.save(b); }
     } catch (error) {
       if (error instanceof SyncError && ['sync_remote_changed', 'sync_precondition'].includes(error.code)) {
@@ -245,6 +249,11 @@ export class FeishuSync {
     }
     return b;
   }
+  showConflict(b: Binding, local: FileSnapshot, remote: RemoteSnapshot): void {
+    b.status = 'conflict';
+    b.conflict = { local: local.content, remote: remote.markdown, sha256: local.sha256, revision: remote.revision };
+    this.store.save(b);
+  }
   // A remote observation enters here after the official adapter has fetched a stable revision.
   async applyRemote(b: Binding, local: FileSnapshot, remote: RemoteSnapshot): Promise<void> {
     const result = await this.request(b.machineId, 'doc_sync_write', { root: b.root, path: b.path, expected: local.sha256, content: remote.markdown, images: remote.images });
@@ -252,6 +261,7 @@ export class FeishuSync {
     this.completed(b, { ...local, content: remote.markdown, sha256: result.sha256 }, remote.revision, remote.blocks);
   }
   completed(b: Binding, local: FileSnapshot, revision: number, blocks?: import('./feishu-api.mts').Block[]): void {
+    delete b.importPending;
     b.baseline = { sha256: local.sha256!, revision, markdown: local.content, ...(blocks === undefined ? {} : { blocks }) }; b.status = 'synced'; b.lastSyncAt = Date.now(); b.error = null; b.conflict = null; this.store.save(b);
   }
   async unbind(username: string, id: string): Promise<void> {
