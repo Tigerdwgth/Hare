@@ -348,9 +348,10 @@ class AgentMigrations {
       this._save(m);
       await this._step(m, 'target', 'receive', { manifest: packed.manifest });
       m.progress = { bytes: packed.totalBytes, totalBytes: packed.totalBytes };
-      const applied = await this._step(m, 'target', 'apply', {});
+      const applied = await this._step(m, 'target', 'apply', { repo: packed.repo, short: m.short });
       stage = 'starting';
       m.plan.targetCwd = applied.targetCwd;
+      Object.assign(m.plan.git, applied.git);
       if (applied.warnings?.length) m.plan.warnings.push(...applied.warnings);
       this._setState(m, 'starting', `代码与对话已落地到 ${m.target.machineId}:${applied.targetCwd}，启动 agent`);
       const desired = m.plan.tmuxName || `cc-${m.source.sessionId}`;

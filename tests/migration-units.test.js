@@ -228,3 +228,28 @@ test('migration publishes a credential-free HTTPS origin from the source reposit
   const info = await gitSync.inspectRepo(dir);
   assert.equal(info.origin, 'https://relay.example.com:8443/work.git');
 });
+
+test('Claude sidecar traversal errors block migration and identify the directory', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-sidecars-'));
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = dir;
+  t.after(() => { if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous; });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const id = 'conversation-1';
+  const project = path.join(dir, 'projects', 'work');
+  const sidecars = path.join(project, id);
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, id + '.jsonl'), '{}\n');
+  assert.deepEqual(agents.locateConversation('claude', id).blockers, []);
+  fs.writeFileSync(sidecars, 'not a directory');
+  assert.ok(agents.locateConversation('claude', id).blockers.some(line => line.includes(sidecars)));
+  if (process.getuid?.() !== 0) {
+    fs.unlinkSync(sidecars);
+    fs.mkdirSync(sidecars, { mode: 0 });
+    try {
+      assert.ok(agents.locateConversation('claude', id).blockers.some(line => line.includes(sidecars)));
+    } finally {
+      fs.chmodSync(sidecars, 0o700);
+    }
+  }
+});

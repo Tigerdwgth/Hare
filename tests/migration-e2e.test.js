@@ -166,6 +166,38 @@ after(async () => {
 
 const skip = HAS_TMUX ? false : '本机没有 tmux';
 
+test('migration applies the frozen HEAD when the source commits after planning reuse', { skip }, async () => {
+  const src = path.join(A.work, 'clean-checkout');
+  git(A.work, ['clone', path.join(DATA, 'origin.git'), src]);
+  A.session('cc-snapshot', { cwd: src, typed: 'claude' });
+  await until(() => sessionOf('mig-a', 'snapshot')?.conversationId && sessionOf('mig-a', 'snapshot')?.phase === 'idle', 'source binding');
+  const turn = alice.msgs.length;
+  A.type('cc-snapshot', 'hello');
+  await turnDone('cc-snapshot', turn, 'snapshot transcript');
+  alice.request({ type: 'migrate_plan', requestId: 'snapshot', machineId: 'mig-a', sessionId: 'snapshot', to: 'mig-b' });
+  const planned = await until(() => {
+    const result = alice.msgs.find(m => m.type === 'migration' && m.requestId === 'snapshot');
+    const migration = result && alice.migration(result.migration.id);
+    return migration && migration.state !== 'planning' && migration;
+  }, 'reuse plan');
+  assert.equal(planned.state, 'planned', JSON.stringify(planned.plan.blockers));
+  assert.equal(planned.plan.git.mode, 'reuse');
+  const before = git(repoB(), ['rev-parse', 'HEAD']);
+  fs.writeFileSync(path.join(src, 'after-plan'), 'frozen content');
+  git(src, ['add', 'after-plan']);
+  git(src, ['commit', '-m', 'change after plan']);
+  const frozen = git(src, ['rev-parse', 'HEAD']);
+  alice.request({ type: 'migrate_confirm', requestId: 'freeze', migrationId: planned.id });
+  const done = await until(() => {
+    const migration = alice.migration(planned.id);
+    return migration?.state === 'done' && migration;
+  }, 'migration completion', 40_000, () => JSON.stringify(alice.migration(planned.id)));
+  assert.equal(git(done.plan.targetCwd, ['rev-parse', 'HEAD']), frozen);
+  assert.equal(git(repoB(), ['rev-parse', 'HEAD']), before);
+  assert.equal(fs.readFileSync(path.join(done.plan.targetCwd, 'after-plan'), 'utf8'), 'frozen content');
+  assert.equal(done.plan.git.mode, 'worktree');
+});
+
 test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree、.env 与凭据不带；B 原仓库不变；A 归档并关会话，restore 跳过、手动 resume 找不到；任务跟过去', { skip }, async () => {
   const conv = await startAgentOnA('cc-cla', 'claude');
   const beforeB = snapshotRepo(repoB());
