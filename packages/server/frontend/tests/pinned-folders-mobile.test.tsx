@@ -22,7 +22,7 @@ test('mobile session count includes pinned and filed sessions and both row actio
       openSessionKeys={new Set()} /></ThemeContext.Provider>));
     expect(host.textContent).toContain('会话 2');
     expect(host.querySelector('button[aria-label="filed"]')?.textContent).toContain('filed');
-    const expand = [...host.querySelectorAll('button[aria-expanded]')].find(b => b.getAttribute('aria-label')?.includes('Project'))!;
+    const expand = [...host.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(b => b.getAttribute('aria-label')?.includes('Project'))!;
     expect(expand.getAttribute('aria-expanded')).toBe('true');
     act(() => expand.click());
     expect(expand.getAttribute('aria-expanded')).toBe('false');

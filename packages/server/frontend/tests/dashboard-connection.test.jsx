@@ -12,7 +12,7 @@
 //  · 像素小镇每次 Dashboard 重渲染都重算一遍楼层、重读一遍座位表；
 //  · 鼠标扫过历史列表，每进出一行都重渲染整个列表（存了一个从没用到的 hovered state）。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -97,15 +97,16 @@ describe('断线重连的握手期间', () => {
     await boot();
     await feedOneMachine();
     await click(item('/a'));
-    await act(async () => { await sleep(160); });
-    expect(sent('open_terminal')).toHaveLength(1);
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(sent('open_terminal')).toHaveLength(1);
+    });
     await click(host.querySelector('.view-switcher button[aria-label="用量"]'));
     await dropAndReconnecting();
     await act(async () => { ws().open(); await sleep(160); });
     expect(sent('open_terminal')).toHaveLength(0);
     await click(host.querySelector('.view-switcher button[aria-label="终端"]'));
-    await act(async () => { await sleep(160); });
-    expect(sent('open_terminal').map(m => m.sessionId)).toEqual(['main']);
+    await vi.waitFor(() => expect(sent('open_terminal').map(m => m.sessionId)).toEqual(['main']));
   });
 
   test('开着「目录」页时 Dashboard 重渲染不白屏；连上后目录树在新连接上重新列目录', async () => {
