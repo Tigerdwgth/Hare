@@ -168,6 +168,23 @@ test('task tree expands across columns and opens a focused orchestration with re
 });
 
 describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
+  test('rebalance opens the suggested migration without requesting a plan until clicked', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'migrations', migrations: [] });
+      ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
+    });
+    await openBoard();
+    await click(board().querySelector('[aria-label="再均衡建议"] button'));
+    await waitFor(() => sent('migrate_candidates').length, 'migration candidates');
+    const requestId = sent('migrate_candidates').at(-1).requestId;
+    await act(async () => ws().emit({ type: 'migration_candidates', machineId: 'mA', sessionId: 'api', requestId,
+      machines: [{ machineId: 'mB', score: 90, blockers: [], reasons: [] }] }));
+    expect(host.querySelector('.migrate-candidate[aria-pressed="true"]').dataset.machine).toBe('mB');
+    expect(sent('migrate_plan')).toHaveLength(0);
+    await click(byText('查看迁到 mB 的计划'));
+    expect(sent('migrate_plan').at(-1)).toMatchObject({ sessionId: 'api', machineId: 'mA', to: 'mB' });
+  });
   test('没有看板标签、会话行没有任务号、右键没有任务项、没有负载行；打开目录页签不请求推荐机器', async () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();

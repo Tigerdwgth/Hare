@@ -57,7 +57,7 @@ function Notes({ items, tone, className, label }) {
 
 // ── ① 选目标机 ─────────────────────────────────────────────────
 
-function CandidateList({ candidates, onPick }) {
+function CandidateList({ candidates, onPick, preselected }) {
   const T = useTheme();
   const t = useT();
   if (!candidates || candidates.loading) return <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.comparingMachines')}</div>;
@@ -72,10 +72,11 @@ function CandidateList({ candidates, onPick }) {
           <button
             key={c.machineId} type="button" className="migrate-candidate" data-machine={c.machineId}
             disabled={blocked} onClick={() => onPick(c.machineId)}
+            aria-pressed={preselected ? c.machineId === preselected : undefined}
             title={blocked ? t('migrate.cannotMigrateTo', { reasons: c.blockers.join(t('tasks.reasonSeparator')) }) : c.machineId}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '2px', width: '100%', textAlign: 'left',
-              padding: '7px 10px', background: 'none', border: 'none', borderTop: i ? `1px solid ${T.border}` : 'none',
+              padding: '7px 10px', background: c.machineId === preselected ? T.accentDim : 'none', border: 'none', borderTop: i ? `1px solid ${T.border}` : 'none',
               cursor: blocked ? 'not-allowed' : 'pointer', opacity: blocked ? 0.45 : 1, fontFamily: T.fontSans,
             }}
           >
@@ -332,10 +333,11 @@ function MigrationBody({ migration, migrations, onOpenSession, onRestart, onClos
  *           onOpenSession?: (ref:{machineId:string, sessionId:string}) => void, onClose: () => void }} props
  *   migrations 是 useMigrations 的返回值；migrationId 给了就直接看那条（会话菜单「迁移中…」）
  */
-export default function MigrateDialog({ session, migrations, migrationId: initialId = null, onOpenSession, onClose }) {
+export default function MigrateDialog({ session, migrations, migrationId: initialId = null, initialTarget, onOpenSession, onClose }) {
   const T = useTheme();
   const t = useT();
   const [ownId, setOwnId] = useState(initialId);
+  const [target, setTarget] = useState(initialTarget);
   const [planReq, setPlanReq] = useState(null);
   const [now] = useState(() => Date.now());
   const { requestCandidates } = migrations;
@@ -357,7 +359,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const planError = planReq && !migrationId ? migrations.errorFor(planReq, null) : null;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
   const pick = (to) => setPlanReq(migrations.plan(session.machineId, session.sessionId, to));
-  const restart = () => { setOwnId(null); setPlanReq(null); };
+  const restart = () => { setOwnId(null); setPlanReq(null); setTarget(null); };
 
   return (
     <div role="dialog" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -379,7 +381,10 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
         )}
         {(picking || planError) && (
           <Section title={t('migrate.pickTarget')}>
-            <CandidateList candidates={candidates} onPick={pick} />
+            <CandidateList candidates={candidates} preselected={target} onPick={target ? setTarget : pick} />
+            {target && <button type="button" disabled={!candidates?.machines.some(c => c.machineId === target && !c.blockers.length)}
+              style={{ color: T.accent, background: T.bgCard, border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusSm, padding: '6px 10px' }}
+              onClick={() => pick(target)}>{t('tasks.previewMigration', { to: shortMachineId(target) })}</button>}
           </Section>
         )}
         {planReq && !migrationId && !planError && <div style={{ fontSize: '0.76rem', color: T.textMuted }}>{t('migrate.startingPlan')}</div>}

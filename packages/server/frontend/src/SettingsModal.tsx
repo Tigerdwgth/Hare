@@ -1,4 +1,5 @@
 import { DefaultMachineSetting } from './DefaultMachine';
+import WorkerSettings from './WorkerSettings';
 import { useContext, useState } from 'react';
 import FeishuSettings from './FeishuSync';
 import { FeishuEnabled } from './feishu';
@@ -45,6 +46,7 @@ export interface MachineLoads {
 }
 
 interface SettingsModalProps {
+  rebalance?: React.ReactNode;
   token: string;
   /** 还没拉回来时调用方给 { username }（whoami 的用户名），头像自然是默认那只兔子 */
   profile: Profile;
@@ -62,7 +64,7 @@ interface SettingsModalProps {
 
 export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword,
-  machines, loads, isDark, onToggleTheme, onClose,
+  machines, loads, isDark, onToggleTheme, onClose, rebalance,
 }: SettingsModalProps) {
   const feishu = useContext(FeishuEnabled);
   const T = useTheme();
@@ -117,6 +119,7 @@ export default function SettingsModal({
             <section aria-label={t('settings.tabAccount')} style={{ maxWidth: '380px', margin: '0 auto' }}>
               <ProfileEditor token={token} profile={profile} onSaved={onProfileSaved} />
               <DefaultMachineSetting />
+              <WorkerSettings token={token} profile={profile} onSaved={onProfileSaved} />
               <div style={{
                 display: 'flex', alignItems: 'center', gap: '0.6rem',
                 marginTop: '1.1rem', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}`,
@@ -155,6 +158,7 @@ export default function SettingsModal({
           {tab === 'feishu' && <FeishuSettings token={token} />}
           {tab === 'load' && (
             <section aria-label={t('settings.tabLoad')}>
+              {rebalance}
               <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.6rem' }}>
                 {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
               </div>

@@ -3,6 +3,14 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/tasks';
 
 const en: DomainShape<typeof zh> = {
+  rebalance: "Rebalance suggestions",
+  rebalanceRoute: "Move {session} to {to}",
+  previewMigration: "Preview migration to {to}",
+  workerSettings: "Orchestration settings",
+  workerLimit: "Automatic worker limit (0 pauses new workers)",
+  defaultHarness: "Default worker agent",
+  allowAgentMigration: "Allow agents to migrate my idle sessions",
+  autoWorker: "Auto worker",
   editRelations: "Edit task relationships",
   fanout: "Fan out",
   tree: "Task tree",

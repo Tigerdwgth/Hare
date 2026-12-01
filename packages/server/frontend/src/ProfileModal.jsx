@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
 import NotificationSettings from './NotificationSettings';
+import WorkerSettings from './WorkerSettings';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting } from './AppearanceSettings';
 import { useT } from './i18n/react';
@@ -267,6 +268,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
           <AccentSetting token={token} profile={profile} onProfileSaved={onSaved} />
         </div>
         <DefaultMachineSetting />
+        {profile && <WorkerSettings token={token} profile={profile} onSaved={onSaved} />}
         <NotificationSettings token={token} />
           <FeishuSettings token={token} />
 

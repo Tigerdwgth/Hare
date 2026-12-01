@@ -39,6 +39,7 @@ import { insertPathIntoSession } from './docs/insert-path';
 import { FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
+import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
@@ -195,6 +196,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
   const machineLoad = useMachineLoad();
+  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
   const machines = useMemo(() => {
@@ -1133,6 +1135,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
                   <TaskBoard
+                    rebalance={rebalance}
                     tasks={tasks}
                     username={username}
                     activeSessions={activeSessions}
@@ -1199,9 +1202,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
-      {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
+      {showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <SettingsModal
+          rebalance={rebalance}
           token={token}
           profile={profile || { username }}
           onProfileSaved={setProfile}
@@ -1228,6 +1232,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 session={migrateDialogSession(migrateTarget)}
                 migrations={migrations}
                 migrationId={migrateTarget.migrationId}
+                initialTarget={migrateTarget.to}
                 onOpenSession={openSessionFromMigration}
                 onClose={closeMigrate}
               />

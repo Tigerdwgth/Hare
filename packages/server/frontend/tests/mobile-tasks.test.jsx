@@ -141,6 +141,21 @@ test('旧 relay：顶栏没有「看板」，没有负载面板入口', async ()
 });
 
 describe('新 relay', () => {
+  test('orchestration shows dependent children, routes to child review, and submits a revision', async () => {
+    await boot();
+    const parent = task({ id: 'T-20', title: 'Release', progress: { done: 0, total: 1 } });
+    const child = task({ id: 'T-21', title: 'Package', parentId: parent.id, blockedBy: [], status: 'in_review', latestReport: 'Ready' });
+    await act(async () => ws().emit({ type: 'tasks', tasks: [parent, child], workers: [] }));
+    await click(entry());
+    await waitFor(() => host.querySelector('[aria-label="任务树"]'), 'task tree');
+    await click(byText('查看编排'));
+    const tree = host.querySelector('[aria-label="编排详情"]');
+    expect(tree.textContent).toContain('Ready');
+    await click(tree.querySelector('[data-tree-task="T-21"] [data-open-task]'));
+    await click(byText('打回', detail('T-21')));
+    await click(byText('确认打回', detail('T-21')));
+    expect(sent('review_task').at(-1)).toMatchObject({ taskId: 'T-21', verdict: 'changes' });
+  });
   test('负载面板：有数据的画 CPU / 内存与跑 / 闲 / 等，旧 daemon 写「—」', async () => {
     await boot();
     await click(host.querySelector('[aria-label="开发机负载"]'));

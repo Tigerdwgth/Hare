@@ -170,7 +170,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
  *   assignTarget: {machineId:string, sessionId:string}|null, onAssignTargetDone: () => void,
  * }} props
  */
-export default function TaskBoard({ tasks, username, activeSessions, onOpenSession, openTaskId, onOpenTask, assignTarget, onAssignTargetDone }) {
+export default function TaskBoard({ tasks, username, activeSessions, onOpenSession, openTaskId, onOpenTask, assignTarget, onAssignTargetDone, rebalance }) {
   const T = useTheme();
   const t = useT();
   const [filter, setFilter] = useState({ machineId: '', agent: '', mine: false });
@@ -229,6 +229,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         </label>
       </div>
 
+      {rebalance}
       {tree ? <OrchestrationTree tasks={tasks} visible={shown} now={now} onOpen={onOpenTask} onOpenSession={onOpenSession} /> :
       <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: '10px', padding: '10px 12px', overflowX: 'auto' }}>
         {TASK_COLUMNS.map(col => (

@@ -21,6 +21,7 @@ import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import ProfileModal from '../ProfileModal';
+import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel } from '../lazy-chunk';
@@ -38,6 +39,7 @@ const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').th
 // 用量与任务看板均在打开时加载。
 const UsagePanel = lazyPanel(() => import('../UsagePanel'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
+const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
 
@@ -93,6 +95,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageSession, setMessageSession] = useState(null);   // { machineId, sessionId } | null
   const [usageOpen, setUsageOpen] = useState(false);
+  const [migrateTarget, setMigrateTarget] = useState(null);
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
   const [taskAssignTarget, setTaskAssignTarget] = useState(null);   // 会话 ⋯「派任务给它…」的会话 { machineId, sessionId }
   const [docsSession, setDocsSession] = useState(null);         // 会话 ⋯「项目文档」的会话 { machineId, sessionId, cwd }
@@ -237,7 +240,9 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   useDocumentTitle(drawerOpen ? null : activeSession, titleView);
 
+  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
+    rebalance,
     selfUsername: username,
     machines: onlineMachines,
     machineLoad,
@@ -441,6 +446,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column' }}>
           <LazyPanel>
             <MobileTasksSheet
+              rebalance={rebalance}
               tasks={tasks} activeSessions={activeSessions}
               assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
               onOpenSession={(ref) => { setTasksOpen(false); setTaskAssignTarget(null); openSessionFromMessage(ref); }}
@@ -450,6 +456,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         </div>
       )}
 
+      {migrateTarget && <div style={{ position: 'fixed', inset: 0, zIndex: 90, display: 'flex', flexDirection: 'column', background: T.bgPanel }}>
+        <LazyPanel><MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
+          migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
+          onOpenSession={ref => { setMigrateTarget(null); setTasksOpen(false); openSessionFromMessage(ref); }} /></LazyPanel>
+      </div>}
       {docsSession && (
         // 外壳固定定位、铺满全屏：分块加载中的「加载中…」不进页面的 flex 布局
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', background: T.bgBase }}>

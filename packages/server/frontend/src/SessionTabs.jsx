@@ -185,6 +185,7 @@ function SessionItem({ compact, session, machineId, index, showMachine = false, 
   const badges = (
     <>
       <SessionTaskBadge taskIds={taskIds} onOpenTask={onOpenTask} T={T} />
+      {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.66rem' }}>{t('tasks.autoWorker')}</span>}
       <MigrationBadge badge={migrationBadge} onClick={onOpenMigration ? (id) => onOpenMigration(machineId, session.sessionId, id) : undefined} />
       <SessionMessageBadge badge={msgBadge} onOpen={() => onViewMessages(machineId, session.sessionId)} />
     </>

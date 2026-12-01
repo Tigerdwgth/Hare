@@ -182,7 +182,7 @@ function AssignToSession({ target, tasks, onCreate, onClose }) {
  *          onOpenSession?:(ref:{machineId:string, sessionId:string})=>void,
  *          assignTarget?:{machineId:string, sessionId:string}|null, onAssignTargetDone?:()=>void}} props
  */
-export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone }) {
+export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpenSession, assignTarget = null, onAssignTargetDone, rebalance }) {
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
@@ -250,6 +250,7 @@ export default function MobileTasksSheet({ tasks, activeSessions, onClose, onOpe
           <button type="button" style={sheetBtn(T)} onClick={() => setView(tree ? 'columns' : 'tree')}>{t(tree ? 'tasks.columns' : 'tasks.tree')}</button>
         </div>
       )}
+      {onList && rebalance}
       {content}
     </MobileSheetShell>
   );

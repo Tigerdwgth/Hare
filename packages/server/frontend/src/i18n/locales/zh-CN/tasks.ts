@@ -3,6 +3,14 @@
 import type { Domain } from '../../types';
 
 export default {
+  rebalance: "再均衡建议",
+  rebalanceRoute: "将 {session} 迁到 {to}",
+  previewMigration: "查看迁到 {to} 的计划",
+  workerSettings: "编排设置",
+  workerLimit: "自动工作会话上限（0 表示暂停新建）",
+  defaultHarness: "工作会话默认 Agent",
+  allowAgentMigration: "允许 Agent 迁移我的空闲会话",
+  autoWorker: "自动工作会话",
   editRelations: "编辑任务关系",
   fanout: "拆分并派发",
   tree: "任务树",

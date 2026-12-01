@@ -3,6 +3,15 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  migration_agents_disabled: "Agent migrations are disabled for this account",
+  invalid_worker_limit: "Enter a nonnegative integer for the worker limit",
+  invalid_default_harness: "Choose a supported agent",
+  invalid_migration_setting: "Invalid migration setting",
+  worker_limit: "Automatic worker limit reached",
+  spawn_failed: "Could not start worker",
+  dependency_cycle: "The task dependencies form a cycle",
+  task_blocked: "Dependencies are still open",
+  children_unfinished: "Some subtasks are still open",
   annotation_upgrade: 'Update the machine daemon to use document annotations',
   annotation_invalid: "Invalid document or annotation",
   annotation_forbidden: "You cannot change this item",

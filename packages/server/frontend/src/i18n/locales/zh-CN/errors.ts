@@ -4,6 +4,15 @@
 import type { Domain } from '../../types';
 
 export default {
+  migration_agents_disabled: "账号尚未允许 Agent 迁移",
+  invalid_worker_limit: "请输入非负整数作为自动工作会话上限",
+  invalid_default_harness: "请选择支持的 Agent",
+  invalid_migration_setting: "迁移设置无效",
+  worker_limit: "已达到自动工作会话上限",
+  spawn_failed: "工作会话启动失败",
+  dependency_cycle: "任务依赖成环",
+  task_blocked: "前置任务尚未完成",
+  children_unfinished: "子任务尚未全部完成",
   annotation_upgrade: '请更新开发机 daemon 以使用文档批注',
   annotation_invalid: "文档或批注格式无效",
   annotation_forbidden: "无权执行此操作",
