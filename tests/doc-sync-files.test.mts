@@ -6,6 +6,87 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { DocSyncFiles, readMarkdown, writeMarkdown, readImage, SyncError, sha256 } from '../lib/doc-sync-files.mts';
 
+test('doc sync: a failed multi-image pull leaves every published image intact', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-image-commit-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = { root, path: 'notes.md' };
+  const assets = path.join(root, 'notes.assets');
+  fs.mkdirSync(assets);
+  const old = '![](notes.assets/first.svg)';
+  fs.writeFileSync(path.join(root, file.path), old);
+  fs.writeFileSync(path.join(assets, 'first.svg'), 'old pixels');
+  fs.mkdirSync(path.join(assets, 'second.svg'));
+  const observed = await readMarkdown(file);
+  const images = ['first.svg', 'second.svg'].map(name => ({ path: 'notes.assets/' + name, data: Buffer.from('new pixels').toString('base64') }));
+  const next = old + '\n\n![](notes.assets/second.svg)\n\n`![](notes.assets/first.svg)`';
+  await assert.rejects(() => writeMarkdown(file, next, observed.sha256, images));
+  assert.equal(fs.readFileSync(path.join(assets, 'first.svg'), 'utf8'), 'old pixels');
+  assert.equal(fs.readFileSync(path.join(root, file.path), 'utf8'), old);
+  assert.deepEqual(fs.readdirSync(assets).sort(), ['first.svg', 'second.svg']);
+  fs.rmdirSync(path.join(assets, 'second.svg'));
+  const committed = await writeMarkdown(file, next, observed.sha256, images);
+  const link = /^!\[\]\(([^)]+)\)/.exec(committed.content)![1];
+  assert.notEqual(link, 'notes.assets/first.svg');
+  assert.equal(fs.readFileSync(path.join(root, link), 'utf8'), 'new pixels');
+  assert.equal(fs.readFileSync(path.join(assets, 'first.svg'), 'utf8'), 'old pixels');
+  assert.ok(committed.content.endsWith('`![](notes.assets/first.svg)`'));
+});
+
+test('doc sync: an image-only edit changes the snapshot and rejects a stale pull', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-image-cas-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = { root, path: 'notes.md' };
+  fs.mkdirSync(path.join(root, 'art'));
+  const image = path.join(root, 'art', 'local pixel.png');
+  const content = '![preview][id]\n\n[id]: art/local%20pixel.png';
+  fs.writeFileSync(path.join(root, file.path), content);
+  fs.writeFileSync(image, 'original');
+  const original = await readMarkdown(file);
+  fs.writeFileSync(image, 'locally edited');
+  await assert.rejects(() => writeMarkdown(file, 'cloud change', original.sha256, []),
+    (error: unknown) => error instanceof SyncError && error.code === 'sync_precondition');
+  assert.notEqual((await readMarkdown(file)).sha256, original.sha256);
+  assert.equal(fs.readFileSync(path.join(root, file.path), 'utf8'), content);
+  assert.equal(fs.readFileSync(image, 'utf8'), 'locally edited');
+  fs.unlinkSync(image);
+  const missing = await readMarkdown(file);
+  fs.mkdirSync(image);
+  await assert.rejects(() => readMarkdown(file), (error: unknown) => error instanceof SyncError && error.code === 'sync_bad_path');
+  fs.rmdirSync(image);
+  assert.equal((await readMarkdown(file)).sha256, missing.sha256);
+});
+
+test('doc sync: watches track renamed image saves and follow new Markdown references', async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-image-watch-')));
+  const file = { root, path: 'notes.md' };
+  fs.mkdirSync(path.join(root, 'art'));
+  const image = path.join(root, 'art', 'one.png');
+  fs.writeFileSync(image, 'first');
+  fs.writeFileSync(path.join(root, file.path), '![](art/one.png)');
+  const events: Record<string, unknown>[] = [];
+  const daemon = new DocSyncFiles(msg => events.push(msg), () => ({}));
+  t.after(() => { daemon.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  await daemon.watch([file]);
+  fs.writeFileSync(image + '.next', 'second');
+  fs.renameSync(image + '.next', image);
+  await waitForEvents(1);
+  fs.mkdirSync(path.join(root, 'drawings'));
+  const other = path.join(root, 'drawings', 'two.svg');
+  fs.writeFileSync(other, 'new image');
+  fs.writeFileSync(path.join(root, file.path), '![](drawings/two.svg)');
+  await waitForEvents(2);
+  fs.writeFileSync(other, 'edited image');
+  await waitForEvents(3);
+  fs.writeFileSync(image, 'unused image');
+  await delay(50);
+  assert.equal(events.length, 3);
+  async function waitForEvents(count: number) {
+    for (let i = 0; i < 100 && events.length < count; i++) await delay(10);
+    assert.equal(events.length, count);
+    assert.equal(events[count - 1].sha256, (await readMarkdown(file)).sha256);
+  }
+});
+
 test('doc sync: real files, atomic CAS, assets, private paths and symlink containment', async t => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-sync-files-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

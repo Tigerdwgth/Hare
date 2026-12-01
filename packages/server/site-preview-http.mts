@@ -105,23 +105,23 @@ export function parseEtagList(header: string | undefined): string[] {
 const toSecond = (ms: number) => Math.floor(ms / 1000);
 
 /** 条件请求：浏览器手里那份是不是还新（是就回 304）。If-None-Match 优先，有它时不看 If-Modified-Since。 */
-export function isNotModified(headers: IncomingHttpHeaders, etag: string, mtime: number): boolean {
+export function isNotModified(headers: IncomingHttpHeaders, etag: string, mtime: number | undefined): boolean {
   const inm = parseEtagList(headers['if-none-match']);
   if (inm.length) return inm.includes('*') || inm.includes(etag);
   const ims = headers['if-modified-since'];
-  if (!ims) return false;
+  if (!ims || mtime === undefined) return false;
   const t = Date.parse(ims);
   return Number.isFinite(t) && toSecond(mtime) <= toSecond(t);
 }
 
 /** If-Range：没有它，或它与当前版本一致（强比较 etag，或日期正好等于 Last-Modified）时才按 Range 回部分内容。 */
-export function rangeStillValid(headers: IncomingHttpHeaders, etag: string, mtime: number): boolean {
+export function rangeStillValid(headers: IncomingHttpHeaders, etag: string, mtime: number | undefined): boolean {
   const ifRange = headers['if-range'];
   if (!ifRange) return true;
   const v = String(ifRange).trim();
   if (v.startsWith('"') || v.startsWith('W/')) return v === etag;
   const t = Date.parse(v);
-  return Number.isFinite(t) && toSecond(t) === toSecond(mtime);
+  return mtime !== undefined && Number.isFinite(t) && toSecond(t) === toSecond(mtime);
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));

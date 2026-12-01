@@ -21,6 +21,7 @@ export class FeishuStore {
   db: Database;
   key: Buffer;
   bindings = new Map<string, Binding>();
+  dirty = false;
   constructor(db: Database, key: Buffer) {
     this.db = db; this.key = key;
     db.run('CREATE TABLE IF NOT EXISTS feishu_connections (username TEXT PRIMARY KEY, encrypted TEXT NOT NULL, reauthorize INTEGER NOT NULL DEFAULT 0)');
@@ -51,11 +52,21 @@ export class FeishuStore {
     if (encrypted && openTokens(encrypted, this.key, username).access === access) this.expire(username);
   }
   disconnect(username: string): void {
-    this.db.run('DELETE FROM feishu_connections WHERE username=?', [username]); auth.saveDb(this.db);
+    this.db.run('DELETE FROM feishu_connections WHERE username=?', [username]);
+    for (const b of this.bindings.values()) if (b.username === username) {
+      b.status = 'reauthorize'; b.error = null;
+      this.save(b, false);
+    }
+    this.dirty = true;
+    this.flush();
   }
-  save(b: Binding): void {
+  save(b: Binding, flush = true): void {
     this.db.run('INSERT INTO feishu_bindings VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET root=excluded.root, path=excluded.path, data=excluded.data', [b.id, b.username, b.machineId, b.root, b.path, b.documentId, JSON.stringify(b)]);
-    auth.saveDb(this.db); this.bindings.set(b.id, b);
+    this.bindings.set(b.id, b); this.dirty = true;
+    if (flush) this.flush();
+  }
+  flush(): void {
+    if (this.dirty) { auth.saveDb(this.db); this.dirty = false; }
   }
   remove(id: string): void { this.db.run('DELETE FROM feishu_bindings WHERE id=?', [id]); auth.saveDb(this.db); this.bindings.delete(id); }
   owned(id: string, username: string): Binding {

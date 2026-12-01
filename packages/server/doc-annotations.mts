@@ -79,7 +79,7 @@ export class AnnotationStore {
       }
       throw e;
     }
-    if (!obj(data) || data.version !== 1 || !Array.isArray(data.threads)) throw new Error('Invalid annotation store');
+    if (!obj(data) || ![1, 2].includes(data.version) || !Array.isArray(data.threads)) throw new Error('Invalid annotation store');
     const ids = new Set<string>();
     for (const t of data.threads) {
       if (
@@ -94,6 +94,7 @@ export class AnnotationStore {
         throw new Error('Invalid annotation thread');
       ids.add(t.id);
       documentRef(t.machineId, t.path);
+      if (data.version === 1) t.path = path.posix.normalize(t.path);
       for (const c of t.comments) {
         if (
           !obj(c) ||
@@ -117,6 +118,7 @@ export class AnnotationStore {
           throw new Error('Invalid annotation author');
       }
     }
+    if (data.version === 1) atomic.writeFileAtomic(file, JSON.stringify({ version: 2, threads: data.threads }, null, 2));
     this.file = file;
     this.threads = data.threads;
   }
@@ -170,7 +172,7 @@ export class AnnotationStore {
         }
       } else throw new AnnotationError('annotation_invalid');
     }
-    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, threads: next }, null, 2));
+    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 2, threads: next }, null, 2));
     this.threads = next;
     return this.list(machineId, file);
   }

@@ -1,5 +1,6 @@
 // packages/server/relay.js
 const { FeishuSync } = require('./feishu-sync.mts');
+const { randomUUID } = require('node:crypto');
 const { WebSocketServer } = require('ws');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
@@ -153,8 +154,8 @@ function isClaimableSessionId(id) {
 // 「谁在等哪条回执」，回执到达时只发给这些浏览器。键里带上用来配对的字段（daemon 原样回传）。
 const REPLY_MATCH = {
   list_agent_skills: { reply: 'agent_skills', field: 'requestId', sessionScoped: true },
-  list_dir:       { reply: 'dir_entries',     field: 'path' },
-  read_file:      { reply: 'file_content',    field: 'path' },
+  list_dir:       { reply: 'dir_entries',     field: 'requestId' },
+  read_file:      { reply: 'file_content',    field: 'requestId' },
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
   list_project_docs:  { reply: 'project_docs',  field: 'requestId' },
   read_project_asset: { reply: 'project_asset', field: 'requestId' },
@@ -329,6 +330,7 @@ class RelayServer {
     // 回执到达即删；机器断线、浏览器断线时清掉各自的条目；等不到回执的超过 REPLY_TTL_MS 清掉，
     // 不会只增不减。
     this._pendingReplies = new Map();
+    this._httpDirectories = new Map();
     this._replyTtlMs = REPLY_TTL_MS;
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
@@ -372,31 +374,54 @@ class RelayServer {
   }
 
   /** 请求已转给开发机：记下这个浏览器在等它的回执。顺手清掉等太久、已经不会来的登记。 */
-  _expectReply(browserId, machineId, msg) {
+  _expectReply(browserId, machineId, msg, browserRequestId = msg.requestId) {
     const now = Date.now();
     for (const [k, p] of this._pendingReplies) {
       if (now - p.at > this._replyTtlMs) this._pendingReplies.delete(k);
     }
     const { reply, field, sessionScoped } = REPLY_MATCH[msg.type];
     const k = this._replyKey(machineId, reply, msg[field], sessionScoped ? msg.sessionId : undefined);
-    const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now };
+    const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now, browserRequestId };
     pending.waiting.add(browserId);
     pending.at = now;
     this._pendingReplies.set(k, pending);
   }
 
-  /** 回执只发给在等它的浏览器；没人等（例如 HTTP 接口发起的 list_dir）就丢弃。 */
+  /** 为 HTTP 调用保留目录回执，连接结束或等待到期时撤销登记。 */
+  async listDirectory(machineId, path, signal) {
+    const requestId = randomUUID();
+    const key = this._replyKey(machineId, 'dir_entries', requestId);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const abort = () => reject(Object.assign(new Error('Directory request timed out'), { code: 'directory_no_response' }));
+    const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
+    this._httpDirectories.set(key, { resolve, offline, machineId });
+    deadline.addEventListener('abort', abort, { once: true });
+    try {
+      if (!this._toMachine(machineId, { type: 'list_dir', path, requestId })) offline();
+      return await promise;
+    } finally {
+      deadline.removeEventListener('abort', abort);
+      this._httpDirectories.delete(key);
+    }
+  }
+
+  /** 回执只发给登记的调用者。 */
   _deliverReply(machineId, msg) {
     const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
     const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
+    const http = this._httpDirectories.get(k);
+    if (http) { http.resolve(msg); return; }
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
     this._pendingReplies.delete(k);
+    const response = { ...msg, machineId };
+    if (msg.type === 'file_content' || msg.type === 'dir_entries') response.requestId = pending.browserRequestId ?? undefined;
     for (const browserId of pending.waiting) {
       const browser = this.browsers.get(browserId);
       if (sessionScoped && !this._canAccess(browser, machineId, msg.sessionId)) {
         this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, requestId: msg.requestId, code: 'session_forbidden' });
-      } else this._sendTo(browser, { ...msg, machineId });
+      } else this._sendTo(browser, response);
     }
   }
 
@@ -812,6 +837,7 @@ class RelayServer {
     if (prev) {
       console.warn(`[relay] ⚠️  machineId 碰撞: "${machineId}" 已存在，新连接将覆盖旧连接。请在各机器的 ~/.hare/config.json 中设置不同的 machineId。`);
       // 主动关掉旧连接：其 close 回调里有「cur.ws === ws」守卫，不会误删本次注册的新条目。
+      if (prev.ws !== ws) this._cancelDirectories(machineId);
       if (prev.ws !== ws && prev.ws.readyState === 1) {
         try { prev.ws.close(4000, 'superseded by new connection'); } catch {}
       }
@@ -835,8 +861,15 @@ class RelayServer {
   }
 
   unregisterMachine(machineId) {
+    this._cancelDirectories(machineId);
     this.machines.delete(machineId);
     this._broadcastMachineList();
+  }
+
+  _cancelDirectories(machineId) {
+    for (const pending of this._httpDirectories.values()) {
+      if (pending.machineId === machineId) pending.offline();
+    }
   }
 
   // 机器连接 close 处理。防陈旧关闭误删：同一 machineId 断线重连时，旧连接的
@@ -1434,8 +1467,11 @@ class RelayServer {
       }
     } else if (msg.type === 'scan_history') {
       this._toMachines({ type: 'scan_history' });
-    } else if (msg.type === 'list_dir') {
-      if (this._toMachine(msg.machineId, { type: 'list_dir', path: msg.path })) this._expectReply(browserId, msg.machineId, msg);
+    } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
+      // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
+      const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
+      if (msg.type === 'read_file' && typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
       const reply = { type: 'agent_skills', machineId, sessionId, requestId };
@@ -1482,11 +1518,6 @@ class RelayServer {
       void this.localDocs.browser(browser, msg);
     } else if (sitePreview.BROWSER_TYPES.has(msg.type)) {
       this.site.handleBrowser(browser, msg);
-    } else if (msg.type === 'read_file') {
-      // knownMtime：浏览器手里那份的修改时间，开发机发现没变就不再传正文（文档面板的自动刷新）
-      const read = { type: 'read_file', path: msg.path };
-      if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, msg);
     } else if (msg.type === 'list_project_docs') {
       const sent = this._toMachine(msg.machineId, { type: 'list_project_docs', cwd: msg.cwd, requestId: msg.requestId });
       if (sent) this._expectReply(browserId, msg.machineId, msg);

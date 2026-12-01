@@ -182,13 +182,13 @@ function handle(prompt) {
 // 一次提交 = 回车；括号粘贴块内的回车只是正文里的换行
 let buf = '';
 let inPaste = false;
-let pending = Buffer.alloc(0);
+let pending = '';
 const START = '\x1b[200~';
 const END = '\x1b[201~';
 
 function feed(chunk) {
-  let s = Buffer.concat([pending, chunk]).toString('utf8');
-  pending = Buffer.alloc(0);
+  let s = pending + chunk;
+  pending = '';
   while (s.length) {
     if (inPaste) {
       const end = s.indexOf(END);
@@ -196,7 +196,7 @@ function feed(chunk) {
         // 结束标记可能被拆在两个 chunk 之间：留下尾巴下次再拼
         const keep = Math.min(s.length, END.length - 1);
         buf += s.slice(0, s.length - keep).replace(/\r/g, '\n');
-        pending = Buffer.from(s.slice(s.length - keep));
+        pending = s.slice(s.length - keep);
         return;
       }
       // tmux paste-buffer 与 xterm 一样把正文里的换行写成 \r，括号粘贴块里的 \r 是换行不是提交
@@ -206,7 +206,7 @@ function feed(chunk) {
       continue;
     }
     if (s.startsWith(START)) { inPaste = true; s = s.slice(START.length); continue; }
-    if (s[0] === '\x1b' && START.startsWith(s)) { pending = Buffer.from(s); return; }
+    if (s[0] === '\x1b' && START.startsWith(s)) { pending = s; return; }
     const ch = s[0];
     s = s.slice(1);
     if (ch === '\r' || ch === '\n') {
@@ -228,6 +228,7 @@ if (RUN_ONCE) {
 process.stdout.write('\x1b[?2004h');                        // 开启括号粘贴（与真实 TUI 一样）
 process.stdout.write('line-agent 就绪。测试用假密钥 sk-ant-api03-FIXTUREFIXTUREFIXTUREFIXTURE 应被脱敏\r\n');
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+process.stdin.setEncoding('utf8');
 process.stdin.on('data', feed);
 hook('Stop');                                                // 启动完成 = 空闲（phase idle）
 // 恢复命令带的首轮 prompt（迁移说明）：像真 agent 一样当成第一次提交

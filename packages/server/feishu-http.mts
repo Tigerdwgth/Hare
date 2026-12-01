@@ -15,6 +15,10 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
     } catch (error) { res.redirect(`/?feishu=${encodeURIComponent(syncErrorFields(error).code)}`); }
   }));
   app.get('/api/feishu', authenticated, route(async (req, res) => { const sync = current(); res.json(sync ? sync.list(req.user.username) : { enabled: false }); }));
+  app.get('/api/feishu/bindings/:id/conflict', authenticated, route(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ conflict: service().store.owned(req.params.id, req.user.username).conflict });
+  }));
   app.post('/api/feishu/embed', authenticated, route(async (req, res) => {
     const url = componentPageUrl(req.body.url, req.get('origin'), req.get('host'));
     res.set('Cache-Control', 'no-store');
@@ -31,7 +35,8 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
   app.post('/api/feishu/bindings', authenticated, route(async (req, res) => {
     for (const field of ['machineId', 'root', 'path', 'link', 'folder']) if (typeof req.body[field] !== 'string') throw new SyncError('sync_invalid_field', { field });
     if (!['create', 'bind', 'import'].includes(req.body.mode as string)) throw new SyncError('sync_invalid_field', { field: 'mode' });
-    res.json(await service().bind(req.user.username, req.body as unknown as BindInput));
+    const sync = service();
+    res.json(sync.summary(await sync.bind(req.user.username, req.body as unknown as BindInput)));
   }));
   app.post('/api/feishu/bindings/:id/sync', authenticated, route(async (req, res) => {
     const sync = service(), binding = sync.store.owned(req.params.id, req.user.username);
@@ -42,7 +47,7 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
       if ((req.body.sha256 !== null && typeof req.body.sha256 !== 'string') || typeof req.body.revision !== 'number') throw new SyncError('sync_invalid_field', { field: 'revision' });
       expected = { sha256: req.body.sha256, revision: req.body.revision };
     }
-    res.json(await sync.sync(binding.id, choice, expected));
+    res.json(sync.summary(await sync.sync(binding.id, choice, expected)));
   }));
   app.delete('/api/feishu/bindings/:id', authenticated, route(async (req, res) => { await service().unbind(req.user.username, req.params.id); res.json({ ok: true }); }));
 }

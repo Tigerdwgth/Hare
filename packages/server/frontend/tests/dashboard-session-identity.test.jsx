@@ -197,15 +197,15 @@ describe('文件预览与目录树只认本页的请求', () => {
     // 预览层立刻打开（查看器是懒加载的分块，挂上之后自己去读正文）
     expect(previewShown()).toBe(true);
     for (let i = 0; i < 100 && !sent('read_file').length; i++) await act(async () => { await sleep(20); });
-    expect(sent('read_file')).toEqual([{ type: 'read_file', machineId: 'mA', path: '/w/README.md' }]);
+    expect(sent('read_file')).toEqual([{ type: 'read_file', machineId: 'mA', path: '/w/README.md', requestId: expect.any(String) }]);
     expect(host.textContent).toContain('加载中…');
 
     // 同一路径但来自别的机器：不是本页要的那份
-    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mOther', path: '/w/README.md', content: '# 错的' }); });
+    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mOther', path: '/w/README.md', requestId: 'other-request', content: '# 错的' }); });
     expect(host.textContent).not.toContain('错的');
     expect(host.textContent).toContain('加载中…');
 
-    await act(async () => { ws().emit({ type: 'file_content', machineId: 'mA', path: '/w/README.md', content: '# 对的', mtime: 1, size: 6 }); });
+    await act(async () => { ws().emit({ ...sent('read_file')[0], type: 'file_content', content: '# 对的', mtime: 1, size: 6 }); });
     expect(host.querySelector('.md-body h1').textContent).toBe('对的');
   });
 });

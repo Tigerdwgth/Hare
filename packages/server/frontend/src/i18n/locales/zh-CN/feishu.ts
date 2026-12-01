@@ -73,7 +73,6 @@ export default {
   "sync_oauth_denied": "飞书授权已取消。",
   "sync_daemon_outdated": "请更新开发机 daemon 以启用文档同步。",
   "sync_daemon_timeout": "开发机未返回同步请求结果。",
-  "sync_busy": "正在建立另一条绑定，请稍后再试。",
   "sync_file_exists": "目标文件已存在，请选择新路径。",
   "sync_file_missing": "本地文档已不存在。",
   "sync_remote_changed": "读取期间飞书文档又有更改，请重新同步。",

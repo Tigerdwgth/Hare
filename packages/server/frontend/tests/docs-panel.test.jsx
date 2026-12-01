@@ -106,6 +106,34 @@ async function open(extra) {
 }
 
 describe('文档清单', { skip }, () => {
+  test('同一路径的缓存重验和首次读取可同时在途，各自按请求号返回', async () => {
+    const file = abs('notes.md');
+    const knownMtime = Math.round(fs.statSync(file).mtimeMs);
+    const replies = [];
+    const machine = backend.relay.machines.get(MACHINE).ws;
+    const observe = raw => replies.push(JSON.parse(raw.toString()).type);
+    machine.on('message', observe);
+    ws.pause();
+    const reads = Promise.all([client.readFile(MACHINE, file, { knownMtime }), client.readFile(MACHINE, file)]);
+    await Promise.resolve();
+    const endOfBatch = client.listDocs(MACHINE, backend.repo);
+    let beforeResume;
+    try {
+      await waitFor(() => replies.includes('project_docs'), '开发机处理同批请求');
+      beforeResume = replies.filter(type => type === 'file_content').length;
+    } finally {
+      machine.off('message', observe);
+      ws.resume();
+    }
+    const [cached, fresh] = await reads;
+    await endOfBatch;
+    expect(beforeResume).toBe(2);
+    expect(cached.unchanged).toBe(true);
+    expect(fresh.content).toBe('# 随手记\n');
+    expect(cached.requestId).toEqual(expect.any(String));
+    expect(fresh.requestId).not.toBe(cached.requestId);
+  });
+
   test('从会话所在的子目录出发，列出项目根的文档：核心 / docs/ / 其它目录分组，置顶的几篇在最前', async () => {
     await open();
     const groups = Array.from(host.querySelectorAll('[data-doc-group]')).map(g => [

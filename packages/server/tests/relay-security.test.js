@@ -215,9 +215,12 @@ test('read_file / list_dir 的回执只发给发起请求的浏览器', async ()
   send(bob, { type: 'read_file', machineId: 'fs1', path: '/home/bob/notes.md' });
   send(bob, { type: 'list_dir', machineId: 'fs1', path: '/home/bob' });
   await waitFor(machine.msgs, (m) => m.type === 'list_dir', '请求下发');
-  assert.deepEqual(machine.msgs.find((m) => m.type === 'read_file'), { type: 'read_file', path: '/home/bob/notes.md' });
-  send(machine, { type: 'file_content', path: '/home/bob/notes.md', content: 'BOB-SECRET' });
-  send(machine, { type: 'dir_entries', path: '/home/bob', entries: [{ name: 'private', path: '/home/bob/private' }] });
+  const read = machine.msgs.find((m) => m.type === 'read_file');
+  const dir = machine.msgs.find((m) => m.type === 'list_dir');
+  assert.equal(read.path, '/home/bob/notes.md');
+  assert.ok(read.requestId);
+  send(machine, { type: 'file_content', requestId: read.requestId, path: read.path, content: 'BOB-SECRET' });
+  send(machine, { type: 'dir_entries', requestId: dir.requestId, path: dir.path, entries: [{ name: 'private', path: '/home/bob/private' }] });
 
   await waitFor(bob.msgs, (m) => m.type === 'file_content' && m.content === 'BOB-SECRET', 'bob 收到文件');
   await waitFor(bob.msgs, (m) => m.type === 'dir_entries' && m.machineId === 'fs1', 'bob 收到目录');
@@ -225,9 +228,9 @@ test('read_file / list_dir 的回执只发给发起请求的浏览器', async ()
   for (const other of [alice, admin]) {
     assert.equal(other.msgs.some((m) => m.type === 'file_content' || m.type === 'dir_entries'), false);
   }
-  // 没人在等的回执（重复的、或 HTTP 接口发起的）直接丢弃
+  // 没人在等的重复回执直接丢弃
   bob.msgs.length = 0;
-  send(machine, { type: 'file_content', path: '/home/bob/notes.md', content: 'again' });
+  send(machine, { type: 'file_content', requestId: read.requestId, path: read.path, content: 'again' });
   await sleep(50);
   assert.equal(bob.msgs.some((m) => m.type === 'file_content'), false);
   alice.close(); bob.close(); admin.close(); machine.close();
@@ -540,10 +543,10 @@ test('等不到回执的 list_dir 登记超时清掉，不随长开的标签页�
     assert.equal([...relay._pendingReplies.keys()].filter((k) => k.startsWith('ttl1\0')).length, 3);
     await sleep(80);
     send(alice, { type: 'list_dir', machineId: 'ttl1', path: '/d' });
-    await waitFor(machine.msgs, (m) => m.type === 'list_dir' && m.path === '/d', '新请求下发');
+    const read = await waitFor(machine.msgs, (m) => m.type === 'list_dir' && m.path === '/d', '新请求下发');
     assert.deepEqual([...relay._pendingReplies.keys()].filter((k) => k.startsWith('ttl1\0')),
-      [`ttl1\0dir_entries\0/d`], '过期登记已清，新登记仍在');
-    send(machine, { type: 'dir_entries', path: '/d', entries: [] });
+      [`ttl1\0dir_entries\0${read.requestId}`], '过期登记已清，新登记仍在');
+    send(machine, { type: 'dir_entries', requestId: read.requestId, path: '/d', entries: [] });
     await waitFor(alice.msgs, (m) => m.type === 'dir_entries' && m.path === '/d', '新回执照常送达');
   } finally {
     relay._replyTtlMs = 5 * 60_000;
