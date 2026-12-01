@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import type net from 'node:net';
 import { startAnnotationDemo } from './helpers/annotation-demo.mts';
@@ -56,6 +58,13 @@ test('annotation CLI and terminal delivery', { timeout: 90000 }, async (t) => {
       first.child.kill('SIGKILL');
       await assert.rejects(first.result);
     }
+    // The process that now owns a saved PID need not be the writer. Retain the
+    // original operation and writer birth time but point it at this live test PID.
+    const pending = path.join(demo.dir, 'alice', '.hare', 'pending-annotation-replies');
+    const [name] = fs.readdirSync(pending);
+    const parts = name.split('.');
+    parts[2] = String(process.pid);
+    fs.renameSync(path.join(pending, name), path.join(pending, parts.join('.')));
     const result = await call(command);
     assert.equal(result.threads.find((row: any) => row.id === id).comments.length, 2);
     const next = await call(command);

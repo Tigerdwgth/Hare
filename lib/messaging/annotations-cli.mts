@@ -3,22 +3,29 @@ import client from './client.js';
 import identity from './identity.js';
 import paths from '../paths.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+
+function processBirth(pid: string) {
+  const result = spawnSync('ps', ['-p', pid, '-o', 'lstart='], {
+    encoding: 'utf8', env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
+  });
+  if (result.error) throw result.error;
+  if (result.status === 1 && !result.stderr.trim()) return null;
+  if (result.status !== 0) throw new Error(result.stderr.trim());
+  return result.stdout.trim().replace(/\s+/g, '-');
+}
 
 function claimReply(dir: string, key: string) {
   // Each overlapping invocation owns its reply. A retry adopts an interrupted writer's
   // marker with a rename, so competing retries cannot both claim that same operation.
+  const owner = `${process.pid}.${processBirth(String(process.pid))}`;
   for (const name of fs.readdirSync(dir)) {
-    const [signature, operationId, pid] = name.split('.');
+    const [signature, operationId, pid, birth] = name.split('.');
     if (signature !== key) continue;
-    try {
-      process.kill(Number(pid), 0);
-      continue;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-    }
-    const marker = path.join(dir, `${key}.${operationId}.${process.pid}`);
+    if (processBirth(pid) === birth) continue;
+    const marker = path.join(dir, `${key}.${operationId}.${owner}`);
     try {
       fs.renameSync(path.join(dir, name), marker);
       return { marker, operationId };
@@ -27,7 +34,7 @@ function claimReply(dir: string, key: string) {
     }
   }
   const operationId = randomUUID();
-  const marker = path.join(dir, `${key}.${operationId}.${process.pid}`);
+  const marker = path.join(dir, `${key}.${operationId}.${owner}`);
   fs.closeSync(fs.openSync(marker, 'wx', 0o600));
   return { marker, operationId };
 }
