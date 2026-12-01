@@ -190,6 +190,17 @@ class AgentMigrations {
     return !!this.relay.machines.get(machineId)?.capabilities?.includes(CAPABILITY);
   }
 
+  _ownsMachine(principal, machineId) {
+    return this.relay._defaultOwnerOf(machineId) === principal ||
+      this.relay.machines.get(machineId).sessions.some(s => effectiveOwner(machineId, sessionIdOf(s))?.owner === principal);
+  }
+
+  _targetRestriction(who, machineId, mine) {
+    if (!mine && !who.admin) return '不是你的机器（你在上面没有会话，也不是它的默认主人）';
+    if (isSharedAccount(this.relay, machineId)) return '共用账号机器（上面有多个人的会话），不能当迁移目标';
+    return null;
+  }
+
   /** 发起前的共同校验：会话在、是主人本人的 agent 对话、有绑定、机器支持、没被别的迁移占着。 */
   _checkSource(who, machineId, sessionId) {
     const entry = this._sessionEntry(machineId, sessionId);
@@ -214,8 +225,7 @@ class AgentMigrations {
     const mineSet = new Set();
     for (const [id, m] of this.relay.machines) {
       if (id === machineId) continue;
-      const mine = this.relay._defaultOwnerOf(id) === who.principal
-        || (m.sessions || []).some(s => effectiveOwner(id, sessionIdOf(s))?.owner === who.principal);
+      const mine = this._ownsMachine(who.principal, id);
       if (mine) mineSet.add(id);
       machines.push({
         machineId: id, online: true, capabilities: m.capabilities || [], stats: m.stats || null,
@@ -228,9 +238,9 @@ class AgentMigrations {
     });
     for (const c of ranked) {
       // 不是「我的机器」：普通用户不能选（灰显并注明），管理员可以（界面上二次确认）
-      if (!mineSet.has(c.machineId) && !who.admin) c.blockers.push('不是你的机器（你在上面没有会话，也不是它的默认主人）');
-      if (isSharedAccount(this.relay, c.machineId)) c.blockers.push('共用账号机器（上面有多个人的会话），不能当迁移目标');
       c.mine = mineSet.has(c.machineId);
+      const restriction = this._targetRestriction(who, c.machineId, c.mine);
+      if (restriction) c.blockers.push(restriction);
     }
     return ranked.sort((a, b) => (!!a.blockers.length - !!b.blockers.length));
   }
@@ -325,13 +335,16 @@ class AgentMigrations {
     if (m.state !== 'planned') throw new AgentError('bad_state', `迁移 ${m.id} 当前是 ${m.state}，只有 planned 能确认`);
     if (m.plan?.blockers?.length) throw new AgentError('bad_state', '计划里有 blocker，不能确认');
     const entry = this._sessionEntry(m.source.machineId, m.source.sessionId);
-    if (!entry) throw new AgentError('not_found', `源会话 ${refText(m.source)} 已不在`);
+    if (!entry || !who.canSee(m.source.machineId, m.source.sessionId) ||
+        effectiveOwner(m.source.machineId, m.source.sessionId)?.owner !== who.principal) throw notFound();
     if (entry.conversationId && entry.conversationId !== m.conversationId) {
       throw new AgentError('conflict', '源会话里的对话已经换了，重新发起迁移');
     }
     // 不打断正在干活或等人确认的 agent（设计 5.2 ④）
     if (entry.phase !== 'idle') throw new AgentError('busy', `源会话正在 ${entry.phase || 'unknown'}，等它空闲（idle）再确认`);
     if (!this._capable(m.target.machineId)) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线或不支持迁移`);
+    const restriction = this._targetRestriction(who, m.target.machineId, this._ownsMachine(who.principal, m.target.machineId));
+    if (restriction) throw new AgentError('denied', restriction);
     this._setState(m, 'freezing', `${who.name} 确认，开始冻结源 agent`);
     this._runMigration(m);
     return m;
@@ -652,6 +665,7 @@ class AgentMigrations {
       if (!orchestrationSettings(caller.principal)?.migration.allowAgents) {
         throw new AgentError('migration_agents_disabled', '主人尚未允许 agent 发起迁移');
       }
+      if (caller.shared) throw new AgentError('denied', '共用账号上的 agent 只能触达本机，不能发起跨机迁移');
       if (msg.action !== 'plan') {
         const { source } = this._own(who, msg.id);
         if (!who.canSee(source.machineId, source.sessionId) || effectiveOwner(source.machineId, source.sessionId)?.owner !== who.principal) throw notFound();
@@ -681,7 +695,6 @@ class AgentMigrations {
       default: throw bad('action 只能是 plan / confirm / cancel / retry / get / list / wait');
     }
   }
-
   _addWait({ id, state, machineId, requestId, ms }) {
     const w = { id, state, machineId, requestId, timer: null };
     w.timer = setTimeout(() => this._resolveWait(w), ms);

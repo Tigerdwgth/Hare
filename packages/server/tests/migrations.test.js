@@ -109,6 +109,10 @@ test('判权：bob 看不见 alice 的会话 → migration_error not_found（不
     assert.equal(saved.body.maxAutoWorkers, 1);
     const other = await h.request('GET', '/api/me', { token: h.jwts.bob });
     assert.equal(other.body.migration.allowAgents, false);
+    await mA.sessions([S('a1', { conversationId: CONV }), S('ctl'), S('bobs')]);
+    const localOnly = await mA.call('ctl', 'agent_migrate', { action: 'plan', session: { sessionId: 'a1' }, to: 'mB' });
+    assert.equal(localOnly.error.code, 'denied');
+    assert.equal(mA.msgs.some(m => m.type === 'migrate_step'), false);
     const foreign = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { sessionId: 'bobs' } });
     assert.ok(['denied', 'not_found'].includes(foreign.error.code));
     await mA.sessions([S('a1', { conversationId: CONV, phase: 'running' }), S('ctl')]);
@@ -117,6 +121,38 @@ test('判权：bob 看不见 alice 的会话 → migration_error not_found（不
     const self = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { machineId: 'mA', sessionId: 'a1' }, to: 'mB' });
     assert.equal(self.error.code, 'bad_request');
   } finally {
+    h.closeAll();
+  }
+});
+
+test('confirmation requires current source ownership and current destination access', async () => {
+  const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('ctl')], { capabilities: CAPS });
+  const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
+  const alice = await h.browser('alice');
+  daemon(mA, { prepare: () => PREP });
+  daemon(mB, { probe: () => PROBE });
+  try {
+    const planned = await alice.req('migrate_plan', { machineId: 'mA', sessionId: 'a1', to: 'mB' }, ['migration']);
+    const id = planned.migration.id;
+    await waitFor(() => h.relay._migrations.records.get(id).state === 'planned', 'planned');
+    const confirm = () => alice.req('migrate_confirm', { migrationId: id }, ['migration_error', 'migration']);
+    h.owners.setOwner('mA', 'a1', 'bob');
+    assert.equal((await confirm()).error.code, 'not_found');
+    h.owners.setOwner('mA', 'a1', 'alice');
+    h.owners.setOwner('mB', 'b0', 'bob');
+    h.machineTokens.setDefaultOwner('mB', 'bob');
+    assert.equal((await confirm()).error.code, 'denied');
+    const agent = await mA.call('ctl', 'agent_migrate', { action: 'confirm', id });
+    assert.equal(agent.error.code, 'denied');
+    h.machineTokens.setDefaultOwner('mB', 'alice');
+    await mB.sessions([S('b0'), S('alice-session')]);
+    assert.equal((await confirm()).error.code, 'denied');
+    assert.equal(mA.msgs.some(m => m.type === 'migrate_step' && m.step === 'freeze'), false);
+    await alice.req('migrate_cancel', { migrationId: id }, ['migration']);
+  } finally {
+    h.machineTokens.setDefaultOwner('mB', 'alice');
+    h.owners.setOwner('mB', 'b0', 'alice');
+    h.owners.setOwner('mA', 'a1', 'alice');
     h.closeAll();
   }
 });
