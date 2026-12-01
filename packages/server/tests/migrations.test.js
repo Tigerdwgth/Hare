@@ -10,6 +10,7 @@ const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
 
 let h;
 const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/1'];
+const projectFolders = require('../session-folders.mts');
 const CONV = '11111111-2222-3333-4444-555555555555';
 
 before(async () => {
@@ -106,6 +107,9 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
   const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('ctl')], { capabilities: CAPS });
   const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
   const alice = await h.browser('alice');
+  projectFolders.init(h.dataDir);
+  const folder = projectFolders.createFolder('alice', 'Project');
+  projectFolders.assignSession('alice', 'mA', 'a1', folder.id);
   const payload = Buffer.from('对话内容');
   let received = null;
   const seen = [];
@@ -149,6 +153,8 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     const states = rec().events.map((e) => e.kind);
     assert.deepEqual(states, ['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'done']);
     assert.equal(h.owners.getOwner('mB', 'a1'), 'alice', '新会话登记同一个主人');
+    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id);
+    assert.equal(projectFolders.folderOf('alice', 'mA', 'a1'), null);
     assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
     const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;

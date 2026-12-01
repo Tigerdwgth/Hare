@@ -1,3 +1,5 @@
+import NewSessionPanel from '../NewSessionPanel';
+import FolderLaunch from '../FolderLaunch';
 import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from '../launch-config';
@@ -105,97 +107,6 @@ function MachineChips({ machines, selected, onSelect, machineLoad, T }) {
   );
 }
 
-function NewSessionPanel({ machine, onCreate, onCancel, cwdSuggestions, T }) {
-  const t = useT();
-  const [cwd, setCwd] = useState(
-    () => loadLastDir(machine?.machineId) || machine?.defaultWorkDir || ''
-  );
-  const [cmdLabel, setCmdLabel] = useState(CLI_CMDS[0]?.label || DEFAULT_LAUNCH_COMMAND[0]);
-
-  const canCreate = !!machine && !!cwd.trim();
-  const inputStyle = {
-    width: '100%', padding: '10px 12px', minHeight: '44px',
-    borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-    background: T.bgInput, color: T.textPrimary,
-    // 16px 以下 iOS Safari 一聚焦就整页放大
-    fontSize: '16px', fontFamily: T.fontMono, outline: 'none',
-  };
-
-  return (
-    <div style={{ padding: '12px', borderBottom: `1px solid ${T.border}`, background: T.bgCard }}>
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
-      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-        {CLI_CMDS.map(({ label }) => (
-          <button
-            key={label}
-            type="button"
-            onClick={() => setCmdLabel(label)}
-            style={{
-              minHeight: '38px', padding: '6px 14px', borderRadius: T.radiusPill,
-              background: cmdLabel === label ? T.accentDim : 'transparent',
-              border: `1px solid ${cmdLabel === label ? T.borderAccent : T.border}`,
-              color: cmdLabel === label ? T.accent : T.textSecondary,
-              fontSize: '0.8rem', fontFamily: T.fontMono,
-            }}
-          >{label}</button>
-        ))}
-      </div>
-
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
-      <input
-        value={cwd}
-        onChange={e => setCwd(e.target.value)}
-        placeholder="/home/you/project"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        style={inputStyle}
-      />
-      {cwdSuggestions.length > 0 && (
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
-          {cwdSuggestions.map(dir => (
-            <button
-              key={dir}
-              type="button"
-              onClick={() => setCwd(dir)}
-              title={dir}
-              style={{
-                minHeight: '32px', maxWidth: '100%', padding: '4px 10px',
-                borderRadius: T.radiusPill, border: `1px solid ${T.border}`,
-                background: 'transparent', color: T.textSecondary,
-                fontSize: '0.72rem', fontFamily: T.fontMono,
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              }}
-            >{dir}</button>
-          ))}
-        </div>
-      )}
-
-      <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-        <button
-          type="button"
-          onClick={onCancel}
-          style={{
-            flex: 1, minHeight: '44px', borderRadius: T.radiusSm,
-            border: `1px solid ${T.border}`, background: 'transparent',
-            color: T.textSecondary, fontSize: '0.85rem', fontFamily: T.fontSans,
-          }}
-        >{t('common.cancel')}</button>
-        <button
-          type="button"
-          disabled={!canCreate}
-          onClick={() => onCreate(machine.machineId, cwd.trim(), CLI_CMDS.find(c => c.label === cmdLabel)?.cmd || DEFAULT_LAUNCH_COMMAND)}
-          style={{
-            flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
-            background: canCreate ? T.accentFill : T.bgHover,
-            color: canCreate ? T.onAccent : T.textMuted,
-            fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
-          }}
-        >{t('mobile.launchHere')}</button>
-      </div>
-    </div>
-  );
-}
 
 function FolderRow({ node, depth, collapsed, onToggle, onMenu, T }) {
   const t = useT();
@@ -318,6 +229,60 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
   );
 }
 
+// Shared ordering actions for the session, folder, and destination menus.
+function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, close, t }) {
+  function orderedSessions(folderId) {
+    return sessions.filter(s => s.folderId === folderId)
+      .sort((a, b) => a.folderOrder - b.folderOrder);
+  }
+
+  function moveBeside(session, target, after) {
+    let position = target.folderOrder + (after ? 1 : 0);
+    if (session.folderOrder != null && session.folderOrder < position) position--;
+    onMoveSession(session.machineId, session.sessionId, target.folderId, position);
+    close();
+  }
+
+  function sessionOrderItems(session) {
+    if (!session.folderId) return [];
+    const siblings = orderedSessions(session.folderId);
+    const i = siblings.findIndex(s => sessionKey(s.machineId, s.sessionId) === sessionKey(session.machineId, session.sessionId));
+    return [
+      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => moveBeside(session, siblings[i - 1], false) }] : []),
+      ...(i >= 0 && i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => moveBeside(session, siblings[i + 1], true) }] : []),
+    ];
+  }
+
+  function folderOrderItems(node) {
+    const siblings = folders.filter(f => f.parentId === node.parentId);
+    const i = siblings.findIndex(f => f.id === node.id);
+    const move = position => { onMoveFolder(node.id, node.parentId, position); close(); };
+    return [
+      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(i - 1) }] : []),
+      ...(i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(i + 1) }] : []),
+    ];
+  }
+
+  function positionItems(sheet) {
+    const { destination, moving } = sheet;
+    if (moving === 'move-folder') {
+      const siblings = folders.filter(f => f.parentId === destination && f.id !== sheet.node.id);
+      return [...siblings.map((f, position) => ({ key: f.id, label: t('sessions.beforeItem', { name: f.name }),
+        onSelect: () => { onMoveFolder(sheet.node.id, destination, position); close(); } })),
+        { key: 'end', label: t('sessions.atEnd'), onSelect: () => { onMoveFolder(sheet.node.id, destination, siblings.length); close(); } }];
+    }
+    const siblings = orderedSessions(destination).filter(s => sessionKey(s.machineId, s.sessionId) !== sessionKey(sheet.session.machineId, sheet.session.sessionId));
+    return [...siblings.map(s => ({ key: sessionKey(s.machineId, s.sessionId), label: t('sessions.beforeItem', { name: `${shortMachineId(s.machineId)} / ${getRunningSessionTitle(s)}` }),
+      onSelect: () => moveBeside(sheet.session, s, false) })),
+      { key: 'end', label: t('sessions.atEnd'), onSelect: () => {
+        if (siblings.length) moveBeside(sheet.session, siblings[siblings.length - 1], true);
+        else { onMoveSession(sheet.session.machineId, sheet.session.sessionId, destination); close(); }
+      } }];
+  }
+
+  return { sessionOrderItems, folderOrderItems, positionItems };
+}
+
 export default function MobileSessionList({
   token, selfUsername,
   machines, selectedMachine, onSelectMachine, machineLoad,
@@ -342,6 +307,7 @@ export default function MobileSessionList({
   const T = useTheme();
   const t = useT();
   const [creating, setCreating] = useState(false);
+  const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
   const { isCollapsed, toggle } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
@@ -405,6 +371,7 @@ export default function MobileSessionList({
     }];
     // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪
     if (foldersAvailable) {
+      items.push(...sessionOrderItems(session));
       items.push({
         key: 'move',
         label: t('mobile.moveToFolderEllipsis'),
@@ -477,6 +444,8 @@ export default function MobileSessionList({
   // ── 文件夹行的 ⋯ ──
   function folderMenuItems(node) {
     return [
+      ...folderOrderItems(node),
+      { key: 'launch', label: t('sessions.launchInFolder'), icon: 'plus', onSelect: () => { close(); setLaunchFolder(node.id); } },
       {
         key: 'new-child',
         label: t('mobile.newSubfolder'),
@@ -535,10 +504,15 @@ export default function MobileSessionList({
     return items;
   }
 
+  const { sessionOrderItems, folderOrderItems, positionItems } = orderMenus({
+    folders, sessions: [...folderSessions, ...pinnedSessions], onMoveSession, onMoveFolder, close, t,
+  });
+
   function pickTarget(folderId) {
-    if (sheet?.kind === 'move-session') onMoveSession(sheet.session.machineId, sheet.session.sessionId, folderId);
-    else if (sheet?.kind === 'move-folder') onMoveFolder(sheet.node.id, folderId);
-    close();
+    if (sheet.kind === 'move-session' && folderId === null) {
+      onMoveSession(sheet.session.machineId, sheet.session.sessionId, null); close(); return;
+    }
+    setSheet({ ...sheet, kind: 'position', moving: sheet.kind, destination: folderId });
   }
 
   // ── 递归渲染一层 ──
@@ -749,6 +723,7 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
+      {sheet?.kind === 'position' && <MobileActionSheet title={t('sessions.choosePosition')} items={positionItems(sheet)} onClose={close} />}
       {sheet?.kind === 'move-session' && (
         <MobileActionSheet
           title={t('mobile.moveToFolder')}
@@ -757,6 +732,7 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
+      {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}

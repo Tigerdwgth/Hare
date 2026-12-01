@@ -19,6 +19,7 @@
 //
 // 权限（设计 5.5）：只有会话的主人本人能迁（共享来的、管理员代操作都不行）；目标机必须是「我的机器」
 // （主人是该机 defaultOwner，或在该机上有自己的会话），管理员可选任意在线机器；共用账号机器不能当目标。
+const projectFolders = require('./session-folders.mts');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const owners = require('./session-owners');
@@ -379,6 +380,9 @@ class AgentMigrations {
   }
 
   async _finish(m) {
+    for (const username of projectFolders.transferSession(m.source, m.target)) {
+      this.relay._pushSessions(username);
+    }
     try {
       const fin = await this._step(m, 'source', 'finish', { targetMachineId: m.target.machineId, targetSessionId: m.target.sessionId });
       m.finishPending = fin.pending || [];

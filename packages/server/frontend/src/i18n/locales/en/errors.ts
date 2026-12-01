@@ -40,6 +40,7 @@ const en: DomainShape<typeof zh> = {
   feishu_webhook_not_allowed: 'The webhook must be a Feishu / Lark group bot address (https://open.feishu.cn/open-apis/bot/v2/hook/… or https://open.larksuite.com/…)',
   usage_query_failed: 'Could not load usage',
   session_forbidden: 'You do not have access to this session',
+  folder_invalid_position: 'Invalid folder position',
   folder_not_found: 'Folder not found, or it is not yours',
   folder_save_failed: 'Could not save; the change did not take effect: {detail}',
   too_many_folders: 'Too many folders (limit {max}). Delete some first',

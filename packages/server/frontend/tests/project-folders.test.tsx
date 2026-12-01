@@ -20,9 +20,9 @@ const Tabs = SessionTabs as ComponentType<Partial<SessionTabsProps>>;
 
 // 一个人的树：机械臂（下面有 训练）、官网、一个空文件夹
 const FOLDERS: ProjectFolder[] = [
+  { id: 'site', name: '官网', parentId: null },
   { id: 'arm', name: '机械臂', parentId: null },
   { id: 'train', name: '训练', parentId: 'arm' },
-  { id: 'site', name: '官网', parentId: null },
   { id: 'empty', name: '空着的', parentId: null },
 ];
 // 三台开发机；两台上各有一个叫 main 的会话
@@ -70,6 +70,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
         onRenameFolder={(...a: unknown[]) => calls.push(['rename-folder', ...a])}
         onDeleteFolder={(...a: unknown[]) => calls.push(['delete-folder', ...a])}
         onMoveFolder={(...a: unknown[]) => calls.push(['move-folder', ...a])}
+        onLaunchFolder={(...a: unknown[]) => calls.push(['launch-folder', ...a])}
         {...overrides}
       />
     </ThemeContext.Provider>
@@ -170,33 +171,6 @@ describe('桌面：项目文件夹这一层', () => {
     rightClick(rowByCwd('/gpu/sweep'));
     expect(menuItemsWithIcon('folder')).toEqual([]);
     expect(menuItems().some(t => t.includes('移出文件夹'))).toBe(false);
-  });
-});
-
-describe('桌面：选了某台开发机时', () => {
-  test('文件夹里只显示那台机器的会话，文件夹一个不少，标题标出筛选，被挡住的会话数写出来', () => {
-    render({ machineFilter: 'gpubox1' });
-    expect(cwds(projectContent())).toEqual(['/gpu/sweep']);
-    for (const name of ['机械臂', '训练', '官网', '空着的']) expect(folderRowOrNull(name)).not.toBeNull();
-    expect($(projectToggle(), '.project-filter').textContent).toBe('仅 gpubox1');
-    expect(projectToggle().textContent).toContain('1 会话');
-    expect($(projectContent(), '.project-hidden').textContent).toContain('另有 3 个会话在其他开发机上');
-  });
-
-  test('筛选用的是完整机器名，标题上显示短名；选回「所有开发机」后全部回来', () => {
-    render({ machineFilter: LAPTOP });
-    expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
-    expect($(projectToggle(), '.project-filter').textContent).toBe('仅 laptop-a');
-    render({ machineFilter: '' });
-    expect(cwds(projectContent())).toHaveLength(4);
-    expect(projectToggle().querySelector('.project-filter')).toBeNull();
-    expect(projectContent().querySelector('.project-hidden')).toBeNull();
-  });
-
-  test('下面按开发机的分组不受筛选影响（没归类的会话本来就是按机器摆的）', () => {
-    render({ machineFilter: 'gpubox1' });
-    expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/main']);
-    expect(cwds(machineContent('workbox'))).toEqual(['/work/notes']);
   });
 });
 
@@ -379,8 +353,8 @@ describe('桌面：拖放归类', () => {
     render();
     const row = rowByCwd('/gpu/main');
     place(row, 400);
-    place(folderNode('官网'), 100);
-    drag(row, folderNode('官网'));
+    place(folderRow('官网'), 100);
+    drag(row, folderRow('官网'));
     expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'site']]);
   });
 
@@ -388,15 +362,15 @@ describe('桌面：拖放归类', () => {
     render();
     const row = ownRow('训练', 1);   // workbox 上的 eval
     place(row, 200);
-    place(folderNode('空着的'), 500);
-    drag(row, folderNode('空着的'));
+    place(folderRow('空着的'), 500);
+    drag(row, folderRow('空着的'));
     expect(calls).toEqual([['move-session', 'workbox', 'eval', 'empty']]);
 
     calls.length = 0;
     rects.clear();
     place(row, 200);
-    place(folderNode('训练'), 190, 60);
-    drag(row, folderNode('训练'));
+    place(folderRow('训练'), 190, 60);
+    drag(row, folderRow('训练'));
     expect(calls).toEqual([]);
   });
 
@@ -443,16 +417,43 @@ describe('桌面：拖放归类', () => {
   test('把文件夹拖进另一个文件夹：嵌套；拖进自己的子文件夹：不发请求', () => {
     render();
     place(folderRow('官网'), 100);
-    place(folderNode('空着的'), 500);
-    drag(folderRow('官网'), folderNode('空着的'));
+    place(folderRow('空着的'), 500);
+    drag(folderRow('官网'), folderRow('空着的'));
     expect(calls).toEqual([['move-folder', 'site', 'empty']]);
 
     calls.length = 0;
     rects.clear();
     place(folderRow('机械臂'), 100);
-    place(folderNode('训练'), 300);
-    drag(folderRow('机械臂'), folderNode('训练'));
+    place(folderRow('训练'), 300);
+    drag(folderRow('机械臂'), folderRow('训练'));
     expect(calls).toEqual([]);
+  });
+
+  test('置顶组可以拖入文件夹', () => {
+    render();
+    const row = rowByCwd('/work/top');
+    place(row, 10); place(folderRow('机械臂'), 200);
+    drag(row, folderRow('机械臂'));
+    expect(calls).toEqual([['move-session', 'workbox', 'top', 'arm']]);
+  });
+
+  test('文件夹标题上部 / 下部排序，中部嵌套；展开的子树不会抢标题', () => {
+    for (const [offset, expected] of [[-8, ['move-folder', 'empty', null, 0]], [17, ['move-folder', 'empty', null, 1]], [2, ['move-folder', 'empty', 'site']]] as const) {
+      render(); calls.length = 0; rects.clear();
+      place(folderRow('空着的'), 300); place(folderNode('官网'), 100, 160); place(folderRow('官网'), 100, 30);
+      drag(folderRow('空着的'), 100 + offset);
+      expect(calls).toEqual([expected]);
+    }
+  });
+
+  test('会话行上下半部决定前后；跨机同名按完整身份定位', () => {
+    const sessions = SESSIONS.map((s, index) => ({ ...s, folderOrder: index }));
+    for (const [offset, position] of [[-8, 0], [15, 1]]) {
+      render({ activeSessions: sessions }); calls.length = 0; rects.clear();
+      place(rowByCwd('/work/eval'), 300); place(rowByCwd('/gpu/sweep'), 100, 40);
+      drag(rowByCwd('/work/eval'), 100 + offset);
+      expect(calls).toEqual([['move-session', 'workbox', 'eval', 'train', position]]);
+    }
   });
 
   test('旧 relay（没推过项目文件夹）：会话拖不起来，拖到开发机分组上也不发 move_session（否则旧 daemon 会删掉磁盘上的旧归类）', () => {
@@ -491,10 +492,10 @@ describe('桌面：拖放归类', () => {
       place(rootArea, 0, 182);
       place(folderNode('项目'), 0, 150); place(folderRow('项目'), 0);
       place(folderNode('子项目'), 30, 90); place(folderRow('子项目'), 30);
-      place(folderNode('孙项目'), 60, 30); place(folderRow('孙项目'), 60);
+      place(folderRow('孙项目'), 60, 30); place(folderRow('孙项目'), 60);
       place(ownRow('子项目', 0), 90);
       place(ownRow('项目', 0), 120);
-      place(folderNode('别的'), 150, 30); place(folderRow('别的'), 150);
+      place(folderRow('别的'), 150, 30); place(folderRow('别的'), 150);
       place(rowByCwd('/w/loose'), 400);
     }
 

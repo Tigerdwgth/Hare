@@ -45,7 +45,7 @@ const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击�
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible }) {
   const t = useT();
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
@@ -164,6 +164,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
 
   // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
   // 窗口就被钉成 manual，从此不跟随任何客户端，而隐藏的面板永远量不到尺寸去纠正它。
+  const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const socket = wsRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return;
@@ -172,7 +173,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, visible }) {
       cols: size.cols, rows: size.rows,
       command: getLaunchCommand(command),
       cwd: cwd || undefined,
+      ...(launchFolderRef.current ? { folderId: launchFolderRef.current } : {}),
     }));
+    launchFolderRef.current = undefined;
     openedRef.current = true;
   }
 

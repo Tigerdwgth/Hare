@@ -35,11 +35,11 @@ export interface ProjectFoldersMessage {
 
 /** 浏览器 → relay：这个 hook 会发出的五种请求。parentId / folderId 为 null = 根级 / 不归类。 */
 export type ProjectFolderRequest =
-  | { type: 'move_session'; machineId: string; sessionId: string; folderId: string | null }
+  | { type: 'move_session'; machineId: string; sessionId: string; folderId: string | null; position?: number }
   | { type: 'create_folder'; name: string; parentId: string | null }
   | { type: 'rename_folder'; folderId: string; newName: string }
   | { type: 'delete_folder'; folderId: string }
-  | { type: 'move_folder'; folderId: string; parentId: string | null };
+  | { type: 'move_folder'; folderId: string; parentId: string | null; position?: number };
 
 /** 会话列表里这个 hook 用到的字段：哪台机器上的哪个会话、归在哪个文件夹（没归类为 null）。 */
 export interface FiledSession {
@@ -83,10 +83,10 @@ export default function useProjectFolders<S extends FiledSession>(
   }, []);
 
   /** 把会话放进文件夹；folderId 为空 = 从文件夹里拿出来（回到所在开发机的分组里）。 */
-  const moveSession = useCallback((machineId: string, sessionId: string, folderId: string | null | undefined) => {
+  const moveSession = useCallback((machineId: string, sessionId: string, folderId: string | null | undefined, position?: number) => {
     const fid = folderId || null;
-    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid })) return;
-    setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid } : s)));
+    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid, ...(position === undefined ? {} : { position }) })) return;
+    setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid, pinnedAt: undefined } : s)));
   }, [send, setActiveSessions]);
 
   const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
@@ -104,9 +104,9 @@ export default function useProjectFolders<S extends FiledSession>(
     send({ type: 'delete_folder', folderId });
   }, [send]);
 
-  const moveFolder = useCallback((folderId: string, parentId: string | null | undefined) => {
+  const moveFolder = useCallback((folderId: string, parentId: string | null | undefined, position?: number) => {
     const pid = parentId || null;
-    if (!send({ type: 'move_folder', folderId, parentId: pid })) return;
+    if (!send({ type: 'move_folder', folderId, parentId: pid, ...(position === undefined ? {} : { position }) })) return;
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, parentId: pid } : f)));
   }, [send]);
 

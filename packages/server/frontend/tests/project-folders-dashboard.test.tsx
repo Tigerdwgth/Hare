@@ -1,5 +1,5 @@
 // 桌面版项目文件夹（docs/session-folders.md）的整页接线：relay 推来的 project_folders + 各机器的 active_sessions
-// → 侧栏的「项目文件夹」一层；侧栏顶部「选择开发机」→ 文件夹里只显示那台机器的会话；右键 / 「新建文件夹」按钮 → 发给 relay 的消息。
+// 项目文件夹始终跨开发机；顶部机器选择只影响启动、历史和目录。
 // App → Dashboard → MachineSelector / SessionTabs 全是真组件，事件真派发；替身只有宿主 API
 // （见 tests/support/dashboard-harness.js）。组件本身的细节在 project-folders.test.tsx。
 
@@ -91,34 +91,20 @@ describe('项目文件夹：整页接线', () => {
   test('选「所有开发机」：一个文件夹里是两台开发机的会话；没归类的仍按开发机显示', async () => {
     localStorage.setItem('preferredMachine', '');   // 明确选过「所有开发机」
     await boot();
-    expect(cwds(projectContent())).toEqual(['/w/web', '/gpu/train', '/w/sim']);
+    expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
     expect(projectToggle().querySelector('.project-filter')).toBeNull();
     expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
     expect(machineToggle('workbox')).toBeUndefined();   // workbox 的会话全在文件夹里
   });
 
-  test('侧栏顶部选中某台开发机：文件夹里只显示它的会话，文件夹都还在；选回「所有开发机」全部回来', async () => {
-    localStorage.setItem('preferredMachine', '');
+  test('切换启动目标机、默认第一台都不筛项目文件夹', async () => {
     await boot();
-    await selectMachine('workbox');
-    expect(cwds(projectContent())).toEqual(['/w/web', '/w/sim']);
-    expect($(projectToggle(), '.project-filter').textContent).toBe('仅 workbox');
-    expect($(projectContent(), '.project-hidden').textContent).toContain('另有 1 个会话');
-    expect(folderRowOrNull('机械臂')).not.toBeNull();
-
-    await selectMachine('gpubox1');
-    expect(cwds(projectContent())).toEqual(['/gpu/train']);
-    expect(folderRowOrNull('官网')).not.toBeNull();   // 这台机器上没有它的会话，文件夹照样在
-
-    await selectMachine('');
-    expect(cwds(projectContent())).toHaveLength(3);
-  });
-
-  test('从没选过开发机的人默认落在第一台上：文件夹按它筛，并写明还有几个会话在别的机器上', async () => {
-    await boot();
-    expect(machineSelect().value).toBe('gpubox1');
-    expect(cwds(projectContent())).toEqual(['/gpu/train']);
-    expect($(projectContent(), '.project-hidden').textContent).toContain('另有 2 个会话');
+    for (const mid of ['gpubox1', 'workbox', '']) {
+      await selectMachine(mid);
+      expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
+      expect(projectToggle().querySelector('.project-filter')).toBeNull();
+      expect(projectContent().querySelector('.project-hidden')).toBeNull();
+    }
   });
 
   test('右键任意开发机上的会话 → 放进文件夹：发 move_session（带它自己的机器），这一行立刻进文件夹', async () => {
@@ -127,8 +113,8 @@ describe('项目文件夹：整页接线', () => {
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
     await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([{ type: 'move_session', machineId: 'gpubox1', sessionId: 'scratch', folderId: 'site' }]);
-    // 文件夹里的会话按开发机排（gpubox1 在 workbox 前面），位置不随推送先后跳
-    expect(cwds(projectContent())).toEqual(['/gpu/scratch', '/w/web', '/gpu/train', '/w/sim']);
+    // 文件夹使用 relay 给的顺序，移动的会话仍保留各自身份。
+    expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/gpu/scratch', '/w/web']);
 
     // 再从文件夹里拿出来
     await fire(rowByCwd('/w/sim'), 'contextmenu');
@@ -178,7 +164,7 @@ describe('项目文件夹：整页接线', () => {
     await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([]);
     expect(cwds(machineContent('gpubox1'))).toEqual(['/gpu/scratch']);
-    expect(cwds(projectContent())).toEqual(['/w/web', '/gpu/train', '/w/sim']);
+    expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
   });
 
   test('重连到的是旧 relay（relay 回退了）：这条连接上 whoami 之后先到 session_list，文件夹这一层收起来，不留点了没反应的入口', async () => {

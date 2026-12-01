@@ -46,21 +46,25 @@ interface AssignmentRow {
   machineId: string;
   sessionId: string;
   folderId: string;
+  order: number;
 }
 
 /** 一个人亲手整理过（放进过 / 拿出过文件夹）的会话。 */
+interface LaunchRow { owner: string; machineId: string; sessionId: string; folderId: string }
+
 interface OrganizedRow {
   owner: string;
   machineId: string;
   sessionId: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 1）。 */
+/** project-folders.json 的整体结构（FORMAT_VERSION = 2）。 */
 interface DataFile {
   version: number;
-  folders: FolderRecord[];
+  folders: (FolderRecord & { order: number })[];
   assignments: AssignmentRow[];
   organized: OrganizedRow[];
+  launches: LaunchRow[];
   imported: {
     folders: { machineId: string; folderId: string; to: string }[];
     sessions: { machineId: string; sessionId: string }[];
@@ -89,7 +93,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -109,6 +113,7 @@ const organized = new Map<string, Set<string>>();
 const importedFolders = new Map<string, string>();
 // 已经处理过旧归属的会话：key(machineId, sessionId)。用户把它从文件夹里拖出来之后不能被旧数据再塞回去
 const importedSessions = new Set<string>();
+const launches = new Map<string, LaunchRow>();
 
 /** 内存状态的一份深拷贝：commit 落盘失败时用它退回改动之前。 */
 interface State {
@@ -117,6 +122,7 @@ interface State {
   organized: Map<string, Set<string>>;
   importedFolders: Map<string, string>;
   importedSessions: Set<string>;
+  launches: Map<string, LaunchRow>;
 }
 
 // 本次改动之前的状态（第一次改内存之前由 touch() 拍下，commit 之后清掉）
@@ -145,6 +151,7 @@ function cloneState(): State {
     organized: new Map([...organized].map(([u, keys]) => [u, new Set(keys)])),
     importedFolders: new Map(importedFolders),
     importedSessions: new Set(importedSessions),
+    launches: new Map([...launches].map(([k, v]) => [k, { ...v }])),
   };
 }
 
@@ -155,6 +162,7 @@ function install(state: State): void {
   for (const [u, keys] of state.organized) organized.set(u, keys);
   for (const [k, to] of state.importedFolders) importedFolders.set(k, to);
   for (const k of state.importedSessions) importedSessions.add(k);
+  for (const [k, v] of state.launches) launches.set(k, v);
 }
 
 /** 马上要改内存了：先拍下改之前的样子（同一次改动只拍一次）。 */
@@ -181,9 +189,10 @@ function commit(): void {
 function snapshot(): DataFile {
   const rows: AssignmentRow[] = [];
   for (const [owner, mine] of assignments) {
+    let order = 0;
     for (const [k, folderId] of mine) {
       const [machineId, sessionId] = splitKey(k);
-      rows.push({ owner, machineId, sessionId, folderId });
+      rows.push({ owner, machineId, sessionId, folderId, order: order++ });
     }
   }
   const touched: OrganizedRow[] = [];
@@ -195,9 +204,10 @@ function snapshot(): DataFile {
   }
   return {
     version: FORMAT_VERSION,
-    folders: [...folders.values()],
+    folders: [...folders.values()].map((f, order) => ({ ...f, order })),
     assignments: rows,
     organized: touched,
+    launches: [...launches.values()],
     imported: {
       folders: [...importedFolders].map(([k, to]) => {
         const [machineId, folderId] = splitKey(k);
@@ -217,6 +227,7 @@ function clear(): void {
   organized.clear();
   importedFolders.clear();
   importedSessions.clear();
+  launches.clear();
 }
 
 // ── 载入与校验 ──────────────────────────────────────────────
@@ -241,11 +252,23 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
-    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(),
+    folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
   };
-  for (const f of arrayAt(file, data.folders, 'folders')) {
+  const ordered = (value: unknown, label: string): unknown[] => {
+    const rows = arrayAt(file, value, label);
+    if (data.version === 1) return rows;
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (!isRecord(row) || !Number.isSafeInteger(row.order) || Number(row.order) < 0) throw corrupt(file, `${label} 的 order 无效`);
+      const k = `${label === 'assignments' ? row.owner : ''}:${row.order}`;
+      if (seen.has(k)) throw corrupt(file, `${label} 的 order 重复`);
+      seen.add(k);
+    }
+    return rows.sort((a, b) => Number((a as Record<string, unknown>).order) - Number((b as Record<string, unknown>).order));
+  };
+  for (const f of ordered(data.folders, 'folders')) {
     if (!isRecord(f) || !isText(f.id) || !isText(f.owner) || typeof f.name !== 'string'
       || !(f.parentId === null || isText(f.parentId)) || typeof f.createdAt !== 'number') {
       throw corrupt(file, `文件夹记录格式不对：${JSON.stringify(f)}`);
@@ -263,7 +286,7 @@ function parseState(file: string, raw: string): State {
       cur = parent;
     }
   }
-  for (const a of arrayAt(file, data.assignments, 'assignments')) {
+  for (const a of ordered(data.assignments, 'assignments')) {
     if (!isRecord(a) || !isText(a.owner) || !isText(a.machineId) || !isText(a.sessionId) || !isText(a.folderId)) {
       throw corrupt(file, `归属记录格式不对：${JSON.stringify(a)}`);
     }
@@ -275,6 +298,13 @@ function parseState(file: string, raw: string): State {
     if (mine.has(k)) throw corrupt(file, `${a.owner} 对 ${a.machineId}/${a.sessionId} 的归属重复`);
     mine.set(k, a.folderId);
     state.assignments.set(a.owner, mine);
+  }
+  if (data.version === FORMAT_VERSION) for (const row of arrayAt(file, data.launches, 'launches')) {
+    if (!isRecord(row) || !isText(row.owner) || !isText(row.machineId) || !isText(row.sessionId) || !isText(row.folderId)
+      || state.folders.get(row.folderId)?.owner !== row.owner) throw corrupt(file, '启动归属无效');
+    const k = key(row.machineId, row.sessionId);
+    if (state.launches.has(k)) throw corrupt(file, '启动归属重复');
+    state.launches.set(k, { owner: row.owner, machineId: row.machineId, sessionId: row.sessionId, folderId: row.folderId });
   }
   for (const o of arrayAt(file, data.organized, 'organized')) {
     if (!isRecord(o) || !isText(o.owner) || !isText(o.machineId) || !isText(o.sessionId)) {
@@ -298,6 +328,12 @@ function parseState(file: string, raw: string): State {
       throw corrupt(file, `已导入会话的记录格式不对：${JSON.stringify(r)}`);
     }
     state.importedSessions.add(key(r.machineId, r.sessionId));
+  }
+  if (data.version === 1) {
+    state.folders = new Map([...state.folders].sort(([, a], [, b]) => a.name.localeCompare(b.name)));
+    for (const [owner, mine] of state.assignments) {
+      state.assignments.set(owner, new Map([...mine].sort(([a], [b]) => splitKey(a)[0].localeCompare(splitKey(b)[0]))));
+    }
   }
   return state;
 }
@@ -328,7 +364,11 @@ export function init(dataDir: string): { folders: number; assignments: number } 
     if (e instanceof SyntaxError) throw corrupt(file, `不是合法的 JSON（${e.message}）`);
     throw e;
   }
-  install(state);
+  if (JSON.parse(raw).version === 1) {
+    // Validate the whole file before migration; persist before exposing the new state.
+    install(state);
+    try { writeFileAtomic(file, JSON.stringify(snapshot(), null, 2)); } catch (error) { clear(); throw error; }
+  } else install(state);
   _file = file;
   let count = 0;
   for (const mine of assignments.values()) count += mine.size;
@@ -367,7 +407,7 @@ export function ownsFolder(username: string, folderId: string | null | undefined
   return ownedFolder(username, folderId) !== undefined;
 }
 
-/** 这个人的整棵树，按创建先后。只给界面要的三个字段。 */
+/** 这个人的整棵树，数组顺序就是保存的顺序。只给界面要的三个字段。 */
 export function listFolders(username: string): FolderView[] {
   const out: FolderView[] = [];
   for (const f of folders.values()) {
@@ -397,6 +437,23 @@ function isDescendant(candidateId: string, ancestorId: string): boolean {
     cur = folders.get(cur.parentId);
   }
   return false;
+}
+
+/** Insert among siblings; all other groups retain their relative order. */
+function insertAt<V>(map: Map<string, V>, id: string, value: V, siblings: string[], position = siblings.length): void {
+  const before = siblings[position];
+  const entries = [...map].filter(([k]) => k !== id);
+  const index = before === undefined ? entries.length : entries.findIndex(([k]) => k === before);
+  entries.splice(index, 0, [id, value]);
+  map.clear();
+  for (const [k, v] of entries) map.set(k, v);
+}
+
+export function orderOf(username: string, machineId: string, sessionId: string): number | null {
+  const mine = assignments.get(username);
+  if (!mine) return null;
+  const index = [...mine.keys()].indexOf(key(machineId, sessionId));
+  return index < 0 ? null : index;
 }
 
 // ── 浏览器发起的改动 ────────────────────────────────────────
@@ -434,14 +491,15 @@ export function renameFolder(username: string, folderId: string, name: unknown):
  * 改父级（null = 挪到根级）。不能挪到自己下面，也不能挪进自己的子树。
  * @returns 是否真的变了
  */
-export function moveFolder(username: string, folderId: string, parentId: string | null = null): boolean {
+export function moveFolder(username: string, folderId: string, parentId: string | null = null, position?: number): boolean {
   const folder = ownedFolder(username, folderId);
   if (!folder) return false;
   const target = parentId || null;
   if (target && (!ownsFolder(username, target) || target === folderId || isDescendant(target, folderId))) return false;
-  if (folder.parentId === target) return false;
+  if (folder.parentId === target && position === undefined) return false;
   touch();
   folder.parentId = target;
+  insertAt(folders, folderId, folder, [...folders.values()].filter(f => f.owner === username && f.parentId === target && f.id !== folderId).map(f => f.id), position);
   commit();
   return true;
 }
@@ -466,6 +524,10 @@ export function deleteFolder(username: string, folderId: string): string[] | nul
       machines.add(splitKey(k)[0]);
     }
   }
+  for (const [k, launch] of launches) if (launch.folderId === folderId) {
+    if (parentId) launch.folderId = parentId;
+    else launches.delete(k);
+  }
   folders.delete(folderId);
   commit();
   return [...machines];
@@ -477,27 +539,58 @@ export function deleteFolder(username: string, folderId: string): string[] | nul
  * 真的变了时记下「这个人亲手整理过它」：之后开发机上的旧归属不再替他做主（importLegacyAssignments）。
  * @returns 是否真的变了
  */
-export function assignSession(username: string, machineId: string, sessionId: string, folderId: string | null): boolean {
+export function assignSession(username: string, machineId: string, sessionId: string, folderId: string | null, position?: number): boolean {
   if (!username || !machineId || !sessionId) return false;
   const k = key(machineId, sessionId);
   const current = folderOf(username, machineId, sessionId);
-  if (folderId ? (!ownsFolder(username, folderId) || current === folderId) : current === null) return false;
+  if (folderId ? (!ownsFolder(username, folderId) || (current === folderId && position === undefined)) : current === null) return false;
   touch();
-  if (folderId) mineOf(username).set(k, folderId);
+  if (folderId) {
+    const mine = mineOf(username);
+    insertAt(mine, k, folderId, [...mine.keys()].filter(id => id !== k), position);
+  }
   else mineOf(username).delete(k);
   organizedOf(username).add(k);
   commit();
   return true;
 }
 
+/** Persist the launch destination before sending pty_open. */
+export function reserveLaunch(owner: string, machineId: string, sessionId: string, folderId: string): void {
+  touch();
+  launches.set(key(machineId, sessionId), { owner, machineId, sessionId, folderId });
+  commit();
+}
+
+export function pendingLaunch(machineId: string, sessionId: string): LaunchRow | undefined {
+  return launches.get(key(machineId, sessionId));
+}
+
+/** Confirmation and assignment are one atomic write; failure leaves the pending launch intact. */
+export function confirmLaunch(machineId: string, sessionId: string): void {
+  const k = key(machineId, sessionId);
+  const launch = launches.get(k);
+  if (!launch) return;
+  touch();
+  mineOf(launch.owner).set(k, launch.folderId);
+  organizedOf(launch.owner).add(k);
+  launches.delete(k);
+  commit();
+}
+
+export function cancelLaunch(machineId: string, sessionId: string): void {
+  const k = key(machineId, sessionId);
+  if (!launches.has(k)) return;
+  touch(); launches.delete(k); commit();
+}
+
 // ── 开发机上报触发的改动 ────────────────────────────────────
 
 /** 把 from 上的值整个搬到 to：from 没有就清掉 to 上残留的（同名会话以前留下的记录不能被新会话继承）。 */
 function moveEntry<V>(map: Map<string, V>, from: string, to: string): void {
-  const value = map.get(from);
-  if (value === undefined) map.delete(to);
-  else map.set(to, value);
-  map.delete(from);
+  const entries = [...map].filter(([k]) => k !== to).map(([k, value]): [string, V] => [k === from ? to : k, value]);
+  map.clear();
+  for (const [k, value] of entries) map.set(k, value);
 }
 
 function moveMember(set: Set<string>, from: string, to: string): void {
@@ -524,6 +617,22 @@ export function renameSession(machineId: string, oldId: string, newId: string): 
   for (const mine of assignments.values()) moveEntry(mine, from, to);
   for (const keys of organized.values()) moveMember(keys, from, to);
   moveMember(importedSessions, from, to);
+  commit();
+  return affected;
+}
+
+/** Follow a confirmed cross-machine migration, preserving each user's position. */
+export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }): string[] {
+  const from = key(source.machineId, source.sessionId), to = key(target.machineId, target.sessionId);
+  const affected = [...assignments].filter(([, mine]) => mine.has(from)).map(([owner]) => owner);
+  if (!affected.length || from === to) return [];
+  touch();
+  for (const owner of affected) {
+    moveEntry(mineOf(owner), from, to);
+    organizedOf(owner).add(from);
+    organizedOf(owner).add(to);
+  }
+  importedSessions.add(to);
   commit();
   return affected;
 }

@@ -17,9 +17,10 @@ export default function MachineSelector({ machines, currentMachine, onSelect }) 
         fontSize: '0.8rem',
         marginBottom: '0.5rem'
       }}>
-        {t('dashboard.pickMachine')}
+        {t('dashboard.machineScope')}
       </label>
       <select
+        aria-label={t('dashboard.pickMachine')}
         value={currentMachine || ''}
         onChange={(e) => onSelect(e.target.value)}
         style={{

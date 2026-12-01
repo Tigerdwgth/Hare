@@ -213,12 +213,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     savePreferredMachine(mid);
   }
 
-  function openTerminal(machineId, sessionId, command, cwd) {
+  function openTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     setOpenTerminals(prev => (
       prev.some(t => isSameSession(t, machineId, sessionId))
         ? prev
-        : [...prev, { machineId, sessionId, cwd, command: launchCommand }]
+        : [...prev, { machineId, sessionId, cwd, command: launchCommand, folderId }]
     ));
     setActive({ machineId, sessionId });
     setDrawerOpen(false);
@@ -233,11 +233,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
   }
 
-  function createSession(machineId, cwd, command) {
+  function createSession(machineId, cwd, command, folderId) {
     const launchCommand = getLaunchCommand(command);
     saveLastDir(machineId, cwd);
     // open_terminal 由 MobileTerminal 在注册 listener 之后发送（保证时序）
-    openTerminal(machineId, createSessionId(launchCommand), launchCommand, cwd);
+    openTerminal(machineId, createSessionId(launchCommand), launchCommand, cwd, folderId);
   }
 
   function handleStop(machineId, sessionId) {
@@ -409,6 +409,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               machineId={t.machineId}
               sessionId={t.sessionId}
               command={t.command}
+              folderId={t.folderId}
               cwd={t.cwd}
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}

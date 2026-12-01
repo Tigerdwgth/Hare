@@ -39,7 +39,7 @@ const CONTINUE_PROMPT = '继续';
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
 export default memo(TerminalPanel);
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -95,6 +95,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
   // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
   // 窗口就被钉成 window-size manual，从此不再跟随任何客户端；而隐藏的面板永远量不到
   // 尺寸去纠正它 —— 08-06 实测 16/19 个窗口卡死在兜底的 120x40，且缩小生效、放大回不来。
+  const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
@@ -106,7 +107,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, visible = true,
       rows: size.rows,
       command: getLaunchCommand(command),
       cwd: cwd || undefined,
+      ...(launchFolderRef.current ? { folderId: launchFolderRef.current } : {}),
     }));
+    launchFolderRef.current = undefined;
     openedRef.current = true;
   }
 
