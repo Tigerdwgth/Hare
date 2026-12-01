@@ -197,14 +197,26 @@ describe('桌面版终端的输出链路', () => {
   test('ws 上来的 pty_data 被解码并写进终端', async () => {
     mount();
     expect(host.querySelector('.xterm')).toBeTruthy();   // xterm 真的挂上来了
-    act(() => {
-      ws.dispatchEvent(new window.MessageEvent('message', {
-        data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('hello-from-pty') }),
-      }));
+    // The batch writer, xterm parser and DOM renderer run on separate turns.
+    // Observe the rendered output instead of assuming one frame drains them all.
+    let observer;
+    const rendered = new Promise(resolve => {
+      observer = new MutationObserver(() => {
+        if (host.textContent.includes('hello-from-pty')) resolve();
+      });
+      observer.observe(host, { childList: true, subtree: true, characterData: true });
     });
-    // 写入是按帧合批的，等一帧再断言（这正是合批生效的证据）
-    await new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
-    expect(host.textContent).toContain('hello-from-pty');
+    try {
+      act(() => {
+        ws.dispatchEvent(new window.MessageEvent('message', {
+          data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('hello-from-pty') }),
+        }));
+      });
+      await rendered;
+      expect(host.textContent).toContain('hello-from-pty');
+    } finally {
+      observer.disconnect();
+    }
   });
 
   test('同名会话在另一台机器的输出不能混入当前终端', async () => {

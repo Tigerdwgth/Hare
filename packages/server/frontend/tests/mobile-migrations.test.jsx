@@ -81,8 +81,8 @@ async function boot({ withMigrations = true } = {}) {
     { type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'GpuRig', defaultWorkDir: '/home/sam' }] },
     {
       type: 'active_sessions', machineId: 'workbox', sessions: [
-        { sessionId: 'alpha', cwd: '/work/alpha', tool: 'claude', isRunning: false, phase: 'idle', agent: 'claude', conversationId: CONV_A, mtime: new Date().toISOString() },
-        { sessionId: 'beta', cwd: '/work/beta', tool: 'claude', isRunning: false, phase: 'idle', agent: 'claude', conversationId: CONV_B, mtime: new Date().toISOString() },
+        { sessionId: 'alpha', cwd: '/work/alpha', tool: 'claude', isRunning: false, phase: 'idle', agent: 'claude', conversationId: CONV_A, mtime: new Date(NOW - 1000).toISOString() },
+        { sessionId: 'beta', cwd: '/work/beta', tool: 'claude', isRunning: false, phase: 'idle', agent: 'claude', conversationId: CONV_B, mtime: new Date(NOW).toISOString() },
         { sessionId: 'gamma', cwd: '/work/gamma', tool: 'codex', isRunning: true, phase: 'running', agent: 'codex', conversationId: 'c0ffee00-0000-4000-8000-000000000001', mtime: new Date().toISOString() },
       ],
     },
@@ -100,7 +100,9 @@ describe('新 relay', () => {
   test('进行中显示「迁移中 → 目标机」，刚迁走显示「已迁到 目标机」；单条推送更新', async () => {
     await boot();
     expect(badges()).toEqual({ alpha: '迁移中 → GpuRig', beta: '已迁到 GpuRig' });
-    expect(host.querySelector('.sess-migration-badge').title).toBe('迁移到 GpuRig：传输 50%');
+    // Session recency determines row order; inspect alpha's badge, not the first row.
+    const copyingBadge = [...host.querySelectorAll('.sess-migration-badge')].find(b => b.textContent === '迁移中 → GpuRig');
+    expect(copyingBadge.title).toBe('迁移到 GpuRig：传输 50%');
 
     await emit({ type: 'migration', migration: migration({ state: 'rolled_back', error: { step: 'copying', message: '断线' }, rollback: { sourceRelaunched: true, targetCleaned: true }, updatedAt: NOW - 1000 }) });
     expect(badges()).toEqual({ beta: '已迁到 GpuRig' });
