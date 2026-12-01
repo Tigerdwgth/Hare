@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+
+type Fiber = {
+  tag: number; flags: number; child: Fiber | null; sibling: Fiber | null; alternate: Fiber | null;
+  memoizedProps: Record<string, unknown> | null;
+};
+
+// The production React renderer calls the same DevTools hook used by the extension.
+// Only inspect the commit that actually changed the expected DOM node.
+function installReactProbe() {
+  let pending: (() => void) | null = null;
+  let lastRoot: { current: Fiber } | null = null;
+  const browser = window as typeof window & Record<string, any>;
+  browser.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true, inject: () => 1,
+    onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+      lastRoot = root;
+      if (pending) pending();
+    },
+  };
+  function rendered(fiber: Fiber) {
+    const count = { components: 0, rows: 0, folders: 0, tasks: 0, threads: 0 };
+    function visit(next: Fiber) {
+      // React 19 PerformedWork. Bailouts share an entire child list with the
+      // previous tree, whose old flags must not be counted a second time.
+      if ([0, 1, 11, 15].includes(next.tag) && (next.flags & 1)) {
+        count.components++;
+        const props = next.memoizedProps!;
+        if ('session' in props && 'filing' in props) count.rows++;
+        if ('node' in props && 'collapse' in props && 'depth' in props) count.folders++;
+        if ('task' in props && 'now' in props && 'onOpen' in props) count.tasks++;
+        if ('thread' in props && 'sessionLabel' in props && !('onSeen' in props)) count.threads++;
+      }
+      if (next.alternate && next.child === next.alternate.child) return;
+      for (let child = next.child; child; child = child.sibling) visit(child);
+    }
+    visit(fiber);
+    return count;
+  }
+  browser.armRowProbe = (id: string, marker: 'light' | 'unread') => {
+    if (!lastRoot) throw Error('React DevTools hook did not receive the initial commit');
+    const name = document.querySelector('.sess-name[title="' + CSS.escape(id) + '"]')!;
+    const row = name.closest('.sess-item')!;
+    const markerValue = () => marker === 'light'
+      ? row.querySelector('span[title]')!.getAttribute('title')
+      : row.querySelector('.sess-msg-badge span[aria-label]')?.getAttribute('aria-label');
+    const before = markerValue();
+    browser.rowResult = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending = null;
+        reject(Error('No commit changed ' + id + ' ' + marker + ' (initial value ' + before + ')'));
+      }, 15000);
+      pending = () => {
+        if (before === markerValue()) return;
+        const commit = performance.now();
+        pending = null;
+        const counts = rendered(lastRoot!.current);
+        // The second callback bounds presentation of the frame following commit.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          clearTimeout(timer);
+          resolve({ commit, paintedAt: performance.timeOrigin + performance.now(), ...counts });
+        }));
+      };
+    });
+  };
+}
+
+export const reactProbeScript = '(' + installReactProbe.toString() + ')()';
+
+export async function runReact(env, page) {
+  const { sessionId, machineId } = env.sessions[0];
+  await page.s('Performance.enable');
+  const { metrics } = await page.s('Performance.getMetrics');
+  const navigationStart = metrics.find(m => m.name === 'NavigationStart').value;
+  await page.evaluate(`document.querySelector('.sess-name[title="${sessionId}"]').scrollIntoView({block:'center'})`);
+  const observed = async (marker: string, send: () => unknown, type: string) => {
+    let receive: number | undefined;
+    const off = page.on('Network.webSocketFrameReceived', ({ timestamp, response }) => {
+      const msg = JSON.parse(response.payloadData);
+      if (receive === undefined && msg.type === type && (type !== 'active_sessions' || msg.machineId === machineId)) {
+        receive = 1000 * (timestamp - navigationStart);
+      }
+    });
+    try {
+      await page.evaluate(`armRowProbe(${JSON.stringify(sessionId)},${JSON.stringify(marker)})`);
+      const sent = performance.timeOrigin + performance.now();
+      await send();
+      const result = await page.evaluate('rowResult');
+      assert.ok(receive !== undefined, 'Missing real relay frame ' + type);
+      assert.ok(result.commit >= receive, 'Commit predates relay frame');
+      return { ...result, receiveToCommit: result.commit - receive, sendToPaint: result.paintedAt - sent };
+    } finally {
+      off();
+    }
+  };
+  const median = (n: number[]) => n.sort((a, b) => a - b)[Math.floor(n.length / 2)];
+  const samples = [];
+  for (const running of [false, true, false]) {
+    samples.push(await observed('light', () => env.setRunning(running), 'active_sessions'));
+  }
+  async function waitForList(selector: string) {
+    await page.evaluate(`new Promise((resolve, reject) => {
+      const deadline = performance.now() + 10000;
+      function check() {
+        if (document.querySelectorAll(${JSON.stringify(selector)}).length === 30) resolve(true);
+        else if (performance.now() >= deadline) reject(Error('Missing seeded list: ' + ${JSON.stringify(selector)}));
+        else requestAnimationFrame(check);
+      }
+      check();
+    })`);
+  }
+  await page.clickEl('.sidebar-btn[title^="会话间消息"]');
+  await waitForList('.msg-thread-row');
+  const messages = await observed('light', () => env.setRunning(true), 'active_sessions');
+  await page.clickEl('button[aria-label="关闭消息面板"]');
+  await page.clickEl('button[aria-label="看板"]');
+  await waitForList('.task-card');
+  const board = await observed('light', () => env.setRunning(false), 'active_sessions');
+  await page.clickEl('button[aria-label="终端"]');
+  const unread = await observed('unread', () => env.message(), 'session_message');
+  const ask = await observed('light', () => env.ask(), 'active_sessions');
+  return {
+    activeCommitMs: median(samples.map(s => s.receiveToCommit)),
+    activeComponents: median(samples.map(s => s.components)),
+    activeSessionRows: median(samples.map(s => s.rows)),
+    activeFolderRows: median(samples.map(s => s.folders)),
+    messageViewCommitMs: messages.receiveToCommit, messageThreadHeaders: messages.threads,
+    boardViewCommitMs: board.receiveToCommit, boardTaskCards: board.tasks,
+    lightPaintMs: median(samples.map(s => s.sendToPaint)),
+    askPaintMs: ask.sendToPaint, unreadPaintMs: unread.sendToPaint,
+  };
+}

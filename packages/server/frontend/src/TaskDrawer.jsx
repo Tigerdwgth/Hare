@@ -53,7 +53,7 @@ export default function TaskDrawer({ task, tasks, activeSessions, now, onOpenSes
         <div style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, wordBreak: 'break-word' }}>{task.title}</div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <MetaRow label={t('tasks.metaAssignee')}>
-            {task.assignee ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
+            {task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)} label={tasks.sessionLabel(task.assignee)} onOpenSession={onOpenSession} />
               : task.auto ? <span style={{ color: T.warning }}>{t('tasks.autoWaiting')}</span> : t('tasks.unassigned')}
           </MetaRow>
           <MetaRow label={t('tasks.metaReviewer')}>{reviewer || t('tasks.reviewNotNeeded')}</MetaRow>

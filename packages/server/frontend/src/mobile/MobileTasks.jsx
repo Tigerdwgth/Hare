@@ -83,7 +83,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
         <span aria-hidden="true" style={{ color: T.textMuted }}>›</span>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.72rem', minWidth: 0 }}>
-        {task.assignee ? <SessionChip target={task.assignee} tasks={tasks} />
+        {task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)} label={tasks.sessionLabel(task.assignee)} />
           : isWaitingForWorker(task) ? <span style={{ color: T.warning }}>{t('mobile.waitingForWorker')}</span>
             : <span style={{ color: T.textMuted }}>{t('mobile.unassigned')}</span>}
         <span style={{ flex: 1 }} />
@@ -117,7 +117,7 @@ function TaskDetail({ task, tasks, activeSessions, now, onBack, onEdit, onOpenSe
         <div style={{ fontSize: '0.95rem', fontWeight: 700, wordBreak: 'break-word' }}>{task.title}</div>
         <div style={{ fontSize: '0.76rem', color: T.textSecondary, display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span>{t.rich('mobile.assigneeLine', {
-            assignee: task.assignee ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
+            assignee: task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)} label={tasks.sessionLabel(task.assignee)} onOpenSession={onOpenSession} />
               : task.auto ? <span style={{ color: T.warning }}>{t('mobile.autoWaitingForWorker')}</span> : t('mobile.unassigned'),
           })}</span>
           <span>{t('mobile.reviewLine', { reviewer: reviewer || t('mobile.reviewNotNeeded') })}</span>

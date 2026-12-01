@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import {
@@ -23,10 +23,9 @@ const SELECT_STYLE = (T) => ({
   color: T.textPrimary, fontSize: '0.72rem', fontFamily: T.fontSans,
 });
 
-function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
+const TaskCard = memo(function TaskCard({ task, assignee, assigneeLabel, reviewer, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
   const T = useTheme();
   const t = useT();
-  const reviewer = reviewerText(task, tasks);
   const draggable = moveTargets(task).length > 0;
   return (
     <div
@@ -58,7 +57,7 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
         {task.assignee
-          ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
+          ? <SessionChip target={task.assignee} session={assignee} label={assigneeLabel} onOpenSession={onOpenSession} />
           : isWaitingForWorker(task)
             ? <span className="task-waiting" style={{ color: T.warning }}>{t('tasks.waitingForWorker')}</span>
             : <span style={{ color: T.textMuted }}>{t('tasks.unassigned')}</span>}
@@ -73,7 +72,7 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
       )}
     </div>
   );
-}
+});
 
 function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
   const T = useTheme();
@@ -174,6 +173,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
   const [filter, setFilter] = useState({ machineId: '', agent: '', mine: false });
   const [creating, setCreating] = useState(null);           // null | { target?: {machineId, sessionId} }
   const [draggedId, setDraggedId] = useState(null);
+  const endDrag = useCallback(() => setDraggedId(null), []);
   const [now, setNow] = useState(() => Date.now());
 
   // 「在当前列待了多久」按分钟走：每分钟重画一次就够
@@ -190,9 +190,11 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
 
   const renderCards = (list) => list.map(task => (
     <TaskCard
-      key={task.id} task={task} tasks={tasks} now={now} dragging={draggedId === task.id}
+      key={task.id} task={task} now={now} dragging={draggedId === task.id}
+      assignee={task.assignee && tasks.findSession(task.assignee)}
+      assigneeLabel={task.assignee && tasks.sessionLabel(task.assignee)} reviewer={reviewerText(task, tasks)}
       onOpen={onOpenTask} onOpenSession={onOpenSession}
-      onDragStart={setDraggedId} onDragEnd={() => setDraggedId(null)}
+      onDragStart={setDraggedId} onDragEnd={endDrag}
     />
   ));
 

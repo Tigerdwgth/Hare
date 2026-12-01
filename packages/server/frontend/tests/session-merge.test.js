@@ -10,6 +10,17 @@ import { renameOpenTerminals } from '../src/session-key.js';
 const sess = (sessionId, machineId, extra = {}) => ({ sessionId, machineId, ...extra });
 
 describe('mergeActiveSessions', () => {
+  test('快照复用内容相同的行；嵌套字段变动、字段消失和重新排序都生效', () => {
+    const git = { branch: 'main', root: '/work' };
+    const prev = [sess('a', 'workbox', { git }), sess('b', 'workbox', { tool: 'bash' })];
+    const next = mergeActiveSessions(prev, [
+      { sessionId: 'b' }, { sessionId: 'a', git: { root: '/work', branch: 'main' } },
+    ], 'workbox');
+    expect(next[0]).toEqual(sess('b', 'workbox'));
+    expect(next[1]).toBe(prev[0]);
+    const changed = mergeActiveSessions(next, [{ sessionId: 'a', git: { ...git, branch: 'topic' } }], 'workbox');
+    expect(changed[0].git.branch).toBe('topic');
+  });
   test('只替换这条消息那台机器的分区，别的机器原样留着', () => {
     const prev = [sess('a', 'workbox'), sess('b', 'gpubox1')];
     const next = mergeActiveSessions(prev, [{ sessionId: 'c' }], 'workbox');

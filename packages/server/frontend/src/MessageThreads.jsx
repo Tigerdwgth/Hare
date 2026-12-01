@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useTheme } from './theme';
 import { threadStateLabel, describeStatus, statusTone } from './session-messages';
 import { formatClock, formatDateTime } from './i18n';
@@ -9,11 +9,11 @@ import { Icon } from './icons';
 // 只在打开消息界面时才用到，随那两个懒加载块走，不进首屏。第一期只读（人不能从页面发消息）。
 
 /** 今天的只写时:分，别的日子带上月日（中文「11月5日 09:03」，英文「Nov 5 09:03」）。调用方要订阅语言（useT）。 */
-function formatTime(ts) {
+function formatTime(ts, today = new Date().toDateString()) {
   if (!Number.isFinite(ts)) return '';
   const d = new Date(ts);
   const hm = formatClock(d);
-  if (d.toDateString() === new Date().toDateString()) return hm;
+  if (d.toDateString() === today) return hm;
   return `${formatDateTime(d, { month: 'short', day: 'numeric' })} ${hm}`;
 }
 
@@ -117,7 +117,7 @@ export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen
 }
 
 /** 线程行的标题：发起方 → 接收方、首句、时间、状态。 */
-export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
+export const ThreadHeader = memo(function ThreadHeader({ thread, sessionLabel, onOpenSession, today }) {
   const T = useTheme();
   const t = useT();
   return (
@@ -140,11 +140,11 @@ export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
         {thread.messages.length > 1 && (
           <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{t('messages.messageCount', { count: thread.messages.length })}</span>
         )}
-        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt)}</span>
+        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt, today)}</span>
       </div>
     </div>
   );
-}
+});
 
 export function UnseenDot({ show }) {
   const T = useTheme();

@@ -16,6 +16,7 @@ import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
 import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
 import SessionTabs from './SessionTabs';
+import { useCommittedCallback } from './useCommittedCallback';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
@@ -516,21 +517,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setMessagesOpen(true);
   }
   // 抽屉里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
-  function openSessionFromMessage(ref) {
+  const openSessionFromMessage = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     setMessagesOpen(false);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   const closeMessages = useCallback(() => setMessagesOpen(false), []);
 
   // ── 任务看板 ──────────────────────────────────────────────
   // 卡片 / 抽屉里点认领者 = 打开那个会话的终端（切回终端视图）
-  function openSessionFromTask(ref) {
+  const openSessionFromTask = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   // 会话行与右键菜单里的任务入口（relay 不支持任务时整组不给）
   const taskActions = tasks.available ? {
     sessionTasks: tasks.sessionTasks,

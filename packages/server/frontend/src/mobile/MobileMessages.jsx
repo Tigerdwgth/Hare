@@ -44,6 +44,7 @@ function PageHeader({ title, onBack, backLabel }) {
  *           onSeen: Function, onOpenSession: Function, onClose: () => void }} props
  */
 export default function MobileMessagesPage({ threads, hasMore, sessionLabel, canSee, onSeen, onOpenSession, onClose }) {
+  const today = new Date().toDateString();
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
@@ -80,7 +81,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
           >
             <UnseenDot show={hasUnseen(item, canSee)} />
             {/* 列表行里会话名不做成链接：整行是「进线程」的大目标，手指点不准两种意思 */}
-            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} today={today} />
             <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>›</span>
           </div>
         ))}
@@ -99,13 +100,14 @@ export function MobileSessionMessagesSheet({ session, threads, sessionLabel, onS
   const T = useTheme();
   const t = useT();
   const shown = useMemo(() => filterThreads(threads, { session }), [threads, session]);
+  const today = new Date().toDateString();
   return (
     <MobileSheetShell title={t('mobile.messages')} subtitle={sessionLabel(session)} onClose={onClose}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '0 12px' }}>
         {shown.length === 0 && <EmptyThreads text={t('mobile.noSessionMessages')} />}
         {shown.map(item => (
           <div key={item.threadId} data-thread-id={item.threadId} style={{ borderTop: `1px solid ${T.border}`, padding: '10px 0' }}>
-            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} today={today} />
             <ThreadConversation thread={item} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
           </div>
         ))}

@@ -34,6 +34,7 @@ export default function MessagesPanel({
   const T = useTheme();
   const t = useT();
   const [kind, setKind] = useState('all');
+  const today = new Date().toDateString();
   const [expanded, setExpanded] = useState(() => new Set());
 
   // Esc 关抽屉（与右键菜单、弹窗一致）
@@ -124,7 +125,7 @@ export default function MessagesPanel({
                 }}
               >
                 <UnseenDot show={hasUnseen(th, canSee)} />
-                <ThreadHeader thread={th} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+                <ThreadHeader thread={th} sessionLabel={sessionLabel} onOpenSession={onOpenSession} today={today} />
               </div>
               {open && (
                 <div style={{ padding: '0 12px 10px' }}>
