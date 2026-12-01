@@ -8,6 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import taskRelay from '../packages/server/tests/helpers/task-relay.js';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { serveFrontend } from './helpers/serve-frontend.mts';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 
 const require = createRequire(import.meta.url);
 const { launch } = cdp;
@@ -22,7 +23,7 @@ let store: import('../packages/server/feishu-store.mts').FeishuStore;
 let visit: { folderId: string; visit: { documentId: string } };
 let origin: string;
 
-async function until(predicate: () => Promise<unknown>, description: string) {
+async function until(predicate: () => boolean | Promise<unknown>, description: string) {
   const end = Date.now() + 10000;
   while (Date.now() < end) {
     if (await predicate()) return;
@@ -45,8 +46,13 @@ async function restoreDocument(mobile = false) {
   await page.s('Page.reload', {});
 }
 describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome unavailable' }, () => {
+  const suite = new FixtureCleanup();
+  const resources = new FixtureCleanup();
+  after(() => suite.close());
+  afterEach(() => resources.close());
   before(async () => {
     h = await taskRelay.startTaskRelay({ users: [['alice', 'password']], machines: ['laptop-a'] });
+    suite.defer(() => h.stop());
     await serveFrontend(h.server, h.dataDir);
     const auth = require('../packages/server/auth.js'), folders = require('../packages/server/session-folders.mts');
     const { FeishuStore } = require('../packages/server/feishu-store.mts');
@@ -59,24 +65,23 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     visit = { folderId: folder.id, visit: { documentId: folders.listFolders('alice')[0].panel.documents[0].id } };
     origin = `http://127.0.0.1:${h.port}`;
     chrome = await launch();
+    suite.defer(() => chrome.close());
   });
   beforeEach(async () => {
     const { FeishuSync } = require('../packages/server/feishu-sync.mts');
-    h.relay.feishu = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
+    const sync = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
+    h.relay.feishu = sync;
+    resources.defer(() => sync.close());
     store.disconnect('alice');
     store.save({ id: 'notes', username: 'alice', machineId: 'workbox', root: '/home/alice/project', path: 'notes.md',
       documentId: 'DocExample', url: wikiUrl, baseline: null, status: 'conflict', lastSyncAt: null,
       error: { code: 'sync_block_unsupported', params: { type: 99 }, at: 1 },
       conflict: { local: 'first', remote: 'second', sha256: 'example', revision: 1 } });
     page = await chrome.newPage({ isolated: true });
+    resources.defer(() => page.close());
     await page.s('Network.setBlockedURLs', { urls: ['https://*'] });
     await page.goto(origin);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(h.jwts.alice)}); localStorage.setItem('hare:locale', 'zh-CN')`);
-  });
-  afterEach(async () => { await page.close(); h.relay.feishu!.close(); });
-  after(async () => {
-    await chrome.close();
-    await h.stop();
   });
 
   it('an open document requests a new signature when the account connects elsewhere', async () => {
@@ -103,20 +108,28 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     await openSettings();
     const disconnect = '[...document.querySelectorAll("button")].find(b => b.textContent === "断开账号")';
     await until(() => page.evaluate(`!!(${disconnect})`), 'Missing disconnect button');
-    const held = Promise.withResolvers<() => void>();
+    const release = Promise.withResolvers<void>();
+    let held = false;
     function hold(req: IncomingMessage, res: ServerResponse) {
       if (req.url !== '/api/feishu') return;
       h.server.off('request', hold);
       const end = res.end.bind(res);
-      res.end = ((...args: Parameters<typeof end>) => { held.resolve(() => end(...args)); return res; }) as typeof res.end;
+      res.end = ((...args: Parameters<typeof end>) => {
+        held = true;
+        void release.promise.then(() => end(...args));
+        return res;
+      }) as typeof res.end;
     }
     h.server.prependListener('request', hold);
-    const release = await held.promise;
     try {
+      await until(() => held, 'No connection poll reached the relay');
       await page.evaluate(`(${disconnect}).click()`);
       await until(() => page.evaluate(`!(${disconnect})`), 'Disconnect was not applied');
       assert.equal(store.connection('alice'), null);
-    } finally { release(); }
+    } finally {
+      h.server.off('request', hold);
+      release.resolve();
+    }
     // Wait until Chromium has completed the older GET and run its promise handlers.
     await until(() => page.evaluate('performance.getEntriesByName(location.origin + "/api/feishu").length >= 3'), 'Missing poll response');
     await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
