@@ -4,7 +4,7 @@ export default {
   embedRetry: "Reload",
   embedLoading: "Opening Feishu document…",
   embed_not_configured: "The relay has no Feishu app configured. Set HARE_FEISHU_APP_ID and HARE_FEISHU_APP_SECRET and restart the relay.",
-  embed_connect: "Connect or reauthorize your Feishu account in Hare Settings → Feishu sync.",
+  embed_connect: "Connect or reauthorize your Feishu account under Feishu sync in Hare Settings.",
   embed_region: "This official Feishu SDK uses China-region endpoints and cannot authenticate a Lark app. Open the document in Lark.",
   embed_sdk: "Could not load the Feishu SDK. Check your network and allow sf1-scmcdn-cn.feishucdn.com in script-src.",
   embed_scope: "Enable the drive:drive user permission for the custom app, publish it, then reconnect your Feishu account in Hare.",

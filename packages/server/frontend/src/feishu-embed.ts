@@ -37,8 +37,8 @@ export function componentFailure(error: unknown, auth = false): Failure {
   let message = messages[code] ?? 'embed_load';
   if (auth) {
     message = 'embed_auth';
-    if (/scope|权限不足/i.test(detail)) message = 'embed_scope';
-    else if (/domain|域名/i.test(detail)) message = 'embed_domain';
+    if (/scope/i.test(detail)) message = 'embed_scope';
+    else if (/domain/i.test(detail)) message = 'embed_domain';
   }
   return { code: message, params: { apiCode: code, detail } };
 }

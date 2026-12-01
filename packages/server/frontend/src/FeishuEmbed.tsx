@@ -34,13 +34,16 @@ export default function FeishuEmbed({ url, name, token, onBack }: { url: string;
     void open();
     return () => { disposed = true; target.remove(); if (component) component.destroy(); };
   }, [url, token, attempt, T.mode]);
+  const setupCode = error?.code;
+  const setupMessage = setupCode === 'embed_not_configured' || setupCode === 'embed_connect' || setupCode === 'embed_region'
+    ? t(`feishu.${setupCode}`) : null;
   return <section data-feishu-embed style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
     <div style={{ display: 'flex', gap: 8, padding: 12, alignItems: 'center', flexWrap: 'wrap', borderBottom: `1px solid ${T.border}` }}>
       <button style={button} onClick={onBack}>{t('feishu.embedBack')}</button>
       <strong style={{ flex: 1, overflowWrap: 'anywhere', minWidth: 0 }}>{name || t('project.documents')}</strong>
       <a style={button} href={url} target="_blank" rel="noopener noreferrer">{t('feishu.embedExternal')}</a>
     </div>
-    {error ? <div style={{ padding: 16, overflow: 'auto' }}><FeishuError error={error} /><button style={{ ...button, marginTop: 12 }} onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button></div> : !ready && <p role="status" style={{ padding: '0 16px' }}>{t('feishu.embedLoading')}</p>}
+    {error ? <div style={{ padding: 16, overflow: 'auto' }}>{setupMessage ? <p role="alert">{setupMessage}</p> : <FeishuError error={error} />}<button style={{ ...button, marginTop: 12 }} onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button></div> : !ready && <p role="status" style={{ padding: '0 16px' }}>{t('feishu.embedLoading')}</p>}
     <div style={{ position: 'relative', flex: 1, minHeight: 0, visibility: error ? 'hidden' : 'visible' }}><div ref={mount} style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }} /></div>
   </section>;
 }
