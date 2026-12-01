@@ -115,7 +115,7 @@ describe('停止按钮防误杀', () => {
     await act(async () => { item('/w/build').dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('0');
 
-    await act(async () => { item('/w/build').focus(); });
+    await act(async () => { item('/w/build').querySelector('button.sess-name').focus(); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('1');
   });
 

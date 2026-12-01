@@ -70,10 +70,11 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
         color: T.textMuted, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
       }} />
       <Icon name={collapsed ? 'folder' : 'folder-open'} size={18} style={{ color: T.textSecondary }} />
-      <span style={{
+      <button type="button" aria-expanded={!collapsed} style={{
+        background: 'none', border: 0, padding: 0, textAlign: 'left',
         flex: 1, minWidth: 0, color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600,
         fontFamily: T.fontSans, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-      }}>{node.name}</span>
+      }}>{node.name}</button>
       <TodoBadge panel={node.panel} />
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
@@ -124,10 +125,11 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
       />
       <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{
+        <button type="button" style={{
+          display: 'block', width: '100%', background: 'none', border: 0, padding: 0, textAlign: 'left', fontFamily: 'inherit',
           color: T.textPrimary, fontSize: '0.88rem', fontWeight: 500,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</div>
+        }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</button>
         {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '3px 6px', minWidth: 0 }}>
           <MigrationBadge badge={migrationBadge} size="md" />
@@ -204,11 +206,17 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
     const pinned = node.pinnedOrder !== undefined;
     const siblings = pinned ? folders.filter(f => f.pinnedOrder !== undefined).sort((a, b) => a.pinnedOrder - b.pinnedOrder)
       : folders.filter(f => f.parentId === node.parentId);
-    const i = siblings.findIndex(f => f.id === node.id);
-    const move = position => { if (pinned) onPinFolder(node.id, true, position); else onMoveFolder(node.id, node.parentId, position); close(); };
+    const visible = pinned ? siblings : siblings.filter(f => f.pinnedOrder === undefined);
+    const i = visible.findIndex(f => f.id === node.id);
+    const move = target => {
+      const position = siblings.indexOf(target);
+      if (pinned) onPinFolder(node.id, true, position);
+      else onMoveFolder(node.id, node.parentId, position);
+      close();
+    };
     return [
-      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(i - 1) }] : []),
-      ...(i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(i + 1) }] : []),
+      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(visible[i - 1]) }] : []),
+      ...(i < visible.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(visible[i + 1]) }] : []),
     ];
   }
 
@@ -262,8 +270,8 @@ export default function MobileSessionList({
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
-  const { isCollapsed, toggle } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
-  const [pinnedCollapsed, setPinnedCollapsed] = useStoredCollapse('pinnedCollapsed');
+  const { isCollapsed, toggle, storageFailed } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const [pinnedCollapsed, setPinnedCollapsed, pinStorageFailed] = useStoredCollapse('pinnedCollapsed');
   const foldersAvailable = folders !== null;
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
@@ -519,7 +527,7 @@ export default function MobileSessionList({
         <span style={{
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
           letterSpacing: '0.06em', textTransform: 'uppercase',
-        }}>{t('mobile.sessionsHeader', { count: sessions.length })}</span>
+        }}>{t('mobile.sessionsHeader', { count: sessions.length + pinnedSessions.length + folderSessions.length })}</span>
         {onViewAllMessages && <button
           type="button" onClick={onViewAllMessages} title={t('mobile.sessionMessages')}
           aria-label={unreadMessages ? t('mobile.messagesUnread', { count: unreadMessages }) : t('mobile.messages')}
@@ -549,6 +557,7 @@ export default function MobileSessionList({
         ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
+      {(storageFailed || pinStorageFailed) && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
       {actionError && (
         <div
           onClick={onClearActionError}

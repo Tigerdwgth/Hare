@@ -85,12 +85,13 @@ const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
 const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 
+const EMPTY_MACHINES = [];
+
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
-  // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
-  const [railTab, setRailTab] = useState('running');
+  const [sidebarTab, setSidebarTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
@@ -796,7 +797,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 </button>}
               </div>
               <SessionTabs compact={compact}
-                initialTab={railTab}
+                tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
                 activeSessions={activeSessions}
@@ -834,7 +835,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
               {[['running', 'sessions', t('sessions.tabSessions')], ['history', 'history', t('sessions.tabHistory')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
-                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (
                 <RailButton

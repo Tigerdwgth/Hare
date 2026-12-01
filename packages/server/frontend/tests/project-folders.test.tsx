@@ -100,6 +100,52 @@ const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
 describe('桌面：顶层文件夹', () => {
+  test('IME Enter and Escape keep the inline folder editor until the committed name is submitted', () => {
+    render(); rightClick(folderRow('官网')); click(menuItem('重命名'));
+    const input = folderRow('官网').querySelector('input')!;
+    for (const key of ['Enter', 'Escape']) {
+      act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, isComposing: true })); });
+      expect(input.isConnected).toBe(true);
+      expect(calls).toEqual([]);
+    }
+    input.value = '网站';
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' })); });
+    expect(calls).toEqual([['rename-folder', 'site', '网站']]);
+  });
+
+  test('folder and session names are keyboard buttons separate from their action buttons', () => {
+    render();
+    const expand = folderRow('训练').querySelector<HTMLButtonElement>('button.folder-name')!;
+    expect(expand).not.toBeNull();
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    const open = ownRow('训练', 0).querySelector<HTMLButtonElement>('button.sess-name')!;
+    open.focus();
+    expect(document.activeElement).toBe(open);
+    click(open);
+    expect(calls[0].slice(0, 3)).toEqual(['open', 'gpubox1', 'sweep']);
+    click(expand);
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('collapsing pinned and ordinary folders preserves both choices after remount', () => {
+    const props = { projectFolders: FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f) };
+    render(props); click(folderRow('机械臂')); click(folderRow('官网'));
+    act(() => root.render(null)); render(props);
+    expect(ownRows('机械臂')).toHaveLength(0);
+    expect(ownRows('官网')).toHaveLength(0);
+  });
+
+  test('invalid collapse memory and a full local store surface a preference error while rows still toggle', () => {
+    localStorage.setItem('folderCollapsed:@projects', '{');
+    render();
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+    act(() => root.render(null)); localStorage.clear();
+    localStorage.setItem('x', 'x'.repeat(4_999_999));
+    render(); click(folderRow('官网'));
+    expect(ownRows('官网')).toHaveLength(0);
+    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+  });
+
   test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {
     const folders = FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f);
     render({ projectFolders: folders });
@@ -552,7 +598,8 @@ describe('桌面：拖放归类', () => {
     place(group, 400, 80);
     drag(row, group);
     expect(calls).toEqual([]);
-    expect(row.getAttribute('aria-disabled')).toBe('true');
+    click($(row, 'button.sess-name'));
+    expect(calls.map(call => call.slice(0, 3))).toEqual([['open', 'workbox', 'eval']]);
   });
 
   describe('三级嵌套：根、父、子三个放置区按真实布局同时参与命中', () => {
