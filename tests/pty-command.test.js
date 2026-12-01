@@ -34,18 +34,24 @@ after(() => {
   if (home) fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('create with custom command', { skip }, () => {
+test('create with custom command', { skip }, async () => {
   const mgr = new PtyManager();
   const id = `cmd-${process.pid}`;
+  let created = false;
+  let resolveExit;
+  const exited = new Promise(resolve => { resolveExit = resolve; });
   try {
     assert.doesNotThrow(() => mgr.create(id, {
       command: ['echo', 'hi'], cwd: home,
-      cols: 80, rows: 24, onData: () => {}, onExit: () => {},
+      cols: 80, rows: 24, onData: () => {}, onExit: () => resolveExit(),
     }));
+    created = true;
     const start = iso.tmux(['display-message', '-p', '-t', `=${tmuxName(id)}:`, '#{pane_start_command}']).stdout;
     assert.match(start, /echo\W+hi/);
   } finally {
     mgr.destroyAll();
+    // kill() sends a signal; the attach client must exit before removing its socket directory.
+    if (created) await exited;
     iso.tmux(['kill-session', '-t', `=${tmuxName(id)}`]);
   }
 });
