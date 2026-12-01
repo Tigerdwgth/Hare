@@ -1,10 +1,15 @@
-import { test } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTaskRelay, S, to } from './helpers/task-relay.js';
 
+let h: Awaited<ReturnType<typeof startTaskRelay>>;
+before(async () => {
+  h = await startTaskRelay({ users: [['alice', 'example-pass'], ['bob', 'example-pass']], machines: ['workbox', 'laptop-a'] });
+});
+afterEach(() => h.closeAll());
+after(() => h.stop());
+
 test('fan-out validates the whole graph, resumes deferred dispatch and delivers a parent report after restart', async () => {
-  const h = await startTaskRelay({ users: [['alice', 'example-pass'], ['bob', 'example-pass']], machines: ['workbox', 'laptop-a'] });
-  try {
     h.owners.setOwner('workbox', 'kai', 'alice');
     h.owners.setOwner('laptop-a', 'worker', 'alice');
     const connect = () => h.machine('workbox', [S('kai')], { capabilities: ['tasks/1', 'messaging/1', 'msg-push/1'] });
@@ -54,5 +59,32 @@ test('fan-out validates the whole graph, resumes deferred dispatch and delivers 
     assert.match(notice.text, /checks passed/);
     assert.match(notice.text, /published/);
     assert.deepEqual((await coordinator.call('kai', 'agent_task_get', { id: parent.id })).result.task.progress, { done: 2, total: 2 });
-  } finally { await h.stop(); }
+});
+
+test('deferred assignments recheck target ownership, source ownership and shared-machine reach on unlock', async () => {
+    h.owners.setOwner('workbox', 'kai', 'alice');
+    h.owners.setOwner('laptop-a', 'worker', 'alice');
+    const coordinator = await h.machine('workbox', [S('kai')]);
+    const worker = await h.machine('laptop-a', [S('worker')]);
+    const human = await h.browser('alice');
+    for (const change of ['target', 'source', 'shared']) {
+      const gate = (await human.req('create_task', { title: 'Check' })).task;
+      const child = (await coordinator.call('kai', 'agent_task_create', {
+        title: 'Release', blockedBy: [gate.id], assignTo: to('laptop-a', 'worker'),
+      })).result.task;
+      if (change === 'target') h.owners.setOwner('laptop-a', 'worker', 'bob');
+      if (change === 'source') h.owners.setOwner('workbox', 'kai', 'bob');
+      if (change === 'shared') {
+        h.owners.setOwner('workbox', 'bob', 'bob');
+        await coordinator.sessions([S('kai'), S('bob')]);
+      }
+      const result = await human.req('update_task', { taskId: gate.id, ifVersion: gate.version, status: 'done' });
+      assert.equal(result.type, 'task_result');
+      const current = (await human.req('get_task', { taskId: child.id }, ['task'])).task;
+      assert.equal(current.assignee, null, change);
+      assert.equal(current.lastEvent.kind, 'dispatch_failed', change);
+      assert.ok(!worker.msgs.some(m => m.type === 'msg_deliver' && m.taskId === child.id));
+      h.owners.setOwner('workbox', 'kai', 'alice');
+      h.owners.setOwner('laptop-a', 'worker', 'alice');
+    }
 });

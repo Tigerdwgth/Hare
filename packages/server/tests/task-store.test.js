@@ -115,6 +115,40 @@ test('运行中 purgeExpired：写 del 行并返回被删的 { id, owner }', () 
   assert.equal(open({ file, clock }).store.size(), 0);
 });
 
+test('older task records acquire graph fields once and retain their last report on replay', () => {
+  const storeFile = path.join(TMP, 'before-orchestration.jsonl');
+  const task = { id: 'T-42', owner: 'alice', status: 'todo', title: 'Review', version: 2,
+    events: [{ at: 1, kind: 'created' }, { at: 2, kind: 'report', text: 'ready for review' }] };
+  fs.writeFileSync(storeFile, JSON.stringify({ op: 'new', task }) + '\n');
+  const store = createTaskStore({ file: storeFile });
+  assert.equal(store.load().compacted, true);
+  const current = store.get(task.id);
+  assert.deepEqual([current.parentId, current.blockedBy, current.progress], [null, [], { done: 0, total: 0 }]);
+  assert.equal(summary(current).latestReport, 'ready for review');
+  store.close();
+  const again = createTaskStore({ file: storeFile });
+  assert.equal(again.load().compacted, false);
+  assert.deepEqual(again.get(task.id), current);
+  again.close();
+});
+
+test('an open task retains expired prerequisites, parents and siblings until the graph can expire together', () => {
+  const { store, file, clock } = open();
+  const parent = store.create(draft(), { kind: 'created' });
+  const check = store.create(draft('alice', { parentId: parent.id }), { kind: 'created' });
+  const publish = store.create(draft('alice', { parentId: parent.id, blockedBy: [check.id] }), { kind: 'created' });
+  store.update(check, { status: 'done' });
+  clock.t += RETENTION_MS + 1;
+  assert.deepEqual(store.purgeExpired(), []);
+  store.close();
+  const replayed = open({ file, clock }).store;
+  assert.deepEqual(replayed.get(parent.id).progress, { done: 1, total: 2 });
+  for (const id of [publish.id, parent.id]) replayed.update(replayed.get(id), { status: 'done' });
+  clock.t += RETENTION_MS + 1;
+  assert.deepEqual(replayed.purgeExpired().map(t => t.id), [parent.id, check.id, publish.id]);
+  replayed.close();
+});
+
 test('压实阈值：行数超过上限且过半是废行时运行中自动压实，内容不变', () => {
   const { store, file } = open({ extra: { compactLines: 50 } });
   const t = store.create(draft(), { actor: 'alice', kind: 'created' });

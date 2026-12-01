@@ -16,6 +16,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { AgentError, effectiveOwner, canReach, reachHint, sessionIdOf, isRestrictedToLocal } = require('./agent-identity');
 const { validateGraph, childReports } = require('./task-graph.mts');
+const { newId } = require('./session-messages');
 const {
   createTaskStore, summary, full, workerKey, TERMINAL, PRIORITIES, STATUSES, MAX_TITLE, MAX_TEXT,
 } = require('./task-store');
@@ -279,7 +280,7 @@ class AgentTasks {
   /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1）。 */
   _watcherOf(task) {
     const r = task.createdBy?.ref;
-    return r && this.relay._agents?.canPush(r) ? r : null;
+    return r && effectiveOwner(r.machineId, r.sessionId)?.owner === task.owner && this.relay._agents?.canPush(r) ? r : null;
   }
 
   /** 别人触发的 WATCH_EVENTS → 一条任务进展通知（expectReply=false：它的回答不记成汇报，也不能回复）。 */
@@ -339,13 +340,15 @@ class AgentTasks {
    * from = 发起的 agent 会话（人与自动指派为 null，fromUser 为人 / 任务主人）。
    */
   _sendDispatch(task, kind, to, { from = null, fromUser = null, note = null, id = undefined } = {}) {
-    const m = this.relay._agents.createTaskMessage({
-      id, from, fromUser: from ? null : (fromUser || task.owner), to, principal: task.owner,
-      text: this._dispatchText(task, kind, note), taskId: task.id, taskKind: kind,
+    const messageId = id ?? newId('m');
+    const text = this._dispatchText(task, kind, note);
+    const t = this._commit(task, { pendingAssignment: null, dispatch: { messageId, kind, at: this.now(), delivered: false,
+      ...(from ? { from: normRef(from) } : {}) } },
+      id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${messageId} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId, target: refText(to) } }]);
+    this.relay._agents.createTaskMessage({
+      id: messageId, from, fromUser: from ? null : (fromUser || task.owner), to, principal: task.owner,
+      text, taskId: task.id, taskKind: kind,
     });
-    const t = this._commit(task, { pendingAssignment: null, dispatch: { messageId: m.id, kind, at: this.now(), delivered: false } },
-      id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${m.id} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId: m.id, target: refText(to) } }]);
-    this._applyMessageStatus(t, m);
     return t;
   }
 
@@ -438,13 +441,21 @@ class AgentTasks {
     }
     const pending = task.pendingAssignment;
     if (!pending || !this._sessionEntry(target) || !this._capable(target.machineId)) return;
-    if (effectiveOwner(target.machineId, target.sessionId)?.owner !== task.owner
-      || (pending.from && isRestrictedToLocal(this.relay, pending.from.machineId) && pending.from.machineId !== target.machineId)) {
-      this._commit(task, { assignee: null, pendingAssignment: null }, [{ actor: SYSTEM, kind: 'dispatch_failed',
-        text: '会话不存在或无权访问', code: 'task_dispatch_failed', params: { kind: pending.kind, target: refText(target), reason: 'not_found' } }]);
-      return;
-    }
+    if (!this._dispatchAllowed(task, target, pending.from)) return this._denyDispatch(task, target, pending.kind);
     this._sendDispatch(task, pending.kind, normRef(target), pending);
+  }
+
+  _dispatchAllowed(task, target, from) {
+    if (effectiveOwner(target.machineId, target.sessionId)?.owner !== task.owner) return false;
+    if (!from) return true;
+    return effectiveOwner(from.machineId, from.sessionId)?.owner === task.owner
+      && (from.machineId === target.machineId || !isRestrictedToLocal(this.relay, from.machineId));
+  }
+
+  _denyDispatch(task, target, kind) {
+    this._commit(task, { ...(kind === 'assign' || kind === 'handoff' ? { assignee: null } : {}),
+      pendingAssignment: null, dispatch: null }, [{ actor: SYSTEM, kind: 'dispatch_failed',
+      text: '会话不存在或无权访问', code: 'task_dispatch_failed', params: { kind, target: refText(target), reason: 'not_found' } }]);
   }
 
   // ── 状态机（设计 2.2 节） ─────────────────────────────────────
@@ -463,6 +474,7 @@ class AgentTasks {
     if (from === to) return { patch: {}, events: [], after: null };
     if (TERMINAL.has(from)) {
       if (to !== 'todo' || !who.human) throw badTransition(`${from} 的任务只能由人重开（→ todo）`);
+      this._openParent(task.owner, task.parentId);
       if (this.store.openCount(task.owner) >= this.store.openLimit) {
         throw new AgentError('rate_limited', `未结束的任务已达上限 ${this.store.openLimit}`);
       }
@@ -692,6 +704,7 @@ class AgentTasks {
       createdBy: { user: owner, ...(who.human ? {} : { ref: normRef(who.caller) }) },
       reviewer: isRef(reviewer) ? normRef(reviewer) : reviewer, requirements,
       auto: assign === 'auto' || msg.auto === true,
+      localOnlyMachine: !who.human && who.caller.shared ? who.caller.machineId : null,
       parentId: msg.parentId ?? null, blockedBy: msg.blockedBy === undefined ? [] : dependencyIds(msg.blockedBy),
       assignee: entry ? this._assigneeOf(assign, entry) : null,
       pendingAssignment: entry ? { kind: 'assign', ...this._dispatchFrom(who) } : null,
@@ -1029,6 +1042,12 @@ class AgentTasks {
     this._autoTimer.unref?.();
   }
 
+  autoMachine(task) {
+    if (task.localOnlyMachine) return task.localOnlyMachine;
+    const creator = task.createdBy.ref;
+    return creator && isRestrictedToLocal(this.relay, creator.machineId) ? creator.machineId : null;
+  }
+
   /** 给每个没人接的 auto 任务挑一个「接活」会话（同分按 machineId/sessionId 字典序）。 */
   autoAssign() {
     const pending = this.store.all().filter(t => t.auto && t.status === 'todo' && !t.assignee && !this.isBlocked(t))
@@ -1036,9 +1055,8 @@ class AgentTasks {
     for (const task of pending) {
       if (this.relay._workerSpawns.isPending(task.id)) continue;
       const failed = this._failedTargets.get(task.id);
-      const source = task.createdBy.ref;
-      const local = source && isRestrictedToLocal(this.relay, source.machineId);
-      const sessions = this._sessionInputs((m, s) => (!local || source.machineId === m)
+      const local = this.autoMachine(task);
+      const sessions = this._sessionInputs((m, s) => (!local || local === m)
         && this.store.isWorker(m, s) && !failed?.has(workerKey(m, s)));
       const best = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: this.now() })
         .find(c => !c.blockers.length);
@@ -1112,9 +1130,13 @@ class AgentTasks {
       const fits = (d.kind === 'assign' || d.kind === 'handoff') ? t.status === 'todo'
         : d.kind === 'review' ? t.status === 'in_review' : t.status === 'in_progress';
       if (!fits || !this._sessionEntry(to) || !this._capable(machineId)) continue;
+      if (!this._dispatchAllowed(t, to, d.from)) {
+        this._denyDispatch(t, to, d.kind);
+        continue;
+      }
       const noteKind = d.kind === 'handoff' ? 'handoff' : d.kind === 'changes' ? 'changes_requested' : null;
       const note = noteKind ? [...t.events].reverse().find(e => e.kind === noteKind)?.text || null : null;
-      this._sendDispatch(t, d.kind, normRef(to), { id: d.messageId, note });
+      this._sendDispatch(t, d.kind, normRef(to), { id: d.messageId, from: d.from, note });
     }
   }
 

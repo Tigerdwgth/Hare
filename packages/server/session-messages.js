@@ -219,6 +219,6 @@ function createMessageStore({ now = Date.now, maxAgeMs = MAX_AGE_MS, perSessionL
 }
 
 module.exports = {
-  createMessageStore, isTerminal, sessionKey,
+  createMessageStore, isTerminal, sessionKey, newId,
   FINAL_STATUSES, FAILED_STATUSES, PENDING_STATUSES, MAX_AGE_MS, PER_SESSION_LIMIT,
 };

@@ -46,8 +46,13 @@ export function childReports(parent: Report, children: Report[], limit: number):
   let current = heading;
   for (const child of children) {
     const reports = [child.result, child.latestReport].filter((s): s is string => !!s);
-    const line = `\n- ${child.id} ${child.title}${reports.length ? '：' + reports.map(s => s.slice(0, 500)).join(' / ') : ''}`;
-    if (current.length + line.length > limit) { parts.push(current); current = heading; }
+    let line = `\n- ${child.id} ${child.title}${reports.length ? '：' + reports.join(' / ') : ''}`;
+    if (current !== heading && current.length + line.length > limit) { parts.push(current); current = heading; }
+    const room = limit - heading.length;
+    while (line.length > room) {
+      parts.push(heading + line.slice(0, room));
+      line = line.slice(room);
+    }
     current += line;
   }
   parts.push(current);
