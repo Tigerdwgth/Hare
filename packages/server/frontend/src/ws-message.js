@@ -25,6 +25,12 @@ export function parseWsMessage(e) {
       machines.set(msg.machineId, sessions);
       msg = { type: 'active_sessions', machineId: msg.machineId, sessions };
     } else msg = null;
+  } else if (msg?.type === 'session_list_current') {
+    const machines = machinesBySocket.get(socket);
+    if (Array.isArray(msg.machines) && msg.machines.every(id => machines?.has(id))) {
+      const sessions = msg.machines.flatMap(machineId => machines.get(machineId).map(s => ({ ...s, machineId })));
+      msg = { type: 'session_list', sessions };
+    } else msg = null;
   } else if (msg?.type === 'machine_list' && machinesBySocket.has(socket)) {
     const machines = machinesBySocket.get(socket);
     const online = new Set(msg.machines.map(m => m.machineId));

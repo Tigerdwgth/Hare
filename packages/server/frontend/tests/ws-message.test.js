@@ -33,6 +33,13 @@ test('negotiated session updates preserve row order, isolate sockets and expand 
   const delta = { type: 'active_sessions_delta', machineId: 'workbox', length: 2, changes: [[1, { sessionId: 'two', isRunning: true }]] };
   read(socket, snapshot);
   expect(read(socket, delta)).toEqual({ ...snapshot, sessions: [snapshot.sessions[0], delta.changes[0][1]] });
+  read(socket, { ...snapshot, machineId: 'laptop-a', sessions: [snapshot.sessions[0]] });
+  expect(read(socket, { type: 'session_list_current', machines: ['laptop-a', 'workbox'] })).toEqual({
+    type: 'session_list', sessions: [
+      { sessionId: 'one', machineId: 'laptop-a' }, { sessionId: 'one', machineId: 'workbox' },
+      { sessionId: 'two', isRunning: true, machineId: 'workbox' },
+    ],
+  });
   expect(read(new EventTarget(), delta)).toBeNull();
   read(socket, { type: 'machine_list', machines: [] });
   expect(read(socket, delta)).toBeNull();
