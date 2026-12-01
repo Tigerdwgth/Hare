@@ -433,6 +433,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     historyRevisions.current.clear();
     setHistorySessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
+    if (!relayFeatures?.includes('history-subscription/1')) sendWs({ type: 'scan_history' });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
     messaging.refresh();

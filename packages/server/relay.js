@@ -994,7 +994,10 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE, HISTORY_SUBSCRIPTION, ...(this.feishu ? ['feishu-doc-sync/1'] : [])] });
+    const features = [sitePreview.FEATURE];
+    if (browser.history) features.push(HISTORY_SUBSCRIPTION);
+    if (this.feishu) features.push('feishu-doc-sync/1');
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
