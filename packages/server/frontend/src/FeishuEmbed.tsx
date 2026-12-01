@@ -2,13 +2,12 @@ import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import { Icon } from './icons';
 import zh from './i18n/locales/zh-CN/feishu';
 import type { PlainMessageKey } from './i18n';
-import { useEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { FeishuError } from './FeishuSync';
 import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type FeishuState, type Failure } from './feishu';
 import { feishuDocumentUrl, loadDocComponent, componentFailure, type ComponentAuth, type DocComponent } from './feishu-embed';
-const button: CSSProperties = { padding: '8px 10px', border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
 export default function FeishuEmbed({ project, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project: FeishuProject; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
@@ -73,13 +72,13 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
     || setupCode === 'sync_api_error' || setupCode === 'sync_connection_changed';
   return <section data-feishu-embed style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
     <FolderDocumentHeader historyControls={historyControls} name={name || documentTitle || t('project.documents')} url={url} externalLabel={t('feishu.embedExternal')} onBack={onBack} actions={actions} />
-    {error ? <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 8px', background: T.bgCard }}>
+    {error ? <div className="feishu-embed-error" role="alert">
       <Icon name="warning" style={{ flexShrink: 0, color: T.warning }} />
       <span style={{ flex: 1 }}>{needsConnection ? t(reauthorize ? 'feishu.reauthorize' : 'feishu.disconnected')
         : t(Object.hasOwn(zh, error.code) ? `feishu.${error.code}` as PlainMessageKey : 'feishu.sync_failed')}</span>
-      {needsConnection && <button style={button} disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
-      {canReload && <button style={button} onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
-      <a href={url} target="_blank" rel="noopener noreferrer" style={{ color: T.accent }}>{t('feishu.open')}</a>
+      {needsConnection && <button disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
+      {canReload && <button onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
+      <a href={url} target="_blank" rel="noopener noreferrer">{t('feishu.open')}</a>
     </div> : !ready && <small role="status">{t('feishu.embedLoading')}</small>}
     {titleError && <FeishuError error={titleError} />}
     {connectError && <FeishuError error={connectError} />}
