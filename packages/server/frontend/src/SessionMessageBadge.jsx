@@ -10,16 +10,22 @@ import { Icon } from './icons';
 // 首屏就要画，所以单独成一个小文件，消息面板本体是懒加载的。
 
 /**
- * @param {{ badge?: {unread:number, awaiting:boolean, queued:number, queuedReasons:string[]}, size?: 'sm'|'md' }} props
+ * @param {{ badge?: {unread:number, awaiting:boolean, queued:number, queuedReasons:string[]}, size?: 'sm'|'md', onOpen: () => void }} props
  */
-export default function SessionMessageBadge({ badge, size = 'sm' }) {
+export default function SessionMessageBadge({ badge, size = 'sm', onOpen }) {
   const T = useTheme();
   const t = useT();
   if (!badge || (!badge.unread && !badge.awaiting && !badge.queued)) return null;
   const font = size === 'md' ? '0.68rem' : '0.6rem';
   const iconSize = size === 'md' ? 13 : 11;
   return (
-    <span className="sess-msg-badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
+    <button type="button" aria-label={t('sessions.menuViewMessages')}
+      onClick={(e) => { e.stopPropagation(); onOpen(); }}
+      onMouseDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}
+      className="sess-msg-badge" style={{
+        border: 0, padding: 0, background: 'none', cursor: 'pointer',
+        display: 'inline-flex', alignItems: 'center', gap: '3px', flexShrink: 0,
+      }}>
       {badge.unread > 0 && (
         <span
           title={t('sessions.badgeUnreadTitle', { count: badge.unread })}
@@ -43,6 +49,6 @@ export default function SessionMessageBadge({ badge, size = 'sm' }) {
           style={{ color: T.textMuted, opacity: 0.8, display: 'inline-flex' }}
         ><Icon name="pause" size={iconSize} /></span>
       )}
-    </span>
+    </button>
   );
 }

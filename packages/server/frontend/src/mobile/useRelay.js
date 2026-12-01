@@ -44,7 +44,8 @@ const HOOK_STATE_RUNNING = 'running';
  */
 export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessionRenamed } = {}) {
   const [ws, setWs] = useState(null);
-  const [wsReady, setWsReady] = useState(false);
+  const [relayState, setRelayState] = useState('connecting');
+  const wsReady = relayState === 'open';
   const [machines, setMachines] = useState([]);          // machine_list：在线开发机
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
@@ -167,7 +168,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       setWs(socket);
 
       socket.onopen = () => {
-        setWsReady(true);
+        setRelayState('open');
         reconnectDelay = INITIAL_RECONNECT_DELAY;
       };
       socket.onmessage = (e) => {
@@ -177,7 +178,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       };
       socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
       socket.onclose = (e) => {
-        setWsReady(false);
+        setRelayState('disconnected');
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，调用方会退出登录，组件卸载后 disposed 为真，不再重连。
@@ -252,7 +253,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const clearActionError = useCallback(() => setActionError(''), []);
 
   return {
-    ws, wsReady, machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

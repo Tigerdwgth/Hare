@@ -5,12 +5,9 @@ import type zh from '../zh-CN/dashboard';
 const en: DomainShape<typeof zh> = {
   expandSidebar: 'Expand sidebar',
   collapseSidebar: 'Collapse sidebar',
-  connected: 'Connected',
-  connecting: 'Connecting…',
   messagesTitle: 'Messages between sessions (what agents send each other, read-only)',
   messages: 'Messages',
   messagesUnreadAria: { other: 'Messages, {count} unread' },
-  messagesButton: 'Messages',
   changePassword: 'Change password',
   addUser: 'Add user',
   settingsTitle: 'Settings (account / appearance / notifications / machine load)',

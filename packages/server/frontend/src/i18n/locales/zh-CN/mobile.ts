@@ -6,8 +6,6 @@ export default {
   // ── 顶栏与连接状态（MobileShell） ──
   sessionList: '会话列表',
   profile: '个人信息',
-  connected: '已连接',
-  connecting: '连接中…',
   sessionMessages: '会话间消息',
   messages: '消息',
   messagesUnread: { other: '消息，{count} 条未读' },
@@ -15,7 +13,6 @@ export default {
   boardShort: '看板',
   toggleTheme: '切换主题',
   notConnectedRetry: '还没连上服务器，稍后再试',
-  reconnecting: '连接中断，正在重连…',
   /** 行内错误条：点一下关掉 */
   tapToDismiss: '{error}（点一下关掉）',
 

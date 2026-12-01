@@ -64,6 +64,16 @@ async function main() {
       if (await page.evaluate(`Array.from(document.querySelectorAll('section[aria-label="文档"] article')).some(row => row.scrollWidth > row.clientWidth)`)) throw new Error('Document row overflows');
     }
     if (await mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('Mobile page overflows');
+    for (const [device, page] of [['desktop', desktop], ['mobile', mobile]] as const) {
+      await page.clickEl('section[aria-label="飞书文档"] a', 'Release notes');
+      const deadline = Date.now() + 5000;
+      while (!await page.evaluate(`document.querySelector('[data-feishu-embed] [role="alert"]')?.textContent.includes('HARE_FEISHU_APP_ID')`)) {
+        if (Date.now() >= deadline) throw new Error('Missing relay configuration message');
+        await sleep(50);
+      }
+      await page.shot(path.join(output, `${device}-embed.png`));
+      await page.clickEl('[data-feishu-embed] button', '返回列表');
+    }
     // Exercise the real browser's HTML drag events, then observe the relay push on both pages.
     await desktop.evaluate(`(() => { const rows = document.querySelectorAll('section[aria-label="待办"] article'); rows[0].dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()})); })()`);
     await desktop.evaluate(`(() => { const rows = document.querySelectorAll('section[aria-label="待办"] article'); rows[1].dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:new DataTransfer()})); })()`);

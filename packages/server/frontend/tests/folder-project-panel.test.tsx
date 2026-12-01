@@ -7,13 +7,20 @@ import type { FolderPanelData } from '../src/FolderProjectPanel';
 const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
 const store = requireServer('session-folders.mts');
 let h: Awaited<ReturnType<typeof startTaskRelay>>;
+declare const jsdom: { reconfigure(options: { url: string }): void };
+const originalUrl = window.location.href;
 const originalFetch = globalThis.fetch;
 beforeAll(async () => {
   h = await startTaskRelay({ users: [['alice', 'password']], machines: [] }); store.init(h.dataDir);
-  // jsdom has no origin for Node fetch; requests still use real HTTP and authentication.
-  globalThis.fetch = (url, init) => originalFetch(new URL(String(url), `http://127.0.0.1:${h.port}`).href, init);
+  jsdom.reconfigure({ url: `http://127.0.0.1:${h.port}/` });
+  // Node fetch needs an absolute URL and the Origin header a browser sends on POST.
+  globalThis.fetch = (url, init) => {
+    const headers = new Headers(init?.headers);
+    if (init?.method === 'POST') headers.set('Origin', window.location.origin);
+    return originalFetch(new URL(String(url), window.location.href), { ...init, headers });
+  };
 });
-afterAll(async () => { globalThis.fetch = originalFetch; await h.stop(); store._resetForTest(); });
+afterAll(async () => { globalThis.fetch = originalFetch; jsdom.reconfigure({ url: originalUrl }); await h.stop(); store._resetForTest(); });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 interface Folder { id: string; name: string; panel: FolderPanelData }
 async function until(fn: () => boolean) {
@@ -72,7 +79,13 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
     await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
-    expect(host.querySelector('a')!.target).toBe('_blank');
+    await click(host.querySelector('a')!);
+    await until(() => !!host.querySelector('[data-feishu-embed] [role=alert]'));
+    expect(host.querySelector('[data-feishu-embed] [role=alert]')!.textContent).toContain('relay 尚未配置飞书应用');
+    expect(host.querySelector('.folder-doc-viewer')).toBeNull();
+    expect(host.querySelector('[data-feishu-embed] a')!.getAttribute('target')).toBe('_blank');
+    await click(button('返回列表'));
+    expect(host.querySelector('[data-feishu-embed]')).toBeNull();
     const documents = () => host.querySelector('section[aria-label="文档"]')!;
     const row = () => documents().querySelector('article')!;
     const docButton = (label: string) => row().querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;

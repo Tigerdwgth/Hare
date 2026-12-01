@@ -83,7 +83,7 @@ export class FeishuSync {
     const redirect = `${origin}/api/feishu/callback`;
     this.states.set(state, { username, redirect, returnPath: returnPath === '/m' ? '/m' : '/', expires: Date.now() + 300000, tv: auth.tokenVersionOf(username)!, nonce, exchanging: false });
     const url = new URL(`https://${hosts(this.config.domain).accounts}/open-apis/authen/v1/authorize`);
-    url.search = new URLSearchParams({ client_id: this.config.appId, response_type: 'code', redirect_uri: redirect, scope: SCOPES.join(' '), state }).toString();
+    url.search = new URLSearchParams({ client_id: this.config.appId, response_type: 'code', redirect_uri: redirect, scope: (this.config.domain === 'feishu' ? [...SCOPES, 'drive:drive'] : SCOPES).join(' '), state }).toString();
     return url.href;
   }
   async callback(stateKey: string, code: string, denied: boolean, nonce: string): Promise<string> {

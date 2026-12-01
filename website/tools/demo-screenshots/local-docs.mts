@@ -33,6 +33,10 @@ async function main() {
   try {
     const { h } = d,
       base = `http://127.0.0.1:${h.port}`;
+    const added = await h.request('POST', `/api/project-folders/${d.folder.id}/items`, {
+      token:h.jwts.alice, body:{collection:'documents', action:'add', name:'Release plan', url:'https://workbox.feishu.cn/docx/ABC'},
+    });
+    assert.equal(added.status,200);
     const express = createRequire(new URL('../../../packages/server/package.json', import.meta.url))('express');
     const app = express();
     app.get('/m', (_req: unknown, res: any) => res.sendFile(path.join(dist, 'mobile.html')));
@@ -60,7 +64,16 @@ async function main() {
       await desktop.clickEl('.folder-row[aria-label="文件夹 Release notes"] button[aria-label="项目面板"]');
       await mobile.clickEl('button[aria-label="文件夹操作 Release notes"]');
       await mobile.clickEl('button', '项目面板');
+      const rows = () => desktop.evaluate("Array.from(document.querySelectorAll('[data-folder-project-panel] article')).map(el=>el.querySelector('a,button').textContent)");
+      const before = await rows();
+      assert.deepEqual(before,['review.md','status.html','Release plan']);
       await desktop.shot(path.join(out, 'desktop-panel.png'));
+      await desktop.clickEl('[data-folder-project-panel] article a', 'Release plan');
+      await until(desktop, "document.querySelector('[data-feishu-embed] [role=alert]')?.textContent.includes('relay 尚未配置飞书应用')");
+      assert.equal(await desktop.evaluate("document.querySelector('.folder-doc-viewer') === null"),true);
+      await desktop.shot(path.join(out,'desktop-feishu.png'));
+      await desktop.clickEl('[data-feishu-embed] button','返回列表');
+      assert.deepEqual(await rows(),before);
       for (const page of [desktop, mobile]) {
         await page.clickEl('[data-folder-project-panel] article button', 'review.md');
         await until(page, "!!document.querySelector('.md-body p')");
@@ -121,6 +134,7 @@ async function main() {
       fs.writeFileSync(d.md, '# Release notes\n\nThe owner confirmed Friday.\n');
       await until(desktop, "document.querySelector('.annotation-list').textContent.includes('原文已变化')");
       await desktop.clickEl('.folder-doc-viewer button', '返回列表');
+      assert.deepEqual(await rows(),before);
       await mobile.clickEl('.folder-doc-viewer button', '返回列表');
       await mobile.clickEl('[data-folder-project-panel] article button', 'status.html');
       await until(mobile,"!!document.querySelector('iframe[data-site-frame]')");

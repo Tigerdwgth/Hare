@@ -1,3 +1,4 @@
+import { componentPageUrl, embedAuth } from './feishu-embed.mts';
 import { randomBytes } from 'node:crypto';
 import { SyncError, syncErrorFields } from '../../lib/doc-sync-files.mts';
 import type { FeishuSync, BindInput } from './feishu-sync.mts';
@@ -14,6 +15,11 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
     } catch (error) { res.redirect(`/?feishu=${encodeURIComponent(syncErrorFields(error).code)}`); }
   }));
   app.get('/api/feishu', authenticated, route(async (req, res) => { const sync = current(); res.json(sync ? sync.list(req.user.username) : { enabled: false }); }));
+  app.post('/api/feishu/embed', authenticated, route(async (req, res) => {
+    const url = componentPageUrl(req.body.url, req.get('origin'), req.get('host'));
+    res.set('Cache-Control', 'no-store');
+    res.json(await embedAuth(current(), req.user.username, url));
+  }));
   app.post('/api/feishu/connect', authenticated, route(async (req, res) => {
     const origin = req.get('origin');
     if (!origin || !['https:', 'http:'].includes(new URL(origin).protocol) || new URL(origin).host !== req.get('host')) throw new SyncError('sync_bad_origin');

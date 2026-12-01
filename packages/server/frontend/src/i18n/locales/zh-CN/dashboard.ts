@@ -6,12 +6,9 @@ export default {
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
-  connected: '已连接',
-  connecting: '连接中…',
   messagesTitle: '会话间消息（agent 之间互发的消息，只读）',
   messages: '消息',
   messagesUnreadAria: { other: '消息，{count} 条未读' },
-  messagesButton: '消息',
   changePassword: '修改密码',
   addUser: '添加用户',
   settingsTitle: '设置（账号 / 外观 / 通知 / 开发机负载）',

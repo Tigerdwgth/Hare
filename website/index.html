@@ -335,7 +335,7 @@
     <div class="group">
       <h3><span class="lamp wait" aria-hidden="true"></span>多 agent 协作</h3>
       <div class="cards">
-        <article class="card"><h4>会话间消息</h4><p>agent 可以给别的机器上的会话发消息、等回复：MCP 工具 <code>hare_send</code> / <code>hare_wait</code> / <code>hare_inbox</code> / <code>hare_reply</code> / <code>hare_read_output</code> / <code>hare_list_sessions</code>，或命令行 <code>hare msg</code>。对方空闲时才投递，忙的时候排队；回信会主动送回发送方。</p><p class="src">docs/session-messaging.md</p></article>
+        <article class="card"><h4>会话间消息</h4><p>agent 可以给别的机器上的会话发消息、等回复：MCP 工具 <code>hare_send</code> / <code>hare_wait</code> / <code>hare_inbox</code> / <code>hare_reply</code> / <code>hare_read_output</code> / <code>hare_list_sessions</code>，或命令行 <code>hare msg</code>。对方空闲时才投递，忙的时候排队；回信会主动送回发送方。 在桌面 SESSIONS / 手机会话列表标题行点信封图标（带未读数）查看全部消息；点会话消息角标或会话菜单里的消息项查看该会话记录。</p><p class="src">docs/session-messaging.md</p></article>
         <article class="card"><h4>向人提问</h4><p>agent 用 <code>hare_ask</code> 或 <code>hare msg ask</code> 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话，回答就送回提问的会话。</p></article>
         <article class="card"><h4>任务看板</h4><p>跨机器、跨 agent 的工作项：建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，并按负载推荐派给谁（MCP 工具 <code>hare_task_*</code>，命令行 <code>hare task</code>）。</p><p class="src">docs/agent-tasks.md</p></article>
         <article class="card"><h4>跨机迁移</h4><p>把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 <code>hare/migrate/&lt;id&gt;</code>）还原；源机的会话关掉，对话归档 30 天。</p></article>
@@ -721,7 +721,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-11-30">2026-11-30</time>。</p>
     </div>
     <ol class="log">
-      <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。演示截图已更新。</p></li>
+      <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。会话消息总览移至列表工具栏。演示截图已更新。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>任意层级的项目文件夹可置顶，带子树显示在置顶会话前；桌面拖拽、手机上移下移排序，跨设备同步。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。</p></li>

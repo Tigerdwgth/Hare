@@ -59,6 +59,7 @@
     "packages/server/local-docs.mts",
     "packages/server/folder-panel-http.mts",
     "packages/server/feishu-http.mts",
+    "packages/server/feishu-embed.mts",
     "packages/server/feishu-store.mts",
     "packages/server/feishu-sync-state.mts",
     "packages/server/feishu-api.mts",
