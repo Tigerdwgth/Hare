@@ -74,10 +74,13 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   handle = null;
+  term = null;
 });
 
-afterEach(async () => {
-  await sleep(20);   // 等 xterm 组合视图的 setTimeout 跑完再 dispose，否则它在已销毁的终端上报错
+afterEach(() => {
+  // jsdom does not end IME composition when the terminal loses focus. End it
+  // before disposal so queued composition-view updates no longer use the renderer.
+  if (container.querySelector('.composition-view.active')) compositionEvent('compositionend');
   handle?.dispose();
   term?.dispose();
   container.remove();
