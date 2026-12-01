@@ -153,25 +153,6 @@ test('_computeIsRunning：完全由 hook 驱动，无 hook 状态默认 false（
   assert.strictEqual(client._computeIsRunning('sessNoHook'), false);
 });
 
-test('handles delete_session message', () => {
-  const sent = [];
-  const client = createClient({ create: () => {}, write: () => {}, resize: () => {}, destroy: () => {} });
-  client._send = (msg) => sent.push(msg);
-  client._deleteSession = (sessionId) => {
-    client._send({ type: 'session_deleted', sessionId });
-  };
-
-  client._handleMessage(JSON.stringify({
-    type: 'delete_session',
-    sessionId: 'nonexistent-session-id',
-  }));
-
-  assert.deepStrictEqual(sent, [{
-    type: 'session_deleted',
-    sessionId: 'nonexistent-session-id',
-  }]);
-});
-
 // ── 新会话即时可见（修复「新建会话必须刷新页面才显示」）──────────────
 
 test('pty_open 新建会话（isNew）后立即重发 active_sessions（Dashboard 启动按钮秒显）', () => {

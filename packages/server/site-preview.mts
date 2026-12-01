@@ -399,7 +399,7 @@ export class SitePreview {
     const streamId = crypto.randomBytes(12).toString('base64url');
     const stream = new Stream(claims.m, streamId);
     this.streams.set(streamId, stream);
-    let opened = false;
+    let requested = false;
     // 浏览器中途放弃（拖动视频进度条、关掉页面）：告诉开发机关掉文件
     const onClose = () => { if (!res.writableFinished) stream.fail(new Error('浏览器取消了请求')); };
     res.on('close', onClose);
@@ -413,8 +413,9 @@ export class SitePreview {
         known: claims.annotated && frameNav ? [] : parseEtagList(req.headers['if-none-match'] as string | undefined),
       });
       if (!sent) throw new HttpError(503, `开发机 ${claims.m} 不在线`);
+      requested = true;
       const meta = await this._await(stream.meta, this.opts.openTimeoutMs);
-      opened = !meta.error && !meta.redirect && !meta.notModified;
+      requested = !meta.error && !meta.redirect && !meta.notModified;
       if (meta.error) {
         throw new HttpError(STATUS_FOR_CODE[meta.code] || 500, meta.code === 'not_found' ? '找不到这个文件' : '这个文件不能预览', meta.error);
       }
@@ -470,7 +471,7 @@ export class SitePreview {
     } finally {
       res.off('close', onClose);
       this.streams.delete(streamId);
-      if (opened) this.relay._toMachine(claims.m, { type: 'site_close', streamId });
+      if (requested) this.relay._toMachine(claims.m, { type: 'site_close', streamId });
     }
   }
 

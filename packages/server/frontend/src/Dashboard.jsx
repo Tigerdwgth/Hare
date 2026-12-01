@@ -365,6 +365,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
               console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
+            } else if (msg.action === 'delete_session') {
+              notifyRef.current(describeServerMessage(msg, tNow('dashboard.unknownError')), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg.error), 'error');
             } else if (msg.action === 'scroll_to_bottom') {
@@ -520,7 +522,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function deleteSession(machineId, sessionId) {
     if (!confirm(t('dashboard.deleteSessionConfirm'))) return;
     if (!sendWs({ type: 'delete_session', machineId, sessionId })) { notConnected(); return; }
-    setHistorySessions(prev => prev.filter(s => !isSameSession(s, machineId, sessionId)));
   }
 
   function stopSession(machineId, sessionId) {

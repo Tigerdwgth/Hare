@@ -209,6 +209,8 @@ hook 与命令行身份解析在事件发生时现查标签，报的是 Hare 会
 Hare 会话名照样记在 `hare.name`。另有标签 `hare.tool`：新建时记下的程序名（`zmx list` 的 `cmd` 最多 256 字节，
 外面又包着 `bash -l -c`，真正的程序名可能被截掉），供 agent 类型识别。
 
+改名后，原 socket 仍属于原会话。用释放的显示名新建会话时，Hare 为新会话分配另一个 socket。首进程先写本次创建的随机标识 `hare.created` 和显示标签，再执行启动命令。daemon 收到对应标识后才开放网页终端。
+
 ## 6. 在自己的终端里附着 zmx 会话
 
 daemon 建的 zmx 会话在 Hare 的 socket 目录里，不在 zmx 自己的默认目录里。两种做法：
@@ -237,7 +239,7 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 
 | 能力 | tmux（原有，代码未动） | zmx | 测试 |
 |---|---|---|---|
-| 新建会话（命令 / 目录 / 环境变量） | `new-session -d … bash -l -c <脚本>`，再 node-pty `attach-session` | node-pty 直接起 `zmx attach [--labels …] <名> bash -l -c <同一份脚本>`（zmx 直接 exec 参数，不过 shell，所以用参数数组 `buildLoginShellScript`，tmux 的字符串形式不变）；会话继承 attach 客户端的环境（`getCleanEnv()` 的同一份，`HARE_*` 都在）与 cwd；去掉 `TMUX` / `TMUX_PANE`（daemon 自己在 tmux 窗格里启动时会漏进去）、`ZMX_SESSION`；`create()` 等会话出现在列表且标签写好后才返回 | `terminal-zmx-backend`「新建」、`terminal-backends`「网页终端」「新建带命令的会话」 |
+| 新建会话（命令 / 目录 / 环境变量） | `new-session -d … bash -l -c <脚本>`，再 node-pty `attach-session` | node-pty 起 `zmx attach`，首进程发布创建标识并 exec 启动命令。会话继承 `getCleanEnv()` 的环境与 cwd，清除外层 `TMUX`、`TMUX_PANE`、`ZMX_SESSION`。`create()` 核对创建标识后返回 | `terminal-zmx-backend`「新建」、`terminal-backends`「网页终端」「新建带命令的会话」 |
 | 会话里认自己 | `$TMUX_PANE` → `display-message '#S'` | `ZMX_SESSION`（zmx 会话名）+ 继承的 `ZMX_DIR` | 同上 |
 | 会话列表：名字 / pid / 创建时间 | `list-panes -a -F …` | `zmx list`（制表符分隔，字段顺序固定，名字可含空格 / `=` / 制表符） | `terminal-zmx-backend`「list 行解析」 |
 | 当前目录（git 标记用） | `pane_current_path`（前台进程组的目录） | 对齐同一语义：`ps -o tpgid=` 取前台进程组组长，macOS `lsof -a -p … -d cwd`、Linux `/proc/<pid>/cwd`。**不用** `zmx list` 的 `cwd`（那是 OSC 7 上报值，shell 不发就停在创建时的目录） | `terminal-backends`「新建带命令的会话」、`zmx-e2e`「会话列表」 |
@@ -247,8 +249,8 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 | 补屏（新观众） | 换 attach 客户端，tmux 重绘整屏 | 同样换客户端；zmx 的回放是**整份回滚历史（最多 10000 行）+ 当前屏 + 终端模式**，浏览器 xterm 直接滚得到历史。换客户端前先给已经在看的观众发 RIS（`\ec`），否则历史在他们那里叠成两份 | `terminal-backends`「网页终端」 |
 | 调尺寸 | `resize-window` | 客户端 PTY `resize` + 给客户端发 `SIGWINCH` 让它把尺寸报给会话。会话尺寸只听 leader 客户端（第 6 节）：Hare 换客户端时旧客户端被杀、leader 空出来，新客户端首包数据后发 `SIGWINCH` 认领（实测 5/5） | `terminal-backends`「网页终端」 |
 | 回到底部（`pty_scroll_bottom`） | 退出 copy-mode | 成功的空操作（没有 copy-mode；前端每次发送整段文字前都会调，不能报错） | 同上 |
-| hook 状态灯 | `hooks/status.js`：`$TMUX_PANE` → 会话名 | 环境里有 `ZMX_SESSION` 时先认 zmx：按进程祖先找 `zmx list` 给的会话首进程，脱离进程树时按 `ZMX_SESSION` + `ZMX_DIR` 与 Hare 的目录一致；事件里 `tmuxSession` = Hare 会话名、`tmuxPane` = `zmx:<zmx 会话名>`。没有 `ZMX_SESSION` 时 tmux 判定一字不变 | `zmx-e2e`「会话列表」「改名与停止」、`terminal-backends`「会话身份」 |
-| 嵌套（zmx 里起 tmux / tmux 里起 zmx） | — | 环境变量一路继承，光看它分不清里外：两个都有时按**进程祖先**谁近算谁。hook 的 worker 是脱离的，祖先链由 hook 主进程退出前取好经 `HARE_HOOK_ANCESTORS` 传过去（只在两个变量同时存在时才付这次 `ps`） | `terminal-backends`「会话身份」 |
+| hook 状态灯 | `hooks/status.js`：`$TMUX_PANE` → 会话名 | 在 Hare 的 zmx 目录存在时，按进程祖先找会话首进程。脱离进程树时按 `ZMX_SESSION` + `ZMX_DIR` 匹配。事件的 `tmuxSession` 是显示名，`tmuxPane` 是带 `zmx:` 前缀的实际窗格。台账按后端分别保存和恢复同名会话 | `zmx-e2e`「会话列表」「改名与停止」、`terminal-backends`「Codex hook and restore」 |
+| 嵌套（zmx 里起 tmux / tmux 里起 zmx） | — | 按进程祖先中更近的窗格识别。hook 主进程在 worker 脱离前保存祖先链，通过 `HARE_HOOK_ANCESTORS` 传递，Codex 过滤 zmx 环境变量时仍可识别 | `terminal-backends`「会话身份」 |
 | 命令行 / MCP 身份（`hare msg whoami` 等） | `$TMUX_PANE`，或沿父进程链找 `pane_pid` | zmx 在用时先按祖先链 / 环境认 zmx 会话，再走原来的 tmux 判定。Codex 的 MCP 白名单环境里没有 `ZMX_SESSION`，靠祖先链认 | `zmx-e2e`「whoami」 |
 | 会话间消息投递 | `copy-mode -q` + `load-buffer` + `paste-buffer -p -d` + `send-keys Enter`；回执 `via: "tmux"` | `zmx send`（经 stdin 送原始字节，不受 argv 长度与选项解析影响）。先看 `zmx history --vt --screen` 里有没有 `\e[?2004h`：程序开了括号粘贴 → `\e[200~<正文，\n 写成 \r>\e[201~\r` **一次写入**；没开 → 原文 + `\r`（与 tmux `paste-buffer -p` 看窗格模式同理）。回执 `via: "zmx"`。200KB 正文实测完整到达 | `terminal-zmx-backend`「paste」、`zmx-e2e` 三条投递用例 |
 | 门控（普通 shell 永不粘贴） | 窗格当前命令是 shell → `not_agent` | 同一判据（当前命令取前台进程组组长） | `zmx-e2e`「普通 shell」 |

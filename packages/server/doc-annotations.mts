@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import atomic from '../../lib/atomic-file.js';
 
 export interface Quote {
@@ -149,7 +149,19 @@ export class AnnotationStore {
     } else {
       const t = next.find((t) => t.id === input.threadId && t.machineId === machineId && t.path === file);
       if (!t) throw new AnnotationError('annotation_not_found');
-      if (input.action === 'reply') t.comments.push(comment());
+      if (input.action === 'reply') {
+        const c = comment();
+        if (author.kind === 'agent' && input.operationId !== undefined) {
+          if (!text(input.operationId)) throw new AnnotationError('annotation_invalid');
+          // Scope idempotency to the authenticated writer and thread. The receipt and the
+          // comment are the same disk write, including if the relay restarts before replying.
+          c.id = createHash('sha256').update(JSON.stringify([
+            author.username, author.machineId, author.sessionId, t.id, input.operationId,
+          ])).digest('hex');
+          if (t.comments.some((item) => item.id === c.id)) return this.list(machineId, file);
+        }
+        t.comments.push(c);
+      }
       else if (input.action === 'resolve') {
         if (typeof input.resolved !== 'boolean') throw new AnnotationError('annotation_invalid');
         t.resolved = input.resolved;

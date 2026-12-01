@@ -10,6 +10,9 @@
 // 会话已经不在了的条目在读的时候丢掉（同名的新会话不能继承旧会话的状态）。
 import fs from 'node:fs';
 import atomic from './atomic-file.js';
+import tmuxExec from './tmux-exec.js';
+import * as zmx from './terminal/zmx-backend.mts';
+import { currentBootId } from './terminal/index.mts';
 
 export interface HookState {
   state: 'running' | 'done';
@@ -21,22 +24,36 @@ export interface HookState {
   /** agent 所在窗格。 */
   pane?: string;
   agent?: string;
+  instance?: string;
 }
 
-const VERSION = 1;
+const VERSION = 2;
 const SAVE_DELAY_MS = 500;
 
 function validState(value: unknown): value is HookState {
   const s = value as Partial<HookState> | null;
   return !!s && (s.state === 'running' || s.state === 'done') && typeof s.phase === 'string'
-    && Number.isFinite(s.ts) && typeof s.tmux === 'string' && s.tmux !== '';
+    && Number.isFinite(s.ts) && typeof s.tmux === 'string' && typeof s.instance === 'string';
+}
+
+/** Stable across a rename, different when the backend recreates the session. */
+export function sessionInstance(name: string, pane?: string): string | undefined {
+  if (zmx.isPane(pane)) {
+    const e = zmx.findByReal(zmx.realOfPane(pane));
+    if (e?.name === name) return `zmx:${currentBootId()}:${e.pid}:${e.createdMs}`;
+    return undefined;
+  }
+  const r = tmuxExec.spawnTmuxSync(['display-message', '-p', '-t', `=${name}:`, '#{session_name}\t#{pid}:#{start_time}:#{session_id}'], { encoding: 'utf8' });
+  if (r.status !== 0) return undefined;
+  const [session, identity] = String(r.stdout).trim().split('\t');
+  return session === name ? `tmux:${currentBootId()}:${identity}` : undefined;
 }
 
 /**
  * 读回上次落盘的状态。只留会话还在的条目；不在终端会话里的（没有 tmux 字段）不落盘也不读回 —— 它们的 running 靠保活超时作废。
  * 文件不存在、读不出来（磁盘满时写坏、版本不认识）都当成没有：这是一份可以从后续事件重建的缓存。
  */
-export function loadHookStates(file: string, sessionExists: (name: string) => boolean): Map<string, HookState> {
+export function loadHookStates(file: string, identify = sessionInstance): Map<string, HookState> {
   const out = new Map<string, HookState>();
   let parsed: { version?: number; states?: Record<string, unknown> };
   try {
@@ -46,12 +63,13 @@ export function loadHookStates(file: string, sessionExists: (name: string) => bo
     return out;
   }
   if (parsed?.version !== VERSION || !parsed.states || typeof parsed.states !== 'object') return out;
-  const alive = new Map<string, boolean>();
+  const alive = new Map<string, string | undefined>();
   for (const [key, value] of Object.entries(parsed.states)) {
     if (!validState(value)) continue;
     const name = value.tmux as string;
-    if (!alive.has(name)) alive.set(name, sessionExists(name));
-    if (alive.get(name)) out.set(key, value);
+    const lookup = JSON.stringify([name, value.pane]);
+    if (!alive.has(lookup)) alive.set(lookup, identify(name, value.pane));
+    if (alive.get(lookup) === value.instance) out.set(key, value);
   }
   return out;
 }

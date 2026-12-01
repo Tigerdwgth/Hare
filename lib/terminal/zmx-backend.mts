@@ -15,6 +15,8 @@
 //     折行不会拼回逻辑行（tmux 的 capture-pane -J 会）。
 //   - 没有「最后输出时间」。活跃度按屏幕内容有没有变来算（activity()）。
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import protocol from '../messaging/protocol.js';
 import * as zx from './zmx-exec.mts';
@@ -83,7 +85,7 @@ export interface AttachSpec {
 export interface AttachOptions {
   env?: NodeJS.ProcessEnv;
   /** 给了就是「新建并附着」：会话里跑的命令（不给 argv 就是登录 shell）与标签。 */
-  create?: { argv?: string[]; labels?: string[] } | null;
+  create?: { argv?: string[]; labels: string[] } | null;
 }
 
 export const isPane = (paneId: unknown): paneId is string => typeof paneId === 'string' && paneId.startsWith(PANE_PREFIX);
@@ -264,21 +266,30 @@ function fitsAsRealName(name: string): boolean {
  */
 export function planNew(name: string, { tool, real }: { tool?: string; real?: string } = {}): NewSessionPlan {
   const labels: string[] = [];
-  const zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
+  let zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
+  // A renamed session still owns its original socket. attach on that socket
+  // would ignore the new command and expose the existing terminal.
+  while (!real && fs.existsSync(path.join(zx.socketDir(), zmxName))) {
+    zmxName = `cc-${crypto.randomBytes(10).toString('hex')}`;
+  }
   if (zmxName !== name) labels.push(`${NAME_LABEL}=${encodeNameLabel(name)}`);
   if (isLabelValue(tool)) labels.push(`${TOOL_LABEL}=${tool}`);
+  labels.push(`hare.created=${crypto.randomUUID()}`);
   return { real: zmxName, labels };
 }
 
 /**
  * node-pty 起 attach 客户端要的命令。会话不存在时 attach 会新建：create.argv 是会话里跑的命令（zmx 直接 exec，
- * 不过 shell），不给就是登录 shell；会话已存在时命令与标签被忽略（实测）。
+ * 不过 shell），不给就是登录 shell。只有本次会话的首进程会发布本次创建的标签。
  */
 export function attachSpec(real: string, { env = process.env, create = null }: AttachOptions = {}): AttachSpec {
-  const args = ['attach'];
-  if (create?.labels?.length) args.push('--labels', create.labels.join(' '));
-  args.push(real);
-  if (create?.argv?.length) args.push(...create.argv);
+  const args = ['attach', real];
+  if (create) {
+    // attach --labels also relabels an existing socket. Only a newly created
+    // session executes this command, so its receipt proves which create won.
+    const argv = create.argv?.length ? create.argv : [env.SHELL || '/bin/sh', '-l'];
+    args.push('/bin/sh', '-c', 'zmx set "$ZMX_SESSION" "$1" && shift && exec "$@"', 'hare-zmx', create.labels.join(' '), ...argv);
+  }
   return { file: zx.ZMX_BIN, args, env: zx.attachEnv(env) };
 }
 
@@ -292,8 +303,7 @@ function labelsApplied(real: string, labels: readonly string[]): boolean {
 
 /**
  * 等会话建好：守护进程能够回答 get，并且建会话时要打的标签已经打上。
- * attach 客户端起来到守护进程开始监听有几毫秒；`--labels` 是客户端在会话建起来**之后**才写的（zmx src/main.zig），
- * 中间这一小段会话已经列得出来、标签还没有 —— 这时去读，名字放不下而换了短哈希名的会话会以哈希名露面。
+ * 会话监听 socket 与首进程发布创建标签是两步。收到本次创建的标签后才能发布会话或转发 PTY。
  * 不用 list 探测启动：zmx 1.0.2 会把 ConnectionRefused 的 socket 当作残留文件删除，
  * 新会话刚 bind、尚未 listen 时也会被误删。get 只请求目标会话，不清理 socket；没有标签也要等它成功回答。
  */

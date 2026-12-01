@@ -744,6 +744,7 @@ class AgentMessaging {
   }
 
   _cancel(machineId, msg) {
+    this.relay.localDocs.cancel(machineId, msg.requestId);
     this.questions.cancelWait(machineId, msg.requestId);
     const w = this._waits.get(msg.requestId);
     if (w && w.machineId === machineId) {
@@ -859,7 +860,7 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, SESSION_DELTA_CAPABILITY,
+    const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', SESSION_DELTA_CAPABILITY,
       ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }

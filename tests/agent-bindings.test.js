@@ -22,22 +22,19 @@ const evt = (extra) => ({
   hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
 });
 
-test('第一次见到绑定就落盘（0600），同一对话后续事件不再写盘', () => {
+test('第一次见到绑定就落盘（0600），同一对话后续事件推进时间但不重新报告绑定', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt()), true);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  const ino = fs.statSync(file).ino;
-  const written = fs.readFileSync(file, 'utf8');
 
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 3000 })), false);
-  assert.equal(fs.statSync(file).ino, ino, '没变化时不能重写（原子写会换 inode）');
-  assert.equal(fs.readFileSync(file, 'utf8'), written);
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 2500 })), false);
 
   const entry = loadBindings(file).sessions.work;
   assert.deepEqual({ agent: entry.agent, conversationId: entry.conversationId, cwd: entry.cwd, seenAt: entry.seenAt },
-    { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 1000 });
+    { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 3000 });
 });
 
 test('换了对话就改写；比当前绑定更早触发的迟到事件不能把它改回去', () => {
@@ -96,8 +93,10 @@ test('改名迁移、停止会话删条目、删对话历史删所有指向它�
   assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['cc-b', 'renamed']);
 
   assert.equal(ledger.removeSession('cc-b'), true);
-  assert.equal(ledger.removeConversation('c-1'), true);
-  assert.equal(ledger.removeConversation('c-1'), false);
+  const history = path.join(path.dirname(file), 'rollout.jsonl');
+  fs.writeFileSync(history, '{}\n');
+  ledger.deleteHistory('c-1', history);
+  assert.equal(fs.existsSync(history), false);
   assert.deepEqual(loadBindings(file).sessions, {});
 });
 
@@ -123,11 +122,60 @@ test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc
   assert.equal(ledger.forActiveSession('nothing', dashboardTmuxName), null);
 });
 
-test('坏掉的台账文件不让 daemon 起不来：按空表处理，下次变化整份重写', () => {
+test('damaged binding files surface the error and retain the original bytes', () => {
   const file = tmpFile();
-  fs.writeFileSync(file, '{坏的');
+  for (const contents of ['{', '{"version":1}', '{"version":1,"sessions":[]}']) {
+    fs.writeFileSync(file, contents);
+    assert.throws(() => createBindingLedger({ file }), /agent-bindings/);
+    assert.equal(fs.readFileSync(file, 'utf8'), contents);
+  }
+});
+
+test('v1 bindings migrate once using the recorded backend of each pane', () => {
+  const file = tmpFile();
+  const legacy = { version: 1, sessions: {
+    one: { tmuxPane: '%1', conversationId: 'one' }, two: { tmuxPane: 'zmx:work', conversationId: 'two' },
+  } };
+  fs.writeFileSync(file, JSON.stringify(legacy));
   const ledger = createBindingLedger({ file });
-  assert.deepEqual(ledger.all(), {});
+  assert.equal(ledger.get('two', 'tmux'), null);
+  assert.deepEqual(ledger.get('two', 'zmx'), legacy.sessions.two);
+  const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(migrated, { version: 2, sessions: { one: legacy.sessions.one }, zmxSessions: { two: legacy.sessions.two } });
+  const inode = fs.statSync(file).ino;
+  createBindingLedger({ file });
+  assert.equal(fs.statSync(file).ino, inode);
+});
+
+test('an earlier Stop cannot reopen an ended binding after a daemon restart', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
   ledger.recordHookEvent(evt());
+  ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 3000 }));
+  const restarted = createBindingLedger({ file });
+  assert.equal(restarted.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
+  assert.equal(loadBindings(file).sessions.work.seenAt, 3000);
+});
+
+test('history deletion reconciles the ledger on either side of unlink, including a replaced path', () => {
+  const file = tmpFile();
+  const history = path.join(path.dirname(file), 'rollout.jsonl');
+  const held = history + '.held';
+  fs.writeFileSync(history, '{}\n');
+  fs.linkSync(history, held);
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  ledger.deleteHistory('c-1', history);
+  const prepared = fs.readFileSync(file);
+  // Restore the original inode to reproduce interruption before unlink.
+  fs.linkSync(held, history);
   assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
+  assert.equal(createBindingLedger({ file }).get('work').conversationId, 'c-1');
+  fs.unlinkSync(history);
+  fs.writeFileSync(file, prepared);
+  assert.equal(createBindingLedger({ file }).get('work'), null);
+  fs.writeFileSync(file, prepared);
+  fs.writeFileSync(history, '{}\n');
+  assert.equal(createBindingLedger({ file }).get('work'), null);
+  assert.equal(fs.readFileSync(history, 'utf8'), '{}\n');
 });

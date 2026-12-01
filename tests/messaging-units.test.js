@@ -215,3 +215,10 @@ test('formatDelivery：回信与任务进展（msg-push/1）各自的外壳与�
   assert.match(mixed, /收到的回复/);
   assert.match(mixed, /要回复时运行 `hare msg reply m_p/);
 });
+test('local request envelopes reject non-records and keep the request id for valid records', () => {
+  for (const envelope of [null, [], 1, { method: 'whoami', params: {} }]) {
+    assert.throws(() => P.parseRequestEnvelope(envelope), { code: 'bad_request' });
+  }
+  const req = { id: 1, method: 'whoami', params: { caller: { tmuxSession: 'work' } } };
+  assert.deepEqual(P.parseRequestEnvelope(req), req);
+});

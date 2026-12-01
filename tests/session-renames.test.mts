@@ -106,6 +106,9 @@ test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都
   client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'old', newName: 'renamed' }));
   assert.equal(iso!.tmux(['has-session', '-t', '=renamed']).status, 0, 'tmux 会话真的改了名');
   assert.equal(ledger.get('renamed')?.conversationId, conv, '改名时台账条目迁到新名');
+  assert.equal(client.hookInfo('renamed')?.phase, 'running', '改名即保留状态');
+  assert.equal(client.hookInfo('old'), null, '旧名别名释放');
+  assert.equal(client._hookStates.get(conv)?.tmux, 'renamed');
 
   hookEvt({ hookEvent: 'Stop', hookState: 'done', sessionId: conv, tmuxSession: 'cc-old', timestamp: stopFiredAt });
   drainHookEvents(IPC, client);

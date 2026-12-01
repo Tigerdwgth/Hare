@@ -47,6 +47,15 @@ const paths = (list) => list.map((d) => d.path);
 
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
+test('project roots retain their filesystem case identity', t => {
+  const root = project('Case');
+  const sibling = path.join(TMP, 'case');
+  if (fs.existsSync(sibling)) return t.skip('volume folds case');
+  fs.mkdirSync(sibling);
+  const { isWithin } = require('../lib/file-access');
+  assert.equal(isWithin(fs.realpathSync(sibling), fs.realpathSync(root)), false);
+});
+
 // ── 类型与上限 ────────────────────────────────────────────────
 
 test('文档类型按扩展名判，大小写不敏感', () => {

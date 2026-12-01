@@ -384,9 +384,10 @@ class AgentMigrations {
       this._save(m);
       await this._step(m, 'target', 'receive', { manifest: packed.manifest });
       m.progress = { bytes: packed.totalBytes, totalBytes: packed.totalBytes };
-      const applied = await this._step(m, 'target', 'apply', {});
+      const applied = await this._step(m, 'target', 'apply', { repo: packed.repo, short: m.short });
       stage = 'starting';
       m.plan.targetCwd = applied.targetCwd;
+      Object.assign(m.plan.git, applied.git);
       if (applied.warnings?.length) m.plan.warnings.push(...applied.warnings);
       const desired = m.plan.tmuxName || `cc-${m.source.sessionId}`;
       if (!Array.isArray(applied.occupiedSessionIds) || !applied.occupiedSessionIds.every(str)) throw new Error('目标机没有返回有效的会话列表');

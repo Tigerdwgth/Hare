@@ -129,24 +129,26 @@ export async function startAnnotationDemo() {
       if (result.status !== 200) throw new Error(JSON.stringify(result.body));
     }
     const pane = iso.paneOf('cc-review');
-    function call(args: string[]): Promise<any> {
-      return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [cli, 'annotations', ...args, '--json'], {
-          env: { ...env, TMUX_PANE: pane },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
+    function launch(args: string[]) {
+      const child = spawn(process.execPath, [cli, 'annotations', ...args, '--json'], {
+        env: { ...env, TMUX_PANE: pane },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const result = new Promise<any>((resolve, reject) => {
         let out = '',
           err = '';
         child.stdout.on('data', (b) => (out += b));
         child.stderr.on('data', (b) => (err += b));
         child.on('error', reject);
-        child.on('exit', (code) => {
+        child.on('close', (code) => {
           if (code !== 0) reject(new Error(out + err));
           else resolve(JSON.parse(out));
         });
       });
+      return { child, result };
     }
-    return { h, folder, md, html, project, dir, add, call, close };
+    const call = (args: string[]) => launch(args).result;
+    return { h, folder, md, html, project, dir, add, call, launch, close };
   } catch (e) {
     console.error(
       'Reported demo sessions:',

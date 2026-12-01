@@ -65,8 +65,8 @@ export function getTmuxSessions(): ListedSession[] {
   // 扫描所有 tmux session（含手动创建的非 dashboard 会话），不再限定 cc- 前缀
   try {
     const r = spawnTmuxSync([
-      'list-panes', '-a', '-F',
-      '#{session_name}\t#{pane_active}\t#{pane_current_path}\t#{pane_start_command}\t#{session_activity}\t#{session_created}'
+      'list-panes', '-a', '-f', '#{&&:#{window_active},#{pane_active}}', '-F',
+      '#{session_name}\t#{pane_current_path}\t#{pane_start_command}\t#{session_activity}\t#{session_created}'
     ], {
       encoding: 'utf8', timeout: 3000
     });
@@ -74,7 +74,7 @@ export function getTmuxSessions(): ListedSession[] {
     const sessions = new Map<string, ListedSession>();
     for (const line of r.stdout.trim().split('\n')) {
       if (!line.trim()) continue;
-      const [name = '', active = '0', cwd = '', startCommand = '', activity = '0', created = '0'] = line.split('\t');
+      const [name = '', cwd = '', startCommand = '', activity = '0', created = '0'] = line.split('\t');
       const n = name.trim();
       if (!n) continue;
       // cc- 前缀是 dashboard 自建会话：去掉前缀即原始 sessionId，可与 .jsonl 元数据匹配；
@@ -89,8 +89,7 @@ export function getTmuxSessions(): ListedSession[] {
         // tmux 会话的创建时刻：菜单栏「置顶在上、其余按先后」的排序键（mtime 随活跃度变，排出来会跳）
         createdMs: normalizeTmuxTimestamp(created),
       };
-      const prev = sessions.get(n);
-      if (!prev || active === '1') sessions.set(n, candidate);
+      sessions.set(n, candidate);
     }
     return [...sessions.values()];
   } catch { return []; }

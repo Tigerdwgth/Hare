@@ -15,6 +15,7 @@
 // 大文件按块读：打开一次文件句柄，relay 按需拉块（流控 = relay 拉的节奏），不整个读进内存。
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import projectDocs from './project-docs.js';
 import fileAccess from './file-access.js';
 
@@ -65,9 +66,15 @@ export function mimeOf(name: string): string {
   return MIME_TYPES[path.extname(name).toLowerCase()] || 'application/octet-stream';
 }
 
-/** 强校验器：大小 + 修改时间（毫秒）。与 nginx 的做法一样，内容变了这两样至少变一样。 */
-export function etagOf(stat: { size: number, mtimeMs: number }): string {
-  return `"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"`;
+export function siteFileLimit(access: { maxSiteFileMB?: unknown }) {
+  const mb = Number(access.maxSiteFileMB) || DEFAULT_MAX_SITE_FILE_MB;
+  return { mb, bytes: mb * 1024 * 1024 };
+}
+
+/** A replacement changes inode, an in-place rewrite changes ctime even when mtime is restored. */
+function etagOf(stat: fs.BigIntStats): string {
+  const version = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('/');
+  return `"${stat.size.toString(16)}-${createHash('sha256').update(version).digest('hex')}"`;
 }
 
 /** 发给 relay 的拒绝原因。code 决定 HTTP 状态码（relay 的 site-preview.mts 里有对照表）。 */
@@ -116,7 +123,7 @@ function insideRoot(root: string, rel: string, access: object): string {
 
 interface Resolved {
   abs: string;
-  stat: fs.Stats;
+  stat: fs.BigIntStats;
   served: string;   // 实际提供的文件（相对项目根）：目录请求时是里面的 index.html
 }
 
@@ -130,8 +137,8 @@ async function resolveServed(realRoot: string, rel: string, access: object): Pro
   const back = path.relative(realRoot, abs).split(path.sep).join('/');
   const hidden = back && privatePathReason(back);
   if (hidden) throw new SiteError('forbidden', hidden);
-  let stat: fs.Stats;
-  try { stat = await fs.promises.stat(abs); } catch { throw new SiteError('not_found', '文件不存在'); }
+  let stat: fs.BigIntStats;
+  try { stat = await fs.promises.stat(abs, { bigint: true }); } catch { throw new SiteError('not_found', '文件不存在'); }
   if (stat.isDirectory()) {
     if (rel && !rel.endsWith('/')) return 'redirect';
     for (const name of INDEX_NAMES) {
@@ -167,17 +174,13 @@ export interface SiteServer {
  * @param getAccess 现读 config.fileAccess（黑名单、maxSiteFileMB 改了不用重启 daemon）
  */
 export function createSiteServer({ send, getAccess }: { send: Send, getAccess: () => Record<string, unknown> }): SiteServer {
-  const streams = new Map<string, OpenStream>();
-
-  const maxBytes = () => {
-    const mb = Number(getAccess().maxSiteFileMB) || DEFAULT_MAX_SITE_FILE_MB;
-    return { mb, bytes: mb * 1024 * 1024 };
-  };
+  const streams = new Map<string, OpenStream | symbol>();
 
   async function closeStream(id: string) {
     const s = streams.get(id);
     if (!s) return;
     streams.delete(id);
+    if (typeof s === 'symbol') return;
     if (s.timer) clearTimeout(s.timer);
     await s.handle.close().catch(() => {});
   }
@@ -235,39 +238,55 @@ export function createSiteServer({ send, getAccess }: { send: Send, getAccess: (
     const id = msg.streamId;
     if (typeof id !== 'string' || !id) return;
     const reply = (extra: object) => send({ type: 'site_meta', streamId: id, ...extra });
+    if (streams.has(id)) { reply({ error: '流编号重复', code: 'bad_path' }); return; }
+    if (streams.size >= MAX_OPEN_STREAMS) { reply({ error: '这台开发机同时打开的预览文件太多', code: 'busy' }); return; }
+    const request = Symbol();
+    streams.set(id, request);
+    let owner: OpenStream | symbol = request;
+    let handle: fs.promises.FileHandle | undefined;
     try {
       const access = getAccess();
       const realRoot = checkRoot(msg.root, access);
       const rel = checkRelPath(msg.path);
       const found = await resolveServed(realRoot, rel, access);
+      if (streams.get(id) !== request) return;
       if (found === 'redirect') { reply({ redirect: true }); return; }
-      const { stat, served } = found;
-      const limit = maxBytes();
+      const { served } = found;
+      handle = await fs.promises.open(found.abs, 'r');
+      const version = await handle.stat({ bigint: true });
+      if (streams.get(id) !== request) return;
+      const stat = { size: Number(version.size), mtimeMs: Number(version.mtimeNs) / 1e6 };
+      const limit = siteFileLimit(access);
       if (stat.size > limit.bytes) {
         throw new SiteError('too_large', `文件太大（${Math.ceil(stat.size / 1024 / 1024)}MB，上限 ${limit.mb}MB）`);
       }
       const meta = {
-        size: stat.size, mtime: Math.round(stat.mtimeMs), etag: etagOf(stat), mime: mimeOf(served), served,
+        size: stat.size, mtime: Math.round(stat.mtimeMs), etag: etagOf(version), mime: mimeOf(served), served,
       };
       const known = Array.isArray(msg.known) ? msg.known : [];
-      // 浏览器手里那份没变：不开文件，relay 回 304
+      // 浏览器手里那份没变，relay 回 304。
       if (known.includes(meta.etag)) { reply({ ...meta, notModified: true }); return; }
-      if (streams.has(id)) throw new SiteError('bad_path', '流编号重复');
-      if (streams.size >= MAX_OPEN_STREAMS) throw new SiteError('busy', '这台开发机同时打开的预览文件太多');
-      const handle = await fs.promises.open(found.abs, 'r');
       const s: OpenStream = { handle, size: stat.size, timer: null };
       streams.set(id, s);
+      owner = s;
+      handle = undefined;
       touch(id, s);
       const offset = Number.isInteger(msg.offset) && (msg.offset as number) >= 0 ? (msg.offset as number) : 0;
       // 顺手带上第一块：小文件一个来回就够了（多数看板资源都在 256KB 以内）
       if (msg.preload && offset < stat.size) {
-        reply({ ...meta, offset, ...(await readChunk(s, offset, CHUNK_BYTES)) });
+        const first = await readChunk(s, offset, CHUNK_BYTES);
+        if (streams.get(id) === s) reply({ ...meta, offset, ...first });
       } else {
         reply({ ...meta, offset, eof: offset >= stat.size });
       }
     } catch (e) {
-      await closeStream(id);
-      reply(errorFields(e));
+      if (streams.get(id) === owner) {
+        await closeStream(id);
+        reply(errorFields(e));
+      }
+    } finally {
+      if (streams.get(id) === request) streams.delete(id);
+      if (handle) await handle.close();
     }
   }
 
@@ -278,7 +297,7 @@ export function createSiteServer({ send, getAccess }: { send: Send, getAccess: (
     const reply = (extra: object) => send({ type: 'site_chunk', streamId: id, offset, ...extra });
     const s = streams.get(id);
     try {
-      if (!s) throw new SiteError('not_found', '这次读取已经结束（超时或被取消）');
+      if (!s || typeof s === 'symbol') throw new SiteError('not_found', '这次读取还未打开或已经结束');
       if (!Number.isInteger(offset) || (offset as number) < 0 || !Number.isInteger(length) || (length as number) <= 0) {
         throw new SiteError('bad_path', '块的位置不合法');
       }
@@ -301,7 +320,9 @@ export function createSiteServer({ send, getAccess }: { send: Send, getAccess: (
         if (typeof p !== 'string') continue;
         try {
           const found = await resolveServed(realRoot, checkRelPath(p), access);
-          etags[p] = found === 'redirect' ? null : etagOf(found.stat);
+          etags[p] = null;
+          if (found === 'redirect' || found.stat.size > siteFileLimit(access).bytes) continue;
+          etags[p] = etagOf(found.stat);
         } catch {
           etags[p] = null;   // 被删了 / 改成了不让看：都算「变了」
         }
