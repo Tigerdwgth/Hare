@@ -218,6 +218,8 @@ async function bootShell() {
 describe('MobileShell（英文）', () => {
   test('断线横幅、顶栏按钮、任务看板标题与任务数', async () => {
     await bootShell();
+    expect(host.textContent).not.toContain('Connection lost, reconnecting…');
+    await act(async () => { ws().close(); });
     expect(host.textContent).toContain('Connection lost, reconnecting…');
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'alice' });

@@ -3,6 +3,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  reconnecting: '连接中断，正在重连…',
   ok: '确定',
   cancel: '取消',
   close: '关闭',

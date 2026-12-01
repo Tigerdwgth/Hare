@@ -1,4 +1,4 @@
-// 手机版会话间消息（docs/session-messaging.md 6.2）的端到端接线：useRelay → MobileShell 顶栏 ✉ /
+// 手机版会话间消息（docs/session-messaging.md 6.2）的端到端接线：useRelay → MobileShell 列表工具栏 ✉ /
 // 会话行徽标 / ⋯「消息」→ 懒加载的消息整页（线程列表 → 只读线程页）与底部面板。
 // useRelay / MobileShell / MobileSessionList / MobileMessages 全是真组件；替身只有宿主 API
 // （WebSocket 构造器等，见 tests/support/dashboard-harness.js）。
@@ -84,7 +84,7 @@ const reply = message({
 });
 const list = (messages) => ({ type: 'session_messages', machineId: null, sessionId: null, messages, hasMore: false, unread: [] });
 
-test('旧 relay：没收到 session_messages 时顶栏没有 ✉、会话 ⋯ 里没有「消息」', async () => {
+test('旧 relay：没收到 session_messages 时列表工具栏没有 ✉、会话 ⋯ 里没有「消息」', async () => {
   await boot();
   expect(sent('list_session_messages')).toEqual([{ type: 'list_session_messages', limit: 500 }]);
   expect(byLabelPrefix('消息')).toBeUndefined();
@@ -94,7 +94,7 @@ test('旧 relay：没收到 session_messages 时顶栏没有 ✉、会话 ⋯ �
 });
 
 describe('新 relay', () => {
-  test('会话行未读徽标 + 顶栏总数；✉ 进线程列表 → 点进线程页（气泡、自动回复标记）→ 发已读 → 返回', async () => {
+  test('会话行未读徽标 + 列表工具栏总数；✉ 进线程列表 → 点进线程页（气泡、自动回复标记）→ 发已读 → 返回', async () => {
     await boot();
     // 有了回复，relay 把原消息置为 replied 并带上 replyId（agent-messaging.js _createReply）
     await act(async () => { ws().emit(list([message({ status: 'replied', replyId: 'm2' }), reply])); });

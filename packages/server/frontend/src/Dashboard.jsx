@@ -95,7 +95,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
   const [active, setActive]                 = useState(null);
-  const [wsReady, setWsReady]               = useState(false);
+  const [relayState, setRelayState] = useState('connecting');
+  const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
   const [showMachines, setShowMachines]     = useState(false);   // 开发机台账（仅管理员）
   const [showSettings, setShowSettings]     = useState(new URLSearchParams(location.search).has('feishu'));   // 设置面板（开发机负载）
@@ -274,7 +275,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
       ws.onopen = () => {
         console.log('[dashboard] WebSocket connected');
-        setWsReady(true);
+        setRelayState('open');
         setOpenWs(ws);
         reconnectDelay = 1000;  // 连接成功，重置退避
         ws.send(JSON.stringify({ type: 'scan_history', machineId: '_all' }));
@@ -362,7 +363,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
       ws.onclose = (e) => {
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
-        setWsReady(false);
+        setRelayState('disconnected');
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
@@ -501,7 +502,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   // ── 会话间消息 ──────────────────────────────────────────────
+  function toggleMessageOverview() {
+    setMobileMenuOpen(false);
+    setMessagesOpen(!messagesOpen || !!messageFilter);
+    setMessageFilter(null);
+  }
+
   function viewSessionMessages(machineId, sessionId) {
+    setMobileMenuOpen(false);
     setMessageFilter({ machineId, sessionId });
     setMessagesOpen(true);
   }
@@ -595,8 +603,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     }, 60);
   }
 
-  const machineId = sessions[0]?.machineId || activeSessions[0]?.machineId;
-
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
   // 重算一遍楼层规划、重读一遍 localStorage 里的座位表 —— 而 Dashboard 的重渲染多得很
   // （提示、连接状态、拖侧栏宽度时每个 pointermove 都是一次）。
@@ -658,7 +664,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         fontFamily: T.fontSans, overflow: 'hidden',
       }}>
         {/* 移动端汉堡按钮 */}
-        {isMobile && (
+        {isMobile && !mobileMenuOpen && (
           <button onClick={() => setMobileMenuOpen(true)}
             aria-label={t('dashboard.openSidebar')} title={t('dashboard.openSidebar')}
             style={{
@@ -694,7 +700,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           animation: isMobile ? 'none' : 'slideIn 0.3s ease',
         }}>
           {/* 折叠按钮 */}
-          <button
+          {!isMobile && <button
             onClick={sidebar.toggle}
             style={{
               position: 'absolute', top: '6px', zIndex: 2,
@@ -708,84 +714,54 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             title={t(sidebar.collapsed ? 'dashboard.expandSidebar' : 'dashboard.collapseSidebar')}
           >
             {sidebar.collapsed ? '»' : '«'}
-          </button>
-          {/* 顶部：连接状态 + 入口按钮（产品名和图标在浏览器标签页上已有，侧栏里不再重复，2026-11-29） */}
-          <div style={{
-            // 折叠成窄条时顶上要给折叠按钮（绝对定位，右上角）让出一行
-            padding: sidebar.collapsed ? '2.1rem 0 0.5rem' : '0.875rem 1rem',
-            borderBottom: `1px solid ${T.border}`,
-            ...(sidebar.collapsed ? { display: 'flex', justifyContent: 'center' } : {}),
-          }}>
-            {/* 连接状态 badge */}
-            {!sidebar.collapsed && (
+          </button>}
+          {relayState === 'disconnected' && (
+            <div role="status" title={t('common.reconnecting')} style={{
+              padding: !isMobile && sidebar.collapsed ? '34px 4px 6px' : '6px 32px 6px 12px',
+              background: T.dangerDim, color: T.danger, fontSize: '0.72rem',
+            }}>{!isMobile && sidebar.collapsed ? '!' : t('common.reconnecting')}</div>
+          )}
+          {!isMobile && (
             <div style={{
-              display: 'inline-flex', alignItems: 'center', gap: '5px',
-              padding: '3px 8px', borderRadius: T.radiusPill,
-              background: wsReady ? T.successDim : T.dangerDim,
-              border: `1px solid ${wsReady ? 'rgba(16,185,129,0.25)' : 'rgba(239,68,68,0.25)'}`,
-              fontSize: '0.7rem', fontWeight: 500,
-              color: wsReady ? T.success : T.danger,
+              padding: sidebar.collapsed ? (relayState === 'disconnected' ? '8px 0' : '34px 0 8px') : '8px 32px 8px 12px',
+              borderBottom: `1px solid ${T.border}`,
             }}>
-              <span style={{
-                width: '5px', height: '5px', borderRadius: '50%',
-                background: wsReady ? T.success : T.danger,
-                animation: wsReady ? 'none' : 'pulse 1.5s infinite',
-                display: 'inline-block',
-              }} />
-              {wsReady ? (machineId || t('dashboard.connected')) : t('dashboard.connecting')}
+              <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
             </div>
-            )}
-
-            {/* 会话间消息入口（带总未读数）。relay 不支持时不显示 */}
-            {!sidebar.collapsed && messaging.available && (
-              <button
-                type="button"
-                className="sidebar-btn"
-                onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
-                title={t('dashboard.messagesTitle')}
-                aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
-                aria-pressed={messagesOpen}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '5px', marginLeft: '6px',
-                  padding: '3px 8px', borderRadius: T.radiusPill, cursor: 'pointer',
-                  background: messagesOpen ? T.accentDim : 'none',
-                  border: `1px solid ${messagesOpen ? T.borderAccent : T.border}`,
-                  color: messagesOpen ? T.accent : T.textSecondary,
-                  fontSize: '0.7rem', fontWeight: 500, fontFamily: T.fontSans,
-                  transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                }}
-              >
-                <Icon name="mail" size={13} />
-                {t('dashboard.messagesButton')}
-                {messaging.unreadTotal > 0 && (
-                  <span style={{
-                    minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: T.radiusPill,
-                    background: T.accentFill, color: T.onAccent, fontSize: '0.62rem', fontWeight: 600,
-                    lineHeight: '16px', textAlign: 'center',
-                  }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>
-                )}
-              </button>
-            )}
-
-            {/* 文档开关 + 视图切换（终端 / 像素 / 用量 / 看板）。窄窗口下侧栏是抽屉，这组按钮留在顶栏 */}
-            {!isMobile && (
-              <div style={{ marginTop: sidebar.collapsed ? 0 : '0.6rem' }}>
-                <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
-              </div>
-            )}
-          </div>
+          )}
 
           {/* 工具栏 */}
-          {!sidebar.collapsed && (
+          {(isMobile || !sidebar.collapsed) && (
           <div style={{
-            padding: '0.5rem 0.75rem',
+            padding: '0.5rem 4px',
             borderBottom: `1px solid ${T.border}`,
-            display: 'flex', alignItems: 'center', gap: '4px',
+            display: 'flex', alignItems: 'center', gap: '0', flexWrap: 'wrap',
           }}>
             <span style={{
               flex: 1, fontSize: '0.68rem', fontWeight: 600,
               color: T.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase',
             }}>Sessions</span>
+            {messaging.available && (
+              <button
+                type="button" className="sidebar-btn"
+                onClick={toggleMessageOverview}
+                title={t('dashboard.messagesTitle')}
+                aria-label={messaging.unreadTotal ? t('dashboard.messagesUnreadAria', { count: messaging.unreadTotal }) : t('dashboard.messages')}
+                aria-pressed={messagesOpen && !messageFilter}
+                style={{
+                  ...ICON_BUTTON_BOX, position: 'relative', cursor: 'pointer',
+                  background: messagesOpen ? T.accentDim : 'none', border: '1px solid transparent',
+                  color: messagesOpen ? T.accent : T.textMuted, borderRadius: T.radiusSm,
+                }}
+              >
+                <Icon name="mail" />
+                {messaging.unreadTotal > 0 && <span style={{
+                  position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
+                  borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
+                  fontSize: '0.6rem', lineHeight: '14px',
+                }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
+              </button>
+            )}
             <button
               className="sidebar-btn"
               onClick={() => setShowPasswordModal(true)}
@@ -852,7 +828,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           )}
 
           {/* Session Tabs */}
-          {!sidebar.collapsed ? (
+          {isMobile || !sidebar.collapsed ? (
             <>
               <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
@@ -910,8 +886,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 <RailButton
                   icon="mail" name={t('dashboard.railMessages')} aria-label={t('dashboard.messages')} active={messagesOpen} accent={messaging.unreadTotal > 0} badge={messaging.unreadTotal > 0}
                   title={messaging.unreadTotal ? t('dashboard.railMessagesUnread', { count: messaging.unreadTotal }) : t('dashboard.railMessagesTitle')}
-                  aria-pressed={messagesOpen}
-                  onClick={() => { setMessageFilter(null); setMessagesOpen(v => !v); }}
+                  aria-pressed={messagesOpen && !messageFilter}
+                  onClick={toggleMessageOverview}
                 />
               )}
             </div>

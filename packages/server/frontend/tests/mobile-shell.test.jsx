@@ -376,8 +376,10 @@ describe('新建会话', () => {
 });
 
 describe('断线提示', () => {
-  test('ws 没就绪时给一条明确提示，别让人以为终端卡死', () => {
+  test('首次握手时不报警，断开后显示重连提示，连上后消失', () => {
     mount();
+    expect(host.textContent).not.toContain('连接中断，正在重连…');
+    act(() => { ws().close(); });
     expect(host.textContent).toContain('连接中断，正在重连…');
     act(() => { ws().onopen?.(); });
     expect(host.textContent).not.toContain('连接中断，正在重连…');

@@ -165,7 +165,7 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-function SessionItem({ session, machineId, index, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
+function SessionItem({ session, machineId, index, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, onViewMessages, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
   const drag = useDraggable({
     id: `${onUnpin ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: !!onUnpin },
@@ -215,7 +215,7 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
         />
         <SessionTaskBadge taskIds={taskIds} onOpenTask={onOpenTask} T={T} />
         <MigrationBadge badge={migrationBadge} onClick={onOpenMigration ? (id) => onOpenMigration(machineId, session.sessionId, id) : undefined} />
-        <SessionMessageBadge badge={msgBadge} />
+        <SessionMessageBadge badge={msgBadge} onOpen={() => onViewMessages(machineId, session.sessionId)} />
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={onRename} onCancel={onCancelEdit} T={T} />
         ) : (
@@ -300,6 +300,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
       <SessionItem
         key={k} index={s.folderOrder} session={s} machineId={machineId} depth={0} active={active} {...rowProps}
         isOpened={openSessionKeys.has(k)}
+        onViewMessages={callbacks.onViewMessages}
         msgBadge={callbacks.messageBadges?.get(k)}
         taskIds={callbacks.sessionTasks?.get(k)} onOpenTask={callbacks.onOpenTask}
         migrationBadge={callbacks.sessionMigrations?.get(k)} onOpenMigration={callbacks.onMigrate}

@@ -50,7 +50,9 @@ website/tools/set-base-url.sh https://hare.example.com/
 ```bash
 npm install && npm install --prefix packages/server    # 仓库根目录执行，演示环境要用到这两处依赖
 node website/tools/demo-screenshots/demo-env.js /tmp/hare-demo &     # 打印 READY 之后再拍；记下 PID
-node website/tools/demo-screenshots/shots.js /tmp/hare-demo /tmp/hare-shots
+(cd packages/server/frontend && npm ci && npx vite build --outDir /tmp/hare-build)
+# 验证消息入口和断线状态，并调用 shots.js 拍全套官网图
+node website/tools/demo-screenshots/toppills-shots.mts /tmp/hare-demo /tmp/hare-build /tmp/hare-shots
 node website/tools/demo-screenshots/pin-shots.mts /tmp/hare-demo /tmp/hare-shots # 文件夹置顶、手机排序、桌面拖拽与取消置顶
 node website/tools/demo-screenshots/flat-shots.mts /tmp/hare-demo /tmp/hare-shots # shots.js 后验证平铺、拖出文件夹、管理员视图
 node website/tools/demo-screenshots/selection-shots.mts /tmp/hare-demo /tmp/hare-shots # 真实浏览器验证就地选择并截图

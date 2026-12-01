@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/common';
 
 const en: DomainShape<typeof zh> = {
+  reconnecting: 'Connection lost, reconnecting…',
   ok: 'OK',
   cancel: 'Cancel',
   close: 'Close',
