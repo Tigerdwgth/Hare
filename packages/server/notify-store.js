@@ -31,10 +31,39 @@ function defaults() {
   return { kinds: { permission: true, done: true, ask: true }, feishu: null, push: [] };
 }
 
-function save(username) {
-  if (!_db) return;
-  _db.run('INSERT OR REPLACE INTO notify_settings (username, data) VALUES (?, ?)', [username, JSON.stringify(byUser.get(username))]);
-  _saveDb(_db);
+function writeSettings(changes) {
+  _db.run('BEGIN');
+  try {
+    for (const username of changes.keys()) _db.run('DELETE FROM notify_devices WHERE username = ?', [username]);
+    for (const [username, settings] of changes) {
+      if (!settings) {
+        _db.run('DELETE FROM notify_settings WHERE username = ?', [username]);
+        continue;
+      }
+      const { push, ...prefs } = settings;
+      _db.run('INSERT OR REPLACE INTO notify_settings (username, data) VALUES (?, ?)', [username, JSON.stringify(prefs)]);
+      for (const { endpoint, ...device } of push) {
+        _db.run('INSERT INTO notify_devices (endpoint, username, data) VALUES (?, ?, ?)', [endpoint, username, JSON.stringify(device)]);
+      }
+    }
+    _db.run('COMMIT');
+  } catch (error) {
+    _db.run('ROLLBACK');
+    throw error;
+  }
+}
+
+function publish(changes) {
+  if (_db) {
+    writeSettings(changes);
+    try {
+      _saveDb(_db);
+    } catch (error) {
+      writeSettings(new Map([...changes.keys()].map(u => [u, byUser.get(u)])));
+      throw error;
+    }
+  }
+  for (const [username, settings] of changes) byUser.set(username, settings);
 }
 
 async function init() {
@@ -42,9 +71,26 @@ async function init() {
   _saveDb = saveDb;
   _db = await getDb();
   byUser.clear();
-  for (const [username, data] of (_db.exec('SELECT username, data FROM notify_settings')[0]?.values || [])) {
-    byUser.set(username, dropDisallowed(username, { ...defaults(), ...JSON.parse(data) }));
+  if (!_db.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notify_devices'").length) {
+    // A legacy endpoint attached to multiple accounts has no confirmed owner. Enabling push claims it again.
+    _db.run(`BEGIN;
+      CREATE TABLE notify_devices (endpoint TEXT PRIMARY KEY NOT NULL, username TEXT NOT NULL, data TEXT NOT NULL);
+      INSERT INTO notify_devices
+        SELECT json_extract(d.value, '$.endpoint'), s.username, json_remove(d.value, '$.endpoint')
+        FROM notify_settings s, json_each(s.data, '$.push') d
+        GROUP BY json_extract(d.value, '$.endpoint') HAVING count(DISTINCT s.username) = 1
+        ORDER BY json_extract(d.value, '$.createdAt');
+      UPDATE notify_settings SET data = json_remove(data, '$.push');
+      COMMIT`);
+    _saveDb(_db);
   }
+  for (const [username, data] of (_db.exec('SELECT username, data FROM notify_settings')[0]?.values || [])) {
+    byUser.set(username, { ...defaults(), ...JSON.parse(data) });
+  }
+  for (const [username, endpoint, data] of (_db.exec('SELECT username, endpoint, data FROM notify_devices ORDER BY rowid')[0]?.values || [])) {
+    byUser.get(username).push.push({ endpoint, ...JSON.parse(data) });
+  }
+  for (const [username, settings] of byUser) byUser.set(username, dropDisallowed(username, settings));
   const row = _db.exec("SELECT value FROM server_keys WHERE name = 'vapid'")[0]?.values?.[0];
   if (row) {
     _vapid = JSON.parse(row[0]);
@@ -97,8 +143,7 @@ function get(username) {
 function mutate(username, fn) {
   const cur = structuredClone(get(username));
   fn(cur);
-  byUser.set(username, cur);
-  save(username);
+  publish(new Map([[username, cur]]));
   return cur;
 }
 
@@ -173,14 +218,20 @@ function addDevice(username, { subscription, base, ua }, now = Date.now()) {
   try { b = new URL(base); } catch { return 'base 须是页面地址'; }
   // 推送订阅只在安全上下文里拿得到，base 一定是 https（localhost 开发除外）
   if (b.protocol !== 'https:' && b.hostname !== 'localhost') return 'base 须是 https 地址';
-  mutate(username, s => {
-    s.push = s.push.filter(d => d.endpoint !== sub.endpoint);
-    s.push.push({
-      endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
-      base: `${b.origin}${b.pathname}`, ua: typeof ua === 'string' ? ua.slice(0, MAX_UA) : '', createdAt: now,
-    });
-    if (s.push.length > MAX_DEVICES) s.push.splice(0, s.push.length - MAX_DEVICES);
+  const changes = new Map();
+  for (const [owner, settings] of byUser) {
+    if (owner !== username && settings.push.some(d => d.endpoint === sub.endpoint)) {
+      changes.set(owner, { ...settings, push: settings.push.filter(d => d.endpoint !== sub.endpoint) });
+    }
+  }
+  const current = get(username);
+  const push = current.push.filter(d => d.endpoint !== sub.endpoint);
+  push.push({
+    endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+    base: `${b.origin}${b.pathname}`, ua: typeof ua === 'string' ? ua.slice(0, MAX_UA) : '', createdAt: now,
   });
+  changes.set(username, { ...current, push: push.slice(-MAX_DEVICES) });
+  publish(changes);
   return null;
 }
 

@@ -76,9 +76,9 @@ export async function enablePush(token, vapidPublicKey) {
 
 /** 关推送：退订并从服务端删掉这台设备。 */
 export async function disablePush(token) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
   const sub = await currentSubscription();
-  if (!sub) return notifyApi.get(token);
-  const { endpoint } = sub;
-  await sub.unsubscribe();
-  return notifyApi.removeDevice(token, endpoint);
+  if (!sub) return;
+  const [settings] = await Promise.all([notifyApi.removeDevice(token, sub.endpoint), sub.unsubscribe()]);
+  return settings;
 }

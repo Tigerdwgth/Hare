@@ -9,6 +9,9 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const https = require('node:https');
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const ece = require('http_ece');
 const { makeCert, allowLocal } = require('./helpers/local-https.mts');
 const { startTaskRelay, waitFor, sleep, S } = require('./helpers/task-relay');
@@ -76,6 +79,61 @@ after(async () => {
   restoreOutbound();
   await h.stop();
   push.server.close();
+});
+
+test('switching accounts transfers a push subscription persistently and logout removes it', async () => {
+  const { subscription } = makeDevice('shared-browser');
+  const body = { subscription, base: 'https://relay.example.com/' };
+  for (const username of ['alice', 'bob']) {
+    const res = await h.request('POST', '/api/notify/devices', { token: h.jwts[username], body });
+    assert.equal(res.status, 200);
+  }
+  await store.init();
+  assert.equal(store.get('alice').push.length, 0);
+  assert.deepEqual(store.get('bob').push.map(d => d.endpoint), [subscription.endpoint]);
+  const res = await h.request('DELETE', '/api/notify/devices', { token: h.jwts.bob, body: { endpoint: subscription.endpoint } });
+  assert.equal(res.status, 200);
+  await store.init();
+  assert.deepEqual(store.get('bob').push, []);
+});
+
+test('legacy notification settings retain exclusive devices and release ambiguously owned endpoints on disk', async () => {
+  const SQL = await require('sql.js')();
+  const db = new SQL.Database();
+  const file = path.join(h.dataDir, 'legacy-notify.db');
+  db.run('CREATE TABLE notify_settings (username TEXT PRIMARY KEY, data TEXT NOT NULL)');
+  const device = (label) => ({
+    ...makeDevice(label).subscription, endpoint: `https://fcm.googleapis.com/fcm/send/${label}`,
+    base: 'https://relay.example.com/', ua: '', createdAt: 1,
+  });
+  const exclusive = device('single'), shared = device('shared');
+  const kinds = { permission: true, done: false, ask: true };
+  for (const [username, push] of [['alice', [exclusive, shared]], ['bob', [shared]]]) {
+    db.run('INSERT INTO notify_settings VALUES (?, ?)', [username, JSON.stringify({ kinds, feishu: null, push })]);
+  }
+  fs.writeFileSync(file, db.export());
+  db.close();
+  execFileSync(process.execPath, ['-e', "require('./notify-store').init()"], {
+    cwd: path.join(__dirname, '..'), env: { ...process.env, DB_PATH: file },
+  });
+  const saved = new SQL.Database(fs.readFileSync(file));
+  assert.deepEqual(saved.exec('SELECT username, endpoint FROM notify_devices')[0].values, [['alice', exclusive.endpoint]]);
+  assert.deepEqual(saved.exec('SELECT data FROM notify_settings')[0].values.map(([prefs]) => JSON.parse(prefs)), [
+    { kinds, feishu: null }, { kinds, feishu: null },
+  ]);
+  saved.close();
+});
+
+test('notification test reports a database error when recipient language cannot be read', async () => {
+  const db = await require('../auth').getDb();
+  db.run('ALTER TABLE users RENAME COLUMN language TO saved_language');
+  try {
+    const res = await h.request('POST', '/api/notify/test', { token: h.jwts.alice, body: { channel: 'push' } });
+    assert.equal(res.status, 500);
+    assert.equal(res.body.code, 'server_internal');
+  } finally {
+    db.run('ALTER TABLE users RENAME COLUMN saved_language TO language');
+  }
 });
 
 test('设置接口：只改自己的；飞书地址 / 订阅不合法回 400；webhook 密钥不出服务器', async () => {

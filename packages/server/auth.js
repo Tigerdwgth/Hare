@@ -91,7 +91,7 @@ async function getDb() {
   // 开发机的长期 token（装机时由一次性邀请码换取）。
   // 存 token 的 sha256 而不是明文：token 只在换取那一刻显示一次，库被看到也冒充不了机器。
   // machine_id 是主键 —— 一台机器一把 token，换新即覆盖，撤销就是删这一行。
-  // 通知设置（notify-store.js）：每个用户一行 JSON —— 推哪几种、飞书机器人、各设备的 Web Push 订阅。
+  // 通知类型和飞书机器人按用户存储；notify-store 单独记录推送设备的归属。
   _db.run(`CREATE TABLE IF NOT EXISTS notify_settings (
     username TEXT PRIMARY KEY,
     data TEXT NOT NULL

@@ -18,7 +18,7 @@ const GRID_BG = (T, isDark) => isDark
      linear-gradient(rgba(0,0,0,0.04) 1px, transparent 1px),
      linear-gradient(90deg, rgba(0,0,0,0.04) 1px, transparent 1px)`;
 
-export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
+export default function Login({ onLogin, onRegister, isDark, onToggleTheme, initialError = '' }) {
   const T = useTheme();
   const t = useT();
   // 谁都没选过界面语言（第一次打开）：卡片里先问语言，点一下再出登录表单（docs/i18n.md 第 4 节）
@@ -26,7 +26,7 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme }) {
   const inputBase = makeInputBase(T);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError]       = useState('');
+  const [error, setError]       = useState(initialError);
   const [loading, setLoading]   = useState(false);
   const [focused, setFocused]   = useState('');
 
