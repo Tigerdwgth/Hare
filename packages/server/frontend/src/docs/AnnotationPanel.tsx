@@ -5,7 +5,7 @@ import { useTheme } from '../theme';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { parseWsMessage } from '../ws-message';
 import { quoteRange, quoteSelection, type TextQuote } from '../../../annotation-dom.mts';
-import type { DocSession } from './FolderDocuments';
+import type { DocSession } from './FolderDocsProvider';
 import './annotations.css';
 
 interface Comment {

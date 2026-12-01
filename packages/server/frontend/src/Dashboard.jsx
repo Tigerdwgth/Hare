@@ -1,8 +1,7 @@
-import { FolderDocsProvider } from './docs/FolderDocuments';
+import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
-import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -39,7 +38,6 @@ import { FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
-import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
 import { TASK_REQUEST_TYPES } from './tasks';
@@ -82,6 +80,8 @@ const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
 const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
+const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
+const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
@@ -1201,15 +1201,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
       {showSettings && (
-        <SettingsModal
-          token={token}
-          profile={profile || { username }}
-          onProfileSaved={setProfile}
-          onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
-          machines={machines}
-          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
-          onClose={() => setShowSettings(false)}
-        />
+        <LazyPanel overlayZIndex={80}>
+          <SettingsModal
+            token={token}
+            profile={profile || { username }}
+            onProfileSaved={setProfile}
+            onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
+            machines={machines}
+            loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+            onClose={() => setShowSettings(false)}
+          />
+        </LazyPanel>
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (

@@ -1,5 +1,5 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
-import { TodoBadge } from './FolderProjectPanel';
+import { TodoBadge } from './TodoBadge';
 import { useState, useRef, useEffect, useId } from 'react';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';

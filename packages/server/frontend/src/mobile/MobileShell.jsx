@@ -1,4 +1,4 @@
-import { FolderDocsProvider } from '../docs/FolderDocuments';
+import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import SessionHarnessBadge from '../SessionHarnessBadge';
@@ -19,7 +19,6 @@ import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
-import ProfileModal from '../ProfileModal';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel } from '../lazy-chunk';
@@ -40,6 +39,7 @@ const UsagePanel = lazyPanel(() => import('../UsagePanel'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
+const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -477,13 +477,15 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
-        <ProfileModal
-          token={token}
-          profile={profile || { username }}
-          fullscreen
-          onClose={() => setProfileOpen(false)}
-          onSaved={setProfile}
-        />
+        <LazyPanel overlayZIndex={1000}>
+          <ProfileModal
+            token={token}
+            profile={profile || { username }}
+            fullscreen
+            onClose={() => setProfileOpen(false)}
+            onSaved={setProfile}
+          />
+        </LazyPanel>
       )}
 
       {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}

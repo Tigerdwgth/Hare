@@ -1,6 +1,6 @@
 import { FolderDocumentHeader } from './FolderDocumentHeader';
-import { lazy, Suspense, createContext, useContext, useState, type ReactNode } from 'react';
-import type { createDocClient } from './doc-client';
+import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
+import { Docs, type FolderDocsContext } from './FolderDocsProvider';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useLaunchMachine } from '../DefaultMachine';
@@ -10,52 +10,7 @@ const DocViewer = lazy(() => import('./DocViewer'));
 import { siteSupport } from './site-preview';
 import { AnnotationPanel } from './AnnotationPanel';
 
-interface Machine {
-  machineId: string;
-  capabilities?: string[];
-}
-export interface DocSession {
-  machineId: string;
-  sessionId: string;
-  agent?: string;
-  mtime?: number | string;
-  folderId?: string;
-}
-interface Folder {
-  id: string;
-  name: string;
-}
-interface Context {
-  client: ReturnType<typeof createDocClient>;
-  token: string;
-  folders: Folder[] | null;
-  machines: Machine[];
-  sessions: DocSession[];
-  features: string[];
-}
-const Docs = createContext<Context | null>(null);
-export function FolderDocsProvider({ value, children }: { value: Context; children: ReactNode }) {
-  const params = new URLSearchParams(location.search);
-  const path = params.get('document'),
-    machineId = params.get('machine');
-  return (
-    <Docs.Provider value={value}>
-      {path && machineId ? (
-        <main style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-          <FolderDocumentViewer
-            machineId={machineId}
-            initialPath={path}
-            folderId={params.get('folder')}
-            mobile={matchMedia('(max-width: 700px)').matches}
-          />
-        </main>
-      ) : (
-        children
-      )}
-    </Docs.Provider>
-  );
-}
-async function addDocument(context: Context, folder: string, machineId: string, path: string) {
+async function addDocument(context: FolderDocsContext, folder: string, machineId: string, path: string) {
   const response = await fetch(`/api/project-folders/${encodeURIComponent(folder)}/items`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${context.token}`, 'Content-Type': 'application/json' },
@@ -74,7 +29,7 @@ export function AddLocalDocument({ folderId }: { folderId: string }) {
   const context = useContext(Docs);
   return context && <LocalForm context={context} folderId={folderId} />;
 }
-function LocalForm({ context, folderId }: { context: Context; folderId: string }) {
+function LocalForm({ context, folderId }: { context: FolderDocsContext; folderId: string }) {
   const t = useT(),
     { machineId, choose } = useLaunchMachine(context.machines);
   const [path, setPath] = useState(''),
