@@ -1,17 +1,44 @@
 // packages/server/tests/auth.test.js
 const assert = require('node:assert');
-const { test } = require('node:test');
+const { test, after } = require('node:test');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 
-// 用临时数据库测试
-process.env.DB_PATH = '/tmp/test-auth.db';
-// 不设的话 auth.js 会在 DB_PATH 同目录（/tmp）生成并留下一份 jwt-secret
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-auth-'));
+process.env.DB_PATH = path.join(dataDir, 'users.db');
 process.env.JWT_SECRET = 'auth-test-secret';
-// 清理旧测试数据库
-try { fs.unlinkSync('/tmp/test-auth.db'); } catch {}
+after(() => fs.rmSync(dataDir, { recursive: true }));
 
-const { createUser, verifyPassword, generateToken, verifyToken } = require('../auth');
+const { createUser, verifyPassword, generateToken, verifyToken, updatePassword, getDb, listUsers } = require('../auth');
+
+test('bootstrap insert only creates the first account', async () => {
+  const first = await createUser('alice', 'alice-pass', null, { onlyIfEmpty: true });
+  assert.equal(first.role, 'admin');
+  assert.equal(await createUser('bob', 'bob-pass', null, { onlyIfEmpty: true }), null);
+  assert.equal((await listUsers()).length, 1);
+});
+
+test('password verification binds a credential version through signing', async () => {
+  const verified = await verifyPassword('alice', 'alice-pass');
+  assert.equal(verified.tv, 0);
+  await updatePassword('alice', 'alice-pass', 'alice-new-pass');
+  assert.equal(verifyToken(generateToken(verified)), null);
+  const updated = await verifyPassword('alice', 'alice-new-pass');
+  assert.equal(verifyToken(generateToken(updated)).tv, 1);
+});
+
+test('password change requires a matched and updated credential row', async () => {
+  await createUser('kai', 'kai-pass');
+  const db = await getDb();
+  db.run("CREATE TRIGGER skip_change BEFORE UPDATE OF password_hash ON users BEGIN SELECT RAISE(IGNORE); END");
+  try {
+    await assert.rejects(updatePassword('kai', 'kai-pass', 'kai-new-pass'), /Invalid old password/);
+  } finally {
+    db.run('DROP TRIGGER skip_change');
+  }
+  assert.ok(await verifyPassword('kai', 'kai-pass'));
+});
 
 test('createUser + verifyPassword', async () => {
   const user = await createUser('testuser', 'password123');

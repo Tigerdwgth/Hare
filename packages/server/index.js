@@ -99,18 +99,16 @@ app.get('/api/build', (req, res) => {
   res.json({ buildId: _buildCache.id });
 });
 
-// 注册（仅当无用户时开放，或管理员已登录时可创建新用户）
+// 注册仅在空库开放；管理员建号走下方独立入口。
 app.post('/api/register', asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
   if (!username || !password) return fail(res, 400, 'credentials_required', '用户名和密码不能为空');
   if (username.length < 2) return fail(res, 400, 'username_too_short', '用户名至少2个字符', { min: 2 });
   if (password.length < 6) return fail(res, 400, 'password_too_short', '密码至少6个字符', { min: 6 });
-  // 仅当系统无用户时允许开放注册（首次初始化）
-  const users = await listUsers();
-  if (users.length > 0) return fail(res, 403, 'registration_closed', '注册已关闭，请联系管理员');
   try {
-    const user = await createUser(username, password);
+    const user = await createUser(username, password, null, { onlyIfEmpty: true });
+    if (!user) return fail(res, 403, 'registration_closed', '注册已关闭，请联系管理员');
     const token = generateToken(user);
     res.json({ token, username: user.username });
   } catch (e) {
@@ -152,7 +150,7 @@ app.post('/api/session/refresh', authMiddleware, asyncRoute(async (req, res) => 
   const profile = await getProfile(req.user.username);
   if (!profile) return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
   const { id, username, role } = profile;
-  res.json({ token: generateToken({ id, username, role }), username });
+  res.json({ token: generateToken({ id, username, role, tv: req.user.tv ?? 0 }), username });
 }));
 
 // 当前用户信息。
@@ -408,13 +406,11 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
   }
 
   try {
-    const { updatePassword } = require('./auth');
-    await updatePassword(req.user.username, oldPassword, newPassword);
+    const updated = await updatePassword(req.user.username, oldPassword, newPassword);
     // updatePassword 让所有旧票作废，给当前设备补发一张新的，否则它自己也掉线。
     // 已建立的 WS 在响应送出之后再踢：先让新票到达前端，前端收到 4001 才有票可续。
-    const { id, username, role } = await getProfile(req.user.username);
-    res.on('finish', () => global.relayServer?.disconnectUser(username));
-    res.json({ success: true, message: '密码修改成功', token: generateToken({ id, username, role }) });
+    res.on('finish', () => global.relayServer?.disconnectUser(updated.username));
+    res.json({ success: true, message: '密码修改成功', token: generateToken(updated) });
   } catch (e) {
     if (e.message.includes('Invalid old password')) {
       return fail(res, 401, 'wrong_old_password', '旧密码错误');
