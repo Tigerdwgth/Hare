@@ -10,3 +10,14 @@ test('Feishu conflict diff preserves both texts while aligning additions and rem
   }
   expect(diffLines('same\ntext', 'same\ntext').every(r => !r.changed)).toBe(true);
 });
+test('Feishu conflict diff aligns long unrelated documents without scanning every suffix', () => {
+  const lines = 24000;
+  const local = Array.from({ length: lines }, (_, i) => `local line ${i}`).join('\n');
+  const remote = local.replaceAll('local', 'remote');
+  const start = performance.now();
+  const result = diffLines(local, remote);
+  const elapsed = performance.now() - start;
+  expect(result).toHaveLength(lines);
+  expect(result.every(row => row.changed)).toBe(true);
+  expect(elapsed).toBeLessThan(1500);
+});

@@ -15,7 +15,7 @@ export async function feishuRequest<T>(route = '', method = 'GET', body?: object
   if (!response.ok) throw data;
   return data as T;
 }
-export interface DocumentVisit { documentId: string; url?: string; path?: string; hash?: string }
+export interface DocumentVisit { documentId: string; url?: string; path?: string; hash?: string; search?: string }
 export interface DocumentNavigation { visits: DocumentVisit[]; index: number }
 export interface FeishuProject { folderId: string; documentId: string; url?: string }
 // OAuth returns to / or /m. Keep the panel selection in the tab that started it.
@@ -65,14 +65,29 @@ export function useFeishu(token?: string) {
   useEffect(() => { if (!enabled) return; void reload(); const interval = setInterval(() => void reload(), 5000); return () => clearInterval(interval); }, [reload, enabled]);
   return { state, error, reload };
 }
-// Align on equal lines without allocating an N*M matrix for long documents.
+// Reading positions from the end of each list gives the next match in document order.
+function indexLines(lines: string[]) {
+  const positions = new Map<string, number[]>();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const matches = positions.get(lines[i]);
+    if (matches) matches.push(i);
+    else positions.set(lines[i], [i]);
+  }
+  return (line: string, after: number) => {
+    const matches = positions.get(line);
+    if (!matches) return -1;
+    while (matches.length && matches[matches.length - 1] <= after) matches.pop();
+    return matches.length ? matches[matches.length - 1] : -1;
+  };
+}
 export function diffLines(local: string, remote: string): { local: string | null; remote: string | null; changed: boolean }[] {
   const a = local.split('\n'), b = remote.split('\n'), rows: { local: string | null; remote: string | null; changed: boolean }[] = [];
+  const inLocal = indexLines(a), inRemote = indexLines(b);
   let i = 0, j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) { rows.push({ local: a[i++], remote: b[j++], changed: false }); continue; }
-    const nextB = i < a.length ? b.indexOf(a[i], j + 1) : -1;
-    const nextA = j < b.length ? a.indexOf(b[j], i + 1) : -1;
+    const nextB = i < a.length ? inRemote(a[i], j) : -1;
+    const nextA = j < b.length ? inLocal(b[j], i) : -1;
     if (nextB !== -1 && (nextA === -1 || nextB - j <= nextA - i)) {
       while (j < nextB) rows.push({ local: null, remote: b[j++], changed: true });
     } else if (nextA !== -1) {
