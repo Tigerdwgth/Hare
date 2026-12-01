@@ -169,13 +169,18 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
   const work = path.join(home, 'work');
   for (const d of [home, hare, ipc, agbin, work]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   const realOpencode = which('opencode');
+  // The line agent emits hooks itself. OpenCode's data commands only need the machine's database;
+  // loading the TUI hook here makes each fresh test home download the plugin SDK before import.
+  const dataConfig = path.join(root, 'data-command-config');
   const files = {
     failClaude: path.join(root, 'fail-claude'), versionClaude: path.join(root, 'version-claude'),
     agentLog: path.join(root, 'agent.log'),
   };
   const shim = (agent) => [
     '#!/bin/sh',
-    ...(agent === 'opencode' && realOpencode ? [`case "$1" in export|import|session) exec ${JSON.stringify(realOpencode)} "$@";; esac`] : []),
+    ...(agent === 'opencode' && realOpencode ? [
+      `case "$1" in export|import|session) XDG_CONFIG_HOME=${JSON.stringify(dataConfig)} OPENCODE_DISABLE_MODELS_FETCH=1 exec ${JSON.stringify(realOpencode)} "$@";; esac`,
+    ] : []),
     ...(agent === 'claude' ? [
       `[ -f ${JSON.stringify(files.failClaude)} ] && [ "$1" != "--version" ] && [ "$1" != "auth" ] && { echo "替身 claude：启动即退出"; exit 3; }`,
       `[ -f ${JSON.stringify(files.versionClaude)} ] && LINE_AGENT_VERSION="$(cat ${JSON.stringify(files.versionClaude)})" && export LINE_AGENT_VERSION`,
@@ -194,7 +199,7 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
   const env = (extra = {}) => tmux.env({
     HOME: home, HARE_HOME: hare, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc,
     PATH: [agbin, tmux.shimDir, path.dirname(NODE), ...extraPath, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
-    LINE_AGENT_STORE: '1', LINE_AGENT_LOG: files.agentLog, ...(realOpencode ? { LINE_AGENT_REAL_OPENCODE: realOpencode } : {}),
+    LINE_AGENT_STORE: '1', LINE_AGENT_LOG: files.agentLog,
     OPENCODE_DISABLE_AUTOUPDATE: '1', DISABLE_AUTOUPDATER: '1', LANG: 'en_US.UTF-8',
     CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_DATA_HOME: undefined, XDG_CONFIG_HOME: undefined,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, CLAUDE_CODE_ENTRYPOINT: undefined,

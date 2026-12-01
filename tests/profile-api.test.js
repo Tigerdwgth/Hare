@@ -95,11 +95,12 @@ after(() => {
 
 // ── 迁移 ──────────────────────────────────────────────────────
 
-test('老库自动补出 nickname / avatar / language / accent / default_machine 五列，存量用户读出来是「没设过」', async () => {
+test('老库补齐账号偏好，存量用户保留未设置的个人资料和默认编排设置', async () => {
   const res = await request('GET', '/api/me', { token: tokenA });
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(res.body, {
     username: 'laoyonghu', role: 'admin', nickname: null, avatar: null, language: null, accent: null, defaultMachine: null,
+    defaultHarness: 'claude', maxAutoWorkers: 2, migration: { allowAgents: false },
   });
 });
 
