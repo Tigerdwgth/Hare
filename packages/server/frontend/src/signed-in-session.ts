@@ -1,46 +1,39 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { clearSignedInState } from './machine-prefs';
 import { useSessionRefresh } from './session-refresh';
-
-const LOGIN_ID = 'signInId';
-const CHANGED = 'hare-sign-in-changed';
-const readToken = () => localStorage.getItem('token');
-const readLoginId = () => localStorage.getItem(LOGIN_ID);
+import { LOGIN_ID, SESSION_CHANGED, migrateSessionTicket, readLoginId, readSessionToken, signIn, ticketKey } from './session-ticket';
 
 function subscribe(change: () => void) {
   const onStorage = (event: StorageEvent) => {
-    if (event.storageArea === localStorage && (event.key === 'token' || event.key === LOGIN_ID || event.key === null)) change();
+    if (event.storageArea === localStorage && (event.key === null || event.key === LOGIN_ID || event.key.startsWith('hare:session-ticket:'))) change();
   };
   window.addEventListener('storage', onStorage);
-  window.addEventListener(CHANGED, change);
+  window.addEventListener(SESSION_CHANGED, change);
   return () => {
     window.removeEventListener('storage', onStorage);
-    window.removeEventListener(CHANGED, change);
+    window.removeEventListener(SESSION_CHANGED, change);
   };
 }
 
 export function useSignedInSession() {
-  const token = useSyncExternalStore(subscribe, readToken);
+  useState(migrateSessionTicket);
+  const token = useSyncExternalStore(subscribe, readSessionToken);
   const loginId = useSyncExternalStore(subscribe, readLoginId);
-  const currentToken = useCallback(() => readLoginId() === loginId ? readToken() : null, [loginId]);
-  function login(ticket: string) {
-    // This id spans renewals. A new login must mount a new workspace, including on other tabs.
-    localStorage.setItem(LOGIN_ID, Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'));
-    localStorage.setItem('token', ticket);
-    window.dispatchEvent(new Event(CHANGED));
-  }
+  const currentToken = useCallback(() => readLoginId() === loginId ? readSessionToken() : null, [loginId]);
   function renew(ticket: string) {
-    if (!currentToken()) return;
-    localStorage.setItem('token', ticket);
-    window.dispatchEvent(new Event(CHANGED));
+    if (loginId === null || !currentToken()) return;
+    const key = ticketKey(loginId);
+    localStorage.setItem(key, ticket);
+    if (readLoginId() !== loginId) localStorage.removeItem(key);
+    window.dispatchEvent(new Event(SESSION_CHANGED));
   }
   function logout() {
-    if (!currentToken()) return;
+    if (loginId === null || !currentToken()) return;
     clearSignedInState();
-    localStorage.removeItem('token');
-    localStorage.removeItem(LOGIN_ID);
-    window.dispatchEvent(new Event(CHANGED));
+    localStorage.removeItem(ticketKey(loginId));
+    localStorage.setItem(LOGIN_ID, '');
+    window.dispatchEvent(new Event(SESSION_CHANGED));
   }
   const refresh = useSessionRefresh(Boolean(token), currentToken, renew, logout);
-  return { token, loginId, login, renew, logout, refresh };
+  return { token, loginId, login: signIn, renew, logout, refresh };
 }

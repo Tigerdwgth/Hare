@@ -16,6 +16,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { signIn, readSessionToken } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -144,13 +145,13 @@ describe('退出登录', () => {
     expect(localStorage.getItem('lastDir:mA')).toBe('/w');
 
     await click(host.querySelector('button[aria-label="退出登录"]'));
-    expect(localStorage.getItem('token')).toBeNull();
+    expect(readSessionToken()).toBeNull();
     expect(localStorage.getItem('openTerminals')).toBeNull();
     expect(localStorage.getItem('lastDir:mA')).toBeNull();
 
     // bob 在同一个浏览器登录：一个终端都不该自动挂上，更不能按 alice 的 sessionId 开 PTY
-    localStorage.setItem('token', 'tok-bob');
     act(() => root.unmount());
+    signIn('tok-bob');
     root = createRoot(host);
     await boot();
     await feedOneMachine();

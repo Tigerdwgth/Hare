@@ -25,7 +25,6 @@ export default function MobileApp() {
     localStorage.setItem('theme', next ? 'dark' : 'light');
   }
 
-
   const accent = useAccentState().value;
 
   return (
@@ -34,7 +33,7 @@ export default function MobileApp() {
       {token
         ? <MobileShell key={session.loginId} token={token} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
-          ? <Register onLogin={session.login} onBack={() => setPage('login')} />
+          ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
           : <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
       }
     </ThemeContext.Provider>

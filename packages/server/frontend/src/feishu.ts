@@ -1,3 +1,4 @@
+import { readSessionToken } from './session-ticket';
 import { createContext, useContext, useCallback, useEffect, useState } from 'react';
 export const FeishuEnabled = createContext(false);
 export interface Failure { code: string; params: Record<string, string | number>; at?: number }
@@ -9,7 +10,7 @@ export interface Binding {
   conflict: { local: string; remote: string; sha256: string | null; revision: number } | null;
 }
 export interface FeishuState { enabled: boolean; connection: 'connected' | 'disconnected' | 'reauthorize'; machines: string[]; bindings: Binding[] }
-export async function feishuRequest<T>(route = '', method = 'GET', body?: object, token = localStorage.getItem('token')): Promise<T> {
+export async function feishuRequest<T>(route = '', method = 'GET', body?: object, token = readSessionToken()): Promise<T> {
   const response = await fetch(`/api/feishu${route}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json();
   if (!response.ok) throw data;

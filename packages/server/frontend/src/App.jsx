@@ -34,7 +34,7 @@ export default function App() {
       {token
         ? <Dashboard key={session.loginId} token={token} onLogout={handleLogout} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
-          ? <Register onLogin={session.login} onBack={() => setPage('login')} />
+          ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
           : <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
       }
     </ThemeContext.Provider>
