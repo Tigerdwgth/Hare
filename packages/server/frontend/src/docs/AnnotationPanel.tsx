@@ -45,14 +45,16 @@ function ThreadCard({
     [error, setError] = useState(''),
     [assigned, setAssigned] = useState(false);
   const [target, setTarget] = useState('');
+  const draftVersion = useRef(0);
   const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
   const chosen = sessions.find((s) => key(s) === target) || sessions[0];
   async function apply(fields: Record<string, unknown>) {
+    const submitted = draftVersion.current;
     setBusy(true);
     setError('');
     try {
       await request({ ...fields, threadId: thread.id });
-      if (fields.action === 'edit' || fields.action === 'reply') {
+      if ((fields.action === 'edit' || fields.action === 'reply') && submitted === draftVersion.current) {
         setDraft('');
         setEdit(null);
       }
@@ -104,13 +106,14 @@ function ThreadCard({
           aria-label={t(edit ? 'project.editComment' : 'project.reply')}
           placeholder={t(edit ? 'project.editComment' : 'project.reply')}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
         />
         <button disabled={busy || !draft.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
         {edit && (
           <button
             type="button"
             onClick={() => {
+              draftVersion.current++;
               setEdit(null);
               setDraft('');
             }}
@@ -179,6 +182,7 @@ export function AnnotationPanel({
     [busy, setBusy] = useState(false);
   const ranges = useRef(new Map<string, Range>()),
     pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
+  const draftVersion = useRef(0);
   const request: Request = useCallback(
     (fields) =>
       new Promise((resolve, reject) => {
@@ -361,6 +365,7 @@ export function AnnotationPanel({
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => {
+            draftVersion.current++;
             setComposing(quote);
             setDraft('');
             setQuote(null);
@@ -376,12 +381,15 @@ export function AnnotationPanel({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const submitted = draftVersion.current;
               setBusy(true);
               try {
                 await request({ action: 'create', quote: composing, text: draft });
-                setComposing(null);
-                setDraft('');
-                setQuote(null);
+                if (submitted === draftVersion.current) {
+                  setComposing(null);
+                  setDraft('');
+                  setQuote(null);
+                }
                 setError('');
               } catch (e) {
                 setError((e as Error).message);
@@ -395,7 +403,7 @@ export function AnnotationPanel({
               autoFocus
               aria-label={t('project.annotate')}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
             />
             <button disabled={busy || !draft.trim()}>{t('project.add')}</button>
             <button type="button" onClick={() => setComposing(null)}>

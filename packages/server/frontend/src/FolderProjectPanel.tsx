@@ -20,9 +20,15 @@ export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
   const count = panel.todos.filter(row => row.completedAt === null).length;
   return count ? <span data-todo-badge aria-label={t('project.pending', { count })} title={t('project.pending', { count })} style={{ flexShrink: 0, borderRadius: 8, padding: '1px 5px', color: '#539a75', background: '#539a7522', fontSize: 11 }}>{count}</span> : null;
 }
-function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string) => void; disabled: boolean }) {
-  const [draft, setDraft] = useState(value);
-  return <input aria-label={label} style={input} disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== value) save(draft); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
+function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string, expectedText: string) => Promise<boolean>; disabled: boolean }) {
+  const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
+  return <input aria-label={label} style={input} disabled={disabled} value={draft ? draft.text : value}
+    onFocus={() => setDraft(d => d && { ...d, base: value })}
+    onChange={e => setDraft({ text: e.target.value, base: draft ? draft.base : value })}
+    onBlur={async () => {
+      if (draft && (draft.text === draft.base || await save(draft.text, draft.base))) setDraft(null);
+    }}
+    onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
 }
 function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => void; row: FeishuDocument; disabled: boolean; save: (name: string) => Promise<boolean>; controls: ReactNode }) {
   const t = useT(), T = useTheme();
@@ -129,7 +135,7 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
         </form>
         {panel.todos.length === 0 && <p style={{ color: T.textMuted }}>{t('project.emptyTodos')}</p>}
         {shownTodos.map((row, index) => <article key={row.id} {...dragging('todos', row.id, panel.todos.indexOf(row))} style={{ padding: '12px 0', borderBottom: `1px solid ${T.border}` }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" aria-label={row.text} checked={row.completedAt !== null} disabled={busy} onChange={e => void send({ collection: 'todos', action: 'edit', id: row.id, completed: e.target.checked })} /><EditText key={row.text} label={t('project.editTodo')} value={row.text} disabled={busy} save={text => void send({ collection: 'todos', action: 'edit', id: row.id, text })} /></div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" aria-label={row.text} checked={row.completedAt !== null} disabled={busy} onChange={e => void send({ collection: 'todos', action: 'edit', id: row.id, completed: e.target.checked })} /><EditText label={t('project.editTodo')} value={row.text} disabled={busy} save={(text, expectedText) => send({ collection: 'todos', action: 'edit', id: row.id, text, expectedText })} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><small style={{ flex: 1, color: T.textMuted }}>{t('project.created')} {new Date(row.createdAt).toLocaleString()}{row.completedAt !== null && <><br />{t('project.completed')} {new Date(row.completedAt).toLocaleString()}</>}</small>{controls('todos', row.id, index, shownTodos.length, index > 0 ? panel.todos.indexOf(shownTodos[index - 1]) : 0, index + 1 < shownTodos.length ? panel.todos.indexOf(shownTodos[index + 1]) : 0)}</div>
         </article>)}
       </section>
