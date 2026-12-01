@@ -53,8 +53,8 @@ try {
   console.log('desktop logs:', JSON.stringify(desktop.logs));
   console.log('mobile logs:', JSON.stringify(mobile.logs));
   // Revoke only this throwaway demo machine to photograph the real offline transition.
-  const offline = await desktop.evaluate(`fetch('/api/machines/workbox',{method:'DELETE',headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.ok)`);
-  if (!offline) throw new Error('Could not disconnect the demo machine');
+  const offline = await fetch(`${base}/api/machines/workbox`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+  if (!offline.ok) throw new Error('Could not disconnect the demo machine');
   await sleep(5500);
   await desktop.shot(path.join(output, 'document-offline.png'));
   await desktop.close(); await mobile.close();
