@@ -11,7 +11,7 @@ interface LocalDocument { kind: 'local'; id: string; machineId: string; path: st
 export type FolderDocument = FeishuDocument | LocalDocument;
 interface FeishuDocument { kind?: 'feishu'; id: string; url: string; name: string; documentId: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
-interface Props { folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
+interface Props { initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
 export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
@@ -47,12 +47,12 @@ function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => 
     </div>
   </div>;
 }
-export default function FolderProjectPanel({ folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
+export default function FolderProjectPanel({ initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   const [hide, setHide] = useState(() => localStorage.getItem('hare-project-hide-completed') === '1');
-  const [selectedId, setSelected] = useState<string | null>(null);
+  const [selectedId, setSelected] = useState<string | null>(initialDocumentId ?? null);
   const selected = folder.panel.documents.find(row => row.id === selectedId);
   const [drag, setDrag] = useState<{ collection: string; id: string } | null>(null);
   async function send(body: object, create = false): Promise<boolean> {
@@ -88,7 +88,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
     {selected?.kind === 'local' ? (
       <FolderDocumentViewer key={selected.id} machineId={selected.machineId} initialPath={selected.path} folderId={folder.id} mobile={mobile} onBack={() => setSelected(null)} />
     ) : selected ? (
-      <FeishuEmbed key={selected.id} url={selected.url} name={selected.name} token={token} onBack={() => setSelected(null)} />
+      <FeishuEmbed key={selected.id} project={{ folderId: folder.id, documentId: selected.id }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} onBack={() => setSelected(null)} />
     ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
