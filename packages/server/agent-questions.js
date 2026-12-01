@@ -146,9 +146,14 @@ class AgentQuestions {
 
   // ── 生命周期（AgentMessaging 转过来） ──────────────────────────
 
-  onSessionGone(machineId, sessionId) {
-    for (const q of [...this.questions.values()]) {
-      if (q.from.machineId === machineId && q.from.sessionId === sessionId) { q.status = 'canceled'; this._remove(q); }
+  idsForSession(machineId, sessionId) {
+    return [...this.questions.values()].filter(q => same(q.from, { machineId, sessionId })).map(q => q.id);
+  }
+
+  onSessionGone(machineId, sessionId, ids) {
+    for (const id of ids) {
+      const q = this.questions.get(id);
+      if (q && same(q.from, { machineId, sessionId })) { q.status = 'canceled'; this._remove(q); }
     }
   }
 

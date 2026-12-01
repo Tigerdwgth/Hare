@@ -892,10 +892,18 @@ class AgentMessaging {
   }
 
   /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
-  onSessionGone(machineId, sessionId) {
-    this.questions.onSessionGone(machineId, sessionId);
-    for (const m of this.store.to(machineId, sessionId)) {
-      if (!PENDING_STATUSES.has(m.status)) continue;
+  sessionInbox(machineId, sessionId) {
+    return {
+      questions: this.questions.idsForSession(machineId, sessionId),
+      messages: this.store.to(machineId, sessionId).filter(m => PENDING_STATUSES.has(m.status)).map(m => m.id),
+    };
+  }
+
+  onSessionGone(machineId, sessionId, inbox = this.sessionInbox(machineId, sessionId)) {
+    this.questions.onSessionGone(machineId, sessionId, inbox.questions);
+    for (const id of inbox.messages) {
+      const m = this.store.get(id);
+      if (!m || !same(m.to, { machineId, sessionId }) || !PENDING_STATUSES.has(m.status)) continue;
       this.relay._toMachine(machineId, { type: 'msg_cancel', messageId: m.id });
       this.store.update(m.id, { status: 'undeliverable', reason: 'session_gone' });
       this._disarmDelivering(m.id);

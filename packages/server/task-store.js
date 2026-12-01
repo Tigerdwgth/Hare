@@ -14,6 +14,7 @@
 // 这里只管存取、保留期与限额；状态机、判权、派活在 agent-tasks.js。
 const { createAppendLog } = require('./append-log');
 const { AgentError } = require('./agent-identity');
+const { randomUUID } = require('node:crypto');
 
 const STATUSES = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
 const TERMINAL = new Set(['done', 'canceled']);
@@ -92,7 +93,7 @@ function createTaskStore({
     } else if (r.op === 'del') tasks.delete(r.id);
     else if (r.op === 'worker' && typeof r.machineId === 'string' && typeof r.sessionId === 'string') {
       const k = workerKey(r.machineId, r.sessionId);
-      if (r.on) workers.set(k, { machineId: r.machineId, sessionId: r.sessionId });
+      if (r.on) workers.set(k, { machineId: r.machineId, sessionId: r.sessionId, generation: r.generation ?? 'initial' });
       else workers.delete(k);
     }
   }
@@ -232,12 +233,13 @@ function createTaskStore({
     // ── 「接活」标记 ───────────────────────────────────────────
 
     isWorker: (machineId, sessionId) => workers.has(workerKey(machineId, sessionId)),
-    workers: () => [...workers.values()].map(w => ({ ...w })),
+    workers: () => [...workers.values()].map(({ machineId, sessionId }) => ({ machineId, sessionId })),
+    workerGeneration: (machineId, sessionId) => workers.get(workerKey(machineId, sessionId))?.generation ?? null,
 
     /** @returns {boolean} 是否真的变了 */
     setWorker(machineId, sessionId, on) {
       if (!!on === workers.has(workerKey(machineId, sessionId))) return false;
-      write({ op: 'worker', machineId, sessionId, on: !!on });
+      write({ op: 'worker', machineId, sessionId, on: !!on, ...(on ? { generation: randomUUID() } : {}) });
       return true;
     },
 

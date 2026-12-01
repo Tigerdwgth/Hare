@@ -185,6 +185,44 @@ test('停止确认时文件夹保存失败会通知用户，重启后同名会�
   h.closeAll();
 });
 
+test('停止清理遇到任务日志故障会反馈；重载磁盘后释放原任务并保留新会话的归类', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const folders = require('../session-folders.mts');
+  const pins = require('../session-pins.js');
+  folders.init(h.dataDir);
+  await pins.init();
+  const dev = await h.machine('mX', [S('x1')]);
+  const browser = await h.browser('alice');
+  const task = (await browser.req('create_task', { title: 'Old session' })).task;
+  await dev.call('x1', 'agent_task_claim', { id: task.id });
+  const old = folders.createFolder('alice', 'Before');
+  folders.assignSession('alice', 'mX', 'x1', old.id);
+  browser.send(JSON.stringify({ type: 'stop_terminal', machineId: 'mX', sessionId: 'x1' }));
+  await waitFor(() => dev.msgs.some(m => m.type === 'pty_kill'), 'pty_kill');
+  const file = path.join(h.dataDir, 'tasks.jsonl');
+  h.relay._tasks.store.close();
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file);
+  try {
+    await dev.sessions([]);
+    await waitFor(() => browser.msgs.some(m => m.action === 'stop_terminal' && m.code === 'folder_save_failed'), '任务清理写入失败通知');
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+    h.closeAll();
+  }
+  const next = folders.createFolder('alice', 'After');
+  folders.assignSession('alice', 'mX', 'x1', next.id);
+  await h.restart();
+  folders.init(h.dataDir);
+  await pins.init();
+  await h.machine('mX', [S('x1')]);
+  assert.equal(h.relay._tasks.store.get(task.id).status, 'todo');
+  assert.equal(folders.folderOf('alice', 'mX', 'x1'), next.id);
+  h.closeAll();
+});
+
 test('自动释放（时钟注入）：会话从在线机器的列表里消失 30 分钟 → auto_released；机器离线 30 分钟不释放', async () => {
   const clock = { t: 1_000_000_000 };
   const f = freshTasks({ now: () => clock.t });

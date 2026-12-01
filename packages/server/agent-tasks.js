@@ -999,16 +999,29 @@ class AgentTasks {
     }
   }
 
-  /** 会话被人停止 / 删除：它认领的任务立即释放（released），接活标记清掉。 */
-  onSessionGone(machineId, sessionId, actor) {
+  sessionWork(machineId, sessionId) {
+    const tasks = this.store.all().filter(t => sameRef(t.assignee, { machineId, sessionId })
+      && (t.status === 'in_progress' || (t.status === 'todo' && t.dispatch && !t.dispatch.delivered)));
+    return {
+      tasks: tasks.map(t => ({ id: t.id, claimedAt: t.claimedAt, dispatchId: t.dispatch?.messageId ?? null })),
+      worker: this.store.workerGeneration(machineId, sessionId),
+    };
+  }
+
+  /** 只释放已经退出的那一代会话原有的任务和接活标记。 */
+  onSessionGone(machineId, sessionId, actor, work = this.sessionWork(machineId, sessionId)) {
     const r = { machineId, sessionId };
-    for (const t of this.store.all()) {
-      if (!sameRef(t.assignee, r)) continue;
+    for (const prior of work.tasks) {
+      const t = this.store.get(prior.id);
+      if (!t || !sameRef(t.assignee, r) || t.claimedAt !== prior.claimedAt || (t.dispatch?.messageId ?? null) !== prior.dispatchId) continue;
       if (t.status !== 'in_progress' && !(t.status === 'todo' && t.dispatch && !t.dispatch.delivered)) continue;
       this._dropPendingDispatch(t);
       this._commit(t, { status: 'todo', assignee: null, dispatch: null }, [{ actor, kind: 'released', text: `会话 ${refText(r)} 被停止或删除`, code: 'task_session_stopped', params: { target: refText(r) } }]);
     }
-    if (this.store.setWorker(machineId, sessionId, false)) this._publishWorkers();
+    if (work.worker !== null && work.worker === this.store.workerGeneration(machineId, sessionId)) {
+      this.store.setWorker(machineId, sessionId, false);
+      this._publishWorkers();
+    }
   }
 
   // ── agent_list_sessions / agent_wait 用 ─────────────────────
