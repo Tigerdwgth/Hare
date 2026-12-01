@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
@@ -22,6 +22,7 @@ interface Thread {
 }
 type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
 type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
+export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
   thread,
@@ -174,6 +175,8 @@ export function AnnotationPanel({
     list = useRef<HTMLElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]),
     [username, setUsername] = useState(''),
+    [subscriptionError, setSubscriptionError] = useState(''),
+    [subscribeAttempt, setSubscribeAttempt] = useState(0),
     [error, setError] = useState(''),
     [missing, setMissing] = useState<string[]>([]);
   const [quote, setQuote] = useState<TextQuote | null>(null),
@@ -198,7 +201,6 @@ export function AnnotationPanel({
   );
   useEffect(() => {
     if (!ws) return;
-    let active = true;
     function message(e: MessageEvent) {
       const msg = parseWsMessage(e);
       if (!msg) return;
@@ -217,27 +219,33 @@ export function AnnotationPanel({
     }
     ws.addEventListener('message', message);
     ws.addEventListener('close', close);
+    return () => {
+      ws.removeEventListener('message', message);
+      ws.removeEventListener('close', close);
+      close();
+    };
+  }, [ws, machineId, path, t]);
+  useEffect(() => {
+    if (!ws) return;
+    let active = true;
     request({ action: 'subscribe' }).then(
       (r) => {
         if (active && 'threads' in r) {
           setThreads(r.threads);
           setUsername(r.username);
-          setError('');
+          setSubscriptionError('');
         }
       },
       (e) => {
-        if (active) setError(e.message);
+        if (active) setSubscriptionError(e.message);
       },
     );
     return () => {
       active = false;
-      ws.removeEventListener('message', message);
-      ws.removeEventListener('close', close);
-      close();
       if (ws.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
     };
-  }, [ws, request, machineId, path, t]);
+  }, [ws, request, machineId, path, subscribeAttempt]);
   function focusThread(id: string) {
     const card = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-thread]')).find(
       (n) => n.dataset.thread === id,
@@ -358,7 +366,9 @@ export function AnnotationPanel({
       }
     >
       <div className="annotation-body" ref={view}>
-        {children}
+        <AnnotationRefresh.Provider value={subscriptionError ? () => setSubscribeAttempt(n => n + 1) : null}>
+          {children}
+        </AnnotationRefresh.Provider>
       </div>
       {quote && !composing && (
         <button
@@ -376,6 +386,7 @@ export function AnnotationPanel({
       )}
       <aside className="annotation-list" ref={list}>
         <b>{t('project.annotations')}</b>
+        {subscriptionError && <p role="alert">{subscriptionError}</p>}
         {error && <p role="alert">{error}</p>}
         {composing && (
           <form

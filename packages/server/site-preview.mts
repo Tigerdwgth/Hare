@@ -456,7 +456,7 @@ export class SitePreview {
         if (claims.annotated === parsed.rel) suffix = bridgeScript;
         else {
           const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
-          suffix = `<script>parent.postMessage(Object.assign(${page},{hash:location.hash.slice(1)}),'*')</script>`;
+          suffix = `<script>parent.postMessage(Object.assign(${page},{search:location.search,hash:location.hash.slice(1)}),'*')</script>`;
         }
       }
       res.setHeader('Content-Length', (size === 0 ? 0 : end - start + 1) + Buffer.byteLength(suffix));

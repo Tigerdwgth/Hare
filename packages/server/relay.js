@@ -147,7 +147,6 @@ function isClaimableSessionId(id) {
 // 「谁在等哪条回执」，回执到达时只发给这些浏览器。键里带上用来配对的字段（daemon 原样回传）。
 const REPLY_MATCH = {
   list_dir:       { reply: 'dir_entries',     field: 'path' },
-  read_file:      { reply: 'file_content',    field: 'path' },
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
   list_project_docs:  { reply: 'project_docs',  field: 'requestId' },
   read_project_asset: { reply: 'project_asset', field: 'requestId' },
@@ -381,6 +380,28 @@ class RelayServer {
     if (!pending) return;
     this._pendingReplies.delete(k);
     for (const browserId of pending.waiting) this._sendTo(this.browsers.get(browserId), { ...msg, machineId });
+  }
+
+  // file_content only echoes the path, including on older daemons. Keep one
+  // read in flight per path on this machine connection. Polls and full reads
+  // each get the result of their own request.
+  _queueFileRead(browserId, machineId, read, requestId) {
+    const machine = this.machines.get(machineId);
+    if (!machine) return;
+    const waiter = { browserId, read, requestId };
+    const queue = machine.fileReads.get(read.path);
+    if (queue) queue.push(waiter);
+    else if (this._toMachine(machineId, read)) machine.fileReads.set(read.path, [waiter]);
+  }
+
+  _deliverFileRead(machineId, msg) {
+    const machine = this.machines.get(machineId);
+    const queue = machine.fileReads.get(msg.path);
+    if (!queue) return;
+    const { browserId, requestId } = queue.shift();
+    this._sendTo(this.browsers.get(browserId), { ...msg, machineId, requestId });
+    if (queue.length) this._toMachine(machineId, queue[0].read);
+    else machine.fileReads.delete(msg.path);
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────
@@ -806,7 +827,7 @@ class RelayServer {
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
-      capabilities: [],
+      capabilities: [], fileReads: new Map(),
       daemon: null,
       // 点了「停止」、已经把 pty_kill 发出去、还没看到它从列表里消失的会话（_confirmStops）。随连接：
       // 机器在确认之前断线就不清 —— 拿不准停没停掉时，留着记录比清错了好收拾
@@ -963,6 +984,12 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     this.browsers.delete(browserId);
+    for (const machine of this.machines.values()) {
+      for (const [path, [inFlight, ...queued]] of machine.fileReads) {
+        // Consume an already-sent read even if its recipient left.
+        machine.fileReads.set(path, [inFlight, ...queued.filter(r => r.browserId !== browserId)]);
+      }
+    }
     for (const [k, { waiting }] of [...this._pendingReplies]) {
       if (waiting.delete(browserId) && !waiting.size) this._pendingReplies.delete(k);
     }
@@ -1140,6 +1167,10 @@ class RelayServer {
     }
     // 目录列表 / 文件内容 / 删除回执：只回给发起请求的浏览器。以前是无差别广播，
     // 任何人点开一个文件，所有登录用户都收到全文。
+    if (msg.type === 'file_content') {
+      this._deliverFileRead(machineId, msg);
+      return;
+    }
     if (REPLY_TYPES[msg.type]) {
       this._deliverReply(machineId, msg);
       return;
@@ -1434,8 +1465,9 @@ class RelayServer {
     } else if (msg.type === 'read_file') {
       // knownMtime：浏览器手里那份的修改时间，开发机发现没变就不再传正文（文档面板的自动刷新）
       const read = { type: 'read_file', path: msg.path };
+      if (msg.includeProjectRoot === true) read.includeProjectRoot = true;
       if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, msg);
+      this._queueFileRead(browserId, msg.machineId, read, msg.requestId);
     } else if (msg.type === 'list_project_docs') {
       const sent = this._toMachine(msg.machineId, { type: 'list_project_docs', cwd: msg.cwd, requestId: msg.requestId });
       if (sent) this._expectReply(browserId, msg.machineId, msg);

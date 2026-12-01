@@ -1,0 +1,136 @@
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { serveFrontend } from './helpers/serve-frontend.mts';
+import { startAnnotationDemo } from './helpers/annotation-demo.mts';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+
+type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const panelButton = '.folder-row[aria-label="文件夹 Release notes"] button[aria-label="项目面板"]';
+const itemButton = '[data-folder-project-panel] article button';
+
+async function until(page: Page, condition: string) {
+  const deadline = Date.now() + 15000;
+  while (!(await page.evaluate(`Boolean(${condition})`))) {
+    assert.ok(Date.now() < deadline, `Timed out waiting for ${condition}`);
+    await cdp.sleep(30);
+  }
+}
+
+describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chrome unavailable' }, () => {
+  let demo: Awaited<ReturnType<typeof startAnnotationDemo>>;
+  let browser: Awaited<ReturnType<typeof cdp.launch>>;
+  let origin: string;
+  before(async () => {
+    demo = await startAnnotationDemo();
+    execFileSync('git', ['init', '-q', demo.project]);
+    fs.mkdirSync(path.join(demo.project, 'docs'));
+    const entry = path.join(demo.project, 'docs', 'index.md');
+    fs.writeFileSync(entry, '[Root](/guide.md)\n\n[Chapter](../guide.md#deep)\n\n[MDX](notes.mdx)');
+    assert.equal((await demo.add(entry)).status, 200);
+    fs.writeFileSync(path.join(demo.project, 'guide.md'), '# Guide\n\n' + 'Paragraph\n\n'.repeat(90) + '## Deep\n');
+    fs.writeFileSync(path.join(demo.project, 'docs', 'notes.mdx'), '# Notes');
+    await serveFrontend(demo.h.server, demo.dir);
+    origin = `http://127.0.0.1:${demo.h.port}`;
+    browser = await cdp.launch();
+  });
+  after(async () => {
+    await browser?.close();
+    await demo?.close();
+  });
+  async function openDocument(name: string) {
+    const page = await browser.newPage({ width: 1300, height: 800, scale: 1 });
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(demo.h.jwts.alice)}); localStorage.setItem('viewMode','terminal')`);
+    await page.goto(origin, 0);
+    const language = '[data-testid=first-run-language] [data-locale=zh-CN]';
+    await until(page, `document.querySelector(${JSON.stringify(language)}) || document.querySelector(${JSON.stringify(panelButton)})`);
+    if (await page.evaluate(`!!document.querySelector(${JSON.stringify(language)})`)) await page.clickEl(language);
+    await until(page, `!!document.querySelector(${JSON.stringify(panelButton)})`);
+    await page.clickEl(panelButton);
+    await until(page, `[...document.querySelectorAll(${JSON.stringify(itemButton)})].some(b => b.textContent === ${JSON.stringify(name)})`);
+    await page.clickEl(itemButton, name);
+    return page;
+  }
+  async function refresh(page: Page) {
+    if (await page.evaluate("document.querySelector('.folder-document-more')?.offsetParent != null"))
+      await page.clickEl('.folder-document-more');
+    await page.clickEl('.folder-doc-viewer button', '刷新');
+  }
+  it('opens repository-root links from a nested Markdown file', async () => {
+    const page = await openDocument('index.md');
+    await until(page, "!!document.querySelector('.md-body a')");
+    await page.clickEl('.md-body a', 'Root');
+    await until(page, "document.querySelector('.md-body h1') || document.querySelector('[data-doc-viewer] [role=alert]')");
+    assert.equal(await page.evaluate("document.querySelector('.md-body h1')?.textContent"), 'Guide');
+    await page.close();
+  });
+  it('reads linked MDX without opening the annotation editor', async () => {
+    const page = await openDocument('index.md');
+    await until(page, "!!document.querySelector('.md-body a')");
+    await page.clickEl('.md-body a', 'MDX');
+    await until(page, "document.querySelector('.md-body h1')?.textContent === 'Notes'");
+    assert.equal(await page.evaluate("!!document.querySelector('.annotation-list')"), false);
+    await page.close();
+  });
+  it('opens the selected Markdown chapter in a new tab', async () => {
+    const page = await openDocument('index.md');
+    await until(page, "!!document.querySelector('.md-body a')");
+    await page.clickEl('.md-body a', 'Chapter');
+    const position = "document.querySelector('[data-doc-scroll]')?.scrollTop";
+    await until(page, position + ' > 0');
+    const standalone = await browser.newPage();
+    await standalone.goto(await page.evaluate("document.querySelector('.folder-document-header a[target=_blank]').href"), 0);
+    await until(standalone, "!!document.querySelector('#doc-deep')");
+    assert.ok(await standalone.evaluate(position + ' > 0'), 'new tab scrolled to Deep');
+    await standalone.close();
+    await page.close();
+  });
+  it('preserves query and Unicode fragment across HTML page navigation', async () => {
+    const original = fs.readFileSync(demo.html);
+    try {
+      fs.appendFileSync(demo.html, '<a id="next" href="details.html?tab=release#章节">Next</a><script>onload=()=>document.querySelector("#next").click()</script>');
+      fs.writeFileSync(path.join(demo.project, 'details.html'), '<!doctype html><h1 id="章节">Details</h1>');
+      const page = await openDocument('status.html');
+      await until(page, "document.querySelector('iframe[data-site-frame]')?.src.includes('details.html')");
+      const url = new URL(await page.evaluate("document.querySelector('iframe[data-site-frame]').src"));
+      assert.deepEqual([url.search, decodeURIComponent(url.hash)], ['?tab=release', '#章节']);
+      await page.close();
+    } finally { fs.writeFileSync(demo.html, original); }
+  });
+  it('reacquires the preview on refresh after HTML is restored', async () => {
+    const original = fs.readFileSync(demo.html);
+    fs.unlinkSync(demo.html);
+    let page: Page;
+    try {
+      page = await openDocument('status.html');
+      await until(page, "!!document.querySelector('[data-doc-viewer] [role=alert]')");
+    } finally { fs.writeFileSync(demo.html, original); }
+    await refresh(page);
+    await until(page, "!!document.querySelector('iframe[data-site-frame]')");
+    assert.equal(await page.evaluate("!!document.querySelector('[data-doc-viewer] [role=alert]')"), false);
+    await page.close();
+  });
+  it('subscribes to existing annotations on refresh after Markdown is restored', async () => {
+    const ws = await demo.h.browser('alice');
+    const created = await ws.req('doc_annotation', { machineId: 'workbox', path: demo.md, action: 'create',
+      quote: { exact: 'The team', start: 0, prefix: '', suffix: ' reviews' }, text: 'Check the release' }, ['doc_annotation_result']);
+    assert.equal(created.ok, true);
+    ws.close();
+    const original = fs.readFileSync(demo.md);
+    fs.unlinkSync(demo.md);
+    let page: Page;
+    try {
+      page = await openDocument('review.md');
+      await until(page, "document.querySelector('[data-doc-viewer] [role=alert]') && document.querySelector('.annotation-list [role=alert]')");
+    } finally { fs.writeFileSync(demo.md, original); }
+    await refresh(page);
+    await until(page, "!!document.querySelector('.md-body h1')");
+    await until(page, "document.querySelector('.annotation-comment p')?.textContent === 'Check the release'");
+    assert.equal(await page.evaluate("!!document.querySelector('.annotation-list [role=alert]')"), false);
+    await page.close();
+  });
+});

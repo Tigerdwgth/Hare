@@ -123,7 +123,7 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
       <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
     </header>}
     {selected?.kind === 'local' ? (
-      <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} onLocalLink={(path, hash) => follow({path, hash})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
+      <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : selected ? (
       <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>

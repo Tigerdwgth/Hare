@@ -1,10 +1,8 @@
 // 项目文档面板与开发机之间的三种请求（消息格式见 docs/project-docs.md），包成返回 Promise 的函数：
 //   listDocs  → list_project_docs / project_docs（按 requestId 配对）
 //   readAsset → read_project_asset / project_asset（按 requestId 配对）
-//   readFile  → read_file / file_content（按 machineId + path 配对，沿用文件浏览器原有的协议）
+//   readFile  → read_file / file_content（按 requestId 配对，relay 在开发机连接上按路径排队）
 //   grantSite / siteChanges → site_grant / site_granted、site_changes / site_changes_result（直接浏览 HTML 看板，按 requestId 配对）
-// 一条 WebSocket 连接只建一个（useDocClient）：relay 对同一路径的 read_file 只回一次，
-// 所以同一路径的读取要在这里排队，不能让两个组件各发各的。
 import { useMemo } from 'react';
 import { parseWsMessage } from '../ws-message';
 import { t } from '../i18n';
@@ -28,15 +26,11 @@ function newRequestId() {
  */
 export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const byRequestId = new Map();   // requestId → { resolve, reject, timer }
-  const byFile = new Map();        // `${machineId}\0${path}` → { resolve, reject, timer }
-  const fileQueues = new Map();    // 同上的键 → 排在最后的那次读取
 
-  const fileKey = (machineId, path) => `${machineId}\0${path}`;
-
-  function settle(map, key, fn) {
-    const pending = map.get(key);
+  function settle(key, fn) {
+    const pending = byRequestId.get(key);
     if (!pending) return;
-    map.delete(key);
+    byRequestId.delete(key);
     clearTimeout(pending.timer);
     fn(pending);
   }
@@ -44,40 +38,36 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   function onMessage(event) {
     const msg = parseWsMessage(event);
     if (!msg) return;
-    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted') {
-      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
+    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content') {
+      settle(msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
     } else if (msg.type === 'site_changes_result') {
       // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的
-      settle(byRequestId, msg.requestId, (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
-    } else if (msg.type === 'file_content') {
-      settle(byFile, fileKey(msg.machineId, msg.path), (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
+      settle(msg.requestId, (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
     }
   }
   // 连接断了：还在等的请求全部按失败结束（重连后是一条新连接、一个新的客户端）
   function onClose() {
-    for (const map of [byRequestId, byFile]) {
-      for (const pending of map.values()) {
-        clearTimeout(pending.timer);
-        pending.reject(new Error(t('docs.disconnected')));
-      }
-      map.clear();
+    for (const pending of byRequestId.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(t('docs.disconnected')));
     }
+    byRequestId.clear();
   }
   ws?.addEventListener('message', onMessage);
   ws?.addEventListener('close', onClose);
 
   /** 发一条请求并登记等回执。连接没开、发不出去直接失败；到点没回也失败，不让界面一直转圈。 */
-  function request(map, key, payload) {
+  function request(key, payload) {
     return new Promise((resolve, reject) => {
       if (ws?.readyState !== WebSocket.OPEN) {
         reject(new Error(t('docs.notConnected')));
         return;
       }
       const timer = setTimeout(() => {
-        map.delete(key);
+        byRequestId.delete(key);
         reject(new Error(t('docs.noResponse')));
       }, timeoutMs);
-      map.set(key, { resolve, reject, timer });
+      byRequestId.set(key, { resolve, reject, timer });
       ws.send(JSON.stringify(payload));
     });
   }
@@ -90,7 +80,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      */
     listDocs(machineId, cwd) {
       const requestId = newRequestId();
-      return request(byRequestId, requestId, { type: 'list_project_docs', machineId, cwd, requestId });
+      return request(requestId, { type: 'list_project_docs', machineId, cwd, requestId });
     },
 
     /**
@@ -100,7 +90,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      */
     async readAsset(machineId, cwd, path) {
       const requestId = newRequestId();
-      const r = await request(byRequestId, requestId, { type: 'read_project_asset', machineId, cwd, path, requestId });
+      const r = await request(requestId, { type: 'read_project_asset', machineId, cwd, path, requestId });
       return `data:${r.mime};base64,${r.data}`;
     },
 
@@ -111,7 +101,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      */
     grantSite(machineId, { path, cwd, sessionId, annotated } = {}) {
       const requestId = newRequestId();
-      return request(byRequestId, requestId, {
+      return request(requestId, {
         type: 'site_grant', ...(annotated ? { annotated:true } : {}), machineId, path, requestId,
         ...(cwd ? { cwd } : {}), ...(sessionId ? { sessionId } : {}),
       });
@@ -123,25 +113,20 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      */
     siteChanges(machineId, token) {
       const requestId = newRequestId();
-      return request(byRequestId, requestId, { type: 'site_changes', machineId, token, requestId });
+      return request(requestId, { type: 'site_changes', machineId, token, requestId });
     },
 
     /**
      * 读文档正文。带 knownMtime 时，文件没变只回 { unchanged: true }。
      * @returns {Promise<{ content?: string, unchanged?: boolean, mtime?: number, size?: number }>}
      */
-    readFile(machineId, path, { knownMtime } = {}) {
-      const key = fileKey(machineId, path);
-      const read = () => request(byFile, key, {
-        type: 'read_file', machineId, path,
+    readFile(machineId, path, { knownMtime, includeProjectRoot = false } = {}) {
+      const requestId = newRequestId();
+      return request(requestId, {
+        type: 'read_file', machineId, path, requestId,
+        ...(includeProjectRoot && { includeProjectRoot: true }),
         ...(typeof knownMtime === 'number' ? { knownMtime } : {}),
       });
-      // 同一路径排队：前一次不管成败，结束了才发下一次
-      const queued = (fileQueues.get(key) || Promise.resolve()).then(read, read);
-      fileQueues.set(key, queued);
-      const clear = () => { if (fileQueues.get(key) === queued) fileQueues.delete(key); };
-      queued.then(clear, clear);
-      return queued;
     },
   };
 }
