@@ -75,3 +75,32 @@ test('v3 migration preserves pins; malformed panels reject complete load and lea
   }
   folders.init(h.dataDir);
 });
+
+test('checking a todo after a clock rollback persists a reloadable completion', async () => {
+  const project = folders.createFolder('alice', 'Clock')!;
+  await edit(project.id, { collection: 'todos', action: 'add', text: 'Review' });
+  const file = path.join(h.dataDir, folders.FILE_NAME);
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const todo = data.folders.find((f: { id: string }) => f.id === project.id).panel.todos[0];
+  todo.createdAt = Date.now() + 60_000;
+  fs.writeFileSync(file, JSON.stringify(data));
+  folders.init(h.dataDir);
+  assert.equal((await edit(project.id, { collection: 'todos', action: 'edit', id: todo.id, completed: true })).status, 200);
+  folders.init(h.dataDir);
+  assert.equal(folders.listFolders('alice').find(f => f.id === project.id)!.panel.todos[0].completedAt, todo.createdAt);
+});
+
+test('v4 and v5 folder files retain completed todos when the clock ran backwards', () => {
+  for (const version of [4, 5]) {
+    const dir = fs.mkdtempSync(path.join(h.dataDir, 'clock-'));
+    const file = path.join(dir, folders.FILE_NAME);
+    const todo = { id: 'task', text: 'Review', createdAt: 20, completedAt: 10 };
+    const folder = { id: 'project', owner: 'alice', name: 'Project', parentId: null, order: 0, createdAt: 1, panel: { todos: [todo], documents: [] } };
+    fs.writeFileSync(file, JSON.stringify({ version, folders: [folder], assignments: [], launches: [], organized: [], imported: { folders: [], sessions: [] } }));
+    folders.init(dir);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).folders[0].panel.todos, [{ ...todo, completedAt: 20 }]);
+    folders.init(dir);
+    assert.deepEqual(folders.listFolders('alice')[0].panel.todos, [{ ...todo, completedAt: 20 }]);
+  }
+  folders.init(h.dataDir);
+});

@@ -305,7 +305,7 @@ function parseState(file: string, raw: string): State {
       f.panel.documents = f.panel.documents.map((row: unknown) => isRecord(row) ? { ...row, kind: 'feishu' } : row);
     }
     if (Number(data.version) >= 4) {
-      try { validatePanel(f.panel); } catch (error) { throw corrupt(file, String(error)); }
+      try { validatePanel(f.panel, data.version === 4 || data.version === 5); } catch (error) { throw corrupt(file, String(error)); }
     }
     state.folders.set(f.id, { panel: Number(data.version) >= 4 ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
       ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
