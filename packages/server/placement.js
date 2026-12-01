@@ -59,6 +59,17 @@ function headroom(stats) {
   };
 }
 
+// Daemons send changed samples and a heartbeat every minute. A gap starts a new observation window.
+function recordPressure(machine, stats, receivedAt) {
+  const { cpuFree, memFree } = headroom(stats);
+  const hot = (cpuFree != null && cpuFree <= 0.1) || (memFree != null && memFree <= 0.1);
+  const previous = machine.pressure;
+  const at = stats.at ?? receivedAt;
+  const continuous = previous && at >= previous.at && at - previous.at <= 90_000 && receivedAt - previous.receivedAt <= 90_000;
+  const since = hot ? (continuous && previous.hot ? previous.since : at) : null;
+  machine.pressure = { at, since, receivedAt, hot, sustained: hot && at - since >= 120_000 };
+}
+
 /** 空闲显存最多的那张卡（满足 minFreeMB 的里挑）；没有返回 null。 */
 function bestGpu(stats, minFreeMB = 0) {
   let best = null;
@@ -228,6 +239,6 @@ function rankMachines({ machines, purpose, requirements = {}, mineOnly = false, 
 }
 
 module.exports = {
-  sanitizeStats, headroom, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions,
+  sanitizeStats, headroom, recordPressure, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions,
   AGENT_KINDS, PURPOSES, MIN_DISK_GB,
 };

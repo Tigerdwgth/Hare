@@ -122,6 +122,7 @@ before(async () => {
   await auth.createUser('alice', 'alice-pass');
   await auth.updateProfile('alice', { migration: { allowAgents: true } });
   await auth.createUser('bob', 'bob-pass');
+  await auth.updateProfile('bob', { migration: { allowAgents: true } });
   await owners.init();
   await machineTokens.init();
   tokens = {};

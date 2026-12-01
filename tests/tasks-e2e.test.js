@@ -185,6 +185,12 @@ before(async () => {
 
   // ── 私有 tmux 里的会话 ──
   const base = childEnv();
+  const workerLog = path.join(DATA, 'spawned.log');
+  for (const harness of ['claude', 'codex', 'opencode']) {
+    const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
+    fs.writeFileSync(path.join(tmuxEnv.shimDir, harness),
+      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(workerLog)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+  }
   const create = (name, command, extraEnv = {}) => {
     const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
     const r = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '160', '-y', '40', envPrefix ? `env ${envPrefix} ${command}` : command],
@@ -230,6 +236,53 @@ after(async () => {
 });
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
+
+test('hare_spawn starts a worker on a private socket, reserves quota before dispatch and keeps it after completion', { skip }, async () => {
+  const auth = require('../packages/server/auth.js');
+  await auth.updateProfile('alice', { maxAutoWorkers: 1, defaultHarness: 'codex' });
+  const alice = await openBrowser('alice', 'alice-pass');
+  try {
+    const migrate = await cli(panes.boss, ['agents', 'migrate', `${MACHINE}/w1`]);
+    assert.equal(migrate.json.error.code, 'migration_agents_disabled');
+    const first = await task('boss', ['new', '-t', 'first worker', '--review', 'none']);
+    const second = await task('boss', ['new', '-t', 'second worker', '--review', 'none']);
+    const firstId = first.json.task.id;
+    const secondId = second.json.task.id;
+    const launched = await task('boss', ['spawn', firstId]);
+    assert.equal(launched.code, 0, launched.out + launched.err);
+    const { sessionId } = launched.json.worker;
+    assert.equal(launched.json.worker.machineId, MACHINE);
+    const denied = await task('boss', ['spawn', secondId]);
+    assert.equal(denied.json.error.code, 'worker_limit');
+    const entry = await until(() => sessionOf(sessionId)?.agent === 'codex' && sessionOf(sessionId), 'spawned codex');
+    assert.equal(entry.cwd, home);
+    await until(() => taskOf(firstId).status === 'in_progress', 'worker received task');
+    assert.ok(fs.readFileSync(path.join(DATA, 'spawned.log'), 'utf8').includes(firstId));
+    assert.ok(alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)));
+    const pane = tmuxEnv.paneOf(`cc-${sessionId}`);
+    assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
+    await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
+    alice.send(JSON.stringify({ type: 'assign_task', auto: true, requestId: 'auto-worker', taskId: secondId }));
+    await until(() => taskOf(secondId).status === 'in_progress', 'auto worker reused');
+    assert.equal(taskOf(secondId).assignee.sessionId, sessionId);
+    assert.equal((await cli(pane, ['task', 'done', secondId])).json.task.status, 'done');
+    alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId }));
+    await until(() => !sessionOf(sessionId), 'explicit stop frees the quota');
+    alice.send(JSON.stringify({ type: 'create_task', requestId: 'launch-auto', title: 'automatic worker',
+      assign: 'auto', reviewer: null, requirements: { machine: MACHINE, agent: 'claude', cwd: DATA } }));
+    const automatic = await until(() => alice.msgs.find(m => m.type === 'task_result' && m.requestId === 'launch-auto'), 'create automatic task');
+    const active = await until(() => taskOf(automatic.task.id).status === 'in_progress' && taskOf(automatic.task.id), 'automatic launch and dispatch');
+    assert.notEqual(active.assignee.sessionId, sessionId);
+    assert.equal(active.assignee.agent, 'claude');
+    assert.equal(sessionOf(active.assignee.sessionId).cwd, DATA);
+    const automaticPane = tmuxEnv.paneOf(`cc-${active.assignee.sessionId}`);
+    assert.equal((await cli(automaticPane, ['task', 'done', automatic.task.id])).json.task.status, 'done');
+    alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: active.assignee.sessionId }));
+    await until(() => !sessionOf(active.assignee.sessionId), 'second worker stopped');
+  } finally {
+    alice.close();
+  }
+});
 
 test('人在看板上派活 → 粘进 line-agent 窗格（kind="assign" from="alice"）→ 送达即 in_progress → Stop 自动回复记成 report，不生成回发消息', { skip }, async () => {
   const alice = await openBrowser('alice', 'alice-pass');

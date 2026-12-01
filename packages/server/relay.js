@@ -8,7 +8,8 @@ const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
-const { sanitizeStats, AGENT_KINDS } = require('./placement');
+const { WorkerSpawns } = require('./worker-spawns.mts');
+const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
@@ -109,6 +110,7 @@ const BROWSER_POLICY = {
   // 任务看板。指派目标、reviewer 等嵌套的会话引用在 agent-tasks 里按「有效主人 === task.owner」再判一次
   list_tasks:       { taskBoard: true, noMachine: true },
   get_task:         { taskBoard: true, noMachine: true, task: m => m.taskId },
+  spawn_worker:     { taskBoard: true, noMachine: true, task: m => m.taskId },
   create_task:      { taskBoard: true, noMachine: true },
   fanout_tasks:     { taskBoard: true, noMachine: true },
   update_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
@@ -191,11 +193,13 @@ const PROJECTIONS = {
   task_workers: (relay, b, msg) => relay._tasks.projectList(b, msg),
   task:         (relay, b, msg) => { const { _owner, ...rest } = msg; return rest; },
   // 负载：忙闲会话数只数这个人看得见的会话（daemon 报整机数会把别人的会话数漏出去）
-  machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)) }),
+  machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)),
+    rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b) }),
   // 对话迁移：全量只给看得见的（本人；管理员未开「隐藏他人会话」时看全部）
   migrations: (relay, b, msg) => relay._migrations.projectList(b, msg),
   machine_list:  (relay, b, msg) => ({
     ...msg, machines: msg.machines.map(m => ({ ...m, load: relay._visibleLoad(m.machineId, relay._browserCanSee(b)) })),
+    rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b),
   }),
 };
 
@@ -326,6 +330,7 @@ class RelayServer {
     this._agents = new AgentMessaging(this);
     // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
     this._tasks = new AgentTasks(this);
+    this._workerSpawns = new WorkerSpawns(this);
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
@@ -347,6 +352,7 @@ class RelayServer {
 
   /** 绑定任务台账的数据目录（与 users.db 同目录）并重放 tasks.jsonl。启动链里在 listen 之前 await。 */
   initTasks(dataDir) {
+    this._workerSpawns.init(dataDir);
     return this._tasks.init(dataDir);
   }
 
@@ -568,6 +574,7 @@ class RelayServer {
         folderId: projectFolders.folderOf(browser.user.username, mid, sid),
         folderOrder: projectFolders.orderOf(browser.user.username, mid, sid),
         ...(withOwner ? { owner } : {}),
+        ...(this._workerSpawns.marked(mid, sid) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         // 有没人答的提问：前端与菜单栏把它当「等你确认」（agent-questions.js）
         ...(this._agents.questions.hasOpen(mid, sid) ? { askOpen: true } : {}),
@@ -1071,6 +1078,7 @@ class RelayServer {
       const stats = m && sanitizeStats(msg);
       if (!stats) return;
       m.stats = stats;
+      recordPressure(m, stats, Date.now());
       this._broadcast({ type: 'machine_stats', machineId, stats });
       this._tasks.onLoadChanged();
       return;
@@ -1078,6 +1086,7 @@ class RelayServer {
     if (this.feishu && this.feishu.handleMachineMessage(machineId, msg)) return;
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
+    if (this._workerSpawns.machineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
     if (this.localDocs.machine(machineId, msg)) return;
     if (this.site.handleMachineMessage(machineId, msg)) return;
@@ -1111,6 +1120,7 @@ class RelayServer {
     // 新名由开发机给出（tmux 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('项目文件夹 renameSession', () => {
         for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
@@ -1163,6 +1173,7 @@ class RelayServer {
         const firstReport = !m.sessionsKnown;
         m.sessions = msg.sessions || [];
         m.sessionsKnown = true;
+        this._workerSpawns.sessions(machineId);
         if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
         for (const session of m.sessions) {

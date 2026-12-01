@@ -366,6 +366,7 @@ class AgentMigrations {
       if (!owners.getOwner(m.target.machineId, started.sessionId)) owners.setOwner(m.target.machineId, started.sessionId, m.owner);
       this._setState(m, 'finishing', `新会话 ${refText(m.target)} 已接回同一对话并答完迁移说明`);
       this.relay._tasks?.onConversationMoved(m.source, m.target, m.conversationId, m.agent);
+      this.relay._workerSpawns.move(m.source, m.target);
       this.relay._agents?.onSessionMoved(m.source, m.target);
       await this._finish(m);
     } catch (e) {
@@ -572,6 +573,29 @@ class AgentMigrations {
       principal: browser.user.username, admin: browser.user.role === 'admin', name: browser.user.username,
       canSee: (machineId, sessionId) => this.relay._canAccess(browser, machineId, sessionId),
     };
+  }
+
+  rebalanceSuggestions(browser) {
+    const who = this._browserWho(browser);
+    const suggestions = [];
+    const now = this.now();
+    const fresh = pressure => pressure && now - pressure.receivedAt <= 90_000;
+    for (const [machineId, machine] of this.relay.machines) {
+      if (!fresh(machine.pressure) || !machine.pressure.sustained || !this._capable(machineId)) continue;
+      for (const entry of machine.sessions) {
+        const sessionId = sessionIdOf(entry);
+        if (entry.phase !== 'idle' || !AGENT_KINDS.has(entry.agent) || !entry.conversationId
+          || !who.canSee(machineId, sessionId) || effectiveOwner(machineId, sessionId)?.owner !== who.principal
+          || this.leaseOf(entry.conversationId)) continue;
+        const target = this.candidates(who, machineId, sessionId, entry).find(c => {
+          const dest = this.relay.machines.get(c.machineId);
+          return !c.blockers.length && fresh(dest.pressure) && !dest.pressure.hot
+            && dest.stats.cpu.util !== null && dest.stats.mem.totalMB > 0 && dest.stats.mem.availMB !== null;
+        });
+        if (target) suggestions.push({ machineId, sessionId, to: target.machineId });
+      }
+    }
+    return suggestions;
   }
 
   /** 浏览器请求（relay._authorize 已校验会话可见 / 迁移归属）。错误一律回 migration_error（不回 pty_error：它会关终端标签）。 */

@@ -78,6 +78,7 @@ const AGENT_POLICY = {
   agent_suggest_target: { run: '_task' },
   // agent 对话迁移（docs/agent-tasks.md 第 5 节）：判权、租约、编排在 migrations.js
   agent_migrate:        { run: '_migrate' },
+  agent_spawn:          { run: '_task' },
 };
 
 /** 目标机回执：只认消息的目标机器发来的。 */

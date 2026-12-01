@@ -87,6 +87,7 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       { type: 'pty_resize', sessionId: 'g4', cols: -1, rows: 10 },
       { type: 'create_folder', sessionId: 'g5', name: { toString: 1 } },         // String(name) 会抛
       { type: 'rename_session', sessionId: 'g6', newName: 42 },
+      { type: 'launch_worker', sessionId: 'worker-deadbeef', agent: '/bin/sh', cwd: process.env.HOME },
     ];
     for (const msg of bad) {
       relay.send({ ...msg, browserId: 'b1' });

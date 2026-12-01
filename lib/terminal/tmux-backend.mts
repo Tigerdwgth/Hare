@@ -104,8 +104,8 @@ export const listSessions = getTmuxSessions;
 export const listNames = (): string[] => getTmuxSessions().map((t) => t.tmuxName);
 
 /** 迁移目标机：新建一个只有 shell 的会话（原 migration/apply.js start 里的那一句）。 */
-export function createShellSession(name: string, { cwd }: ShellSessionOptions = {}): Outcome {
-  return outcomeOf(ptyManager().runTmux(['new-session', '-d', '-s', name, '-c', cwd as string], { encoding: 'utf8' }));
+export function createShellSession(name: string, { cwd, argv = [] }: ShellSessionOptions = {}): Outcome {
+  return outcomeOf(ptyManager().runTmux(['new-session', '-d', '-s', name, '-c', cwd as string, ...argv], { encoding: 'utf8' }));
 }
 
 export function killSession(name: string): Outcome {
