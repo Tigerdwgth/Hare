@@ -77,6 +77,7 @@ const en: DomainShape<typeof zh> = {
   missing_asset_path: 'No file path given',
   unsupported_asset_type: 'Unsupported asset type: {ext}',
   file_not_found: 'File not found',
+  history_delete_failed: 'Could not delete history: {detail}',
   project_docs_git_error: 'Couldn\'t get git status: {detail}',
 };
 

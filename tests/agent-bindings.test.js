@@ -93,8 +93,10 @@ test('改名迁移、停止会话删条目、删对话历史删所有指向它�
   assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['cc-b', 'renamed']);
 
   assert.equal(ledger.removeSession('cc-b'), true);
-  assert.equal(ledger.removeConversation('c-1'), true);
-  assert.equal(ledger.removeConversation('c-1'), false);
+  const history = path.join(path.dirname(file), 'rollout.jsonl');
+  fs.writeFileSync(history, '{}\n');
+  ledger.deleteHistory('c-1', history);
+  assert.equal(fs.existsSync(history), false);
   assert.deepEqual(loadBindings(file).sessions, {});
 });
 
@@ -153,4 +155,27 @@ test('an earlier Stop cannot reopen an ended binding after a daemon restart', ()
   const restarted = createBindingLedger({ file });
   assert.equal(restarted.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
   assert.equal(loadBindings(file).sessions.work.seenAt, 3000);
+});
+
+test('history deletion reconciles the ledger on either side of unlink, including a replaced path', () => {
+  const file = tmpFile();
+  const history = path.join(path.dirname(file), 'rollout.jsonl');
+  const held = history + '.held';
+  fs.writeFileSync(history, '{}\n');
+  fs.linkSync(history, held);
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt());
+  ledger.deleteHistory('c-1', history);
+  const prepared = fs.readFileSync(file);
+  // Restore the original inode to reproduce interruption before unlink.
+  fs.linkSync(held, history);
+  assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
+  assert.equal(createBindingLedger({ file }).get('work').conversationId, 'c-1');
+  fs.unlinkSync(history);
+  fs.writeFileSync(file, prepared);
+  assert.equal(createBindingLedger({ file }).get('work'), null);
+  fs.writeFileSync(file, prepared);
+  fs.writeFileSync(history, '{}\n');
+  assert.equal(createBindingLedger({ file }).get('work'), null);
+  assert.equal(fs.readFileSync(history, 'utf8'), '{}\n');
 });

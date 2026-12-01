@@ -374,9 +374,9 @@ class RelayServer {
   }
 
   /** 回执只发给在等它的浏览器；没人等（例如 HTTP 接口发起的 list_dir）就丢弃。 */
-  _deliverReply(machineId, msg) {
-    const { field } = REPLY_MATCH[REPLY_TYPES[msg.type]];
-    const k = this._replyKey(machineId, msg.type, msg[field]);
+  _deliverReply(machineId, msg, replyType = msg.type) {
+    const { field } = REPLY_MATCH[REPLY_TYPES[replyType]];
+    const k = this._replyKey(machineId, replyType, msg[field]);
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
     this._pendingReplies.delete(k);
@@ -1144,6 +1144,10 @@ class RelayServer {
       this._deliverReply(machineId, msg);
       return;
     }
+    if (msg.type === 'pty_error' && msg.action === 'delete_session') {
+      this._deliverReply(machineId, msg, 'session_deleted');
+      return;
+    }
     if (msg.type === 'pty_error' && msg.browserId) {
       this._sendTo(this.browsers.get(msg.browserId), { ...msg, machineId });
       return;
@@ -1421,7 +1425,9 @@ class RelayServer {
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);
-        this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
+      } else {
+        this._sendTo(browser, { type: 'pty_error', action: msg.type, machineId: msg.machineId,
+          sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
       }
     } else if (TASK_BROWSER_TYPES.has(msg.type)) {
       this._tasks.handleBrowser(browser, msg);
