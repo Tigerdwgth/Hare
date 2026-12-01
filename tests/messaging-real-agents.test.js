@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { stopChild } = require('./helpers/stop-child.mts');
 const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 const { stageAgentHome, submittedPrompts, codexThrottled } = require('./helpers/real-agents');
 
@@ -192,10 +193,7 @@ before(async () => {
 
 after(async () => {
   if (!stage) return;
-  if (daemon && daemon.exitCode === null) {
-    daemon.kill('SIGTERM');     // 按 PID 结束自己起的 daemon
-    await Promise.race([new Promise((r) => daemon.once('exit', r)), sleep(5000)]);
-  }
+  if (daemon) await stopChild(daemon);
   relay?._agents.stop();
   for (const m of relay ? relay.machines.values() : []) m.ws.terminate();
   await new Promise((r) => (server ? server.close(r) : r()));

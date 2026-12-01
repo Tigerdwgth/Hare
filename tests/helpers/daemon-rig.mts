@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { stopChild } from './stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import type { EnvPatch, IsolatedZmx } from './isolated-zmx.mts';
 import { startRealRelay, sessionOwners } from './legacy.mts';
@@ -89,9 +90,16 @@ export async function createDaemonRig({ machine, prefix, zmx, tmux, extraEnv = {
   const daemonLog = path.join(data, 'daemon.log');
   for (const d of [home, hareHome, ipcDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   const relay = await startRealRelay({ dataDir: data, machineId: machine });
-  const owners = sessionOwners();
-  for (const id of owned) owners.setOwner(machine, id, 'admin');
-  const browser = await relay.openAdminBrowser();
+  let browser: BrowserSocket;
+  try {
+    const owners = sessionOwners();
+    for (const id of owned) owners.setOwner(machine, id, 'admin');
+    browser = await relay.openAdminBrowser();
+  } catch (error) {
+    await relay.close();
+    fs.rmSync(data, { recursive: true, force: true });
+    throw error;
+  }
   let daemon: ChildProcess | null = null;
 
   function env(extra: EnvPatch = {}): NodeJS.ProcessEnv {
@@ -124,10 +132,8 @@ export async function createDaemonRig({ machine, prefix, zmx, tmux, extraEnv = {
   async function stopDaemon(): Promise<void> {
     const child = daemon;
     daemon = null;
-    if (!child || child.exitCode !== null) return;
-    const exited = new Promise((r) => { child.once('exit', r); });
-    child.kill('SIGTERM');   // 按 PID 收自己起的 daemon
-    await Promise.race([exited, sleep(5000)]);
+    if (!child) return;
+    await stopChild(child);
     await until(() => !relay.relay.machines.has(machine), 'relay 上的连接断开', 10000, tail);
   }
 
@@ -168,9 +174,12 @@ export async function createDaemonRig({ machine, prefix, zmx, tmux, extraEnv = {
     },
     async close() {
       browser.close();
-      await stopDaemon();
-      await relay.close();
-      fs.rmSync(data, { recursive: true, force: true });
+      try {
+        await stopDaemon();
+      } finally {
+        await relay.close();
+        fs.rmSync(data, { recursive: true, force: true });
+      }
     },
   };
 }

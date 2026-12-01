@@ -11,6 +11,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { stopChild } from './helpers/stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { runAsync } from './helpers/release-fixtures.mts';
@@ -50,8 +51,8 @@ before(() => {
   }
 });
 
-after(() => {
-  if (relay && relay.exitCode === null) relay.kill('SIGTERM');   // 按 PID 收自己起的 relay
+after(async () => {
+  if (relay) await stopChild(relay);
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -88,8 +89,7 @@ test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能
   assert.equal(invite.code, 0, invite.out);
   assert.match(invite.out, new RegExp(`curl -fsSL https://raw\\.githubusercontent\\.com/Tigerdwgth/Hare/main/install\\.sh \\| sh -s -- --ref main --server ${base.replace(/[.]/g, '\\.')} --code \\S+`));
   assert.doesNotMatch(invite.out, /<这台机器/, '命令可以原样复制执行（没有会被 shell 当成重定向的占位符）');
-  relay.kill('SIGTERM');
-  await new Promise((res) => { relay?.once('exit', res); });
+  await stopChild(relay);
 });
 
 test('重跑不再建用户；装托管：单元里写了数据目录与端口，并重新加载、启动', async () => {

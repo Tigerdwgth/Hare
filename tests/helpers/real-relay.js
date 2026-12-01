@@ -67,7 +67,7 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
 
   async function close() {
     relay._agents?.stop();
-    for (const m of relay.machines.values()) m.ws.terminate();
+    relay.closeAll();
     await new Promise((r) => server.close(r));
   }
 
