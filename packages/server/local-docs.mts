@@ -16,7 +16,6 @@ export class LocalDocs {
     this.relay = relay;
   }
   check(machineId: string, file: string): Promise<{ path: string }> {
-    documentRef(machineId, file);
     if (!this.relay.machines.has(machineId)) return Promise.reject(new AnnotationError('annotation_offline'));
     if (!this.relay.machines.get(machineId).capabilities?.includes('local-docs/1'))
       return Promise.reject(new AnnotationError('annotation_upgrade'));
@@ -37,7 +36,13 @@ export class LocalDocs {
       clearTimeout(p.timer);
       this.pending.delete(msg.requestId);
       if (msg.error)
-        p.reject(new AnnotationError(typeof msg.code === 'string' ? msg.code : 'annotation_failed', String(msg.error)));
+        p.reject(
+          new AnnotationError(
+            typeof msg.code === 'string' ? msg.code : 'annotation_failed',
+            String(msg.error),
+            msg.params,
+          ),
+        );
       else if (typeof msg.path !== 'string') p.reject(new AnnotationError('annotation_invalid'));
       else p.resolve({ path: msg.path });
     }
@@ -140,7 +145,11 @@ export class LocalDocs {
       }
     } catch (e) {
       const error = e as Error & { code?: string };
-      reply({ error: error.message, code: error.code || 'annotation_failed', params: { detail: error.message } });
+      reply({
+        error: error.message,
+        code: error instanceof AnnotationError ? error.code : 'annotation_failed',
+        params: error instanceof AnnotationError ? error.params : { detail: error.message },
+      });
     }
   }
   agent(caller: any, msg: any, machineId: string) {
@@ -148,9 +157,9 @@ export class LocalDocs {
       const fileMachine = msg.documentMachine;
       documentRef(fileMachine, msg.path);
       if (caller.shared && fileMachine !== machineId) throw new AnnotationError('annotation_forbidden');
-      await this.check(fileMachine, msg.path);
+      const { path: file } = await this.check(fileMachine, msg.path);
       if (!['list', 'read', 'reply', 'resolve'].includes(msg.action)) throw new AnnotationError('annotation_invalid');
-      let threads = this.store.list(fileMachine, msg.path);
+      let threads = this.store.list(fileMachine, file);
       if (msg.action === 'list') threads = threads.filter((t) => !t.resolved);
       else if (msg.action === 'read') {
         threads = threads.filter((t) => t.id === msg.threadId);
@@ -167,13 +176,13 @@ export class LocalDocs {
           sessionId: caller.sessionId,
           agent: s.agent || 'unknown',
         };
-        threads = this.store.change(fileMachine, msg.path, author, { ...msg, resolved: true });
-        this.push(fileMachine, msg.path);
+        threads = this.store.change(fileMachine, file, author, { ...msg, resolved: true });
+        this.push(fileMachine, file);
       }
       this.relay._agents._reply(machineId, msg.requestId, { result: { threads } });
     })().catch((e: Error & { code?: string }) =>
       this.relay._agents._replyError(machineId, msg.requestId, {
-        code: e.code || 'annotation_failed',
+        code: e instanceof AnnotationError ? e.code : 'annotation_failed',
         message: e.message,
       }),
     );

@@ -34,11 +34,11 @@ export interface Thread {
 }
 export class AnnotationError extends Error {
   code: string;
-  params: Record<string, string>;
-  constructor(code: string, detail = '') {
+  params: Record<string, string | number>;
+  constructor(code: string, detail = '', params: Record<string, string | number> = { detail }) {
     super(detail || code);
     this.code = code;
-    this.params = { detail };
+    this.params = params;
   }
 }
 const obj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -64,7 +64,7 @@ export function documentRef(machineId: unknown, file: unknown): asserts machineI
     throw new AnnotationError('annotation_invalid');
 }
 export class AnnotationStore {
-  file: string | null = null;
+  file!: string;
   threads: Thread[] = [];
   init(dir: string) {
     const file = path.join(dir, 'doc-annotations.json');
@@ -125,10 +125,15 @@ export class AnnotationStore {
   }
   change(machineId: string, file: string, author: Author, input: Record<string, any>): Thread[] {
     const next = structuredClone(this.threads);
-    const comment = (): Comment => {
-      if (!text(input.text) || !input.text.trim()) throw new AnnotationError('annotation_invalid');
-      return { id: randomUUID(), author, text: input.text, createdAt: Date.now(), editedAt: null };
-    };
+    if (['create', 'reply', 'edit'].includes(input.action) && (!text(input.text) || !input.text.trim()))
+      throw new AnnotationError('annotation_invalid');
+    const comment = (): Comment => ({
+      id: randomUUID(),
+      author,
+      text: input.text,
+      createdAt: Date.now(),
+      editedAt: null,
+    });
     if (input.action === 'create') {
       if (!validQuote(input.quote)) throw new AnnotationError('annotation_invalid');
       next.push({
@@ -157,7 +162,7 @@ export class AnnotationStore {
         )
           throw new AnnotationError('annotation_forbidden');
         if (input.action === 'edit') {
-          t.comments[i].text = comment().text;
+          t.comments[i].text = input.text;
           t.comments[i].editedAt = Date.now();
         } else {
           t.comments.splice(i, 1);
@@ -165,7 +170,7 @@ export class AnnotationStore {
         }
       } else throw new AnnotationError('annotation_invalid');
     }
-    if (this.file) atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, threads: next }, null, 2));
+    atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, threads: next }, null, 2));
     this.threads = next;
     return this.list(machineId, file);
   }

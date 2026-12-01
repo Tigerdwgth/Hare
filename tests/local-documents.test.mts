@@ -24,7 +24,8 @@ test(
       fs.mkdirSync(directory);
       assert.equal((await add(directory)).body.code, 'not_regular_file');
       assert.equal((await add(path.join(dir, 'missing.md'))).body.code, 'file_not_found');
-      assert.equal((await add('/relative.txt')).status, 400);
+      assert.equal((await add('relative.md')).body.code, 'path_not_absolute');
+      assert.deepEqual((await add('/example.txt')).body.params, { ext: '.txt' });
       assert.equal((await add(md, 'bob')).body.code, 'folder_not_found');
       const a = await h.browser('alice'),
         b = await h.browser('bob'),
@@ -83,6 +84,13 @@ test(
       saved.init(h.dataDir);
       assert.equal(saved.list('workbox', md)[0].resolved, true);
       const file = path.join(h.dataDir, 'doc-annotations.json');
+      fs.renameSync(file, file + '.saved');
+      fs.mkdirSync(file);
+      const rejected = await action(a, md, { action: 'reply', threadId: thread.id, text: 'Cannot persist' });
+      assert.equal(rejected.code, 'annotation_failed');
+      assert.equal(h.relay.localDocs.store.list('workbox', md)[0].comments.length, 2);
+      fs.rmdirSync(file);
+      fs.renameSync(file + '.saved', file);
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       data.threads[0].comments[0].author.kind = 'invalid';
       fs.writeFileSync(file, JSON.stringify(data));

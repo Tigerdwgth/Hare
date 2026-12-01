@@ -6,8 +6,32 @@ export function run(argv: string[]) {
       action,
       async ({ opts, positional }: { opts: Record<string, any>; positional: string[] }, io: any) => ({
         method: 'annotation',
-        params: { action, ...opts, text: action === 'reply' ? await cli.bodyText(opts, positional, io) : undefined },
-        render: (result: unknown) => JSON.stringify(result, null, 2),
+        params: {
+          action,
+          machine: opts.machine,
+          path: opts.path,
+          thread: opts.thread,
+          text: action === 'reply' ? await cli.bodyText(opts, positional, io) : undefined,
+        },
+        render: ({
+          threads,
+        }: {
+          threads: {
+            id: string;
+            resolved: boolean;
+            quote: { exact: string };
+            comments: { author: { name: string }; text: string }[];
+          }[];
+        }) =>
+          threads
+            .map((t) =>
+              [
+                t.id + (t.resolved ? ' [resolved]' : ''),
+                '> ' + t.quote.exact,
+                ...t.comments.map((c) => c.author.name + ': ' + c.text),
+              ].join('\n'),
+            )
+            .join('\n\n') || 'No unresolved annotations.',
       }),
     ]),
   );

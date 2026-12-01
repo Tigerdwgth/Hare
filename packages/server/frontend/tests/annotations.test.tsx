@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnnotationPanel } from '../src/docs/AnnotationPanel';
-import { quoteRange } from '../../annotation-dom.mts';
+import { locateQuote, quoteRange } from '../../annotation-dom.mts';
 import { requireServer } from './support/server-source';
 
 const { startAnnotationDemo } = requireServer('../../tests/helpers/annotation-demo.mts');
@@ -92,4 +92,11 @@ test('select, annotate, reply, edit, delete, resolve, locate after edits and sen
     host.remove();
     ws.close();
   }
+});
+
+test('a surviving prefix anchors repeated text when the paragraph moves and its ending changes', () => {
+  const text = 'Next Friday. New section. Release on Friday at noon.';
+  expect(locateQuote(text, { exact: 'Friday', prefix: 'Release on ', suffix: '.', start: 11 })).toBe(
+    text.lastIndexOf('Friday'),
+  );
 });

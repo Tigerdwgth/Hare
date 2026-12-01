@@ -8,16 +8,24 @@ export interface TextQuote {
 export function createTextAnchors() {
   function locateQuote(text: string, quote: TextQuote): number {
     if (!quote.exact) return -1;
-    const candidates: number[] = [];
-    for (let i = text.indexOf(quote.exact); i >= 0; i = text.indexOf(quote.exact, i + 1)) candidates.push(i);
-    if (!candidates.length) return -1;
-    const contextual = candidates.filter(
-      (i) =>
-        text.slice(Math.max(0, i - quote.prefix.length), i) === quote.prefix &&
-        text.slice(i + quote.exact.length, i + quote.exact.length + quote.suffix.length) === quote.suffix,
-    );
-    const choices = contextual.length ? contextual : candidates;
-    return choices.reduce((a, b) => (Math.abs(a - quote.start) <= Math.abs(b - quote.start) ? a : b));
+    let best = -1,
+      bestContext = -1;
+    for (let i = text.indexOf(quote.exact); i >= 0; i = text.indexOf(quote.exact, i + 1)) {
+      let before = 0,
+        after = 0;
+      while (before < quote.prefix.length && text[i - before - 1] === quote.prefix[quote.prefix.length - before - 1])
+        before++;
+      while (after < quote.suffix.length && text[i + quote.exact.length + after] === quote.suffix[after]) after++;
+      const context = before + after;
+      if (
+        context > bestContext ||
+        (context === bestContext && Math.abs(i - quote.start) < Math.abs(best - quote.start))
+      ) {
+        best = i;
+        bestContext = context;
+      }
+    }
+    return best;
   }
   function textNodes(root: Element): Text[] {
     const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT, {

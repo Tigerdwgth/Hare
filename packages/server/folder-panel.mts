@@ -49,7 +49,7 @@ export function parseEdit(input: unknown): PanelEdit {
     if (input.action === 'add') {
       if (input.kind === 'local') {
         if (!text(input.machineId)) return invalid('machineId');
-        if (typeof input.path !== 'string' || !input.path.startsWith('/') || !/\.(md|markdown|html|htm)$/i.test(input.path)) return invalid('path');
+        if (!text(input.path)) return invalid('path');
         return input as PanelEdit;
       }
       if (input.kind !== undefined && input.kind !== 'feishu') return invalid('kind');
