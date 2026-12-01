@@ -104,7 +104,7 @@ export interface TerminalBackend {
   listSessions(): ListedSession[];
   listNames(): string[];
   /** 不经网页终端建一个只有登录 shell 的会话（迁移目标机）。 */
-  createShellSession(name: string, opts?: ShellSessionOptions): Outcome;
+  createShellSession(name: string, opts?: ShellSessionOptions): Outcome | Promise<Outcome>;
   killSession(name: string): Outcome;
   // ── 窗格 ──
   /** 全部窗格：会话名 → 窗格列表。 */

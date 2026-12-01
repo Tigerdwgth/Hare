@@ -86,11 +86,11 @@ export function planRecovery({ bindings, alive, bootId, sessionExists, dirExists
 }
 
 /**
- * daemon 启动时、连 relay 之前调（同步）：把该建回来的 zmx 会话建回来（只有登录 shell，agent 对话随后由 resumeRecovered 接回）。
+ * daemon 启动时、连 relay 之前调：把该建回来的 zmx 会话建回来（只有登录 shell，agent 对话随后由 resumeRecovered 接回）。
  * zmx 不在用、或 `zmx list` 本身失败时什么都不做。
  * @returns 计划（action 为 recreate 的是建成了的；建失败的改成 skip 并写明原因）
  */
-export function recreateLostSessions({ bindingsFile, log }: { bindingsFile?: string; log: Logger }): RecoveryItem[] {
+export async function recreateLostSessions({ bindingsFile, log }: { bindingsFile?: string; log: Logger }): Promise<RecoveryItem[]> {
   if (!terminal.zmxActive()) return [];
   const alive = terminal.zmxAliveSessions();
   if (!alive) {
@@ -106,7 +106,7 @@ export function recreateLostSessions({ bindingsFile, log }: { bindingsFile?: str
       if (item.reason !== ALIVE) log(`zmx 会话的重启恢复：跳过 ${item.name}（${item.agent} ${item.conversationId}）：${item.reason}`);
       continue;
     }
-    const made = terminal.createShellSessionIn('zmx', item.name, { cwd: item.cwd || undefined, tool: item.agent, real: item.real });
+    const made = await terminal.createShellSessionIn('zmx', item.name, { cwd: item.cwd || undefined, tool: item.agent, real: item.real });
     if (made.ok) {
       log(`zmx 会话的重启恢复：已建回 ${item.name}（${item.cwd || '~'}），稍后接回 ${item.agent} 对话 ${item.conversationId}`);
     } else {

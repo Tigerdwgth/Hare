@@ -309,6 +309,89 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
   }
 });
 
+async function checkWorkerStartupFailure(t, retainPane) {
+  const cwd = fs.mkdtempSync(path.join(home, 'worker-'));
+  const marker = path.join(cwd, 'pane');
+  const release = path.basename(cwd);
+  const shim = path.join(tmuxEnv.shimDir, 'tmux');
+  fs.copyFileSync(shim, shim + '.original');
+  // Pause the real pane before its startup shell runs. Only new-session in this cwd
+  // gets the wrapper; tmux still receives the original shell arguments and script.
+  fs.writeFileSync(path.join(cwd, 'hold-worker-start'), [
+    '#!/bin/sh',
+    'printf %s "$TMUX_PANE" > ./pane',
+    'env -u TMUX tmux -S "${TMUX%,*,*}" wait-for "$(basename "$PWD")" || exit 1',
+    'if [ -f ./exit-before-ready ]; then exit 1; fi',
+    'exec /bin/sh "$@"',
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.writeFileSync(shim + '.gate', [
+    '#!/bin/bash',
+    'args=("$@")',
+    'for i in "${!args[@]}"; do',
+    '  if [[ ${args[i]} == -c && -x ${args[i+1]}/hold-worker-start ]]; then gate=${args[i+1]}/hold-worker-start; fi',
+    '  if [[ -n $gate && ${args[i]} == /bin/sh ]]; then args[i]=$gate; break; fi',
+    'done',
+    'exec "$0.original" "${args[@]}"',
+  ].join('\n') + '\n', { mode: 0o755 });
+  fs.renameSync(shim + '.gate', shim);
+  t.after(() => {
+    tmuxEnv.tmux(['wait-for', '-S', release]);
+    fs.copyFileSync(shim + '.original', shim + '.restored');
+    fs.renameSync(shim + '.restored', shim);
+  });
+
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  const machine = relay.machines.get(MACHINE).ws;
+  const replies = [];
+  function recordLaunch(raw) {
+    const m = JSON.parse(raw);
+    if (m.type === 'worker_launched' || (m.type === 'pty_error' && m.action === 'launch_worker')) replies.push(m);
+  }
+  machine.on('message', recordLaunch);
+  t.after(() => machine.off('message', recordLaunch));
+  alice.send(JSON.stringify({ type: 'create_task', requestId: 'closed-pane', title: 'worker startup',
+    assign: 'auto', reviewer: null, requirements: { machine: MACHINE, agent: 'codex', cwd } }));
+  const { task: created } = await until(() => alice.msgs.find(m => m.type === 'task_result' && m.requestId === 'closed-pane'), 'create worker task');
+  const pane = await until(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8'), 'worker reached its readiness client');
+  const worker = [...relay._workerSpawns.workers.values()].find(w => w.taskId === created.id);
+  assert.equal(tmuxEnv.paneOf(`cc-${worker.sessionId}`), pane);
+  machine.send(JSON.stringify({ type: 'launch_worker', sessionId: worker.sessionId, agent: 'codex', cwd }));
+  machine.send(JSON.stringify({ type: 'scan_active' }));
+  async function readMarker(requestId) {
+    alice.send(JSON.stringify({ type: 'read_file', machineId: MACHINE, path: marker, requestId }));
+    const reply = await until(() => alice.msgs.find(m => m.type === 'file_content' && m.requestId === requestId), requestId);
+    assert.equal(reply.content, pane);
+  }
+  await readMarker('read while the worker is waiting');
+  const earlyReply = replies.find(m => m.sessionId === worker.sessionId);
+  const prematureSession = sessionOf(worker.sessionId);
+  if (retainPane) {
+    const retained = tmuxEnv.tmux(['set-option', '-w', '-t', pane, 'remain-on-exit', 'on']);
+    assert.equal(retained.status, 0, retained.stderr);
+    fs.writeFileSync(path.join(cwd, 'exit-before-ready'), '');
+    const released = tmuxEnv.tmux(['wait-for', '-S', release]);
+    assert.equal(released.status, 0, released.stderr);
+  } else {
+    const killed = tmuxEnv.tmux(['kill-pane', '-t', pane]);
+    assert.equal(killed.status, 0, killed.stderr);
+  }
+  const failure = await until(() => taskOf(created.id).events.find(e => e.kind === 'dispatch_failed'), 'closed pane rejected the launch');
+  assert.equal(earlyReply, undefined, 'launch must still be pending when the daemon handles the first read');
+  assert.equal(prematureSession, undefined, 'a scan must not publish the pending worker');
+  assert.equal(failure.code, 'spawn_failed');
+  const reply = await until(() => replies.find(m => m.sessionId === worker.sessionId), 'worker launch reply');
+  assert.equal(reply.code, 'spawn_failed');
+  assert.equal(relay._workerSpawns.marked(MACHINE, worker.sessionId), false);
+  assert.notEqual(tmuxEnv.tmux(['has-session', '-t', `=cc-${worker.sessionId}`]).status, 0);
+  await readMarker('read after the failed launch');
+}
+
+test('hare_spawn releases the reservation when a pane closes before readiness and keeps the daemon responsive',
+  { skip }, t => checkWorkerStartupFailure(t, false));
+test('hare_spawn rejects and removes a retained dead pane without publishing it',
+  { skip }, t => checkWorkerStartupFailure(t, true));
+
 test('人在看板上派活 → 粘进 line-agent 窗格（kind="assign" from="alice"）→ 送达即 in_progress → Stop 自动回复记成 report，不生成回发消息', { skip }, async () => {
   const alice = await openBrowser('alice', 'alice-pass');
   try {

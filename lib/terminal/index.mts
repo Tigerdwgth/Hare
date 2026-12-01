@@ -143,12 +143,12 @@ export function zmxAliveSessions(): Set<string> | null {
 /**
  * 在「新建会话用的后端」里建一个只有登录 shell 的会话（迁移目标机）。
  */
-export function createShellSession(name: string, opts: ShellSessionOptions = {}): Outcome & { backend: BackendId } {
+export function createShellSession(name: string, opts: ShellSessionOptions = {}) {
   return createShellSessionIn(configuredBackend(), name, opts);
 }
 
 /** 在指定的后端里建只有登录 shell 的会话（zmx 会话的重启恢复按台账建回 zmx，不看现在配置的后端）。 */
-export function createShellSessionIn(backend: BackendId, name: string, opts: ShellSessionOptions = {}): Outcome & { backend: BackendId } {
+export async function createShellSessionIn(backend: BackendId, name: string, opts: ShellSessionOptions = {}): Promise<Outcome & { backend: BackendId }> {
   try {
     opts = { ...opts, cwd: launchDirectory(opts.cwd || process.env.HOME || '/') };
   } catch (error) {
@@ -157,7 +157,7 @@ export function createShellSessionIn(backend: BackendId, name: string, opts: She
   }
   // zmx 会话的环境就是建它的那个客户端的环境：与网页终端新建会话用同一份清洗过的环境
   if (backend === 'zmx') return { backend, ...zmx.createShellSession(name, { ...opts, env: ptyManager().getCleanEnv() }) };
-  return { backend, ...tmux.createShellSession(name, opts) };
+  return { backend, ...await tmux.createShellSession(name, opts) };
 }
 
 export const hasSession = (name: string): boolean => backendOfSession(name) !== null;

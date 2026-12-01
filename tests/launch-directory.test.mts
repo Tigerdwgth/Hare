@@ -72,7 +72,7 @@ test('tmux and zmx reject invalid launch directories through real relay and leav
           assert.deepEqual(error.params, { path: cwd });
           assert.equal(pm._sessions.size, 0);
           assert.equal(terminal.listSessions().length, 0, 'no partial tmux or zmx session');
-          const shell = terminal.createShellSessionIn(backend, 'restore', { cwd });
+          const shell = await terminal.createShellSessionIn(backend, 'restore', { cwd });
           assert.equal(shell.ok, false, 'migration / restart creation also rejects the directory');
           assert.equal(terminal.listSessions().length, 0);
         });
@@ -84,6 +84,16 @@ test('tmux and zmx reject invalid launch directories through real relay and leav
       await until(() => !h.relay.machines.has('workbox'));
     });
   } finally { browser.terminate(); await h.close(); }
+});
+
+test('tmux worker readiness survives the worker exiting immediately after exec', async () => {
+  const workerName = 'cc-worker-short';
+  const started = await terminal.createShellSessionIn('tmux', workerName, {
+    cwd: tmp, argv: ['/bin/sh', '-c', 'pwd > short-worker-cwd'],
+  });
+  assert.deepEqual(started, { backend: 'tmux', ok: true });
+  await until(() => !terminal.tmux.hasSession(workerName));
+  assert.equal(fs.readFileSync(path.join(tmp, 'short-worker-cwd'), 'utf8').trimEnd(), fs.realpathSync(tmp));
 });
 
 test('deleted directory exits the login script without running command or fallback shell', () => {
