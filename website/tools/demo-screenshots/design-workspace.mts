@@ -33,6 +33,30 @@ async function fill(ctx: DesignContext, selector: string, value: string) {
   assert.equal(await ctx.page.evaluate('document.activeElement.value'), value);
 }
 
+async function fileNotes(ctx: DesignContext, filed: boolean) {
+  // The DOM updates optimistically; reload only after the relay has acknowledged the move.
+  const signal = AbortSignal.timeout(12000);
+  let sent = false;
+  const ack = Promise.withResolvers<void>();
+  const unsubscribeSent = ctx.page.on('Network.webSocketFrameSent', ({response}) => {
+    const message = JSON.parse(response.payloadData);
+    if (message.type !== 'move_session') return;
+    if (message.sessionId !== 'notes' || message.machineId !== 'workbox' || Boolean(message.folderId) !== filed) {
+      ack.reject(new Error('The folder action selected the wrong session'));
+    }
+    sent = true;
+  });
+  const unsubscribeReceived = ctx.page.on('Network.webSocketFrameReceived', ({response}) => {
+    const message = JSON.parse(response.payloadData);
+    if (sent && message.type === 'active_sessions' && message.machineId === 'workbox' &&
+        message.sessions.some(s => s.sessionId === 'notes' && Boolean(s.folderId) === filed)) ack.resolve();
+  });
+  const timedOut = () => ack.reject(new Error('The relay did not acknowledge filing notes'));
+  signal.addEventListener('abort', timedOut, {once:true});
+  try { await Promise.all([ctx.click('[role=menuitem]',filed ? 'Project' : '移出文件夹'),ack.promise]); }
+  finally { unsubscribeSent(); unsubscribeReceived(); signal.removeEventListener('abort',timedOut); }
+}
+
 export default async function workspace(ctx: DesignContext) {
   const {page, wait, click, key, shot, go, before} = ctx;
   await wait('!!document.querySelector(' + JSON.stringify(row('shop-api')) + ')');
@@ -70,12 +94,12 @@ export default async function workspace(ctx: DesignContext) {
 
   await pointer(ctx,row('notes'),'right');
   await shot('session-menu');
-  await click('[role=menuitem]','Project');
+  await fileNotes(ctx,true);
   // Reopen the workspace to verify the persisted placement and its authoritative row order.
   await go('/');
   await wait('!!document.querySelector(".folder-children .sess-name[title=notes]")');
   await pointer(ctx,row('notes'),'right');
-  await click('[role=menuitem]','移出文件夹');
+  await fileNotes(ctx,false);
   await wait('!!document.querySelector(".unfiled-list .sess-name[title=notes]")');
   await click(row('notes')+' .sess-name');
   await wait('document.title.includes("notes")');
