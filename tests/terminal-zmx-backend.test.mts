@@ -111,7 +111,10 @@ test('新建：命令 / 目录 / 环境变量都到位，会话里有 ZMX_SESSIO
   const out = path.join(work, 'env.txt');
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'proj-')));
   const plan = zmx.planNew('cc-newbie', { tool: 'claude' });
-  assert.deepEqual(plan, { real: 'cc-newbie', labels: ['hare.tool=claude'] });
+  const concurrent = zmx.planNew('cc-newbie', { tool: 'claude' });
+  assert.equal(plan.real, 'cc-newbie');
+  assert.notDeepEqual(plan.labels, concurrent.labels, 'independent create requests have independent readiness identities');
+  assert.ok(plan.labels.includes('hare.tool=claude'));
   // 与网页终端新建会话同一条路：node-pty 起 attach 客户端，命令是参数数组（zmx 直接 exec，不过 shell）
   const spec = zmx.attachSpec(plan.real, {
     env: { ...process.env, HARE_PROBE: '带空格 的值', ZMX_SESSION: 'outer', TMUX: '/tmp/none,1,0', TMUX_PANE: '%9' },
@@ -120,6 +123,7 @@ test('新建：命令 / 目录 / 环境变量都到位，会话里有 ZMX_SESSIO
   const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env: spec.env });
   try {
     assert.equal(zmx.waitForSession(plan.real, { labels: plan.labels }), true);
+    assert.equal(zmx.waitForSession(plan.real, { labels: concurrent.labels, timeoutMs: 0 }), false);
     await until(() => fs.existsSync(out) && fs.readFileSync(out, 'utf8').split('|').length === 4, '会话里的命令跑起来');
     assert.equal(fs.readFileSync(out, 'utf8'), `带空格 的值|cc-newbie|${cwd}|none`);
 
@@ -158,8 +162,8 @@ test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈�
   assert.match(plan.real, /^cc-[0-9a-f]{12}$/);
   assert.equal(decodeNameLabel((plan.labels[0] as string).slice(NAME_LABEL.length + 1)), long);
   assert.equal(zmx.planNew('a/b').real.startsWith('cc-'), true);
-  assert.deepEqual(zmx.planNew('cc-短名'), { real: 'cc-短名', labels: [] }, '放得下的中文名直接用');
-  assert.deepEqual(zmx.planNew('cc-x', { tool: '带 空格' }).labels, [], '不合标签字符集的工具名不记');
+  assert.equal(zmx.planNew('cc-短名').real, 'cc-短名', '放得下的中文名直接用');
+  assert.equal(zmx.planNew('cc-x', { tool: '带 空格' }).labels.some(label => label.startsWith('hare.tool=')), false, '不合标签字符集的工具名不记');
 
   iso.start(plan.real, ['sleep', '600'], { labels: plan.labels });
   const entry = zmx.findByName(long);
