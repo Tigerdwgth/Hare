@@ -137,8 +137,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { notices, notify, dismiss } = useNotices();
   const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
   const [openTerminals, setOpenTerminals]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]'); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]').map(({ folderId, ...term }) => term); } catch { return []; }
   }); // [{machineId, sessionId, cwd, command}]
+  // A launch destination belongs to the pending request, never to a restored tab.
+  const launchFolders = useRef(new Map());
+  useEffect(() => {
+    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+  }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   useEffect(() => { notifyRef.current = notify; }, [notify]);
@@ -283,6 +288,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
   // 一律按 machineId + sessionId 认会话：两台机器上同名 tmux 很常见（见 session-key.js）。
   function closeTerminal(machineId, sessionId) {
+    launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     setOpenTerminals(remaining);
     setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
@@ -481,7 +487,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
-      setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand, folderId }]);
+      if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
+      setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand }]);
       // open_terminal 由 TerminalPanel useEffect 在注册 listener 后发送（保证时序）
       // 乐观更新：恢复的 session 立即出现在运行中 Tab
       if (isResume) {
@@ -1225,7 +1232,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   machineId={term.machineId}
                   sessionId={term.sessionId}
                   command={term.command}
-                  folderId={term.folderId}
+                  folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={wsRef.current}
                   visible={isSameSession(active, term.machineId, term.sessionId)}

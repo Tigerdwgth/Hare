@@ -76,7 +76,7 @@ const TOPBAR_BTN = (T) => ({
 export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
-  const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []));
+  const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []).map(({ folderId, ...term }) => term));
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
   // 只存「用户明确选过什么」：null = 从没选过，'' = 明确选了「所有开发机」。
@@ -106,10 +106,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
   // 关掉的正好是当前那个时，接力给剩下的第一个，别让界面空在那儿。
+  const launchFolders = useRef(new Map());
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
 
   const closeTab = useCallback((machineId, sessionId) => {
+    launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     setOpenTerminals(remaining);
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
@@ -136,6 +138,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onSessionDenied: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
+
+  useEffect(() => {
+    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+  }, [activeSessions]);
 
   // 读文档清单 / 正文 / 文档里的图片（与桌面版共用 docs/doc-client.js）；重连换了连接就换一个
   const docClient = useDocClient(ws);
@@ -215,10 +221,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
+    if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
     setOpenTerminals(prev => (
       prev.some(t => isSameSession(t, machineId, sessionId))
         ? prev
-        : [...prev, { machineId, sessionId, cwd, command: launchCommand, folderId }]
+        : [...prev, { machineId, sessionId, cwd, command: launchCommand }]
     ));
     setActive({ machineId, sessionId });
     setDrawerOpen(false);
@@ -409,7 +416,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               machineId={t.machineId}
               sessionId={t.sessionId}
               command={t.command}
-              folderId={t.folderId}
+              folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}

@@ -730,14 +730,22 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
   // 管理员看全部会话：先按人分组再按机器（不需要分组时为 null，见 groupRunningByOwner）
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 
+  const dropPlacement = useRef('inside');
+  const detectCollision = (args) => {
+    const hits = projectCollision(args);
+    if (hits.length) {
+      const hit = args.droppableContainers.find(c => c.id === hits[0].id);
+      const rect = args.droppableRects.get(hit.id);
+      const fraction = (args.pointerCoordinates.y - rect.top) / rect.height;
+      dropPlacement.current = hit.data.current.kind === 'folder'
+        ? (fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'inside')
+        : (fraction < 0.5 ? 'before' : 'after');
+    }
+    return hits;
+  };
   const handleDragEnd = (event) => {
     setDragging(null);
-    const over = event.over;
-    const start = event.activatorEvent;
-    const y = ('touches' in start ? start.touches[0].clientY : start.clientY) + event.delta.y;
-    const fraction = over ? (y - over.rect.top) / over.rect.height : 0.5;
-    const placement = over?.data.current.kind === 'folder' ? (fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'inside') : (fraction < 0.5 ? 'before' : 'after');
-    const action = resolveDrop(event.active.data.current, over?.data.current, folders, placement);
+    const action = resolveDrop(event.active.data.current, event.over?.data.current, folders, dropPlacement.current);
     if (action?.type === 'move_session') onMoveSession(action.machineId, action.sessionId, action.folderId, ...(action.position === undefined ? [] : [action.position]));
     else if (action?.type === 'move_folder') onMoveFolder(action.folderId, action.parentId, ...(action.position === undefined ? [] : [action.position]));
   };
@@ -758,7 +766,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
       <style>{`.owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .machine-toggle:hover, .pinned-toggle:hover, .project-toggle:hover { border-color: ${T.accent} !important; } .machine-toggle:focus-visible, .pinned-toggle:focus-visible, .project-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
-        collisionDetection={projectCollision}
+        collisionDetection={detectCollision}
         onDragStart={(event) => setDragging(event.active.data.current)}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDragging(null)}

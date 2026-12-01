@@ -1071,5 +1071,32 @@ test('confirmed migration preserves each user’s folder and order across machin
   assert.equal(store.folderOf('bob', 'gpubox1', 'main'), b.id);
   assert.equal(store.folderOf('alice', 'laptop-a', 'main'), a.id);
   assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
-  assert.deepEqual(store.transferSession(from, to), []);
+});
+
+
+test('migration replaces stale target assignments for source-only, target-only and shared users on disk', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'transfer-replace-'));
+  store.init(dir);
+  const a = createFolder('alice', 'Old project'), b = createFolder('bob', 'Current project');
+  const k = createFolder('kai', 'Current project'), old = createFolder('kai', 'Old project');
+  store.assignSession('alice', 'gpubox1', 'main', a.id);
+  store.assignSession('bob', 'workbox', 'main', b.id);
+  store.assignSession('kai', 'workbox', 'main', k.id);
+  store.assignSession('kai', 'laptop-a', 'main', k.id);
+  store.assignSession('kai', 'gpubox1', 'main', old.id);
+  const source = { machineId: 'workbox', sessionId: 'main' }, target = { machineId: 'gpubox1', sessionId: 'main' };
+  assert.deepEqual(store.transferSession(source, target), ['alice', 'bob', 'kai']);
+  store.init(dir);
+  assert.equal(store.folderOf('alice', 'gpubox1', 'main'), null);
+  assert.equal(store.folderOf('bob', 'gpubox1', 'main'), b.id);
+  assert.equal(store.folderOf('kai', 'gpubox1', 'main'), k.id);
+  assert.equal(store.orderOf('kai', 'gpubox1', 'main'), 0);
+  assert.equal(store.orderOf('kai', 'laptop-a', 'main'), 1);
+  for (const owner of ['alice', 'bob', 'kai']) {
+    assert.equal(store.folderOf(owner, 'workbox', 'main'), null);
+  }
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8'));
+  for (const owner of ['alice', 'bob', 'kai']) for (const ref of [source, target]) {
+    assert.ok(saved.organized.some((row: { owner: string; machineId: string; sessionId: string }) => row.owner === owner && row.machineId === ref.machineId && row.sessionId === ref.sessionId));
+  }
 });

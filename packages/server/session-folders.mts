@@ -621,10 +621,10 @@ export function renameSession(machineId: string, oldId: string, newId: string): 
   return affected;
 }
 
-/** Follow a confirmed cross-machine migration, preserving each user's position. */
+/** Replace target with source state, including an unfiled source; preserve each user's source position. */
 export function transferSession(source: { machineId: string; sessionId: string }, target: { machineId: string; sessionId: string }): string[] {
   const from = key(source.machineId, source.sessionId), to = key(target.machineId, target.sessionId);
-  const affected = [...assignments].filter(([, mine]) => mine.has(from)).map(([owner]) => owner);
+  const affected = [...assignments].filter(([, mine]) => mine.has(from) || mine.has(to)).map(([owner]) => owner);
   if (!affected.length || from === to) return [];
   touch();
   for (const owner of affected) {

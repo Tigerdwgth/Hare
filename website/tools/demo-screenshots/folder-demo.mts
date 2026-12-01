@@ -17,6 +17,7 @@ async function main() {
   const child = folders.createFolder('alice', 'Training', project.id)!;
   const deep = folders.createFolder('alice', 'Results', child.id)!;
   const other = folders.createFolder('alice', 'Notes', null)!;
+  const opens: { machineId: string; sessionId: string }[] = [];
   const peers = new Map<string, Awaited<ReturnType<typeof h.machine>>>();
   const lists = new Map<string, ReturnType<typeof S>[]>();
   for (const mid of ['workbox', 'laptop-a', 'gpubox1']) {
@@ -35,6 +36,7 @@ async function main() {
     peer.on('message', raw => {
       const msg = JSON.parse(String(raw));
       if (msg.type === 'scan_active') report();
+      if (msg.type === 'pty_open') opens.push({ machineId: mid, sessionId: msg.sessionId });
       if (msg.type === 'pty_open' && !lists.get(mid)!.some(s => s.sessionId === msg.sessionId)) {
         lists.get(mid)!.push(S(msg.sessionId, { cwd: msg.cwd, mtime: Date.now(), tool: msg.command[0] })); report();
       }
@@ -79,7 +81,7 @@ async function main() {
             await control.req('migrate_confirm', { migrationId: id }, ['migration', 'migration_error']);
             await waitFor(() => h.relay._migrations.records.get(id).state === 'done', 'done');
           }
-          res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ folders: folders.listFolders('alice'), sessions: h.relay.getAllSessions().map(s => ({ ...s, folderId: folders.folderOf('alice', s.machineId, s.sessionId), folderOrder: typeof folders.orderOf === 'function' ? folders.orderOf('alice', s.machineId, s.sessionId) : null })) }));
+          res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ opens, folders: folders.listFolders('alice'), sessions: h.relay.getAllSessions().map(s => ({ ...s, folderId: folders.folderOf('alice', s.machineId, s.sessionId), folderOrder: typeof folders.orderOf === 'function' ? folders.orderOf('alice', s.machineId, s.sessionId) : null })) }));
         } catch (error) { res.statusCode = 500; res.end(String(error)); }
       });
     } }],

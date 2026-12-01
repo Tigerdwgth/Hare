@@ -380,8 +380,13 @@ class AgentMigrations {
   }
 
   async _finish(m) {
-    for (const username of projectFolders.transferSession(m.source, m.target)) {
-      this.relay._pushSessions(username);
+    // Retrying source cleanup must not repeat replacement after the source assignment has been consumed.
+    if (!m.foldersTransferred) {
+      for (const username of projectFolders.transferSession(m.source, m.target)) {
+        this.relay._pushSessions(username);
+      }
+      m.foldersTransferred = true;
+      this._save(m);
     }
     try {
       const fin = await this._step(m, 'source', 'finish', { targetMachineId: m.target.machineId, targetSessionId: m.target.sessionId });

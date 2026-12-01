@@ -245,7 +245,7 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, close, t }
 
   function sessionOrderItems(session) {
     if (!session.folderId) return [];
-    const siblings = orderedSessions(session.folderId);
+    const siblings = orderedSessions(session.folderId).filter(s => !isPinned(s));
     const i = siblings.findIndex(s => sessionKey(s.machineId, s.sessionId) === sessionKey(session.machineId, session.sessionId));
     return [
       ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => moveBeside(session, siblings[i - 1], false) }] : []),
