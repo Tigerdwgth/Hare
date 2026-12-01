@@ -51,18 +51,26 @@ class ChunkErrorBoundary extends Component {
     const { error } = this.state;
     if (!error) return this.props.children;
     if (!(error instanceof ChunkLoadError)) throw error;   // 面板自己的 bug：交给上层，不冒充「页面已更新」
-    return <ReloadPrompt onReload={this.props.onReload} />;
+    return this.props.reloadPrompt;
   }
 }
 
 /**
  * 懒加载面板的外壳：加载中显示「加载中…」，分块拉不到时在原位置提示刷新。
- * @param {{children: any, onReload?: () => void}} props onReload 默认整页刷新（单测注入观察点）
+ * @param {{children: any, onReload?: () => void, overlayZIndex?: number}} props 弹窗加载期间的提示也要盖在主界面上。
  */
-export function LazyPanel({ children, onReload = () => window.location.reload() }) {
+export function LazyPanel({ children, onReload = () => window.location.reload(), overlayZIndex }) {
+  const T = useTheme();
+  function placePrompt(prompt) {
+    return overlayZIndex === undefined ? prompt : (
+      <div style={{ position: 'fixed', inset: 0, zIndex: overlayZIndex, background: T.bgPanel, display: 'flex' }}>
+        {prompt}
+      </div>
+    );
+  }
   return (
-    <ChunkErrorBoundary onReload={onReload}>
-      <Suspense fallback={<LazyFallback />}>{children}</Suspense>
+    <ChunkErrorBoundary reloadPrompt={placePrompt(<ReloadPrompt onReload={onReload} />)}>
+      <Suspense fallback={placePrompt(<LazyFallback />)}>{children}</Suspense>
     </ChunkErrorBoundary>
   );
 }

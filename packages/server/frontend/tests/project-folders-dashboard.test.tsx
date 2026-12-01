@@ -78,6 +78,26 @@ async function boot({ withFolders = true } = {}) {
 }
 
 describe('项目文件夹：整页接线', () => {
+  test('manually collapsing and expanding the sidebar keeps its selected tab', async () => {
+    await boot();
+    await fire(must($$(host, '.tab-btn').find(b => b.textContent?.includes('历史')), '历史'), 'click');
+    const toggle = () => $(host, 'button[title$="侧边栏"]');
+    await fire(toggle(), 'click');
+    await fire(toggle(), 'click');
+    expect($$(host, '.tab-btn').find(b => b.style.fontWeight === '600')?.textContent).toContain('历史');
+  });
+
+  test('dragging the sidebar below its collapse threshold keeps the last expanded width', async () => {
+    await boot();
+    const handle = $(host, 'div[style*="cursor: col-resize"]');
+    await act(async () => { handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); });
+    await act(async () => {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 15 }));
+      window.dispatchEvent(new MouseEvent('pointerup'));
+    });
+    expect(localStorage.getItem('sidebar-collapsed')).toBe('true');
+    expect(localStorage.getItem('sidebar-width')).toBe('240');
+  });
   test('默认显示全部：一个文件夹里是两台开发机的会话；没归类的平铺并标机器', async () => {
     await boot();
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);

@@ -84,11 +84,12 @@ describe('▶ 启动菜单', () => {
   test('菜单里有 opencode，点了以 opencode 命令在该目录启动', async () => {
     const launches = [];
     const menu = await openMenu(launches);
+    expect(document.activeElement).toBe(menu.querySelector('[role=menuitem]'));
     const labels = Array.from(menu.querySelectorAll('button')).map(b => b.textContent);
     expect(labels).toEqual(CLI_CMDS.map(c => c.label));
     expect(labels).toContain('opencode');
     const btn = Array.from(menu.querySelectorAll('button')).find(b => b.textContent === 'opencode');
-    await act(async () => { btn.dispatchEvent(new window.Event('pointerdown', { bubbles: true })); });
+    await act(async () => { btn.click(); });
     expect(launches).toEqual([['/work', ['opencode'], 'm1']]);
   });
 });

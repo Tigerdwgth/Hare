@@ -120,8 +120,8 @@ export class FeishuSync {
     return { enabled: true, connection: this.connectionStatus(username), bindings: [...this.store.bindings.values()].filter(b => b.username === username).map(b => this.summary(b)), machines: [...this.relay.machines.keys()] };
   }
   summary(b: Binding): object {
-    const { id, machineId, root, path, url, status, lastSyncAt, error, conflict } = b;
-    return { id, machineId, root, path, url, status: this.running.has(id) && status !== 'reauthorize' ? 'syncing' : status,
+    const { id, machineId, root, path, url, documentId, status, lastSyncAt, error, conflict } = b;
+    return { id, machineId, root, path, url, documentId, status: this.running.has(id) && status !== 'reauthorize' ? 'syncing' : status,
       online: this.online(machineId), lastSyncAt, error, conflict: conflict && { sha256: conflict.sha256, revision: conflict.revision } };
   }
   online(machineId: string): boolean { const m = this.relay.machines.get(machineId); return !!m && m.ws.readyState === 1; }

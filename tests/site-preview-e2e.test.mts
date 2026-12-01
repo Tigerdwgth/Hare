@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import isolatedTmux from './helpers/isolated-tmux.js';
 import realRelay from './helpers/real-relay.js';
+import { createSiteServer } from '../lib/site-files.mts';
 
 const { createIsolatedTmux } = isolatedTmux;
 const { startRealRelay } = realRelay;
@@ -414,6 +415,45 @@ test('annotated iframe validators and byte ranges describe the injected HTML', {
   assert.equal(part.headers['content-range'], `bytes ${from}-${html.body.length - 1}/${html.body.length}`);
 });
 
+test('same-size publication with preserved mtime returns the new representation', { skip }, async () => {
+  const file = write('board/published.html', 'version A');
+  const timestamp = new Date(1700000000000);
+  fs.utimesSync(file, timestamp, timestamp);
+  const { base } = await grantFor('board/published.html');
+  const url = base + 'board/published.html';
+  const first = await get(url);
+  fs.writeFileSync(file, 'version B');
+  fs.utimesSync(file, timestamp, timestamp);
+  const second = await get(url, { 'If-None-Match': String(first.headers.etag) });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.toString(), 'version B');
+  assert.notEqual(second.headers.etag, first.headers.etag);
+});
+
+test('preview close and disconnect cancel a pending open; a duplicate id preserves the original stream', { skip }, async () => {
+  const replies: Json[] = [];
+  const site = createSiteServer({ send: (reply) => replies.push(reply), getAccess: () => ({}) });
+  const open = (streamId: string, file = 'board/data.json') =>
+    site.handle({ type: 'site_open', streamId, root: REPO, path: file });
+  try {
+    open('cancelled');
+    site.handle({ type: 'site_close', streamId: 'cancelled' });
+    open('disconnected');
+    site.closeAll();
+    open('current');
+    await until(() => replies.some(m => m.streamId === 'current'), 'current open');
+    open('current', 'board/page2.html');
+    await until(() => replies.find(m => m.code === 'bad_path'), 'duplicate rejected');
+    site.handle({ type: 'site_pull', streamId: 'current', offset: 0, length: 1 });
+    const chunk = await until(() => replies.find(m => m.type === 'site_chunk'), 'original stream still readable');
+    assert.equal(Buffer.from(chunk.data, 'base64').toString(), '{');
+    assert.equal(site.openCount(), 1);
+    assert.ok(replies.every(m => m.streamId === 'current'));
+  } finally {
+    site.closeAll();
+  }
+});
+
 test('大文件按块传：内容逐字节一致、经过了多块、传完开发机上的文件句柄都关了；超过 maxSiteFileMB 回 413', { skip }, async () => {
   const { base } = await grantFor('board/index.html');
   const site = relayEnv.relay.site;
@@ -635,7 +675,7 @@ test('开发机离线：申请凭据回 offline，已有凭据的请求回一页
   assert.equal((await get(g.url)).status, 200, '同一张凭据在重连后继续可用');
 });
 
-test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 machine_outdated，凭据请求回一页「不支持」', { skip }, async () => {
+test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 machine_outdated，凭据请求回一页「不支持」', { skip }, async t => {
   const OLD = path.join(TMP, 'old');
   checkoutOldLib(OLD);
   const machineTokens = require('../packages/server/machine-tokens.js');
@@ -658,6 +698,32 @@ test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 ma
   assert.match(page.body.toString(), /不支持直接浏览/);
   // whoami 带着 relay 的功能清单：前端据此决定走新方式
   assert.deepEqual(admin.msgs.find((m) => m.type === 'whoami')?.features, ['site/1']);
+
+  await t.test('closing a tab drops its queued reads on a daemon that only echoes the path', async () => {
+    const file = path.join(REPO, 'README.md');
+    const request = { type: 'read_file', machineId: OLD_MACHINE, path: file };
+    const first = await ask(admin, request, 'file_content');
+    const leaving = await openBrowser(aliceToken);
+    const machine = relayEnv.relay.machines.get(OLD_MACHINE);
+    assert.ok(!machine.capabilities.includes('file-read-id/1'));
+    machine.ws.pause();
+    try {
+      for (const requestId of ['poll', 'next']) {
+        leaving.send(JSON.stringify({ ...request, requestId, knownMtime: first.mtime }));
+      }
+      await until(() => machine.fileReads.get(file)?.length === 2, 'queued reads');
+      const next = ask(admin, request, 'file_content');
+      await until(() => machine.fileReads.get(file)?.length === 3, 'other tab queued');
+      leaving.close();
+      await until(() => machine.fileReads.get(file)?.length === 2, 'disconnected tab removed');
+      machine.ws.resume();
+      assert.equal((await next).content, fs.readFileSync(file, 'utf8'));
+      assert.equal(machine.fileReads.has(file), false);
+    } finally {
+      machine.ws.resume();
+      leaving.close();
+    }
+  });
 });
 
 test('日志里没有出现过任何一张预览凭据', { skip }, async () => {

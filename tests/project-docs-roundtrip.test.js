@@ -231,3 +231,45 @@ test('两类请求与文件浏览器同一套准入：登记为开放通道，�
   await sleep(100);
   assert.equal(browser.msgs.some((m) => m.type === 'project_docs'), false);
 });
+
+test('a delayed read from a superseded daemon cannot settle the replacement connection’s request', { skip }, async () => {
+  const first = relayEnv.relay.machines.get(MACHINE).ws;
+  const replacementPty = new PtyManager();
+  const replacement = new WsClient({
+    url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE, ptyManager: replacementPty,
+  });
+  const file = write('connection.md', 'First connection');
+  const request = (requestId) => browser.send(JSON.stringify({ type: 'read_file', machineId: MACHINE, path: file, requestId }));
+  const readAtDaemon = (ws) => new Promise(resolve => {
+    const onMessage = (raw) => {
+      if (JSON.parse(raw).type === 'read_file') { ws.off('message', onMessage); resolve(); }
+    };
+    ws.on('message', onMessage);
+  });
+  first.pause();
+  try {
+    const firstRead = readAtDaemon(client._ws);
+    request('old-read');
+    await firstRead;
+    replacement.connect();
+    const second = await until(() => {
+      const socket = relayEnv.relay.machines.get(MACHINE).ws;
+      return socket !== first && socket;
+    }, 'replacement daemon');
+    second.pause();
+    write('connection.md', 'Replacement connection');
+    const secondRead = readAtDaemon(replacement._ws);
+    request('current-read');
+    await secondRead;
+    const oldClosed = new Promise(resolve => first.once('close', resolve));
+    first.resume();
+    await oldClosed;
+    second.resume();
+    const reply = await until(() => browser.msgs.find(m => m.requestId === 'current-read'), 'current read result');
+    assert.equal(reply.content, 'Replacement connection');
+  } finally {
+    first.resume();
+    replacement.disconnect();
+    replacementPty.destroyAll();
+  }
+});

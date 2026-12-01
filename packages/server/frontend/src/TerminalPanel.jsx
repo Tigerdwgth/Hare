@@ -1,5 +1,4 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { parseWsMessage } from './ws-message';
 
 // 尺寸停止变化多久之后才 fit + 通知 tmux（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
@@ -14,7 +13,7 @@ import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
-  encodeInput, decodePtyData, measureTerminalSize, createPtyWriteBatcher, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand } from './terminal-command-copy';
@@ -37,7 +36,15 @@ const CONTINUE_PROMPT = '继续';
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍
-export default memo(TerminalPanel);
+export default memo(TerminalTab);
+
+function TerminalTab({ visible = true, ...props }) {
+  // Saved tabs have no PTY subscription until first shown. Keep the terminal mounted
+  // after that point so switching away preserves output, selection and the composer.
+  const [visited, setVisited] = useState(visible);
+  if (visible && !visited) setVisited(true);
+  return visited ? <TerminalPanel {...props} visible={visible} /> : null;
+}
 
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
@@ -46,6 +53,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const T = useTheme();
   const containerRef = useRef(null);
   const termRef = useRef(null);
+  const outputRef = useRef(null);
   // 换了强调色：已经建好的 xterm 换光标与选区色（建的时候用的是当时的主题）
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
@@ -603,27 +611,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 关键：先注册 listener，再发 open_terminal，保证 pty_data 不丢失
   useEffect(() => {
     if (!ws) return;
-    // 同一帧内到达的多条 pty_data 合成一次 write（见 terminal-io.js）
-    const writer = createPtyWriteBatcher(() => termRef.current);
-    function onMessage(e) {
-      try {
-        const msg = parseWsMessage(e);
-        if (!msg) return;
-        if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
-          writer.push(decodePtyData(msg.data));
-        }
-        // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
-      } catch { /* 非本会话或非 JSON 的消息，忽略 */ }
-    }
-    ws.addEventListener('message', onMessage);
+    const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
+    outputRef.current = output;
 
     // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。
     // 新连接上的 relay 不认识旧连接的观众身份，重连必须重新 open。
     openedRef.current = false;
-    // 后台 tab（display:none）量不到尺寸，就**不开** —— 不再拿默认值凑一个假尺寸出去。
-    // openTerminals 存在 localStorage，一次页面加载会挂载全部已打开会话的面板，
-    // 从前它们每个都会带着猜出来的 120x40 去开 PTY，把对应的 tmux 窗口永久钉死。
-    // 这一刻开不了没关系：visible 效应会在它真正显示出来时带真实尺寸开。
+    // 重连时已挂载的后台 tab 仍然量不到尺寸，等下一次显示再开。
     function tryOpen() {
       const size = measureSize();
       if (size) sendOpenTerminal(size);
@@ -635,11 +629,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     }
 
     return () => {
-      ws.removeEventListener('message', onMessage);
+      output.dispose();
+      outputRef.current = null;
       ws.removeEventListener('open', tryOpen);
-      writer.dispose();   // 取消排队的 RAF，并把残留数据写完
     };
-  }, [sessionId, ws]);
+  }, [machineId, sessionId, ws]);
+
+  useEffect(() => {
+    outputRef.current?.setPanelVisible(visible);
+  }, [machineId, sessionId, ws, visible]);
 
   // visible 变化时 fit + 发 resize + focus
   // 切换 tab 或重开浏览器后，PTY 的 cols 可能与 xterm 不匹配，必须重新发送 resize
@@ -683,23 +681,21 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }, [visible, machineId, sessionId]);
 
   const btnStyle = {
-    background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)',
-    color: '#8b949e', borderRadius: '4px', cursor: 'pointer',
-    padding: '2px 10px', fontSize: '0.72rem', fontFamily: 'monospace',
-    transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
+    background: T.termPanel, border: `1px solid ${T.termBorder}`,
+    color: T.termMuted, borderRadius: T.radiusSm, cursor: 'pointer',
+    padding: '2px 10px', fontSize: T.fontCaption, fontFamily: T.fontMono,
+    minHeight: T.controlSize, minWidth: T.controlSize, flexShrink: 0,
   };
 
   // 手机方向键按钮样式
   const mBtnStyle = {
-    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)',
-    color: '#e6edf3', borderRadius: '6px', cursor: 'pointer',
-    padding: '0', fontSize: '1.1rem', fontFamily: 'monospace',
+    ...btnStyle, color: T.termText,
+    padding: '0', fontSize: '1.1rem',
     // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
     fontVariantEmoji: 'text',
-    minHeight: '40px', minWidth: '44px',
+    minHeight: 'max(36px, var(--hare-control-size,28px))', minWidth: 'max(36px, var(--hare-control-size,28px))',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
-    transition: 'background 0.1s',
   };
   // 带文字的按钮（最新 / 换行 / 继续 / 复制 / 复制命令 / 粘贴）：英文比两个汉字宽，留一点内边距、不折行
   const textBtn = { padding: '0 6px', whiteSpace: 'nowrap' };
@@ -724,9 +720,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             position: 'absolute',
             top: 8, right: 8,
             zIndex: 20,
-            background: 'rgba(16,185,129,0.9)',
-            color: '#fff',
-            borderRadius: '6px',
+            background: T.termPanel,
+            color: T.termSuccess,
+            borderRadius: T.radiusSm,
             padding: '4px 12px',
             fontSize: '0.75rem',
             fontFamily: 'monospace',
@@ -754,9 +750,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             position: 'absolute',
             bottom: 8, right: 8,
             zIndex: 20,
-            background: uploadNotice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
-            color: uploadNotice.error ? '#fff' : T.termOnAccent,
-            borderRadius: '6px',
+            background: T.termPanel,
+            color: uploadNotice.error ? T.termDanger : T.termSuccess,
+            borderRadius: T.radiusSm,
             padding: '4px 12px',
             fontSize: '0.75rem',
             fontFamily: 'monospace',
@@ -770,8 +766,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       {/* 输入框：独立于 xterm textarea，手机上点击自然弹出键盘 */}
       <div style={{
         display: 'flex', gap: '4px', padding: '4px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.08)',
-        background: '#0d1117', flexShrink: 0,
+        borderTop: `1px solid ${T.termBorder}`,
+        background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
@@ -796,8 +792,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       {/* 快捷键栏：单行横向滚动，手机上不会被截断 */}
       <div style={{
         display: 'flex', gap: '4px', padding: '4px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.06)',
-        background: '#0d1117', flexShrink: 0,
+        background: T.termBase, flexShrink: 0,
         overflowX: 'auto', WebkitOverflowScrolling: 'touch',
       }}>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
@@ -827,13 +822,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         >{t('terminal.newline')}</button>
         {/* 继续：向终端发送「继续」+ 回车（Claude Code 停在确认点/checkpoint 时一键续跑） */}
         <button
-          style={{ ...mBtnStyle, ...textBtn, color: '#3fb950', borderColor: 'rgba(63,185,80,0.4)', background: 'rgba(63,185,80,0.1)', fontSize: '0.8rem' }}
+          style={{ ...mBtnStyle, ...textBtn, color: T.termSuccess, fontSize: T.fontCaption }}
           onPointerDown={e => e.preventDefault()}
           onClick={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
           title={t('terminal.continueTitle', { text: CONTINUE_PROMPT })}
         >{t('terminal.continue')}</button>
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button style={{ ...mBtnStyle, color: '#f87171' }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
+        <button style={{ ...mBtnStyle, color: T.termDanger }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\t')} title="Tab">⇥</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b')} title="Escape">Esc</button>
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
@@ -879,8 +874,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             navigator.clipboard.readText()
               .then(text => {
                 // 和输入框、xterm 原生粘贴同一套规则：多行按 bracketed paste 发，否则每个换行都是一次回车
-                if (text) { sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode)); notifyUpload(t('terminal.pasted')); }
-                else notifyUpload(t('terminal.clipboardEmpty'));
+                if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
+                if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+                  notifyUpload(t('terminal.pasted'));
+                } else {
+                  notifyUpload(t('dashboard.notConnected'), true);
+                }
               })
               .catch(() => notifyUpload(hint, true));
           }}

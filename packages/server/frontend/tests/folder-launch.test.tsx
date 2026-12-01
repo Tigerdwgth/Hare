@@ -6,6 +6,26 @@ import { ThemeContext, DARK } from '../src/theme';
 import { CLI_CMDS } from '../src/launch-config';
 import { describeServerMessage } from '../src/i18n/server-errors';
 
+test('a completed launch cannot dismiss the draft opened after cancel', async () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  let closes = 0;
+  let confirm!: () => void;
+  const render = (id: string) => act(() => root.render(<ThemeContext.Provider value={DARK}>
+    <FolderLaunch key={id} machines={[{ machineId: 'workbox', defaultWorkDir: '/work/' + id }]} sessions={[]}
+      onLaunch={() => new Promise<void>(resolve => { confirm = resolve; })} onClose={() => { closes++; }} />
+  </ThemeContext.Provider>));
+  try {
+    render('first');
+    act(() => [...host.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!.click());
+    act(() => [...host.querySelectorAll('button')].find(b => b.textContent === '取消')!.click());
+    render('second');
+    await act(async () => confirm());
+    expect(closes).toBe(1);
+    expect(host.querySelector('input')!.value).toBe('/work/second');
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
 test('folder launch uses the latest directory on that machine, including pinned sessions; empty machine uses its default', () => {
   const sessions = [
     { machineId: 'workbox', folderId: 'project', cwd: '/home/alice/old', mtime: 1 },

@@ -23,7 +23,7 @@ async function login(mobile = false) {
 const snapshot = (p: Page) => p.evaluate(`fetch('/demo/state').then(r=>r.json())`);
 async function request(p: Page, messages: object[], accepted: string) {
   await p.evaluate(`new Promise((resolve,reject)=>{
-    const w=new WebSocket('ws://'+location.host+'/ws?type=browser&token='+localStorage.getItem('token'));
+    const w=new WebSocket('ws://'+location.host+'/ws?type=browser&token='+${JSON.stringify(encodeURIComponent(state.token))});
     const timer=setTimeout(()=>{w.close();reject(Error('Expected relay response: '+${JSON.stringify(accepted)}))},5000);
     w.onopen=()=>${JSON.stringify(messages)}.forEach(m=>w.send(JSON.stringify(m)));
     w.onmessage=e=>{const m=JSON.parse(e.data);if(${accepted}){clearTimeout(timer);w.close();resolve(true)}};

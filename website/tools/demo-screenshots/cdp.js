@@ -48,8 +48,17 @@ async function launch() {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
     const logs = [];
-    listeners.add((m) => {
+    const allEvents = new Set();
+    const subscriptions = new Map();
+    const on = (method, callback) => {
+      if (!subscriptions.has(method)) subscriptions.set(method, new Set());
+      subscriptions.get(method).add(callback);
+      return () => subscriptions.get(method).delete(callback);
+    };
+    const receive = (m) => {
       if (m.sessionId !== sessionId) return;
+      for (const fn of allEvents) fn(m.method, m.params);
+      for (const fn of subscriptions.get(m.method) || []) fn(m.params);
       if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) {
         logs.push({ type: m.params.type, text: m.params.args.map((a) => a.value ?? a.description ?? '').join(' ') });
       } else if (m.method === 'Runtime.exceptionThrown') {
@@ -61,7 +70,8 @@ async function launch() {
       } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) {
         logs.push({ type: 'http', text: `${m.params.response.status} ${m.params.response.url}` });
       }
-    });
+    };
+    listeners.add(receive);
     await s('Page.enable'); await s('Runtime.enable'); await s('Log.enable'); await s('Network.enable');
     const setViewport = (w, h, sc = scale, mob = mobile) => s('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: sc, mobile: mob });
     await setViewport(width, height);
@@ -72,6 +82,14 @@ async function launch() {
       const r = await s('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
       return r.result.value;
+    };
+    const waitForEl = async (selector) => {
+      const end = Date.now() + 15000;
+      while (Date.now() < end) {
+        if (await evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+        await sleep(50);
+      }
+      throw new Error(`Element did not appear: ${selector}`);
     };
     const goto = async (url, wait = 1200) => {
       await s('Page.navigate', { url });
@@ -99,11 +117,14 @@ async function launch() {
       if (n !== 1) throw new Error(`clickEl: ${n} matches for ${selector}${text ? ` / ${text}` : ''}`);
     };
     const onEvent = (callback) => {
-      const listener = (m) => { if (m.sessionId === sessionId) callback(m.method, m.params); };
-      listeners.add(listener);
-      return () => listeners.delete(listener);
+      allEvents.add(callback);
+      return () => allEvents.delete(callback);
     };
-    return { s, evaluate, goto, shot, clickEl, setViewport, setScheme, onEvent, logs, close: () => send('Target.closeTarget', { targetId }) };
+    const close = () => {
+      listeners.delete(receive);
+      return isolated ? send('Target.disposeBrowserContext', context) : send('Target.closeTarget', { targetId });
+    };
+    return { s, on, onEvent, evaluate, goto, shot, clickEl, waitForEl, setViewport, setScheme, logs, close };
   }
 
   async function close() {

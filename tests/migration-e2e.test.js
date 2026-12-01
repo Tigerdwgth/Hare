@@ -404,3 +404,35 @@ test('relay 在传输中被杀：重启后迁移转回滚，等两台 daemon 重
     fs.rmSync(big, { force: true });
   }
 });
+
+test('migration applies the frozen HEAD when the source commits after planning reuse', { skip }, async () => {
+  const src = path.join(A.work, 'clean-checkout');
+  git(A.work, ['clone', path.join(DATA, 'origin.git'), src]);
+  A.session('cc-snapshot', { cwd: src, typed: 'claude' });
+  await until(() => sessionOf('mig-a', 'snapshot')?.conversationId && sessionOf('mig-a', 'snapshot')?.phase === 'idle', 'source binding');
+  const turn = alice.msgs.length;
+  A.type('cc-snapshot', 'hello');
+  await turnDone('cc-snapshot', turn, 'snapshot transcript');
+  alice.request({ type: 'migrate_plan', requestId: 'snapshot', machineId: 'mig-a', sessionId: 'snapshot', to: 'mig-b' });
+  const planned = await until(() => {
+    const result = alice.msgs.find(m => m.type === 'migration' && m.requestId === 'snapshot');
+    const migration = result && alice.migration(result.migration.id);
+    return migration && migration.state !== 'planning' && migration;
+  }, 'reuse plan');
+  assert.equal(planned.state, 'planned', JSON.stringify(planned.plan.blockers));
+  assert.equal(planned.plan.git.mode, 'reuse');
+  const before = git(repoB(), ['rev-parse', 'HEAD']);
+  fs.writeFileSync(path.join(src, 'after-plan'), 'frozen content');
+  git(src, ['add', 'after-plan']);
+  git(src, ['commit', '-m', 'change after plan']);
+  const frozen = git(src, ['rev-parse', 'HEAD']);
+  alice.request({ type: 'migrate_confirm', requestId: 'freeze', migrationId: planned.id });
+  const done = await until(() => {
+    const migration = alice.migration(planned.id);
+    return migration?.state === 'done' && migration;
+  }, 'migration completion', 40_000, () => JSON.stringify(alice.migration(planned.id)));
+  assert.equal(git(done.plan.targetCwd, ['rev-parse', 'HEAD']), frozen);
+  assert.equal(git(repoB(), ['rev-parse', 'HEAD']), before);
+  assert.equal(fs.readFileSync(path.join(done.plan.targetCwd, 'after-plan'), 'utf8'), 'frozen content');
+  assert.equal(done.plan.git.mode, 'worktree');
+});

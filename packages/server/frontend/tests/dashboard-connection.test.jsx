@@ -12,10 +12,11 @@
 //  · 像素小镇每次 Dashboard 重渲染都重算一遍楼层、重读一遍座位表；
 //  · 鼠标扫过历史列表，每进出一行都重渲染整个列表（存了一个从没用到的 hovered state）。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { signIn, readSessionToken } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -81,6 +82,33 @@ async function dropAndReconnecting() {
 }
 
 describe('断线重连的握手期间', () => {
+  test('离线点置顶保留原分组并提示失败', async () => {
+    await boot();
+    await feedOneMachine();
+    await dropAndReconnecting();
+    await act(async () => item('/a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await click([...document.querySelectorAll('.hare-pop > div')].find(el => el.textContent === '置顶'));
+    expect(host.querySelector('button.pinned-toggle')).toBeNull();
+    expect(sent('pin_session')).toEqual([]);
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+  });
+
+  test('用量页重连后切回终端才在新连接上重新打开', async () => {
+    await boot();
+    await feedOneMachine();
+    await click(item('/a'));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(sent('open_terminal')).toHaveLength(1);
+    });
+    await click(host.querySelector('.view-switcher button[aria-label="用量"]'));
+    await dropAndReconnecting();
+    await act(async () => { ws().open(); await sleep(160); });
+    expect(sent('open_terminal')).toHaveLength(0);
+    await click(host.querySelector('.view-switcher button[aria-label="终端"]'));
+    await vi.waitFor(() => expect(sent('open_terminal').map(m => m.sessionId)).toEqual(['main']));
+  });
+
   test('开着「目录」页时 Dashboard 重渲染不白屏；连上后目录树在新连接上重新列目录', async () => {
     await boot();
     await act(async () => {
@@ -118,13 +146,13 @@ describe('退出登录', () => {
     expect(localStorage.getItem('lastDir:mA')).toBe('/w');
 
     await click(host.querySelector('button[aria-label="退出登录"]'));
-    expect(localStorage.getItem('token')).toBeNull();
+    expect(readSessionToken()).toBeNull();
     expect(localStorage.getItem('openTerminals')).toBeNull();
     expect(localStorage.getItem('lastDir:mA')).toBeNull();
 
     // bob 在同一个浏览器登录：一个终端都不该自动挂上，更不能按 alice 的 sessionId 开 PTY
-    localStorage.setItem('token', 'tok-bob');
     act(() => root.unmount());
+    signIn('tok-bob');
     root = createRoot(host);
     await boot();
     await feedOneMachine();

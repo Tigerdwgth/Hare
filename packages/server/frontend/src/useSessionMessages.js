@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sessionKey } from './session-key';
 import { useLocale } from './i18n/react';
 import { sessionRefLabel } from './session-list-utils';
@@ -20,21 +20,25 @@ import {
  */
 export default function useSessionMessages(send, wsReady, activeSessions) {
   const [state, setState] = useState(EMPTY_MESSAGE_STATE);
-  // 已经发过的已读回执 sessionKey → upTo：relay 回推新列表之前，同一批消息别反复发
-  const sentReceiptsRef = useRef(new Map());
+  const sentReceiptsRef = useRef(new Set());
   // agent 向人提的问题（id → question）与回答的回执（questionId → { pending } | { error }）
   const [questionMap, setQuestionMap] = useState(() => new Map());
   const [answering, setAnswering] = useState(() => new Map());
+  const connection = useRef(0);
 
   const handleMessage = useCallback((msg) => {
     if (msg.type === 'session_questions' || msg.type === 'session_question') {
       setQuestionMap(prev => applyQuestionEvent(prev, msg));
+      if (msg.type === 'session_questions') {
+        const current = connection.current;
+        setAnswering(prev => new Map([...prev].filter(([, entry]) => entry.connection === current)));
+      }
       return true;
     }
     if (msg.type === 'session_question_result') {
       setAnswering(prev => {
         const next = new Map(prev);
-        if (msg.error) next.set(msg.questionId, { error: msg.error });
+        if (msg.error) next.set(msg.questionId, { error: msg.error, connection: connection.current });
         else next.delete(msg.questionId);
         return next;
       });
@@ -57,47 +61,66 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
       type: 'answer_session_question', requestId: q.id, machineId: q.from.machineId, sessionId: q.from.sessionId,
       questionId: q.id, ...(Number.isInteger(choice) ? { choice } : { text }),
     });
-    setAnswering(prev => new Map(prev).set(q.id, sent ? { pending: true } : { error: 'offline' }));
+    const entry = { connection: connection.current, ...(sent ? { pending: true } : { error: 'offline' }) };
+    setAnswering(prev => new Map(prev).set(q.id, entry));
   }, [send]);
 
   useEffect(() => {
     if (wsReady) refresh();
+    else {
+      connection.current++;
+      sentReceiptsRef.current.clear();
+    }
   }, [wsReady, refresh]);
 
-  const sessionsByKey = useMemo(() => {
+  useEffect(() => {
+    for (const id of sentReceiptsRef.current) {
+      const message = state.byId.get(id);
+      if (!message || message.seen) sentReceiptsRef.current.delete(id);
+    }
+  }, [state.byId]);
+
+  const previousLabels = useRef(new Map());
+  const labels = useMemo(() => {
     const map = new Map();
-    for (const s of activeSessions) map.set(sessionKey(s.machineId, s.sessionId), s);
+    for (const s of activeSessions) map.set(sessionKey(s.machineId, s.sessionId), sessionRefLabel(s, s));
+    const previous = previousLabels.current;
+    if (previous.size === map.size && [...map].every(([key, label]) => previous.get(key) === label)) return previous;
     return map;
   }, [activeSessions]);
+  useLayoutEffect(() => { previousLabels.current = labels; }, [labels]);
 
   const canSee = useCallback(
-    (machineId, sessionId) => sessionsByKey.has(sessionKey(machineId, sessionId)),
-    [sessionsByKey]
+    (machineId, sessionId) => labels.has(sessionKey(machineId, sessionId)),
+    [labels]
   );
 
   // 徽标里的排队原因（queuedReasons）是按当前语言取好的文字：换语言要重算
   const locale = useLocale();
   const messages = useMemo(() => sortedMessages(state), [state]);
   const threads = useMemo(() => groupThreads(messages), [messages]);
+  const previousBadges = useRef(new Map());
   const badges = useMemo(
-    () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null),
+    () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null, previousBadges.current),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- locale 不进函数体，换语言时让排队原因重新取词
     [messages, canSee, state.hasMore, state.serverUnread, locale]
   );
+  useLayoutEffect(() => { previousBadges.current = badges; }, [badges]);
   const unreadTotal = useMemo(() => totalUnread(badges), [badges]);
 
   /** 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。 */
   const sessionLabel = useCallback(
-    (ref) => sessionRefLabel(sessionsByKey.get(sessionKey(ref.machineId, ref.sessionId)), ref),
-    [sessionsByKey]
+    (ref) => labels.get(sessionKey(ref.machineId, ref.sessionId)) ?? sessionRefLabel(null, ref),
+    [labels]
   );
 
   /** 用户在页面上看到了这些消息：给其中发往自己会话、还没看过的发已读。 */
   const markSeen = useCallback((list) => {
     for (const r of readReceipts(list, canSee)) {
-      const k = sessionKey(r.machineId, r.sessionId);
-      if ((sentReceiptsRef.current.get(k) ?? -Infinity) >= r.upTo) continue;
-      if (send({ type: 'mark_messages_read', ...r })) sentReceiptsRef.current.set(k, r.upTo);
+      const messageIds = r.messageIds.filter(id => !sentReceiptsRef.current.has(id));
+      if (messageIds.length && send({ type: 'mark_messages_seen', ...r, messageIds })) {
+        for (const id of messageIds) sentReceiptsRef.current.add(id);
+      }
     }
   }, [canSee, send]);
 

@@ -50,6 +50,8 @@ async function main() {
     await page.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw Error('missing select');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   }
   const selected = page => page.evaluate(`document.querySelector(${JSON.stringify(select)}).value`);
+  const savedDefault = (machineId: string) =>
+    `fetch('/api/me',{headers:{Authorization:${JSON.stringify('Bearer ' + h.jwts.alice)}}}).then(r=>r.json()).then(p=>p.defaultMachine===${JSON.stringify(machineId)})`;
   const body = page => page.evaluate('document.body.innerText');
   async function shot(page, name: string) {
     await page.evaluate(`Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished))`);
@@ -78,9 +80,9 @@ async function main() {
     // Settings also writes through the account API, including offline machines.
     const setting = 'label select';
     await pick(page, setting, 'gpubox1');
-    await wait(page, `fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.json()).then(p=>p.defaultMachine==='gpubox1')`, 'settings saved');
+    await wait(page, savedDefault('gpubox1'), 'settings saved');
     await pick(page, setting, 'workbox');
-    await wait(page, `fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.json()).then(p=>p.defaultMachine==='workbox')`, 'settings restored');
+    await wait(page, savedDefault('workbox'), 'settings restored');
     await page.clickEl('button', '关闭');
     await login(phone, true);
     await newForm(phone, true);
@@ -106,7 +108,7 @@ async function main() {
     await wait(phone, `document.body.innerText.includes('请选择已登记的开发机')`, 'visible save error');
     assert.equal((await h.request('GET', '/api/me', { token: h.jwts.alice })).body.defaultMachine, 'workbox');
     await pick(phone, mobileSetting, 'laptop-a');
-    await wait(phone, `fetch('/api/me',{headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.json()).then(p=>p.defaultMachine==='laptop-a')`, 'mobile setting saved');
+    await wait(phone, savedDefault('laptop-a'), 'mobile setting saved');
     await phone.evaluate(`document.querySelector('label select').scrollIntoView({block:'center'})`);
     await shot(phone, 'mobile-settings.png');
     results.push('mobile settings saves default; rejected revoked-machine choice shows localized error and preserves previous default');

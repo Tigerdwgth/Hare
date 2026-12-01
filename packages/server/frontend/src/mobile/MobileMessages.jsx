@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
-import { filterThreads, hasUnseen } from '../session-messages';
+import { filterThreads, hasUnseen, senderLabel } from '../session-messages';
 import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from '../MessageThreads';
@@ -44,6 +44,7 @@ function PageHeader({ title, onBack, backLabel }) {
  *           onSeen: Function, onOpenSession: Function, onClose: () => void }} props
  */
 export default function MobileMessagesPage({ threads, hasMore, sessionLabel, canSee, onSeen, onOpenSession, onClose, groupSend }) {
+  const today = new Date().toDateString();
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
@@ -53,7 +54,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   if (thread) {
     return (
       <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-        <PageHeader title={`${thread.from ? sessionLabel(thread.from) : thread.first.fromUser} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
+        <PageHeader title={`${senderLabel(thread.first, sessionLabel)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>
@@ -68,22 +69,24 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
         {threads.map(item => (
-          <div
+          <button
             key={item.threadId}
-            role="button"
+            type="button"
             data-thread-id={item.threadId}
             onClick={() => setOpenId(item.threadId)}
             style={{
               display: 'flex', alignItems: 'center', gap: '8px',
+              font: 'inherit', cursor: 'pointer',
               minHeight: `${ROW_MIN_HEIGHT}px`, padding: '10px 12px',
-              borderBottom: `1px solid ${T.border}`,
+              width: '100%', border: 0, borderBottom: `1px solid ${T.border}`, textAlign: 'left',
+              color: T.textPrimary, background: 'none', fontFamily: T.fontSans,
             }}
           >
             <UnseenDot show={hasUnseen(item, canSee)} />
             {/* 列表行里会话名不做成链接：整行是「进线程」的大目标，手指点不准两种意思 */}
-            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} today={today} />
             <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>›</span>
-          </div>
+          </button>
         ))}
         <TruncatedNote show={hasMore} />
       </div>
@@ -100,13 +103,14 @@ export function MobileSessionMessagesSheet({ session, threads, sessionLabel, onS
   const T = useTheme();
   const t = useT();
   const shown = useMemo(() => filterThreads(threads, { session }), [threads, session]);
+  const today = new Date().toDateString();
   return (
     <MobileSheetShell title={t('mobile.messages')} subtitle={sessionLabel(session)} onClose={onClose}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '0 12px' }}>
         {shown.length === 0 && <EmptyThreads text={t('mobile.noSessionMessages')} />}
         {shown.map(item => (
           <div key={item.threadId} data-thread-id={item.threadId} style={{ borderTop: `1px solid ${T.border}`, padding: '10px 0' }}>
-            <ThreadHeader thread={item} sessionLabel={sessionLabel} />
+            <ThreadHeader thread={item} sessionLabel={sessionLabel} today={today} />
             <ThreadConversation thread={item} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
           </div>
         ))}

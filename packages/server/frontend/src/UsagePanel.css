@@ -9,17 +9,19 @@
 .usage-panel button[aria-pressed=true] { border-color: var(--usage-accent); }
 .usage-panel button:focus-visible, .usage-panel summary:focus-visible { outline: 2px solid var(--usage-accent); outline-offset: 2px; }
 .usage-toolbar { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
-.usage-switch { display: flex; flex-wrap: wrap; gap: 4px; }
+.usage-switch { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: var(--hare-radius); background: var(--usage-hover); }
+.usage-switch button { border: 0; border-radius: var(--hare-radius-sm); background: transparent; }
+.usage-switch button[aria-pressed="true"] { background: var(--usage-card); color: var(--usage-accent); font-weight: 600; }
 .usage-filterline { display: flex; align-items: start; flex-wrap: wrap; gap: 8px; width: 100%; }
 .usage-filter { border: 1px solid var(--usage-border); border-radius: 7px; padding: 8px 10px; max-width: 100%; }
-.usage-filter summary { cursor: pointer; }
+.usage-filter summary { cursor: pointer; align-content: center; }
 .usage-filter label { display: flex; align-items: center; gap: 6px; padding: 6px 0; overflow-wrap: anywhere; }
 .usage-filter button { margin-top: 8px; }
 .usage-custom { display: flex; flex-wrap: wrap; gap: 8px; }
 .usage-custom label { display: flex; align-items: center; gap: 6px; }
 .usage-custom input { min-width: 0; background: var(--usage-card); border: 1px solid var(--usage-border); border-radius: 6px; padding: 6px; }
 .usage-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; margin-bottom: 18px; }
-.usage-overview article, .usage-chart, .usage-row { background: var(--usage-card); border: 1px solid var(--usage-border); border-radius: 10px; }
+.usage-overview article, .usage-chart, .usage-row { background: var(--usage-card); border-radius: var(--hare-radius); }
 .usage-overview article { padding: 16px; overflow-wrap: anywhere; }
 .usage-overview strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
 .usage-panel small { display: block; margin-top: 7px; color: var(--usage-muted); font-size: 11px; line-height: 1.5; }
@@ -49,7 +51,6 @@
   .usage-overview { grid-template-columns: 1fr; gap: 8px; }
   .usage-overview article { padding: 12px; }
   .usage-overview strong { font-size: 20px; }
-  .usage-panel button { min-height: 36px; }
   .usage-row-main { padding: 12px; gap: 10px; }
   .usage-splits { grid-template-columns: 1fr; }
   .usage-chart { padding: 10px; }

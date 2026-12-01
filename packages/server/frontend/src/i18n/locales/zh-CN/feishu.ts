@@ -15,6 +15,7 @@ export default {
   embed_load: "飞书组件未能打开这篇文档。",
 
   folder_item_not_found: "条目已被删除，请使用最新清单。",
+  folder_todo_changed: "待办已在别处改为「{current}」。草稿已保留，可再次编辑并保存。",
   folder_not_found: "文件夹不存在或不属于你。",
   folder_save_failed: "保存失败，改动没有生效。",
   folder_document_unlinked: "飞书文档已创建，但关联保存失败。请用下方链接重新添加。",

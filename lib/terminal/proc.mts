@@ -57,7 +57,7 @@ function psColumn(column: string, pids: readonly number[]): Map<number, string> 
  */
 function commandName(pid: number, comm: string): string {
   const name = (comm.split('/').pop() as string).replace(/^-/, '');
-  if (name !== 'MainThread' || process.platform !== 'linux') return name;
+  if (process.platform !== 'linux' || (name !== 'MainThread' && name !== 'node-MainThread')) return name;
   try { return fs.readlinkSync(`/proc/${pid}/exe`).split('/').pop() as string; } catch { return name; }
 }
 

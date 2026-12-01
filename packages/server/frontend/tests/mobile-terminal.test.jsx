@@ -637,6 +637,26 @@ describe('粘贴', () => {
     expect(byText('发送到终端').disabled).toBe(true);
   });
 
+  test('断线发送手动粘贴保留草稿，连上后可再次发送', () => {
+    stubClipboard(undefined);
+    mount();
+    click('粘贴');
+    const input = pastePanel();
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, 'meeting notes');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    ws.readyState = WebSocket.CLOSED;
+    click('发送到终端');
+    expect(pastePanel()?.value).toBe('meeting notes');
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+    expect(inputs()).toEqual([]);
+    ws.readyState = WebSocket.OPEN;
+    click('发送到终端');
+    expect(inputs().map(m => decode(m.data))).toEqual(['meeting notes']);
+    expect(pastePanel()).toBeFalsy();
+  });
+
   test('「取消」只关面板，什么都不发', () => {
     stubClipboard(undefined);
     mount();

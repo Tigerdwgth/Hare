@@ -10,17 +10,21 @@ import { accentBase, DEFAULT_ACCENT } from './accent/presets';
 // 语义色（成功 / 危险 / 警告 / 工作中）不跟着强调色变。
 
 const BASE = {
-  success:      '#10b981',
   successDim:   'rgba(16,185,129,0.15)',
-  danger:       '#ef4444',
   dangerDim:    'rgba(239,68,68,0.15)',
-  warning:      '#f59e0b',
+  fontCaption:  '0.75rem',
+  fontBody:     '0.875rem',
+  fontTitle:    '1.0625rem',
+  space1: 4, space2: 8, space3: 12, space4: 16, space5: 20, space6: 24,
+  controlSize:  'var(--hare-control-size, 28px)',
   radiusSm:     '6px',
   radiusMd:     '8px',
   radiusLg:     '12px',
   radiusPill:   '9999px',
-  fontSans:     '"Plus Jakarta Sans", system-ui, sans-serif',
+  fontSans:     '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, "Segoe UI", sans-serif',
   fontMono:     '"JetBrains Mono", monospace',
+  termBase: '#0d1117', termPanel: '#1b1f25', termBorder: '#434b55',
+  termText: '#e6edf3', termMuted: '#a6b0bc', termSuccess: '#60d29b', termDanger: '#ff958e',
 };
 
 const DARK_PALETTE = {
@@ -35,7 +39,11 @@ const DARK_PALETTE = {
   borderHover:   'rgba(255,255,255,0.14)',
   textPrimary:   '#f1f5f9',
   textSecondary: '#94a3b8',
-  textMuted:     '#475569',
+  textMuted:     '#a0a5b2',
+  success: '#66d5a6', danger: '#ff9792', warning: '#f1c773',
+  material: 'rgba(21,21,30,0.96)',
+  shadow: '0 12px 36px rgba(0,0,0,0.32)',
+  scrim: 'rgba(0,0,0,0.46)',
   working:       '#facc15',
 };
 
@@ -51,11 +59,15 @@ const LIGHT_PALETTE = {
   borderHover:   'rgba(0,0,0,0.15)',
   textPrimary:   '#111118',
   textSecondary: '#4b5563',
-  textMuted:     '#9ca3af',
+  textMuted:     '#555c68',
+  success: '#176b47', danger: '#ad302c', warning: '#80530d',
+  material: 'rgba(252,252,253,0.96)',
+  shadow: '0 12px 36px rgba(24,25,33,0.16)',
+  scrim: 'rgba(24,25,33,0.26)',
   working:       '#ca8a04',
 };
 
-// 终端区（xterm 与它下面的输入框、键盘条）和注册页不跟随深浅主题，永远是这套 GitHub 深色底；
+// 终端区（xterm 与它下面的输入框、键盘条）使用固定的深色底；
 // 那里的强调色按深色单独推一份（term* 令牌），否则浅色主题的深强调色落在深底上看不清。
 export const TERMINAL_SURFACES = ['#0d1117', '#161b22', '#1b1f25', '#21262d'];
 
@@ -109,17 +121,18 @@ export const T = DARK;
 export const ThemeContext = createContext(DARK);
 export const useTheme = () => useContext(ThemeContext);
 
+/** @returns {import('react').CSSProperties} */
 export const makeInputBase = (T) => ({
   display: 'block',
   width: '100%',
-  padding: '0.55rem 0.85rem',
+  padding: '8px 12px',
+  minHeight: T.controlSize,
   borderRadius: T.radiusSm,
   border: `1px solid ${T.border}`,
   background: T.bgInput,
   color: T.textPrimary,
   boxSizing: 'border-box',
-  outline: 'none',
-  fontSize: '0.875rem',
+  fontSize: T.fontBody,
   fontFamily: T.fontSans,
   transition: 'border-color 0.15s',
 });

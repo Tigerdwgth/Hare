@@ -10,6 +10,7 @@ import {
 } from './migrations';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
+import { useDialogFocus } from './useDialogFocus';
 
 // agent 跨机迁移对话框（docs/agent-tasks.md 5.2 / 5.7 / 6.1）：选目标机 → 看计划 → 确认 → 逐步进度 → 结果。
 // 懒加载；外壳（固定定位的遮罩与卡片）由 Dashboard 给，这里只填满外壳。
@@ -350,11 +351,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
     if (picking) requestCandidates(session.machineId, session.sessionId);
   }, [picking, requestCandidates, session.machineId, session.sessionId]);
   const candidates = migrations.candidatesFor(session.machineId, session.sessionId);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialog = useDialogFocus(onClose);
 
   const planError = planReq && !migrationId ? migrations.errorFor(planReq, null) : null;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
@@ -362,7 +359,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const restart = () => { setOwnId(null); setPlanReq(null); setTarget(null); };
 
   return (
-    <div role="dialog" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('migrate.dialogLabel')} className="hare-pop" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '12px 14px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ fontSize: '0.9rem', fontWeight: 700, color: T.textPrimary, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><Icon name="truck" size={16} />{t('migrate.title')}</span>
         <span style={{ fontFamily: T.fontMono, fontSize: '0.76rem', color: T.textSecondary, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

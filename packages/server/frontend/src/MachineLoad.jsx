@@ -35,7 +35,7 @@ export function LoadCounts({ load }) {
   if (!c) return null;
   return (
     <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
-      <span style={{ color: c.running ? T.working : T.textMuted }}>{t('machines.countRunning', { n: c.running })}</span>
+      <span style={{ color: c.running ? T.warning : T.textMuted }}>{t('machines.countRunning', { n: c.running })}</span>
       {' · '}{t('machines.countIdle', { n: c.idle })}{' · '}
       <span style={{ color: c.waiting ? T.warning : T.textMuted }}>{t('machines.countWaiting', { n: c.waiting })}</span>
     </span>

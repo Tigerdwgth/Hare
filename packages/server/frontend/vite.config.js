@@ -31,7 +31,7 @@ export default defineConfig({
         chunkFileNames: (chunk) => (chunk.name.startsWith('vendor-')
           ? 'assets/[name]-[hash].js'
           : 'assets/shared-[hash].js'),
-        // 两个入口首屏都离不开的第三方库（React、xterm）单独成块。它们只在升级依赖时才变，
+        // 两个入口共用的第三方库（首屏 React、打开终端时的 xterm）单独成块。它们只在升级依赖时才变，
         // 而本项目部署很勤（rsync 一份新 dist 就上线）：和 src 下的共用模块混在一个块里时，
         // 改一行业务代码就换一个 hash，所有开着的页面刷新时都要把 500 多 KB 重新下一遍。
         // 只认这两组：其余第三方库（react-markdown、dnd-kit……）各归各的入口 / 懒加载块，

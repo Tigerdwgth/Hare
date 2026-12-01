@@ -1,7 +1,7 @@
 // 换成线性图标的那几排入口（桌面侧栏工具条、侧栏窄条、顶栏、手机顶栏、登录页）：
 // 每个入口仍然在、title / aria-label 原样、画的是 SVG 不是表情字符、点了照常生效。
 // App / Dashboard / MobileShell 都是真组件；替身只有宿主 API（tests/support/dashboard-harness.js）。
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -82,6 +82,7 @@ describe('桌面侧栏工具条', () => {
     await click(must([...host.querySelectorAll('button')].find(b => b.textContent === '取消'), '取消'));
 
     await click(byLabel('设置'));
+    await act(() => vi.dynamicImportSettled());
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeTruthy();
   });
 

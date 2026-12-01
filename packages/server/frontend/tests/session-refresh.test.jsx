@@ -116,11 +116,19 @@ describe('useSessionRefresh 的时机', () => {
   let expired;
   let visibility;
 
+  const readTicket = () => localStorage.getItem('token');
   function Harness({ token, fetchImpl }) {
-    useSessionRefresh(token, (t) => tokens.push(t), () => { expired += 1; }, { fetchImpl });
+    useSessionRefresh(Boolean(token), readTicket, (t) => {
+      localStorage.setItem('token', t);
+      tokens.push(t);
+    }, () => { expired += 1; }, { fetchImpl });
     return null;
   }
-  const mount = (token, fetchImpl) => act(() => { root.render(<Harness token={token} fetchImpl={fetchImpl} />); });
+  const mount = (token, fetchImpl) => act(() => {
+    if (token) localStorage.setItem('token', token);
+    else localStorage.removeItem('token');
+    root.render(<Harness token={token} fetchImpl={fetchImpl} />);
+  });
 
   /** 推进假时钟并把 fetch 的 microtask 跑完。 */
   const advance = async (ms) => {

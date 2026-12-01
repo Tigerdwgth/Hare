@@ -73,15 +73,9 @@ const BASE_INPUT_STYLE = {
   overflowY: 'auto',
   overflowWrap: 'anywhere',
   overscrollBehavior: 'contain',
-  // 盖在终端上，必须不透明。视觉上等于 #0d1117 上叠 6% 白
-  background: '#1b1f25',
-  border: '1px solid rgba(255,255,255,0.15)',
-  color: '#e6edf3',
-  borderRadius: '6px',
   padding: '8px 12px',
   // 16px 是 iOS Safari 不自动放大页面的下限，低于它每次聚焦输入框整页都会被缩放
   fontSize: `${TERMINAL_INPUT_FONT_SIZE}px`,
-  fontFamily: '"JetBrains Mono", monospace',
   lineHeight: '20px',
   outline: 'none',
   minHeight: '38px',   // 单行的真实高度：20 行高 + 16 内边距 + 2 边框
@@ -94,8 +88,6 @@ const IME_ENTER_ECHO_MS = 300;
 // 非 Mac 上 Ctrl+V 是浏览器粘贴，空框时也要留给浏览器 —— 往框里第一次粘贴时框必然是空的，
 // 从前这一下被当成 ^V 发给了终端。只放行 V：空框没有东西可复制/剪切/全选，
 // Ctrl+C 在空框里必须照旧是打断，Ctrl+A/X 照旧是终端里的行首/编辑键。Mac 上粘贴是 Cmd+V。
-
-const BLUR_BORDER = 'rgba(255,255,255,0.15)';
 
 /**
  * @param {object} props
@@ -119,7 +111,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   inputStyle,
   placeholder,
   focusBorderColor,
-  blurBorderColor = BLUR_BORDER,
+  blurBorderColor,
   onFiles,
   composeLine,
   onLineSent,
@@ -325,7 +317,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     }
   }
 
-  const mergedStyle = { ...BASE_INPUT_STYLE, ...inputStyle };
+  const mergedStyle = { ...BASE_INPUT_STYLE, background: T.termPanel, color: T.termText, '--hare-placeholder': T.termMuted,
+    border: `1px solid ${blurBorderColor ?? T.termBorder}`, borderRadius: T.radiusMd, fontFamily: T.fontMono, ...inputStyle };
 
   return (
     // 占位层只占单行高度；zIndex 让长高的框压在 xterm 的画布上面
@@ -351,7 +344,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         enterKeyHint="send"
         style={mergedStyle}
         onFocus={(e) => { e.target.style.borderColor = focusColor; }}
-        onBlur={(e) => { e.target.style.borderColor = blurBorderColor; targetTail.current = ''; setMenuToken(null); }}
+        onBlur={(e) => { e.target.style.borderColor = blurBorderColor ?? T.termBorder; targetTail.current = ''; setMenuToken(null); }}
         onInput={() => { fitHeight(); syncMenu(); }}
         onClick={syncMenu}
         onPaste={(e) => takeFiles(e, e.clipboardData)}

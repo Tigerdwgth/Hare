@@ -106,6 +106,14 @@ const rowByCwd = (el, cwd) => rowsIn(el).find(r => r.textContent.includes(cwd));
 const menuItem = (text) => [...document.querySelectorAll('.hare-pop > div')].find(d => d.textContent === text);
 
 describe('桌面：置顶组', () => {
+  test('安静会话没有新快照也会更新相对时间', async () => {
+    const session = { ...SESSIONS[1], mtime: Date.now() - 59_000 };
+    renderDesktop({ activeSessions: [session] });
+    const age = pinnedContent().querySelector('.sess-time');
+    expect(age.textContent).toBe('刚刚');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 1100)); });
+    expect(age.textContent).toBe('1m');
+  });
   test('排在未归类列表上面，把不同开发机上置顶的会话聚在一起', () => {
     renderDesktop();
     const toggles = [...host.querySelectorAll('button.pinned-toggle, .unfiled-list')];

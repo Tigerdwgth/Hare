@@ -154,7 +154,7 @@ test('断线即停采停发；重连后第一份立即发（relay 断线已清�
   }
 });
 
-test('msg_deliver 新字段：from 可为 null、taskId / taskKind / fromUser 为字符串；类型不对回 pty_error', async () => {
+test('msg_deliver 新字段：from 可为 null、taskId / taskKind / fromUser 为字符串；坏字段回对应消息的失败回执', async () => {
   const relay = await startRelay({ intervalMs: 60_000, heartbeatMs: 60_000 });
   try {
     await relay.waitFor((m) => m.type === 'register');
@@ -164,12 +164,14 @@ test('msg_deliver 新字段：from 可为 null、taskId / taskKind / fromUser �
     send({ type: 'msg_deliver', messageId: 'm_old', sessionId: 's-old', text: 'hi', from: { machineId: 'a', sessionId: 'b' } });
     send({ type: 'msg_deliver', messageId: 'm_bad', sessionId: 's-bad', text: 'hi', from: null, taskId: 42 });
     send({ type: 'msg_deliver', messageId: 'm_bad2', sessionId: 's-bad2', text: 'hi', from: 'alice' });
-    const err = await relay.waitFor((m) => m.type === 'pty_error' && m.sessionId === 's-bad');
-    assert.match(err.error, /taskId/);
-    const err2 = await relay.waitFor((m) => m.type === 'pty_error' && m.sessionId === 's-bad2');
-    assert.match(err2.error, /from/);
+    const err = await relay.waitFor((m) => m.type === 'msg_undeliverable' && m.messageId === 'm_bad');
+    assert.equal(err.sessionId, 's-bad');
+    assert.equal(err.reason, 'delivery_failed');
+    const err2 = await relay.waitFor((m) => m.type === 'msg_undeliverable' && m.messageId === 'm_bad2');
+    assert.equal(err2.sessionId, 's-bad2');
+    assert.equal(err2.reason, 'delivery_failed');
     // 同一连接按序处理：坏消息的回执都到了，前两条若被拒，回执一定更早到
-    assert.ok(!relay.received.some((m) => m.type === 'pty_error' && (m.sessionId === 's-ok' || m.sessionId === 's-old')));
+    assert.ok(!relay.received.some((m) => m.type === 'msg_undeliverable' && (m.sessionId === 's-ok' || m.sessionId === 's-old')));
   } finally {
     await relay.close();
   }

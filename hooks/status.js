@@ -81,22 +81,16 @@ function currentTmuxSession() {
   return r.status === 0 ? (r.stdout || '').trim() : '';
 }
 
-// 所在的 zmx 会话（docs/terminal-backends.md）。只有环境里带着 ZMX_SESSION 才走到这里，其余情况下面的 tmux 判定一字不变。
+// 所在的 zmx 会话（docs/terminal-backends.md）。以父进程脱离前的祖先链识别真实终端。
 // 返回 { tmuxSession: Hare 会话名（改过名就是标签 hare.name 里的那个）, tmuxPane: 'zmx:<zmx 会话名>' }；
 // 不在 Hare 管的 zmx 会话里（别的 socket 目录、会话已结束、或其实在更里层的 tmux 窗格里）返回 null。
 function currentZmxSession() {
-  try {
-    const { zmxSessionOfProcess } = require('../lib/terminal/identity.mts');
-    // 环境里同时有 TMUX 时两层嵌套着，要按进程祖先分里外：祖先链由父进程在退出前取好传进来（worker 是脱离的）
-    const nested = !!process.env.TMUX;
-    return zmxSessionOfProcess({
-      env: process.env,
-      ancestors: nested ? String(process.env.HARE_HOOK_ANCESTORS || '').split(',').map(Number).filter(Boolean) : [],
-      tmuxPanePids: nested ? [tmuxPanePid()].filter(Boolean) : [],
-    });
-  } catch {
-    return null;
-  }
+  const { zmxSessionOfProcess } = require('../lib/terminal/identity.mts');
+  return zmxSessionOfProcess({
+    env: process.env,
+    ancestors: process.env.HARE_HOOK_ANCESTORS.split(',').map(Number),
+    tmuxPanePids: process.env.TMUX_PANE ? [tmuxPanePid()] : [],
+  });
 }
 
 // $TMUX_PANE 那个窗格的初始进程 pid（规则同 currentTmuxSession：测试进程里没给私有 socket 就不碰 tmux）。
@@ -118,7 +112,7 @@ function runWorker() {
     const path = require('node:path');
     // Dashboard 只列 tmux 会话。不在 tmux 里的多是 `codex exec` 这类批量任务，
     // 它们的灯没地方显示，转发过去只会让浏览器不停响提示音。
-    const zmxSession = process.env.ZMX_SESSION ? currentZmxSession() : null;
+    const zmxSession = process.env.HARE_HOOK_ANCESTORS ? currentZmxSession() : null;
     const tmuxSession = zmxSession ? zmxSession.tmuxSession : currentTmuxSession();
     if (!tmuxSession) return;
     const hookEvent = process.env.HARE_HOOK_EVENT;
@@ -151,11 +145,8 @@ function runWorker() {
 }
 
 function hookAncestors() {
-  try {
-    return require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',');
-  } catch {
-    return '';
-  }
+  const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
+  return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',') : '';
 }
 
 async function main() {
@@ -176,9 +167,8 @@ async function main() {
     stdio: 'ignore',
     env: {
       ...process.env,
-      // zmx 会话与 tmux 窗格嵌套时 worker 要按进程祖先分里外，而它脱离后已经没有祖先可查：趁还在这里取好
-      // （一次 ps，约十毫秒；只在两个环境变量同时存在时才取）
-      ...(process.env.ZMX_SESSION && process.env.TMUX ? { HARE_HOOK_ANCESTORS: hookAncestors() } : {}),
+      // Codex can filter terminal environment variables. Capture ancestry before detaching.
+      HARE_HOOK_ANCESTORS: hookAncestors(),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState,
       HARE_HOOK_TS: String(firedAt),

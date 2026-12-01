@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import {
@@ -25,10 +25,9 @@ const SELECT_STYLE = (T) => ({
   color: T.textPrimary, fontSize: '0.72rem', fontFamily: T.fontSans,
 });
 
-function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
+const TaskCard = memo(function TaskCard({ task, assignee, assigneeLabel, reviewer, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
   const T = useTheme();
   const t = useT();
-  const reviewer = reviewerText(task, tasks);
   const draggable = moveTargets(task).length > 0;
   return (
     <div
@@ -45,7 +44,9 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
       }}
       onDragEnd={onDragEnd}
       onClick={() => onOpen(task.id)}
-      onKeyDown={(e) => { if (e.key === 'Enter') onOpen(task.id); }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(task.id); }
+      }}
       style={{
         background: T.bgCard, border: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
         borderRadius: T.radiusSm, padding: '7px 8px', marginBottom: '6px', cursor: 'pointer',
@@ -60,7 +61,7 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
         {task.assignee
-          ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} />
+          ? <SessionChip target={task.assignee} session={assignee} label={assigneeLabel} onOpenSession={onOpenSession} />
           : isWaitingForWorker(task)
             ? <span className="task-waiting" style={{ color: T.warning }}>{t('tasks.waitingForWorker')}</span>
             : <span style={{ color: T.textMuted }}>{t('tasks.unassigned')}</span>}
@@ -75,7 +76,7 @@ function TaskCard({ task, tasks, now, dragging, onOpen, onOpenSession, onDragSta
       )}
     </div>
   );
-}
+});
 
 function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
   const T = useTheme();
@@ -93,7 +94,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
       style={{
         flex: '1 1 0', minWidth: '210px', display: 'flex', flexDirection: 'column', minHeight: 0,
         background: over ? T.accentDim : T.bgPanel, borderRadius: T.radiusMd,
-        border: `1px ${legal ? 'dashed' : 'solid'} ${legal ? T.borderAccent : T.border}`,
+        border: legal ? `1px dashed ${T.borderAccent}` : '1px solid transparent',
         opacity: draggedTask && !legal && draggedTask.status !== column.status ? 0.5 : 1,
       }}
     >
@@ -126,7 +127,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
     <div role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
       position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 40,
       width: 'min(420px, calc(100% - 24px))', maxHeight: '70%', display: 'flex', flexDirection: 'column',
-      background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
+      background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>{t('tasks.assignDialogTitle', { session: tasks.sessionLabel(target) })}</span>
@@ -178,6 +179,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
   const [draggedId, setDraggedId] = useState(null);
   const [view, setView] = useState(null);
   const tree = view === 'tree' || (view === null && tasks.list.some(task => task.parentId));
+  const endDrag = useCallback(() => setDraggedId(null), []);
   const [now, setNow] = useState(() => Date.now());
 
   // 「在当前列待了多久」按分钟走：每分钟重画一次就够
@@ -194,9 +196,11 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
 
   const renderCards = (list) => list.map(task => (
     <TaskCard
-      key={task.id} task={task} tasks={tasks} now={now} dragging={draggedId === task.id}
+      key={task.id} task={task} now={now} dragging={draggedId === task.id}
+      assignee={task.assignee && tasks.findSession(task.assignee)}
+      assigneeLabel={task.assignee && tasks.sessionLabel(task.assignee)} reviewer={reviewerText(task, tasks)}
       onOpen={onOpenTask} onOpenSession={onOpenSession}
-      onDragStart={setDraggedId} onDragEnd={() => setDraggedId(null)}
+      onDragStart={setDraggedId} onDragEnd={endDrag}
     />
   ));
 
@@ -246,7 +250,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         <div style={{
           position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 30, width: 'min(460px, 100%)',
           display: 'flex', flexDirection: 'column', background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
-          boxShadow: '-8px 0 28px rgba(0,0,0,0.35)',
+          boxShadow: T.shadow,
         }}>
           <TaskDrawer
             key={openTask.id}

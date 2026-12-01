@@ -84,19 +84,14 @@ export function ThemeModeSetting({ isDark, onToggleTheme }: { isDark: boolean; o
   return (
     <div data-testid="theme-setting" style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
       <span id="hare-theme-label" style={rowLabel(T)}>{t('appearance.themeLabel')}</span>
-      <div role="radiogroup" aria-labelledby="hare-theme-label" style={{ display: 'flex', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
+      <div role="radiogroup" aria-labelledby="hare-theme-label" className="hare-segment">
         {modes.map(([dark, label, icon]) => {
           const on = dark === isDark;
           return (
             <button
               key={label} type="button" role="radio" aria-checked={on} data-theme-mode={dark ? 'dark' : 'light'}
               onClick={() => { if (!on) onToggleTheme(); }}
-              style={{
-                display: 'inline-flex', alignItems: 'center', gap: '6px',
-                padding: '5px 12px', minHeight: '30px', border: 'none', cursor: 'pointer',
-                background: on ? T.accentFill : 'transparent', color: on ? T.onAccent : T.textSecondary,
-                fontSize: '0.78rem', fontWeight: on ? 600 : 500, fontFamily: T.fontSans,
-              }}
+
             ><Icon name={icon} size={14} />{t(label)}</button>
           );
         })}
@@ -158,7 +153,14 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
   const [invalid, setInvalid] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  const pendingSave = useRef<(() => void) | null>(null);
+  const flushSave = () => {
+    window.clearTimeout(saveTimer.current);
+    const save = pendingSave.current;
+    pendingSave.current = null;
+    save?.();
+  };
+  useEffect(() => flushSave, []);
 
   function pick(choice: AccentChoice, saveDelay = 0) {
     setInvalid(null);
@@ -166,11 +168,13 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
     chooseAccent(choice);
     if (!supported) { setNote({ kind: 'deviceOnly' }); return; }
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
+    pendingSave.current = () => {
       pushAccent(token, choice, onProfileSaved)
         .then(() => setNote({ kind: 'saved' }))
         .catch((e: Error) => setNote({ kind: 'error', message: e.message }));
-    }, saveDelay);
+    };
+    if (saveDelay) saveTimer.current = window.setTimeout(flushSave, saveDelay);
+    else flushSave();
   }
 
   function pickPreset(id: AccentPresetId) {
@@ -191,6 +195,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
     if (!hex) { setInvalid(draft.trim()); return; }
     setDraft(null);
     pick(hex);
+    flushSave();
   }
 
   const noteText = note === null ? null
@@ -207,7 +212,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
           type="button" onClick={() => pickPreset(DEFAULT_ACCENT)} disabled={value === DEFAULT_ACCENT}
           style={{
             display: 'inline-flex', alignItems: 'center', gap: '5px',
-            minHeight: '28px', padding: '3px 10px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
+            minHeight: T.controlSize, padding: '3px 10px', borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
             background: 'transparent', color: T.textSecondary, fontSize: '0.74rem', fontFamily: T.fontSans,
             cursor: value === DEFAULT_ACCENT ? 'default' : 'pointer', opacity: value === DEFAULT_ACCENT ? 0.5 : 1,
           }}
@@ -230,7 +235,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
           type="color" aria-label={t('appearance.customPicker')} title={t('appearance.customPicker')}
           value={base}
           onChange={(e) => { setDraft(null); pick(e.target.value.toLowerCase(), DRAG_SAVE_DELAY_MS); }}
-          style={{ width: '34px', height: '28px', padding: '2px', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, background: T.bgInput, cursor: 'pointer' }}
+          style={{ width: T.controlSize, height: T.controlSize, padding: '2px', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, background: T.bgInput, cursor: 'pointer' }}
         />
         <input
           type="text" inputMode="text" spellCheck={false} autoComplete="off" maxLength={9}
@@ -240,7 +245,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
           onBlur={commitHex}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitHex(); } }}
           style={{
-            width: '96px', minHeight: '28px', padding: '3px 8px', borderRadius: T.radiusSm,
+            width: '96px', minHeight: T.controlSize, padding: '3px 8px', borderRadius: T.radiusSm,
             border: `1px solid ${invalid !== null ? T.danger : T.border}`, background: T.bgInput, color: T.textPrimary,
             fontSize: '0.78rem', fontFamily: T.fontMono, outline: 'none', boxSizing: 'border-box',
           }}

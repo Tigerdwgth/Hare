@@ -105,6 +105,30 @@ after(async () => {
   fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 5 });
 });
 
+test('SOCKS5 connection and diagnostic messages omit authentication data', { skip }, async () => {
+  const proxy = new URL(relayEnv.wsUrl.replace(/^wss:/, 'socks5:'));
+  proxy.hostname = '127.0.0.2'; // the fixture binds only to 127.0.0.1
+  proxy.username = 'sample-user';
+  proxy.password = 'sample-password';
+  process.env.TAILSCALE_SOCKS5 = proxy.href;
+  const c = client(tlsOf({}));
+  try {
+    const from = logged.length;
+    c.connect();
+    const log = logged.slice(from).join('\n');
+    assert.match(log, /SOCKS5/);
+    assert.doesNotMatch(log, /sample-user|sample-password/);
+    const { fetchSelf } = require('../lib/relay-self.mts');
+    writeConfig({});
+    const diagnostic = await fetchSelf({ timeoutMs: 1000 });
+    assert.equal(diagnostic.kind, 'unreachable');
+    assert.doesNotMatch(diagnostic.error, /sample-user|sample-password/);
+  } finally {
+    c.disconnect();
+    delete process.env.TAILSCALE_SOCKS5;
+  }
+});
+
 test('默认配置只信系统 CA：连自签 relay 被拒，日志说清是证书没过并给出两种修法', { skip }, async () => {
   const from = logged.length;
   const c = client(tlsOf({}));

@@ -16,8 +16,18 @@ export function AccentStyle() {
   const T = useTheme();
   return (
     <style data-hare-accent={T.accentChoice}>{`
-:root { accent-color: ${T.accentFill}; }
+:root {
+  accent-color: ${T.accentFill};
+  --hare-accent: ${T.accent}; --hare-fill: ${T.accentFill}; --hare-on-fill: ${T.onAccent};
+  --hare-bg: ${T.bgBase}; --hare-panel: ${T.bgPanel}; --hare-hover: ${T.bgHover}; --hare-input: ${T.bgInput};
+  --hare-border: ${T.border}; --hare-primary: ${T.textPrimary}; --hare-muted: ${T.textMuted}; --hare-scrim: ${T.scrim};
+  --hare-danger: ${T.danger}; --hare-danger-bg: ${T.dangerDim};
+  --hare-radius: ${T.radiusMd}; --hare-radius-sm: ${T.radiusSm}; --hare-radius-lg: ${T.radiusLg};
+  --hare-font: ${T.fontSans}; --hare-caption: ${T.fontCaption}; --hare-body: ${T.fontBody}; --hare-title: ${T.fontTitle};
+}
 ::selection { background: ${T.selection}; color: ${T.textPrimary}; }
+.auth-link { color: ${T.accent}; }
+.auth-submit:not(:disabled), .hare-segment button[aria-checked=true] { background: ${T.accentFill}; color: ${T.onAccent}; }
 `}</style>
   );
 }

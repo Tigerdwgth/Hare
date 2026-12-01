@@ -1,9 +1,12 @@
+import { readSessionToken } from './session-ticket';
+import { useDialogFocus } from './useDialogFocus';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 
 export default function ChangePasswordModal({ onClose, onSuccess }) {
+  const dialogRef = useDialogFocus(onClose);
   const T = useTheme();
   const t = useT();
   const inputBase = makeInputBase(T);
@@ -28,7 +31,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = readSessionToken();
       const res = await fetch('/api/change-password', {
         method: 'POST',
         headers: {
@@ -52,52 +55,47 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
   }
 
   return (
-    <div className="hare-fade" style={{
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.changePasswordTitle')} className="hare-fade" style={{
       position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-      background: 'rgba(0,0,0,0.5)', display: 'flex',
+      background: T.scrim, display: 'flex',
       alignItems: 'center', justifyContent: 'center', zIndex: 1000
     }} onClick={onClose}>
       <div className="hare-pop" onClick={e => e.stopPropagation()} style={{
-        background: T.bgCard, border: `1px solid ${T.border}`,
+        maxHeight: '100%', overflowY: 'auto', background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`,
         borderRadius: T.radiusLg, padding: '1.5rem',
         width: '100%', maxWidth: '400px',
-        boxShadow: '0 24px 64px rgba(0,0,0,0.5)'
+        boxShadow: T.shadow
       }}>
         <h3 style={{ margin: '0 0 1rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>
           {t('auth.changePasswordTitle')}
         </h3>
 
         {error && (
-          <div style={{
-            background: T.dangerDim, border: `1px solid rgba(239,68,68,0.25)`,
-            borderRadius: T.radiusSm, padding: '0.5rem 0.75rem',
-            color: '#fca5a5', fontSize: '0.82rem', marginBottom: '1rem'
-          }}>{error}</div>
+          <div role="alert" className="form-error">{error}</div>
         )}
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '0.75rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
+            <label htmlFor="old-password" style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
               {t('auth.oldPassword')}
             </label>
             <input
               type="password"
-              name="old-password"
+              id="old-password" name="old-password"
               autoComplete="current-password"
               value={oldPassword}
               onChange={e => setOldPassword(e.target.value)}
               style={inputBase}
-              autoFocus
             />
           </div>
 
           <div style={{ marginBottom: '0.75rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
+            <label htmlFor="new-password" style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
               {t('auth.newPassword')}
             </label>
             <input
               type="password"
-              name="new-password"
+              id="new-password" name="new-password"
               autoComplete="new-password"
               value={newPassword}
               onChange={e => setNewPassword(e.target.value)}
@@ -106,12 +104,12 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
           </div>
 
           <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
+            <label htmlFor="confirm-password" style={{ display: 'block', color: T.textSecondary, fontSize: '0.8rem', marginBottom: '0.35rem' }}>
               {t('auth.confirmNewPassword')}
             </label>
             <input
               type="password"
-              name="confirm-password"
+              id="confirm-password" name="confirm-password"
               autoComplete="new-password"
               value={confirmPassword}
               onChange={e => setConfirmPassword(e.target.value)}

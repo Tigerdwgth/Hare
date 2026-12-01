@@ -64,7 +64,7 @@ async function main() {
     assert.deepEqual(page.logs.filter(e => e.type === 'exception'), []);
     assert.deepEqual(mobile.logs.filter(e => e.type === 'exception'), []);
     await page.evaluate(`new Promise((resolve, reject) => {
-      const ws = new WebSocket(location.origin.replace('http','ws') + '/ws?token=' + encodeURIComponent(localStorage.getItem('token')));
+      const ws = new WebSocket(location.origin.replace('http','ws') + '/ws?token=' + ${JSON.stringify(encodeURIComponent(state.token))});
       ws.onerror = reject;
       ws.onopen = () => ws.send(JSON.stringify({type:'create_folder', name:'Demo', parentId:null}));
       ws.onmessage = e => { const m=JSON.parse(e.data); if(m.type!=='project_folders') return;

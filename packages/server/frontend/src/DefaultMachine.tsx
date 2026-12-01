@@ -6,11 +6,11 @@ import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
 type Machine = { machineId: string };
-type Account = { token: string; onlineMachines: Machine[]; value: string | null; save: (value: string | null) => Promise<void> };
+type Account = { token: string; onlineMachines: Machine[] | null; value: string | null; save: (value: string | null) => Promise<void> };
 const DefaultMachineContext = createContext<Account | null>(null);
 
 export function DefaultMachineProvider({ token, profile, onSaved, onlineMachines, children }: {
-  token: string; onlineMachines: Machine[]; profile: Profile | null; onSaved: (profile: Profile) => void; children: ReactNode;
+  token: string; onlineMachines: Machine[] | null; profile: Profile | null; onSaved: (profile: Profile) => void; children: ReactNode;
 }) {
   const value = profile?.defaultMachine ?? null;
   async function save(defaultMachine: string | null) {
@@ -78,8 +78,10 @@ export function DefaultMachineSetting() {
     catch (e) { setSaveError((e as Error).message); }
     finally { setBusy(false); }
   }
-  const available = new Map(machines.map(m => [m.machineId, { machineId: m.machineId, online: false }]));
-  for (const m of account.onlineMachines) available.set(m.machineId, { machineId: m.machineId, online: true });
+  const available = new Map(machines.map(m => [m.machineId, { ...m, online: account.onlineMachines === null && m.online }]));
+  if (account.onlineMachines !== null) {
+    for (const m of account.onlineMachines) available.set(m.machineId, { machineId: m.machineId, online: true });
+  }
   const options = defaultFirst([...available.values()], account.value);
   if (account.value && !options.some(m => m.machineId === account.value)) options.unshift({ machineId: account.value, online: false });
   return <div style={{ margin: '16px 0' }}>

@@ -1,6 +1,9 @@
 // 终端与 relay 之间的字节搬运：编码、解码、尺寸测量、写入合批。
 // 桌面版（TerminalPanel.jsx）与手机版（src/mobile/MobileTerminal.jsx）共用。
 
+import { parseWsMessage } from './ws-message';
+import { sessionKey } from './session-key';
+
 // 尺寸下限，与 relay 的 sanitizeSize 保持一致。容器还没布局好时 fit 出来的
 // 假尺寸（线上实测发出过 10x6）一旦进到 tmux，会把整个窗口压成 10 列 ——
 // 该会话的所有观众（包括本机真实终端）当场错位，而且不会自愈。
@@ -12,7 +15,7 @@ export const MIN_ROWS = 5;
 export const FOCUS_TERMINAL_EVENT = 'va:focus-terminal';
 
 const ENCODE_CHUNK_BYTES = 0x8000;
-// 页面隐藏时写入合批的间隔。后台标签页的定时器会被浏览器再节流到约 1 秒，这里只是下限。
+// 页面或终端页签隐藏时写入合批的间隔。浏览器后台的定时器还可能被节流到约 1 秒。
 const HIDDEN_FLUSH_MS = 100;
 
 /**
@@ -149,7 +152,7 @@ export function installWebFontRefit(term, onRemeasured, { fonts = globalThis.doc
  * @param {() => import('@xterm/xterm').Terminal|null} getTerm 取当前终端（组件里是 ref）
  * @param {{doc?: Document, setTimer?: Function, clearTimer?: Function, hiddenFlushMs?: number}} [deps]
  *        注入用；默认当前文档与全局定时器
- * @returns {{push:(bytes:Uint8Array)=>void, flush:()=>void, dispose:()=>void}}
+ * @returns {{push:(bytes:Uint8Array)=>void, flush:()=>void, setPanelVisible:(visible:boolean)=>void, dispose:()=>void}}
  */
 export function createPtyWriteBatcher(getTerm, {
   doc = globalThis.document,
@@ -160,6 +163,7 @@ export function createPtyWriteBatcher(getTerm, {
   let buf = [];
   let raf = 0;
   let timer = null;
+  let panelVisible = true;
 
   const cancelScheduled = () => {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
@@ -179,7 +183,9 @@ export function createPtyWriteBatcher(getTerm, {
   };
 
   const schedule = () => {
-    if (doc.visibilityState === 'hidden') timer = setTimer(flush, hiddenFlushMs);
+    // xterm 6's DOM renderer also repaints the selection on scroll in a hidden panel.
+    // Batch its writes but keep parsing the full stream, including terminal mode changes.
+    if (doc.visibilityState === 'hidden' || !panelVisible) timer = setTimer(flush, hiddenFlushMs);
     else raf = requestAnimationFrame(flush);
   };
 
@@ -197,11 +203,50 @@ export function createPtyWriteBatcher(getTerm, {
       if (!raf && timer === null) schedule();
     },
     flush,
+    setPanelVisible(visible) {
+      if (visible === panelVisible) return;
+      panelVisible = visible;
+      if (visible && doc.visibilityState !== 'hidden') flush();
+      else onVisibilityChange();
+    },
     dispose() {
       doc.removeEventListener('visibilitychange', onVisibilityChange);
       cancelScheduled();
       // 卸载前把残留数据写完，否则最后一帧的输出会丢
       if (buf.length > 0) flush();
+    },
+  };
+}
+
+const outputRoutes = new WeakMap();
+
+/** One message listener per socket, regardless of how many terminals retain a buffer. */
+export function subscribePtyOutput(ws, machineId, sessionId, getTerm) {
+  let route = outputRoutes.get(ws);
+  if (!route) {
+    const writers = new Map();
+    const receive = event => {
+      const msg = parseWsMessage(event);
+      if (!msg || msg.type !== 'pty_data' || !msg.data) return;
+      const writer = writers.get(sessionKey(msg.machineId, msg.sessionId));
+      if (writer) writer.push(decodePtyData(msg.data));
+    };
+    route = { writers, receive };
+    outputRoutes.set(ws, route);
+    ws.addEventListener('message', receive);
+  }
+  const key = sessionKey(machineId, sessionId);
+  const writer = createPtyWriteBatcher(getTerm);
+  route.writers.set(key, writer);
+  return {
+    setPanelVisible: writer.setPanelVisible,
+    dispose() {
+      route.writers.delete(key);
+      writer.dispose();
+      if (!route.writers.size) {
+        ws.removeEventListener('message', route.receive);
+        outputRoutes.delete(ws);
+      }
     },
   };
 }

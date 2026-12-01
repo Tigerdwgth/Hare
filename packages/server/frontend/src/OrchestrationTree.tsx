@@ -14,7 +14,7 @@ export interface BoardTask {
   assignee: SessionRef | null; createdAt: number; doneAt: number | null;
 }
 interface Props {
-  tasks: { list: BoardTask[]; sessionLabel(ref: SessionRef): string; findSession(ref: SessionRef): unknown };
+  tasks: { list: BoardTask[]; sessionLabel(ref: SessionRef): string; findSession(ref: SessionRef): object | null };
   visible: BoardTask[]; now: number; onOpen: (id: string) => void;
   onOpenSession: (ref: SessionRef) => void; large?: boolean;
 }
@@ -47,7 +47,7 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
   const root = focus ? byId.get(focus) : undefined;
   const coordinator = root && (root.assignee ?? root.createdBy.ref);
   const button = { background: 'none', border: 0, cursor: 'pointer', fontFamily: T.fontSans, color: T.accent,
-    fontSize: large ? '0.82rem' : '0.76rem', minHeight: large ? 44 : 26, padding: '2px 4px' };
+    fontSize: T.fontCaption, minHeight: T.controlSize, padding: '4px 8px' };
   const toggle = (id: string) => setCollapsed(prev => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -76,7 +76,8 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
           {nested && !root && <button type="button" style={button} onClick={() => setFocus(task.id)}>{t('tasks.openOrchestration')}</button>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '3px 12px', color: T.textMuted }}>
-          {task.assignee ? <SessionChip target={task.assignee} tasks={tasks} onOpenSession={onOpenSession} /> : t('tasks.unassigned')}
+          {task.assignee ? <SessionChip target={task.assignee} session={tasks.findSession(task.assignee)}
+            label={tasks.sessionLabel(task.assignee)} onOpenSession={onOpenSession} /> : t('tasks.unassigned')}
           <span>{t('tasks.elapsed', { time: formatDuration((task.doneAt ?? now) - task.createdAt, { withSeconds: true }) })}</span>
           {!!blockers?.length && <span style={{ color: T.warning }}>{t('tasks.blockedBy', { ids: blockers.join(t('common.listSeparator')) })}</span>}
         </div>
@@ -92,7 +93,8 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
       <button type="button" style={button} onClick={() => setFocus(null)}>{t('common.back')}</button>
       <strong style={{ color: T.textPrimary }}>{t('tasks.orchestrationDetail')}</strong>
       <span>{t('tasks.coordinator')}</span>
-      {coordinator ? <SessionChip target={coordinator} tasks={tasks} onOpenSession={onOpenSession} /> : root.createdBy.user}
+      {coordinator ? <SessionChip target={coordinator} session={tasks.findSession(coordinator)}
+        label={tasks.sessionLabel(coordinator)} onOpenSession={onOpenSession} /> : root.createdBy.user}
     </header>}
     <ul style={{ padding: 0, margin: 0 }}>{root ? branch(root, 0) : children.get('')?.map(task => branch(task, 0))}</ul>
   </section>;

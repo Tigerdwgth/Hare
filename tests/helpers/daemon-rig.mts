@@ -156,7 +156,9 @@ export async function createDaemonRig({ machine, prefix, zmx, tmux, extraEnv = {
       .filter((m) => m.type === 'pty_data' && m.sessionId === sessionId).map((m) => Buffer.from(m.data || '', 'base64').toString()).join(''),
     bindings() {
       const file = path.join(hareHome, 'agent-bindings.json');
-      return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as { sessions: Record<string, BindingEntry> }).sessions : {};
+      if (!fs.existsSync(file)) return {};
+      const { sessions, zmxSessions } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      return { ...sessions, ...zmxSessions };
     },
     hookFrom(identity, input) {
       spawnSync(process.execPath, [STATUS], {

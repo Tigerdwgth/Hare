@@ -291,7 +291,7 @@ describe('设置里随时切换', () => {
     await mount(<App />);
     await waitFor(() => getLocaleState().source === 'account', '账号偏好已对过');
     await click(settingsButton());
-    const dialog = must(document.querySelector('[role="dialog"]'), '设置面板');
+    const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), '设置面板');
     expect(dialog.getAttribute('aria-label')).toBe('设置');
     await click(settingsTab(dialog, '外观'));
     const radio = (locale: string) => must(dialog.querySelector<HTMLButtonElement>(`[role="radio"][data-locale="${locale}"]`), locale);
@@ -323,7 +323,7 @@ describe('设置里随时切换', () => {
     // 顶栏头像打开个人信息
     const avatar = await waitFor(() => host.querySelector('button[aria-label="个人信息"]'), '顶栏的个人信息按钮');
     await click(avatar);
-    const setting = must(document.querySelector('[data-testid="language-setting"]'), '个人信息里的界面语言');
+    const setting = await waitFor(() => document.querySelector('[data-testid="language-setting"]'), '个人信息里的界面语言');
     await click(must(setting.querySelector('[data-locale="en"]'), 'English'));
     expect(document.body.textContent).toContain('Profile');
     expect(document.body.textContent).toContain('Signed in as bob');
@@ -338,7 +338,7 @@ describe('设置里随时切换', () => {
     // /api/me 回来之后再开设置（之前的资料只有用户名，判断不了 relay 认不认）
     await act(async () => { await new Promise((r) => setTimeout(r, 100)); });
     await click(settingsButton());
-    const dialog = must(document.querySelector('[role="dialog"]'), '设置面板');
+    const dialog = await waitFor(() => document.querySelector('[role="dialog"]'), '设置面板');
     await click(settingsTab(dialog, '外观'));
     await click($(dialog, '[role="radio"][data-locale="en"]'));
     expect(dialog.textContent).toContain('remembered on this device only');

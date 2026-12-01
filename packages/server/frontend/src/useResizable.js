@@ -29,11 +29,11 @@ export default function useResizable({
     let latestWidth = width;
     let latestCollapsed = collapsed;
     const onMove = (e) => {
-      const newWidth = Math.min(max, Math.max(min, e.clientX));
-      if (newWidth < collapseThreshold) {
+      if (e.clientX < collapseThreshold) {
         latestCollapsed = true;
         setCollapsed(true);
       } else {
+        const newWidth = Math.min(max, Math.max(min, e.clientX));
         latestCollapsed = false;
         latestWidth = newWidth;
         setCollapsed(false);

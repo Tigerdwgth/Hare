@@ -77,6 +77,8 @@ const en: DomainShape<typeof zh> = {
   ownerSessionsTitle: 'Sessions of {owner}',
   currentInGroup: 'The current session is in this group',
   noRunning: 'No running sessions',
+  search: 'Search sessions',
+  noMatches: 'No matching sessions. Try another keyword.',
 
   emptySession: 'Empty session',
   launchCodexTitle: 'Start codex in this directory',

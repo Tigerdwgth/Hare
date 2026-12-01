@@ -30,8 +30,8 @@
   font: inherit;
   color: inherit;
   background: var(--annotation-bg, transparent);
-  border: 1px solid currentColor;
-  border-radius: 5px;
+  border: 1px solid var(--hare-border);
+  border-radius: var(--hare-radius-sm);
   padding: 0.3rem 0.5rem;
   margin: 0.15rem;
   cursor: pointer;
@@ -41,9 +41,9 @@
   width: 100%;
   box-sizing: border-box;
   color: inherit;
-  background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 5px;
+  background: var(--hare-input);
+  border: 1px solid var(--hare-border);
+  border-radius: var(--hare-radius-sm);
   padding: 0.4rem;
   font: inherit;
 }
@@ -54,8 +54,8 @@
 }
 .annotation-comment time,
 .annotation-list small {
-  opacity: 0.75;
-  font-size: 0.82em;
+  color: var(--hare-muted);
+  font-size: var(--hare-caption);
   margin-left: 0.4em;
 }
 .annotation-list .quote-link {
@@ -76,6 +76,7 @@
 }
 .local-doc-form summary {
   cursor: pointer;
+  align-content: center;
 }
 .local-doc-form form {
   display: grid;

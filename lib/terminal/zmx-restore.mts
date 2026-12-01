@@ -98,7 +98,7 @@ export async function recreateLostSessions({ bindingsFile, log }: { bindingsFile
     return [];
   }
   const plan = planRecovery({
-    bindings: loadBindings(bindingsFile).sessions as Record<string, BindingEntry>,
+    bindings: loadBindings(bindingsFile).zmxSessions as Record<string, BindingEntry>,
     alive, bootId: terminal.currentBootId(), sessionExists: terminal.hasSession,
   });
   for (const item of plan) {

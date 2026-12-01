@@ -16,7 +16,7 @@ export default function NoticeStack({ notices, onDismiss }) {
   return (
     <div
       style={{
-        position: 'fixed', right: '14px', bottom: '14px', zIndex: 90,
+        position: 'fixed', right: '14px', bottom: '14px', zIndex: 60,
         display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end',
         pointerEvents: 'none', maxWidth: 'min(420px, 60vw)',
       }}
@@ -32,16 +32,20 @@ export default function NoticeStack({ notices, onDismiss }) {
             className="hare-slide-in-right"
             role="status"
             onClick={wholeBlockDismisses ? () => onDismiss(n.id) : undefined}
+            tabIndex={wholeBlockDismisses ? 0 : undefined}
+            onKeyDown={wholeBlockDismisses ? e => {
+              if (e.currentTarget === e.target && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onDismiss(n.id); }
+            } : undefined}
             title={wholeBlockDismisses ? t('dashboard.noticeDismissTitle') : undefined}
             style={{
               pointerEvents: 'auto', cursor: wholeBlockDismisses ? 'pointer' : 'default',
               display: 'flex', alignItems: 'center', gap: '10px',
               padding: '8px 12px', borderRadius: T.radiusSm,
-              background: error ? T.dangerDim : T.bgCard,
+              background: T.material, backdropFilter: 'blur(16px)',
               border: `1px solid ${error ? T.danger : T.border}`,
               color: error ? T.danger : T.textPrimary,
               fontSize: '0.8rem', fontFamily: T.fontSans, lineHeight: 1.45,
-              boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
+              boxShadow: T.shadow,
               wordBreak: 'break-word',
             }}
           >

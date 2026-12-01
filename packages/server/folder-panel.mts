@@ -39,7 +39,7 @@ export function validatePanel(value: unknown, migrateTodoTimes = false): asserts
     documentLink(row.url);
   }
 }
-export type PanelEdit = { collection: 'todos' | 'documents'; action: 'add' | 'edit' | 'delete' | 'move'; id?: string; text?: string; completed?: boolean; url?: string; name?: string; position?: number; kind?: 'local' | 'feishu'; machineId?: string; path?: string };
+export type PanelEdit = { collection: 'todos' | 'documents'; action: 'add' | 'edit' | 'delete' | 'move'; id?: string; text?: string; expectedText?: string; completed?: boolean; url?: string; name?: string; position?: number; kind?: 'local' | 'feishu'; machineId?: string; path?: string };
 export function parseEdit(input: unknown): PanelEdit {
   const invalid = (field: string): never => { throw new SyncError('sync_invalid_field', { field }); };
   if (!record(input)) return invalid('body');
@@ -49,6 +49,7 @@ export function parseEdit(input: unknown): PanelEdit {
   if (input.action === 'move' && (!Number.isSafeInteger(input.position) || Number(input.position) < 0)) return invalid('position');
   if (input.collection === 'todos') {
     if ((input.action === 'add' || input.text !== undefined) && !text(input.text)) return invalid('text');
+    if (input.expectedText !== undefined && !text(input.expectedText)) return invalid('expectedText');
     if (input.completed !== undefined && typeof input.completed !== 'boolean') return invalid('completed');
   } else {
     if ((input.action === 'add' || input.name !== undefined) && typeof input.name !== 'string') return invalid('name');
@@ -83,6 +84,8 @@ export function editPanel(panel: FolderPanel, edit: PanelEdit, resolved?: { name
     (rows as (Todo | FolderDocument)[]).splice(edit.position!, 0, row);
   } else if (edit.collection === 'todos') {
     const row = next.todos[index];
+    if (edit.expectedText !== undefined && row.text !== edit.expectedText && row.text !== edit.text)
+      throw new SyncError('folder_todo_changed', { current: row.text });
     if (edit.text !== undefined) row.text = edit.text;
     if (edit.completed === false) row.completedAt = null;
     if (edit.completed === true && row.completedAt === null) row.completedAt = Math.max(row.createdAt, Date.now());

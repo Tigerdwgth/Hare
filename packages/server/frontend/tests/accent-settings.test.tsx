@@ -4,7 +4,7 @@
 // App / Dashboard / SettingsModal / AppearanceSettings / Login / MobileApp 全是真组件、真事件；
 // /api/* 打到真的 relay HTTP 应用（packages/server/index.js + 临时 sql.js 库），强调色真的落库、换一张票读回来。
 // 替身只有宿主 API：WebSocket（tests/support/dashboard-harness.js）与布局。
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -140,10 +140,20 @@ const focusRingCss = () => must($$(document.body, 'style').map((s) => s.textCont
 
 async function openAppearance() {
   await click(settingsButton());
+  await act(() => vi.dynamicImportSettled());
   await click(tab('外观'));
 }
 
 describe('桌面版：设置 → 外观 → 强调色', () => {
+  test('leaving Appearance immediately keeps the last custom accent in the account', async () => {
+    await setAccountAccent('bob', 'rose');
+    await bootDashboard('bob');
+    await openAppearance();
+    await typeInto(hexInput(), '#123456');
+    await click(tab('账号'));
+    await waitFor(async () => await accountAccent('bob') === '#123456', '最后输入的颜色已写入账号');
+  });
+
   test('点预设：选中的页签、主按钮、徽标、单选、焦点环当场换色，不用点保存，并写进账号；状态灯不变', async () => {
     await bootDashboard('alice');
     const DEF = getTheme(true);
@@ -251,9 +261,9 @@ describe('刷新与跟账号走', () => {
     bootAccent();
     await act(async () => { root.render(<App />); });
     const R = getTheme(true, 'rose');
-    const link = must($$(host, 'span').find((s) => s.textContent === '注册'), '「注册」链接');
+    const link = must($$(host, 'button').find((s) => s.textContent === '注册'), '「注册」链接');
     expect(getComputedStyle(link).color).toBe(rgb(R.accent));
-    const submit = $(host, 'button.login-btn');
+    const submit = $(host, 'form button[type=submit]');
     expect(getComputedStyle(submit).backgroundColor).toBe(rgb(R.accentFill));
     expect(getComputedStyle(submit).color).toBe(rgb(R.onAccent));
   });
@@ -284,6 +294,7 @@ describe('刷新与跟账号走', () => {
     await act(async () => { root.render(<MobileApp />); });
     const avatar = await waitFor(() => host.querySelector('button[aria-label="个人信息"]'), '顶栏的个人信息按钮');
     await click(avatar);
+    await act(() => vi.dynamicImportSettled());
     const section = $(document.body, '[data-testid="accent-setting"]');
     await click($(section, '[role="radio"][data-accent="green"]'));
     expect(getAccentState().value).toBe('green');

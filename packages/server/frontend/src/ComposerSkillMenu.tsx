@@ -97,10 +97,10 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
     }
     return '';
   }
-  const note = { fontSize: '0.76rem', color: T.textMuted, padding: '5px 8px' };
+  const note = { fontSize: T.fontCaption, color: T.textMuted, padding: '4px 8px' };
   return <div className="hare-pop" style={{
     position: 'absolute', left: 0, bottom: 'calc(var(--composer-h, 38px) + 4px)', width: 'min(100%, 490px)',
-    background: T.bgCard, border: '1px solid ' + T.border, borderRadius: T.radiusSm, boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
+    background: T.material, backdropFilter: 'blur(16px)', border: '1px solid ' + T.border, borderRadius: T.radiusMd, boxShadow: T.shadow,
     display: 'flex', flexDirection: 'column', maxHeight: 'min(380px, calc(var(--app-height, 100dvh) * 0.52))',
     overflow: 'hidden', color: T.textPrimary, fontSize: '0.8rem',
   }} onMouseDown={e => e.preventDefault()}>

@@ -84,6 +84,7 @@ const en: DomainShape<typeof zh> = {
   reasonSeparator: '; ',
 
   notConnected: 'Not connected to the server yet. Try again shortly.',
+  unconfirmed: 'The connection closed before the task change was confirmed. Check the board after reconnecting before submitting again.',
   conflictRefreshed: 'Task {id} was changed in the meantime (now "{status}"). Refreshed to the latest state.',
   actionFailed: 'Could not {action}: {reason}',
   boardActionFailed: 'Task board action failed: {reason}',
