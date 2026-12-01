@@ -39,9 +39,10 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
   const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label || b.getAttribute('aria-label') === label)!;
   const submit = async (index: number) => act(async () => { host.querySelectorAll('form')[index].dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
   const todos = () => store.listFolders('alice')[0].panel.todos;
-  // Store writes and WebSocket broadcasts can precede the HTTP response that
-  // clears busy. Observe both the rendered result and enabled controls before
-  // the next interaction; clicking a disabled button is intentionally a no-op.
+  // HTTP completion clears busy / editing; WebSocket delivery updates the rows.
+  // Either can arrive first. Every mutation must await its rendered result AND
+  // enabled controls before the next interaction. Form submissions also await
+  // their draft reset so it cannot erase the next input.
   const settled = (fn: () => boolean) => until(() => fn() && !field('添加待办，回车确认').disabled);
   try {
     await act(async () => root.render(<Screen />));
@@ -51,9 +52,9 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     expect(button('新建飞书文档')).toBeUndefined();
     expect(host.querySelector('[data-todo-badge]')).toBeNull();
     await fill(field('添加待办，回车确认'), 'First'); await submit(0);
-    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
+    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1' && field('添加待办，回车确认').value === '');
     await fill(field('添加待办，回车确认'), 'Second'); await submit(0);
-    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2');
+    await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2' && field('添加待办，回车确认').value === '');
     await click(button('下移')); await settled(() => field('编辑待办').value === 'Second');
     await click(host.querySelector('input[type=checkbox]')!);
     await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
@@ -70,7 +71,7 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await click(button('删除条目')); await settled(() => host.querySelectorAll('input[type=checkbox]').length === 1);
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
-    await settled(() => host.querySelector('a')?.textContent === 'Project notes');
+    await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
     expect(host.querySelector('a')!.target).toBe('_blank');
     const documents = () => host.querySelector('section[aria-label="飞书文档"]')!;
     const row = () => documents().querySelector('article')!;
@@ -96,19 +97,26 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     expect(document.activeElement).toBe(nameInput);
     expect(storedDocs()[0].name).toBe('Project notes');
     await key(nameInput, 'Enter');
-    await until(() => row().querySelector('input') === null && row().textContent === '中文标题');
+    await settled(() => row().querySelector('input') === null && row().textContent === '中文标题');
     expect(storedDocs()[0].name).toBe('中文标题');
     await click(docButton('改名')); nameInput = row().querySelector('input')!;
+    // Hold the real WebSocket transport to exercise HTTP-first completion:
+    // finish() closes the editor while the row still has its previous title.
+    socket.pause();
     await fill(nameInput, ''); await act(async () => nameInput.blur());
     await until(() => row().querySelector('input') === null);
     expect(storedDocs()[0].name).toBe('');
+    expect(row().querySelector('a')!.textContent).toBe('中文标题');
+    socket.resume();
+    await settled(() => row().querySelector('input') === null && row().querySelector('a')?.textContent === 'https://workbox.feishu.cn/wiki/ABC');
     expect(row().querySelector('a')!.textContent).toBe('https://workbox.feishu.cn/wiki/ABC');
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/docx/DEF');
     await fill(field('显示名（可选）'), 'Second document'); await submit(1);
-    await until(() => documents().querySelectorAll('article').length === 2 && !docButton('下移').disabled);
-    await click(docButton('下移')); await until(() => row().textContent === 'Second document' && !docButton('删除条目').disabled);
+    await settled(() => documents().querySelectorAll('article').length === 2 && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
+    expect(docButton('下移').disabled).toBe(false);
+    await click(docButton('下移')); await settled(() => row().textContent === 'Second document');
     expect(storedDocs()[0].name).toBe('Second document');
-    await click(docButton('删除条目')); await until(() => documents().querySelectorAll('article').length === 1);
+    await click(docButton('删除条目')); await settled(() => documents().querySelectorAll('article').length === 1);
     expect(storedDocs()).toHaveLength(1);
 
     expect(host.querySelector('article')!.draggable).toBe(false);
