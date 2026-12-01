@@ -22,6 +22,7 @@ import { t } from './i18n';
 
 /** 树上的一个文件夹（relay 推来的形态，与 session-folders.mts 的 FolderView 一致）。parentId 为 null = 根级。 */
 export interface ProjectFolder {
+  pinnedOrder?: number;
   id: string;
   name: string;
   parentId: string | null;
@@ -39,6 +40,7 @@ export type ProjectFolderRequest =
   | { type: 'create_folder'; name: string; parentId: string | null }
   | { type: 'rename_folder'; folderId: string; newName: string }
   | { type: 'delete_folder'; folderId: string }
+  | { type: 'pin_folder'; folderId: string; pinned: boolean; position?: number }
   | { type: 'move_folder'; folderId: string; parentId: string | null; position?: number };
 
 /** 会话列表里这个 hook 用到的字段：哪台机器上的哪个会话、归在哪个文件夹（没归类为 null）。 */
@@ -110,8 +112,12 @@ export default function useProjectFolders<S extends FiledSession>(
     setFolders(prev => (prev || []).map(f => (f.id === folderId ? { ...f, parentId: pid } : f)));
   }, [send]);
 
+  const pinFolder = useCallback((folderId: string, pinned: boolean, position?: number) => {
+    send({ type: 'pin_folder', folderId, pinned, ...(position === undefined ? {} : { position }) });
+  }, [send]);
+
   return {
     available: folders !== null, folders,
-    handleMessage, moveSession, createFolder, renameFolder, deleteFolder, moveFolder,
+    handleMessage, moveSession, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
   };
 }

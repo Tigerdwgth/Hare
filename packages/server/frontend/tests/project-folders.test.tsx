@@ -70,6 +70,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
         onRenameFolder={(...a: unknown[]) => calls.push(['rename-folder', ...a])}
         onDeleteFolder={(...a: unknown[]) => calls.push(['delete-folder', ...a])}
         onMoveFolder={(...a: unknown[]) => calls.push(['move-folder', ...a])}
+        onPinFolder={(...a: unknown[]) => calls.push(['pin-folder', ...a])}
         onLaunchFolder={(...a: unknown[]) => calls.push(['launch-folder', ...a])}
         {...overrides}
       />
@@ -102,6 +103,25 @@ const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
 describe('桌面：项目文件夹这一层', () => {
+  test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {
+    const folders = FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f);
+    render({ projectFolders: folders });
+    const pinned = controlledBy($(host, '.pinned-toggle'));
+    expect(pinned.contains(folderNode('机械臂'))).toBe(true);
+    expect(pinned.contains(folderNode('训练'))).toBe(true);
+    expect(cwds(pinned)).toEqual(['/gpu/sweep', '/work/eval', '/laptop/arm', '/work/top']);
+    expect(projectContent().contains(folderNode('机械臂'))).toBe(false);
+    rightClick(folderRow('机械臂')); click(menuItem('取消置顶文件夹'));
+    expect(calls).toEqual([['pin-folder', 'arm', false]]);
+    render();
+    expect(projectContent().contains(folderNode('机械臂'))).toBe(true);
+    rightClick(folderRow('训练')); click(menuItem('置顶文件夹'));
+    expect(calls.at(-1)).toEqual(['pin-folder', 'train', true]);
+    render({ projectFolders: folders.map(f => f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
+    expect($$(host, '.folder-row').filter(e => e.textContent!.includes('训练')).length).toBe(1);
+    expect(folderNode('机械臂').contains(folderRow('训练'))).toBe(false);
+  });
+
   test('层级顺序：置顶组 → 项目文件夹 → 未归类；文件夹不挂在任何一台机器下面', () => {
     render();
     const order = $$(host, 'button.pinned-toggle, button.project-toggle, section.unfiled-list').map(b => b.className);
@@ -367,6 +387,13 @@ describe('桌面：拖放归类', () => {
     place(folderRow('训练'), 190, 60);
     drag(row, folderRow('训练'));
     expect(calls).toEqual([]);
+  });
+
+  test('置顶文件夹拖拽只改变置顶顺序，不改变原父级', () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'site' ? { ...f, pinnedOrder: 0 } : f.id === 'train' ? { ...f, pinnedOrder: 1 } : f) });
+    place(folderRow('训练'), 100); place(folderRow('官网'), 300);
+    drag(folderRow('训练'), folderRow('官网'));
+    expect(calls).toEqual([['pin-folder', 'train', true, 0]]);
   });
 
   test('把文件夹里的会话拖到未归类列表标题上：移出文件夹', () => {

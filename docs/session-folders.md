@@ -46,6 +46,20 @@ Dashboard「会话」页签支持给会话重命名、用任意层级嵌套的�
 右键菜单限制在视口内，内容超长可滚动。折叠状态保存在浏览器：整层 `projectFoldersCollapsed`，
 单个文件夹 `folderCollapsed:@projects`。
 
+### 置顶文件夹
+
+桌面右键文件夹、手机文件夹 ⋯ 菜单提供「置顶文件夹 / 取消置顶文件夹」。任意层级都能置顶。
+置顶文件夹放在侧栏最上面的置顶区，排在单独置顶的会话前面，带着子文件夹和会话，照常展开、折叠和操作。
+置顶的节点不在原位置重复显示。父子同时置顶时，各自作为置顶区的一项，子节点从父树的展示中移出；其余后代仍随各自子树显示。
+单独置顶的会话继续只显示在置顶区的会话部分。
+
+置顶不改变 `parentId` 或原同级顺序；取消置顶回到原父级的原位置。移动文件夹保留置顶状态，
+取消置顶后显示在移动后的父级。删除仍把直属内容提到上一层，删除节点的置顶记录一并消失，子文件夹自己的置顶状态保留。
+
+桌面在置顶文件夹标题之间拖动排序（上部放到前面，下部放到后面）；手机置顶文件夹菜单的「上移 / 下移」调整置顶顺序。
+该顺序独立于树内顺序。每个用户的文件夹记录可带 `pinnedOrder`，为用户内唯一的非负安全整数；无此字段表示未置顶。
+relay 保存成功后向该用户所有连接推送 `project_folders`，桌面与手机同步。载入时也校验置顶顺序，不接受重复、负数或错误类型。
+
 ### 在这里新建会话
 
 桌面文件夹右键、手机文件夹 ⋯ 都有「在这里新建会话…」。启动表单列出所有在线开发机，与普通新建共用同一份机器记忆。
@@ -69,8 +83,8 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 ```json
 {
-  "version": 2,
-  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0 } ],
+  "version": 3,
+  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0 } ],
   "assignments": [ { "owner": "alice", "machineId": "gpubox1", "sessionId": "train", "folderId": "<uuid>", "order": 0 } ],
   "launches":    [],
   "organized":   [ { "owner": "alice", "machineId": "workbox", "sessionId": "api" } ],
@@ -88,7 +102,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
   文件夹视图通过数组顺序传递，会话通过 `folderOrder` 传递。改名保留顺序。
 - `launches`：等待开发机确认的 `{ owner, machineId, sessionId, folderId }`，文件夹必须属于 owner。
 - v1 数据启动时完整校验后，一次性迁移排序：文件夹名称顺序、会话机器顺序（同机保留已有归属次序）。
-  写入 v2 成功后才暴露新状态，以后只写 v2。
+  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v3，写入成功后才暴露新状态，以后只写 v3。
 - `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。
 - `imported`：旧数据的导入台账，见下文。
 - **载入前整份校验**：版本不认识、文件夹 id 重复、父级不存在 / 不是同一个人的 / 成环、归属指向不存在或别人的文件夹、
@@ -133,8 +147,10 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 | `create_folder` | name, parentId（`null` = 根级） | 新建。父文件夹须是本人的 |
 | `rename_folder` | folderId, newName | 改名 |
 | `move_folder` | folderId, parentId, position（可选） | 改父级、同级顺序（不能挪进自己的子孙里） |
+| `pin_folder` | folderId, pinned（布尔值）, position（可选） | 设置置顶状态、置顶区插入位置，不改原父级和同级顺序 |
 | `delete_folder` | folderId | 删除，内容提到上一层 |
 
+`pin_folder.position` 是移除拖动项后的置顶文件夹列表中的零基插入位置；省略则保留已有置顶位置，新置顶放最后。
 `move_folder.position` 是移除拖动项后的目标同级列表中的零基插入位置；省略则放最后。
 `move_session.position` 是移除拖动项后，该用户完整归属序列中的零基插入位置；客户端根据目标行的 `folderOrder`
 计算，保留离线 / 不可见会话的相对位置。手机上移 / 下移以文件夹中实际可见的会话为相邻行，跳过置顶组中的会话。省略则追加。负数、非整数或非安全整数返回 `folder_invalid_position`。
@@ -143,7 +159,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 relay → 浏览器：
 
-- `project_folders`：`{ folders: [{ id, name, parentId }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
+- `project_folders`：`{ folders: [{ id, name, parentId, pinnedOrder? }] }`，只含收信人自己的树（全量）。连接建立时推一次（排在 `whoami` 之后、
   `session_list` 之前），之后每次改动推给这个人的所有连接。改动被拒、落盘失败时只给发起的页面重推树，
   归类请求再加上那台机器的 `active_sessions`，页面上先改的显示因此会被纠正。
 - `active_sessions` / `session_list`：每个会话的 `folderId` 是**看的人自己的归类**（没归类为 `null`），`folderOrder` 是该用户完整归属序列中的位置（未归类为 `null`）。

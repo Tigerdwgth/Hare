@@ -3,7 +3,7 @@ import FolderLaunch from '../FolderLaunch';
 import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
-  buildSessionTree, flattenFolderPaths, isDescendant,
+  buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
   groupRunningByOwner, UNOWNED_OWNER_KEY,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
@@ -169,7 +169,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
 }
 
 // Shared ordering actions for the session, folder, and destination menus.
-function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, close, t }) {
+function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
   function orderedSessions(folderId) {
     return sessions.filter(s => s.folderId === folderId)
       .sort((a, b) => a.folderOrder - b.folderOrder);
@@ -193,9 +193,11 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, close, t }
   }
 
   function folderOrderItems(node) {
-    const siblings = folders.filter(f => f.parentId === node.parentId);
+    const pinned = node.pinnedOrder !== undefined;
+    const siblings = pinned ? folders.filter(f => f.pinnedOrder !== undefined).sort((a, b) => a.pinnedOrder - b.pinnedOrder)
+      : folders.filter(f => f.parentId === node.parentId);
     const i = siblings.findIndex(f => f.id === node.id);
-    const move = position => { onMoveFolder(node.id, node.parentId, position); close(); };
+    const move = position => { if (pinned) onPinFolder(node.id, true, position); else onMoveFolder(node.id, node.parentId, position); close(); };
     return [
       ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(i - 1) }] : []),
       ...(i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(i + 1) }] : []),
@@ -232,7 +234,7 @@ export default function MobileSessionList({
   // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
-  onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder,
+  onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
   actionError, onClearActionError,
   // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
   messageBadges, onViewMessages,
@@ -256,11 +258,13 @@ export default function MobileSessionList({
   const foldersAvailable = folders !== null;
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
-  const { rootFolders } = useMemo(
-    () => buildSessionTree(folders || [], folderSessions),
+  const { rootFolders, pinnedFolders } = useMemo(
+    () => splitPinnedFolders(buildSessionTree(folders || [], folderSessions).rootFolders, folders || []),
     [folders, folderSessions]
   );
 
+  const pinnedContents = [...sessionsInFolders(pinnedFolders), ...pinnedSessions];
+  const ordinaryContents = sessionsInFolders(rootFolders);
   const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
   const sortedSessions = useMemo(() => [...sessions].sort(compareSessionActivity), [sessions]);
@@ -363,6 +367,7 @@ export default function MobileSessionList({
   // ── 文件夹行的 ⋯ ──
   function folderMenuItems(node) {
     return [
+      { key: 'pin', label: t(node.pinnedOrder === undefined ? 'sessions.pinFolder' : 'sessions.unpinFolder'), icon: 'pin', onSelect: () => { onPinFolder(node.id, node.pinnedOrder === undefined); close(); } },
       ...folderOrderItems(node),
       { key: 'launch', label: t('sessions.launchInFolder'), icon: 'plus', onSelect: () => { close(); setLaunchFolder(node.id); } },
       {
@@ -424,7 +429,7 @@ export default function MobileSessionList({
   }
 
   const { sessionOrderItems, folderOrderItems, positionItems } = orderMenus({
-    folders, sessions: [...folderSessions, ...pinnedSessions], onMoveSession, onMoveFolder, close, t,
+    folders, sessions: [...folderSessions, ...pinnedSessions], onMoveSession, onMoveFolder, onPinFolder, close, t,
   });
 
   function pickTarget(folderId) {
@@ -546,7 +551,7 @@ export default function MobileSessionList({
       )}
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
-        {pinnedSessions.length > 0 && (
+        {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
           <>
             <button
               type="button"
@@ -566,14 +571,15 @@ export default function MobileSessionList({
               <Icon name="pin" size={18} style={{ color: T.textSecondary }} />
               <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.pinnedSection')}</span>
               {/* 折叠时里面有正在跑的会话也要看得见，与文件夹行同一个规矩 */}
-              {pinnedCollapsed && pinnedSessions.some(s => s.isRunning) && (
+              {pinnedCollapsed && pinnedContents.some(s => s.isRunning) && (
                 <span style={{
                   width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
                   ...sessionLightStyle(T, true, 5),
                 }} />
               )}
-              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{pinnedSessions.length}</span>
+              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{pinnedContents.length}</span>
             </button>
+            {!pinnedCollapsed && pinnedFolders.flatMap(node => renderFolder(node, 1))}
             {!pinnedCollapsed && pinnedSessions.map(s => renderSession(s, 1, shortMachineId(s.machineId)))}
           </>
         )}
@@ -596,13 +602,13 @@ export default function MobileSessionList({
               }} />
               <Icon name="folders" size={18} style={{ color: T.textSecondary }} />
               <span style={{ flex: 1, minWidth: 0 }}>{t('mobile.projectFolders')}</span>
-              {foldersCollapsed && folderSessions.some(s => s.isRunning) && (
+              {foldersCollapsed && ordinaryContents.some(s => s.isRunning) && (
                 <span style={{
                   width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
                   ...sessionLightStyle(T, true, 5),
                 }} />
               )}
-              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{folderSessions.length}</span>
+              <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{ordinaryContents.length}</span>
             </button>
             {!foldersCollapsed && rootFolders.flatMap(node => renderFolder(node, 1))}
             {/* 未归类会话也显示所有开发机，每行标出机器短名 */}

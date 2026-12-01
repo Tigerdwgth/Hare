@@ -57,6 +57,25 @@ export function buildSessionTree(folders, sessions) {
   return { rootFolders, rootSessions };
 }
 
+export function sessionsInFolders(nodes) {
+  return nodes.flatMap(node => [...node.sessions, ...sessionsInFolders(node.children)]);
+}
+
+/** Sidebar projection: pinned nodes leave their original display position, not their stored parent. */
+export function splitPinnedFolders(rootFolders, folders) {
+  const pinnedFolders = [];
+  const byId = new Map(folders.map(f => [f.id, f]));
+  const visit = nodes => nodes.flatMap(node => {
+    const pinnedOrder = byId.get(node.id).pinnedOrder;
+    const result = { ...node, children: visit(node.children), pinnedOrder };
+    if (pinnedOrder !== undefined) { pinnedFolders.push(result); return []; }
+    return [result];
+  });
+  const roots = visit(rootFolders);
+  pinnedFolders.sort((a, b) => a.pinnedOrder - b.pinnedOrder);
+  return { rootFolders: roots, pinnedFolders };
+}
+
 // 拍平为前序遍历列表 [{ id, name, depth, label:'a / b / c' }]，
 // 供「移动到文件夹…」菜单展示带层级路径的目标。
 export function flattenFolderPaths(folders) {
@@ -132,6 +151,12 @@ export function resolveDrop(drag, drop, folders, placement = 'inside') {
     let position = drop.index + (placement === 'after' ? 1 : 0);
     if (drag.index != null && drag.index < position) position--;
     return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId, position };
+  }
+  if (drag.kind === 'folder' && drop.kind === 'folder' && drop.pinned && drag.pinned) {
+    if (drag.id === drop.folderId) return null;
+    const pins = folders.filter(f => f.pinnedOrder !== undefined && f.id !== drag.id).sort((a, b) => a.pinnedOrder - b.pinnedOrder);
+    return { type: 'pin_folder', folderId: drag.id, pinned: true,
+      position: pins.findIndex(f => f.id === drop.folderId) + (placement === 'after' ? 1 : 0) };
   }
   if (drag.kind === 'folder' && drop.kind === 'folder' && placement !== 'inside') {
     const target = folders.find(f => f.id === drop.folderId);
