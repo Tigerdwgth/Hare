@@ -403,8 +403,9 @@ class RelayServer {
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
     this._pendingReplies.delete(k);
-    for (const browserId of pending.waiting)
-      this._sendTo(this.browsers.get(browserId), { ...msg, machineId, requestId: pending.browserRequestId });
+    const response = { ...msg, machineId };
+    if (msg.type === 'file_content' || msg.type === 'dir_entries') response.requestId = pending.browserRequestId ?? undefined;
+    for (const browserId of pending.waiting) this._sendTo(this.browsers.get(browserId), response);
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────

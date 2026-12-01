@@ -40,7 +40,7 @@ async function main() {
       if (msg.type === 'pty_open' && !lists.get(mid)!.some(s => s.sessionId === msg.sessionId)) {
         lists.get(mid)!.push(S(msg.sessionId, { cwd: msg.cwd, mtime: Date.now(), tool: msg.command[0] })); report();
       }
-      if (msg.type === 'list_dir') peer.send(JSON.stringify({ type: 'dir_entries', path: msg.path, entries: [] }));
+      if (msg.type === 'list_dir') peer.send(JSON.stringify({ type: 'dir_entries', requestId: msg.requestId, path: msg.path, entries: [] }));
       if (msg.type !== 'migrate_step') return;
       let result: object;
       switch (msg.step) {
