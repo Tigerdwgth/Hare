@@ -7,10 +7,22 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import relayHelper from '../../packages/server/tests/helpers/task-relay.js';
 import isolated from './isolated-tmux.js';
+import { FixtureCleanup } from './fixture-cleanup.mts';
+import { stopChild } from './stop-child.mts';
 import * as folders from '../../packages/server/session-folders.mts';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 export async function startAnnotationDemo() {
+  const cleanup = new FixtureCleanup();
+  try {
+    return await start(cleanup);
+  } catch (error) {
+    await cleanup.close();
+    throw error;
+  }
+}
+
+async function start(cleanup: FixtureCleanup) {
   const h = await relayHelper.startTaskRelay({
     users: [
       ['alice', 'demo-password'],
@@ -18,8 +30,12 @@ export async function startAnnotationDemo() {
     ],
     machines: ['workbox'],
   });
+  cleanup.defer(() => h.stop());
   const dir = fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'hare-docs-'));
-  const iso = isolated.createIsolatedTmux('hare-review-')!;
+  cleanup.defer(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const iso = isolated.createIsolatedTmux('hare-review-');
+  if (!iso) throw new Error('The annotation demo needs tmux');
+  cleanup.defer(() => iso.kill());
   const home = path.join(dir, 'alice'),
     hare = path.join(home, '.hare'),
     ipc = path.join(dir, 'ipc'),
@@ -71,6 +87,7 @@ export async function startAnnotationDemo() {
   const cli = path.join(root, 'bin/cli.js');
   h.owners.setOwner('workbox', 'review', 'alice');
   folders.init(h.dataDir);
+  cleanup.defer(() => folders._resetForTest());
   h.relay.localDocs.store.init(h.dataDir);
   const folder = folders.createFolder('alice', 'Release notes')!;
   folders.assignSession('alice', 'workbox', 'review', folder.id);
@@ -94,17 +111,8 @@ export async function startAnnotationDemo() {
     stdio: ['ignore', log, log],
   });
   fs.closeSync(log);
-  const stopped = once(daemon, 'exit');
-  async function close() {
-    if (daemon.exitCode === null && daemon.signalCode === null) {
-      daemon.kill('SIGTERM');
-      await stopped;
-    }
-    iso.kill();
-    await h.stop();
-    folders._resetForTest();
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  await once(daemon, 'spawn');
+  cleanup.defer(() => stopChild(daemon));
   try {
     await h.browser('alice');
     await relayHelper.waitFor(
@@ -145,10 +153,11 @@ export async function startAnnotationDemo() {
           else resolve(JSON.parse(out));
         });
       });
+      cleanup.defer(() => stopChild(child));
       return { child, result };
     }
     const call = (args: string[]) => launch(args).result;
-    return { h, folder, md, html, project, dir, add, call, launch, close };
+    return { h, folder, md, html, project, dir, add, call, launch, close: () => cleanup.close() };
   } catch (e) {
     console.error(
       'Reported demo sessions:',
@@ -160,7 +169,6 @@ export async function startAnnotationDemo() {
       .slice(-8)
       .join('\n')
       .replaceAll(h.tokens.workbox, '[redacted]');
-    await close();
     throw new Error(String(e) + '\n' + detail);
   }
 }

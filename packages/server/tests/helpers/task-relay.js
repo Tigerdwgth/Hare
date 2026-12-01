@@ -4,6 +4,7 @@
 // agent_* / msg_* 协议（与 agent-messaging.test.js 同一做法）。浏览器是带 JWT 的真 WS 连接。
 // 调用前不要先 require 服务端模块：DB_PATH 要先设好（每个测试文件一个进程，各用各的临时目录）。
 const http = require('node:http');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -65,8 +66,17 @@ async function waitFor(fn, what, ms = 3000) {
  * @param {{ users: Array<[string, string, string?]>, machines: string[] }} opts  users: [名字, 密码, 角色]
  * @returns {Promise<TaskRelay>}
  */
-async function startTaskRelay({ users, machines }) {
+async function startTaskRelay(opts) {
   const dataDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-tasks-')));
+  try {
+    return await openTaskRelay(dataDir, opts);
+  } catch (error) {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+async function openTaskRelay(dataDir, { users, machines }) {
   process.env.DB_PATH = path.join(dataDir, 'users.db');
   process.env.JWT_SECRET = 'task-relay-test-secret';
   const WebSocket = require('ws');
@@ -83,14 +93,19 @@ async function startTaskRelay({ users, machines }) {
 
   const h = { dataDir, owners, machineTokens, tokens, jwts: {}, sockets: [], relay: null, server: null, port: 0 };
 
+  const connections = new Set();
   async function listen() {
     h.server = http.createServer(app);
+    h.server.on('connection', (socket) => {
+      connections.add(socket);
+      socket.once('close', () => connections.delete(socket));
+    });
     h.relay = new RelayServer();
     global.relayServer = h.relay;
     await h.relay.initTasks(dataDir);
     await h.relay.initMigrations(dataDir);
     h.relay.attachToHttpServer(h.server);
-    await new Promise((r) => h.server.listen(0, '127.0.0.1', r));
+    await once(h.server.listen(0, '127.0.0.1'), 'listening');
     h.port = h.server.address().port;
   }
 
@@ -169,30 +184,38 @@ async function startTaskRelay({ users, machines }) {
 
   h.closeAll = () => { for (const ws of h.sockets.splice(0)) ws.terminate(); };
 
-  /** 模拟 relay 重启：关掉 http 与 relay 的定时器，用同一个数据目录起一个新的。 */
-  h.restart = async () => {
+  async function closeServer() {
     h.closeAll();
     h.relay._agents.stop();
     h.relay._tasks.stop();
     h.relay._tasks.store.close();
     h.relay._migrations.stop();
-    await new Promise((r) => h.server.close(r));
+    if (!h.server.listening) return;
+    const closed = h.server[Symbol.asyncDispose]();
+    // Includes upgraded browser sockets and HTTP requests whose response the test is holding.
+    for (const socket of connections) socket.destroy();
+    await closed;
+  }
+
+  /** 模拟 relay 重启：关掉 http 与 relay 的定时器，用同一个数据目录起一个新的。 */
+  h.restart = async () => {
+    await closeServer();
     await listen();
   };
 
   h.stop = async () => {
-    h.closeAll();
-    h.relay._agents.stop();
-    h.relay._tasks.stop();
-    h.relay._tasks.store.close();
-    h.relay._migrations.stop();
-    await new Promise((r) => h.server.close(r));
+    await closeServer();
     fs.rmSync(dataDir, { recursive: true, force: true });
   };
 
   h.request = request;
-  await listen();
-  for (const [u, p] of users) await h.login(u, p);
+  try {
+    await listen();
+    for (const [u, p] of users) await h.login(u, p);
+  } catch (error) {
+    await closeServer();
+    throw error;
+  }
   return h;
 }
 
