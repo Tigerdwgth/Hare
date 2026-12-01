@@ -1,10 +1,11 @@
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 import { startAnnotationDemo } from './helpers/annotation-demo.mts';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
@@ -24,8 +25,11 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
   let demo: Awaited<ReturnType<typeof startAnnotationDemo>>;
   let browser: Awaited<ReturnType<typeof cdp.launch>>;
   let origin: string;
+  const cleanup = new FixtureCleanup();
+  after(() => cleanup.close());
   before(async () => {
     demo = await startAnnotationDemo();
+    cleanup.defer(() => demo.close());
     execFileSync('git', ['init', '-q', demo.project]);
     fs.mkdirSync(path.join(demo.project, 'docs'));
     const entry = path.join(demo.project, 'docs', 'index.md');
@@ -36,13 +40,11 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await serveFrontend(demo.h.server, demo.dir);
     origin = `http://127.0.0.1:${demo.h.port}`;
     browser = await cdp.launch();
+    cleanup.defer(() => browser.close());
   });
-  after(async () => {
-    await browser?.close();
-    await demo?.close();
-  });
-  async function openDocument(name: string) {
+  async function openDocument(t: TestContext, name: string) {
     const page = await browser.newPage({ width: 1300, height: 800, scale: 1 });
+    t.after(() => page.close());
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(demo.h.jwts.alice)}); localStorage.setItem('viewMode','terminal')`);
     await page.goto(origin, 0);
@@ -60,77 +62,72 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
       await page.clickEl('.folder-document-more');
     await page.clickEl('.folder-doc-viewer button', '刷新');
   }
-  it('opens repository-root links from a nested Markdown file', async () => {
-    const page = await openDocument('index.md');
+  it('opens repository-root links from a nested Markdown file', async t => {
+    const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");
     await page.clickEl('.md-body a', 'Root');
     await until(page, "document.querySelector('.md-body h1') || document.querySelector('[data-doc-viewer] [role=alert]')");
     assert.equal(await page.evaluate("document.querySelector('.md-body h1')?.textContent"), 'Guide');
-    await page.close();
   });
-  it('reads linked MDX without opening the annotation editor', async () => {
-    const page = await openDocument('index.md');
+  it('reads linked MDX without opening the annotation editor', async t => {
+    const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");
     await page.clickEl('.md-body a', 'MDX');
     await until(page, "document.querySelector('.md-body h1')?.textContent === 'Notes'");
     assert.equal(await page.evaluate("!!document.querySelector('.annotation-list')"), false);
-    await page.close();
   });
-  it('opens the selected Markdown chapter in a new tab', async () => {
-    const page = await openDocument('index.md');
+  it('opens the selected Markdown chapter in a new tab', async t => {
+    const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");
     await page.clickEl('.md-body a', 'Chapter');
     const position = "document.querySelector('[data-doc-scroll]')?.scrollTop";
     await until(page, position + ' > 0');
     const standalone = await browser.newPage();
+    t.after(() => standalone.close());
     await standalone.goto(await page.evaluate("document.querySelector('.folder-document-header a[target=_blank]').href"), 0);
     await until(standalone, "!!document.querySelector('#doc-deep')");
     assert.ok(await standalone.evaluate(position + ' > 0'), 'new tab scrolled to Deep');
-    await standalone.close();
-    await page.close();
   });
-  it('preserves query and Unicode fragment across HTML page navigation', async () => {
+  it('preserves query and Unicode fragment across HTML page navigation', async t => {
     const original = fs.readFileSync(demo.html);
     try {
       fs.appendFileSync(demo.html, '<a id="next" href="details.html?tab=release#章节">Next</a><script>onload=()=>document.querySelector("#next").click()</script>');
       fs.writeFileSync(path.join(demo.project, 'details.html'), '<!doctype html><h1 id="章节">Details</h1>');
-      const page = await openDocument('status.html');
+      const page = await openDocument(t, 'status.html');
       await until(page, "document.querySelector('iframe[data-site-frame]')?.src.includes('details.html')");
       const url = new URL(await page.evaluate("document.querySelector('iframe[data-site-frame]').src"));
       assert.deepEqual([url.search, decodeURIComponent(url.hash)], ['?tab=release', '#章节']);
-      await page.close();
     } finally { fs.writeFileSync(demo.html, original); }
   });
-  it('reacquires the preview on refresh after HTML is restored', async () => {
+  it('reacquires the preview on refresh after HTML is restored', async t => {
     const original = fs.readFileSync(demo.html);
     fs.unlinkSync(demo.html);
     let page: Page;
     try {
-      page = await openDocument('status.html');
+      page = await openDocument(t, 'status.html');
       await until(page, "!!document.querySelector('[data-doc-viewer] [role=alert]')");
     } finally { fs.writeFileSync(demo.html, original); }
     await refresh(page);
     await until(page, "!!document.querySelector('iframe[data-site-frame]')");
     assert.equal(await page.evaluate("!!document.querySelector('[data-doc-viewer] [role=alert]')"), false);
-    await page.close();
   });
-  it('subscribes to existing annotations on refresh after Markdown is restored', async () => {
+  it('subscribes to existing annotations on refresh after Markdown is restored', async t => {
     const ws = await demo.h.browser('alice');
-    const created = await ws.req('doc_annotation', { machineId: 'workbox', path: demo.md, action: 'create',
-      quote: { exact: 'The team', start: 0, prefix: '', suffix: ' reviews' }, text: 'Check the release' }, ['doc_annotation_result']);
-    assert.equal(created.ok, true);
-    ws.close();
+    try {
+      const created = await ws.req('doc_annotation', { machineId: 'workbox', path: demo.md, action: 'create',
+        quote: { exact: 'The team', start: 0, prefix: '', suffix: ' reviews' }, text: 'Check the release' }, ['doc_annotation_result']);
+      assert.equal(created.ok, true);
+    } finally { ws.close(); }
     const original = fs.readFileSync(demo.md);
     fs.unlinkSync(demo.md);
     let page: Page;
     try {
-      page = await openDocument('review.md');
+      page = await openDocument(t, 'review.md');
       await until(page, "document.querySelector('[data-doc-viewer] [role=alert]') && document.querySelector('.annotation-list [role=alert]')");
     } finally { fs.writeFileSync(demo.md, original); }
     await refresh(page);
     await until(page, "!!document.querySelector('.md-body h1')");
     await until(page, "document.querySelector('.annotation-comment p')?.textContent === 'Check the release'");
     assert.equal(await page.evaluate("!!document.querySelector('.annotation-list [role=alert]')"), false);
-    await page.close();
   });
 });

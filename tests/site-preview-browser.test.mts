@@ -6,7 +6,7 @@
 //   (b) 页面运行在不透明源里：读 localStorage / document.cookie 抛 SecurityError，碰不到父页面；
 //       请求 Dashboard 的 /api/me 拿不到东西，连 /ws 被 4001 关掉 —— 即使 Dashboard 源里此刻就存着登录票。
 // 本机没有 Chrome（CI 的 Linux 机器）时整份跳过。本文件改了 HOME / HARE_HOME，单独成文件。
-import { test, before, after } from 'node:test';
+import { test, before, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import isolatedTmux from './helpers/isolated-tmux.js';
 import realRelay from './helpers/real-relay.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 
 const { createIsolatedTmux } = isolatedTmux;
 const { startRealRelay } = realRelay;
@@ -21,6 +22,9 @@ const require = createRequire(import.meta.url);
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-site-br-')));
+const cleanup = new FixtureCleanup();
+cleanup.defer(() => fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+after(() => cleanup.close());
 // 真 HOME 只留给 Chrome：macOS 上的 Chrome 在一个陌生的 HOME 下启动会卡住（读不到用户目录里的系统配置），
 // 而它用的是自己的临时 profile，不碰用户的 Chrome 数据。daemon / relay 一律用临时 HOME
 const REAL_HOME = process.env.HOME;
@@ -29,7 +33,10 @@ process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
 const iso = createIsolatedTmux('hare-sbr-');
-if (iso) iso.useInProcess();
+if (iso) {
+  cleanup.defer(() => iso.kill());
+  iso.useInProcess();
+}
 const skip = !fs.existsSync(CHROME) ? '本机没有 Chrome' : !iso ? '本机没有 tmux' : false;
 
 const MACHINE = 'workbox';
@@ -108,43 +115,43 @@ before(async () => {
   write('docs/design.md', '# 设计\n');
 
   relayEnv = await startRealRelay({ dataDir: TMP, machineId: MACHINE });
+  cleanup.defer(() => relayEnv.close());
   const { WsClient } = require('../lib/ws-client.js');
   const { PtyManager } = require('../lib/pty-manager.js');
   pty = new PtyManager();
+  cleanup.defer(() => pty.destroyAll());
   client = new WsClient({ url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE, ptyManager: pty });
+  cleanup.defer(() => client.disconnect());
   client.connect();
   await until(() => relayEnv.relay.machines.get(MACHINE)?.capabilities?.includes('site/1'), 'daemon 声明 site/1');
   jwt = (await relayEnv.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } })).body.token;
   const ws = await relayEnv.openAdminBrowser();
   // 像从会话打开那样带上会话目录：不在仓库里的项目，项目根就是会话目录（不带的话按文件所在的 board/ 定根）
-  ws.send(JSON.stringify({ type: 'site_grant', machineId: MACHINE, path: path.join(PROJ, 'board/index.html'), cwd: PROJ, requestId: 'g1' }));
-  preview = await until(() => ws.msgs.find((m: any) => m.type === 'site_granted' && m.requestId === 'g1'), '拿到预览凭据');
-  ws.close();
+  try {
+    ws.send(JSON.stringify({ type: 'site_grant', machineId: MACHINE, path: path.join(PROJ, 'board/index.html'), cwd: PROJ, requestId: 'g1' }));
+    preview = await until(() => ws.msgs.find((m: any) => m.type === 'site_granted' && m.requestId === 'g1'), '拿到预览凭据');
+  } finally { ws.close(); }
   base = `http://127.0.0.1:${relayEnv.port}`;
   const { launch } = require('../website/tools/demo-screenshots/cdp.js');
   // spawn 在启动那一刻拷贝环境：只在这一下换回真 HOME
   process.env.HOME = REAL_HOME;
   try {
     browser = await launch();
+    cleanup.defer(() => browser.close());
   } finally {
     process.env.HOME = path.join(TMP, 'home');
   }
 });
 
-after(async () => {
-  if (!skip) {
-    await browser?.close();
-    client?.disconnect();
-    pty?.destroyAll();
-    await relayEnv?.close();
-    iso!.kill();   // 只收 -S 指定的这个私有 server
-  }
-  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
+async function openPage(t: TestContext) {
+  const page = await browser.newPage({ width: 1000, height: 800, scale: 1 });
+  t.after(() => page.close());
+  return page;
+}
 
 /** 一个 Dashboard 源上的页面，localStorage 里存着真登录票、还有一个 Cookie（看预览页能不能读到它们）。 */
-async function dashboardOriginPage() {
-  const p = await browser.newPage({ width: 1000, height: 800, scale: 1 });
+async function dashboardOriginPage(t: TestContext) {
+  const p = await openPage(t);
   await p.goto(`${base}/api/build`, 200);
   await p.evaluate(`localStorage.setItem('token', ${JSON.stringify(jwt)}); document.cookie = 'probe=dashboard-cookie; path=/'; 1`);
   assert.equal(await p.evaluate(`localStorage.getItem('token')`), jwt, 'Dashboard 源自己读得到登录票（对照）');
@@ -165,9 +172,9 @@ function assertIsolated(r: Record<string, any>, framed: boolean) {
   assert.match(r.bg, /img\/bg\.png/);
 }
 
-test('整页打开：脚本、相对模块、fetch 数据都正常；localStorage / Cookie / Dashboard 接口 / WebSocket 都够不着', { skip }, async () => {
-  await dashboardOriginPage();
-  const p = await browser.newPage({ width: 1000, height: 800, scale: 1 });
+test('整页打开：脚本、相对模块、fetch 数据都正常；localStorage / Cookie / Dashboard 接口 / WebSocket 都够不着', { skip }, async t => {
+  await dashboardOriginPage(t);
+  const p = await openPage(t);
   await p.goto(base + preview.url, 300);
   const r = await until(() => p.evaluate('window.__result || null'), '看板脚本跑完');
   assertIsolated(r, false);
@@ -183,36 +190,35 @@ test('整页打开：脚本、相对模块、fetch 数据都正常；localStorag
   assert.equal(await p.evaluate('location.hash'), '#top');
   assert.equal(await p.evaluate('self.origin'), 'null');
   assert.equal(await p.evaluate(`(() => { try { localStorage.length; return 'readable'; } catch (e) { return e.name; } })()`), 'SecurityError');
-  await p.close();
 });
 
-test('嵌在 Dashboard 源的沙箱 iframe 里（面板的做法）：同样隔离，父页面碰不到它、它也碰不到父页面', { skip }, async () => {
-  const p = await dashboardOriginPage();
-  const r = await p.evaluate(`new Promise((resolve) => {
-    window.addEventListener('message', (e) => { if (e.data && e.data.hareTest) resolve({ ...e.data.hareTest, fromFrame: e.source === frame.contentWindow }); });
+test('嵌在 Dashboard 源的沙箱 iframe 里（面板的做法）：同样隔离，父页面碰不到它、它也碰不到父页面', { skip }, async t => {
+  const p = await dashboardOriginPage(t);
+  await p.evaluate(`(() => {
+    window.addEventListener('message', (e) => { if (e.data && e.data.hareTest) window.frameResult = { ...e.data.hareTest, fromFrame: e.source === frame.contentWindow }; });
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', ${JSON.stringify(SANDBOX)});
     frame.src = ${JSON.stringify(preview.url)};
     frame.style.width = '600px'; frame.style.height = '400px';
     document.body.appendChild(frame);
     window.__frame = frame;
-  })`);
+  })()`);
+  const r = await until<any>(() => p.evaluate('window.frameResult'), '收到看板结果');
   assert.equal(r.fromFrame, true);
   assertIsolated(r, true);
   assert.equal(await p.evaluate('window.__frame.contentDocument === null'), true, '父页面读不到 iframe 的文档');
   assert.equal(await p.evaluate(`localStorage.getItem('token')`), jwt, 'Dashboard 源的登录票原样还在');
-  await p.close();
 });
 
-test('iframe 里打开指向 markdown 的地址：中转页在沙箱里跑起来，请父页面打开那一篇', { skip }, async () => {
-  const p = await dashboardOriginPage();
-  const msg = await p.evaluate(`new Promise((resolve) => {
-    window.addEventListener('message', (e) => { if (e.data && e.data.source === 'hare-site-preview') resolve(e.data); });
+test('iframe 里打开指向 markdown 的地址：中转页在沙箱里跑起来，请父页面打开那一篇', { skip }, async t => {
+  const p = await dashboardOriginPage(t);
+  await p.evaluate(`(() => {
+    window.addEventListener('message', (e) => { if (e.data && e.data.source === 'hare-site-preview') window.frameResult = e.data; });
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', ${JSON.stringify(SANDBOX)});
     frame.src = ${JSON.stringify(`${preview.base}docs/design.md#intro`)};
     document.body.appendChild(frame);
-  })`);
+  })()`);
+  const msg = await until<any>(() => p.evaluate('window.frameResult'), '收到打开文档的请求');
   assert.deepEqual(msg, { source: 'hare-site-preview', type: 'open-doc', path: 'docs/design.md', hash: 'intro' });
-  await p.close();
 });
