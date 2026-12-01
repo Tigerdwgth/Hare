@@ -151,6 +151,54 @@ after(async () => {
 const skip = tmuxEnv ? false : '本机没有 tmux';
 const skipResurrect = skip || (fs.existsSync(path.join(RESURRECT, 'scripts', 'restore.sh')) ? false : '本机没装 tmux-resurrect');
 
+test('agents restore proceeds after an abandoned empty PID lock', { skip }, async () => {
+  const lock = path.join(hareHome, 'agent-restore.lock');
+  fs.writeFileSync(lock, '');
+  try {
+    const result = await runCli(['agents', 'restore', '--json']);
+    assert.equal(result.code, 0, result.err);
+    assert.equal(result.json.locked, false);
+  } finally {
+    fs.rmSync(lock, { force: true });
+  }
+});
+
+test('agents restore waits for a starting pane and sends the bound conversation once', { skip }, async () => {
+  const { createBindingLedger } = require('../lib/agent-bindings');
+  const { restoreAgents } = require('../lib/agent-restore');
+  const launcher = path.join(DATA, 'tmux');
+  const gate = path.join(DATA, 'startup.fifo');
+  fs.copyFileSync('/bin/sh', launcher);
+  fs.chmodSync(launcher, 0o700);
+  assert.equal(spawnSync('mkfifo', [gate]).status, 0);
+  const name = 'starting-pane';
+  const made = tmux(['new-session', '-d', '-s', name, '-c', projDir, launcher, '-c', 'read -r line < "$1"; exec /bin/sh -i', 'launcher', gate]);
+  assert.equal(made.status, 0, made.stderr);
+  try {
+    const pane = tmuxEnv.paneOf(name);
+    await until(() => paneField(pane, 'pane_current_command') === 'tmux', 'waiting launcher');
+    createBindingLedger({ file: bindingsFile }).recordHookEvent({
+      hookEvent: 'Stop', tmuxSession: name, tmuxPane: pane, agent: 'codex', sessionId: 'conv-startup', cwd: projDir, timestamp: Date.now(),
+    });
+    const dry = await runCli(['agents', 'restore', '--dry-run', '--session', name, '--json']);
+    assert.equal(dry.json.plan[0].action, 'resume', dry.out);
+    const restoring = restoreAgents({ session: name, log: () => {} });
+    await new Promise(resolve => setImmediate(resolve));
+    try {
+      const concurrent = await runCli(['agents', 'restore', '--session', name, '--json']);
+      assert.equal(concurrent.json.locked, true);
+    } finally {
+      fs.writeFileSync(gate, 'ready\n');
+      const result = await restoring;
+      assert.equal(result.plan[0].started, true);
+    }
+    assert.equal(argvEntries().filter(e => e.argv.includes('conv-startup')).length, 1);
+  } finally {
+    tmux(['kill-session', '-t', '=' + name]);
+    fs.rmSync(bindingsFile, { force: true });
+  }
+});
+
 test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之后只恢复 shell，钩子送 claude --resume 接回原对话', { skip: skipResurrect }, async () => {
   const { createBindingLedger, loadBindings } = require('../lib/agent-bindings');
   const conf = [
