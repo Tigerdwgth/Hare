@@ -1,4 +1,5 @@
 import { launchSession } from '../launch-session';
+import { DefaultMachineProvider } from '../DefaultMachine';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled } from '../feishu';
@@ -281,6 +282,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   };
 
   return (
+    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <div style={{
       display: 'flex', flexDirection: 'column',
@@ -517,5 +519,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       )}
     </div>
     </FeishuEnabled.Provider>
+    </DefaultMachineProvider>
   );
 }

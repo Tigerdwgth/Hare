@@ -1,3 +1,4 @@
+import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
 import { useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
@@ -265,6 +266,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
           <AccentSetting token={token} profile={profile} onProfileSaved={onSaved} />
         </div>
+        <DefaultMachineSetting />
         <NotificationSettings token={token} />
           <FeishuSettings token={token} />
 

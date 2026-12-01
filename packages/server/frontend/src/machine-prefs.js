@@ -1,8 +1,7 @@
-// 前端偏好记忆：新建表单的开发机、目录页的开发机、每台机器上次浏览的目录、管理员的「隐藏他人会话」。
+// 前端偏好记忆：目录页的开发机、每台机器上次浏览的目录、管理员的「隐藏他人会话」。
 // 前端偏好只从这里读写，不在组件里散着裸 localStorage。
 // resolveDefaultMachine 是纯函数（不碰 localStorage），可单测。
 
-const MACHINE_KEY = 'preferredMachine';
 const DIR_KEY = 'lastDir:';
 const HIDE_OTHERS_KEY = 'hideOthers';
 /** 桌面版开着的终端标签 [{ machineId, sessionId, cwd, command }]（Dashboard 读写） */
@@ -30,14 +29,6 @@ export function saveFileMachine(machineId) {
   store()?.setItem('fileBrowserMachine', machineId);
 }
 
-export function loadPreferredMachine() {
-  return store()?.getItem(MACHINE_KEY) ?? null;
-}
-
-export function savePreferredMachine(machineId) {
-  store()?.setItem(MACHINE_KEY, machineId || '');
-}
-
 export function loadLastDir(machineId) {
   if (!machineId) return null;
   return store()?.getItem(DIR_KEY + machineId) || null;
@@ -63,7 +54,7 @@ export function saveHideOthers(hide) {
  * 为什么必须清：同一个浏览器下一个登录的人会原样继承它们 —— 标签一挂载就按上一个人的
  * sessionId / cwd / 启动命令发 open_terminal（会话已经没了的话开发机会照着**新建**一个，
  * 归属记到新登录的人名下），目录树也会直接去列上一个人最后看的那个目录。
- * 主题、提示音、侧栏宽度、默认开发机这类是「这台设备」的偏好，留着。
+ * 主题、提示音、侧栏宽度、目录页开发机这类是「这台设备」的偏好，留着。
  */
 export function clearSignedInState() {
   const s = store();

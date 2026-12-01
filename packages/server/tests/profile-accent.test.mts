@@ -99,6 +99,7 @@ test('老库补出 accent 列：存量用户读出来是 null，字段一定在�
   assert.equal(me.status, 200);
   assert.ok(me.body && 'accent' in me.body, '前端靠「有没有 accent 字段」判断 relay 认不认强调色');
   assert.equal(me.body?.accent, null);
+  assert.equal(me.body?.defaultMachine, null, 'old database gains an unset default machine');
   assert.equal(me.body?.language, 'en');
 });
 

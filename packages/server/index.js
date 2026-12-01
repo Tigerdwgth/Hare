@@ -167,8 +167,18 @@ app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
     avatar: profile.avatar,
     language: profile.language,
     accent: profile.accent,
+    defaultMachine: profile.defaultMachine,
   });
 }));
+
+// New sessions are available on every registered machine; session ownership is separate.
+// Only expose IDs and availability here, not the administrative machine ledger.
+function launchMachines() {
+  const online = global.relayServer ? [...global.relayServer.machines.keys()] : [];
+  const ids = new Set([...machineTokens.listMachines().map(m => m.machineId), ...online]);
+  return [...ids].map(machineId => ({ machineId, online: online.includes(machineId) }));
+}
+app.get('/api/launch-machines', authMiddleware, (req, res) => res.json(launchMachines()));
 
 // 修改自己的个人信息（昵称 / 头像 / 界面语言 / 强调色）。只改自己，没有按用户名指定目标的入口。
 // 字段语义：不传 = 不动，传 null / '' = 清空并回落默认（默认头像、以用户名当昵称）。
@@ -196,8 +206,15 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
     if (!checked.ok) return fail(res, 400, checked.code, checked.error, checked.params);
     patch.accent = checked.value;
   }
+  if ('defaultMachine' in body) {
+    const value = body.defaultMachine;
+    if (value === null || value === '') patch.defaultMachine = null;
+    else if (typeof value !== 'string' || !launchMachines().some(m => m.machineId === value)) {
+      return fail(res, 400, 'invalid_default_machine', '请选择已登记的开发机');
+    } else patch.defaultMachine = value;
+  }
   if (!Object.keys(patch).length) {
-    return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language / accent）');
+    return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language / accent / defaultMachine）');
   }
 
   try {
@@ -209,6 +226,7 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       avatar: profile.avatar,
       language: profile.language,
       accent: profile.accent,
+      defaultMachine: profile.defaultMachine,
     });
   } catch (e) {
     if (e.message === 'User not found') {

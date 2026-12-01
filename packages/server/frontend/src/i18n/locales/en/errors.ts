@@ -6,6 +6,7 @@ const en: DomainShape<typeof zh> = {
   launch_directory_missing: 'Directory does not exist: {path}',
   launch_not_directory: 'Not a directory: {path}',
   launch_directory_denied: 'Permission denied entering directory: {path}',
+  invalid_default_machine: 'Choose a registered machine',
 
   admin_required: 'Admin rights required',
   server_internal: 'Internal server error',

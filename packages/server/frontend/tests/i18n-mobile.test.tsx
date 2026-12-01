@@ -12,7 +12,6 @@ import MobileKeyBarJs from '../src/mobile/MobileKeyBar.jsx';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { sessionKey } from '../src/session-key.js';
-import { savePreferredMachine } from '../src/machine-prefs.js';
 import { chooseLocale } from '../src/i18n';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import { $, $$, must } from './support/dom';
@@ -207,7 +206,6 @@ function task(id: string, status: string) {
 }
 
 async function bootShell() {
-  savePreferredMachine('workbox');
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>

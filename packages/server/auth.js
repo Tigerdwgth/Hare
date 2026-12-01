@@ -157,6 +157,7 @@ function migrateProfileColumns(db) {
   if (!cols.includes('nickname')) { db.run('ALTER TABLE users ADD COLUMN nickname TEXT'); changed = true; }
   if (!cols.includes('avatar'))   { db.run('ALTER TABLE users ADD COLUMN avatar TEXT');   changed = true; }
   if (!cols.includes('language')) { db.run('ALTER TABLE users ADD COLUMN language TEXT'); changed = true; }
+  if (!cols.includes('default_machine')) { db.run('ALTER TABLE users ADD COLUMN default_machine TEXT'); changed = true; }
   if (!cols.includes('accent'))   { db.run('ALTER TABLE users ADD COLUMN accent TEXT');   changed = true; }
   if (changed) saveDb(db);
 }
@@ -345,22 +346,23 @@ async function updatePassword(username, oldPassword, newPassword) {
 
 /**
  * 读取一个用户的个人信息。nickname / avatar / language / accent 没设过时是 null，回落由前端决定。
- * @returns {Promise<{id:number, username:string, nickname:string|null, avatar:string|null, language:string|null, accent:string|null, role:string, created_at:number}|null>}
+ * @returns {Promise<{id:number, username:string, nickname:string|null, avatar:string|null, language:string|null, accent:string|null, defaultMachine:string|null, role:string, created_at:number}|null>}
  */
 async function getProfile(username) {
   const db = await getDb();
   const rows = db.exec(
-    'SELECT id, username, nickname, avatar, language, accent, role, created_at FROM users WHERE username = ?',
+    'SELECT id, username, nickname, avatar, language, accent, default_machine, role, created_at FROM users WHERE username = ?',
     [username]
   );
   if (!rows.length || !rows[0].values.length) return null;
-  const [id, uname, nickname, avatar, language, accent, role, created_at] = rows[0].values[0];
+  const [id, uname, nickname, avatar, language, accent, defaultMachine, role, created_at] = rows[0].values[0];
   return {
     id, username: uname,
     nickname: nickname || null,
     avatar: avatar || null,
     language: language || null,
     accent: accent || null,
+    defaultMachine,
     role: role || 'user',
     created_at,
   };
@@ -370,7 +372,7 @@ async function getProfile(username) {
  * 更新昵称 / 头像 / 界面语言 / 强调色。patch 里没出现的字段保持原样，出现且为 null 表示清空（回落默认）——
  * 「没传」和「传了空」必须分开，否则只想改昵称的请求会把头像一起抹掉。
  * @param {string} username
- * @param {{nickname?: string|null, avatar?: string|null, language?: string|null, accent?: string|null}} patch
+ * @param {{nickname?: string|null, avatar?: string|null, language?: string|null, accent?: string|null, defaultMachine?: string|null}} patch
  */
 async function updateProfile(username, patch = {}) {
   const db = await getDb();
@@ -382,6 +384,7 @@ async function updateProfile(username, patch = {}) {
   if ('nickname' in patch) { sets.push('nickname = ?'); params.push(patch.nickname ?? null); }
   if ('avatar' in patch)   { sets.push('avatar = ?');   params.push(patch.avatar ?? null); }
   if ('language' in patch) { sets.push('language = ?'); params.push(patch.language ?? null); }
+  if ('defaultMachine' in patch) { sets.push('default_machine = ?'); params.push(patch.defaultMachine); }
   if ('accent' in patch)   { sets.push('accent = ?');   params.push(patch.accent ?? null); }
   if (!sets.length) return current;
 
