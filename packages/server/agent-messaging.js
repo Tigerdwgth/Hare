@@ -722,6 +722,8 @@ class AgentMessaging {
   _handleReceipt(machineId, msg) {
     const m = str(msg.messageId) && this.store.get(msg.messageId);
     if (!m || m.to.machineId !== machineId) return;      // 只认消息的目标机器
+    // 改名后，原队列可能在收到撤回前报出一次失败；新队列的送达结果仍在路上。
+    if ((msg.type === 'msg_undeliverable' || msg.type === 'msg_deferred') && str(msg.sessionId) && msg.sessionId !== m.to.sessionId) return;
     const t = this.now();
     let changed = false;
     if (msg.type === 'msg_delivering' && m.status === 'queued') {
@@ -869,8 +871,7 @@ class AgentMessaging {
   }
 
   onSessionRenamed(machineId, oldId, newId) {
-    for (const m of this.store.renameSession(machineId, oldId, newId)) this._push(m);
-    this.questions.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
+    this.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
   }
 
   /**
@@ -879,8 +880,9 @@ class AgentMessaging {
    */
   onSessionMoved(from, to) {
     this.questions.onSessionMoved(from, to);
+    const queued = new Set(this.store.to(from.machineId, from.sessionId).filter(m => m.status === 'queued').map(m => m.id));
     for (const m of this.store.moveSession(from.machineId, from.sessionId, to.machineId, to.sessionId)) {
-      if (m.status === 'queued' && m.to.machineId === to.machineId && m.to.sessionId === to.sessionId) {
+      if (queued.has(m.id)) {
         this.relay._toMachine(from.machineId, { type: 'msg_cancel', messageId: m.id });
         if (m.reason === 'target_offline') this.store.update(m.id, { reason: null });
         this._dispatch(m);

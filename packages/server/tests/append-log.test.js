@@ -44,6 +44,25 @@ test('末行写了一半（断电）：丢弃并把文件截回最后一个完�
   assert.deepEqual(createAppendLog({ file }).replay().records, [{ n: 1 }, { n: 3 }]);
 });
 
+test('文件大小限制引发短写时回滚残行，进程可继续追加和重放', { skip: process.platform === 'win32' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const file = path.join(TMP, 'short-write.jsonl');
+  const script = `
+    const assert = require('node:assert/strict');
+    const log = require(process.argv[1]).createAppendLog({ file: process.argv[2] });
+    log.append({ n: 1 });
+    assert.throws(() => log.append({ s: 'x'.repeat(8192) }), { code: 'EFBIG' });
+    log.append({ n: 2 });
+    log.close();
+  `;
+  const child = spawnSync('sh', ['-c', 'trap "" XFSZ && ulimit -f 1 && exec "$@"', 'sh',
+    process.execPath, '-e', script, require.resolve('../append-log.js'), file], { encoding: 'utf8' });
+  assert.equal(child.status, 0, child.stderr);
+  const log = createAppendLog({ file });
+  assert.deepEqual(log.replay().records, [{ n: 1 }, { n: 2 }]);
+  log.close();
+});
+
 test('中间坏行只跳过那一行并计数', () => {
   const file = path.join(TMP, 'bad.jsonl');
   fs.writeFileSync(file, '{"n":1}\n{坏的\n{"n":2}\n');
