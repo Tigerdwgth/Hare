@@ -77,8 +77,22 @@ jobs:
         run: npm test
 
       - name: 构建
+        id: build
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
+
+      - name: 首屏性能预算
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: .
+        run: |
+          HOME="$(mktemp -d)" CHROME_PATH="$(command -v google-chrome)" node website/tools/perf/load.mts \
+            --budget website/tools/perf/load-budget.json --output "$RUNNER_TEMP/load-results.json"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: perf-load
+          path: ${{ runner.temp }}/load-results.json
 
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
