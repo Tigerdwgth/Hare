@@ -49,6 +49,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const [machines, setMachines] = useState([]);          // machine_list：在线开发机
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
+  const [historySessions, setHistorySessions] = useState([]);
   // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
   const [actionError, setActionError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
@@ -113,10 +114,15 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         setMachines(msg.machines || []);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
+        setHistorySessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'session_list') {
         setSessions(msg.sessions || []);
       } else if (msg.type === 'active_sessions') {
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+      } else if (msg.type === 'session_history') {
+        setHistorySessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+      } else if (msg.type === 'session_deleted') {
+        setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
       } else if (msg.type === 'folder_error') {
         // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
         // 改成把错误交给界面用行内提示显示。
@@ -253,7 +259,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const clearActionError = useCallback(() => setActionError(''), []);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { useT } from '../i18n/react';
+import { useDialogFocus } from '../useDialogFocus';
 import { Icon } from '../icons';
 
 // 手机版的底部动作面板（bottom sheet），替代桌面版的右键菜单。
@@ -15,48 +16,53 @@ import { Icon } from '../icons';
 
 const BACKDROP_Z = 60;
 
-function Shell({ title, subtitle, onClose, children }) {
+function Shell({ title, subtitle, onClose, children, closeButton = true }) {
   const T = useTheme();
+  const t = useT();
+  const panel = useDialogFocus(onClose);
   return (
     <div
       className="hare-fade"
       onClick={onClose}
       style={{
         position: 'fixed', inset: 0, zIndex: BACKDROP_Z,
-        background: 'rgba(0,0,0,0.5)',
+        background: T.scrim,
         display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
       }}
     >
       {/* 面板自身吃掉点击，否则点在面板上会穿到遮罩的 onClose */}
       <div
         className="hare-sheet-up"
+        ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}
         onClick={e => e.stopPropagation()}
         style={{
-          background: T.bgPanel,
-          borderTopLeftRadius: '14px', borderTopRightRadius: '14px',
+          background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow,
+          borderTopLeftRadius: T.radiusLg, borderTopRightRadius: T.radiusLg,
           borderTop: `1px solid ${T.border}`,
           // 底部横条区域要让位，否则最后一行按钮被系统手势条压住
           paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
-          maxHeight: '72vh', display: 'flex', flexDirection: 'column',
+          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column',
+          outline: 'none',
         }}
       >
-        <div style={{ padding: '10px 0 6px', display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
-          <div style={{ width: '36px', height: '4px', borderRadius: '2px', background: T.border }} />
-        </div>
-        {title && (
-          <div style={{ padding: '2px 16px 10px', flexShrink: 0 }}>
+        {(title || closeButton) && <header style={{ padding: '8px 12px 8px 16px', display: 'flex', gap: T.space2, alignItems: 'center', flexShrink: 0 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{
-              color: T.textPrimary, fontSize: '0.9rem', fontWeight: 600, fontFamily: T.fontSans,
+              color: T.textPrimary, fontSize: T.fontTitle, fontWeight: 600, fontFamily: T.fontSans,
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}>{title}</div>
             {subtitle && (
               <div style={{
-                color: T.textMuted, fontSize: '0.72rem', fontFamily: T.fontMono, marginTop: '2px',
+                color: T.textSecondary, fontSize: T.fontCaption, fontFamily: T.fontSans, marginTop: 2,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}>{subtitle}</div>
             )}
           </div>
-        )}
+          {closeButton && <button type="button" aria-label={t('common.close')} onClick={onClose} style={{
+            width: 44, height: 44, padding: 0, display: 'grid', placeItems: 'center',
+            background: 'none', border: 0, borderRadius: T.radiusMd, color: T.textSecondary,
+          }}><Icon name="close" size={18} /></button>}
+        </header>}
         {children}
       </div>
     </div>
@@ -74,7 +80,7 @@ export function MobileActionSheet({ title, subtitle, items, onClose }) {
   const t = useT();
   const withIcons = items.some(item => item.icon);
   return (
-    <Shell title={title} subtitle={subtitle} onClose={onClose}>
+    <Shell title={title} subtitle={subtitle} onClose={onClose} closeButton={false}>
       <div style={{ overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {items.map(item => (
           <button
@@ -144,7 +150,7 @@ export function MobilePromptSheet({ title, subtitle, initial = '', placeholder, 
   };
 
   return (
-    <Shell title={title} subtitle={subtitle} onClose={onClose}>
+    <Shell title={title} subtitle={subtitle} onClose={onClose} closeButton={false}>
       <div style={{ padding: '0 16px 8px' }}>
         <input
           ref={inputRef}

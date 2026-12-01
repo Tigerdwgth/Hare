@@ -133,7 +133,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machines: onlineMachines, activeSessions, historySessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -242,6 +242,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     machines: onlineMachines,
     machineLoad,
     sessions: projectTree.unfiled,
+    historySessions,
     pinnedSessions,
     onPinSession: pinSession,
     openSessionKeys,
@@ -318,7 +319,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           onClick={() => setProfileOpen(true)}
           title={t('mobile.profile')}
           aria-label={t('mobile.profile')}
-          style={{ ...TOPBAR_BTN(T), minWidth: '34px' }}
+          style={TOPBAR_BTN(T)}
         >
           <Avatar profile={profile || { username }} size={22} radius="50%" />
         </button>
@@ -359,7 +360,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {/* agent 的提问：盖在内容区顶上（列表页、终端页都看得到），答完自动消失 */}
-        <MobileQuestions
+        <MobileQuestions overlay={openTerminals.length > 0}
           questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
           sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
         />
@@ -384,12 +385,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <>
             <div
               onClick={() => setDrawerOpen(false)}
-              style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 40 }}
+              style={{ position: 'absolute', inset: 0, background: T.scrim, zIndex: 45 }}
             />
             <div style={{
-              position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 41,
+              position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 46,
               width: 'min(86%, 360px)',
-              boxShadow: '4px 0 24px rgba(0,0,0,0.5)',
+              boxShadow: T.shadow,
               display: 'flex', flexDirection: 'column',
             }}>
               <MobileSessionList {...sessionListProps} token={token} />
@@ -489,10 +490,9 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}
       {disconnected && (
         <div role="status" style={{
-          position: 'fixed', bottom: 'calc(8px + var(--safe-bottom))', left: '50%',
-          transform: 'translateX(-50%)', zIndex: 60,
-          background: T.dangerDim, border: `1px solid ${T.danger}`, color: T.danger,
-          borderRadius: T.radiusPill, padding: '4px 14px', fontSize: '0.72rem',
+          position: 'absolute', top: 'calc(var(--safe-top) + 48px)', left: 0, right: 0, zIndex: 60,
+          background: T.bgCard, borderBottom: `1px solid ${T.danger}`, color: T.danger,
+          textAlign: 'center', padding: '8px 12px', fontSize: T.fontCaption,
           pointerEvents: 'none',
         }}>{t('common.reconnecting')}</div>
       )}
