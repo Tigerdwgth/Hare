@@ -405,6 +405,18 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧，新会话进 zmx；�
   pm.destroyWithTmux('legacy');
 });
 
+test('creating a session under a released display name allocates a separate zmx pane', { skip }, () => {
+  useBackend('zmx');
+  zmxIso.start('cc-reused', ['sleep', '600']);
+  assert.equal(terminal.zmx.renameSession('cc-reused', 'renamed-work').ok, true);
+  const replacement = terminal.zmx.planNew('cc-reused');
+  assert.notEqual(replacement.real, 'cc-reused');
+  assert.equal(terminal.zmx.createShellSession('cc-reused', { cwd: work }).ok, true);
+  assert.notEqual(zmxPane('cc-reused').id, zmxPane('renamed-work').id);
+  terminal.zmx.killSession('cc-reused');
+  terminal.zmx.killSession('renamed-work');
+});
+
 test('会话身份（hook / 命令行共用）：按进程祖先认，脱离进程树时按 ZMX_SESSION + ZMX_DIR 认；嵌套时谁近算谁', { skip }, () => {
   useBackend('zmx');
   zmxIso.start('cc-ident', ['sleep', '600']);

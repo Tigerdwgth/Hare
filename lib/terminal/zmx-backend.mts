@@ -15,6 +15,8 @@
 //     折行不会拼回逻辑行（tmux 的 capture-pane -J 会）。
 //   - 没有「最后输出时间」。活跃度按屏幕内容有没有变来算（activity()）。
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import protocol from '../messaging/protocol.js';
 import * as zx from './zmx-exec.mts';
@@ -264,7 +266,12 @@ function fitsAsRealName(name: string): boolean {
  */
 export function planNew(name: string, { tool, real }: { tool?: string; real?: string } = {}): NewSessionPlan {
   const labels: string[] = [];
-  const zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
+  let zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
+  // A renamed session still owns its original socket. attach on that socket
+  // would ignore the new command and expose the existing terminal.
+  while (!real && fs.existsSync(path.join(zx.socketDir(), zmxName))) {
+    zmxName = `cc-${crypto.randomBytes(10).toString('hex')}`;
+  }
   if (zmxName !== name) labels.push(`${NAME_LABEL}=${encodeNameLabel(name)}`);
   if (isLabelValue(tool)) labels.push(`${TOOL_LABEL}=${tool}`);
   return { real: zmxName, labels };
