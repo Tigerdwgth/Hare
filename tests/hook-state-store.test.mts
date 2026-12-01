@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-hookstate-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
 
-const idle = (tmux: string, ts = 1000): HookState => ({ state: 'done', phase: 'idle', ts, tmux, pane: '%3', agent: 'claude' });
+const idle = (tmux: string, ts = 1000): HookState => ({ state: 'done', phase: 'idle', ts, tmux, pane: '%3', agent: 'claude', instance: 'test-instance' });
 
 test('写了再读：会话还在的条目原样回来，文件是 0600', () => {
   const file = path.join(dir, 'a.json');
@@ -25,7 +25,7 @@ test('写了再读：会话还在的条目原样回来，文件是 0600', () => 
   assert.ok(!fs.existsSync(file), '还没到时间不写');
   saver.flush();
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  const back = loadHookStates(file, () => true);
+  const back = loadHookStates(file, () => 'test-instance');
   assert.deepEqual([...back.entries()], [...states.entries()]);
 });
 
@@ -36,7 +36,7 @@ test('读：会话已经不在的条目丢掉；同一个会话只问一次在�
   saver.schedule();
   saver.flush();
   const asked: string[] = [];
-  const back = loadHookStates(file, (name) => { asked.push(name); return name === 'cc-alive'; });
+  const back = loadHookStates(file, (name) => { asked.push(name); return name === 'cc-alive' ? 'test-instance' : undefined; });
   assert.deepEqual([...back.keys()].sort(), ['cc-alive', 'u1']);
   assert.deepEqual(asked.sort(), ['cc-alive', 'cc-gone']);
 });
@@ -51,14 +51,14 @@ test('不在终端会话里的状态（没有 tmux 字段）不落盘', () => {
 });
 
 test('文件不存在、内容坏了、版本不认识、条目形状不对：都按没有处理，不抛', () => {
-  assert.equal(loadHookStates(path.join(dir, 'missing.json'), () => true).size, 0);
+  assert.equal(loadHookStates(path.join(dir, 'missing.json')).size, 0);
   const bad = path.join(dir, 'bad.json');
   fs.writeFileSync(bad, '{"version":1,"states":{"u1":');
-  assert.equal(loadHookStates(bad, () => true).size, 0);
+  assert.equal(loadHookStates(bad).size, 0);
   fs.writeFileSync(bad, JSON.stringify({ version: 99, states: { u1: idle('cc-a') } }));
-  assert.equal(loadHookStates(bad, () => true).size, 0);
-  fs.writeFileSync(bad, JSON.stringify({ version: 1, states: { ok: idle('cc-a'), noTs: { state: 'done', phase: 'idle', tmux: 'cc-a' }, weird: { state: 'paused', phase: 'idle', ts: 1, tmux: 'cc-a' }, nul: null } }));
-  assert.deepEqual([...loadHookStates(bad, () => true).keys()], ['ok']);
+  assert.equal(loadHookStates(bad).size, 0);
+  fs.writeFileSync(bad, JSON.stringify({ version: 2, states: { ok: idle('cc-a'), noTs: { state: 'done', phase: 'idle', tmux: 'cc-a' }, weird: { state: 'paused', phase: 'idle', ts: 1, tmux: 'cc-a' }, nul: null } }));
+  assert.deepEqual([...loadHookStates(bad, () => 'test-instance').keys()], ['ok']);
 });
 
 test('短时间内多次变化合成一次写', async () => {
@@ -97,6 +97,7 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
     first.disconnect();   // daemon 退出前落盘
 
     tmux.tmux(['kill-session', '-t', `=${gone}`], { stdio: 'ignore' });
+    tmux.tmux(['new-session', '-d', '-s', gone, 'sleep 600'], { stdio: 'ignore' });
 
     const second = make();
     // 列表里的 sessionId 三种写法（对话 ID、会话名、去掉 cc- 的名字）都要认得
@@ -112,6 +113,30 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
     second.updateHookState('conv-alive', 'running', alive, 2500, { hookEvent: 'UserPromptSubmit' });
     assert.equal(second.hookInfo(alive)?.phase, 'running');
     second.disconnect();
+  } finally {
+    tmux.kill();
+  }
+});
+
+test('moving an idle agent to a second pane persists its delivery address', { skip: iso ? false : 'tmux 不可用' }, async () => {
+  const tmux = createIsolatedTmux('hs-pane-')!;
+  tmux.useInProcess();
+  try {
+    tmux.startIdleSession('work', dir);
+    const firstPane = tmux.paneOf('work');
+    const secondPane = tmux.tmux(['split-window', '-t', firstPane, '-dP', '-F', '#{pane_id}', 'sleep 600']).stdout.trim();
+    const { WsClient } = require('../lib/ws-client.js');
+    const file = path.join(dir, 'pane.json');
+    const make = () => new WsClient({ machineId: 'workbox', hookStateFile: file });
+    const first = make();
+    first.updateHookState('conv', 'done', 'work', 2000, { hookEvent: 'Stop', pane: firstPane, agent: 'codex' });
+    first.disconnect();
+    const second = make();
+    second.updateHookState('conv', 'done', 'work', 3000, { hookEvent: 'Stop', pane: secondPane, agent: 'codex' });
+    second.disconnect();
+    const third = make();
+    assert.equal(third.hookInfo('work').pane, secondPane);
+    third.disconnect();
   } finally {
     tmux.kill();
   }
