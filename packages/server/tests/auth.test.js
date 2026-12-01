@@ -13,7 +13,11 @@ after(() => fs.rmSync(dataDir, { recursive: true }));
 const { createUser, verifyPassword, generateToken, verifyToken, updatePassword, getDb, listUsers } = require('../auth');
 
 test('bootstrap insert only creates the first account', async () => {
-  const first = await createUser('alice', 'alice-pass', null, { onlyIfEmpty: true });
+  await getDb();
+  const inserts = await Promise.all(Array.from({ length: 2 }, () =>
+    createUser('alice', 'alice-pass', null, { onlyIfEmpty: true })));
+  assert.equal(inserts.filter(row => row === null).length, 1);
+  const first = inserts.find(row => row !== null);
   assert.equal(first.role, 'admin');
   assert.equal(await createUser('bob', 'bob-pass', null, { onlyIfEmpty: true }), null);
   assert.equal((await listUsers()).length, 1);
@@ -30,14 +34,12 @@ test('password verification binds a credential version through signing', async (
 
 test('password change requires a matched and updated credential row', async () => {
   await createUser('kai', 'kai-pass');
-  const db = await getDb();
-  db.run("CREATE TRIGGER skip_change BEFORE UPDATE OF password_hash ON users BEGIN SELECT RAISE(IGNORE); END");
-  try {
-    await assert.rejects(updatePassword('kai', 'kai-pass', 'kai-new-pass'), /Invalid old password/);
-  } finally {
-    db.run('DROP TRIGGER skip_change');
-  }
-  assert.ok(await verifyPassword('kai', 'kai-pass'));
+  const updates = await Promise.allSettled(Array.from({ length: 2 }, () =>
+    updatePassword('kai', 'kai-pass', 'kai-new-pass')));
+  const failures = updates.filter(update => update.status === 'rejected');
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].reason.message, /Invalid old password/);
+  assert.equal((await verifyPassword('kai', 'kai-new-pass')).tv, 1);
 });
 
 test('createUser + verifyPassword', async () => {
