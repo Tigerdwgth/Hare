@@ -1,3 +1,4 @@
+import { feishuDocumentUrl } from '../feishu-embed';
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -110,7 +111,12 @@ function DocLink(props) {
   const ctx = useContext(DocContext);
   const target = resolveDocHref(href, ctx);
   if (target.type === 'external') {
-    return <a {...rest} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+    const document = ctx.onDocumentLink && feishuDocumentUrl(href);
+    return <a {...rest} href={href} onClick={document ? e => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      ctx.onDocumentLink(document.href);
+    } : undefined} target="_blank" rel="noopener noreferrer">{children}</a>;
   }
   return (
     <a
@@ -185,15 +191,16 @@ function Frontmatter({ entries }) {
  * @param {string} props.content  markdown 原文
  * @param {string} props.docPath  这篇文档在开发机上的绝对路径（相对链接 / 图片按它解）
  * @param {string} [props.root]   项目根（`/docs/a.md` 这种写法按它解）
+ * @param {(url: string) => void} [props.onDocumentLink]
  * @param {(target: object) => void} props.onNavigate  点了文档内锚点 / 别的文档 / 别的文件（resolveDocHref 的结果）
  * @param {(absPath: string) => Promise<string>} props.loadAsset  读开发机上的图片，给回 data: URL
  * @param {(toc: Array<{ id: string, text: string, level: number }>) => void} [props.onToc]  正文里的标题目录
  */
-function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc }) {
+function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink }) {
   const T = useTheme();
   const bodyRef = useRef(null);
   const { entries, body } = useMemo(() => splitFrontmatter(content), [content]);
-  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset }), [docPath, root, onNavigate, loadAsset]);
+  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink }), [docPath, root, onNavigate, loadAsset, onDocumentLink]);
   const css = useMemo(() => markdownCss(T), [T]);
 
   // 目录从渲染出来的标题里取（id 是 rehype-slug 给的，重名标题它已经加了序号）

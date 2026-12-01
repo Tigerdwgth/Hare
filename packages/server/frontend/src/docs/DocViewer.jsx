@@ -49,6 +49,7 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {string} [props.root]      项目根（显示相对路径、解 `/docs/a.md` 这种链接用）
  * @param {string} props.assetCwd    读图片等资源时用来定项目根的目录
  * @param {boolean} props.visible    面板看不见时不轮询
+ * @param {(url: string) => void} [props.onDocumentLink]
  * @param {(path: string, hash: string) => void} props.onOpenDoc  点了指向别的文档的链接
  * @param {() => void} [props.onBack]         退回上一篇；不给就没有返回按钮
  * @param {(path: string) => boolean} [props.onInsertPath]  把路径敲进会话的终端，返回发出去了没有（没发出去由调用方提示）；
@@ -60,7 +61,7 @@ const headerBtn = (T, touch, active = false) => ({
  */
 export default function DocViewer({
   client, machineId, path, annotated = false, hash = '', seq = 0, root, assetCwd, visible,
-  onOpenDoc, onBack, onInsertPath, actions, folderToolbar, touch = false,
+  onOpenDoc, onDocumentLink, onBack, onInsertPath, actions, folderToolbar, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
@@ -306,7 +307,7 @@ export default function DocViewer({
             flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
-            <MarkdownDoc content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} />
+            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} />
           </div>
         )}
 

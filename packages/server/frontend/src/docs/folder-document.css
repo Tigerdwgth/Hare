@@ -48,3 +48,7 @@
 @media (pointer: coarse) {
   .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 42px; height: 42px; }
 }
+.folder-document-header button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

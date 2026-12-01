@@ -91,7 +91,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [railTab, setRailTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
-  const { projectId, initialDocumentId, setProjectId } = useFeishuProjectSelection();
+  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
@@ -1080,7 +1080,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  {project ? <FolderProjectPanel key={project.id} initialDocumentId={initialDocumentId} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
+                  {project ? <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
                     key={`${activeTerminal.machineId}\u0000${docsCwd}`}
                     client={docClient}
                     machineId={activeTerminal.machineId}

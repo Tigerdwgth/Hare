@@ -15,7 +15,9 @@ export async function feishuRequest<T>(route = '', method = 'GET', body?: object
   if (!response.ok) throw data;
   return data as T;
 }
-export interface FeishuProject { folderId: string; documentId: string }
+export interface DocumentVisit { documentId: string; url?: string; path?: string; hash?: string }
+export interface DocumentNavigation { visits: DocumentVisit[]; index: number }
+export interface FeishuProject { folderId: string; documentId: string; url?: string }
 // OAuth returns to / or /m. Keep the panel selection in the tab that started it.
 const returnKey = 'hare-feishu-project-return';
 export async function connectFeishu(token: string, project?: FeishuProject) {
@@ -30,7 +32,9 @@ export function returningProject(): FeishuProject | null {
   return saved === null ? null : JSON.parse(saved);
 }
 export function useFeishuProjectSelection() {
-  const [selection, setSelection] = useState<{ folderId: string; documentId?: string } | null>(returningProject);
+  const [panelHistories] = useState(() => new Map<string, DocumentNavigation>());
+  const [selection, setSelection] = useState<{ folderId: string; documentId?: string; url?: string } | null>(() =>
+    returningProject() ?? (history.state?.folderDocument ? { folderId: history.state.folderDocument.folderId } : null));
   useEffect(() => {
     const url = new URL(location.href);
     if (!url.searchParams.has('feishu')) return;
@@ -40,8 +44,11 @@ export function useFeishuProjectSelection() {
     }
     sessionStorage.removeItem(returnKey);
   }, []);
-  return { projectId: selection?.folderId, initialDocumentId: selection?.documentId,
-    setProjectId: (folderId: string | null) => setSelection(folderId ? { folderId } : null) };
+  return { panelHistories, projectId: selection?.folderId, initialDocumentId: selection?.documentId, initialUrl: selection?.url,
+    setProjectId: (folderId: string | null) => {
+      history.replaceState({ ...history.state, folderDocument: null }, '');
+      setSelection(folderId ? { folderId } : null);
+    } };
 }
 export function failureOf(error: unknown): Failure {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error as Failure;

@@ -78,6 +78,19 @@ async function main() {
         await page.clickEl('[data-folder-project-panel] article button', 'review.md');
         await until(page, "!!document.querySelector('.md-body p')");
       }
+      fs.appendFileSync(d.md, '\n[Status](status.html) · [Release plan](https://workbox.feishu.cn/docx/ABC)\n');
+      await until(desktop, "!!document.querySelector('.md-body a[data-doc-link]')");
+      const header = '.folder-document-header';
+      await desktop.clickEl('.md-body a', 'Status');
+      await until(desktop, "!!document.querySelector('iframe[data-site-frame]')");
+      await desktop.clickEl(header + ' button[aria-label="返回"]');
+      await until(desktop, "!!document.querySelector('.md-body a[data-doc-link]')");
+      await desktop.clickEl('.md-body a', 'Release plan');
+      await until(desktop, "!!document.querySelector('[data-feishu-embed] [role=alert]')");
+      assert.equal(await desktop.evaluate("document.querySelector('.folder-document-header a').href"), 'https://workbox.feishu.cn/docx/ABC');
+      assert.ok(await desktop.evaluate("document.querySelector('.folder-document-header button[aria-label=前进]').disabled"));
+      await desktop.clickEl(header + ' button[aria-label="返回"]');
+      await until(desktop, "!!document.querySelector('.md-body p')");
       const select = async () =>
         desktop.evaluate(
           `(()=>{const n=document.querySelector('.md-body p').firstChild,r=document.createRange();r.setStart(n,21);r.setEnd(n,38);document.getSelection().removeAllRanges();document.getSelection().addRange(r);})()`,

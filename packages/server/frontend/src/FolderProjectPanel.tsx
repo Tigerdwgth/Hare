@@ -1,9 +1,9 @@
 import { AddLocalDocument, FolderDocumentViewer } from './docs/FolderDocuments';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import { useFeishu, failureOf, type Failure } from './feishu';
+import { useFeishu, failureOf, type DocumentVisit, type DocumentNavigation, type Failure } from './feishu';
 import FeishuEmbed from './FeishuEmbed';
 import { FeishuError, FeishuStatus } from './FeishuSync';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
@@ -11,7 +11,7 @@ interface LocalDocument { kind: 'local'; id: string; machineId: string; path: st
 export type FolderDocument = FeishuDocument | LocalDocument;
 interface FeishuDocument { kind?: 'feishu'; id: string; url: string; name: string; documentId: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
-interface Props { initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
+interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
 export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
@@ -47,13 +47,40 @@ function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => 
     </div>
   </div>;
 }
-export default function FolderProjectPanel({ initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
+export default function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   const [hide, setHide] = useState(() => localStorage.getItem('hare-project-hide-completed') === '1');
-  const [selectedId, setSelected] = useState<string | null>(initialDocumentId ?? null);
-  const selected = folder.panel.documents.find(row => row.id === selectedId);
+  const [navigation, setNavigation] = useState<DocumentNavigation>(() => {
+    const previous = panelHistories?.get(folder.id);
+    if (previous) return previous;
+    const saved = history.state?.folderDocument;
+    const visit = initialDocumentId ? { documentId: initialDocumentId, url: initialUrl }
+      : saved?.folderId === folder.id ? saved.visit : undefined;
+    return { visits: visit ? [visit] : [], index: 0 };
+  });
+  const visit = navigation.visits[navigation.index];
+  const row = visit && folder.panel.documents.find(item => item.id === visit.documentId);
+  const selected = visit?.url && row ? { id: row.id, url: visit.url, name: '', kind: 'feishu' as const } : row;
+  useEffect(() => {
+    panelHistories?.set(folder.id, navigation);
+    history.replaceState({ ...history.state, folderDocument: selected ? { folderId: folder.id, visit } : null }, '');
+  }, [navigation, panelHistories, visit, folder.id, selected?.id]);
+  function openRow(documentId: string) {
+    setNavigation({ visits: [{ documentId }], index: 0 });
+  }
+  const follow = useCallback((target: Omit<DocumentVisit, 'documentId'>) => {
+    setNavigation(({ visits, index }) => ({
+      visits: [...visits.slice(0, index + 1), { documentId: visits[index].documentId, ...target }], index: index + 1,
+    }));
+  }, []);
+  const followFeishu = useCallback((url: string) => follow({ url }), [follow]);
+  const historyControls = <>
+    <button disabled={navigation.index === 0} aria-label={t('common.back')} title={t('common.back')} onClick={() => setNavigation(n => ({ ...n, index: n.index - 1 }))}><Icon name="arrow-left" /></button>
+    <button disabled={navigation.index + 1 >= navigation.visits.length} aria-label={t('project.forward')} title={t('project.forward')} onClick={() => setNavigation(n => ({ ...n, index: n.index + 1 }))}><Icon name="arrow-right" /></button>
+  </>;
+  const backToList = () => setNavigation({ visits: [], index: 0 });
   const [drag, setDrag] = useState<{ collection: string; id: string } | null>(null);
   async function send(body: object, create = false): Promise<boolean> {
     setBusy(true); setError(null);
@@ -90,9 +117,9 @@ export default function FolderProjectPanel({ initialDocumentId, folder, token, m
       <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
     </header>}
     {selected?.kind === 'local' ? (
-      <FolderDocumentViewer key={selected.id} machineId={selected.machineId} initialPath={selected.path} folderId={folder.id} mobile={mobile} actions={panelActions} onBack={() => setSelected(null)} />
+      <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} onLocalLink={(path, hash) => follow({path, hash})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : selected ? (
-      <FeishuEmbed key={selected.id} project={{ folderId: folder.id, documentId: selected.id }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} onBack={() => setSelected(null)} />
+      <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
@@ -117,10 +144,10 @@ export default function FolderProjectPanel({ initialDocumentId, folder, token, m
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={button} disabled={busy}>{t('project.add')}</button>{connected && <button type="button" style={button} disabled={busy} onClick={() => void send({}, true)}>{t('project.createDocument')}</button>}</div>
         </form>
         {panel.documents.map((row, index) => {
-          if (row.kind === 'local') return <article key={row.id} {...dragging('documents', row.id, index)} style={{display:'flex', alignItems:'center', gap:8, padding:'12px 0', borderBottom:`1px solid ${T.border}`}}><button style={{...button, flex:1, textAlign:'left', overflowWrap:'anywhere', color:T.accent}} title={row.path} onClick={() => setSelected(row.id)}>{row.name || row.path}</button>{controls('documents',row.id,index,panel.documents.length)}</article>;
+          if (row.kind === 'local') return <article key={row.id} {...dragging('documents', row.id, index)} style={{display:'flex', alignItems:'center', gap:8, padding:'12px 0', borderBottom:`1px solid ${T.border}`}}><button style={{...button, flex:1, textAlign:'left', overflowWrap:'anywhere', color:T.accent}} title={row.path} onClick={() => openRow(row.id)}>{row.name || row.path}</button>{controls('documents',row.id,index,panel.documents.length)}</article>;
           const binding = feishu.state && feishu.state.bindings.find(b => b.url === row.url || (row.documentId !== null && new URL(b.url).pathname === `/docx/${row.documentId}`));
           return <article key={row.id} {...dragging('documents', row.id, index)} style={{ padding: '14px 0', borderBottom: `1px solid ${T.border}` }}>
-            <DocumentRow onOpen={() => setSelected(row.id)} row={row} disabled={busy} save={name => send({ collection: 'documents', action: 'edit', id: row.id, name })} controls={controls('documents', row.id, index, panel.documents.length)} />
+            <DocumentRow onOpen={() => openRow(row.id)} row={row} disabled={busy} save={name => send({ collection: 'documents', action: 'edit', id: row.id, name })} controls={controls('documents', row.id, index, panel.documents.length)} />
             {binding && <FeishuStatus binding={binding} />}
           </article>;
         })}
