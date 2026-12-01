@@ -1580,7 +1580,12 @@ class RelayServer {
         }
         this.registerMachine(machineId, ws);
         this._startHeartbeat(ws, `machine(${machineId})`);
-        ws.on('message', (data) => this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length)));
+        ws.on('message', (data) => {
+          // A replaced socket may still deliver buffered frames before its close event.
+          if (this.machines.get(machineId)?.ws === ws) {
+            this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length));
+          }
+        });
         ws.on('close', () => this._handleMachineClose(machineId, ws));
         return;
       }
