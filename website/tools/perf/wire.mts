@@ -245,8 +245,8 @@ async function main() {
     } finally { fs.rmSync(home, { recursive: true, force: true }); }
   };
   if (process.argv.includes('--single')) { console.log(JSON.stringify(one(root))); return; }
-  const rounds = baseline ? 7 : 3;
-  for (let i = 0; i < rounds; i++) {
+  // Budget verification uses the same seven independent runs as calibration.
+  for (let i = 0; i < 7; i++) {
     // Counterbalance which checkout sees the first time slot on a shared host.
     if (baseline && i % 2 === 0) results.baseline.push(one(baseline));
     results.current.push(one(root));
