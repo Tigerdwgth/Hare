@@ -79,7 +79,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     t.after(() => page.close());
     await page.goto(origin + '/favicon-32.png', 0);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(demo.h.jwts.alice)});
-      localStorage.setItem('hare:locale', 'en'); localStorage.setItem('sidebar-width','210');
+      localStorage.setItem('hare:locale', 'zh-CN'); localStorage.setItem('sidebar-width','210');
       localStorage.setItem('sidebar-collapsed','false')`);
     await page.goto(origin, 0);
     await page.waitForEl('.folder-row .folder-name');
@@ -96,7 +96,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
   });
   it('preserves desktop sidebar preferences when swiping the narrow dashboard drawer', async t => {
     const page = await openSidebarPage(t, 390, true);
-    await page.evaluate("document.querySelector('button[aria-label=\"Open sidebar\"]').click()");
+    await page.evaluate("document.querySelector('button[aria-label=\"打开侧栏\"]').click()");
     await until(page, "document.querySelector('.workspace-sidebar').getBoundingClientRect().left === 0");
     const x = await page.evaluate("document.querySelector('.workspace-sidebar').getBoundingClientRect().right - 8");
     for (const [type, points] of [['touchStart', [{x, y:400}]], ['touchMove', [{x:100, y:400}]], ['touchEnd', []]]) {
