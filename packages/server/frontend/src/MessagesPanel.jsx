@@ -117,7 +117,12 @@ export default function MessagesPanel({
                 className="msg-thread-row"
                 role="button" tabIndex={0} aria-expanded={open}
                 onClick={() => { if (!sessionFilter) toggle(th.threadId); }}
-                onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !sessionFilter) { e.preventDefault(); toggle(th.threadId); } }}
+                onKeyDown={(e) => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !sessionFilter) {
+                    e.preventDefault();
+                    toggle(th.threadId);
+                  }
+                }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 12px',
                   cursor: sessionFilter ? 'default' : 'pointer',

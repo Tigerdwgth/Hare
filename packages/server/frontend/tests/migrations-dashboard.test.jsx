@@ -268,7 +268,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(openTerminals()).toEqual([expect.objectContaining({ machineId: 'GpuRig', sessionId: 'mig-3f9a' })]);
   });
 
-  test('有 blocker：列出原因，确认按钮不可用；可以取消、换一台', async () => {
+  test('有 blocker：列出原因，确认不可用；支持关闭或重新选择目标机', async () => {
     await boot();
     await openDialogFor('rover');
     await emit(candidates(sent('migrate_candidates')[0]));
@@ -280,15 +280,23 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     });
     expect(dialog().querySelector('.migrate-blockers').textContent).toBe('目标机 claude 版本低于源机（2.0 < 2.1）');
     expect(byText('确认迁移', dialog()).disabled).toBe(true);
-    await click(byText('取消迁移', dialog()));
-    expect(sent('migrate_cancel')).toEqual([{ type: 'migrate_cancel', requestId: expect.any(String), migrationId: 'mg-3f9a1c2e' }]);
+    expect(byText('取消迁移', dialog())).toBeUndefined();
+    await click(byText('关闭', dialog()));
+    expect(dialog()).toBeNull();
     // 被挡住的不算进行中：右键还是「迁移到…」
     await contextMenu(item('rover'));
     expect(menuItem('迁移到…')).toBeTruthy();
-    await closeMenu();
+    await click(menuItem('迁移到…'));
+    await waitFor(() => dialog(), '再次打开规划');
+    await emit(candidates(sent('migrate_candidates').at(-1)));
+    await click(dialog().querySelector('.migrate-candidate[data-machine="node01"]'));
+    await emit({
+      type: 'migration', requestId: sent('migrate_plan').at(-1).requestId,
+      migration: step({ state: 'blocked', plan: plan({ blockers: ['目标机离线'] }) }),
+    });
     // 换一台：回到候选，重新请求
     await click(byText('重新选择目标机', dialog()));
-    expect(sent('migrate_candidates')).toHaveLength(2);
+    expect(sent('migrate_candidates')).toHaveLength(3);
     expect(dialog().textContent).toContain('正在比较各台机器…');
   });
 

@@ -111,6 +111,7 @@ describe('新 relay', () => {
     expect(rows[0].textContent).toContain('workbox/beta');
     expect(rows[0].textContent).toContain('已回复');
     expect(sent('mark_messages_read')).toHaveLength(0);
+    expect(rows[0].tagName).toBe('BUTTON');
 
     await click(rows[0]);
     expect(threadPage()).toBeTruthy();

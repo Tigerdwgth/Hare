@@ -67,13 +67,14 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
         {threads.map(item => (
-          <div
+          <button
             key={item.threadId}
-            role="button"
+            type="button"
             data-thread-id={item.threadId}
             onClick={() => setOpenId(item.threadId)}
             style={{
               display: 'flex', alignItems: 'center', gap: '8px',
+              width: '100%', font: 'inherit', textAlign: 'left', color: 'inherit', background: 'none', border: 0, cursor: 'pointer',
               minHeight: `${ROW_MIN_HEIGHT}px`, padding: '10px 12px',
               borderBottom: `1px solid ${T.border}`,
             }}
@@ -82,7 +83,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
             {/* 列表行里会话名不做成链接：整行是「进线程」的大目标，手指点不准两种意思 */}
             <ThreadHeader thread={item} sessionLabel={sessionLabel} />
             <span aria-hidden="true" style={{ color: T.textMuted, flexShrink: 0 }}>›</span>
-          </div>
+          </button>
         ))}
         <TruncatedNote show={hasMore} />
       </div>

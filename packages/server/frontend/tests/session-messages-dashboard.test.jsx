@@ -116,6 +116,11 @@ describe('新 relay', () => {
     // 只列出来、没展开，不算看过
     expect(sent('mark_messages_read')).toHaveLength(0);
 
+    const link = row.querySelector('.msg-session-link');
+    const key = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true });
+    await act(async () => link.dispatchEvent(key));
+    expect(key.defaultPrevented).toBe(false);
+    expect(row.querySelector('[data-message-id]')).toBeNull();
     await click(row.querySelector('[role="button"]'));
     expect(row.querySelector('[data-message-status]').textContent).toBe('对方在忙，排队中');
     expect(sent('mark_messages_read')).toEqual([
