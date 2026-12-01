@@ -45,4 +45,3 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
     {error && <span role="alert" style={{ color: T.danger }}>{error}</span>}
   </fieldset>;
 }
-

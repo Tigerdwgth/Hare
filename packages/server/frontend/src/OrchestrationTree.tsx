@@ -97,4 +97,3 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
     <ul style={{ padding: 0, margin: 0 }}>{root ? branch(root, 0) : children.get('')?.map(task => branch(task, 0))}</ul>
   </section>;
 }
-

@@ -56,4 +56,3 @@ export function RelationEditor({ task, tasks, large = false }: {
     </div>
   </div>;
 }
-
