@@ -1,6 +1,7 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
 import { TodoBadge } from './FolderProjectPanel';
-import { memo, useCallback, useLayoutEffect, useState, useRef, useEffect, useId } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
+import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
@@ -454,24 +455,19 @@ function PinnedGroup({ sessions, folders, active, openSessionKeys, callbacks }) 
 // 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
-function FolderNode({ node, depth, collapse, list, T }) {
-  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
+const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
-  const { callbacks, openMenu, editingKey, setEditingKey } = list;
-  const collapsed = collapse.isCollapsed(node.id);
-  const editing = editingKey === `folder:${node.id}`;
   const count = node.sessions.length + node.children.length;
 
   return (
-    <div className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
       <div
-        ref={el => { drag.setNodeRef(el); drop.setNodeRef(el); }}
+        ref={el => { drag.setNodeRef(el); setDropRef(el); }}
         {...drag.listeners}
         {...drag.attributes}
         className="folder-row"
         aria-label={t('sessions.folderAria', { name: node.name })}
-        onClick={() => { if (!editing) collapse.toggle(node.id); }}
+        onClick={() => { if (!editing) toggle(node.id); }}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'folder', node }); }}
         style={{
           display: 'flex', alignItems: 'center', gap: '4px',
@@ -486,7 +482,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
         {editing ? (
           <EditableText
             value={node.name}
-            onSubmit={(v) => { callbacks.onRenameFolder(node.id, v); setEditingKey(null); }}
+            onSubmit={(v) => { onRenameFolder(node.id, v); setEditingKey(null); }}
             onCancel={() => setEditingKey(null)}
             T={T}
           />
@@ -496,11 +492,24 @@ function FolderNode({ node, depth, collapse, list, T }) {
         <TodoBadge panel={node.panel} />
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
           onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
-          onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onLaunchFolder(node.id); }}
+          onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: 26, minHeight: 26, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
-        {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); callbacks.onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
+        {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         {count > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{count}</span>}
       </div>
+  );
+});
+
+function FolderNode({ node, depth, collapse, list, T }) {
+  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
+  const collapsed = collapse.isCollapsed(node.id);
+  const { callbacks, openMenu, editingKey, setEditingKey } = list;
+  return (
+    <div className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
+      <FolderRow node={node} depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
+        editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
+        setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder}
+        onOpenProject={callbacks.onOpenProject} onRenameFolder={callbacks.onRenameFolder} />
       {!collapsed && (
         // 文件夹内容区：左侧加一条竖线 + 左缩进，让「属于这个文件夹的东西」一眼可见层级。
         // 竖线缩进随 depth 递进对齐文件夹图标，子文件夹/会话自身 depth=0（缩进由这层容器提供）。
@@ -659,12 +668,14 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
   // 键带 machineId：两台机器上同名 tmux 会话不能互相标成已打开（见 session-key.js）
   const openSessionKeys = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
   // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
-  const { pinned, rest } = splitPinned(activeSessions);
+  const { pinned, rest } = useMemo(() => splitPinned(activeSessions), [activeSessions]);
   // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的按最近活动时间平铺
   const folders = projectFolders || [];
-  const fullTree = buildProjectTree(folders, rest);
-  const { rootFolders, pinnedFolders } = splitPinnedFolders(fullTree.rootFolders, folders);
-  const tree = { ...fullTree, rootFolders, pinnedFolders };
+  const tree = useMemo(() => {
+    const full = buildProjectTree(projectFolders, rest);
+    return { ...full, ...splitPinnedFolders(full.rootFolders, projectFolders || []) };
+  }, [projectFolders, rest]);
+  const { pinnedFolders } = tree;
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 
   const dropPlacement = useRef('inside');
@@ -700,7 +711,8 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
     compact,
-    onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder,
+    onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
+    onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder),
     folderPaths: projectFolders ? flattenFolderPaths(projectFolders) : null,
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };

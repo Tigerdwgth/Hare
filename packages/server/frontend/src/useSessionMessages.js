@@ -83,11 +83,13 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   const locale = useLocale();
   const messages = useMemo(() => sortedMessages(state), [state]);
   const threads = useMemo(() => groupThreads(messages), [messages]);
+  const previousBadges = useRef(new Map());
   const badges = useMemo(
-    () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null),
+    () => sessionBadges(messages, canSee, state.hasMore ? state.serverUnread : null, previousBadges.current),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- locale 不进函数体，换语言时让排队原因重新取词
     [messages, canSee, state.hasMore, state.serverUnread, locale]
   );
+  useLayoutEffect(() => { previousBadges.current = badges; }, [badges]);
   const unreadTotal = useMemo(() => totalUnread(badges), [badges]);
 
   /** 「机器短名/会话名」：会话还在列表里就用列表里的标题，不在了用 sessionId 去前缀。 */

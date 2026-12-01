@@ -74,7 +74,7 @@ function installReactProbe() {
 
 export const reactProbeScript = '(' + installReactProbe.toString() + ')()';
 
-export async function runReact(env, page) {
+export async function runReact(env, page, unreadSamples = []) {
   const { sessionId, machineId } = env.sessions[0];
   await page.s('Performance.enable');
   const { metrics } = await page.s('Performance.getMetrics');
@@ -138,7 +138,13 @@ export async function runReact(env, page) {
   await waitForList('.task-card');
   const board = await observed('light', () => env.setRunning(false), 'active_sessions');
   await page.clickEl('button[aria-label="终端"]');
-  const unread = await observed('unread', () => env.message(), 'session_message');
+  for (let i = 0; i < 7; i++) {
+    const receipt = await observed('unread', () => env.message(), 'session_message');
+    unreadSamples.push({
+      receiveToCommit: receipt.receiveToCommit, sendToPaint: receipt.sendToPaint,
+      components: receipt.components, rows: receipt.rows, folders: receipt.folders,
+    });
+  }
   const ask = await observed('light', () => env.ask(), 'active_sessions');
   return {
     unchangedSnapshotCommits: unchanged.commits, unchangedSnapshotComponents: unchanged.components,
@@ -149,6 +155,10 @@ export async function runReact(env, page) {
     messageViewCommitMs: messages.receiveToCommit, messageThreadHeaders: messages.threads,
     boardViewCommitMs: board.receiveToCommit, boardTaskCards: board.tasks,
     lightPaintMs: median(samples.map(s => s.sendToPaint)),
-    askPaintMs: ask.sendToPaint, unreadPaintMs: unread.sendToPaint,
+    askPaintMs: ask.sendToPaint, unreadPaintMs: median(unreadSamples.map(s => s.sendToPaint)),
+    unreadCommitMs: median(unreadSamples.map(s => s.receiveToCommit)),
+    unreadComponents: median(unreadSamples.map(s => s.components)),
+    unreadSessionRows: median(unreadSamples.map(s => s.rows)),
+    unreadFolderRows: median(unreadSamples.map(s => s.folders)),
   };
 }

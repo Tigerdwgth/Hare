@@ -193,7 +193,7 @@ export function filterThreads(threads, { session = null, kind = 'all' } = {}) {
  * @param {Map<string, number>} [serverUnread] relay 算的未读数；列表被截断（hasMore）时本地数不全，取两者大的
  * @returns {Map<string, {unread:number, awaiting:boolean, queued:number, queuedReasons:string[]}>} sessionKey → 徽标
  */
-export function sessionBadges(messages, canSee, serverUnread = null) {
+export function sessionBadges(messages, canSee, serverUnread = null, previous = new Map()) {
   const badges = new Map();
   const badge = (ref) => {
     const k = keyOf(ref);
@@ -219,6 +219,12 @@ export function sessionBadges(messages, canSee, serverUnread = null) {
       const b = badges.get(k) || { unread: 0, awaiting: false, queued: 0, queuedReasons: [] };
       if (count > b.unread) { b.unread = count; badges.set(k, b); }
     }
+  }
+  for (const [key, next] of badges) {
+    const old = previous.get(key);
+    if (old && old.unread === next.unread && old.awaiting === next.awaiting && old.queued === next.queued
+      && old.queuedReasons.length === next.queuedReasons.length
+      && old.queuedReasons.every((reason, i) => reason === next.queuedReasons[i])) badges.set(key, old);
   }
   return badges;
 }
