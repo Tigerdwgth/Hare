@@ -84,6 +84,7 @@ describe('▶ 启动菜单', () => {
   test('菜单里有 opencode，点了以 opencode 命令在该目录启动', async () => {
     const launches = [];
     const menu = await openMenu(launches);
+    expect(document.activeElement).toBe(menu.querySelector('[role=menuitem]'));
     const labels = Array.from(menu.querySelectorAll('button')).map(b => b.textContent);
     expect(labels).toEqual(CLI_CMDS.map(c => c.label));
     expect(labels).toContain('opencode');

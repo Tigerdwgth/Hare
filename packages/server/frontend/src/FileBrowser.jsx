@@ -49,6 +49,10 @@ function LaunchMenu({ path, onLaunch, T }) {
     ));
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (pos) menuRef.current.querySelector('[role="menuitem"]').focus({ preventScroll: true });
+  }, [pos]);
+
   // 点击外部关闭；fixed 定位的菜单不跟着滚动 / 缩放走，发生这两件事也直接收起
   useEffect(() => {
     if (!open) return;
@@ -71,6 +75,7 @@ function LaunchMenu({ path, onLaunch, T }) {
         title={t('terminal.browserLaunchIn', { path })}
         aria-label={t('terminal.browserLaunchIn', { path })}
         aria-haspopup="menu"
+        aria-expanded={open}
         onClick={handleOpen}
         style={iconBtn(T)}
       ><Icon name="play" size={11} /></button>
@@ -80,6 +85,13 @@ function LaunchMenu({ path, onLaunch, T }) {
           role="menu"
           aria-label={t('terminal.browserLaunchIn', { path })}
           onPointerDown={e => e.stopPropagation()}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setOpen(false);
+              anchorRef.current.focus();
+            }
+          }}
           style={{
             position: 'fixed',
             left: pos ? `${pos.left}px` : 0, top: pos ? `${pos.top}px` : 0,
