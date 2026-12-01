@@ -13,6 +13,7 @@ describe('mergeActiveSessions', () => {
   test('快照复用内容相同的行；嵌套字段变动、字段消失和重新排序都生效', () => {
     const git = { branch: 'main', root: '/work' };
     const prev = [sess('a', 'workbox', { git }), sess('b', 'workbox', { tool: 'bash' })];
+    expect(mergeActiveSessions(prev, JSON.parse(JSON.stringify(prev)), 'workbox')).toBe(prev);
     const next = mergeActiveSessions(prev, [
       { sessionId: 'b' }, { sessionId: 'a', git: { root: '/work', branch: 'main' } },
     ], 'workbox');

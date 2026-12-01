@@ -44,8 +44,9 @@ export function mergeActiveSessions(prev, incoming, machineId) {
     s => s._optimistic && !(s.machineId === machineId && serverSessions.some(ss => ss.sessionId === s.sessionId))
   );
   // Array.prototype.sort 是稳定排序：同一台机器内的先后不变，乐观占位仍排在该机器的真数据之后
-  return [...otherMachines, ...serverSessions, ...optimistic]
+  const next = [...otherMachines, ...serverSessions, ...optimistic]
     .sort((a, b) => compareMachineId(a.machineId, b.machineId));
+  return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
 }
 
 /**

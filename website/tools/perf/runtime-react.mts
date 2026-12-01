@@ -11,9 +11,16 @@ function installReactProbe() {
   let pending: (() => void) | null = null;
   let lastRoot: { current: Fiber } | null = null;
   const browser = window as typeof window & Record<string, any>;
+  let snapshot: { commits: number; components: number } | null = null;
+  browser.beginSnapshot = () => { snapshot = { commits: 0, components: 0 }; };
+  browser.endSnapshot = () => { const result = snapshot; snapshot = null; return result; };
   browser.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
     supportsFiber: true, inject: () => 1,
     onCommitFiberRoot(_id: number, root: { current: Fiber }) {
+      if (snapshot) {
+        snapshot.commits++;
+        snapshot.components += rendered(root.current).components;
+      }
       lastRoot = root;
       if (pending) pending();
     },
@@ -98,6 +105,20 @@ export async function runReact(env, page) {
   for (const running of [false, true, false]) {
     samples.push(await observed('light', () => env.setRunning(running), 'active_sessions'));
   }
+  await page.evaluate('beginSnapshot()');
+  const frame = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { off(); reject(Error('No unchanged snapshot received')); }, 15000);
+    const off = page.on('Network.webSocketFrameReceived', ({ response }) => {
+      const msg = JSON.parse(response.payloadData);
+      if (msg.type !== 'active_sessions' || msg.machineId !== machineId) return;
+      clearTimeout(timer);
+      off();
+      resolve();
+    });
+  });
+  env.snapshot(0);
+  await frame;
+  const unchanged = await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(endSnapshot()))))');
   async function waitForList(selector: string) {
     await page.evaluate(`new Promise((resolve, reject) => {
       const deadline = performance.now() + 10000;
@@ -120,6 +141,7 @@ export async function runReact(env, page) {
   const unread = await observed('unread', () => env.message(), 'session_message');
   const ask = await observed('light', () => env.ask(), 'active_sessions');
   return {
+    unchangedSnapshotCommits: unchanged.commits, unchangedSnapshotComponents: unchanged.components,
     activeCommitMs: median(samples.map(s => s.receiveToCommit)),
     activeComponents: median(samples.map(s => s.components)),
     activeSessionRows: median(samples.map(s => s.rows)),

@@ -9,6 +9,7 @@ import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
 import { buildProjectTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
+import { useSessionAgeClock } from './useSessionAgeClock';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
 import { conversationMenuItems } from './session-conversation.js';
@@ -642,6 +643,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
 function RunningTab({ compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+  useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。

@@ -27,6 +27,7 @@ import {
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
+import { useSessionAgeClock } from '../useSessionAgeClock';
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
@@ -256,6 +257,8 @@ export default function MobileSessionList({
   const T = useTheme();
   const t = useT();
   const [creating, setCreating] = useState(false);
+  const datedSessions = useMemo(() => [...sessions, ...pinnedSessions, ...folderSessions], [sessions, pinnedSessions, folderSessions]);
+  useSessionAgeClock(datedSessions);
   const [showLoad, setShowLoad] = useState(false);
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const project = folders && folders.find(f => f.id === projectId && f.panel);
