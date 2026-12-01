@@ -17,6 +17,21 @@ const { inboundMessageIds } = require('../hooks/status');
 
 const ref = (machineId, sessionId) => ({ machineId, sessionId });
 
+test('编排入口将子任务目标、依赖和 worker 请求交给 relay', () => {
+  const children = [{ key: 'build', title: 'Build', assignTo: 'workbox/alice' },
+    { key: 'check', title: 'Check', blockedBy: ['build'] }];
+  const fanout = TASK_BUILDERS.task_fanout({ title: 'Release', children });
+  assert.equal(fanout.type, 'agent_task_fanout');
+  assert.equal(fanout.title, 'Release');
+  assert.deepEqual(fanout.children[0].assignTo, ref('workbox', 'alice'));
+  assert.deepEqual(fanout.children[1].blockedBy, ['build']);
+  assert.deepEqual(TASK_BUILDERS.spawn({ taskId: 'T-2' }), { type: 'agent_spawn', taskId: 'T-2' });
+  assert.equal(BUILDERS.wait({ tasks: ['T-2', 'T-3'], until: 'tasks_done' }).until, 'tasks_done');
+  const task = TASK_BUILDERS.task_create({ title: 'Draft', parentId: 'T-1', blockedBy: ['T-2'] });
+  assert.equal(task.parentId, 'T-1');
+  assert.deepEqual(task.blockedBy, ['T-2']);
+});
+
 test('派活消息的投递标记：from 为 null 时写 fromUser，带 task / kind；id 仍是第一个属性，status.js 照样认', () => {
   const text = '# T-42 把训练跑通（P1）\n\n正文第二行';
   const out = P.formatDelivery([{ id: 'm_t1', from: null, fromUser: 'alice', taskId: 'T-42', taskKind: 'assign', threadId: 'm_t1', text, expectReply: true }]);
@@ -104,6 +119,7 @@ test('本机 socket 会发的每个任务请求类型都在 relay 的 AGENT_POLI
   const { AGENT_POLICY } = require('../packages/server/agent-messaging.js');
   fs.rmSync(dbDir, { recursive: true, force: true });
   const valid = {
+    task_fanout: { title: 'Release', children: [{ key: 'build', title: 'Build' }] }, spawn: { taskId: 'T-1' },
     task_list: {}, task_get: { id: 'T-1' }, task_create: { title: 't' }, task_claim: { id: 'T-1' }, task_update: { id: 'T-1' },
     task_review: { id: 'T-1', verdict: 'approve' }, task_suggest: { id: 'T-1' }, task_worker: { on: true }, suggest_target: {},
   };
@@ -166,7 +182,7 @@ test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 un
     // doc-sync/1 是 daemon 固有能力，紧跟 stats/1，不依赖消息模块或 relay 的任务能力。
     // site/1（直接浏览 HTML，lib/site-files.mts）与消息模块无关：Node 能跑 .mts 才有
     const site = process.features.typescript ? ['site/1'] : [];
-    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'stats/1', 'doc-sync/1', 'local-docs/1', ...site], '挂了消息模块就声明 tasks/1 与 msg-push/1');
+    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'spawn/1', 'stats/1', 'doc-sync/1', 'local-docs/1', ...site], '挂了消息模块就声明任务、推送和启动 worker 的能力');
     await new Promise((r) => setTimeout(r, 100));   // relay_hello 到达
     const opts = { socketPath, caller: { pane: '%1', tmuxSession: 'cc-s' } };
     for (const [method, params] of [['task_list', {}], ['task_create', { title: 'x' }], ['suggest_target', {}], ['wait', { tasks: ['T-1'] }]]) {
