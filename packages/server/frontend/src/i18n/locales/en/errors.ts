@@ -56,7 +56,7 @@ const en: DomainShape<typeof zh> = {
   session_forbidden: 'You do not have access to this session',
   composer_session_no_owner: 'Assign an owner to this session to select a target',
   agent_skills_upgrade: 'The Hare version on this machine is too old',
-  agent_skills_read_failed: 'Could not read skills and commands: {detail}',
+  agent_skills_read_failed: 'Could not read skills and commands on this machine',
   folder_invalid_position: 'Invalid folder position',
   folder_not_found: 'Folder not found, or it is not yours',
   folder_save_failed: 'Could not save; the change did not take effect: {detail}',

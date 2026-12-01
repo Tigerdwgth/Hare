@@ -87,4 +87,11 @@ test('composer discovery uses the live session directory and returns only to its
   assert.ok(sharedSkills.skills?.some(s => s.name === 'summarize'));
   const sharedTargets = await request(bob, 'list_composer_targets', 'visible-and-reachable');
   assert.deepEqual(sharedTargets.sessions?.map(s => s.sessionId).sort(), [sessionId, 'review'].sort());
+  await t.test('discovery errors keep malformed user configuration private from shared viewers', async () => {
+    const userCommands = path.join(rig.home, '.claude', 'commands');
+    fs.mkdirSync(userCommands, { recursive: true });
+    fs.writeFileSync(path.join(userCommands, 'draft.md'), '---\ndescription: [private draft\n---\n');
+    const reply = await request(bob, 'list_agent_skills', 'broken-user-command');
+    assert.deepEqual(reply, { type: 'agent_skills', sessionId, machineId, requestId: 'broken-user-command', code: 'agent_skills_read_failed' });
+  });
 });
