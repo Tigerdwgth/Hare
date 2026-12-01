@@ -25,6 +25,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 - **Feishu document sync** — bind project Markdown to your own Feishu/Lark docx documents, with revision-based syncing and conflict review. [Setup and current format limits](docs/feishu-doc-sync.md).
 - **Folder project panels**: each project folder has its own sortable to-do list and Feishu document links, synced across devices; connected users can create cloud documents. [Details](docs/session-folders.md).
+- Open local Markdown and HTML in a project folder, highlight text, and discuss it with people and agent sessions on desktop or mobile.
 - **Web Dashboard**: a desktop page and a mobile page at `/m`. See the status of every session and open any of them as a full terminal.
 - **Notifications**: a macOS menu bar status light, system notifications on your phone and a Feishu group bot tell you which session is waiting for you, without opening the page.
 - **Collaboration between agents**: sessions can message each other and hand out tasks, and a conversation can be migrated to another machine and continue there.

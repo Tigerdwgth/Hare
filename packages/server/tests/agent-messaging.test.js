@@ -143,7 +143,8 @@ test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 a
 
   const { AGENT_POLICY } = require('../agent-messaging.js');
   const { BUILDERS } = require('../../../lib/messaging/daemon-endpoint.js');
-  const sent = new Set(Object.values(BUILDERS).map((b) => {
+  const sent = new Set(Object.entries(BUILDERS).map(([method, b]) => {
+    if (method === 'annotation') return b({ action:'list', machine:'workbox', path:'/notes.md' }).type;
     // action：migrate 必须带动作（plan 用得上 session），其余 builder 忽略它
     try { return b({ to: ['m/s'], text: 'x', id: 'm_x', target: 'm/s', session: 'm/s', action: 'plan', question: 'x' }).type; } catch { return null; }
   }));

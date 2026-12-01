@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { SyncError } from '../../lib/doc-sync-files.mts';
 import { parseFeishuLink } from './feishu-api.mts';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
-export interface FolderDocument { id: string; url: string; name: string; documentId: string | null }
+export interface FeishuDocument { kind: 'feishu'; id: string; url: string; name: string; documentId: string | null }
+export interface LocalDocument { kind: 'local'; id: string; name: string; machineId: string; path: string }
+export type FolderDocument = FeishuDocument | LocalDocument;
 export interface FolderPanel { todos: Todo[]; documents: FolderDocument[] }
 export const emptyPanel = (): FolderPanel => ({ todos: [], documents: [] });
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -22,11 +24,16 @@ export function validatePanel(value: unknown): asserts value is FolderPanel {
   }
   for (const row of value.todos) if (!text(row.text) || !time(row.createdAt) || !(row.completedAt === null || (time(row.completedAt) && row.completedAt >= row.createdAt))) throw new Error('Invalid todo');
   for (const row of value.documents) {
+    if (row.kind === 'local') {
+      if (!text(row.machineId) || typeof row.name !== 'string' || typeof row.path !== 'string' || !row.path.startsWith('/') || !/\.(md|markdown|html|htm)$/i.test(row.path)) throw new Error('Invalid local document');
+      continue;
+    }
+    if (row.kind !== 'feishu') throw new Error('Invalid document kind');
     if (typeof row.url !== 'string' || typeof row.name !== 'string' || !(row.documentId === null || text(row.documentId))) throw new Error('Invalid folder document');
     documentLink(row.url);
   }
 }
-export type PanelEdit = { collection: 'todos' | 'documents'; action: 'add' | 'edit' | 'delete' | 'move'; id?: string; text?: string; completed?: boolean; url?: string; name?: string; position?: number };
+export type PanelEdit = { collection: 'todos' | 'documents'; action: 'add' | 'edit' | 'delete' | 'move'; id?: string; text?: string; completed?: boolean; url?: string; name?: string; position?: number; kind?: 'local' | 'feishu'; machineId?: string; path?: string };
 export function parseEdit(input: unknown): PanelEdit {
   const invalid = (field: string): never => { throw new SyncError('sync_invalid_field', { field }); };
   if (!record(input)) return invalid('body');
@@ -40,6 +47,12 @@ export function parseEdit(input: unknown): PanelEdit {
   } else {
     if ((input.action === 'add' || input.name !== undefined) && typeof input.name !== 'string') return invalid('name');
     if (input.action === 'add') {
+      if (input.kind === 'local') {
+        if (!text(input.machineId)) return invalid('machineId');
+        if (typeof input.path !== 'string' || !input.path.startsWith('/') || !/\.(md|markdown|html|htm)$/i.test(input.path)) return invalid('path');
+        return input as PanelEdit;
+      }
+      if (input.kind !== undefined && input.kind !== 'feishu') return invalid('kind');
       if (typeof input.url !== 'string') return invalid('url');
       try { documentLink(input.url); } catch { return invalid('url'); }
     }
@@ -52,7 +65,8 @@ export function editPanel(panel: FolderPanel, edit: PanelEdit, resolved?: { name
   const rows = next[edit.collection];
   if (edit.action === 'add') {
     if (edit.collection === 'todos') next.todos.push({ id: randomUUID(), text: edit.text!, createdAt: Date.now(), completedAt: null });
-    else next.documents.push({ id: randomUUID(), url: edit.url!, name: resolved ? resolved.name : edit.name!, documentId: resolved ? resolved.documentId : documentLink(edit.url!).kind === 'docx' ? documentLink(edit.url!).token : null });
+    else if (edit.kind === 'local') next.documents.push({ kind: 'local', id: randomUUID(), name: edit.name!, machineId: edit.machineId!, path: edit.path! });
+    else next.documents.push({ kind: 'feishu', id: randomUUID(), url: edit.url!, name: resolved ? resolved.name : edit.name!, documentId: resolved ? resolved.documentId : documentLink(edit.url!).kind === 'docx' ? documentLink(edit.url!).token : null });
     return next;
   }
   const index = rows.findIndex(row => row.id === edit.id);

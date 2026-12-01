@@ -1,3 +1,4 @@
+import { bridgeScript } from './annotation-bridge.mts';
 // packages/server/site-preview.mts
 // 直接浏览 HTML 看板：relay 这一侧（设计见 docs/project-docs.md 第 11 节）。
 //
@@ -52,6 +53,7 @@ export const DEFAULT_OPTIONS: Readonly<PreviewOptions> = Object.freeze({
 
 /** 凭据里签进去的内容。 */
 export interface PreviewClaims {
+  annotated?: string;
   u: string;    // 用户名
   tv: number;   // 签发时的 token_version：改密码（撤销登录）后不再等于当前值，凭据作废
   m: string;    // 开发机
@@ -285,7 +287,7 @@ export class SitePreview {
     const ttlMs = this.opts.tokenTtlMinutes * 60_000;
     const exp = Date.now() + ttlMs;
     const n = crypto.randomBytes(12).toString('base64url');
-    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, exp, n });
+    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, ...(msg.annotated === true ? { annotated:r.rel } : {}), exp, n });
     reply({ token, url: `/preview/${token}/${encodeRelPath(r.rel)}`, base: `/preview/${token}/`, root: r.root, rel: r.rel, expiresAt: exp, ttlMs });
   }
 
@@ -449,9 +451,17 @@ export class SitePreview {
       } else {
         res.statusCode = 200;
       }
-      res.setHeader('Content-Length', size === 0 ? 0 : end - start + 1);
-      if (req.method === 'HEAD' || size === 0) { res.end(); return; }
-      const written = await this._pipe(res, stream, meta, start, end);
+      let suffix = '';
+      if (claims.annotated && frameNav && mime.startsWith('text/html') && res.statusCode === 200) {
+        if (claims.annotated === parsed.rel) suffix = bridgeScript;
+        else {
+          const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
+          suffix = `<script>parent.postMessage(Object.assign(${page},{hash:location.hash.slice(1)}),'*')</script>`;
+        }
+      }
+      res.setHeader('Content-Length', (size === 0 ? 0 : end - start + 1) + Buffer.byteLength(suffix));
+      if (req.method === 'HEAD' || size === 0) { res.end(req.method === 'HEAD' ? undefined : suffix); return; }
+      const written = await this._pipe(res, stream, meta, start, end, suffix);
       this.relay.traffic.ingress('http', 'preview', written, claims.u, claims.m);
     } finally {
       res.off('close', onClose);
@@ -475,7 +485,7 @@ export class SitePreview {
    * 浏览器读得慢（write 返回 false）就等 drain 再拉，relay 不替它攒数据。中途出错只能断开连接（响应头已经发出去了）。
    */
   /** @returns 实际写给浏览器的字节数（中途断开时是断开前写出去的那些） */
-  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number): Promise<number> {
+  async _pipe(res: ServerResponse, stream: Stream, meta: Msg, start: number, end: number, suffix = ''): Promise<number> {
     let pos = start;
     if (typeof meta.data === 'string' && meta.offset === start) {
       const first = Buffer.from(meta.data, 'base64').subarray(0, end - start + 1);
@@ -506,7 +516,7 @@ export class SitePreview {
         pos += buf.length;
         if (!res.write(buf)) await drained(res);
       }
-      res.end();
+      res.end(suffix);
     } catch (e) {
       for (const job of inflight) job.w.reject(e as Error);
       res.destroy();

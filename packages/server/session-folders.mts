@@ -64,7 +64,7 @@ interface OrganizedRow {
   sessionId: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 4）。 */
+/** project-folders.json 的整体结构（FORMAT_VERSION = 5）。 */
 interface DataFile {
   version: number;
   folders: (FolderRecord & { order: number })[];
@@ -99,7 +99,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 4;
+const FORMAT_VERSION = 5;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -258,7 +258,7 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== 4 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
     folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
   };
@@ -287,10 +287,13 @@ function parseState(file: string, raw: string): State {
       if (pinOrders.has(pinKey)) throw corrupt(file, '文件夹置顶顺序重复');
       pinOrders.add(pinKey);
     }
-    if (data.version === FORMAT_VERSION) {
+    if (data.version === 4 && isRecord(f.panel) && Array.isArray(f.panel.documents)) {
+      f.panel.documents = f.panel.documents.map((row: unknown) => isRecord(row) ? { ...row, kind: 'feishu' } : row);
+    }
+    if (Number(data.version) >= 4) {
       try { validatePanel(f.panel); } catch (error) { throw corrupt(file, String(error)); }
     }
-    state.folders.set(f.id, { panel: data.version === FORMAT_VERSION ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
+    state.folders.set(f.id, { panel: Number(data.version) >= 4 ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
       ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
   }
   for (const f of state.folders.values()) {

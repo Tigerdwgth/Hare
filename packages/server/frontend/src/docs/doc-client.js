@@ -83,6 +83,7 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   }
 
   return {
+    ws,
     /**
      * 项目的核心文档清单。
      * @returns {Promise<{ root: string, git: boolean, docs: object[], capsHit: object[], limits: object, gitError?: string }>}
@@ -108,10 +109,10 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      * 失败时 Error 带 code（offline / machine_outdated / forbidden / not_found …）。
      * @returns {Promise<{ token: string, url: string, base: string, root: string, rel: string, expiresAt: number, ttlMs: number }>}
      */
-    grantSite(machineId, { path, cwd, sessionId } = {}) {
+    grantSite(machineId, { path, cwd, sessionId, annotated } = {}) {
       const requestId = newRequestId();
       return request(byRequestId, requestId, {
-        type: 'site_grant', machineId, path, requestId,
+        type: 'site_grant', ...(annotated ? { annotated:true } : {}), machineId, path, requestId,
         ...(cwd ? { cwd } : {}), ...(sessionId ? { sessionId } : {}),
       });
     },

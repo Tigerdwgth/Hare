@@ -76,7 +76,7 @@ relay 保存成功后向该用户所有连接推送 `project_folders`，桌面�
 保存启动归属失败会显示 `folder_save_failed` 并拒绝转发启动请求。确认时保存失败会提示用户，待启动记录保留，
 后续开发机上报会继续完成确认。
 
-## 项目面板：待办与飞书文档
+## 项目面板：待办与文档
 
 桌面在文件夹行点击面板图标，或右键选择「项目面板」；手机通过文件夹 ⋯ 菜单打开全屏页。
 桌面复用项目文档面板的外壳、拖宽与展开交互，同一时间显示一个文件夹，标题随文件夹改名同步。
@@ -92,10 +92,12 @@ relay 保存成功后向该用户所有连接推送 `project_folders`，桌面�
 创建以文件夹名为标题的空文档。对应已有 Markdown 同步绑定时，条目复用同步状态显示。
 删除关联或文件夹不删除云端文档，也不解除 Markdown 同步绑定。
 
-存储采用同一个 `project-folders.json`，v4 的每条文件夹记录增加 `panel: { todos, documents }`。
-v1–v3 在完整校验后一次性补空清单并写入 v4；v3 置顶顺序保留。
+「添加本地文档」填写 Markdown 或 HTML 文件的绝对路径。默认选账号的默认在线开发机，其它机器在「其它开发机」里选择。开发机校验文件存在且可读才保存。项目文档面板和目录预览也能把当前文档加到文件夹。点击条目可直接阅读、选区批注、回复或交给 agent。「返回列表」回到清单，「新标签页」打开带批注的整页查看器。手机文件夹菜单里的项目面板提供相同操作。
+
+存储采用同一个 `project-folders.json`，v5 的每条文件夹记录包含 `panel: { todos, documents }`。
+v1–v3 在完整校验后一次性补空清单并写入 v5；v3 置顶顺序保留。
 待办记录为 `{ id, text, createdAt, completedAt }`，`completedAt: null` 表示未完成；
-文档记录为 `{ id, url, name, documentId }`，未解析的 wiki 的 `documentId` 为 `null`。数组顺序即显示顺序。
+v4 的飞书链接迁移时补上 `kind: "feishu"`，保留待办、顺序和名称。飞书记录为 `{ kind, id, url, name, documentId }`，本地记录为 `{ kind: "local", id, machineId, path, name }`。飞书条目中，未解析的 wiki 的 `documentId` 为 `null`。数组顺序即显示顺序。
 清单嵌入文件夹记录使删除与内容清理共用一次原子写入：直属子文件夹和会话仍上提，删除节点自己的清单不继承到父级。
 
 浏览器通过已认证的 `POST /api/project-folders/:folderId/items` 提交单项操作
@@ -121,7 +123,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0, "panel": { "todos": [], "documents": [] } } ],
   "assignments": [ { "owner": "alice", "machineId": "gpubox1", "sessionId": "train", "folderId": "<uuid>", "order": 0 } ],
   "launches":    [],
@@ -140,7 +142,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
   文件夹视图通过数组顺序传递，会话通过 `folderOrder` 传递。改名保留顺序。
 - `launches`：等待开发机确认的 `{ owner, machineId, sessionId, folderId }`，文件夹必须属于 owner。
 - v1 数据启动时完整校验后，一次性迁移排序：文件夹名称顺序、会话机器顺序（同机保留已有归属次序）。
-  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v4，写入成功后才暴露新状态，以后只写 v4。
+  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v5，写入成功后才暴露新状态，以后只写 v5。
 - `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。
 - `imported`：旧数据的导入台账，见下文。
 - **载入前整份校验**：版本不认识、文件夹 id 重复、父级不存在 / 不是同一个人的 / 成环、归属指向不存在或别人的文件夹、

@@ -22,12 +22,13 @@ test('real Feishu project panel: create in personal root, resolve link title, as
   try {
     const created = await h.request('POST', `/api/project-folders/${project.id}/documents`, { token: h.jwts.alice, body: {} });
     assert.equal(created.status, 200, JSON.stringify(created.body));
-    const document = folders.listFolders('alice')[0].panel.documents[0]; createdId = document.documentId;
+    const document = folders.listFolders('alice')[0].panel.documents[0]; assert.ok(document.kind === 'feishu'); createdId = document.documentId;
     assert.ok(createdId); assert.equal(document.name, project.name);
     assert.equal((await sync.api('alice').document(createdId)).title, project.name);
     const linked = await h.request('POST', `/api/project-folders/${project.id}/items`, { token: h.jwts.alice, body: { collection: 'documents', action: 'add', url: document.url, name: 'Ignored local title' } });
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
     const again = folders.listFolders('alice')[0].panel.documents[1];
+    assert.ok(again.kind === 'feishu');
     assert.equal(again.documentId, createdId); assert.equal(again.name, project.name);
     folders.deleteFolder('alice', project.id);
     assert.equal((await sync.api('alice').document(createdId)).title, project.name, 'deleting a folder must leave its cloud document intact');

@@ -80,6 +80,7 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
   const relay = await connectRelay();
   try {
     const bad = [
+      { type: 'local_doc_check', requestId: 'check', path: 42 },
       { type: 'pty_input', sessionId: 'g1' },                                    // 缺 data
       { type: 'pty_open', sessionId: 'g2', cols: 'abc', rows: 24 },              // cols 是字符串
       { type: 'pty_open', sessionId: 'g3', command: 'claude' },                  // command 不是数组

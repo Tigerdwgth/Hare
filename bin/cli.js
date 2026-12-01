@@ -283,6 +283,8 @@ const { promptHidden } = require('../lib/prompt.mts');
 if (args[0] === 'msg') {
   // ── hare msg：会话间消息（docs/session-messaging.md），经本机 daemon 的 socket 转给 relay
   require('../lib/messaging/cli').run(args.slice(1)).then((code) => { process.exitCode = code; });
+} else if (args[0] === 'annotations') {
+  require('../lib/messaging/annotations-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'task') {
   // ── hare task：任务看板（docs/agent-tasks.md 3.1 节），与 msg 同一个本机 socket
   require('../lib/messaging/task-cli').runTask(args.slice(1)).then((code) => { process.exitCode = code; });

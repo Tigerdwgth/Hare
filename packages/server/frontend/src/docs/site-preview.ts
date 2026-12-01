@@ -58,16 +58,17 @@ export function pageUrl(base: string, page: string): string {
  * iframe 发来的「请面板打开这篇 markdown」：路径必须是项目根里的 markdown，否则不理。
  * @returns 要打开的绝对路径与锚点；不认这条消息返回 null
  */
-export function docRequestFrom(data: unknown, root: string): { path: string, hash: string } | null {
+export function docRequestFrom(data: unknown, root: string, annotated = false): { path: string, hash: string } | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
-  if (d.source !== FRAME_MESSAGE_SOURCE || d.type !== 'open-doc' || typeof d.path !== 'string') return null;
+  if (d.source !== FRAME_MESSAGE_SOURCE || (d.type !== 'open-doc' && !(annotated && d.type === 'open-html')) || typeof d.path !== 'string') return null;
   const parts: string[] = [];
   for (const part of d.path.split('/')) {
     if (!part || part === '.') continue;
     if (part === '..') return null;
     parts.push(part);
   }
-  if (!parts.length || !/\.(md|markdown|mdx)$/i.test(parts[parts.length - 1])) return null;
+  const extension = d.type === 'open-html' ? /\.html?$/i : /\.(md|markdown|mdx)$/i;
+  if (!parts.length || !extension.test(parts[parts.length - 1])) return null;
   return { path: `${root.replace(/\/+$/, '')}/${parts.join('/')}`, hash: typeof d.hash === 'string' ? d.hash : '' };
 }

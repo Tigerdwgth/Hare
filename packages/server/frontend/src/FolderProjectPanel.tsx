@@ -1,3 +1,4 @@
+import { AddLocalDocument, FolderDocumentViewer } from './docs/FolderDocuments';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
@@ -5,8 +6,10 @@ import { useT } from './i18n/react';
 import { useFeishu, failureOf, type Failure } from './feishu';
 import { FeishuError, FeishuStatus } from './FeishuSync';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
-export interface FolderDocument { id: string; url: string; name: string; documentId: string | null }
-export interface FolderPanelData { todos: Todo[]; documents: FolderDocument[] }
+interface LocalDocument { kind: 'local'; id: string; machineId: string; path: string; name: string }
+export type FolderDocument = FeishuDocument | LocalDocument;
+interface FeishuDocument { kind?: 'feishu'; id: string; url: string; name: string; documentId: string | null }
+export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
 interface Props { folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
@@ -20,7 +23,7 @@ function EditText({ value, label, save, disabled }: { value: string; label: stri
   const [draft, setDraft] = useState(value);
   return <input aria-label={label} style={input} disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== value) save(draft); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
 }
-function DocumentRow({ row, disabled, save, controls }: { row: FolderDocument; disabled: boolean; save: (name: string) => Promise<boolean>; controls: ReactNode }) {
+function DocumentRow({ row, disabled, save, controls }: { row: FeishuDocument; disabled: boolean; save: (name: string) => Promise<boolean>; controls: ReactNode }) {
   const t = useT(), T = useTheme();
   const [editing, setEditing] = useState(false), [draft, setDraft] = useState(row.name);
   async function finish() {
@@ -70,7 +73,9 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
     return { draggable: !mobile && !busy, onDragStart: (e: React.DragEvent) => { e.dataTransfer.setData('text/plain', id); setDrag({ collection, id }); }, onDragEnd: () => setDrag(null), onDragOver: (e: React.DragEvent) => { if (drag && drag.collection === collection) e.preventDefault(); }, onDrop: (e: React.DragEvent) => { e.preventDefault(); if (drag && drag.collection === collection && drag.id !== id) move(collection, drag.id, index); setDrag(null); } };
   }
   const connected = feishu.state !== null && feishu.state.connection === 'connected';
+  const [localId, openLocal] = useState<string | null>(null);
   const panel = folder.panel;
+  const local = panel.documents.find(row => row.id === localId && row.kind === 'local');
   const shownTodos = panel.todos.filter(row => !hide || row.completedAt === null);
   return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
     <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
@@ -79,7 +84,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
       {!mobile && <button style={button} onClick={onToggleExpand}>{t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
       <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
     </header>
-    <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
+    {local && local.kind === 'local' ? <FolderDocumentViewer machineId={local.machineId} initialPath={local.path} folderId={folder.id} mobile={mobile} onBack={() => openLocal(null)} /> : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><h3>{t('project.todos')}</h3><button style={button} onClick={() => { const next = !hide; setHide(next); try { localStorage.setItem('hare-project-hide-completed', next ? '1' : '0'); } catch (error) { setError(failureOf(error)); } }}>{t(hide ? 'project.showCompleted' : 'project.hideCompleted')}</button></div>
@@ -94,6 +99,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
       </section>
       <section aria-label={t('project.documents')} style={{ marginTop: 24 }}>
         <h3>{t('project.documents')}</h3>
+        <AddLocalDocument folderId={folder.id} />
         {feishu.error && <FeishuError error={feishu.error} />}
         {!connected && <p style={{ color: T.textMuted }}>{t('project.notConnected')}</p>}
         <form onSubmit={e => { e.preventDefault(); void send({ collection: 'documents', action: 'add', url, name }).then(ok => { if (ok) { setUrl(''); setName(''); } }); }} style={{ display: 'grid', gap: 8 }}>
@@ -102,6 +108,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={button} disabled={busy}>{t('project.add')}</button>{connected && <button type="button" style={button} disabled={busy} onClick={() => void send({}, true)}>{t('project.createDocument')}</button>}</div>
         </form>
         {panel.documents.map((row, index) => {
+          if (row.kind === 'local') return <article key={row.id} {...dragging('documents', row.id, index)} style={{display:'flex', alignItems:'center', gap:8, padding:'12px 0', borderBottom:`1px solid ${T.border}`}}><button style={{...button, flex:1, textAlign:'left', overflowWrap:'anywhere', color:T.accent}} title={row.path} onClick={() => openLocal(row.id)}>{row.name || row.path}</button>{controls('documents',row.id,index,panel.documents.length)}</article>;
           const binding = feishu.state && feishu.state.bindings.find(b => b.url === row.url || (row.documentId !== null && new URL(b.url).pathname === `/docx/${row.documentId}`));
           return <article key={row.id} {...dragging('documents', row.id, index)} style={{ padding: '14px 0', borderBottom: `1px solid ${T.border}` }}>
             <DocumentRow row={row} disabled={busy} save={name => send({ collection: 'documents', action: 'edit', id: row.id, name })} controls={controls('documents', row.id, index, panel.documents.length)} />
@@ -109,6 +116,6 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
           </article>;
         })}
       </section>
-    </div>
+    </div>}
   </section>;
 }

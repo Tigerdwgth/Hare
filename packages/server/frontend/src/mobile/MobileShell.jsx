@@ -1,3 +1,4 @@
+import { FolderDocsProvider } from '../docs/FolderDocuments';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import SessionHarnessBadge from '../SessionHarnessBadge';
@@ -283,6 +284,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   return (
     <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <div style={{
       display: 'flex', flexDirection: 'column',
@@ -519,6 +521,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       )}
     </div>
     </FeishuEnabled.Provider>
+    </FolderDocsProvider>
     </DefaultMachineProvider>
   );
 }

@@ -3,6 +3,14 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  annotation_upgrade: 'Update the machine daemon to use document annotations',
+  annotation_invalid: "Invalid document or annotation",
+  annotation_forbidden: "You cannot change this item",
+  annotation_not_found: "Annotation no longer exists",
+  annotation_no_response: "The machine did not respond",
+  annotation_offline: "The machine is offline",
+  annotation_not_agent: "Select an active agent session",
+  annotation_failed: "Annotation failed: {detail}",
   launch_directory_missing: 'Directory does not exist: {path}',
   launch_not_directory: 'Not a directory: {path}',
   launch_directory_denied: 'Permission denied entering directory: {path}',

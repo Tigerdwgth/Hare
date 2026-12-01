@@ -759,3 +759,16 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
    - 消息到终态（已回复 / 已被收件方读过且无需回复 / 投递失败）并被发送方取走结果后即删除；兜底上限：每条在内存里最多留 24 小时、每会话最多 200 条（超出丢最旧的），防止内存涨。
    - relay 重启后未送达的消息丢失，发送方 `wait` 拿到 `unknown` —— 可接受。
    - 读到的输出照旧只透传不存。
+
+## 在会话里处理本地文档批注
+
+「交给 agent」通过现有消息队列投递。消息中的命令可直接在该会话的 shell 工具中运行。可以只回复，也可以修改文件后回复变更说明。用 `hare annotations` 处理线程，`--machine` 指文档所在的开发机。调用方身份由本机 daemon 的消息 socket 和当前 tmux / zmx 会话确定，沿用会话归属和共用账号的跨机限制。
+
+```sh
+hare annotations list --machine workbox --path /home/alice/project/README.md
+hare annotations read --machine workbox --path /home/alice/project/README.md --thread "$thread"
+hare annotations reply --machine workbox --path /home/alice/project/README.md --thread "$thread" -m '已补充验收日期。'
+hare annotations resolve --machine workbox --path /home/alice/project/README.md --thread "$thread"
+```
+
+`list` 只列未解决的线程。将返回的线程 id 或投递消息里的 id 赋给 `thread`。回复也可从标准输入读取；加 `--json` 可取得结构化结果。正在查看同一文件的页面会立即收到更新。

@@ -4,6 +4,14 @@
 import type { Domain } from '../../types';
 
 export default {
+  annotation_upgrade: '请更新开发机 daemon 以使用文档批注',
+  annotation_invalid: "文档或批注格式无效",
+  annotation_forbidden: "无权执行此操作",
+  annotation_not_found: "批注已不存在",
+  annotation_no_response: "开发机没有回应",
+  annotation_offline: "开发机离线",
+  annotation_not_agent: "请选择活动的 agent 会话",
+  annotation_failed: "批注失败：{detail}",
   launch_directory_missing: '目录不存在：{path}',
   launch_not_directory: '不是目录：{path}',
   launch_directory_denied: '无权限进入目录：{path}',

@@ -1,0 +1,88 @@
+.annotated-document {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+}
+.annotation-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.annotation-list {
+  padding: 0.6rem 0.9rem;
+  max-height: 42%;
+  overflow: auto;
+  border-top: 1px solid var(--annotation-border);
+  background: var(--annotation-bg);
+}
+.annotation-list article {
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--annotation-border);
+  overflow-wrap: anywhere;
+}
+.annotation-list button,
+.annotation-list select,
+.folder-doc-viewer button,
+.local-doc-form button,
+.local-doc-form select {
+  font: inherit;
+  color: inherit;
+  background: var(--annotation-bg, transparent);
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 0.3rem 0.5rem;
+  margin: 0.15rem;
+  cursor: pointer;
+}
+.annotation-list textarea,
+.local-doc-form input {
+  width: 100%;
+  box-sizing: border-box;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  padding: 0.4rem;
+  font: inherit;
+}
+.annotation-comment p,
+.annotation-list blockquote {
+  white-space: pre-wrap;
+  margin: 0.3rem 0;
+}
+.annotation-comment time,
+.annotation-list small {
+  opacity: 0.75;
+  font-size: 0.82em;
+  margin-left: 0.4em;
+}
+.annotation-list .quote-link {
+  color: var(--annotation-accent);
+  text-align: left;
+}
+.annotation-float {
+  position: absolute;
+  z-index: 6;
+  right: 1rem;
+  top: 3rem;
+  background: var(--annotation-bg) !important;
+  color: var(--annotation-accent) !important;
+  box-shadow: 0 2px 8px #0004;
+}
+.local-doc-form {
+  padding: 8px 0;
+}
+.local-doc-form summary {
+  cursor: pointer;
+}
+.local-doc-form form {
+  display: grid;
+  gap: 6px;
+  margin: 0.5rem 0;
+}
+::highlight(hare-annotations) {
+  background: #ffd86b99;
+  color: inherit;
+}

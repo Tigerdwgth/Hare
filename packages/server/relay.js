@@ -13,6 +13,7 @@ const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./m
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
+const { LocalDocs } = require('./local-docs.mts');
 const sitePreview = require('./site-preview.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
@@ -56,6 +57,7 @@ function sessionIdOf(s) {
 //   migration: 对话迁移请求（docs/agent-tasks.md 第 5 节）：被拒一律回 migration_error（同样不回 pty_error）；
 //     migrationSession 取出要校验可见性的会话（主人本人的判定在 migrations.js），migrationId 取出要校验归属的迁移
 const BROWSER_POLICY = {
+  doc_annotation: { open: true },
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   pty_attach:      { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
@@ -198,6 +200,7 @@ const PROJECTIONS = {
 
 // 出站可见性谓词：这条消息该不该发给这个浏览器（与投影正交）
 const VISIBILITY = {
+  doc_annotations: (relay, b, msg) => relay.localDocs.watching(b, msg),
   // 事件同时带 claude 侧 sessionId 与 tmuxSession，归属台账两种 key 都可能登记
   hook_event: (relay, b, msg) => relay._canSeeSessionEvent(b, msg.machineId, [msg.sessionId, msg.tmuxSession]),
   // 改名下发：判的是**新** sessionId —— 归属台账在广播之前已经迁移过去了，旧名此刻已不在账上。
@@ -326,6 +329,7 @@ class RelayServer {
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
     this.site = new sitePreview.SitePreview(this, preview);
+    this.localDocs = new LocalDocs(this);
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
       ownerOf: (machineId, sessionId) => owners.getOwner(machineId, sessionId) || this._defaultOwnerOf(machineId),
@@ -833,6 +837,7 @@ class RelayServer {
       this._migrations.onMachineClosed(machineId);
       this._tasks.onMachineClosed(machineId);
       this.site.onMachineClosed(machineId);
+      this.localDocs.closed(machineId);
       if (this.feishu) this.feishu.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
       this._broadcastSessionList();
@@ -1073,6 +1078,7 @@ class RelayServer {
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
+    if (this.localDocs.machine(machineId, msg)) return;
     if (this.site.handleMachineMessage(machineId, msg)) return;
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
@@ -1421,6 +1427,8 @@ class RelayServer {
       this._tasks.handleBrowser(browser, msg);
     } else if (MIGRATION_BROWSER_TYPES.has(msg.type)) {
       this._migrations.handleBrowser(browser, msg);
+    } else if (msg.type === 'doc_annotation') {
+      void this.localDocs.browser(browser, msg);
     } else if (sitePreview.BROWSER_TYPES.has(msg.type)) {
       this.site.handleBrowser(browser, msg);
     } else if (msg.type === 'read_file') {
