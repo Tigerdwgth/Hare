@@ -1,3 +1,4 @@
+import { useDialogFocus } from './useDialogFocus';
 import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
 import { useRef, useState } from 'react';
@@ -114,23 +115,19 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
   return (
     <>
         {error && (
-          <div style={{
-            background: T.dangerDim, border: '1px solid rgba(239,68,68,0.25)',
-            borderRadius: T.radiusSm, padding: '0.5rem 0.75rem',
-            color: '#fca5a5', fontSize: '0.82rem', marginBottom: '1rem',
-          }}>{error}</div>
+          <div role="alert" className="form-error">{error}</div>
         )}
 
         <form onSubmit={handleSubmit}>
           {/* 头像：大图预览 + 点击/拖入换图 */}
-          <div
+          <button type="button" disabled={busy}
             onClick={() => !busy && fileRef.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
             title={t('profile.pickImageTitle')}
             style={{
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem',
+              width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.6rem',
               padding: '1rem', marginBottom: '1.1rem',
               border: `1px dashed ${dragging ? T.accent : T.border}`,
               background: dragging ? T.accentDim : 'transparent',
@@ -142,7 +139,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
             <span style={{ fontSize: '0.75rem', color: T.textMuted }}>
               {t('profile.pickImageHint')}
             </span>
-          </div>
+          </button>
 
           <input
             ref={fileRef}
@@ -233,17 +230,18 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
   const t = useT();
   const [busy, setBusy] = useState(false);
 
+  const dialogRef = useDialogFocus(() => { if (!busy) onClose(); });
   const card = fullscreen
     ? { width: '100%', height: '100%', maxWidth: 'none', borderRadius: 0, overflowY: 'auto' }
-    : { width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', borderRadius: T.radiusLg, boxShadow: '0 24px 64px rgba(0,0,0,0.5)' };
+    : { width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', borderRadius: T.radiusLg, boxShadow: T.shadow };
 
   return (
     <div
-      className="hare-fade"
+      className="hare-fade" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('profile.title')}
       onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
       style={{
         position: 'fixed', inset: 0, zIndex: 1000,
-        background: 'rgba(0,0,0,0.5)',
+        background: T.scrim,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         fontFamily: T.fontSans,
       }}
@@ -252,7 +250,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
         className="hare-pop"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: T.bgCard, border: `1px solid ${T.border}`,
+          background: fullscreen ? T.bgPanel : T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`,
           padding: '1.5rem', boxSizing: 'border-box', ...card,
         }}
       >

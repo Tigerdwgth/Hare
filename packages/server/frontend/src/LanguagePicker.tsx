@@ -136,13 +136,13 @@ export function AccountLanguageSync({ token, profile, onProfileSaved }: AccountP
       data-testid="first-run-language"
       onClick={(e) => e.target === e.currentTarget && choose(locale)}
       style={{
-        position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(0,0,0,0.55)',
+        position: 'fixed', inset: 0, zIndex: 1100, background: T.scrim,
         display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
       }}
     >
       <div className="hare-pop" style={{
         width: 'min(320px, 100%)', background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
-        padding: '1.25rem', fontFamily: T.fontSans, boxShadow: '0 24px 64px rgba(0,0,0,0.5)',
+        padding: '1.25rem', fontFamily: T.fontSans, boxShadow: T.shadow,
       }}>
         <div id="hare-account-language" style={{ color: T.textPrimary, fontSize: '0.9rem', fontWeight: 600, marginBottom: '0.35rem' }}>
           {t('language.chooseTitle')}
@@ -181,16 +181,12 @@ export function LanguageSetting({ token, profile, onProfileSaved }: AccountProps
     <div data-testid="language-setting">
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
         <span id="hare-language-label" style={{ flex: 1, minWidth: 0, fontSize: '0.8rem', color: T.textSecondary }}>{t('language.label')}</span>
-        <div role="radiogroup" aria-labelledby="hare-language-label" style={{ display: 'flex', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, overflow: 'hidden' }}>
+        <div role="radiogroup" aria-labelledby="hare-language-label" className="hare-segment">
           {LOCALES.map((l) => (
             <button
               key={l} type="button" role="radio" aria-checked={l === locale} lang={l} data-locale={l}
               onClick={() => pick(l)}
-              style={{
-                padding: '5px 12px', minHeight: '30px', border: 'none', cursor: 'pointer',
-                background: l === locale ? T.accentFill : 'transparent', color: l === locale ? T.onAccent : T.textSecondary,
-                fontSize: '0.78rem', fontWeight: l === locale ? 600 : 500, fontFamily: T.fontSans,
-              }}
+
             >{LOCALE_NAMES[l]}</button>
           ))}
         </div>
