@@ -48,7 +48,15 @@ async function launch() {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     const s = (method, params) => send(method, params, sessionId);
     const logs = [];
-    listeners.add((m) => {
+    const pageListeners = new Set();
+    const on = (method, callback) => {
+      const listener = (m) => {
+        if (m.sessionId === sessionId && m.method === method) callback(m.params);
+      };
+      listeners.add(listener);
+      pageListeners.add(listener);
+    };
+    const logListener = (m) => {
       if (m.sessionId !== sessionId) return;
       if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) {
         logs.push({ type: m.params.type, text: m.params.args.map((a) => a.value ?? a.description ?? '').join(' ') });
@@ -61,7 +69,9 @@ async function launch() {
       } else if (m.method === 'Network.responseReceived' && m.params.response.status >= 400) {
         logs.push({ type: 'http', text: `${m.params.response.status} ${m.params.response.url}` });
       }
-    });
+    };
+    listeners.add(logListener);
+    pageListeners.add(logListener);
     await s('Page.enable'); await s('Runtime.enable'); await s('Log.enable'); await s('Network.enable');
     const setViewport = (w, h, sc = scale, mob = mobile) => s('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: sc, mobile: mob });
     await setViewport(width, height);
@@ -98,7 +108,11 @@ async function launch() {
       })()`);
       if (n !== 1) throw new Error(`clickEl: ${n} matches for ${selector}${text ? ` / ${text}` : ''}`);
     };
-    return { s, evaluate, goto, shot, clickEl, setViewport, setScheme, logs, close: () => send('Target.closeTarget', { targetId }) };
+    const close = () => {
+      for (const listener of pageListeners) listeners.delete(listener);
+      return send('Target.closeTarget', { targetId });
+    };
+    return { s, on, evaluate, goto, shot, clickEl, setViewport, setScheme, logs, close };
   }
 
   async function close() {
