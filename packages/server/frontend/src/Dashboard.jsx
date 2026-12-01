@@ -1,15 +1,15 @@
 import { useOpenTerminals } from './useOpenTerminals';
 import { useAccountProfile } from './useAccountProfile';
-import { FolderDocsProvider } from './docs/FolderDocuments';
+import { FolderDocsProvider } from './docs/FolderDocsProvider';
+import { preload } from 'react-dom';
+import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
-import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession } from './composer-session';
-import TerminalPanel from './TerminalPanel';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
@@ -47,7 +47,6 @@ import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
-import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
 import { TASK_REQUEST_TYPES } from './tasks';
@@ -79,6 +78,7 @@ const pillStyle = (T, active) => ({
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
+const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
 const PixelView = lazyPanel(() => import('./PixelView'));
 const MarkdownPreview = lazyPanel(() => import('./MarkdownPreview'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
@@ -89,10 +89,13 @@ const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
 const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
+const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
+const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
 const EMPTY_MACHINES = [];
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
+  preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
@@ -660,7 +663,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
@@ -1027,7 +1029,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
             <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
-              {openTerminals.map(term => (
+              <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
                   {...composerSession(term, activeSessions, onlineMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
@@ -1039,7 +1041,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   ws={wsRef.current}
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
-              ))}
+              ))}</LazyPanel>
               {!active && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1212,16 +1214,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
-        <SettingsModal
-          rebalance={rebalance}
-          token={token}
-          profile={profile || { username }}
-          onProfileSaved={setProfile}
-          onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
-          machines={machines}
-          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
-          onClose={() => setShowSettings(false)}
-        />
+        <LazyPanel overlayZIndex={80}>
+          <SettingsModal
+            rebalance={rebalance}
+            token={token}
+            profile={profile || { username }}
+            onProfileSaved={setProfile}
+            onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
+            machines={machines}
+            loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+            onClose={() => setShowSettings(false)}
+          />
+        </LazyPanel>
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (

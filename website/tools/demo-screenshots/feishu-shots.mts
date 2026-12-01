@@ -17,6 +17,7 @@ try {
   if (await desktop.evaluate(`!!document.querySelector('[data-testid="first-run-language"]')`)) await desktop.clickEl('[data-testid="first-run-language"] button[data-locale="zh-CN"]');
   await sleep(300);
   await desktop.clickEl('button[aria-label="设置"]');
+  await desktop.waitForEl('[role="dialog"][aria-label="设置"] [role="tab"]');
   await desktop.clickEl('[role="tab"]', '飞书同步'); await sleep(700);
   await desktop.shot(path.join(output, 'settings-bindings.png'));
   await desktop.evaluate(`document.querySelector('[role="dialog"][aria-label="设置"] article:last-child').scrollIntoView({block:'end'})`);

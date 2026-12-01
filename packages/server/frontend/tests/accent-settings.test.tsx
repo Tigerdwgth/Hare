@@ -4,7 +4,7 @@
 // App / Dashboard / SettingsModal / AppearanceSettings / Login / MobileApp 全是真组件、真事件；
 // /api/* 打到真的 relay HTTP 应用（packages/server/index.js + 临时 sql.js 库），强调色真的落库、换一张票读回来。
 // 替身只有宿主 API：WebSocket（tests/support/dashboard-harness.js）与布局。
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -140,6 +140,7 @@ const focusRingCss = () => must($$(document.body, 'style').map((s) => s.textCont
 
 async function openAppearance() {
   await click(settingsButton());
+  await act(() => vi.dynamicImportSettled());
   await click(tab('外观'));
 }
 
@@ -293,6 +294,7 @@ describe('刷新与跟账号走', () => {
     await act(async () => { root.render(<MobileApp />); });
     const avatar = await waitFor(() => host.querySelector('button[aria-label="个人信息"]'), '顶栏的个人信息按钮');
     await click(avatar);
+    await act(() => vi.dynamicImportSettled());
     const section = $(document.body, '[data-testid="accent-setting"]');
     await click($(section, '[role="radio"][data-accent="green"]'));
     expect(getAccentState().value).toBe('green');

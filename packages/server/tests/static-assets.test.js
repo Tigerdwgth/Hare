@@ -177,7 +177,7 @@ test('POST 不走静态资源', async () => {
   assert.strictEqual(r.headers['content-encoding'], undefined);
 });
 
-test('真实 app：/m 与 SPA fallback 的入口页都是 no-cache', async (t) => {
+test('真实 app：桌面、/m 与深链接协商预压缩入口页，重新验证后返回 304', async (t) => {
   const distIndex = path.join(__dirname, '../frontend/dist/index.html');
   if (!fs.existsSync(distIndex)) { t.skip('frontend/dist 还没构建'); return; }
   const { app } = require('../index');
@@ -185,11 +185,20 @@ test('真实 app：/m 与 SPA fallback 的入口页都是 no-cache', async (t) =
   await new Promise((r) => s.listen(0, '127.0.0.1', r));
   const b = `http://127.0.0.1:${s.address().port}`;
   try {
-    for (const p of ['/', '/m', '/m/anything', '/some/spa/route']) {
-      const r = await request(p, { baseUrl: b });
-      assert.strictEqual(r.status, 200, p);
-      assert.strictEqual(r.headers['cache-control'], 'no-cache', p);
-      assert.match(r.headers['content-type'], /text\/html/, p);
+    for (const [p, entry] of [['/', 'index'], ['/m?lang=en', 'mobile'], ['/m/anything', 'mobile'], ['/some/spa/route', 'index']]) {
+      const html = fs.readFileSync(path.join(path.dirname(distIndex), `${entry}.html`));
+      for (const [encoding, decode] of [['br', zlib.brotliDecompressSync], ['gzip', zlib.gunzipSync]]) {
+        const headers = { 'accept-encoding': encoding };
+        const r = await request(p, { baseUrl: b, headers });
+        assert.strictEqual(r.status, 200, p);
+        assert.strictEqual(r.headers['content-encoding'], encoding, p);
+        assert.strictEqual(r.headers['cache-control'], 'no-cache', p);
+        assert.match(r.headers['content-type'], /text\/html/, p);
+        assert.match(r.headers.vary, /Accept-Encoding/, p);
+        assert.deepStrictEqual(decode(r.body), html, p);
+        const cached = await request(p, { baseUrl: b, headers: { ...headers, 'if-none-match': r.headers.etag } });
+        assert.strictEqual(cached.status, 304, p);
+      }
     }
   } finally {
     await new Promise((r) => s.close(r));

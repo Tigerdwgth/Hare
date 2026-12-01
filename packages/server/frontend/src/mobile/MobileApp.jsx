@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Login from '../Login';
+import fontStylesheet from '../assets/fonts/fonts.css?url';
 import Register from '../Register';
 import { ThemeContext, getTheme } from '../theme';
 import { AccentStyle, useAccentState } from '../accent/react';
@@ -35,7 +36,10 @@ export default function MobileApp() {
         ? <MobileShell key={session.loginId} token={token} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
-          : <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+          : <>
+              <link rel="stylesheet" href={fontStylesheet} />
+              <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+            </>
       }
     </ThemeContext.Provider>
   );

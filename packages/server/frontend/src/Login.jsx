@@ -64,7 +64,6 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme, init
       fontFamily: T.fontSans,
     }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         .login-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 3px ${T.accentDim}; }
         .login-btn:hover:not(:disabled) { background: ${T.accentFillHover} !important; transform: translateY(-1px); box-shadow: 0 4px 20px ${rgba(T.accentFill, 0.35)}; }
         .login-btn { transition: all 0.15s ease; }

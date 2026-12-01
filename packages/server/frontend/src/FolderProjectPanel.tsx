@@ -14,12 +14,6 @@ export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | L
 interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
-export function TodoBadge({ panel }: { panel?: FolderPanelData }) {
-  const t = useT();
-  if (!panel) return null;
-  const count = panel.todos.filter(row => row.completedAt === null).length;
-  return count ? <span data-todo-badge aria-label={t('project.pending', { count })} title={t('project.pending', { count })} style={{ flexShrink: 0, borderRadius: 8, padding: '1px 5px', color: '#539a75', background: '#539a7522', fontSize: 11 }}>{count}</span> : null;
-}
 function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string, expectedText: string) => Promise<boolean>; disabled: boolean }) {
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
   return <input aria-label={label} style={input} disabled={disabled} value={draft ? draft.text : value}

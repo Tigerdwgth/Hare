@@ -1,6 +1,8 @@
 import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
-import FolderProjectPanel, { TodoBadge } from '../FolderProjectPanel';
+import { TodoBadge } from '../TodoBadge';
+import { lazyPanel } from '../lazy-chunk';
+import { LazyPanel } from '../LazyPanel';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
 import { useMemo, useState } from 'react';
@@ -28,6 +30,8 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
+
+const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
@@ -679,7 +683,11 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} /></div>}
+      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}>
+        <LazyPanel>
+          <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
+        </LazyPanel>
+      </div>}
       {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet

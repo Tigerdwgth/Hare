@@ -6,7 +6,7 @@
 //
 // App → Dashboard → SettingsModal → ProfileEditor 全是真组件，事件真派发；替身只有宿主 API
 // （WebSocket / fetch / 布局，见 tests/support/dashboard-harness.js）。
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -65,7 +65,10 @@ afterEach(() => {
 const ws = () => must(FakeWebSocket.instances.at(-1), 'App 建的 WebSocket');
 const click = (el: Element) => act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 const settingsDialog = () => host.querySelector<HTMLElement>('[role="dialog"][aria-label="设置"]');
-const settingsButton = () => $(host, 'button[aria-label="设置"]');
+const openSettings = async () => {
+  await click($(host, 'button[aria-label="设置"]'));
+  await act(() => vi.dynamicImportSettled());
+};
 const nicknameInput = () => $(host, '#profile-nickname', HTMLInputElement);
 
 async function boot() {
@@ -89,12 +92,12 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
     await boot();
     await click(must(host.querySelector<HTMLElement>('button[aria-label="打开侧栏"]'), '打开侧栏按钮'));
     // 抽屉 = ⚙ 所在的那个 position:fixed 的侧栏
-    const drawer = must(settingsButton().closest<HTMLElement>('div[style*="position: fixed"]'), '侧栏抽屉');
+    const drawer = must($(host, 'button[aria-label="设置"]').closest<HTMLElement>('div[style*="position: fixed"]'), '侧栏抽屉');
     expect(drawer.style.transform).toBe('translateX(0)');
     const overlay = () => $$(host, 'div.hare-fade').find(d => d.style.zIndex === '999');
     expect(overlay()).toBeTruthy();
 
-    await click(settingsButton());
+    await openSettings();
     expect(settingsDialog()).toBeTruthy();
     expect(drawer.style.transform).toBe('translateX(-100%)');
     expect(overlay()).toBeUndefined();
@@ -104,7 +107,7 @@ describe('窄窗口：从侧栏抽屉打开设置', () => {
     window.innerWidth = 1280;
     await boot();
     expect(host.querySelector('button[aria-label="打开侧栏"]')).toBeNull();
-    await click(settingsButton());
+    await openSettings();
     expect(settingsDialog()).toBeTruthy();
   });
 });
@@ -113,7 +116,7 @@ describe('资料晚到：/api/me 返回之前就打开了设置', () => {
   test('真资料到达后表单跟着换成真昵称、真头像；只改昵称保存，请求里只有 nickname，不清头像', async () => {
     window.innerWidth = 1280;
     await boot();
-    await click(settingsButton());
+    await openSettings();
     expect(nicknameInput().value).toBe('');                       // 占位资料：只有用户名
     expect(nicknameInput().placeholder).toBe('kai');
 
@@ -132,7 +135,7 @@ describe('资料晚到：/api/me 返回之前就打开了设置', () => {
   test('资料晚到之后只点「恢复默认头像」：只提交 avatar:null，不把真昵称清掉', async () => {
     window.innerWidth = 1280;
     await boot();
-    await click(settingsButton());
+    await openSettings();
     await act(async () => { answerMe({ username: 'kai', nickname: '凯', avatar: AVATAR }); });
     await click(must($$(host, 'button').find(b => b.textContent === '恢复默认头像'), '恢复默认头像'));
     await act(async () => { must(nicknameInput().form, '账号表单').requestSubmit(); });

@@ -1,6 +1,6 @@
 import { useOpenTerminals } from '../useOpenTerminals';
 import { useAccountProfile } from '../useAccountProfile';
-import { FolderDocsProvider } from '../docs/FolderDocuments';
+import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import SessionHarnessBadge from '../SessionHarnessBadge';
@@ -20,10 +20,8 @@ import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
-import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
-import ProfileModal from '../ProfileModal';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
@@ -37,6 +35,7 @@ import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
+const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
@@ -45,6 +44,7 @@ const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
+const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -359,7 +359,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         {openTerminals.length === 0 ? (
           <MobileSessionList {...sessionListProps} token={token} />
         ) : (
-          openTerminals.map(t => (
+          <LazyPanel>{openTerminals.map(t => (
             <MobileTerminal
               {...composerSession(t, activeSessions, onlineMachines)}
               key={sessionKey(t.machineId, t.sessionId)}
@@ -371,7 +371,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
-          ))
+          ))}</LazyPanel>
         )}
 
         {drawerOpen && openTerminals.length > 0 && (
@@ -478,13 +478,15 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
-        <ProfileModal
-          token={token}
-          profile={profile || { username }}
-          fullscreen
-          onClose={() => setProfileOpen(false)}
-          onSaved={setProfile}
-        />
+        <LazyPanel overlayZIndex={1000}>
+          <ProfileModal
+            token={token}
+            profile={profile || { username }}
+            fullscreen
+            onClose={() => setProfileOpen(false)}
+            onSaved={setProfile}
+          />
+        </LazyPanel>
       )}
 
       {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}

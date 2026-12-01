@@ -237,6 +237,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(host.querySelector('select')).toBeNull();   // 机器下拉照旧
     // 负载在「设置」面板里；旧 relay 没有负载字段 → 面板里一句说明，不画空行
     await click(host.querySelector('button[aria-label="设置"]'));
+    await waitFor(() => host.querySelector('[role="dialog"][aria-label="设置"]'), '设置');
     const settings = host.querySelector('[role="dialog"][aria-label="设置"]');
     const settingsTab = (name) => Array.from(settings.querySelectorAll('[role="tab"]')).find(b => b.textContent === name);
     // 账号就在设置里（第一个页签）：侧栏顶部不再常驻头像行，也没有单独的个人信息弹窗；昵称、头像直接在这里改

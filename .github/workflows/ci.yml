@@ -77,6 +77,7 @@ jobs:
         run: npm test
 
       - name: 构建
+        id: build
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
 
@@ -88,6 +89,17 @@ jobs:
           npm run perf:wire
           node website/tools/perf/wire-pty.mts --check
           node website/tools/perf/wire-history.mts --check
+
+      - name: 首屏构建资源预算
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: .
+        run: node website/tools/perf/load-assets.mts --output "$RUNNER_TEMP/load-results.json"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: perf-load
+          path: ${{ runner.temp }}/load-results.json
 
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
@@ -165,17 +177,14 @@ jobs:
           # 显式给一个临时 socket 目录：任何 zmx 命令都会建它的 socket 目录
           ZMX_DIR="$(mktemp -d)" "$HOME/.local/bin/zmx" version
 
-      # 根目录的 tests/ 有两个测试跨到了别的 workspace，只装根依赖会在 import 阶段就崩：
-      #   - dnd-activation.test.js 直接 import 前端的 @dnd-kit/core（跑真 sensor，不是自己重写判定）
-      #   - usage-store.test.js → packages/server/auth.js → bcryptjs
-      # 这两处依赖各有自己的 package-lock，都只装 dependencies（需要的包都在 deps 里，
-      # 省掉 vite/vitest 等前端 devDeps）。
+      # 根测试跨三个 workspace。项目面板的 Chromium 用例会用 Vite 构建临时前端，
+      # 服务端则只需 bcryptjs 等运行时依赖。
       - name: 安装依赖（根 + server + frontend）
         id: deps
         run: |
           npm ci
           npm ci --prefix packages/server --omit=dev
-          npm ci --prefix packages/server/frontend --omit=dev
+          npm ci --prefix packages/server/frontend
 
       # 后端的 .mts 由 Node 直接运行（type stripping），不经过编译，类型只在这一步检查（docs/typescript.md）
       - name: 类型检查
@@ -188,7 +197,10 @@ jobs:
       - name: 测试（根目录：daemon / CLI / hooks / 端到端）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         timeout-minutes: 12
-        run: npm test
+        run: |
+          CHROME_PATH="$(command -v google-chrome)"
+          export CHROME_PATH
+          npm test
 
       - name: 测试（packages/server：relay / 鉴权 / 台账）
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
