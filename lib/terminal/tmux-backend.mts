@@ -7,6 +7,8 @@
 // 例外是会话列表 getTmuxSessions：它原来在 ws-client.js，那个文件太重（连着 ws、relay 协议），整段挪到了这里，
 // ws-client 照旧把它导出。
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import type { SpawnSyncOptions, SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import tmuxExec from '../tmux-exec.js';
 import protocol from '../messaging/protocol.js';
@@ -96,7 +98,7 @@ export function getTmuxSessions(): ListedSession[] {
   } catch { return []; }
 }
 
-const outcomeOf = (r: SpawnSyncReturns<string>): Outcome => (r.status === 0 ? { ok: true } : { ok: false, error: (r.stderr || '').trim() });
+const outcomeOf = (r: SpawnSyncReturns<string>): Outcome => (r.status === 0 ? { ok: true } : { ok: false, error: r.error?.message || r.stderr.trim() });
 
 // ── 会话 ──
 export const hasSession = (name: string): boolean => ptyManager().tmuxHasSession(name);
@@ -105,7 +107,24 @@ export const listNames = (): string[] => getTmuxSessions().map((t) => t.tmuxName
 
 /** 迁移目标机：新建一个只有 shell 的会话（原 migration/apply.js start 里的那一句）。 */
 export function createShellSession(name: string, { cwd, argv = [] }: ShellSessionOptions = {}): Outcome {
-  return outcomeOf(ptyManager().runTmux(['new-session', '-d', '-s', name, '-c', cwd as string, ...argv], { encoding: 'utf8' }));
+  const create = ['new-session', '-d', '-s', name, '-c', cwd as string];
+  const tmux = ptyManager();
+  if (!argv.length) return outcomeOf(tmux.runTmux(create, { encoding: 'utf8' }));
+
+  // new-session returns after fork. Until the pane child calls chdir, pane_current_path
+  // can still report the server's cwd. Signal from inside the pane before execing the worker.
+  const client = spawnSync('/bin/sh', ['-c', 'command -v tmux'], { encoding: 'utf8' });
+  if (client.status !== 0) return { ok: false, error: client.error?.message || 'tmux not found in PATH' };
+  const ready = `hare-ready-${name}`;
+  const started = outcomeOf(tmux.runTmux([...create, '-e', `HARE_WORKER_TMUX=${resolve(client.stdout.trim())}`, '/bin/sh', '-c',
+    '"$HARE_WORKER_TMUX" -S "${TMUX%,*,*}" wait-for -S "$0" && unset HARE_WORKER_TMUX && exec "$@"', ready, ...argv], { encoding: 'utf8' }));
+  if (!started.ok) return started;
+  const waited = outcomeOf(tmux.runTmux(['wait-for', ready], { encoding: 'utf8' }));
+  if (waited.ok) return waited;
+
+  // The caller releases the reservation on failure. Remove the pane we just created.
+  const cleanup = killSession(name);
+  return cleanup.ok ? waited : { ok: false, error: `${waited.error} (kill-session: ${cleanup.error})` };
 }
 
 export function killSession(name: string): Outcome {

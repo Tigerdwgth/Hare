@@ -186,10 +186,11 @@ before(async () => {
   // ── 私有 tmux 里的会话 ──
   const base = childEnv();
   logs.spawned = path.join(DATA, 'spawned.log');
+  logs.workerStarts = path.join(DATA, 'worker-starts.jsonl');
   for (const harness of ['claude', 'codex', 'opencode']) {
     const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
     fs.writeFileSync(path.join(tmuxEnv.shimDir, harness),
-      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} LINE_AGENT_ARGV_LOG=${q(logs.workerStarts)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
   }
   const create = (name, command, extraEnv = {}) => {
     const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
@@ -244,6 +245,8 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
   await auth.updateProfile('alice', { maxAutoWorkers: 1, defaultHarness: 'codex' });
   const alice = await openBrowser('alice', 'alice-pass');
   t.after(() => alice.close());
+  const firstWorkerReport = (id) => alice.msgs.filter(m => m.type === 'active_sessions')
+    .flatMap(m => m.sessions).find(s => s.sessionId === id);
   const previousTasks = new Set(relay._tasks.store.all().map(task => task.id));
   const previousWorkers = new Set(relay._workerSpawns.workers.keys());
   try {
@@ -265,6 +268,7 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${firstId}"`)), 'worker consumed the assigned task');
     await until(() => alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)),
       'browser received the automatic worker marker');
+    assert.equal(firstWorkerReport(sessionId).cwd, home);
     const pane = tmuxEnv.paneOf(`cc-${sessionId}`);
     assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
     await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
@@ -283,6 +287,9 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     assert.equal(sessionOf(active.assignee.sessionId).cwd, DATA);
     const automaticPane = tmuxEnv.paneOf(`cc-${active.assignee.sessionId}`);
     assert.equal((await cli(automaticPane, ['task', 'done', automatic.task.id])).json.task.status, 'done');
+    assert.equal(firstWorkerReport(active.assignee.sessionId).cwd, DATA);
+    const starts = fs.readFileSync(logs.workerStarts, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(starts.map(({ as, cwd }) => [as, cwd]), [['codex', home], ['claude', DATA]]);
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: active.assignee.sessionId }));
     await until(() => !sessionOf(active.assignee.sessionId), 'second worker stopped');
   } finally {
