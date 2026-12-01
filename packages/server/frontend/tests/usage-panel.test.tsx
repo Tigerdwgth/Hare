@@ -2,6 +2,7 @@ import { beforeAll, afterAll, beforeEach, afterEach, test, expect } from 'vitest
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import UsagePanel, { localDaysAgo } from '../src/UsagePanel.jsx';
+import { UsageTrend, usageColor } from '../src/UsageTrend';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { chooseLocale } from '../src/i18n';
 import { requireServer } from './support/server-source';
@@ -31,6 +32,21 @@ async function waitFor(fn:()=>boolean) {
   while(!fn()) { if(Date.now()>end) throw new Error(host.textContent || 'UI did not update'); await act(async()=>{await new Promise(r=>setTimeout(r,10));}); }
 }
 const button=(text:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===text)!;
+
+test('sparse trend draws only visible daily segments in legend order', async () => {
+  const rows = [
+    { date: '2026-01-01', key: 'third', costUSD: 3 },
+    { date: '2026-01-01', key: 'first', costUSD: 1 },
+    { date: '2026-01-03', key: 'second', costUSD: 2 },
+    { date: '2026-01-03', key: 'third', costUSD: 0 },
+  ];
+  await act(async () => root.render(<UsageTrend rows={rows} keys={['first', 'second', 'third']}
+    label={key => key} since="2026-01-01" until="2026-01-03" />));
+  const bars = [...host.querySelectorAll('rect')];
+  expect(bars.map(r => r.getAttribute('fill'))).toEqual([usageColor(0), usageColor(2), usageColor(1)]);
+  expect(host.querySelectorAll('svg g')).toHaveLength(3);
+  expect(host.querySelectorAll('.usage-legend span')).toHaveLength(3);
+});
 async function click(el:HTMLElement) { expect(el).toBeTruthy();await act(async()=>el.click()); }
 async function ready() { await waitFor(()=>!!host.querySelector('.usage-overview')); }
 async function render(admin=true, token=h.jwts.alice) {

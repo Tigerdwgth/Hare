@@ -30,12 +30,17 @@ export function UsageTrend({ rows, keys, label, since, until }: {
     if (date > end) break;
     dates.push(date); cursor.setDate(cursor.getDate()+1);
   }
-  const values = new Map<string, Map<string, number>>();
+  const series = new Map(keys.map((key, index) => [key, index]));
+  const values = new Map<string, { index: number; row: TrendRow }[]>();
   for (const row of rows) {
-    if (!values.has(row.date)) values.set(row.date, new Map());
-    values.get(row.date)!.set(row.key, row.costUSD);
+    const index = series.get(row.key);
+    if (index === undefined || row.costUSD === 0) continue;
+    if (!values.has(row.date)) values.set(row.date, []);
+    values.get(row.date)!.push({ index, row });
   }
-  const max = Math.max(0, ...dates.map(date => [...(values.get(date)?.values() ?? [])].reduce((sum, n) => sum+n, 0)));
+  for (const day of values.values()) day.sort((a, b) => a.index - b.index);
+  const max = dates.reduce((peak, date) => Math.max(peak,
+    values.get(date)?.reduce((sum, { row }) => sum + row.costUSD, 0) ?? 0), 0);
   const height = 200, plot = 140, step = (width - 70) / dates.length;
   return <div className="usage-trend" ref={ref}>
     <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t('usage.daily')}>
@@ -43,11 +48,11 @@ export function UsageTrend({ rows, keys, label, since, until }: {
       <line x1="54" x2={width-10} y1="164" y2="164" stroke={T.border} />
       {dates.map((date, i) => {
         let bottom = 164;
-        return <g key={date}>{keys.map((key, j) => {
-          const value = values.get(date)?.get(key) ?? 0;
-          const h = max > 0 ? value / max * plot : 0;
+        return <g key={date}>{values.get(date)?.map(({ index: j, row }) => {
+          const { key, costUSD: value } = row;
+          const h = value / max * plot;
           bottom -= h;
-          return <rect key={key} x={56+i*step} y={bottom} width={Math.max(1, step*.72)} height={h} fill={usageColor(j)} stroke={T.bgCard} strokeWidth=".5" tabIndex={value > 0 ? 0 : undefined} aria-label={`${date} · ${label(key)} · USD ${value.toFixed(2)}`}>
+          return <rect key={key} x={56+i*step} y={bottom} width={Math.max(1, step*.72)} height={h} fill={usageColor(j)} stroke={T.bgCard} strokeWidth=".5" tabIndex={0} aria-label={`${date} · ${label(key)} · USD ${value.toFixed(2)}`}>
             <title>{`${date} · ${j+1}. ${label(key)} · USD ${value.toFixed(2)}`}</title>
           </rect>;
         })}{(i === 0 || i === dates.length-1 || (dates.length > 5 && i === Math.floor(dates.length/2))) &&
