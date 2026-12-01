@@ -983,6 +983,7 @@ class AgentTasks {
         } else {
           this.relay._sendTo(browser, { type: 'task_workers', workers: this.store.workers() });
         }
+        this.relay._sendTo(browser, { type: 'task_result', requestId: msg.requestId });
         return;
       }
       case 'suggest_task': {
