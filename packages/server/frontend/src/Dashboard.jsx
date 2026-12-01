@@ -874,7 +874,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
           {/* 拖拽手柄：Pointer Events 统一鼠标与触屏，触摸设备加宽命中区并 touch-action:none
               （否则平板手指拖不动，侧边栏调不了宽，会话名只能被省略号截断） */}
-          <div
+          {!isMobile && <div
             onPointerDown={sidebar.onPointerDown}
             onDoubleClick={sidebar.onDoubleClick}
             style={{
@@ -891,7 +891,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               background: sidebar.dragging ? T.accentFill : 'transparent',
               transition: 'background 0.15s',
             }} />
-          </div>
+          </div>}
         </div>
 
         {/* ── 右侧主区域 ── */}

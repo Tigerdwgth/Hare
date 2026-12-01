@@ -62,6 +62,36 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
       await page.clickEl('.folder-document-more');
     await page.clickEl('.folder-doc-viewer button', '刷新');
   }
+  async function openSidebarPage(t: TestContext, width: number, mobile: boolean) {
+    const page = await browser.newPage({ width, height: 800, mobile, isolated: true, signal: t.signal });
+    t.after(() => page.close());
+    await page.goto(origin + '/favicon-32.png', 0);
+    await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(demo.h.jwts.alice)});
+      localStorage.setItem('hare:locale', 'en'); localStorage.setItem('sidebar-width','210');
+      localStorage.setItem('sidebar-collapsed','false')`);
+    await page.goto(origin, 0);
+    await page.waitForEl('.folder-row .folder-name');
+    return page;
+  }
+  it('keeps the compact folder name focusable and its actions keyboard reachable', async t => {
+    const page = await openSidebarPage(t, 1200, false);
+    const name = '.sidebar-compact .folder-name';
+    assert.equal(await page.evaluate(`document.querySelector('${name}').getBoundingClientRect().width > 0`), true);
+    await page.evaluate(`document.querySelector('${name}').focus()`);
+    await page.s('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+    await page.s('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9});
+    assert.equal(await page.evaluate("document.activeElement.matches('.folder-launch')"), true);
+  });
+  it('preserves desktop sidebar preferences when swiping the narrow dashboard drawer', async t => {
+    const page = await openSidebarPage(t, 390, true);
+    await page.evaluate("document.querySelector('button[aria-label=\"Open sidebar\"]').click()");
+    await until(page, "document.querySelector('.workspace-sidebar').getBoundingClientRect().left === 0");
+    const x = await page.evaluate("document.querySelector('.workspace-sidebar').getBoundingClientRect().right - 8");
+    for (const [type, points] of [['touchStart', [{x, y:400}]], ['touchMove', [{x:100, y:400}]], ['touchEnd', []]]) {
+      await page.s('Input.dispatchTouchEvent', {type, touchPoints:points});
+    }
+    assert.deepEqual(await page.evaluate("['sidebar-width','sidebar-collapsed'].map(k => localStorage.getItem(k))"), ['210', 'false']);
+  });
   it('opens repository-root links from a nested Markdown file', async t => {
     const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");
