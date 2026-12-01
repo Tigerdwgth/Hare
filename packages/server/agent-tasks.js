@@ -13,7 +13,9 @@
 // 权限（设计 2.4 节）：看板按人分。agent 一律 ownOnly，只碰 task.owner === 代理身份的任务；
 // 只能派给「有效主人 === task.owner」的会话（共享来的会话不行）。不存在与无权都回 not_found（逐字一致）。
 const path = require('node:path');
-const { AgentError, effectiveOwner, canReach, reachHint, sessionIdOf } = require('./agent-identity');
+const { randomUUID } = require('node:crypto');
+const { AgentError, effectiveOwner, canReach, reachHint, sessionIdOf, isRestrictedToLocal } = require('./agent-identity');
+const { validateGraph, childReports } = require('./task-graph.mts');
 const {
   createTaskStore, summary, full, workerKey, TERMINAL, PRIORITIES, STATUSES, MAX_TITLE, MAX_TEXT,
 } = require('./task-store');
@@ -44,7 +46,7 @@ const WATCH_EVENTS = {
 /** 浏览器 → relay 的看板请求类型（relay.js 的 BROWSER_POLICY 为每一种登记鉴权策略）。 */
 const BROWSER_TYPES = new Set([
   'list_tasks', 'get_task', 'create_task', 'update_task', 'assign_task', 'review_task',
-  'set_task_worker', 'suggest_task', 'suggest_machines',
+  'set_task_worker', 'suggest_task', 'suggest_machines', 'fanout_tasks', 'spawn_worker',
 ]);
 
 const str = (v) => typeof v === 'string' && v.length > 0;
@@ -91,6 +93,11 @@ function checkText(v, field) {
 
 function checkPriority(p) {
   if (p != null && !PRIORITIES.includes(p)) throw bad(`priority 只能是 ${PRIORITIES.join(' / ')}`);
+}
+
+function dependencyIds(values) {
+  if (!Array.isArray(values) || !values.every(str)) throw bad('blockedBy 必须是任务号列表');
+  return [...new Set(values)];
 }
 
 /** reviewer 只能是 { machineId, sessionId } / "human" / null。 */
@@ -205,6 +212,8 @@ class AgentTasks {
 
   /** 改一次任务：落日志、广播、唤醒等任务的 wait、按需排自动指派。 */
   _commit(task, patch, events = []) {
+    const prevParent = task.parentId;
+    const prevStatus = task.status;
     const watcher = this._watcherOf(task);
     const waiting = () => !!watcher && this.relay._agents.isWaitingOnTask(watcher, task.id);
     const waitedBefore = waiting();
@@ -212,7 +221,59 @@ class AgentTasks {
     this._publish(t);
     // 它挂着的 wait 在 _publish 里已经拿到这次变化的，就不再粘一遍
     if (watcher && !(waitedBefore && !waiting())) this._notifyWatcher(t, watcher, events);
+    if (prevParent !== t.parentId || prevStatus !== t.status) {
+      for (const id of new Set([prevParent, t.parentId])) if (id) this._parentChanged(id);
+      if (prevStatus !== t.status && (prevStatus === 'done' || t.status === 'done')) {
+        for (const dependent of this.store.all()) {
+          if (dependent.status !== 'todo' || !dependent.blockedBy.includes(t.id)) continue;
+          this._reconcileAssignment(dependent);
+        }
+      }
+    }
     return t;
+  }
+
+  isBlocked(task) {
+    return task.blockedBy.some(id => this.store.get(id).status !== 'done');
+  }
+
+  _requireReady(task) {
+    if (this.isBlocked(task)) throw new AgentError('task_blocked', '必须先完成依赖任务', undefined, { blockedBy: task.blockedBy });
+  }
+
+  spawnTask(task, caller) {
+    this._requireReady(task);
+    return this.relay._workerSpawns.request(task, caller);
+  }
+
+  _parentChanged(id) {
+    const parent = this.store.get(id);
+    this.store.update(parent, {});
+    this._publish(parent);
+    this._deliverChildReports(parent);
+  }
+
+  _deliverChildReports(parent) {
+    const { done, total } = parent.progress;
+    if (done !== total || !total) {
+      if (parent.summaryDelivery) this.store.setSummaryDelivery(parent, null);
+      return;
+    }
+    const to = parent.assignee ?? parent.createdBy.ref;
+    if (!to || !this.relay._agents.canPush(to) || effectiveOwner(to.machineId, to.sessionId)?.owner !== parent.owner) return;
+    const children = this.store.children(parent.id);
+    const signature = JSON.stringify([refText(to), children.map(t => [t.id, t.doneAt])]);
+    let delivery = parent.summaryDelivery;
+    if (!delivery || delivery.signature !== signature) {
+      const parts = childReports(parent, children, MAX_TEXT).map(text => ({ id: randomUUID(), text, delivered: false }));
+      delivery = { signature, parts };
+      this.store.setSummaryDelivery(parent, delivery);
+    }
+    for (const part of delivery.parts) {
+      if (part.delivered || this.relay._agents.store.get(part.id)) continue;
+      this.relay._agents.createTaskMessage({ id: part.id, from: null, fromUser: null, to, principal: parent.owner,
+        text: part.text, taskId: parent.id, taskKind: 'status', expectReply: false });
+    }
   }
 
   /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1）。 */
@@ -241,7 +302,7 @@ class AgentTasks {
   _publish(task) {
     this.relay._broadcast({ type: 'task', task: full(task) });
     this.relay._agents?.onTasksChanged();
-    if (task.auto && task.status === 'todo' && !task.assignee) this._scheduleAuto();
+    if (task.auto && task.status === 'todo' && !task.assignee && !this.isBlocked(task)) this._scheduleAuto();
   }
 
   _publishWorkers() {
@@ -282,7 +343,7 @@ class AgentTasks {
       id, from, fromUser: from ? null : (fromUser || task.owner), to, principal: task.owner,
       text: this._dispatchText(task, kind, note), taskId: task.id, taskKind: kind,
     });
-    const t = this._commit(task, { dispatch: { messageId: m.id, kind, at: this.now(), delivered: false } },
+    const t = this._commit(task, { pendingAssignment: null, dispatch: { messageId: m.id, kind, at: this.now(), delivered: false } },
       id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${m.id} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId: m.id, target: refText(to) } }]);
     this._applyMessageStatus(t, m);
     return t;
@@ -291,6 +352,13 @@ class AgentTasks {
   /** 消息模块的状态变化（agent-messaging._changed 调用）。只认当前这条派活消息。 */
   onTaskMessageChanged(m) {
     const t = this.store.get(m.taskId);
+    if (t?.summaryDelivery && ['delivered', 'replied', 'unknown'].includes(m.status)) {
+      const delivery = t.summaryDelivery;
+      if (delivery.parts.some(p => p.id === m.id && !p.delivered)) {
+        const parts = delivery.parts.map(p => p.id === m.id ? { id: p.id, delivered: true } : p);
+        this.store.setSummaryDelivery(t, { ...delivery, parts });
+      }
+    }
     if (!t || t.dispatch?.messageId !== m.id) return;
     this._applyMessageStatus(t, m);
   }
@@ -344,11 +412,39 @@ class AgentTasks {
   _assign(task, r, entry, who, { kind = 'assign', note = null } = {}) {
     this._dropPendingDispatch(task);
     const prev = task.assignee;
-    const t = this._commit(task, { status: 'todo', assignee: this._assigneeOf(r, entry), dispatch: null }, [{
+    const pendingAssignment = { kind, note, ...this._dispatchFrom(who) };
+    const t = this._commit(task, { status: 'todo', assignee: this._assigneeOf(r, entry), dispatch: null, pendingAssignment }, [{
       actor: who.name, kind: kind === 'handoff' ? 'handoff' : 'assigned',
       text: `${kind === 'handoff' && prev ? `${refText(prev)} → ` : '→ '}${refText(r)}${note ? `：${note}` : ''}`,
     }]);
-    return this._sendDispatch(t, kind, normRef(r), { ...this._dispatchFrom(who), note });
+    this._reconcileAssignment(t);
+    return t;
+  }
+
+  _reconcileAssignment(task) {
+    if (task.status !== 'todo') return;
+    if (!task.assignee) {
+      if (task.auto && !this.isBlocked(task)) this._scheduleAuto();
+      return;
+    }
+    const target = task.assignee;
+    if (this.isBlocked(task)) {
+      if (task.dispatch && !task.dispatch.delivered) {
+        const from = task.createdBy.ref ?? null;
+        this._dropPendingDispatch(task);
+        this._commit(task, { dispatch: null, pendingAssignment: { kind: 'assign', from, fromUser: task.owner } });
+      }
+      return;
+    }
+    const pending = task.pendingAssignment;
+    if (!pending || !this._sessionEntry(target) || !this._capable(target.machineId)) return;
+    if (effectiveOwner(target.machineId, target.sessionId)?.owner !== task.owner
+      || (pending.from && isRestrictedToLocal(this.relay, pending.from.machineId) && pending.from.machineId !== target.machineId)) {
+      this._commit(task, { assignee: null, pendingAssignment: null }, [{ actor: SYSTEM, kind: 'dispatch_failed',
+        text: '会话不存在或无权访问', code: 'task_dispatch_failed', params: { kind: pending.kind, target: refText(target), reason: 'not_found' } }]);
+      return;
+    }
+    this._sendDispatch(task, pending.kind, normRef(target), pending);
   }
 
   // ── 状态机（设计 2.2 节） ─────────────────────────────────────
@@ -360,6 +456,8 @@ class AgentTasks {
   _statusPlan(task, to, who, { note = null, reviewer } = {}) {
     if (!STATUSES.includes(to)) throw bad(`status 只能是 ${STATUSES.join(' / ')}`);
     const from = task.status;
+    if (['in_progress', 'in_review', 'done'].includes(to)) this._requireReady(task);
+    if (to === 'done') this._requireChildrenDone(task);
     const isAssignee = !who.human && sameRef(task.assignee, who.caller);
     const ev = (kind, text = note) => ({ actor: who.name, kind, ...(text ? { text } : {}) });
     if (from === to) return { patch: {}, events: [], after: null };
@@ -419,6 +517,8 @@ class AgentTasks {
   _verdictPlan(task, verdict, who, note) {
     if (task.status !== 'in_review') throw badTransition(`任务 ${task.id} 不在 in_review`);
     if (verdict === 'approve') {
+      this._requireReady(task);
+      this._requireChildrenDone(task);
       return { patch: { status: 'done' }, events: [{ actor: who.name, kind: 'approved', ...(note ? { text: note } : {}) }], after: null, drop: true };
     }
     const back = task.assignee && this._sessionEntry(task.assignee) && this._capable(task.assignee.machineId)
@@ -427,6 +527,10 @@ class AgentTasks {
       patch: { status: 'in_progress' }, events: [{ actor: who.name, kind: 'changes_requested', ...(note ? { text: note } : {}) }],
       after: back, drop: true,
     };
+  }
+
+  _requireChildrenDone(task) {
+    if (task.progress.done !== task.progress.total) throw new AgentError('children_unfinished', '必须先完成子任务');
   }
 
   /** 执行计划：撤掉未送达的派活、提交、再发 review / changes 派活。 */
@@ -439,7 +543,7 @@ class AgentTasks {
 
   /** 派活消息的发起方：agent → from 为它的会话；人 → fromUser；自动指派 → fromUser 缺省为任务主人。 */
   _dispatchFrom(who) {
-    if (!who.human) return { from: who.caller, fromUser: null };
+    if (!who.human) return { from: normRef(who.caller), fromUser: null };
     return { from: null, fromUser: who.auto ? null : who.name };
   }
 
@@ -455,6 +559,15 @@ class AgentTasks {
     const isAssignee = !who.human && sameRef(task.assignee, who.caller);
     const patch = {};
     const events = [];
+    if (f.parentId !== undefined || f.blockedBy !== undefined) {
+      if (!who.human && !isAssignee && !sameRef(task.createdBy.ref, who.caller)) throw badTransition('只有负责人或创建者能改任务关系');
+      if (f.parentId !== undefined) patch.parentId = f.parentId;
+      if (f.blockedBy !== undefined) patch.blockedBy = dependencyIds(f.blockedBy);
+      const changed = { ...task, ...patch };
+      this._checkLinks(task.owner, [changed]);
+      if (changed.parentId !== task.parentId) this._openParent(task.owner, changed.parentId);
+      if ((f.status ?? task.status) !== 'todo' && (f.status ?? task.status) !== 'canceled') this._requireReady(changed);
+    }
     if (who.human) {
       if (f.title !== undefined) { checkTitle(f.title); patch.title = f.title; }
       if (f.body !== undefined) { checkText(f.body, 'body'); patch.body = f.body; }
@@ -482,12 +595,14 @@ class AgentTasks {
       patch.reviewer = isRef(f.reviewer) ? normRef(f.reviewer) : f.reviewer;
     }
     if (statusChange) {
-      const plan = this._statusPlan(task, f.status, who, { note: f.note || null, reviewer: f.reviewer });
+      const plan = this._statusPlan({ ...task, ...patch }, f.status, who, { note: f.note || null, reviewer: f.reviewer });
       return this._runPlan(task, plan, who, patch);
     }
     if (f.note) events.push({ actor: who.name, kind: 'note', text: f.note });
     if (!Object.keys(patch).length && !events.length) return task;
-    return this._commit(task, patch, events);
+    const t = this._commit(task, patch, events);
+    if (patch.blockedBy) this._reconcileAssignment(t);
+    return t;
   }
 
   // ── agent 请求 ───────────────────────────────────────────────
@@ -499,6 +614,8 @@ class AgentTasks {
       case 'agent_task_list': return this._agentList(caller, msg.filter);
       case 'agent_task_get': return { task: full(this._agentTask(caller, msg.id), { eventLimit: AGENT_EVENT_LIMIT }) };
       case 'agent_task_create': return { task: full(this._create(who, msg), { eventLimit: AGENT_EVENT_LIMIT }) };
+      case 'agent_task_fanout': return this._fanout(who, msg);
+      case 'agent_spawn': return this.spawnTask(this._agentTask(caller, msg.taskId), caller);
       case 'agent_task_claim': return this._claim(caller, who, msg);
       case 'agent_task_update': {
         const t = this._agentTask(caller, msg.id);
@@ -554,11 +671,10 @@ class AgentTasks {
   }
 
   /** 建任务（agent 与浏览器共用）。给了指派就立即派活；目标不合格时整条失败、不留半个任务。 */
-  _create(who, msg) {
+  _draft(who, msg, assign) {
     checkTitle(msg.title);
     checkText(msg.body, 'body');
     checkPriority(msg.priority);
-    const assign = who.human ? msg.assign : msg.assignTo;
     if (assign != null && assign !== 'auto' && !isRef(assign)) throw bad('指派对象只能是 {machineId, sessionId} 或 "auto"');
     const reviewer = msg.reviewer === undefined ? (who.human ? 'human' : null) : msg.reviewer;
     checkReviewerShape(reviewer);
@@ -570,20 +686,105 @@ class AgentTasks {
       if (sameRef(reviewer, assign)) throw badTransition('认领者不能审自己');
       this._checkTarget(draft, reviewer, who);
     }
-    if (this.store.openCount(owner) >= this.store.openLimit) {
-      throw new AgentError('rate_limited', `未结束的任务已达上限 ${this.store.openLimit}`, '先清理一些已经不做的任务');
-    }
-    if (!who.human && !this.store.takeCreateQuota(workerKey(who.caller.machineId, who.caller.sessionId))) {
-      throw new AgentError('rate_limited', '每个会话每小时最多建 30 个任务', '稍后再建');
-    }
-    const t = this.store.create({
+    return {
       owner, title: msg.title, body: msg.body || '', priority: msg.priority,
       createdBy: { user: owner, ...(who.human ? {} : { ref: normRef(who.caller) }) },
       reviewer: isRef(reviewer) ? normRef(reviewer) : reviewer, requirements,
       auto: assign === 'auto' || msg.auto === true,
-    }, { actor: who.name, kind: 'created' });
+      parentId: msg.parentId ?? null, blockedBy: msg.blockedBy === undefined ? [] : dependencyIds(msg.blockedBy),
+      assignee: entry ? this._assigneeOf(assign, entry) : null,
+      pendingAssignment: entry ? { kind: 'assign', ...this._dispatchFrom(who) } : null,
+    };
+  }
+
+  _checkQuota(who, owner, count) {
+    if (this.store.openCount(owner) + count > this.store.openLimit) {
+      throw new AgentError('rate_limited', `未结束的任务已达上限 ${this.store.openLimit}`, '先清理一些已经不做的任务');
+    }
+    if (!who.human && !this.store.takeCreateQuota(workerKey(who.caller.machineId, who.caller.sessionId), count)) {
+      throw new AgentError('rate_limited', '每个会话每小时最多建 30 个任务', '稍后再建');
+    }
+  }
+
+  _checkLinks(owner, changes) {
+    validateGraph(this.store.all().filter(t => t.owner === owner), changes);
+  }
+
+  _openParent(owner, id) {
+    if (id === null) return;
+    const parent = this.store.get(id);
+    if (!parent || parent.owner !== owner) throw notFound();
+    if (TERMINAL.has(parent.status)) throw badTransition('已结束的父任务不能添加子任务');
+  }
+
+  _startDraft(t, who) {
     this._publish(t);
-    return entry ? this._assign(t, assign, entry, who) : t;
+    if (t.pendingAssignment) {
+      this._commit(t, {}, [{ actor: who.name, kind: 'assigned', text: '→ ' + refText(t.assignee) }]);
+      this._reconcileAssignment(t);
+    }
+    return t;
+  }
+
+  _create(who, msg) {
+    const fields = this._draft(who, msg, who.human ? msg.assign : msg.assignTo);
+    if (fields.parentId !== null || fields.blockedBy.length) {
+      this._checkLinks(fields.owner, [{ ...fields, id: this.store.nextId() }]);
+      this._openParent(fields.owner, fields.parentId);
+    }
+    this._checkQuota(who, fields.owner, 1);
+    const t = this.store.create(fields, { actor: who.name, kind: 'created' });
+    if (t.parentId) this._parentChanged(t.parentId);
+    return this._startDraft(t, who);
+  }
+
+  _fanout(who, msg) {
+    if (!msg || !Array.isArray(msg.children) || !msg.children.length) throw bad('children 必须是非空的子任务列表');
+    if ((msg.parentId != null) === (msg.title != null)) throw bad('请提供父任务号，或新父任务的标题');
+    const owner = who.human ? who.name : who.caller.principal;
+    const fields = [];
+    let parentId = msg.parentId;
+    if (parentId != null) this._openParent(owner, parentId);
+    else {
+      parentId = this.store.nextId();
+      const parent = this._draft(who, { title: msg.title }, null);
+      if (!who.human) {
+        parent.assignee = this._assigneeOf(who.caller, this._sessionEntry(who.caller));
+        parent.status = 'in_progress';
+      }
+      fields.push(parent);
+    }
+    const keys = new Map();
+    for (const [index, child] of msg.children.entries()) {
+      if (!child || !str(child.key) || keys.has(child.key) || /^T-\d+$/.test(child.key)) {
+        throw bad('子任务 key 必须唯一，且不能与任务号混淆');
+      }
+      keys.set(child.key, this.store.nextId(index + fields.length));
+    }
+    for (const child of msg.children) {
+      const draft = this._draft(who, { ...child, parentId }, child.assignTo ?? 'auto');
+      draft.blockedBy = draft.blockedBy.map(id => keys.get(id) ?? id);
+      fields.push(draft);
+    }
+    this._checkLinks(owner, fields.map((draft, i) => ({ ...draft, id: this.store.nextId(i) })));
+    this._checkQuota(who, owner, fields.length);
+    const created = this.store.createBatch(fields, { actor: who.name, kind: 'created' });
+    const children = created.filter(t => t.parentId === parentId);
+    this._parentChanged(parentId);
+    for (const child of children) this._startDraft(child, who);
+    return { parent: full(this.store.get(parentId)), tasks: children.map(t => full(t)) };
+  }
+
+  browserFanout(browser, msg) {
+    return this._fanout({ human: true, name: browser.user.username, browser }, msg);
+  }
+
+  browserGraph(browser, id) {
+    if (!this.canBrowserSee(browser, id)) throw notFound();
+    const parent = this.store.get(id);
+    const tasks = this.store.children(id);
+    for (const t of tasks) tasks.push(...this.store.children(t.id));
+    return { parent: full(parent), tasks: tasks.map(t => full(t)) };
   }
 
   /** 认领：指定任务号，或 next（在同一个同步段里挑最合适的 todo 并认领）。 */
@@ -600,12 +801,13 @@ class AgentTasks {
       if (!task) return { task: null };
     } else {
       task = this._agentTask(caller, msg.id);
+      this._requireReady(task);
       if (task.status !== 'todo' || (task.assignee && !sameRef(task.assignee, caller))) throw conflict(task);
     }
     this._dropPendingDispatch(task);
     const entry = this._sessionEntry(caller);
     const t = this._commit(task, {
-      status: 'in_progress', assignee: this._assigneeOf(caller, entry), claimedAt: this.now(), dispatch: null,
+      status: 'in_progress', assignee: this._assigneeOf(caller, entry), claimedAt: this.now(), dispatch: null, pendingAssignment: null,
     }, [{ actor: who.name, kind: 'claimed' }]);
     return { task: full(t, { eventLimit: AGENT_EVENT_LIMIT }) };
   }
@@ -618,6 +820,7 @@ class AgentTasks {
     const scored = [];
     for (const t of this.store.all()) {
       if (t.owner !== caller.principal || t.status !== 'todo') continue;
+      if (this.isBlocked(t)) continue;
       if (t.assignee && !sameRef(t.assignee, caller)) continue;
       if (query && ![t.id, t.title, t.body].some(x => String(x || '').toLowerCase().includes(query))) continue;
       const [c] = rankSessions({
@@ -725,6 +928,17 @@ class AgentTasks {
         return;
       }
       case 'create_task': reply(this._create(who, msg)); return;
+      case 'spawn_worker': {
+        const t = task();
+        if (t.owner !== browser.user.username) throw notFound();
+        this.relay._sendTo(browser, { type: 'task_result', requestId: msg.requestId, ...this.spawnTask(t) });
+        return;
+      }
+      case 'fanout_tasks': {
+        const graph = this._fanout(who, msg);
+        this.relay._sendTo(browser, { type: 'task_fanout_result', requestId: msg.requestId, ...graph });
+        return;
+      }
       case 'update_task': {
         const t = task();
         if (!Number.isInteger(msg.ifVersion)) throw bad('update_task 必须带 ifVersion');
@@ -816,14 +1030,21 @@ class AgentTasks {
 
   /** 给每个没人接的 auto 任务挑一个「接活」会话（同分按 machineId/sessionId 字典序）。 */
   autoAssign() {
-    const pending = this.store.all().filter(t => t.auto && t.status === 'todo' && !t.assignee)
+    const pending = this.store.all().filter(t => t.auto && t.status === 'todo' && !t.assignee && !this.isBlocked(t))
       .sort((a, b) => (PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]) || (a.createdAt - b.createdAt));
     for (const task of pending) {
+      if (this.relay._workerSpawns.isPending(task.id)) continue;
       const failed = this._failedTargets.get(task.id);
-      const sessions = this._sessionInputs((m, s) => this.store.isWorker(m, s) && !failed?.has(workerKey(m, s)));
+      const source = task.createdBy.ref;
+      const local = source && isRestrictedToLocal(this.relay, source.machineId);
+      const sessions = this._sessionInputs((m, s) => (!local || source.machineId === m)
+        && this.store.isWorker(m, s) && !failed?.has(workerKey(m, s)));
       const best = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: this.now() })
         .find(c => !c.blockers.length);
-      if (!best) continue;
+      if (!best) {
+        this.relay._workerSpawns.tryAuto(task);
+        continue;
+      }
       const r = { machineId: best.machineId, sessionId: best.sessionId };
       this._assign(task, r, this._sessionEntry(r), { human: true, name: SYSTEM, auto: true }, { kind: 'assign', note: `自动指派：${best.reasons.join('、')}` });
     }
@@ -857,6 +1078,10 @@ class AgentTasks {
       this._redispatch(machineId);
     }
     this._trackAssignees();
+    for (const task of this.store.all()) {
+      if (task.assignee?.machineId === machineId && task.pendingAssignment) this._reconcileAssignment(task);
+      if (task.progress.total && (task.assignee ?? task.createdBy.ref)?.machineId === machineId) this._deliverChildReports(task);
+    }
     if (becameIdle) this._scheduleAuto();
   }
 
@@ -1030,12 +1255,19 @@ class AgentTasks {
 
   /** until=task_done：任一任务进终态；其余：任一任务 version 变了。看不到的任务直接 failed(not_found)。 */
   evalWait(caller, ids, snap, until) {
+    if (until === 'task_done' || until === 'tasks_done') {
+      const tasks = this.waitSummaries(caller, ids);
+      const missing = tasks.find(t => t.status === 'not_found');
+      if (missing) return { status: 'failed', task: missing };
+      const first = tasks.find(t => TERMINAL.has(t.status));
+      if (until === 'task_done' && first) return { status: until, task: first, tasks };
+      if (until === 'tasks_done' && tasks.every(t => TERMINAL.has(t.status))) return { status: until, tasks };
+      return null;
+    }
     for (const id of ids) {
       const t = this.store.get(id);
       if (!t || t.owner !== caller.principal) return { status: 'failed', task: { id, status: 'not_found' } };
-      if (until === 'task_done') {
-        if (TERMINAL.has(t.status)) return { status: 'task_done', task: summary(t) };
-      } else if (t.version !== snap.get(id)) {
+      if (t.version !== snap.get(id)) {
         return { status: TERMINAL.has(t.status) ? 'task_done' : 'task_changed', task: summary(t) };
       }
     }

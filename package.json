@@ -40,6 +40,7 @@
     "packages/server/agent-questions.js",
     "packages/server/append-log.js",
     "packages/server/task-store.js",
+    "packages/server/task-graph.mts",
     "packages/server/agent-identity.js",
     "packages/server/agent-tasks.js",
     "packages/server/placement.js",

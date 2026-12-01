@@ -31,14 +31,14 @@ const workerKey = (machineId, sessionId) => `${machineId}\0${sessionId}`;
 
 /** 摘要：去掉 events，保留 lastEvent。 */
 function summary(task) {
-  const { events, ...rest } = task;
+  const { events, pendingAssignment, summaryDelivery, ...rest } = task;
   return { ...rest, lastEvent: events.length ? { ...events[events.length - 1] } : null };
 }
 
 /** 完整任务；eventLimit 给了就只带最近几条事件。 */
 function full(task, { eventLimit = null } = {}) {
   const events = eventLimit == null ? task.events : task.events.slice(-eventLimit);
-  return { ...task, events: events.map(e => ({ ...e })), lastEvent: task.events.length ? { ...task.events[task.events.length - 1] } : null };
+  return { ...summary(task), events: events.map(e => ({ ...e })) };
 }
 
 function clip(text, max = MAX_TEXT) {
@@ -80,14 +80,21 @@ function createTaskStore({
   function apply(r) {
     if (!r || typeof r !== 'object') return;
     if (r.op === 'meta' && Number.isInteger(r.seq)) seq = Math.max(seq, r.seq);
-    else if (r.op === 'new' && r.task?.id) {
-      tasks.set(r.task.id, { ...r.task, events: Array.isArray(r.task.events) ? r.task.events : [] });
+    else if (r.op === 'batch') {
+      for (const task of r.tasks) apply({ op: 'new', task });
+    } else if (r.op === 'new' && r.task?.id) {
+      const events = Array.isArray(r.task.events) ? r.task.events : [];
+      tasks.set(r.task.id, { parentId: null, blockedBy: [], pendingAssignment: null,
+        latestReport: events.findLast(e => e.kind === 'report')?.text ?? null, ...r.task, events,
+        progress: { done: 0, total: 0 } });
       bumpSeq(r.task.id);
     } else if (r.op === 'upd') {
       const t = tasks.get(r.id);
       if (!t) return;
       Object.assign(t, r.set || {});
       pushEvents(t, Array.isArray(r.ev) ? r.ev : [], !!r.rl);
+      const report = r.ev?.findLast(e => e.kind === 'report');
+      if (report) t.latestReport = report.text;
     } else if (r.op === 'del') tasks.delete(r.id);
     else if (r.op === 'worker' && typeof r.machineId === 'string' && typeof r.sessionId === 'string') {
       const k = workerKey(r.machineId, r.sessionId);
@@ -97,9 +104,9 @@ function createTaskStore({
   }
 
   function write(r) {
+    if (log) log.append(r);
     apply(r);
     if (!log) return;
-    log.append(r);
     const live = tasks.size + workers.size + 1;
     if (log.lineCount() > compactLines && log.lineCount() > live * 2) compact();
   }
@@ -116,6 +123,48 @@ function createTaskStore({
     if (log) log.compact(snapshot());
   }
 
+  function refreshProgress(id) {
+    const parent = tasks.get(id);
+    if (!parent) return;
+    const children = [...tasks.values()].filter(t => t.parentId === id);
+    parent.progress = { done: children.filter(t => t.status === 'done').length, total: children.length };
+  }
+
+  // Keep complete graph components while any member is inside its retention window.
+  function expiredIds() {
+    const edges = new Map([...tasks.keys()].map(id => [id, []]));
+    for (const t of tasks.values()) {
+      for (const ref of [t.parentId, ...t.blockedBy]) {
+        if (!edges.has(ref)) continue;
+        edges.get(t.id).push(ref);
+        edges.get(ref).push(t.id);
+      }
+    }
+    const keep = new Set();
+    const queue = [...tasks.values()].filter(t => !isExpired(t)).map(t => t.id);
+    while (queue.length) {
+      const id = queue.pop();
+      if (keep.has(id)) continue;
+      keep.add(id);
+      queue.push(...edges.get(id));
+    }
+    return [...tasks.keys()].filter(id => !keep.has(id));
+  }
+
+  function draft(id, fields, event) {
+    const t = now();
+    return {
+      id, owner: fields.owner, title: clip(fields.title, MAX_TITLE), body: clip(fields.body || ''),
+      status: fields.status ?? 'todo', priority: PRIORITIES.includes(fields.priority) ? fields.priority : 'P2',
+      createdBy: fields.createdBy, assignee: fields.assignee ?? null, reviewer: fields.reviewer ?? null,
+      requirements: fields.requirements || {}, auto: !!fields.auto, dispatch: null, result: null,
+      parentId: fields.parentId ?? null, blockedBy: fields.blockedBy ?? [],
+      pendingAssignment: fields.pendingAssignment ?? null, latestReport: null,
+      version: 1, createdAt: t, updatedAt: t, claimedAt: fields.status === 'in_progress' ? t : null, doneAt: null, statusSince: t,
+      events: [{ at: t, ...event }],
+    };
+  }
+
   return {
     /**
      * 从日志重放。启动时 await（index.js 的启动链，listen 之前）。
@@ -128,10 +177,13 @@ function createTaskStore({
       if (!log) return { tasks: 0, workers: 0, skipped: 0, truncatedBytes: 0, purged: 0, compacted: false };
       const { records, skipped, truncatedBytes } = log.replay();
       for (const r of records) apply(r);
-      let purged = 0;
-      for (const [id, t] of tasks) if (isExpired(t)) { tasks.delete(id); purged++; }
+      const expired = expiredIds();
+      const purged = expired.length;
+      for (const id of expired) tasks.delete(id);
+      for (const id of new Set([...tasks.values()].map(t => t.parentId))) refreshProgress(id);
       const live = tasks.size + workers.size + 1;
-      const compacted = log.lineCount() > live * 2 || log.lineCount() > compactLines || purged > 0;
+      const oldFormat = records.some(r => r.op === 'new' && r.task && !Object.hasOwn(r.task, 'parentId'));
+      const compacted = oldFormat || log.lineCount() > live * 2 || log.lineCount() > compactLines || purged > 0;
       if (compacted) compact();
       return { tasks: tasks.size, workers: workers.size, skipped, truncatedBytes, purged, compacted };
     },
@@ -144,6 +196,8 @@ function createTaskStore({
 
     get: (id) => (typeof id === 'string' && tasks.get(id)) || null,
     all: () => [...tasks.values()],
+    nextId: (offset = 0) => `T-${seq + offset}`,
+    children: id => [...tasks.values()].filter(t => t.parentId === id),
     size: () => tasks.size,
 
     /** 这个用户未结束的任务数（上限 openLimit）。 */
@@ -161,18 +215,22 @@ function createTaskStore({
      * @param {object} event  创建事件 { actor, kind: 'created', text? }
      */
     create(fields, event) {
-      const t = now();
       const id = `T-${seq}`;
-      const task = {
-        id, owner: fields.owner, title: clip(fields.title, MAX_TITLE), body: clip(fields.body || ''),
-        status: 'todo', priority: PRIORITIES.includes(fields.priority) ? fields.priority : 'P2',
-        createdBy: fields.createdBy, assignee: null, reviewer: fields.reviewer ?? null,
-        requirements: fields.requirements || {}, auto: !!fields.auto, dispatch: null, result: null,
-        version: 1, createdAt: t, updatedAt: t, claimedAt: null, doneAt: null, statusSince: t,
-        events: [{ at: t, ...event }],
-      };
+      const task = draft(id, fields, event);
       write({ op: 'new', task });            // 重放时由任务号推回 seq；删除后的号靠压实快照里的 meta 保住
+      refreshProgress(task.parentId);
       return tasks.get(id);
+    },
+
+    createBatch(fields, event) {
+      const batch = fields.map((f, i) => draft(`T-${seq + i}`, f, event));
+      write({ op: 'batch', tasks: batch });
+      for (const parentId of new Set(batch.map(t => t.parentId))) refreshProgress(parentId);
+      return batch.map(t => tasks.get(t.id));
+    },
+
+    setSummaryDelivery(task, delivery) {
+      write({ op: 'upd', id: task.id, set: { summaryDelivery: delivery } });
     },
 
     /**
@@ -182,6 +240,7 @@ function createTaskStore({
      */
     update(task, patch = {}, events = []) {
       const t = now();
+      const prevParent = task.parentId;
       const set = { ...patch, version: task.version + 1, updatedAt: t };
       if (patch.status !== undefined && patch.status !== task.status) {
         set.statusSince = t;
@@ -199,6 +258,10 @@ function createTaskStore({
         rl = true;
       }
       write({ op: 'upd', id: task.id, set, ...(ev.length ? { ev } : {}), ...(rl ? { rl: 1 } : {}) });
+      if (patch.status || patch.parentId !== undefined) {
+        refreshProgress(task.parentId);
+        if (prevParent !== task.parentId) refreshProgress(prevParent);
+      }
       return tasks.get(task.id);
     },
 
@@ -210,10 +273,9 @@ function createTaskStore({
 
     /** done / canceled 超过保留期的删除；返回被删的 { id, owner }。 */
     purgeExpired() {
-      const t = now();
       const removed = [];
-      for (const task of [...tasks.values()]) {
-        if (!isExpired(task, t)) continue;
+      for (const id of expiredIds()) {
+        const task = tasks.get(id);
         removed.push({ id: task.id, owner: task.owner });
         write({ op: 'del', id: task.id });
       }
@@ -234,11 +296,11 @@ function createTaskStore({
 
     // ── 建任务限流（每会话每小时 30 个） ─────────────────────────
 
-    takeCreateQuota(key) {
+    takeCreateQuota(key, count = 1) {
       const t = now();
       const recent = (createRates.get(key) || []).filter(ts => t - ts < CREATE_WINDOW_MS);
-      if (recent.length >= CREATE_RATE) { createRates.set(key, recent); return false; }
-      recent.push(t);
+      if (recent.length + count > CREATE_RATE) { createRates.set(key, recent); return false; }
+      recent.push(...Array(count).fill(t));
       createRates.set(key, recent);
       return true;
     },

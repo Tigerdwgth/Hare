@@ -110,6 +110,7 @@ const BROWSER_POLICY = {
   list_tasks:       { taskBoard: true, noMachine: true },
   get_task:         { taskBoard: true, noMachine: true, task: m => m.taskId },
   create_task:      { taskBoard: true, noMachine: true },
+  fanout_tasks:     { taskBoard: true, noMachine: true },
   update_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
   assign_task:      { taskBoard: true, noMachine: true, task: m => m.taskId, taskSession: m => (m.auto === true ? undefined : m.sessionId ?? null) },
   review_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },

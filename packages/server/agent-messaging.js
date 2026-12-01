@@ -42,8 +42,8 @@ const REPLY_QUOTE_CHARS = 300;          // 粘回信时附上的原消息开头
 const SWEEP_MS = 60_000;
 const PHASES = new Set(['running', 'idle', 'waiting', 'unknown']);
 const PANES = new Set(['agent', 'active', 'all']);
-const UNTIL = new Set(['reply', 'idle', 'running', 'any', 'task_changed', 'task_done']);
-const TASK_UNTIL = new Set(['task_changed', 'task_done']);
+const UNTIL = new Set(['reply', 'idle', 'running', 'any', 'task_changed', 'task_done', 'tasks_done']);
+const TASK_UNTIL = new Set(['task_changed', 'task_done', 'tasks_done']);
 const TASKS_CAPABILITY = 'tasks/1';
 const MIGRATE_CAPABILITY = 'migrate/1';
 const LIST_DEFAULT = 50;
@@ -69,6 +69,7 @@ const AGENT_POLICY = {
   agent_task_list:      { run: '_task' },
   agent_task_get:       { run: '_task' },
   agent_task_create:    { run: '_task' },
+  agent_task_fanout:    { run: '_task' },
   agent_task_claim:     { run: '_task' },
   agent_task_update:    { run: '_task' },
   agent_task_review:    { run: '_task' },
