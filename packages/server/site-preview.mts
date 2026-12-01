@@ -431,7 +431,7 @@ export class SitePreview {
       if (claims.annotated && frameNav && mime.startsWith('text/html')) {
         const page = JSON.stringify({source:'hare-site-preview', type:'open-html', path:meta.served}).replaceAll('<', '\\u003c');
         suffix = Buffer.from(claims.annotated === parsed.rel ? bridgeScript :
-          `<script>parent.postMessage(Object.assign(${page},{hash:location.hash.slice(1)}),'*')</script>`);
+          `<script>parent.postMessage(Object.assign(${page},{search:location.search,hash:location.hash.slice(1)}),'*')</script>`);
       }
       const length = size + suffix.length;
       const etag = suffix.length ? `"${crypto.createHash('sha256').update(fileEtag).update(suffix).digest('hex')}"` : fileEtag;

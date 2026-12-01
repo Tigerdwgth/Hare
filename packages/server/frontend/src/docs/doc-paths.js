@@ -39,7 +39,7 @@ export function displayPath(path, root) {
 
 const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
-function decodePart(text) {
+export function decodePart(text) {
   try { return decodeURIComponent(text); } catch { return text; }
 }
 

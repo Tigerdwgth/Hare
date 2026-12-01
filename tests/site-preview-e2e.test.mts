@@ -675,7 +675,7 @@ test('开发机离线：申请凭据回 offline，已有凭据的请求回一页
   assert.equal((await get(g.url)).status, 200, '同一张凭据在重连后继续可用');
 });
 
-test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 machine_outdated，凭据请求回一页「不支持」', { skip }, async () => {
+test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 machine_outdated，凭据请求回一页「不支持」', { skip }, async t => {
   const OLD = path.join(TMP, 'old');
   checkoutOldLib(OLD);
   const machineTokens = require('../packages/server/machine-tokens.js');
@@ -698,6 +698,32 @@ test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 ma
   assert.match(page.body.toString(), /不支持直接浏览/);
   // whoami 带着 relay 的功能清单：前端据此决定走新方式
   assert.deepEqual(admin.msgs.find((m) => m.type === 'whoami')?.features, ['site/1']);
+
+  await t.test('closing a tab drops its queued reads on a daemon that only echoes the path', async () => {
+    const file = path.join(REPO, 'README.md');
+    const request = { type: 'read_file', machineId: OLD_MACHINE, path: file };
+    const first = await ask(admin, request, 'file_content');
+    const leaving = await openBrowser(aliceToken);
+    const machine = relayEnv.relay.machines.get(OLD_MACHINE);
+    assert.ok(!machine.capabilities.includes('file-read-id/1'));
+    machine.ws.pause();
+    try {
+      for (const requestId of ['poll', 'next']) {
+        leaving.send(JSON.stringify({ ...request, requestId, knownMtime: first.mtime }));
+      }
+      await until(() => machine.fileReads.get(file)?.length === 2, 'queued reads');
+      const next = ask(admin, request, 'file_content');
+      await until(() => machine.fileReads.get(file)?.length === 3, 'other tab queued');
+      leaving.close();
+      await until(() => machine.fileReads.get(file)?.length === 2, 'disconnected tab removed');
+      machine.ws.resume();
+      assert.equal((await next).content, fs.readFileSync(file, 'utf8'));
+      assert.equal(machine.fileReads.has(file), false);
+    } finally {
+      machine.ws.resume();
+      leaving.close();
+    }
+  });
 });
 
 test('日志里没有出现过任何一张预览凭据', { skip }, async () => {

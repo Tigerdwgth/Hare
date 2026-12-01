@@ -6,6 +6,7 @@
 // siteSupport 给的 reason 按调用那一刻的界面语言取词：调用方（Dashboard / MobileShell）在渲染时调它，
 // 它们订阅了界面语言，切换时会重新调用。
 import { t } from '../i18n';
+import { decodePart } from './doc-paths';
 
 /** relay 在 whoami 的 features、daemon 在 machine_list 的 capabilities 里声明的同一个名字 */
 export const SITE_FEATURE = 'site/1';
@@ -58,7 +59,7 @@ export function pageUrl(base: string, page: string): string {
  * iframe 发来的「请面板打开这篇 markdown」：路径必须是项目根里的 markdown，否则不理。
  * @returns 要打开的绝对路径与锚点；不认这条消息返回 null
  */
-export function docRequestFrom(data: unknown, root: string, annotated = false): { path: string, hash: string } | null {
+export function docRequestFrom(data: unknown, root: string, annotated = false): { path: string, hash: string, search?: string } | null {
   if (!data || typeof data !== 'object') return null;
   const d = data as Record<string, unknown>;
   if (d.source !== FRAME_MESSAGE_SOURCE || (d.type !== 'open-doc' && !(annotated && d.type === 'open-html')) || typeof d.path !== 'string') return null;
@@ -70,5 +71,6 @@ export function docRequestFrom(data: unknown, root: string, annotated = false): 
   }
   const extension = d.type === 'open-html' ? /\.html?$/i : /\.(md|markdown|mdx)$/i;
   if (!parts.length || !extension.test(parts[parts.length - 1])) return null;
-  return { path: `${root.replace(/\/+$/, '')}/${parts.join('/')}`, hash: typeof d.hash === 'string' ? d.hash : '' };
+  const search = d.type === 'open-html' && typeof d.search === 'string' && d.search.startsWith('?') ? d.search : '';
+  return { path: `${root.replace(/\/+$/, '')}/${parts.join('/')}`, hash: typeof d.hash === 'string' ? decodePart(d.hash) : '', ...(search && { search }) };
 }

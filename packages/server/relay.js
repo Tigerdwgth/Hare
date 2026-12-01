@@ -429,6 +429,29 @@ class RelayServer {
     }
   }
 
+  // Daemons without file-read-id/1 may only echo the path. Keep one read
+  // in flight per path on that connection.
+  _queueFileRead(machine, machineId, browserId, read, requestId) {
+    const waiter = { browserId, read, requestId };
+    const queue = machine.fileReads.get(read.path);
+    if (queue) queue.push(waiter);
+    else if (this._toMachine(machineId, read)) machine.fileReads.set(read.path, [waiter]);
+  }
+
+  _deliverFileRead(machineId, msg) {
+    const machine = this.machines.get(machineId);
+    const queue = machine.fileReads.get(msg.path);
+    // A read queued before register may overlap an ID-based read after register.
+    if (!queue || (msg.requestId != null && msg.requestId !== queue[0].read.requestId)) {
+      this._deliverReply(machineId, msg);
+      return;
+    }
+    const { browserId, requestId } = queue.shift();
+    this._sendTo(this.browsers.get(browserId), { ...msg, machineId, requestId });
+    if (queue.length) this._toMachine(machineId, queue[0].read);
+    else machine.fileReads.delete(msg.path);
+  }
+
   // ── 终端尺寸协商 ────────────────────────────────────────────
   // 一个会话在开发机上只有一个 tmux 窗口。多个观众各按自己的浏览器尺寸发 resize，
   // 谁后发谁生效，另一端的排版当场错位；而 tmux 多客户端本身就取最小尺寸。
@@ -927,7 +950,7 @@ class RelayServer {
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
-      capabilities: [],
+      capabilities: [], fileReads: new Map(),
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
@@ -1116,6 +1139,12 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     this.browsers.delete(browserId);
+    for (const machine of this.machines.values()) {
+      for (const [path, [inFlight, ...queued]] of machine.fileReads) {
+        // Consume an already-sent read even if its recipient left.
+        machine.fileReads.set(path, [inFlight, ...queued.filter(r => r.browserId !== browserId)]);
+      }
+    }
     for (const [k, { waiting }] of [...this._pendingReplies]) {
       if (waiting.delete(browserId) && !waiting.size) this._pendingReplies.delete(k);
     }
@@ -1312,6 +1341,10 @@ class RelayServer {
     }
     // 目录列表 / 文件内容 / 删除回执：只回给发起请求的浏览器。以前是无差别广播，
     // 任何人点开一个文件，所有登录用户都收到全文。
+    if (msg.type === 'file_content') {
+      this._deliverFileRead(machineId, msg);
+      return;
+    }
     if (REPLY_TYPES[msg.type]) {
       this._deliverReply(machineId, msg);
       return;
@@ -1601,7 +1634,16 @@ class RelayServer {
     } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
-      if (msg.type === 'read_file' && typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+      if (msg.type === 'read_file') {
+        const machine = this.machines.get(msg.machineId);
+        if (!machine) return;
+        if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+        if (msg.includeProjectRoot === true) read.includeProjectRoot = true;
+        if (!machine.capabilities.includes('file-read-id/1')) {
+          this._queueFileRead(machine, msg.machineId, browserId, read, msg.requestId);
+          return;
+        }
+      }
       if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
@@ -1791,7 +1833,12 @@ class RelayServer {
         }
         this.registerMachine(machineId, ws);
         this._startHeartbeat(ws, `machine(${machineId})`);
-        ws.on('message', (data) => this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length)));
+        ws.on('message', (data) => {
+          // A replaced socket may still deliver buffered frames before its close event.
+          if (this.machines.get(machineId)?.ws === ws) {
+            this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length));
+          }
+        });
         ws.on('close', () => this._handleMachineClose(machineId, ws));
         return;
       }

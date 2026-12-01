@@ -192,7 +192,7 @@ describe('文件预览与目录树只认本页的请求', () => {
     expect(host.textContent).not.toContain('别人的');
 
     await act(async () => { ws().emit({ type: 'dir_entries', machineId: 'mA', path: '/w', entries: ENTRIES }); });
-    const md = Array.from(host.querySelectorAll('span')).find(s => s.textContent === 'README.md');
+    const md = Array.from(host.querySelectorAll('button')).find(s => s.textContent === 'README.md');
     await click(md);
     // 预览层立刻打开（查看器是懒加载的分块，挂上之后自己去读正文）
     expect(previewShown()).toBe(true);

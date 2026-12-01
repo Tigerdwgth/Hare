@@ -83,7 +83,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
   const [active, setActive] = useState(() => readActive(openTerminals));
-  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!returningProject());
+  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!(returningProject() || history.state?.folderDocument));
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
   const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [profileOpen, setProfileOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());

@@ -8,6 +8,8 @@
   --hare-dur: 180ms;
 }
 
+.feishu-dialog::backdrop { background: #0009; }
+
 /* 连接状态点呼吸（桌面版与手机版共用；手机版之前引用了它却没定义） */
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
