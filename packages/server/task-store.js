@@ -13,6 +13,7 @@
 //
 // 这里只管存取、保留期与限额；状态机、判权、派活在 agent-tasks.js。
 const { createAppendLog } = require('./append-log');
+const { AgentError } = require('./agent-identity');
 
 const STATUSES = ['todo', 'in_progress', 'in_review', 'done', 'canceled'];
 const TERMINAL = new Set(['done', 'canceled']);
@@ -97,11 +98,16 @@ function createTaskStore({
   }
 
   function write(r) {
+    if (log) {
+      try {
+        const live = tasks.size + workers.size + 1;
+        if (log.lineCount() > compactLines && log.lineCount() > live * 2) compact();
+        log.append(r);
+      } catch (err) {
+        throw new AgentError('save_failed', `任务日志写入失败（${err.code}）`, undefined, { params: { detail: err.code } });
+      }
+    }
     apply(r);
-    if (!log) return;
-    log.append(r);
-    const live = tasks.size + workers.size + 1;
-    if (log.lineCount() > compactLines && log.lineCount() > live * 2) compact();
   }
 
   function snapshot() {
@@ -194,9 +200,12 @@ function createTaskStore({
       let rl = false;
       const last = task.events[task.events.length - 1];
       if (ev.length === 1 && ev[0].kind === 'note' && last?.kind === 'note' && last.actor === ev[0].actor
-        && t - last.at < NOTE_MERGE_MS) {
-        ev[0] = { ...last, text: clip(`${last.text || ''}\n${ev[0].text || ''}`) };
-        rl = true;
+        && t - last.at < NOTE_MERGE_MS && typeof ev[0].text === 'string' && typeof last.text === 'string') {
+        const combined = `${last.text}\n${ev[0].text}`;
+        if (combined.length <= MAX_TEXT) {
+          ev[0] = { ...last, text: combined };
+          rl = true;
+        }
       }
       write({ op: 'upd', id: task.id, set, ...(ev.length ? { ev } : {}), ...(rl ? { rl: 1 } : {}) });
       return tasks.get(task.id);

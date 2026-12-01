@@ -320,6 +320,7 @@ export function formatEventTime(at, now = Date.now()) {
 }
 
 const ERROR_TEXT = labelTable({
+  save_failed: 'errors.save_failed',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

@@ -26,6 +26,31 @@ before(async () => {
 
 after(async () => { await h.stop(); });
 
+test('任务日志不可写时浏览器收到保存错误，失败的任务和编号均未生效', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const file = path.join(h.dataDir, 'tasks.jsonl');
+  const store = h.relay._tasks.store;
+  const browser = await h.browser('alice');
+  const before = store.size();
+  store.close();
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file);
+  try {
+    const response = await browser.req('create_task', { title: 'write error' });
+    assert.equal(response.error.code, 'save_failed');
+    assert.equal(store.size(), before);
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+    h.closeAll();
+  }
+  const reopened = await h.browser('alice');
+  const response = await reopened.req('create_task', { title: 'write restored' });
+  assert.equal(response.task.id, 'T-1');
+  h.closeAll();
+});
+
 /** 换一个带注入时钟 / 短防抖的任务模块（内存台账），用完还原。 */
 function freshTasks(opts) {
   const { AgentTasks } = require('../agent-tasks.js');
