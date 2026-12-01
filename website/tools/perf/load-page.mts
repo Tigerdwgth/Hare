@@ -73,6 +73,8 @@ function trackTraffic(page: Page, origin: string) {
     assert(main?.bodyBytes && main.encoding === 'br', 'Brotli-encoded entry missing: ' + mainPath);
     const files = resources.filter(r => !r.external && !r.path.startsWith('/api/') && r.state === 'complete');
     for (const r of files) assert(Number.isFinite(r.bodyBytes), 'Missing Content-Length: ' + r.path);
+    const assetPaths = new Set(assets.map(r => r.path));
+    const fetched = new Set(assets.filter(r => r.transferBytes > 0 && r.cache !== 'hit').map(r => r.path));
     return {
       mainBrBytes: main.bodyBytes,
       // Multiple weights can share one WOFF2 URL. Chrome reports a logical
@@ -80,8 +82,10 @@ function trackTraffic(page: Page, origin: string) {
       staticBodyBytes: files.reduce((sum, r) => sum + (r.cache === 'network' && r.transferBytes > 0 ? r.bodyBytes! : 0), 0),
       httpTransferBytes: resources.reduce((sum, r) => sum + r.transferBytes, 0),
       externalHttpTransferBytes: resources.reduce((sum, r) => sum + (r.external ? r.transferBytes : 0), 0),
-      wsPayloadBytes, cacheHits: assets.filter(r => r.cache === 'hit').length,
-      assetRequests: assets.length, resources,
+      // A cold font preload followed by a CSS cache hit still fetched that URL
+      // once on this visit. Only count URLs supplied entirely from cache as hits.
+      wsPayloadBytes, cacheHits: assetPaths.size - fetched.size,
+      assetRequests: assetPaths.size, resources,
     };
   };
 }
