@@ -141,8 +141,10 @@ test('SessionTabs 必须用 Mouse+Touch 两个 sensor，不能退回 PointerSens
 
   assert.ok(!/PointerSensor/.test(src),
     'PointerSensor 在触屏上必须靠 touch-action:none 才能拖，等于关掉列表滚动');
-  assert.ok(/useSensor\(MouseSensor,\s*{\s*activationConstraint:\s*MOUSE_DRAG_ACTIVATION/.test(src),
+  assert.ok(/useSensor\(MouseSensor,\s*mouseOptions\)/.test(src)
+    && /const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION }/.test(src),
     '鼠标 sensor 应使用 MOUSE_DRAG_ACTIVATION');
-  assert.ok(/useSensor\(TouchSensor,\s*{\s*activationConstraint:\s*TOUCH_DRAG_ACTIVATION/.test(src),
+  assert.ok(/useSensor\(TouchSensor,\s*touchOptions\)/.test(src)
+    && /const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION }/.test(src),
     '触屏 sensor 应使用 TOUCH_DRAG_ACTIVATION');
 });

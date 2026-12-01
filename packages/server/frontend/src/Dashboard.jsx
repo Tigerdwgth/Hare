@@ -21,6 +21,7 @@ import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, st
 import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
+import { useCommittedCallback } from './useCommittedCallback';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
@@ -119,7 +120,19 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
-    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+    let nextExpiry = Infinity;
+    for (const s of activeSessions) {
+      launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+      if (s._optimistic) nextExpiry = Math.min(nextExpiry, Date.parse(s.mtime) + 10_000);
+    }
+    if (nextExpiry === Infinity) return;
+    // A relay snapshot replaces the optimistic row and cancels its expiry.
+    // Opening a running session has no placeholder and needs no timer.
+    const expiry = setTimeout(() => {
+      const now = Date.now();
+      setActiveSessions(prev => prev.filter(s => !s._optimistic || Date.parse(s.mtime) + 10_000 > now));
+    }, Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(expiry);
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
@@ -446,9 +459,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (prev.some(s => isSameSession(s, machineId, sessionId))) return prev;
           return [...prev, { sessionId, machineId, cwd, folderId, mtime: new Date().toISOString(), _optimistic: true }];
         });
-        setTimeout(() => {
-          setActiveSessions(prev => prev.filter(s => !(isSameSession(s, machineId, sessionId) && s._optimistic)));
-        }, 10000);
       }
     }
     setActive({ machineId, sessionId });
@@ -529,21 +539,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setMessagesOpen(true);
   }
   // 抽屉里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
-  function openSessionFromMessage(ref) {
+  const openSessionFromMessage = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     setMessagesOpen(false);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   const closeMessages = useCallback(() => setMessagesOpen(false), []);
 
   // ── 任务看板 ──────────────────────────────────────────────
   // 卡片 / 抽屉里点认领者 = 打开那个会话的终端（切回终端视图）
-  function openSessionFromTask(ref) {
+  const openSessionFromTask = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   // 会话行与右键菜单里的任务入口（relay 不支持任务时整组不给）
   const taskActions = tasks.available ? {
     sessionTasks: tasks.sessionTasks,

@@ -1,11 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { parseWsMessage } from '../ws-message';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import {
-  encodeInput, decodePtyData, measureTerminalSize, createPtyWriteBatcher, installWebFontRefit, formatTextBlock,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
 import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -447,17 +446,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;
-    const writer = createPtyWriteBatcher(() => termRef.current);
-
-    function onMessage(e) {
-      const msg = parseWsMessage(e);
-      if (!msg) return;
-      if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
-        writer.push(decodePtyData(msg.data));
-      }
-      // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
-    }
-    ws.addEventListener('message', onMessage);
+    const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
 
     openedRef.current = false;
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
@@ -470,11 +459,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     else ws.addEventListener('open', tryOpen, { once: true });
 
     return () => {
-      ws.removeEventListener('message', onMessage);
+      output.dispose();
       ws.removeEventListener('open', tryOpen);
-      writer.dispose();
     };
-  }, [sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）
   useEffect(() => {

@@ -3,6 +3,7 @@
 // 所以这里断言的是行为本身（真 TextEncoder、真 rAF、真 xterm 那样的 write 契约）。
 
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Terminal } from '@xterm/xterm';
 import {
   encodeInput, decodePtyData, base64ToBytesLoop, formatTextBlock, measureTerminalSize, createPtyWriteBatcher,
   remeasureCharSize, installWebFontRefit,
@@ -270,6 +271,32 @@ describe('createPtyWriteBatcher 页面隐藏时', () => {
     runTimers();
     expect(term.writes).toEqual([[1, 2]]);
     w.dispose();
+  });
+
+  test('隐藏的终端页签继续解析模式和输出，切回立即交付排队字节', async () => {
+    const term = new Terminal();
+    const writer = createPtyWriteBatcher(() => term, deps());
+    const bytes = new TextEncoder();
+    const drain = () => new Promise(resolve => term.write('', resolve));
+    try {
+      writer.push(bytes.encode('A'));
+      writer.setPanelVisible(false);
+      writer.push(bytes.encode('\x1b[?2004hB'));
+      expect(rafQueue.size).toBe(0);
+      expect(timers.size).toBe(1);
+      runTimers();
+      await drain();
+      expect(term.modes.bracketedPasteMode).toBe(true);
+      expect(term.buffer.active.getLine(0).translateToString(true)).toBe('AB');
+      writer.push(bytes.encode('C'));
+      writer.setPanelVisible(true);
+      expect(timers.size).toBe(0);
+      await drain();
+      expect(term.buffer.active.getLine(0).translateToString(true)).toBe('ABC');
+    } finally {
+      writer.dispose();
+      term.dispose();
+    }
   });
 
   test('切回前台：排队中的定时器换回 rAF，之后照旧按帧合批', () => {
