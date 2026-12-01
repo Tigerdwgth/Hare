@@ -11,12 +11,25 @@ async function main() {
   if (!output) throw new Error('Provide the screenshot output directory');
   fs.mkdirSync(output, { recursive: true });
   const h = await helper.startTaskRelay({ users: [['alice', 'demo-password']], machines: [] });
+  const frontend = process.argv[3];
+  if (frontend) {
+    const express = createRequire(new URL('../../../packages/server/package.json', import.meta.url))('express');
+    const app = express();
+    app.get('/m', (_req: unknown, res: { sendFile: (file: string) => void }) => res.sendFile(path.resolve(frontend, 'mobile.html')));
+    app.use(express.static(path.resolve(frontend)));
+    const relayHandler = h.server.listeners('request')[0];
+    app.use(relayHandler);
+    h.server.removeAllListeners('request');
+    h.server.on('request', app);
+  }
   folders.init(h.dataDir);
   const project = folders.createFolder('alice', 'Release planning')!;
   folders.createFolder('alice', 'Research notes');
   for (const text of ['Review the mobile layout', 'Write the release notes', 'Confirm document links']) folders.updatePanel('alice', project.id, { collection: 'todos', action: 'add', text });
   folders.updatePanel('alice', project.id, { collection: 'todos', action: 'edit', id: folders.listFolders('alice')[0].panel.todos[2].id, completed: true });
   folders.updatePanel('alice', project.id, { collection: 'documents', action: 'add', url: 'https://workbox.feishu.cn/docx/DemoNotes', name: 'Release notes' });
+  folders.updatePanel('alice', project.id, { collection: 'documents', action: 'add', url: 'https://workbox.feishu.cn/docx/LongNotes', name: '项目发布计划与跨平台验收记录 — Release planning and cross-platform acceptance notes' });
+  folders.updatePanel('alice', project.id, { collection: 'documents', action: 'add', url: 'https://workbox.feishu.cn/docx/UntitledNotes', name: '' });
   const browser = await launch();
   try {
     const desktop = await browser.newPage({ width: 1360, height: 900, scale: 1 });
@@ -35,6 +48,9 @@ async function main() {
     await desktop.clickEl('.folder-row[aria-label="文件夹 Release planning"] button[aria-label="项目面板"]');
     await desktop.clickEl('[data-folder-project-panel] button', '展开');
     await desktop.shot(path.join(output, 'desktop-expanded.png'));
+    await desktop.clickEl('section[aria-label="飞书文档"] article:first-of-type button[aria-label="改名"]');
+    await desktop.shot(path.join(output, 'desktop-editing.png'));
+    await desktop.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await desktop.clickEl('[data-folder-project-panel] button', '并排');
     const mobile = await browser.newPage({ width: 390, height: 844, scale: 1, mobile: true });
     await mobile.goto(base + '/m', 700);
@@ -44,6 +60,9 @@ async function main() {
     await mobile.shot(path.join(output, 'mobile-fullscreen.png'));
     await mobile.evaluate(`document.querySelector('section[aria-label="飞书文档"]').scrollIntoView({block:'start'})`);
     await mobile.shot(path.join(output, 'mobile-feishu-disconnected.png'));
+    for (const page of [desktop, mobile]) {
+      if (await page.evaluate(`Array.from(document.querySelectorAll('section[aria-label="飞书文档"] article')).some(row => row.scrollWidth > row.clientWidth)`)) throw new Error('Document row overflows');
+    }
     if (await mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('Mobile page overflows');
     // Exercise the real browser's HTML drag events, then observe the relay push on both pages.
     await desktop.evaluate(`(() => { const rows = document.querySelectorAll('section[aria-label="待办"] article'); rows[0].dispatchEvent(new DragEvent('dragstart', {bubbles:true, dataTransfer:new DataTransfer()})); })()`);

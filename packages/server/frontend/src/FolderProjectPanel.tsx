@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
@@ -20,6 +20,29 @@ function EditText({ value, label, save, disabled }: { value: string; label: stri
   const [draft, setDraft] = useState(value);
   return <input aria-label={label} style={input} disabled={disabled} value={draft} onChange={e => setDraft(e.target.value)} onBlur={() => { if (draft !== value) save(draft); }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />;
 }
+function DocumentRow({ row, disabled, save, controls }: { row: FolderDocument; disabled: boolean; save: (name: string) => Promise<boolean>; controls: ReactNode }) {
+  const t = useT(), T = useTheme();
+  const [editing, setEditing] = useState(false), [draft, setDraft] = useState(row.name);
+  async function finish() {
+    if (disabled) return;
+    if (draft === row.name || await save(draft)) setEditing(false);
+  }
+  return <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      {editing ? <input autoFocus aria-label={t('project.name')} style={input} value={draft} disabled={disabled}
+        onFocus={e => e.currentTarget.select()} onChange={e => setDraft(e.target.value)} onBlur={() => void finish()}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+          if (e.key === 'Escape') { e.preventDefault(); setEditing(false); }
+        }} /> : <a style={{ display: 'block', color: T.accent, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.name || row.url} href={row.url} target="_blank" rel="noreferrer">{row.name || row.url}</a>}
+    </div>
+    <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+      <button style={button} disabled={disabled || editing} aria-label={t('project.renameDocument')} title={t('project.renameDocument')} onClick={() => { setDraft(row.name); setEditing(true); }}><Icon name="pencil" size={14} /></button>
+      {controls}
+    </div>
+  </div>;
+}
 export default function FolderProjectPanel({ folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
@@ -38,9 +61,9 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
   const move = (collection: string, id: string, position: number) => void send({ collection, action: 'move', id, position });
   function controls(collection: string, id: string, index: number, length: number, up = index - 1, down = index + 1) {
     return <div style={{ display: 'flex', gap: 4 }}>
-      <button style={button} disabled={busy || index === 0} aria-label={t('project.up')} onClick={() => move(collection, id, up)}><Icon name="arrow-up" size={14} /></button>
-      <button style={button} disabled={busy || index === length - 1} aria-label={t('project.down')} onClick={() => move(collection, id, down)}><Icon name="arrow-down" size={14} /></button>
-      <button style={button} disabled={busy} aria-label={t('project.delete')} onClick={() => void send({ collection, action: 'delete', id })}><Icon name="close" size={14} /></button>
+      <button style={button} disabled={busy || index === 0} aria-label={t('project.up')} title={t('project.up')} onClick={() => move(collection, id, up)}><Icon name="arrow-up" size={14} /></button>
+      <button style={button} disabled={busy || index === length - 1} aria-label={t('project.down')} title={t('project.down')} onClick={() => move(collection, id, down)}><Icon name="arrow-down" size={14} /></button>
+      <button style={button} disabled={busy} aria-label={t('project.delete')} title={t('project.delete')} onClick={() => void send({ collection, action: 'delete', id })}><Icon name="close" size={14} /></button>
     </div>;
   }
   function dragging(collection: string, id: string, index: number) {
@@ -81,8 +104,7 @@ export default function FolderProjectPanel({ folder, token, mobile = false, expa
         {panel.documents.map((row, index) => {
           const binding = feishu.state && feishu.state.bindings.find(b => b.url === row.url || (row.documentId !== null && new URL(b.url).pathname === `/docx/${row.documentId}`));
           return <article key={row.id} {...dragging('documents', row.id, index)} style={{ padding: '14px 0', borderBottom: `1px solid ${T.border}` }}>
-            <a style={{ color: T.accent, overflowWrap: 'anywhere' }} href={row.url} target="_blank" rel="noreferrer">{row.name || row.url}</a>
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}><EditText key={row.name} value={row.name} label={t('project.name')} disabled={busy} save={name => void send({ collection: 'documents', action: 'edit', id: row.id, name })} />{controls('documents', row.id, index, panel.documents.length)}</div>
+            <DocumentRow row={row} disabled={busy} save={name => send({ collection: 'documents', action: 'edit', id: row.id, name })} controls={controls('documents', row.id, index, panel.documents.length)} />
             {binding && <FeishuStatus binding={binding} />}
           </article>;
         })}

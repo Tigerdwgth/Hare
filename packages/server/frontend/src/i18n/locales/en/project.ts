@@ -17,6 +17,7 @@ export default {
   "completed": "Completed",
   "notConnected": "Feishu is not connected. Add document links and choose display names.",
   "link": "Feishu docx / wiki link",
+  "renameDocument": "Rename document",
   "name": "Display name (optional)",
   "createDocument": "Create Feishu document"
 } as const;
