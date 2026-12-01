@@ -955,13 +955,22 @@ class RelayServer {
       confirmedStops: new Map(),
     });
     this._broadcastMachineList();
+    let scanHistory = false;
+    for (const browser of this.browsers.values()) {
+      if (!browser.history || browser.history.visible) scanHistory = true;
+      else browser.history.needsScan = true;
+    }
+    if (scanHistory) this._toMachine(machineId, { type: 'scan_history' });
     this._agents.onMachineConnected(machineId);
   }
 
   unregisterMachine(machineId) {
     this._cancelDirectories(machineId);
     this.machines.delete(machineId);
-    for (const b of this.browsers.values()) b.sessionSenders?.delete(machineId);
+    for (const b of this.browsers.values()) {
+      b.sessionSenders?.delete(machineId);
+      b.history?.known.delete(machineId);
+    }
     this._broadcastMachineList();
   }
 
