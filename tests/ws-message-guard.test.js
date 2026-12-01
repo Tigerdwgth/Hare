@@ -307,6 +307,16 @@ test('doc sync messages validate fields and return their own request-scoped erro
   } finally { await relay.close(); }
 });
 
+test('skill discovery rejects malformed requests without closing the terminal', async () => {
+  const relay = await connectRelay();
+  try {
+    relay.send({ type: 'list_agent_skills', requestId: 'bad-skills', sessionId: [] });
+    const error = await relay.waitFor(m => m.type === 'agent_skills' && m.requestId === 'bad-skills');
+    assert.equal(error.code, 'invalid_message_field');
+    assert.equal(error.params.field, 'sessionId');
+  } finally { await relay.close(); }
+});
+
 test('harness identity follows shell hooks, agent-only changes and SessionEnd', { skip: !hasTmux }, async () => {
   const name = 'harness-shell';
   iso.tmux(['new-session', '-d', '-s', name, '-c', root, '/bin/bash --noprofile --norc'], { stdio: 'ignore' });

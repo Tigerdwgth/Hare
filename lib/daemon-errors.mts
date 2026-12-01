@@ -12,6 +12,7 @@ export const DAEMON_ERROR_CODES = [
   'launch_directory_denied',
   // ── 消息字段校验（lib/ws-client.js 的 assertMessageFields）
   'invalid_message_field',   // 字段 X 类型不合法
+  'agent_skills_read_failed',
   // ── 会话改名（lib/pty-manager.js 的 renameTmuxSession）
   'rename_empty_name',       // 名称不能为空
   'rename_session_not_found',// 会话不存在: X
