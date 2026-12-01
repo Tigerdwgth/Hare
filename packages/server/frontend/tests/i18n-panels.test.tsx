@@ -7,7 +7,6 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import MachinesPanel from '../src/MachinesPanel.jsx';
 import { MachineLoadRow, LoadBars } from '../src/MachineLoad.jsx';
-import UsagePanel from '../src/UsagePanel.jsx';
 import NotificationSettings from '../src/NotificationSettings.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { chooseLocale, formatDateTime } from '../src/i18n';
@@ -174,46 +173,7 @@ describe('Machine load', () => {
   });
 });
 
-describe('Usage', () => {
-  test('toolbar, totals with plurals and sections in English', async () => {
-    installFetch({
-      'GET /api/usage/summary': {
-        body: {
-          totals: { costUSD: 12.5, totalTokens: 2_500_000, outputTokens: 40_000, cacheReadTokens: 1_200_000 },
-          byUser: [{ username: 'alice', agent: 'claude', costUSD: 12.5, totalTokens: 2_500_000 }],
-          byDate: [{ date: '2026-11-28', agent: 'claude', costUSD: 5 }, { date: '2026-11-29', agent: 'claude', costUSD: 7.5 }],
-          byModel: [{ model: 'claude-x', agent: 'claude', costUSD: 12.5, totalTokens: 2_500_000 }],
-        },
-      },
-    });
-    await render(<UsagePanel token="t" isAdmin selfUsername="alice" />);
-    await flush();
-    const text = host.textContent ?? '';
-    for (const label of ['Last 7 days', 'Last 30 days', 'All time', 'Everyone']) expect(button(label)).toBeTruthy();
-    expect(text).toContain('Total cost');
-    expect(text).toContain('1 user · 2 days');
-    expect(text).toContain('Output 40.0K · cache read 1.2M');
-    expect(text).toContain('By user');
-    expect(text).toContain('Daily trend');
-    expect(text).toContain('By model');
-    expect(button('Everyone').getAttribute('title')).toBe('Showing: everyone\'s usage');
-    expect(text).not.toMatch(CJK);
-    await click(button('Everyone'));
-    expect(button('Only me').getAttribute('title')).toBe('Showing: only your usage');
-  });
-
-  test('empty state keeps the command as code; a server error without a code is shown as sent', async () => {
-    let route: Route = { body: { totals: {}, byUser: [], byDate: [], byModel: [] } };
-    installFetch({ 'GET /api/usage/summary': () => route });
-    await render(<UsagePanel token="t" isAdmin={false} selfUsername="alice" />);
-    await flush();
-    expect(host.textContent).toContain('No usage data yet. Run hare --usage-report on a dev machine to report once.');
-    expect($(host, 'code').textContent).toBe('hare --usage-report');
-    route = { status: 500, body: { error: 'database is locked' } };
-    await click(button('Last 7 days'));
-    expect(host.textContent).toContain('Could not load usage: database is locked');
-  });
-});
+// Usage i18n is covered against a real relay in usage-panel.test.tsx.
 
 describe('Notifications', () => {
   let settings: Record<string, unknown>;

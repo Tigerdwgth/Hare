@@ -62,17 +62,17 @@ test('不同 agent / 模型 / 机器 各占一行，不互相覆盖', async () =
   const s = await store.querySummary({ username: 'kai' });
   // 3.5(已有 opus@workbox) + 2 + 0.5 + 1
   assert.ok(Math.abs(s.totals.costUSD - 7) < 1e-9);
-  const codex = s.byUser.find(r => r.agent === 'codex');
+  const codex = s.byAgent.find(r => r.agent === 'codex');
   assert.strictEqual(codex.reasoningTokens, 7);
 });
 
-test('byUser 能把不同用户分开统计', async () => {
+test('user 分组能把不同用户分开统计', async () => {
   await store.upsertRecords([rec({ username: 'wendy', costUSD: 10, totalTokens: 99 })]);
-  const all = await store.querySummary({});
-  const names = all.byUser.map(r => r.username);
+  const all = await store.querySummary({ groupBy: 'user' });
+  const names = all.groups.map(r => r.key);
   assert.ok(names.includes('kai') && names.includes('wendy'));
-  const mine = await store.querySummary({ username: 'kai' });
-  assert.ok(mine.byUser.every(r => r.username === 'kai'));
+  const mine = await store.querySummary({ username: 'kai', groupBy: 'user' });
+  assert.ok(mine.groups.every(r => r.key === 'kai'));
 });
 
 test('日期区间过滤生效', async () => {
@@ -83,16 +83,16 @@ test('日期区间过滤生效', async () => {
   assert.ok(inAug.totals.costUSD > 0 && inAug.totals.costUSD < 100);
 });
 
-test('byDate 按日期升序并区分 agent', async () => {
-  const s = await store.querySummary({ username: 'kai' });
-  const dates = s.byDate.map(r => r.date);
+test('trend 按日期升序并区分 harness', async () => {
+  const s = await store.querySummary({ username: 'kai', groupBy: 'harness' });
+  const dates = s.trend.map(r => r.date);
   assert.deepStrictEqual(dates, [...dates].sort());
-  assert.ok(s.byDate.some(r => r.agent === 'codex'));
+  assert.ok(s.trend.some(r => r.key === 'codex'));
 });
 
 test('查无数据时 totals 不炸', async () => {
   const s = await store.querySummary({ username: '查无此人' });
-  assert.deepStrictEqual(s.byUser, []);
+  assert.deepStrictEqual(s.groups, []);
   assert.ok(s.totals === null || s.totals.costUSD === null);
 });
 

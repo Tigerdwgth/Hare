@@ -1,273 +1,107 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { shortMachineId } from './machine-name';
+import { UsageTrend, usageColor } from './UsageTrend';
 import { Icon } from './icons';
+import './UsagePanel.css';
 
-// 用量面板：读 /api/usage/summary，展示 Claude Code、Codex 与 OpenCode 的花费与 token。
-// 数据由各开发机的 ccusage 采集器每小时上报，后端按
-// (用户, 机器, agent, 日期, 模型) 幂等落库。
-
-const AGENT_META = {
-  claude: { label: 'Claude', color: '#d97757' },
-  codex: { label: 'Codex', color: '#10b981' },
-  opencode: { label: 'OpenCode', color: '#6366f1' },
-};
-
-// label 是函数：渲染时按当前界面语言取词
-const RANGES = [
-  { key: '7', label: (t) => t('usage.last7Days'), days: 7 },
-  { key: '30', label: (t) => t('usage.last30Days'), days: 30 },
-  { key: 'all', label: (t) => t('usage.allTime'), days: null },
-];
-
-// 「近 N 天」的起始日（YYYY-MM-DD，含今天共 N 天）。必须按**本地日期**拼：
-// 用量里的 date 是开发机本地的自然日，而 toISOString() 给的是 UTC 日期 ——
-// 东八区 0 点到 8 点之间它还停在前一天，「近 7 天」就成了 8 天。
-function localDaysAgo(days) {
-  const d = new Date();
-  d.setDate(d.getDate() - days + 1);
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const HARNESSES = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' };
+const DIMENSIONS = { machine: 'usage.byMachine', user: 'usage.byUser', harness: 'usage.byHarness', model: 'usage.byModel' };
+export function localDaysAgo(days) {
+  const d = new Date(); d.setDate(d.getDate() - days + 1);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+const cost = n => `USD ${(n ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const tokens = n => `${((n ?? 0) / 1e9).toFixed(2)}B tokens`;
 
-function fmtTokens(n) {
-  const v = Number(n) || 0;
-  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
-  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
-  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
-  return String(v);
-}
-
-function fmtCost(n) {
-  const v = Number(n) || 0;
-  return v >= 1000 ? `$${v.toFixed(0)}` : `$${v.toFixed(2)}`;
-}
-
-/** 把 [{key, agent, costUSD, ...}] 折叠成 { key, total, byAgent: {claude, codex, opencode} } */
-function foldByAgent(rows, keyField) {
-  const map = new Map();
-  for (const r of rows || []) {
-    const k = r[keyField];
-    if (!map.has(k)) map.set(k, { key: k, total: 0, tokens: 0, byAgent: {} });
-    const e = map.get(k);
-    const cost = Number(r.costUSD) || 0;
-    e.total += cost;
-    e.tokens += Number(r.totalTokens) || 0;
-    e.byAgent[r.agent] = (e.byAgent[r.agent] || 0) + cost;
-  }
-  return [...map.values()];
-}
-
-function StatCard({ T, label, value, sub, accent }) {
-  return (
-    <div style={{
-      flex: '1 1 140px', minWidth: 0, padding: '0.75rem 0.9rem',
-      background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusMd,
-    }}>
-      <div style={{
-        fontSize: '0.66rem', color: T.textMuted, textTransform: 'uppercase',
-        letterSpacing: '0.06em', fontWeight: 600, marginBottom: '0.35rem',
-      }}>{label}</div>
-      <div style={{
-        fontSize: '1.35rem', fontWeight: 700, fontFamily: T.fontMono,
-        color: accent || T.textPrimary, lineHeight: 1.1,
-      }}>{value}</div>
-      {sub && <div style={{ fontSize: '0.7rem', color: T.textSecondary, marginTop: '0.25rem' }}>{sub}</div>}
-    </div>
-  );
-}
-
-/** 一行「标签 + 双色堆叠条 + 金额」。max 传 0 时不画条，避免除零。 */
-function StackedBar({ T, label, row, max, showTokens }) {
-  return (
-    <div style={{ marginBottom: '0.55rem' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.25rem' }}>
-        <span style={{
-          flex: 1, minWidth: 0, fontSize: '0.78rem', color: T.textPrimary,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{label}</span>
-        {showTokens && (
-          <span style={{ fontSize: '0.68rem', color: T.textMuted, fontFamily: T.fontMono }}>
-            {fmtTokens(row.tokens)} tok
-          </span>
-        )}
-        <span style={{ fontSize: '0.78rem', color: T.textPrimary, fontFamily: T.fontMono, fontWeight: 600 }}>
-          {fmtCost(row.total)}
-        </span>
-      </div>
-      <div style={{
-        display: 'flex', height: '6px', borderRadius: T.radiusPill,
-        background: T.bgHover, overflow: 'hidden',
-      }}>
-        {Object.entries(AGENT_META).map(([agent, meta]) => {
-          const v = row.byAgent[agent] || 0;
-          const pct = max > 0 ? (v / max) * 100 : 0;
-          if (pct <= 0) return null;
-          return <div key={agent} title={`${meta.label} ${fmtCost(v)}`}
-            style={{ width: `${pct}%`, background: meta.color }} />;
-        })}
-      </div>
-    </div>
-  );
-}
-
-function Section({ T, title, extra, children }) {
-  return (
-    <div style={{
-      background: T.bgCard, border: `1px solid ${T.border}`,
-      borderRadius: T.radiusMd, padding: '0.9rem 1rem', marginBottom: '0.85rem',
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: '0.7rem' }}>
-        <span style={{
-          flex: 1, fontSize: '0.7rem', fontWeight: 700, color: T.textSecondary,
-          textTransform: 'uppercase', letterSpacing: '0.06em',
-        }}>{title}</span>
-        {extra}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-export default function UsagePanel({ token, isAdmin, selfUsername }) {
-  const T = useTheme();
-  const t = useT();
+/** @param {{ token: string, isAdmin: boolean, selfUsername: string, onlineMachines?: {machineId: string}[] }} props */
+export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachines = [] }) {
+  const T = useTheme(), t = useT();
   const [range, setRange] = useState('30');
+  const [customSince, setCustomSince] = useState(localDaysAgo(30));
+  const [customUntil, setCustomUntil] = useState(localDaysAgo(1));
   const [scopeAll, setScopeAll] = useState(true);
+  const [groupBy, setGroupBy] = useState('machine');
+  const [selected, setSelected] = useState([]);
+  const [expanded, setExpanded] = useState(null);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
-
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const since = range === 'custom' ? customSince : range === 'all' ? '' : localDaysAgo(Number(range));
+  const until = range === 'all' ? '' : range === 'custom' ? customUntil : localDaysAgo(1);
+  const invalidDates = range === 'custom' && (!since || !until || since > until);
   useEffect(() => {
     let cancelled = false;
+    setData(null); setError(null); setLoading(!invalidDates);
+    if (invalidDates) return;
     async function load() {
-      setLoading(true);
-      setError(null);
       try {
-        const days = RANGES.find(r => r.key === range)?.days;
-        const qs = new URLSearchParams();
-        if (days) qs.set('since', localDaysAgo(days));
-        // 管理员默认看全员；关掉「全员」时按 whoami 下发的用户名过滤成自己。
-        // 非管理员不用传，后端会强制限定，传了也越不了权。
-        if (isAdmin && !scopeAll && selfUsername) qs.set('username', selfUsername);
-        const res = await fetch(`/api/usage/summary?${qs}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) throw new Error(describeServerMessage(await res.json().catch(() => null), `HTTP ${res.status}`));
-        const json = await res.json();
-        if (!cancelled) setData(json);
-      } catch (e) {
-        if (!cancelled) setError(e.message);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+        const qs = new URLSearchParams({ groupBy });
+        if (since) qs.set('since', since);
+        if (until) qs.set('until', until);
+        for (const id of selected) qs.append('machineId', id);
+        if (isAdmin && !scopeAll) qs.set('username', selfUsername);
+        const res = await fetch(`/api/usage/summary?${qs}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (!res.ok) throw new Error(describeServerMessage(await res.json(), `HTTP ${res.status}`));
+        const result = await res.json();
+        if (!cancelled) setData(result);
+      } catch (e) { if (!cancelled) setError(e.message); }
+      finally { if (!cancelled) setLoading(false); }
     }
     load();
     return () => { cancelled = true; };
-  }, [token, range, scopeAll, isAdmin, selfUsername]);
-
-  const users = useMemo(() => foldByAgent(data?.byUser, 'username').sort((a, b) => b.total - a.total), [data]);
-  const dates = useMemo(() => foldByAgent(data?.byDate, 'date').sort((a, b) => a.key.localeCompare(b.key)), [data]);
-  const models = useMemo(() => foldByAgent(data?.byModel, 'model').sort((a, b) => b.total - a.total), [data]);
-
-  const totals = data?.totals || {};
-  const agentCost = useMemo(() => {
-    const out = { claude: 0, codex: 0, opencode: 0 };
-    for (const r of data?.byUser || []) out[r.agent] = (out[r.agent] || 0) + (Number(r.costUSD) || 0);
-    return out;
-  }, [data]);
-
-  const maxUser = Math.max(0, ...users.map(u => u.total));
-  const maxDate = Math.max(0, ...dates.map(d => d.total));
-  const maxModel = Math.max(0, ...models.map(m => m.total));
-
-  const pill = (activeFlag) => ({
-    background: activeFlag ? T.bgHover : 'none',
-    border: `1px solid ${activeFlag ? T.border : 'transparent'}`,
-    color: activeFlag ? T.textPrimary : T.textMuted,
-    borderRadius: T.radiusPill, cursor: 'pointer',
-    padding: '3px 12px', fontSize: '0.72rem', fontWeight: 500,
-    fontFamily: T.fontSans, transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-  });
-
-  return (
-    <div style={{
-      flex: 1, overflow: 'auto', padding: '1rem 1.25rem',
-      background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans,
-    }}>
-      {/* 工具栏 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '0.9rem', flexWrap: 'wrap' }}>
-        {RANGES.map(r => (
-          <button key={r.key} onClick={() => setRange(r.key)} style={pill(range === r.key)}>{r.label(t)}</button>
-        ))}
-        <div style={{ flex: 1 }} />
-        {isAdmin && (
-          <button onClick={() => setScopeAll(v => !v)} style={{ ...pill(scopeAll), display: 'inline-flex', alignItems: 'center', gap: '5px' }}
-            title={scopeAll ? t('usage.scopeAllTitle') : t('usage.scopeSelfTitle')}>
-            <Icon name={scopeAll ? 'users' : 'user'} size={13} />
-            {scopeAll ? t('usage.scopeAll') : t('usage.scopeSelf')}
-          </button>
-        )}
-        {loading && <span style={{ fontSize: '0.7rem', color: T.textMuted }}>{t('common.loading')}</span>}
-      </div>
-
-      {error && (
-        <div style={{
-          padding: '0.7rem 0.9rem', marginBottom: '0.85rem',
-          background: T.dangerDim, border: `1px solid ${T.danger}`,
-          borderRadius: T.radiusMd, fontSize: '0.78rem', color: T.textPrimary,
-        }}>{t('usage.loadFailed', { error })}</div>
-      )}
-
-      {/* 总计 */}
-      <div style={{ display: 'flex', gap: '0.6rem', marginBottom: '0.85rem', flexWrap: 'wrap' }}>
-        <StatCard T={T} label={t('usage.totalCost')} value={fmtCost(totals.costUSD)}
-          sub={`${t('usage.users', { count: users.length })} · ${t('usage.days', { count: dates.length })}`} />
-        <StatCard T={T} label="Claude" value={fmtCost(agentCost.claude)} accent={AGENT_META.claude.color} />
-        <StatCard T={T} label="Codex" value={fmtCost(agentCost.codex)} accent={AGENT_META.codex.color} />
-        <StatCard T={T} label="OpenCode" value={fmtCost(agentCost.opencode)} accent={AGENT_META.opencode.color} />
-        <StatCard T={T} label={t('usage.totalTokens')} value={fmtTokens(totals.totalTokens)}
-          sub={t('usage.tokenBreakdown', { output: fmtTokens(totals.outputTokens), cacheRead: fmtTokens(totals.cacheReadTokens) })} />
-      </div>
-
-      {!loading && !error && !users.length && (
-        <div style={{
-          padding: '2rem', textAlign: 'center', color: T.textMuted, fontSize: '0.8rem',
-          background: T.bgCard, border: `1px dashed ${T.border}`, borderRadius: T.radiusMd,
-        }}>
-          {t.rich('usage.empty', {
-            command: <code style={{ fontFamily: T.fontMono, color: T.textSecondary }}>hare --usage-report</code>,
-          })}
-        </div>
-      )}
-
-      {!!users.length && (
-        <Section T={T} title={t('usage.byUser')} extra={
-          <span style={{ display: 'flex', gap: '0.6rem', fontSize: '0.66rem', color: T.textMuted }}>
-            {Object.entries(AGENT_META).map(([k, m]) => (
-              <span key={k} style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '2px', background: m.color }} />
-                {m.label}
-              </span>
-            ))}
-          </span>
-        }>
-          {users.map(u => <StackedBar key={u.key} T={T} label={u.key} row={u} max={maxUser} showTokens />)}
-        </Section>
-      )}
-
-      {!!dates.length && (
-        <Section T={T} title={t('usage.daily')}>
-          {dates.map(d => <StackedBar key={d.key} T={T} label={d.key} row={d} max={maxDate} />)}
-        </Section>
-      )}
-
-      {!!models.length && (
-        <Section T={T} title={t('usage.byModel')}>
-          {models.map(m => <StackedBar key={m.key} T={T} label={m.key} row={m} max={maxModel} showTokens />)}
-        </Section>
-      )}
+  }, [token, since, until, invalidDates, groupBy, selected, isAdmin, scopeAll, selfUsername, revision]);
+  const machineName = id => shortMachineId(id);
+  const label = key => groupBy === 'machine' ? machineName(key) : groupBy === 'harness' ? HARNESSES[key] : key;
+  const online = id => onlineMachines.some(m => m.machineId === id);
+  const status = id => <span className="usage-status" title={t(online(id) ? 'usage.online' : 'usage.offline')}>
+    <i style={{ background: online(id) ? T.success : T.textMuted }} />{t(online(id) ? 'usage.online' : 'usage.offline')}</span>;
+  function breakdown(title, rows, name) {
+    return <section><h3>{title}</h3>{rows.map(r => <div className="usage-breakdown" key={name(r)}><span>{name(r)}</span><span>{cost(r.costUSD)}<small>{tokens(r.totalTokens)}</small></span></div>)}</section>;
+  }
+  return <div className="usage-panel" style={{ '--usage-card': T.bgCard, '--usage-border': T.border, '--usage-muted': T.textSecondary, '--usage-hover': T.bgHover, '--usage-accent': T.accent, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans }}>
+    <header><div><h2>{t('dashboard.viewUsage')}</h2><p>{t('usage.subtitle')}</p></div><button onClick={() => setRevision(v => v+1)}>{t('usage.refresh')}</button></header>
+    <div className="usage-toolbar">
+      <div className="usage-switch" role="group" aria-label={t('usage.grouping')}>{Object.entries(DIMENSIONS).map(([key, text]) => <button key={key} aria-pressed={groupBy === key} onClick={() => { setGroupBy(key); setExpanded(null); }}>{t(text)}</button>)}</div>
+      <div className="usage-switch" role="group" aria-label={t('usage.range')}>{[['1','usage.today'],['7','usage.last7Days'],['30','usage.last30Days'],['all','usage.allTime'],['custom','usage.custom']].map(([key,text]) => <button key={key} aria-pressed={range === key} onClick={() => setRange(key)}>{t(text)}</button>)}</div>
+      {range === 'custom' && <div className="usage-custom"><label>{t('usage.since')}<input type="date" value={customSince} onChange={e => setCustomSince(e.target.value)} /></label><label>{t('usage.until')}<input type="date" value={customUntil} onChange={e => setCustomUntil(e.target.value)} /></label></div>}
+      <div className="usage-filterline"><details className="usage-filter"><summary>{t('usage.machines')} · {selected.length ? t('usage.selectedMachines', { count: selected.length }) : t('usage.allMachines')}</summary>
+        <button onClick={() => setSelected([])}>{t('usage.allMachines')}</button>
+        {data && data.availableMachines.map(({ machineId }) => <label key={machineId} title={machineId}><input type="checkbox" checked={selected.includes(machineId)} onChange={e => setSelected(ids => e.target.checked ? [...ids,machineId] : ids.filter(id => id !== machineId))} />{machineName(machineId)}</label>)}
+      </details>{isAdmin && <button title={t(scopeAll ? 'usage.scopeAllTitle' : 'usage.scopeSelfTitle')} aria-pressed={scopeAll} onClick={() => { setScopeAll(v => !v); setSelected([]); }}>{t(scopeAll ? 'usage.scopeAll' : 'usage.scopeSelf')}</button>}</div>
     </div>
-  );
+    {invalidDates && <p role="alert">{t('usage.invalidDates')}</p>}
+    {error && <p role="alert">{t('usage.loadFailed', { error })}</p>}
+    {loading && <p role="status">{t('common.loading')}</p>}
+    {data && <>
+      <div className="usage-overview">
+        {[[t('usage.totalCost'), cost(data.totals.costUSD), t('usage.selectedRange')], [t('usage.totalTokens'), tokens(data.totals.totalTokens), t('usage.tokenBreakdown', { output: tokens(data.totals.outputTokens), cacheRead: tokens(data.totals.cacheReadTokens) })],
+          [t('usage.topMachine'), data.byMachine.length ? machineName(data.byMachine[0].machineId) : '—', data.byMachine.length ? cost(data.byMachine[0].costUSD) : '—'],
+          [t('usage.topHarness'), data.byAgent.length ? HARNESSES[data.byAgent[0].agent] : '—', data.byAgent.length ? cost(data.byAgent[0].costUSD) : '—']].map(([title,value,sub]) => <article key={title}><h3>{title}</h3><strong>{value}</strong><small>{sub}</small></article>)}
+      </div>
+      {!data.groups.length ? <p className="usage-empty">{t.rich('usage.empty', { command: <code>hare --usage-report</code> })}</p> : <>
+        <section className="usage-chart"><h3>{t('usage.daily')}</h3><UsageTrend rows={data.trend} keys={data.groups.map(r => r.key)} label={label} since={since} until={until} /></section>
+        <h3>{t(DIMENSIONS[groupBy])}</h3>
+        <div className="usage-rows">{data.groups.map((row, index) => {
+          const share = data.totals.costUSD > 0 ? row.costUSD / data.totals.costUSD * 100 : 0;
+          const isMachine = groupBy === 'machine';
+          const isOpen = expanded === row.key;
+          return <article className="usage-row" key={row.key}>
+            <div className="usage-row-main">
+              <div className="usage-row-name">{isMachine ? <button className="usage-expand" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : row.key)} title={row.key}><Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={14} /> {label(row.key)}</button> : <strong title={row.key}>{label(row.key)}</strong>}{isMachine && status(row.key)}</div>
+              <strong>{cost(row.costUSD)}</strong><span className="usage-tokens">{tokens(row.totalTokens)}</span>
+              <div className="usage-share"><div><i style={{ width: `${share}%`, background: usageColor(index) }} /></div><span>{share.toFixed(1)}%</span></div>
+            </div>
+            {isMachine && isOpen && <div className="usage-detail">
+              <div className="usage-splits">{breakdown(t('usage.byHarness'), data.machineHarnesses.filter(r => r.machine_id === row.key), r => HARNESSES[r.agent])}{breakdown(t('usage.byModel'), data.machineModels.filter(r => r.machine_id === row.key), r => r.model)}</div>
+              <h3>{t('usage.daily')}</h3><UsageTrend rows={data.machineDates.filter(r => r.machine_id === row.key).map(r => ({ ...r, key: r.agent }))} keys={data.machineHarnesses.filter(r => r.machine_id === row.key).map(r => r.agent)} label={key => HARNESSES[key]} since={since} until={until} />
+            </div>}
+          </article>;
+        })}</div>
+      </>}
+    </>}
+  </div>;
 }
