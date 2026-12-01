@@ -1,3 +1,4 @@
+import SessionHarnessBadge from '../SessionHarnessBadge';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled } from '../feishu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -313,6 +314,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           flex: 1, minWidth: 0, fontSize: '0.85rem', fontWeight: 600,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{title}</span>
+        {activeSession && <SessionHarnessBadge session={activeSession} />}
         <span
           title={wsReady ? t('mobile.connected') : t('mobile.connecting')}
           style={{

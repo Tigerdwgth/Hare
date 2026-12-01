@@ -1,3 +1,4 @@
+import SessionHarnessBadge from '../SessionHarnessBadge';
 import FolderProjectPanel, { TodoBadge } from '../FolderProjectPanel';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
@@ -126,8 +127,8 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           color: T.textPrimary, fontSize: '0.88rem', fontWeight: 500,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</div>
-        {/* 有 git 标记（仓库 ⑂ 分支 + 工作树，docs/git-worktree-display.md）时允许换行：一行放不下，cwd 落到下一行 */}
-        <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '3px 6px', minWidth: 0 }}>
+        {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '3px 6px', minWidth: 0 }}>
           <MigrationBadge badge={migrationBadge} size="md" />
           {machineLabel && (
             <span title={t('mobile.machineTitle', { machineId })} style={{
@@ -135,9 +136,10 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
               padding: '0 4px', fontSize: '0.64rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{machineLabel}</span>
           )}
+          <SessionHarnessBadge session={session} />
           <SessionGitChip session={session} size="md" />
           <div style={{
-            flex: session.git ? '1 1 4rem' : 1, minWidth: 0,
+            flex: '1 1 4rem', minWidth: 0,
             color: T.textMuted, fontSize: '0.7rem', fontFamily: T.fontMono,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{getRunningSessionDetail(session)}</div>

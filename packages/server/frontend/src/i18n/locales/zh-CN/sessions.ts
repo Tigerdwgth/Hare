@@ -4,6 +4,11 @@ import type { Domain } from '../../types';
 
 export default {
   // ── 页签 ──
+  harnessClaude: 'Claude',
+  harnessCodex: 'Codex',
+  harnessOpenCode: 'OpenCode',
+  harnessGemini: 'Gemini',
+  harnessTerminal: '终端',
   tabSessions: '会话',
   tabHistory: '历史',
   tabFiles: '目录',
@@ -36,7 +41,6 @@ export default {
   restoring: '恢复中…',
   sharedBy: '由 {user} 共享',
   sharedBadge: '共享',
-  ownerTitle: '归属：{owner}',
   unownedTitle: '无主会话：仅管理员可见，建议转交给使用者',
   unowned: '无主',
   unpinTitle: '取消置顶',

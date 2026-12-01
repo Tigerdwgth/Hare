@@ -3,6 +3,11 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/sessions';
 
 const en: DomainShape<typeof zh> = {
+  harnessClaude: 'Claude',
+  harnessCodex: 'Codex',
+  harnessOpenCode: 'OpenCode',
+  harnessGemini: 'Gemini',
+  harnessTerminal: 'Terminal',
   tabSessions: 'Sessions',
   tabHistory: 'History',
   tabFiles: 'Files',
@@ -32,7 +37,6 @@ const en: DomainShape<typeof zh> = {
   restoring: 'Restoring…',
   sharedBy: 'Shared by {user}',
   sharedBadge: 'Shared',
-  ownerTitle: 'Owner: {owner}',
   unownedTitle: 'Unowned session: only admins can see it. Hand it over to the person using it',
   unowned: 'Unowned',
   unpinTitle: 'Unpin',

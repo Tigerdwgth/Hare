@@ -44,7 +44,6 @@ const en: DomainShape<typeof zh> = {
   uploadReadFailed: "Couldn't read the file",
   uploadTooLarge: 'Larger than {mb} MB, not uploaded',
   readFileFailed: "Couldn't read the file",
-  zmxBadgeTitle: 'This session runs in zmx (scroll back right in the browser)',
   traceSourceTerminal: 'terminal',
   traceSourceComposer: 'input',
   traceShapeOther: 'L',

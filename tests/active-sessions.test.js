@@ -86,6 +86,9 @@ test('inferActiveSessionTool recognizes dashboard session ids and start commands
   assert.equal(inferActiveSessionTool('new-claude-1710000000000', ''), 'claude');
   assert.equal(inferActiveSessionTool('new-codex-1710000000000', ''), 'codex');
   assert.equal(inferActiveSessionTool('opaque-session', "bash -l -c 'exec zsh'"), 'zsh');
+  assert.equal(inferActiveSessionTool('notes', '/bin/sh'), 'sh');
+  assert.equal(inferActiveSessionTool('notes', 'node service.js'), 'unknown');
+  assert.equal(inferActiveSessionTool('notes', ''), 'unknown');
 });
 
 test('mergeActiveSessionMetadata 透传手动会话（无 cc- 前缀、无 jsonl 元数据）', () => {

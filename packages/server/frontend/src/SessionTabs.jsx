@@ -1,3 +1,4 @@
+import SessionHarnessBadge from './SessionHarnessBadge';
 import { TodoBadge } from './FolderProjectPanel';
 import { useState, useRef, useEffect, useId } from 'react';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
@@ -26,7 +27,6 @@ import { sessionKey, isSameSession } from './session-key';
 import SessionMessageBadge from './SessionMessageBadge';
 import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
-import { backendBadge } from './terminal-backend';
 import { canMigrate, isOpenMigration } from './migrations';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
@@ -125,22 +125,6 @@ function EditableText({ value, onSubmit, onCancel, T }) {
   );
 }
 
-// 后端标记：zmx 会话在第二行（cwd 那一行）开头给一个小标签；tmux 会话什么都不显示。
-// 放第二行而不是标题行：标题行已经挤着灯、任务、迁移、消息徽标，再加会把会话名挤没。
-function SessionBackendBadge({ session, T }) {
-  const badge = backendBadge(session);
-  if (!badge) return null;
-  return (
-    <span
-      className="sess-backend"
-      title={badge.title}
-      style={{
-        color: T.textMuted, border: `1px solid ${T.border}`, borderRadius: '3px',
-        padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontMono, flexShrink: 0, whiteSpace: 'nowrap',
-      }}>{badge.label}</span>
-  );
-}
-
 // 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
 // 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
 // 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
@@ -174,7 +158,6 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // 单个运行中会话项（可拖拽、右键菜单、inline 重命名），复用原两行 DOM 结构
 // isOpened：该会话是否已在浏览器中打开（machineId + sessionId 在 openTerminals 里）
 // onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示关闭按钮
-// scope：按归属人分组时的组名（null = 不分组）。已按人分组的行不再重复归属徽章。
 // showMachine：行内标出会话在哪台开发机上 —— 所有会话行都标出机器短名。
 // onUnpin marks a pinned row. Filing it also removes the pin so the destination is visible.
 // filing：能不能拖去归类。relay 不支持项目文件夹（旧版本）时为假 —— 旧 relay 下发的 folderId 是开发机上的旧归类，
@@ -182,7 +165,7 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-function SessionItem({ session, machineId, index, scope = null, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
+function SessionItem({ session, machineId, index, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
   const drag = useDraggable({
     id: `${onUnpin ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: !!onUnpin },
@@ -244,19 +227,6 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
           <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>{t('sessions.restoring')}</span>
         )}
         {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.sharedBadge')}</span>}
-        {/* 归属徽章：后端仅对 admin 下发 owner 字段。
-            owner 为 null = 无主会话（仅 admin 可见），标成「无主」提示需要转交。
-            已按归属人分组时组标题就是归属，不再逐行重复。 */}
-        {scope == null && 'owner' in session && (
-          <span
-            title={session.owner ? t('sessions.ownerTitle', { owner: session.owner }) : t('sessions.unownedTitle')}
-            style={{
-              color: session.owner ? T.textMuted : T.warning,
-              border: `1px solid ${session.owner ? T.border : T.warning}`,
-              borderRadius: '3px', padding: '0 3px',
-              fontSize: '0.6rem', flexShrink: 0, whiteSpace: 'nowrap',
-            }}>{session.owner || t('sessions.unowned')}</span>
-        )}
         <span style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
         {onUnpin && (
           <button
@@ -293,9 +263,8 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
             }}><Icon name="stop" size={12} /></button>
         )}
       </div>
-      {/* 第二行：[机器名] [仓库 ⑂ 分支] [工作树] cwd。有 git 标记时允许换行：一行放不下，后面的整枚落到下一行
-          （工作树标记常与 cwd 同一行），侧栏窄的时候分支 / 工作树名也看得全。没有标记的行与从前完全一样。 */}
-      <div style={{ display: 'flex', flexWrap: session.git ? 'wrap' : 'nowrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
+      {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
         {showMachine && (
           <span
             className="sess-machine"
@@ -305,12 +274,12 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
               padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
-        <SessionBackendBadge session={session} T={T} />
+        <SessionHarnessBadge session={session} />
         <SessionGitChip session={session} />
         <div
           className="sess-cwd"
           title={getRunningSessionDetail(session)}
-          style={{ flex: session.git ? '1 1 3.5rem' : 1, minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ flex: '1 1 3.5rem', minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
           {getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId)}
         </div>
@@ -320,7 +289,7 @@ function SessionItem({ session, machineId, index, scope = null, showMachine = fa
 }
 
 // 一组会话行。置顶组、文件夹、未归类列表都渲染同一个 SessionItem，差别只在 rowProps
-// （scope / showMachine / onUnpin）。list 是所在分组的状态：{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }。
+// （showMachine / onUnpin）。list 是所在分组的状态：{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }。
 // 会话各带各的 machineId —— 一组里可能混着几台开发机的会话。
 function SessionRows({ sessions, list, rowProps, T }) {
   const { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey } = list;
@@ -600,11 +569,11 @@ function UnfiledList({ children }) {
   </section>;
 }
 
-function FlatSessionRows({ scope = null, sessions, active, openSessionKeys, callbacks }) {
+function FlatSessionRows({ sessions, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   return <>
-    <SessionRows sessions={sessions} T={T} rowProps={{ scope, showMachine: true }}
+    <SessionRows sessions={sessions} T={T} rowProps={{ showMachine: true }}
       list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }} />
     {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
   </>;
@@ -645,7 +614,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         <GroupCounts sessions={sessions} T={T} />
       </button>
       <div id={contentId} hidden={collapsed} className="hare-expand" style={{ paddingLeft: '0.5rem' }}>
-        {!collapsed && <FlatSessionRows scope={owner} sessions={sessions} active={active}
+        {!collapsed && <FlatSessionRows sessions={sessions} active={active}
           openSessionKeys={openSessionKeys} callbacks={callbacks} />}
       </div>
     </div>
@@ -786,7 +755,8 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
             fontSize: '0.62rem', fontWeight: 500, flexShrink: 0,
           }}>{s.gitBranch}</span>
         )}
-        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>
+        <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, color: T.textMuted, fontSize: '0.62rem' }}>
+          <SessionHarnessBadge session={s} />
           <span title={s.machineId}>{shortMachineId(s.machineId)}</span> · {s.timestamp?.slice(0, 10)}
         </span>
       </div>

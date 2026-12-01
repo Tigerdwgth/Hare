@@ -203,7 +203,7 @@ describe('桌面：置顶组', () => {
     expect(rowsIn(unfiled())).toHaveLength(2);
   });
 
-  test('管理员按人分组时：置顶组仍在最上面，置顶的会话不在各人的分组里重复，行上保留归属', () => {
+  test('管理员按人分组时：置顶组仍在最上面，置顶的会话不在各人的分组里重复', () => {
     const owned = [
       { machineId: 'workbox', sessionId: 'mine', cwd: '/admin', owner: 'admin' },
       { machineId: 'workbox', sessionId: 'theirs', cwd: '/carol', owner: 'carol', pinnedAt: 1000 },
@@ -211,7 +211,6 @@ describe('桌面：置顶组', () => {
     ];
     renderDesktop({ selfUsername: 'admin', activeSessions: owned });
     expect(rowsIn(pinnedContent()).map(r => r.querySelector('[title^="/"]').textContent)).toEqual(['/carol']);
-    expect(rowByCwd(pinnedContent(), '/carol').textContent).toContain('carol');
     const carolGroup = [...host.querySelectorAll('button.owner-toggle')].find(b => b.textContent.includes('carol'));
     expect(carolGroup.textContent).toContain('1 会话');
     expect(host.querySelectorAll('.sess-item')).toHaveLength(3);
