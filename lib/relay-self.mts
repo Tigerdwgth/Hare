@@ -52,7 +52,7 @@ export async function fetchSelf({ timeoutMs = 10000 }: { timeoutMs?: number } = 
   } catch (e) {
     const code = tlsVerifyCode(e);
     if (code) return { kind: 'tls', httpBase, code };
-    return { kind: 'unreachable', httpBase, error: `${(e as Error).message}${proxy ? `（经 SOCKS5 代理 ${proxy}）` : ''}` };
+    return { kind: 'unreachable', httpBase, error: `${(e as Error).message}${proxy ? '（经 SOCKS5 代理）' : ''}` };
   }
   if (res.status === 401) return { kind: 'unauthorized', httpBase };
   if (res.status === 404) return { kind: 'unsupported', httpBase };

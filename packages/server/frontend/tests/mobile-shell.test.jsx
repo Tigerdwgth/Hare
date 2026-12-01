@@ -230,10 +230,11 @@ describe('会话列表 → 打开终端', () => {
     expect(host.textContent).toContain('/work/beta');
   });
 
-  test('点一个会话 → 终端挂出来，列表让位', () => {
+  test('点一个会话 → 终端挂出来，列表让位', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
     expect(host.querySelector('textarea[aria-label="终端输入框"]')).toBeTruthy();   // 输入框跟着出来
   });
@@ -267,12 +268,13 @@ describe('抽屉与切换会话', () => {
     expect(host.textContent).toContain('/work/beta');
   });
 
-  test('从抽屉里点另一个会话 → 两个终端都挂着，只有新的那个可见', () => {
+  test('从抽屉里点另一个会话 → 两个终端都挂着，只有新的那个可见', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
     click(byLabel('会话列表'));
     click(rowByCwd('/work/beta'));
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(2);       // 旧终端保持挂载，xterm 内容不丢
     const visible = terminalPanels().filter(el => el.style.display !== 'none');
     expect(visible).toHaveLength(1);           // 但同一时刻只有一个露面
@@ -281,7 +283,7 @@ describe('抽屉与切换会话', () => {
 });
 
 describe('关闭会话', () => {
-  test('关掉当前会话 → 接力给剩下的那个，不留白屏', () => {
+  test('关掉当前会话 → 接力给剩下的那个，不留白屏', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
@@ -290,6 +292,7 @@ describe('关闭会话', () => {
     click(byLabel('会话列表'));
     click(rowByCwd('/work/beta').querySelector('button[aria-label="关闭标签"]'));
     expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
   });
 
@@ -304,10 +307,11 @@ describe('关闭会话', () => {
     expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toEqual([]);
   });
 
-  test('relay 判归属被拒（pty_error）时自动关掉那个会话，不刷屏弹窗', () => {
+  test('relay 判归属被拒（pty_error）时自动关掉那个会话，不刷屏弹窗', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
     act(() => {
       ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'workbox', sessionId: 'cc-one', error: 'denied' });
@@ -315,13 +319,14 @@ describe('关闭会话', () => {
     expect(terminals()).toHaveLength(0);
   });
 
-  test('开发机侧处理失败（pty_open 等）不是归属被拒：会话不关，提示失败原因', () => {
+  test('开发机侧处理失败（pty_open 等）不是归属被拒：会话不关，提示失败原因', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
     act(() => {
       ws().emit({ type: 'pty_error', action: 'pty_open', machineId: 'workbox', sessionId: 'cc-one', error: 'posix_spawnp failed' });
     });
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
     expect(host.textContent).toContain('终端操作失败：posix_spawnp failed');
   });
@@ -341,13 +346,14 @@ describe('关闭会话', () => {
     expect(localStorage.getItem('theme')).toBe('light');
   });
 
-  test('退出 copy-mode 失败不是归属被拒，会话不能被关掉', () => {
+  test('退出 copy-mode 失败不是归属被拒，会话不能被关掉', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));
     act(() => {
       ws().emit({ type: 'pty_error', action: 'scroll_to_bottom', machineId: 'workbox', sessionId: 'cc-one', error: 'tmux session not found' });
     });
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
   });
 });
@@ -365,6 +371,7 @@ describe('新建会话', () => {
     const requested = ws().sent.find(m => m.type === 'open_terminal');
     await act(async () => ws().emit({ type: 'active_sessions', machineId: requested.machineId, sessions: [{ sessionId: requested.sessionId, cwd: requested.cwd }] }));
 
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
     const saved = JSON.parse(localStorage.getItem('mobileOpenTerminals'));
     expect(saved).toHaveLength(1);
@@ -391,7 +398,7 @@ describe('断线提示', () => {
 // 每个会话在哪个文件夹跟着 active_sessions 里的 folderId 走。
 describe('文件夹', () => {
   const pick = (text) => {
-    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    const b = Array.from(host.querySelectorAll('.hare-sheet-up button')).find(x => x.textContent.includes(text));
     act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   };
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
@@ -446,7 +453,7 @@ describe('文件夹', () => {
     feedSessions();
     act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
     act(() => host.querySelector('button[aria-label="新建文件夹"]').click());
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     act(() => { setter.call(input, '机械臂'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
     pick('创建');
@@ -504,7 +511,7 @@ describe('会话重命名', () => {
     feedSessions();
     click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
     pick('重命名');
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     expect(input.value).toBe('alpha');                 // 预填当前显示名（cc- 会话取 cwd 末段）
     setInput(input, '告警排查');
     pick('确定');
@@ -513,7 +520,7 @@ describe('会话重命名', () => {
     expect(sent).toEqual([{ type: 'rename_session', machineId: 'workbox', sessionId: 'cc-one', newName: '告警排查' }]);
   });
 
-  test('改名成功回推 session_renamed → 开着的标签换成新 sessionId（不是再开一个）', () => {
+  test('改名成功回推 session_renamed → 开着的标签换成新 sessionId（不是再开一个）', async () => {
     mount();
     feedSessions();
     click(rowByCwd('/work/alpha'));                    // 打开 cc-one
@@ -530,6 +537,7 @@ describe('会话重命名', () => {
     expect(saved.map(t => t.sessionId)).toEqual(['告警排查']);
     expect(saved[0].command).toEqual(['claude', '--resume', '告警排查']);   // 命令里的旧名也换掉
     expect(localStorage.getItem('mobileActiveSession')).toBe('告警排查');
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);               // 还是一个终端，没有多开
   });
 
@@ -562,13 +570,14 @@ describe('两台机器上的同名会话', () => {
     });
   }
 
-  test('先开 A 的 main 再开 B 的 main：两个终端都挂着，可见的是 B，输入发给 B', () => {
+  test('先开 A 的 main 再开 B 的 main：两个终端都挂着，可见的是 B，输入发给 B', async () => {
     mount();
     feedTwoMachines();
     click(rowByCwd('/a'));
     click(byLabel('会话列表'));
     click(rowByCwd('/b'));
 
+    await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(2);
     expect(localStorage.getItem('mobileActiveSession')).toBe('main');
     expect(localStorage.getItem('mobileActiveMachine')).toBe('mB');
@@ -602,13 +611,14 @@ describe('两台机器上的同名会话', () => {
     expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
   });
 
-  test('旧版只存了 sessionId 的当前会话：刷新后按打开列表找回它所在的机器', () => {
+  test('旧版只存了 sessionId 的当前会话：刷新后按打开列表找回它所在的机器', async () => {
     localStorage.setItem('mobileOpenTerminals', JSON.stringify([
       { machineId: 'mA', sessionId: 'cc-one', cwd: '/a', command: ['claude'] },
       { machineId: 'mA', sessionId: 'cc-two', cwd: '/b', command: ['claude'] },
     ]));
     localStorage.setItem('mobileActiveSession', 'cc-two');
     mount();
+    await act(() => vi.dynamicImportSettled());
     expect(terminalPanels().map(el => el.style.display)).toEqual(['none', 'flex']);
     expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
   });
@@ -677,6 +687,17 @@ describe('置顶', () => {
     ]);
     expect(pinnedToggle()).toBeTruthy();
     expect(rowCwds()).toEqual(['/d', '/a']);
+  });
+
+  test('离线点置顶保留原分组并提示失败', () => {
+    mount();
+    feedSessions();
+    act(() => ws().close());
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('置顶')));
+    expect(pinnedToggle()).toBeNull();
+    expect(ws().sent.filter(m => m.type === 'pin_session')).toEqual([]);
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });
 
   test('「取消置顶」：发 pinned:false，回到所在开发机的列表里', () => {

@@ -29,21 +29,23 @@ interface Props {
   machineId: string;
   path: string;            // html 在开发机上的绝对路径
   hash?: string;           // 打开后滚到哪个锚点（交给浏览器）
+  search?: string;
   cwd?: string;            // 会话所在目录：开发机按它定项目根（不在那个项目里就按文件所在目录）
   sessionId?: string;      // 从会话打开时带上，relay 按会话归属校验
   visible: boolean;        // 看不见时不轮询
   reloadSeq: number;       // 每次「刷新」按钮加一
-  onOpenDoc: (path: string, hash: string) => void;
+  onOpenDoc: (path: string, hash: string, search?: string) => void;
   onUpdated: () => void;
   onRefreshError: (message: string | null) => void;
   onUrl: (url: string | null) => void;
 }
 
-function SiteFrame({ annotated, client, machineId, path, hash = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
+function SiteFrame({ annotated, client, machineId, path, hash = '', search = '', cwd, sessionId, visible, reloadSeq, onOpenDoc, onUpdated, onRefreshError, onUrl }: Props) {
   const T = useTheme();
   const t = useT();
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [grant, setGrant] = useState<Grant | null>(null);
+  const [grantAttempt, setGrantAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // 每次加一就重新挂一个 iframe（= 重新载入）。page 是要载入的那一页（null = 入口页 + 锚点）
   const [load, setLoad] = useState<{ seq: number, page: string | null }>({ seq: 0, page: null });
@@ -83,15 +85,15 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', cwd, session
       (e: Error) => { if (!cancelled) setError(e.message); },
     );
     return () => { cancelled = true; };
-  }, [request]);
+  }, [request, grantAttempt]);
 
   // 标题栏的「刷新」：重新载入当前那一页（凭据快到期就顺手换一张）
   useEffect(() => {
     if (handledReloadRef.current === reloadSeq) return;
     handledReloadRef.current = reloadSeq;
     const g = grantRef.current;
-    if (!g) return;
-    if (g.expiresAt - Date.now() < RENEW_BEFORE_MS) renew();
+    if (!g) setGrantAttempt(n => n + 1);
+    else if (g.expiresAt - Date.now() < RENEW_BEFORE_MS) renew();
     else setLoad(l => ({ seq: l.seq + 1, page: pageRef.current }));
   }, [reloadSeq, renew]);
 
@@ -132,13 +134,19 @@ function SiteFrame({ annotated, client, machineId, path, hash = '', cwd, session
       const g = grantRef.current;
       if (!g || e.source !== frameRef.current?.contentWindow) return;
       const doc = docRequestFrom(e.data, g.root, annotated);
-      if (doc) onOpenDoc(doc.path, doc.hash);
+      if (doc) onOpenDoc(doc.path, doc.hash, doc.search);
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [onOpenDoc, annotated]);
 
-  const src = grant ? (load.page ? pageUrl(grant.base, load.page) : grant.url + (hash ? `#${encodeURIComponent(hash)}` : '')) : null;
+  let src = null;
+  if (grant) {
+    const entry = new URL(grant.url, window.location.href);
+    entry.search = search;
+    entry.hash = hash ? encodeURIComponent(hash) : '';
+    src = load.page && !annotated ? pageUrl(grant.base, load.page) : entry.pathname + entry.search + entry.hash;
+  }
   useEffect(() => {
     onUrl(src);
     return () => onUrl(null);

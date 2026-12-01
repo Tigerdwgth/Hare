@@ -3,6 +3,7 @@ import path from 'node:path';
 import docs from './project-docs.js';
 import access from './file-access.js';
 import { DaemonError } from './daemon-errors.mts';
+import { siteFileLimit } from './site-files.mts';
 
 /** Same filesystem boundary as read_file; association does not read the whole document. */
 export function validateLocalDocument(file: string, policy = {}): { path: string } {
@@ -14,14 +15,11 @@ export function validateLocalDocument(file: string, policy = {}): { path: string
     if (access.isBlockedPath(real, policy)) throw new DaemonError('access_denied', 'Access denied');
     const stat = fs.statSync(real);
     if (!stat.isFile()) throw new DaemonError('not_regular_file', 'Not a regular file');
-    if (/\.(md|markdown)$/i.test(file)) {
-      const limit = docs.readLimitFor(real, policy);
-      if (stat.size > limit.bytes)
-        throw new DaemonError('file_too_large', 'File too large', {
-          size: Math.ceil(stat.size / 1024),
-          limit: limit.kb,
-        });
-    }
+    const limit = /\.html?$/i.test(file) ? siteFileLimit(policy) : docs.readLimitFor(real, policy);
+    if (stat.size > limit.bytes)
+      throw new DaemonError('file_too_large', 'File too large', {
+        size: Math.ceil(stat.size / 1024), limit: limit.bytes / 1024,
+      });
     fs.accessSync(real, fs.constants.R_OK);
     return { path: path.resolve(file) };
   } catch (error) {

@@ -37,7 +37,7 @@ export function launchSession(ws: WebSocket | null, request: Launch): Promise<vo
       if (msg.type === 'pty_error' && key(msg) === id) finish(new Error(describeServerMessage(msg, t('dashboard.unknownError'))));
       else if (msg.type === 'pty_data' && key(msg) === id && msg.data === '') finish(new Error(t('terminal.launchExited')));
       else if (msg.type === 'machine_list' && !msg.machines.some((m: { machineId: string }) => m.machineId === request.machineId)) finish(new Error(t('dashboard.notConnected')));
-      else if (msg.type === 'folder_error' && msg.action === 'open_terminal' && msg.folderId === request.folderId) finish(new Error(describeServerMessage(msg)));
+      else if (msg.type === 'folder_error' && msg.action === 'open_terminal' && key(msg) === id) finish(new Error(describeServerMessage(msg)));
       else if (msg.type === 'active_sessions' && msg.machineId === request.machineId
         && msg.sessions.some((s: { sessionId: string }) => s.sessionId === request.sessionId)) finish();
     }

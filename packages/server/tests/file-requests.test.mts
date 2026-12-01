@@ -9,7 +9,7 @@ import helper from './helpers/task-relay.js';
 test('file requests through the relay and daemon', async t => {
   const h = await helper.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
   t.after(() => h.stop());
-  const machine = await h.machine('workbox', []);
+  const machine = await h.machine('workbox', [], { capabilities: ['file-read-id/1'] });
   const daemon = new WsClient({ url: machine.url, machineToken: h.tokens.workbox, machineId: 'workbox', ptyManager: new PtyManager() });
   daemon._ws = machine;
   const file = path.join(h.dataDir, 'notes.md');

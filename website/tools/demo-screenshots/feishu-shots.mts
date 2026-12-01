@@ -17,6 +17,7 @@ try {
   if (await desktop.evaluate(`!!document.querySelector('[data-testid="first-run-language"]')`)) await desktop.clickEl('[data-testid="first-run-language"] button[data-locale="zh-CN"]');
   await sleep(300);
   await desktop.clickEl('button[aria-label="设置"]');
+  await desktop.waitForEl('[role="dialog"][aria-label="设置"] [role="tab"]');
   await desktop.clickEl('[role="tab"]', '飞书同步'); await sleep(700);
   await desktop.shot(path.join(output, 'settings-bindings.png'));
   await desktop.evaluate(`document.querySelector('[role="dialog"][aria-label="设置"] article:last-child').scrollIntoView({block:'end'})`);
@@ -53,8 +54,8 @@ try {
   console.log('desktop logs:', JSON.stringify(desktop.logs));
   console.log('mobile logs:', JSON.stringify(mobile.logs));
   // Revoke only this throwaway demo machine to photograph the real offline transition.
-  const offline = await desktop.evaluate(`fetch('/api/machines/workbox',{method:'DELETE',headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.ok)`);
-  if (!offline) throw new Error('Could not disconnect the demo machine');
+  const offline = await fetch(`${base}/api/machines/workbox`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+  if (!offline.ok) throw new Error('Could not disconnect the demo machine');
   await sleep(5500);
   await desktop.shot(path.join(output, 'document-offline.png'));
   await desktop.close(); await mobile.close();

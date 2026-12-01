@@ -237,6 +237,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(host.querySelector('select')).toBeNull();   // 机器下拉照旧
     // 负载在「设置」面板里；旧 relay 没有负载字段 → 面板里一句说明，不画空行
     await click(host.querySelector('button[aria-label="设置"]'));
+    await waitFor(() => host.querySelector('[role="dialog"][aria-label="设置"]'), '设置');
     const settings = host.querySelector('[role="dialog"][aria-label="设置"]');
     const settingsTab = (name) => Array.from(settings.querySelectorAll('[role="tab"]')).find(b => b.textContent === name);
     // 账号就在设置里（第一个页签）：侧栏顶部不再常驻头像行，也没有单独的个人信息弹窗；昵称、头像直接在这里改
@@ -246,7 +247,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
     expect(account.textContent).toContain('登录账号 alice');
     // 界面语言、主题、强调色在「外观」页签（docs/appearance.md），账号页签只剩资料与密码
-    expect(buttons(account).map(b => b.textContent)).toEqual(['恢复默认头像', '保存', '修改密码']);
+    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码']);
     await click(settingsTab('外观'));
     expect(settings.querySelector('[aria-label="外观"] [data-locale="en"]')).toBeTruthy();
     await click(settingsTab('账号'));
@@ -444,6 +445,20 @@ describe('看板', () => {
     await click(card('T-3'));
     await click(drawer('T-3').querySelector('.task-session'));
     expect(openTerminals()).toEqual([expect.objectContaining({ machineId: 'mA', sessionId: 'train' })]);
+  });
+
+  test('重连后的全量列表立即替代旧连接上未确认的拖列', async () => {
+    await boot();
+    await openBoard();
+    await drag(card('T-2'), 'dragstart');
+    await drag(column('done'), 'drop');
+    expect(columnIds('done')).toContain('T-2');
+    await act(async () => ws().close());
+    await act(async () => sleep(1100));
+    await act(async () => ws().open());
+    await act(async () => ws().emit({ type: 'tasks', tasks: fixtures(), workers: [] }));
+    expect(columnIds('in_progress')).toContain('T-2');
+    expect(card('T-2').dataset.pending).toBeUndefined();
   });
 
   test('指派：第一项「推荐」展开 suggest_task 的排序与理由，blockers 灰显不可点；选中发 assign_task；自动派', async () => {

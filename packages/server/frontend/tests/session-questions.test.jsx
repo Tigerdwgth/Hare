@@ -68,6 +68,20 @@ async function bootDesktop() {
 }
 
 describe('桌面版', () => {
+  test('回答回执丢失后重连，仍开放的问题可再次提交原草稿', async () => {
+    await bootDesktop();
+    await act(async () => ws().emit({ type: 'session_questions', questions: [question()] }));
+    await typeInto(cards()[0].querySelector('input'), '重连后的回答');
+    await click(buttonIn(cards()[0], '发送'));
+    expect(cards()[0].querySelector('input').disabled).toBe(true);
+    await act(async () => ws().close());
+    await act(async () => new Promise(resolve => setTimeout(resolve, 1100)));
+    await act(async () => ws().open());
+    await act(async () => ws().emit({ type: 'session_questions', questions: [question()] }));
+    expect(cards()[0].querySelector('input').value).toBe('重连后的回答');
+    expect(buttonIn(cards()[0], '发送').disabled).toBe(false);
+  });
+
   test('连上就拉问题列表；问题显示成卡片，会话灯变红；点选项发 answer_session_question；答完卡片消失、灯恢复', async () => {
     await bootDesktop();
     expect(sent('list_session_questions')).toEqual([{ type: 'list_session_questions' }]);
@@ -116,8 +130,9 @@ describe('桌面版', () => {
     const toggle = () => Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('个问题等你回答'));
     await click(toggle());
     expect(cards()).toHaveLength(0);
+    await act(async () => ws().emit({ type: 'session_questions', questions: [] }));
     await act(async () => { ws().emit({ type: 'session_question', question: question({ id: 'q_2', question: '第二个', createdAt: 1_700_000_001_000 }) }); });
-    expect(cards().map(c => c.textContent.includes('第二个'))).toEqual([false, true]);
+    expect(cards().map(c => c.textContent.includes('第二个'))).toEqual([true]);
   });
 });
 

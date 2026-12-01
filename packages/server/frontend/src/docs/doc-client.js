@@ -116,9 +116,10 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      * 读文档正文。带 knownMtime 时，文件没变只回 { unchanged: true }。
      * @returns {Promise<{ content?: string, unchanged?: boolean, mtime?: number, size?: number }>}
      */
-    readFile(machineId, path, { knownMtime } = {}) {
+    readFile(machineId, path, { knownMtime, includeProjectRoot = false } = {}) {
       return request({
         type: 'read_file', machineId, path,
+        ...(includeProjectRoot && { includeProjectRoot: true }),
         ...(typeof knownMtime === 'number' ? { knownMtime } : {}),
       });
     },

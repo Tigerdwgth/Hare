@@ -111,7 +111,7 @@ const BROWSER_POLICY = {
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
   list_session_messages: { optionalSession: m => m.sessionId, noMachine: true },
-  mark_messages_read:    { session: m => m.sessionId },
+  mark_messages_seen:    { session: m => m.sessionId },
   // agent 向人提的问题（agent-questions.js）：列表逐条按提问会话的可见性过滤；回答要能访问提问的会话
   list_session_questions:  { noMachine: true },
   answer_session_question: { session: m => m.sessionId },
@@ -411,9 +411,9 @@ class RelayServer {
   }
 
   /** 回执只发给登记的调用者。 */
-  _deliverReply(machineId, msg) {
-    const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
-    const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
+  _deliverReply(machineId, msg, replyType = msg.type) {
+    const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[replyType]];
+    const k = this._replyKey(machineId, replyType, msg[field], sessionScoped ? msg.sessionId : undefined);
     const http = this._httpDirectories.get(k);
     if (http) { http.resolve(msg); return; }
     const pending = this._pendingReplies.get(k);
@@ -427,6 +427,29 @@ class RelayServer {
         this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, requestId: msg.requestId, code: 'session_forbidden' });
       } else this._sendTo(browser, response);
     }
+  }
+
+  // Daemons without file-read-id/1 may only echo the path. Keep one read
+  // in flight per path on that connection.
+  _queueFileRead(machine, machineId, browserId, read, requestId) {
+    const waiter = { browserId, read, requestId };
+    const queue = machine.fileReads.get(read.path);
+    if (queue) queue.push(waiter);
+    else if (this._toMachine(machineId, read)) machine.fileReads.set(read.path, [waiter]);
+  }
+
+  _deliverFileRead(machineId, msg) {
+    const machine = this.machines.get(machineId);
+    const queue = machine.fileReads.get(msg.path);
+    // A read queued before register may overlap an ID-based read after register.
+    if (!queue || (msg.requestId != null && msg.requestId !== queue[0].read.requestId)) {
+      this._deliverReply(machineId, msg);
+      return;
+    }
+    const { browserId, requestId } = queue.shift();
+    this._sendTo(this.browsers.get(browserId), { ...msg, machineId, requestId });
+    if (queue.length) this._toMachine(machineId, queue[0].read);
+    else machine.fileReads.delete(msg.path);
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────
@@ -517,9 +540,8 @@ class RelayServer {
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
     if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
-      // Desktop may resume after the reporting machine disconnects. Coalesce
-      // snapshots by machine, then apply current access rules on delivery.
-      // Mobile never subscribes and retains no deferred snapshots.
+      // A suspended subscriber may resume after the reporting machine disconnects.
+      // Reapply current access rules when delivering the latest snapshot.
       browser.history.deferred?.set(msg.machineId, msg);
       return false;
     }
@@ -696,9 +718,10 @@ class RelayServer {
 
   // 文件夹越权：单独一种消息类型，前端弹提示（不会误伤终端 tab 的关闭逻辑）。
   // 别人的文件夹与不存在的文件夹回同一句，不透露 id 是否存在。
-  _denyFolder(browser, action, folderId) {
+  _denyFolder(browser, msg, folderId) {
     this._sendTo(browser, {
-      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的', code: 'folder_not_found',
+      type: 'folder_error', action: msg.type, folderId, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: '文件夹不存在，或不是你的', code: 'folder_not_found',
     });
   }
 
@@ -721,7 +744,8 @@ class RelayServer {
   _folderWriteFailed(browser, msg, e) {
     console.error(`[relay] 项目文件夹 ${msg.type} 保存失败（改动未生效）:`, e);
     this._sendTo(browser, {
-      type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}`,
+      type: 'folder_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: `保存失败，改动没有生效：${e.code || e.message}`,
       code: 'folder_save_failed', params: { detail: String(e.code || e.message) },
     });
     this._resyncFolders(browser, msg.machineId);
@@ -925,7 +949,7 @@ class RelayServer {
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
-      capabilities: [],
+      capabilities: [], fileReads: new Map(),
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
@@ -1114,6 +1138,12 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     this.browsers.delete(browserId);
+    for (const machine of this.machines.values()) {
+      for (const [path, [inFlight, ...queued]] of machine.fileReads) {
+        // Consume an already-sent read even if its recipient left.
+        machine.fileReads.set(path, [inFlight, ...queued.filter(r => r.browserId !== browserId)]);
+      }
+    }
     for (const [k, { waiting }] of [...this._pendingReplies]) {
       if (waiting.delete(browserId) && !waiting.size) this._pendingReplies.delete(k);
     }
@@ -1258,7 +1288,7 @@ class RelayServer {
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
       const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
       if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
-        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId: msg.sessionId }, error);
       }
     }
     if (msg.type === 'pty_data') {
@@ -1310,8 +1340,16 @@ class RelayServer {
     }
     // 目录列表 / 文件内容 / 删除回执：只回给发起请求的浏览器。以前是无差别广播，
     // 任何人点开一个文件，所有登录用户都收到全文。
+    if (msg.type === 'file_content') {
+      this._deliverFileRead(machineId, msg);
+      return;
+    }
     if (REPLY_TYPES[msg.type]) {
       this._deliverReply(machineId, msg);
+      return;
+    }
+    if (msg.type === 'pty_error' && msg.action === 'delete_session') {
+      this._deliverReply(machineId, msg, 'session_deleted');
       return;
     }
     if (msg.type === 'pty_error' && msg.browserId) {
@@ -1350,7 +1388,7 @@ class RelayServer {
             projectFolders.confirmLaunch(machineId, sessionId);
           } catch (error) {
             for (const b of this.browsers.values()) if (b.user.username === launch.owner) {
-              this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+              this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId }, error);
             }
           }
         }
@@ -1465,7 +1503,7 @@ class RelayServer {
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
       if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
-      this._denyFolder(browser, msg.type, folderId);
+      this._denyFolder(browser, msg, folderId);
       // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
       // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
       this._resyncFolders(browser, msg.machineId);
@@ -1595,7 +1633,16 @@ class RelayServer {
     } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
-      if (msg.type === 'read_file' && typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+      if (msg.type === 'read_file') {
+        const machine = this.machines.get(msg.machineId);
+        if (!machine) return;
+        if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+        if (msg.includeProjectRoot === true) read.includeProjectRoot = true;
+        if (!machine.capabilities.includes('file-read-id/1')) {
+          this._queueFileRead(machine, msg.machineId, browserId, read, msg.requestId);
+          return;
+        }
+      }
       if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
@@ -1635,6 +1682,9 @@ class RelayServer {
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);
+      } else {
+        this._sendTo(browser, { type: 'pty_error', action: msg.type, machineId: msg.machineId,
+          sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
       }
     } else if (TASK_BROWSER_TYPES.has(msg.type)) {
       this._tasks.handleBrowser(browser, msg);
@@ -1676,9 +1726,10 @@ class RelayServer {
         type: 'session_question_result', ...(msg.requestId != null ? { requestId: msg.requestId } : {}),
         questionId: typeof msg.questionId === 'string' ? msg.questionId : null, ...(error ? { error } : {}),
       });
-    } else if (msg.type === 'mark_messages_read') {
+    } else if (msg.type === 'mark_messages_seen') {
+      if (!Array.isArray(msg.messageIds) || !msg.messageIds.every(id => typeof id === 'string')) return;
       // 已读记在用户名下：同一个人的桌面、手机、别的标签页都要立刻看到未读数变化
-      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.upTo)) {
+      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.messageIds)) {
         const list = this._agents.listAllMessages();
         for (const b of this.browsers.values()) {
           if (b.user.username === browser.user.username) this._sendTo(b, list);
@@ -1781,7 +1832,12 @@ class RelayServer {
         }
         this.registerMachine(machineId, ws);
         this._startHeartbeat(ws, `machine(${machineId})`);
-        ws.on('message', (data) => this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length)));
+        ws.on('message', (data) => {
+          // A replaced socket may still deliver buffered frames before its close event.
+          if (this.machines.get(machineId)?.ws === ws) {
+            this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length));
+          }
+        });
         ws.on('close', () => this._handleMachineClose(machineId, ws));
         return;
       }

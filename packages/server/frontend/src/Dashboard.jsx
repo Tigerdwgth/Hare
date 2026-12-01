@@ -1,13 +1,15 @@
-import { FolderDocsProvider } from './docs/FolderDocuments';
+import { useOpenTerminals } from './useOpenTerminals';
+import { useAccountProfile } from './useAccountProfile';
+import { FolderDocsProvider } from './docs/FolderDocsProvider';
+import { preload } from 'react-dom';
+import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
 import { useDocumentTitle } from './useDocumentTitle';
-import FolderProjectPanel from './FolderProjectPanel';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession } from './composer-session';
-import TerminalPanel from './TerminalPanel';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
@@ -15,8 +17,11 @@ import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
-import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
+import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText } from './session-list-utils';
+import { sessionHarness } from './session-harness';
+import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
+import { useCommittedCallback } from './useCommittedCallback';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
@@ -37,12 +42,11 @@ import { useDocClient } from './docs/doc-client';
 import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
-import { FOCUS_TERMINAL_EVENT } from './terminal-io';
+import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
-import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
 import { TASK_REQUEST_TYPES } from './tasks';
@@ -74,6 +78,7 @@ const pillStyle = (T, active) => ({
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
+const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
 const PixelView = lazyPanel(() => import('./PixelView'));
 const MarkdownPreview = lazyPanel(() => import('./MarkdownPreview'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
@@ -84,18 +89,23 @@ const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
 const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
+const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
+const SettingsModal = lazyPanel(() => import('./SettingsModal'));
+
+const EMPTY_MACHINES = [];
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
+  preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
-  // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
-  const [railTab, setRailTab] = useState('running');
+  const [sidebarTab, setSidebarTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
-  const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
+  const [machineSnapshot, setOnlineMachines] = useState(null);
+  const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
   const historyRevisions = useRef(new Map());
@@ -109,13 +119,23 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
   const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
-  const [openTerminals, setOpenTerminals]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]').map(({ folderId, ...term }) => term); } catch { return []; }
-  }); // [{machineId, sessionId, cwd, command}]
+  const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
-    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+    let nextExpiry = Infinity;
+    for (const s of activeSessions) {
+      launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+      if (s._optimistic) nextExpiry = Math.min(nextExpiry, Date.parse(s.mtime) + 10_000);
+    }
+    if (nextExpiry === Infinity) return;
+    // A relay snapshot replaces the optimistic row and cancels its expiry.
+    // Opening a running session has no placeholder and needs no timer.
+    const expiry = setTimeout(() => {
+      const now = Date.now();
+      setActiveSessions(prev => prev.filter(s => !s._optimistic || Date.parse(s.mtime) + 10_000 > now));
+    }, Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(expiry);
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
@@ -126,10 +146,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useBuildWatch(() => notify(t('dashboard.newBuild'), 'info', {
     sticky: true, actionLabel: t('common.refresh'), onAction: () => window.location.reload(),
   }));
-  // 持久化到 localStorage
-  useEffect(() => {
-    localStorage.setItem(OPEN_TERMINALS_KEY, JSON.stringify(openTerminals));
-  }, [openTerminals]);
   // 深链接 /?open=<machineId::sessionId>（菜单栏状态灯点会话时打开）：会话出现就切过去，等不到就提示一句
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
@@ -146,7 +162,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
-  const [profile, setProfile] = useState(null);
+  const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
   const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
   const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
@@ -183,7 +199,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [messageFilter, setMessageFilter] = useState(null);   // { machineId, sessionId } | null
   // 任务看板（docs/agent-tasks.md 6.1）。relay 没推过 tasks（旧版本）时 available 为假：
   // 没有「看板」标签、会话行没有任务号、右键菜单没有任务项。看板请求的错误走 task_error → 行内提示。
-  const tasks = useTasks(sendWs, activeSessions, { onNotice: notify });
+  const tasks = useTasks(sendWs, wsReady, activeSessions, { onNotice: notify });
   const handleTaskMessage = tasks.handleMessage;          // 引用稳定，同上
   const [openTaskId, setOpenTaskId] = useState(null);     // 看板抽屉里开着的任务
   const [assignTarget, setAssignTarget] = useState(null); // 右键「派任务给它…」的会话 { machineId, sessionId }
@@ -220,15 +236,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     ) || null;
   }, [active, openTerminals]);
 
-  // 当前终端里跑的是什么工具：以开发机扫描结果（activeSessions 的 tool）为准，
-  // 列表里还没有它（刚新建、还没扫到）时按打开时的启动命令推断。
-  const activeTool = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.tool || toolName(activeTerminal.command);
+  const listedSession = useMemo(() => {
+    if (!activeTerminal) return null;
+    return activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, activeSessions]);
-  // 「Opus / Fable」发的是 claude 的 /model 命令，发给 bash / codex 会被当成普通输入执行
-  const canSwitchModel = !!activeTerminal && wsReady && activeTool === 'claude';
+  const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
+  const canSwitchModel = wsReady && isClaude;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -236,17 +249,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
-
-  // 拉个人信息。拉不到不算错：侧边栏会退回「用户名 + 默认头像」，
-  // 这条链路挂了不该把整个面板拦在门外。
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (!cancelled && p) setProfile(p); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [token]);
 
   // 关闭一个 tab（不杀进程）。不读闭包里的 openTerminals/active —— ws 消息回调
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
@@ -316,7 +318,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
-            setOnlineMachines(msg.machines || []);
+            setOnlineMachines(msg.machines);
             // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
             setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
           }
@@ -365,6 +367,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
               console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
+            } else if (msg.action === 'delete_session') {
+              notifyRef.current(describeServerMessage(msg, tNow('dashboard.unknownError')), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg.error), 'error');
             } else if (msg.action === 'scroll_to_bottom') {
@@ -458,9 +462,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (prev.some(s => isSameSession(s, machineId, sessionId))) return prev;
           return [...prev, { sessionId, machineId, cwd, folderId, mtime: new Date().toISOString(), _optimistic: true }];
         });
-        setTimeout(() => {
-          setActiveSessions(prev => prev.filter(s => !(isSameSession(s, machineId, sessionId) && s._optimistic)));
-        }, 10000);
       }
     }
     setActive({ machineId, sessionId });
@@ -481,18 +482,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 「目录」Tab 点开一篇 markdown / html：预览层自己去读（读不到就在原位置说明原因）
   function previewMd(filePath, machineId) {
-    setMdPreview({ machineId, path: filePath });
+    setMdPreview(prev => ({ machineId, path: filePath, seq: prev ? prev.seq + 1 : 1 }));
     setViewMode('markdown');
   }
 
   // ── 项目文档面板 ────────────────────────────────────────────
   // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
   // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
-  const docsCwd = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.git?.root || listed?.cwd || activeTerminal.cwd || '';
-  }, [activeTerminal, activeSessions]);
+  const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
   const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
   const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
@@ -520,7 +517,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function deleteSession(machineId, sessionId) {
     if (!confirm(t('dashboard.deleteSessionConfirm'))) return;
     if (!sendWs({ type: 'delete_session', machineId, sessionId })) { notConnected(); return; }
-    setHistorySessions(prev => prev.filter(s => !isSameSession(s, machineId, sessionId)));
   }
 
   function stopSession(machineId, sessionId) {
@@ -546,21 +542,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setMessagesOpen(true);
   }
   // 抽屉里点会话名 = 打开那个会话的终端（与侧栏点会话同一套启动命令规则）
-  function openSessionFromMessage(ref) {
+  const openSessionFromMessage = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     setMessagesOpen(false);
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   const closeMessages = useCallback(() => setMessagesOpen(false), []);
 
   // ── 任务看板 ──────────────────────────────────────────────
   // 卡片 / 抽屉里点认领者 = 打开那个会话的终端（切回终端视图）
-  function openSessionFromTask(ref) {
+  const openSessionFromTask = useCommittedCallback((ref) => {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
     if (!found) { notify(t('dashboard.sessionGone'), 'error'); return; }
     openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
-  }
+  });
   // 会话行与右键菜单里的任务入口（relay 不支持任务时整组不给）
   const taskActions = tasks.available ? {
     sessionTasks: tasks.sessionTasks,
@@ -603,36 +599,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
-    sendWs({ type: 'pin_session', machineId, sessionId, pinned });
+    if (!sendWs({ type: 'pin_session', machineId, sessionId, pinned })) { notConnected(); return; }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
   // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  // Claude Code 切模型会弹 y/n 确认（实测需要多按一次回车），这里隔 1.2s / 2.6s 各补一个
-  // 回车兜底确认 —— 空回车在提示符处无副作用，早发被吞掉第二发还能接住，不用用户再手摁。
   function sendModelCommand(model) {
     const term = activeTerminal;
-    const currentWs = wsRef.current;
-    if (!term || !canSwitchModel || currentWs?.readyState !== WebSocket.OPEN) return;
-    const encode = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
-    const payload = (data) => JSON.stringify({
-      type: 'terminal_input',
-      machineId: term.machineId,
-      sessionId: term.sessionId,
-      data: encode(data),
-    });
-    currentWs.send(payload('\x03'));
-    setTimeout(() => {
-      if (currentWs.readyState !== WebSocket.OPEN) return;
-      currentWs.send(payload(`/model ${model}\r`));
-      // 确认 y/n 提示（两次兜底，覆盖慢速场景；已确认的话多余回车在提示符处是空操作）
-      [1200, 2600].forEach((delay) => {
-        setTimeout(() => {
-          if (currentWs.readyState === WebSocket.OPEN) currentWs.send(payload('\r'));
-        }, delay);
-      });
-    }, 60);
+    const socket = wsRef.current;
+    if (!canSwitchModel || socket?.readyState !== WebSocket.OPEN) return;
+    sendSlashCommand(text => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
+        type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
+      }));
+    }, `/model ${model}`);
   }
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
@@ -642,14 +623,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
   const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
 
-  const titleSession = activeTerminal
-    ? activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId))
-    : null;
   const viewTitles = {
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
     tasks: t('dashboard.viewTasks'), markdown: t('dashboard.viewPreview'),
   };
-  useDocumentTitle(titleSession, viewTitles[viewMode]);
+  useDocumentTitle(listedSession, viewTitles[viewMode]);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
   const moreActions = useRef(null);
@@ -678,18 +656,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
 
   return (
-    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: ${T.borderHover}; border-radius: ${T.radiusPill}; }
         .sidebar-btn:not(:disabled):hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
@@ -729,10 +706,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         )}
 
         {/* ── 左侧面板 ── */}
-        <div className={compact ? 'sidebar-compact' : undefined} style={{
+        <div className={compact ? 'workspace-sidebar sidebar-compact' : 'workspace-sidebar'} style={{
           width: isMobile ? '280px' : `${sidebar.width}px`,
           flexShrink: 0,
-          background: T.bgPanel,
+          background: T.material,
           borderRight: `1px solid ${T.border}`,
           display: 'flex', flexDirection: 'column',
           transition: sidebar.dragging ? 'none' : 'width 0.2s ease, transform 0.25s ease',
@@ -740,9 +717,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           ...(isMobile ? {
             top: 0, left: 0, bottom: 0, zIndex: 1000,
             transform: mobileMenuOpen ? 'translateX(0)' : 'translateX(-100%)',
-            boxShadow: mobileMenuOpen ? '4px 0 24px rgba(0,0,0,0.5)' : 'none',
+            boxShadow: mobileMenuOpen ? T.shadow : 'none',
           } : {}),
-          animation: isMobile ? 'none' : 'slideIn 0.3s ease',
+          animation: isMobile ? 'none' : 'slideIn var(--hare-dur) var(--hare-ease-out)',
         }}>
           {/* 折叠按钮 */}
           {!isMobile && <button
@@ -750,8 +727,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             style={{
               position: 'absolute', top: '6px', zIndex: 2,
               // 折叠成窄条时居中占满一行，展开时靠右上角
-              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: '24px' }),
-              height: '22px', padding: 0, lineHeight: '20px',
+              ...(sidebar.collapsed ? { left: '7px', right: '7px' } : { right: '6px', width: T.controlSize }),
+              height: T.controlSize, padding: 0, lineHeight: 1,
               background: T.bgHover, border: `1px solid ${T.border}`, color: T.textSecondary,
               cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
               borderRadius: T.radiusSm, transition: 'color 0.15s',
@@ -778,14 +755,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* 工具栏 */}
           {(isMobile || !sidebar.collapsed) && (
           <div style={{
-            padding: '0.5rem 4px',
-            borderBottom: `1px solid ${T.border}`,
-            display: 'flex', alignItems: 'center', gap: '0', flexWrap: 'wrap',
+            padding: '4px 8px',
+            display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '4px', flexWrap: 'wrap',
           }}>
-            <span style={{
-              flex: 1, fontSize: '0.68rem', fontWeight: 600,
-              color: T.textMuted, letterSpacing: '0.06em', textTransform: 'uppercase',
-            }}>Sessions</span>
             {messaging.available && (
               <button
                 type="button" className="sidebar-btn"
@@ -822,7 +794,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   moreActions.current.style.left = Math.max(4, rect.right - 160) + 'px';
                 }}><Icon name="more" /></button>
               <div id="sidebar-more" popover="auto" ref={moreActions} aria-label={t('common.more')}
-                style={{ margin: 0, width: 160, padding: 4, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                style={{ margin: 0, width: 160, padding: 4, background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusMd }}>
                 {toolbarActions.filter(action => action.icon !== 'settings').map(action => (
                   <button key={action.icon} className="sidebar-btn" style={{ ...toolbarButton, width: '100%', gap: 8, justifyContent: 'start', paddingLeft: 8 }}
                     onClick={() => { moreActions.current.hidePopover(); action.run(); }}>
@@ -839,7 +811,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             <>
               <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
                 <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: T.space1, padding: '6px', background: T.accentFill, color: T.onAccent, border: '1px solid transparent', borderRadius: T.radiusSm }}>
                   <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
@@ -849,7 +821,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 </button>}
               </div>
               <SessionTabs compact={compact}
-                initialTab={railTab}
+                tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
                 activeSessions={activeSessions}
@@ -887,7 +859,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
               {[['running', 'sessions', t('sessions.tabSessions')], ['history', 'history', t('sessions.tabHistory')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
-                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (
                 <RailButton
@@ -924,6 +896,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+          {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1013,18 +987,18 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </button>
               {/* 快速切换模型：自动向当前终端发 /model opus|fable，省 token */}
               {[
-                { model: 'opus', label: 'Opus', fg: '#818cf8', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
-                { model: 'fable', label: 'Fable', fg: '#fb923c', bg: 'rgba(249,115,22,0.12)', bd: 'rgba(249,115,22,0.3)' },
+                { model: 'opus', label: 'Opus', fg: isDark ? '#a5b4fc' : '#484698', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
+                { model: 'fable', label: 'Fable', fg: T.warning, bg: T.bgCard, bd: T.border },
               ].map(({ model, label, fg, bg, bd }) => (
                 <button
                   key={model}
                   className="view-pill model-pill"
                   onClick={() => sendModelCommand(model)}
                   disabled={!canSwitchModel}
-                  title={!activeTerminal
+                  title={!listedSession
                     ? t('dashboard.modelNeedsSession')
-                    : activeTool !== 'claude'
-                      ? t('dashboard.modelOnlyClaude', { tool: activeTool })
+                    : !isClaude
+                      ? t('dashboard.modelOnlyClaude', { tool: listedSession.agent || listedSession.tool })
                       : t('dashboard.modelSwitch', { model })}
                   style={{
                     background: bg, border: `1px solid ${bd}`, color: fg,
@@ -1050,7 +1024,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
             <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
-              {openTerminals.map(term => (
+              <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
                   {...composerSession(term, activeSessions, onlineMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
@@ -1060,9 +1034,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={wsRef.current}
-                  visible={isSameSession(active, term.machineId, term.sessionId)}
+                  visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
-              ))}
+              ))}</LazyPanel>
               {!active && (
                 <div style={{
                   flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -1185,7 +1159,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 30,
                 width: 'min(440px, 100%)', display: 'flex', flexDirection: 'column',
                 background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
-                boxShadow: '-8px 0 28px rgba(0,0,0,0.35)',
+                boxShadow: T.shadow,
               }}>
               <LazyPanel>
                 <MessagesPanel
@@ -1212,6 +1186,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                     client={docClient}
                     machineId={mdPreview.machineId}
                     path={mdPreview.path}
+                    selectionSeq={mdPreview.seq}
                     visible
                     onClose={() => { setMdPreview(null); setViewMode('terminal'); }}
                     onInsertPath={activeTerminal ? insertDocPath : undefined}
@@ -1234,27 +1209,29 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
-        <SettingsModal
-          rebalance={rebalance}
-          token={token}
-          profile={profile || { username }}
-          onProfileSaved={setProfile}
-          onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
-          machines={machines}
-          loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
-          onClose={() => setShowSettings(false)}
-        />
+        <LazyPanel overlayZIndex={80}>
+          <SettingsModal
+            rebalance={rebalance}
+            token={token}
+            profile={profile || { username }}
+            onProfileSaved={setProfile}
+            onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
+            machines={machines}
+            loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+            onClose={() => setShowSettings(false)}
+          />
+        </LazyPanel>
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (
         <div className="hare-fade migrate-overlay" onClick={closeMigrate} style={{
-          position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,0.5)',
+          position: 'fixed', inset: 0, zIndex: 1000, background: T.scrim,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
         }}>
           <div className="migrate-shell" onClick={e => e.stopPropagation()} style={{
             width: 'min(620px, 100%)', height: 'min(640px, 100%)', display: 'flex', flexDirection: 'column',
-            background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
-            boxShadow: '0 24px 64px rgba(0,0,0,0.5)', overflow: 'hidden',
+            background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
+            boxShadow: T.shadow, overflow: 'hidden',
           }}>
             <LazyPanel>
               <MigrateDialog

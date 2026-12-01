@@ -2,7 +2,8 @@ import { beforeAll, afterAll, test, expect } from 'vitest';
 import { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { requireServer } from './support/server-source';
-import FolderProjectPanel, { TodoBadge } from '../src/FolderProjectPanel';
+import FolderProjectPanel from '../src/FolderProjectPanel';
+import { TodoBadge } from '../src/TodoBadge';
 import type { FolderPanelData } from '../src/FolderProjectPanel';
 const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
 const store = requireServer('session-folders.mts');
@@ -71,9 +72,25 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await click(button('显示已完成'));
     await click(host.querySelector('input[type=checkbox]')!); await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2');
     expect(todos()[0].completedAt).toBeNull();
-    const edit = field('编辑待办'); await fill(edit, 'Renamed');
+    const edit = field('编辑待办');
+    await act(async () => edit.focus());
+    await fill(edit, 'Local draft');
+    const response = await fetch(`/api/project-folders/${folder.id}/items`, {
+      method: 'POST', headers: { Authorization: `Bearer ${h.jwts.alice}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ collection: 'todos', action: 'edit', id: todos()[0].id, text: 'Other tab' }),
+    });
+    expect(response.ok).toBe(true);
+    await until(() => !!host.querySelector('input[type=checkbox][aria-label="Other tab"]'));
+    expect(field('编辑待办').value).toBe('Local draft');
+    expect(document.activeElement).toBe(edit);
+    await act(async () => edit.blur());
+    await until(() => host.querySelector('[role=alert]')?.textContent?.includes('folder_todo_changed') === true);
+    expect(todos()[0].text).toBe('Other tab');
+    expect(edit.value).toBe('Local draft');
+    await act(async () => edit.focus());
+    await fill(edit, 'Renamed');
     await act(async () => { edit.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
-    await settled(() => field('编辑待办').value === 'Renamed' && field('编辑待办') !== edit);
+    await settled(() => !!host.querySelector('input[type=checkbox][aria-label="Renamed"]'));
     expect(todos()[0].text).toBe('Renamed');
     await click(button('删除条目')); await settled(() => host.querySelectorAll('input[type=checkbox]').length === 1);
     await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');

@@ -1,24 +1,34 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useDialogFocus } from './useDialogFocus';
 import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Conflict, type Failure, type FeishuState } from './feishu';
-import type { PlainMessageKey } from './i18n';
+import { translate, type Locale } from './i18n';
 import zh from './i18n/locales/zh-CN/feishu';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
 export function FeishuError({ error }: { error: Failure }) {
   const t = useT();
-  const key = Object.hasOwn(zh, error.code) ? `feishu.${error.code}` as PlainMessageKey : 'feishu.sync_failed';
-  return <div role="alert" style={{ color: 'var(--danger, #dc746b)', overflowWrap: 'anywhere' }}>{t(key)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
+  return <div role="alert" style={{ color: 'var(--danger, #dc746b)', overflowWrap: 'anywhere' }}>{feishuErrorMessage(t.locale, error)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
+}
+export function feishuErrorMessage(locale: Locale, error: Failure) {
+  const key = Object.hasOwn(zh, error.code) ? `feishu.${error.code}` : 'feishu.sync_failed';
+  return translate(locale, key, error.params);
 }
 function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const T = useTheme(), t = useT();
-  return createPortal(<div role="dialog" aria-label={title} aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 1200, background: '#0009', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
-    <section style={{ width: 'min(100%, 1000px)', maxHeight: '90dvh', overflow: 'auto', minWidth: 0, padding: 18, borderRadius: 12, color: T.textPrimary, background: T.bgPanel, fontFamily: T.fontSans }}>
+  const ref = useDialogFocus<HTMLDialogElement>(onClose);
+  return createPortal(<dialog ref={ref} aria-label={title} aria-modal="true" className="feishu-dialog" onCancel={event => { event.preventDefault(); onClose(); }}
+    style={{ width: 'min(calc(100% - 24px), 1000px)', maxHeight: '90dvh', overflow: 'auto', minWidth: 0, border: 0, padding: 18, borderRadius: 12, color: T.textPrimary, background: T.bgPanel, fontFamily: T.fontSans }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16 }}><strong>{title}</strong><button style={button} onClick={onClose}>{t('common.close')}</button></div>{children}
-    </section>
-  </div>, document.body);
+  </dialog>, document.body);
 }
+const ConflictTable = memo(function ConflictTable({ local, remote }: { local: string; remote: string }) {
+  const t = useT();
+  return <div style={{ overflowX: 'auto', marginBottom: 16 }}><table style={{ borderCollapse: 'collapse', width: '100%', tableLayout: 'fixed' }}><thead><tr><th>{t('feishu.local')}</th><th>{t('feishu.remote')}</th></tr></thead><tbody>
+    {diffLines(local, remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: '1px solid #8884', background: row.changed ? side === 'local' ? '#cf665522' : '#55b68822' : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
+  </tbody></table></div>;
+});
 export function FeishuConflict({ binding, onClose, onChanged }: { binding: Binding; onClose: () => void; onChanged: () => Promise<void> }) {
   const t = useT(), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
@@ -42,9 +52,7 @@ export function FeishuConflict({ binding, onClose, onChanged }: { binding: Bindi
   }
   return <Dialog title={t('feishu.conflictTitle')} onClose={onClose}>
     <p>{t('feishu.conflictHint')}</p>{error && <FeishuError error={error} />}
-    {conflict ? <><div style={{ overflowX: 'auto', marginBottom: 16 }}><table style={{ borderCollapse: 'collapse', width: '100%', tableLayout: 'fixed' }}><thead><tr><th>{t('feishu.local')}</th><th>{t('feishu.remote')}</th></tr></thead><tbody>
-      {diffLines(conflict.local, conflict.remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: '1px solid #8884', background: row.changed ? side === 'local' ? '#cf665522' : '#55b68822' : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
-    </tbody></table></div><div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}><button style={button} disabled={busy} onClick={() => void choose('local')}>{t('feishu.useLocal')}</button><button style={button} disabled={busy} onClick={() => void choose('remote')}>{t('feishu.useRemote')}</button></div></> : <p>{t('feishu.refreshConflict')}</p>}
+    {conflict ? <><ConflictTable local={conflict.local} remote={conflict.remote} /><div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}><button style={button} disabled={busy} onClick={() => void choose('local')}>{t('feishu.useLocal')}</button><button style={button} disabled={busy} onClick={() => void choose('remote')}>{t('feishu.useRemote')}</button></div></> : <p>{t('feishu.refreshConflict')}</p>}
   </Dialog>;
 }
 interface Target { machineId: string; root: string; path: string }
@@ -85,15 +93,21 @@ export function FeishuBindingRow({ binding, onChanged }: { binding: Binding; onC
   </article>;
 }
 export default function FeishuSettings({ token }: { token: string }) {
-  const t = useT(), { state, error, reload } = useFeishu(token), [actionError, setActionError] = useState<Failure | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
+  const t = useT(), { state, error, reload, invalidate } = useFeishu(token), [actionError, setActionError] = useState<Failure | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
+  const [callback] = useState(() => new URLSearchParams(location.search).get('feishu'));
+  useEffect(() => {
+    if (callback === null) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('feishu');
+    history.replaceState(history.state, '', url);
+  }, [callback]);
   if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
-  const callback = new URLSearchParams(location.search).get('feishu');
   function connect() { setBusy(true); void connectFeishu(token).catch(error => { setActionError(failureOf(error)); setBusy(false); }); }
   return <section aria-label={t('feishu.title')}><h3>{t('feishu.title')}</h3><p>{t(`feishu.${state.connection}`)}</p>
     {callback && callback !== 'connected' && <FeishuError error={{ code: callback === 'denied' ? 'sync_oauth_denied' : callback, params: {} }} />}
     {error && <FeishuError error={error} />}{actionError && <FeishuError error={actionError} />}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button style={button} disabled={busy} onClick={connect}>{t('feishu.connect')}</button>
-      {state.connection !== 'disconnected' && <button style={button} disabled={busy} onClick={() => { setBusy(true); void feishuRequest('/connection', 'DELETE', undefined, token).then(reload).catch(error => setActionError(failureOf(error))).finally(() => setBusy(false)); }}>{t('feishu.disconnect')}</button>}
+      {state.connection !== 'disconnected' && <button style={button} disabled={busy} onClick={() => { setBusy(true); invalidate(); void feishuRequest('/connection', 'DELETE', undefined, token).then(reload).catch(error => setActionError(failureOf(error))).finally(() => setBusy(false)); }}>{t('feishu.disconnect')}</button>}
       <button style={button} disabled={state.connection !== 'connected'} onClick={() => setAdding(v => !v)}>{t('feishu.import')}</button></div>
     {adding && <div style={{ marginTop: 16 }}><FeishuBindForm state={state} onDone={async () => { await reload(); setAdding(false); }} /></div>}
     {!state.bindings.length && <p>{t('feishu.empty')}</p>}{state.bindings.map(binding => <FeishuBindingRow key={binding.id} binding={binding} onChanged={reload} />)}

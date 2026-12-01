@@ -89,7 +89,7 @@ describe('会话列表（英文）', () => {
   test('列表头、分段标题、紧凑相对时间与空提示都是英文，整页没有汉字', () => {
     renderList();
     const text = host.textContent || '';
-    expect(text).toContain('Sessions 2');
+    expect(text).toContain('Sessions 4');
     expect($(host, 'button[aria-label="New folder"]').title).toBe('New folder');
     expect(text).toContain('New');
     expect(text).toContain('Unfiled');

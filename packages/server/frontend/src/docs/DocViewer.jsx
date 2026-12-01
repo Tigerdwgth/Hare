@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { FolderDocumentTools } from './FolderDocumentHeader';
 import { AddToFolder } from './FolderDocuments';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnnotationRefresh } from './AnnotationPanel';
 import { useTheme } from '../theme';
 import { copyTextToClipboard } from '../clipboard';
 import { docKindOf, displayPath } from './doc-paths';
@@ -45,12 +46,14 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {string} props.machineId
  * @param {string} props.path        文档在开发机上的绝对路径
  * @param {string} [props.hash]      打开后滚到哪个标题（链接里 # 后面的部分）
+ * @param {string} [props.search]    HTML 地址的查询串（含问号）
  * @param {number} [props.seq]       每次跳转都变的序号：同一篇、同一个锚点再点一次也要再滚一次
  * @param {string} [props.root]      项目根（显示相对路径、解 `/docs/a.md` 这种链接用）
+ * @param {boolean} [props.includeProjectRoot] 从文件夹打开时由开发机解析项目根
  * @param {string} props.assetCwd    读图片等资源时用来定项目根的目录
  * @param {boolean} props.visible    面板看不见时不轮询
  * @param {(url: string) => void} [props.onDocumentLink]
- * @param {(path: string, hash: string) => void} props.onOpenDoc  点了指向别的文档的链接
+ * @param {(path: string, hash: string, search?: string) => void} props.onOpenDoc  点了指向别的文档的链接
  * @param {() => void} [props.onBack]         退回上一篇；不给就没有返回按钮
  * @param {(path: string) => boolean} [props.onInsertPath]  把路径敲进会话的终端，返回发出去了没有（没发出去由调用方提示）；
  *        不给就没有这个按钮
@@ -59,13 +62,19 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {import('./site-preview').SiteSupport} [props.sitePreview]  HTML 走直接浏览还是单文件方式（site-preview.ts 的 siteSupport）
  * @param {string} [props.sessionId]          从会话打开时的会话：申请预览凭据时 relay 按它的归属校验
  */
-export default function DocViewer({
-  client, machineId, path, annotated = false, hash = '', seq = 0, root, assetCwd, visible,
+export default function DocViewer(props) {
+  return <Document key={JSON.stringify([props.machineId, props.path])} {...props} />;
+}
+
+function Document({
+  client, machineId, path, annotated = false, hash = '', search = '', seq = 0, root: sessionRoot,
+  includeProjectRoot = false, assetCwd, visible,
   onOpenDoc, onDocumentLink, onBack, onInsertPath, actions, folderToolbar, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
   const t = useT();
+  const refreshAnnotations = useContext(AnnotationRefresh);
   const kind = docKindOf(path);
   // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化
   const direct = kind === 'html' && sitePreview.mode === 'site';
@@ -73,6 +82,7 @@ export default function DocViewer({
   const [siteUrl, setSiteUrl] = useState(null);
   // { path, content, mtime, version }；version 每换一次内容加一（图片等资源跟着重读）
   const [doc, setDoc] = useState(null);
+  const root = sessionRoot ?? doc?.projectRoot;
   const [error, setError] = useState(null);
   const [refreshError, setRefreshError] = useState(null);
   const [reloadSeq, setReloadSeq] = useState(0);
@@ -87,7 +97,7 @@ export default function DocViewer({
   const handledReloadRef = useRef(0);   // 已经处理到第几次手动刷新
   const docRef = useRef(null);
   useEffect(() => { docRef.current = doc; }, [doc]);
-  const ready = direct || doc?.path === path;
+  const ready = direct || doc !== null;
 
   const showFlash = useCallback((text) => setFlash({ text, at: Date.now() }), []);
   useEffect(() => {
@@ -107,43 +117,35 @@ export default function DocViewer({
    */
   const applyRead = useCallback((r, { reloadAssets = false } = {}) => {
     const prev = docRef.current;
-    const samePath = prev?.path === path;
+    setError(null);
     setRefreshError(null);
-    if (r.unchanged) return;
-    if (samePath && r.content === prev.content) {
-      if (reloadAssets) setDoc({ ...prev, mtime: r.mtime, version: prev.version + 1 });
-      else if (r.mtime !== prev.mtime) setDoc({ ...prev, mtime: r.mtime });
-      return;
+    const content = r.unchanged ? prev.content : r.content;
+    const changed = prev !== null && content !== prev.content;
+    const projectRoot = r.projectRoot ?? prev?.projectRoot;
+    const reload = changed || reloadAssets || prev?.realPath !== r.realPath;
+    if (!prev || reload || r.mtime !== prev.mtime || projectRoot !== prev.projectRoot) {
+      setDoc({ content, mtime: r.mtime, realPath: r.realPath, projectRoot,
+        version: prev ? prev.version + Number(reload) : 1 });
     }
-    setDoc({ path, realPath: r.realPath, content: r.content, mtime: r.mtime, version: samePath ? prev.version + 1 : 1 });
-    if (samePath) setUpdated(true);
-  }, [path]);
+    if (changed) setUpdated(true);
+  }, []);
 
   // 打开 / 手动刷新 / 重连后：读正文。手里已经有这一篇时读失败不清屏，只在标题栏提示
   useEffect(() => {
     if (direct) { setError(null); setRefreshError(null); setUpdated(false); return undefined; }
     let cancelled = false;
-    const samePath = docRef.current?.path === path;
-    if (!samePath) {
-      setError(null);
-      setRefreshError(null);
-      setUpdated(false);
-      setToc([]);
-      setSkipped([]);
-      setSkippedOpen(false);
-    }
-    const reloadAssets = samePath && reloadSeq !== handledReloadRef.current;
+    const reloadAssets = reloadSeq !== handledReloadRef.current;
     handledReloadRef.current = reloadSeq;
-    client.readFile(machineId, path).then(
+    client.readFile(machineId, path, { includeProjectRoot }).then(
       (r) => { if (!cancelled) applyRead(r, { reloadAssets }); },
       (err) => {
         if (cancelled) return;
-        if (docRef.current?.path === path) setRefreshError(err.message);
+        if (docRef.current) setRefreshError(err.message);
         else setError(err.message);
       },
     );
     return () => { cancelled = true; };
-  }, [client, machineId, path, reloadSeq, applyRead, direct]);
+  }, [client, machineId, path, reloadSeq, applyRead, direct, includeProjectRoot]);
 
   // 自动刷新：面板看得见、标签页在前台时，隔几秒带着手里的修改时间去问一次，变了才拿回正文
   useEffect(() => {
@@ -242,8 +244,8 @@ export default function DocViewer({
         {direct && !annotated && siteUrl && (
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
-        <button type="button" onClick={() => setReloadSeq(n => n + 1)} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
-        {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc && doc.path === path ? doc.realPath : undefined} root={root} assetCwd={assetCwd} client={client} />}
+        <button type="button" onClick={() => { setReloadSeq(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
+        {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
         {!annotated && <AddToFolder machineId={machineId} path={path} />}
   </>;
   return (
@@ -294,7 +296,7 @@ export default function DocViewer({
         )}
         {!error && direct && (
           <SiteFrame
-            annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} cwd={assetCwd} sessionId={sessionId}
+            annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} search={search} cwd={assetCwd} sessionId={sessionId}
             visible={visible} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
             onRefreshError={setRefreshError} onUrl={setSiteUrl}
           />

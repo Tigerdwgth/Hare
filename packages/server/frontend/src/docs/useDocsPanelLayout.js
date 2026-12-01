@@ -25,13 +25,14 @@ function load() {
  */
 export default function useDocsPanelLayout() {
   const [layout, setLayout] = useState(load);
+  const initialLayout = useRef(layout);
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef(null);
   const attachRow = useCallback((el) => { rowRef.current = el; }, []);
 
   // 拖动过程中不逐帧写 localStorage，松手后再落盘
   useEffect(() => {
-    if (!dragging) localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+    if (!dragging && layout !== initialLayout.current) localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
   }, [layout, dragging]);
 
   const toggleOpen = useCallback(() => setLayout(prev => ({ ...prev, open: !prev.open })), []);

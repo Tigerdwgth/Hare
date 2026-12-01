@@ -63,18 +63,7 @@ export function filesFromDataTransfer(dt) {
     ? fromFiles
     : fileItems.map(i => i.getAsFile?.()).filter(Boolean);
 
-  const out = [];
-  const seen = new Set();
-  for (const file of source) {
-    if (!file || dirNames.has(file.name)) continue;
-    // 保险：万一哪个浏览器在同一个来源里把同一份东西列了两次。
-    // 键里**不能**放 lastModified —— 见上面，剪贴板文件的这个值每次读都不一样。
-    const key = `${file.name}|${file.size}|${file.type}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(file);
-  }
-  return out;
+  return source.filter(file => !dirNames.has(file.name));
 }
 
 /** 剪贴板里有没有文件 —— 决定这次 paste 是我们接管还是放行给 xterm。 */

@@ -22,7 +22,7 @@ export const LIST_LIMIT = 500;
  * 不是终端出错，不能走「无权即关 tab」。
  */
 export const MESSAGING_REQUEST_TYPES = new Set([
-  'list_session_messages', 'mark_messages_read', 'list_session_questions', 'answer_session_question',
+  'list_session_messages', 'mark_messages_seen', 'list_session_questions', 'answer_session_question',
 ]);
 
 /**
@@ -64,8 +64,7 @@ export function involves(m, machineId, sessionId) {
 
 function isMessage(m) {
   return !!m && typeof m.id === 'string' && m.to
-    && (m.from ? typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'
-      : m.from === null && typeof m.fromUser === 'string')
+    && (m.from === null || (m.from && typeof m.from.machineId === 'string' && typeof m.from.sessionId === 'string'))
     && typeof m.to.machineId === 'string' && typeof m.to.sessionId === 'string';
 }
 
@@ -194,7 +193,7 @@ export function filterThreads(threads, { session = null, kind = 'all' } = {}) {
  * @param {Map<string, number>} [serverUnread] relay 算的未读数；列表被截断（hasMore）时本地数不全，取两者大的
  * @returns {Map<string, {unread:number, awaiting:boolean, queued:number, queuedReasons:string[]}>} sessionKey → 徽标
  */
-export function sessionBadges(messages, canSee, serverUnread = null) {
+export function sessionBadges(messages, canSee, serverUnread = null, previous = new Map()) {
   const badges = new Map();
   const badge = (ref) => {
     const k = keyOf(ref);
@@ -221,6 +220,12 @@ export function sessionBadges(messages, canSee, serverUnread = null) {
       if (count > b.unread) { b.unread = count; badges.set(k, b); }
     }
   }
+  for (const [key, next] of badges) {
+    const old = previous.get(key);
+    if (old && old.unread === next.unread && old.awaiting === next.awaiting && old.queued === next.queued
+      && old.queuedReasons.length === next.queuedReasons.length
+      && old.queuedReasons.every((reason, i) => reason === next.queuedReasons[i])) badges.set(key, old);
+  }
   return badges;
 }
 
@@ -237,19 +242,23 @@ export function totalUnread(badges) {
 }
 
 /**
- * 看过这些消息后要发的 mark_messages_read：每个「接收会话可见、还没看过」的会话一条，
- * upTo 取其中最新那条的 createdAt（relay 把该会话 upTo 之前的都记为已看）。
- * @returns {{machineId:string, sessionId:string, upTo:number}[]}
+ * 看过这些消息后要发的 mark_messages_seen：每个「接收会话可见、还没看过」的会话一条，
+ * 只确认线程里实际展示过的消息。
+ * @returns {{machineId:string, sessionId:string, messageIds:string[]}[]}
  */
 export function readReceipts(messages, canSee) {
   const map = new Map();
   for (const m of messages) {
     if (m.seen || !canSee(m.to.machineId, m.to.sessionId)) continue;
     const k = keyOf(m.to);
-    const cur = map.get(k);
-    if (!cur || m.createdAt > cur.upTo) map.set(k, { machineId: m.to.machineId, sessionId: m.to.sessionId, upTo: m.createdAt });
+    if (!map.has(k)) map.set(k, { ...m.to, messageIds: [] });
+    map.get(k).messageIds.push(m.id);
   }
   return [...map.values()];
+}
+
+export function senderLabel(message, sessionLabel) {
+  return message.from ? sessionLabel(message.from) : message.fromUser || t('messages.systemSender');
 }
 
 // ── 人话 ──────────────────────────────────────────────────────
@@ -287,6 +296,7 @@ const REASON_KEYS = {
   target_offline: 'messages.reasonTargetOffline',
   not_agent: 'messages.reasonNotAgent',
   session_gone: 'messages.reasonSessionGone',
+  delivery_failed: 'messages.reasonDeliveryFailed',
   unsupported_daemon: 'messages.reasonUnsupportedDaemon',
   no_receipt: 'messages.reasonNoReceipt',
   target_queue_full: 'messages.reasonTargetQueueFull',

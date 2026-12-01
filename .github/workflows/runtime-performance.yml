@@ -1,0 +1,23 @@
+name: Browser runtime budgets
+on: workflow_dispatch
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22.18.0'
+      - run: npm ci --omit=dev
+      - run: npm ci --prefix packages/server
+      - run: npm ci --prefix packages/server/frontend
+      - run: npm run build --prefix packages/server/frontend
+      - name: Check render, terminal, listener and parse counts
+        run: CHROME_PATH="$(command -v google-chrome)" node website/tools/perf/runtime.mts --counts-only --check --output runtime-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-results
+          path: runtime-results.json

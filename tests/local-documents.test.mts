@@ -15,6 +15,11 @@ test(
     const d = await startAnnotationDemo();
     try {
       const { h, md, html, dir, add, call } = d;
+      const oversized = path.join(dir, 'oversized.html');
+      fs.writeFileSync(oversized, Buffer.alloc(1024 * 1024 + 1));
+      assert.throws(() => validateLocalDocument(oversized, { maxSiteFileMB: 1 }), {
+        code: 'file_too_large', params: { size: 1025, limit: 1024 },
+      });
       for (const ext of ['md', 'markdown', 'html', 'htm']) {
         const f = path.join(dir, 'example.' + ext);
         fs.writeFileSync(f, 'text');

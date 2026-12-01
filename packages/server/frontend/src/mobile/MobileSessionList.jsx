@@ -1,9 +1,12 @@
 import { useFeishuProjectSelection } from '../feishu';
 import SessionHarnessBadge from '../SessionHarnessBadge';
-import FolderProjectPanel, { TodoBadge } from '../FolderProjectPanel';
+import { TodoBadge } from '../TodoBadge';
+import { lazyPanel } from '../lazy-chunk';
+import { LazyPanel } from '../LazyPanel';
+import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
@@ -27,6 +30,9 @@ import {
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
+import { useSessionAgeClock } from '../useSessionAgeClock';
+
+const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
@@ -60,7 +66,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
       aria-label={t('mobile.folderAria', { name: node.name })}
       style={{
         display: 'flex', alignItems: 'center', gap: '8px',
-        minHeight: '46px', padding: `8px 4px 8px ${10 + depth * INDENT_PX}px`,
+        minHeight: 52, padding: `4px 4px 4px ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
         background: T.bgCard,
       }}
@@ -70,10 +76,11 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
         color: T.textMuted, transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s',
       }} />
       <Icon name={collapsed ? 'folder' : 'folder-open'} size={18} style={{ color: T.textSecondary }} />
-      <span style={{
-        flex: 1, minWidth: 0, color: T.textPrimary, fontSize: '0.85rem', fontWeight: 600,
-        fontFamily: T.fontSans, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-      }}>{node.name}</span>
+      <button type="button" aria-expanded={!collapsed} aria-label={t('mobile.folderAria', { name: node.name })} style={{
+        flex: 1, minWidth: 0, height: 44, padding: 0, border: 0, background: 'none', textAlign: 'left',
+        color: T.textPrimary, fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+      }}>{node.name}</button>
       <TodoBadge panel={node.panel} />
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
@@ -91,7 +98,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
         onClick={(e) => { e.stopPropagation(); onMenu(node); }}
         style={{
-          minWidth: '40px', minHeight: '40px', flexShrink: 0,
+          minWidth: 44, minHeight: 44, flexShrink: 0,
           background: 'none', border: 'none', color: T.textMuted,
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
@@ -108,8 +115,8 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
     <div
       onClick={() => onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd)}
       style={{
-        display: 'flex', alignItems: 'center', gap: '10px',
-        minHeight: `${ROW_MIN_HEIGHT}px`, padding: `10px 4px 10px ${12 + depth * INDENT_PX}px`,
+        display: 'flex', alignItems: 'center', gap: T.space1,
+        minHeight: ROW_MIN_HEIGHT, padding: `4px 4px 4px ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
         background: isActive ? T.accentDim : (isOpen ? T.bgHover : 'transparent'),
         borderLeft: `3px solid ${isActive ? T.accent : 'transparent'}`,
@@ -123,30 +130,32 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
         }}
       />
       <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <button type="button" aria-label={getRunningSessionTitle(session)} style={{
+        flex: 1, minWidth: 0, minHeight: 44, border: 0, padding: 2, background: 'none',
+        textAlign: 'left', fontFamily: T.fontSans, cursor: 'pointer',
+      }}>
         <div style={{
-          color: T.textPrimary, fontSize: '0.88rem', fontWeight: 500,
+          color: T.textPrimary, fontSize: T.fontBody, fontWeight: 600,
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         }}>{getRunningSessionTitle(session)}{session.sharedBy && <span style={{ color: T.accent, marginLeft: 6, fontSize: '0.7rem' }}>{t('mobile.sharedTag')}</span>}</div>
         {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '3px 6px', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: `3px ${T.space1}px`, marginTop: T.space1, minWidth: 0 }}>
           <MigrationBadge badge={migrationBadge} size="md" />
           {machineLabel && (
             <span title={t('mobile.machineTitle', { machineId })} style={{
-              color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '4px',
-              padding: '0 4px', fontSize: '0.64rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
+              color: T.textSecondary, fontSize: T.fontCaption, fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{machineLabel}</span>
           )}
           <SessionHarnessBadge session={session} />
           {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.72rem' }}>{t('tasks.autoWorker')}</span>}
           <SessionGitChip session={session} size="md" />
           <div style={{
-            flex: '1 1 4rem', minWidth: 0,
-            color: T.textMuted, fontSize: '0.7rem', fontFamily: T.fontMono,
+            flex: '1 1 3ch', minWidth: 0,
+            color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontMono,
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{getRunningSessionDetail(session)}</div>
         </div>
-      </div>
+      </button>
       <span style={{ color: T.textMuted, fontSize: '0.68rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
       {isOpen && (
         <button
@@ -155,7 +164,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           aria-label={t('mobile.closeTab')}
           onClick={(e) => { e.stopPropagation(); onCloseTab(machineId, session.sessionId); }}
           style={{
-            minWidth: '38px', minHeight: '38px', flexShrink: 0,
+            minWidth: 44, minHeight: 44, flexShrink: 0,
             background: 'none', border: 'none', color: T.textMuted,
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
           }}
@@ -168,7 +177,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
         aria-label={t('mobile.sessionActionsAria')}
         onClick={(e) => { e.stopPropagation(); onMenu(session); }}
         style={{
-          minWidth: '38px', minHeight: '38px', flexShrink: 0,
+          minWidth: 44, minHeight: 44, flexShrink: 0,
           background: 'none', border: 'none', color: T.textMuted,
           display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         }}
@@ -205,11 +214,17 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
     const pinned = node.pinnedOrder !== undefined;
     const siblings = pinned ? folders.filter(f => f.pinnedOrder !== undefined).sort((a, b) => a.pinnedOrder - b.pinnedOrder)
       : folders.filter(f => f.parentId === node.parentId);
-    const i = siblings.findIndex(f => f.id === node.id);
-    const move = position => { if (pinned) onPinFolder(node.id, true, position); else onMoveFolder(node.id, node.parentId, position); close(); };
+    const visible = pinned ? siblings : siblings.filter(f => f.pinnedOrder === undefined);
+    const i = visible.findIndex(f => f.id === node.id);
+    const move = target => {
+      const position = siblings.indexOf(target);
+      if (pinned) onPinFolder(node.id, true, position);
+      else onMoveFolder(node.id, node.parentId, position);
+      close();
+    };
     return [
-      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(i - 1) }] : []),
-      ...(i < siblings.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(i + 1) }] : []),
+      ...(i > 0 ? [{ key: 'up', label: t('sessions.moveUp'), icon: 'chevron-up', onSelect: () => move(visible[i - 1]) }] : []),
+      ...(i < visible.length - 1 ? [{ key: 'down', label: t('sessions.moveDown'), icon: 'chevron-down', onSelect: () => move(visible[i + 1]) }] : []),
     ];
   }
 
@@ -236,7 +251,7 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
 export default function MobileSessionList({
   token, selfUsername,
   machines, machineLoad,
-  sessions, openSessionKeys, activeSessionKey,
+  sessions, historySessions = [], onHistorySearchChange, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession,
   onOpen, onCloseTab, onStop, onCreate, onRenameSession,
@@ -258,14 +273,24 @@ export default function MobileSessionList({
   const T = useTheme();
   const t = useT();
   const [creating, setCreating] = useState(false);
+  const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
+  useSessionAgeClock(allSessions);
+  const [query, setQuery] = useState('');
+  const searching = Boolean(query.trim());
+  useEffect(() => {
+    if (searching && onHistorySearchChange) {
+      onHistorySearchChange(true);
+      return () => onHistorySearchChange(false);
+    }
+  }, [searching, onHistorySearchChange]);
   const [showLoad, setShowLoad] = useState(false);
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const project = folders && folders.find(f => f.id === projectId && f.panel);
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
-  const { isCollapsed, toggle } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
-  const [pinnedCollapsed, setPinnedCollapsed] = useStoredCollapse('pinnedCollapsed');
+  const { isCollapsed, toggle, storageFailed } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const [pinnedCollapsed, setPinnedCollapsed, pinStorageFailed] = useStoredCollapse('pinnedCollapsed');
   const foldersAvailable = folders !== null;
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
@@ -501,15 +526,17 @@ export default function MobileSessionList({
   }
 
   const headerBtn = (extra = {}) => ({
-    minHeight: '36px', padding: '6px 12px', borderRadius: T.radiusPill,
-    border: `1px solid ${machines.length ? T.borderAccent : T.border}`,
+    minWidth: 44, minHeight: 44, padding: '4px 8px', borderRadius: T.radiusMd,
+    border: 'none',
     background: 'transparent',
-    color: machines.length ? T.accent : T.textMuted,
-    fontSize: '0.78rem', fontWeight: 600, fontFamily: T.fontSans,
-    whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '4px',
+    color: T.textSecondary,
+    fontSize: T.fontBody, fontWeight: 600, fontFamily: T.fontSans,
+    whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
     ...extra,
   });
 
+  const matches = searching ? allSessions.filter(s => matchesSession(s, query)) : null;
+  const historyMatches = matches ? historySessions.filter(s => matchesSession(s, query)) : [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
 
@@ -520,8 +547,8 @@ export default function MobileSessionList({
       }}>
         <span style={{
           flex: 1, minWidth: 0, fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
-          letterSpacing: '0.06em', textTransform: 'uppercase',
-        }}>{t('mobile.sessionsHeader', { count: sessions.length })}</span>
+          whiteSpace: 'nowrap',
+        }}>{t('mobile.sessionsHeader', { count: allSessions.length })}</span>
         {onViewAllMessages && <button
           type="button" onClick={onViewAllMessages} title={t('mobile.sessionMessages')}
           aria-label={unreadMessages ? t('mobile.messagesUnread', { count: unreadMessages }) : t('mobile.messages')}
@@ -540,17 +567,19 @@ export default function MobileSessionList({
             type="button"
             aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
             onClick={() => setSheet({ kind: 'create-folder', parentId: null })}
-            style={headerBtn({ border: `1px solid ${T.borderAccent}`, color: T.accent })}
+            style={headerBtn()}
           ><Icon name="folder-plus" size={15} /></button>
         )}
         <button
           type="button"
           onClick={() => setCreating(v => !v)}
           disabled={machines.length === 0}
-          style={headerBtn(creating ? { background: T.accentDim } : {})}
+          aria-expanded={creating}
+          style={headerBtn({ color: T.accent, background: T.accentDim })}
         ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
+      {(storageFailed || pinStorageFailed) && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
       {actionError && (
         <div
           onClick={onClearActionError}
@@ -562,7 +591,11 @@ export default function MobileSessionList({
         >{t('mobile.tapToDismiss', { error: actionError })}</div>
       )}
 
-      {machines.length === 0 && <p>{t('mobile.noOnlineMachines')}</p>}
+      <div style={{ padding: '8px 12px', flexShrink: 0 }}>
+        <SessionSearch query={query} onChange={setQuery} />
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      {machines.length === 0 && <p style={{ padding: '0 12px', color: T.textSecondary }}>{t('mobile.noOnlineMachines')}</p>}
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
         {machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={machineLoad.byMachine[m.machineId]} />)}
@@ -577,7 +610,23 @@ export default function MobileSessionList({
         />
       )}
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      {matches ? <>
+        {matches.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
+        {historyMatches.length > 0 && <section aria-label={t('sessions.tabHistory')}>
+          <h3 style={{ margin: 0, padding: '8px 12px', background: T.bgCard, fontSize: T.fontCaption, color: T.textSecondary }}>{t('sessions.tabHistory')}</h3>
+          {historyMatches.map(s => <div key={sessionKey(s.machineId, s.sessionId)} style={{
+            display: 'flex', gap: T.space2, alignItems: 'center', padding: '4px 12px', borderBottom: `1px solid ${T.border}`,
+          }}>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>{s.summary || getRunningSessionTitle(s)}</div>
+              <small style={{ color: T.textSecondary }}>{shortMachineId(s.machineId)}</small>
+            </div>
+            {(!s.tool || s.tool === 'claude') && <button type="button" style={headerBtn({color:T.accent})}
+              onClick={() => onOpen(s.machineId, s.sessionId, ['claude', '--resume', s.sessionId], s.cwd)}>{t('sessions.historyResume')}</button>}
+          </div>)}
+        </section>}
+        {matches.length === 0 && historyMatches.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
+      </> : <>
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
           <>
             <button
@@ -647,6 +696,7 @@ export default function MobileSessionList({
             {t('mobile.noSessions')}
           </div>
         )}
+      </>}
       </div>
 
       {sheet?.kind === 'share' && <SessionSharing token={token} session={sheet.session} onClose={close} />}
@@ -667,7 +717,11 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}><FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} /></div>}
+      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}>
+        <LazyPanel>
+          <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
+        </LazyPanel>
+      </div>}
       {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet

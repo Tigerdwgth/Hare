@@ -64,6 +64,7 @@ async function main() {
       await desktop.clickEl('.folder-row[aria-label="文件夹 Release notes"] button[aria-label="项目面板"]');
       await mobile.clickEl('button[aria-label="文件夹操作 Release notes"]');
       await mobile.clickEl('button', '项目面板');
+      for (const page of [desktop, mobile]) await page.waitForEl('[data-folder-project-panel] article');
       const rows = () => desktop.evaluate("Array.from(document.querySelectorAll('[data-folder-project-panel] article')).map(el=>el.querySelector('a,button').textContent)");
       const before = await rows();
       assert.deepEqual(before,['review.md','status.html','Release plan']);

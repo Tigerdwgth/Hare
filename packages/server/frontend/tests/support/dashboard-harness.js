@@ -74,7 +74,7 @@ export function installDashboardHost({ fetchImpl } = {}) {
   window.confirm = () => true;
   // 只给 xterm 外面的元素（终端容器及其祖先）尺寸：xterm 内部量字宽字高的元素要保持 jsdom 原样，
   // 它退回 setup-jsdom 补的 canvas 测量（8x17 一格），否则格子会被量成整个窗口那么大
-  const layoutSize = (el, px) => (el.closest('.xterm') ? 0 : px);
+  const layoutSize = (el, px) => (el.closest('.xterm, [style*="display: none"]') ? 0 : px);
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get() { return layoutSize(this, 800); } });
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get() { return layoutSize(this, 600); } });
   // jsdom 的 getComputedStyle 原样吐回 '100%'，FitAddon 按它算不出像素

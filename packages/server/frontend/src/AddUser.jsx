@@ -1,3 +1,4 @@
+import { useDialogFocus } from './useDialogFocus';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
@@ -5,6 +6,7 @@ import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
 
 export default function AddUser({ token, onClose }) {
+  const dialogRef = useDialogFocus(onClose);
   const T = useTheme();
   const t = useT();
   const inputBase = makeInputBase(T);
@@ -40,11 +42,11 @@ export default function AddUser({ token, onClose }) {
   }
 
   return (
-    <div
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.addUserTitle')}
       onClick={e => e.target === e.currentTarget && onClose()}
       style={{
         position: 'fixed', inset: 0,
-        background: 'rgba(0,0,0,0.7)',
+        background: T.scrim,
         backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         zIndex: 100, fontFamily: T.fontSans,
@@ -60,12 +62,12 @@ export default function AddUser({ token, onClose }) {
       `}</style>
 
       <div style={{
-        background: T.bgCard,
+        background: T.material, backdropFilter: 'blur(16px)', maxHeight: '100%', overflowY: 'auto',
         border: `1px solid ${T.border}`,
         borderRadius: T.radiusLg,
         padding: '1.75rem',
         width: '100%', maxWidth: '340px',
-        boxShadow: '0 24px 64px rgba(0,0,0,0.6)',
+        boxShadow: T.shadow,
         animation: 'slideUp 0.2s ease',
       }}>
         {/* 标题 */}
@@ -89,38 +91,33 @@ export default function AddUser({ token, onClose }) {
 
         {/* 消息 */}
         {error && (
-          <div style={{
-            background: T.dangerDim, border: '1px solid rgba(239,68,68,0.25)',
-            borderRadius: T.radiusSm, padding: '0.5rem 0.75rem',
-            color: '#fca5a5', fontSize: '0.82rem', marginBottom: '1rem',
-          }}>{error}</div>
+          <div role="alert" className="form-error">{error}</div>
         )}
         {success && (
-          <div style={{
+          <div role="status" style={{
             background: T.successDim, border: '1px solid rgba(16,185,129,0.25)',
             borderRadius: T.radiusSm, padding: '0.5rem 0.75rem',
-            color: '#6ee7b7', fontSize: '0.82rem', marginBottom: '1rem',
+            color: T.success, fontSize: '0.82rem', marginBottom: '1rem',
           }}>{success}</div>
         )}
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '0.75rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
+            <label htmlFor="add-username" style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.username')}</label>
             <input
-              className="modal-input"
+              id="add-username" className="modal-input"
               placeholder={t('auth.usernamePlaceholder')}
               value={username}
               onChange={e => setUsername(e.target.value)}
-              autoFocus
               style={{ ...inputBase, border: `1px solid ${focused === 'u' ? T.borderAccent : T.border}` }}
               onFocus={() => setFocused('u')}
               onBlur={() => setFocused('')}
             />
           </div>
           <div style={{ marginBottom: '1.25rem' }}>
-            <label style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.password')}</label>
+            <label htmlFor="add-password" style={{ display: 'block', color: T.textSecondary, fontSize: '0.75rem', marginBottom: '0.3rem', fontWeight: 500 }}>{t('auth.password')}</label>
             <input
-              className="modal-input"
+              id="add-password" className="modal-input"
               type="password"
               placeholder={t('auth.addUserPasswordPlaceholder')}
               value={password}

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useTheme } from './theme';
+import { makeInputBase, useTheme } from './theme';
 import { useT } from './i18n/react';
 import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from './launch-config';
 import { useLaunchMachine, defaultFirst, SetDefaultMachine } from './DefaultMachine';
@@ -30,22 +30,20 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
     setError('');
     try {
       await onCreate(machine.machineId, cwd.trim(), command);
-      onCancel();
+      // The user can cancel or switch machines while the launch awaits confirmation.
+      if (directoryInput.current) onCancel();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
       directoryInput.current?.focus();
     } finally { setPending(false); }
   }
   const inputStyle = {
-    width: '100%', padding: '10px 12px', minHeight: '44px',
-    borderRadius: T.radiusSm, border: `1px solid ${T.border}`,
-    background: T.bgInput, color: T.textPrimary,
-    // 16px 以下 iOS Safari 一聚焦就整页放大
-    fontSize: '16px', fontFamily: T.fontMono, outline: 'none',
+    ...makeInputBase(T), minHeight: '44px', fontSize: '16px', fontFamily: T.fontMono,
+    borderColor: error ? T.danger : T.borderHover,
   };
 
   return (
-    <div style={{ padding: '12px', borderBottom: `1px solid ${T.border}`, background: T.bgCard }}>
+    <div style={{ padding: '12px 0 0' }}>
       {!CLI_CMDS.some(c => c.cmd[0] === command[0]) && <div>{command.join(' ')}</div>}
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
@@ -53,9 +51,10 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
           <button
             key={label}
             type="button"
+            aria-pressed={command[0] === cmd[0]}
             onClick={() => setCommand(cmd)}
             style={{
-              minHeight: '38px', padding: '6px 14px', borderRadius: T.radiusPill,
+              minHeight: T.controlSize, padding: '6px 12px', borderRadius: T.radiusSm,
               background: command[0] === label ? T.accentDim : 'transparent',
               border: `1px solid ${command[0] === label ? T.borderAccent : T.border}`,
               color: command[0] === label ? T.accent : T.textSecondary,
@@ -85,10 +84,10 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
             <button
               key={dir}
               type="button"
-              onClick={() => setCwd(dir)}
+              onClick={() => { setCwd(dir); setError(''); }}
               title={dir}
               style={{
-                minHeight: '32px', maxWidth: '100%', padding: '4px 10px',
+                minHeight: T.controlSize, maxWidth: '100%', padding: '4px 10px',
                 borderRadius: T.radiusPill, border: `1px solid ${T.border}`,
                 background: 'transparent', color: T.textSecondary,
                 fontSize: '0.72rem', fontFamily: T.fontMono,
@@ -119,7 +118,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
             color: canCreate ? T.onAccent : T.textMuted,
             fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
-        >{t('mobile.launchHere')}</button>
+        >{t(pending ? 'common.processing' : 'mobile.launchHere')}</button>
       </div>
     </div>
   );
@@ -146,7 +145,7 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
   const cwdSuggestions = [...new Set(sessions.filter(s => s.machineId === machineId).map(s => s.cwd).filter(Boolean))].slice(0, 6);
   return <div>
     <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
-      style={{ maxWidth: '100%', fontSize: '16px', margin: '8px 12px', padding: '6px 8px', background: T.bgInput, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+      style={{ ...makeInputBase(T), width: 'auto', display: 'inline-block', maxWidth: '100%', minHeight: T.controlSize, fontSize: '16px', marginRight: T.space2 }}>
       {!machineId && <option value="" disabled>{t('mobile.noOnlineMachines')}</option>}
       {options.map(m => <option key={m.machineId} value={m.machineId} disabled={offline && m.machineId === defaultMachine}>{shortMachineId(m.machineId)}{m.machineId === defaultMachine ? ` · ${t('settings.machineDefault')}` : ''}</option>)}
     </select>

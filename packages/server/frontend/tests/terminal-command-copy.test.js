@@ -2,7 +2,7 @@
 //  1. 纯函数：真实输入输出，覆盖用户报告的那条 `mkdir … >>` 命令；
 //  2. 真 xterm（jsdom）：真选区 → selectionAsCommand，验列/行坐标换算与向外扩展；
 //  3. 真 tmux + node-pty + 真 xterm：把 bug 在真实链路上复现出来，再验修法。
-//     tmux 用私有 socket（-L），不碰用户自己的 tmux 服务；没有 tmux / node-pty 时跳过。
+//     每个用例使用自己的 tmux socket；没有 tmux / node-pty 时跳过。
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
@@ -216,8 +216,6 @@ describe('selectionAsCommand：真 xterm 选区', () => {
 
 // ── 真 tmux 链路 ──
 const require = createRequire(import.meta.url);
-const SOCKET = `vacopy${process.pid}`;
-const tmux = (...args) => execFileSync('tmux', ['-f', '/dev/null', '-L', SOCKET, ...args], { encoding: 'utf8' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function haveTmuxAndPty() {
@@ -232,6 +230,8 @@ describe.skipIf(!haveTmuxAndPty())('真 tmux + node-pty + xterm：复现并验�
   let t;
   let dir;
   let dataSub;
+  const tmuxArgs = () => ['-f', '/dev/null', '-S', join(dir, 'tmux.sock')];
+  const tmux = (...args) => execFileSync('tmux', [...tmuxArgs(), ...args], { encoding: 'utf8' });
 
   /**
    * 起一个 tmux 会话，让它原样输出 text（经文件 cat，避开 shell 引号），再接 tail 命令；
@@ -246,7 +246,7 @@ describe.skipIf(!haveTmuxAndPty())('真 tmux + node-pty + xterm：复现并验�
     // zsh 容忍空命令，bash / dash 报语法错，会话一起来就退出（GitHub 的 Ubuntu runner 上 $SHELL 是 bash）
     tmux('new-session', '-d', '-s', 's', '-x', String(COLS), '-y', String(ROWS),
       [`cat ${file}`, tail, 'sleep 60'].filter(Boolean).join('; '));
-    proc = pty.spawn('tmux', ['-f', '/dev/null', '-L', SOCKET, 'attach-session', '-t', 's'], {
+    proc = pty.spawn('tmux', [...tmuxArgs(), 'attach-session', '-t', 's'], {
       cols: COLS, rows: ROWS, env: { ...process.env, TERM: 'xterm-256color' },
     });
     t = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true });

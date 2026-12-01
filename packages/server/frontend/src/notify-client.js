@@ -6,7 +6,7 @@
 //  · 请求通知权限必须在用户点按钮的那一下里发起。
 
 import { t } from './i18n';
-import { describeServerMessage } from './i18n/server-errors';
+import { readApiObject } from './api-json';
 
 /** 开不了推送的原因 → 说明文字。取值的那一刻按当前界面语言取词（显示它的组件要订阅语言）。 */
 export const PUSH_UNSUPPORTED = Object.freeze({
@@ -42,9 +42,7 @@ async function api(token, method, path, body) {
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(describeServerMessage(data, t('notify.requestFailedHttp', { status: res.status })));
-  return data;
+  return readApiObject(res, t('notify.requestFailedHttp', { status: res.status }));
 }
 
 export const notifyApi = {

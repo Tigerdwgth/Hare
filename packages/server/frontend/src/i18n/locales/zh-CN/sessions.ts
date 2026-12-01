@@ -83,6 +83,8 @@ export default {
   ownerSessionsTitle: '{owner} 的会话',
   currentInGroup: '当前会话在这组里',
   noRunning: '无运行中 session',
+  search: '搜索会话',
+  noMatches: '没有匹配的会话，请更换关键词',
 
   // ── 历史 ──
   emptySession: '空会话',

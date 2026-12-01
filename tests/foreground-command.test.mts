@@ -35,6 +35,10 @@ async function until<T>(read: () => T, ok: (value: T) => boolean, what: string):
 }
 const commandOf = (pid: number): string => proc.foregroundCommands([pid]).get(pid) || '';
 
+test('Linux Node main thread reports the executable name', { skip: process.platform !== 'linux' }, () => {
+  assert.equal(proc.commandOf([process.pid]).get(process.pid), 'node');
+});
+
 test('组长不是 shell：就是组长的命令名', async () => {
   const child = leader('sleep', ['300']);
   assert.equal(await until(() => commandOf(child.pid as number), (c) => c !== '', 'sleep 起来'), 'sleep');

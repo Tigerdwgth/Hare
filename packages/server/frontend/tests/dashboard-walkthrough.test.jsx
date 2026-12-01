@@ -99,15 +99,15 @@ describe('停止按钮防误杀', () => {
     expect(sent('stop_terminal')).toEqual([]);   // 点了取消，什么都不发
   });
 
-  test('停止按钮平时不可见、不接点击，悬停或键盘聚焦这一行才露出来，点击区不小于 22px', async () => {
+  test('停止按钮平时不可见、不接点击，悬停或键盘聚焦这一行才露出来，使用统一的点按尺寸', async () => {
     await boot();
     await feed();
     const row = item('/w/build');
     const btn = stopBtn(row);
     expect(btn.style.opacity).toBe('0');
     expect(btn.style.pointerEvents).toBe('none');
-    expect(btn.style.minWidth).toBe('22px');
-    expect(btn.style.minHeight).toBe('22px');
+    expect(btn.style.minWidth).toBe('var(--hare-control-size, 28px)');
+    expect(btn.style.minHeight).toBe('var(--hare-control-size, 28px)');
 
     await act(async () => { row.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('1');
@@ -115,7 +115,7 @@ describe('停止按钮防误杀', () => {
     await act(async () => { item('/w/build').dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('0');
 
-    await act(async () => { item('/w/build').focus(); });
+    await act(async () => { item('/w/build').querySelector('button.sess-name').focus(); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('1');
   });
 
@@ -158,6 +158,18 @@ describe('Opus / Fable 切模型只对 claude 会话', () => {
     expect(pill('Fable').disabled).toBe(true);
   });
 
+  test('切模型跟随前台程序进出 Claude', async () => {
+    await boot();
+    await emit({ type: 'machine_list', machines: [{ machineId: 'workbox' }] });
+    const report = (tool, agent) => emit({ type: 'active_sessions', machineId: 'workbox',
+      sessions: [{ sessionId: 'main', cwd: '/work', tool, agent }] });
+    await report('claude', 'shell');
+    await openSession('/work');
+    expect(pill('Opus').disabled).toBe(true);
+    await report('bash', 'claude');
+    expect(pill('Opus').disabled).toBe(false);
+  });
+
   test('当前终端是 claude：可用，点了发 /model', async () => {
     await boot();
     await emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
@@ -167,7 +179,8 @@ describe('Opus / Fable 切模型只对 claude 会话', () => {
     const fable = pill('Fable');
     expect(fable.disabled).toBe(false);
     await click(fable);
-    await act(async () => { await sleep(120); });
+    // Allow the old scheduled confirmation keystrokes to fire as well.
+    await act(async () => { await sleep(2800); });
     expect(sent('terminal_input').map(m => decode(m.data))).toEqual(['\x03', '/model fable\r']);
   });
 });

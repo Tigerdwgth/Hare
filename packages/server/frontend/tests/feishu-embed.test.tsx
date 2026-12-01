@@ -8,17 +8,20 @@ import { FeishuError } from '../src/FeishuSync';
 import { componentFailure } from '../src/feishu-embed';
 import { requireServer } from './support/server-source';
 const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
+declare const jsdom: { reconfigure(options: { url: string }): void };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 test('real component and HTTP relay: connect, reauthorize, retry a failed load and restore the selected document', async () => {
   const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
   const originalFetch = globalThis.fetch;
   const origin = `http://127.0.0.1:${h.port}`;
-  // Supply jsdom's missing browser origin; the endpoint and credentials are real.
+  const originalUrl = location.href;
+  jsdom.reconfigure({ url: origin + '/?view=docs#chapter' });
   let relayOrigin = origin;
-  globalThis.fetch = (url, init) => originalFetch(new URL(String(url), relayOrigin), {
-    ...init, headers: { ...init!.headers, Origin: origin },
-    body: url === '/api/feishu/embed' ? JSON.stringify({ url: origin + location.pathname }) : init!.body,
-  });
+  const embedUrls: string[] = [];
+  globalThis.fetch = (url, init) => {
+    if (url === '/api/feishu/embed') embedUrls.push(JSON.parse(String(init!.body)).url);
+    return originalFetch(new URL(String(url), relayOrigin), { ...init, headers: { ...init!.headers, Origin: location.origin } });
+  };
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
   let backed = false;
   const until = async (text: string) => { const deadline = Date.now() + 5000; while (!host.textContent!.includes(text)) { if (Date.now() > deadline) throw new Error(host.textContent!); await act(async () => { await new Promise(r => setTimeout(r, 10)); }); } };
@@ -29,6 +32,7 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
       root.render(<FeishuEmbed key={key} project={project} connection={connection} url="https://workbox.feishu.cn/docx/DocumentExampleToken12345"
         name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
     await render('setup', 'disconnected');
+    expect(embedUrls).toEqual([origin + '/']);
     await until('HARE_FEISHU_APP_ID');
     expect(button('重新加载')).toBeUndefined();
     const external = host.querySelector('a')!;
@@ -77,5 +81,5 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     expect(host.textContent).toContain('drive:drive'); expect(host.textContent).toContain('permission Scope Required');
     await act(async () => root.render(<FeishuError error={componentFailure(new Error('Invalid domain'), true)} />));
     expect(host.textContent).toContain('H5 可信域名');
-  } finally { await act(async () => root.unmount()); host.remove(); globalThis.fetch = originalFetch; if (h.relay.feishu) h.relay.feishu.close(); await h.stop(); }
+  } finally { await act(async () => root.unmount()); host.remove(); globalThis.fetch = originalFetch; jsdom.reconfigure({ url: originalUrl }); if (h.relay.feishu) h.relay.feishu.close(); await h.stop(); }
 });

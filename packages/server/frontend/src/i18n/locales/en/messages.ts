@@ -4,6 +4,7 @@ import type zh from '../zh-CN/messages';
 
 const en: DomainShape<typeof zh> = {
   statusQueued: 'Queued',
+  systemSender: 'System',
   statusDelivering: 'Delivering',
   statusDelivered: 'Delivered',
   statusReplied: 'Replied',
@@ -27,6 +28,7 @@ const en: DomainShape<typeof zh> = {
   reasonTargetOffline: "The recipient's dev machine is offline; it will be delivered once the machine is back",
   reasonNotAgent: 'The recipient session is not running an agent (it is a plain shell)',
   reasonSessionGone: 'The recipient session no longer exists',
+  reasonDeliveryFailed: 'The machine could not deliver the message',
   reasonUnsupportedDaemon: "The recipient's dev machine runs a daemon too old for session messages",
   reasonNoReceipt: 'Pasted, but no receipt came back, so it may not have arrived',
   reasonTargetQueueFull: 'Too many messages are queued for the recipient',
@@ -43,6 +45,7 @@ const en: DomainShape<typeof zh> = {
   closeTitle: 'Close (Esc)',
   closeAria: 'Close the messages panel',
   filterAll: 'All',
+  resetFilters: 'Clear filters',
   filterAwaiting: 'Awaiting reply',
   filterFailed: 'Failed',
   onlySession: 'Only {session}',

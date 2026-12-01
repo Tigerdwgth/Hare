@@ -744,6 +744,7 @@ class AgentMessaging {
   }
 
   _cancel(machineId, msg) {
+    this.relay.localDocs.cancel(machineId, msg.requestId);
     this.questions.cancelWait(machineId, msg.requestId);
     const w = this._waits.get(msg.requestId);
     if (w && w.machineId === machineId) {
@@ -859,7 +860,7 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, SESSION_DELTA_CAPABILITY,
+    const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', SESSION_DELTA_CAPABILITY,
       ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }
@@ -978,12 +979,12 @@ class AgentMessaging {
     return this.listMessage({ limit: BROWSER_LIST_MAX });
   }
 
-  /** mark_messages_read：把发给该会话、upTo 之前（含）的消息记为这个用户已看。 */
-  markRead(username, machineId, sessionId, upTo) {
-    const limit = Number.isFinite(upTo) ? upTo : Infinity;
+  /** 只确认这次展开、且确实发给该接收会话的消息。 */
+  markRead(username, machineId, sessionId, messageIds) {
     let changed = false;
-    for (const m of this.store.to(machineId, sessionId)) {
-      if (m.createdAt > limit || m.seenBy.has(username)) continue;
+    for (const id of messageIds) {
+      const m = this.store.get(id);
+      if (!m || m.to.machineId !== machineId || m.to.sessionId !== sessionId || m.seenBy.has(username)) continue;
       m.seenBy.add(username);
       changed = true;
     }

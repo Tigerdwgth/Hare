@@ -1,4 +1,6 @@
-import { FolderDocsProvider } from '../docs/FolderDocuments';
+import { useOpenTerminals } from '../useOpenTerminals';
+import { useAccountProfile } from '../useAccountProfile';
+import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import SessionHarnessBadge from '../SessionHarnessBadge';
@@ -18,10 +20,8 @@ import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
-import MobileTerminal from './MobileTerminal';
 import Avatar from '../Avatar';
 import { Icon } from '../icons';
-import ProfileModal from '../ProfileModal';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
@@ -35,6 +35,7 @@ import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
+const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
@@ -43,6 +44,7 @@ const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
 const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
+const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
@@ -68,13 +70,6 @@ function readActive(openTerminals) {
   return machineId ? { machineId, sessionId } : null;
 }
 
-function readJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch { return fallback; }
-}
-
 const TOPBAR_BTN = (T) => ({
   minWidth: '44px', minHeight: '44px',
   display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -85,12 +80,12 @@ const TOPBAR_BTN = (T) => ({
 export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
-  const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []).map(({ folderId, ...term }) => term));
+  const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
-  const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
-  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!returningProject());
+  const [active, setActive] = useState(() => readActive(openTerminals));
+  const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!(returningProject() || history.state?.folderDocument));
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
-  const [profile, setProfile] = useState(null);
+  const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [profileOpen, setProfileOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());
   // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -100,15 +95,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
   const [taskAssignTarget, setTaskAssignTarget] = useState(null);   // 会话 ⋯「派任务给它…」的会话 { machineId, sessionId }
   const [docsSession, setDocsSession] = useState(null);         // 会话 ⋯「项目文档」的会话 { machineId, sessionId, cwd }
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (!cancelled && p) setProfile(p); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [token]);
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
@@ -137,7 +123,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
+    setHistorySearch,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -153,7 +140,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   // 读文档清单 / 正文 / 文档里的图片（与桌面版共用 docs/doc-client.js）；重连换了连接就换一个
   const docClient = useDocClient(ws);
 
-  useEffect(() => { localStorage.setItem(OPEN_KEY, JSON.stringify(openTerminals)); }, [openTerminals]);
   // 深链接 /m?open=<machineId::sessionId>：会话出现就切过去，等不到就提示一句（规则与桌面版共用，见 deep-link.js）
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
@@ -243,11 +229,13 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
+    onHistorySearchChange: setHistorySearch,
     rebalance,
     selfUsername: username,
     machines: onlineMachines,
     machineLoad,
     sessions: projectTree.unfiled,
+    historySessions,
     pinnedSessions,
     onPinSession: pinSession,
     openSessionKeys,
@@ -293,7 +281,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   };
 
   return (
-    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <div style={{
@@ -305,6 +293,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
+      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <div style={{
         display: 'flex', alignItems: 'center', gap: '4px',
         padding: '2px 4px', borderBottom: `1px solid ${T.border}`,
@@ -324,7 +314,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           onClick={() => setProfileOpen(true)}
           title={t('mobile.profile')}
           aria-label={t('mobile.profile')}
-          style={{ ...TOPBAR_BTN(T), minWidth: '34px' }}
+          style={TOPBAR_BTN(T)}
         >
           <Avatar profile={profile || { username }} size={22} radius="50%" />
         </button>
@@ -365,14 +355,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {/* agent 的提问：盖在内容区顶上（列表页、终端页都看得到），答完自动消失 */}
-        <MobileQuestions
+        <MobileQuestions overlay={openTerminals.length > 0}
           questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
           sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
         />
         {openTerminals.length === 0 ? (
           <MobileSessionList {...sessionListProps} token={token} />
         ) : (
-          openTerminals.map(t => (
+          <LazyPanel>{openTerminals.map(t => (
             <MobileTerminal
               {...composerSession(t, activeSessions, onlineMachines)}
               key={sessionKey(t.machineId, t.sessionId)}
@@ -384,19 +374,19 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
-          ))
+          ))}</LazyPanel>
         )}
 
         {drawerOpen && openTerminals.length > 0 && (
           <>
             <div
               onClick={() => setDrawerOpen(false)}
-              style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 40 }}
+              style={{ position: 'absolute', inset: 0, background: T.scrim, zIndex: 45 }}
             />
             <div style={{
-              position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 41,
+              position: 'absolute', top: 0, bottom: 0, left: 0, zIndex: 46,
               width: 'min(86%, 360px)',
-              boxShadow: '4px 0 24px rgba(0,0,0,0.5)',
+              boxShadow: T.shadow,
               display: 'flex', flexDirection: 'column',
             }}>
               <MobileSessionList {...sessionListProps} token={token} />
@@ -491,22 +481,23 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
 
       {profileOpen && (
-        <ProfileModal
-          token={token}
-          profile={profile || { username }}
-          fullscreen
-          onClose={() => setProfileOpen(false)}
-          onSaved={setProfile}
-        />
+        <LazyPanel overlayZIndex={1000}>
+          <ProfileModal
+            token={token}
+            profile={profile || { username }}
+            fullscreen
+            onClose={() => setProfileOpen(false)}
+            onSaved={setProfile}
+          />
+        </LazyPanel>
       )}
 
       {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}
       {disconnected && (
         <div role="status" style={{
-          position: 'fixed', bottom: 'calc(8px + var(--safe-bottom))', left: '50%',
-          transform: 'translateX(-50%)', zIndex: 60,
-          background: T.dangerDim, border: `1px solid ${T.danger}`, color: T.danger,
-          borderRadius: T.radiusPill, padding: '4px 14px', fontSize: '0.72rem',
+          position: 'absolute', top: 'calc(var(--safe-top) + 48px)', left: 0, right: 0, zIndex: 60,
+          background: T.bgCard, borderBottom: `1px solid ${T.danger}`, color: T.danger,
+          textAlign: 'center', padding: '8px 12px', fontSize: T.fontCaption,
           pointerEvents: 'none',
         }}>{t('common.reconnecting')}</div>
       )}

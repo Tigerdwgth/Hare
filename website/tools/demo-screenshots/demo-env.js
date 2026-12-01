@@ -27,6 +27,7 @@ const REAL_TMUX = which('tmux');
 const REAL_ZMX = which('zmx');
 if (!REAL_TMUX || !REAL_ZMX) { console.error('demo-env.js needs both tmux and zmx (>= 1.0.0, https://zmx.sh) on PATH'); process.exit(1); }
 const NODE_DIR = path.dirname(process.execPath);
+const shell = which('zsh') || which('bash');
 const USER = 'alice';
 const PASSWORD = `demo-${Math.random().toString(36).slice(2)}`;
 
@@ -50,15 +51,28 @@ function makeMachine(id) {
   const zdir = path.join(base, 'z');
   const shim = path.join(base, 'shim');
   for (const d of [home, hareHome, ipc, shim, zdir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+  // Login and interactive bash otherwise inherit the system prompt (real user and hostname).
+  fs.writeFileSync(path.join(home, '.bashrc'), `PS1='alice@${id} $ '\n`);
+  fs.writeFileSync(path.join(home, '.bash_profile'), '. "$HOME/.bashrc"\n');
   // 调用真实二进制；私有 socket 由每个调用的环境和参数指定。
   fs.symlinkSync(REAL_TMUX, path.join(shim, 'tmux'));
   fs.symlinkSync(REAL_ZMX, path.join(shim, 'zmx'));
+  // The public design captures measure a real daemon running with a small toolchain.
+  // Keep host GPU inventory and locally installed agent tools out of the demo machine.
+  if (process.argv[3] === 'design') {
+    fs.symlinkSync(process.execPath, path.join(shim, 'node'));
+    for (const bin of ['sh','bash','git','ps','pgrep','df','env','cat','sleep','uname','stty','tty','pwd','readlink','tr','groups','id']) {
+      const binary = which(bin);
+      if (binary) fs.symlinkSync(binary, path.join(shim, bin));
+    }
+  }
   const env = (extra = {}) => ({
     PATH: `${shim}:${NODE_DIR}:/usr/bin:/bin:/usr/sbin:/sbin`,
     HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc,
     [ENV_SOCKET]: sock, [ENV_CONF]: '/dev/null', [ENV_GUARD]: '1',
     HARE_ZMX_DIR: zdir, ZMX_DIR: zdir, HARE_ZMX_GUARD: '1',
-    LANG: 'en_US.UTF-8', TERM: 'xterm-256color', USER, LOGNAME: USER, SHELL: '/bin/zsh',
+    LANG: 'C.UTF-8', TERM: 'xterm-256color', USER, LOGNAME: USER, SHELL: shell,
+    PS1: 'alice@workbox $ ',
     DEMO_REPO_ROOT: ROOT, GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: 'Hare Demo', GIT_AUTHOR_EMAIL: 'demo@example.com',
     GIT_COMMITTER_NAME: 'Hare Demo', GIT_COMMITTER_EMAIL: 'demo@example.com',
@@ -224,7 +238,7 @@ process.on('SIGINT', () => shutdown(0));
   await sleep(1100);
   await wb.zmxSession('docs-site', docs, a('opencode'), { DEMO_MODE: 'done', DEMO_SCRIPT: 'docs-site' }, 'opencode');
   await sleep(1100);
-  wb.tmuxSession('notes', wb.home, '/bin/zsh -f', { PS1: 'alice@workbox %~ %# ' });
+  wb.tmuxSession('notes', wb.home, shell.endsWith('/zsh') ? shell + ' -f' : shell + ' --noprofile --norc -i', { PS1: 'alice@workbox $ ' });
   await gb.zmxSession('train-rover', rover, a('gemini'), { DEMO_MODE: 'running', DEMO_SCRIPT: 'train-rover' }, 'gemini');
   await sleep(1100);
   gb.tmuxSession('eval-nightly', evals, a('claude').map(v => `'${v.replaceAll("'", "'\"'\"'")}'`).join(' '), { DEMO_MODE: 'done', DEMO_SCRIPT: 'eval-nightly' });
@@ -237,7 +251,8 @@ process.on('SIGINT', () => shutdown(0));
       // 不写 terminal.backend：新建会话用默认的 zmx（环境显式传入私有 socket 目录），已有的 tmux 会话照常列出
     }), { mode: 0o600 });
     const log = fs.openSync(path.join(m.base, 'daemon.log'), 'a');
-    m.daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: m.env(), stdio: ['ignore', log, log] });
+    const daemonEnv = process.argv[3] === 'design' ? m.env({ PATH: path.join(m.base, 'shim') }) : m.env();
+    m.daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: daemonEnv, stdio: ['ignore', log, log] });
     fs.closeSync(log);
   }
   const sessionsOf = (mid) => relay.machines.get(mid)?.sessions || [];
@@ -264,9 +279,13 @@ process.on('SIGINT', () => shutdown(0));
   await t(wb, 'shop-api', ['new', '-t', '把支付回调的重试改成指数退避', '--priority', 'P3']);
 
   await wb.cli('shop-api', ['msg', 'send', 'gpubox1/train-rover', '-m', '扫描跑完后把最好的一组 lr 和验证集 loss 发我，我要写进结账服务的推荐模型配置。']);
+  if (process.argv[3] === 'design' && process.argv[4] === 'mobile') {
+    await wb.cli('shop-api', ['msg', 'send', 'gpubox1/eval-nightly', '-m', '请核对评测表的划分。']);
+  }
   await gb.cli('eval-nightly', ['msg', 'ask', '-m', '评测结果里有 v2 和 v3 两个划分，对比表用哪一个？', '--options', '只用 v3|v2 和 v3 都列|先只出 v2']);
 
   if (process.argv[3] === 'feishu') await require('./feishu-fixtures.mts').installFeishuFixtures(relay, shop);
+  if (process.argv[3] === 'design') await require('./design-seed.mts').seed(relay, shop, tokens, port);
 
   const token = (await request(port, 'POST', '/api/login', { body: { username: USER, password: PASSWORD } })).body.token;
   fs.writeFileSync(path.join(DEMO, 'state.json'), JSON.stringify({ port, token, tasks: { t1, t2, t3, t4 } }), { mode: 0o600 });

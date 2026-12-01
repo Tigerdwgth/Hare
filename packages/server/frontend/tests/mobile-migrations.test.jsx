@@ -41,8 +41,7 @@ const click = async (el) => {
 };
 /** 会话行上的迁移标记：{ 行里的会话名: 标记文字 }。 */
 const badges = () => Object.fromEntries(Array.from(host.querySelectorAll('.sess-migration-badge')).map(b => {
-  const row = b.parentElement.parentElement.parentElement;
-  return [row.querySelector('div > div').firstChild.textContent, b.textContent];
+  return [b.closest('button').getAttribute('aria-label'), b.textContent];
 }));
 
 function migration(over = {}) {

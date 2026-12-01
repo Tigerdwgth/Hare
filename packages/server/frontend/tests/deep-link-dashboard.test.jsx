@@ -61,6 +61,7 @@ describe('桌面版深链接', () => {
   test('会话陆续到达：等到那台机器的会话出现就打开它的终端，参数随即清掉', async () => {
     await boot(link('mB', 'main'));
     await feedTwoMachines();
+    await act(() => vi.dynamicImportSettled());
     await act(async () => { await sleep(150); });   // TerminalPanel 注册监听后才发 open_terminal
     expect(sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`)).toEqual(['mB:main']);
     expect(host.querySelectorAll('textarea[aria-label="终端输入框"]')).toHaveLength(1);
@@ -80,6 +81,7 @@ describe('桌面版深链接', () => {
     FakeWebSocket.instances = [];
     await boot(link('mA', 'main'));
     await feedTwoMachines();
+    await act(() => vi.dynamicImportSettled());
     await act(async () => { await sleep(150); });
     expect(host.querySelectorAll('textarea[aria-label="终端输入框"]')).toHaveLength(1);
     expect(sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`)).toEqual(['mA:main']);

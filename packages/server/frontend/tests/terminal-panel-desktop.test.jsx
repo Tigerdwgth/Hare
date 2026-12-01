@@ -348,6 +348,15 @@ describe('粘贴按钮在读不到剪贴板时要有出口', () => {
     expect(inputs().map(m => m.data)).toEqual([b64('echo hi')]);
     expect(host.textContent).toContain('已粘贴到终端');
   });
+
+  test('断线粘贴剪贴板内容时提示发送失败', async () => {
+    setClipboard({ readText: async () => 'meeting notes' });
+    mount();
+    ws.readyState = WebSocket.CLOSED;
+    await act(async () => byText('粘贴').click());
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+    expect(host.textContent).not.toContain('已粘贴到终端');
+  });
 });
 
 // 「粘贴」按钮原来把剪贴板原样发出：多行内容里每个换行都等于按一次回车，

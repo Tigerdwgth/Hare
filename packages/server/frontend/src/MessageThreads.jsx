@@ -1,6 +1,6 @@
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { useTheme } from './theme';
-import { threadStateLabel, describeStatus, statusTone } from './session-messages';
+import { threadStateLabel, describeStatus, statusTone, senderLabel } from './session-messages';
 import { formatClock, formatDateTime } from './i18n';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
@@ -9,11 +9,11 @@ import { Icon } from './icons';
 // 只在打开消息界面时才用到，随那两个懒加载块走，不进首屏。第一期只读（人不能从页面发消息）。
 
 /** 今天的只写时:分，别的日子带上月日（中文「11月5日 09:03」，英文「Nov 5 09:03」）。调用方要订阅语言（useT）。 */
-function formatTime(ts) {
+function formatTime(ts, today = new Date().toDateString()) {
   if (!Number.isFinite(ts)) return '';
   const d = new Date(ts);
   const hm = formatClock(d);
-  if (d.toDateString() === new Date().toDateString()) return hm;
+  if (d.toDateString() === today) return hm;
   return `${formatDateTime(d, { month: 'short', day: 'numeric' })} ${hm}`;
 }
 
@@ -56,7 +56,7 @@ function SessionName({ sessionRef, sessionLabel, onOpenSession }) {
       style={{
         background: 'none', border: 'none', padding: 0, cursor: 'pointer',
         color: T.accent, fontFamily: T.fontSans, fontSize: 'inherit', fontWeight: 500,
-        minWidth: 0, minHeight: 0, maxWidth: '100%',
+        minWidth: 0, minHeight: T.controlSize, maxWidth: '100%',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}
     >{label}</button>
@@ -74,7 +74,8 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
       style={{ display: 'flex', flexDirection: 'column', alignItems: leftSide ? 'flex-start' : 'flex-end', gap: '2px' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.66rem', color: T.textMuted, maxWidth: '100%' }}>
-        {message.from ? <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} /> : message.fromUser}
+        {message.from ? <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+          : <span>{senderLabel(message, sessionLabel)}</span>}
         {message.auto && (
           <span title={t('messages.autoReplyTitle')} style={{
             flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: '0.6rem',
@@ -102,13 +103,15 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
  */
 export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen }) {
   useEffect(() => { onSeen?.(thread.messages); }, [thread.messages, onSeen]);
-  const starter = thread.from;
+  const starter = thread.first;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '8px 4px 4px' }}>
       {thread.messages.map(m => (
         <Bubble
           key={m.id} message={m}
-          leftSide={starter && m.from ? m.from.machineId === starter.machineId && m.from.sessionId === starter.sessionId : m.from === starter}
+          leftSide={m.from && starter.from
+            ? m.from.machineId === starter.from.machineId && m.from.sessionId === starter.from.sessionId
+            : m.from === starter.from && m.fromUser === starter.fromUser}
           sessionLabel={sessionLabel} onOpenSession={onOpenSession}
         />
       ))}
@@ -117,14 +120,15 @@ export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen
 }
 
 /** 线程行的标题：发起方 → 接收方、首句、时间、状态。 */
-export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
+export const ThreadHeader = memo(function ThreadHeader({ thread, sessionLabel, onOpenSession, today }) {
   const T = useTheme();
   const t = useT();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '0.72rem' }}>
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
-          {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} /> : thread.first.fromUser}
+          {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+            : <span>{senderLabel(thread.first, sessionLabel)}</span>}
         </span>
         <Icon name="arrow-right" size={12} style={{ color: T.textMuted }} />
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>
@@ -140,11 +144,11 @@ export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
         {thread.messages.length > 1 && (
           <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{t('messages.messageCount', { count: thread.messages.length })}</span>
         )}
-        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt)}</span>
+        <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{formatTime(thread.lastAt, today)}</span>
       </div>
     </div>
   );
-}
+});
 
 export function UnseenDot({ show }) {
   const T = useTheme();

@@ -99,3 +99,42 @@ test('relative paths resolve against daemon cwd; tilde remains a literal path', 
   assert.equal(launchDirectory('.'), process.cwd());
   assert.throws(() => launchDirectory('~/missing'), (error: unknown) => error instanceof DaemonError && error.code === 'launch_directory_missing');
 });
+
+test('launch uses the physical parent of a symlink target', () => {
+  const parent = path.join(tmp, 'project');
+  const child = path.join(parent, 'child');
+  fs.mkdirSync(child, { recursive: true });
+  const link = path.join(tmp, 'link');
+  fs.symlinkSync(child, link);
+  assert.equal(launchDirectory(link + '/..'), fs.realpathSync(parent));
+});
+
+test('reattach uses a live client directory when the original launch directory is gone', t => {
+  const zmxDir = process.env.HARE_ZMX_DIR;
+  process.env.HARE_ZMX_DIR = path.join(tmp, 'unused-zmx');
+  t.after(() => {
+    if (zmxDir) process.env.HARE_ZMX_DIR = zmxDir;
+    else delete process.env.HARE_ZMX_DIR;
+  });
+  fs.writeFileSync(path.join(process.env.HARE_HOME!, 'config.json'), JSON.stringify({ terminal: { backend: 'tmux' } }));
+  settings._resetForTest();
+  iso!.startIdleSession('existing', tmp);
+  const pm = new PtyManager();
+  try {
+    assert.equal(pm.create('existing', { cwd: missing }).isNew, false);
+    assert.equal(pm.create('existing', { cwd: missing }).isNew, false);
+  } finally {
+    pm.destroyWithTmux('existing');
+  }
+});
+
+test('tmux session directory follows the selected window and its active pane', () => {
+  iso!.startIdleSession('windows', tmp);
+  const background = path.join(tmp, 'background');
+  fs.mkdirSync(background);
+  assert.equal(iso!.tmux(['new-window', '-d', '-t', '=windows:', '-c', background,
+    '/bin/sh', '-c', '"$1" -S "$2" wait-for -S background-ready; exec sleep 600',
+    'sh', iso!.real, iso!.sock]).status, 0);
+  assert.equal(iso!.tmux(['wait-for', 'background-ready']).status, 0);
+  assert.equal(terminal.tmux.listSessions().find((s: {tmuxName: string}) => s.tmuxName === 'windows').cwd, tmp);
+});

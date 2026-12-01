@@ -132,12 +132,12 @@ describe('状态与步骤', () => {
     }
   });
 
-  test('确认只在 planned 且没有 blocker；取消在规划中 / 待确认 / 被挡住；重试分回滚与收尾', () => {
+  test('确认只在 planned 且没有 blocker；取消在规划中或待确认；重试分回滚与收尾', () => {
     expect(canConfirmMigration(migration({ state: 'planned', plan: plan() }))).toBe(true);
     expect(canConfirmMigration(migration({ state: 'planned', plan: plan({ blockers: ['目标机没登录 claude'] }) }))).toBe(false);
     expect(canConfirmMigration(migration({ state: 'blocked', plan: plan({ blockers: ['x'] }) }))).toBe(false);
     expect(['planning', 'planned', 'blocked', 'freezing', 'done'].map(st => canCancelMigration(migration({ state: st }))))
-      .toEqual([true, true, true, false, false]);
+      .toEqual([true, true, false, false, false]);
     expect(retryAction(migration({ state: 'failed' }))).toBe('重试回滚');
     expect(retryAction(migration({ state: 'done', finishPending: ['源对话文件归档'] }))).toBe('重试收尾');
     expect(retryAction(migration({ state: 'done' }))).toBeNull();

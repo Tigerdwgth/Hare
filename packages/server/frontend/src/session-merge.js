@@ -14,6 +14,15 @@
 
 import { compareMachineId } from './machine-name.js';
 
+// Wire snapshots contain JSON values, including nested git metadata. Compare every
+// field so a new daemon field, or one removed by the relay, also reaches consumers.
+function sameSnapshot(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameSnapshot(a[k], b[k]));
+}
+
 /**
  * 合并一条 `active_sessions` 到现有列表。
  * @param {object[]} prev      现有列表（含其它机器与本地乐观占位）
@@ -22,16 +31,22 @@ import { compareMachineId } from './machine-name.js';
  * @returns {object[]} 合并后的新列表
  */
 export function mergeActiveSessions(prev, incoming, machineId) {
-  const serverSessions = (incoming || []).map(s => ({ ...s, machineId }));
   const list = prev || [];
+  const previous = new Map(list.filter(s => s.machineId === machineId).map(s => [s.sessionId, s]));
+  const serverSessions = (incoming || []).map(s => {
+    const next = { ...s, machineId };
+    const old = previous.get(s.sessionId);
+    return sameSnapshot(old, next) ? old : next;
+  });
   const otherMachines = list.filter(s => s.machineId !== machineId && !s._optimistic);
   // 让位只看同一台机器：别的机器上恰好同名的会话不是它的真身，不能把它顶掉
   const optimistic = list.filter(
     s => s._optimistic && !(s.machineId === machineId && serverSessions.some(ss => ss.sessionId === s.sessionId))
   );
   // Array.prototype.sort 是稳定排序：同一台机器内的先后不变，乐观占位仍排在该机器的真数据之后
-  return [...otherMachines, ...serverSessions, ...optimistic]
+  const next = [...otherMachines, ...serverSessions, ...optimistic]
     .sort((a, b) => compareMachineId(a.machineId, b.machineId));
+  return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
 }
 
 /**

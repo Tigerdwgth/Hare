@@ -1,11 +1,10 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { parseWsMessage } from '../ws-message';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import {
-  encodeInput, decodePtyData, measureTerminalSize, createPtyWriteBatcher, installWebFontRefit, formatTextBlock,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
 import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -134,19 +133,16 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       .catch(() => setPasteFallback(''));
   }
 
-  /** 手动粘贴面板上点「发送」：把框里的内容敲进终端。 */
-  function submitPaste() {
-    const text = pasteFallback;
-    setPasteFallback(null);
-    if (!text) return;
-    sendPasted(text);
-  }
-
   // 粘贴进来的一段文字和输入框同一套规则：多行按 bracketed paste 发（见 terminal-io.js 的
   // formatTextBlock），否则每个换行都等于按一次回车，Claude Code 会先把第一行提交出去。
   function sendPasted(text) {
-    sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode));
-    notify(tNow('mobile.pastedToTerminal'));
+    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+      setPasteFallback(null);
+      notify(tNow('mobile.pastedToTerminal'));
+    } else {
+      setPasteFallback(text);
+      notify(tNow('mobile.notConnectedRetry'), true);
+    }
   }
 
   function measureSize() {
@@ -450,17 +446,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;
-    const writer = createPtyWriteBatcher(() => termRef.current);
-
-    function onMessage(e) {
-      const msg = parseWsMessage(e);
-      if (!msg) return;
-      if (msg.type === 'pty_data' && msg.machineId === machineId && msg.sessionId === sessionId && msg.data) {
-        writer.push(decodePtyData(msg.data));
-      }
-      // 上传回执由上传通道自己在发出请求的那条连接上收（upload-transport.ts）
-    }
-    ws.addEventListener('message', onMessage);
+    const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
 
     openedRef.current = false;
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
@@ -473,11 +459,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     else ws.addEventListener('open', tryOpen, { once: true });
 
     return () => {
-      ws.removeEventListener('message', onMessage);
+      output.dispose();
       ws.removeEventListener('open', tryOpen);
-      writer.dispose();
     };
-  }, [sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）
   useEffect(() => {
@@ -520,7 +505,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   return (
     <div style={{
       flex: 1, minHeight: 0, display: visible ? 'flex' : 'none',
-      flexDirection: 'column', background: '#0d1117', overflow: 'hidden',
+      flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <div
@@ -639,6 +624,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
                   touchAction: 'auto',
                 }}
               />
+              {notice?.error && <div role="alert" style={{ color: T.danger }}>{notice.text}</div>}
               <div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
                 <button
                   type="button"
@@ -651,7 +637,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
                 >{t('common.cancel')}</button>
                 <button
                   type="button"
-                  onClick={submitPaste}
+                  onClick={() => sendPasted(pasteFallback)}
                   disabled={!pasteFallback}
                   style={{
                     flex: 1, minHeight: '46px', borderRadius: '8px', border: 'none',
@@ -664,11 +650,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
             </div>
           </div>
         )}
-        {notice && (
+        {notice && pasteFallback === null && (
           <div style={{
             position: 'absolute', bottom: 8, left: 8, right: 8, zIndex: 20,
-            background: notice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
-            color: notice.error ? '#fff' : T.termOnAccent, borderRadius: '6px', padding: '5px 12px',
+            background: notice.error ? T.termDanger : T.termAccentFill,
+            color: notice.error ? T.termBase : T.termOnAccent, borderRadius: T.radiusSm, padding: '5px 12px',
             fontSize: '0.75rem', fontFamily: 'monospace',
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             pointerEvents: 'none',
@@ -678,7 +664,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
       <div style={{
         display: 'flex', gap: '6px', padding: '5px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0d1117', flexShrink: 0,
+        borderTop: `1px solid ${T.termBorder}`, background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
@@ -687,7 +673,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
           placeholder={directKeyboard ? t('mobile.composerDirect') : t('mobile.composerPlaceholder')}
-          inputStyle={{ padding: '10px 12px', minHeight: '42px' }}
+          inputStyle={{ padding: '10px 12px', minHeight: 44 }}
         />
       </div>
 

@@ -15,6 +15,7 @@ export default {
   embed_load: "The Feishu component could not open this document.",
 
   folder_item_not_found: "This item was deleted. Use the updated list.",
+  folder_todo_changed: "This task was changed elsewhere to “{current}”. Your draft is still here. Edit it again to save.",
   folder_not_found: "Folder not found or not owned by you.",
   folder_save_failed: "Saving failed. Your change was not applied.",
   folder_document_unlinked: "The document was created, but its association could not be saved. Add it using the URL below.",

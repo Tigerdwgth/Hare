@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createIsolatedZmx, zmxSkipReason, realZmxPath } from './helpers/isolated-zmx.mts';
 import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import {
@@ -403,6 +404,68 @@ test('并存：同一个 PtyManager 里 tmux 会话照旧，新会话进 zmx；�
   assert.equal(ledger.get('cc-modern'), null);
   assert.ok(ledger.get('cc-legacy'), 'tmux 条目不受影响');
   pm.destroyWithTmux('legacy');
+});
+
+test('creating a session under a released display name allocates a separate zmx pane', { skip }, () => {
+  useBackend('zmx');
+  zmxIso.start('cc-reused', ['sleep', '600']);
+  assert.equal(terminal.zmx.renameSession('cc-reused', 'renamed-work').ok, true);
+  const replacement = terminal.zmx.planNew('cc-reused');
+  assert.notEqual(replacement.real, 'cc-reused');
+  assert.equal(terminal.zmx.createShellSession('cc-reused', { cwd: work }).ok, true);
+  assert.notEqual(zmxPane('cc-reused').id, zmxPane('renamed-work').id);
+  terminal.zmx.killSession('cc-reused');
+  terminal.zmx.killSession('renamed-work');
+});
+
+test('renaming an attached zmx session by its full name releases its cached aliases', { skip }, () => {
+  useBackend('zmx');
+  const manager = newManager();
+  assert.equal(manager.create('alias-work', { cwd: work, command: ['sleep', '600'] }).isNew, true);
+  assert.equal(manager.renameTmuxSession('cc-alias-work', 'renamed-work').ok, true);
+  assert.equal(manager._sessions.has('alias-work'), false);
+  assert.equal(manager.create('alias-work', { cwd: work, command: ['sleep', '600'] }).isNew, true);
+  assert.notEqual(zmxPane('cc-alias-work').id, zmxPane('renamed-work').id);
+  manager.destroyWithTmux('alias-work');
+  terminal.zmx.killSession('renamed-work');
+});
+
+test('Codex hook and restore keep the conversations of identically named zmx and tmux sessions separate', { skip }, async () => {
+  useBackend('zmx');
+  const require = createRequire(import.meta.url);
+  const { createBindingLedger } = require('../lib/agent-bindings.js');
+  const { restoreAgents } = require('../lib/agent-restore.js');
+  const file = path.join(work, 'same-name.json');
+  const ipc = fs.mkdtempSync(path.join(work, 'ipc-'));
+  const name = 'work';
+  const pane = tmuxIso.tmux(['new-session', '-ds', name, '-P', '-F', '#{pane_id}', '/bin/sh', '-i']).stdout.trim();
+  zmxIso.start(name, ['/bin/sh'], { env: {
+    TMUX: tmuxIso.tmuxEnvValue(), TMUX_PANE: pane, HARE_TMUX_SOCKET: tmuxIso.sock,
+    CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, HARE_HOME: hareHome,
+  } });
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent({ tmuxSession: name, tmuxPane: pane, agent: 'codex', sessionId: 'convo-one', cwd: work });
+  const hook = path.join(ROOT, 'hooks', 'status.js');
+  const event = { hook_event_name: 'Stop', session_id: 'convo-two', transcript_path: '/example/rollout-work.jsonl', cwd: work };
+  const input = path.join(work, 'hook-input.json');
+  fs.writeFileSync(input, JSON.stringify(event));
+  zmxIso.type(name, `env -u ZMX_SESSION -u ZMX_DIR "${process.execPath}" "${hook}" < "${input}"`);
+  const evtFile = await until(() => fs.readdirSync(ipc).find(f => f.endsWith('.json')), 'hook reported the Codex event');
+  const evt = JSON.parse(fs.readFileSync(path.join(ipc, evtFile), 'utf8'));
+  assert.equal(evt.tmuxPane, 'zmx:work');
+  assert.equal(ledger.recordHookEvent(evt), true);
+  const restarted = createBindingLedger({ file });
+  assert.equal(restarted.get(name, 'tmux').conversationId, 'convo-one');
+  assert.equal(restarted.get(name, 'zmx').conversationId, 'convo-two');
+  const { plan } = await restoreAgents({ bindingsFile: file, dryRun: true, session: name });
+  assert.deepEqual(new Map(plan.map((p: { pane: string; command: string }) => [p.pane, p.command])),
+    new Map([[pane, `cd '${work}' && codex resume convo-one`], ['zmx:work', `cd '${work}' && codex resume convo-two`]]));
+  await restoreAgents({ bindingsFile: file, session: name, templates: { codex: "tty > '{id}.tty' && sleep 60" } });
+  assert.equal(fs.readFileSync(path.join(work, 'convo-one.tty'), 'utf8').trim(),
+    tmuxIso.tmux(['display-message', '-pt', pane, '#{pane_tty}']).stdout.trim());
+  assert.equal(fs.readFileSync(path.join(work, 'convo-two.tty'), 'utf8').trim(), terminal.zmx.listPanes(name)[0]!.tty);
+  zmxIso.zmx(['kill', name]);
+  tmuxIso.tmux(['kill-session', '-t', `=${name}`]);
 });
 
 test('会话身份（hook / 命令行共用）：按进程祖先认，脱离进程树时按 ZMX_SESSION + ZMX_DIR 认；嵌套时谁近算谁', { skip }, () => {

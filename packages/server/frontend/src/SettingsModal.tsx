@@ -1,3 +1,4 @@
+import { useDialogFocus } from './useDialogFocus';
 import { DefaultMachineSetting } from './DefaultMachine';
 import WorkerSettings from './WorkerSettings';
 import { useContext, useState } from 'react';
@@ -67,6 +68,7 @@ export default function SettingsModal({
   machines, loads, isDark, onToggleTheme, onClose, rebalance,
 }: SettingsModalProps) {
   const feishu = useContext(FeishuEnabled);
+  const dialogRef = useDialogFocus(onClose);
   const T = useTheme();
   const t = useT();
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
@@ -75,16 +77,16 @@ export default function SettingsModal({
   return (
     <div
       className="hare-fade"
-      role="dialog"
+      ref={dialogRef} role="dialog" aria-modal="true"
       aria-label={t('settings.title')}
       onClick={e => e.target === e.currentTarget && onClose()}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
+        position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
       }}
     >
       <div className="hare-pop" style={{
-        background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusLg || '10px',
+        background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
         width: 'min(560px, 100%)', height: 'min(640px, 86vh)', display: 'flex', flexDirection: 'column',
         color: T.textPrimary, fontFamily: T.fontSans,
       }}>
@@ -99,7 +101,7 @@ export default function SettingsModal({
           >{t('common.close')}</button>
         </div>
 
-        <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', borderBottom: `1px solid ${T.border}` }}>
+        <div role="tablist" aria-label={t('settings.tabs')} style={{ display: 'flex', gap: '4px', padding: '0 20px', overflowX: 'auto', whiteSpace: 'nowrap', borderBottom: `1px solid ${T.border}` }}>
           {(feishu ? [...TABS, ['feishu', 'feishu.title'] as const] : TABS).map(([key, label]) => (
             <button
               key={key} type="button" role="tab" aria-selected={tab === key}

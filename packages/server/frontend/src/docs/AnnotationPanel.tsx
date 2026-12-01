@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { parseWsMessage } from '../ws-message';
 import { quoteRange, quoteSelection, type TextQuote } from '../../../annotation-dom.mts';
-import type { DocSession } from './FolderDocuments';
+import type { DocSession } from './FolderDocsProvider';
 import './annotations.css';
 
 interface Comment {
@@ -22,6 +22,7 @@ interface Thread {
 }
 type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
 type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
+export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
   thread,
@@ -45,14 +46,16 @@ function ThreadCard({
     [error, setError] = useState(''),
     [assigned, setAssigned] = useState(false);
   const [target, setTarget] = useState('');
+  const draftVersion = useRef(0);
   const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
   const chosen = sessions.find((s) => key(s) === target) || sessions[0];
   async function apply(fields: Record<string, unknown>) {
+    const submitted = draftVersion.current;
     setBusy(true);
     setError('');
     try {
       await request({ ...fields, threadId: thread.id });
-      if (fields.action === 'edit' || fields.action === 'reply') {
+      if ((fields.action === 'edit' || fields.action === 'reply') && submitted === draftVersion.current) {
         setDraft('');
         setEdit(null);
       }
@@ -104,13 +107,14 @@ function ThreadCard({
           aria-label={t(edit ? 'project.editComment' : 'project.reply')}
           placeholder={t(edit ? 'project.editComment' : 'project.reply')}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
         />
         <button disabled={busy || !draft.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
         {edit && (
           <button
             type="button"
             onClick={() => {
+              draftVersion.current++;
               setEdit(null);
               setDraft('');
             }}
@@ -171,6 +175,8 @@ export function AnnotationPanel({
     list = useRef<HTMLElement>(null);
   const [threads, setThreads] = useState<Thread[]>([]),
     [username, setUsername] = useState(''),
+    [subscriptionError, setSubscriptionError] = useState(''),
+    [subscribeAttempt, setSubscribeAttempt] = useState(0),
     [error, setError] = useState(''),
     [missing, setMissing] = useState<string[]>([]);
   const [quote, setQuote] = useState<TextQuote | null>(null),
@@ -179,6 +185,7 @@ export function AnnotationPanel({
     [busy, setBusy] = useState(false);
   const ranges = useRef(new Map<string, Range>()),
     pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
+  const draftVersion = useRef(0);
   const request: Request = useCallback(
     (fields) =>
       new Promise((resolve, reject) => {
@@ -194,7 +201,6 @@ export function AnnotationPanel({
   );
   useEffect(() => {
     if (!ws) return;
-    let active = true;
     function message(e: MessageEvent) {
       const msg = parseWsMessage(e);
       if (!msg) return;
@@ -213,27 +219,33 @@ export function AnnotationPanel({
     }
     ws.addEventListener('message', message);
     ws.addEventListener('close', close);
+    return () => {
+      ws.removeEventListener('message', message);
+      ws.removeEventListener('close', close);
+      close();
+    };
+  }, [ws, machineId, path, t]);
+  useEffect(() => {
+    if (!ws) return;
+    let active = true;
     request({ action: 'subscribe' }).then(
       (r) => {
         if (active && 'threads' in r) {
           setThreads(r.threads);
           setUsername(r.username);
-          setError('');
+          setSubscriptionError('');
         }
       },
       (e) => {
-        if (active) setError(e.message);
+        if (active) setSubscriptionError(e.message);
       },
     );
     return () => {
       active = false;
-      ws.removeEventListener('message', message);
-      ws.removeEventListener('close', close);
-      close();
       if (ws.readyState === WebSocket.OPEN)
         ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
     };
-  }, [ws, request, machineId, path, t]);
+  }, [ws, request, machineId, path, subscribeAttempt]);
   function focusThread(id: string) {
     const card = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-thread]')).find(
       (n) => n.dataset.thread === id,
@@ -354,13 +366,16 @@ export function AnnotationPanel({
       }
     >
       <div className="annotation-body" ref={view}>
-        {children}
+        <AnnotationRefresh.Provider value={subscriptionError ? () => setSubscribeAttempt(n => n + 1) : null}>
+          {children}
+        </AnnotationRefresh.Provider>
       </div>
       {quote && !composing && (
         <button
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => {
+            draftVersion.current++;
             setComposing(quote);
             setDraft('');
             setQuote(null);
@@ -371,17 +386,21 @@ export function AnnotationPanel({
       )}
       <aside className="annotation-list" ref={list}>
         <b>{t('project.annotations')}</b>
+        {subscriptionError && <p role="alert">{subscriptionError}</p>}
         {error && <p role="alert">{error}</p>}
         {composing && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              const submitted = draftVersion.current;
               setBusy(true);
               try {
                 await request({ action: 'create', quote: composing, text: draft });
-                setComposing(null);
-                setDraft('');
-                setQuote(null);
+                if (submitted === draftVersion.current) {
+                  setComposing(null);
+                  setDraft('');
+                  setQuote(null);
+                }
                 setError('');
               } catch (e) {
                 setError((e as Error).message);
@@ -395,7 +414,7 @@ export function AnnotationPanel({
               autoFocus
               aria-label={t('project.annotate')}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
             />
             <button disabled={busy || !draft.trim()}>{t('project.add')}</button>
             <button type="button" onClick={() => setComposing(null)}>

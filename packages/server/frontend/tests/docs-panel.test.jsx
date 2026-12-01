@@ -2,7 +2,7 @@
 //（见 support/real-docs-backend.js，没有任何一端是扮演的）。
 // 覆盖：清单分组与置顶、git 标记、过滤、点开文档、文档间链接在面板里打开并能退回、图片经开发机读回、
 // HTML 文档与没加载的资源提示、把路径给 agent（真敲进 tmux 会话、没有回车）、文档与清单的自动刷新。
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import MobileDocsSheet from '../src/mobile/MobileDocs.jsx';
 import { createDocClient } from '../src/docs/doc-client.js';
 import { insertPathIntoSession } from '../src/docs/insert-path.js';
 import { ThemeContext, DARK } from '../src/theme.js';
+import { FeishuEnabled } from '../src/feishu';
 import { startDocsBackend, backendPrerequisite, waitFor, sleep } from './support/real-docs-backend.js';
 import { PNG_BYTES } from './support/project-files.js';
 
@@ -456,6 +457,132 @@ describe('「目录」Tab 的预览（没有会话，只有一个文件路径）
       <MarkdownPreview client={client} machineId={MACHINE} visible onClose={() => {}} {...props} />
     </ThemeContext.Provider>,
   );
+
+  test('overlapping poll and full reads from two tabs return their own file contents', async () => {
+    const file = abs('README.md');
+    const initial = await client.readFile(MACHINE, file);
+    const otherSocket = await backend.openBrowser();
+    const other = createDocClient(otherSocket);
+    try {
+      const [poll, opened, sameTab] = await Promise.all([
+        client.readFile(MACHINE, file, { knownMtime: initial.mtime }),
+        other.readFile(MACHINE, file),
+        client.readFile(MACHINE, file),
+      ]);
+      expect(poll.unchanged).toBe(true);
+      expect(opened.content).toBe(initial.content);
+      expect(sameTab.content).toBe(initial.content);
+    } finally { otherSocket.close(); }
+  });
+
+  test('closing a tab drops its outstanding reads while another tab gets its own full reply', async () => {
+    const file = abs('README.md');
+    const initial = await client.readFile(MACHINE, file);
+    const leaving = await backend.openBrowser();
+    const machine = backend.relay.machines.get(MACHINE);
+    const pending = () => [...backend.relay._pendingReplies.values()];
+    machine.ws.pause();
+    try {
+      for (const requestId of ['poll', 'next']) leaving.send(JSON.stringify({
+        type: 'read_file', machineId: MACHINE, path: file, requestId, knownMtime: initial.mtime,
+      }));
+      await waitFor(() => pending().filter(r => ['poll', 'next'].includes(r.browserRequestId)).length === 2, 'outstanding reads');
+      const next = client.readFile(MACHINE, file);
+      leaving.close();
+      await waitFor(() => pending().every(r => !['poll', 'next'].includes(r.browserRequestId)), 'disconnected tab removed');
+      machine.ws.resume();
+      expect((await next).content).toBe(initial.content);
+    } finally {
+      machine.ws.resume();
+      leaving.close();
+    }
+  });
+
+  test('selecting the same directory entry after following a link reopens it and retains Back', async () => {
+    const path = abs('README.md');
+    mountPreview({ path, selectionSeq: 1 });
+    await waitFor(() => body()?.querySelector('a'), 'entry');
+    click(body().querySelector('a'));
+    await waitFor(() => body()?.querySelector('h2'), 'linked design');
+    mountPreview({ path, selectionSeq: 2 });
+    await waitFor(() => body()?.querySelector('h1')?.textContent === '示例项目', 'selected entry', 1500);
+    click(backButton());
+    await waitFor(() => body()?.querySelector('h2'), 'back to design');
+  });
+
+  test('switching machines at the same path clears the old text and the old navigation history', async () => {
+    mountPreview({ path: abs('README.md') });
+    await waitFor(() => body()?.querySelector('a'), 'entry');
+    click(body().querySelector('a'));
+    await waitFor(() => body()?.querySelector('h2'), 'linked design');
+    mountPreview({ machineId: 'laptop-a', path: abs('docs/design.md'), client: createDocClient(ws, { timeoutMs: 300 }) });
+    await waitFor(() => host.querySelector('[role=alert]'), 'unavailable machine');
+    expect(body()).toBeNull();
+    expect(backButton()).toBeNull();
+  });
+
+  test('returning from a broken link renders the last readable document', async () => {
+    const path = backend.write('links.md', '# Links\n\n[Missing](missing.md)');
+    mountPreview({ path });
+    await waitFor(() => body()?.querySelector('a'), 'entry');
+    click(body().querySelector('a'));
+    await waitFor(() => host.querySelector('[role=alert]'), 'missing document');
+    click(backButton());
+    await waitFor(() => body()?.querySelector('h1')?.textContent === 'Links', 'restored entry', 1500);
+    expect(host.querySelector('[role=alert]')).toBeNull();
+  });
+
+  test('a retargeted symlink with equal contents and mtime uses the new Feishu binding', async () => {
+    const first = backend.write('first.md', '# Identical');
+    const second = backend.write('second.md', '# Identical');
+    const alias = abs('alias.md');
+    const timestamp = new Date(100000);
+    fs.utimesSync(first, timestamp, timestamp);
+    fs.utimesSync(second, timestamp, timestamp);
+    fs.symlinkSync(first, alias);
+    vi.stubEnv('HARE_FEISHU_APP_ID', 'example');
+    vi.stubEnv('HARE_FEISHU_APP_SECRET', 'example');
+    await backend.relay.initFeishu();
+    const service = backend.relay.feishu;
+    const socketUrl = new URL(ws.url);
+    const originalFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', (url, init) => originalFetch(new URL(url, 'http://' + socketUrl.host), init));
+    localStorage.setItem('token', socketUrl.searchParams.get('token'));
+    try {
+      service.store.save({ id: 'second', username: 'admin', machineId: MACHINE, root: backend.repo, path: 'second.md',
+        documentId: 'second', url: 'https://workbox.feishu.cn/docx/second', status: 'synced', lastSyncAt: null });
+      root.render(<FeishuEnabled.Provider value={true}>
+        <MarkdownPreview client={client} machineId={MACHINE} path={alias} visible onClose={() => {}} />
+      </FeishuEnabled.Provider>);
+      await waitFor(() => button('飞书同步') && body()?.querySelector('h1'), 'first file without binding');
+      fs.unlinkSync(alias);
+      fs.symlinkSync(second, alias);
+      await waitFor(() => button('飞书同步 · 已同步'), 'second binding after unchanged poll', 7000);
+      fs.unlinkSync(alias);
+      fs.symlinkSync(first, alias);
+      click(button('刷新'));
+      await waitFor(() => button('飞书同步'), 'first file after full refresh');
+    } finally {
+      service.close();
+      backend.relay.feishu = null;
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  }, 15000);
+
+  test('Back reaches the first document after 51 directory selections', async () => {
+    for (let index = 0; index < 51; index++) {
+      const path = backend.write('history/doc-' + index + '.md', '# Page ' + index);
+      mountPreview({ path });
+      await waitFor(() => body()?.querySelector('h1')?.textContent === 'Page ' + index, 'open ' + index);
+    }
+    for (let index = 49; index >= 0; index--) {
+      expect(backButton()).toBeTruthy();
+      click(backButton());
+      await waitFor(() => body()?.querySelector('h1')?.textContent === 'Page ' + index, 'back ' + index);
+    }
+    expect(backButton()).toBeNull();
+  }, 30000);
 
   test('用的是同一个查看器：高亮、图片（按文件所在项目去读）、文档间链接在预览里接着开并能退回', async () => {
     mountPreview({ path: abs('docs/design.md') });

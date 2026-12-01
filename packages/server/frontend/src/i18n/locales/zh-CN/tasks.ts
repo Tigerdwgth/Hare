@@ -92,6 +92,7 @@ export default {
 
   // ── useTasks 的提示 ──
   notConnected: '还没连上服务器，稍后再试',
+  unconfirmed: '连接已断开，任务操作结果未确认。请在重连后核对看板，再决定是否重新提交。',
   conflictRefreshed: '任务 {id} 已被改过（现在是「{status}」），已按最新状态刷新',
   actionFailed: '{action}失败：{reason}',
   boardActionFailed: '看板操作失败：{reason}',

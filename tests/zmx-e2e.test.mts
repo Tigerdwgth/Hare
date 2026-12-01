@@ -158,7 +158,7 @@ const sessionsOf = (): RelaySession[] => relayEnv.relay.machines.get(MACHINE)?.s
 const sessionOf = (id: string): RelaySession | undefined => sessionsOf().find((s) => s.sessionId === id);
 const prompts = (name: string): AgentLogEntry[] => jsonLines<AgentLogEntry>(logs[name] as string);
 const bindings = (): Record<string, Binding | undefined> =>
-  (fs.existsSync(bindingsFile) ? (JSON.parse(fs.readFileSync(bindingsFile, 'utf8')) as { sessions: Record<string, Binding> }).sessions : {});
+  (fs.existsSync(bindingsFile) ? (JSON.parse(fs.readFileSync(bindingsFile, 'utf8')) as { zmxSessions: Record<string, Binding> }).zmxSessions : {});
 const ptyText = (sessionId: string, from: number = 0): string => browser.msgs.slice(from)
   .filter((m) => m.type === 'pty_data' && m.sessionId === sessionId).map((m) => Buffer.from(m.data || '', 'base64').toString()).join('');
 const toRelay = (m: Record<string, unknown>): void => browser.send(JSON.stringify({ machineId: MACHINE, ...m }));

@@ -4,6 +4,7 @@ import type { Domain } from '../../types';
 export default {
   // 单条消息的状态（session-messages.js 的 statusLabel）
   statusQueued: '排队中',
+  systemSender: '系统',
   statusDelivering: '投递中',
   statusDelivered: '已送达',
   statusReplied: '已回复',
@@ -29,6 +30,7 @@ export default {
   reasonTargetOffline: '对方开发机离线，上线后投递',
   reasonNotAgent: '对方会话里跑的不是 agent（是普通 shell）',
   reasonSessionGone: '对方会话已经不在了',
+  reasonDeliveryFailed: '开发机无法投递消息',
   reasonUnsupportedDaemon: '对方开发机版本太旧，不支持会话间消息',
   reasonNoReceipt: '已粘贴但没收到确认，不确定对方收到没有',
   reasonTargetQueueFull: '对方排队的消息太多',
@@ -46,6 +48,7 @@ export default {
   closeTitle: '关闭（Esc）',
   closeAria: '关闭消息面板',
   filterAll: '全部',
+  resetFilters: '清除筛选',
   filterAwaiting: '等回复的',
   filterFailed: '失败的',
   onlySession: '只看 {session}',

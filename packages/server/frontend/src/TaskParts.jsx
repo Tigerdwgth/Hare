@@ -28,13 +28,11 @@ export function PriorityTag({ priority }) {
 
 /**
  * 认领者：「机器/会话」+ 状态灯，点了打开那个会话的终端。会话已不在列表里时灰点、不可点。
- * @param {{target:{machineId:string, sessionId:string}, tasks:object, onOpenSession?:(ref:{machineId:string, sessionId:string})=>void}} props
+ * @param {{target:{machineId:string, sessionId:string}, session:object|null, label:string, onOpenSession?:(ref:{machineId:string, sessionId:string})=>void}} props
  */
-export function SessionChip({ target: sessionRef, tasks, onOpenSession }) {
+export function SessionChip({ target: sessionRef, session, label, onOpenSession }) {
   const T = useTheme();
   const t = useT();
-  const session = tasks.findSession(sessionRef);
-  const label = tasks.sessionLabel(sessionRef);
   const light = session
     ? { ...sessionLightStyle(T, session.isRunning, 3, session.askOpen) }
     : { background: T.textMuted };
