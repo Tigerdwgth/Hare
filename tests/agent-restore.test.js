@@ -192,10 +192,12 @@ test('agents restore waits for a starting pane and sends the bound conversation 
       const result = await restoring;
       assert.equal(result.plan[0].started, true);
     }
+    await until(() => argvEntries().some(e => e.argv.includes('conv-startup')), 'agent received the startup conversation');
     assert.equal(argvEntries().filter(e => e.argv.includes('conv-startup')).length, 1);
   } finally {
     tmux(['kill-session', '-t', '=' + name]);
     fs.rmSync(bindingsFile, { force: true });
+    fs.rmSync(argvLog, { force: true });
   }
 });
 

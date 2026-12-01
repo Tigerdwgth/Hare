@@ -215,6 +215,23 @@ test('archive and unarchive retries preserve every mapped transcript', async (t)
   fs.rmdirSync(occupied);
   const retried = archiveConversation(source, id);
   assert.equal(retried.archived, 2);
+  fs.writeFileSync(sidecar, 'different file');
+  assert.equal(await cli.run('unarchive', [id]), 1);
+  assert.equal(fs.readFileSync(sidecar, 'utf8'), 'different file');
+  fs.unlinkSync(sidecar);
+  assert.equal(await cli.run('unarchive', [id]), 0);
+  assert.equal(fs.readFileSync(primary, 'utf8'), 'primary');
+  assert.equal(fs.readFileSync(sidecar, 'utf8'), 'sidecar');
+
+  // A pre-upgrade retry wrote only the sidecar into manifest.json.
+  // The source journal still records both original paths.
+  journal.update(id, { ...source, role: 'source' });
+  archiveConversation(source, id);
+  const manifestFile = path.join(archive, 'manifest.json');
+  const legacy = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  delete legacy.version;
+  legacy.items.shift();
+  fs.writeFileSync(manifestFile, JSON.stringify(legacy));
   assert.equal(await cli.run('unarchive', [id]), 0);
   assert.equal(fs.readFileSync(primary, 'utf8'), 'primary');
   assert.equal(fs.readFileSync(sidecar, 'utf8'), 'sidecar');
