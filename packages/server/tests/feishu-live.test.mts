@@ -1,12 +1,27 @@
-import { renderMarkdown } from './helpers/feishu-render.mts';
-// Uses the real Feishu account supplied explicitly by the operator. The entire suite
-// is skipped without HARE_FEISHU_TEST_USER_TOKEN; no HTTP replacement is used.
+import { compareOfficialExport } from './helpers/feishu-render.mts';
+// Cloud cases use the Feishu account supplied explicitly by the operator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { documentEdits } from '../feishu-document.mts';
 import { FeishuApi, type FeishuDomain } from '../feishu-api.mts';
 const token = process.env.HARE_FEISHU_TEST_USER_TOKEN;
+test('official export comparison detects changed text, link targets, and table cells', async () => {
+  const local = 'Body with [link](https://example.com/one)\n\n| Name | Value |\n| --- | --- |\n| A | B |\n';
+  const official = '# Title\n\nBody with [link](https://example.com/one)\n\n<table><tr><td>Name</td><td>Value</td></tr><tr><td>A</td><td>B</td></tr></table>';
+  await compareOfficialExport(local, official, 'Title');
+  for (const changed of [official.replace('Body', 'Wrong'), official.replace('/one', '/two'),
+    official.replace('<td>A</td><td>B</td>', '<td colspan="2">A B</td>')]) {
+    await assert.rejects(compareOfficialExport(local, changed, 'Title'), { code: 'ERR_ASSERTION' });
+  }
+});
+
+test('official export comparison accepts documented merged cells, image omission and iframe links', async () => {
+  const local = '![](notes.assets/figure.png)\n\n[https://example.com](https://example.com)\n\n| Merged | |\n| --- | --- |\n| A | B |\n';
+  const official = '# Title\n\n[]()\n\n<table><tr><td colspan="2">Merged</td></tr><tr><td>A</td><td>B</td></tr></table>';
+  await compareOfficialExport(local, official, 'Title', 'https://example.com');
+});
+
 test('real Feishu: appending Markdown preserves an embedded spreadsheet by ID', { skip: !token, timeout: 120000 }, async t => {
   const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
   const id = await api.create(`hare-sync-test-sheet-${randomUUID()}`);
@@ -76,7 +91,6 @@ test('real Feishu: wiki link resolves to a docx', { skip: !token || !process.env
 test('real Feishu: block serializer rendered text, official export comparison, image placement and revision accounting', { skip: !token, timeout: 180000 }, async t => {
   const { formatBlocks, textBlock } = await import('./helpers/feishu-block-fixtures.mts');
   const { blocksToMarkdown } = await import('../feishu-blocks.mts');
-  const { exportBody } = await import('../feishu-api.mts');
   const { acceptEditRevision } = await import('../feishu-document.mts');
   const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
   const title = `hare-sync-test-formats-${randomUUID()}`, id = await api.create(title);
@@ -94,9 +108,7 @@ test('real Feishu: block serializer rendered text, official export comparison, i
   assert.equal(revision, inserted.document_revision_id + 1, 'media upload does not advance the document; image patch advances once');
   const remote = await api.read(id, 'docs/formats.md');
   const exported = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
-  t.diagnostic('Official body: ' + JSON.stringify(exportBody(exported.content, title)));
-  t.diagnostic('Serialized body: ' + JSON.stringify(remote.markdown.replace(/!\[\]\([^)]+\)/g, '[image]')));
-  const rendered = await renderMarkdown(remote.markdown);
+  const rendered = await compareOfficialExport(remote.markdown, exported.content, title);
   assert.equal(rendered.tables, 1);
   for (const value of ['Plain * [ ] ( ) . ! _ ` # ~ \\ < & > |', 'Heading 9', 'Nested bullet', 'c1 | cell', 'Punctuation : ; , / = % + $ @ \"']) assert.ok(rendered.text.includes(value), value);
   for (const block of blocks) for (const value of Object.values(block)) {
@@ -104,7 +116,6 @@ test('real Feishu: block serializer rendered text, official export comparison, i
       if (element.text_run) assert.ok(rendered.text.includes(element.text_run.content), JSON.stringify(element.text_run.content));
     }
   }
-  t.diagnostic('Official string parity replaced by rendered semantics: entity escaping, GFM tables, flattened columns/callouts intentionally differ.');
   assert.equal(remote.images[0].data, png);
   assert.ok(remote.markdown.indexOf('![](') < remote.markdown.indexOf('# Heading 1'), 'image retains its block position');
   const listed = await api.blocks(id, revision);
@@ -114,9 +125,8 @@ test('real Feishu: block serializer rendered text, official export comparison, i
   revision = merged.document_revision_id;
   const mergedBlocks = await api.blocks(id, revision);
   const mergedOfficial = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
-  t.diagnostic('Merged official body: ' + JSON.stringify(exportBody(mergedOfficial.content, title)));
   const mergedText = blocksToMarkdown(mergedBlocks, id, new Map([[imageId, 'formats.assets/pixel.png']]));
-  const mergedRendered = await renderMarkdown(mergedText);
+  const mergedRendered = await compareOfficialExport(mergedText, mergedOfficial.content, title);
   assert.equal(mergedRendered.tables, 1);
   assert.ok(mergedRendered.text.includes('c1 | cell c2 | cell'));
   t.diagnostic('Merged cell text retained at top-left; GFM cannot represent colspan.');
@@ -136,7 +146,6 @@ test('real Feishu: block serializer rendered text, official export comparison, i
 
 test('real Feishu: additional creatable block types compared with official export', { skip: !token, timeout: 180000 }, async t => {
   const { blocksToMarkdown } = await import('../feishu-blocks.mts');
-  const { exportBody } = await import('../feishu-api.mts');
   const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
   const title = `hare-sync-test-resources-${randomUUID()}`, id = await api.create(title);
   t.after(async () => { await api.delete(id); t.diagnostic('Resource document deleted.'); });
@@ -153,8 +162,7 @@ test('real Feishu: additional creatable block types compared with official expor
   }
   const revision = await api.revision(id), blocks = await api.blocks(id, revision);
   const official = await api.request<{ content: string }>('GET', `docs/v1/content?doc_token=${id}&doc_type=docx&content_type=markdown`);
-  t.diagnostic('Resource official body: ' + JSON.stringify(exportBody(official.content, title)));
-  const rendered = await renderMarkdown(blocksToMarkdown(blocks, id, new Map()));
+  const rendered = await compareOfficialExport(blocksToMarkdown(blocks, id, new Map()), official.content, title, 'https://example.com');
   assert.ok(rendered.text.includes('https://example.com'));
   assert.ok(!rendered.html.includes('&lt;table'));
   t.diagnostic('Compared additional block types: ' + [...new Set(blocks.map(b => b.block_type))].sort((a,b) => a-b).join(', '));
