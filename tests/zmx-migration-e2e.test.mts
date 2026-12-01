@@ -143,6 +143,7 @@ before(async () => {
   process.env.JWT_SECRET = 'migration-e2e-secret';
   const { auth, owners, machineTokens } = relayAccounts();
   await auth.createUser('alice', 'alice-pass');
+  await auth.updateProfile('alice', { migration: { allowAgents: true } });
   await owners.init();
   await machineTokens.init();
   const tokens: Record<string, string> = {};

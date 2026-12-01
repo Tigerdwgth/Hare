@@ -180,6 +180,9 @@ app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
     language: profile.language,
     accent: profile.accent,
     defaultMachine: profile.defaultMachine,
+    defaultHarness: profile.defaultHarness,
+    maxAutoWorkers: profile.maxAutoWorkers,
+    migration: profile.migration,
   });
 }));
 
@@ -225,6 +228,18 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       return fail(res, 400, 'invalid_default_machine', '请选择已登记的开发机');
     } else patch.defaultMachine = value;
   }
+  if ('maxAutoWorkers' in body) {
+    if (!Number.isSafeInteger(body.maxAutoWorkers) || body.maxAutoWorkers < 0) return fail(res, 400, 'invalid_worker_limit', '自动 worker 上限必须是非负整数');
+    patch.maxAutoWorkers = body.maxAutoWorkers;
+  }
+  if ('defaultHarness' in body) {
+    if (!['claude', 'codex', 'opencode'].includes(body.defaultHarness)) return fail(res, 400, 'invalid_default_harness', '请选择支持的 agent');
+    patch.defaultHarness = body.defaultHarness;
+  }
+  if ('migration' in body) {
+    if (typeof body.migration?.allowAgents !== 'boolean') return fail(res, 400, 'invalid_migration_setting', '迁移设置必须是布尔值');
+    patch.migration = { allowAgents: body.migration.allowAgents };
+  }
   if (!Object.keys(patch).length) {
     return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language / accent / defaultMachine）');
   }
@@ -239,6 +254,9 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       language: profile.language,
       accent: profile.accent,
       defaultMachine: profile.defaultMachine,
+      defaultHarness: profile.defaultHarness,
+      maxAutoWorkers: profile.maxAutoWorkers,
+      migration: profile.migration,
     });
   } catch (e) {
     if (e.message === 'User not found') {

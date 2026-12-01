@@ -26,6 +26,7 @@ const owners = require('./session-owners');
 const { createAppendLog } = require('./append-log');
 const { AgentError, effectiveOwner, isSharedAccount, canReach, sessionIdOf } = require('./agent-identity');
 const { rankMachines, AGENT_KINDS } = require('./placement');
+const { orchestrationSettings } = require('./auth');
 
 const CAPABILITY = 'migrate/1';
 const TERMINAL = new Set(['blocked', 'canceled', 'done', 'rolled_back', 'failed']);
@@ -244,6 +245,7 @@ class AgentMigrations {
       throw bad('不能迁移调用方自己所在的会话（agent 迁移自己等于在一轮中途把自己杀掉）');
     }
     const entry = this._checkSource(who, machineId, sessionId);
+    if (who.self && entry.phase !== 'idle') throw new AgentError('busy', '会话必须空闲才能由 agent 发起迁移');
     const ranked = this.candidates(who, machineId, sessionId, entry);
     let target = to;
     if (to != null && !str(to)) throw bad('目标机器格式不对');
@@ -611,6 +613,16 @@ class AgentMigrations {
       principal: caller.principal, admin: false, name: `${caller.principal}@${refText(caller)}`,
       canSee: (mid, sid) => canReach(caller, mid, sid), self: { machineId: caller.machineId, sessionId: caller.sessionId },
     };
+    if (['plan', 'confirm', 'retry', 'cancel'].includes(msg.action)) {
+      if (!orchestrationSettings(caller.principal)?.migration.allowAgents) {
+        throw new AgentError('migration_agents_disabled', '主人尚未允许 agent 发起迁移');
+      }
+      if (msg.action !== 'plan') {
+        const { source } = this._own(who, msg.id);
+        if (!who.canSee(source.machineId, source.sessionId) || effectiveOwner(source.machineId, source.sessionId)?.owner !== who.principal) throw notFound();
+        if (source.machineId === caller.machineId && source.sessionId === caller.sessionId) throw bad('不能迁移调用方自己所在的会话');
+      }
+    }
     const waitMs = Math.min(Number.isFinite(msg.timeoutMs) ? msg.timeoutMs : AGENT_WAIT_MAX_MS, AGENT_WAIT_MAX_MS);
     switch (msg.action) {
       case 'list': return { migrations: [...this.records.values()].filter(m => m.owner === caller.principal).map(wire) };

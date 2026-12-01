@@ -158,6 +158,9 @@ function migrateProfileColumns(db) {
   if (!cols.includes('avatar'))   { db.run('ALTER TABLE users ADD COLUMN avatar TEXT');   changed = true; }
   if (!cols.includes('language')) { db.run('ALTER TABLE users ADD COLUMN language TEXT'); changed = true; }
   if (!cols.includes('default_machine')) { db.run('ALTER TABLE users ADD COLUMN default_machine TEXT'); changed = true; }
+  if (!cols.includes('default_harness')) { db.run("ALTER TABLE users ADD COLUMN default_harness TEXT NOT NULL DEFAULT 'claude'"); changed = true; }
+  if (!cols.includes('max_auto_workers')) { db.run('ALTER TABLE users ADD COLUMN max_auto_workers INTEGER NOT NULL DEFAULT 2'); changed = true; }
+  if (!cols.includes('migration_allow_agents')) { db.run('ALTER TABLE users ADD COLUMN migration_allow_agents INTEGER NOT NULL DEFAULT 0'); changed = true; }
   if (!cols.includes('accent'))   { db.run('ALTER TABLE users ADD COLUMN accent TEXT');   changed = true; }
   if (changed) saveDb(db);
 }
@@ -344,25 +347,31 @@ async function updatePassword(username, oldPassword, newPassword) {
   return true;
 }
 
+/** The scheduler and migration state machine read these in the same synchronous turn as a reservation. */
+function orchestrationSettings(username) {
+  const row = _db?.exec('SELECT default_machine, default_harness, max_auto_workers, migration_allow_agents FROM users WHERE username = ?', [username])[0]?.values[0];
+  if (!row) return null;
+  return { defaultMachine: row[0], defaultHarness: row[1], maxAutoWorkers: row[2], migration: { allowAgents: Boolean(row[3]) } };
+}
+
 /**
  * 读取一个用户的个人信息。nickname / avatar / language / accent 没设过时是 null，回落由前端决定。
- * @returns {Promise<{id:number, username:string, nickname:string|null, avatar:string|null, language:string|null, accent:string|null, defaultMachine:string|null, role:string, created_at:number}|null>}
  */
 async function getProfile(username) {
   const db = await getDb();
   const rows = db.exec(
-    'SELECT id, username, nickname, avatar, language, accent, default_machine, role, created_at FROM users WHERE username = ?',
+    'SELECT id, username, nickname, avatar, language, accent, role, created_at FROM users WHERE username = ?',
     [username]
   );
   if (!rows.length || !rows[0].values.length) return null;
-  const [id, uname, nickname, avatar, language, accent, defaultMachine, role, created_at] = rows[0].values[0];
+  const [id, uname, nickname, avatar, language, accent, role, created_at] = rows[0].values[0];
   return {
     id, username: uname,
     nickname: nickname || null,
     avatar: avatar || null,
     language: language || null,
     accent: accent || null,
-    defaultMachine,
+    ...orchestrationSettings(username),
     role: role || 'user',
     created_at,
   };
@@ -372,7 +381,7 @@ async function getProfile(username) {
  * 更新昵称 / 头像 / 界面语言 / 强调色。patch 里没出现的字段保持原样，出现且为 null 表示清空（回落默认）——
  * 「没传」和「传了空」必须分开，否则只想改昵称的请求会把头像一起抹掉。
  * @param {string} username
- * @param {{nickname?: string|null, avatar?: string|null, language?: string|null, accent?: string|null, defaultMachine?: string|null}} patch
+ * @param {{nickname?: string|null, avatar?: string|null, language?: string|null, accent?: string|null, defaultMachine?: string|null, defaultHarness?:string, maxAutoWorkers?:number, migration?:{allowAgents:boolean}}} patch
  */
 async function updateProfile(username, patch = {}) {
   const db = await getDb();
@@ -385,6 +394,9 @@ async function updateProfile(username, patch = {}) {
   if ('avatar' in patch)   { sets.push('avatar = ?');   params.push(patch.avatar ?? null); }
   if ('language' in patch) { sets.push('language = ?'); params.push(patch.language ?? null); }
   if ('defaultMachine' in patch) { sets.push('default_machine = ?'); params.push(patch.defaultMachine); }
+  if ('defaultHarness' in patch) { sets.push('default_harness = ?'); params.push(patch.defaultHarness); }
+  if ('maxAutoWorkers' in patch) { sets.push('max_auto_workers = ?'); params.push(patch.maxAutoWorkers); }
+  if ('migration' in patch) { sets.push('migration_allow_agents = ?'); params.push(Number(patch.migration.allowAgents)); }
   if ('accent' in patch)   { sets.push('accent = ?');   params.push(patch.accent ?? null); }
   if (!sets.length) return current;
 
@@ -397,5 +409,5 @@ async function updateProfile(username, patch = {}) {
 module.exports = {
   createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret, deriveHkdfSecret,
   listUsers, updatePassword, getDb, saveDb, isAdmin, getRole,
-  getProfile, updateProfile,
+  getProfile, updateProfile, orchestrationSettings,
 };

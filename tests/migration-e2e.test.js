@@ -120,6 +120,7 @@ before(async () => {
   const owners = require('../packages/server/session-owners.js');
   const machineTokens = require('../packages/server/machine-tokens.js');
   await auth.createUser('alice', 'alice-pass');
+  await auth.updateProfile('alice', { migration: { allowAgents: true } });
   await auth.createUser('bob', 'bob-pass');
   await owners.init();
   await machineTokens.init();

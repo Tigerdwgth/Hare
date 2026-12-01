@@ -95,7 +95,25 @@ test('判权：bob 看不见 alice 的会话 → migration_error not_found（不
     assert.ok(by.mShared.blockers.some((b) => b.includes('共用账号')));
     assert.equal(cands.machines[0].machineId, 'mB', '能用的排前面');
 
-    // agent 入口：不能迁自己所在的会话
+    const disabled = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { sessionId: 'bobs' } });
+    assert.equal(disabled.error.code, 'migration_agents_disabled');
+    const profile = await h.request('GET', '/api/me', { token: h.jwts.alice });
+    assert.deepEqual(profile.body.migration, { allowAgents: false });
+    assert.equal(profile.body.maxAutoWorkers, 2);
+    assert.equal(profile.body.defaultHarness, 'claude');
+    const saved = await h.request('PATCH', '/api/profile', {
+      token: h.jwts.alice, body: { migration: { allowAgents: true }, defaultHarness: 'codex', maxAutoWorkers: 1 },
+    });
+    assert.equal(saved.body.migration.allowAgents, true);
+    assert.equal(saved.body.defaultHarness, 'codex');
+    assert.equal(saved.body.maxAutoWorkers, 1);
+    const other = await h.request('GET', '/api/me', { token: h.jwts.bob });
+    assert.equal(other.body.migration.allowAgents, false);
+    const foreign = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { sessionId: 'bobs' } });
+    assert.ok(['denied', 'not_found'].includes(foreign.error.code));
+    await mA.sessions([S('a1', { conversationId: CONV, phase: 'running' }), S('ctl')]);
+    const busy = await mA.call('ctl', 'agent_migrate', { action: 'plan', session: { sessionId: 'a1' } });
+    assert.equal(busy.error.code, 'busy');
     const self = await mA.call('a1', 'agent_migrate', { action: 'plan', session: { machineId: 'mA', sessionId: 'a1' }, to: 'mB' });
     assert.equal(self.error.code, 'bad_request');
   } finally {
