@@ -380,7 +380,7 @@ test('v2 migration preserves ordering and launch intents; v3 rejects invalid pin
   fs.writeFileSync(file, JSON.stringify(old));
   store.init(h.dataDir);
   const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(migrated, { ...old, version: 5 });
+  assert.deepEqual(migrated, { ...old, version: 6 });
   assert.equal(store.pendingLaunch('workbox', 'new-shell')!.folderId, second.id);
   store.pinFolder('alice', second.id, true);
   store.pinFolder('alice', first.id, true);

@@ -256,7 +256,7 @@ export const migrationEnv = (): MigrationEnvModule => require('./migration-env.j
 
 /** 迁移测试建 users.db 用到的服务端模块（真模块；调用前先设好 DB_PATH）。 */
 export interface RelayAccounts {
-  auth: { createUser(username: string, password: string, role?: string): Promise<void> };
+  auth: Pick<typeof import('../../packages/server/auth.js'), 'createUser' | 'updateProfile'>;
   owners: { init(): Promise<void> };
   machineTokens: {
     init(): Promise<void>;

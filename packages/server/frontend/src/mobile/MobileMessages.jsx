@@ -6,6 +6,7 @@ import {
 } from '../MessageThreads';
 import { MobileSheetShell } from './MobileSheet';
 import { useT } from '../i18n/react';
+import GroupMessageForm from '../GroupMessageForm';
 
 // 手机版的会话间消息（docs/session-messaging.md 6.2），第一期只读。懒加载，不进首屏块。
 //  · 顶栏 ✉ → 整页：全部线程列表 → 点一条进线程页（对话气泡），‹ 返回列表；
@@ -33,7 +34,6 @@ function PageHeader({ title, onBack, backLabel }) {
         flex: 1, minWidth: 0, fontSize: '0.88rem', fontWeight: 600,
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}>{title}</span>
-      <span style={{ color: T.textMuted, fontSize: '0.68rem', paddingRight: '10px', flexShrink: 0 }}>{t('mobile.readOnly')}</span>
     </div>
   );
 }
@@ -43,7 +43,7 @@ function PageHeader({ title, onBack, backLabel }) {
  * @param {{ threads: object[], hasMore: boolean, sessionLabel: Function, canSee: Function,
  *           onSeen: Function, onOpenSession: Function, onClose: () => void }} props
  */
-export default function MobileMessagesPage({ threads, hasMore, sessionLabel, canSee, onSeen, onOpenSession, onClose }) {
+export default function MobileMessagesPage({ threads, hasMore, sessionLabel, canSee, onSeen, onOpenSession, onClose, groupSend }) {
   const T = useTheme();
   const t = useT();
   const [openId, setOpenId] = useState(null);
@@ -53,7 +53,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   if (thread) {
     return (
       <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-        <PageHeader title={`${sessionLabel(thread.from)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
+        <PageHeader title={`${thread.from ? sessionLabel(thread.from) : thread.first.fromUser} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>
@@ -64,6 +64,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   return (
     <div role="dialog" aria-label={t('mobile.sessionMessages')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
       <PageHeader title={t('mobile.sessionMessages')} onBack={onClose} backLabel={t('mobile.closeMessages')} />
+      {groupSend && <GroupMessageForm {...groupSend} />}
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
         {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
         {threads.map(item => (

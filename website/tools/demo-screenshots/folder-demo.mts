@@ -8,7 +8,7 @@ import * as folders from '../../../packages/server/session-folders.mts';
 const require = createRequire(import.meta.url);
 const { createServer } = require('../../../packages/server/frontend/node_modules/vite');
 const { startTaskRelay, S, waitFor } = harness;
-const CAPS = ['messaging/1', 'migrate/1'];
+const CAPS = ['messaging/1', 'migrate/2'];
 const CONVERSATION = '11111111-2222-3333-4444-555555555555';
 async function main() {
   const h = await startTaskRelay({ users: [['alice', 'demo-pass', 'admin'], ['bob', 'demo-pass']], machines: ['workbox', 'laptop-a', 'gpubox1'] });
@@ -40,7 +40,7 @@ async function main() {
       if (msg.type === 'pty_open' && !lists.get(mid)!.some(s => s.sessionId === msg.sessionId)) {
         lists.get(mid)!.push(S(msg.sessionId, { cwd: msg.cwd, mtime: Date.now(), tool: msg.command[0] })); report();
       }
-      if (msg.type === 'list_dir') peer.send(JSON.stringify({ type: 'dir_entries', path: msg.path, entries: [] }));
+      if (msg.type === 'list_dir') peer.send(JSON.stringify({ type: 'dir_entries', requestId: msg.requestId, path: msg.path, entries: [] }));
       if (msg.type !== 'migrate_step') return;
       let result: object;
       switch (msg.step) {

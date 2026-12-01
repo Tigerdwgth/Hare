@@ -24,6 +24,10 @@ test('创建用户接口执行既定管理员权限，普通登录用户不能�
       body: JSON.stringify({ username: 'new-member', password: 'test-password' }),
     });
     assert.equal(response.status, expected);
+    if (expected === 200) {
+      const created = await response.json();
+      assert.equal(created.id, (await listUsers()).find(user => user.username === created.username).id);
+    }
   }
   assert.equal((await listUsers()).filter(user => user.username === 'new-member').length, 1);
 });

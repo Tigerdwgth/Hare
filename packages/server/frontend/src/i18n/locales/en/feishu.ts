@@ -73,7 +73,6 @@ export default {
   "sync_oauth_denied": "Feishu authorization was cancelled.",
   "sync_daemon_outdated": "Update the machine daemon to enable document sync.",
   "sync_daemon_timeout": "The machine did not return a sync result.",
-  "sync_busy": "Another binding is being created. Try again shortly.",
   "sync_file_exists": "The target file already exists. Choose a new path.",
   "sync_file_missing": "The local document no longer exists.",
   "sync_remote_changed": "The Feishu document changed during the operation. Sync again.",

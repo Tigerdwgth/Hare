@@ -185,6 +185,12 @@ before(async () => {
 
   // ── 私有 tmux 里的会话 ──
   const base = childEnv();
+  logs.spawned = path.join(DATA, 'spawned.log');
+  for (const harness of ['claude', 'codex', 'opencode']) {
+    const q = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
+    fs.writeFileSync(path.join(tmuxEnv.shimDir, harness),
+      `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
+  }
   const create = (name, command, extraEnv = {}) => {
     const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
     const r = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '160', '-y', '40', envPrefix ? `env ${envPrefix} ${command}` : command],
@@ -230,6 +236,71 @@ after(async () => {
 });
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
+
+test('hare_spawn starts a worker on a private socket, reserves quota before dispatch and keeps it after completion', { skip }, async (t) => {
+  const auth = require('../packages/server/auth.js');
+  const { maxAutoWorkers, defaultHarness } = auth.orchestrationSettings('alice');
+  t.after(() => auth.updateProfile('alice', { maxAutoWorkers, defaultHarness }));
+  await auth.updateProfile('alice', { maxAutoWorkers: 1, defaultHarness: 'codex' });
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  const previousTasks = new Set(relay._tasks.store.all().map(task => task.id));
+  const previousWorkers = new Set(relay._workerSpawns.workers.keys());
+  try {
+    const migrate = await cli(panes.boss, ['agents', 'migrate', `${MACHINE}/w1`]);
+    assert.equal(migrate.json.error.code, 'migration_agents_disabled');
+    const first = await task('boss', ['new', '-t', 'first worker', '--review', 'none']);
+    const second = await task('boss', ['new', '-t', 'second worker', '--review', 'none']);
+    const firstId = first.json.task.id;
+    const secondId = second.json.task.id;
+    const launched = await task('boss', ['spawn', firstId]);
+    assert.equal(launched.code, 0, launched.out + launched.err);
+    const { sessionId } = launched.json.worker;
+    assert.equal(launched.json.worker.machineId, MACHINE);
+    const denied = await task('boss', ['spawn', secondId]);
+    assert.equal(denied.json.error.code, 'worker_limit');
+    const entry = await until(() => sessionOf(sessionId)?.agent === 'codex' && sessionOf(sessionId), 'spawned codex');
+    assert.equal(entry.cwd, home);
+    await until(() => taskOf(firstId).status === 'in_progress', 'worker received task');
+    await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${firstId}"`)), 'worker consumed the assigned task');
+    await until(() => alice.msgs.some(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.autoSpawned)),
+      'browser received the automatic worker marker');
+    const pane = tmuxEnv.paneOf(`cc-${sessionId}`);
+    assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
+    await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
+    alice.send(JSON.stringify({ type: 'assign_task', auto: true, requestId: 'auto-worker', taskId: secondId }));
+    await until(() => taskOf(secondId).status === 'in_progress', 'auto worker reused');
+    assert.equal(taskOf(secondId).assignee.sessionId, sessionId);
+    assert.equal((await cli(pane, ['task', 'done', secondId])).json.task.status, 'done');
+    alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId }));
+    await until(() => !sessionOf(sessionId), 'explicit stop frees the quota');
+    alice.send(JSON.stringify({ type: 'create_task', requestId: 'launch-auto', title: 'automatic worker',
+      assign: 'auto', reviewer: null, requirements: { machine: MACHINE, agent: 'claude', cwd: DATA } }));
+    const automatic = await until(() => alice.msgs.find(m => m.type === 'task_result' && m.requestId === 'launch-auto'), 'create automatic task');
+    const active = await until(() => taskOf(automatic.task.id).status === 'in_progress' && taskOf(automatic.task.id), 'automatic launch and dispatch');
+    assert.notEqual(active.assignee.sessionId, sessionId);
+    assert.equal(active.assignee.agent, 'claude');
+    assert.equal(sessionOf(active.assignee.sessionId).cwd, DATA);
+    const automaticPane = tmuxEnv.paneOf(`cc-${active.assignee.sessionId}`);
+    assert.equal((await cli(automaticPane, ['task', 'done', automatic.task.id])).json.task.status, 'done');
+    alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: active.assignee.sessionId }));
+    await until(() => !sessionOf(active.assignee.sessionId), 'second worker stopped');
+  } finally {
+    // A failed assertion must not leave an auto task spawning more sessions during the load tests.
+    for (const task of relay._tasks.store.all()) {
+      if (previousTasks.has(task.id) || !task.auto || ['done', 'canceled'].includes(task.status)) continue;
+      const [browserId] = [...relay.browsers].find(([, b]) => b.user.username === 'alice');
+      // Cancel synchronously so a delivery receipt cannot advance the version between read and update.
+      relay.handleBrowserMessage(browserId, JSON.stringify({ type: 'update_task', taskId: task.id, ifVersion: task.version, status: 'canceled' }));
+      assert.equal(taskOf(task.id).status, 'canceled');
+    }
+    for (const [key, worker] of [...relay._workerSpawns.workers]) {
+      if (previousWorkers.has(key)) continue;
+      alice.send(JSON.stringify({ type: 'stop_terminal', machineId: worker.machineId, sessionId: worker.sessionId }));
+      await until(() => !relay._workerSpawns.workers.has(key) && !sessionOf(worker.sessionId), 'remove this test’s worker');
+    }
+  }
+});
 
 test('人在看板上派活 → 粘进 line-agent 窗格（kind="assign" from="alice"）→ 送达即 in_progress → Stop 自动回复记成 report，不生成回发消息', { skip }, async () => {
   const alice = await openBrowser('alice', 'alice-pass');
@@ -386,7 +457,49 @@ test('两个会话同时认领同一个任务：恰好一个成功，另一个 c
   assert.equal((await task('boss', ['cancel', id])).json.task.status, 'canceled');
 });
 
-test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，接活 / 建任务 / 查 / 列 / 推荐 / 等任务变化走通', { skip }, async () => {
+test('fan-out dispatches a task tree across private panes, rejects a cycle and unlocks an automatic worker after relay restart', { skip }, async () => {
+  const lane = sessionId => `${MACHINE}/${sessionId}`;
+  const children = [
+    { key: 'check', title: 'Check', assignTo: lane('w1') },
+    { key: 'release', title: 'Release', assignTo: 'auto', blockedBy: ['check'] },
+  ];
+  await task('w2', ['worker', 'on']);
+  try {
+    const cycle = await task('w3', ['fanout', '-t', 'Cycle', '--children', JSON.stringify([
+      { ...children[0], blockedBy: ['release'] }, children[1],
+    ])]);
+    assert.equal(cycle.json.error.code, 'dependency_cycle', cycle.out + cycle.err);
+    const made = await task('w3', ['fanout', '-t', 'Delivery', '--children', JSON.stringify(children)]);
+    assert.equal(made.code, 0, made.out + made.err);
+    const { parent, tasks: [check, release] } = made.json;
+    await until(() => taskOf(check.id).status === 'in_progress', 'first worker receives its assignment');
+    assert.deepEqual(taskOf(release.id).blockedBy, [check.id]);
+    assert.equal(taskOf(release.id).dispatch, null);
+    await stopRelay();
+    await startRelay();
+    await until(() => sessionOf('w2')?.phase === 'idle', 'daemon reconnects to the relay');
+    assert.equal(taskOf(release.id).parentId, parent.id);
+
+    const ids = [check.id, release.id];
+    const all = task('w3', ['wait', ...ids, '--until', 'all', '--timeout', '20']);
+    const any = task('c1', ['wait', ...ids, '--until', 'any', '--timeout', '20']);
+    assert.equal((await task('w1', ['done', check.id, '-m', 'checks passed'])).code, 0);
+    const one = await any;
+    assert.equal(one.json.task.result, 'checks passed', one.out + one.err);
+    await until(() => taskOf(release.id).status === 'in_progress', 'automatic worker receives unblocked task');
+    assert.equal(taskOf(release.id).assignee.sessionId, 'w2');
+    assert.equal((await task('w2', ['done', release.id, '-m', 'released'])).code, 0);
+    const both = await all;
+    assert.deepEqual(both.json.tasks.map(t => t.result), ['checks passed', 'released'], both.out + both.err);
+    await until(() => prompts('w3').find(p => p.prompt.includes(`task="${parent.id}" kind="status"`)
+      && p.prompt.includes('checks passed') && p.prompt.includes('released')), 'coordinator receives both results');
+    assert.equal((await task('w3', ['done', parent.id])).code, 0);
+  } finally {
+    await task('w2', ['worker', 'off']);
+  }
+});
+
+test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，编排工具登记；接活 / 建任务 / 查 / 列 / 推荐 / 等任务变化走通', { skip }, async () => {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'hare-tasks-e2e', version: '1.0.0' });
@@ -397,8 +510,8 @@ test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，接活 / 建任务 / 查 /
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_suggest_target',
-      'hare_task_claim', 'hare_task_create', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
+      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_spawn', 'hare_suggest_target',
+      'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
       'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
     for (const t of tools.filter((x) => x.name.startsWith('hare_task_'))) {

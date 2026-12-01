@@ -98,7 +98,12 @@ async function launch() {
       })()`);
       if (n !== 1) throw new Error(`clickEl: ${n} matches for ${selector}${text ? ` / ${text}` : ''}`);
     };
-    return { s, evaluate, goto, shot, clickEl, setViewport, setScheme, logs, close: () => send('Target.closeTarget', { targetId }) };
+    const onEvent = (callback) => {
+      const listener = (m) => { if (m.sessionId === sessionId) callback(m.method, m.params); };
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    return { s, evaluate, goto, shot, clickEl, setViewport, setScheme, onEvent, logs, close: () => send('Target.closeTarget', { targetId }) };
   }
 
   async function close() {

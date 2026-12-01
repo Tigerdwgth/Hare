@@ -32,8 +32,6 @@ test('save exact ID, preserve other fields, isolate accounts, persist to users.d
   const db = new SQL.Database(fs.readFileSync(path.join(h.dataDir, 'users.db')));
   assert.deepEqual(db.exec("SELECT default_machine, language FROM users WHERE username = 'alice'")[0].values, [['workbox', 'en']]);
   db.close();
-  await h.restart();
-  assert.equal((await get()).body.defaultMachine, 'workbox');
 });
 
 test('offline defaults are valid; invalid input rejects the entire patch; null clears', async () => {

@@ -48,6 +48,14 @@ test('sessionId 含冒号时仍能正确拆分 machineId', () => {
   assert.strictEqual(rec.sessionId, 'Hare/0:1');
 });
 
+test('owner and viewer tuple keys round-trip both identifiers', () => {
+  const machineId = 'workbox:east';
+  const sessionId = 'notes:one';
+  owners.setOwner(machineId, sessionId, 'alice');
+  assert.deepStrictEqual(owners.listOwners(), [{ machineId, sessionId, owner: 'alice' }]);
+  assert.deepStrictEqual(owners.parseKey(owners.key(machineId, sessionId)), { machineId, id: sessionId });
+});
+
 test('renameSession 把归属迁到新 sessionId（tmux 改名后 id 会变）', () => {
   owners.setOwner('m1', 'old', 'alice');
   assert.strictEqual(owners.renameSession('m1', 'old', 'new'), true);

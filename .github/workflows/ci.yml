@@ -80,6 +80,15 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
 
+      - name: WebSocket performance budgets
+        if: ${{ success() && github.event_name == 'workflow_dispatch' }}
+        working-directory: .
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          npm run perf:wire
+          node website/tools/perf/wire-pty.mts --check
+          node website/tools/perf/wire-history.mts --check
+
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest
@@ -159,14 +168,14 @@ jobs:
       # 根目录的 tests/ 有两个测试跨到了别的 workspace，只装根依赖会在 import 阶段就崩：
       #   - dnd-activation.test.js 直接 import 前端的 @dnd-kit/core（跑真 sensor，不是自己重写判定）
       #   - usage-store.test.js → packages/server/auth.js → bcryptjs
-      # 这两处依赖各有自己的 package-lock，都只装 dependencies（需要的包都在 deps 里，
-      # 省掉 vite/vitest 等前端 devDeps）。
+      # packages/server 的 feishu-live.test.mts 用前端真实的 Markdown 渲染（react-markdown + jsdom）对照飞书官方导出，
+      # jsdom 是前端的 devDependency，所以前端依赖完整安装；server 只装 dependencies。
       - name: 安装依赖（根 + server + frontend）
         id: deps
         run: |
           npm ci
           npm ci --prefix packages/server --omit=dev
-          npm ci --prefix packages/server/frontend --omit=dev
+          npm ci --prefix packages/server/frontend
 
       # 后端的 .mts 由 Node 直接运行（type stripping），不经过编译，类型只在这一步检查（docs/typescript.md）
       - name: 类型检查

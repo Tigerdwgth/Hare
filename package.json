@@ -19,6 +19,7 @@
     "url": "git+https://github.com/Tigerdwgth/Hare.git"
   },
   "scripts": {
+    "perf:wire": "node website/tools/perf/wire.mts --check",
     "test": "node --test --test-timeout=240000 \"tests/*.test.js\" \"tests/*.test.mts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
@@ -40,6 +41,8 @@
     "packages/server/agent-questions.js",
     "packages/server/append-log.js",
     "packages/server/task-store.js",
+    "packages/server/task-graph.mts",
+    "packages/server/worker-spawns.mts",
     "packages/server/agent-identity.js",
     "packages/server/agent-tasks.js",
     "packages/server/placement.js",
@@ -80,6 +83,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "jsonc-parser": "3.3.1",
+    "mdast-util-from-markdown": "^2.1.0",
     "node-pty": "1.2.0-beta.18",
     "pg": "^8.20.0",
     "smol-toml": "1.9.1",

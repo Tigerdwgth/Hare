@@ -38,18 +38,12 @@ const BODY_KEY = { permission: 'body.view', done: 'body.view', ask: 'body.ask' }
 // 状态的中文叫法（历史导出，别的模块没再用；留着兼容旧的 import）。
 const KIND_LABEL = { permission: '等你确认', done: '做完了', ask: '在问你' };
 
-/**
- * 收件人的界面语言（users.language）。只在通知里存 'zh-CN' / 'en' 或 null（没设过），
- * 其余值一律回落中文 —— 通知正文没有别的语言可选。读不到（relay 没起库）也按中文。
- */
+/** 空语言偏好使用中文。读取失败交给调用方处理。 */
 async function userLocale(username) {
-  try {
-    const { getProfile } = require('./auth');
-    const profile = await getProfile(username);
-    return profile?.language === 'en' ? 'en' : 'zh-CN';
-  } catch {
-    return 'zh-CN';
-  }
+  const { getProfile } = require('./auth');
+  const profile = await getProfile(username);
+  if (!profile) throw new Error('Notification recipient does not exist');
+  return profile.language ?? 'zh-CN';
 }
 
 /**

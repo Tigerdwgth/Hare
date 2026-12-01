@@ -62,9 +62,7 @@ function normalizeCode(code) {
 
 // ── 落盘 ────────────────────────────────────────────────────
 
-function persistMachine(machineId) {
-  if (!_db) return;
-  const m = machineCache.get(machineId);
+function writeMachine(machineId, m) {
   if (!m) {
     _db.run('DELETE FROM machine_tokens WHERE machine_id = ?', [machineId]);
   } else {
@@ -76,7 +74,25 @@ function persistMachine(machineId) {
         m.trustSharedAccount ? 1 : 0]
     );
   }
+}
+
+function persistMachine(machineId) {
+  if (!_db) return;
+  writeMachine(machineId, machineCache.get(machineId));
   _saveDb(_db);
+}
+
+function writeRedemption(target, machine, codeHash, invite) {
+  _db.run('BEGIN');
+  try {
+    writeMachine(target, machine);
+    _db.run('UPDATE machine_invites SET used_at = ?, used_machine_id = ? WHERE code_hash = ?',
+      [invite.usedAt, invite.usedMachineId, codeHash]);
+    _db.run('COMMIT');
+  } catch (error) {
+    _db.run('ROLLBACK');
+    throw error;
+  }
 }
 
 function persistInvite(codeHash) {
@@ -181,8 +197,7 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
   const machineToken = randomToken();
   const tokenHash = sha256(machineToken);
   const prev = machineCache.get(target);
-  if (prev) tokenCache.delete(prev.tokenHash);   // 换新 token，旧的当场失效
-  machineCache.set(target, {
+  const machine = {
     tokenHash,
     label: label || invite.label || prev?.label || null,
     createdBy: invite.createdBy || prev?.createdBy || null,
@@ -190,12 +205,22 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
     lastSeen: null,
     defaultOwner: prev?.defaultOwner || null,   // 换 token 不改默认主人
     trustSharedAccount: !!prev?.trustSharedAccount,   // 也不改「信任共用账号」：同一台机器，信任关系没变
-  });
+  };
+  const usedInvite = { ...invite, usedAt: now, usedMachineId: target };
+  if (_db) {
+    writeRedemption(target, machine, codeHash, usedInvite);
+    // sql.js 只能导出已提交的事务。文件替换失败时还原内存库，后续写库不能带上这次兑换。
+    try {
+      _saveDb(_db);
+    } catch (error) {
+      writeRedemption(target, prev, codeHash, invite);
+      throw error;
+    }
+  }
+  if (prev) tokenCache.delete(prev.tokenHash);
+  machineCache.set(target, machine);
   tokenCache.set(tokenHash, { machineId: target });
-  invite.usedAt = now;
-  invite.usedMachineId = target;
-  persistMachine(target);
-  persistInvite(codeHash);
+  inviteCache.set(codeHash, usedInvite);
   return { machineToken, machineId: target };
 }
 

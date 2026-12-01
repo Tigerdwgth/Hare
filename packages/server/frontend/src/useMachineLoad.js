@@ -13,5 +13,5 @@ export default function useMachineLoad() {
     setState(prev => applyLoadMessage(prev, msg));
     return msg.type === 'machine_stats';
   }, []);
-  return { available: state.available, byMachine: state.byMachine, handleMessage };
+  return { ...state, handleMessage };
 }

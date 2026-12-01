@@ -24,6 +24,29 @@ app.get('/api/doc-annotation-bridge.js', (_req, res) => {
 });
 require('./folder-panel-http.mts').registerFolderPanelRoutes(app, authMiddleware, () => global.relayServer);
 
+function taskRoute(run) {
+  return (req, res, next) => {
+    const browser = { user: req.user, ownOnly: req.query.ownOnly === '1' };
+    try {
+      res.json(run(global.relayServer._tasks, browser, req));
+    } catch (error) {
+      if (!(error instanceof require('./agent-identity').AgentError)) return next(error);
+      res.status(error.code === 'not_found' ? 404 : 400).json({ code: error.code, message: error.message, ...error.extra });
+    }
+  };
+}
+app.post('/api/tasks/fanout', authMiddleware, taskRoute((tasks, browser, req) => tasks.browserFanout(browser, req.body)));
+app.get('/api/tasks/:id/graph', authMiddleware, taskRoute((tasks, browser, req) => tasks.browserGraph(browser, req.params.id)));
+
+app.post('/api/messages/send', authMiddleware, (req, res, next) => {
+  try {
+    res.json(global.relayServer._agents.sendFromDashboard(req.user, req.body));
+  } catch (error) {
+    if (!(error instanceof require('./agent-identity').AgentError)) return next(error);
+    return fail(res, error.code === 'rate_limited' ? 429 : 400, error.code, error.message);
+  }
+});
+
 /**
  * 回一个错误：中文 error 照旧（旧前端直接显示它），另带稳定的 code（和可选的 params），
  * 新前端按当前界面语言渲染（docs/i18n.md 第 5 节）。只给用户在界面上碰得到的错误加 code。
@@ -99,18 +122,16 @@ app.get('/api/build', (req, res) => {
   res.json({ buildId: _buildCache.id });
 });
 
-// 注册（仅当无用户时开放，或管理员已登录时可创建新用户）
+// 注册仅在空库开放；管理员建号走下方独立入口。
 app.post('/api/register', asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
   if (!username || !password) return fail(res, 400, 'credentials_required', '用户名和密码不能为空');
   if (username.length < 2) return fail(res, 400, 'username_too_short', '用户名至少2个字符', { min: 2 });
   if (password.length < 6) return fail(res, 400, 'password_too_short', '密码至少6个字符', { min: 6 });
-  // 仅当系统无用户时允许开放注册（首次初始化）
-  const users = await listUsers();
-  if (users.length > 0) return fail(res, 403, 'registration_closed', '注册已关闭，请联系管理员');
   try {
-    const user = await createUser(username, password);
+    const user = await createUser(username, password, null, { onlyIfEmpty: true });
+    if (!user) return fail(res, 403, 'registration_closed', '注册已关闭，请联系管理员');
     const token = generateToken(user);
     res.json({ token, username: user.username });
   } catch (e) {
@@ -141,6 +162,7 @@ app.post('/api/login', asyncRoute(async (req, res) => {
   if (!username || !password) return fail(res, 400, 'credentials_required', 'Missing fields');
   const user = await verifyPassword(username, password);
   if (!user) return fail(res, 401, 'invalid_credentials', 'Invalid credentials');
+  notifyStore.transferEnrolledDevice(user.username, req.body.subscription);
   const token = generateToken(user);
   res.json({ token, username: user.username });
 }));
@@ -152,7 +174,7 @@ app.post('/api/session/refresh', authMiddleware, asyncRoute(async (req, res) => 
   const profile = await getProfile(req.user.username);
   if (!profile) return fail(res, 401, 'user_gone', '用户已不存在，请重新登录');
   const { id, username, role } = profile;
-  res.json({ token: generateToken({ id, username, role }), username });
+  res.json({ token: generateToken({ id, username, role, tv: req.user.tv ?? 0 }), username });
 }));
 
 // 当前用户信息。
@@ -171,6 +193,9 @@ app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
     language: profile.language,
     accent: profile.accent,
     defaultMachine: profile.defaultMachine,
+    defaultHarness: profile.defaultHarness,
+    maxAutoWorkers: profile.maxAutoWorkers,
+    migration: profile.migration,
   });
 }));
 
@@ -216,6 +241,18 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       return fail(res, 400, 'invalid_default_machine', '请选择已登记的开发机');
     } else patch.defaultMachine = value;
   }
+  if ('maxAutoWorkers' in body) {
+    if (!Number.isSafeInteger(body.maxAutoWorkers) || body.maxAutoWorkers < 0) return fail(res, 400, 'invalid_worker_limit', '自动 worker 上限必须是非负整数');
+    patch.maxAutoWorkers = body.maxAutoWorkers;
+  }
+  if ('defaultHarness' in body) {
+    if (!['claude', 'codex', 'opencode'].includes(body.defaultHarness)) return fail(res, 400, 'invalid_default_harness', '请选择支持的 agent');
+    patch.defaultHarness = body.defaultHarness;
+  }
+  if ('migration' in body) {
+    if (typeof body.migration?.allowAgents !== 'boolean') return fail(res, 400, 'invalid_migration_setting', '迁移设置必须是布尔值');
+    patch.migration = { allowAgents: body.migration.allowAgents };
+  }
   if (!Object.keys(patch).length) {
     return fail(res, 400, 'no_profile_fields', '没有要修改的字段（nickname / avatar / language / accent / defaultMachine）');
   }
@@ -230,6 +267,9 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
       language: profile.language,
       accent: profile.accent,
       defaultMachine: profile.defaultMachine,
+      defaultHarness: profile.defaultHarness,
+      maxAutoWorkers: profile.maxAutoWorkers,
+      migration: profile.migration,
     });
   } catch (e) {
     if (e.message === 'User not found') {
@@ -408,13 +448,11 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
   }
 
   try {
-    const { updatePassword } = require('./auth');
-    await updatePassword(req.user.username, oldPassword, newPassword);
+    const updated = await updatePassword(req.user.username, oldPassword, newPassword);
     // updatePassword 让所有旧票作废，给当前设备补发一张新的，否则它自己也掉线。
     // 已建立的 WS 在响应送出之后再踢：先让新票到达前端，前端收到 4001 才有票可续。
-    const { id, username, role } = await getProfile(req.user.username);
-    res.on('finish', () => global.relayServer?.disconnectUser(username));
-    res.json({ success: true, message: '密码修改成功', token: generateToken({ id, username, role }) });
+    res.on('finish', () => global.relayServer?.disconnectUser(updated.username));
+    res.json({ success: true, message: '密码修改成功', token: generateToken(updated) });
   } catch (e) {
     if (e.message.includes('Invalid old password')) {
       return fail(res, 401, 'wrong_old_password', '旧密码错误');
@@ -424,27 +462,31 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
 }));
 
 // 获取指定机器的目录列表
-app.get('/api/machines/:machineId/directories', authMiddleware, (req, res) => {
+app.get('/api/machines/:machineId/directories', authMiddleware, asyncRoute(async (req, res) => {
   const { machineId } = req.params;
   const { path: dirPath } = req.query;
 
-  // 通过 relay 向指定机器请求目录列表
-  const { RelayServer } = require('./relay');
+  if (dirPath !== undefined && typeof dirPath !== 'string')
+    return fail(res, 400, 'invalid_message_field', 'Expected a directory path', { field: 'path' });
   const relay = global.relayServer;
   if (!relay) return fail(res, 503, 'relay_unavailable', 'Relay not available');
 
-  const machine = relay.getMachine(machineId);
-  if (!machine) return fail(res, 404, 'machine_offline', 'Machine not found', { machineId });
-
-  // 发送请求到机器
-  machine.ws.send(JSON.stringify({
-    type: 'list_dir',
-    path: dirPath || require('os').homedir()
-  }));
-
-  // 等待响应（简化版，实际应该用 Promise）
-  res.json({ message: 'Request sent, check WebSocket for response' });
-});
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  try {
+    const result = await relay.listDirectory(machineId, dirPath, controller.signal);
+    if (result.error) {
+      const status = { access_denied: 403, file_not_found: 404, not_a_directory: 400 }[result.code] || 502;
+      return fail(res, status, result.code, result.error, result.params);
+    }
+    res.json({ path: result.directory, entries: result.entries });
+  } catch (error) {
+    if (res.destroyed) return;
+    if (error.code === 'machine_offline') return fail(res, 404, error.code, error.message, { machineId });
+    if (error.code === 'directory_no_response') return fail(res, 504, error.code, error.message);
+    throw error;
+  }
+}));
 
 // ── 开发机装机（邀请码 → 绑定机器的长期 token）────────────────
 // 装一台机器以前要：改 dashboard 的 systemd unit 加一条 MACHINE_TOKENS、重启服务
@@ -563,22 +605,27 @@ app.put('/api/machines/:machineId/trust-shared-account', authMiddleware, adminMi
 // 上报口用 machineToken 鉴权而不是 JWT：采集器跑在 cron 里，24h 就过期的 JWT
 // 没法无人值守续期；machineToken 和 WS 握手共用同一份名单，装机时已经配好了。
 app.post('/api/usage/report', asyncRoute(async (req, res) => {
-  if (!hasMachineToken(req.headers['x-machine-token'])) {
-    return res.status(401).json({ error: 'invalid machine token' });
+  const token = req.headers['x-machine-token'];
+  if (!hasMachineToken(token)) {
+    return fail(res, 401, 'usage_invalid_token', 'invalid machine token');
   }
   const { records } = req.body || {};
-  if (!Array.isArray(records)) return res.status(400).json({ error: 'records 必须是数组' });
-  if (records.length > 2000) return res.status(413).json({ error: 'records 单次上限 2000 条' });
-  for (const [i, r] of records.entries()) {
+  if (!Array.isArray(records)) return fail(res, 400, 'usage_records_array', 'records 必须是数组');
+  if (records.length > 2000) return fail(res, 413, 'usage_report_limit', 'records 单次上限 2000 条', { max: 2000 });
+  for (const [index, r] of records.entries()) {
     const err = usage.validateRecord(r);
-    if (err) return res.status(400).json({ error: `records[${i}]: ${err}` });
+    if (err) return fail(res, 400, err.code, `records[${index}]: ${err.error}`, { index, field: err.field });
+    const identity = authenticateMachine(token, r.machineId);
+    if (!identity || identity.machineId !== r.machineId) {
+      return fail(res, 403, 'usage_machine_mismatch', `records[${index}]: 无权上报该机器的用量`, { index, field: 'machineId' });
+    }
   }
   try {
     const { written } = await usage.upsertRecords(records);
     res.json({ ok: true, written });
   } catch (e) {
     console.error('[usage] 上报写入失败:', e);
-    res.status(500).json({ error: '写入失败' });
+    fail(res, 500, 'usage_write_failed', '用量写入失败');
   }
 }));
 

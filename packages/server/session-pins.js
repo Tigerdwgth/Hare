@@ -17,6 +17,8 @@ let _saveDb = null;
 
 // username → Map<key(machineId, sessionId), pinnedAt>
 const pinsByUser = new Map();
+// 已经确认停止但文件夹清理还没有落盘。放在 SQLite 里，project-folders.json 写不动时也能记住。
+const stops = new Map();
 
 /** 只在内存里用的键。用 \0 分隔：机器名和会话名里都不可能出现它，不会两两拼出同一个键。 */
 function key(machineId, sessionId) {
@@ -32,6 +34,10 @@ async function init() {
   const { getDb, saveDb } = require('./auth');
   _saveDb = saveDb;
   _db = await getDb();
+  _db.run('CREATE TABLE IF NOT EXISTS session_stops (id TEXT PRIMARY KEY, record TEXT NOT NULL)');
+  stops.clear();
+  const rowsToFinish = _db.exec('SELECT id, record FROM session_stops');
+  for (const [id, record] of rowsToFinish[0]?.values || []) stops.set(id, JSON.parse(record));
   pinsByUser.clear();
   const rows = _db.exec('SELECT username, machine_id, session_id, pinned_at FROM session_pins');
   let count = 0;
@@ -46,6 +52,15 @@ async function init() {
 /** 置顶时间（毫秒）；没置顶返回 null。 */
 function pinnedAt(username, machineId, sessionId) {
   return pinsByUser.get(username)?.get(key(machineId, sessionId)) ?? null;
+}
+
+function pinnedSessions(username) {
+  const refs = [];
+  for (const k of pinsByUser.get(username)?.keys() ?? []) {
+    const [machineId, sessionId] = k.split('\0');
+    refs.push({ machineId, sessionId });
+  }
+  return refs;
 }
 
 /**
@@ -112,26 +127,52 @@ function renameSession(machineId, oldId, newId) {
  * 不清的话，以后这台机器上再建一个同名 tmux 会话，会一出现就挂在置顶组里。
  * @returns {string[]} 受影响的用户名
  */
-function removeSession(machineId, sessionId) {
+function sessionPins(machineId, sessionId) {
   const k = key(machineId, sessionId);
-  const affected = [];
-  for (const [username, mine] of [...pinsByUser]) {
-    if (!mine.delete(k)) continue;
+  return [...pinsByUser].filter(([, mine]) => mine.has(k))
+    .map(([username, mine]) => ({ username, at: mine.get(k) }));
+}
+
+function removeSession(machineId, sessionId, expected = sessionPins(machineId, sessionId)) {
+  const affected = expected.filter(p => pinnedAt(p.username, machineId, sessionId) === p.at);
+  if (_db && affected.length) {
+    for (const p of affected) _db.run('DELETE FROM session_pins WHERE username = ? AND machine_id = ? AND session_id = ?', [p.username, machineId, sessionId]);
+    try { save(); } catch (error) {
+      for (const p of affected) _db.run('INSERT OR REPLACE INTO session_pins (username, machine_id, session_id, pinned_at) VALUES (?, ?, ?, ?)', [p.username, machineId, sessionId, p.at]);
+      throw error;
+    }
+  }
+  for (const { username } of affected) {
+    const mine = pinsByUser.get(username);
+    mine.delete(key(machineId, sessionId));
     if (!mine.size) pinsByUser.delete(username);
-    affected.push(username);
   }
-  if (affected.length && _db) {
-    _db.run('DELETE FROM session_pins WHERE machine_id = ? AND session_id = ?', [machineId, sessionId]);
-    save();
+  return affected.map(p => p.username);
+}
+
+function saveStop(id, record) {
+  function apply(value) {
+    if (value) _db.run('INSERT OR REPLACE INTO session_stops (id, record) VALUES (?, ?)', [id, JSON.stringify(value)]);
+    else _db.run('DELETE FROM session_stops WHERE id = ?', [id]);
   }
-  return affected;
+  if (_db) {
+    apply(record);
+    try { save(); } catch (error) { apply(stops.get(id)); throw error; }
+  }
+  if (record) stops.set(id, record);
+  else stops.delete(id);
+}
+
+function pendingStops(machineId) {
+  return [...stops.values()].filter(stop => stop.machineId === machineId);
 }
 
 /** 测试用：清空内存缓存并解绑 db（不动库里的数据）。 */
 function _resetForTest() {
   pinsByUser.clear();
+  stops.clear();
   _db = null;
   _saveDb = null;
 }
 
-module.exports = { init, pinnedAt, pin, unpin, renameSession, removeSession, _resetForTest };
+module.exports = { init, pinnedAt, pinnedSessions, pin, unpin, renameSession, removeSession, sessionPins, saveStop, pendingStops, _resetForTest };

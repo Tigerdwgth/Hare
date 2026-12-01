@@ -87,6 +87,7 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       { type: 'pty_resize', sessionId: 'g4', cols: -1, rows: 10 },
       { type: 'create_folder', sessionId: 'g5', name: { toString: 1 } },         // String(name) 会抛
       { type: 'rename_session', sessionId: 'g6', newName: 42 },
+      { type: 'launch_worker', sessionId: 'worker-deadbeef', agent: '/bin/sh', cwd: process.env.HOME },
     ];
     for (const msg of bad) {
       relay.send({ ...msg, browserId: 'b1' });
@@ -315,6 +316,31 @@ test('skill discovery rejects malformed requests without closing the terminal', 
     assert.equal(error.code, 'invalid_message_field');
     assert.equal(error.params.field, 'sessionId');
   } finally { await relay.close(); }
+});
+
+test('session-delta/1 reports one changed row after relay_hello and a full list on explicit scan', { skip: !hasTmux }, async () => {
+  const sessions = ['wire-one', 'wire-two'];
+  for (const id of sessions) iso.startIdleSession(id, root);
+  const relay = await connectRelay();
+  try {
+    const first = await relay.waitFor(m => m.type === 'active_sessions');
+    assert.ok(relay.received.find(m => m.type === 'register').capabilities.includes('session-delta/1'));
+    relay.send({ type: 'relay_hello', capabilities: ['session-delta/1'] });
+    relay.send({ type: 'list_dir', path: root });
+    await relay.waitFor(m => m.type === 'dir_entries' && m.path === root);
+    relay.client.updateHookState('conversation', 'running', sessions[0]);
+    const delta = await relay.waitFor(m => m.type === 'active_sessions_delta');
+    assert.equal(delta.length, first.sessions.length);
+    assert.deepEqual(delta.changes.map(([index, row]) =>
+      [first.sessions[index].sessionId, row.sessionId, row.isRunning]), [[sessions[0], sessions[0], true]]);
+    relay.received.length = 0;
+    relay.send({ type: 'scan_active' });
+    await relay.waitFor(m => m.type === 'folders');
+    assert.equal(relay.received.find(m => m.type === 'active_sessions').sessions.length, first.sessions.length);
+  } finally {
+    await relay.close();
+    for (const id of sessions) killExact(id);
+  }
 });
 
 test('harness identity follows shell hooks, agent-only changes and SessionEnd', { skip: !hasTmux }, async () => {

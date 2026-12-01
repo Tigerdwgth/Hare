@@ -157,7 +157,8 @@ describe('task board in English', () => {
     }
     const auto = must($$(form, 'input[type="radio"]').find(r => (r as HTMLInputElement).value === 'auto'), 'auto radio');
     await click(auto);
-    expect(form.textContent).toContain('Only goes to idle sessions marked as workers');
+    expect(form.textContent).toContain('Uses an idle worker');
+    expect(form.textContent).toContain('start a session within your worker limit');
     expect(form.textContent).not.toMatch(CJK);
   });
 

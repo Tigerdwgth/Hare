@@ -86,13 +86,13 @@ test('rankMachines 硬条件：离线、缺能力、没装 agent、迁移版本�
   const cases = [
     [mach('ok'), null],
     [mach('off', { online: false }), /离线/],
-    [mach('nomig', { capabilities: [] }), /缺 migrate\/1/],
+    [mach('nomig', { capabilities: ['migrate/1'] }), /缺 migrate\/2/],
     [mach('noagent', { stats: stats({ agents: { claude: '2.1.329' } }) }), /没装 codex/],
     [mach('oldver', { stats: stats({ agents: { codex: '0.100.0' } }) }), /版本 0\.100\.0 低于源机的 0\.171\.0/],
     [mach('gpuerr', { stats: stats({ gpuError: 'nvidia-smi 超时' }) }), /GPU 不可用/],
     [mach('disk', { stats: stats({ disk: [{ path: '/', freeGB: 1 }, { path: '/n', freeGB: 2.5 }] }) }), /磁盘可用 2\.5GB，不足 3GB/],
   ];
-  for (const [m] of cases) if (m.machineId !== 'nomig') m.capabilities = ['migrate/1'];
+  for (const [m] of cases) if (m.machineId !== 'nomig') m.capabilities = ['migrate/2'];
   const ranked = rankMachines({
     machines: cases.map(([m]) => m), purpose: 'migrate', requirements: { agent: 'codex', gpu: { minFreeMB: 1000 } },
     source: { agentVersion: '0.171.0', sizeGB: 1 },
@@ -113,7 +113,7 @@ test('rankMachines 软分：无 GPU 要求时 25 分摊给 CPU / 内存；在跑
   assert.deepEqual(c.reasons, ['CPU 空闲 80%', '内存可用 60%', '在跑 2 个 agent 会话', '已有同目录的会话']);
   const [g] = rankMachines({ machines: [mach('a')], purpose: 'task', requirements: { gpu: { minFreeMB: 1 } } });
   assert.ok(g.reasons.includes('GPU 3（NVIDIA L20）空闲显存 44GB'));
-  const [mig] = rankMachines({ machines: [mach('a', { capabilities: ['migrate/1'], hasRepo: true })], purpose: 'migrate' });
+  const [mig] = rankMachines({ machines: [mach('a', { capabilities: ['migrate/2'], hasRepo: true })], purpose: 'migrate' });
   assert.ok(mig.reasons.includes('已有同一仓库'));
 });
 

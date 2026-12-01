@@ -118,3 +118,27 @@ test('撤销后再装回来：开关不跟着旧台账行复活', async () => {
   ledger = await restart();
   assert.equal(ledger.getTrustSharedAccount('workbox'), false);
 });
+
+test('invite redemption publishes both ledger changes only after the database is saved', async () => {
+  const ledger = await restart();
+  const previous = ledger.redeemInvite(ledger.createInvite({ machineId: 'workbox' }).code);
+  const next = ledger.createInvite({ machineId: 'workbox' });
+  const tmpFile = `${DB_PATH}.${process.pid}.tmp`;
+  fs.mkdirSync(tmpFile);
+  try {
+    assert.throws(() => ledger.redeemInvite(next.code), { code: 'EISDIR' });
+  } finally {
+    fs.rmdirSync(tmpFile);
+  }
+  assert.equal(ledger.resolveToken(previous.machineToken), 'workbox');
+  assert.ok(ledger.listPendingInvites().some((i: { machineId: string }) => i.machineId === 'workbox'));
+  // An unrelated write must not flush a failed redemption later.
+  ledger.setDefaultOwner('workbox', 'alice');
+  const reopened = await restart();
+  assert.equal(reopened.resolveToken(previous.machineToken), 'workbox');
+  const replacement = reopened.redeemInvite(next.code);
+  assert.equal(replacement.machineId, 'workbox');
+  const committed = await restart();
+  assert.equal(committed.resolveToken(replacement.machineToken), 'workbox');
+  assert.equal(committed.redeemInvite(next.code).code, 'code_used');
+});

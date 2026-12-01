@@ -54,7 +54,7 @@ async function waitFor(fn, what, ms = 3000) {
  * @property {number} port
  * @property {(machineId: string, sessions: object[], opts?: { capabilities?: string[] }) => Promise<MachineSocket>} machine
  * @property {(username: string, password: string) => Promise<void>} login
- * @property {(username: string, opts?: { ownOnly?: boolean }) => Promise<BrowserSocket>} browser
+ * @property {(username: string, opts?: { ownOnly?: boolean, capabilities?: string[] }) => Promise<BrowserSocket>} browser
  * @property {() => void} closeAll
  * @property {() => Promise<void>} restart
  * @property {() => Promise<void>} stop
@@ -151,8 +151,11 @@ async function startTaskRelay({ users, machines }) {
     h.jwts[username] = (await request('POST', '/api/login', { body: { username, password } })).body.token;
   };
 
-  h.browser = async (username, { ownOnly = false } = {}) => {
-    const ws = track(new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${encodeURIComponent(h.jwts[username])}${ownOnly ? '&ownOnly=1' : ''}`));
+  h.browser = async (username, { ownOnly = false, capabilities = [] } = {}) => {
+    const params = new URLSearchParams({ token: h.jwts[username] });
+    if (ownOnly) params.set('ownOnly', '1');
+    for (const cap of capabilities) params.append('capability', cap);
+    const ws = track(new WebSocket(`ws://127.0.0.1:${h.port}/ws?${params}`));
     await waitFor(() => ws.msgs.find((m) => m.type === 'tasks'), `${username} 握手收到 tasks`);
     let seq = 0;
     /** 发一条看板请求，等同 requestId 的 task_result / task_error（或给定的回执类型）。 */

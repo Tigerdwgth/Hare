@@ -143,6 +143,7 @@ before(async () => {
   process.env.JWT_SECRET = 'migration-e2e-secret';
   const { auth, owners, machineTokens } = relayAccounts();
   await auth.createUser('alice', 'alice-pass');
+  await auth.updateProfile('alice', { migration: { allowAgents: true } });
   await owners.init();
   await machineTokens.init();
   const tokens: Record<string, string> = {};
@@ -178,7 +179,18 @@ before(async () => {
   await B.startDaemon();
   await until(() => sessionOf('zmig-a', 'ctl')?.backend === 'zmx' && sessionOf('zmig-b', 'keep'), '两台 daemon 连上并上报会话');
   await until(() => [...alice.msgs].reverse().find((m) => m.type === 'machine_list')?.machines
-    ?.filter((m) => m.capabilities.includes('migrate/1')).length === 2, '两台都声明 migrate/1');
+    ?.filter((m) => m.capabilities.includes('migrate/2')).length === 2, '两台都声明 migrate/2');
+});
+
+test('automatic placement starts a zmx worker on the requested machine and dispatches into the new terminal', { skip }, async () => {
+  const title = 'check automatic placement';
+  alice.send(JSON.stringify({ type: 'create_task', requestId: 'zmx-worker', title, assign: 'auto', reviewer: null,
+    requirements: { machine: 'zmig-b', cwd: B.work, agent: 'claude' } }));
+  await until(() => B.agentLog().some(e => e.prompt?.includes(title) && e.prompt.includes('kind="assign"')), 'zmx worker receives assignment');
+  const list = alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b');
+  const worker = list?.sessions?.find(s => s.sessionId.startsWith('worker-'));
+  assert.equal(worker?.backend, 'zmx');
+  assert.equal(worker?.agent, 'claude');
 });
 
 after(async () => {

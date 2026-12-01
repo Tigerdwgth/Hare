@@ -20,6 +20,7 @@ export const DAEMON_ERROR_CODES = [
   'rename_failed',           // tmux / zmx 改名失败（底层输出在 params.detail）
   // ── 文件访问（lib/ws-client.js 的 _listDir / _readFile、lib/project-docs.js）
   'access_denied',           // Access denied
+  'directory_read_failed',
   'not_regular_file',        // Not a regular file
   'file_too_large',          // File too large（读文件 / 读文档资源共用）
   // ── 项目文档（lib/project-docs.js）

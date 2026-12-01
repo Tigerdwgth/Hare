@@ -59,7 +59,7 @@ export const TASK_BODY_MAX = 8000;
 /** 浏览器发起的看板请求类型：relay 拒绝时回 task_error；万一回了 pty_error 也不能当成「无权会话」去关终端标签。 */
 export const TASK_REQUEST_TYPES = new Set([
   'list_tasks', 'get_task', 'create_task', 'update_task', 'assign_task', 'review_task',
-  'set_task_worker', 'suggest_task', 'suggest_machines',
+  'set_task_worker', 'suggest_task', 'suggest_machines', 'fanout_tasks', 'spawn_worker',
 ]);
 
 const TERMINAL = new Set(['done', 'canceled']);
@@ -151,6 +151,8 @@ export function applyTaskMessage(state, msg) {
     case 'task_result':
     case 'task_error':
       return msg.task ? upsert(state, msg.task) : state;
+    case 'task_fanout_result':
+      return msg.tasks.reduce(upsert, upsert(state, msg.parent));
     default:
       return state;
   }
@@ -263,6 +265,7 @@ export function actorLabel(actor) {
  * 认识的 code 按当前语言渲染，存量数据没有 code、或 code 不认识时显示原文 `text`。
  */
 const EVENT_TEXT = {
+  spawn_failed: 'tasks.workerSpawnDetail',
   task_dispatched: 'tasks.evtDispatched',
   task_dispatch_no_receipt: 'tasks.evtDispatchNoReceipt',
   task_dispatch_delivered: 'tasks.evtDispatchDelivered',
@@ -320,6 +323,14 @@ export function formatEventTime(at, now = Date.now()) {
 }
 
 const ERROR_TEXT = labelTable({
+  dependency_cycle: 'errors.dependency_cycle',
+  task_blocked: 'errors.task_blocked',
+  children_unfinished: 'errors.children_unfinished',
+  worker_limit: 'errors.worker_limit',
+  spawn_failed: 'errors.spawn_failed',
+  no_target: 'errors.no_target',
+  migrating: 'errors.migrating',
+  save_failed: 'errors.save_failed',
   not_found: 'tasks.errorNotFound',
   conflict: 'tasks.errorConflict',
   bad_transition: 'tasks.errorBadTransition',

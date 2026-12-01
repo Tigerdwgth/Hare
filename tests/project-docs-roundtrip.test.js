@@ -67,11 +67,8 @@ async function ask(ws, payload, replyType) {
   return until(() => ws.msgs.find((m) => m.type === replyType && m.requestId === requestId), `${payload.type} 的回执`);
 }
 
-/** read_file 的回执按路径配对：先清掉之前的，再等新的一条。 */
 async function readFile(ws, filePath, extra = {}) {
-  ws.msgs = ws.msgs.filter((m) => m.type !== 'file_content');
-  ws.send(JSON.stringify({ type: 'read_file', machineId: MACHINE, path: filePath, ...extra }));
-  return until(() => ws.msgs.find((m) => m.type === 'file_content' && m.path === filePath), `读 ${filePath} 的回执`);
+  return ask(ws, { type: 'read_file', path: filePath, ...extra }, 'file_content');
 }
 
 before(async () => {

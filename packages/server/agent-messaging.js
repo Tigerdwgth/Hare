@@ -10,7 +10,11 @@
 // 消息只存内存（session-messages.js），状态变化都以 session_message 推给看得见它的浏览器（relay._broadcast →
 // _sendTo，可见性与投影在 relay.js 的 VISIBILITY / PROJECTIONS 表里统一施加）。
 const { randomUUID } = require('node:crypto');
+const { SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const owners = require('./session-owners');
+const { pinnedSessions } = require('./session-pins');
+const { folderSessions } = require('./session-folders.mts');
+const { parseSendTarget, MessagingError } = require('../../lib/messaging/protocol');
 const identity = require('./agent-identity');
 const { AgentQuestions } = require('./agent-questions');
 const { AgentError } = identity;
@@ -24,7 +28,7 @@ const CAPABILITY = 'messaging/1';
  * replyTo / auto 与任务的 status 消息。没声明的机器维持老行为：回信只进收件箱，等发送方 wait / inbox 来取。
  */
 const PUSH_CAPABILITY = 'msg-push/1';
-const MAX_TEXT = 8000;
+const { MAX_TEXT } = require('../../lib/messaging/protocol');
 const MAX_TARGETS = 10;
 const HOP_LIMIT = 6;
 const RATE_LIMIT = 20;                  // 每个发送会话每分钟
@@ -39,10 +43,10 @@ const REPLY_QUOTE_CHARS = 300;          // 粘回信时附上的原消息开头
 const SWEEP_MS = 60_000;
 const PHASES = new Set(['running', 'idle', 'waiting', 'unknown']);
 const PANES = new Set(['agent', 'active', 'all']);
-const UNTIL = new Set(['reply', 'idle', 'running', 'any', 'task_changed', 'task_done']);
-const TASK_UNTIL = new Set(['task_changed', 'task_done']);
+const UNTIL = new Set(['reply', 'idle', 'running', 'any', 'task_changed', 'task_done', 'tasks_done']);
+const TASK_UNTIL = new Set(['task_changed', 'task_done', 'tasks_done']);
 const TASKS_CAPABILITY = 'tasks/1';
-const MIGRATE_CAPABILITY = 'migrate/1';
+const { MIGRATE_CAPABILITY } = require('../../lib/messaging/protocol');
 const LIST_DEFAULT = 50;
 const LIST_MAX = 200;
 const BROWSER_LIST_DEFAULT = 100;
@@ -55,7 +59,7 @@ const AGENT_POLICY = {
   agent_annotation: { run: '_annotation' },
   agent_whoami:        { run: '_whoami' },
   agent_list_sessions: { run: '_listSessions' },
-  agent_send:          { run: '_send', targets: m => (m.replyTo ? [] : m.to), partial: true },
+  agent_send:          { run: '_send' },
   agent_read_output:   { run: '_readOutput', targets: m => [m.target] },
   agent_wait:          { run: '_wait', targets: m => (m.session ? [m.session] : []) },
   agent_inbox:         { run: '_inbox' },
@@ -66,6 +70,7 @@ const AGENT_POLICY = {
   agent_task_list:      { run: '_task' },
   agent_task_get:       { run: '_task' },
   agent_task_create:    { run: '_task' },
+  agent_task_fanout:    { run: '_task' },
   agent_task_claim:     { run: '_task' },
   agent_task_update:    { run: '_task' },
   agent_task_review:    { run: '_task' },
@@ -74,6 +79,7 @@ const AGENT_POLICY = {
   agent_suggest_target: { run: '_task' },
   // agent 对话迁移（docs/agent-tasks.md 第 5 节）：判权、租约、编排在 migrations.js
   agent_migrate:        { run: '_migrate' },
+  agent_spawn:          { run: '_task' },
 };
 
 /** 目标机回执：只认消息的目标机器发来的。 */
@@ -322,7 +328,7 @@ class AgentMessaging {
 
   /** 限流：每个发送会话 RATE_LIMIT 条/分钟。count = 这次要新建的消息数。 */
   _takeRate(caller, count) {
-    const k = sessionKey(caller.machineId, caller.sessionId);
+    const k = caller.sessionId ? sessionKey(caller.machineId, caller.sessionId) : JSON.stringify(['user', caller.principal]);
     const t = this.now();
     const recent = (this._rates.get(k) || []).filter(ts => t - ts < RATE_WINDOW_MS);
     if (recent.length + count > RATE_LIMIT) {
@@ -351,14 +357,48 @@ class AgentMessaging {
     }
     const hop = this._hopFor(caller, msg.turnMessageIds);
     if (hop > HOP_LIMIT) throw new AgentError('hop_limit', `消息链已经转了 ${hop} 跳，超过上限 ${HOP_LIMIT}`);
-    const targets = [];
-    for (const t of msg.to) if (!targets.some(x => same(x, t))) targets.push({ machineId: t.machineId, sessionId: t.sessionId });
+    const targets = this._expandTargets(caller, msg.to);
     this._takeRate(caller, targets.length);
     return { messages: targets.map(t => this._sendOne(caller, t, { text: msg.text, hop, expectReply: msg.expectReply !== false })) };
   }
 
+  _expandTargets(caller, to) {
+    const found = new Map();
+    for (const value of to) {
+      if (isRef(value)) {
+        found.set(ref(value), { machineId: value.machineId, sessionId: value.sessionId });
+        continue;
+      }
+      let members;
+      if (value === '@pinned') members = pinnedSessions(caller.principal);
+      else {
+        const match = typeof value === 'string' && /^@folder:([^/]+)\/([^/]+)$/.exec(value);
+        if (!match) throw new AgentError('bad_request', '无效的会话或群组地址');
+        members = folderSessions(caller.principal, match[1], match[2]);
+      }
+      for (const member of members) {
+        if (this._canReach(caller, member.machineId, member.sessionId)) found.set(ref(member), member);
+      }
+    }
+    return [...found.values()];
+  }
+
+  sendFromDashboard(user, body) {
+    if (!Array.isArray(body.to)) throw new AgentError('bad_request', '缺少目标地址');
+    let to;
+    try {
+      to = body.to.map(parseSendTarget);
+    } catch (error) {
+      if (error instanceof MessagingError) throw new AgentError(error.code, error.message);
+      throw error;
+    }
+    return this._send({ user, principal: user.username, shared: false }, { to, text: body.text, expectReply: false });
+  }
+
   _sendOne(caller, t, { text, hop, expectReply }) {
-    const base = { from: { machineId: caller.machineId, sessionId: caller.sessionId }, to: t, principal: caller.principal, text, hop, expectReply };
+    const source = caller.sessionId ? { from: { machineId: caller.machineId, sessionId: caller.sessionId } }
+      : { from: null, fromUser: caller.principal, collected: true };
+    const base = { ...source, to: t, principal: caller.principal, text, hop, expectReply };
     const m = this.relay.machines.get(t.machineId);
     if (!m) {
       // 机器离线：只有台账里登记过、且调用方能触达的会话才排队（等它重连后下发），其余按不存在处理
@@ -722,6 +762,8 @@ class AgentMessaging {
   _handleReceipt(machineId, msg) {
     const m = str(msg.messageId) && this.store.get(msg.messageId);
     if (!m || m.to.machineId !== machineId) return;      // 只认消息的目标机器
+    // 改名后，原队列可能在收到撤回前报出一次失败；新队列的送达结果仍在路上。
+    if ((msg.type === 'msg_undeliverable' || msg.type === 'msg_deferred') && str(msg.sessionId) && msg.sessionId !== m.to.sessionId) return;
     const t = this.now();
     let changed = false;
     if (msg.type === 'msg_delivering' && m.status === 'queued') {
@@ -817,7 +859,8 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
+    const caps = [CAPABILITY, PUSH_CAPABILITY, SESSION_DELTA_CAPABILITY,
+      ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }
 
@@ -869,8 +912,7 @@ class AgentMessaging {
   }
 
   onSessionRenamed(machineId, oldId, newId) {
-    for (const m of this.store.renameSession(machineId, oldId, newId)) this._push(m);
-    this.questions.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
+    this.onSessionMoved({ machineId, sessionId: oldId }, { machineId, sessionId: newId });
   }
 
   /**
@@ -879,8 +921,9 @@ class AgentMessaging {
    */
   onSessionMoved(from, to) {
     this.questions.onSessionMoved(from, to);
+    const queued = new Set(this.store.to(from.machineId, from.sessionId).filter(m => m.status === 'queued').map(m => m.id));
     for (const m of this.store.moveSession(from.machineId, from.sessionId, to.machineId, to.sessionId)) {
-      if (m.status === 'queued' && m.to.machineId === to.machineId && m.to.sessionId === to.sessionId) {
+      if (queued.has(m.id)) {
         this.relay._toMachine(from.machineId, { type: 'msg_cancel', messageId: m.id });
         if (m.reason === 'target_offline') this.store.update(m.id, { reason: null });
         this._dispatch(m);
@@ -890,10 +933,18 @@ class AgentMessaging {
   }
 
   /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
-  onSessionGone(machineId, sessionId) {
-    this.questions.onSessionGone(machineId, sessionId);
-    for (const m of this.store.to(machineId, sessionId)) {
-      if (!PENDING_STATUSES.has(m.status)) continue;
+  sessionInbox(machineId, sessionId) {
+    return {
+      questions: this.questions.idsForSession(machineId, sessionId),
+      messages: this.store.to(machineId, sessionId).filter(m => PENDING_STATUSES.has(m.status)).map(m => m.id),
+    };
+  }
+
+  onSessionGone(machineId, sessionId, inbox = this.sessionInbox(machineId, sessionId)) {
+    this.questions.onSessionGone(machineId, sessionId, inbox.questions);
+    for (const id of inbox.messages) {
+      const m = this.store.get(id);
+      if (!m || !same(m.to, { machineId, sessionId }) || !PENDING_STATUSES.has(m.status)) continue;
       this.relay._toMachine(machineId, { type: 'msg_cancel', messageId: m.id });
       this.store.update(m.id, { status: 'undeliverable', reason: 'session_gone' });
       this._disarmDelivering(m.id);

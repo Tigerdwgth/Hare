@@ -1,6 +1,6 @@
 # 任务看板 + agent 跨机迁移与负载感知 设计
 
-> 状态：设计稿，未实现。日期 2026-11-25。
+> 任务看板、Agent 编排、负载感知与迁移的协议和规则。
 > 范围：两个功能。
 > - **③ 任务看板 + 认领**：人或 agent 建任务，agent 认领、更新状态、交接、请求 review；桌面看板、手机可看。
 > - **⑤ 跨机迁移 + 负载感知**：daemon 上报机器负载，`ls` / Dashboard 显示，并为「新建会话 / 迁移 / 认领任务」推荐目标机；
@@ -25,14 +25,14 @@
 | ③ 权限 | 看板按人分；agent 的代理身份、判权全部复用消息的 `_caller` / `_canReach`，一律 `ownOnly`；只能把任务派给**有效主人就是任务主人**的会话（共享来的会话不行） |
 | ③ 与消息的关系 | **派活 = 一条带 `taskId` 的消息**：指派、交接、请求 review、打回四个动作都由 relay 生成消息，走现成的门控粘贴与至多一次投递；送达即自动转「进行中」，对派活消息的（自动）回复记成任务的汇报事件。relay 重启后用同一 messageId 重发，daemon 去重，仍是至多一次 |
 | ③ 并发认领 | relay 单线程同步段里「校验 → 写 → `version++`」，两条认领天然串行，输的一方拿到 `conflict` + 赢家；浏览器编辑带 `ifVersion`，不静默覆盖 |
-| ③ 负载均衡 | **拉**：`hare_task_claim { next: true }`，agent 自己（如用 `/loop`）去领；**推**：`suggest` 给排序与理由，`auto` 任务由 relay 派给**标了「接活」的** idle 会话（**待拍板 2**），打分 = 目录匹配 + 机器余量 + 空闲时长 |
+| ③ 负载均衡 | agent 可用 `hare_task_claim { next: true }` 领取就绪任务。relay 优先将自动任务派给已标记接活的 idle 会话，综合目录、机器余量和空闲时长排序，无合适会话时按配额启动 worker。 |
 | ③ 跟随对话 | 任务记 `conversationId`；崩溃恢复或迁移后同一对话出现在新会话，任务自动跟过去；会话消失 30 分钟（机器在线时）自动释放 |
 | ⑤ 负载上报 | 现在**一项都没有**（第 1.2 节）。新增 `machine_stats`：CPU、内存（macOS 按可回收页修正）、GPU（nvidia-smi 编号 + busId，驱动坏了报 `gpuError`）、磁盘、已装 agent CLI 版本；15 秒采、变化才发、60 秒保底；忙闲会话数由 relay 按看的人现算 |
 | ⑤ 推荐 | 一个纯函数 `placement.js`：硬条件进 blockers（灰显不删），软分按 CPU / 内存 / GPU 余量与在跑会话数，每项加分写进 reasons；新建会话、认领任务、迁移三处共用 |
 | ⑤ 三家对话怎么搬（已查官方文档 / 源码） | Claude：拷 `projects/<编码 cwd>/<id>.jsonl` + 同名附属目录 + `file-history/<id>/`，`claude --resume <id>`；Codex：拷 rollout 文件（索引库可自愈，不搬），`codex resume <id> -C <目录>`；OpenCode：官方 `export` / `import`，在目标 cwd 里导入即改挂到该目录。三条未查实的行为列为第一个真机用例 |
 | ⑤ cwd 与代码 | 只支持 git 仓库：目标机按「同路径 → 工作区根下同 origin 的仓库 → clone」找仓库；源机的未推送提交 / 未提交改动 / 未跟踪文件打包带上，在目标机**新开 worktree** 还原，不碰目标机已有工作区（**待拍板 3**）；被忽略的文件与所有凭据一律不搬；对话内容不改写，用迁移后第一轮 prompt 说明路径映射 |
 | ⑤ 不两边同时跑 | 先冻结源 agent 再拷贝；relay 对话租约；源机绑定台账标 `migratedTo` 让 `agents restore` 跳过；源对话文件移入 `migrated/` 归档（**待拍板 4**）。任何回滚失败都停在「两边都不跑」 |
-| ⑤ 谁能迁 | 第一期只有会话主人本人在 Dashboard 发起，目标限「我的机器」；agent 发起放第二期且默认关 |
+| ⑤ 谁能迁 | 主人可以在 Dashboard 发起。开启 `migration.allowAgents` 后，其 agent 可迁移主人的其他空闲会话。目标限「我的机器」。 |
 | 第一期 | 1a 看板 + 负载（6 个任务工具 + `hare_suggest_target`、`hare task` / `machines`、桌面看板、手机看板可审）；1b 迁移（三家 agent、git 目录、人发起），依赖绑定台账上线。真 relay + 真 daemon + 私有 tmux + 真 CLI + 真 git + 三家真 agent 的「暗号」用例验证迁移确实接回了同一段对话 |
 
 ---
@@ -116,6 +116,9 @@ Raft 的看板四列 Todo / In progress / In review / Done，agent 认领、交�
   title, body,                      // ≤200 字 / ≤8000 字（与消息正文上限一致，派活消息要装得下）
   status: "todo" | "in_progress" | "in_review" | "done" | "canceled",
   priority: "P0" | "P1" | "P2" | "P3",          // 默认 P2
+  parentId: string | null, blockedBy: string[], // 同一主人名下的任务号
+  progress: { done: number, total: number },   // 直接子任务完成数与总数
+  latestReport: string | null,
   createdBy: { user: "alice", ref?: { machineId, sessionId } },   // ref 有值 = agent 建的
   assignee: { machineId, sessionId, agent, conversationId? } | null,
   reviewer: { machineId, sessionId } | "human" | null,             // null = 不需要 review
@@ -131,8 +134,12 @@ Raft 的看板四列 Todo / In progress / In review / Done，agent 认领、交�
 `events.kind` ∈ `created | assigned | dispatched | claimed | note | report | handoff | review_requested | approved |
 changes_requested | released | auto_released | dispatch_failed | reopened | canceled`。
 
-**为什么不做**子任务、依赖、标签、截止时间：第一期验证「派 → 接 → 交 → 审」这条主链；agent 自己的步骤拆分已经有 Claude 的 Task 工具。
-子任务（`parentId`）与依赖放第二期。
+每个任务最多有一个父任务。父任务可以继续拆分，有子任务的任务须等直接子任务全部完成才能完成。
+前置任务须为 `done` 才满足依赖，取消不会解锁后继。阻塞中不能认领、启动 worker 或派活。
+父子关系和依赖共同参与环检测，自环、间接环及把祖先作为前置任务均返回 `dependency_cycle`。
+看板按树展开，显示当前仍未完成的依赖。单次编排视图显示协调者、执行会话与机器、状态、耗时和最近汇报。
+直接子任务全部完成后，relay 将结果与最近汇报按子任务汇总，推送到父任务负责会话，无负责会话时使用创建会话。
+父任务的审批与完成继续走原有状态机。
 
 ### 2.2 状态机
 
@@ -280,8 +287,12 @@ Hare 不提供定时器（第 1.4 节）。
 | 公平 | idle 时长每分钟 +1，封顶 +15（久没活的先接） |
 | 同分 | 按 `machineId/sessionId` 字典序，保证结果可复现、测试可断言 |
 
-**没有空闲会话时新起一个**（`hare_spawn` + 推荐机器 + 自动派）放第二期：它会在用户机器上无人值守地新起 agent，
-牵涉工作目录与费用，先让人用推荐结果手动开。
+没有合适的空闲接活会话时，relay 为已就绪的自动任务预约 worker。显式 `hare_spawn` 接受待办任务号并使用同一选择流程。
+任务指定的 harness 优先，其次使用主人设置的默认 harness（初始为 Claude）。在符合要求的机器中优先使用用户默认机器，再按 placement 排序。
+目录取任务的 `requirements.cwd` 或选中机器的默认工作目录。daemon 声明 `spawn/1`，使用本机的 tmux 或 zmx 后端启动。
+新会话可接活且有侧栏标记，启动后报告对应 harness 的 idle 状态时才收派活消息。
+每个用户的自动会话上限初始为 2，可在设置中调整，0 关闭自动启动。启动中的预约和已存在的自动会话均占名额。
+任务完成保留会话，空闲时可接后续任务。配额不足时，自动任务留在队列，显式申请返回 `worker_limit`。
 
 ### 2.8 任务跟着对话走，不跟着 tmux 名走
 
@@ -306,9 +317,7 @@ Hare 不提供定时器（第 1.4 节）。
 
 ## 3. 任务看板：工具与协议
 
-### 3.1 agent 入口：6 个 MCP 工具 + `hare task`
-
-MCP 工具每多一个，三家 agent 每一轮都要多带一段 schema，所以只加 6 个，交接 / 释放 / 完成 / 请求 review 都并进 `update`：
+### 3.1 agent 入口
 
 | MCP 工具 | 命令行 | 说明 |
 |---|---|---|
@@ -318,8 +327,13 @@ MCP 工具每多一个，三家 agent 每一轮都要多带一段 schema，所�
 | `hare_task_claim` | `task claim T-42` / `task claim --next [--query Q]` | 第 2.6 节 |
 | `hare_task_update` | `task note T-42 -m …` / `task done T-42 -m 结论` / `task review T-42 [--to <ref>]` / `task handoff T-42 --to <ref> -m 备注` / `task release T-42 -m 原因` | `{ id, status?, note?, result?, reviewer?, handoffTo?, ifVersion? }` |
 | `hare_task_review` | `task approve T-42 [-m]` / `task reject T-42 -m 意见` | 只有 reviewer 会话能调 |
+| `hare_task_fanout` | `task fanout --parent T-42 --children JSON`，或用 `-t 标题` 创建父任务 | 原子创建一组子任务。每项有唯一的 `key`、标题，可指定正文、接收会话、reviewer、requirements 及前置任务。目标默认 auto，前置项可引用同批 key 或已有任务号。返回父任务及按输入顺序排列的子任务。 |
+| `hare_spawn` | `task spawn T-42` | 为已有任务请求接活会话，返回任务和 worker 地址 |
 
-另：`hare_wait` 加参数 `tasks: string[]`、`until` 增加 `task_changed | task_done`；`hare_list_sessions` 的返回里每个会话带 `task`（它正在做的任务号）。
+`hare_wait` 接受 `tasks: string[]`。用 `task_changed` 等变化，`task_done` 等任一结束，`tasks_done` 等全部结束（命令行 `task wait T-2 T-3 --until any|all`）。返回各子任务状态与结果。结束包括完成和取消，依赖仅在完成时解锁。
+`task new --parent T-1 --blocked-by T-2,T-3` 可单独建子任务，`task links` 与 `hare_task_update` 可修改关系。
+旧日志中没有关系字段的任务作为无依赖的根任务载入。任务树与尚待发送的派活、汇总随 relay 重启恢复。
+`hare_list_sessions` 的返回里每个会话带 `task`（它正在做的任务号）。
 `hare task worker on|off` 与 MCP 工具 `hare_task_worker { on }` 都只设置当前会话是否接受自动指派。
 工具描述里写清「这是跨机器、跨 agent 的工作项看板；你自己拆步骤请继续用你自己的任务清单」，避免 Claude 把两者混用。
 
@@ -331,9 +345,11 @@ MCP 工具每多一个，三家 agent 每一轮都要多带一段 schema，所�
 |---|---|
 | `agent_task_list` | requestId, fromSessionId, filter |
 | `agent_task_get` | requestId, fromSessionId, id |
-| `agent_task_create` | requestId, fromSessionId, title, body, assignTo?, reviewer?, priority?, requirements?, auto? |
+| `agent_task_create` | requestId, fromSessionId, title, body, assignTo?, reviewer?, priority?, requirements?, auto?, parentId?, blockedBy? |
+| `agent_task_fanout` | requestId, fromSessionId, title 或 parentId, children |
+| `agent_spawn` | requestId, fromSessionId, taskId |
 | `agent_task_claim` | requestId, fromSessionId, id? \| next+filter, allowMultiple? |
-| `agent_task_update` | requestId, fromSessionId, id, status?, note?, result?, reviewer?, handoffTo?, ifVersion? |
+| `agent_task_update` | requestId, fromSessionId, id, status?, note?, result?, reviewer?, handoffTo?, ifVersion?, parentId?, blockedBy? |
 | `agent_task_review` | requestId, fromSessionId, id, verdict (`approve` \| `changes`), note? |
 | `agent_task_suggest` | requestId, fromSessionId, id \| requirements |
 | `agent_task_worker` | requestId, fromSessionId, on |
@@ -544,8 +560,10 @@ relay 在迁移中途重启后，按记录的阶段继续或回滚（④ 之前�
 
 回滚本身失败（例如源机这时离线）→ 迁移标 `failed`，租约保持 `migrating`（宁可两边都不让跑，也不冒双跑的险），界面给出手工处理步骤。
 
-为什么第一期只让人发起：agent 迁移**自己**等于在一轮的中途把自己杀掉；迁移**别的**会话牵涉对话全文出机器、目标机选择、代码落地，
-都是需要人看一眼计划的决定。第二期加 `hare_migrate`（只能迁主人的、非自己的、idle 的会话），由配置 `migration.allowAgents` 打开，默认关。
+每个主人在 Dashboard 设置中控制 `migration.allowAgents`，默认关闭。agent 规划、确认或重试迁移时，源会话须归主人所有、处于 idle 并且不是调用会话。现有计划与确认流程同样适用于 MCP 和 CLI。
+
+机器的 CPU 或内存可用量持续不超过 10% 达两分钟时，机器页和看板展示可迁移的空闲会话与推荐目标。相邻样本间隔超过 90 秒重新计时。点击建议打开已有迁移对话框并预选目标机，由主人查看计划并确认。
+`hare machines --suggest migrate` 和 `hare_suggest_target {purpose:"migrate"}` 返回调用会话有权查看的建议。
 
 ---
 
@@ -705,16 +723,9 @@ Codex / OpenCode 拷一份 auth.json 到临时目录）。git 远端是临时目
 | 前端 | 迁移对话框与进度 |
 | 测试 | 7.3 |
 
-第一期**不做**：子任务 / 依赖、没有空闲会话时自动新起 worker、agent 发起迁移、非 git 目录迁移、按会话归因 GPU 占用、跨用户看板、自动再均衡。
-
-### 第二期
-
-- 子任务（`parentId`）与依赖（`blockedBy`），看板按任务树展开。
-- `hare_spawn` + 推荐机器：`auto` 任务等不到空闲 worker 时，按推荐在合适的机器上新起一个 agent 会话来接（需配额：每用户同时自动起的会话数上限）。
-- agent 发起迁移 `hare_migrate`（`migration.allowAgents`，默认关）。
+### 后续范围
 - 非 git 目录迁移（目录同步 + 大小上限）；迁移产生的 worktree 的「合回 / 清理」入口。
 - 按会话归因 GPU：`nvidia-smi --query-compute-apps=pid,used_memory` + 进程树映射到窗格，`ls` 里显示「这个会话占了 GPU 3 的 30GB」。
-- 再均衡建议：某台机器持续过载时，提示「可以把 X 迁到 Y」，不自动执行。
 
 ### 第三期
 

@@ -40,6 +40,7 @@ import { insertPathIntoSession } from './docs/insert-path';
 import { FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
+import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
 import SettingsModal from './SettingsModal';
 import { AccountLanguageSync } from './LanguagePicker';
@@ -97,6 +98,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
+  const historyRevisions = useRef(new Map());
   const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
@@ -196,6 +198,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
   const machineLoad = useMachineLoad();
+  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
   const machines = useMemo(() => {
@@ -261,6 +264,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     let reconnectDelay = 1000;  // 起始 1s，指数退避
     const MAX_RECONNECT_DELAY = 30_000;
     let disposed = false;
+    let historySocket = null;
+    function syncHistoryVisibility() {
+      if (historySocket && historySocket.readyState === WebSocket.OPEN) {
+        historySocket.send(JSON.stringify({
+          type: 'history_subscription', visible: !document.hidden,
+          known: Object.fromEntries(historyRevisions.current),
+        }));
+      }
+    }
 
     function createWs() {
       if (disposed) return;
@@ -273,7 +285,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       // 日志里只打地址不打查询串：票就在查询串里（浏览器的 WebSocket 设不了请求头），
       // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
       console.log('[dashboard] WebSocket connecting to:', endpoint);
-      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}`);
+      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1&capability=history-subscription%2F1`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -281,7 +293,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         setRelayState('open');
         setOpenWs(ws);
         reconnectDelay = 1000;  // 连接成功，重置退避
-        ws.send(JSON.stringify({ type: 'scan_history', machineId: '_all' }));
       };
 
       ws.onmessage = (e) => {
@@ -294,7 +305,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
           if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
           if (handleFolderMessage(msg)) return;    // project_folders
-          if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); setRelayFeatures(msg.features || null); }
+          if (msg.type === 'whoami') {
+            setIsAdmin(msg.role === 'admin');
+            setUsername(msg.username || '');
+            setRelayFeatures(msg.features || null);
+            if (msg.features?.includes('history-subscription/1')) {
+              historySocket = ws;
+              syncHistoryVisibility();
+            }
+          }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
             setOnlineMachines(msg.machines || []);
@@ -322,10 +341,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'session_history') {
             const mid = msg.machineId;
+            if (typeof msg.revision === 'string') historyRevisions.current.set(mid, msg.revision);
+            else historyRevisions.current.delete(mid);
             const incoming = (msg.sessions || []).map(s => ({ ...s, machineId: s.machineId || mid }));
             setHistorySessions(prev => [...prev.filter(s => s.machineId !== mid), ...incoming]);
           }
-          if (msg.type === 'session_deleted') setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+          if (msg.type === 'session_deleted') {
+            historyRevisions.current.delete(msg.machineId);
+            setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+          }
           if (msg.type === 'hook_event') {
             playSound(msg.hookEvent);
             // 乐观更新红绿灯：hookState 为 running/done 时即时改对应会话的 isRunning，
@@ -390,8 +414,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       }, reconnectDelay);
     }
 
+    document.addEventListener('visibilitychange', syncHistoryVisibility);
     createWs();
     return () => {
+      document.removeEventListener('visibilitychange', syncHistoryVisibility);
       disposed = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
@@ -407,7 +433,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     saveHideOthers(next);
     setSessions([]);
     setActiveSessions([]);
+    historyRevisions.current.clear();
+    setHistorySessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
+    if (!relayFeatures?.includes('history-subscription/1')) sendWs({ type: 'scan_history' });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
     messaging.refresh();
@@ -1135,6 +1164,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
                   <TaskBoard
+                    rebalance={rebalance}
                     tasks={tasks}
                     username={username}
                     activeSessions={activeSessions}
@@ -1159,6 +1189,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               }}>
               <LazyPanel>
                 <MessagesPanel
+                  groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
                   threads={messaging.threads}
                   hasMore={messaging.hasMore}
                   sessionFilter={messageFilter}
@@ -1201,9 +1232,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
-      {showMachines && <MachinesPanel token={token} onClose={() => setShowMachines(false)} />}
+      {showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <SettingsModal
+          rebalance={rebalance}
           token={token}
           profile={profile || { username }}
           onProfileSaved={setProfile}
@@ -1230,6 +1262,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 session={migrateDialogSession(migrateTarget)}
                 migrations={migrations}
                 migrationId={migrateTarget.migrationId}
+                initialTarget={migrateTarget.to}
                 onOpenSession={openSessionFromMigration}
                 onClose={closeMigrate}
               />

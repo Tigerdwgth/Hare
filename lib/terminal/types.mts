@@ -84,6 +84,7 @@ export interface Capture {
 }
 
 export interface ShellSessionOptions {
+  argv?: string[];
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   /** 会话里将要跑的程序名（zmx 记进标签 hare.tool，列表据此认 agent 类型；tmux 不用）。 */

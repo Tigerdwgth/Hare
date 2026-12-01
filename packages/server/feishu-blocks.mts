@@ -14,6 +14,9 @@ interface Element {
 interface Text { elements: Element[]; style?: { done?: boolean; sequence?: string; language?: number } }
 const languages = ['', 'PlainText', 'ABAP', 'Ada', 'Apache', 'Apex', 'Assembly Language', 'Bash', 'CSharp', 'C++', 'C', 'COBOL', 'CSS', 'CoffeeScript', 'D', 'Dart', 'Delphi', 'Django', 'Dockerfile', 'Erlang', 'Fortran', 'FoxPro', 'Go', 'Groovy', 'HTML', 'HTMLBars', 'HTTP', 'Haskell', 'JSON', 'Java', 'JavaScript', 'Julia', 'Kotlin', 'LateX', 'Lisp', 'Logo', 'Lua', 'MATLAB', 'Makefile', 'Markdown', 'Nginx', 'Objective-C', 'OpenEdgeABL', 'PHP', 'Perl', 'PostScript', 'Power Shell', 'Prolog', 'ProtoBuf', 'Python', 'R', 'RPG', 'Ruby', 'Rust', 'SAS', 'SCSS', 'SQL', 'Scala', 'Scheme', 'Scratch', 'Shell', 'Swift', 'Thrift', 'TypeScript', 'VBScript', 'Visual Basic', 'XML', 'YAML', 'CMake', 'Diff', 'Gherkin', 'GraphQL', 'OpenGL Shading Language', 'Properties', 'Solidity', 'TOML'];
 const textKeys: Record<number, string> = { 2: 'text', 12: 'bullet', 13: 'ordered', 14: 'code', 15: 'quote', 17: 'todo', 46: 'agenda_item_title' };
+// The block list exposes children, but the embedded resource itself has no Markdown representation.
+const omittedResources = new Set([18, 20, 21, 28, 29, 30, 35, 36, 37, 38, 39, 40, 41, 42, 43, 48, 50, 51, 52, 999]);
+export const isOmittedResource = (block: Block): boolean => omittedResources.has(block.block_type);
 export const escapeMarkdown = (text: string): string => text.replace(/[\\`*_{}\[\]()#+\-.!|~<>]/g, '\\$&').replace(/&/g, '&amp;').replace(/^[ \t]+|[ \t]+$/gm, spaces => spaces.replace(/ /g, '&#32;').replace(/\t/g, '&#9;')).replace(/\n{2,}/g, lines => '&#10;'.repeat(lines.length));
 export const markdownDestination = (url: string): string => '<' + url.replace(/&/g, '&amp;').replace(/\\/g, '\\\\').replace(/</g, '\\<').replace(/>/g, '\\>') + '>';
 
@@ -109,13 +112,9 @@ export function blocksToMarkdown(blocks: Block[], rootId: string, imagePaths: Ma
         return line(rows[0]) + line(rows[0].map(() => '---')) + rows.slice(1).map(line).join('') + '\n';
       }
       case 34: return body().split('\n').map(line => '> ' + line).join('\n') + '\n\n';
-      // The official Markdown exporter omits these external/visual resources.
-      // Their content is not available as text from the block-list endpoint.
-      case 18: case 20: case 21: case 28: case 29: case 30:
-      case 35: case 36: case 37: case 38: case 39: case 40: case 41:
-      case 42: case 43: case 48: case 50: case 51: case 52: case 999:
-        return body();
-      default: throw new SyncError('sync_block_unsupported', { type });
+      default:
+        if (isOmittedResource(b)) return body();
+        throw new SyncError('sync_block_unsupported', { type });
     }
   }
   function sequence(ids: string[]): string {

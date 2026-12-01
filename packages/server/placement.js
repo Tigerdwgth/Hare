@@ -11,7 +11,8 @@ const { compareVersions } = require('../../lib/version-compare');
 const AGENT_KINDS = new Set(['claude', 'codex', 'opencode']);
 const MIN_DISK_GB = 2;
 const PURPOSES = new Set(['new_session', 'task', 'migrate']);
-const PURPOSE_CAPS = { task: ['messaging/1', 'tasks/1'], migrate: ['migrate/1'], new_session: [] };
+const { MIGRATE_CAPABILITY } = require('../../lib/messaging/protocol');
+const PURPOSE_CAPS = { task: ['messaging/1', 'tasks/1'], migrate: [MIGRATE_CAPABILITY], new_session: [] };
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v, max = 200) => (typeof v === 'string' ? v.slice(0, max) : null);
@@ -57,6 +58,17 @@ function headroom(stats) {
     cpuFree: util == null ? null : clamp01(1 - util),
     memFree: total && avail != null ? clamp01(avail / total) : null,
   };
+}
+
+// Daemons send changed samples and a heartbeat every minute. A gap starts a new observation window.
+function recordPressure(machine, stats, receivedAt) {
+  const { cpuFree, memFree } = headroom(stats);
+  const hot = (cpuFree != null && cpuFree <= 0.1) || (memFree != null && memFree <= 0.1);
+  const previous = machine.pressure;
+  const at = stats.at ?? receivedAt;
+  const continuous = previous && at >= previous.at && at - previous.at <= 90_000 && receivedAt - previous.receivedAt <= 90_000;
+  const since = hot ? (continuous && previous.hot ? previous.since : at) : null;
+  machine.pressure = { at, since, receivedAt, hot, sustained: hot && at - since >= 120_000 };
 }
 
 /** 空闲显存最多的那张卡（满足 minFreeMB 的里挑）；没有返回 null。 */
@@ -228,6 +240,6 @@ function rankMachines({ machines, purpose, requirements = {}, mineOnly = false, 
 }
 
 module.exports = {
-  sanitizeStats, headroom, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions,
+  sanitizeStats, headroom, recordPressure, bestGpu, pathRelation, rankSessions, rankMachines, compareVersions,
   AGENT_KINDS, PURPOSES, MIN_DISK_GB,
 };

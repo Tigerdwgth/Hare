@@ -74,7 +74,7 @@ function Bubble({ message, leftSide, sessionLabel, onOpenSession }) {
       style={{ display: 'flex', flexDirection: 'column', alignItems: leftSide ? 'flex-start' : 'flex-end', gap: '2px' }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.66rem', color: T.textMuted, maxWidth: '100%' }}>
-        <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+        {message.from ? <SessionName sessionRef={message.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} /> : message.fromUser}
         {message.auto && (
           <span title={t('messages.autoReplyTitle')} style={{
             flexShrink: 0, border: `1px solid ${T.border}`, borderRadius: '3px', padding: '0 3px', fontSize: '0.6rem',
@@ -108,7 +108,7 @@ export function ThreadConversation({ thread, sessionLabel, onOpenSession, onSeen
       {thread.messages.map(m => (
         <Bubble
           key={m.id} message={m}
-          leftSide={m.from.machineId === starter.machineId && m.from.sessionId === starter.sessionId}
+          leftSide={starter && m.from ? m.from.machineId === starter.machineId && m.from.sessionId === starter.sessionId : m.from === starter}
           sessionLabel={sessionLabel} onOpenSession={onOpenSession}
         />
       ))}
@@ -124,7 +124,7 @@ export function ThreadHeader({ thread, sessionLabel, onOpenSession }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0, flex: 1 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: 0, fontSize: '0.72rem' }}>
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden' }}>
-          <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} />
+          {thread.from ? <SessionName sessionRef={thread.from} sessionLabel={sessionLabel} onOpenSession={onOpenSession} /> : thread.first.fromUser}
         </span>
         <Icon name="arrow-right" size={12} style={{ color: T.textMuted }} />
         <span style={{ minWidth: 0, display: 'inline-flex', overflow: 'hidden', flex: 1 }}>

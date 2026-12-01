@@ -1,6 +1,6 @@
 // These are the agent-facing entry points. The protocol contract test checks
 // their methods, MCP routes and arguments against the daemon's actual tables.
-type Argument = string | string[] | number | boolean;
+type Argument = string | string[] | number | boolean | Record<string, string | string[]>[];
 
 function action<Id extends string>(
   id: Id, method: string, cli: string, args: Record<string, Argument> = {}, tool = `hare_${method}`,
@@ -18,6 +18,8 @@ const a2a = [
   action('inbox', 'inbox', 'msg inbox'),
   action('reply', 'reply', 'msg reply "{messageId}" -m "{message}"', { id: '{messageId}', text: '{message}' }),
   action('ask', 'ask', 'msg ask -m "{question}"', { question: '{question}' }),
+  action('sendPinned', 'send', 'msg send @pinned -m "{message}"', { to: ['@pinned'], text: '{message}' }),
+  action('sendFolder', 'send', 'msg send "@folder:{folder}" -m "{message}"', { to: ['@folder:{folder}'], text: '{message}' }),
 ];
 
 const orchestration = [
@@ -26,6 +28,13 @@ const orchestration = [
   action('taskCreate', 'task_create', 'task new -t "{title}"', { title: '{title}' }),
   action('taskAssign', 'task_create', 'task new -t "{title}" --assign @', { title: '{title}', assignTo: '@' }),
   action('taskAuto', 'task_create', 'task new -t "{title}" --assign auto', { title: '{title}', assignTo: 'auto' }),
+  action('taskSubtask', 'task_create', 'task new -t "{title}" --parent "{taskId}" --assign auto', { title: '{title}', parentId: '{taskId}', assignTo: 'auto' }),
+  action('taskFanout', 'task_fanout', 'task fanout -t "{title}" --children \'{children}\'', {
+    title: '{title}',
+    children: [{ key: 'a', title: '{title}', assignTo: '@' }, { key: 'b', title: '{title}', assignTo: 'auto', blockedBy: ['a'] }],
+  }),
+  action('taskLinks', 'task_update', 'task links "{taskId}" --blocked-by "{blockers}"', { id: '{taskId}', blockedBy: ['{blockers}'] }),
+  action('spawn', 'spawn', 'task spawn "{taskId}"', { taskId: '{taskId}' }),
   action('taskClaim', 'task_claim', 'task claim "{taskId}"', { id: '{taskId}' }),
   action('taskNext', 'task_claim', 'task claim --next', { next: true }),
   action('taskNote', 'task_update', 'task note "{taskId}" -m "{note}"', { id: '{taskId}', note: '{note}' }),

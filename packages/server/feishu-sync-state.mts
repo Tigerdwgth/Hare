@@ -6,6 +6,7 @@ export interface Baseline { sha256: string; revision: number; markdown: string; 
 export interface Binding {
   id: string; username: string; machineId: string; root: string; path: string;
   documentId: string; url: string; baseline: Baseline | null;
+  importPending?: true;
   status: SyncStatus; lastSyncAt: number | null;
   error: { code: string; params: Record<string, string | number>; at: number } | null;
   conflict: { local: string; remote: string; sha256: string | null; revision: number } | null;

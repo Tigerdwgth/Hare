@@ -187,16 +187,16 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
 ### `read_file`（原有，有扩展）
 
 ```js
-{ type: 'read_file', machineId, path, knownMtime? }
+{ type: 'read_file', requestId, machineId, path, knownMtime? }
 // ←
-{ type: 'file_content', path, realPath, content, mtime, size }
-{ type: 'file_content', path, realPath, unchanged: true, mtime, size }   // 带了 knownMtime 且文件没变
-{ type: 'file_content', path, error: 'File too large (2100KB > 2048KB)' }
+{ type: 'file_content', requestId, path, realPath, content, mtime, size }
+{ type: 'file_content', requestId, path, realPath, unchanged: true, mtime, size }   // 带了 knownMtime 且文件没变
+{ type: 'file_content', requestId, path, error: 'File too large (2100KB > 2048KB)' }
 ```
 
 `realPath` 是 daemon 已解析的真实路径，用于在软链接目录的预览中匹配飞书绑定，不需要为匹配再读一遍正文。
 
-旧版 daemon 不认识 `knownMtime`，每次都回全文，面板照常工作（只是多传了正文）。
+relay 为每次发送给 daemon 的读取分配独立编号，并在响应浏览器时还原该次请求的 `requestId`。部署时需同步更新 relay、daemon 和前端。
 旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或那台机器的 daemon 还没升级…）」。
 
 直接浏览用的 `site_grant` / `site_changes`（浏览器 ↔ relay）与 `site_root` / `site_open` / `site_pull` / `site_close` / `site_stat`

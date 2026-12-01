@@ -1,6 +1,8 @@
 // packages/server/relay.js
 const { FeishuSync } = require('./feishu-sync.mts');
+const { randomUUID } = require('node:crypto');
 const { WebSocketServer } = require('ws');
+const { createHash } = require('node:crypto');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
@@ -9,18 +11,21 @@ const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
-const { sanitizeStats, AGENT_KINDS } = require('./placement');
+const { WorkerSpawns } = require('./worker-spawns.mts');
+const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const sitePreview = require('./site-preview.mts');
+const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
+const HISTORY_SUBSCRIPTION = 'history-subscription/1';
 
 /**
  * register 里 daemon 自报的版本信息（docs/install.md 第 10 节）：只留认识的字段、只要短字符串。
@@ -101,6 +106,7 @@ const BROWSER_POLICY = {
   site_grant:           { open: true },
   site_changes:         { open: true },
   scan_history:         { open: true, noMachine: true },
+  history_subscription: { open: true, noMachine: true },
   set_visibility_scope: { open: true, noMachine: true },
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
@@ -112,7 +118,9 @@ const BROWSER_POLICY = {
   // 任务看板。指派目标、reviewer 等嵌套的会话引用在 agent-tasks 里按「有效主人 === task.owner」再判一次
   list_tasks:       { taskBoard: true, noMachine: true },
   get_task:         { taskBoard: true, noMachine: true, task: m => m.taskId },
+  spawn_worker:     { taskBoard: true, noMachine: true, task: m => m.taskId },
   create_task:      { taskBoard: true, noMachine: true },
+  fanout_tasks:     { taskBoard: true, noMachine: true },
   update_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
   assign_task:      { taskBoard: true, noMachine: true, task: m => m.taskId, taskSession: m => (m.auto === true ? undefined : m.sessionId ?? null) },
   review_task:      { taskBoard: true, noMachine: true, task: m => m.taskId },
@@ -150,8 +158,8 @@ function isClaimableSessionId(id) {
 // 「谁在等哪条回执」，回执到达时只发给这些浏览器。键里带上用来配对的字段（daemon 原样回传）。
 const REPLY_MATCH = {
   list_agent_skills: { reply: 'agent_skills', field: 'requestId', sessionScoped: true },
-  list_dir:       { reply: 'dir_entries',     field: 'path' },
-  read_file:      { reply: 'file_content',    field: 'path' },
+  list_dir:       { reply: 'dir_entries',     field: 'requestId' },
+  read_file:      { reply: 'file_content',    field: 'requestId' },
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
   list_project_docs:  { reply: 'project_docs',  field: 'requestId' },
   read_project_asset: { reply: 'project_asset', field: 'requestId' },
@@ -169,7 +177,7 @@ const REPLY_TTL_MS = 5 * 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -194,11 +202,13 @@ const PROJECTIONS = {
   task_workers: (relay, b, msg) => relay._tasks.projectList(b, msg),
   task:         (relay, b, msg) => { const { _owner, ...rest } = msg; return rest; },
   // 负载：忙闲会话数只数这个人看得见的会话（daemon 报整机数会把别人的会话数漏出去）
-  machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)) }),
+  machine_stats: (relay, b, msg) => ({ ...msg, load: relay._visibleLoad(msg.machineId, relay._browserCanSee(b)),
+    rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b) }),
   // 对话迁移：全量只给看得见的（本人；管理员未开「隐藏他人会话」时看全部）
   migrations: (relay, b, msg) => relay._migrations.projectList(b, msg),
   machine_list:  (relay, b, msg) => ({
     ...msg, machines: msg.machines.map(m => ({ ...m, load: relay._visibleLoad(m.machineId, relay._browserCanSee(b)) })),
+    rebalanceSuggestions: relay._migrations.rebalanceSuggestions(b),
   }),
 };
 
@@ -324,11 +334,13 @@ class RelayServer {
     // 回执到达即删；机器断线、浏览器断线时清掉各自的条目；等不到回执的超过 REPLY_TTL_MS 清掉，
     // 不会只增不减。
     this._pendingReplies = new Map();
+    this._httpDirectories = new Map();
     this._replyTtlMs = REPLY_TTL_MS;
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
     // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
     this._tasks = new AgentTasks(this);
+    this._workerSpawns = new WorkerSpawns(this);
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
@@ -350,6 +362,7 @@ class RelayServer {
 
   /** 绑定任务台账的数据目录（与 users.db 同目录）并重放 tasks.jsonl。启动链里在 listen 之前 await。 */
   initTasks(dataDir) {
+    this._workerSpawns.init(dataDir);
     return this._tasks.init(dataDir);
   }
 
@@ -365,31 +378,54 @@ class RelayServer {
   }
 
   /** 请求已转给开发机：记下这个浏览器在等它的回执。顺手清掉等太久、已经不会来的登记。 */
-  _expectReply(browserId, machineId, msg) {
+  _expectReply(browserId, machineId, msg, browserRequestId = msg.requestId) {
     const now = Date.now();
     for (const [k, p] of this._pendingReplies) {
       if (now - p.at > this._replyTtlMs) this._pendingReplies.delete(k);
     }
     const { reply, field, sessionScoped } = REPLY_MATCH[msg.type];
     const k = this._replyKey(machineId, reply, msg[field], sessionScoped ? msg.sessionId : undefined);
-    const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now };
+    const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now, browserRequestId };
     pending.waiting.add(browserId);
     pending.at = now;
     this._pendingReplies.set(k, pending);
   }
 
-  /** 回执只发给在等它的浏览器；没人等（例如 HTTP 接口发起的 list_dir）就丢弃。 */
+  /** 为 HTTP 调用保留目录回执，连接结束或等待到期时撤销登记。 */
+  async listDirectory(machineId, path, signal) {
+    const requestId = randomUUID();
+    const key = this._replyKey(machineId, 'dir_entries', requestId);
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(15000)]);
+    const { promise, resolve, reject } = Promise.withResolvers();
+    const abort = () => reject(Object.assign(new Error('Directory request timed out'), { code: 'directory_no_response' }));
+    const offline = () => reject(Object.assign(new Error('Machine offline'), { code: 'machine_offline' }));
+    this._httpDirectories.set(key, { resolve, offline, machineId });
+    deadline.addEventListener('abort', abort, { once: true });
+    try {
+      if (!this._toMachine(machineId, { type: 'list_dir', path, requestId })) offline();
+      return await promise;
+    } finally {
+      deadline.removeEventListener('abort', abort);
+      this._httpDirectories.delete(key);
+    }
+  }
+
+  /** 回执只发给登记的调用者。 */
   _deliverReply(machineId, msg) {
     const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
     const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
+    const http = this._httpDirectories.get(k);
+    if (http) { http.resolve(msg); return; }
     const pending = this._pendingReplies.get(k);
     if (!pending) return;
     this._pendingReplies.delete(k);
+    const response = { ...msg, machineId };
+    if (msg.type === 'file_content' || msg.type === 'dir_entries') response.requestId = pending.browserRequestId ?? undefined;
     for (const browserId of pending.waiting) {
       const browser = this.browsers.get(browserId);
       if (sessionScoped && !this._canAccess(browser, machineId, msg.sessionId)) {
         this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, requestId: msg.requestId, code: 'session_forbidden' });
-      } else this._sendTo(browser, { ...msg, machineId });
+      } else this._sendTo(browser, response);
     }
   }
 
@@ -480,6 +516,13 @@ class RelayServer {
    */
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
+    if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
+      // Desktop may resume after the reporting machine disconnects. Coalesce
+      // snapshots by machine, then apply current access rules on delivery.
+      // Mobile never subscribes and retains no deferred snapshots.
+      browser.history.deferred?.set(msg.machineId, msg);
+      return false;
+    }
     const gate = VISIBILITY[msg.type];
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];
@@ -492,10 +535,46 @@ class RelayServer {
     // 投影只取决于连接的身份（用户名、角色、隐藏开关）：广播时同一身份的多个连接
     // （桌面 + 手机 + 几个标签页）共用一份投影结果，不必各自过滤、各自序列化一遍
     const identity = projected && `${browser.user.username}\0${browser.user.role}\0${!!browser.ownOnly}`;
-    let payload = projected?.get(identity);
-    if (payload === undefined) {
-      payload = JSON.stringify(project(this, browser, msg));
-      projected?.set(identity, payload);
+    let payload;
+    let wireType = msg.type;
+    if (msg.type === 'active_sessions' && browser.sessionSenders) {
+      let sender = browser.sessionSenders.get(msg.machineId);
+      if (!sender) {
+        sender = new SessionListSender();
+        browser.sessionSenders.set(msg.machineId, sender);
+      }
+      const key = `active\0${identity}`;
+      let rows = projected?.get(key);
+      if (!rows) {
+        rows = project(this, browser, msg).sessions;
+        projected?.set(key, rows);
+      }
+      const update = sender.update(rows, true, false);
+      if (!update) return false;
+      payload = JSON.stringify({ ...update, machineId: msg.machineId });
+      wireType = update.type;
+    } else if (msg.type === 'session_history' && browser.history) {
+      // Hash only the viewer's authorized rows. Tabs for the same identity
+      // share the projection, digest and serialized snapshot on this broadcast.
+      const key = `history\0${identity}`;
+      let snapshot = projected?.get(key);
+      if (!snapshot) {
+        const view = project(this, browser, msg);
+        const revision = createHash('sha256').update(JSON.stringify(view.sessions)).digest('base64url');
+        snapshot = { revision, view };
+        projected?.set(key, snapshot);
+      }
+      if (browser.history.known.get(msg.machineId) === snapshot.revision) {
+        return this._sendTo(browser, { type: 'session_history_current', machineId: msg.machineId });
+      }
+      browser.history.known.set(msg.machineId, snapshot.revision);
+      payload = snapshot.payload ??= JSON.stringify({ ...snapshot.view, revision: snapshot.revision });
+    } else {
+      payload = projected?.get(identity);
+      if (payload === undefined) {
+        payload = JSON.stringify(project(this, browser, msg));
+        projected?.set(identity, payload);
+      }
     }
     // 会话列表按连接去重：重连时每个已打开的 tab 都会触发一次回推，内容完全相同
     if (msg.type === 'session_list') {
@@ -503,7 +582,7 @@ class RelayServer {
       browser.lastListHash = payload;
     }
     browser.ws.send(payload);
-    this.traffic.delivered(msg.type, Buffer.byteLength(payload), browser.user.username);
+    this.traffic.delivered(wireType, Buffer.byteLength(payload), browser.user.username);
     return true;
   }
 
@@ -577,6 +656,7 @@ class RelayServer {
         folderId: projectFolders.folderOf(browser.user.username, mid, sid),
         folderOrder: projectFolders.orderOf(browser.user.username, mid, sid),
         ...(withOwner ? { owner } : {}),
+        ...(this._workerSpawns.marked(mid, sid) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         // 有没人答的提问：前端与菜单栏把它当「等你确认」（agent-questions.js）
         ...(this._agents.questions.hasOpen(mid, sid) ? { askOpen: true } : {}),
@@ -626,7 +706,12 @@ class RelayServer {
   _resyncFolders(browser, machineId) {
     this._sendTo(browser, { type: 'project_folders' });
     const m = typeof machineId === 'string' ? this.machines.get(machineId) : null;
-    if (m) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    if (m) {
+      // The page may have optimistically moved a session. It needs the authoritative
+      // rows even if the relay rejected the operation and its projection didn't change.
+      browser.sessionSenders?.delete(machineId);
+      this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
   }
 
   /**
@@ -705,13 +790,36 @@ class RelayServer {
    * （以后这台机器上再出现同名会话，不该一出现就是置顶的、躺在别的项目的文件夹里）。还在列表里的继续等。
    */
   _confirmStops(machineId, m) {
-    for (const sessionId of [...m.pendingStops]) {
-      if (this._machineHasSession(machineId, sessionId)) continue;
-      m.pendingStops.delete(sessionId);
-      pins.removeSession(machineId, sessionId);
-      this._safely('项目文件夹 removeSession', () => {
-        for (const username of projectFolders.removeSession(machineId, sessionId)) this._pushSessions(username);
-      });
+    for (const saved of pins.pendingStops(machineId)) {
+      const { id, sessionId, actor } = saved;
+      let snapshot = saved.snapshot;
+      try {
+        if (!snapshot) {
+          snapshot = m.confirmedStops.get(id);
+          if (!snapshot) {
+            if (this._machineHasSession(machineId, sessionId)) continue;
+            snapshot = {
+              filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
+              work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
+            };
+            m.confirmedStops.set(id, snapshot);
+          }
+          pins.saveStop(id, { ...saved, snapshot });
+          m.confirmedStops.delete(id);
+        }
+        this._tasks.onSessionGone(machineId, sessionId, actor, snapshot.work);
+        this._agents.onSessionGone(machineId, sessionId, snapshot.inbox);
+        pins.removeSession(machineId, sessionId, snapshot.pins);
+        for (const username of projectFolders.removeSession(machineId, sessionId, snapshot.filings)) this._pushSessions(username);
+        pins.saveStop(id, null);
+      } catch (error) {
+        for (const browser of this.browsers.values()) {
+          const user = browser.user.username;
+          if (user === actor || projectFolders.folderOf(user, machineId, sessionId)) {
+            this._folderWriteFailed(browser, { type: 'stop_terminal', machineId }, error);
+          }
+        }
+      }
     }
   }
 
@@ -804,6 +912,7 @@ class RelayServer {
     if (prev) {
       console.warn(`[relay] ⚠️  machineId 碰撞: "${machineId}" 已存在，新连接将覆盖旧连接。请在各机器的 ~/.hare/config.json 中设置不同的 machineId。`);
       // 主动关掉旧连接：其 close 回调里有「cur.ws === ws」守卫，不会误删本次注册的新条目。
+      if (prev.ws !== ws) this._cancelDirectories(machineId);
       if (prev.ws !== ws && prev.ws.readyState === 1) {
         try { prev.ws.close(4000, 'superseded by new connection'); } catch {}
       }
@@ -818,17 +927,24 @@ class RelayServer {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [],
       daemon: null,
-      // 点了「停止」、已经把 pty_kill 发出去、还没看到它从列表里消失的会话（_confirmStops）。随连接：
-      // 机器在确认之前断线就不清 —— 拿不准停没停掉时，留着记录比清错了好收拾
-      pendingStops: new Set(),
+      // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
+      confirmedStops: new Map(),
     });
     this._broadcastMachineList();
     this._agents.onMachineConnected(machineId);
   }
 
   unregisterMachine(machineId) {
+    this._cancelDirectories(machineId);
     this.machines.delete(machineId);
+    for (const b of this.browsers.values()) b.sessionSenders?.delete(machineId);
     this._broadcastMachineList();
+  }
+
+  _cancelDirectories(machineId) {
+    for (const pending of this._httpDirectories.values()) {
+      if (pending.machineId === machineId) pending.offline();
+    }
   }
 
   // 机器连接 close 处理。防陈旧关闭误删：同一 machineId 断线重连时，旧连接的
@@ -918,7 +1034,12 @@ class RelayServer {
    * 否则内容未变会跳过广播，前端要等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
+    let scanHistory = false;
     for (const b of this.browsers.values()) {
+      if (b.history) {
+        if (b.history.visible) scanHistory = true;
+        else b.history.needsScan = true;
+      }
       b.lastListHash = '';
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
@@ -932,29 +1053,49 @@ class RelayServer {
       this._broadcast({ type: 'active_sessions', machineId, sessions: m.sessions });
     }
     this._toMachines({ type: 'scan_active' });
+    if (scanHistory) this._toMachines({ type: 'scan_history' });
   }
 
-  _addBrowser(ws, user, ownOnly = false) {
+  _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
-    const browser = { ws, user, ownOnly: !!ownOnly, watching: new Map(), lastListHash: '' };
+    const browser = {
+      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), lastListHash: '',
+      sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
+    };
     this.browsers.set(browserId, browser);
+    if (capabilities.includes(HISTORY_SUBSCRIPTION)) {
+      browser.history = { visible: false, needsScan: true, known: new Map(), deferred: null };
+    }
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE, ...(this.feishu ? ['feishu-doc-sync/1'] : [])] });
+    const features = [sitePreview.FEATURE];
+    if (browser.history) features.push(HISTORY_SUBSCRIPTION);
+    if (this.feishu) features.push('feishu-doc-sync/1');
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
-    this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     this._sendTo(browser, this._machineListMessage());
+    // The aggregate session_list contains the same rows as the machine snapshots
+    // once every connected daemon has sent its first active report.
+    for (const [machineId, m] of this.machines) {
+      if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
+    const aggregate = { type: 'session_list', sessions: this.getAllSessions() };
+    if (browser.sessionSenders && browser.sessionSenders.size === this.machines.size) {
+      // Opening restored terminals immediately requests this aggregate again.
+      browser.lastListHash = JSON.stringify(PROJECTIONS.session_list(this, browser, aggregate));
+      this._sendTo(browser, { type: 'session_list_current', machines: [...this.machines.keys()] });
+    } else {
+      this._sendTo(browser, aggregate);
+    }
     // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
-    // 触发所有在线机器立即推送 active_sessions 和 history
-    this._toMachines({ type: 'scan_active' });
-    this._toMachines({ type: 'scan_history' });
+    if (!browser.history) this._toMachines({ type: 'scan_history' });
     return browserId;
   }
 
@@ -989,6 +1130,7 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     browser.ownOnly = !!ownOnly;
+    if (browser.history) browser.history.known.clear();
 
     for (const watchKey of [...browser.watching.keys()]) {
       const { machineId, id } = owners.parseKey(watchKey);
@@ -1080,6 +1222,7 @@ class RelayServer {
       const stats = m && sanitizeStats(msg);
       if (!stats) return;
       m.stats = stats;
+      recordPressure(m, stats, Date.now());
       this._broadcast({ type: 'machine_stats', machineId, stats });
       this._tasks.onLoadChanged();
       return;
@@ -1087,6 +1230,7 @@ class RelayServer {
     if (this.feishu && this.feishu.handleMachineMessage(machineId, msg)) return;
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
+    if (this._workerSpawns.machineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
     if (this.localDocs.machine(machineId, msg)) return;
     if (this.site.handleMachineMessage(machineId, msg)) return;
@@ -1135,6 +1279,7 @@ class RelayServer {
     // 新名由开发机给出（tmux 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('项目文件夹 renameSession', () => {
         for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
@@ -1181,12 +1326,20 @@ class RelayServer {
     // active_sessions 是前端会话列表的真正数据源 —— 隔离的本体。
     // 开发机实际只发 active_sessions，从不发 session_list —— m.sessions 若只靠
     // updateSessions 填充会永远是空的，getAllSessions()（归属管理 API 的数据源）跟着为空。
+    if (msg.type === 'active_sessions_delta') {
+      const machine = this.machines.get(machineId);
+      if (!machine?.sessionsKnown || !machine.capabilities.includes(SESSION_DELTA_CAPABILITY)) return;
+      const sessions = applySessionDelta(machine.sessions, msg);
+      if (!sessions) return;
+      msg = { type: 'active_sessions', sessions };
+    }
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
       if (m) {
         const firstReport = !m.sessionsKnown;
         m.sessions = msg.sessions || [];
         m.sessionsKnown = true;
+        this._workerSpawns.sessions(machineId);
         if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
         for (const session of m.sessions) {
@@ -1420,10 +1573,30 @@ class RelayServer {
           error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
+    } else if (msg.type === 'history_subscription') {
+      if (!browser.history || typeof msg.visible !== 'boolean' || !msg.known ||
+          typeof msg.known !== 'object' || Array.isArray(msg.known)) return;
+      const known = Object.entries(msg.known);
+      if (known.some(([, digest]) => typeof digest !== 'string' || !/^[\w-]{43}$/.test(digest))) return;
+      browser.history.visible = msg.visible;
+      browser.history.known = new Map(known.filter(([id]) => this.machines.has(id)));
+      if (!msg.visible) {
+        browser.history.deferred ??= new Map();
+      } else if (browser.history.deferred) {
+        for (const snapshot of browser.history.deferred.values()) this._sendTo(browser, snapshot);
+        browser.history.deferred = null;
+      }
+      if (msg.visible && browser.history.needsScan) {
+        browser.history.needsScan = false;
+        this._toMachines({ type: 'scan_history' });
+      }
     } else if (msg.type === 'scan_history') {
       this._toMachines({ type: 'scan_history' });
-    } else if (msg.type === 'list_dir') {
-      if (this._toMachine(msg.machineId, { type: 'list_dir', path: msg.path })) this._expectReply(browserId, msg.machineId, msg);
+    } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
+      // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
+      const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
+      if (msg.type === 'read_file' && typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
+      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
       const reply = { type: 'agent_skills', machineId, sessionId, requestId };
@@ -1444,7 +1617,7 @@ class RelayServer {
       // 停止进程：kill tmux session（真正终止 claude），不走引用计数
       browser.watching.delete(watchKey());
       this._sessionSizes.delete(watchKey());
-      if (!this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId })) {
+      if (this.machines.get(msg.machineId)?.ws.readyState !== 1) {
         // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
         this._sendTo(browser, {
           type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId,
@@ -1453,14 +1626,15 @@ class RelayServer {
         return;
       }
       // 置顶、归类等开发机确认会话真没了再清（_confirmStops）：pty_kill 没有回执，下一轮 active_sessions 里没有它就是停掉了
-      this.machines.get(msg.machineId).pendingStops.add(msg.sessionId);
-      // 发给它、还在排队的消息不会有人收了；它认领的任务立即释放
-      this._agents.onSessionGone(msg.machineId, msg.sessionId);
-      this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
+      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username };
+      try { pins.saveStop(stop.id, stop); } catch (error) {
+        this._folderWriteFailed(browser, msg, error);
+        return;
+      }
+      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);
-        this._tasks.onSessionGone(msg.machineId, msg.sessionId, browser.user.username);
       }
     } else if (TASK_BROWSER_TYPES.has(msg.type)) {
       this._tasks.handleBrowser(browser, msg);
@@ -1470,11 +1644,6 @@ class RelayServer {
       void this.localDocs.browser(browser, msg);
     } else if (sitePreview.BROWSER_TYPES.has(msg.type)) {
       this.site.handleBrowser(browser, msg);
-    } else if (msg.type === 'read_file') {
-      // knownMtime：浏览器手里那份的修改时间，开发机发现没变就不再传正文（文档面板的自动刷新）
-      const read = { type: 'read_file', path: msg.path };
-      if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, msg);
     } else if (msg.type === 'list_project_docs') {
       const sent = this._toMachine(msg.machineId, { type: 'list_project_docs', cwd: msg.cwd, requestId: msg.requestId });
       if (sent) this._expectReply(browserId, msg.machineId, msg);
@@ -1625,7 +1794,7 @@ class RelayServer {
       const browserId = this._addBrowser(ws, {
         username: payload.username,
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
-      }, url.searchParams.get('ownOnly') === '1');
+      }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'));
       this._startHeartbeat(ws, `browser(#${browserId})`);
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {

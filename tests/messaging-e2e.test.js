@@ -186,6 +186,7 @@ after(async () => {
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
 
+
 test('whoami：在 tmux 窗格里返回 机器/会话 与主人；不在 tmux 里报 not_in_session', { skip }, async () => {
   const r = await msg(panes['cc-alpha'], ['whoami']);
   assert.equal(r.code, 0, r.out + r.err);
@@ -408,7 +409,7 @@ test('无主会话：没配 defaultOwner 拒绝（no_owner）；管理员配置�
   }
 });
 
-test('MCP：官方 SDK 客户端列出消息、编排与批注工具，hare_send + hare_wait、hare_ask 走通', { skip }, async () => {
+test('MCP：官方 SDK 列出消息、编排、worker、批注和迁移工具，hare_send + hare_wait、hare_ask 走通', { skip }, async () => {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'hare-e2e', version: '1.0.0' });
@@ -419,8 +420,8 @@ test('MCP：官方 SDK 客户端列出消息、编排与批注工具，hare_send
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_suggest_target',
-      'hare_task_claim', 'hare_task_create', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
+      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_spawn', 'hare_suggest_target',
+      'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
       'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
     const who = await client.callTool({ name: 'hare_whoami', arguments: {} });
@@ -512,5 +513,34 @@ test('浏览器：主人看得到消息推送与列表、未读数；别人看�
   } finally {
     alice.close();
     bob.close();
+  }
+});
+
+test('群组发送按主人、机器和文件夹过滤并去重，Dashboard 使用登录身份', { skip }, async () => {
+  const pins = require('../packages/server/session-pins');
+  const folders = require('../packages/server/session-folders.mts');
+  const folder = folders.createFolder('alice', 'Build');
+  pins.pin('alice', MACHINE, 'alpha');
+  pins.pin('alice', MACHINE, 'bobs');
+  pins.pin('bob', MACHINE, 'shellbox');
+  for (const id of ['alpha', 'shellbox', 'bobs']) folders.assignSession('alice', MACHINE, id, folder.id);
+  folders.assignSession('alice', 'laptop-a', 'other', folder.id);
+  try {
+    const group = `@folder:${MACHINE}/${folder.id}`;
+    const sent = await msg(panes['cc-alpha'], ['send', '@pinned', group, '-m', 'Batch', '--no-reply']);
+    assert.equal(sent.code, 0, sent.out);
+    assert.deepEqual(sent.json.messages.map(m => m.to).sort(), ['alpha', 'shellbox'].map(id => `${MACHINE}/${id}`));
+    const { body: { token } } = await request('POST', '/api/login', { body: { username: 'alice', password: 'alice-pass' } });
+    const result = await request('POST', '/api/messages/send', { token, body: { to: ['@pinned'], text: 'Checkpoint' } });
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.messages.map(m => m.to), [`${MACHINE}/alpha`]);
+    assert.equal(relay._agents.store.get(result.body.messages[0].id).fromUser, 'alice');
+    const denied = await request('POST', '/api/messages/send', { token, body: { to: [`${MACHINE}/bobs`], text: 'Private' } });
+    assert.equal(denied.body.messages[0].status, 'denied');
+  } finally {
+    folders.deleteFolder('alice', folder.id);
+    pins.unpin('alice', MACHINE, 'alpha');
+    pins.unpin('alice', MACHINE, 'bobs');
+    pins.unpin('bob', MACHINE, 'shellbox');
   }
 });

@@ -104,6 +104,17 @@ test('保留期：done / canceled 30 天后在启动时删除并压实；进行�
   assert.equal(third.create(draft(), { actor: 'alice', kind: 'created' }).id, 'T-4', '压实后 meta 保住了任务号');
 });
 
+test('同一作者的相邻备注合并超长时，两条原文写盘并能完整重放', () => {
+  const { store, file } = open();
+  const task = store.create(draft(), { actor: 'alice', kind: 'created' });
+  const notes = ['一'.repeat(8000), '完整的第二条'];
+  for (const text of notes) store.update(task, {}, [{ actor: 'alice', kind: 'note', text }]);
+  store.close();
+  const { store: loaded } = open({ file });
+  assert.deepEqual(loaded.get(task.id).events.slice(1).map(e => e.text), notes);
+  loaded.close();
+});
+
 test('运行中 purgeExpired：写 del 行并返回被删的 { id, owner }', () => {
   const { store, file, clock } = open();
   const t = store.create(draft('bob'), { actor: 'bob', kind: 'created' });
@@ -113,6 +124,40 @@ test('运行中 purgeExpired：写 del 行并返回被删的 { id, owner }', () 
   assert.deepEqual(store.purgeExpired(), [{ id: t.id, owner: 'bob' }]);
   store.close();
   assert.equal(open({ file, clock }).store.size(), 0);
+});
+
+test('older task records acquire graph fields once and retain their last report on replay', () => {
+  const storeFile = path.join(TMP, 'before-orchestration.jsonl');
+  const task = { id: 'T-42', owner: 'alice', status: 'todo', title: 'Review', version: 2,
+    events: [{ at: 1, kind: 'created' }, { at: 2, kind: 'report', text: 'ready for review' }] };
+  fs.writeFileSync(storeFile, JSON.stringify({ op: 'new', task }) + '\n');
+  const store = createTaskStore({ file: storeFile });
+  assert.equal(store.load().compacted, true);
+  const current = store.get(task.id);
+  assert.deepEqual([current.parentId, current.blockedBy, current.progress], [null, [], { done: 0, total: 0 }]);
+  assert.equal(summary(current).latestReport, 'ready for review');
+  store.close();
+  const again = createTaskStore({ file: storeFile });
+  assert.equal(again.load().compacted, false);
+  assert.deepEqual(again.get(task.id), current);
+  again.close();
+});
+
+test('an open task retains expired prerequisites, parents and siblings until the graph can expire together', () => {
+  const { store, file, clock } = open();
+  const parent = store.create(draft(), { kind: 'created' });
+  const check = store.create(draft('alice', { parentId: parent.id }), { kind: 'created' });
+  const publish = store.create(draft('alice', { parentId: parent.id, blockedBy: [check.id] }), { kind: 'created' });
+  store.update(check, { status: 'done' });
+  clock.t += RETENTION_MS + 1;
+  assert.deepEqual(store.purgeExpired(), []);
+  store.close();
+  const replayed = open({ file, clock }).store;
+  assert.deepEqual(replayed.get(parent.id).progress, { done: 1, total: 2 });
+  for (const id of [publish.id, parent.id]) replayed.update(replayed.get(id), { status: 'done' });
+  clock.t += RETENTION_MS + 1;
+  assert.deepEqual(replayed.purgeExpired().map(t => t.id), [parent.id, check.id, publish.id]);
+  replayed.close();
 });
 
 test('压实阈值：行数超过上限且过半是废行时运行中自动压实，内容不变', () => {

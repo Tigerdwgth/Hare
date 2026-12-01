@@ -13,7 +13,7 @@ const time = (v: unknown): v is number => typeof v === 'number' && Number.isFini
 export function documentLink(url: string): { kind: string; token: string } {
   return parseFeishuLink(url, /(^|\.)larksuite\.com$/.test(new URL(url).hostname) ? 'lark' : 'feishu', ['docx', 'wiki']);
 }
-export function validatePanel(value: unknown): asserts value is FolderPanel {
+export function validatePanel(value: unknown, migrateTodoTimes = false): asserts value is FolderPanel {
   if (!record(value) || !Array.isArray(value.todos) || !Array.isArray(value.documents)) throw new Error('Invalid folder panel');
   for (const rows of [value.todos, value.documents]) {
     const ids = new Set<string>();
@@ -22,7 +22,13 @@ export function validatePanel(value: unknown): asserts value is FolderPanel {
       ids.add(row.id);
     }
   }
-  for (const row of value.todos) if (!text(row.text) || !time(row.createdAt) || !(row.completedAt === null || (time(row.completedAt) && row.completedAt >= row.createdAt))) throw new Error('Invalid todo');
+  for (const row of value.todos) {
+    if (!text(row.text) || !time(row.createdAt) || !(row.completedAt === null || time(row.completedAt))) throw new Error('Invalid todo');
+    if (row.completedAt !== null && row.completedAt < row.createdAt) {
+      if (!migrateTodoTimes) throw new Error('Invalid todo');
+      row.completedAt = row.createdAt;
+    }
+  }
   for (const row of value.documents) {
     if (row.kind === 'local') {
       if (!text(row.machineId) || typeof row.name !== 'string' || typeof row.path !== 'string' || !row.path.startsWith('/') || !/\.(md|markdown|html|htm)$/i.test(row.path)) throw new Error('Invalid local document');
@@ -78,7 +84,8 @@ export function editPanel(panel: FolderPanel, edit: PanelEdit, resolved?: { name
   } else if (edit.collection === 'todos') {
     const row = next.todos[index];
     if (edit.text !== undefined) row.text = edit.text;
-    if (edit.completed !== undefined) row.completedAt = edit.completed ? row.completedAt === null ? Date.now() : row.completedAt : null;
+    if (edit.completed === false) row.completedAt = null;
+    if (edit.completed === true && row.completedAt === null) row.completedAt = Math.max(row.createdAt, Date.now());
   } else if (edit.name !== undefined) next.documents[index].name = edit.name;
   return next;
 }

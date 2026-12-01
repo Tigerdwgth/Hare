@@ -15,7 +15,7 @@ import { t } from './i18n';
  * accent：账号里存的强调色（预设名或 '#rrggbb'，见 accent/presets.ts），语义同 language。
  * defaultMachine：新建会话默认开发机的完整 ID，null = 未设置。
  * TS 文件用 `import type { Profile } from './profile'` 引它。
- * @typedef {{ username: string, nickname?: string | null, avatar?: string | null, language?: string | null, accent?: string | null, defaultMachine?: string | null }} Profile
+ * @typedef {{ username: string, nickname?: string | null, avatar?: string | null, language?: string | null, accent?: string | null, defaultMachine?: string | null, defaultHarness?: string, maxAutoWorkers?: number, migration?: { allowAgents: boolean } }} Profile
  */
 
 /**

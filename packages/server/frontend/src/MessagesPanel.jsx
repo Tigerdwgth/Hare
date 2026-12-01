@@ -6,13 +6,13 @@ import {
   ThreadHeader, ThreadConversation, UnseenDot, EmptyThreads, TruncatedNote,
 } from './MessageThreads';
 import { Icon } from './icons';
+import GroupMessageForm from './GroupMessageForm';
 
 // 桌面版的会话间消息抽屉（docs/session-messaging.md 6.1）。懒加载，不进首屏块。
 //
 // 盖在终端区右侧，不挤压终端：终端区一变窄就触发 resize，tmux 窗口跟着缩，连累同时在看的
 // 其他观众（LESSONS_LEARNED「2026-11-05」）。所以它是浮层而不是并排的一栏 —— 浮层外壳
 // （绝对定位、宽度、阴影）在 Dashboard 里，这里只填满外壳。
-// 第一期只读：人不能从这里发消息（第二期的 send_session_message）。
 
 const KINDS = [
   { key: 'all', labelKey: 'messages.filterAll' },
@@ -29,7 +29,7 @@ const KINDS = [
  * }} props
  */
 export default function MessagesPanel({
-  threads, hasMore, sessionFilter, onClearSessionFilter, sessionLabel, canSee, onSeen, onOpenSession, onClose,
+  threads, hasMore, sessionFilter, onClearSessionFilter, sessionLabel, canSee, onSeen, onOpenSession, onClose, groupSend,
 }) {
   const T = useTheme();
   const t = useT();
@@ -105,6 +105,7 @@ export default function MessagesPanel({
         )}
       </div>
 
+      {groupSend && <GroupMessageForm {...groupSend} />}
       <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
         {shown.length === 0 && (
           <EmptyThreads text={threads.length === 0 ? t('messages.emptyNoMessages') : t('messages.emptyNoMatch')} />

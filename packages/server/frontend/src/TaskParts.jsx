@@ -28,7 +28,7 @@ export function PriorityTag({ priority }) {
 
 /**
  * 认领者：「机器/会话」+ 状态灯，点了打开那个会话的终端。会话已不在列表里时灰点、不可点。
- * @param {{target:{machineId:string, sessionId:string}, tasks:object, onOpenSession?:(ref:object)=>void}} props
+ * @param {{target:{machineId:string, sessionId:string}, tasks:object, onOpenSession?:(ref:{machineId:string, sessionId:string})=>void}} props
  */
 export function SessionChip({ target: sessionRef, tasks, onOpenSession }) {
   const T = useTheme();
@@ -43,6 +43,8 @@ export function SessionChip({ target: sessionRef, tasks, onOpenSession }) {
     <span
       className="task-session"
       role={clickable ? 'button' : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onKeyDown={clickable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onOpenSession(sessionRef); } } : undefined}
       title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(session.isRunning, session.askOpen) }) : t('tasks.sessionGone')}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpenSession(sessionRef); } : undefined}
       style={{
@@ -270,6 +272,7 @@ export function TaskAssignActions({ task, tasks, activeSessions, large = false }
           {task.assignee ? t('tasks.handOverTo') : t('tasks.assignTo')}
         </button>
         <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.assign(task, 'auto')}>{t('tasks.autoAssign')}</button>
+        {task.status === 'todo' && !task.assignee && <button type="button" style={{ ...smallBtn(T), ...size }} onClick={() => tasks.spawnWorker(task.id)}>{t('tasks.spawnWorker')}</button>}
       </div>
       {assigning && (
         <AssignMenu task={task} tasks={tasks} activeSessions={activeSessions} large={large} onDone={() => setAssigning(false)} />

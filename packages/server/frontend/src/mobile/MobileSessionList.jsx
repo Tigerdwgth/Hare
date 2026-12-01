@@ -138,6 +138,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
             }}>{machineLabel}</span>
           )}
           <SessionHarnessBadge session={session} />
+          {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.72rem' }}>{t('tasks.autoWorker')}</span>}
           <SessionGitChip session={session} size="md" />
           <div style={{
             flex: '1 1 4rem', minWidth: 0,
@@ -248,6 +249,7 @@ export default function MobileSessionList({
   messageBadges, onViewMessages, onViewAllMessages, unreadMessages = 0,
   // 跨机迁移状态（只读）：relay 不支持时不给
   migrationBadges,
+  rebalance,
   // 任务看板（与桌面右键同两项）：{ isWorker, onToggleWorker, onAssignTask }；relay 不支持任务时不给
   taskActions,
   // ⋯ 里的「项目文档」：打开这个会话所在项目的核心文档（docs/project-docs.md）
@@ -562,6 +564,7 @@ export default function MobileSessionList({
 
       {machines.length === 0 && <p>{t('mobile.noOnlineMachines')}</p>}
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
+        {rebalance}
         {machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={machineLoad.byMachine[m.machineId]} />)}
       </div>}
       {creating && (

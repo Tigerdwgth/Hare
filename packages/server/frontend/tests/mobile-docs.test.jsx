@@ -138,8 +138,8 @@ describe('MobileShell 里打开文档页', () => {
     const docRow = await waitFor(() => host.querySelector('[data-doc-path="CLAUDE.md"]'), '清单出来');
     expect(docRow.querySelector('[data-doc-git]').textContent).toBe('改过未提交');
     await click(docRow);
-    await waitFor(() => sent('read_file').some(m => m.path === '/work/alpha/CLAUDE.md'), '去读正文');
-    await act(async () => { ws().emit({ type: 'file_content', machineId: 'workbox', path: '/work/alpha/CLAUDE.md', content: '# 规矩\n', mtime: 1, size: 9 }); });
+    const read = await waitFor(() => sent('read_file').find(m => m.path === '/work/alpha/CLAUDE.md'), '去读正文');
+    await act(async () => { ws().emit({ ...read, type: 'file_content', content: '# 规矩\n', mtime: 1, size: 9 }); });
     await waitFor(() => host.querySelector('.md-body h1')?.textContent === '规矩', '正文渲染出来');
 
     await click(buttons().find(b => b.textContent.trim() === '把路径给 agent'));

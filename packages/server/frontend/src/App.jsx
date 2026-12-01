@@ -6,10 +6,12 @@ import { ThemeContext, getTheme } from './theme';
 import { AccentStyle, useAccentState } from './accent/react';
 import { useSessionRefresh } from './session-refresh';
 import { clearSignedInState } from './machine-prefs';
+import { disablePush } from './notify-client';
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('token'));
   const [page, setPage]   = useState('login');
+  const [logoutError, setLogoutError] = useState('');
   const [isDark, setIsDark] = useState(
     localStorage.getItem('theme') !== 'light'
   );
@@ -21,8 +23,19 @@ export default function App() {
   }
 
   function handleLogin(t) {
+    setLogoutError('');
     localStorage.setItem('token', t);
     setToken(t);
+  }
+
+  async function signOut() {
+    try {
+      await disablePush(token);
+    } catch (error) {
+      setLogoutError(error.message);
+    } finally {
+      handleLogout();
+    }
   }
 
   function handleLogout() {
@@ -43,10 +56,10 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
       <AccentStyle />
       {token
-        ? <Dashboard token={token} onLogout={handleLogout} onAuthFailed={refreshSession} onTokenRenewed={handleLogin} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <Dashboard token={token} onLogout={signOut} onAuthFailed={refreshSession} onTokenRenewed={handleLogin} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={handleLogin} onBack={() => setPage('login')} />
-          : <Login onLogin={handleLogin} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+          : <Login onLogin={handleLogin} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} initialError={logoutError} />
       }
     </ThemeContext.Provider>
   );

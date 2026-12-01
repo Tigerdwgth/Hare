@@ -21,7 +21,7 @@ function since(ts) {
   return formatRelativeTime(ts);
 }
 
-export default function MachinesPanel({ token, onClose }) {
+export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const T = useTheme();
   const t = useT();
   const [data, setData] = useState(null);
@@ -147,6 +147,7 @@ export default function MachinesPanel({ token, onClose }) {
           <button type="button" onClick={onClose} style={btn()}>{t('common.close')}</button>
         </div>
 
+        {rebalance}
         {error && (
           <div style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: T.radiusSm, background: T.dangerDim, color: T.danger, fontSize: '0.8rem' }}>
             {error}

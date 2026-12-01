@@ -26,8 +26,9 @@ const owners = require('./session-owners');
 const { createAppendLog } = require('./append-log');
 const { AgentError, effectiveOwner, isSharedAccount, canReach, sessionIdOf } = require('./agent-identity');
 const { rankMachines, AGENT_KINDS } = require('./placement');
+const { orchestrationSettings } = require('./auth');
+const { MIGRATE_CAPABILITY: CAPABILITY, tmuxNameToSessionId } = require('../../lib/messaging/protocol');
 
-const CAPABILITY = 'migrate/1';
 const TERMINAL = new Set(['blocked', 'canceled', 'done', 'rolled_back', 'failed']);
 const RUNNING = new Set(['freezing', 'copying', 'starting', 'verifying', 'finishing', 'rolling_back']);
 // 租约 = 这些状态的迁移占着这个对话（failed：回滚没完成，宁可两边都不跑）
@@ -92,6 +93,10 @@ class AgentMigrations {
     for (const r of records) if (r && r.m && str(r.m.id)) this.records.set(r.m.id, r.m);
     const t = this.now();
     for (const m of this.records.values()) {
+      // v5 移动归属后才写完成标记。源已空时无法区分已移动和原先就未归类，保留现有目标。
+      if (m.foldersTransferred === undefined && (m.state === 'finishing' || (m.state === 'done' && m.finishPending?.length))) {
+        m.foldersTransferred = !projectFolders.hasSessionAssignment(m.source.machineId, m.source.sessionId);
+      }
       if (m.state === 'planning' || m.state === 'planned') {
         this._event(m, 'canceled', 'relay 重启，计划作废（重新发起即可）');
         m.state = 'canceled';
@@ -106,12 +111,13 @@ class AgentMigrations {
         this._event(m, 'done', '目标已验证；relay 重启时源机收尾未完成，可重试收尾');
       } else if (m.state === 'rolling_back') {
         m.rollback = { ...(m.rollback || {}), waitUntil: t + this.rollbackWaitMs };
-      }
+      } else continue;
       m.updatedAt = t;
     }
     const keep = [...this.records.values()].filter(m => !(TERMINAL.has(m.state) && m.state !== 'failed' && t - m.updatedAt > KEEP_DONE_MS));
     this.records = new Map(keep.map(m => [m.id, m]));
     this.log.compact(keep.map(m => ({ m })));
+    projectFolders.forgetTransferReceipts(id => !this.records.has(id) || this.records.get(id).foldersTransferred);
     return { migrations: this.records.size };
   }
 
@@ -189,8 +195,22 @@ class AgentMigrations {
     return !!this.relay.machines.get(machineId)?.capabilities?.includes(CAPABILITY);
   }
 
+  _ownsMachine(principal, machineId) {
+    return this.relay._defaultOwnerOf(machineId) === principal ||
+      this.relay.machines.get(machineId).sessions.some(s => effectiveOwner(machineId, sessionIdOf(s))?.owner === principal);
+  }
+
+  _targetRestriction(who, machineId, mine) {
+    if (!mine && !who.admin) return '不是你的机器（你在上面没有会话，也不是它的默认主人）';
+    if (isSharedAccount(this.relay, machineId)) return '共用账号机器（上面有多个人的会话），不能当迁移目标';
+    return null;
+  }
+
   /** 发起前的共同校验：会话在、是主人本人的 agent 对话、有绑定、机器支持、没被别的迁移占着。 */
-  _checkSource(who, machineId, sessionId) {
+  _checkSource(who, machineId, sessionId, currentPlan) {
+    if (who.self && who.self.machineId === machineId && who.self.sessionId === sessionId) {
+      throw bad('不能迁移调用方自己所在的会话（agent 迁移自己等于在一轮中途把自己杀掉）');
+    }
     const entry = this._sessionEntry(machineId, sessionId);
     if (!entry || !who.canSee(machineId, sessionId)) throw notFound();
     if (effectiveOwner(machineId, sessionId)?.owner !== who.principal) {
@@ -202,7 +222,7 @@ class AgentMigrations {
     }
     if (!this._capable(machineId)) throw new AgentError('unsupported_daemon', `机器 ${machineId} 的 daemon 版本不支持迁移`, '升级 hare 并重启 daemon');
     const lease = this.leaseOf(entry.conversationId);
-    if (lease) throw new AgentError('conflict', `这个对话已有一个迁移 ${lease.id}（${lease.state}）`, lease.state === 'failed' ? '先处理那次失败的迁移（重试回滚）' : undefined, { migrationId: lease.id });
+    if (lease && lease !== currentPlan) throw new AgentError('conflict', `这个对话已有一个迁移 ${lease.id}（${lease.state}）`, lease.state === 'failed' ? '先处理那次失败的迁移（重试回滚）' : undefined, { migrationId: lease.id });
     return entry;
   }
 
@@ -213,8 +233,7 @@ class AgentMigrations {
     const mineSet = new Set();
     for (const [id, m] of this.relay.machines) {
       if (id === machineId) continue;
-      const mine = this.relay._defaultOwnerOf(id) === who.principal
-        || (m.sessions || []).some(s => effectiveOwner(id, sessionIdOf(s))?.owner === who.principal);
+      const mine = this._ownsMachine(who.principal, id);
       if (mine) mineSet.add(id);
       machines.push({
         machineId: id, online: true, capabilities: m.capabilities || [], stats: m.stats || null,
@@ -226,10 +245,11 @@ class AgentMigrations {
       source: { agentVersion: src?.stats?.agents?.[entry.agent] || null },
     });
     for (const c of ranked) {
+      if (!this.relay.machines.get(c.machineId).sessionsKnown) c.blockers.push('目标机还没有上报会话列表');
       // 不是「我的机器」：普通用户不能选（灰显并注明），管理员可以（界面上二次确认）
-      if (!mineSet.has(c.machineId) && !who.admin) c.blockers.push('不是你的机器（你在上面没有会话，也不是它的默认主人）');
-      if (isSharedAccount(this.relay, c.machineId)) c.blockers.push('共用账号机器（上面有多个人的会话），不能当迁移目标');
       c.mine = mineSet.has(c.machineId);
+      const restriction = this._targetRestriction(who, c.machineId, c.mine);
+      if (restriction) c.blockers.push(restriction);
     }
     return ranked.sort((a, b) => (!!a.blockers.length - !!b.blockers.length));
   }
@@ -240,10 +260,8 @@ class AgentMigrations {
    */
   plan(who, { machineId, sessionId, to }) {
     if (!str(machineId) || !str(sessionId)) throw bad('缺少要迁移的会话');
-    if (who.self && who.self.machineId === machineId && who.self.sessionId === sessionId) {
-      throw bad('不能迁移调用方自己所在的会话（agent 迁移自己等于在一轮中途把自己杀掉）');
-    }
     const entry = this._checkSource(who, machineId, sessionId);
+    if (who.self && entry.phase !== 'idle') throw new AgentError('busy', '会话必须空闲才能由 agent 发起迁移');
     const ranked = this.candidates(who, machineId, sessionId, entry);
     let target = to;
     if (to != null && !str(to)) throw bad('目标机器格式不对');
@@ -258,7 +276,7 @@ class AgentMigrations {
       id: `mg-${crypto.randomBytes(5).toString('hex')}`, owner: who.principal, createdBy: who.name,
       conversationId: entry.conversationId, agent: entry.agent, short: shortId(entry.conversationId),
       source: { machineId, sessionId }, target: { machineId: target, sessionId: null },
-      state: 'planning', plan: null, progress: null, error: null, rollback: null, finishPending: [],
+      state: 'planning', plan: null, progress: null, error: null, rollback: null, finishPending: [], foldersTransferred: false,
       createdAt: t, updatedAt: t, events: [],
     };
     this._event(m, 'planning', `${who.name} 发起：${refText(m.source)} → ${target}`);
@@ -318,18 +336,36 @@ class AgentMigrations {
 
   // ── 确认后执行 ───────────────────────────────────────────────
 
+  _checkPlannedEndpoints(who, m) {
+    const entry = this._checkSource(who, m.source.machineId, m.source.sessionId, m);
+    if (entry.conversationId !== m.conversationId || entry.agent !== m.agent) {
+      throw new AgentError('conflict', '源会话里的对话已经换了，重新发起迁移');
+    }
+    const target = this.candidates(who, m.source.machineId, m.source.sessionId, entry).find(c => c.machineId === m.target.machineId);
+    if (!target) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线`);
+    if (target.blockers.length) {
+      const restriction = this._targetRestriction(who, target.machineId, target.mine);
+      if (restriction) throw new AgentError('denied', restriction);
+      throw new AgentError('no_target', target.blockers.join('；'));
+    }
+    return entry;
+  }
+
   confirm(who, id) {
     const m = this._own(who, id);
     if (m.state !== 'planned') throw new AgentError('bad_state', `迁移 ${m.id} 当前是 ${m.state}，只有 planned 能确认`);
     if (m.plan?.blockers?.length) throw new AgentError('bad_state', '计划里有 blocker，不能确认');
-    const entry = this._sessionEntry(m.source.machineId, m.source.sessionId);
-    if (!entry) throw new AgentError('not_found', `源会话 ${refText(m.source)} 已不在`);
-    if (entry.conversationId && entry.conversationId !== m.conversationId) {
-      throw new AgentError('conflict', '源会话里的对话已经换了，重新发起迁移');
+    let entry;
+    try {
+      entry = this._checkPlannedEndpoints(who, m);
+    } catch (error) {
+      if (!(error instanceof AgentError)) throw error;
+      m.plan.blockers.push(error.message);
+      this._setState(m, 'blocked', error.message);
+      throw error;
     }
     // 不打断正在干活或等人确认的 agent（设计 5.2 ④）
     if (entry.phase !== 'idle') throw new AgentError('busy', `源会话正在 ${entry.phase || 'unknown'}，等它空闲（idle）再确认`);
-    if (!this._capable(m.target.machineId)) throw new AgentError('offline', `目标机 ${m.target.machineId} 不在线或不支持迁移`);
     this._setState(m, 'freezing', `${who.name} 确认，开始冻结源 agent`);
     this._runMigration(m);
     return m;
@@ -352,18 +388,31 @@ class AgentMigrations {
       stage = 'starting';
       m.plan.targetCwd = applied.targetCwd;
       if (applied.warnings?.length) m.plan.warnings.push(...applied.warnings);
-      this._setState(m, 'starting', `代码与对话已落地到 ${m.target.machineId}:${applied.targetCwd}，启动 agent`);
       const desired = m.plan.tmuxName || `cc-${m.source.sessionId}`;
+      if (!Array.isArray(applied.occupiedSessionIds) || !applied.occupiedSessionIds.every(str)) throw new Error('目标机没有返回有效的会话列表');
+      const occupied = new Set(applied.occupiedSessionIds);
+      const machineId = m.target.machineId;
+      let sessionName = desired;
+      for (let suffix = 1; ; suffix++) {
+        const id = tmuxNameToSessionId(sessionName);
+        if (!occupied.has(id) && !this.relay._machineHasSession(machineId, id)
+          && !owners.getOwner(machineId, id) && !owners.getShares(machineId, id).length) {
+          m.target.sessionId = id;
+          break;
+        }
+        sessionName = `${desired}-m${suffix === 1 ? '' : suffix}`;
+      }
+      this._setState(m, 'starting', `代码与对话已落地到 ${machineId}:${applied.targetCwd}，启动 agent`);
+      owners.reserveMigrationTarget(machineId, m.target.sessionId, m.owner, m.id);
       const started = await this._step(m, 'target', 'start', {
-        sessionName: desired, sourceMachineId: m.source.machineId, sourceCwd: m.plan.sourceCwd,
+        sessionName, sourceMachineId: m.source.machineId, sourceCwd: m.plan.sourceCwd,
         targetMachineId: m.target.machineId, launchArgs: m.plan.launchArgs, verifyTimeoutMs: this.verifyTimeoutMs,
       }, { timeoutMs: this.verifyTimeoutMs + 60_000 });
       stage = 'finishing';
-      m.target.sessionId = started.sessionId;
       m.plan.resumeCommand = started.command || m.plan.resumeCommand;
-      if (!owners.getOwner(m.target.machineId, started.sessionId)) owners.setOwner(m.target.machineId, started.sessionId, m.owner);
       this._setState(m, 'finishing', `新会话 ${refText(m.target)} 已接回同一对话并答完迁移说明`);
       this.relay._tasks?.onConversationMoved(m.source, m.target, m.conversationId, m.agent);
+      this.relay._workerSpawns.move(m.source, m.target);
       this.relay._agents?.onSessionMoved(m.source, m.target);
       await this._finish(m);
     } catch (e) {
@@ -380,15 +429,15 @@ class AgentMigrations {
   }
 
   async _finish(m) {
-    // Retrying source cleanup must not repeat replacement after the source assignment has been consumed.
-    if (!m.foldersTransferred) {
-      for (const username of projectFolders.transferSession(m.source, m.target)) {
-        this.relay._pushSessions(username);
-      }
-      m.foldersTransferred = true;
-      this._save(m);
-    }
     try {
+      if (!m.foldersTransferred) {
+        for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
+          this.relay._pushSessions(username);
+        }
+        m.foldersTransferred = true;
+        this._save(m);
+        projectFolders.forgetTransferReceipts(id => id === m.id);
+      }
       const fin = await this._step(m, 'source', 'finish', { targetMachineId: m.target.machineId, targetSessionId: m.target.sessionId });
       m.finishPending = fin.pending || [];
     } catch (e) {
@@ -414,6 +463,9 @@ class AgentMigrations {
       if (!rb.targetCleaned && this._online(m.target.machineId)) {
         try {
           const r = await this._step(m, 'target', 'rollback', {});
+          if (r.cleaned && m.target.sessionId) {
+            owners.releaseMigrationTarget(m.target.machineId, m.target.sessionId, m.id);
+          }
           rb.targetCleaned = !!r.cleaned;
           if (!r.cleaned) rb.manual = `目标机 ${m.target.machineId} 上没清干净：${(r.left || []).join('；')}`;
         } catch (e) { errors.push(`目标机回滚：${e.message}`); }
@@ -572,6 +624,40 @@ class AgentMigrations {
     };
   }
 
+  rebalanceSuggestions(browser) {
+    return this._rebalance(this._browserWho(browser));
+  }
+
+  agentSuggestions(caller) {
+    // A local-only caller cannot reach both ends of any cross-machine migration.
+    if (caller.shared) return [];
+    return this._rebalance({ principal: caller.principal, admin: false,
+      canSee: (mid, sid) => canReach(caller, mid, sid) }, caller);
+  }
+
+  _rebalance(who, self = null) {
+    const suggestions = [];
+    const now = this.now();
+    const fresh = pressure => pressure && now - pressure.receivedAt <= 90_000;
+    for (const [machineId, machine] of this.relay.machines) {
+      if (!fresh(machine.pressure) || !machine.pressure.sustained || !this._capable(machineId)) continue;
+      for (const entry of machine.sessions) {
+        const sessionId = sessionIdOf(entry);
+        if (self && self.machineId === machineId && self.sessionId === sessionId) continue;
+        if (entry.phase !== 'idle' || !AGENT_KINDS.has(entry.agent) || !entry.conversationId
+          || !who.canSee(machineId, sessionId) || effectiveOwner(machineId, sessionId)?.owner !== who.principal
+          || this.leaseOf(entry.conversationId)) continue;
+        const target = this.candidates(who, machineId, sessionId, entry).find(c => {
+          const dest = this.relay.machines.get(c.machineId);
+          return !c.blockers.length && fresh(dest.pressure) && !dest.pressure.hot
+            && dest.stats.cpu.util !== null && dest.stats.mem.totalMB > 0 && dest.stats.mem.availMB !== null;
+        });
+        if (target) suggestions.push({ machineId, sessionId, to: target.machineId });
+      }
+    }
+    return suggestions;
+  }
+
   /** 浏览器请求（relay._authorize 已校验会话可见 / 迁移归属）。错误一律回 migration_error（不回 pty_error：它会关终端标签）。 */
   handleBrowser(browser, msg) {
     const who = this._browserWho(browser);
@@ -611,6 +697,17 @@ class AgentMigrations {
       principal: caller.principal, admin: false, name: `${caller.principal}@${refText(caller)}`,
       canSee: (mid, sid) => canReach(caller, mid, sid), self: { machineId: caller.machineId, sessionId: caller.sessionId },
     };
+    if (['plan', 'confirm', 'retry', 'cancel'].includes(msg.action)) {
+      if (!orchestrationSettings(caller.principal)?.migration.allowAgents) {
+        throw new AgentError('migration_agents_disabled', '主人尚未允许 agent 发起迁移');
+      }
+      if (caller.shared) throw new AgentError('denied', '共用账号上的 agent 只能触达本机，不能发起跨机迁移');
+      if (msg.action !== 'plan') {
+        const { source } = this._own(who, msg.id);
+        if (!who.canSee(source.machineId, source.sessionId) || effectiveOwner(source.machineId, source.sessionId)?.owner !== who.principal) throw notFound();
+        if (source.machineId === caller.machineId && source.sessionId === caller.sessionId) throw bad('不能迁移调用方自己所在的会话');
+      }
+    }
     const waitMs = Math.min(Number.isFinite(msg.timeoutMs) ? msg.timeoutMs : AGENT_WAIT_MAX_MS, AGENT_WAIT_MAX_MS);
     switch (msg.action) {
       case 'list': return { migrations: [...this.records.values()].filter(m => m.owner === caller.principal).map(wire) };
@@ -634,7 +731,6 @@ class AgentMigrations {
       default: throw bad('action 只能是 plan / confirm / cancel / retry / get / list / wait');
     }
   }
-
   _addWait({ id, state, machineId, requestId, ms }) {
     const w = { id, state, machineId, requestId, timer: null };
     w.timer = setTimeout(() => this._resolveWait(w), ms);

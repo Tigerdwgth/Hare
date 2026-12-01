@@ -30,13 +30,16 @@ test('validateRecord 放行合法记录', () => {
 });
 
 test('validateRecord 拦下坏数据', () => {
-  assert.match(store.validateRecord(rec({ agent: 'gemini' })), /agent/);
-  assert.match(store.validateRecord(rec({ date: '2026/08/16' })), /date/);
-  assert.match(store.validateRecord(rec({ username: '' })), /username/);
-  assert.match(store.validateRecord(rec({ model: '' })), /model/);
-  assert.match(store.validateRecord(rec({ inputTokens: -5 })), /inputTokens/);
-  assert.match(store.validateRecord(rec({ costUSD: Number.NaN })), /costUSD/);
-  assert.match(store.validateRecord(null), /对象/);
+  for (const [field, value, code] of [
+    ['agent', 'gemini', 'usage_unknown_agent'], ['date', '2026/08/16', 'usage_date_format'],
+    ['username', '', 'usage_field_required'], ['model', '', 'usage_field_required'],
+    ['inputTokens', -5, 'usage_nonnegative_number'], ['costUSD', Number.NaN, 'usage_nonnegative_number'],
+  ]) {
+    const problem = store.validateRecord(rec({ [field]: value }));
+    assert.strictEqual(problem.field, field);
+    assert.strictEqual(problem.code, code);
+  }
+  assert.strictEqual(store.validateRecord(null).code, 'usage_record_object');
 });
 
 test('重复上报同一天同模型是覆盖而不是累加', async () => {
@@ -101,9 +104,11 @@ test.after(() => {
 });
 
 test('validateRecord 拦下非字符串的文本字段（数组会被当成 blob 写进库，对象会让整批写到一半抛错）', () => {
-  assert.match(store.validateRecord(rec({ username: ['kai'] })), /username/);
-  assert.match(store.validateRecord(rec({ machineId: { id: 'workbox' } })), /machineId/);
-  assert.match(store.validateRecord(rec({ model: ['claude-opus-5'] })), /model/);
-  assert.match(store.validateRecord(rec({ date: ['2026-08-16'] })), /date/);
-  assert.match(store.validateRecord(rec({ agent: ['claude'] })), /agent/);
+  for (const [field, value] of Object.entries({
+    username: ['kai'], machineId: { id: 'workbox' }, model: ['claude-opus-5'], date: ['2026-08-16'], agent: ['claude'],
+  })) {
+    const problem = store.validateRecord(rec({ [field]: value }));
+    assert.strictEqual(problem.field, field);
+    assert.strictEqual(problem.code, 'usage_field_text');
+  }
 });

@@ -6,7 +6,7 @@
 
 import { t } from './i18n';
 
-export const EMPTY_LOAD_STATE = Object.freeze({ available: false, byMachine: {} });
+export const EMPTY_LOAD_STATE = Object.freeze({ available: false, byMachine: {}, rebalanceSuggestions: [] });
 
 /**
  * 归并一条 relay 消息。不认识的消息原样返回同一个对象。
@@ -21,11 +21,12 @@ export function applyLoadMessage(state, msg) {
       if (!m?.machineId) continue;
       byMachine[m.machineId] = { stats: m.stats ?? null, load: m.load ?? null };
     }
-    return { available, byMachine };
+    return { available, byMachine, rebalanceSuggestions: msg.rebalanceSuggestions ?? [] };
   }
   if (msg?.type === 'machine_stats' && msg.machineId) {
     return {
       available: true,
+      rebalanceSuggestions: msg.rebalanceSuggestions ?? state.rebalanceSuggestions,
       byMachine: { ...state.byMachine, [msg.machineId]: { stats: msg.stats ?? null, load: msg.load ?? null } },
     };
   }

@@ -26,6 +26,12 @@ const push = (message, removed) => ({ type: 'session_message', message, ...(remo
 const all = () => true;
 
 describe('applyMessageEvent', () => {
+  test('群组消息在各目标会话的线程中显示登录用户', () => {
+    const m = msg({ from: null, fromUser: 'alice', expectReply: false });
+    const state = applyMessageEvent(EMPTY_MESSAGE_STATE, push(m));
+    const threads = groupThreads(sortedMessages(state));
+    expect(filterThreads(threads, { session: m.to })[0].first.fromUser).toBe('alice');
+  });
   test('没收到过列表时 loaded 为假（旧 relay 不认 list_session_messages，界面据此不显示入口）', () => {
     expect(EMPTY_MESSAGE_STATE.loaded).toBe(false);
     const s = applyMessageEvent(EMPTY_MESSAGE_STATE, list([]));

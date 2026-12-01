@@ -424,13 +424,12 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 - Codex：`Stop` 返回 `decision:"block"` + `reason` 续跑；空闲投递仍走粘贴。
 - OpenCode：在插件里用 `ctx.session.prompt({ sessionID, text, delivery: "queue" })`，并补上自动回复（目前只能显式回复）。
 - 三家共用一个 hook 脚本、同一个本机 socket 协议，daemon 对每条消息只认第一次领取。
-- 群组：`@pinned`（主人的置顶组）、`@folder:<机器>/<文件夹>`（文件夹改成跨开发机之后，这个写法要重新定）、用户自定义命名组。
-- 人在页面上给会话发消息（`send_session_message`，principal = 浏览器用户；relay 的消息对象已支持 `fromUser`，缺浏览器入口），「当前工具」显示。
+- 用户自定义命名组。
+- 显示会话的当前工具。
 
 ### 第三期 —— 迈向 superagent
 
 - Claude Code channels 出研究预览后作为 Claude 的首选投递通道（MCP 服务加 `claude/channel` 能力）。
-- `hare_spawn`：在指定机器 / 目录新建一个 agent 会话，归属记给 principal。
 
 ### 零碎
 
@@ -460,9 +459,8 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 
 ### 第二、三期
 
-- 子任务与依赖；没有空闲 worker 时按推荐自动新起会话（`hare_spawn`）。
 - 非 git 目录迁移、迁移 worktree 的合回与清理、迁移中断后的断点续传。
-- 按会话归因 GPU 占用、过载时的再均衡建议。
+- 按会话归因 GPU 占用。
 - 跨用户团队看板；长期对话的热备。
 
 ## 崩溃恢复后接回 agent 对话
