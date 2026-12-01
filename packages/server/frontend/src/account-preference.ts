@@ -1,4 +1,4 @@
-import { describeServerMessage } from './i18n/server-errors';
+import { readApiObject } from './api-json';
 // 账号偏好的写回共用 patchProfile；默认开发机直接使用账号值，不回填浏览器记忆。
 // 界面语言、强调色的账号 / 设备协调规则：
 // 账号里存的 ＞ 这台设备记住的 ＞ 默认 / 没选过；登录前刚选过的（pendingPush）登录后写进账号、不被账号里的旧值盖掉。
@@ -55,10 +55,5 @@ export async function patchProfile<P extends object>(token: string, patch: Reado
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(patch),
   });
-  const data: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' ? data.error : `HTTP ${res.status}`;
-    throw new Error(describeServerMessage(data && typeof data === 'object' ? data : null, message));
-  }
-  return data as P;
+  return readApiObject<P>(res);
 }

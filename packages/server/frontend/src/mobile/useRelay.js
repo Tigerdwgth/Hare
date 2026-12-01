@@ -29,6 +29,7 @@ const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1000;
 // 乐观红绿灯：hook_event 先把灯点亮，服务端 2.5s 轮询的 active_sessions 随后覆盖
 const HOOK_STATE_RUNNING = 'running';
+const EMPTY_MACHINES = [];
 
 /**
  * @param {string} token 登录 JWT。只用于判断是否已登录：重连时取的是最新票（tokenRef），
@@ -46,7 +47,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const [ws, setWs] = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
-  const [machines, setMachines] = useState([]);          // machine_list：在线开发机
+  const [machineSnapshot, setMachines] = useState(null);
+  const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
   // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
@@ -110,7 +112,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         setUsername(msg.username || '');
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
       } else if (msg.type === 'machine_list') {
-        setMachines(msg.machines || []);
+        setMachines(msg.machines);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'session_list') {
@@ -256,7 +258,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const clearActionError = useCallback(() => setActionError(''), []);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

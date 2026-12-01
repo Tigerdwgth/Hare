@@ -3,6 +3,11 @@
 import type { Domain } from '../../types';
 
 export default {
+  invalidResponse: '服务器返回的数据格式无效。',
+  invalidTabs: '标签列表格式无效',
+  profileLoadFailed: '无法读取个人资料：{error}',
+  tabReadFailed: '无法恢复终端标签：{error}',
+  tabSaveFailed: '无法保存终端标签：{error}',
   reconnecting: '连接中断，正在重连…',
   ok: '确定',
   cancel: '取消',

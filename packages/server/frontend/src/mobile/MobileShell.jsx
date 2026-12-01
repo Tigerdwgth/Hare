@@ -1,3 +1,5 @@
+import { useOpenTerminals } from '../useOpenTerminals';
+import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocuments';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
@@ -65,13 +67,6 @@ function readActive(openTerminals) {
   return machineId ? { machineId, sessionId } : null;
 }
 
-function readJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch { return fallback; }
-}
-
 const TOPBAR_BTN = (T) => ({
   minWidth: '44px', minHeight: '44px',
   display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -82,12 +77,12 @@ const TOPBAR_BTN = (T) => ({
 export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
-  const [openTerminals, setOpenTerminals] = useState(() => readJson(OPEN_KEY, []).map(({ folderId, ...term }) => term));
+  const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
   // 当前会话 { machineId, sessionId } | null。一律按 machineId + sessionId 认（见 session-key.js）
-  const [active, setActive] = useState(() => readActive(readJson(OPEN_KEY, [])));
+  const [active, setActive] = useState(() => readActive(openTerminals));
   const [drawerOpen, setDrawerOpen] = useState(() => openTerminals.length > 0 && !!returningProject());
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
-  const [profile, setProfile] = useState(null);
+  const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [profileOpen, setProfileOpen] = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());
   // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -96,15 +91,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [tasksOpen, setTasksOpen] = useState(false);            // 任务看板底部面板
   const [taskAssignTarget, setTaskAssignTarget] = useState(null);   // 会话 ⋯「派任务给它…」的会话 { machineId, sessionId }
   const [docsSession, setDocsSession] = useState(null);         // 会话 ⋯「项目文档」的会话 { machineId, sessionId, cwd }
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (!cancelled && p) setProfile(p); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [token]);
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
@@ -133,7 +119,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -149,7 +135,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   // 读文档清单 / 正文 / 文档里的图片（与桌面版共用 docs/doc-client.js）；重连换了连接就换一个
   const docClient = useDocClient(ws);
 
-  useEffect(() => { localStorage.setItem(OPEN_KEY, JSON.stringify(openTerminals)); }, [openTerminals]);
   // 深链接 /m?open=<machineId::sessionId>：会话出现就切过去，等不到就提示一句（规则与桌面版共用，见 deep-link.js）
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
@@ -287,7 +272,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   };
 
   return (
-    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <div style={{
@@ -299,6 +284,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
+      {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+      {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <div style={{
         display: 'flex', alignItems: 'center', gap: '4px',
         padding: '2px 4px', borderBottom: `1px solid ${T.border}`,

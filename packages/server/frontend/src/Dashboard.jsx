@@ -1,3 +1,5 @@
+import { useOpenTerminals } from './useOpenTerminals';
+import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocuments';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
@@ -96,7 +98,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
-  const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
+  const [machineSnapshot, setOnlineMachines] = useState(null);
+  const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
   const [active, setActive]                 = useState(null);
@@ -109,9 +112,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
   const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
-  const [openTerminals, setOpenTerminals]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]').map(({ folderId, ...term }) => term); } catch { return []; }
-  }); // [{machineId, sessionId, cwd, command}]
+  const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
@@ -126,10 +127,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useBuildWatch(() => notify(t('dashboard.newBuild'), 'info', {
     sticky: true, actionLabel: t('common.refresh'), onAction: () => window.location.reload(),
   }));
-  // 持久化到 localStorage
-  useEffect(() => {
-    localStorage.setItem(OPEN_TERMINALS_KEY, JSON.stringify(openTerminals));
-  }, [openTerminals]);
   // 深链接 /?open=<machineId::sessionId>（菜单栏状态灯点会话时打开）：会话出现就切过去，等不到就提示一句
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
@@ -146,7 +143,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
-  const [profile, setProfile] = useState(null);
+  const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
   const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
   const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
@@ -233,17 +230,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // 拉个人信息。拉不到不算错：侧边栏会退回「用户名 + 默认头像」，
-  // 这条链路挂了不该把整个面板拦在门外。
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (!cancelled && p) setProfile(p); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [token]);
-
   // 关闭一个 tab（不杀进程）。不读闭包里的 openTerminals/active —— ws 消息回调
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
   // 一律按 machineId + sessionId 认会话：两台机器上同名 tmux 很常见（见 session-key.js）。
@@ -296,7 +282,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); setRelayFeatures(msg.features || null); }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
-            setOnlineMachines(msg.machines || []);
+            setOnlineMachines(msg.machines);
             // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
             setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
           }
@@ -626,7 +612,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
 
   return (
-    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
       {/* 窄屏（≤ 768px）规则：
@@ -872,6 +858,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+          {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',

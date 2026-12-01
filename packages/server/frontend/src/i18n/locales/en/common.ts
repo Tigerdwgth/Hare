@@ -3,6 +3,11 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/common';
 
 const en: DomainShape<typeof zh> = {
+  invalidResponse: 'The server returned an invalid response.',
+  invalidTabs: 'Invalid tab list',
+  profileLoadFailed: 'Could not load your profile: {error}',
+  tabReadFailed: 'Could not restore your terminal tabs: {error}',
+  tabSaveFailed: 'Could not save your terminal tabs: {error}',
   reconnecting: 'Connection lost, reconnecting…',
   ok: 'OK',
   cancel: 'Cancel',
