@@ -190,6 +190,7 @@ async function openTaskRelay(dataDir, { users, machines }) {
     h.relay._tasks.stop();
     h.relay._tasks.store.close();
     h.relay._migrations.stop();
+    if (!h.server.listening) return;
     const closed = h.server[Symbol.asyncDispose]();
     // Includes upgraded browser sockets and HTTP requests whose response the test is holding.
     for (const socket of connections) socket.destroy();
