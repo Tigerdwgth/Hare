@@ -1,23 +1,27 @@
-// Measure production builds. With both revisions supplied, alternate A/B and
-// B/A per round. Cold and warm use different tabs in the same Chrome profile.
+// Local timing comparison. Run against fresh production builds of main and the
+// candidate on the same machine. Each matched round reverses the previous order.
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import cdp from '../demo-screenshots/cdp.js';
 import { startLoadFixture } from './load-fixture.mts';
-import { measurePage, median } from './load-page.mts';
+import { measurePage } from './load-page.mts';
+import { median, pairedTiming, thresholdsMs } from './paired-times.mts';
 import type { Device, NetworkProfile } from './load-page.mts';
 
 const { values: args } = parseArgs({ options: {
   'candidate-root': { type: 'string', default: '.' }, 'candidate-dist': { type: 'string' },
   'baseline-root': { type: 'string' }, 'baseline-dist': { type: 'string' },
-  rounds: { type: 'string', default: '3' }, output: { type: 'string' },
-  budget: { type: 'string' }, shots: { type: 'string' },
+  rounds: { type: 'string', default: '24' }, output: { type: 'string' },
+  network: { type: 'string', default: 'all' }, shots: { type: 'string' },
 } });
 const rounds = Number(args.rounds);
-assert(Number.isInteger(rounds) && rounds >= (args.budget ? 3 : 1), 'Budget checks require at least three rounds');
-assert(!args['baseline-dist'] || args['baseline-root'], '--baseline-dist requires --baseline-root');
+assert(Number.isSafeInteger(rounds) && rounds >= 6, 'Use at least six paired rounds for a 95% median interval');
+assert(args['baseline-root'], 'Supply --baseline-root pointing to the main production checkout');
+const profiles: NetworkProfile[] = ['unlimited', 'fast3g'];
+const networks = profiles.filter(p => args.network === 'all' || args.network === p);
+assert(networks.length, '--network must be unlimited, fast3g or all');
 
 type Variant = 'baseline' | 'candidate';
 type Revision = { variant: Variant; repoRoot: string; distDir: string };
@@ -53,7 +57,7 @@ async function runPair(revision: Revision, device: Device, network: NetworkProfi
 const samples: Awaited<ReturnType<typeof runPair>> = [];
 for (let round = 1; round <= rounds; round++) {
   for (const device of ['desktop', 'mobile'] as const) {
-    for (const network of ['unlimited', 'fast3g'] as const) {
+    for (const network of networks) {
       for (const revision of round % 2 ? revisions : revisions.toReversed()) {
         console.error(`round ${round}/${rounds} ${device} ${network} ${revision.variant}`);
         samples.push(...await runPair(revision, device, network, round));
@@ -74,20 +78,28 @@ for (const { variant } of revisions) {
   }
   medians[variant] = Object.fromEntries([...groups].map(([k, v]) => [k, median(v)]));
 }
-const exceeded = [];
-if (args.budget) {
-  const limits = JSON.parse(await readFile(args.budget, 'utf8')) as Record<string, number>;
-  assert(Object.keys(limits).length, 'Empty budget');
-  for (const [key, limit] of Object.entries(limits)) {
-    const actual = medians.candidate![key];
-    assert(Number.isFinite(actual) && Number.isFinite(limit), 'Unknown metric or invalid budget: ' + key);
-    if (actual > limit) exceeded.push({ key, actual, limit });
+const timings: Record<string, ReturnType<typeof pairedTiming>> = {};
+for (const device of ['desktop', 'mobile'] as const) {
+  for (const network of networks) {
+    for (const cache of ['cold', 'warm'] as const) {
+      const group = samples.filter(s => s.device === device && s.network === network && s.cache === cache);
+      // Both streams were appended in ascending round order even on B/A rounds.
+      const baseline = group.filter(s => s.variant === 'baseline');
+      const candidate = group.filter(s => s.variant === 'candidate');
+      assert(baseline.length === rounds && candidate.length === rounds);
+      assert(baseline.every((s, i) => s.round === i + 1 && s.round === candidate[i].round));
+      for (const metric of Object.keys(thresholdsMs) as (keyof typeof thresholdsMs)[]) {
+        timings[[device, network, cache, metric].join('.')] = pairedTiming(
+          baseline.map(s => s.metrics[metric]), candidate.map(s => s.metrics[metric]), thresholdsMs[metric]);
+      }
+    }
   }
 }
-const json = JSON.stringify({ rounds, medians, exceeded, samples }, null, 2) + '\n';
+const regressions = Object.keys(timings).filter(k => timings[k].status === 'regression');
+const json = JSON.stringify({ rounds, medians, timings, regressions, samples }, null, 2) + '\n';
 if (args.output) await writeFile(args.output, json);
 else process.stdout.write(json);
-if (exceeded.length) {
-  console.error(JSON.stringify(exceeded, null, 2));
+if (regressions.length) {
+  console.error('Paired timing regressions:', regressions.join(', '));
   process.exitCode = 1;
 }

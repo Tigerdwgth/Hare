@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict';
 import type { startLoadFixture } from './load-fixture.mts';
 import cdp from '../demo-screenshots/cdp.js';
+import { median } from './paired-times.mts';
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
 type Fixture = Awaited<ReturnType<typeof startLoadFixture>>;
 export type Device = 'desktop' | 'mobile';
 export type NetworkProfile = 'fast3g' | 'unlimited';
-
-export function median(values: number[]) {
-  assert(values.length && values.every(Number.isFinite));
-  const sorted = values.toSorted((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return (sorted[middle] + sorted[Math.floor((sorted.length - 1) / 2)]) / 2;
-}
 
 // Runs inside Chrome. A rendering task between two animation frames gives the
 // observed React commit a chance to reach the screen before recording its time.
