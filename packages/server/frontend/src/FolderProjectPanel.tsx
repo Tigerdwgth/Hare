@@ -12,11 +12,11 @@ export type FolderDocument = FeishuDocument | LocalDocument;
 interface FeishuDocument { kind?: 'feishu'; id: string; url: string; name: string; documentId: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
 interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
-const button: CSSProperties = { border: '1px solid #8886', borderRadius: 6, padding: '6px 9px', background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
-const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: 8, border: '1px solid #8886', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
+const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
+const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 12px', border: '1px solid var(--hare-border)', borderRadius: 'var(--hare-radius-sm)', background: 'var(--hare-input)', color: 'inherit', font: 'inherit' };
 function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string, expectedText: string) => Promise<boolean>; disabled: boolean }) {
   const [draft, setDraft] = useState<{ text: string; base: string } | null>(null);
-  return <input aria-label={label} style={input} disabled={disabled} value={draft ? draft.text : value}
+  return <input aria-label={label} className="project-todo-edit" disabled={disabled} value={draft ? draft.text : value}
     onFocus={() => setDraft(d => d && { ...d, base: value })}
     onChange={e => setDraft({ text: e.target.value, base: draft ? draft.base : value })}
     onBlur={async () => {
@@ -129,7 +129,7 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
         </form>
         {panel.todos.length === 0 && <p style={{ color: T.textMuted }}>{t('project.emptyTodos')}</p>}
         {shownTodos.map((row, index) => <article key={row.id} {...dragging('todos', row.id, panel.todos.indexOf(row))} style={{ padding: '12px 0', borderBottom: `1px solid ${T.border}` }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" aria-label={row.text} checked={row.completedAt !== null} disabled={busy} onChange={e => void send({ collection: 'todos', action: 'edit', id: row.id, completed: e.target.checked })} /><EditText label={t('project.editTodo')} value={row.text} disabled={busy} save={(text, expectedText) => send({ collection: 'todos', action: 'edit', id: row.id, text, expectedText })} /></div>
+          <div style={{ display: 'flex', alignItems: 'center' }}><label className="project-todo-check"><input type="checkbox" aria-label={row.text} checked={row.completedAt !== null} disabled={busy} onChange={e => void send({ collection: 'todos', action: 'edit', id: row.id, completed: e.target.checked })} /></label><EditText label={t('project.editTodo')} value={row.text} disabled={busy} save={(text, expectedText) => send({ collection: 'todos', action: 'edit', id: row.id, text, expectedText })} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}><small style={{ flex: 1, color: T.textMuted }}>{t('project.created')} {new Date(row.createdAt).toLocaleString()}{row.completedAt !== null && <><br />{t('project.completed')} {new Date(row.completedAt).toLocaleString()}</>}</small>{controls('todos', row.id, index, shownTodos.length, index > 0 ? panel.todos.indexOf(shownTodos[index - 1]) : 0, index + 1 < shownTodos.length ? panel.todos.indexOf(shownTodos[index + 1]) : 0)}</div>
         </article>)}
       </section>

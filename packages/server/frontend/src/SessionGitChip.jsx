@@ -50,7 +50,7 @@ export default function SessionGitChip({ session, size = 'sm' }) {
       <span
         className="sess-git-branch"
         title={label.title}
-        style={{ ...chip, background: T.accentDim, color: T.accent, borderRadius: T.radiusPill, padding: '1px 6px' }}
+        style={{ ...chip, background: T.bgCard, color: T.textSecondary, borderRadius: T.radiusSm, padding: '1px 4px' }}
       >
         <span className="sess-git-repo" style={{ ...ELLIPSIS, flex: '0 0 auto', maxWidth: '8em' }}>{label.repoName}</span>
         <BranchIcon size={iconSize} />

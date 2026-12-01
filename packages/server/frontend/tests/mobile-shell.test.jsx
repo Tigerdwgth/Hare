@@ -453,7 +453,7 @@ describe('文件夹', () => {
     feedSessions();
     act(() => { ws().emit({ type: 'project_folders', folders: [{ id: 'f1', name: '归档', parentId: null }] }); });
     act(() => host.querySelector('button[aria-label="新建文件夹"]').click());
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     act(() => { setter.call(input, '机械臂'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
     pick('创建');
@@ -511,7 +511,7 @@ describe('会话重命名', () => {
     feedSessions();
     click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
     pick('重命名');
-    const input = host.querySelector('input');
+    const input = host.querySelector('.hare-sheet-up input');
     expect(input.value).toBe('alpha');                 // 预填当前显示名（cc- 会话取 cwd 末段）
     setInput(input, '告警排查');
     pick('确定');

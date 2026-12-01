@@ -109,7 +109,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
       title={a.status === 'error' ? t('terminal.fileError', { name: a.name, error: a.error ?? '' }) : (a.path || a.name)}
       style={{
         position: 'relative', display: 'flex', alignItems: 'center', gap: '8px',
-        padding: '4px 22px 4px 4px', borderRadius: '6px', maxWidth: '260px',
+        padding: '4px calc(var(--hare-control-size,28px) + 4px) 4px 4px', borderRadius: T.radiusSm, maxWidth: '260px',
         background: '#0d1117', border: `1px solid ${a.status === 'error' ? 'rgba(248,81,73,0.6)' : 'rgba(255,255,255,0.12)'}`,
       }}
     >
@@ -137,7 +137,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
             type="button" onClick={onRetry} aria-label={t('terminal.retryName', { name: a.name })}
             onPointerDown={e => e.preventDefault()}   // 别抢走输入框的焦点
             style={{
-              marginTop: '2px', padding: '0 8px', minWidth: 0, minHeight: 0, lineHeight: '18px', fontSize: '11px',
+              marginTop: '2px', padding: '0 8px', minWidth: T.controlSize, minHeight: T.controlSize, lineHeight: '18px', fontSize: T.fontCaption,
               borderRadius: '4px', cursor: 'pointer', background: 'transparent',
               border: `1px solid ${T.termBorderAccent}`, color: T.termAccent,
             }}
@@ -148,7 +148,7 @@ function AttachmentCard({ a, onOpen, onRemove, onRetry }: AttachmentCardProps) {
         type="button" onClick={onRemove} aria-label={t('terminal.removeName', { name: a.name })}
         onPointerDown={e => e.preventDefault()}
         style={{
-          position: 'absolute', top: '2px', right: '2px', width: '18px', height: '18px', minWidth: 0, minHeight: 0,
+          position: 'absolute', top: '2px', right: '2px', width: T.controlSize, height: T.controlSize,
           padding: 0, border: 'none', borderRadius: '50%', cursor: 'pointer',
           background: 'rgba(255,255,255,0.12)', color: '#e6edf3',
           display: 'flex', alignItems: 'center', justifyContent: 'center',

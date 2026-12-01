@@ -21,8 +21,8 @@ test('mobile session count includes pinned and filed sessions and both row actio
       pinnedSessions={[{ machineId: 'workbox', sessionId: 'pinned', pinnedAt: 1 }]}
       openSessionKeys={new Set()} /></ThemeContext.Provider>));
     expect(host.textContent).toContain('会话 2');
-    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'filed')).toBe(true);
-    const expand = [...host.querySelectorAll('button')].find(b => b.textContent === 'Project')!;
+    expect(host.querySelector('button[aria-label="filed"]')?.textContent).toContain('filed');
+    const expand = [...host.querySelectorAll('button[aria-expanded]')].find(b => b.getAttribute('aria-label')?.includes('Project'))!;
     expect(expand.getAttribute('aria-expanded')).toBe('true');
     act(() => expand.click());
     expect(expand.getAttribute('aria-expanded')).toBe('false');

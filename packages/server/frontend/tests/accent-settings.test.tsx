@@ -261,9 +261,9 @@ describe('刷新与跟账号走', () => {
     bootAccent();
     await act(async () => { root.render(<App />); });
     const R = getTheme(true, 'rose');
-    const link = must($$(host, 'span').find((s) => s.textContent === '注册'), '「注册」链接');
+    const link = must($$(host, 'button').find((s) => s.textContent === '注册'), '「注册」链接');
     expect(getComputedStyle(link).color).toBe(rgb(R.accent));
-    const submit = $(host, 'button.login-btn');
+    const submit = $(host, 'form button[type=submit]');
     expect(getComputedStyle(submit).backgroundColor).toBe(rgb(R.accentFill));
     expect(getComputedStyle(submit).color).toBe(rgb(R.onAccent));
   });

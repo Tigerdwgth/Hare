@@ -1,4 +1,5 @@
 import { useCollapsePreference } from './useStoredCollapse';
+import { useCommittedCallback } from './useCommittedCallback';
 
 // 项目文件夹这棵树在 localStorage 里的 scope。带 @ 是为了和旧版「一台开发机一份」的键
 // （`folderCollapsed:<machineId>`）错开：机器名里不会有这个字符。
@@ -18,11 +19,11 @@ function readFolders(saved) {
 export default function useFolderCollapse(scope) {
   const key = `folderCollapsed:${scope || 'local'}`;
   const [map, save, storageFailed] = useCollapsePreference(key, {}, readFolders);
-  function toggle(folderId) {
+  const toggle = useCommittedCallback(folderId => {
     const next = { ...map };
     if (next[folderId]) delete next[folderId];
     else next[folderId] = true;
     save(next);
-  }
+  });
   return { isCollapsed: folderId => !!map[folderId], toggle, storageFailed };
 }

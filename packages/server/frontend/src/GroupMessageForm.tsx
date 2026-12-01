@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
-import { useTheme } from './theme';
+import { makeInputBase, useTheme } from './theme';
 
 type Props = {
   token: string;
@@ -42,8 +42,8 @@ export default function GroupMessageForm({ token, folders, sessions }: Props) {
       setPending(false);
     }
   };
-  const field = { color: T.textPrimary, background: T.bgCard, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: 6, minWidth: 0 };
-  return <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 6, padding: '8px 12px', borderBottom: `1px solid ${T.border}` }}>
+  const field = { ...makeInputBase(T), minWidth: 0 };
+  return <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: T.space2, padding: '8px 12px', borderBottom: `1px solid ${T.border}` }}>
     <select aria-label={t('messages.recipient')} value={to} onChange={e => setTo(e.target.value)} style={{ ...field, gridColumn: '1 / -1' }}>
       <option value="@pinned">{t('messages.pinnedGroup')}</option>
       {[...options].map(([value, label]) => <option key={value} value={value}>{label}</option>)}

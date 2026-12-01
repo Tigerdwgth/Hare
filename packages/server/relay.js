@@ -540,9 +540,8 @@ class RelayServer {
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
     if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
-      // Desktop may resume after the reporting machine disconnects. Coalesce
-      // snapshots by machine, then apply current access rules on delivery.
-      // Mobile never subscribes and retains no deferred snapshots.
+      // A suspended subscriber may resume after the reporting machine disconnects.
+      // Reapply current access rules when delivering the latest snapshot.
       browser.history.deferred?.set(msg.machineId, msg);
       return false;
     }

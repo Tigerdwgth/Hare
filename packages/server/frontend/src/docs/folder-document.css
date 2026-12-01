@@ -29,7 +29,7 @@
   color: inherit;
   cursor: pointer;
 }
-.folder-document-header :is(button, a):hover { background-color: #8882; }
+.folder-document-header :is(button, a):hover { background-color: var(--hare-hover); }
 .folder-document-options { display: flex; align-items: center; gap: 4px; }
 .folder-document-header .folder-document-more { display: none; }
 @container (max-width: 600px) {
@@ -41,14 +41,40 @@
     right: 4px;
     top: 100%;
     padding: 6px;
-    border: 1px solid #8886;
-    border-radius: 6px;
+    border: 1px solid var(--hare-border);
+    border-radius: var(--hare-radius);
   }
 }
 @media (pointer: coarse) {
-  .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 42px; height: 42px; }
+  .folder-document-header > :is(button, a), .folder-document-header .folder-document-more { width: 44px; height: 44px; }
 }
 .folder-document-header button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+[data-folder-project-panel] section h3 { font-size: var(--hare-title); margin: 16px 0 12px; }
+[data-folder-project-panel] article a {
+  min-height: var(--hare-control-size);
+  line-height: var(--hare-control-size);
+}
+.project-todo-check { display: grid; place-items: center; flex: none; cursor: pointer; }
+.project-todo-edit {
+  min-width: 0;
+  flex: 1;
+  color: inherit;
+  font: inherit;
+  border: 1px solid transparent;
+  border-radius: var(--hare-radius-sm);
+  padding: 4px 8px;
+  background: transparent;
+}
+.project-todo-edit:hover, .project-todo-edit:focus { border-color: var(--hare-border); background: var(--hare-input); }
+.project-todo-check:has(:checked) + .project-todo-edit { color: var(--hare-muted); text-decoration: line-through; }
+.feishu-embed-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; background: var(--hare-panel); }
+.feishu-embed-error > span { min-width: min(100%, 15em); }
+.feishu-embed-error :is(a, button) {
+  display: inline-flex; align-items: center; min-height: var(--hare-control-size);
+  padding: 0 8px; border: 0; border-radius: var(--hare-radius-sm);
+  font: inherit; color: var(--hare-accent); background: var(--hare-hover); cursor: pointer;
 }

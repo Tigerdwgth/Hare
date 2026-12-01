@@ -46,7 +46,8 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
   return <form onSubmit={submit} role="dialog" aria-label={t('tasks.fanout')} style={{ display: 'grid', gap: 9, padding: 14,
     color: T.textPrimary, background: T.bgPanel, overflowY: 'auto', minHeight: 0,
     ...(!large && { position: 'absolute', top: 44, left: '50%', transform: 'translateX(-50%)', zIndex: 41,
-      width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 56px)', borderRadius: T.radiusMd, border: `1px solid ${T.border}` }) }}>
+      width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 56px)', borderRadius: T.radiusMd, border: `1px solid ${T.border}`,
+      background: T.material, backdropFilter: 'blur(16px)', boxShadow: T.shadow }) }}>
     <strong>{t('tasks.fanout')}</strong>
     <label style={label}>{t('tasks.parentTask')}
       <select style={input} value={parentId} onChange={e => setParent(e.target.value)}>

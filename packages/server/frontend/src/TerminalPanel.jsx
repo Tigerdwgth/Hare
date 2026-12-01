@@ -681,23 +681,21 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }, [visible, machineId, sessionId]);
 
   const btnStyle = {
-    background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)',
-    color: '#8b949e', borderRadius: '4px', cursor: 'pointer',
-    padding: '2px 10px', fontSize: '0.72rem', fontFamily: 'monospace',
-    transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
+    background: T.termPanel, border: `1px solid ${T.termBorder}`,
+    color: T.termMuted, borderRadius: T.radiusSm, cursor: 'pointer',
+    padding: '2px 10px', fontSize: T.fontCaption, fontFamily: T.fontMono,
+    minHeight: T.controlSize, minWidth: T.controlSize, flexShrink: 0,
   };
 
   // 手机方向键按钮样式
   const mBtnStyle = {
-    background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.18)',
-    color: '#e6edf3', borderRadius: '6px', cursor: 'pointer',
-    padding: '0', fontSize: '1.1rem', fontFamily: 'monospace',
+    ...btnStyle, color: T.termText,
+    padding: '0', fontSize: '1.1rem',
     // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
     fontVariantEmoji: 'text',
-    minHeight: '40px', minWidth: '44px',
+    minHeight: 'max(36px, var(--hare-control-size,28px))', minWidth: 'max(36px, var(--hare-control-size,28px))',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
-    transition: 'background 0.1s',
   };
   // 带文字的按钮（最新 / 换行 / 继续 / 复制 / 复制命令 / 粘贴）：英文比两个汉字宽，留一点内边距、不折行
   const textBtn = { padding: '0 6px', whiteSpace: 'nowrap' };
@@ -722,9 +720,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             position: 'absolute',
             top: 8, right: 8,
             zIndex: 20,
-            background: 'rgba(16,185,129,0.9)',
-            color: '#fff',
-            borderRadius: '6px',
+            background: T.termPanel,
+            color: T.termSuccess,
+            borderRadius: T.radiusSm,
             padding: '4px 12px',
             fontSize: '0.75rem',
             fontFamily: 'monospace',
@@ -752,9 +750,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             position: 'absolute',
             bottom: 8, right: 8,
             zIndex: 20,
-            background: uploadNotice.error ? 'rgba(248,113,113,0.92)' : T.termAccentFill,
-            color: uploadNotice.error ? '#fff' : T.termOnAccent,
-            borderRadius: '6px',
+            background: T.termPanel,
+            color: uploadNotice.error ? T.termDanger : T.termSuccess,
+            borderRadius: T.radiusSm,
             padding: '4px 12px',
             fontSize: '0.75rem',
             fontFamily: 'monospace',
@@ -768,8 +766,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       {/* 输入框：独立于 xterm textarea，手机上点击自然弹出键盘 */}
       <div style={{
         display: 'flex', gap: '4px', padding: '4px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.08)',
-        background: '#0d1117', flexShrink: 0,
+        borderTop: `1px solid ${T.termBorder}`,
+        background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
@@ -794,8 +792,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       {/* 快捷键栏：单行横向滚动，手机上不会被截断 */}
       <div style={{
         display: 'flex', gap: '4px', padding: '4px 8px',
-        borderTop: '1px solid rgba(255,255,255,0.06)',
-        background: '#0d1117', flexShrink: 0,
+        background: T.termBase, flexShrink: 0,
         overflowX: 'auto', WebkitOverflowScrolling: 'touch',
       }}>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
@@ -825,13 +822,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         >{t('terminal.newline')}</button>
         {/* 继续：向终端发送「继续」+ 回车（Claude Code 停在确认点/checkpoint 时一键续跑） */}
         <button
-          style={{ ...mBtnStyle, ...textBtn, color: '#3fb950', borderColor: 'rgba(63,185,80,0.4)', background: 'rgba(63,185,80,0.1)', fontSize: '0.8rem' }}
+          style={{ ...mBtnStyle, ...textBtn, color: T.termSuccess, fontSize: T.fontCaption }}
           onPointerDown={e => e.preventDefault()}
           onClick={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
           title={t('terminal.continueTitle', { text: CONTINUE_PROMPT })}
         >{t('terminal.continue')}</button>
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button style={{ ...mBtnStyle, color: '#f87171' }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
+        <button style={{ ...mBtnStyle, color: T.termDanger }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\t')} title="Tab">⇥</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b')} title="Escape">Esc</button>
         <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />

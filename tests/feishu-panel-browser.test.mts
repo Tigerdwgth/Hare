@@ -145,11 +145,12 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     await openSettings();
     const trigger = '[...document.querySelectorAll("article button")].find(b => b.textContent === "处理冲突")';
     await page.evaluate(`(${trigger}).focus(); (${trigger}).click()`);
-    await visible('[aria-modal=true]');
+    const conflictDialog = 'dialog.feishu-dialog:modal';
+    await visible(conflictDialog);
     await page.s('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    assert.equal(await page.evaluate('!!document.activeElement.closest("[aria-modal=true]")'), true);
-    await page.clickEl('[aria-modal=true] button', '关闭');
+    assert.equal(await page.evaluate(`!!document.activeElement.closest(${JSON.stringify(conflictDialog)})`), true);
+    await page.clickEl(conflictDialog + ' button', '关闭');
     assert.equal(await page.evaluate(`document.activeElement === (${trigger})`), true);
   });
 

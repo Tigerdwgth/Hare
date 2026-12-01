@@ -99,15 +99,15 @@ describe('停止按钮防误杀', () => {
     expect(sent('stop_terminal')).toEqual([]);   // 点了取消，什么都不发
   });
 
-  test('停止按钮平时不可见、不接点击，悬停或键盘聚焦这一行才露出来，点击区不小于 22px', async () => {
+  test('停止按钮平时不可见、不接点击，悬停或键盘聚焦这一行才露出来，使用统一的点按尺寸', async () => {
     await boot();
     await feed();
     const row = item('/w/build');
     const btn = stopBtn(row);
     expect(btn.style.opacity).toBe('0');
     expect(btn.style.pointerEvents).toBe('none');
-    expect(btn.style.minWidth).toBe('22px');
-    expect(btn.style.minHeight).toBe('22px');
+    expect(btn.style.minWidth).toBe('var(--hare-control-size, 28px)');
+    expect(btn.style.minHeight).toBe('var(--hare-control-size, 28px)');
 
     await act(async () => { row.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })); });
     expect(stopBtn(item('/w/build')).style.opacity).toBe('1');

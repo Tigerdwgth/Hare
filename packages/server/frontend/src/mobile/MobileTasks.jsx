@@ -68,14 +68,16 @@ function TaskRow({ task, tasks, now, onOpen }) {
   const T = useTheme();
   const t = useT();
   return (
-    <div
-      role="button"
+    <button
+      type="button"
       data-task-id={task.id}
       data-pending={task.pending ? 'true' : undefined}
       onClick={() => onOpen(task.id)}
       style={{
         display: 'flex', flexDirection: 'column', gap: '3px', minHeight: `${ROW_MIN_HEIGHT}px`,
-        padding: '8px 12px', borderTop: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
+        width: '100%', textAlign: 'left', padding: '8px 12px',
+        background: 'transparent', color: T.textPrimary, fontFamily: T.fontSans, border: 0,
+        borderTop: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
         opacity: task.pending ? 0.6 : 1,
       }}
     >
@@ -95,7 +97,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
       {task.lastEvent && (
         <div style={{ color: T.textMuted, fontSize: '0.7rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{eventSummary(task.lastEvent)}</div>
       )}
-    </div>
+    </button>
   );
 }
 

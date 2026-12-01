@@ -26,10 +26,27 @@ export default function ContextMenu({ x, y, items, onClose }) {
     setPos(placeContextMenu({ x, y }, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
   }, [x, y, items.length]);
 
+  const opener = useRef(document.activeElement);
+  useLayoutEffect(() => { ref.current.querySelector('[role^=menuitem]').focus({ preventScroll: true }); }, []);
+
+  const navigate = (e) => {
+    const rows = [...ref.current.querySelectorAll('[role^=menuitem]')];
+    const current = rows.indexOf(document.activeElement);
+    const next = { ArrowDown: (current + 1) % rows.length, ArrowUp: (current - 1 + rows.length) % rows.length,
+      Home: 0, End: rows.length - 1 }[e.key];
+    if (next !== undefined) { e.preventDefault(); rows[next].focus(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); rows[current].click(); }
+  };
+
   useEffect(() => {
     const close = () => onClose();
     const onScroll = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e) => {
+      if (e.key === 'Escape' || e.key === 'Tab') {
+        onClose();
+        opener.current.focus({ preventScroll: true });
+      }
+    };
     window.addEventListener('mousedown', close);
     window.addEventListener('scroll', onScroll, true);
     window.addEventListener('keydown', onKey);
@@ -45,9 +62,9 @@ export default function ContextMenu({ x, y, items, onClose }) {
     top: pos.top,
     left: pos.left,
     zIndex: 3000,
-    background: T.bgCard,
+    background: T.material, backdropFilter: 'blur(16px)',
     border: `1px solid ${T.border}`,
-    borderRadius: T.radiusSm,
+    borderRadius: T.radiusMd,
     padding: '4px',
     boxSizing: 'border-box',
     minWidth: '170px',
@@ -56,22 +73,23 @@ export default function ContextMenu({ x, y, items, onClose }) {
     maxHeight: '60vh',
     overflowY: 'auto',
     overscrollBehavior: 'contain',
-    boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
-    fontSize: '0.78rem',
+    boxShadow: T.shadow,
+    fontSize: T.fontBody,
   };
 
   return (
-    <div ref={ref} role="menu" className="hare-pop" onMouseDown={e => e.stopPropagation()} style={{ ...style, transformOrigin: 'top left' }}>
+    <div ref={ref} role="menu" className="hare-pop" onKeyDown={navigate} onMouseDown={e => e.stopPropagation()} style={{ ...style, transformOrigin: 'top left' }}>
       {items.map((it, i) => it === null ? (
         <div key={`sep-${i}`} role="separator" style={{ height: 1, background: T.border, margin: '4px 2px' }} />
       ) : (
         <div
           key={i}
+          tabIndex={-1}
           role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={it.checked === undefined ? undefined : it.checked}
           onClick={() => { it.onClick(); onClose(); }}
           style={{
-            padding: withIcons ? '6px 10px 6px 8px' : '6px 10px', borderRadius: '4px', cursor: 'pointer',
+            padding: '6px 10px', minHeight: T.controlSize, borderRadius: T.radiusSm, cursor: 'pointer',
             color: it.danger ? T.danger : T.textSecondary,
             whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
             ...(withIcons ? { display: 'flex', alignItems: 'center', gap: '8px' } : {}),

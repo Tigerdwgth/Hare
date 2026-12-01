@@ -247,7 +247,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(account.querySelector('#profile-nickname').placeholder).toBe('alice');
     expect(account.textContent).toContain('登录账号 alice');
     // 界面语言、主题、强调色在「外观」页签（docs/appearance.md），账号页签只剩资料与密码
-    expect(buttons(account).map(b => b.textContent)).toEqual(['恢复默认头像', '保存', '修改密码']);
+    expect(buttons(account).map(b => b.textContent)).toEqual(['点击选择图片，或拖进来', '恢复默认头像', '保存', '修改密码']);
     await click(settingsTab('外观'));
     expect(settings.querySelector('[aria-label="外观"] [data-locale="en"]')).toBeTruthy();
     await click(settingsTab('账号'));

@@ -76,9 +76,10 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
             onClick={() => setOpenId(item.threadId)}
             style={{
               display: 'flex', alignItems: 'center', gap: '8px',
-              width: '100%', font: 'inherit', textAlign: 'left', color: 'inherit', background: 'none', border: 0, cursor: 'pointer',
+              font: 'inherit', cursor: 'pointer',
               minHeight: `${ROW_MIN_HEIGHT}px`, padding: '10px 12px',
-              borderBottom: `1px solid ${T.border}`,
+              width: '100%', border: 0, borderBottom: `1px solid ${T.border}`, textAlign: 'left',
+              color: T.textPrimary, background: 'none', fontFamily: T.fontSans,
             }}
           >
             <UnseenDot show={hasUnseen(item, canSee)} />

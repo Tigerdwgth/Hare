@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useT } from './i18n/react';
-import { useTheme } from './theme';
+import { makeInputBase, useTheme } from './theme';
 import { patchProfile } from './account-preference';
 import type { Profile } from './profile';
 
@@ -11,7 +11,7 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
   const [limit, setLimit] = useState<string | null>(null);
   const [error, setError] = useState('');
   if (profile.maxAutoWorkers === undefined || !profile.migration) return null;
-  const input = { color: T.textPrimary, background: T.bgInput, borderRadius: T.radiusSm, border: `1px solid ${T.border}`, padding: 6, fontSize: 16 };
+  const input = { ...makeInputBase(T), minWidth: 0, fontSize: 16 };
   async function save(patch: Record<string, unknown>) {
     setBusy(true);
     setError('');
@@ -38,7 +38,7 @@ export default function WorkerSettings({ token, profile, onSaved }: { token: str
       <label style={{ display: 'grid', gap: 4, flex: 1 }}>{t('tasks.workerLimit')}
         <input type="number" min="0" step="1" required style={input} value={limit ?? profile.maxAutoWorkers}
           onChange={e => setLimit(e.target.value)} /></label>
-      <button type="submit" disabled={limit === null || limit === ''} style={input}>{t('common.save')}</button>
+      <button type="submit" disabled={limit === null || limit === ''} style={{ ...input, width: 'auto', background: T.bgCard }}>{t('common.save')}</button>
     </form>
     <label><input type="checkbox" checked={profile.migration.allowAgents}
       onChange={e => void save({ migration: { allowAgents: e.target.checked } })} /> {t('tasks.allowAgentMigration')}</label>

@@ -72,8 +72,8 @@ test('a full storage quota keeps the opened desktop terminal on screen', async (
     ws.emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'main', cwd: '/work', tool: 'bash' }] });
   });
   fillQuota();
-  await act(async () => host.querySelector<HTMLElement>('.sess-item')!.click());
-  expect(host.querySelector('.xterm')).toBeTruthy();
+  await act(async () => host.querySelector<HTMLElement>('.sess-name')!.click());
+  await until(() => Boolean(host.querySelector('.xterm')));
   expect(host.textContent).toMatch(/could not save.*tabs/i);
 });
 

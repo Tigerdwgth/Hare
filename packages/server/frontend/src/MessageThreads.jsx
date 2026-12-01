@@ -56,7 +56,7 @@ function SessionName({ sessionRef, sessionLabel, onOpenSession }) {
       style={{
         background: 'none', border: 'none', padding: 0, cursor: 'pointer',
         color: T.accent, fontFamily: T.fontSans, fontSize: 'inherit', fontWeight: 500,
-        minWidth: 0, minHeight: 0, maxWidth: '100%',
+        minWidth: 0, minHeight: T.controlSize, maxWidth: '100%',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
       }}
     >{label}</button>

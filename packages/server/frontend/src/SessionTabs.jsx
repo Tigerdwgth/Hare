@@ -1,4 +1,5 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
+import SessionSearch, { matchesSession } from './SessionSearch';
 import { TodoBadge } from './TodoBadge';
 import { memo, useCallback, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -23,6 +24,7 @@ import {
   getRunningSessionTitle,
   stripSessionPrefix,
   canStopSession,
+  compareSessionActivity,
 } from './session-list-utils';
 // 机器名显示用短名、完整名放 title（共用模块，开发机面板/机器下拉同一份）
 import { shortMachineId } from './machine-name';
@@ -68,17 +70,16 @@ function SessionTaskBadge({ taskIds, onOpenTask, T }) {
   if (!taskIds?.length) return null;
   const [first, ...rest] = taskIds;
   return (
-    <span
+    <button type="button"
       className="sess-task-badge"
-      role="button"
       title={t('sessions.taskBadgeTitle', { tasks: taskIds.join(t('common.listSeparator')) })}
       onClick={e => { e.stopPropagation(); onOpenTask?.(first); }}
       onMouseDown={e => e.stopPropagation()}
       style={{
-        color: T.accent, border: `1px solid ${T.borderAccent}`, borderRadius: '3px', padding: '0 3px',
-        fontSize: '0.6rem', fontFamily: T.fontMono, flexShrink: 0, whiteSpace: 'nowrap', cursor: 'pointer',
+        color: T.accent, background: T.bgCard, border: 0, borderRadius: T.radiusSm, padding: '0 4px',
+        fontSize: T.fontCaption, fontFamily: T.fontMono, flexShrink: 0, whiteSpace: 'nowrap', cursor: 'pointer',
       }}
-    >{first}{rest.length > 0 ? ` +${rest.length}` : ''}</span>
+    >{first}{rest.length > 0 ? ` +${rest.length}` : ''}</button>
   );
 }
 
@@ -99,6 +100,18 @@ const itemStyle = (T, selected) => ({
   transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
   display: 'flex', alignItems: 'center', gap: '6px',
 });
+
+function activateRow(e) {
+  if (e.target !== e.currentTarget && !e.target.matches('.sess-name, .folder-name')) return;
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault();
+    const { left, bottom } = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }));
+  } else if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    e.currentTarget.click();
+  }
+}
 
 // 去除 sessionId 中的工具前缀（cc-、codex- 等）
 // （终端类型徽章已移除：它常与真实打开的进程不符，且行内已有红绿灯状态点）
@@ -203,6 +216,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       className="sess-item"
+      onKeyDown={activateRow}
       onClick={() => { if (!editing) actions.current.onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd); }}
       onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session, machineId }); }}
       style={{
@@ -257,7 +271,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
             style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', padding: '0 3px', flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={12} /></button>
         )}
         {/* 停止此 session：真正杀进程。隐藏时用透明 + 不接指针（仍留在 Tab 序列里，键盘能走到它），
-            点击区放大到 22px 见方，并与左边的取消置顶 / 关闭隔开一段 */}
+            点击区采用共用控件尺寸，并与左边的取消置顶 / 关闭隔开一段 */}
         {canStop && canStopSession(session) && (
           <button
             className="sess-stop"
@@ -267,7 +281,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
             aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
               background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
-              minWidth: '22px', minHeight: '22px', padding: '2px 5px', marginLeft: '4px',
+              minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1, marginLeft: T.space1,
               lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               opacity: showStop ? 1 : 0, pointerEvents: showStop ? 'auto' : 'none',
@@ -466,6 +480,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
         ref={el => { drag.setNodeRef(el); setDropRef(el); }}
         {...drag.listeners}
         className="folder-row"
+        onKeyDown={activateRow}
         aria-label={t('sessions.folderAria', { name: node.name })}
         onClick={() => { if (!editing) toggle(node.id); }}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'folder', node }); }}
@@ -493,7 +508,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
           onPointerDown={e => e.stopPropagation()} onMouseDown={e => e.stopPropagation()} onTouchStart={e => e.stopPropagation()}
           onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
-          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: 26, minHeight: 26, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
+          style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         {count > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{count}</span>}
       </div>
@@ -651,7 +666,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ query, compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
@@ -718,6 +733,14 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };
 
+  if (query.trim()) {
+    const matches = activeSessions.filter(s => matchesSession(s, query)).sort(compareSessionActivity);
+    return <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
+      {matches.length ? <FlatSessionRows sessions={matches} active={active}
+        openSessionKeys={openSessionKeys} callbacks={callbacks} /> : <EmptyState text={t('sessions.noMatches')} />}
+    </div>;
+  }
+
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
       <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
@@ -755,7 +778,7 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
 }
 
 // ── 历史 Tab ──────────────────────────────────────────────────
-function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
+function HistoryTab({ query, historySessions, active, onOpen, onLaunch, onDelete }) {
   const T = useTheme();
   const t = useT();
   const [historyMachine, setHistoryMachine] = useState('');
@@ -768,7 +791,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
 
   const machineIds = Object.keys(byMachine);
   const curMachine = byMachine[historyMachine] ? historyMachine : '';
-  const visibleHistory = curMachine ? byMachine[curMachine] : historySessions;
+  const visibleHistory = (curMachine ? byMachine[curMachine] : historySessions).filter(s => matchesSession(s, query));
 
   const renderSession = (s) => (
     <div
@@ -850,7 +873,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
       <style>{`
         .hist-item:hover { background: ${T.bgHover} !important; }
         .hist-actions { opacity: 0; transition: opacity 0.15s; }
-        .hist-item:hover .hist-actions { opacity: 1 !important; }
+        .hist-item:hover .hist-actions, .hist-item:focus-within .hist-actions { opacity: 1 !important; }
         .hist-btn:hover { background: ${T.bgBase} !important; }
         .mach-chip:hover { border-color: ${T.accent} !important; }
       `}</style>
@@ -893,7 +916,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
       )}
       <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
         {visibleHistory.map(renderSession)}
-        {historySessions.length === 0 && <EmptyState text={t('sessions.noHistory')} />}
+        {visibleHistory.length === 0 && <EmptyState text={t(query.trim() ? 'sessions.noMatches' : 'sessions.noHistory')} />}
       </div>
     </div>
   );
@@ -913,6 +936,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
+  const [query, setQuery] = useState('');
 
   const tabs = [
     { key: 'running', label: t('sessions.tabSessions'), count: activeSessions.length },
@@ -934,6 +958,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
             key={key}
             className="tab-btn" title={count === undefined ? label : `${label} ${count}`} aria-label={count === undefined ? label : `${label} ${count}`}
             onClick={() => onTabChange(key)}
+            aria-pressed={tab === key}
             style={{
               flex: 1, padding: '4px 0',
               background: tab === key ? T.bgHover : 'none',
@@ -958,9 +983,10 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
         ))}
       </div>
 
+      {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {tab === 'running' && <RunningTab compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
-      {tab === 'history' && <HistoryTab historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
+      {tab === 'running' && <RunningTab query={query} compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'history' && <HistoryTab query={query} historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );

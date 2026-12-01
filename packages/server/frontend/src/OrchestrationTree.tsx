@@ -47,7 +47,7 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
   const root = focus ? byId.get(focus) : undefined;
   const coordinator = root && (root.assignee ?? root.createdBy.ref);
   const button = { background: 'none', border: 0, cursor: 'pointer', fontFamily: T.fontSans, color: T.accent,
-    fontSize: large ? '0.82rem' : '0.76rem', minHeight: large ? 44 : 26, padding: '2px 4px' };
+    fontSize: T.fontCaption, minHeight: T.controlSize, padding: '4px 8px' };
   const toggle = (id: string) => setCollapsed(prev => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);

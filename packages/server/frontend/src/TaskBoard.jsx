@@ -44,7 +44,9 @@ const TaskCard = memo(function TaskCard({ task, assignee, assigneeLabel, reviewe
       }}
       onDragEnd={onDragEnd}
       onClick={() => onOpen(task.id)}
-      onKeyDown={(e) => { if (e.key === 'Enter') onOpen(task.id); }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onOpen(task.id); }
+      }}
       style={{
         background: T.bgCard, border: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
         borderRadius: T.radiusSm, padding: '7px 8px', marginBottom: '6px', cursor: 'pointer',
@@ -92,7 +94,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
       style={{
         flex: '1 1 0', minWidth: '210px', display: 'flex', flexDirection: 'column', minHeight: 0,
         background: over ? T.accentDim : T.bgPanel, borderRadius: T.radiusMd,
-        border: `1px ${legal ? 'dashed' : 'solid'} ${legal ? T.borderAccent : T.border}`,
+        border: legal ? `1px dashed ${T.borderAccent}` : '1px solid transparent',
         opacity: draggedTask && !legal && draggedTask.status !== column.status ? 0.5 : 1,
       }}
     >
@@ -125,7 +127,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
     <div role="dialog" aria-label={t('tasks.assignDialogLabel')} style={{
       position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 40,
       width: 'min(420px, calc(100% - 24px))', maxHeight: '70%', display: 'flex', flexDirection: 'column',
-      background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: '0 12px 36px rgba(0,0,0,0.45)',
+      background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,
     }}>
       <div style={{ display: 'flex', alignItems: 'center', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ flex: 1, fontSize: '0.82rem', fontWeight: 600 }}>{t('tasks.assignDialogTitle', { session: tasks.sessionLabel(target) })}</span>
@@ -248,7 +250,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
         <div style={{
           position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 30, width: 'min(460px, 100%)',
           display: 'flex', flexDirection: 'column', background: T.bgPanel, borderLeft: `1px solid ${T.border}`,
-          boxShadow: '-8px 0 28px rgba(0,0,0,0.35)',
+          boxShadow: T.shadow,
         }}>
           <TaskDrawer
             key={openTask.id}

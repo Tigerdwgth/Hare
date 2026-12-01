@@ -48,6 +48,7 @@ export default {
   closeTitle: '关闭（Esc）',
   closeAria: '关闭消息面板',
   filterAll: '全部',
+  resetFilters: '清除筛选',
   filterAwaiting: '等回复的',
   filterFailed: '失败的',
   onlySession: '只看 {session}',

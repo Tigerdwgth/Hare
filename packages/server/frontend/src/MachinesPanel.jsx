@@ -6,6 +6,7 @@ import { useT } from './i18n/react';
 import { t as tNow, formatRelativeTime, formatDateTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
+import { useDialogFocus } from './useDialogFocus';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
 //
@@ -30,6 +31,8 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const [invite, setInvite] = useState(null);     // 刚签发的码：{code, expiresAt, machineId}
   const [newLabel, setNewLabel] = useState('');
   const [copied, setCopied] = useState('');
+  const dialog = useDialogFocus(onClose);
+  const [loadError, setLoadError] = useState('');
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
@@ -37,11 +40,11 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     try {
       const res = await fetch('/api/machines', { headers: authHeaders });
       const body = await res.json();
-      if (!res.ok) { setError(describeServerMessage(body, tNow('machines.loadFailed'))); return; }
+      if (!res.ok) { setLoadError(describeServerMessage(body, tNow('machines.loadFailed'))); return; }
       setData(body);
-      setError('');
+      setLoadError('');
     } catch {
-      setError(tNow('machines.connectFailed'));
+      setLoadError(tNow('machines.connectFailed'));
     }
   }, [token]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -76,7 +79,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     try {
       const res = await fetch(`/api/machines/${encodeURIComponent(machineId)}`, { method: 'DELETE', headers: authHeaders });
       const body = await res.json();
-      if (!res.ok) setError(describeServerMessage(body, t('machines.revokeFailed')));
+      if (!res.ok) { setError(describeServerMessage(body, t('machines.revokeFailed'))); return; }
       load();
     } catch {
       setError(t('machines.connectFailed'));
@@ -133,12 +136,12 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
       className="hare-fade"
       onClick={e => e.target === e.currentTarget && onClose()}
       style={{
-        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)',
+        position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
       }}
     >
-      <div className="hare-pop" style={{
-        background: T.bgPanel, border: `1px solid ${T.border}`, borderRadius: T.radiusLg || '10px',
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('machines.title')} className="hare-pop" style={{
+        background: T.material, boxShadow: T.shadow, border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
         width: 'min(720px, 100%)', maxHeight: '86vh', overflowY: 'auto', padding: '18px 20px',
         color: T.textPrimary, fontFamily: T.fontSans,
       }}>
@@ -149,7 +152,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
 
         {rebalance}
         {error && (
-          <div style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: T.radiusSm, background: T.dangerDim, color: T.danger, fontSize: '0.8rem' }}>
+          <div role="alert" style={{ marginBottom: '10px', padding: '8px 10px', borderRadius: T.radiusSm, background: T.dangerDim, color: T.danger, fontSize: T.fontBody }}>
             {error}
           </div>
         )}
@@ -199,9 +202,11 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
         )}
 
         {/* 台账 */}
-        {!data ? (
-          <div style={{ color: T.textMuted, fontSize: '0.8rem' }}>{t('machines.loading')}</div>
-        ) : (
+        {loadError && <div role="alert" style={{ color: T.danger }}>
+          {loadError} <button type="button" style={btn()} onClick={load}>{t('common.retry')}</button>
+        </div>}
+        {!data && !loadError && <div role="status" style={{ color: T.textMuted, fontSize: T.fontBody }}>{t('machines.loading')}</div>}
+        {data && (
           <>
             {data.machines.length === 0 && (
               <div style={{ color: T.textMuted, fontSize: '0.8rem', marginBottom: '10px' }}>
@@ -221,12 +226,12 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
             )}
             {data.machines.map(m => (
               <div key={m.machineId} data-machine={m.machineId} style={{ padding: '9px 2px', borderTop: `1px solid ${T.border}`, fontSize: '0.82rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                   <span title={m.online ? t('machines.online') : t('machines.offline')} style={{
                     width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0,
                     background: m.online ? T.success : T.textMuted,
                   }} />
-                  <span style={{ flex: 1, minWidth: 0, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                  <span style={{ flex: '1 1 10ch', minWidth: 0, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     title={machineTitle(m.machineId)}>
                     {shortMachineId(m.machineId)}
                     {m.label && <span style={{ color: T.textMuted, marginLeft: '8px', fontFamily: T.fontSans }}>{m.label}</span>}

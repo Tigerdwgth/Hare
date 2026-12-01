@@ -21,6 +21,29 @@ test('activity order interleaves machines, accepts ISO restore time and breaks t
   expect(compareSessionActivity({ ...sessions[0], mtime: undefined }, sessions[0])).toBeGreaterThan(0);
 });
 
+test('desktop search finds a session in a collapsed project and opens it with Enter', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const opened: string[] = [];
+  try {
+    act(() => root.render(<Tabs activeSessions={sessions.map(s => ({ ...s, folderId: 'project' }))}
+      historySessions={[]} projectFolders={[{ id: 'project', name: 'Project', parentId: null }]}
+      onOpen={(mid: string, sid: string) => opened.push(mid + '/' + sid)} />));
+    act(() => host.querySelector<HTMLElement>('.folder-row')!.click());
+    expect(host.querySelector('.sess-item')).toBeNull();
+    const search = host.querySelector<HTMLInputElement>('input[type=search]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '/gpu');
+      search.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const rows = host.querySelectorAll<HTMLElement>('.sess-item');
+    expect(rows).toHaveLength(1);
+    act(() => rows[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    expect(opened).toEqual(['gpubox1/main']);
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
 for (const mobile of [false, true]) {
   test(`${mobile ? 'mobile' : 'desktop'} renders the same flat order and machine labels`, () => {
     const host = document.createElement('div'); document.body.append(host);

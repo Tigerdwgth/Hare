@@ -114,7 +114,7 @@ async function phaseDelays(page: Page, fixture: Fixture) {
     const name = ${JSON.stringify(fixture.probe.sessionName)};
     const desktop = [...document.querySelectorAll('.sess-name')].find(el => el.textContent === name);
     const mobile = [...document.querySelectorAll('[aria-label="会话操作"]')].find(el =>
-      [...el.parentElement.querySelectorAll('div')].some(div => div.textContent === name));
+      [...el.parentElement.querySelectorAll('div, button')].some(label => label.textContent === name));
     const row = desktop ? desktop.closest('.sess-item') : mobile.parentElement;
     row.dataset.loadProbe = 'visible';
     return row.querySelector('[title="空闲"]').getBoundingClientRect().y;
@@ -202,7 +202,10 @@ export async function measurePage(page: Page, fixture: Fixture, device: Device,
     } else {
       const loaded = await page.evaluate(`Array.from(document.fonts).filter(f => f.status === 'loaded')
         .map(f => f.family.replace(/['"]/g, ''))`);
-      for (const family of ['Plus Jakarta Sans', 'JetBrains Mono']) assert(loaded.includes(family), family);
+      assert(loaded.includes('JetBrains Mono'), 'Desktop uses its self-hosted monospace font');
+      const bodyFont = await page.evaluate(`getComputedStyle(document.querySelector('.sess-name')).fontFamily`);
+      assert(bodyFont.includes('system-ui'), 'Session names use the system font stack');
+      assert(resources.filter(r => r.type === 'Font').every(r => !r.external), 'Entry fonts are same-origin');
     }
   }
   await togglePinned(page, false);
