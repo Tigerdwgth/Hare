@@ -209,6 +209,7 @@ const KEPT: Readonly<Record<string, KeptGlyphs>> = {
   'src/i18n/locales/en/notify.ts': { chars: ['→'], reason: `Feishu / iPhone setup steps: ${PROSE_ARROW}` },
   'src/i18n/locales/zh-CN/tasks.ts': { chars: ['→'], reason: `「会话右键 → 接活」：${PROSE_ARROW}` },
   'src/i18n/locales/en/tasks.ts': { chars: ['→'], reason: `"right-click a session → Worker": ${PROSE_ARROW}` },
+  'src/useDocumentTitle.ts': { chars: ['●'], reason: '浏览器 document.title 是纯文本，待处理标记不能渲染 SVG 图标。' },
   'src/MigrateDialog.jsx': { chars: ['→'], reason: `计划里的「源仓库 → 目标仓库」两段路径：${PROSE_ARROW}` },
   'src/mobile/MobileMessages.jsx': { chars: ['→'], reason: `线程页标题「发起方 → 接收方」是一整串纯文字标题（也是读屏念的页面名）：${PROSE_ARROW}` },
   'src/pixel-components/': { chars: ['✓', '✕'], reason: '像素小镇的头顶标签、名册、调试视图：跟像素角色一起保持像素风字符，不在这次线性图标的范围里（docs/roadmap.md「像素小镇」）' },

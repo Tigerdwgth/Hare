@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled } from '../feishu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
@@ -223,6 +224,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const title = activeSession
     ? getRunningSessionTitle(activeSession)
     : (activeTerminal ? activeTerminal.sessionId : 'Hare');
+
+  const titleView = docsSession ? t('dashboard.docs')
+    : tasksOpen ? t('dashboard.viewTasks')
+      : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
+  useDocumentTitle(drawerOpen ? null : activeSession, titleView);
 
   const sessionListProps = {
     selfUsername: username,

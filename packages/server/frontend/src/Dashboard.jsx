@@ -1,3 +1,4 @@
+import { useDocumentTitle } from './useDocumentTitle';
 import { FeishuEnabled } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
@@ -594,6 +595,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const townSessions = useMemo(() => mergeTownSessions(activeSessions, openTerminals), [activeSessions, openTerminals]);
   // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
   const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
+
+  const titleSession = activeTerminal
+    ? activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId))
+    : null;
+  const viewTitles = {
+    pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
+    tasks: t('dashboard.viewTasks'), markdown: t('dashboard.viewPreview'),
+  };
+  useDocumentTitle(titleSession, viewTitles[viewMode]);
 
   // 文档开关 + 主视图切换：侧栏顶部（桌面）或顶栏（窄窗口）画的是同一组按钮
   const viewSwitcher = {
