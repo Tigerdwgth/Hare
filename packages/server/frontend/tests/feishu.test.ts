@@ -1,0 +1,12 @@
+import { expect, test } from 'vitest';
+import { diffLines } from '../src/feishu';
+test('Feishu conflict diff preserves both texts while aligning additions and removals', () => {
+  for (const [local, remote] of [['a\nb\nc', 'a\nnew\nb\nc'], ['a\nold\nc', 'a\nc'], ['# Title\n\nLocal', '# Title\n\nRemote'], ['', 'new']]) {
+    const rows = diffLines(local, remote);
+    expect(rows.filter(r => r.local !== null).map(r => r.local).join('\n')).toBe(local);
+    expect(rows.filter(r => r.remote !== null).map(r => r.remote).join('\n')).toBe(remote);
+    expect(rows.some(r => r.changed)).toBe(true);
+    for (const row of rows.filter(r => !r.changed)) expect(row.local).toBe(row.remote);
+  }
+  expect(diffLines('same\ntext', 'same\ntext').every(r => !r.changed)).toBe(true);
+});

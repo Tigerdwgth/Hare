@@ -1,6 +1,7 @@
 // 简体中文词条（源语言）：所有功能域在这里汇总。加一个功能域 = 两种语言各加一个文件 + 两个 index 各加一行（docs/i18n.md）
 import type { Catalog } from '../../types';
 import common from './common';
+import feishu from './feishu';
 import time from './time';
 import language from './language';
 import appearance from './appearance';
@@ -23,6 +24,7 @@ import errors from './errors';
 
 const zhCN = {
   common,
+  feishu,
   time,
   language,
   appearance,

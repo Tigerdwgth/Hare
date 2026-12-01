@@ -298,3 +298,15 @@ test('灯变了只发 active_sessions，不重发 folders；周期轮询没变�
     killExact(name);
   }
 });
+
+test('doc sync messages validate fields and return their own request-scoped error', async () => {
+  const relay = await connectRelay();
+  try {
+    relay.send({ type: 'doc_sync_write', requestId: 'bad-sync', root: '/tmp', path: 'notes.md', content: 'text', expected: null, images: 'wrong' });
+    const error = await relay.waitFor(m => m.type === 'doc_sync_result' && m.requestId === 'bad-sync');
+    assert.equal(error.code, 'sync_invalid_field'); assert.equal(error.params.field, 'images');
+    relay.send({ type: 'doc_sync_watch', requestId: 'watch-sync', files: [] });
+    const ok = await relay.waitFor(m => m.type === 'doc_sync_result' && m.requestId === 'watch-sync');
+    assert.equal(ok.code, undefined);
+  } finally { await relay.close(); }
+});

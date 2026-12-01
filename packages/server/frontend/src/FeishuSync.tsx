@@ -1,0 +1,105 @@
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useTheme } from './theme';
+import { useT } from './i18n/react';
+import { feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Failure, type FeishuState } from './feishu';
+import type { PlainMessageKey } from './i18n';
+import zh from './i18n/locales/zh-CN/feishu';
+const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
+export function FeishuError({ error }: { error: Failure }) {
+  const t = useT();
+  const key = Object.hasOwn(zh, error.code) ? `feishu.${error.code}` as PlainMessageKey : 'feishu.sync_failed';
+  return <div role="alert" style={{ color: 'var(--danger, #dc746b)', overflowWrap: 'anywhere' }}>{t(key)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
+}
+function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  const T = useTheme(), t = useT();
+  return createPortal(<div role="dialog" aria-label={title} aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 1200, background: '#0009', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+    <section style={{ width: 'min(100%, 1000px)', maxHeight: '90dvh', overflow: 'auto', minWidth: 0, padding: 18, borderRadius: 12, color: T.textPrimary, background: T.bgPanel, fontFamily: T.fontSans }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16 }}><strong>{title}</strong><button style={button} onClick={onClose}>{t('common.close')}</button></div>{children}
+    </section>
+  </div>, document.body);
+}
+export function FeishuConflict({ binding, onClose, onChanged }: { binding: Binding; onClose: () => void; onChanged: () => Promise<void> }) {
+  const t = useT(), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
+  const conflict = binding.conflict;
+  async function choose(choice: 'local' | 'remote') {
+    if (!conflict) return;
+    setBusy(true); setError(null);
+    try { const result = await feishuRequest<Binding>(`/bindings/${binding.id}/sync`, 'POST', { choice, sha256: conflict.sha256, revision: conflict.revision }); await onChanged(); if (result.status === 'synced') onClose(); }
+    catch (error) { setError(failureOf(error)); } finally { setBusy(false); }
+  }
+  return <Dialog title={t('feishu.conflictTitle')} onClose={onClose}>
+    <p>{t('feishu.conflictHint')}</p>{error && <FeishuError error={error} />}
+    {conflict ? <><div style={{ overflowX: 'auto', marginBottom: 16 }}><table style={{ borderCollapse: 'collapse', width: '100%', tableLayout: 'fixed' }}><thead><tr><th>{t('feishu.local')}</th><th>{t('feishu.remote')}</th></tr></thead><tbody>
+      {diffLines(conflict.local, conflict.remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: '1px solid #8884', background: row.changed ? side === 'local' ? '#cf665522' : '#55b68822' : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
+    </tbody></table></div><div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}><button style={button} disabled={busy} onClick={() => void choose('local')}>{t('feishu.useLocal')}</button><button style={button} disabled={busy} onClick={() => void choose('remote')}>{t('feishu.useRemote')}</button></div></> : <p>{t('feishu.refreshConflict')}</p>}
+  </Dialog>;
+}
+interface Target { machineId: string; root: string; path: string }
+export function FeishuBindForm({ state, target, onDone }: { state: FeishuState; target?: Target; onDone: () => Promise<void> }) {
+  const t = useT();
+  const [mode, setMode] = useState<'create' | 'bind' | 'import'>(target ? 'create' : 'import');
+  const [machineId, setMachine] = useState(target ? target.machineId : state.machines[0] || '');
+  const [root, setRoot] = useState(target ? target.root : ''), [path, setPath] = useState(target ? target.path : '');
+  const [link, setLink] = useState(''), [folder, setFolder] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
+  const input: CSSProperties = { width: '100%', minWidth: 0, boxSizing: 'border-box', margin: '5px 0 12px', padding: 9, border: '1px solid #8887', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
+  return <form onSubmit={e => { e.preventDefault(); setBusy(true); setError(null); void feishuRequest('/bindings', 'POST', { mode, machineId, root, path, link, folder }).then(onDone).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }}>
+    {target ? <label>{t('feishu.action')}<select style={input} value={mode} onChange={e => setMode(e.target.value as 'create' | 'bind')}><option value="create">{t('feishu.create')}</option><option value="bind">{t('feishu.bind')}</option></select></label> : <>
+      <label>{t('feishu.machine')}<select required style={input} value={machineId} onChange={e => setMachine(e.target.value)}><option value="">{t('feishu.selectMachine')}</option>{state.machines.map(id => <option key={id}>{id}</option>)}</select></label>
+      <label>{t('feishu.root')}<input style={input} required value={root} onChange={e => setRoot(e.target.value)} /></label>
+      <label>{t('feishu.path')}<input style={input} required value={path} onChange={e => setPath(e.target.value)} /></label>
+    </>}
+    {mode === 'create' ? <label>{t('feishu.folder')}<input style={input} type="url" value={folder} onChange={e => setFolder(e.target.value)} /></label> : <label>{t('feishu.link')}<input style={input} type="url" required value={link} onChange={e => setLink(e.target.value)} /></label>}
+    {error && <FeishuError error={error} />}<button style={button} disabled={busy || state.connection !== 'connected'}>{busy ? t('feishu.syncing') : t(mode === 'import' ? 'feishu.import' : 'feishu.submit')}</button>
+  </form>;
+}
+export function FeishuBindingRow({ binding, onChanged }: { binding: Binding; onChanged: () => Promise<void> }) {
+  const t = useT(), [conflict, setConflict] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
+  function act(route: string, method: string) { setBusy(true); setError(null); void feishuRequest(route, method, method === 'POST' ? {} : undefined).then(onChanged).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }
+  return <article style={{ border: '1px solid #8885', borderRadius: 8, padding: 12, marginTop: 12, overflowWrap: 'anywhere' }}>
+    <strong>{binding.path}</strong><div style={{ fontSize: 12, opacity: 0.8 }}>{binding.machineId} · {binding.root}</div>
+    <p role="status">{t(`feishu.${binding.status}`)} · {t(binding.online ? 'feishu.online' : 'feishu.machineOffline')}{binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleString()}`}</p>
+    {binding.error && <FeishuError error={binding.error} />}{error && <FeishuError error={error} />}
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+      <a href={binding.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>{t('feishu.open')}</a>
+      <button style={button} disabled={busy} onClick={() => act(`/bindings/${binding.id}/sync`, 'POST')}>{t('feishu.syncNow')}</button>
+      {binding.status === 'conflict' && <button style={button} onClick={() => setConflict(true)}>{t('feishu.resolve')}</button>}
+      <button style={button} disabled={busy} onClick={() => act(`/bindings/${binding.id}`, 'DELETE')}>{t('feishu.unbind')}</button>
+    </div>{conflict && <FeishuConflict binding={binding} onClose={() => setConflict(false)} onChanged={onChanged} />}
+  </article>;
+}
+export default function FeishuSettings({ token }: { token: string }) {
+  const t = useT(), { state, error, reload } = useFeishu(token), [actionError, setActionError] = useState<Failure | null>(null), [adding, setAdding] = useState(false), [busy, setBusy] = useState(false);
+  if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
+  const callback = new URLSearchParams(location.search).get('feishu');
+  function connect() { setBusy(true); void feishuRequest<{ url: string }>('/connect', 'POST', { returnPath: location.pathname }, token).then(r => { location.href = r.url; }).catch(error => { setActionError(failureOf(error)); setBusy(false); }); }
+  return <section aria-label={t('feishu.title')}><h3>{t('feishu.title')}</h3><p>{t(`feishu.${state.connection}`)}</p>
+    {callback && callback !== 'connected' && <FeishuError error={{ code: callback === 'denied' ? 'sync_oauth_denied' : callback, params: {} }} />}
+    {error && <FeishuError error={error} />}{actionError && <FeishuError error={actionError} />}
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}><button style={button} disabled={busy} onClick={connect}>{t('feishu.connect')}</button>
+      {state.connection !== 'disconnected' && <button style={button} disabled={busy} onClick={() => { setBusy(true); void feishuRequest('/connection', 'DELETE', undefined, token).then(reload).catch(error => setActionError(failureOf(error))).finally(() => setBusy(false)); }}>{t('feishu.disconnect')}</button>}
+      <button style={button} disabled={state.connection !== 'connected'} onClick={() => setAdding(v => !v)}>{t('feishu.import')}</button></div>
+    {adding && <div style={{ marginTop: 16 }}><FeishuBindForm state={state} onDone={async () => { await reload(); setAdding(false); }} /></div>}
+    {!state.bindings.length && <p>{t('feishu.empty')}</p>}{state.bindings.map(binding => <FeishuBindingRow key={binding.id} binding={binding} onChanged={reload} />)}
+  </section>;
+}
+export function FeishuToolbar({ machineId, path, canonicalPath, root, assetCwd, client }: { machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
+  const t = useT(), { state, error, reload } = useFeishu(), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
+  if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
+  const binding = state.bindings.find(b => b.machineId === machineId && `${b.root}/${b.path}` === (canonicalPath || path));
+  async function show() {
+    setActionError(null);
+    try {
+      if (binding) { setTarget({ machineId, root: binding.root, path: binding.path }); setOpen(true); return; }
+      const project = root || (await client.listDocs(machineId, assetCwd)).root;
+      const absolute = path.startsWith(project + '/') ? path : canonicalPath;
+      if (!absolute || !absolute.startsWith(project + '/')) throw { code: 'sync_bad_path', params: {} };
+      setTarget({ machineId, root: project, path: absolute.slice(project.length + 1) }); setOpen(true);
+    }
+    catch (error) { setActionError(failureOf(error)); }
+  }
+  return <><button style={{ ...button, fontSize: 12 }} onClick={() => void show()}>{t('feishu.title')}{binding && ` · ${t(`feishu.${binding.status}`)}`}{binding && binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleTimeString()}`}</button>
+    {actionError && <FeishuError error={actionError} />}
+    {open && target && <Dialog title={t('feishu.title')} onClose={() => setOpen(false)}>{binding ? <FeishuBindingRow binding={binding} onChanged={reload} /> : state.connection === 'connected' ? <FeishuBindForm state={state} target={target} onDone={reload} /> : <p>{t('feishu.connectFirst')}</p>}</Dialog>}
+  </>;
+}

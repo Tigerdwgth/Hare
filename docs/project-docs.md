@@ -30,11 +30,12 @@ agent 生成的 HTML 看板 / 报告（入口页 + 同目录的脚本、样式�
 | ← | 退回上一篇（点文内链接跳走之后才有） |
 | 目录 | 这篇 markdown 的标题目录，点一项滚过去 |
 | 把路径给 agent | 把这篇文档的路径（带引号转义）敲进当前会话的终端输入，**不回车** —— 接着自己写要它做什么 |
+| 飞书同步 | relay 配置自建应用后，`.md` / `.markdown` 显示绑定入口和同步状态；设置里连接个人账号。见[飞书文档同步](feishu-doc-sync.md) |
 | 复制路径 | 复制绝对路径 |
 | 新标签页 | 只有直接浏览的 HTML 才有：在浏览器新标签页里整页打开同一个预览地址（第 11.2 节说明它多久过期） |
 | 刷新 | 立刻重读正文，并重读它引用的图片 / 样式 / 脚本；直接浏览的 HTML 是重新载入 iframe 里当前那一页 |
 
-面板里不能编辑文档：文档由 agent 或你在编辑器里改，面板负责看和「指给 agent」。
+面板里不能编辑文档：文档由 agent 或你在编辑器里改，面板负责看和「指给 agent」。绑定飞书文档后，同步引擎也可以更新该文件，规则与格式限制见[飞书文档同步](feishu-doc-sync.md)。
 
 ## 2. 哪些文件算核心文档
 
@@ -188,10 +189,12 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
 ```js
 { type: 'read_file', machineId, path, knownMtime? }
 // ←
-{ type: 'file_content', path, content, mtime, size }
-{ type: 'file_content', path, unchanged: true, mtime, size }   // 带了 knownMtime 且文件没变
+{ type: 'file_content', path, realPath, content, mtime, size }
+{ type: 'file_content', path, realPath, unchanged: true, mtime, size }   // 带了 knownMtime 且文件没变
 { type: 'file_content', path, error: 'File too large (2100KB > 2048KB)' }
 ```
+
+`realPath` 是 daemon 已解析的真实路径，用于在软链接目录的预览中匹配飞书绑定，不需要为匹配再读一遍正文。
 
 旧版 daemon 不认识 `knownMtime`，每次都回全文，面板照常工作（只是多传了正文）。
 旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或那台机器的 daemon 还没升级…）」。

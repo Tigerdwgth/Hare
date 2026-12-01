@@ -1,3 +1,4 @@
+import { FeishuEnabled } from '../feishu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../theme';
 import { createSessionId, getLaunchCommand } from '../launch-config';
@@ -86,7 +87,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const [drawerOpen, setDrawerOpen] = useState(false);
   // 个人信息（昵称 / 头像）。和桌面版同一个接口、同一个弹窗，改完两边一致。
   const [profile, setProfile] = useState(null);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(new URLSearchParams(location.search).has('feishu'));
   // 会话间消息：整页（顶栏的消息按钮）与某个会话的底部面板（⋯ →「消息」）
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messageSession, setMessageSession] = useState(null);   // { machineId, sessionId } | null
@@ -302,6 +303,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   };
 
   return (
+    <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -528,5 +530,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         }}>{t('mobile.reconnecting')}</div>
       )}
     </div>
+    </FeishuEnabled.Provider>
   );
 }

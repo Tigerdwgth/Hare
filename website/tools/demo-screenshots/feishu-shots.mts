@@ -1,0 +1,61 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { launch, sleep } = require('./cdp.js');
+const [demo, output] = process.argv.slice(2);
+if (!demo || !output) throw new Error('Usage: feishu-shots.mts <demo directory> <output directory>');
+const { port, token, project } = JSON.parse(fs.readFileSync(path.join(demo, 'state.json'), 'utf8'));
+const base = `http://127.0.0.1:${port}`;
+fs.mkdirSync(output, { recursive: true });
+const browser = await launch();
+try {
+  const desktop = await browser.newPage({ width: 1360, height: 900, scale: 1 });
+  await desktop.goto(`${base}/favicon-32.png`, 100);
+  await desktop.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('theme', 'dark'); localStorage.setItem('preferredMachine', 'workbox'); 1`);
+  await desktop.goto(`${base}/?open=workbox%3A%3Anotes`, 2500);
+  if (await desktop.evaluate(`!!document.querySelector('[data-testid="first-run-language"]')`)) await desktop.clickEl('[data-testid="first-run-language"] button[data-locale="zh-CN"]');
+  await sleep(300);
+  await desktop.clickEl('button[aria-label="设置"]');
+  await desktop.clickEl('[role="tab"]', '飞书同步'); await sleep(700);
+  await desktop.shot(path.join(output, 'settings-bindings.png'));
+  await desktop.evaluate(`document.querySelector('[role="dialog"][aria-label="设置"] article:last-child').scrollIntoView({block:'end'})`);
+  await desktop.shot(path.join(output, 'settings-errors-offline.png'));
+  await desktop.clickEl('button', '处理冲突'); await sleep(200);
+  await desktop.shot(path.join(output, 'conflict-desktop.png'));
+  await desktop.clickEl('[role="dialog"][aria-label="选择要保留的内容"] button', '关闭');
+  await desktop.clickEl('[role="dialog"][aria-label="设置"] button', '关闭');
+  await desktop.clickEl('button.view-pill[aria-label="文档"]'); await sleep(1200);
+  await desktop.clickEl('button[data-doc-path="docs/checkout-idempotency.md"]'); await sleep(900);
+  await desktop.shot(path.join(output, 'document-conflict.png'));
+  for (const state of ['synced', 'syncing', 'reauthorize', 'error']) {
+    await desktop.clickEl(`button[data-doc-path="docs/sync-${state}.md"]`); await sleep(500);
+    await desktop.shot(path.join(output, `document-${state}.png`));
+  }
+  await desktop.clickEl('button.tab-btn', '目录'); await sleep(400);
+  await desktop.evaluate(`(() => {const el=document.querySelector('input.path-input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el, ${JSON.stringify(project)}); el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  await desktop.evaluate(`document.querySelector('input.path-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`); await sleep(500);
+  await desktop.clickEl('.dir-row > span', 'docs'); await sleep(500);
+  await desktop.clickEl('.dir-row > span', 'checkout-idempotency.md'); await sleep(800);
+  await desktop.shot(path.join(output, 'directory-preview.png'));
+  const mobile = await browser.newPage({ width: 390, height: 844, scale: 1, mobile: true });
+  await mobile.goto(`${base}/m?feishu=connected`, 1500);
+  await mobile.evaluate(`document.querySelector('section[aria-label="飞书同步"]').scrollIntoView({block:'start'})`); await sleep(200);
+  await mobile.shot(path.join(output, 'mobile-settings.png'));
+  await mobile.clickEl('button', '处理冲突'); await sleep(200);
+  await mobile.shot(path.join(output, 'conflict-mobile.png'));
+  await mobile.goto(`${base}/m`, 1000);
+  await mobile.clickEl('button[aria-label="会话操作"]');
+  await mobile.clickEl('button', '项目文档这个会话所在项目的 README、CLAUDE.md、docs/ 等'); await sleep(800);
+  await mobile.clickEl('button[data-doc-path="docs/checkout-idempotency.md"]'); await sleep(800);
+  await mobile.shot(path.join(output, 'mobile-document.png'));
+  if (await mobile.evaluate('document.documentElement.scrollWidth > window.innerWidth')) throw new Error('Mobile document overflows viewport');
+  console.log('desktop logs:', JSON.stringify(desktop.logs));
+  console.log('mobile logs:', JSON.stringify(mobile.logs));
+  // Revoke only this throwaway demo machine to photograph the real offline transition.
+  const offline = await desktop.evaluate(`fetch('/api/machines/workbox',{method:'DELETE',headers:{Authorization:'Bearer '+localStorage.getItem('token')}}).then(r=>r.ok)`);
+  if (!offline) throw new Error('Could not disconnect the demo machine');
+  await sleep(5500);
+  await desktop.shot(path.join(output, 'document-offline.png'));
+  await desktop.close(); await mobile.close();
+} finally { await browser.close(); }

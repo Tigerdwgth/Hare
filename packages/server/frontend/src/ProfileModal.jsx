@@ -1,3 +1,4 @@
+import FeishuSettings from './FeishuSync';
 import { useRef, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import Avatar from './Avatar';
@@ -265,6 +266,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
           <AccentSetting token={token} profile={profile} onProfileSaved={onSaved} />
         </div>
         <NotificationSettings token={token} />
+          <FeishuSettings token={token} />
 
         {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它，这里得留个地方看得到 */}
         <div style={{ marginTop: '1rem', fontSize: '0.72rem', color: T.textMuted, textAlign: 'center' }}>

@@ -23,6 +23,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 **The next-generation ADE (Agentic Development Environment).** Your Claude Code, Codex and OpenCode sessions are scattered across terminal sessions on several dev machines. Hare gathers them into one place:
 
+- **Feishu document sync** — bind project Markdown to your own Feishu/Lark docx documents, with revision-based syncing and conflict review. [Setup and current format limits](docs/feishu-doc-sync.md).
 - **Web Dashboard**: a desktop page and a mobile page at `/m`. See the status of every session and open any of them as a full terminal.
 - **Notifications**: a macOS menu bar status light, system notifications on your phone and a Feishu group bot tell you which session is waiting for you, without opening the page.
 - **Collaboration between agents**: sessions can message each other and hand out tasks, and a conversation can be migrated to another machine and continue there.

@@ -2,6 +2,7 @@
 import type { CatalogShape } from '../../types';
 import type zhCN from '../zh-CN';
 import common from './common';
+import feishu from './feishu';
 import time from './time';
 import language from './language';
 import appearance from './appearance';
@@ -24,6 +25,7 @@ import errors from './errors';
 
 const en: CatalogShape<typeof zhCN> = {
   common,
+  feishu,
   time,
   language,
   appearance,

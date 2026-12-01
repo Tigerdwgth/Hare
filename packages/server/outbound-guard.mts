@@ -21,7 +21,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import type { LookupAddress } from 'node:dns';
 
-export type Channel = 'push' | 'feishu';
+export type Channel = 'push' | 'feishu' | 'feishu-docs';
 
 export interface HostRule {
   host: string;
@@ -84,6 +84,8 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): OutboundCon
   const caFile = env.HARE_OUTBOUND_CA_FILE;
   return {
     hosts: {
+      'feishu-docs': (env.HARE_FEISHU_DOMAIN === 'lark'
+        ? ['open.larksuite.com', 'accounts.larksuite.com'] : ['open.feishu.cn', 'accounts.feishu.cn']).map(host => ({ host, suffix: false })),
       push: [...PUSH_HOSTS, ...parseHostRules(env.HARE_PUSH_EXTRA_HOSTS)],
       feishu: [...FEISHU_HOSTS, ...parseHostRules(env.HARE_FEISHU_EXTRA_HOSTS)],
     },

@@ -18,6 +18,7 @@ const notifyDelivery = require('./notify-delivery');
 const app = express();
 // 默认 100kb 装不下一次全量用量上报（几十天 × 多模型），放宽到 2mb。
 app.use(express.json({ limit: '2mb' }));
+require('./feishu-http.mts').registerFeishuRoutes(app, authMiddleware, () => global.relayServer ? global.relayServer.feishu : null);
 
 /**
  * 回一个错误：中文 error 照旧（旧前端直接显示它），另带稳定的 code（和可选的 params），
@@ -697,6 +698,7 @@ function startServer(opts = {}) {
     console.log(`[relay] 流量统计已载入 ${traffic.records} 小时${traffic.truncatedBytes ? `（丢弃了不完整的末行 ${traffic.truncatedBytes} 字节）` : ''}`);
     relay.attachToHttpServer(server);
     const scheme = useHttps ? 'https' : 'http';
+    await relay.initFeishu();
     server.listen(port, host, () => console.log(`Server running on ${scheme}://${host}:${port}`));
   });
   // 被 systemd / launchd 停掉或重启时：先告诉所有连接「服务重启」（1012），开发机据此带抖动地很快重连，
