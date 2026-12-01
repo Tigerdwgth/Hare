@@ -188,3 +188,55 @@ test('mergeRecords：同一小时的行相加、按时间排序', () => {
   ]);
   assert.deepEqual(out[1]?.machines.m1?.b2m.x, { frames: 2, bytes: 4 });
 });
+
+test('same-hour restarts expose one cumulative current hour and append only new traffic', t => {
+  const dir = fs.mkdtempSync(path.join(h.dataDir, 'restart-'));
+  let time = T0;
+  const open = () => {
+    const meter = createTrafficMeter({ now: () => time, maxTypes: 3, retainHours: 1 });
+    meter.init(dir);
+    t.after(() => meter.stop());
+    return meter;
+  };
+  for (const bytes of [5, 10, 15]) {
+    const meter = open();
+    meter.delivered('first', bytes, 'alice');
+    meter.flush();
+    meter.stop();
+  }
+  const meter = open();
+  meter.delivered('last', 30, 'alice');
+  const { hours, current } = meter.recent(1);
+  assert.deepEqual(hours, []);
+  assert.deepEqual(current.users.alice.m2b, { first: { frames: 3, bytes: 30 }, [OTHER_TYPE]: { frames: 1, bytes: 30 } });
+  time += HOUR;
+  meter.tick();
+  const after = open().recent(1);
+  assert.deepEqual(after.hours, [current]);
+  assert.deepEqual(after.current.users, {});
+});
+
+test('traffic initialization spanning an hour boundary labels traffic with the serving hour', t => {
+  const dir = fs.mkdtempSync(path.join(h.dataDir, 'start-'));
+  let time = T0 - 1;
+  const meter = createTrafficMeter({ now: () => time });
+  t.after(() => meter.stop());
+  time = T0 + 1;
+  meter.init(dir);
+  meter.ingress('http', 'preview', 7, 'alice', 'workbox');
+  time += HOUR;
+  const record = meter.tick()!;
+  assert.equal(record.hour, new Date(T0).toISOString());
+  assert.equal(record.total.http.preview.bytes, 7);
+});
+
+test('each direction caps types even when reserved and delivered-only types arrive last', () => {
+  const meter = createTrafficMeter({ maxTypes: 3 });
+  for (const type of ['a', 'b', 'c', 'd', null]) meter.ingress('b2m', type, 1, 'alice', 'workbox');
+  for (const type of ['e', 'f', 'g', 'h', null]) meter.delivered(type, 2, 'alice');
+  meter.ingress('m2b', 'i', 3, null, 'workbox');
+  const { current } = meter.recent(1);
+  assert.deepEqual(current.total.b2m, { a: { frames: 1, bytes: 1 }, [OTHER_TYPE]: { frames: 3, bytes: 3 }, [INVALID_TYPE]: { frames: 1, bytes: 1 } });
+  assert.deepEqual(current.users.alice.m2b, { e: { frames: 1, bytes: 2 }, [OTHER_TYPE]: { frames: 3, bytes: 6 }, [INVALID_TYPE]: { frames: 1, bytes: 2 } });
+  assert.deepEqual(current.total.m2b, { [OTHER_TYPE]: { frames: 1, bytes: 3 } });
+});
