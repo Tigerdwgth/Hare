@@ -1,45 +1,68 @@
-// 极简的 Chrome DevTools Protocol 驱动（无头 Chrome + 仓库已有的 ws 依赖），截图与页面检查共用。
+// 极简的 Chrome DevTools Protocol 驱动，截图与页面检查共用。
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
 const { spawn } = require('node:child_process');
-const WebSocket = require(path.resolve(__dirname, '../../../node_modules/ws'));   // 仓库根目录已有的依赖
+const { once } = require('node:events');
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function getJson(url) {
-  return new Promise((resolve, reject) => {
-    http.get(url, (res) => { let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve(JSON.parse(t))); }).on('error', reject);
-  });
-}
-
 async function launch() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-chrome-'));
-  const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', 'about:blank'], { stdio: 'ignore' });
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await sleep(100);
-  const port = Number(fs.readFileSync(portFile, 'utf8').split('\n')[0]);
-  const { webSocketDebuggerUrl } = await getJson(`http://127.0.0.1:${port}/json/version`);
-  const ws = new WebSocket(webSocketDebuggerUrl, { perMessageDeflate: false, maxPayload: 256 * 1024 * 1024 });
-  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  // Chrome reads commands on fd 3 and writes NUL-delimited replies/events on fd 4.
+  // The pipes exist at spawn, including while Chrome is still starting up.
+  const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`, '--no-first-run',
+    '--no-default-browser-check', '--hide-scrollbars', '--disable-extensions', '--force-color-profile=srgb', 'about:blank'],
+    { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const closed = new Promise(resolve => proc.once('close', resolve));
+  try {
+    await once(proc, 'spawn');
+  } catch (error) {
+    await closed;
+    fs.rmSync(profile, { recursive: true, force: true });
+    throw error;
+  }
+  const [, , , input, output] = proc.stdio;
+  let diagnostics = '';
+  proc.stderr.setEncoding('utf8');
+  proc.stderr.on('data', (chunk) => { diagnostics = (diagnostics + chunk).slice(-4096); });
   let seq = 0;
   const pending = new Map();
   const listeners = new Set();
-  ws.on('message', (raw) => {
+  let disconnected;
+  function disconnect(error) {
+    disconnected = error;
+    for (const { reject } of pending.values()) reject(error);
+    pending.clear();
+  }
+  input.on('error', disconnect);
+  output.on('error', disconnect);
+  output.on('close', () => disconnect(new Error(`Chromium closed the DevTools pipe\n${diagnostics.trim()}`)));
+  function receive(raw) {
     const m = JSON.parse(raw);
     if (m.id && pending.has(m.id)) {
       const { resolve, reject } = pending.get(m.id);
       pending.delete(m.id);
       if (m.error) reject(new Error(`${m.error.message} ${m.error.data || ''}`)); else resolve(m.result);
     } else if (m.method) for (const l of listeners) l(m);
+  }
+  let fragments = [];
+  output.setEncoding('utf8');
+  output.on('data', (chunk) => {
+    const parts = chunk.split('\0');
+    for (const part of parts.slice(0, -1)) {
+      fragments.push(part);
+      receive(fragments.join(''));
+      fragments = [];
+    }
+    fragments.push(parts.at(-1));
   });
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    if (disconnected) return reject(disconnected);
     const id = ++seq;
     pending.set(id, { resolve, reject });
-    ws.send(JSON.stringify({ id, method, params, sessionId }));
+    input.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
   });
 
   async function newPage({ width = 1440, height = 900, scale = 2, mobile = false, dark = true, isolated = false } = {}) {
@@ -128,10 +151,14 @@ async function launch() {
   }
 
   async function close() {
-    const exited = new Promise(resolve => proc.once('exit', resolve));
-    await send('Browser.close');
-    await exited;
+    // Chrome shuts down on pipe EOF, even with unanswered page commands.
+    input.end();
+    // Teardown also owns browsers whose main process has stopped handling IO.
+    let forced = false;
+    const deadline = setTimeout(() => { forced = proc.kill('SIGKILL'); }, 5000);
+    try { await closed; } finally { clearTimeout(deadline); }
     fs.rmSync(profile, { recursive: true, force: true });
+    if (forced) throw new Error(`Chromium did not exit on pipe EOF\n${diagnostics.trim()}`);
   }
   return { newPage, close, sleep };
 }
