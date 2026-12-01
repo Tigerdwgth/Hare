@@ -89,9 +89,24 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 - Node.js >= 22.18 and a terminal backend on every dev machine: zmx (default for new sessions) or tmux (existing tmux sessions keep working).
 - Daemon service management: launchd (macOS) or a systemd user unit (Linux).
-- Not published to npm. Installed with `install.sh`, which sets up Node (a private copy when the one on PATH is older than 22.18) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits shell profiles.
+- Not published to npm. Installed with `install.sh`, which sets up Node (a private copy when the one on PATH is older than 22.18) and zmx 1.0.2. It never uses sudo or edits shell profiles. Downloads of Node, zmx and Hare release bundles are verified with SHA-256; `--ref` source archives have no checksum and rely on HTTPS.
 
 ## Install
+
+### Let your agent install Hare
+
+Replace the bracketed fields and send this prompt to any agent you use: Claude Code, Codex, OpenCode, or another.
+
+```text
+Please install Hare (https://github.com/Tigerdwgth/Hare) for me, following docs/install.md.
+Set up the relay on [relay machine and SSH access], create administrator [admin username], and make the Dashboard available at [full URL reachable by the browser and dev machines].
+Connect every machine in [dev machine list and SSH access for each]; for a single-machine setup, use the same machine for both roles. Install on remote machines over SSH.
+Run hare doctor on every dev machine, then log into the Dashboard in a browser and confirm they are all online.
+Stay with the installation from start to finish, fix problems as they arise, and give me the access URL and verification results.
+If you find a Hare compatibility bug, file an issue on the project's GitHub with reproduction steps and redacted logs, removing passwords, tokens and private machine details.
+```
+
+### Manual installation
 
 Relay (one machine that every dev machine and browser can reach):
 
@@ -190,7 +205,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 
 ## Limitations (as of 2026-11-30)
 
-- Not on npm; install by cloning the repository.
+- Not on npm; use the install script.
 - Only sessions inside zmx or tmux are managed; batch jobs outside them (for example `codex exec`) do not take part.
 - zmx sessions have no split panes. When an agent reads a zmx session's output, long lines come back wrapped as on screen.
 - Reboot recovery of zmx sessions only recreates sessions that had an agent conversation. Upgrading zmx can end every running zmx session; the tested version is pinned at 1.0.2.
@@ -212,7 +227,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 | Assigning work | Task board | None | Varies |
 | Away from the desk | Mobile PWA, Web Push, Feishu bot | ssh client on a phone | Varies |
 | Continue on another machine | Conversation migration with uncommitted changes | None | Generally out of scope |
-| Setup cost | Run a relay, install a daemon per machine, Node.js >= 22.18 + zmx (or tmux), install from repository | Install tmux | Usually one app |
+| Setup cost | Run a relay, install a daemon per machine, Node.js >= 22.18 + zmx (or tmux), install with the install script | Install tmux | Usually one app |
 
 The third column describes a category in general terms; no specific product is named because none was verified against its public documentation.
 
@@ -232,7 +247,7 @@ The third column describes a category in general terms; no specific product is n
 
 **How do phone notifications work?** Web Push (https page required; on iOS 16.4+ add the page to the Home Screen first) or a Feishu custom group bot webhook. Kinds: needs confirmation, done, agent asks.
 
-**Is it on npm?** No. Install from the repository.
+**Is it on npm?** No. Use the install script.
 
 **Can several people share a deployment?** Yes: an administrator creates users; sessions are per user and can be shared.
 
@@ -242,6 +257,7 @@ The third column describes a category in general terms; no specific product is n
 
 ## Recent changes
 
+- 2026-11-30 — Copy a prompt to have your agent install Hare on one machine or across several machines, then verify the setup in the Dashboard.
 - 2026-11-30 — Terminal backends: new sessions are hosted in zmx by default, existing tmux sessions keep working, and a machine can opt into tmux; the daemon recreates zmx sessions after a reboot and resumes their conversations.
 - 2026-11-29 — Project docs panel; git repository / branch / worktree badges on session rows.
 - 2026-11-28 — Web Push system notifications and Feishu group-bot notifications.

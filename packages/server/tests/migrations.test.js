@@ -10,6 +10,7 @@ const { startTaskRelay, waitFor, S } = require('./helpers/task-relay.js');
 
 let h;
 const CAPS = ['messaging/1', 'tasks/1', 'stats/1', 'migrate/1'];
+const projectFolders = require('../session-folders.mts');
 const CONV = '11111111-2222-3333-4444-555555555555';
 
 before(async () => {
@@ -102,10 +103,13 @@ test('判权：bob 看不见 alice 的会话 → migration_error not_found（不
   }
 });
 
-test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结 / 打包 / 目标经 relay 拉块 / 落地 / 启动（验证中）/ 收尾；任务与归属跟到新会话；租约随状态', async () => {
+test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结 / 打包 / 目标经 relay 拉块 / 落地 / 启动（验证中）/ 收尾；任务与归属跟到新会话；租约随状态；重试源收尾保留目标文件夹', async () => {
   const mA = await h.machine('mA', [S('a1', { conversationId: CONV }), S('ctl')], { capabilities: CAPS });
   const mB = await h.machine('mB', [S('b0')], { capabilities: CAPS });
   const alice = await h.browser('alice');
+  projectFolders.init(h.dataDir);
+  const folder = projectFolders.createFolder('alice', 'Project');
+  projectFolders.assignSession('alice', 'mA', 'a1', folder.id);
   const payload = Buffer.from('对话内容');
   let received = null;
   const seen = [];
@@ -113,7 +117,7 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     prepare: () => (seen.push('A:prepare'), PREP),
     freeze: () => (seen.push('A:freeze'), { mode: 'shell' }),
     pack: () => (seen.push('A:pack'), { manifest: [{ id: 'f0', kind: 'conversation', size: payload.length, sha256: 'x' }], totalBytes: payload.length }),
-    finish: (args) => (seen.push(`A:finish→${args.targetSessionId}`), { pending: [] }),
+    finish: (args) => (seen.push(`A:finish→${args.targetSessionId}`), { pending: ['archive pending'] }),
   }, { f0: payload });
   daemon(mB, {
     probe: () => (seen.push('B:probe'), PROBE),
@@ -149,10 +153,26 @@ test('完整一次：规划（源 prepare + 目标 probe）→ 确认 → 冻结
     const states = rec().events.map((e) => e.kind);
     assert.deepEqual(states, ['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'done']);
     assert.equal(h.owners.getOwner('mB', 'a1'), 'alice', '新会话登记同一个主人');
+    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id);
+    assert.equal(projectFolders.folderOf('alice', 'mA', 'a1'), null);
     assert.deepEqual(h.relay._tasks.store.get(task.id).assignee.machineId, 'mB', '任务认领者跟到新会话');
     assert.equal(h.relay._migrations.blockingMigration('mA', 'a1'), null, '完成后租约释放');
     const pushed = [...alice.msgs].reverse().find((m) => m.type === 'migration' && m.migration.id === id).migration;
     assert.ok(!('_manifest' in pushed), '内部字段不下发');
+    assert.deepEqual(rec().finishPending, ['archive pending']);
+    await alice.req('migrate_retry', { migrationId: id }, ['migration']);
+    await waitFor(() => rec().state === 'done', 'finish retried');
+    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id, 'retry must not replace the target with the already-consumed source');
+    await h.restart();
+    projectFolders.init(h.dataDir);
+    const sourceAgain = await h.machine('mA', [S('a1')], { capabilities: CAPS });
+    daemon(sourceAgain, { finish: () => ({ pending: [] }) });
+    const browserAgain = await h.browser('alice');
+    await browserAgain.req('migrate_retry', { migrationId: id }, ['migration']);
+    await waitFor(() => rec().state === 'done' && rec().finishPending.length === 0, 'finish retried after restart');
+    assert.equal(projectFolders.folderOf('alice', 'mB', 'a1'), folder.id, 'persisted completion survives relay restart');
+
+
   } finally {
     h.closeAll();
   }

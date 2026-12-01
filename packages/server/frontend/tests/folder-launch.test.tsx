@@ -1,0 +1,41 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { test, expect } from 'vitest';
+import FolderLaunch, { folderLaunchDirectory } from '../src/FolderLaunch';
+import { ThemeContext, DARK } from '../src/theme';
+import { CLI_CMDS } from '../src/launch-config';
+
+test('folder launch uses the latest directory on that machine, including pinned sessions; empty machine uses its default', () => {
+  const sessions = [
+    { machineId: 'workbox', folderId: 'project', cwd: '/home/alice/old', mtime: 1 },
+    { machineId: 'workbox', folderId: 'project', cwd: '/home/alice/recent', mtime: 3, pinnedAt: 1 },
+    { machineId: 'gpubox1', folderId: 'project', cwd: '/home/alice/train', mtime: 5 },
+    { machineId: 'workbox', folderId: 'other', cwd: '/home/alice/other', mtime: 9 },
+  ];
+  expect(folderLaunchDirectory('project', { machineId: 'workbox', defaultWorkDir: '/home/alice' }, sessions)).toBe('/home/alice/recent');
+  expect(folderLaunchDirectory('project', { machineId: 'laptop-a', defaultWorkDir: '/home/alice' }, sessions)).toBe('/home/alice');
+});
+
+test('shared launch form selects any online machine, permits editing cwd, and passes folderId with the existing command', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const calls: unknown[][] = [];
+  const machines = [{ machineId: 'workbox', defaultWorkDir: '/home/alice' }, { machineId: 'gpubox1', defaultWorkDir: '/home/alice/train' }];
+  try {
+    act(() => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch folderId="project" machines={machines} sessions={[]}
+      onLaunch={(...args) => calls.push(args)} onClose={() => calls.push(['close'])} /></ThemeContext.Provider>));
+    const select = host.querySelector('select')!;
+    act(() => { select.value = 'gpubox1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    const input = host.querySelector('input')!;
+    expect(input.value).toBe('/home/alice/train');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '/home/alice/edited');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const buttons = [...host.querySelectorAll('button')];
+    for (const option of CLI_CMDS) expect(buttons.some(b => b.textContent === option.label)).toBe(true);
+    act(() => buttons.find(b => b.textContent === 'bash')!.click());
+    act(() => buttons.find(b => b.textContent === '在这里启动')!.click());
+    expect(calls).toEqual([['gpubox1', '/home/alice/edited', ['bash'], 'project'], ['close']]);
+  } finally { act(() => root.unmount()); host.remove(); }
+});

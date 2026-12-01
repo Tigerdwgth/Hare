@@ -1,4 +1,5 @@
 import { FeishuEnabled } from './feishu';
+import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import TerminalPanel from './TerminalPanel';
 import AddUser from './AddUser';
@@ -137,8 +138,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const { notices, notify, dismiss } = useNotices();
   const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
   const [openTerminals, setOpenTerminals]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]'); } catch { return []; }
+    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]').map(({ folderId, ...term }) => term); } catch { return []; }
   }); // [{machineId, sessionId, cwd, command}]
+  // A launch destination belongs to the pending request, never to a restored tab.
+  const launchFolders = useRef(new Map());
+  useEffect(() => {
+    for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
+  }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   useEffect(() => { notifyRef.current = notify; }, [notify]);
@@ -163,6 +169,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
+  const [launchFolder, setLaunchFolder] = useState(null);
   const [selectedMachine, setSelectedMachine] = useState(() => loadPreferredMachine() || '');
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
@@ -282,6 +289,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
   // 一律按 machineId + sessionId 认会话：两台机器上同名 tmux 很常见（见 session-key.js）。
   function closeTerminal(machineId, sessionId) {
+    launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     setOpenTerminals(remaining);
     setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
@@ -475,18 +483,19 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     return selectedMachine || resolveDefaultMachine(machines, null);
   }
 
-  function openTerminal(machineId, sessionId, command, cwd) {
+  function openTerminal(machineId, sessionId, command, cwd, folderId) {
     const isResume = command?.includes('--resume');
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
+      if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
       setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand }]);
       // open_terminal 由 TerminalPanel useEffect 在注册 listener 后发送（保证时序）
       // 乐观更新：恢复的 session 立即出现在运行中 Tab
       if (isResume) {
         setActiveSessions(prev => {
           if (prev.some(s => isSameSession(s, machineId, sessionId))) return prev;
-          return [...prev, { sessionId, machineId, cwd, mtime: new Date().toISOString(), _optimistic: true }];
+          return [...prev, { sessionId, machineId, cwd, folderId, mtime: new Date().toISOString(), _optimistic: true }];
         });
         setTimeout(() => {
           setActiveSessions(prev => prev.filter(s => !(isSameSession(s, machineId, sessionId) && s._optimistic)));
@@ -498,12 +507,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (isMobile) setMobileMenuOpen(false);
   }
 
-  function launchInDir(cwd, command, overrideMachineId) {
+  function launchInDir(cwd, command, overrideMachineId, folderId) {
     // FileBrowser 传入 overrideMachineId 时优先使用（保证目录树选择的机器与启动目标一致）
     const mid = overrideMachineId || currentMachineId();
     const launchCommand = getLaunchCommand(command);
     const sessionId = createSessionId(launchCommand);
-    openTerminal(mid, sessionId, launchCommand, cwd);
+    openTerminal(mid, sessionId, launchCommand, cwd, folderId);
   }
 
   // 断线重连期间这几个操作发不出去：直接说清楚，不能装作做成了（列表里先摘掉，
@@ -956,6 +965,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* Session Tabs */}
           {!sidebar.collapsed ? (
             <>
+              {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
               <MachineSelector
                 machines={machines}
                 currentMachine={selectedMachine}
@@ -968,7 +978,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 sessions={filteredSessions}
                 activeSessions={activeSessions}
                 projectFolders={projectFolders.folders}
-                machineFilter={selectedMachine}
                 historySessions={historySessions}
                 openTerminals={openTerminals}
                 active={active}
@@ -983,6 +992,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onRenameFolder={projectFolders.renameFolder}
                 onDeleteFolder={projectFolders.deleteFolder}
                 onMoveFolder={projectFolders.moveFolder}
+                onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machineId={currentMachineId()}
                 machines={machines}
@@ -1223,6 +1233,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   machineId={term.machineId}
                   sessionId={term.sessionId}
                   command={term.command}
+                  folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={wsRef.current}
                   visible={isSameSession(active, term.machineId, term.sessionId)}

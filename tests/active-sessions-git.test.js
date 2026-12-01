@@ -99,8 +99,7 @@ async function startRelay({ agentBindings = null } = {}) {
 
 test('active_sessions 的每个会话带 git：链接工作树、主工作区、claude 按启动目录；不在仓库里的不带字段', { skip: !iso }, async () => {
   for (const s of Object.values(SESSIONS)) {
-    const r = iso.tmux(['new-session', '-d', '-s', s.tmux, '-c', s.cwd, 'sleep 600']);
-    assert.equal(r.status, 0, r.stderr);
+    iso.startIdleSession(s.tmux, s.cwd);
   }
   const relay = await startRelay();
   try {
@@ -181,8 +180,7 @@ test('claude 会话按对话记录尾部的 cwd 认仓库：取最近一个在 g
   const repoBranch = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
   const ledger = createBindingLedger();
   for (const s of [ROAMING, STAYS]) {
-    const r = iso.tmux(['new-session', '-d', '-s', s.tmux, '-c', s.cwd, 'sleep 600']);
-    assert.equal(r.status, 0, r.stderr);
+    iso.startIdleSession(s.tmux, s.cwd);
     const bound = ledger.recordHookEvent({
       hookEvent: 'UserPromptSubmit', sessionId: s.conv, tmuxSession: s.tmux, tmuxPane: iso.paneOf(s.tmux), agent: 'claude', cwd: s.cwd, timestamp: Date.now(),
     });

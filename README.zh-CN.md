@@ -94,7 +94,22 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 ## 快速开始
 
-支持 macOS 与 Linux（arm64 / x86_64）。三条命令：起 relay、加开发机、升级。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的，不动系统那份）和 zmx 1.0.2，核对每个下载的 sha256，不用 sudo、不改 shell 配置。
+### 让 agent 帮你装好 Hare
+
+替换方括号里的内容，把这段话发给你用的 agent：Claude Code、Codex、OpenCode……都可以。
+
+```text
+帮我安装 Hare（https://github.com/Tigerdwgth/Hare），按 docs/install.md 的步骤来。
+在 [relay 机器及 SSH 方式] 装好 relay，创建管理员 [管理员用户名]，将 Dashboard 配置在 [浏览器和开发机都能访问的完整地址]。
+把 [开发机列表及各自的 SSH 方式] 中每台机器接进来；单机时 relay 和开发机填同一台，远程机器请通过 SSH 完成安装。
+在每台开发机运行 hare doctor，并在浏览器里登录 Dashboard，确认所有开发机都在线。
+全过程你盯着，有问题直接修复，最后把访问地址和验证结果给我。
+如果是 Hare 本身的兼容性问题，顺手在项目 GitHub 提 issue，附复现步骤和脱敏日志，隐去密码、令牌和机器的私有信息。
+```
+
+### 手动安装
+
+支持 macOS 与 Linux（arm64 / x86_64）。三条命令：起 relay、加开发机、升级。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的，不动系统那份）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；`--ref` 源码包没有校验和，仅靠 HTTPS。
 
 **终端后端：zmx（默认）与 tmux。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2），安装脚本会装好它；自己装时用官方二进制：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。不想用 zmx 的机器在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }`。已有的 tmux 会话在任何配置下都照常可用；zmx 会话没有分屏。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
 

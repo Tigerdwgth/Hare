@@ -95,7 +95,22 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 ## Quick start
 
-Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2, checks the sha256 of every download, and never uses sudo or edits your shell profile.
+### Let your agent install Hare
+
+Replace the bracketed fields and send this prompt to any agent you use: Claude Code, Codex, OpenCode, or another.
+
+```text
+Please install Hare (https://github.com/Tigerdwgth/Hare) for me, following docs/install.md.
+Set up the relay on [relay machine and SSH access], create administrator [admin username], and make the Dashboard available at [full URL reachable by the browser and dev machines].
+Connect every machine in [dev machine list and SSH access for each]; for a single-machine setup, use the same machine for both roles. Install on remote machines over SSH.
+Run hare doctor on every dev machine, then log into the Dashboard in a browser and confirm they are all online.
+Stay with the installation from start to finish, fix problems as they arise, and give me the access URL and verification results.
+If you find a Hare compatibility bug, file an issue on the project's GitHub with reproduction steps and redacted logs, removing passwords, tokens and private machine details.
+```
+
+### Manual installation
+
+Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2. It never uses sudo or edits your shell profile. Downloads of Node, zmx and Hare release bundles are verified with SHA-256; `--ref` source archives have no checksum and rely on HTTPS.
 
 **Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2); the install script sets it up. To install it yourself, use the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting; zmx sessions have no split panes. See [docs/terminal-backends.md](docs/terminal-backends.md).
 

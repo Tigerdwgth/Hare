@@ -48,6 +48,7 @@ function realTmuxPath() {
  * @property {string} real 真 tmux 的路径
  * @property {(extra?: Record<string, string | undefined>) => NodeJS.ProcessEnv} env 给子进程用的环境
  * @property {(args: string[], opts?: import('node:child_process').SpawnSyncOptions) => import('node:child_process').SpawnSyncReturns<string>} tmux 直接调真 tmux（显式 -S）
+ * @property {(name: string, cwd: string) => void} startIdleSession 建一个已进入 cwd 的空闲窗格
  * @property {() => void} useInProcess 让本进程里的 lib 代码连这个私有 server
  * @property {(name: string) => string} paneOf
  * @property {(target: string) => string} capture
@@ -88,6 +89,18 @@ function createIsolatedTmux(prefix = 'hare-tmux-') {
     return spawnSync(real, ['-S', sock, '-f', '/dev/null', ...args], { encoding: 'utf8', timeout: 5000, env: env(), ...opts });
   }
 
+  // new-session 返回时，窗格子进程可能还没执行 chdir；Linux 的 pane_current_path 此时仍是 server 的目录。
+  // 由窗格内的命令发信号，保证扫描前 cwd 已生效。wait-for 会保留先到的信号，不靠 sleep 猜启动时机。
+  function startIdleSession(name, cwd) {
+    const ready = `ready-${name}`;
+    const started = tmux(['new-session', '-d', '-s', name, '-c', cwd,
+      '/bin/sh', '-c', 'unset TMUX; "$1" -S "$2" -f /dev/null wait-for -S "$3"; exec sleep 600',
+      'sh', real, sock, ready]);
+    if (started.status !== 0) throw started.error || new Error(started.stderr);
+    const waited = tmux(['wait-for', ready]);
+    if (waited.status !== 0) throw waited.error || new Error(waited.stderr);
+  }
+
   // useInProcess() 之前的 process.env 取值，kill() 时还原
   let saved = null;
   const IN_PROCESS_KEYS = [ENV_SOCKET, ENV_CONF, 'TMUX', 'TMUX_PANE', 'TMUX_TMPDIR'];
@@ -103,7 +116,7 @@ function createIsolatedTmux(prefix = 'hare-tmux-') {
   }
 
   return {
-    root, sock, shimDir, real, env, tmux, useInProcess,
+    root, sock, shimDir, real, env, tmux, startIdleSession, useInProcess,
     paneOf: (name) => tmux(['display-message', '-p', '-t', `=${name}:`, '#{pane_id}']).stdout.trim(),
     capture: (target) => tmux(['capture-pane', '-p', '-J', '-t', target, '-S', '-200']).stdout,
     /** 窗格里进程看到的 $TMUX（socket,server_pid,session） */

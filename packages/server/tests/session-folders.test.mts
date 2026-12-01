@@ -126,7 +126,7 @@ test('挪动文件夹：不能挪到自己下面、自己的子树里、别人�
   assert.equal(store.moveFolder('alice', c.id, null), false, '位置没变不算改动');
   assert.equal(store.moveFolder('alice', a.id, c.id), true, 'c 挪出去之后就可以了');
   assert.deepEqual(store.listFolders('alice').map(f => [f.name, f.parentId]), [
-    ['a', c.id], ['b', a.id], ['c', null],
+    ['b', a.id], ['c', null], ['a', c.id],
   ]);
 });
 
@@ -810,7 +810,7 @@ test('写进 users.db 同目录的 project-folders.json：重新载入后树、�
   store.assignSession('alice', 'gpubox1', 'train', sub.id);
   store.importLegacyFolders('workbox', [{ id: 'w1', name: '旧分组', parentId: null }], () => 'alice');
   store.importLegacyAssignments('workbox', [{ sessionId: 'old-s', folderId: 'w1' }]);
-  assert.equal(onDisk().version, 1);
+  assert.equal(onDisk().version, 2);
   assert.equal(onDisk().folders.length, 4);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 
@@ -831,7 +831,7 @@ test('写进 users.db 同目录的 project-folders.json：重新载入后树、�
   store.renameSession('laptop-a', 'web', 'site');
   store.removeSession('gpubox1', 'train');
   store.deleteFolder('alice', sub.id);
-  assert.deepEqual(onDisk().assignments, [{ owner: 'alice', machineId: 'laptop-a', sessionId: 'site', folderId: project.id }]);
+  assert.deepEqual(onDisk().assignments, [{ owner: 'alice', machineId: 'laptop-a', sessionId: 'site', folderId: project.id, order: 0 }]);
   assert.deepEqual(onDisk().folders.map(f => f.name).sort(), ['bob的', '旧分组', '机械臂'].sort());
 });
 
@@ -854,7 +854,7 @@ const folderRow = (id: string, owner: string, parentId: string | null = null) =>
 
 test('能解析、但内容坏了的数据文件同样拒绝载入：版本不认识、id 重复、归属指向别人的文件夹、父级不存在或成环', () => {
   const cases: [string, Record<string, unknown>, RegExp][] = [
-    ['版本', { version: 2 }, /不认识的版本 2/],
+    ['版本', { version: 3 }, /不认识的版本 3/],
     ['重复 id', { folders: [folderRow('f1', 'alice'), folderRow('f1', 'bob')] }, /文件夹 id 重复：f1/],
     ['跨主人归属', {
       folders: [folderRow('f1', 'alice')],
@@ -1005,4 +1005,98 @@ test('改名成「cc-」开头的名字：relay 不转给开发机，回一条�
   // 别的名字照常转（开头不是 cc- 的，含 cc 也行）
   alice.send({ type: 'rename_session', machineId: 'workbox', sessionId: 'api', newName: 'review-cc-x' });
   assert.equal(machine.sent.at(-1)?.type, 'rename_session');
+});
+
+test('v1 migrates once to persisted v2 display order; v2 order survives rename, reload and failed writes', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'order-'));
+  const file = path.join(dir, store.FILE_NAME);
+  const old = {
+    version: 1,
+    folders: [
+      { id: 'z', owner: 'alice', name: 'Z', parentId: null, createdAt: 1 },
+      { id: 'a', owner: 'alice', name: 'A', parentId: null, createdAt: 2 },
+    ],
+    assignments: [
+      { owner: 'alice', machineId: 'workbox', sessionId: 'main', folderId: 'z' },
+      { owner: 'alice', machineId: 'gpubox1', sessionId: 'main', folderId: 'z' },
+    ], organized: [], imported: { folders: [], sessions: [] },
+  };
+  fs.writeFileSync(file, JSON.stringify(old));
+  store.init(dir);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 2);
+  assert.deepEqual(store.listFolders('alice').map(f => f.id), ['a', 'z']);
+  assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
+  store.moveFolder('alice', 'z', null, 0);
+  store.assignSession('alice', 'workbox', 'main', 'z', 0);
+  store.renameSession('workbox', 'main', 'renamed');
+  assert.equal(store.orderOf('alice', 'workbox', 'renamed'), 0);
+  store.init(dir);
+  assert.deepEqual(store.listFolders('alice').map(f => f.id), ['z', 'a']);
+  assert.equal(store.orderOf('alice', 'workbox', 'renamed'), 0);
+  breakDataFile(dir);
+  assert.throws(() => store.moveFolder('alice', 'z', null, 1));
+  assert.throws(() => store.assignSession('alice', 'workbox', 'renamed', 'z', 1));
+  assert.deepEqual(store.listFolders('alice').map(f => f.id), ['z', 'a']);
+  assert.equal(store.orderOf('alice', 'workbox', 'renamed'), 0);
+});
+
+test('v2 rejects missing, invalid and duplicate ordering before loading any state', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'bad-order-'));
+  store.init(dir);
+  const first = createFolder('alice', 'A'); createFolder('alice', 'B');
+  store.assignSession('alice', 'workbox', 'main', first.id);
+  store.assignSession('alice', 'gpubox1', 'main', first.id);
+  const file = path.join(dir, store.FILE_NAME);
+  const original = fs.readFileSync(file, 'utf8');
+  for (const [kind, value] of [['folders', -1], ['assignments', '1'], ['folders', null], ['assignments', 0]] as const) {
+    const bad = JSON.parse(original);
+    bad[kind][1].order = value;
+    const raw = JSON.stringify(bad);
+    fs.writeFileSync(file, raw);
+    assert.throws(() => store.init(dir), /order/);
+    assert.deepEqual(store.listFolders('alice'), []);
+    assert.equal(fs.readFileSync(file, 'utf8'), raw);
+  }
+});
+
+test('confirmed migration preserves each user’s folder and order across machine identity changes', () => {
+  const a = createFolder('alice', 'A'), b = createFolder('bob', 'B');
+  store.assignSession('alice', 'workbox', 'main', a.id);
+  store.assignSession('alice', 'laptop-a', 'main', a.id);
+  store.assignSession('bob', 'workbox', 'main', b.id);
+  const from = { machineId: 'workbox', sessionId: 'main' }, to = { machineId: 'gpubox1', sessionId: 'main' };
+  assert.deepEqual(store.transferSession(from, to), ['alice', 'bob']);
+  assert.equal(store.folderOf('alice', 'workbox', 'main'), null);
+  assert.equal(store.folderOf('alice', 'gpubox1', 'main'), a.id);
+  assert.equal(store.folderOf('bob', 'gpubox1', 'main'), b.id);
+  assert.equal(store.folderOf('alice', 'laptop-a', 'main'), a.id);
+  assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
+});
+
+
+test('migration replaces stale target assignments for source-only, target-only and shared users on disk', () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, 'transfer-replace-'));
+  store.init(dir);
+  const a = createFolder('alice', 'Old project'), b = createFolder('bob', 'Current project');
+  const k = createFolder('kai', 'Current project'), old = createFolder('kai', 'Old project');
+  store.assignSession('alice', 'gpubox1', 'main', a.id);
+  store.assignSession('bob', 'workbox', 'main', b.id);
+  store.assignSession('kai', 'workbox', 'main', k.id);
+  store.assignSession('kai', 'laptop-a', 'main', k.id);
+  store.assignSession('kai', 'gpubox1', 'main', old.id);
+  const source = { machineId: 'workbox', sessionId: 'main' }, target = { machineId: 'gpubox1', sessionId: 'main' };
+  assert.deepEqual(store.transferSession(source, target), ['alice', 'bob', 'kai']);
+  store.init(dir);
+  assert.equal(store.folderOf('alice', 'gpubox1', 'main'), null);
+  assert.equal(store.folderOf('bob', 'gpubox1', 'main'), b.id);
+  assert.equal(store.folderOf('kai', 'gpubox1', 'main'), k.id);
+  assert.equal(store.orderOf('kai', 'gpubox1', 'main'), 0);
+  assert.equal(store.orderOf('kai', 'laptop-a', 'main'), 1);
+  for (const owner of ['alice', 'bob', 'kai']) {
+    assert.equal(store.folderOf(owner, 'workbox', 'main'), null);
+  }
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, store.FILE_NAME), 'utf8'));
+  for (const owner of ['alice', 'bob', 'kai']) for (const ref of [source, target]) {
+    assert.ok(saved.organized.some((row: { owner: string; machineId: string; sessionId: string }) => row.owner === owner && row.machineId === ref.machineId && row.sessionId === ref.sessionId));
+  }
 });

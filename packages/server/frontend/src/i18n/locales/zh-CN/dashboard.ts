@@ -20,6 +20,7 @@ export default {
   machines: '开发机',
   logoutConfirm: '退出登录？下次打开要重新输密码。',
   logout: '退出登录',
+  machineScope: '新建会话 · 历史 · 目录的开发机',
   pickMachine: '选择开发机',
   allMachines: '所有开发机',
   machineOption: { other: '{name}（{count} 个会话）' },

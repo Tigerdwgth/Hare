@@ -222,3 +222,102 @@ test('旧文件夹导入：按归属台账 → 机器默认主人认主；无主
   assert.deepEqual(lastTree(aliceAgain).map((f) => f.name).sort(), ['机械臂', '机械臂（laptop-a）', '笔记', '训练'].sort());
   assert.deepEqual(lastTree(bobAgain).map((f) => f.name).sort(), ['bob 的旧分组', '没人认领', '评测'].sort());
 });
+
+test('folder launch: validate before forwarding, assign on confirmation before the first broadcast, sync and reload', async () => {
+  const project = store.createFolder('alice', 'Project')!;
+  const other = store.createFolder('bob', 'Private')!;
+  const machine = await h.machine('workbox', []);
+  const alice = await h.browser('alice');
+  const phone = await h.browser('alice');
+  for (const folderId of ['missing', other.id]) {
+    const sessionId = `codex-${folderId}`;
+    const previous = alice.msgs.length;
+    send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId, folderId, command: ['/bin/sh'] });
+    await waitFor(() => alice.msgs.slice(previous).some(m => m.type === 'folder_error'), 'invalid destination rejected');
+    assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === sessionId), false);
+    assert.equal(h.owners.getOwner('workbox', sessionId), null);
+  }
+  const sessionId = 'codex-folder-launch';
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId, folderId: project.id, cwd: '/home/alice/project', command: ['/bin/sh'] });
+  await waitFor(() => machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === sessionId), 'launch forwarded');
+  assert.equal(store.folderOf('alice', 'workbox', sessionId), null, 'not filed until the machine confirms');
+  store.init(h.dataDir); // pending destination survives a relay reload before machine confirmation
+  await machine.sessions([S(sessionId)]);
+  await filedAs(phone, 'workbox', { [sessionId]: project.id });
+  const visible = alice.msgs.filter(m => m.type === 'active_sessions' && m.sessions.some((s: { sessionId: string }) => s.sessionId === sessionId));
+  assert.ok(visible.length);
+  assert.equal(visible[0].sessions[0].folderId, project.id, 'first visible list already carries folder ownership');
+  store.init(h.dataDir);
+  assert.equal(store.folderOf('alice', 'workbox', sessionId), project.id);
+});
+
+test('ordering is synchronized across machines and browsers, including pinned and shared sessions', async () => {
+  const project = store.createFolder('alice', 'Project')!;
+  const second = store.createFolder('alice', 'Second')!;
+  h.owners.setOwner('workbox', 'main', 'bob');
+  h.owners.addShare('workbox', 'main', 'alice');
+  h.owners.setOwner('gpubox1', 'main', 'alice');
+  await h.machine('workbox', [S('main')]);
+  await h.machine('gpubox1', [S('main')]);
+  const alice = await h.browser('alice'), phone = await h.browser('alice');
+  send(alice, { type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: project.id });
+  await filedAs(phone, 'workbox', { main: project.id });
+  send(alice, { type: 'pin_session', machineId: 'gpubox1', sessionId: 'main', pinned: true });
+  await waitFor(() => phone.msgs.some(m => m.type === 'active_sessions' && m.machineId === 'gpubox1' && m.sessions[0].pinnedAt), 'pin synchronized');
+  send(alice, { type: 'move_session', machineId: 'gpubox1', sessionId: 'main', folderId: project.id, position: 0 });
+  await filedAs(phone, 'gpubox1', { main: project.id });
+  const rows = (mid: string) => phone.msgs.filter(m => m.type === 'active_sessions' && m.machineId === mid).at(-1).sessions;
+  assert.equal(rows('gpubox1')[0].pinnedAt, undefined);
+  assert.equal(rows('gpubox1')[0].folderOrder, 0);
+  assert.equal(rows('workbox')[0].folderOrder, 1);
+  send(alice, { type: 'move_folder', folderId: second.id, parentId: null, position: 0 });
+  await waitFor(() => lastTree(phone)[0].id === second.id, 'folder order synchronized');
+  send(alice, { type: 'move_folder', folderId: project.id, parentId: null, position: -1 });
+  await waitFor(() => alice.msgs.some(m => m.code === 'folder_invalid_position'), 'bad position rejected');
+  store.init(h.dataDir);
+  assert.equal(store.listFolders('alice')[0].id, second.id);
+  assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
+});
+
+test('launch write failure prevents forwarding; confirmation failure keeps the durable intent for the next machine report', async () => {
+  const project = store.createFolder('alice', 'Project')!;
+  const machine = await h.machine('workbox', []);
+  const alice = await h.browser('alice');
+  const file = path.join(h.dataDir, store.FILE_NAME);
+  const saved = fs.readFileSync(file);
+  fs.rmSync(file); fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-bash-failed', folderId: project.id, command: ['/bin/sh'] });
+  await waitFor(() => alice.msgs.some(m => m.code === 'folder_save_failed'), 'failed write shown');
+  assert.equal(machine.msgs.some(m => m.type === 'pty_open'), false);
+  fs.rmSync(file, { recursive: true }); fs.writeFileSync(file, saved);
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-bash-confirm', folderId: project.id, command: ['/bin/sh'] });
+  await waitFor(() => machine.msgs.some(m => m.type === 'pty_open'), 'launch sent');
+  const intent = fs.readFileSync(file);
+  fs.rmSync(file); fs.mkdirSync(path.join(file, 'occupied'), { recursive: true });
+  await machine.sessions([S('new-bash-confirm')]);
+  assert.equal(store.folderOf('alice', 'workbox', 'new-bash-confirm'), null);
+  assert.equal(store.pendingLaunch('workbox', 'new-bash-confirm')!.folderId, project.id);
+  fs.rmSync(file, { recursive: true }); fs.writeFileSync(file, intent);
+  store.init(h.dataDir);
+  machine.send(JSON.stringify({ type: 'active_sessions', sessions: [S('new-bash-confirm')] }));
+  await filedAs(alice, 'workbox', { 'new-bash-confirm': project.id });
+  assert.equal(store.pendingLaunch('workbox', 'new-bash-confirm'), undefined);
+});
+
+test('deleting a folder refreshes remaining positions on other machines before the next move', async () => {
+  const first = store.createFolder('alice', 'First')!;
+  const second = store.createFolder('alice', 'Second')!;
+  h.owners.setOwner('workbox', 'main', 'alice');
+  h.owners.setOwner('gpubox1', 'main', 'alice');
+  store.assignSession('alice', 'workbox', 'main', first.id);
+  store.assignSession('alice', 'gpubox1', 'main', second.id);
+  await h.machine('workbox', [S('main')]);
+  await h.machine('gpubox1', [S('main')]);
+  const alice = await h.browser('alice'), phone = await h.browser('alice');
+  send(alice, { type: 'delete_folder', folderId: first.id });
+  await waitFor(() => phone.msgs.some(m => m.type === 'active_sessions' && m.machineId === 'gpubox1' && m.sessions[0].folderOrder === 0), 'other machine position refreshed');
+  send(phone, { type: 'move_session', machineId: 'workbox', sessionId: 'main', folderId: second.id, position: 0 });
+  await filedAs(alice, 'workbox', { main: second.id });
+  assert.equal(store.orderOf('alice', 'workbox', 'main'), 0);
+  assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 1);
+});

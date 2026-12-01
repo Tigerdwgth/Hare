@@ -121,12 +121,15 @@ export function createIsolatedZmx(prefix: string = 'hzx-'): IsolatedZmx | null {
     let output = '';
     client.onData((d: string) => { output += d; });
     const deadline = Date.now() + 5000;
+    // get 成功回答才算建好；启动时不能用 list，它会误删刚 bind、还没 listen 的 socket。
     // 标签是客户端在会话建起来之后才写的：等它写完再断开客户端，否则会话留下来却没有标签
     const labelled = (): boolean => {
-      const have = new Set((zmx(['get', name]).stdout || '').split(/\s+/));
+      const r = zmx(['get', name]);
+      if (r.status !== 0) return false;
+      const have = new Set(r.stdout.split(/\s+/));
       return labels.every((kv) => have.has(kv));
     };
-    while (!names().includes(name) || !labelled()) {
+    while (!labelled()) {
       if (Date.now() > deadline) {
         try { client.kill(); } catch { /* 已退出 */ }
         throw new Error(`zmx 会话 ${name} 没有建起来：${output}`);

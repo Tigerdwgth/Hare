@@ -49,12 +49,8 @@ export function buildSessionTree(folders, sessions) {
     else rootSessions.push(s); // folderId 指向已删/不存在的文件夹 → 降级到根，不丢失
   }
 
-  // 文件夹按名称排序（稳定显示），会话保持后端给的原顺序
-  const sortRec = (nodes) => {
-    nodes.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    for (const n of nodes) sortRec(n.children);
-  };
-  sortRec(rootFolders);
+  // Folder array order and folderOrder are authoritative relay ordering.
+  for (const node of byId.values()) node.sessions.sort((a, b) => a.folderOrder - b.folderOrder);
 
   return { rootFolders, rootSessions };
 }
@@ -92,31 +88,26 @@ export function isDescendant(folders, childId, ancestorId) {
 
 // ── 项目文件夹这一层 ────────────────────────────────────────
 
-/**
- * 会话列表里「项目文件夹」这一层要画的东西。
- *
- * 没归进任何现存文件夹的会话（unfiled）不在这一层，由调用方按开发机显示。
- * machineFilter 给了（侧栏顶部选中了某台开发机）时，文件夹里只留那台机器的会话；
- * **文件夹本身一个不少** —— 树是用户自己搭的结构，筛掉的话就没法往空着的文件夹里放东西了。
- *
- * @param {string} [machineFilter] 只显示这台机器的会话；空 = 所有开发机
- * @returns {{ rootFolders: object[], unfiled: object[], shown: object[], hiddenCount: number }}
- *   shown = 文件夹里实际显示的会话；hiddenCount = 在文件夹里、但被机器筛选挡住的会话数
- */
-export function buildProjectTree(folders, sessions, machineFilter = '') {
+/** Project folders always contain sessions from every machine. */
+export function buildProjectTree(folders, sessions) {
   const { rootFolders, rootSessions } = buildSessionTree(folders, sessions);
   const shown = [];
-  let filed = 0;
-  const visit = (nodes) => {
-    for (const node of nodes) {
-      filed += node.sessions.length;
-      if (machineFilter) node.sessions = node.sessions.filter(s => s.machineId === machineFilter);
-      shown.push(...node.sessions);
-      visit(node.children);
-    }
-  };
+  const visit = nodes => { for (const n of nodes) { shown.push(...n.sessions); visit(n.children); } };
   visit(rootFolders);
-  return { rootFolders, unfiled: rootSessions, shown, hiddenCount: filed - shown.length };
+  return { rootFolders, unfiled: rootSessions, shown };
+}
+
+/** Choose the row under the pointer, not its enclosing machine/group rectangle. */
+export function projectCollision({ pointerCoordinates, droppableContainers, droppableRects }) {
+  if (!pointerCoordinates) return [];
+  const { x, y } = pointerCoordinates;
+  return droppableContainers.filter(c => {
+    const r = droppableRects.get(c.id);
+    return r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }).sort((a, b) => {
+    const ra = droppableRects.get(a.id), rb = droppableRects.get(b.id);
+    return ra.width * ra.height - rb.width * rb.height;
+  }).slice(0, 1).map(c => ({ id: c.id }));
 }
 
 /**
@@ -132,12 +123,25 @@ export function buildProjectTree(folders, sessions, machineFilter = '') {
  * @returns {{ type:'move_session', machineId, sessionId, folderId } | { type:'move_folder', folderId, parentId } | null}
  *   null = 这次拖放什么都不做（原地放下、会成环、放错了地方）
  */
-export function resolveDrop(drag, drop, folders) {
+export function resolveDrop(drag, drop, folders, placement = 'inside') {
   if (!drag || !drop) return null;
+  if (drop.kind === 'session' && drag.kind === 'session') {
+    if (drag.machineId === drop.machineId && drag.id === drop.id) return null;
+    let position = drop.index + (placement === 'after' ? 1 : 0);
+    if (drag.index != null && drag.index < position) position--;
+    return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId, position };
+  }
+  if (drag.kind === 'folder' && drop.kind === 'folder' && placement !== 'inside') {
+    const target = folders.find(f => f.id === drop.folderId);
+    if (target.id === drag.id || target.parentId === drag.id || isDescendant(folders, target.parentId, drag.id)) return null;
+    const siblings = folders.filter(f => f.parentId === target.parentId && f.id !== drag.id);
+    return { type: 'move_folder', folderId: drag.id, parentId: target.parentId,
+      position: siblings.findIndex(f => f.id === target.id) + (placement === 'after' ? 1 : 0) };
+  }
   if (drag.kind === 'session') {
     const current = drag.folderId ?? null;
     if (drop.kind === 'folder') {
-      if (drop.folderId === current) return null;
+      if (drop.folderId === current && !drag.pinned) return null;
       return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId };
     }
     if (drop.kind === 'unfile' && current != null) {

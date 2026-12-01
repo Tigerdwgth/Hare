@@ -19,6 +19,7 @@ const en: DomainShape<typeof zh> = {
   machines: 'Dev machines',
   logoutConfirm: 'Sign out? You will need your password next time.',
   logout: 'Sign out',
+  machineScope: 'Machine for new sessions · history · files',
   pickMachine: 'Dev machine',
   allMachines: 'All dev machines',
   machineOption: { one: '{name} ({count} session)', other: '{name} ({count} sessions)' },

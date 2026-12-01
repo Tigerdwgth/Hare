@@ -56,7 +56,7 @@ function sessionIdOf(s) {
 //   migration: 对话迁移请求（docs/agent-tasks.md 第 5 节）：被拒一律回 migration_error（同样不回 pty_error）；
 //     migrationSession 取出要校验可见性的会话（主人本人的判定在 migrations.js），migrationId 取出要校验归属的迁移
 const BROWSER_POLICY = {
-  open_terminal:   { session: m => m.sessionId, claimSession: true },
+  open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   pty_attach:      { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
@@ -572,6 +572,7 @@ class RelayServer {
         // 归类同样是每个人自己的：folderId 是**这个人**把它放进的项目文件夹（没归类为 null）。
         // 开发机报上来的 folderId 是它本地的旧文件夹，只供导入用，不下发（见 _importLegacyFolders）
         folderId: projectFolders.folderOf(browser.user.username, mid, sid),
+        folderOrder: projectFolders.orderOf(browser.user.username, mid, sid),
         ...(withOwner ? { owner } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         // 有没人答的提问：前端与菜单栏把它当「等你确认」（agent-questions.js）
@@ -646,22 +647,23 @@ class RelayServer {
   }
 
   /**
-   * 把某台机器的会话列表重推给某个人的所有连接：置顶、归类这类记在用户名下的偏好改了之后用。
+   * 把会话列表重推给某个人的所有连接。置顶只推指定机器；归属次序变化不传 machineId，刷新所有机器。
    * 列表用的是 relay 手里现成的那份，不必等开发机下一轮扫描；别人的列表没变，不推。
    */
   _pushSessions(username, machineId) {
-    const m = this.machines.get(machineId);
-    if (!m) return;
-    for (const b of this.browsers.values()) {
-      if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId, sessions: m.sessions });
+    for (const [mid, m] of this.machines) {
+      if (machineId !== undefined && machineId !== mid) continue;
+      for (const b of this.browsers.values()) {
+        if (b.user.username === username) this._sendTo(b, { type: 'active_sessions', machineId: mid, sessions: m.sessions });
+      }
     }
   }
 
   /** 归类（move_session）：记在用户名下，这台机器的列表重推给这个人的所有连接，别的页面立刻跟上。 */
   _moveSession(browser, msg) {
-    if (projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null)) {
-      this._pushSessions(browser.user.username, msg.machineId);
-    }
+    projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null, msg.position);
+    pins.unpin(browser.user.username, msg.machineId, msg.sessionId);
+    this._pushSessions(browser.user.username);
   }
 
   /**
@@ -685,11 +687,11 @@ class RelayServer {
     } else if (msg.type === 'rename_folder') {
       projectFolders.renameFolder(username, msg.folderId, msg.newName);
     } else if (msg.type === 'move_folder') {
-      projectFolders.moveFolder(username, msg.folderId, msg.parentId || null);
+      projectFolders.moveFolder(username, msg.folderId, msg.parentId || null, msg.position);
     } else {
       machines = projectFolders.deleteFolder(username, msg.folderId);
     }
-    for (const machineId of machines) this._pushSessions(username, machineId);
+    if (machines.length) this._pushSessions(username);
     this._pushProjectFolders(username);
   }
 
@@ -702,7 +704,9 @@ class RelayServer {
       if (this._machineHasSession(machineId, sessionId)) continue;
       m.pendingStops.delete(sessionId);
       pins.removeSession(machineId, sessionId);
-      this._safely('项目文件夹 removeSession', () => projectFolders.removeSession(machineId, sessionId));
+      this._safely('项目文件夹 removeSession', () => {
+        for (const username of projectFolders.removeSession(machineId, sessionId)) this._pushSessions(username);
+      });
     }
   }
 
@@ -1085,6 +1089,12 @@ class RelayServer {
       this.updateSessions(machineId, msg.sessions || []);
       return;
     }
+    if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
+      const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
+      if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
+        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+      }
+    }
     if (msg.type === 'pty_data') {
       // 带 browserId = 定向回该浏览器（补屏快照），否则广播给所有观众。
       // 可见性判定统一在 _sendTo 的 VISIBILITY 里，两条路都要过。
@@ -1104,7 +1114,9 @@ class RelayServer {
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
-      this._safely('项目文件夹 renameSession', () => projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId));
+      this._safely('项目文件夹 renameSession', () => {
+        for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
+      });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       // 改名成功：等失败回执的登记作废（否则之后同名会话再改名失败，会回给这次的发起者）
@@ -1119,7 +1131,9 @@ class RelayServer {
     if (msg.type === 'session_deleted' && msg.sessionId && !this._machineHasSession(machineId, msg.sessionId)) {
       owners.removeOwner(machineId, msg.sessionId);
       pins.removeSession(machineId, msg.sessionId);
-      this._safely('项目文件夹 removeSession', () => projectFolders.removeSession(machineId, msg.sessionId));
+      this._safely('项目文件夹 removeSession', () => {
+        for (const username of projectFolders.removeSession(machineId, msg.sessionId)) this._pushSessions(username);
+      });
       this._agents.onSessionGone(machineId, msg.sessionId);
       this._tasks.onSessionGone(machineId, msg.sessionId, 'system');
     }
@@ -1153,6 +1167,18 @@ class RelayServer {
         m.sessionsKnown = true;
         if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
+        for (const session of m.sessions) {
+          const sessionId = session.sessionId || session.id;
+          const launch = projectFolders.pendingLaunch(machineId, sessionId);
+          if (!launch) continue;
+          try {
+            projectFolders.confirmLaunch(machineId, sessionId);
+          } catch (error) {
+            for (const b of this.browsers.values()) if (b.user.username === launch.owner) {
+              this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+            }
+          }
+        }
         // 旧归属补导：旧文件夹导入时没在跑、现在才出现的会话（崩溃恢复）。要在广播之前，投影才带得上
         this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));
       }
@@ -1258,6 +1284,18 @@ class RelayServer {
       }
     }
 
+    if (FOLDER_TREE_TYPES.has(msg.type) && msg.machineId != null) {
+      this._sendTo(browser, { type: 'folder_error', action: msg.type, error: LEGACY_PAGE_ERROR, code: 'legacy_page_folders' });
+      return false;
+    }
+    for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
+      if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
+      this._denyFolder(browser, msg.type, folderId);
+      // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
+      // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
+      this._resyncFolders(browser, msg.machineId);
+      return false;
+    }
     if (policy.session) {
       const sessionId = policy.session(msg);
       if (typeof sessionId !== 'string' || !sessionId) return false;
@@ -1278,18 +1316,6 @@ class RelayServer {
         return false;
       }
     }
-    if (FOLDER_TREE_TYPES.has(msg.type) && msg.machineId != null) {
-      this._sendTo(browser, { type: 'folder_error', action: msg.type, error: LEGACY_PAGE_ERROR, code: 'legacy_page_folders' });
-      return false;
-    }
-    for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
-      if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
-      this._denyFolder(browser, msg.type, folderId);
-      // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
-      // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
-      this._resyncFolders(browser, msg.machineId);
-      return false;
-    }
     return true;
   }
 
@@ -1306,6 +1332,11 @@ class RelayServer {
     if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
     if (STRING_FIELDS.some(f => msg[f] != null && typeof msg[f] !== 'string')) return;
     if (!browser) return;
+    if (msg.position !== undefined && (!Number.isSafeInteger(msg.position) || msg.position < 0)) {
+      this._sendTo(browser, { type: 'folder_error', action: msg.type, code: 'folder_invalid_position', error: 'Invalid folder position' });
+      this._resyncFolders(browser, msg.machineId);
+      return;
+    }
     if (!this._authorize(browser, msg)) return;
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
@@ -1313,6 +1344,18 @@ class RelayServer {
     if (msg.type === 'set_visibility_scope') {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'open_terminal') {
+      if (!this.machines.has(msg.machineId)) {
+        this._sendTo(browser, { type: 'pty_error', machineId: msg.machineId, sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
+        return;
+      }
+      if (msg.folderId && !this.machines.get(msg.machineId).sessions.some(s => (s.sessionId || s.id) === msg.sessionId)) {
+        try {
+          projectFolders.reserveLaunch(browser.user.username, msg.machineId, msg.sessionId, msg.folderId);
+        } catch (error) {
+          this._folderWriteFailed(browser, msg, error);
+          return;
+        }
+      }
       browser.watching.set(watchKey(), sanitizeSize(msg.cols, msg.rows));
       // 用协商后的尺寸开 PTY：已经有人在看时，不能拿自己的尺寸把对方的排版顶掉
       const size = this._negotiateSize(msg.machineId, msg.sessionId) || { cols: 220, rows: 50 };

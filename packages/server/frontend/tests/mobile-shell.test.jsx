@@ -432,6 +432,7 @@ describe('文件夹', () => {
     act(() => menu.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
     pick('移动到文件夹');
     pick('归档');
+    pick('放在最后');
 
     const sent = ws().sent.filter(m => m.type === 'move_session');
     expect(sent).toHaveLength(1);

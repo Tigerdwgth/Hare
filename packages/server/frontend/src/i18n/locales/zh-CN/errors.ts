@@ -43,6 +43,7 @@ export default {
   usage_query_failed: '查询失败',
   // ── WebSocket 回执（packages/server/relay.js）
   session_forbidden: '无权访问该会话',
+  folder_invalid_position: '文件夹位置无效',
   folder_not_found: '文件夹不存在，或不是你的',
   folder_save_failed: '保存失败，改动没有生效：{detail}',
   too_many_folders: '文件夹太多了（上限 {max} 个），先删掉一些再建',
