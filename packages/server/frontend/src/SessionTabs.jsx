@@ -15,6 +15,7 @@ import { conversationMenuItems } from './session-conversation.js';
 import SessionSharing from './SessionSharing';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
 import {
+  getSessionGitLabel,
   getRunningSessionCommand,
   getRunningSessionDetail,
   getRunningSessionTitle,
@@ -165,7 +166,7 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-function SessionItem({ session, machineId, index, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, onViewMessages, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
+function SessionItem({ compact, session, machineId, index, showMachine = false, depth, active, isOpened, onOpen, onStop, onClose, onUnpin, filing = true, openMenu, editing, onRename, onCancelEdit, msgBadge, onViewMessages, taskIds, onOpenTask, migrationBadge, onOpenMigration, T }) {
   const drag = useDraggable({
     id: `${onUnpin ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: !!onUnpin },
@@ -179,6 +180,15 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const showStop = hovered || focused;
+  const detail = getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId);
+  const detailTitle = compact ? [detail, getSessionGitLabel(session)?.title].filter(Boolean).join(' · ') : detail;
+  const badges = (
+    <>
+      <SessionTaskBadge taskIds={taskIds} onOpenTask={onOpenTask} T={T} />
+      <MigrationBadge badge={migrationBadge} onClick={onOpenMigration ? (id) => onOpenMigration(machineId, session.sessionId, id) : undefined} />
+      <SessionMessageBadge badge={msgBadge} onOpen={() => onViewMessages(machineId, session.sessionId)} />
+    </>
+  );
   return (
     <div
       ref={el => { drag.setNodeRef(el); drop.setNodeRef(el); }}
@@ -213,13 +223,11 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
             ...sessionLightStyle(T, session.isRunning, 4, session.askOpen),
           }}
         />
-        <SessionTaskBadge taskIds={taskIds} onOpenTask={onOpenTask} T={T} />
-        <MigrationBadge badge={migrationBadge} onClick={onOpenMigration ? (id) => onOpenMigration(machineId, session.sessionId, id) : undefined} />
-        <SessionMessageBadge badge={msgBadge} onOpen={() => onViewMessages(machineId, session.sessionId)} />
+        {!compact && badges}
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={onRename} onCancel={onCancelEdit} T={T} />
         ) : (
-          <span style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="sess-name" title={getRunningSessionTitle(session)} style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {getRunningSessionTitle(session)}
           </span>
         )}
@@ -227,7 +235,7 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
           <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>{t('sessions.restoring')}</span>
         )}
         {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.sharedBadge')}</span>}
-        <span style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
+        <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
         {onUnpin && (
           <button
             onClick={e => { e.stopPropagation(); onUnpin(machineId, session.sessionId); }}
@@ -264,7 +272,8 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
         )}
       </div>
       {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
+      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
+        {compact && badges}
         {showMachine && (
           <span
             className="sess-machine"
@@ -274,14 +283,16 @@ function SessionItem({ session, machineId, index, showMachine = false, depth, ac
               padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
-        <SessionHarnessBadge session={session} />
-        <SessionGitChip session={session} />
+        {!compact && <>
+          <SessionHarnessBadge session={session} />
+          <SessionGitChip session={session} />
+        </>}
         <div
           className="sess-cwd"
-          title={getRunningSessionDetail(session)}
+          title={detailTitle}
           style={{ flex: '1 1 3.5rem', minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          {getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId)}
+          {detail}
         </div>
       </div>
     </div>
@@ -297,7 +308,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
     const machineId = s.machineId || 'local';
     const k = sessionKey(machineId, s.sessionId);
     return (
-      <SessionItem
+      <SessionItem compact={callbacks.compact}
         key={k} index={s.folderOrder} session={s} machineId={machineId} depth={0} active={active} {...rowProps}
         isOpened={openSessionKeys.has(k)}
         onViewMessages={callbacks.onViewMessages}
@@ -347,14 +358,19 @@ const GROUP_NAME_MIN = '7ch';
 
 // 分组标题右侧的计数：「N 会话」+ 有在跑的时「M 工作中」
 // 管理员按人分组的组标题（OwnerGroup）也用它
-function GroupCounts({ sessions, T }) {
+function GroupCounts({ sessions, current = false, T }) {
   const t = useT();
   const runningCount = sessions.filter(s => s.isRunning).length;
   const total = t('sessions.groupSessions', { count: sessions.length });
+  const working = runningCount > 0 && t('sessions.groupWorking', { count: runningCount });
+  const prefix = current ? t('sessions.current') + ' · ' : '';
+  const summary = prefix + (working ? total + ' · ' + working : total);
   return (
     <>
-      <span title={total} style={{ ...COUNT_TEXT, fontSize: '0.65rem', color: T.textMuted }}>{total}</span>
-      {runningCount > 0 && <span style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.groupWorking', { count: runningCount })}</span>}
+      {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+      <span className="group-detail" title={total} style={{ ...COUNT_TEXT, fontSize: '0.65rem', color: T.textMuted }}>{total}</span>
+      {working && <span className="group-detail" style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0, whiteSpace: 'nowrap' }}>{working}</span>}
+      <span className="group-summary" title={summary} style={{ ...COUNT_TEXT, fontSize: '0.62rem', color: current ? T.accent : T.textMuted }}>{prefix}{working || total}</span>
     </>
   );
 }
@@ -414,8 +430,7 @@ function PinnedGroup({ sessions, folders, active, openSessionKeys, callbacks }) 
         >
           <Icon name="pin" size={13} />
           <span style={{ flex: 1, minWidth: 0, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.pinnedHeading')}</span>
-          {containsActive && <span title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-          <GroupCounts sessions={allSessions} T={T} />
+          <GroupCounts sessions={allSessions} current={containsActive} T={T} />
         </GroupToggle>
       </div>
       <div id={contentId} hidden={collapsed}>
@@ -473,7 +488,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
             T={T}
           />
         ) : (
-          <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</span>
+          <span className="folder-name" title={node.name} style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</span>
         )}
         <TodoBadge panel={node.panel} />
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
@@ -486,7 +501,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
       {!collapsed && (
         // 文件夹内容区：左侧加一条竖线 + 左缩进，让「属于这个文件夹的东西」一眼可见层级。
         // 竖线缩进随 depth 递进对齐文件夹图标，子文件夹/会话自身 depth=0（缩进由这层容器提供）。
-        <div className="hare-expand" style={{
+        <div className="hare-expand folder-children" style={{
           marginLeft: `${1.1 + depth * 0.85}rem`,
           borderLeft: `1px solid ${T.border}`,
           paddingLeft: '0.2rem',
@@ -610,7 +625,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
       >
         <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
         <Icon name="user" size={13} />
-        <span style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
+        <span title={label} style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
         {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={sessions} T={T} />
       </button>
@@ -624,7 +639,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
@@ -680,6 +695,7 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
+    compact,
     onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder,
     folderPaths: projectFolders ? flattenFolderPaths(projectFolders) : null,
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
@@ -746,7 +762,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-        <span style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span title={s.cwd?.split('/').pop() || '/'} style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {s.cwd?.split('/').pop() || '/'}
         </span>
         {s.gitBranch && (
@@ -762,7 +778,7 @@ function HistoryTab({ historySessions, active, onOpen, onLaunch, onDelete }) {
         </span>
       </div>
       {s.summary ? (
-        <div style={{ color: T.textMuted, fontSize: '0.68rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <div title={s.summary} style={{ color: T.textMuted, fontSize: '0.68rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {s.summary}
         </div>
       ) : (
@@ -874,7 +890,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
@@ -899,7 +915,7 @@ export default function SessionTabs({ initialTab = 'running', token, selfUsernam
         {tabs.map(({ key, label, count }) => (
           <button
             key={key}
-            className="tab-btn"
+            className="tab-btn" title={count === undefined ? label : `${label} ${count}`} aria-label={count === undefined ? label : `${label} ${count}`}
             onClick={() => setTab(key)}
             style={{
               flex: 1, padding: '4px 0',
@@ -926,7 +942,7 @@ export default function SessionTabs({ initialTab = 'running', token, selfUsernam
       </div>
 
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {tab === 'running' && <RunningTab onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'history' && <HistoryTab historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
