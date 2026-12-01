@@ -42,13 +42,22 @@ const row = (mid: string) => `document.querySelector('.sess-cwd[title="/home/ali
 async function rect(p: Page, expression: string, fraction = 0.5) {
   return p.evaluate(`(()=>{const r=(${expression}).getBoundingClientRect();return {x:r.x+60,y:r.y+r.height*${fraction},top:r.top,height:r.height}})()`);
 }
-async function scrolledDrop(p: Page, source: string, target: string, fraction: number) {
+async function scrolledDrop(p: Page, source: string, target: string, placement: 'inside' | 'before', scrollDistance: number) {
+  const fraction = placement === 'inside' ? 0.5 : 0.2;
   const start = await rect(p, source);
   const scrolling = await p.evaluate(`(()=>{let e=${source};while(e&&!(e.scrollHeight>e.clientHeight&&['auto','scroll'].includes(getComputedStyle(e).overflowY)))e=e.parentElement;window.folderScroll=e;return e.scrollTop})()`);
+  // Capture the live hit and rectangle before the drop changes the DOM.
+  await p.evaluate(`window.folderDrop=null;window.addEventListener('mouseup',e=>{
+    const target=${target};
+    const hit=document.elementFromPoint(e.clientX,e.clientY).closest('.folder-row,.sess-item');
+    const r=target.getBoundingClientRect();
+    window.folderDrop={hitTarget:hit===target,x:e.clientX,y:e.clientY,top:r.top,height:r.height,
+      fraction:(e.clientY-r.top)/r.height,scrollTop:window.folderScroll.scrollTop};
+  },{capture:true,once:true})`);
   await p.s('Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', clickCount: 1 });
   await p.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x + 10, y: start.y, buttons: 1 });
   await chrome.sleep(80);
-  await p.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x: start.x, y: start.y, deltaY: 150, deltaX: 0 });
+  await p.s('Input.dispatchMouseEvent', { type: 'mouseWheel', x: start.x, y: start.y, deltaY: scrollDistance, deltaX: 0 });
   await chrome.sleep(200);
   const end = await rect(p, target, fraction);
   await p.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end.x, y: end.y, buttons: 1 });
@@ -56,9 +65,15 @@ async function scrolledDrop(p: Page, source: string, target: string, fraction: n
   const actual = await rect(p, target, fraction);
   await p.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x: actual.x, y: actual.y, buttons: 1 });
   await p.s('Input.dispatchMouseEvent', { type: 'mouseReleased', x: actual.x, y: actual.y, button: 'left', clickCount: 1 });
+  const drop = await p.evaluate('window.folderDrop');
+  console.log('mouseup', { target, placement, ...drop });
+  assert.ok(drop, 'the browser must dispatch mouseup');
+  assert.equal(drop.hitTarget, true, 'mouseup must hit the intended row');
+  assert.ok(placement === 'inside' ? drop.fraction > 0.25 && drop.fraction < 0.75 : drop.fraction > 0 && drop.fraction < 0.5,
+    `mouseup must land in the ${placement === 'inside' ? 'middle' : 'upper'} region of the live row`);
+  assert.notEqual(drop.scrollTop, scrolling, 'the list must be scrolled at mouseup');
   await chrome.sleep(200);
   assert.notEqual(await p.evaluate('folderScroll.scrollTop'), scrolling, 'the list must actually scroll during the drag');
-  assert.ok(actual.y > actual.top && actual.y < actual.top + actual.height);
 }
 
 for (const mobile of [false, true]) test(`${mobile ? 'mobile' : 'desktop'}: launch, delete folder, reload and attach; discard old persisted launch destinations`, async () => {
@@ -106,7 +121,7 @@ test('scroll during drag: folder center nests; session upper half inserts before
   try {
     for (let i = 0; i < 25; i++) await create(p, `Scroll ${String(i).padStart(2, '0')}`);
     await p.clickEl('.folder-row[aria-label="文件夹 Project"]');
-    await scrolledDrop(p, folder('Project'), folder('Scroll 10'), 0.5);
+    await scrolledDrop(p, folder('Project'), folder('Scroll 10'), 'inside', 150);
     const data = await snapshot(p);
     assert.equal(data.folders.find(f => f.name === 'Project').parentId, data.folders.find(f => f.name === 'Scroll 10').id);
     await p.shot(path.join(output, 'scroll-folder-center.png'));
@@ -114,7 +129,8 @@ test('scroll during drag: folder center nests; session upper half inserts before
     await request(p, [{ type: 'move_folder', folderId: sorting.id, parentId: null, position: 0 }], `m.type==='project_folders'&&m.folders.filter(f=>f.parentId===null)[0].id===${JSON.stringify(sorting.id)}`);
     for (const mid of ['workbox', 'laptop-a', 'gpubox1']) await moveSession(p, mid, sorting.id);
     await p.goto(url);
-    await scrolledDrop(p, row('gpubox1'), row('workbox'), 0.2);
+    // Keep workbox in the middle of the sidebar, outside the auto-scroll edge.
+    await scrolledDrop(p, row('gpubox1'), row('workbox'), 'before', 40);
     const ordered = (await snapshot(p)).sessions.filter(s => s.folderId === sorting.id).sort((a, b) => a.folderOrder - b.folderOrder);
     assert.deepEqual(ordered.map(s => s.machineId), ['gpubox1', 'workbox', 'laptop-a']);
     await p.shot(path.join(output, 'scroll-session-before.png'));
