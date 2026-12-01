@@ -46,15 +46,15 @@ OAuth state 同时绑定 Hare 用户和发起浏览器的 HttpOnly nonce cookie�
 
 ## 在 Hare 里嵌入查看
 
-打开项目文件夹的面板，点文档名即可在面板内进入飞书编辑器。桌面可沿用并排或展开布局，手机在项目全屏页内查看。「返回列表」回到项目，「新标签页在飞书打开」打开原文。文档、编辑和评论权限都随当前连接的飞书账号。
+打开项目文件夹的面板，点文档名即可在面板内进入飞书编辑器。飞书与本地文档共用一行标题栏。左箭头回到项目，右侧可在新标签页打开文档、切换桌面并排或展开布局、关闭面板。手机在全屏页内查看。窄面板里的本地目录、复制路径和刷新操作位于「更多」中。文档、编辑和评论权限都随当前连接的飞书账号。
 
 1. 为中国区企业自建应用开通用户身份权限 `drive:drive`，把使用者加入应用可用范围，按租户要求发布版本、完成管理员审批。
 2. 在开发者后台「安全设置」登记 OAuth 重定向 URL `https://<relay 外部主机>/api/feishu/callback`。在 Hare 设置的「飞书同步」中连接账号，已连接的用户重新授权新增权限。组件接入指南未将网页应用能力或 H5 可信域名列为普通 Web 页面必备项。如果后台提示域名不匹配，在安全设置中核对 H5 可信域名与实际访问的 `https://<relay 外部主机>`。
 3. 文档所有者在飞书分享设置中授予该账号相应权限。需要修改正文时授予编辑权限，需要划词评论与回复时允许该用户评论。
 
-relay 签名使用当前用户的 JSAPI ticket，页面只收到调用官方 SDK 所需的鉴权参数。桌面和手机共用固定版本 1.0.13。若反向代理对 Hare 页面设置了 CSP，请在 `script-src` 允许 `https://sf1-scmcdn-cn.feishucdn.com`，在 `connect-src` 允许 `https://open.feishu.cn` 和 `https://internal-api-space.feishu.cn`，在 `frame-src` 允许所用文档的飞书主机及实际重定向的文档主机。relay 自身仅对站点预览路由设置 sandbox CSP。
+relay 使用当前用户的 JSAPI ticket，按宿主页面的协议、主机、端口和路径签名，省略查询串与片段。浏览器用签名启动官方组件，组件宽高跟随标题栏下方的可用区域。中国区支持 docx 与 wiki 原链接，包括带查询参数的知识库链接。Lark 文档保留外部打开入口。[组件鉴权流程](https://open.feishu.cn/document/uYjL24iN/uUDO3YjL1gzN24SN4cjN) · [快速接入，第 3 步「调用组件」](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/introduction)
 
-项目面板接收 docx 和 wiki 链接。此 SDK 的生产鉴权服务位于飞书中国区，Lark 文档保留外部打开入口。桌面和手机的评论操作使用各自的飞书界面。[官方组件接入](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/introduction) · [组件鉴权](https://open.feishu.cn/document/uYjL24iN/uUDO3YjL1gzN24SN4cjN)
+SDK 1.0.13 插入 iframe 后等待文档握手，15 秒后仍未收到便依次触发 `onMountTimeout` 和 `onError(-500)`。文档仍可继续加载。用已授权账号实测，同一知识库原链接和底层 docx 均在超时后触发了 `onMountSuccess`。Hare 保留当前组件，握手成功时自动收起提示条。此时可以继续等，也可重新加载或在飞书打开。[SDK 1.0.13 原件](https://sf1-scmcdn-cn.feishucdn.com/obj/feishu-static/docComponentSdk/lib/1.0.13.js)
 
 ## 建立绑定和导入
 

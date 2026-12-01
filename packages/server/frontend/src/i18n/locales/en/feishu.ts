@@ -1,5 +1,4 @@
 export default {
-  embedBack: "Back to list",
   embedExternal: "Open in Feishu in a new tab",
   embedRetry: "Reload",
   embedLoading: "Opening Feishu document…",
@@ -8,11 +7,12 @@ export default {
   embed_sdk: "Could not load the Feishu SDK. Check your network and allow sf1-scmcdn-cn.feishucdn.com in script-src.",
   embed_scope: "Enable the drive:drive user permission for the custom app, publish it, then reconnect your Feishu account in Hare.",
   embed_domain: "Check the H5 trusted domains in the Feishu app’s security settings against the current Hare page address.",
-  embed_auth: "Component authentication failed. Check app availability and user authorization. See the Feishu error below.",
+  embed_auth: "Feishu could not authenticate this component.",
   embed_permission: "Your Feishu account cannot read this document. Request access in Feishu. Editing and commenting require the corresponding permissions.",
   embed_missing: "The document was deleted or does not exist. Check its Feishu link.",
   embed_unsupported: "The Feishu component does not support this document URL. Open it in Feishu.",
-  embed_load: "The Feishu document could not load. Check the network, document access and browser CSP. Reload or open it in Feishu.",
+  embed_timeout: "Still waiting for the document after 15 seconds.",
+  embed_load: "The Feishu component could not open this document.",
 
   folder_item_not_found: "This item was deleted. Use the updated list.",
   folder_not_found: "Folder not found or not owned by you.",

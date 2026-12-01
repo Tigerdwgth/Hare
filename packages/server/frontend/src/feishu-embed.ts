@@ -4,7 +4,7 @@ export interface ComponentAuth { appId: string; openId: string; signature: strin
 interface ComponentOptions {
   src: string; mount: HTMLElement; auth: ComponentAuth; size: { width: string; height: string }; theme: string;
   onAuthError: (error: unknown) => void; onError: (error: unknown) => void;
-  onMountSuccess: () => void; onMountTimeout: () => void;
+  onMountSuccess: () => void;
 }
 export interface DocComponent { start(): Promise<void>; destroy(): void }
 type Constructor = new (options: ComponentOptions) => DocComponent;
@@ -32,6 +32,7 @@ export function componentFailure(error: unknown, auth = false): Failure {
   const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : 'unknown';
   const detail = error instanceof Error ? error.message : typeof error === 'object' && error !== null && 'msg' in error ? String(error.msg) : String(error);
   const messages: Record<string, string> = {
+    '-500': 'embed_timeout', '20452': 'embed_scope', '10407': 'embed_auth',
     '4': 'embed_permission', '1002': 'embed_missing', '1004': 'embed_missing', '-100': 'embed_unsupported',
   };
   let message = messages[code] ?? 'embed_load';

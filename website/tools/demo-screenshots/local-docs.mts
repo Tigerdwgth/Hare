@@ -72,7 +72,7 @@ async function main() {
       await until(desktop, "document.querySelector('[data-feishu-embed] [role=alert]')?.textContent.includes('relay 尚未配置飞书应用')");
       assert.equal(await desktop.evaluate("document.querySelector('.folder-doc-viewer') === null"),true);
       await desktop.shot(path.join(out,'desktop-feishu.png'));
-      await desktop.clickEl('[data-feishu-embed] button','返回列表');
+      await desktop.clickEl('[data-feishu-embed] button[aria-label="返回列表"]');
       assert.deepEqual(await rows(),before);
       for (const page of [desktop, mobile]) {
         await page.clickEl('[data-folder-project-panel] article button', 'review.md');
@@ -112,7 +112,7 @@ async function main() {
           page,
           "document.querySelector('.annotation-list [data-harness=codex]') && document.querySelector('.annotation-list').textContent.includes('The release owner')",
         );
-      await desktop.clickEl('[data-folder-project-panel] header button', '展开');
+      await desktop.clickEl('[data-folder-project-panel] header button[aria-label="展开"]');
       await desktop.shot(path.join(out, 'desktop-expanded.png'));
       await mobile.shot(path.join(out, 'mobile.png'));
       await mobile.clickEl('.annotation-list button', '交给 agent');
@@ -133,9 +133,9 @@ async function main() {
       );
       fs.writeFileSync(d.md, '# Release notes\n\nThe owner confirmed Friday.\n');
       await until(desktop, "document.querySelector('.annotation-list').textContent.includes('原文已变化')");
-      await desktop.clickEl('.folder-doc-viewer button', '返回列表');
+      await desktop.clickEl('.folder-doc-viewer button[aria-label="返回列表"]');
       assert.deepEqual(await rows(),before);
-      await mobile.clickEl('.folder-doc-viewer button', '返回列表');
+      await mobile.clickEl('.folder-doc-viewer button[aria-label="返回列表"]');
       await mobile.clickEl('[data-folder-project-panel] article button', 'status.html');
       await until(mobile,"!!document.querySelector('iframe[data-site-frame]')");
       // Observe the real sandbox handshake before sending pointer input to the new document.

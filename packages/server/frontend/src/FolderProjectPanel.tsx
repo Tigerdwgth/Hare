@@ -78,17 +78,21 @@ export default function FolderProjectPanel({ initialDocumentId, folder, token, m
   const connected = feishu.state !== null && feishu.state.connection === 'connected';
   const panel = folder.panel;
   const shownTodos = panel.todos.filter(row => !hide || row.completedAt === null);
+  const panelActions = <>
+    {!mobile && <button onClick={onToggleExpand} aria-label={t(expanded ? 'docs.sideBySide' : 'docs.expand')} title={t(expanded ? 'docs.sideBySide' : 'docs.expand')}><Icon name={expanded ? 'restore' : 'monitor'} /></button>}
+    <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>
+  </>;
   return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
-    <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
+    {!selected && <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
       <strong style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
       <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={onLaunch}>{t('sessions.newSession')}</button>
       {!mobile && <button style={button} onClick={onToggleExpand}>{t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
       <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
-    </header>
+    </header>}
     {selected?.kind === 'local' ? (
-      <FolderDocumentViewer key={selected.id} machineId={selected.machineId} initialPath={selected.path} folderId={folder.id} mobile={mobile} onBack={() => setSelected(null)} />
+      <FolderDocumentViewer key={selected.id} machineId={selected.machineId} initialPath={selected.path} folderId={folder.id} mobile={mobile} actions={panelActions} onBack={() => setSelected(null)} />
     ) : selected ? (
-      <FeishuEmbed key={selected.id} project={{ folderId: folder.id, documentId: selected.id }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} onBack={() => setSelected(null)} />
+      <FeishuEmbed key={selected.id} project={{ folderId: folder.id, documentId: selected.id }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} onBack={() => setSelected(null)} />
     ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>

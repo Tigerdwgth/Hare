@@ -1,3 +1,4 @@
+import { FolderDocumentHeader } from './FolderDocumentHeader';
 import { lazy, Suspense, createContext, useContext, useState, type ReactNode } from 'react';
 import type { createDocClient } from './doc-client';
 import { useT } from '../i18n/react';
@@ -169,18 +170,19 @@ export function FolderDocumentViewer({
   initialPath,
   folderId,
   mobile,
-  onBack,
+  onBack, actions,
 }: {
   machineId: string;
   initialPath: string;
   folderId: string | null;
   mobile: boolean;
-  onBack?: () => void;
+  onBack?: () => void; actions?: ReactNode;
 }) {
   const ctx = useContext(Docs)!,
     t = useT(),
     theme = useTheme();
   const [location, navigate] = useState({ path: initialPath, hash: '', seq: 0 });
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const machine = ctx.machines.find((m) => m.machineId === machineId);
   const params = new URLSearchParams({ machine: machineId, document: location.path });
   if (folderId) params.set('folder', folderId);
@@ -196,21 +198,9 @@ export function FolderDocumentViewer({
         color: theme.textPrimary,
       }}
     >
-      <div style={{ padding: 8, display: 'flex', gap: 10 }}>
-        {onBack && (
-          <>
-            <button onClick={onBack}>{t('project.backList')}</button>
-            <a
-              style={{ color: theme.accent, alignSelf: 'center' }}
-              href={'/?' + params}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t('docs.newTab')}
-            </a>
-          </>
-        )}
-      </div>
+      {onBack && <FolderDocumentHeader onBack={onBack} name={location.path.split('/').pop()!} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
+        <div ref={setToolbar} />
+      </FolderDocumentHeader>}
       {machine ? (
         <AnnotationPanel
           key={machineId + '\n' + location.path}
@@ -231,6 +221,7 @@ export function FolderDocumentViewer({
               visible
               touch={mobile}
               sitePreview={siteSupport(ctx.features, machine)}
+              folderToolbar={toolbar}
               annotated
               onOpenDoc={(path: string, hash: string) => navigate((prev) => ({ path, hash, seq: prev.seq + 1 }))}
             />
