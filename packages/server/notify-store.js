@@ -218,21 +218,38 @@ function addDevice(username, { subscription, base, ua }, now = Date.now()) {
   try { b = new URL(base); } catch { return 'base 须是页面地址'; }
   // 推送订阅只在安全上下文里拿得到，base 一定是 https（localhost 开发除外）
   if (b.protocol !== 'https:' && b.hostname !== 'localhost') return 'base 须是 https 地址';
-  const changes = new Map();
-  for (const [owner, settings] of byUser) {
-    if (owner !== username && settings.push.some(d => d.endpoint === sub.endpoint)) {
-      changes.set(owner, { ...settings, push: settings.push.filter(d => d.endpoint !== sub.endpoint) });
-    }
-  }
-  const current = get(username);
-  const push = current.push.filter(d => d.endpoint !== sub.endpoint);
-  push.push({
+  bindDevice(username, {
     endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
     base: `${b.origin}${b.pathname}`, ua: typeof ua === 'string' ? ua.slice(0, MAX_UA) : '', createdAt: now,
   });
+  return null;
+}
+
+function bindDevice(username, device) {
+  const changes = new Map();
+  for (const [owner, settings] of byUser) {
+    if (owner !== username && settings.push.some(d => d.endpoint === device.endpoint)) {
+      changes.set(owner, { ...settings, push: settings.push.filter(d => d.endpoint !== device.endpoint) });
+    }
+  }
+  const current = get(username);
+  const push = current.push.filter(d => d.endpoint !== device.endpoint);
+  push.push(device);
   changes.set(username, { ...current, push: push.slice(-MAX_DEVICES) });
   publish(changes);
-  return null;
+}
+
+/** Transfer an existing enrollment when this browser presents its matching subscription keys. */
+function transferEnrolledDevice(username, subscription) {
+  if (!subscription?.keys) return;
+  for (const [owner, settings] of byUser) {
+    const device = settings.push.find(d => d.endpoint === subscription.endpoint);
+    if (!device) continue;
+    if (owner !== username && device.keys.auth === subscription.keys.auth && device.keys.p256dh === subscription.keys.p256dh) {
+      bindDevice(username, device);
+    }
+    return;
+  }
 }
 
 /** @returns {boolean} 有没有删掉 */
@@ -244,5 +261,5 @@ function removeDevice(username, endpoint) {
 
 module.exports = {
   KINDS, FEISHU_HOOK_PATH, init, _resetForTest, vapidKeys, get, publicView, mutate,
-  setKinds, setFeishu, clearFeishu, addDevice, removeDevice,
+  setKinds, setFeishu, clearFeishu, addDevice, removeDevice, transferEnrolledDevice,
 };

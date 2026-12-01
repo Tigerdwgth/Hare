@@ -59,6 +59,7 @@ export const notifyApi = {
 
 /** 这台设备现有的推送订阅（没注册过 Service Worker / 没订阅 → null）。 */
 export async function currentSubscription() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
   const reg = await navigator.serviceWorker.getRegistration('/');
   return (await reg?.pushManager.getSubscription()) || null;
 }
@@ -76,7 +77,6 @@ export async function enablePush(token, vapidPublicKey) {
 
 /** 关推送：退订并从服务端删掉这台设备。 */
 export async function disablePush(token) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
   const sub = await currentSubscription();
   if (!sub) return;
   const [settings] = await Promise.all([notifyApi.removeDevice(token, sub.endpoint), sub.unsubscribe()]);

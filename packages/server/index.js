@@ -139,6 +139,7 @@ app.post('/api/login', asyncRoute(async (req, res) => {
   if (!username || !password) return fail(res, 400, 'credentials_required', 'Missing fields');
   const user = await verifyPassword(username, password);
   if (!user) return fail(res, 401, 'invalid_credentials', 'Invalid credentials');
+  notifyStore.transferEnrolledDevice(user.username, req.body.subscription);
   const token = generateToken(user);
   res.json({ token, username: user.username });
 }));

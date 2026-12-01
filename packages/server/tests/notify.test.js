@@ -124,6 +124,16 @@ test('legacy notification settings retain exclusive devices and release ambiguou
   saved.close();
 });
 
+test('a fresh sign-in transfers a still-enrolled browser device even without reopening notification settings', async () => {
+  const { subscription } = makeDevice('signed-in-browser');
+  await h.request('POST', '/api/notify/devices', { token: h.jwts.alice, body: { subscription, base: 'https://relay.example.com/m' } });
+  const res = await h.request('POST', '/api/login', { body: { username: 'bob', password: 'pw-bob', subscription } });
+  assert.equal(res.status, 200);
+  assert.deepEqual(store.publicView('alice').devices, []);
+  assert.equal(store.publicView('bob').devices[0].endpoint, subscription.endpoint);
+  store.removeDevice('bob', subscription.endpoint);
+});
+
 test('notification test reports a database error when recipient language cannot be read', async () => {
   const db = await require('../auth').getDb();
   db.run('ALTER TABLE users RENAME COLUMN language TO saved_language');

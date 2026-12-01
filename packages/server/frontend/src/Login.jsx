@@ -3,6 +3,7 @@ import { useTheme, makeInputBase } from './theme';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { useLocaleState, useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
+import { currentSubscription } from './notify-client';
 import { FirstRunLanguage, LanguageSwitch } from './LanguagePicker';
 import { Icon } from './icons';
 import { rgba } from './accent/color';
@@ -35,10 +36,11 @@ export default function Login({ onLogin, onRegister, isDark, onToggleTheme, init
     setError('');
     setLoading(true);
     try {
+      const subscription = await currentSubscription();
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, ...(subscription && { subscription: subscription.toJSON() }) }),
       });
       if (res.ok) {
         const { token } = await res.json();
