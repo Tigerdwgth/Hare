@@ -22,22 +22,19 @@ const evt = (extra) => ({
   hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
 });
 
-test('第一次见到绑定就落盘（0600），同一对话后续事件不再写盘', () => {
+test('第一次见到绑定就落盘（0600），同一对话后续事件推进时间但不重新报告绑定', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt()), true);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-  const ino = fs.statSync(file).ino;
-  const written = fs.readFileSync(file, 'utf8');
 
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
   assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'PreToolUse', timestamp: 3000 })), false);
-  assert.equal(fs.statSync(file).ino, ino, '没变化时不能重写（原子写会换 inode）');
-  assert.equal(fs.readFileSync(file, 'utf8'), written);
+  assert.equal(ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 2500 })), false);
 
   const entry = loadBindings(file).sessions.work;
   assert.deepEqual({ agent: entry.agent, conversationId: entry.conversationId, cwd: entry.cwd, seenAt: entry.seenAt },
-    { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 1000 });
+    { agent: 'claude', conversationId: 'c-1', cwd: '/proj', seenAt: 3000 });
 });
 
 test('换了对话就改写；比当前绑定更早触发的迟到事件不能把它改回去', () => {
@@ -123,11 +120,21 @@ test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc
   assert.equal(ledger.forActiveSession('nothing', dashboardTmuxName), null);
 });
 
-test('坏掉的台账文件不让 daemon 起不来：按空表处理，下次变化整份重写', () => {
+test('damaged binding files surface the error and retain the original bytes', () => {
   const file = tmpFile();
-  fs.writeFileSync(file, '{坏的');
+  for (const contents of ['{', '{"version":1}', '{"version":1,"sessions":[]}']) {
+    fs.writeFileSync(file, contents);
+    assert.throws(() => createBindingLedger({ file }), /agent-bindings/);
+    assert.equal(fs.readFileSync(file, 'utf8'), contents);
+  }
+});
+
+test('an earlier Stop cannot reopen an ended binding after a daemon restart', () => {
+  const file = tmpFile();
   const ledger = createBindingLedger({ file });
-  assert.deepEqual(ledger.all(), {});
   ledger.recordHookEvent(evt());
-  assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
+  ledger.recordHookEvent(evt({ hookEvent: 'SessionEnd', timestamp: 3000 }));
+  const restarted = createBindingLedger({ file });
+  assert.equal(restarted.recordHookEvent(evt({ hookEvent: 'Stop', timestamp: 2000 })), false);
+  assert.equal(loadBindings(file).sessions.work.seenAt, 3000);
 });
