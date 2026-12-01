@@ -131,6 +131,9 @@ before(async () => {
     machineTokens.setDefaultOwner(id, 'alice');
   }
   owners.setOwner('mig-a', 'bobctl', 'bob');
+  // This shared source is explicitly trusted for the cross-machine success cases.
+  // Bob's separate principal still cannot migrate Alice's session.
+  machineTokens.setTrustSharedAccount('mig-a', true);
 
   relay = createRelay({ dataDir: DATA });
   await relay.start();
