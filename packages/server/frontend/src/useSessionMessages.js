@@ -20,21 +20,25 @@ import {
  */
 export default function useSessionMessages(send, wsReady, activeSessions) {
   const [state, setState] = useState(EMPTY_MESSAGE_STATE);
-  // 已经发过的已读回执 sessionKey → upTo：relay 回推新列表之前，同一批消息别反复发
-  const sentReceiptsRef = useRef(new Map());
+  const sentReceiptsRef = useRef(new Set());
   // agent 向人提的问题（id → question）与回答的回执（questionId → { pending } | { error }）
   const [questionMap, setQuestionMap] = useState(() => new Map());
   const [answering, setAnswering] = useState(() => new Map());
+  const connection = useRef(0);
 
   const handleMessage = useCallback((msg) => {
     if (msg.type === 'session_questions' || msg.type === 'session_question') {
       setQuestionMap(prev => applyQuestionEvent(prev, msg));
+      if (msg.type === 'session_questions') {
+        const current = connection.current;
+        setAnswering(prev => new Map([...prev].filter(([, entry]) => entry.connection === current)));
+      }
       return true;
     }
     if (msg.type === 'session_question_result') {
       setAnswering(prev => {
         const next = new Map(prev);
-        if (msg.error) next.set(msg.questionId, { error: msg.error });
+        if (msg.error) next.set(msg.questionId, { error: msg.error, connection: connection.current });
         else next.delete(msg.questionId);
         return next;
       });
@@ -57,12 +61,24 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
       type: 'answer_session_question', requestId: q.id, machineId: q.from.machineId, sessionId: q.from.sessionId,
       questionId: q.id, ...(Number.isInteger(choice) ? { choice } : { text }),
     });
-    setAnswering(prev => new Map(prev).set(q.id, sent ? { pending: true } : { error: 'offline' }));
+    const entry = { connection: connection.current, ...(sent ? { pending: true } : { error: 'offline' }) };
+    setAnswering(prev => new Map(prev).set(q.id, entry));
   }, [send]);
 
   useEffect(() => {
     if (wsReady) refresh();
+    else {
+      connection.current++;
+      sentReceiptsRef.current.clear();
+    }
   }, [wsReady, refresh]);
+
+  useEffect(() => {
+    for (const id of sentReceiptsRef.current) {
+      const message = state.byId.get(id);
+      if (!message || message.seen) sentReceiptsRef.current.delete(id);
+    }
+  }, [state.byId]);
 
   const sessionsByKey = useMemo(() => {
     const map = new Map();
@@ -95,9 +111,10 @@ export default function useSessionMessages(send, wsReady, activeSessions) {
   /** 用户在页面上看到了这些消息：给其中发往自己会话、还没看过的发已读。 */
   const markSeen = useCallback((list) => {
     for (const r of readReceipts(list, canSee)) {
-      const k = sessionKey(r.machineId, r.sessionId);
-      if ((sentReceiptsRef.current.get(k) ?? -Infinity) >= r.upTo) continue;
-      if (send({ type: 'mark_messages_read', ...r })) sentReceiptsRef.current.set(k, r.upTo);
+      const messageIds = r.messageIds.filter(id => !sentReceiptsRef.current.has(id));
+      if (messageIds.length && send({ type: 'mark_messages_seen', ...r, messageIds })) {
+        for (const id of messageIds) sentReceiptsRef.current.add(id);
+      }
     }
   }, [canSee, send]);
 

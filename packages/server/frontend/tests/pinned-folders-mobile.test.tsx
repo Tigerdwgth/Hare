@@ -10,6 +10,44 @@ type Props = Omit<Partial<ComponentProps<typeof MobileSessionList>>, 'folders' |
 };
 const Mobile = MobileSessionList as unknown as ComponentType<Props>;
 
+test('mobile session count includes pinned and filed sessions and both row actions are keyboard buttons', () => {
+  localStorage.clear();
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]}
+      folders={[{ id: 'project', name: 'Project', parentId: null }]}
+      folderSessions={[{ machineId: 'workbox', sessionId: 'filed', folderId: 'project' }]}
+      pinnedSessions={[{ machineId: 'workbox', sessionId: 'pinned', pinnedAt: 1 }]}
+      openSessionKeys={new Set()} /></ThemeContext.Provider>));
+    expect(host.textContent).toContain('会话 2');
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === 'filed')).toBe(true);
+    const expand = [...host.querySelectorAll('button')].find(b => b.textContent === 'Project')!;
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    act(() => expand.click());
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
+test('moving an ordinary folder down skips pinned siblings in the stored order', () => {
+  localStorage.clear();
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const moves: unknown[][] = [];
+  try {
+    const folders = [
+      { id: 'alpha', name: 'Alpha', parentId: null },
+      { id: 'pinned', name: 'Pinned', parentId: null, pinnedOrder: 0 },
+      { id: 'beta', name: 'Beta', parentId: null },
+    ];
+    act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]} folders={folders}
+      folderSessions={[]} pinnedSessions={[]} openSessionKeys={new Set()} onMoveFolder={(...args: unknown[]) => moves.push(args)} /></ThemeContext.Provider>));
+    act(() => host.querySelector<HTMLButtonElement>('button[aria-label*="Alpha"][aria-label*="操作"]')!.click());
+    act(() => [...document.querySelectorAll('button')].find(b => b.textContent === '下移')!.click());
+    expect(moves).toEqual([['alpha', null, 2]]);
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
 test('mobile folder pins precede pinned sessions and use pin ordering in the action menu', () => {
   localStorage.clear();
   const host = document.createElement('div'); document.body.append(host);

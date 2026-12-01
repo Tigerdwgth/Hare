@@ -112,6 +112,7 @@ function EditableText({ value, onSubmit, onCancel, T }) {
       onClick={e => e.stopPropagation()}
       onMouseDown={e => e.stopPropagation()}
       onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}
@@ -194,7 +195,6 @@ function SessionItem({ compact, session, machineId, index, showMachine = false, 
     <div
       ref={el => { drag.setNodeRef(el); drop.setNodeRef(el); }}
       {...drag.listeners}
-      {...drag.attributes}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -228,9 +228,9 @@ function SessionItem({ compact, session, machineId, index, showMachine = false, 
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={onRename} onCancel={onCancelEdit} T={T} />
         ) : (
-          <span className="sess-name" title={getRunningSessionTitle(session)} style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <button type="button" className="sess-name" title={getRunningSessionTitle(session)} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {getRunningSessionTitle(session)}
-          </span>
+          </button>
         )}
         {session._optimistic && (
           <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>{t('sessions.restoring')}</span>
@@ -407,13 +407,12 @@ function folderGroupMenu(menu, callbacks, setEditingKey, t) {
 }
 
 // 置顶组：文件夹子树在前，单独置顶的会话在后；没有置顶内容时不渲染。
-function PinnedGroup({ sessions, folders, active, openSessionKeys, callbacks }) {
+function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
   const contentId = useId();
-  const [collapsed, changeCollapsed] = useStoredCollapse('pinnedCollapsed');
+  const [collapsed, changeCollapsed, storageFailed] = useStoredCollapse('pinnedCollapsed');
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
-  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
   const allSessions = [...sessionsInFolders(folders), ...sessions];
   const containsActive = allSessions.some(s => isSameSession(active, s.machineId, s.sessionId));
@@ -444,6 +443,7 @@ function PinnedGroup({ sessions, folders, active, openSessionKeys, callbacks }) 
           />
         </div>}
       </div>
+      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -466,7 +466,6 @@ function FolderNode({ node, depth, collapse, list, T }) {
       <div
         ref={el => { drag.setNodeRef(el); drop.setNodeRef(el); }}
         {...drag.listeners}
-        {...drag.attributes}
         className="folder-row"
         aria-label={t('sessions.folderAria', { name: node.name })}
         onClick={() => { if (!editing) collapse.toggle(node.id); }}
@@ -489,7 +488,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
             T={T}
           />
         ) : (
-          <span className="folder-name" title={node.name} style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</span>
+          <button type="button" className="folder-name" aria-expanded={!collapsed} title={node.name} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
         )}
         <TodoBadge panel={node.panel} />
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
@@ -543,10 +542,9 @@ function DropStrip({ drop, className, text, T }) {
 // draggingNested：正在拖一个嵌在别的文件夹里的文件夹 —— 这时最下面多出一条「移到最外层」的放置区。
 //   根级没有别的放置办法：树把这一层占满了，文件夹节点又包住各自的全部后代，「根级空白处」实际上不存在
 //   往最后一个文件夹下面拖不是落在它上面就是落到树外面。
-function ProjectFolders({ tree, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
+function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
-  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   // 两条放置区只在拖到相应的东西时挂出来（draggingNested / draggingFiled）
   const rootDrop = useDroppable({ id: 'drop-project-root', data: { kind: 'root' } });
@@ -601,7 +599,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
   const T = useTheme();
   const t = useT();
   const contentId = useId();
-  const [collapsed, changeCollapsed] = useStoredCollapse(`ownerCollapsed:${owner}`);
+  const [collapsed, changeCollapsed, storageFailed] = useStoredCollapse(`ownerCollapsed:${owner}`);
   const unowned = owner === UNOWNED_OWNER_KEY;
   const label = unowned ? t('sessions.unowned') : isSelf ? t('sessions.ownerSelf', { owner }) : owner;
   const containsActive = sessions.some(s => active?.machineId === s.machineId && s.sessionId === active.sessionId);
@@ -634,6 +632,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         {!collapsed && <FlatSessionRows sessions={sessions} active={active}
           openSessionKeys={openSessionKeys} callbacks={callbacks} />}
       </div>
+      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
     </div>
   );
 }
@@ -644,6 +643,7 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
+  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
   // 触屏：长按 250ms 才开拖，之前划动超过 5px 取消拖拽还给
   // 浏览器滚动 —— 否则手机上整个会话列表都滑不动（见 dnd-activation.js）。
   const sensors = useSensors(
@@ -713,11 +713,12 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
         onDragCancel={() => setDragging(null)}
       >
         {(pinned.length > 0 || pinnedFolders.length > 0) && (
-          <PinnedGroup folders={pinnedFolders} sessions={pinned} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+          <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
         )}
         {projectFolders && (
           <ProjectFolders
             tree={tree}
+            collapse={collapse}
             draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
             draggingNested={dragging?.kind === 'folder' && folders.some(f => f.id === dragging.id && f.parentId != null)}
             active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
@@ -731,6 +732,7 @@ function RunningTab({ compact, onShare, activeSessions, projectFolders = null, o
             openSessionKeys={openSessionKeys} callbacks={callbacks} />}
         </UnfiledList>
       </DndContext>
+      {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
       {activeSessions.length === 0 && <EmptyState text={t('sessions.noRunning')} />}
     </div>
   );
@@ -891,11 +893,9 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, initialTab = 'running', token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
-  // 默认进「会话」Tab（原“运行中”，已合并“已打开”）；从折叠的窄条点进来时由 initialTab 指定
-  const [tab, setTab] = useState(initialTab);
   const [sharingSession, setSharingSession] = useState(null);
 
   const tabs = [
@@ -917,7 +917,7 @@ export default function SessionTabs({ compact = false, initialTab = 'running', t
           <button
             key={key}
             className="tab-btn" title={count === undefined ? label : `${label} ${count}`} aria-label={count === undefined ? label : `${label} ${count}`}
-            onClick={() => setTab(key)}
+            onClick={() => onTabChange(key)}
             style={{
               flex: 1, padding: '4px 0',
               background: tab === key ? T.bgHover : 'none',

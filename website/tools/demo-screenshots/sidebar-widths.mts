@@ -24,7 +24,7 @@ try {
   await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('hare:locale','zh-CN'); localStorage.setItem('theme','light')`);
   // Prepare a pinned folder with active and waiting sessions on both demo machines.
   await page.evaluate(`new Promise((resolve,reject) => {
-    const ws = new WebSocket('ws://' + location.host + '/ws?token=' + localStorage.getItem('token'));
+    const ws = new WebSocket('ws://' + location.host + '/ws?token=' + ${JSON.stringify(encodeURIComponent(token))});
     ws.onerror = () => reject(new Error('Demo connection failed'));
     ws.onmessage = ({data}) => {
       const m = JSON.parse(data);

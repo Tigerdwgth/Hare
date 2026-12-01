@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import QuestionCards from './QuestionCards';
+import QuestionCards, { useQuestionCollapse } from './QuestionCards';
 import { Icon } from './icons';
 
 // 桌面版：agent 的提问浮在右上角（NoticeStack 在右下角）。不拦截下面终端的鼠标：容器 pointerEvents:none，
@@ -10,9 +9,8 @@ import { Icon } from './icons';
 export default function QuestionStack({ questions, answering, onAnswer, sessionLabel, onOpenSession }) {
   const T = useTheme();
   const t = useT();
-  const [collapsedAt, setCollapsedAt] = useState(null);   // 收起时的问题数：之后多出新问题就重新展开
+  const { collapsed, toggle } = useQuestionCollapse(questions);
   if (!questions.length) return null;
-  const collapsed = collapsedAt !== null && questions.length <= collapsedAt;
   return (
     <div style={{
       position: 'fixed', right: '14px', top: '56px', zIndex: 91, width: 'min(380px, 60vw)',
@@ -21,7 +19,7 @@ export default function QuestionStack({ questions, answering, onAnswer, sessionL
     }}>
       <button
         type="button"
-        onClick={() => setCollapsedAt(collapsed ? null : questions.length)}
+        onClick={toggle}
         aria-expanded={!collapsed}
         style={{
           pointerEvents: 'auto', alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', gap: '6px',

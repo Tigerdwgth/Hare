@@ -2,7 +2,7 @@
 // 组件全是真的，事件真派发；替身只有宿主 API（WebSocket / fetch / confirm，见 support/dashboard-harness.js）。
 // 测试数据全用英文 / 拼音，渲染结果里出现的任何汉字都是漏搬的界面文字。
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, type ComponentProps, type ComponentType } from 'react';
+import { act, useState, type ComponentProps, type ComponentType } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { chooseLocale } from '../src/i18n';
 import App from '../src/App.jsx';
@@ -65,16 +65,20 @@ const FOLDERS = [{ id: 'fa', name: 'research', parentId: null }];
 const HISTORY = [{ machineId: 'workbox', sessionId: '6413b165-0000-4000-8000-000000000000', cwd: '/srv/old', timestamp: '2026-11-01T10:00:00Z', summary: '' }];
 
 function renderTabs(extra: Record<string, unknown> = {}) {
-  act(() => root.render(
-    <ThemeContext.Provider value={DARK}>
-      <Tabs
-        selfUsername="alice" activeSessions={SESSIONS} historySessions={HISTORY} openTerminals={[]}
-        active={{ machineId: 'workbox', sessionId: 'api' }} projectFolders={FOLDERS}
-        onPinSession={() => {}} onCreateFolder={() => {}} onStop={() => {}}
-        {...extra}
-      />
-    </ThemeContext.Provider>,
-  ));
+  function Sidebar() {
+    const [tab, setTab] = useState('running');
+    return (
+      <ThemeContext.Provider value={DARK}>
+        <Tabs
+          tab={tab} onTabChange={setTab} selfUsername="alice" activeSessions={SESSIONS} historySessions={HISTORY} openTerminals={[]}
+          active={{ machineId: 'workbox', sessionId: 'api' }} projectFolders={FOLDERS}
+          onPinSession={() => {}} onCreateFolder={() => {}} onStop={() => {}}
+          {...extra}
+        />
+      </ThemeContext.Provider>
+    );
+  }
+  act(() => root.render(<Sidebar />));
 }
 const row = (cwd: string) => {
   const el = [...host.querySelectorAll('.sess-item')].find(d => d.textContent?.includes(cwd));

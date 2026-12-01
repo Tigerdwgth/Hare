@@ -879,8 +879,12 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             navigator.clipboard.readText()
               .then(text => {
                 // 和输入框、xterm 原生粘贴同一套规则：多行按 bracketed paste 发，否则每个换行都是一次回车
-                if (text) { sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode)); notifyUpload(t('terminal.pasted')); }
-                else notifyUpload(t('terminal.clipboardEmpty'));
+                if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
+                if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+                  notifyUpload(t('terminal.pasted'));
+                } else {
+                  notifyUpload(t('dashboard.notConnected'), true);
+                }
               })
               .catch(() => notifyUpload(hint, true));
           }}

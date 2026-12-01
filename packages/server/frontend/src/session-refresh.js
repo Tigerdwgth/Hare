@@ -78,28 +78,25 @@ export function createSessionRefresher({ getToken, onToken, onExpired, fetchImpl
 
 /**
  * 在登录态存续期间按上述时机续期。
- * @param {string|null} token 当前票
+ * @param {boolean} active 已登录
+ * @param {() => string|null} getToken 从当前登录身份的共享存储读票
  * @param {(token: string) => void} onToken 换到新票（与登录成功同一个处理：写 localStorage + 置状态）
  * @param {() => void} onExpired 登录失效 → 退出登录
  * @param {{fetchImpl?: Function, intervalMs?: number}} [options] 注入点，单测用
  * @returns {() => Promise<string|null>} 立即续一次（WS 被 4001 断开时用它判断是真失效还是该换票了）；
  *          没登录时恒 resolve null
  */
-export function useSessionRefresh(token, onToken, onExpired, { fetchImpl, intervalMs = REFRESH_INTERVAL_MS } = {}) {
-  const tokenRef = useRef(token);
-  useEffect(() => { tokenRef.current = token; }, [token]);
+export function useSessionRefresh(active, getToken, onToken, onExpired, { fetchImpl, intervalMs = REFRESH_INTERVAL_MS } = {}) {
   // 回调每次渲染都是新函数，放 ref 让续期器和定时器只建一次
   const callbacksRef = useRef({ onToken, onExpired });
   useEffect(() => { callbacksRef.current = { onToken, onExpired }; });
 
   const refreshRef = useRef(null);
-  const active = Boolean(token);
   useEffect(() => {
     if (!active) return undefined;
     const refresher = createSessionRefresher({
-      getToken: () => tokenRef.current,
-      // 先同步改 ref：状态要等下一次渲染才到，期间的 getToken 已经得是新票
-      onToken: (t) => { tokenRef.current = t; callbacksRef.current.onToken(t); },
+      getToken,
+      onToken: (t) => callbacksRef.current.onToken(t),
       onExpired: () => callbacksRef.current.onExpired(),
       fetchImpl,
     });
@@ -115,7 +112,7 @@ export function useSessionRefresh(token, onToken, onExpired, { fetchImpl, interv
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [active, intervalMs, fetchImpl]);
+  }, [active, getToken, intervalMs, fetchImpl]);
 
   return useCallback(() => (refreshRef.current ? refreshRef.current() : Promise.resolve(null)), []);
 }

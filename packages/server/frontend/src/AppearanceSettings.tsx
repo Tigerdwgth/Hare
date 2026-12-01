@@ -158,7 +158,14 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
   const [invalid, setInvalid] = useState<string | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const saveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  const pendingSave = useRef<(() => void) | null>(null);
+  const flushSave = () => {
+    window.clearTimeout(saveTimer.current);
+    const save = pendingSave.current;
+    pendingSave.current = null;
+    save?.();
+  };
+  useEffect(() => flushSave, []);
 
   function pick(choice: AccentChoice, saveDelay = 0) {
     setInvalid(null);
@@ -166,11 +173,13 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
     chooseAccent(choice);
     if (!supported) { setNote({ kind: 'deviceOnly' }); return; }
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
+    pendingSave.current = () => {
       pushAccent(token, choice, onProfileSaved)
         .then(() => setNote({ kind: 'saved' }))
         .catch((e: Error) => setNote({ kind: 'error', message: e.message }));
-    }, saveDelay);
+    };
+    if (saveDelay) saveTimer.current = window.setTimeout(flushSave, saveDelay);
+    else flushSave();
   }
 
   function pickPreset(id: AccentPresetId) {
@@ -191,6 +200,7 @@ export function AccentSetting({ token, profile, onProfileSaved }: AccountProps) 
     if (!hex) { setInvalid(draft.trim()); return; }
     setDraft(null);
     pick(hex);
+    flushSave();
   }
 
   const noteText = note === null ? null

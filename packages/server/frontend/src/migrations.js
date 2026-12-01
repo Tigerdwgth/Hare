@@ -86,8 +86,8 @@ export function errorStepLabel(step) {
 
 /** 人能确认：计划已出、没有 blocker。 */
 export const canConfirmMigration = (m) => m?.state === 'planned' && !(m.plan?.blockers?.length);
-/** 人能取消：还没动手（规划中 / 待确认 / 被挡住）。 */
-export const canCancelMigration = (m) => ['planning', 'planned', 'blocked'].includes(m?.state);
+/** 已受阻的计划已释放租约，只能关闭或重新选择目标机。 */
+export const canCancelMigration = (m) => ['planning', 'planned'].includes(m?.state);
 
 /** 能重试的话，按钮上写什么：失败 → 重试回滚；已完成但收尾没做完 → 重试收尾；否则 null。 */
 export function retryAction(m) {

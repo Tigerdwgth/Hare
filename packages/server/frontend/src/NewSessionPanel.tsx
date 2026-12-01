@@ -30,7 +30,8 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
     setError('');
     try {
       await onCreate(machine.machineId, cwd.trim(), command);
-      onCancel();
+      // The user can cancel or switch machines while the launch awaits confirmation.
+      if (directoryInput.current) onCancel();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
       directoryInput.current?.focus();

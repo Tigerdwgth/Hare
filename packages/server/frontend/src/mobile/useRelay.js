@@ -29,6 +29,7 @@ const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1000;
 // 乐观红绿灯：hook_event 先把灯点亮，服务端 2.5s 轮询的 active_sessions 随后覆盖
 const HOOK_STATE_RUNNING = 'running';
+const EMPTY_MACHINES = [];
 
 /**
  * @param {string} token 登录 JWT。只用于判断是否已登录：重连时取的是最新票（tokenRef），
@@ -46,7 +47,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const [ws, setWs] = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
-  const [machines, setMachines] = useState([]);          // machine_list：在线开发机
+  const [machineSnapshot, setMachines] = useState(null);
+  const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
   // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
@@ -78,7 +80,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const handleSessionMessage = messaging.handleMessage;
   // 任务看板（与桌面版共用 useTasks）：relay 没推过 tasks 时 available 为假，手机上没有「看板」入口。
   // 看板操作失败的提示走同一条行内提示（actionError）。
-  const tasks = useTasks(send, activeSessions, { onNotice: setActionError });
+  const tasks = useTasks(send, wsReady, activeSessions, { onNotice: setActionError });
   const handleTaskMessage = tasks.handleMessage;
   // 跨机迁移（与桌面版共用 useMigrations）：手机上只读 —— 会话行显示迁移状态，不提供发起入口（设计 6.2）。
   // relay 没推过 migrations 时 available 为假，行上没有标记；重连后自己补拉一次 list_migrations。
@@ -110,7 +112,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         setUsername(msg.username || '');
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
       } else if (msg.type === 'machine_list') {
-        setMachines(msg.machines || []);
+        setMachines(msg.machines);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'session_list') {
@@ -246,14 +248,17 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
-    send({ type: 'pin_session', machineId, sessionId, pinned });
+    if (!send({ type: 'pin_session', machineId, sessionId, pinned })) {
+      setActionError(t('mobile.notConnectedRetry'));
+      return;
+    }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }, [send]);
 
   const clearActionError = useCallback(() => setActionError(''), []);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

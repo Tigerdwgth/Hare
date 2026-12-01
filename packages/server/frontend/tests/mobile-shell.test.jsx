@@ -391,7 +391,7 @@ describe('断线提示', () => {
 // 每个会话在哪个文件夹跟着 active_sessions 里的 folderId 走。
 describe('文件夹', () => {
   const pick = (text) => {
-    const b = Array.from(host.querySelectorAll('button')).find(x => x.textContent.includes(text));
+    const b = Array.from(host.querySelectorAll('.hare-sheet-up button')).find(x => x.textContent.includes(text));
     act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   };
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
@@ -677,6 +677,17 @@ describe('置顶', () => {
     ]);
     expect(pinnedToggle()).toBeTruthy();
     expect(rowCwds()).toEqual(['/d', '/a']);
+  });
+
+  test('离线点置顶保留原分组并提示失败', () => {
+    mount();
+    feedSessions();
+    act(() => ws().close());
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('置顶')));
+    expect(pinnedToggle()).toBeNull();
+    expect(ws().sent.filter(m => m.type === 'pin_session')).toEqual([]);
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });
 
   test('「取消置顶」：发 pinned:false，回到所在开发机的列表里', () => {

@@ -439,7 +439,10 @@ test('会话改名：消息跟到新 sessionId；浏览器推送按可见性过�
     owners.renameSession('mA', 'a1-new', 'a1');   // 还原归属，免得影响后面的用例
     relay._agents.onSessionRenamed('mA', 'a1-new', 'a1');
 
-    alice.send(JSON.stringify({ type: 'mark_messages_read', machineId: 'mA', sessionId: 'a1' }));
+    alice.send(JSON.stringify({ type: 'list_session_messages', machineId: 'mA', sessionId: 'a1' }));
+    const opened = await waitFor(alice.msgs, m => m.type === 'session_messages' && m.sessionId === 'a1' && m.messages.some(x => x.id === id), '展开会话消息');
+    const messageIds = opened.messages.filter(m => m.to.machineId === 'mA' && m.to.sessionId === 'a1' && !m.seen).map(m => m.id);
+    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds }));
     const list = await waitFor(alice.msgs, (m) => m.type === 'session_messages' && m.messages.some((x) => x.id === id && x.seen), '已读后列表');
     assert.ok(!list.unread.some((u) => u.sessionId === 'a1'));
   } finally { closeAll(); }
@@ -487,9 +490,16 @@ test('relay 主动重推的列表按上限取：标已读后不会从 500 条缩
     assert.equal(first.hasMore, false);
 
     alice.msgs.length = 0;
-    alice.send(JSON.stringify({ type: 'mark_messages_read', machineId: 'mA', sessionId: 'a1' }));
+    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds: [added[0], null] }));
+    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a2', messageIds: [added[0]] }));
+    alice.send(JSON.stringify({ type: 'list_session_messages', machineId: 'mA', sessionId: 'a1', limit: 500 }));
+    const unchanged = await waitFor(alice.msgs, m => m.type === 'session_messages' && m.sessionId === 'a1', '核对回执接收会话与字段');
+    assert.equal(unchanged.messages.find(m => m.id === added[0]).seen, false);
+    alice.msgs.length = 0;
+    alice.send(JSON.stringify({ type: 'mark_messages_seen', machineId: 'mA', sessionId: 'a1', messageIds: [added.at(-1)] }));
     const repush = await waitFor(alice.msgs, (m) => m.type === 'session_messages', '已读后重推');
     assert.equal(repush.messages.filter((m) => added.includes(m.id)).length, 120);
+    assert.deepEqual(repush.messages.filter(m => added.includes(m.id) && m.seen).map(m => m.id), [added.at(-1)]);
     assert.equal(repush.hasMore, false);
 
     // 管理员默认看全部：alice 会话间的消息在列表里；切成只看自己的之后重推的列表里没有了

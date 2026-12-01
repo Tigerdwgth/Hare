@@ -14,6 +14,8 @@ import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import MobileApp from '../src/mobile/MobileApp.jsx';
 
+import { LOGIN_ID, readLoginId, readSessionToken, ticketKey } from '../src/session-ticket';
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 class FakeWebSocket extends window.EventTarget {
@@ -100,7 +102,7 @@ describe.each([
     const auths = installFetch(['tok1']);
     await mount();
     expect(auths).toEqual(['Bearer tok0']);
-    expect(localStorage.getItem('token')).toBe('tok1');
+    expect(readSessionToken()).toBe('tok1');
     expect(urls()).toEqual(['tok0']);            // 只有首次那一条连接
   });
 
@@ -118,7 +120,7 @@ describe.each([
     act(() => { FakeWebSocket.instances[0].onclose({ code: 4001, reason: 'Unauthorized' }); });
     await advance(1000);
     expect(urls()).toEqual(['tok0', 'tok2']);
-    expect(localStorage.getItem('token')).toBe('tok2');
+    expect(readSessionToken()).toBe('tok2');
     expect(loginFormShown()).toBe(false);
   });
 
@@ -128,7 +130,7 @@ describe.each([
     act(() => { FakeWebSocket.instances[0].onclose({ code: 4001, reason: 'Unauthorized' }); });
     await advance(0);                            // 续期结果落地 → 登出 → 组件卸载（真实浏览器里是几毫秒内的事）
     await advance(60_000);
-    expect(localStorage.getItem('token')).toBeNull();
+    expect(readSessionToken()).toBeNull();
     expect(loginFormShown()).toBe(true);
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
@@ -139,22 +141,52 @@ describe.each([
     act(() => { FakeWebSocket.instances[0].onclose({ code: 4001, reason: 'Unauthorized' }); });
     await advance(1000);
     expect(loginFormShown()).toBe(false);
-    expect(localStorage.getItem('token')).toBe('tok1');
+    expect(readSessionToken()).toBe('tok1');
     expect(urls()).toEqual(['tok0', 'tok1']);
   });
 
   test('启动续期被 401（票已被撤销）→ 直接退出登录', async () => {
     installFetch(['401']);
     await mount();
-    expect(localStorage.getItem('token')).toBeNull();
+    expect(readSessionToken()).toBeNull();
     expect(loginFormShown()).toBe(true);
   });
 
   test('启动续期断网 → 不登出，仍用现有票连接', async () => {
     installFetch(['offline']);
     await mount();
-    expect(localStorage.getItem('token')).toBe('tok0');
+    expect(readSessionToken()).toBe('tok0');
     expect(loginFormShown()).toBe(false);
     expect(urls()).toEqual(['tok0']);
+  });
+
+  test('another page signing out unmounts the workspace while renewal is pending', async () => {
+    let finish;
+    globalThis.fetch = async url => url === '/api/session/refresh'
+      ? new Promise(resolve => { finish = resolve; })
+      : Response.json({ username: 'alice' });
+    await mount();
+    const previous = readLoginId();
+    localStorage.removeItem(ticketKey(previous));
+    localStorage.setItem(LOGIN_ID, '');
+    act(() => window.dispatchEvent(new StorageEvent('storage', {
+      storageArea: localStorage, key: LOGIN_ID, oldValue: previous, newValue: '',
+    })));
+    expect(loginFormShown()).toBe(true);
+    expect(FakeWebSocket.instances[0].readyState).toBe(FakeWebSocket.CLOSED);
+    await act(async () => finish(Response.json({ token: 'unused' })));
+    expect(readSessionToken()).toBeNull();
+  });
+
+  test('a pending renewal ignores a changed storage snapshot before storage events arrive', async () => {
+    let finish;
+    globalThis.fetch = async url => url === '/api/session/refresh'
+      ? new Promise(resolve => { finish = resolve; })
+      : Response.json({ username: 'alice' });
+    await mount();
+    localStorage.setItem(ticketKey('next-login'), 'current');
+    localStorage.setItem(LOGIN_ID, 'next-login');
+    await act(async () => finish(Response.json({ token: 'obsolete' })));
+    expect(readSessionToken()).toBe('current');
   });
 });

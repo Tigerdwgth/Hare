@@ -262,6 +262,25 @@ describe('新 relay', () => {
     expect(sent('create_task')).toHaveLength(2);
   });
 
+  test.each(['create', 'edit'])('未确认的 %s 在重连后保留草稿并恢复提交', async kind => {
+    await boot();
+    await openBoard();
+    if (kind === 'create') await click(byText('新建任务'));
+    else await click(byText('编辑', await openDetail('T-1')));
+    const form = kind === 'create' ? createForm() : editForm('T-1');
+    const input = form.querySelector(kind === 'create' ? '#task-title' : 'input[aria-label="标题"]');
+    await typeInto(input, '重连后核对');
+    await submitForm(form);
+    expect(form.querySelector('[type="submit"]').disabled).toBe(true);
+    await act(async () => ws().close());
+    await act(async () => sleep(1100));
+    await act(async () => ws().open());
+    await act(async () => ws().emit({ type: 'tasks', tasks: fixtures(), workers: [] }));
+    expect(input.value).toBe('重连后核对');
+    expect(form.querySelector('[type="submit"]').disabled).toBe(false);
+    expect(host.textContent).toContain('未确认');
+  });
+
   test('编辑：只带改了的字段 + 备注，ifVersion 是打开时的版本；冲突时表单留着，再存以最新版本为准', async () => {
     await boot();
     await openBoard();

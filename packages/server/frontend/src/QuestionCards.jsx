@@ -15,6 +15,14 @@ const ERROR_KEYS = {
   offline: 'messages.answerOffline',
 };
 
+export function useQuestionCollapse(questions) {
+  const [hiddenIds, setHiddenIds] = useState(() => new Set());
+  const collapsed = questions.every(q => hiddenIds.has(q.id));
+  const collapse = () => setHiddenIds(new Set(questions.map(q => q.id)));
+  const toggle = () => collapsed ? setHiddenIds(new Set()) : collapse();
+  return { collapsed, collapse, toggle };
+}
+
 /**
  * @param {{
  *   questions: object[], answering: Map<string, {pending?: boolean, error?: string}>,

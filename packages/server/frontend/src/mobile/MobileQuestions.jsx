@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { useTheme } from '../theme';
-import QuestionCards from '../QuestionCards';
+import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 
@@ -10,13 +9,12 @@ import { Icon } from '../icons';
 export default function MobileQuestions({ questions, answering, onAnswer, sessionLabel, onOpenSession }) {
   const T = useTheme();
   const t = useT();
-  const [collapsedAt, setCollapsedAt] = useState(null);
+  const { collapsed, collapse, toggle: toggleCollapsed } = useQuestionCollapse(questions);
   if (!questions.length) return null;
-  const collapsed = collapsedAt !== null && questions.length <= collapsedAt;
   const toggle = (
     <button
       type="button"
-      onClick={() => setCollapsedAt(collapsed ? null : questions.length)}
+      onClick={toggleCollapsed}
       aria-expanded={!collapsed}
       style={{
         alignSelf: 'flex-end', padding: '6px 12px', borderRadius: T.radiusPill, border: `1px solid ${T.danger}`,
@@ -38,7 +36,7 @@ export default function MobileQuestions({ questions, answering, onAnswer, sessio
       {toggle}
       <QuestionCards
         questions={questions} answering={answering} onAnswer={onAnswer}
-        sessionLabel={sessionLabel} onOpenSession={(ref) => { setCollapsedAt(questions.length); onOpenSession(ref); }}
+        sessionLabel={sessionLabel} onOpenSession={(ref) => { collapse(); onOpenSession(ref); }}
         size="md"
       />
     </div>

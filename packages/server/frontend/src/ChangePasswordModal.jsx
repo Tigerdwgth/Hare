@@ -1,3 +1,4 @@
+import { readSessionToken } from './session-ticket';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
@@ -28,7 +29,7 @@ export default function ChangePasswordModal({ onClose, onSuccess }) {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = readSessionToken();
       const res = await fetch('/api/change-password', {
         method: 'POST',
         headers: {

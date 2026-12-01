@@ -111,7 +111,7 @@ const BROWSER_POLICY = {
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
   list_session_messages: { optionalSession: m => m.sessionId, noMachine: true },
-  mark_messages_read:    { session: m => m.sessionId },
+  mark_messages_seen:    { session: m => m.sessionId },
   // agent 向人提的问题（agent-questions.js）：列表逐条按提问会话的可见性过滤；回答要能访问提问的会话
   list_session_questions:  { noMachine: true },
   answer_session_question: { session: m => m.sessionId },
@@ -696,9 +696,10 @@ class RelayServer {
 
   // 文件夹越权：单独一种消息类型，前端弹提示（不会误伤终端 tab 的关闭逻辑）。
   // 别人的文件夹与不存在的文件夹回同一句，不透露 id 是否存在。
-  _denyFolder(browser, action, folderId) {
+  _denyFolder(browser, msg, folderId) {
     this._sendTo(browser, {
-      type: 'folder_error', action, folderId, error: '文件夹不存在，或不是你的', code: 'folder_not_found',
+      type: 'folder_error', action: msg.type, folderId, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: '文件夹不存在，或不是你的', code: 'folder_not_found',
     });
   }
 
@@ -721,7 +722,8 @@ class RelayServer {
   _folderWriteFailed(browser, msg, e) {
     console.error(`[relay] 项目文件夹 ${msg.type} 保存失败（改动未生效）:`, e);
     this._sendTo(browser, {
-      type: 'folder_error', action: msg.type, error: `保存失败，改动没有生效：${e.code || e.message}`,
+      type: 'folder_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
+      error: `保存失败，改动没有生效：${e.code || e.message}`,
       code: 'folder_save_failed', params: { detail: String(e.code || e.message) },
     });
     this._resyncFolders(browser, msg.machineId);
@@ -1258,7 +1260,7 @@ class RelayServer {
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
       const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
       if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
-        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+        for (const b of this.browsers.values()) if (b.user.username === launch.owner) this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId: msg.sessionId }, error);
       }
     }
     if (msg.type === 'pty_data') {
@@ -1354,7 +1356,7 @@ class RelayServer {
             projectFolders.confirmLaunch(machineId, sessionId);
           } catch (error) {
             for (const b of this.browsers.values()) if (b.user.username === launch.owner) {
-              this._folderWriteFailed(b, { type: 'open_terminal', machineId }, error);
+              this._folderWriteFailed(b, { type: 'open_terminal', machineId, sessionId }, error);
             }
           }
         }
@@ -1469,7 +1471,7 @@ class RelayServer {
     }
     for (const folderId of (policy.folders ? policy.folders(msg) : [])) {
       if (folderId == null || projectFolders.ownsFolder(browser.user.username, folderId)) continue;
-      this._denyFolder(browser, msg.type, folderId);
+      this._denyFolder(browser, msg, folderId);
       // 页面上的改动是先改本地再等回推的：被拒的那一下（目标文件夹刚在别的页面被删了之类）
       // 要把权威的树和这台机器的会话重推一次，本地才会改回去，不会把原本在别的文件夹里的会话显示成没归类
       this._resyncFolders(browser, msg.machineId);
@@ -1683,9 +1685,10 @@ class RelayServer {
         type: 'session_question_result', ...(msg.requestId != null ? { requestId: msg.requestId } : {}),
         questionId: typeof msg.questionId === 'string' ? msg.questionId : null, ...(error ? { error } : {}),
       });
-    } else if (msg.type === 'mark_messages_read') {
+    } else if (msg.type === 'mark_messages_seen') {
+      if (!Array.isArray(msg.messageIds) || !msg.messageIds.every(id => typeof id === 'string')) return;
       // 已读记在用户名下：同一个人的桌面、手机、别的标签页都要立刻看到未读数变化
-      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.upTo)) {
+      if (this._agents.markRead(browser.user.username, msg.machineId, msg.sessionId, msg.messageIds)) {
         const list = this._agents.listAllMessages();
         for (const b of this.browsers.values()) {
           if (b.user.username === browser.user.username) this._sendTo(b, list);

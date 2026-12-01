@@ -86,7 +86,7 @@ const TASKS = [
 ];
 
 function BoardHarness() {
-  const tasks = useTasks(send, SESSIONS, { onNotice: (text: string) => notices.push(text) });
+  const tasks = useTasks(send, true, SESSIONS, { onNotice: (text: string) => notices.push(text) });
   const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => { feed = tasks.handleMessage; });
   return (

@@ -140,7 +140,7 @@ describe('资料晚到：/api/me 返回之前就打开了设置', () => {
   });
 });
 
-test('桌面侧栏载入旧宽度和向左拖动时都限制到 196px', async () => {
+test('桌面侧栏载入旧宽度和拖动到展开区间下限时都限制到 196px', async () => {
   window.innerWidth = 1200;
   localStorage.setItem('sidebar-width', '160');
   await boot();
@@ -151,7 +151,7 @@ test('桌面侧栏载入旧宽度和向左拖动时都限制到 196px', async ()
   act(() => handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
   act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 280 })));
   expect(sidebar.style.width).toBe('280px');
-  act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 80 })));
+  act(() => window.dispatchEvent(new MouseEvent('pointermove', { clientX: 140 })));
   act(() => window.dispatchEvent(new MouseEvent('pointerup')));
   expect(sidebar.style.width).toBe('196px');
   expect(localStorage.getItem('sidebar-width')).toBe('196');

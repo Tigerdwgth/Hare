@@ -67,8 +67,9 @@ function type(input, value) {
 }
 
 /** 底部面板里的一项：按钮文字里同时有标签和提示，用 includes 匹配。 */
+const sheetButtons = () => Array.from(host.querySelectorAll('.hare-sheet-up button'));
 function sheetItem(text) {
-  const el = buttons().find(b => b.textContent.includes(text));
+  const el = sheetButtons().find(b => b.textContent.includes(text));
   if (!el) throw new Error(`面板里找不到「${text}」`);
   return el;
 }
@@ -381,7 +382,7 @@ describe('项目文件夹', () => {
     click(folderMenu('工作'));
     click(sheetItem('移动到…'));
     // 目标里不能出现「工作」自己，也不能出现它的子孙「子项目」
-    const labels = buttons().map(b => b.textContent);
+    const labels = sheetButtons().map(b => b.textContent);
     expect(labels.some(t => t.includes('杂项'))).toBe(true);
     expect(labels.some(t => t === '工作')).toBe(false);
     expect(labels.some(t => t === '子项目')).toBe(false);

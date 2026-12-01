@@ -1,3 +1,5 @@
+import { useOpenTerminals } from './useOpenTerminals';
+import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocuments';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
@@ -15,7 +17,9 @@ import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
-import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
+import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText } from './session-list-utils';
+import { sessionHarness } from './session-harness';
+import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
@@ -37,7 +41,7 @@ import { useDocClient } from './docs/doc-client';
 import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
-import { FOCUS_TERMINAL_EVENT } from './terminal-io';
+import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import RebalanceSuggestions from './RebalanceSuggestions';
@@ -85,17 +89,19 @@ const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
 const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
 
+const EMPTY_MACHINES = [];
+
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
-  // 窄条上点了哪个页签：侧栏展开时 SessionTabs 重新挂载，从这个页签开始
-  const [railTab, setRailTab] = useState('running');
+  const [sidebarTab, setSidebarTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
-  const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
+  const [machineSnapshot, setOnlineMachines] = useState(null);
+  const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
   const historyRevisions = useRef(new Map());
@@ -109,9 +115,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
   const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
-  const [openTerminals, setOpenTerminals]   = useState(() => {
-    try { return JSON.parse(localStorage.getItem(OPEN_TERMINALS_KEY) || '[]').map(({ folderId, ...term }) => term); } catch { return []; }
-  }); // [{machineId, sessionId, cwd, command}]
+  const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
@@ -126,10 +130,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useBuildWatch(() => notify(t('dashboard.newBuild'), 'info', {
     sticky: true, actionLabel: t('common.refresh'), onAction: () => window.location.reload(),
   }));
-  // 持久化到 localStorage
-  useEffect(() => {
-    localStorage.setItem(OPEN_TERMINALS_KEY, JSON.stringify(openTerminals));
-  }, [openTerminals]);
   // 深链接 /?open=<machineId::sessionId>（菜单栏状态灯点会话时打开）：会话出现就切过去，等不到就提示一句
   useDeepLinkOpen({
     activeSessions, onlineMachines, ready: wsReady,
@@ -146,7 +146,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
   // 而 whoami 来自要隔很久才续期的 JWT，那里塞不进会变的字段。
-  const [profile, setProfile] = useState(null);
+  const { profile, setProfile, error: profileError } = useAccountProfile(token);
   const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
   const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
   const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
@@ -183,7 +183,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [messageFilter, setMessageFilter] = useState(null);   // { machineId, sessionId } | null
   // 任务看板（docs/agent-tasks.md 6.1）。relay 没推过 tasks（旧版本）时 available 为假：
   // 没有「看板」标签、会话行没有任务号、右键菜单没有任务项。看板请求的错误走 task_error → 行内提示。
-  const tasks = useTasks(sendWs, activeSessions, { onNotice: notify });
+  const tasks = useTasks(sendWs, wsReady, activeSessions, { onNotice: notify });
   const handleTaskMessage = tasks.handleMessage;          // 引用稳定，同上
   const [openTaskId, setOpenTaskId] = useState(null);     // 看板抽屉里开着的任务
   const [assignTarget, setAssignTarget] = useState(null); // 右键「派任务给它…」的会话 { machineId, sessionId }
@@ -220,15 +220,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     ) || null;
   }, [active, openTerminals]);
 
-  // 当前终端里跑的是什么工具：以开发机扫描结果（activeSessions 的 tool）为准，
-  // 列表里还没有它（刚新建、还没扫到）时按打开时的启动命令推断。
-  const activeTool = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.tool || toolName(activeTerminal.command);
+  const listedSession = useMemo(() => {
+    if (!activeTerminal) return null;
+    return activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, activeSessions]);
-  // 「Opus / Fable」发的是 claude 的 /model 命令，发给 bash / codex 会被当成普通输入执行
-  const canSwitchModel = !!activeTerminal && wsReady && activeTool === 'claude';
+  const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
+  const canSwitchModel = wsReady && isClaude;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -236,17 +233,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     mq.addEventListener('change', handler);
     return () => mq.removeEventListener('change', handler);
   }, []);
-
-  // 拉个人信息。拉不到不算错：侧边栏会退回「用户名 + 默认头像」，
-  // 这条链路挂了不该把整个面板拦在门外。
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then(r => (r.ok ? r.json() : null))
-      .then(p => { if (!cancelled && p) setProfile(p); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [token]);
 
   // 关闭一个 tab（不杀进程）。不读闭包里的 openTerminals/active —— ws 消息回调
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
@@ -316,7 +302,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
-            setOnlineMachines(msg.machines || []);
+            setOnlineMachines(msg.machines);
             // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
             setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
           }
@@ -490,11 +476,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // ── 项目文档面板 ────────────────────────────────────────────
   // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
   // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
-  const docsCwd = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.git?.root || listed?.cwd || activeTerminal.cwd || '';
-  }, [activeTerminal, activeSessions]);
+  const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
   const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
   const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
@@ -604,36 +586,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
-    sendWs({ type: 'pin_session', machineId, sessionId, pinned });
+    if (!sendWs({ type: 'pin_session', machineId, sessionId, pinned })) { notConnected(); return; }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
   // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  // Claude Code 切模型会弹 y/n 确认（实测需要多按一次回车），这里隔 1.2s / 2.6s 各补一个
-  // 回车兜底确认 —— 空回车在提示符处无副作用，早发被吞掉第二发还能接住，不用用户再手摁。
   function sendModelCommand(model) {
     const term = activeTerminal;
-    const currentWs = wsRef.current;
-    if (!term || !canSwitchModel || currentWs?.readyState !== WebSocket.OPEN) return;
-    const encode = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
-    const payload = (data) => JSON.stringify({
-      type: 'terminal_input',
-      machineId: term.machineId,
-      sessionId: term.sessionId,
-      data: encode(data),
-    });
-    currentWs.send(payload('\x03'));
-    setTimeout(() => {
-      if (currentWs.readyState !== WebSocket.OPEN) return;
-      currentWs.send(payload(`/model ${model}\r`));
-      // 确认 y/n 提示（两次兜底，覆盖慢速场景；已确认的话多余回车在提示符处是空操作）
-      [1200, 2600].forEach((delay) => {
-        setTimeout(() => {
-          if (currentWs.readyState === WebSocket.OPEN) currentWs.send(payload('\r'));
-        }, delay);
-      });
-    }, 60);
+    const socket = wsRef.current;
+    if (!canSwitchModel || socket?.readyState !== WebSocket.OPEN) return;
+    sendSlashCommand(text => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
+        type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
+      }));
+    }, `/model ${model}`);
   }
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
@@ -643,14 +610,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
   const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
 
-  const titleSession = activeTerminal
-    ? activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId))
-    : null;
   const viewTitles = {
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
     tasks: t('dashboard.viewTasks'), markdown: t('dashboard.viewPreview'),
   };
-  useDocumentTitle(titleSession, viewTitles[viewMode]);
+  useDocumentTitle(listedSession, viewTitles[viewMode]);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
   const moreActions = useRef(null);
@@ -679,7 +643,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
 
   return (
-    <DefaultMachineProvider onlineMachines={onlineMachines} token={token} profile={profile} onSaved={setProfile}>
+    <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
       {/* 窄屏（≤ 768px）规则：
@@ -850,7 +814,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 </button>}
               </div>
               <SessionTabs compact={compact}
-                initialTab={railTab}
+                tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
                 activeSessions={activeSessions}
@@ -888,7 +852,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
               {[['running', 'sessions', t('sessions.tabSessions')], ['history', 'history', t('sessions.tabHistory')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
-                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setRailTab(key); sidebar.toggle(); }} />
+                <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (
                 <RailButton
@@ -925,6 +889,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
+          {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
           <div style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between',
@@ -1022,10 +988,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   className="view-pill model-pill"
                   onClick={() => sendModelCommand(model)}
                   disabled={!canSwitchModel}
-                  title={!activeTerminal
+                  title={!listedSession
                     ? t('dashboard.modelNeedsSession')
-                    : activeTool !== 'claude'
-                      ? t('dashboard.modelOnlyClaude', { tool: activeTool })
+                    : !isClaude
+                      ? t('dashboard.modelOnlyClaude', { tool: listedSession.agent || listedSession.tool })
                       : t('dashboard.modelSwitch', { model })}
                   style={{
                     background: bg, border: `1px solid ${bd}`, color: fg,
@@ -1061,7 +1027,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={wsRef.current}
-                  visible={isSameSession(active, term.machineId, term.sessionId)}
+                  visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}
               {!active && (
