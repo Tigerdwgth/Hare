@@ -91,15 +91,13 @@ describe('会话列表（英文）', () => {
     renderList();
     const text = host.textContent || '';
     expect(text).toContain('Sessions 2');
-    expect(text).toContain('Folder');
+    expect($(host, 'button[aria-label="New folder"]').title).toBe('New folder');
     expect(text).toContain('New');
-    expect(text).toContain('Project folders');
     expect(text).toContain('Unfiled');
     // 行尾的紧凑相对时间：5m / 3h，刚改过的是 now
     expect(row('/home/kai/alpha').textContent).toContain('5m');
     expect(row('/home/kai/tmp').textContent).toContain('3h');
     expect(row('/home/bob/train').textContent).toContain('now');
-    expect($(host, 'button[aria-label="Collapse Project folders"]').getAttribute('aria-expanded')).toBe('true');
     expect($(row('/home/kai/tmp'), 'button[aria-label="Close tab"]').title).toBe('Close tab (process keeps running)');
     expect(text).not.toMatch(HAN);
   });
@@ -136,7 +134,7 @@ describe('会话列表（英文）', () => {
     expect(host.textContent).not.toContain('1 sessions');
     click(button('Cancel'));
 
-    click(button('Folder'));
+    click($(host, 'button[aria-label="New folder"]'));
     expect(host.textContent).toContain('New folder');
     expect(host.textContent).toContain('At the top level; sessions from any dev machine can go in');
     expect($(host, 'input[placeholder="Folder name"]')).toBeTruthy();

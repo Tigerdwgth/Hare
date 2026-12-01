@@ -10,7 +10,7 @@ import type { Root } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import type { ProjectFolder, ProjectFolderRequest } from '../src/useProjectFolders';
-import { $, $$, controlledBy, must } from './support/dom';
+import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,9 +50,8 @@ async function dropAndReconnecting() {
 const fire = (el: Element, type: 'click' | 'contextmenu') => act(async () => {
   el.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
 });
-const projectToggleOrNull = () => host.querySelector<HTMLElement>('button.project-toggle');
-const projectToggle = () => must(projectToggleOrNull(), '项目文件夹的折叠按钮');
-const projectContent = () => controlledBy(projectToggle());
+const createFolderButton = () => host.querySelector('.sidebar-create-actions [aria-label="新建文件夹"]');
+const projectContent = () => $(host, '.project-folders');
 const unfiled = () => $(host, '.unfiled-list');
 const cwds = (el: ParentNode) => $$(el, '.sess-item .sess-cwd').map(e => e.textContent);
 const rowByCwd = (cwd: string) => must($$(host, '.sess-item').find(r => $(r, '.sess-cwd').textContent === cwd), `cwd 为 ${cwd} 的会话行`);
@@ -82,7 +81,9 @@ describe('项目文件夹：整页接线', () => {
   test('默认显示全部：一个文件夹里是两台开发机的会话；没归类的平铺并标机器', async () => {
     await boot();
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
-    expect(projectToggle().querySelector('.project-filter')).toBeNull();
+    const actions = $(host, '.sidebar-create-actions');
+    expect($(actions, '[aria-label="新建"]').parentElement).toBe(actions);
+    expect($(actions, '[aria-label="新建文件夹"]').title).toBe('新建文件夹');
     expect(cwds(unfiled())).toEqual(['/gpu/scratch']);
     expect(unfiled().textContent).not.toContain('/w/');
   });
@@ -145,12 +146,12 @@ describe('项目文件夹：整页接线', () => {
 
   test('重连到的是旧 relay（relay 回退了）：这条连接上 whoami 之后先到 session_list，文件夹这一层收起来，不留点了没反应的入口', async () => {
     await boot();
-    expect(projectToggleOrNull()).not.toBeNull();
+    expect(createFolderButton()).not.toBeNull();
     await dropAndReconnecting();
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'kai' });
     await emit({ type: 'session_list', sessions: [] });
-    expect(projectToggleOrNull()).toBeNull();
+    expect(createFolderButton()).toBeNull();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
     expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();
 
@@ -160,7 +161,7 @@ describe('项目文件夹：整页接线', () => {
     await emit({ type: 'whoami', role: 'user', username: 'kai' });
     await emit({ type: 'project_folders', folders: TREE });
     await emit({ type: 'session_list', sessions: [] });
-    expect(projectToggleOrNull()).not.toBeNull();
+    expect(createFolderButton()).not.toBeNull();
   });
 
   test('停止被 relay 拒绝（机器下线 / 共享进来的会话）：给一条「停止失败」的提示，不当作停掉了', async () => {
@@ -173,7 +174,7 @@ describe('项目文件夹：整页接线', () => {
 
   test('旧 relay（从不推 project_folders）：没有项目文件夹这一层，会话全部平铺，菜单里没有文件夹项', async () => {
     await boot({ withFolders: false });
-    expect(projectToggleOrNull()).toBeNull();
+    expect(createFolderButton()).toBeNull();
     expect(cwds(unfiled())).toEqual(['/gpu/scratch', '/gpu/train', '/w/sim', '/w/web']);
     await fire(rowByCwd('/w/sim'), 'contextmenu');
     expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();

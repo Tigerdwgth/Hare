@@ -80,10 +80,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
 
 const click = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
 const rightClick = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
-/** 「项目文件夹」这一层的折叠按钮；没有这一层时为 null */
-const projectToggleOrNull = () => host.querySelector<HTMLElement>('button.project-toggle');
-const projectToggle = () => must(projectToggleOrNull(), '项目文件夹的折叠按钮');
-const projectContent = () => controlledBy(projectToggle());
+const projectContent = () => $(host, '.project-folders');
 const unfiled = () => $(host, '.unfiled-list');
 const folderRowOrNull = (name: string) => host.querySelector<HTMLElement>(`.folder-row[aria-label="文件夹 ${name}"]`);
 const folderRow = (name: string) => must(folderRowOrNull(name), `文件夹 ${name}`);
@@ -102,7 +99,7 @@ const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「
 /** 菜单里带某个图标的项的文字（文件夹项是文件夹图标，当前所在的文件夹换成勾） */
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
-describe('桌面：项目文件夹这一层', () => {
+describe('桌面：顶层文件夹', () => {
   test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {
     const folders = FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f);
     render({ projectFolders: folders });
@@ -122,11 +119,10 @@ describe('桌面：项目文件夹这一层', () => {
     expect(folderNode('机械臂').contains(folderRow('训练'))).toBe(false);
   });
 
-  test('层级顺序：置顶组 → 项目文件夹 → 未归类；文件夹不挂在任何一台机器下面', () => {
+  test('层级顺序：置顶组 → 顶层文件夹 → 未归类；文件夹不挂在任何一台机器下面', () => {
     render();
-    const order = $$(host, 'button.pinned-toggle, button.project-toggle, section.unfiled-list').map(b => b.className);
-    expect(order).toEqual(['pinned-toggle', 'project-toggle', 'unfiled-list']);
-    expect(projectToggle().textContent).toContain('项目文件夹');
+    const order = $$(host, 'button.pinned-toggle, .project-folders, section.unfiled-list').map(b => b.className);
+    expect(order).toEqual(['pinned-toggle', 'project-folders', 'unfiled-list']);
     expect(unfiled().querySelector('.folder-row')).toBeNull();
   });
 
@@ -146,8 +142,6 @@ describe('桌面：项目文件夹这一层', () => {
     expect(cwds(projectContent())).toEqual(['/laptop/web', '/gpu/sweep', '/work/eval', '/laptop/arm']);
     expect(cwds(unfiled())).toEqual(['/gpu/main', '/work/notes']);
     expect($$(unfiled(), '.sess-machine').map(e => e.textContent)).toEqual(['gpubox1', 'workbox']);
-    expect(projectToggle().textContent).toContain('4 会话');
-    expect(projectToggle().textContent).toContain('1 工作中');
   });
 
   test('置顶的会话只在置顶组里（它归在哪个文件夹的记录留着，取消置顶就回到那个文件夹）', () => {
@@ -172,16 +166,15 @@ describe('桌面：项目文件夹这一层', () => {
     expect(calls.map(c => [c[0], c[1], c[2], c[4]])).toEqual([['open', LAPTOP, 'main', '/laptop/arm']]);
   });
 
-  test('当前会话在文件夹里时组标题标「当前」，只高亮那一台机器上的那一行', () => {
+  test('当前会话在文件夹里时只高亮那一台机器上的那一行', () => {
     render({ active: { machineId: LAPTOP, sessionId: 'main' } });
-    expect(projectToggle().textContent).toContain('当前');
     expect(rowByCwd('/laptop/arm').style.borderLeft).not.toContain('transparent');
     expect(rowByCwd('/gpu/main').style.borderLeft).toContain('transparent');
   });
 
   test('relay 不支持项目文件夹（没推过树）时：没有这一层，会话全部平铺，右键菜单里没有文件夹项', () => {
     render({ projectFolders: null });
-    expect(projectToggleOrNull()).toBeNull();
+    expect(host.querySelector('.project-folders')).toBeNull();
     expect(cwds(unfiled())).toEqual(['/gpu/main', '/gpu/sweep', '/laptop/arm', '/laptop/web', '/work/eval', '/work/notes']);
     rightClick(rowByCwd('/gpu/sweep'));
     expect(menuItemsWithIcon('folder')).toEqual([]);
@@ -190,7 +183,7 @@ describe('桌面：项目文件夹这一层', () => {
 });
 
 describe('桌面：折叠', () => {
-  test('文件夹与整层各自可以收起，刷新（重新挂载）后保持；不再按开发机各存一份', () => {
+  test('文件夹可以收起，刷新（重新挂载）后保持；不再按开发机各存一份', () => {
     render();
     click(folderRow('训练'));
     expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
@@ -199,22 +192,11 @@ describe('桌面：折叠', () => {
     render();
     expect(cwds(projectContent())).toEqual(['/laptop/web', '/laptop/arm']);
     expect(JSON.parse(must(localStorage.getItem('folderCollapsed:@projects'), '折叠状态'))).toEqual({ train: true });
-
-    click(projectToggle());
-    expect(projectContent().hidden).toBe(true);
-    expect(projectContent().querySelector('.folder-row')).toBeNull();
-    act(() => root.unmount());
-    root = createRoot(host);
-    render();
-    expect(projectToggle().getAttribute('aria-expanded')).toBe('false');
-    expect(projectToggle().textContent).toContain('4 会话');   // 收起时计数还在
   });
 
-  test('收起时点 ＋📁：展开这一层并新建根级文件夹', () => {
-    render();
-    click(projectToggle());
-    click($(host, '[aria-label="新建文件夹"]'));
-    expect(projectContent().hidden).toBe(false);
+  test('空状态按钮新建根级文件夹', () => {
+    render({ projectFolders: [] });
+    click($(host, '.project-empty button'));
     expect(calls).toEqual([['create-folder', '新文件夹', null]]);
   });
 });
@@ -298,8 +280,8 @@ describe('桌面：管理员看全部会话（按人分组）', () => {
 
   test('项目文件夹在各人的分组上面，只有自己的树；放进去的别人的会话带归属徽章和机器名，不在那个人的组里重复', () => {
     render({ selfUsername: 'admin', activeSessions: OWNED });
-    const order = $$(host, 'button.project-toggle, button.owner-toggle').map(b => b.className);
-    expect(order).toEqual(['project-toggle', 'owner-toggle', 'owner-toggle', 'owner-toggle']);
+    const order = $$(host, '.project-folders, button.owner-toggle').map(b => b.className);
+    expect(order).toEqual(['project-folders', 'owner-toggle', 'owner-toggle', 'owner-toggle']);
     const filed = ownRow('机械臂', 0);
     expect(filed.textContent).toContain('carol');
     expect($(filed, '.sess-machine').textContent).toBe('workbox');
@@ -424,9 +406,8 @@ describe('桌面：拖放归类', () => {
     expect(calls).toEqual([['move-folder', 'train', 'site']]);
   });
 
-  for (const kind of ['session', 'folder']) test(`项目区折叠时仍能把置顶区的 ${kind} 拖到移出条`, () => {
+  for (const kind of ['session', 'folder']) test(`顶层列表中能把置顶区的 ${kind} 拖到移出条`, () => {
     render({ projectFolders: FOLDERS.map(f => f.id === 'train' ? { ...f, pinnedOrder: 0 } : f) });
-    click(projectToggle());
     const from = kind === 'session' ? rowByCwd('/work/eval') : folderRow('训练');
     place(from, 100); drag(from, kind === 'session' ? STRIP.top : UNNEST.top);
     expect(calls).toEqual([kind === 'session' ? ['move-session', 'workbox', 'eval', null] : ['move-folder', 'train', null]]);

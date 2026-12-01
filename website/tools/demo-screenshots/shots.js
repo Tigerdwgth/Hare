@@ -5,6 +5,7 @@
 // 绝不按坐标点 —— 点错一个按钮（例如「新建会话」）就会开出真实的登录 shell，把主机名拍进去。
 // 拍完用 cwebp 转成 WebP 放进 website/assets/img/screenshots/（命令见 website/README.md）。
 const fs = require('node:fs');
+const assert = require('node:assert/strict');
 const path = require('node:path');
 const { launch, sleep } = require('./cdp');
 
@@ -24,6 +25,7 @@ if (!DEMO || !OUT) { console.error('usage: node shots.js <demoDir> <outDir>'); p
     await p.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('theme', 'dark'); localStorage.setItem('hare:locale', 'zh-CN'); localStorage.setItem('preferredMachine', 'workbox'); 1`);
     await p.goto(base + url, wait);
     await sleep(400);
+    if (opts.mobile) assert.equal(await p.evaluate(`!!document.querySelector('button[aria-label="会话列表"]')`), true, 'Mobile route must render MobileShell');
     return p;
   }
   const D = { width: 1360, height: 850, scale: 2 };

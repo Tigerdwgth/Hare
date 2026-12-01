@@ -836,10 +836,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {!sidebar.collapsed ? (
             <>
               {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-              <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', margin: '6px 8px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
-                <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
-              </button>
+              <div className="sidebar-create-actions" style={{ display: 'flex', gap: '6px', margin: '6px 8px' }}>
+                <button aria-label={t('mobile.newSessionButton')} onClick={() => setNewSession({})}
+                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                  <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
+                </button>
+                {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
+                  onClick={() => projectFolders.createFolder(t('sessions.newFolderName'), null)}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
+                  <Icon name="folder-plus" size={14} />
+                </button>}
+              </div>
               <SessionTabs
                 initialTab={railTab}
                 token={token}
