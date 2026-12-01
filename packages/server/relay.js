@@ -1,6 +1,7 @@
 // packages/server/relay.js
 const { FeishuSync } = require('./feishu-sync.mts');
 const { WebSocketServer } = require('ws');
+const { createHash } = require('node:crypto');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
@@ -21,6 +22,7 @@ const versionInfo = require('../../lib/version-info.mts');
 const { createTrafficMeter } = require('./traffic-stats.mts');
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
+const HISTORY_SUBSCRIPTION = 'history-subscription/1';
 
 /**
  * register 里 daemon 自报的版本信息（docs/install.md 第 10 节）：只留认识的字段、只要短字符串。
@@ -99,6 +101,7 @@ const BROWSER_POLICY = {
   site_grant:           { open: true },
   site_changes:         { open: true },
   scan_history:         { open: true, noMachine: true },
+  history_subscription: { open: true, noMachine: true },
   set_visibility_scope: { open: true, noMachine: true },
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
@@ -471,6 +474,10 @@ class RelayServer {
    */
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
+    if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
+      browser.history.needsScan = true;
+      return false;
+    }
     const gate = VISIBILITY[msg.type];
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];
@@ -483,24 +490,46 @@ class RelayServer {
     // 投影只取决于连接的身份（用户名、角色、隐藏开关）：广播时同一身份的多个连接
     // （桌面 + 手机 + 几个标签页）共用一份投影结果，不必各自过滤、各自序列化一遍
     const identity = projected && `${browser.user.username}\0${browser.user.role}\0${!!browser.ownOnly}`;
+    let payload;
+    let wireType = msg.type;
     if (msg.type === 'active_sessions' && browser.sessionSenders) {
       let sender = browser.sessionSenders.get(msg.machineId);
       if (!sender) {
         sender = new SessionListSender();
         browser.sessionSenders.set(msg.machineId, sender);
       }
-      const rows = project(this, browser, msg).sessions;
+      const key = `active\0${identity}`;
+      let rows = projected?.get(key);
+      if (!rows) {
+        rows = project(this, browser, msg).sessions;
+        projected?.set(key, rows);
+      }
       const update = sender.update(rows, true, false);
       if (!update) return false;
-      const payload = JSON.stringify({ ...update, machineId: msg.machineId });
-      browser.ws.send(payload);
-      this.traffic.delivered(update.type, Buffer.byteLength(payload), browser.user.username);
-      return true;
-    }
-    let payload = projected?.get(identity);
-    if (payload === undefined) {
-      payload = JSON.stringify(project(this, browser, msg));
-      projected?.set(identity, payload);
+      payload = JSON.stringify({ ...update, machineId: msg.machineId });
+      wireType = update.type;
+    } else if (msg.type === 'session_history' && browser.history) {
+      // Hash only the viewer's authorized rows. Tabs for the same identity
+      // share the projection, digest and serialized snapshot on this broadcast.
+      const key = `history\0${identity}`;
+      let snapshot = projected?.get(key);
+      if (!snapshot) {
+        const view = project(this, browser, msg);
+        const revision = createHash('sha256').update(JSON.stringify(view.sessions)).digest('base64url');
+        snapshot = { revision, view };
+        projected?.set(key, snapshot);
+      }
+      if (browser.history.known.get(msg.machineId) === snapshot.revision) {
+        return this._sendTo(browser, { type: 'session_history_current', machineId: msg.machineId });
+      }
+      browser.history.known.set(msg.machineId, snapshot.revision);
+      payload = snapshot.payload ??= JSON.stringify({ ...snapshot.view, revision: snapshot.revision });
+    } else {
+      payload = projected?.get(identity);
+      if (payload === undefined) {
+        payload = JSON.stringify(project(this, browser, msg));
+        projected?.set(identity, payload);
+      }
     }
     // 会话列表按连接去重：重连时每个已打开的 tab 都会触发一次回推，内容完全相同
     if (msg.type === 'session_list') {
@@ -508,7 +537,7 @@ class RelayServer {
       browser.lastListHash = payload;
     }
     browser.ws.send(payload);
-    this.traffic.delivered(msg.type, Buffer.byteLength(payload), browser.user.username);
+    this.traffic.delivered(wireType, Buffer.byteLength(payload), browser.user.username);
     return true;
   }
 
@@ -929,7 +958,12 @@ class RelayServer {
    * 否则内容未变会跳过广播，前端要等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
+    let scanHistory = false;
     for (const b of this.browsers.values()) {
+      if (b.history) {
+        if (b.history.visible) scanHistory = true;
+        else b.history.needsScan = true;
+      }
       b.lastListHash = '';
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
@@ -943,6 +977,7 @@ class RelayServer {
       this._broadcast({ type: 'active_sessions', machineId, sessions: m.sessions });
     }
     this._toMachines({ type: 'scan_active' });
+    if (scanHistory) this._toMachines({ type: 'scan_history' });
   }
 
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
@@ -952,25 +987,36 @@ class RelayServer {
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
+    if (capabilities.includes(HISTORY_SUBSCRIPTION)) {
+      browser.history = { visible: false, needsScan: true, known: new Map() };
+    }
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE, ...(this.feishu ? ['feishu-doc-sync/1'] : [])] });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features: [sitePreview.FEATURE, HISTORY_SUBSCRIPTION, ...(this.feishu ? ['feishu-doc-sync/1'] : [])] });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
-    this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     this._sendTo(browser, this._machineListMessage());
+    // The aggregate session_list contains the same rows as the machine snapshots
+    // once every connected daemon has sent its first active report.
+    for (const [machineId, m] of this.machines) {
+      if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
+    }
+    const aggregate = { type: 'session_list', sessions: this.getAllSessions() };
+    if (browser.sessionSenders && browser.sessionSenders.size === this.machines.size) {
+      // Opening restored terminals immediately requests this aggregate again.
+      browser.lastListHash = JSON.stringify(PROJECTIONS.session_list(this, browser, aggregate));
+      this._sendTo(browser, { type: 'session_list_current', machines: [...this.machines.keys()] });
+    } else {
+      this._sendTo(browser, aggregate);
+    }
     // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
-    // 新连接只收自己的投影。开发机上线即报全量，后续扫描与 hook 持续更新这里的缓存。
-    for (const [machineId, m] of this.machines) {
-      if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
-    }
-    this._toMachines({ type: 'scan_history' });
+    if (!browser.history) this._toMachines({ type: 'scan_history' });
     return browserId;
   }
 
@@ -1005,6 +1051,7 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     browser.ownOnly = !!ownOnly;
+    if (browser.history) browser.history.known.clear();
 
     for (const watchKey of [...browser.watching.keys()]) {
       const { machineId, id } = owners.parseKey(watchKey);
@@ -1424,6 +1471,17 @@ class RelayServer {
           machineId: msg.machineId, sessionId: msg.sessionId,
           error: 'Machine unavailable', code: 'machine_unavailable',
         });
+      }
+    } else if (msg.type === 'history_subscription') {
+      if (!browser.history || typeof msg.visible !== 'boolean' || !msg.known ||
+          typeof msg.known !== 'object' || Array.isArray(msg.known)) return;
+      const known = Object.entries(msg.known);
+      if (known.some(([, digest]) => typeof digest !== 'string' || !/^[\w-]{43}$/.test(digest))) return;
+      browser.history.visible = msg.visible;
+      browser.history.known = new Map(known.filter(([id]) => this.machines.has(id)));
+      if (msg.visible && browser.history.needsScan) {
+        browser.history.needsScan = false;
+        this._toMachines({ type: 'scan_history' });
       }
     } else if (msg.type === 'scan_history') {
       this._toMachines({ type: 'scan_history' });

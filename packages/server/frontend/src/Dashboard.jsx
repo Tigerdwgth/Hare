@@ -96,6 +96,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [onlineMachines, setOnlineMachines] = useState([]); // 在线机器列表（独立于 session）
   const [activeSessions, setActiveSessions] = useState([]);
   const [historySessions, setHistorySessions] = useState([]);
+  const historyRevisions = useRef(new Map());
   const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
@@ -260,6 +261,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     let reconnectDelay = 1000;  // 起始 1s，指数退避
     const MAX_RECONNECT_DELAY = 30_000;
     let disposed = false;
+    let historySocket = null;
+    function syncHistoryVisibility() {
+      if (historySocket && historySocket.readyState === WebSocket.OPEN) {
+        historySocket.send(JSON.stringify({
+          type: 'history_subscription', visible: !document.hidden,
+          known: Object.fromEntries(historyRevisions.current),
+        }));
+      }
+    }
 
     function createWs() {
       if (disposed) return;
@@ -280,7 +290,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         setRelayState('open');
         setOpenWs(ws);
         reconnectDelay = 1000;  // 连接成功，重置退避
-        ws.send(JSON.stringify({ type: 'scan_history', machineId: '_all' }));
       };
 
       ws.onmessage = (e) => {
@@ -293,7 +302,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
           if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
           if (handleFolderMessage(msg)) return;    // project_folders
-          if (msg.type === 'whoami')        { setIsAdmin(msg.role === 'admin'); setUsername(msg.username || ''); setRelayFeatures(msg.features || null); }
+          if (msg.type === 'whoami') {
+            setIsAdmin(msg.role === 'admin');
+            setUsername(msg.username || '');
+            setRelayFeatures(msg.features || null);
+            if (msg.features?.includes('history-subscription/1')) {
+              historySocket = ws;
+              syncHistoryVisibility();
+            }
+          }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
             setOnlineMachines(msg.machines || []);
@@ -321,10 +338,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'session_history') {
             const mid = msg.machineId;
+            if (typeof msg.revision === 'string') historyRevisions.current.set(mid, msg.revision);
+            else historyRevisions.current.delete(mid);
             const incoming = (msg.sessions || []).map(s => ({ ...s, machineId: s.machineId || mid }));
             setHistorySessions(prev => [...prev.filter(s => s.machineId !== mid), ...incoming]);
           }
-          if (msg.type === 'session_deleted') setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+          if (msg.type === 'session_deleted') {
+            historyRevisions.current.delete(msg.machineId);
+            setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+          }
           if (msg.type === 'hook_event') {
             playSound(msg.hookEvent);
             // 乐观更新红绿灯：hookState 为 running/done 时即时改对应会话的 isRunning，
@@ -389,8 +411,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       }, reconnectDelay);
     }
 
+    document.addEventListener('visibilitychange', syncHistoryVisibility);
     createWs();
     return () => {
+      document.removeEventListener('visibilitychange', syncHistoryVisibility);
       disposed = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
@@ -406,6 +430,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     saveHideOthers(next);
     setSessions([]);
     setActiveSessions([]);
+    historyRevisions.current.clear();
+    setHistorySessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
