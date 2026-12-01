@@ -4,11 +4,11 @@ import Register from './Register';
 import Dashboard from './Dashboard';
 import { ThemeContext, getTheme } from './theme';
 import { AccentStyle, useAccentState } from './accent/react';
-import { useSessionRefresh } from './session-refresh';
-import { clearSignedInState } from './machine-prefs';
+import { useSignedInSession } from './signed-in-session';
 
 export default function App() {
-  const [token, setToken] = useState(localStorage.getItem('token'));
+  const session = useSignedInSession();
+  const { token } = session;
   const [page, setPage]   = useState('login');
   const [isDark, setIsDark] = useState(
     localStorage.getItem('theme') !== 'light'
@@ -20,21 +20,10 @@ export default function App() {
     localStorage.setItem('theme', next ? 'dark' : 'light');
   }
 
-  function handleLogin(t) {
-    localStorage.setItem('token', t);
-    setToken(t);
-  }
-
   function handleLogout() {
-    localStorage.removeItem('token');
-    // 下一个在这个浏览器登录的人不能继承上一个人开着的终端与浏览过的目录（见 machine-prefs.js）
-    clearSignedInState();
-    setToken(null);
+    session.logout();
     setPage('login');
   }
-
-  // 续期换到的新票和登录拿到的票落地方式相同（写 localStorage + 置状态），所以复用 handleLogin。
-  const refreshSession = useSessionRefresh(token, handleLogin, handleLogout);
 
   // 强调色是主题的一个输入（docs/appearance.md）：本机记的那份在第一次渲染前就读好了，登录页也是这个颜色
   const theme = getTheme(isDark, useAccentState().value);
@@ -43,10 +32,10 @@ export default function App() {
     <ThemeContext.Provider value={theme}>
       <AccentStyle />
       {token
-        ? <Dashboard token={token} onLogout={handleLogout} onAuthFailed={refreshSession} onTokenRenewed={handleLogin} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <Dashboard key={session.loginId} token={token} onLogout={handleLogout} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
-          ? <Register onLogin={handleLogin} onBack={() => setPage('login')} />
-          : <Login onLogin={handleLogin} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+          ? <Register onLogin={session.login} onBack={() => setPage('login')} />
+          : <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
       }
     </ThemeContext.Provider>
   );

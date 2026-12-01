@@ -157,4 +157,31 @@ describe.each([
     expect(loginFormShown()).toBe(false);
     expect(urls()).toEqual(['tok0']);
   });
+
+  test('another page signing out unmounts the workspace while renewal is pending', async () => {
+    let finish;
+    globalThis.fetch = async url => url === '/api/session/refresh'
+      ? new Promise(resolve => { finish = resolve; })
+      : Response.json({ username: 'alice' });
+    await mount();
+    localStorage.removeItem('token');
+    act(() => window.dispatchEvent(new StorageEvent('storage', {
+      storageArea: localStorage, key: 'token', oldValue: 'tok0', newValue: null,
+    })));
+    expect(loginFormShown()).toBe(true);
+    expect(FakeWebSocket.instances[0].readyState).toBe(FakeWebSocket.CLOSED);
+    await act(async () => finish(Response.json({ token: 'unused' })));
+    expect(localStorage.getItem('token')).toBeNull();
+  });
+
+  test('a pending renewal ignores a changed storage snapshot before storage events arrive', async () => {
+    let finish;
+    globalThis.fetch = async url => url === '/api/session/refresh'
+      ? new Promise(resolve => { finish = resolve; })
+      : Response.json({ username: 'alice' });
+    await mount();
+    localStorage.setItem('token', 'current');
+    await act(async () => finish(Response.json({ token: 'obsolete' })));
+    expect(localStorage.getItem('token')).toBe('current');
+  });
 });
