@@ -292,14 +292,16 @@ function labelsApplied(real: string, labels: readonly string[]): boolean {
 }
 
 /**
- * 等会话建好：出现在列表里，并且建会话时要打的标签已经打上。
+ * 等会话建好：守护进程能够回答 get，并且建会话时要打的标签已经打上。
  * attach 客户端起来到守护进程开始监听有几毫秒；`--labels` 是客户端在会话建起来**之后**才写的（zmx src/main.zig），
  * 中间这一小段会话已经列得出来、标签还没有 —— 这时去读，名字放不下而换了短哈希名的会话会以哈希名露面。
+ * 不用 list 探测启动：zmx 1.0.2 会把 ConnectionRefused 的 socket 当作残留文件删除，
+ * 新会话刚 bind、尚未 listen 时也会被误删。get 只请求目标会话，不清理 socket；没有标签也要等它成功回答。
  */
 export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_WAIT_MS }: { labels?: readonly string[]; timeoutMs?: number } = {}): boolean {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    if (findByReal(real) && (!labels.length || labelsApplied(real, labels))) return true;
+    if (labelsApplied(real, labels)) return true;
     if (Date.now() >= deadline) return false;
     sleepSync(20);
   }
