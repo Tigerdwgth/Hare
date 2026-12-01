@@ -1,10 +1,10 @@
-/// <reference types="node" />
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { test, expect } from 'vitest';
 import FolderLaunch, { folderLaunchDirectory } from '../src/FolderLaunch';
 import { ThemeContext, DARK } from '../src/theme';
 import { CLI_CMDS } from '../src/launch-config';
+import { describeServerMessage } from '../src/i18n/server-errors';
 
 test('folder launch uses the latest directory on that machine, including pinned sessions; empty machine uses its default', () => {
   const sessions = [
@@ -42,22 +42,24 @@ test('shared launch form selects any online machine, permits editing cwd, and pa
 });
 
 test('directory failure stays in the form, focuses the directory and permits a corrected retry', async () => {
-  const { mkdtempSync, rmSync } = await import('node:fs');
-  const { launchDirectory } = await import('../../../../lib/launch-directory.mts');
-  const { describeServerMessage } = await import('../src/i18n/server-errors');
-  const dir = mkdtempSync('/tmp/hare-form-');
+  const dir = '/home/alice/project';
   const host = document.createElement('div'); document.body.append(host);
   const root = createRoot(host);
   let closed = false;
-  const launched: string[] = [];
+  const requests: { cwd: string; resolve: () => void; reject: (error: Error) => void }[] = [];
   try {
     await act(async () => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch machines={[{ machineId: 'workbox', defaultWorkDir: dir + '/missing' }]} sessions={[]}
-      onLaunch={async (_mid, cwd) => {
-        try { launched.push(launchDirectory(cwd)); }
-        catch (error) { throw new Error(describeServerMessage(error as Error)); }
-      }} onClose={() => { closed = true; }} /></ThemeContext.Provider>));
+      onLaunch={(_mid, cwd) => new Promise<void>((resolve, reject) => {
+        requests.push({ cwd, resolve, reject });
+      })} onClose={() => { closed = true; }} /></ThemeContext.Provider>));
     const launch = [...host.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!;
     await act(async () => launch.click());
+    expect(closed).toBe(false);
+    expect(launch.disabled).toBe(true);
+    expect(requests[0].cwd).toBe(dir + '/missing');
+    await act(async () => requests[0].reject(new Error(describeServerMessage({
+      code: 'launch_directory_missing', params: { path: requests[0].cwd },
+    }))));
     expect(closed).toBe(false);
     expect(host.querySelector('[role=alert]')!.textContent).toBe('目录不存在：' + dir + '/missing');
     const input = host.querySelector('input')!;
@@ -68,8 +70,10 @@ test('directory failure stays in the form, focuses the directory and permits a c
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => launch.click());
-    expect(launched).toEqual([dir]);
+    expect(requests.map(request => request.cwd)).toEqual([dir + '/missing', dir]);
+    expect(closed).toBe(false);
+    await act(async () => requests[1].resolve());
     expect(closed).toBe(true);
     expect(host.querySelector('[role=alert]')).toBeNull();
-  } finally { act(() => root.unmount()); host.remove(); rmSync(dir, { recursive: true }); }
+  } finally { act(() => root.unmount()); host.remove(); }
 });
