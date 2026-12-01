@@ -163,7 +163,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
       const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
       // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
       const scope = loadHideOthers() ? '1' : '0';
-      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${tokenRef.current}&ownOnly=${scope}`);
+      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${tokenRef.current}&ownOnly=${scope}&capability=session-delta%2F1&capability=history-subscription%2F1`);
       wsRef.current = socket;
       setWs(socket);
 

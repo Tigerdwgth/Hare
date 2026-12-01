@@ -1,0 +1,13 @@
+{
+  "browserBytesPerMinute": 16972.85,
+  "machineBytesPerMinute": 2601.30,
+  "machineUploadBytesPerMinute": 382438.25,
+  "ptyP50Ms": 39.24,
+  "ptyP95Ms": 174.52,
+  "statusLightMs": 52.42,
+  "unreadBadgeMs": 41.26,
+  "reconnectBytes": 7944.20,
+  "reconnectMs": 292.58,
+  "relayCpuPercent": 7.11,
+  "relayRssMiB": 168.94
+}

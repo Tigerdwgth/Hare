@@ -80,6 +80,15 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: npm run build
 
+      - name: WebSocket performance budgets
+        if: ${{ success() && github.event_name == 'workflow_dispatch' }}
+        working-directory: .
+        run: |
+          export CHROME_PATH="$(command -v google-chrome)"
+          npm run perf:wire
+          node website/tools/perf/wire-pty.mts --check
+          node website/tools/perf/wire-history.mts --check
+
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest

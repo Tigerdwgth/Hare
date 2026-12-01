@@ -10,6 +10,7 @@
 // 消息只存内存（session-messages.js），状态变化都以 session_message 推给看得见它的浏览器（relay._broadcast →
 // _sendTo，可见性与投影在 relay.js 的 VISIBILITY / PROJECTIONS 表里统一施加）。
 const { randomUUID } = require('node:crypto');
+const { SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const owners = require('./session-owners');
 const { pinnedSessions } = require('./session-pins');
 const { folderSessions } = require('./session-folders.mts');
@@ -858,7 +859,8 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
+    const caps = [CAPABILITY, PUSH_CAPABILITY, SESSION_DELTA_CAPABILITY,
+      ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }
 
