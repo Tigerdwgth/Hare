@@ -125,19 +125,25 @@ describe('composer skill menu', () => {
     expect(sent[1]).toBe('workbox');
   });
 
+  test('the target picker consumes Enter and Tab while its relay response is pending', () => {
+    const ref = listResponse('@', '', null);
+    expect(ref.current.handleKey('Enter')).toBe(true);
+    expect(ref.current.handleKey('Tab')).toBe(true);
+    expect(sent).toEqual([]);
+  });
+
   test('agent rows preserve namespaced slash commands and distinguish a native skill with the same name', () => {
     const skills = [
       { name: 'review', description: 'Review changes' },
       { name: 'review', description: 'Inspect a patch', invocation: 'codex-skill' },
       { name: 'tools:check', description: 'Check a project' },
     ];
-    const ref = listResponse('/', 'review', { skills });
+    listResponse('/', 'review', { skills });
     const rows = host.querySelectorAll('[data-skill-group=agent] [role=option]');
     act(() => rows[0].click());
     act(() => rows[1].click());
-    listResponse('/', 'tools:check', { skills });
-    act(() => ref.current?.handleKey('Enter'));
-    act(() => host.querySelector('[role=option]').click());
+    const ref = listResponse('/', 'tools:check', { skills });
+    act(() => ref.current.handleKey('Enter'));
     expect(sent).toEqual(['/review ', '$review ', '/tools:check ']);
   });
 });

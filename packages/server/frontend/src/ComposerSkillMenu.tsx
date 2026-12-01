@@ -43,10 +43,11 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
   const shell = context.harness === 'shell';
   const slash = token.trigger === '/';
   const group: Group = token.trigger === '@' ? 'sessions' : 'machines';
+  const hareSkills = useMemo(() => slash ? getHareSkills(t.locale) : [], [slash, t.locale]);
   const rows = useMemo<Row[]>(() => {
     let options: Row[];
     if (slash) {
-      options = [...getHareSkills(t.locale)];
+      options = [...hareSkills];
       if (!shell && context.supportsSkills && reply && 'skills' in reply) {
         options.push(...reply.skills.map(s => agentRow(s, t)));
       }
@@ -58,7 +59,7 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
     }
     const q = token.query.toLowerCase();
     return options.filter(r => r.search.toLowerCase().includes(q));
-  }, [reply, slash, group, token.query, shell, context.supportsSkills, t]);
+  }, [reply, slash, group, token.query, shell, context.supportsSkills, t, hareSkills]);
   const groups: Group[] = slash ? (shell ? ['a2a', 'orchestration'] : ['a2a', 'orchestration', 'agent']) : [group];
   const selected = !(slash && shell) && ((choice?.query === token.query && rows.find(r => r.id === choice.id)) || rows[0]);
   function pick(row: Row) {
@@ -80,7 +81,7 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
   useImperativeHandle(ref, () => ({
     handleKey(key) {
       if (key === 'Escape') { onClose(); return true; }
-      if (!selected) return false;
+      if (!selected) return !slash && !reply && (key === 'Enter' || key === 'Tab');
       if (key === 'Enter' || key === 'Tab') { pick(selected); return true; }
       if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
       const next = rows.indexOf(selected) + (key === 'ArrowDown' ? 1 : -1);
@@ -131,7 +132,7 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
               background: selected && selected.id === row.id ? T.bgHover : 'transparent', padding: '6px 8px',
               color: shell ? T.textMuted : T.textPrimary, cursor: shell ? 'default' : 'pointer', overflowWrap: 'anywhere' }}>
             <span style={{ fontWeight: 600 }}>{row.name}</span>
-            {row.description && <span style={{ display: 'block', color: T.textMuted, fontSize: '0.75rem' }}>{row.description}</span>}
+            {row.description && <span style={{ display: 'block', color: shell ? T.textMuted : T.textSecondary, fontSize: '0.75rem' }}>{row.description}</span>}
           </button>)}
         </div>;
       })}

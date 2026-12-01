@@ -132,6 +132,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   const inputRef = useRef(null);
   const wrapRef = useRef(null);
   const menuRef = useRef(null);
+  const targetTail = useRef('');
   const menuId = useId();
   const [menuToken, setMenuToken] = useState(null);
   const composingRef = useRef(false);
@@ -192,9 +193,16 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     el.setRangeText(text, menuToken.start, menuToken.end, 'end');
     el.focus();
     fitHeight();
-    const slot = hareTemplate && /(?:^|\s)([@#])(?=\s|$)/u.exec(text);
+    // After filling a session, advance to a machine slot in the same inserted template.
+    const start = hareTemplate ? menuToken.start : el.selectionEnd;
+    const remaining = hareTemplate ? text
+      : menuToken.trigger !== '/' && el.value.startsWith(targetTail.current, start) ? targetTail.current : '';
+    const slot = /(?:^|\s)([@#])(?=\s|$)/u.exec(remaining);
+    targetTail.current = '';
     if (slot) {
-      const caret = menuToken.start + slot.index + slot[0].length;
+      const end = slot.index + slot[0].length;
+      const caret = start + end;
+      targetTail.current = remaining.slice(end);
       el.setSelectionRange(caret, caret);
       syncMenu();
     } else {
@@ -328,7 +336,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         </div>
       )}
       {skillContext && menuToken && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
-        id={menuId} onInsert={insertSkill} onClose={() => setMenuToken(null)} />}
+        id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
         rows={1}
@@ -343,7 +351,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         enterKeyHint="send"
         style={mergedStyle}
         onFocus={(e) => { e.target.style.borderColor = focusColor; }}
-        onBlur={(e) => { e.target.style.borderColor = blurBorderColor; setMenuToken(null); }}
+        onBlur={(e) => { e.target.style.borderColor = blurBorderColor; targetTail.current = ''; setMenuToken(null); }}
         onInput={() => { fitHeight(); syncMenu(); }}
         onClick={syncMenu}
         onPaste={(e) => takeFiles(e, e.clipboardData)}
