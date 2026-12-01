@@ -246,7 +246,10 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
-    send({ type: 'pin_session', machineId, sessionId, pinned });
+    if (!send({ type: 'pin_session', machineId, sessionId, pinned })) {
+      setActionError(t('mobile.notConnectedRetry'));
+      return;
+    }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }, [send]);
 

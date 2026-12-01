@@ -679,6 +679,17 @@ describe('置顶', () => {
     expect(rowCwds()).toEqual(['/d', '/a']);
   });
 
+  test('离线点置顶保留原分组并提示失败', () => {
+    mount();
+    feedSessions();
+    act(() => ws().close());
+    click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('置顶')));
+    expect(pinnedToggle()).toBeNull();
+    expect(ws().sent.filter(m => m.type === 'pin_session')).toEqual([]);
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
+  });
+
   test('「取消置顶」：发 pinned:false，回到所在开发机的列表里', () => {
     localStorage.setItem('preferredMachine', 'mA');
     mount();

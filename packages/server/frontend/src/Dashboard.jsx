@@ -14,7 +14,9 @@ import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
-import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText, toolName } from './session-list-utils';
+import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText } from './session-list-utils';
+import { sessionHarness } from './session-harness';
+import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
@@ -36,7 +38,7 @@ import { useDocClient } from './docs/doc-client';
 import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
-import { FOCUS_TERMINAL_EVENT } from './terminal-io';
+import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import useMachineLoad from './useMachineLoad';
@@ -216,15 +218,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     ) || null;
   }, [active, openTerminals]);
 
-  // 当前终端里跑的是什么工具：以开发机扫描结果（activeSessions 的 tool）为准，
-  // 列表里还没有它（刚新建、还没扫到）时按打开时的启动命令推断。
-  const activeTool = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.tool || toolName(activeTerminal.command);
+  const listedSession = useMemo(() => {
+    if (!activeTerminal) return null;
+    return activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
   }, [activeTerminal, activeSessions]);
-  // 「Opus / Fable」发的是 claude 的 /model 命令，发给 bash / codex 会被当成普通输入执行
-  const canSwitchModel = !!activeTerminal && wsReady && activeTool === 'claude';
+  const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
+  const canSwitchModel = wsReady && isClaude;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -458,11 +457,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // ── 项目文档面板 ────────────────────────────────────────────
   // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
   // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
-  const docsCwd = useMemo(() => {
-    if (!activeTerminal) return '';
-    const listed = activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-    return listed?.git?.root || listed?.cwd || activeTerminal.cwd || '';
-  }, [activeTerminal, activeSessions]);
+  const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
   const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
   const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
@@ -573,36 +568,21 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
-    sendWs({ type: 'pin_session', machineId, sessionId, pinned });
+    if (!sendWs({ type: 'pin_session', machineId, sessionId, pinned })) { notConnected(); return; }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
   // 向当前激活的终端发送 /model <model>，快速切换模型省 token。
   // 先 Ctrl+C 打断当前输出回到输入框（和 /clear、/compact 按钮同一套路），再发命令。
-  // Claude Code 切模型会弹 y/n 确认（实测需要多按一次回车），这里隔 1.2s / 2.6s 各补一个
-  // 回车兜底确认 —— 空回车在提示符处无副作用，早发被吞掉第二发还能接住，不用用户再手摁。
   function sendModelCommand(model) {
     const term = activeTerminal;
-    const currentWs = wsRef.current;
-    if (!term || !canSwitchModel || currentWs?.readyState !== WebSocket.OPEN) return;
-    const encode = (text) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
-    const payload = (data) => JSON.stringify({
-      type: 'terminal_input',
-      machineId: term.machineId,
-      sessionId: term.sessionId,
-      data: encode(data),
-    });
-    currentWs.send(payload('\x03'));
-    setTimeout(() => {
-      if (currentWs.readyState !== WebSocket.OPEN) return;
-      currentWs.send(payload(`/model ${model}\r`));
-      // 确认 y/n 提示（两次兜底，覆盖慢速场景；已确认的话多余回车在提示符处是空操作）
-      [1200, 2600].forEach((delay) => {
-        setTimeout(() => {
-          if (currentWs.readyState === WebSocket.OPEN) currentWs.send(payload('\r'));
-        }, delay);
-      });
-    }, 60);
+    const socket = wsRef.current;
+    if (!canSwitchModel || socket?.readyState !== WebSocket.OPEN) return;
+    sendSlashCommand(text => {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({
+        type: 'terminal_input', machineId: term.machineId, sessionId: term.sessionId, data: encodeInput(text),
+      }));
+    }, `/model ${model}`);
   }
 
   // 像素小镇的会话列表。必须记住引用：PixelView 的主 effect 以它为依赖，每换一个新数组就
@@ -612,14 +592,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 小镇一台机器一栋楼、一个文件夹一间房：从全局的项目文件夹里取出每台机器用到的那几个（见 folder-tree.js）
   const townFolders = useMemo(() => foldersByMachine(projectFolders.folders, townSessions), [projectFolders.folders, townSessions]);
 
-  const titleSession = activeTerminal
-    ? activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId))
-    : null;
   const viewTitles = {
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
     tasks: t('dashboard.viewTasks'), markdown: t('dashboard.viewPreview'),
   };
-  useDocumentTitle(titleSession, viewTitles[viewMode]);
+  useDocumentTitle(listedSession, viewTitles[viewMode]);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
   const moreActions = useRef(null);
@@ -991,10 +968,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   className="view-pill model-pill"
                   onClick={() => sendModelCommand(model)}
                   disabled={!canSwitchModel}
-                  title={!activeTerminal
+                  title={!listedSession
                     ? t('dashboard.modelNeedsSession')
-                    : activeTool !== 'claude'
-                      ? t('dashboard.modelOnlyClaude', { tool: activeTool })
+                    : !isClaude
+                      ? t('dashboard.modelOnlyClaude', { tool: listedSession.agent || listedSession.tool })
                       : t('dashboard.modelSwitch', { model })}
                   style={{
                     background: bg, border: `1px solid ${bd}`, color: fg,
@@ -1029,7 +1006,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={wsRef.current}
-                  visible={isSameSession(active, term.machineId, term.sessionId)}
+                  visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}
               {!active && (
