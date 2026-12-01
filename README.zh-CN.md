@@ -25,6 +25,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 **下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的终端会话里，Hare 把它们汇到一处：
 
 - **飞书文档同步**：项目 Markdown 绑定个人飞书 / Lark docx，按修订号同步并处理冲突。[配置与当前格式限制](docs/feishu-doc-sync.md)。
+- **文件夹项目面板**：每个项目文件夹独立保存可排序待办与飞书文档关联，跨设备同步；连接飞书后可直接新建云文档。[详情](docs/session-folders.md)。
 - **Web Dashboard**：有桌面版和手机版 `/m`。在这里看所有会话的状态、打开完整终端。
 - **提醒**：macOS 菜单栏状态灯、手机系统通知、飞书群机器人，不开网页也能知道哪个会话在等你。
 - **agent 之间的协作**：会话之间可以互相发消息、派任务，也能把一个对话迁到另一台机器上接着跑。

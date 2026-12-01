@@ -122,10 +122,10 @@ test('两个人各建各的跨机器文件夹：互相看不见，管理员也�
   const aliceAgain = await h.browser('alice');
   const bobAgain = await h.browser('bob');
   assert.deepEqual(lastTree(aliceAgain), [
-    { id: project.id, name: '机械臂', parentId: null },
-    { id: sub.id, name: '训练', parentId: project.id },
+    { panel: { todos: [], documents: [] }, id: project.id, name: '机械臂', parentId: null },
+    { panel: { todos: [], documents: [] }, id: sub.id, name: '训练', parentId: project.id },
   ]);
-  assert.deepEqual(lastTree(bobAgain), [{ id: bobs.id, name: '评测', parentId: null }]);
+  assert.deepEqual(lastTree(bobAgain), [{ panel: { todos: [], documents: [] }, id: bobs.id, name: '评测', parentId: null }]);
   h.relay.refreshSessionLists();
   await filedAs(aliceAgain, 'workbox', { web: project.id });
   await filedAs(aliceAgain, 'gpubox1', { train: sub.id });
@@ -380,7 +380,7 @@ test('v2 migration preserves ordering and launch intents; v3 rejects invalid pin
   fs.writeFileSync(file, JSON.stringify(old));
   store.init(h.dataDir);
   const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(migrated, { ...old, version: 3 });
+  assert.deepEqual(migrated, { ...old, version: 4 });
   assert.equal(store.pendingLaunch('workbox', 'new-shell')!.folderId, second.id);
   store.pinFolder('alice', second.id, true);
   store.pinFolder('alice', first.id, true);

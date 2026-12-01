@@ -1,5 +1,7 @@
 # Hare — full description
 
+Each project folder has a personal to-do list and sortable Feishu docx/wiki links, synchronized across devices. Open its project panel beside the terminal or full-screen on mobile. Connected users can create a cloud document named after the folder.
+
 > Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx by default, or in tmux) into one place. MIT licensed. Source: https://github.com/Tigerdwgth/Hare
 > The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce, Strategies of the Warring States): the agents live in many burrows (sessions on many machines) and Hare is the single way in.
 > Project history: development started in February 2026 (GitHub repository created 2026-02-26); called VibeAnything until renamed Hare on 2026-11-29, when the public git history was restarted.

@@ -53,12 +53,16 @@ export function FeishuBindForm({ state, target, onDone }: { state: FeishuState; 
     {error && <FeishuError error={error} />}<button style={button} disabled={busy || state.connection !== 'connected'}>{busy ? t('feishu.syncing') : t(mode === 'import' ? 'feishu.import' : 'feishu.submit')}</button>
   </form>;
 }
+export function FeishuStatus({ binding }: { binding: Binding }) {
+  const t = useT();
+  return <p role="status">{t(`feishu.${binding.status}`)} · {t(binding.online ? 'feishu.online' : 'feishu.machineOffline')}{binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleString()}`}</p>;
+}
 export function FeishuBindingRow({ binding, onChanged }: { binding: Binding; onChanged: () => Promise<void> }) {
   const t = useT(), [conflict, setConflict] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   function act(route: string, method: string) { setBusy(true); setError(null); void feishuRequest(route, method, method === 'POST' ? {} : undefined).then(onChanged).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }
   return <article style={{ border: '1px solid #8885', borderRadius: 8, padding: 12, marginTop: 12, overflowWrap: 'anywhere' }}>
     <strong>{binding.path}</strong><div style={{ fontSize: 12, opacity: 0.8 }}>{binding.machineId} · {binding.root}</div>
-    <p role="status">{t(`feishu.${binding.status}`)} · {t(binding.online ? 'feishu.online' : 'feishu.machineOffline')}{binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleString()}`}</p>
+    <FeishuStatus binding={binding} />
     {binding.error && <FeishuError error={binding.error} />}{error && <FeishuError error={error} />}
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
       <a href={binding.url} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>{t('feishu.open')}</a>

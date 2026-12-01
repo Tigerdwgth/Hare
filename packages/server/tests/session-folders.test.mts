@@ -84,8 +84,8 @@ test('新建 / 嵌套 / 改名：每个人只有自己的树', () => {
   const sub = createFolder('alice', '训练', project.id);
   store.createFolder('bob', '机械臂');
   assert.deepEqual(store.listFolders('alice'), [
-    { id: project.id, name: '机械臂', parentId: null },
-    { id: sub.id, name: '训练', parentId: project.id },
+    { panel: { todos: [], documents: [] }, id: project.id, name: '机械臂', parentId: null },
+    { panel: { todos: [], documents: [] }, id: sub.id, name: '训练', parentId: project.id },
   ]);
   assert.equal(store.listFolders('bob').length, 1);
   assert.equal(store.ownsFolder('alice', project.id), true);
@@ -515,10 +515,10 @@ test('两个用户互不可见：树各是各的，别人的文件夹改不了�
     // 拒绝之后把权威的树（归类请求还有那台机器的会话）重推一次：页面上先改了的那一下靠它改回去
     const resync = msg.type === 'move_session' ? ['project_folders', 'active_sessions'] : ['project_folders'];
     assert.deepEqual(bob.messages.map(m => m.type), ['folder_error', ...resync], `${msg.type} 应回一条 folder_error 并重推`);
-    assert.deepEqual(lastTree(bob), [{ id: bobs.id, name: 'bob的', parentId: null }]);
+    assert.deepEqual(lastTree(bob), [{ panel: { todos: [], documents: [] }, id: bobs.id, name: 'bob的', parentId: null }]);
   }
-  assert.deepEqual(store.listFolders('alice'), [{ id: alices.id, name: 'alice的', parentId: null }]);
-  assert.deepEqual(store.listFolders('bob'), [{ id: bobs.id, name: 'bob的', parentId: null }]);
+  assert.deepEqual(store.listFolders('alice'), [{ panel: { todos: [], documents: [] }, id: alices.id, name: 'alice的', parentId: null }]);
+  assert.deepEqual(store.listFolders('bob'), [{ panel: { todos: [], documents: [] }, id: bobs.id, name: 'bob的', parentId: null }]);
   assert.equal(store.folderOf('bob', 'workbox', 'bobs'), null);
 });
 
@@ -810,7 +810,7 @@ test('写进 users.db 同目录的 project-folders.json：重新载入后树、�
   store.assignSession('alice', 'gpubox1', 'train', sub.id);
   store.importLegacyFolders('workbox', [{ id: 'w1', name: '旧分组', parentId: null }], () => 'alice');
   store.importLegacyAssignments('workbox', [{ sessionId: 'old-s', folderId: 'w1' }]);
-  assert.equal(onDisk().version, 3);
+  assert.equal(onDisk().version, 4);
   assert.equal(onDisk().folders.length, 4);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 
@@ -854,7 +854,7 @@ const folderRow = (id: string, owner: string, parentId: string | null = null) =>
 
 test('能解析、但内容坏了的数据文件同样拒绝载入：版本不认识、id 重复、归属指向别人的文件夹、父级不存在或成环', () => {
   const cases: [string, Record<string, unknown>, RegExp][] = [
-    ['版本', { version: 4 }, /不认识的版本 4/],
+    ['版本', { version: 5 }, /不认识的版本 5/],
     ['重复 id', { folders: [folderRow('f1', 'alice'), folderRow('f1', 'bob')] }, /文件夹 id 重复：f1/],
     ['跨主人归属', {
       folders: [folderRow('f1', 'alice')],
@@ -1023,7 +1023,7 @@ test('v1 migrates once to persisted v2 display order; v2 order survives rename, 
   };
   fs.writeFileSync(file, JSON.stringify(old));
   store.init(dir);
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 3);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).version, 4);
   assert.deepEqual(store.listFolders('alice').map(f => f.id), ['a', 'z']);
   assert.equal(store.orderOf('alice', 'gpubox1', 'main'), 0);
   store.moveFolder('alice', 'z', null, 0);

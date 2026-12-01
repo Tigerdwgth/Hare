@@ -17,6 +17,8 @@
 // 未 init 时（单元测试）只用缓存，不落盘。
 //
 // 旧数据的导入见 importLegacyFolders / importLegacyAssignments 与 docs/session-folders.md。
+import { emptyPanel, validatePanel, editPanel, type FolderPanel, type PanelEdit } from './folder-panel.mts';
+import { SyncError } from '../../lib/doc-sync-files.mts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +28,7 @@ const { writeFileAtomic } = atomicFile;
 
 /** 一个文件夹在内存与数据文件里的完整记录。 */
 interface FolderRecord {
+  panel: FolderPanel;
   id: string;
   owner: string;
   name: string;
@@ -36,6 +39,7 @@ interface FolderRecord {
 
 /** 发给界面的文件夹：包含可选的置顶顺序（`project_folders` 消息里的一项）。 */
 export interface FolderView {
+  panel: FolderPanel;
   pinnedOrder?: number;
   id: string;
   name: string;
@@ -60,7 +64,7 @@ interface OrganizedRow {
   sessionId: string;
 }
 
-/** project-folders.json 的整体结构（FORMAT_VERSION = 3）。 */
+/** project-folders.json 的整体结构（FORMAT_VERSION = 4）。 */
 interface DataFile {
   version: number;
   folders: (FolderRecord & { order: number })[];
@@ -95,7 +99,7 @@ interface ReportedSession {
 // 两边会读写同一个文件 —— relay 把 daemon 的 assignments 对象当数组遍历直接起不来，
 // daemon 则把所有人的树当成本机旧树再报一遍。同目录下那份 daemon 的文件 relay 不读、不碰。
 export const FILE_NAME = 'project-folders.json';
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 const DEFAULT_NAME = '新文件夹';
 const MAX_NAME_LENGTH = 80;
 // 每人**手动新建**的上限：已经有这么多个时不能再建。每次改动都整文件重写，页面脚本出了 bug 连发
@@ -148,7 +152,7 @@ function cleanName(name: unknown): string {
 
 function cloneState(): State {
   return {
-    folders: new Map([...folders].map(([id, f]) => [id, { ...f }])),
+    folders: new Map([...folders].map(([id, f]) => [id, structuredClone(f)])),
     assignments: new Map([...assignments].map(([u, mine]) => [u, new Map(mine)])),
     organized: new Map([...organized].map(([u, keys]) => [u, new Set(keys)])),
     importedFolders: new Map(importedFolders),
@@ -254,7 +258,7 @@ const arrayAt = (file: string, v: unknown, what: string): unknown[] => {
 function parseState(file: string, raw: string): State {
   const data: unknown = JSON.parse(raw);
   if (!isRecord(data)) throw corrupt(file, '顶层不是对象');
-  if (data.version !== 1 && data.version !== 2 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
+  if (data.version !== 1 && data.version !== 2 && data.version !== 3 && data.version !== FORMAT_VERSION) throw corrupt(file, `不认识的版本 ${JSON.stringify(data.version)}`);
   const state: State = {
     folders: new Map(), assignments: new Map(), organized: new Map(), importedFolders: new Map(), importedSessions: new Set(), launches: new Map(),
   };
@@ -277,14 +281,17 @@ function parseState(file: string, raw: string): State {
       throw corrupt(file, `文件夹记录格式不对：${JSON.stringify(f)}`);
     }
     if (state.folders.has(f.id)) throw corrupt(file, `文件夹 id 重复：${f.id}`);
-    if (data.version === FORMAT_VERSION && f.pinnedOrder !== undefined) {
+    if (Number(data.version) >= 3 && f.pinnedOrder !== undefined) {
       if (!Number.isSafeInteger(f.pinnedOrder) || Number(f.pinnedOrder) < 0) throw corrupt(file, '文件夹置顶顺序无效');
       const pinKey = `${f.owner}:${f.pinnedOrder}`;
       if (pinOrders.has(pinKey)) throw corrupt(file, '文件夹置顶顺序重复');
       pinOrders.add(pinKey);
     }
-    state.folders.set(f.id, { id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
-      ...(data.version === FORMAT_VERSION && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
+    if (data.version === FORMAT_VERSION) {
+      try { validatePanel(f.panel); } catch (error) { throw corrupt(file, String(error)); }
+    }
+    state.folders.set(f.id, { panel: data.version === FORMAT_VERSION ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
+      ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
   }
   for (const f of state.folders.values()) {
     const seen = new Set<string>([f.id]);
@@ -421,7 +428,7 @@ export function ownsFolder(username: string, folderId: string | null | undefined
 export function listFolders(username: string): FolderView[] {
   const out: FolderView[] = [];
   for (const f of folders.values()) {
-    if (f.owner === username) out.push({ id: f.id, name: f.name, parentId: f.parentId, ...(f.pinnedOrder === undefined ? {} : { pinnedOrder: f.pinnedOrder }) });
+    if (f.owner === username) out.push({ panel: structuredClone(f.panel), id: f.id, name: f.name, parentId: f.parentId, ...(f.pinnedOrder === undefined ? {} : { pinnedOrder: f.pinnedOrder }) });
   }
   return out;
 }
@@ -476,13 +483,13 @@ export function orderOf(username: string, machineId: string, sessionId: string):
 export function createFolder(username: string, name: unknown, parentId: string | null = null): FolderView | null {
   if (!username || countOwned(username) >= MAX_FOLDERS_PER_USER) return null;
   const folder: FolderRecord = {
-    id: randomUUID(), owner: username, name: cleanName(name),
+    panel: emptyPanel(), id: randomUUID(), owner: username, name: cleanName(name),
     parentId: ownsFolder(username, parentId) ? parentId : null, createdAt: Date.now(),
   };
   touch();
   folders.set(folder.id, folder);
   commit();
-  return { id: folder.id, name: folder.name, parentId: folder.parentId };
+  return { panel: structuredClone(folder.panel), id: folder.id, name: folder.name, parentId: folder.parentId };
 }
 
 /** 改名。空名字不改。@returns 是否真的变了 */
@@ -742,7 +749,7 @@ export function importLegacyFolders(
   touch();
   const now = Date.now();
   const created = fresh.map(({ legacy, owner }) => {
-    const folder: FolderRecord = { id: randomUUID(), owner, name: cleanName(legacy.name), parentId: null, createdAt: now };
+    const folder: FolderRecord = { panel: emptyPanel(), id: randomUUID(), owner, name: cleanName(legacy.name), parentId: null, createdAt: now };
     folders.set(folder.id, folder);
     importedFolders.set(key(machineId, legacy.id), folder.id);
     return { legacy, folder };
@@ -803,4 +810,14 @@ export function _resetForTest(): void {
   clear();
   undo = null;
   _file = null;
+}
+
+/** Ownership is checked again after external document requests, which may outlive a folder. */
+export function updatePanel(username: string, folderId: string, edit: PanelEdit, resolved?: { name: string; documentId: string }): void {
+  const folder = ownedFolder(username, folderId);
+  if (!folder) throw new SyncError('folder_not_found');
+  const panel = editPanel(folder.panel, edit, resolved);
+  touch();
+  folder.panel = panel;
+  commit();
 }

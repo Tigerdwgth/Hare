@@ -19,6 +19,7 @@ const app = express();
 // 默认 100kb 装不下一次全量用量上报（几十天 × 多模型），放宽到 2mb。
 app.use(express.json({ limit: '2mb' }));
 require('./feishu-http.mts').registerFeishuRoutes(app, authMiddleware, () => global.relayServer ? global.relayServer.feishu : null);
+require('./folder-panel-http.mts').registerFolderPanelRoutes(app, authMiddleware, () => global.relayServer);
 
 /**
  * 回一个错误：中文 error 照旧（旧前端直接显示它），另带稳定的 code（和可选的 params），

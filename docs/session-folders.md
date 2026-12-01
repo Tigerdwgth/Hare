@@ -73,6 +73,40 @@ relay 保存成功后向该用户所有连接推送 `project_folders`，桌面�
 保存启动归属失败会显示 `folder_save_failed` 并拒绝转发启动请求。确认时保存失败会提示用户，待启动记录保留，
 后续开发机上报会继续完成确认。
 
+## 项目面板：待办与飞书文档
+
+桌面在文件夹行点击面板图标，或右键选择「项目面板」；手机通过文件夹 ⋯ 菜单打开全屏页。
+桌面复用项目文档面板的外壳、拖宽与展开交互，同一时间显示一个文件夹，标题随文件夹改名同步。
+
+每个文件夹保存独立待办：回车添加、编辑文字、勾选或取消完成、删除和排序。
+桌面可拖动条目；手机用上移 / 下移按钮。创建时间与完成时间由 relay 记录，取消完成清空完成时间。
+「隐藏已完成」按浏览器记忆；侧栏徽标只显示该文件夹本身的未完成数，零项时隐藏。
+单条文字和条目数量没有产品级上限，HTTP 请求沿用 relay 的传输大小限制。
+
+飞书文档支持多个 docx / wiki 链接，点击在新标签页打开，可编辑显示名、排序和删除关联。
+未连接飞书或 relay 未配置应用时，仍可保存链接与自定义显示名；没有显示名就显示原链接。
+已连接时使用当前用户的授权解析 wiki、获取文档标题，并提供「新建飞书文档」，在个人云空间根目录
+创建以文件夹名为标题的空文档。对应已有 Markdown 同步绑定时，条目复用同步状态显示。
+删除关联或文件夹不删除云端文档，也不解除 Markdown 同步绑定。
+
+存储采用同一个 `project-folders.json`，v4 的每条文件夹记录增加 `panel: { todos, documents }`。
+v1–v3 在完整校验后一次性补空清单并写入 v4；v3 置顶顺序保留。
+待办记录为 `{ id, text, createdAt, completedAt }`，`completedAt: null` 表示未完成；
+文档记录为 `{ id, url, name, documentId }`，未解析的 wiki 的 `documentId` 为 `null`。数组顺序即显示顺序。
+清单嵌入文件夹记录使删除与内容清理共用一次原子写入：直属子文件夹和会话仍上提，删除节点自己的清单不继承到父级。
+
+浏览器通过已认证的 `POST /api/project-folders/:folderId/items` 提交单项操作
+（`collection: todos | documents`，`action: add | edit | delete | move`）；新建云文档使用
+`POST /api/project-folders/:folderId/documents`。两条路径都先校验文件夹归属，管理员无例外；
+异步飞书调用结束后保存时再次以当前文件夹为准。条目操作应用到服务端最新列表，不覆盖另一浏览器提交的其他条目。
+成功落盘后复用 `project_folders` 向同一用户全部连接推送完整树和清单。
+
+### 已知问题
+
+- 同时编辑同一条目的同一个字段，按 relay 收到的顺序以后一次为准。
+- 云端新建与本地落盘不能合并为一个事务。云端成功而关联保存失败时，界面明确显示错误和新文档 URL，供重新关联。
+- 未授权时添加的 wiki 无法解析实际 docx 身份；只有已取得文档身份或链接与绑定一致时才能匹配同步状态。
+
 ## 存储（relay 上，按用户）
 
 数据在 relay 的 `project-folders.json`（与 `users.db` 同一个目录，权限 0600，整文件原子替换），
@@ -84,8 +118,8 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 
 ```json
 {
-  "version": 3,
-  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0 } ],
+  "version": 4,
+  "folders":     [ { "id": "<uuid>", "owner": "alice", "name": "机械臂", "parentId": null, "createdAt": 0, "order": 0, "pinnedOrder": 0, "panel": { "todos": [], "documents": [] } } ],
   "assignments": [ { "owner": "alice", "machineId": "gpubox1", "sessionId": "train", "folderId": "<uuid>", "order": 0 } ],
   "launches":    [],
   "organized":   [ { "owner": "alice", "machineId": "workbox", "sessionId": "api" } ],
@@ -103,7 +137,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
   文件夹视图通过数组顺序传递，会话通过 `folderOrder` 传递。改名保留顺序。
 - `launches`：等待开发机确认的 `{ owner, machineId, sessionId, folderId }`，文件夹必须属于 owner。
 - v1 数据启动时完整校验后，一次性迁移排序：文件夹名称顺序、会话机器顺序（同机保留已有归属次序）。
-  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v3，写入成功后才暴露新状态，以后只写 v3。
+  v2 数据保留原顺序与待启动归属。两种旧版本都在整份校验后迁移到 v4，写入成功后才暴露新状态，以后只写 v4。
 - `organized`：这个人亲手整理过（放进过、拿出过文件夹）的会话。旧归属的导入以它为准，见下文。
 - `imported`：旧数据的导入台账，见下文。
 - **载入前整份校验**：版本不认识、文件夹 id 重复、父级不存在 / 不是同一个人的 / 成环、归属指向不存在或别人的文件夹、
