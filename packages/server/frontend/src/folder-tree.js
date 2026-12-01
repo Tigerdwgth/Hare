@@ -152,7 +152,7 @@ export function resolveDrop(drag, drop, folders, placement = 'inside') {
     if (drag.index != null && drag.index < position) position--;
     return { type: 'move_session', machineId: drag.machineId, sessionId: drag.id, folderId: drop.folderId, position };
   }
-  if (drag.kind === 'folder' && drop.kind === 'folder' && drop.pinned && drag.pinned) {
+  if (drag.kind === 'folder' && drop.kind === 'folder' && drop.pinned && drag.pinned && placement !== 'inside') {
     if (drag.id === drop.folderId) return null;
     const pins = folders.filter(f => f.pinnedOrder !== undefined && f.id !== drag.id).sort((a, b) => a.pinnedOrder - b.pinnedOrder);
     return { type: 'pin_folder', folderId: drag.id, pinned: true,

@@ -600,10 +600,10 @@ function ProjectFolderGroup({ tree, draggingFiled, draggingNested, active, openS
               {t('sessions.projectsEmpty')}
             </div>
           )}
-          {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text={t('sessions.dropToRoot')} T={T} />}
-          {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text={t('sessions.dropToUnfile')} T={T} />}
         </div>}
       </div>
+      {draggingNested && <DropStrip drop={rootDrop} className="project-unnest" text={t('sessions.dropToRoot')} T={T} />}
+      {draggingFiled && <DropStrip drop={unfileDrop} className="project-unfile" text={t('sessions.dropToUnfile')} T={T} />}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -701,10 +701,15 @@ function RunningTab({ onShare, activeSessions, projectFolders = null, openTermin
 
   const dropPlacement = useRef('inside');
   const detectCollision = (args) => {
-    const hits = projectCollision(args);
+    // Mounting the move-out strip shifts the list without resizing it. Measure the
+    // live nodes so hit testing and before/after placement use the visible layout.
+    const droppableRects = new Map(args.droppableContainers
+      .filter(c => c.node.current)
+      .map(c => [c.id, c.node.current.getBoundingClientRect()]));
+    const hits = projectCollision({ ...args, droppableRects });
     if (hits.length) {
       const hit = args.droppableContainers.find(c => c.id === hits[0].id);
-      const rect = args.droppableRects.get(hit.id);
+      const rect = droppableRects.get(hit.id);
       const fraction = (args.pointerCoordinates.y - rect.top) / rect.height;
       dropPlacement.current = hit.data.current.kind === 'folder'
         ? (fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'inside')
