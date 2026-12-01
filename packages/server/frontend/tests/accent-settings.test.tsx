@@ -144,6 +144,15 @@ async function openAppearance() {
 }
 
 describe('桌面版：设置 → 外观 → 强调色', () => {
+  test('leaving Appearance immediately keeps the last custom accent in the account', async () => {
+    await setAccountAccent('bob', 'rose');
+    await bootDashboard('bob');
+    await openAppearance();
+    await typeInto(hexInput(), '#123456');
+    await click(tab('账号'));
+    await waitFor(async () => await accountAccent('bob') === '#123456', '最后输入的颜色已写入账号');
+  });
+
   test('点预设：选中的页签、主按钮、徽标、单选、焦点环当场换色，不用点保存，并写进账号；状态灯不变', async () => {
     await bootDashboard('alice');
     const DEF = getTheme(true);
