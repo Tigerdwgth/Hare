@@ -207,7 +207,7 @@ function Document({
       // 只有 HTML 文档里的链接会走到这里（markdown 的站外链接自己就是开新标签页的 <a>）
       if (EXTERNAL_URL.test(target.url)) window.open(target.url, '_blank', 'noopener,noreferrer');
     } else if (target.kind) {
-      onOpenDoc(target.path, target.hash);
+      onOpenDoc(target.path, target.hash, target.search);
     } else {
       copyPath(target.path, t('docs.notDocCopied', { path: displayPath(target.path, root) }));
     }

@@ -57,11 +57,12 @@ function LaunchMenu({ path, onLaunch, T }) {
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
-    document.addEventListener('pointerdown', close);
+    const outside = e => { if (!anchorRef.current.contains(e.target)) close(); };
+    document.addEventListener('pointerdown', outside);
     window.addEventListener('resize', close);
     window.addEventListener('scroll', close, true);
     return () => {
-      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('pointerdown', outside);
       window.removeEventListener('resize', close);
       window.removeEventListener('scroll', close, true);
     };

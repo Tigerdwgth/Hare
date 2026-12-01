@@ -657,8 +657,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
@@ -1263,8 +1263,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }}
         />
       )}
-    </FeishuEnabled.Provider>
     </FolderDocsProvider>
+    </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );
 }

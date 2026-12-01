@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { serveFrontend } from './helpers/serve-frontend.mts';
 import { startAnnotationDemo } from './helpers/annotation-demo.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -30,10 +31,17 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
   before(async () => {
     demo = await startAnnotationDemo();
     cleanup.defer(() => demo.close());
+    const auth = createRequire(import.meta.url)('../packages/server/auth.js');
+    const { FeishuSync } = await import('../packages/server/feishu-sync.mts');
+    const { FeishuStore } = await import('../packages/server/feishu-store.mts');
+    const store = new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens'));
+    const sync = new FeishuSync(demo.h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
+    demo.h.relay.feishu = sync;
+    cleanup.defer(() => sync.close());
     execFileSync('git', ['init', '-q', demo.project]);
     fs.mkdirSync(path.join(demo.project, 'docs'));
     const entry = path.join(demo.project, 'docs', 'index.md');
-    fs.writeFileSync(entry, '[Root](/guide.md)\n\n[Chapter](../guide.md#deep)\n\n[MDX](notes.mdx)');
+    fs.writeFileSync(entry, '[Root](/guide.md)\n\n[Chapter](../guide.md#deep)\n\n[MDX](notes.mdx)\n\n[Status](../status.html?tab=release&id=3#details)');
     assert.equal((await demo.add(entry)).status, 200);
     fs.writeFileSync(path.join(demo.project, 'guide.md'), '# Guide\n\n' + 'Paragraph\n\n'.repeat(90) + '## Deep\n');
     fs.writeFileSync(path.join(demo.project, 'docs', 'notes.mdx'), '# Notes');
@@ -42,7 +50,7 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     browser = await cdp.launch();
     cleanup.defer(() => browser.close());
   });
-  async function openDocument(t: TestContext, name: string) {
+  async function openDashboard(t: TestContext) {
     const page = await browser.newPage({ width: 1300, height: 800, scale: 1, signal: t.signal });
     t.after(() => page.close());
     await page.goto(origin + '/favicon-32.png', 0);
@@ -52,6 +60,10 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await until(page, `document.querySelector(${JSON.stringify(language)}) || document.querySelector(${JSON.stringify(panelButton)})`);
     if (await page.evaluate(`!!document.querySelector(${JSON.stringify(language)})`)) await page.clickEl(language);
     await until(page, `!!document.querySelector(${JSON.stringify(panelButton)})`);
+    return page;
+  }
+  async function openDocument(t: TestContext, name: string) {
+    const page = await openDashboard(t);
     await page.clickEl(panelButton);
     await until(page, `[...document.querySelectorAll(${JSON.stringify(itemButton)})].some(b => b.textContent === ${JSON.stringify(name)})`);
     await page.clickEl(itemButton, name);
@@ -99,6 +111,38 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await until(page, "document.querySelector('.md-body h1') || document.querySelector('[data-doc-viewer] [role=alert]')");
     assert.equal(await page.evaluate("document.querySelector('.md-body h1')?.textContent"), 'Guide');
   });
+  it('closes the directory launch menu on a second pointer click on its trigger', async t => {
+    const page = await openDashboard(t);
+    await page.clickEl('.tab-btn', '目录');
+    const selector = 'button.dir-launch[aria-haspopup=menu]';
+    await until(page, `document.querySelector('${selector}')`);
+    const { x, y } = await page.evaluate(`(() => {
+      const box = document.querySelector('${selector}').getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    })()`);
+    async function clickTrigger() {
+      for (const type of ['mousePressed', 'mouseReleased'])
+        await page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    }
+    await clickTrigger();
+    await until(page, "document.querySelector('button.dir-launch[aria-expanded=true]')");
+    await clickTrigger();
+    assert.equal(await page.evaluate("document.querySelector('button.dir-launch[aria-expanded=true]') !== null"), false);
+  });
+  it('preserves the query when opening an HTML report from Markdown', async t => {
+    const page = await openDocument(t, 'index.md');
+    await until(page, "document.querySelector('.md-body a')");
+    await page.clickEl('.md-body a', 'Status');
+    await until(page, "document.querySelector('iframe[data-site-frame]')?.src.includes('status.html')");
+    const url = new URL(await page.evaluate("document.querySelector('iframe[data-site-frame]').src"));
+    assert.deepEqual([url.search, url.hash], ['?tab=release&id=3', '#details']);
+    const standalone = await browser.newPage({ signal: t.signal });
+    t.after(() => standalone.close());
+    await standalone.goto(await page.evaluate("document.querySelector('.folder-document-header a[target=_blank]').href"), 0);
+    await until(standalone, "document.querySelector('iframe[data-site-frame]')?.src.includes('status.html')");
+    const reopened = new URL(await standalone.evaluate("document.querySelector('iframe[data-site-frame]').src"));
+    assert.deepEqual([reopened.search, reopened.hash], [url.search, url.hash]);
+  });
   it('reads linked MDX without opening the annotation editor', async t => {
     const page = await openDocument(t, 'index.md');
     await until(page, "!!document.querySelector('.md-body a')");
@@ -118,6 +162,20 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await until(standalone, "!!document.querySelector('#doc-deep')");
     assert.ok(await standalone.evaluate(position + ' > 0'), 'new tab scrolled to Deep');
   });
+  for (const route of ['/', '/m']) {
+    it(`shows Feishu sync in a standalone document on ${route}`, async t => {
+      const dashboard = await openDocument(t, 'index.md');
+      const syncButton = "[...document.querySelectorAll('.folder-doc-viewer button')].some(b => b.textContent.includes('飞书同步'))";
+      await until(dashboard, syncButton);
+      const target = new URL(await dashboard.evaluate("document.querySelector('.folder-document-header a[target=_blank]').href"));
+      target.pathname = route;
+      const standalone = await browser.newPage({ signal: t.signal });
+      t.after(() => standalone.close());
+      await standalone.goto(target.href, 0);
+      await until(standalone, "document.querySelector('.md-body a')");
+      await until(standalone, syncButton);
+    });
+  }
   it('preserves query and Unicode fragment across HTML page navigation', async t => {
     const original = fs.readFileSync(demo.html);
     try {
