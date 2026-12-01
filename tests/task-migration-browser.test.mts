@@ -39,11 +39,13 @@ describe('task and migration dialogs in Chromium', { skip: !existsSync(chromePat
     }
     assert.fail(expression);
   }
-  it('a plan conflict opens the migration started by another client', async t => {
+  it('plan and candidate conflicts open the migration started by another client', async t => {
     h.owners.setOwner('workbox', 'source', 'alice');
+    h.owners.setOwner('workbox', 'alias', 'alice');
     h.owners.setOwner('laptop-a', 'target', 'alice');
     const caps = { capabilities: ['migrate/2', 'messaging/1', 'stats/1', 'tasks/1'] };
-    await h.machine('workbox', [taskRelay.S('source', { conversationId: '11111111-1111-4111-8111-111111111111' })], caps);
+    const conversationId = '11111111-1111-4111-8111-111111111111';
+    await h.machine('workbox', ['source', 'alias'].map(id => taskRelay.S(id, { conversationId })), caps);
     await h.machine('laptop-a', [taskRelay.S('target')], caps);
     const peer = await h.browser('alice');
     await open('alice', t.signal);
@@ -60,6 +62,12 @@ describe('task and migration dialogs in Chromium', { skip: !existsSync(chromePat
     await page.clickEl(target);
     await wait('!!document.querySelector(".migrate-state, .migrate-inline-error")');
     assert.equal(await page.evaluate('!!document.querySelector(".migrate-state")'), true);
+    await page.clickEl('[role=dialog] button[aria-label="关闭迁移对话框"]');
+    await page.evaluate(`[...document.querySelectorAll(".sess-item")].find(e => e.textContent.includes("alias")).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 80, clientY: 100 }))`);
+    await wait(menu + ' !== undefined');
+    await page.evaluate(`(${menu}).click()`);
+    await wait('!!document.querySelector(".migrate-state, .migrate-inline-error")');
+    assert.equal(await page.evaluate('!!document.querySelector(".migrate-state")'), true, 'candidate lookup resolves the existing migration');
   });
   it('administrators can start a worker only on their own task', async t => {
     const alice = await h.browser('alice'), bob = await h.browser('bob');
