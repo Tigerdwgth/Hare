@@ -122,13 +122,14 @@ test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带�
     && m.sessions.some((s) => s.sessionId === 'beta' && s.conversationId === entries['cc-beta'].conversationId)), '浏览器收到 conversationId');
 });
 
-test('同一对话后续每轮事件不重写台账；换了对话立刻改写并重发列表', { skip }, async () => {
-  const before = fs.statSync(bindingsFile);
-  const conv = bindings()['cc-beta'].conversationId;
+test('同一对话后续事件推进已处理时间；换了对话立刻改写绑定并重发列表', { skip }, async () => {
+  const before = bindings()['cc-beta'];
+  const conv = before.conversationId;
   hookFrom('cc-beta', { hook_event_name: 'UserPromptSubmit', session_id: conv, transcript_path: '/x/.claude/p.jsonl', prompt: 'hi' });
+  const beforeStop = Date.now();
   hookFrom('cc-beta', { hook_event_name: 'Stop', session_id: conv, transcript_path: '/x/.claude/p.jsonl' });
-  await until(() => fs.readdirSync(ipcDir).filter((f) => f.startsWith('evt-')).length === 0 && sleep(600).then(() => true), 'daemon 消费完');
-  assert.equal(fs.statSync(bindingsFile).ino, before.ino, '没变化时没有重写');
+  await until(() => bindings()['cc-beta'].seenAt >= beforeStop, 'daemon 持久化后续事件的时间');
+  assert.deepEqual(bindings()['cc-beta'], { ...before, seenAt: bindings()['cc-beta'].seenAt });
 
   hookFrom('cc-beta', { hook_event_name: 'UserPromptSubmit', session_id: 'conv-new-1', transcript_path: '/x/.claude/p.jsonl', prompt: 'hi' });
   await until(() => bindings()['cc-beta']?.conversationId === 'conv-new-1', '换对话后台账改写');
@@ -151,8 +152,13 @@ test('浏览器改名 → 条目迁到新名；停止会话 → 条目删除；�
   browser.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: 'renamed' }));
   await until(() => !bindings().renamed, '停止会话后条目删除');
 
+  const project = path.join(home, '.claude', 'projects', 'sample');
+  const history = path.join(project, 'conv-new-2.jsonl');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(history, JSON.stringify({ sessionId: 'conv-new-2', cwd: DATA }) + '\n');
   browser.send(JSON.stringify({ type: 'delete_session', machineId: MACHINE, sessionId: 'conv-new-2' }));
   await until(() => !bindings()['cc-beta'], '删对话历史后条目删除');
+  assert.equal(fs.existsSync(history), false);
 });
 
 test('同一个 tmux server 里会话被 kill：daemon 下一轮扫描把条目删掉', { skip }, async () => {
