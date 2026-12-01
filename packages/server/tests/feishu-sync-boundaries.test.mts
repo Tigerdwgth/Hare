@@ -3,20 +3,26 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import initSqlJs from 'sql.js';
 import { startTaskRelay, waitFor } from './helpers/task-relay.js';
-import { DocSyncFiles, DOC_SYNC_FEATURE, DOC_SYNC_FIELDS, readMarkdown, writeMarkdown } from '../../../lib/doc-sync-files.mts';
+import { DocSyncFiles, DOC_SYNC_FEATURE, DOC_SYNC_FIELDS, readMarkdown, sha256, writeMarkdown, type ImageFile } from '../../../lib/doc-sync-files.mts';
 import type { Binding } from '../feishu-sync-state.mts';
 
 test('Feishu synchronization boundaries', async t => {
-  const h = await startTaskRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox'] });
+  const h = await startTaskRelay({ users: [['alice', 'test-password'], ['bob', 'test-password']], machines: ['workbox', 'gpubox1'] });
   const { FeishuSync } = await import('../feishu-sync.mts');
   const { FeishuStore } = await import('../feishu-store.mts');
   const auth = await import('../auth.js');
-  const store = new FeishuStore(await auth.getDb(), randomBytes(32));
+  const key = randomBytes(32);
+  const store = new FeishuStore(await auth.getDb(), key);
   const sync = new FeishuSync(h.relay, store, { appId: 'example', appSecret: 'example', domain: 'feishu' });
   const machine = await h.machine('workbox', [], { capabilities: [DOC_SYNC_FEATURE] });
   h.relay.feishu = sync;
-  const daemon = new DocSyncFiles(msg => machine.send(JSON.stringify(msg)), () => ({}));
+  const changes: Record<string, unknown>[] = [];
+  const daemon = new DocSyncFiles(msg => {
+    if (msg.type === 'doc_sync_changed') changes.push(msg);
+    machine.send(JSON.stringify(msg));
+  }, () => ({}));
   t.after(async () => { daemon.close(); sync.close(); await h.stop(); });
   const root = fs.mkdtempSync(path.join(h.dataDir, 'project-'));
   let afterRead: ((file: string) => void) | undefined;
@@ -35,10 +41,10 @@ test('Feishu synchronization boundaries', async t => {
     assert.equal(op.kind, 'revision');
     op.accept(value);
   }
-  async function read(value: number, markdown: string) {
+  async function read(value: number, markdown: string, images: ImageFile[] = []) {
     const op = await sync.documents.next();
     assert.equal(op.kind, 'read');
-    op.accept({ revision: value, markdown, images: [] });
+    op.accept({ revision: value, markdown, images });
   }
   async function savedBinding(id: string) {
     const file = await writeMarkdown({ root, path: id + '.md' }, 'original', null, []);
@@ -50,6 +56,26 @@ test('Feishu synchronization boundaries', async t => {
     store.save(binding);
     return binding;
   }
+
+  await t.test('one poll persists status changes together after both observations', async () => {
+    const a = await savedBinding('batchA'), b = await savedBinding('batchB');
+    for (const binding of [a, b]) { binding.status = 'offline'; store.save(binding); }
+    const dbPath = process.env.DB_PATH!, previous = path.join(root, 'before-batch');
+    fs.linkSync(dbPath, previous);
+    const pending = sync.poll();
+    const first = await sync.documents.next(), second = await sync.documents.next();
+    assert.equal(first.kind, 'revision');
+    assert.equal(second.kind, 'revision');
+    const finishedFirst = sync.running.get(first.id)!;
+    first.accept(1);
+    await finishedFirst;
+    const during = fs.statSync(dbPath).ino;
+    second.accept(1);
+    await pending;
+    assert.equal(during, fs.statSync(previous).ino);
+    assert.notEqual(fs.statSync(dbPath).ino, during);
+    store.remove(a.id); store.remove(b.id);
+  });
 
   await t.test('first import preserves a draft created after the initial file check', async () => {
     const target = { root, path: 'import.md' };
@@ -84,6 +110,56 @@ test('Feishu synchronization boundaries', async t => {
     assert.equal(result.baseline!.revision, 1);
   });
 
+  await t.test('matching Markdown with different image bytes requires an initial conflict', async () => {
+    const file = { root, path: 'initial.md' };
+    const image = { path: 'initial.assets/figure.png', data: Buffer.from('local figure').toString('base64') };
+    const local = await writeMarkdown(file, '![](initial.assets/figure.png)', null, [image]);
+    const run = sync.bind('alice', { ...file, machineId: 'workbox', mode: 'bind', folder: '', link: 'https://www.feishu.cn/docx/ImageBinding' });
+    await revision(1);
+    await read(1, local.content, [{ ...image, data: Buffer.from('cloud figure').toString('base64') }]);
+    const binding = await run;
+    await sync.unbind('alice', binding.id);
+    assert.equal(binding.status, 'conflict');
+    assert.equal(binding.baseline, null);
+  });
+
+  await t.test('image-only saves push bytes or conflict, and a pull records the published image path', async () => {
+    const b = await savedBinding('illustrated');
+    const image = { path: 'illustrated.assets/figure.png', data: Buffer.from('cloud figure').toString('base64') };
+    const markdown = '![](illustrated.assets/figure.png)';
+    await sync.applyRemote(b, await readMarkdown(b), { revision: 2, markdown, images: [image] });
+    // An existing installation may have a body-only baseline.
+    b.baseline!.sha256 = sha256(markdown);
+    store.save(b);
+    const absolute = path.join(root, image.path);
+    await sync.watch('workbox');
+    fs.writeFileSync(absolute, 'local figure');
+    await waitFor(() => changes.some(event => event.path === b.path), 'image change notification');
+    const push = await waitFor(() => sync.running.get(b.id) && { run: sync.running.get(b.id)! }, 'watch-triggered push');
+    await revision(2);
+    const op = await sync.documents.next();
+    assert.equal(op.kind, 'write');
+    assert.equal((await op.readImage(image.path)).data, Buffer.from('local figure').toString('base64'));
+    op.accept({ revision: 3, blocks: [] });
+    assert.equal((await push.run).baseline!.sha256, (await readMarkdown(b)).sha256);
+    daemon.close();
+    fs.writeFileSync(absolute, 'another local edit');
+    const poll = sync.sync(b.id);
+    await revision(4);
+    await read(4, markdown + '\n\nCloud edit', [image]);
+    const conflict = (await poll).conflict!;
+    assert.equal(conflict.revision, 4);
+    assert.equal(fs.readFileSync(absolute, 'utf8'), 'another local edit');
+    const pull = sync.sync(b.id, 'remote', { revision: 4, sha256: conflict.sha256 });
+    await revision(4);
+    await read(4, markdown + '\n\nCloud edit', [image]);
+    const baseline = (await pull).baseline!;
+    const published = await readMarkdown(b);
+    assert.equal(baseline.markdown, published.content);
+    assert.equal(baseline.sha256, published.sha256);
+    assert.notEqual(published.content, markdown + '\n\nCloud edit');
+  });
+
   await t.test('unchanged online and offline polls preserve the persisted database file', async () => {
     const online = await savedBinding('quiet');
     const offline = { ...online, id: 'offline', documentId: 'offline', machineId: 'laptop-a', status: 'offline' as const };
@@ -114,17 +190,26 @@ test('Feishu synchronization boundaries', async t => {
 
   await t.test('disconnect discards a remote snapshot received after the account was disconnected', async () => {
     const binding = await savedBinding('disconnect');
+    await sync.watch('workbox');
     const pending = sync.sync(binding.id);
     await revision(2);
     const read = await sync.documents.next();
     assert.equal(read.kind, 'read');
     const disconnected = sync.disconnect('alice');
+    assert.equal(read.signal.aborted, true);
     read.accept({ revision: 2, markdown: 'late response', images: [] });
     const result = await pending;
     await disconnected;
     assert.equal((await readMarkdown(binding)).content, 'original');
     assert.equal(result.status, 'reauthorize');
     assert.equal(binding.baseline!.revision, 1);
+    const file = path.join(root, binding.path);
+    fs.renameSync(file, file + '.saved');
+    fs.mkdirSync(file);
+    await waitFor(() => changes.some(event => event.path === binding.path && event.code === 'sync_bad_path'), 'late watch error');
+    await assert.rejects(sync.readLocal(binding), /sync_bad_path/);
+    assert.equal(binding.status, 'reauthorize');
+    daemon.close();
     assert.equal((await sync.sync(binding.id)).status, 'reauthorize');
   });
 
@@ -149,6 +234,57 @@ test('Feishu synchronization boundaries', async t => {
       held.accept(1);
       await read(1, 'first document');
       await first;
+    }
+  });
+
+  await t.test('an offline first import reloads its create precondition until explicit resolution', async () => {
+    const target = { root, path: 'resumed.md' }, machineId = 'gpubox1';
+    async function connect() {
+      const socket = await h.machine(machineId, [], { capabilities: [DOC_SYNC_FEATURE] });
+      const files = new DocSyncFiles(msg => socket.send(JSON.stringify(msg)), () => ({}));
+      const deliver = (msg: Record<string, unknown>) => { if (Object.hasOwn(DOC_SYNC_FIELDS, String(msg.type))) void files.handle(msg); };
+      socket.on('message', raw => deliver(JSON.parse(raw.toString())));
+      socket.msgs.forEach(deliver);
+      t.after(() => files.close());
+      return socket;
+    }
+    const socket = await connect();
+    const pending = sync.bind('alice', { ...target, mode: 'import', machineId, link: 'https://www.feishu.cn/docx/Resumed', folder: '' });
+    await revision(1);
+    const remote = await sync.documents.next();
+    assert.equal(remote.kind, 'read');
+    socket.close();
+    await waitFor(() => !sync.online(machineId), 'import target disconnected');
+    remote.accept({ revision: 1, markdown: 'cloud original', images: [] });
+    const binding = await pending;
+    assert.equal(binding.status, 'offline');
+    fs.writeFileSync(path.join(root, target.path), 'offline draft');
+
+    const SQL = await initSqlJs();
+    const disk = new SQL.Database(fs.readFileSync(process.env.DB_PATH!));
+    const resumed = new FeishuSync(h.relay, new FeishuStore(disk, key), sync.config);
+    h.relay.feishu = resumed;
+    try {
+      await connect();
+      async function answer() {
+        const revision = await resumed.documents.next();
+        assert.equal(revision.kind, 'revision'); revision.accept(1);
+        const remote = await resumed.documents.next();
+        assert.equal(remote.kind, 'read'); remote.accept({ revision: 1, markdown: 'cloud original', images: [] });
+      }
+      let run = resumed.sync(binding.id);
+      await answer();
+      const result = await run;
+      assert.equal(result.status, 'conflict');
+      assert.equal((await readMarkdown(target)).content, 'offline draft');
+      run = resumed.sync(binding.id, 'remote', { sha256: result.conflict!.sha256, revision: 1 });
+      await answer();
+      assert.equal((await run).status, 'synced');
+      assert.equal((await readMarkdown(target)).content, 'cloud original');
+    } finally {
+      h.relay.feishu = sync;
+      resumed.close();
+      disk.close();
     }
   });
 });

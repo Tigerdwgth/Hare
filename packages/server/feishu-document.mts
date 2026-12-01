@@ -81,7 +81,7 @@ export type DocumentOperation =
   | { kind: 'revision'; id: string; accept(value: number): void }
   | { kind: 'read'; id: string; path: string; accept(value: RemoteSnapshot): void }
   | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile>; accept(value: { revision: number; blocks: import('./feishu-api.mts').Block[] }): void };
-export type DocumentRequest = DocumentOperation & { username: string; reject(error: unknown): void };
+export type DocumentRequest = DocumentOperation & { username: string; signal: AbortSignal; reject(error: unknown): void };
 // The engine emits document operations; the adapter supplies observations and
 // edit acknowledgments. The same queue is used by the live adapter and input-driven
 // integration tests, without replacing the engine, filesystem, or Feishu HTTP.
@@ -89,9 +89,9 @@ export class DocumentChannel {
   queued: DocumentRequest[] = [];
   waiting: ((request: DocumentRequest) => void)[] = [];
   pending = new Set<DocumentRequest>();
-  send<T>(username: string, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
+  send<T>(username: string, signal: AbortSignal, operation: Omit<DocumentOperation, 'accept'> | { kind: 'read'; id: string; path: string } | { kind: 'write'; id: string; markdown: string; revision: number; baseline: Baseline | null; readImage(relative: string): Promise<ImageFile> }): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const request = { ...operation, username,
+      const request = { ...operation, username, signal,
         accept: (value: T) => { this.pending.delete(request); resolve(value); },
         reject: (error: unknown) => { this.pending.delete(request); reject(error); },
       } as DocumentRequest;
@@ -104,11 +104,11 @@ export class DocumentChannel {
     const queued = this.queued.shift();
     return queued ? Promise.resolve(queued) : new Promise(resolve => this.waiting.push(resolve));
   }
-  port(username: string): DocumentPort {
+  port(username: string, signal: AbortSignal): DocumentPort {
     return {
-      revision: id => this.send<number>(username, { kind: 'revision', id }),
-      read: (id, path) => this.send<RemoteSnapshot>(username, { kind: 'read', id, path }),
-      write: (id, markdown, revision, readImage, baseline) => this.send(username, { kind: 'write', id, markdown, revision, readImage, baseline }),
+      revision: id => this.send<number>(username, signal, { kind: 'revision', id }),
+      read: (id, path) => this.send<RemoteSnapshot>(username, signal, { kind: 'read', id, path }),
+      write: (id, markdown, revision, readImage, baseline) => this.send(username, signal, { kind: 'write', id, markdown, revision, readImage, baseline }),
     };
   }
   close(): void {
@@ -118,6 +118,7 @@ export class DocumentChannel {
 }
 export async function answerDocument(request: DocumentRequest, api: FeishuApi): Promise<void> {
   try {
+    request.signal.throwIfAborted();
     switch (request.kind) {
       case 'revision': request.accept(await api.revision(request.id)); break;
       case 'read': request.accept(await api.read(request.id, request.path)); break;

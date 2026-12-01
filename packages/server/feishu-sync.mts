@@ -3,7 +3,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import auth from './auth.js';
-import { SyncError, syncErrorFields, DOC_SYNC_FEATURE, type FileSnapshot, type ImageFile } from '../../lib/doc-sync-files.mts';
+import { SyncError, syncErrorFields, DOC_SYNC_FEATURE, sha256, snapshotSha256, type FileSnapshot, type ImageFile } from '../../lib/doc-sync-files.mts';
 import { FeishuApi, exchangeToken, hosts, SCOPES, feishuConfig, parseFeishuLink, type FeishuConfig } from './feishu-api.mts';
 import { FeishuStore, type Tokens } from './feishu-store.mts';
 import { decideSync, type Binding, type RemoteSnapshot } from './feishu-sync-state.mts';
@@ -19,6 +19,7 @@ export class FeishuSync {
   config: FeishuConfig;
   pending = new Map<string, Pending>();
   running = new Map<string, Promise<Binding>>();
+  polling = new Set<string>();
   removing = new Set<string>();
   refreshes = new Map<string, { refresh: string; promise: Promise<string> }>();
   states = new Map<string, { username: string; redirect: string; returnPath: string; expires: number; tv: number; nonce: string; exchanging: boolean }>();
@@ -29,7 +30,7 @@ export class FeishuSync {
   documents = new DocumentChannel();
   constructor(relay: Relay, store: FeishuStore, config: FeishuConfig) {
     this.relay = relay; this.store = store; this.config = config;
-    this.timer = setInterval(() => { for (const b of store.bindings.values()) this.schedule(b.id); }, 20000);
+    this.timer = setInterval(() => { void this.poll(); }, 20000);
     this.timer.unref();
   }
   static async create(relay: Relay): Promise<FeishuSync | null> {
@@ -43,7 +44,7 @@ export class FeishuSync {
     const consume = async (): Promise<void> => {
       while (!this.controller.signal.aborted) {
         const request = await this.documents.next();
-        void answerDocument(request, this.api(request.username));
+        void answerDocument(request, this.api(request.username, request.signal));
       }
     };
     void consume();
@@ -52,13 +53,14 @@ export class FeishuSync {
     clearInterval(this.timer); this.controller.abort();
     for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new SyncError('sync_offline')); }
     this.pending.clear(); this.states.clear(); this.documents.close();
+    this.store.flush();
   }
   accountSignal(username: string): AbortSignal {
     let account = this.accounts.get(username);
     if (!account) { account = new AbortController(); this.accounts.set(username, account); }
     return account.signal;
   }
-  api(username: string): FeishuApi { return new FeishuApi(this.config.domain, () => this.accessToken(username), AbortSignal.any([this.controller.signal, this.accountSignal(username)]), access => this.store.expireIfCurrent(username, access)); }
+  api(username: string, account = this.accountSignal(username)): FeishuApi { return new FeishuApi(this.config.domain, () => this.accessToken(username), AbortSignal.any([this.controller.signal, account]), access => this.store.expireIfCurrent(username, access)); }
   async accessToken(username: string): Promise<string> {
     const tokens = this.store.connection(username);
     if (!tokens) throw new SyncError('sync_reauthorize');
@@ -158,8 +160,9 @@ export class FeishuSync {
     for (const b of this.store.bindings.values()) if (b.machineId === machineId && b.status !== 'reauthorize') this.offline(b);
   }
   offline(b: Binding): void {
-    if (b.status !== 'offline') { b.status = 'offline'; this.store.save(b); }
+    if (b.status !== 'offline') { b.status = 'offline'; this.save(b); }
   }
+  save(b: Binding): void { this.store.save(b, !this.polling.has(b.id)); }
   async watch(machineId: string): Promise<void> {
     if (!this.online(machineId)) return;
     const bindings = [...this.store.bindings.values()].filter(b => b.machineId === machineId);
@@ -177,13 +180,14 @@ export class FeishuSync {
   }
   failed(b: Binding, error: unknown): void {
     if (!this.store.bindings.has(b.id)) return;
+    if (b.status === 'reauthorize' && this.connectionStatus(b.username) !== 'connected') return;
     const failure = syncErrorFields(error);
     if (failure.code === 'sync_reauthorize' && this.connectionStatus(b.username) === 'connected') failure.code = 'sync_connection_changed';
     const status = failure.code === 'sync_reauthorize' ? 'reauthorize' : failure.code === 'sync_offline' ? 'offline' : failure.code === 'sync_precondition' || failure.code === 'sync_remote_changed' ? 'conflict' : 'error';
     if (b.status === status && b.error?.code === failure.code && isDeepStrictEqual(b.error.params, failure.params)) return;
     b.error = { ...failure, at: Date.now() };
     b.status = status;
-    this.store.save(b);
+    this.save(b);
   }
   async bind(username: string, input: BindInput): Promise<Binding> {
     const signal = this.accountSignal(username);
@@ -216,7 +220,22 @@ export class FeishuSync {
   schedule(id: string): void {
     if (!this.removing.has(id) && this.store.bindings.has(id)) void this.sync(id);
   }
+  async poll(): Promise<void> {
+    // A long-running document can span poll rounds. Commit finished work before starting the next round.
+    this.store.flush();
+    const runs: Promise<Binding>[] = [];
+    for (const id of this.store.bindings.keys()) {
+      if (this.running.has(id) || this.removing.has(id)) continue;
+      this.polling.add(id);
+      runs.push(this.enqueue(id).finally(() => this.polling.delete(id)));
+    }
+    try { await Promise.all(runs); }
+    finally { this.store.flush(); }
+  }
   sync(id: string, choice?: 'local' | 'remote', expected?: { sha256: string | null; revision: number }): Promise<Binding> {
+    return this.enqueue(id, choice, expected).then(b => { this.store.flush(); return b; });
+  }
+  private enqueue(id: string, choice?: 'local' | 'remote', expected?: { sha256: string | null; revision: number }): Promise<Binding> {
     if (this.removing.has(id) || !this.store.bindings.has(id)) return Promise.reject(new SyncError('sync_binding_missing'));
     const active = this.running.get(id);
     if (active && !choice) return active;
@@ -235,10 +254,11 @@ export class FeishuSync {
       const local = await this.readLocal(b);
       signal.throwIfAborted();
       if (b.root !== local.root || b.path !== local.path) {
-        b.root = local.root; b.path = local.path; this.store.save(b);
+        b.root = local.root; b.path = local.path; this.save(b);
         await this.watch(b.machineId);
+        signal.throwIfAborted();
       }
-      const api = this.documents.port(b.username), revision = await api.revision(b.documentId);
+      const api = this.documents.port(b.username, signal), revision = await api.revision(b.documentId);
       signal.throwIfAborted();
       const staleChoice = expected && (expected.sha256 !== local.sha256 || expected.revision !== revision);
       const importing = b.importPending && !choice;
@@ -247,10 +267,12 @@ export class FeishuSync {
       if (decision === 'conflict') {
         const remote = await api.read(b.documentId, b.path);
         signal.throwIfAborted();
-        if (!b.importPending && !expected && b.baseline === null && local.sha256 !== null && local.content === remote.markdown) this.completed(b, local, remote.revision, remote.blocks);
+        if (!b.importPending && !expected && b.baseline === null && local.sha256 === snapshotSha256(remote.markdown,
+          remote.images.map(image => [image.path, sha256(Buffer.from(image.data, 'base64'))]))) this.completed(b, local, remote.revision, remote.blocks);
         else this.showConflict(b, local, remote);
       } else if (decision === 'push') {
         const next = await api.write(b.documentId, local.content, revision, async relative => {
+          signal.throwIfAborted();
           const imagePath = path.posix.normalize(path.posix.join(path.posix.dirname(b.path), relative));
           const result = await this.request(b.machineId, 'doc_sync_image', { root: b.root, path: imagePath });
           if (typeof result.data !== 'string' || typeof result.path !== 'string') throw new SyncError('sync_invalid_field', { field: 'image' });
@@ -264,13 +286,15 @@ export class FeishuSync {
         if (expected && expected.revision !== remote.revision) this.showConflict(b, local, remote);
         else await this.applyRemote(b, local, remote, signal);
       } else if (b.status !== 'synced' || b.error || b.conflict) {
-        b.status = 'synced'; b.error = null; b.conflict = null; this.store.save(b);
+        b.status = 'synced'; b.error = null; b.conflict = null; this.save(b);
       }
     } catch (error) {
       if (signal.aborted) return b;
       if (error instanceof SyncError && ['sync_remote_changed', 'sync_precondition'].includes(error.code)) {
         try {
-          const local = await this.readLocal(b), remote = await this.documents.port(b.username).read(b.documentId, b.path);
+          const local = await this.readLocal(b);
+          signal.throwIfAborted();
+          const remote = await this.documents.port(b.username, signal).read(b.documentId, b.path);
           if (!signal.aborted) this.showConflict(b, local, remote, error);
         } catch (readError) { if (!signal.aborted) this.failed(b, readError); }
       } else this.failed(b, error);
@@ -284,7 +308,7 @@ export class FeishuSync {
     b.status = 'conflict';
     b.conflict = { local: local.content, remote: remote.markdown, sha256: local.sha256, revision: remote.revision };
     b.error = failure && { ...failure, at: Date.now() };
-    this.store.save(b);
+    this.save(b);
   }
   // A remote observation enters here after the official adapter has fetched a stable revision.
   async applyRemote(b: Binding, local: FileSnapshot, remote: RemoteSnapshot, signal = this.accountSignal(b.username)): Promise<void> {
@@ -297,7 +321,7 @@ export class FeishuSync {
   }
   completed(b: Binding, local: FileSnapshot, revision: number, blocks?: import('./feishu-api.mts').Block[]): void {
     delete b.importPending;
-    b.baseline = { sha256: local.sha256!, revision, markdown: local.content, ...(blocks === undefined ? {} : { blocks }) }; b.status = 'synced'; b.lastSyncAt = Date.now(); b.error = null; b.conflict = null; this.store.save(b);
+    b.baseline = { sha256: local.sha256!, revision, markdown: local.content, ...(blocks === undefined ? {} : { blocks }) }; b.status = 'synced'; b.lastSyncAt = Date.now(); b.error = null; b.conflict = null; this.save(b);
   }
   async unbind(username: string, id: string): Promise<void> {
     const b = this.store.owned(id, username);
@@ -318,7 +342,6 @@ export class FeishuSync {
     this.accounts.get(username)?.abort(new SyncError('sync_reauthorize'));
     this.accounts.delete(username);
     this.store.disconnect(username);
-    for (const b of this.store.bindings.values()) if (b.username === username) { b.status = 'reauthorize'; this.store.save(b); }
     await Promise.all([...this.store.bindings.values()].filter(b => b.username === username).map(b => this.running.get(b.id)));
   }
 }
