@@ -7,6 +7,23 @@ import { randomUUID } from 'node:crypto';
 import { documentEdits } from '../feishu-document.mts';
 import { FeishuApi, type FeishuDomain } from '../feishu-api.mts';
 const token = process.env.HARE_FEISHU_TEST_USER_TOKEN;
+test('real Feishu: appending Markdown preserves an embedded spreadsheet by ID', { skip: !token, timeout: 120000 }, async t => {
+  const api = new FeishuApi((process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain, async () => token!);
+  const id = await api.create(`hare-sync-test-sheet-${randomUUID()}`);
+  t.after(() => api.delete(id));
+  await api.request('POST', `docx/v1/documents/${id}/blocks/${id}/children`, { children: [
+    { block_type: 2, text: { elements: [{ text_run: { content: 'Existing' } }] } },
+    { block_type: 30, sheet: { row_size: 2, column_size: 2 } },
+  ], index: -1 });
+  const before = await api.read(id, 'notes.md');
+  const sheetId = before.blocks!.find(block => block.block_type === 30)!.block_id;
+  const readImage = async (): Promise<never> => { throw new Error('Unexpected image'); };
+  await api.write(id, before.markdown + '\nAdded paragraph\n', before.revision, readImage, documentEdits(api, id));
+  const after = await api.read(id, 'notes.md');
+  assert.match(after.markdown, /Existing[\s\S]*Added paragraph/);
+  assert.ok(after.blocks!.find(block => block.block_id === id)!.children!.includes(sheetId));
+});
+
 test('real Feishu: create, push, cloud edit, pull, image roundtrip, delete', { skip: !token, timeout: 120000 }, async t => {
   const domain = (process.env.HARE_FEISHU_TEST_DOMAIN || 'feishu') as FeishuDomain;
   const api = new FeishuApi(domain, async () => token!);

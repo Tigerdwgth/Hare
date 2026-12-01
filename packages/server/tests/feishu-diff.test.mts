@@ -1,9 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sequenceDiff, assertBlockUnchanged, blockContent } from '../feishu-diff.mts';
-import { RateLimited, uploadSequence } from '../feishu-document.mts';
+import { sequenceDiff, assertBlockUnchanged, blockContent, updateBlocks } from '../feishu-diff.mts';
+import { RateLimited, uploadSequence, documentEdits } from '../feishu-document.mts';
+import { FeishuApi, type Block } from '../feishu-api.mts';
+import { blocksToMarkdown } from '../feishu-blocks.mts';
 import { textBlock } from './helpers/feishu-block-fixtures.mts';
 import { isDeepStrictEqual } from 'node:util';
+const noCloudAccess = async (): Promise<never> => { throw new Error('Unexpected cloud request or file read'); };
+const api = new FeishuApi('feishu', noCloudAccess);
+
+test('Markdown omits embedded resources and a push retains their existing block IDs', async () => {
+  const resources = [18, 30, 43].map(type => ({ block_type: type, block_id: 'resource-' + type }));
+  const line = textBlock('line', 2, 'text', 'Existing');
+  const root = { block_id: 'doc', block_type: 1, children: [resources[0].block_id, line.block_id, ...resources.slice(1).map(b => b.block_id)] };
+  const baseline = [root, line, ...resources];
+  assert.equal(blocksToMarkdown(baseline, 'doc', new Map()).trim(), 'Existing');
+  const converted = { first_level_block_ids: ['line'], blocks: [line] };
+  assert.equal(await updateBlocks(api, 'doc', baseline, converted, 3, noCloudAccess, documentEdits(api, 'doc')), 3);
+});
+
+test('removing a parent containing an unrepresentable resource reports the resource before any edit', async () => {
+  const baseline: Block[] = [
+    { block_id: 'doc', block_type: 1, children: ['parent'] },
+    { ...textBlock('parent', 12, 'bullet', 'Bullet'), children: ['board'] },
+    { block_type: 43, block_id: 'board', board: {} },
+  ];
+  const converted = { first_level_block_ids: ['new'], blocks: [textBlock('new', 2, 'text', 'Replacement')] };
+  await assert.rejects(updateBlocks(api, 'doc', baseline, converted, 3, noCloudAccess, documentEdits(api, 'doc')),
+    { code: 'sync_block_unsupported', params: { type: 43 } });
+});
 test('standard sequence diff retains equal blocks and identifies only changed/inserted/deleted blocks', () => {
   const before = ['a', 'b', 'c'].map((s, i) => textBlock(String(i), 2, 'text', s));
   const after = ['a', 'edited b', 'c', 'new'].map((s, i) => textBlock('new' + i, 2, 'text', s));

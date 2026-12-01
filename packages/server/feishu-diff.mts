@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { SyncError, type ImageFile } from '../../lib/doc-sync-files.mts';
 import type { Block, Converted, FeishuApi, EditResult } from './feishu-api.mts';
 import type { EditGuard } from './feishu-document.mts';
+import { isOmittedResource } from './feishu-blocks.mts';
 
 const textKey = (type: number): string | undefined => type >= 3 && type <= 11 ? `heading${type - 2}` : ({ 2: 'text', 12: 'bullet', 13: 'ordered', 14: 'code', 15: 'quote', 17: 'todo' } as Record<number, string>)[type];
 function normalize(value: unknown): unknown {
@@ -107,15 +108,33 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
     });
     current = result.document_revision_id;
   }
-  async function siblings(parent: string, before: string[], after: string[]): Promise<void> {
+  const writes: (() => Promise<void>)[] = [];
+  function queueRemoval(parent: string, block: Block): void {
+    function checkSubtree(b: Block): void {
+      if (isOmittedResource(b)) throw new SyncError('sync_block_unsupported', { type: b.block_type });
+      for (const child of children(b)) checkSubtree(old.get(child)!);
+    }
+    checkSubtree(block);
+    writes.push(() => remove(parent, block));
+  }
+  function siblings(parent: string, before: string[], after: string[]): void {
     const edits = sequenceDiff(before.map(key => old.get(key)!), after.map(key => next.get(key)!), (a, b) => isDeepStrictEqual(tree(a, old, previousImages), tree(b, next, desiredImages)), (a, b) => a.block_type === b.block_type);
     let index = 0;
     const deletions: Block[] = [];
     for (const operation of edits) {
       if (operation.kind === 'equal') { index++; continue; }
-      if (operation.kind === 'insert') { await insert(parent, next.get(after[operation.after])!, index++); continue; }
+      if (operation.kind === 'insert') {
+        const at = index++;
+        writes.push(() => insert(parent, next.get(after[operation.after])!, at));
+        continue;
+      }
       const original = old.get(before[operation.before])!;
-      if (operation.kind === 'delete') { deletions.push(original); index++; continue; }
+      if (operation.kind === 'delete') {
+        // Its position still counts in the actual cloud parent's child list.
+        if (!isOmittedResource(original) || children(original).length) deletions.push(original);
+        index++;
+        continue;
+      }
       const wanted = next.get(after[operation.after])!;
       const sameContent = isDeepStrictEqual(own(original, previousImages), own(wanted, desiredImages));
       const key = textKey(original.block_type);
@@ -126,23 +145,28 @@ export async function updateBlocks(api: FeishuApi, id: string, baseline: Block[]
           // Ordered-list sequence has no patch field; replacing that changed block
           // is necessary when its explicit start number changes.
           if (original.block_type === 13 && previous.style?.sequence !== value.style?.sequence) {
-            await insert(parent, wanted, index++); await remove(parent, original); continue;
+            const at = index++;
+            writes.push(() => insert(parent, wanted, at)); queueRemoval(parent, original); continue;
           }
           const styleFields: Record<string, number> = { align: 1, done: 2, folded: 3, language: 4, wrap: 5, background_color: 6, indentation_level: 7 };
           const style = value.style === undefined ? {} : value.style;
           const fields = Object.keys(style).filter(field => field in styleFields).map(field => styleFields[field]);
           const payload = fields.length ? { update_text: { elements: value.elements, style, fields } } : { update_text_elements: { elements: value.elements } };
-          const result = await edit(current, async () => { await verify(original); return api.request<EditResult>('PATCH', `docx/v1/documents/${id}/blocks/${original.block_id}?document_revision_id=${current}`, payload); });
-          current = result.document_revision_id;
+          writes.push(async () => {
+            const result = await edit(current, async () => { await verify(original); return api.request<EditResult>('PATCH', `docx/v1/documents/${id}/blocks/${original.block_id}?document_revision_id=${current}`, payload); });
+            current = result.document_revision_id;
+          });
         }
-        await siblings(original.block_id, children(original), children(wanted));
+        siblings(original.block_id, children(original), children(wanted));
       } else {
-        await insert(parent, wanted, index); await remove(parent, original);
+        const at = index;
+        writes.push(() => insert(parent, wanted, at)); queueRemoval(parent, original);
       }
       index++;
     }
-    for (const original of deletions) await remove(parent, original);
+    for (const original of deletions) queueRemoval(parent, original);
   }
-  await siblings(id, children(old.get(id)!), desired.first_level_block_ids);
+  siblings(id, children(old.get(id)!), desired.first_level_block_ids);
+  for (const write of writes) await write();
   return current;
 }
