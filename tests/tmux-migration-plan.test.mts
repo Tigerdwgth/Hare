@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import bindings from '../lib/agent-bindings.js';
+import { createIsolatedTmux } from './helpers/legacy.mts';
+import { migrationEnvironment } from '../lib/terminal/process-argv.mts';
+import { inspectTmuxSession } from '../lib/terminal/tmux-migration-plan.mts';
+
+test('tmux migration inspects the actual foreground and preserves other shell jobs', async t => {
+  const tmux = createIsolatedTmux();
+  if (!tmux) return t.skip('tmux unavailable');
+  t.after(() => tmux.kill());
+  tmux.useInProcess();
+  const file = path.join(tmux.root, 'bindings.json');
+  const ledger = bindings.createBindingLedger({ file });
+  const inspect = () => inspectTmuxSession('workbox', { ledger, hookInfo: () => null });
+  const created = tmux.tmux(['new-session', '-d', '-s', 'workbox', '-e', 'HARE_EXAMPLE=a=b', '/bin/sh', '-i']);
+  assert.equal(created.status, 0, created.stderr);
+  const shell = await inspect();
+  assert.equal(shell.kind, 'shell');
+  assert.equal(migrationEnvironment(shell.source!.foregroundPid).HARE_EXAMPLE, 'a=b');
+  tmux.tmux(['send-keys', '-t', '=workbox:', `sleep 300 & env -u TMUX "${tmux.real}" -S "${tmux.sock}" wait-for -S ready`, 'Enter']);
+  assert.equal(tmux.tmux(['wait-for', 'ready']).status, 0);
+  const job = await inspect();
+  assert.equal(job.code, 'HARE_MIGRATION_PROCESS');
+  assert.equal(job.action, 'skip');
+  tmux.tmux(['new-window', '-d', '-t', '=workbox:']);
+  assert.equal((await inspect()).code, 'HARE_MIGRATION_LAYOUT');
+});
