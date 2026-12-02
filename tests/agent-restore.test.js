@@ -7,7 +7,7 @@
 //
 // 第一条用例复现 2026-11-19 的事故再验证修法：
 //   旧配置（@resurrect-processes 带 "~claude"）→ server 被杀 → resurrect 恢复 → claude 以新对话启动（不带 --resume）；
-//   装上 --install-agent-restore 的配置 → 同样的恢复 → 窗格只恢复成 shell，恢复钩子送进 `claude --resume <原对话>`。
+//   装上 --install-agent-restore 的配置 → 同样的恢复 → agent 窗格只恢复成 shell，其余程序照常恢复。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -199,11 +199,12 @@ test('agents restore waits for a starting pane and sends the bound conversation 
   }
 });
 
-test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之后只恢复 shell，钩子送 claude --resume 接回原对话', { skip: skipResurrect }, async () => {
+test('tmux-resurrect skips saved agents even with :all:, keeps other processes and leaves the snapshot intact', { skip: skipResurrect }, async () => {
   const { createBindingLedger, loadBindings } = require('../lib/agent-bindings');
   const conf = [
     `set -g @resurrect-dir '${path.join(DATA, 'resurrect')}'`,
-    `set -g @resurrect-processes '"~claude" "~codex"'`,
+    "set -g @resurrect-processes ':all:'",
+    `set -g @resurrect-hook-pre-restore-all 'echo restored >> "${path.join(DATA, 'pre-restore')}"'`,
     "run '~/.tmux/plugins/tpm/tpm'",
     '',
   ].join('\n');
@@ -227,7 +228,12 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
   assert.equal(fs.statSync(bindingsFile).mode & 0o777, 0o600);
   const conversationId = entry.conversationId;
 
+  const other = await newShell('other');
+  tmux(['send-keys', '-t', other, 'sleep 600', 'Enter']);
+  await until(() => paneField(other, 'pane_current_command') === 'sleep', 'unrelated job started');
   resurrect('save.sh');
+  const snapshot = path.join(DATA, 'resurrect', 'last');
+  const original = fs.readFileSync(snapshot, 'utf8');
   await killServer();
 
   // server 没了之后 agent 的 SessionEnd（真 status.js）写不出 evt：查不到 tmux 会话名 —— 所以崩溃不会被当成「主动退出」
@@ -259,19 +265,16 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
 
   startServer();
   sourceConf(installedConf);
+  sourceConf(installedConf);
+  const hook = tmux(['show-option', '-gqv', '@resurrect-hook-pre-restore-all']).stdout;
+  assert.equal(hook.split('resurrect-layout.mts').length, 2, hook);
   const before = argvEntries().length;
   resurrect('restore.sh');
-  const resumed = await until(() => argvEntries()[before], '恢复钩子接回对话', 30000);
-  assert.deepEqual(resumed.argv, ['--resume', conversationId]);
-  assert.equal(resumed.cwd, projDir);
-  assert.equal(resumed.as, 'claude');
-  await sleep(1500);
-  assert.equal(argvEntries().length, before + 1, 'resurrect 自己没有再拉起一个新对话');
-  const log = await until(() => {
-    const f = path.join(hareHome, 'agent-restore.log');
-    return fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('已接回 work') && fs.readFileSync(f, 'utf8');
-  }, '恢复日志');
-  assert.match(log, /cd '.*proj dir' && claude --resume line-agent-\d+/);
+  await until(() => paneField('=other:', 'pane_current_command') === 'sleep', 'unrelated job restored');
+  assert.match(paneField('=work:', 'pane_current_command'), /^(?:ba)?sh$/, hook);
+  assert.equal(argvEntries().length, before, 'tmux must not launch the agent');
+  assert.equal(fs.readFileSync(snapshot, 'utf8'), original);
+  assert.equal(fs.readFileSync(path.join(DATA, 'pre-restore'), 'utf8'), 'restored\nrestored\n');
   await killServer();
 });
 

@@ -578,20 +578,13 @@ if (args[0] === 'msg') {
     process.exit(1);
   });
 } else if (args.includes('--install-agent-restore') || args.includes('--remove-agent-restore')) {
-  // 把 `agents restore` 接进 ~/.tmux.conf（resurrect 恢复钩子）和 ~/.tmux/boot-restore.sh（幂等，可卸载）
+  // 让 resurrect 留下 agent 窗格的 shell，并移除旧版在 tmux 中接回对话的调用。
   const { installAgentRestore, removeAgentRestore } = require('../lib/agent-restore-install');
   const removing = args.includes('--remove-agent-restore');
   try {
     const result = removing ? removeAgentRestore({ home: os.homedir() }) : installAgentRestore({ home: os.homedir() });
-    console.log(removing ? '已摘除 agent 对话自动恢复：' : '已接入 agent 对话自动恢复：', result);
-    if (!removing && result.tmuxConf === 'changed') {
-      console.log('下次 tmux server 启动（崩溃重建 / 开机）时生效；想让正在跑的 server 也用上，执行 tmux source-file ~/.tmux.conf');
-    }
-    // zmx 会话（docs/terminal-backends.md「重启恢复」）不走 tmux 这条链路：daemon 启动时按台账建回会话、接回对话
-    if (!removing && require('../lib/terminal/settings.mts').terminalSettings().backend === 'zmx') {
-      console.log('注意：这台机器新建会话用的是 zmx。这项接入只管 tmux 会话；zmx 会话不需要它 —— 机器 / daemon 重启后，'
-        + 'daemon 启动时自动按台账把丢了的 zmx 会话建回来并接回 agent 对话（要开机自启请用 `hare service install`）。');
-    }
+    console.log(removing ? '已摘除 tmux-resurrect 的 agent 过滤：' : '已配置 tmux-resurrect 跳过 agent 进程：', result);
+    console.log('配置在下次 tmux server 启动时生效。Hare daemon 启动时会按台账在 zmx 接回丢失的 agent 对话。');
     rl.close();
   } catch (error) {
     console.error(`${removing ? '摘除' : '接入'}失败:`, error.message);

@@ -184,7 +184,7 @@ export async function runSetup(opts: SetupOptions): Promise<{ ok: boolean; steps
   log('');
   log('✅ 这台机器已经接上 Dashboard。随时可以 hare doctor 自检。');
   if (configLib.loadConfig().terminal?.backend === 'tmux') {
-    log('可选：tmux 崩溃 / 开机重建后自动接回 agent 对话 —— hare --install-agent-restore（会改 ~/.tmux.conf，确认后再执行）');
+    log('使用 tmux-resurrect 的机器请执行 hare --install-agent-restore，让它跳过 agent 进程。已装旧版也请重新执行一次。开机后由 daemon 在 zmx 接回原对话。');
   }
   return { ok: true, steps };
 }
