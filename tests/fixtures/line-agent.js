@@ -73,7 +73,7 @@ const RUN_ONCE = STORE && AS === 'opencode' && ARGV[0] === 'run';
 const SESSION = RESUME.id || (STORE && AS !== 'opencode' ? require('node:crypto').randomUUID() : `line-agent-${process.pid}`);
 // 崩溃恢复测试（tests/agent-restore.test.js）要断言「送进窗格的命令行」：启动参数与工作目录另记一份
 if (process.env.LINE_AGENT_ARGV_LOG) {
-  fs.appendFileSync(process.env.LINE_AGENT_ARGV_LOG, `${JSON.stringify({ argv: ARGV, cwd: process.cwd(), as: process.env.LINE_AGENT_AS || '' })}\n`);
+  fs.appendFileSync(process.env.LINE_AGENT_ARGV_LOG, `${JSON.stringify({ pid: process.pid, argv: ARGV, cwd: process.cwd(), as: process.env.LINE_AGENT_AS || '' })}\n`);
 }
 const TRANSCRIPT = '/tmp/line-agent/.claude/projects/fixture.jsonl';   // 让 status.js 认出 agent=claude
 

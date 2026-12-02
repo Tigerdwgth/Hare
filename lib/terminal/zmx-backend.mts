@@ -55,6 +55,7 @@ export interface ZmxEntry {
   cmd: string;
   /** 标签 hare.tool：新建时记下的程序名。 */
   tool: string;
+  recoveryId?: string;
 }
 
 /** 补上进程信息的会话。 */
@@ -124,6 +125,7 @@ export function parseListLine(line: string): ZmxEntry | null {
     createdMs: num('created') * 1000,
     cmd,
     tool: labels[TOOL_LABEL] || '',
+    ...(labels['hare.recovery'] && { recoveryId: labels['hare.recovery'] }),
   };
 }
 
@@ -175,8 +177,8 @@ function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
 }
 
 /** 会话列表（形状与 tmux 后端的 getTmuxSessions 一致，多一个 backend）。 */
-export function listSessions(): ListedSession[] {
-  const entries = withProcInfo(list());
+export function listSessions(sessions = list()): ListedSession[] {
+  const entries = withProcInfo(sessions);
   const activity = sampleActivity(entries);
   return entries.map((e) => ({
     tmuxName: e.name,
@@ -223,9 +225,9 @@ function toPane(e: ZmxProcEntry): ZmxPane {
 }
 
 /** 全部窗格：会话名 → [窗格]（每个会话恰好一个）。形状同 agent-restore 的 snapshotPanes。 */
-export function snapshotPanes(): Map<string, ZmxPane[]> {
+export function snapshotPanes(entries = list()): Map<string, ZmxPane[]> {
   const bySession = new Map<string, ZmxPane[]>();
-  for (const e of withProcInfo(list())) bySession.set(e.name, [toPane(e)]);
+  for (const e of withProcInfo(entries)) bySession.set(e.name, [toPane(e)]);
   return bySession;
 }
 
@@ -320,10 +322,11 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv }: ShellSessionOptions = {}): Outcome {
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId }: ShellSessionOptions = {}): Outcome {
   if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
   if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
   const { real, labels } = planNew(name, { tool, real: wanted });
+  if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
   const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';

@@ -133,6 +133,24 @@ test('reconcile：同一个 tmux server 里消失的会话删掉；server 换了
   assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['alive', 'fromOldServer']);
 });
 
+test('a reused tmux PID and a queued pre-reboot hook cannot take a recovered dialogue back from zmx', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: {
+    work: { agent: 'claude', conversationId: 'c-1', cwd: '/proj', tmuxPane: '%3', paneIndex: '2.1', serverPid: 100, seenAt: 1000 },
+  } }));
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.reconcile({ serverPid: 100, startedAt: 2000, names: ['other'] }), false);
+  ledger.moveToZmx('work', 'work', 2100);
+  assert.equal(ledger.recordHookEvent(evt({ tmuxPane: '%3', timestamp: 1500 })), false);
+  const data = loadBindings(file);
+  assert.deepEqual(data.sessions, {});
+  assert.equal(data.zmxSessions.work.tmuxPane, 'zmx:work');
+  const source = data.zmxSessions.work.resurrectPane;
+  assert.equal(source.session, 'work');
+  assert.equal(source.paneIndex, '2.1');
+  assert.equal(source.migratedAt, data.zmxSessions.work.updatedAt);
+});
+
 test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc- 前缀找', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });

@@ -3,7 +3,7 @@
 //
 // agent 会话活在「终端后端」里：zmx（默认），或 tmux（config.json 里显式写 terminal.backend = "tmux"）。选择只影响**新建**的会话：
 // 已经存在的 tmux 会话在任何配置下都照常列出、照常可用。两种会话在同一个列表里并存，按会话 / 按窗格的操作都从这里分派：
-//   - 按会话名：先问 tmux，再问 zmx（同名时 tmux 的那个算数，zmx 的同名会话不进列表）；
+//   - 按会话名：恢复出来的 zmx agent 优先于同名的 resurrect 窗格；其它重名仍取 tmux；
 //   - 按窗格 id：`zmx:` 开头的归 zmx，其余（tmux 的 %12）归 tmux —— id 自己带着后端。
 //
 // zmx 后端什么时候算「在用」（zmxActive）：新建会话用 zmx（默认，或显式选了它）；或者显式选了 tmux、但 Hare 的
@@ -74,16 +74,18 @@ export const isZmxPane = zmx.isPane;
 /**
  * sessionId 对应哪个后端的哪个会话。规则是 pty-manager tmuxName() 的延伸：
  *   已有同名会话（手动建的 / 改过名的）→ 就是它；已有 `cc-<id>` → 就是它；都没有 → 将要新建的 `cc-<id>`。
- * 每一步都先 tmux 后 zmx。只在 zmx 在用时才多查；否则就是原来的 tmuxName()。
+ * 恢复出来的 zmx agent 优先，其它重名沿用 tmux 优先的规则。
  */
 export function locate(sessionId: string): SessionTarget {
   const pm = ptyManager();
   if (!zmxActive()) return { backend: 'tmux', name: pm.tmuxName(sessionId) };
   const dashboard = pm.dashboardTmuxName(sessionId);
+  const entries = zmx.list();
+  const recovered = entries.find(e => e.recoveryId && (e.name === sessionId || e.name === dashboard));
+  if (recovered) return { backend: 'zmx', name: recovered.name, real: recovered.real, exists: true };
   // 带 . 或 : 的 id 不能原样当 tmux 目标（见 tmuxName 的说明）；zmx 没有目标语法，原样查
   if (!/[.:]/.test(sessionId) && pm.tmuxHasSession(sessionId)) return { backend: 'tmux', name: sessionId, exists: true };
   if (pm.tmuxHasSession(dashboard)) return { backend: 'tmux', name: dashboard, exists: true };
-  const entries = zmx.list();
   const hit = zmx.findByName(sessionId, entries) || zmx.findByName(dashboard, entries);
   if (hit) return { backend: 'zmx', name: hit.name, real: hit.real, exists: true };
   return { backend: configuredBackend(), name: dashboard, exists: false };
@@ -97,30 +99,38 @@ export function locateExisting(sessionId: string): SessionTarget & { exists: boo
 
 /** 这个 Hare 会话名现在在哪个后端里；哪儿都没有返回 null。 */
 export function backendOfSession(name: string): BackendId | null {
+  const hit = zmxActive() ? zmx.findByName(name) : null;
+  if (hit?.recoveryId) return 'zmx';
   if (tmux.hasSession(name)) return 'tmux';
-  return zmxActive() && zmx.hasSession(name) ? 'zmx' : null;
+  return hit ? 'zmx' : null;
 }
 
-/** 会话列表（两种后端合并）。zmx 会话带 backend: 'zmx'；与某个 tmux 会话同名 / 同 sessionId 的 zmx 会话不列出。 */
+/** 按面板 sessionId 合并。恢复的 zmx 会话优先，其余重名优先显示 tmux。 */
 export function listSessions(): ListedSession[] {
-  const sessions = tmux.listSessions();
-  if (!zmxActive()) return sessions;
-  const names = new Set(sessions.map((s) => s.tmuxName));
-  const ids = new Set(sessions.map((s) => s.sessionIdPrefix));
-  for (const s of zmx.listSessions()) {
-    if (names.has(s.tmuxName) || ids.has(s.sessionIdPrefix)) continue;
+  const tmuxSessions = tmux.listSessions();
+  if (!zmxActive()) return tmuxSessions;
+  const entries = zmx.list();
+  const recovered = new Set(entries.filter(e => e.recoveryId).map(e => e.name));
+  const zmxSessions = zmx.listSessions(entries);
+  const restoredIds = new Set(zmxSessions.filter(z => recovered.has(z.tmuxName)).map(z => z.sessionIdPrefix));
+  const sessions = tmuxSessions.filter(t => !restoredIds.has(t.sessionIdPrefix));
+  const ids = new Set(sessions.map(s => s.sessionIdPrefix));
+  for (const s of zmxSessions) {
+    if (ids.has(s.sessionIdPrefix) || (restoredIds.has(s.sessionIdPrefix) && !recovered.has(s.tmuxName))) continue;
     ids.add(s.sessionIdPrefix);
     sessions.push(s);
   }
   return sessions;
 }
 
-/** 全部窗格：会话名 → 窗格列表（tmux 的在前；同名时 tmux 的算数）。 */
+/** 全部窗格，按与会话列表相同的优先级选出同名窗格。 */
 export function snapshotPanes(): Map<string, Pane[]> {
   const bySession = tmux.snapshotPanes();
   if (!zmxActive()) return bySession;
-  for (const [name, panes] of zmx.snapshotPanes()) {
-    if (!bySession.has(name)) bySession.set(name, panes);
+  const entries = zmx.list();
+  const recovered = new Set(entries.filter(e => e.recoveryId).map(e => e.name));
+  for (const [name, panes] of zmx.snapshotPanes(entries)) {
+    if (!bySession.has(name) || recovered.has(name)) bySession.set(name, panes);
   }
   return bySession;
 }

@@ -155,6 +155,7 @@ export interface BindingEntry {
   paneIndex: string;
   serverPid: number;
   endedAt?: number;
+  resurrectPane?: { session: string; paneIndex: string; migratedAt: number };
   /** zmx 会话：daemon 第一次看到它不在了的时刻与当时的开机标识（reconcileZmx）。 */
   zmxGoneAt?: number;
   zmxGoneBoot?: string;
