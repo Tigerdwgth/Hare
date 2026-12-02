@@ -323,17 +323,3 @@ daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一�
 ## 10. 待实现
 
 见 [roadmap.md](roadmap.md#终端后端zmx--tmux)。
-## 逐台迁移现有会话
-
-在每台开发机上，以运行 Hare daemon 的系统账号执行。先安装 zmx、更新 daemon 与状态 hook，再在普通 shell 里运行以下命令。源码安装可把 `hare` 换成 `node bin/cli.js`。
-
-```sh
-hare sessions migrate-to-zmx --dry-run
-hare sessions migrate-to-zmx --session workbox
-hare sessions migrate-to-zmx
-hare sessions migrate-to-zmx --dry-run
-```
-
-结果按原会话名列出分类、对话 ID 与核实来源。忙的 agent 等待空闲后重跑。前台服务、后台任务、多窗口、多窗格和共享窗口保留在 tmux，继续用原来的终端管理。名称冲突和对话身份不清的会话也会列出原因。出现 `failed` 时命令返回 1，检查该行的 code 和原因后重跑。
-
-daemon 在原工作目录、进程可读取的导出环境中启动 zmx，沿用已有恢复命令，并核实新终端实际载入的对话。切换沿用原面板标识与 relay 归属。Linux 内核提供的是进程启动时的环境，空闲 shell 启动后在内部更改的变量、未执行的命令行与 shell 局部变量不会自动复制。完成后用 `hare zmx list` 查看原生终端名。

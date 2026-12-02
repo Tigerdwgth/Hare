@@ -166,7 +166,7 @@ export async function createShellSessionIn(backend: BackendId, name: string, opt
     throw error;
   }
   // zmx 会话的环境就是建它的那个客户端的环境：与网页终端新建会话用同一份清洗过的环境
-  if (backend === 'zmx') return { backend, ...zmx.createShellSession(name, { ...opts, env: opts.env ?? ptyManager().getCleanEnv() }) };
+  if (backend === 'zmx') return { backend, ...zmx.createShellSession(name, { ...opts, env: ptyManager().getCleanEnv() }) };
   return { backend, ...await tmux.createShellSession(name, opts) };
 }
 

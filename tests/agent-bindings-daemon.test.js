@@ -9,17 +9,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { stopChild } = require('./helpers/stop-child.mts');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 const { startRealRelay } = require('./helpers/real-relay');
 
-const tmuxEnv = createIsolatedTmux('vbind-');
+const zmx = createIsolatedZmx('vbind-');
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
 const STATUS = path.join(ROOT, 'hooks', 'status.js');
 const FIXTURE = path.join(__dirname, 'fixtures', 'line-agent.js');
 const MACHINE = 'bind-a';
 
-const DATA = tmuxEnv ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vbind-data-'))) : null;
+const DATA = zmx ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vbind-data-'))) : null;
 const home = DATA && path.join(DATA, 'home');
 const hareHome = DATA && path.join(DATA, 'hare');
 const ipcDir = DATA && path.join(DATA, 'ipc');
@@ -40,7 +40,7 @@ let relayEnv, daemon, browser;
 const panes = {};
 
 function childEnv(extra = {}) {
-  return tmuxEnv.env({
+  return zmx.env({
     HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipcDir,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, LANG: 'en_US.UTF-8', ...extra,
   });
@@ -51,23 +51,20 @@ const sessionsOf = () => relayEnv.relay.machines.get(MACHINE)?.sessions || [];
 const sessionOf = (id) => sessionsOf().find((s) => s.sessionId === id);
 
 function createAgent(name, extraEnv = {}) {
-  const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
-  const command = `${envPrefix ? `env ${envPrefix} ` : ''}${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`;
-  const r = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-c', DATA, '-x', '160', '-y', '40', command], { env: childEnv(), stdio: 'ignore' });
-  assert.equal(r.status, 0, `建会话 ${name} 失败`);
-  panes[name] = tmuxEnv.paneOf(name);
+  zmx.start(name, [process.execPath, FIXTURE], { cwd: DATA, env: childEnv(extraEnv) });
+  panes[name] = 'zmx:' + name;
 }
 
 /** 以窗格里 agent 的身份跑真 status.js（与 agent 的 hook 同一条路）。 */
 function hookFrom(name, input) {
   spawnSync(process.execPath, [STATUS], {
     input: JSON.stringify({ cwd: DATA, ...input }),
-    env: childEnv({ TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: panes[name] }), stdio: ['pipe', 'ignore', 'ignore'],
+    env: childEnv({ ZMX_DIR: zmx.dir, ZMX_SESSION: name }), stdio: ['pipe', 'ignore', 'ignore'],
   });
 }
 
 before(async () => {
-  if (!tmuxEnv) return;
+  if (!zmx) return;
   for (const d of [home, hareHome, ipcDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
   relayEnv = await startRealRelay({ dataDir: DATA, machineId: MACHINE });
   createAgent('cc-beta');                                  // claude（status.js 从 transcript 路径认出）
@@ -77,8 +74,6 @@ before(async () => {
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE,
     centralServer: { enabled: true, url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE },
-    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
-    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const log = fs.openSync(path.join(DATA, 'daemon.log'), 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: childEnv(), stdio: ['ignore', log, log] });
@@ -88,19 +83,19 @@ before(async () => {
 });
 
 after(async () => {
-  if (!tmuxEnv) return;
+  if (!zmx) return;
   browser?.close();
   if (daemon) await stopChild(daemon);
   await relayEnv?.close();
-  tmuxEnv.kill();
+  zmx.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-const skip = tmuxEnv ? false : '本机没有 tmux';
+const skip = zmx ? false : '本机没有 zmx';
 
 test('Claude SessionStart 在首条输入前登记新开和接回的对话', { skip }, async () => {
-  tmuxEnv.startIdleSession('cc-start', DATA);
-  panes['cc-start'] = tmuxEnv.paneOf('cc-start');
+  zmx.start('cc-start', ['sleep', '600'], { cwd: DATA, env: childEnv() });
+  panes['cc-start'] = 'zmx:cc-start';
   for (const source of ['startup', 'resume']) {
     const id = `idle-${source}`;
     hookFrom('cc-start', {
@@ -126,11 +121,10 @@ test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带�
   for (const name of ['cc-beta', 'loose', 'cc-gone']) {
     assert.match(entries[name].conversationId, /^line-agent-\d+$/);
     assert.equal(entries[name].tmuxPane, panes[name]);
-    assert.equal(entries[name].paneIndex, '0.0');
     assert.equal(entries[name].cwd, DATA);
   }
   await until(() => sessionOf('beta')?.conversationId === entries['cc-beta'].conversationId, 'active_sessions 带 conversationId（自建会话按 cc- 名对上）');
-  await until(() => sessionOf('loose')?.conversationId === entries.loose.conversationId, '手动会话按 tmux 名对上');
+  await until(() => sessionOf('loose')?.conversationId === entries.loose.conversationId, '手动会话按 zmx 名对上');
   // 浏览器经 relay 收到的列表里也有
   await until(() => browser.msgs.some((m) => m.type === 'active_sessions'
     && m.sessions.some((s) => s.sessionId === 'beta' && s.conversationId === entries['cc-beta'].conversationId)), '浏览器收到 conversationId');
@@ -175,12 +169,6 @@ test('浏览器改名 → 条目迁到新名；停止会话 → 条目删除；�
   assert.equal(fs.existsSync(history), false);
 });
 
-test('同一个 tmux server 里会话被 kill：daemon 下一轮扫描把条目删掉', { skip }, async () => {
-  assert.ok(bindings()['cc-gone']);
-  tmuxEnv.tmux(['kill-session', '-t', '=cc-gone']);
-  await until(() => !bindings()['cc-gone'], 'kill-session 后条目删除');
-});
-
 test('共享 Codex 后台携带另一个窗格时按对话 ID 登记真正的前台客户端', { skip }, async (t) => {
   const launcher = path.join(DATA, 'codex');
   fs.symlinkSync(FIXTURE, launcher);
@@ -196,17 +184,15 @@ test('共享 Codex 后台携带另一个窗格时按对话 ID 登记真正的前
   for (const [name, id] of Object.entries(ids)) {
     const host = name === 'alice' ? 'CLAUDECODE=1 "$1" "$2" app-server <"$3" & ' : '';
     const command = `${host}exec env CLAUDE_HOOKS_FEISHU_IPC_DIR="$4" "$1" "$2" resume -C "$5" "$6"`;
-    const result = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-c', DATA,
+    zmx.start(name, [
       'env', 'LINE_AGENT_AS=codex', 'sh', '-c', command, 'sh',
-      process.execPath, launcher, fifo, fixtureIpc, DATA, id], { env: childEnv() });
-    assert.equal(result.status, 0);
-    panes[name] = tmuxEnv.paneOf(name);
+      process.execPath, launcher, fifo, fixtureIpc, DATA, id], { cwd: DATA, env: childEnv() });
+    panes[name] = 'zmx:' + name;
   }
   // A single prompt argument containing "resume <id>" is not a resumed TUI.
-  const prompt = tmuxEnv.tmux(['new-session', '-d', '-s', 'kai', '-c', DATA,
+  zmx.start('kai', [
     'env', 'LINE_AGENT_AS=codex', `CLAUDE_HOOKS_FEISHU_IPC_DIR=${fixtureIpc}`,
-    process.execPath, launcher, `resume ${ids.bob}`], { env: childEnv() });
-  assert.equal(prompt.status, 0);
+    process.execPath, launcher, `resume ${ids.bob}`], { cwd: DATA, env: childEnv() });
   await until(() => fs.readdirSync(fixtureIpc).length >= 3, '三个客户端启动');
   assert.equal(bindings().bob, undefined);
   const fire = (id) => fs.writeSync(writer,

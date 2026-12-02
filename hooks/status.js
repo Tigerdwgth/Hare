@@ -4,7 +4,7 @@
 // Claude Code 和 Codex 的 hook 直接调用本脚本，OpenCode 由插件 opencode-status.mjs 转调。
 // 三家的 stdin 都带 hook_event_name / session_id / cwd。
 //
-// 【绝不阻塞 agent】读完 stdin 后把「查 tmux 名 + 写 evt」fork 到 detached 后台进程，父进程立即退出。
+// 【绝不阻塞 agent】读完 stdin 后把「查 zmx 名 + 写 evt」fork 到 detached 后台进程，父进程立即退出。
 // stdout 必须保持干净：部分事件的 stdout 会被当作 JSON 解析或注入上下文。所有错误吞掉。
 
 const { spawn } = require('node:child_process');
@@ -23,7 +23,7 @@ const ASK_USER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'request_user
 const ASK_USER_NOTIFICATION = 'ask_user';
 
 // 会话间消息（docs/session-messaging.md 3.2 节）要的三个字段：
-//   tmuxPane：agent 所在窗格（%12），投递直接打到这个窗格，分屏后也不会打错；
+//   tmuxPane：agent 所在窗格（zmx 会话 ID），投递直接打到这个窗格，分屏后也不会打错；
 //   inboundMessageIds：UserPromptSubmit 的 prompt 里带的投递标记，daemon 据此知道「这一轮在处理哪条消息」；
 //   lastAssistantMessage：Stop 时本轮最后一段回答（前 8000 字），只写进 0700 的 IPC 目录，daemon 只在
 //     「这一轮处理了投递消息」时才用它做自动回复，平时的回答不离开机器。
@@ -66,63 +66,22 @@ function hookStateFor(hookEvent, data = {}) {
   return null;
 }
 
-// 所在 tmux 会话名，用于匹配 dashboard 列表。必须用 TMUX_PANE 指明窗格，否则多客户端时可能解析到别的会话。
-function currentTmuxSession() {
-  if (!process.env.TMUX) return '';
-  const { spawnSync } = require('node:child_process');
-  // 与 lib/tmux-exec.js 同一规则：给了 HARE_TMUX_SOCKET 就显式 -S；测试进程里没给就不碰 tmux（不连默认 socket）。
-  // 经 sessionEnv 读：改名前启动的会话里只有旧名字的变量。
-  const { sessionEnv } = require('../lib/legacy-names');
-  const sock = sessionEnv('HARE_TMUX_SOCKET');
-  if (!sock && (process.env.HARE_TMUX_GUARD === '1' || process.env.NODE_TEST_CONTEXT)) return '';
-  const args = sock ? ['-S', sock, 'display-message', '-p'] : ['display-message', '-p'];
-  if (process.env.TMUX_PANE) args.push('-t', process.env.TMUX_PANE);
-  const r = spawnSync('tmux', [...args, '#S'], { encoding: 'utf8', timeout: 2000 });
-  return r.status === 0 ? (r.stdout || '').trim() : '';
-}
-
-// 所在的 zmx 会话（docs/terminal-backends.md）。以父进程脱离前的祖先链识别真实终端。
-// 返回 { tmuxSession: Hare 会话名（改过名就是标签 hare.name 里的那个）, tmuxPane: 'zmx:<zmx 会话名>' }；
-// 不在 Hare 管的 zmx 会话里（别的 socket 目录、会话已结束、或其实在更里层的 tmux 窗格里）返回 null。
-function currentZmxSession() {
-  const { zmxSessionOfProcess } = require('../lib/terminal/identity.mts');
-  return zmxSessionOfProcess({
-    env: process.env,
-    ancestors: process.env.HARE_HOOK_ANCESTORS.split(',').map(Number),
-    tmuxPanePids: process.env.TMUX_PANE ? [tmuxPanePid()] : [],
-  });
-}
-
-// $TMUX_PANE 那个窗格的初始进程 pid（规则同 currentTmuxSession：测试进程里没给私有 socket 就不碰 tmux）。
-function tmuxPanePid() {
-  if (!process.env.TMUX_PANE) return 0;
-  const { spawnSync } = require('node:child_process');
-  const { sessionEnv } = require('../lib/legacy-names');
-  const sock = sessionEnv('HARE_TMUX_SOCKET');
-  if (!sock && (process.env.HARE_TMUX_GUARD === '1' || process.env.NODE_TEST_CONTEXT)) return 0;
-  const args = [...(sock ? ['-S', sock] : []), 'display-message', '-p', '-t', process.env.TMUX_PANE, '#{pane_pid}'];
-  const r = spawnSync('tmux', args, { encoding: 'utf8', timeout: 2000 });
-  return r.status === 0 ? Number((r.stdout || '').trim()) || 0 : 0;
-}
-
-// 后台 worker：数据由父进程经环境变量传入。
+// Resolve the actual zmx client before the hook worker detaches.
 function hookTerminal() {
+  const ancestors = process.env.HARE_HOOK_ANCESTORS.split(',').map(Number);
   if (process.env.HARE_AGENT === 'codex') {
-    // Default tmux socket must be resolved exactly as it is by the daemon.
-    delete process.env.TMUX;
-    delete process.env.TMUX_PANE;
     const { codexSessionOfHook } = require('../lib/terminal/codex-identity.mts');
-    return codexSessionOfHook(process.env.HARE_SESSION_ID, process.env.HARE_HOOK_ANCESTORS.split(',').map(Number));
+    return codexSessionOfHook(process.env.HARE_SESSION_ID, ancestors);
   }
-  const zmx = process.env.HARE_HOOK_ANCESTORS ? currentZmxSession() : null;
-  return zmx || { tmuxSession: currentTmuxSession(), pane: process.env.TMUX_PANE };
+  const { zmxSessionOfProcess } = require('../lib/terminal/identity.mts');
+  return zmxSessionOfProcess({ env: process.env, ancestors });
 }
 
 function runWorker() {
   try {
     const fs = require('node:fs');
     const path = require('node:path');
-    // Dashboard 只列 tmux 会话。不在 tmux 里的多是 `codex exec` 这类批量任务，
+    // Dashboard 只列 zmx 会话。不在 zmx 里的多是 `codex exec` 这类批量任务，
     // 它们的灯没地方显示，转发过去只会让浏览器不停响提示音。
     const terminal = hookTerminal();
     if (!terminal || !terminal.tmuxSession) return;
@@ -136,7 +95,6 @@ function runWorker() {
     const tmpFile = `${evtFile}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify({
       hookEvent,
-      ...(hookEvent === 'SessionStart' && { startSource: process.env.HARE_HOOK_START_SOURCE }),
       hookState: process.env.HARE_HOOK_STATE,
       // 问人的 PreToolUse 状态是 done，不算心跳：它要转发给浏览器
       heartbeat: HEARTBEAT_EVENTS.has(hookEvent) && process.env.HARE_HOOK_STATE === 'running',
@@ -147,10 +105,6 @@ function runWorker() {
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
       tmuxPane: terminal.pane,
-      ...(process.env.HARE_LOCAL_MIGRATION && {
-        localMigrationId: process.env.HARE_LOCAL_MIGRATION,
-        migrationAncestors: process.env.HARE_HOOK_ANCESTORS.split(',').map(Number),
-      }),
       agent: process.env.HARE_AGENT || undefined,
       inboundMessageIds: process.env.HARE_INBOUND_IDS ? process.env.HARE_INBOUND_IDS.split(',') : undefined,
       lastAssistantMessage: process.env.HARE_LAST_MESSAGE || undefined,
@@ -189,7 +143,6 @@ async function main() {
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
       HARE_HOOK_ANCESTORS: hookAncestors(agent),
       HARE_HOOK_EVENT: hookEvent,
-      HARE_HOOK_START_SOURCE: data.source || '',
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
       HARE_SESSION_ID: data.session_id || '',

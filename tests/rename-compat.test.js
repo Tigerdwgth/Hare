@@ -8,9 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
 const { sessionEnv, LEGACY_SESSION_ENV } = require('../lib/legacy-names');
-const { tmuxArgv, TmuxSocketGuardError } = require('../lib/tmux-exec');
 
 const HOOKS_DIR = path.resolve(__dirname, '..', 'hooks');
 const LIB_DIR = path.resolve(__dirname, '..', 'lib');
@@ -41,11 +39,10 @@ async function waitForEvt(dir) {
   throw new Error(`没有等到 evt 文件: ${dir}`);
 }
 
-test('对照表只收注入进会话的三个变量；sessionEnv 新名字优先、旧名字其次、都没有是空串', () => {
+test('对照表只收注入进会话的两个变量；sessionEnv 新名字优先、旧名字其次、都没有是空串', () => {
   assert.deepEqual(LEGACY_SESSION_ENV, {
     HARE_HOME: 'VIBEANYTHING_HOME',
     HARE_MACHINE_ID: 'VIBEANYTHING_MACHINE_ID',
-    HARE_TMUX_SOCKET: 'VIBE_TMUX_SOCKET',
   });
   assert.equal(sessionEnv('HARE_HOME', { VIBEANYTHING_HOME: '/old' }), '/old');
   assert.equal(sessionEnv('HARE_HOME', { VIBEANYTHING_HOME: '/old', HARE_HOME: '/new' }), '/new');
@@ -66,41 +63,6 @@ test('配置根目录与机器名：子进程里只有旧名字时照样生效�
     run({ VIBEANYTHING_HOME: oldHome, VIBEANYTHING_MACHINE_ID: 'old-box', HARE_HOME: newHome, HARE_MACHINE_ID: 'new-box' }),
     { base: newHome, machine: 'new-box' },
   );
-});
-
-test('tmux socket：只有旧名字时照样 -S；配置文件与哨兵不认旧名字', () => {
-  assert.deepEqual(tmuxArgv(['ls'], { VIBE_TMUX_SOCKET: '/x/old.sock' }), ['-S', '/x/old.sock', 'ls']);
-  assert.deepEqual(tmuxArgv(['ls'], { VIBE_TMUX_SOCKET: '/x/old.sock', HARE_TMUX_SOCKET: '/x/new.sock' }), ['-S', '/x/new.sock', 'ls']);
-  // 旧名字的配置文件变量不进会话，直接改名没留旧名：不会多出 -f
-  assert.deepEqual(tmuxArgv(['ls'], { VIBE_TMUX_SOCKET: '/x/old.sock', VIBE_TMUX_CONF: '/dev/null' }), ['-S', '/x/old.sock', 'ls']);
-  // 没给 socket 时哨兵照常拦（本测试进程里哨兵是开着的）
-  assert.throws(() => tmuxArgv(['ls'], { VIBE_TMUX_GUARD: '1' }), TmuxSocketGuardError);
-});
-
-test('status.js 在改名前启动的会话里：按旧名字找到 tmux server、配置根目录和机器名，evt 落在该目录的 ipc 下', async () => {
-  const iso = createIsolatedTmux('hare-compat-t-');
-  const home = tmpDir('hare-compat-home-');
-  try {
-    const tmux = (...args) => iso.tmux(args).stdout.trim();
-    tmux('new-session', '-d', '-s', 'oldtimer', 'sleep 60');
-    const env = oldSessionEnv({
-      TMUX: `${tmux('display-message', '-p', '#{socket_path}')},0,0`,
-      TMUX_PANE: tmux('display-message', '-p', '#{pane_id}'),
-      VIBE_TMUX_SOCKET: iso.sock,
-      VIBEANYTHING_HOME: home,
-      VIBEANYTHING_MACHINE_ID: 'old-box',
-    });
-    const child = spawn(process.execPath, [path.join(HOOKS_DIR, 'status.js')], { env, stdio: ['pipe', 'ignore', 'ignore'] });
-    child.stdin.end(JSON.stringify({ hook_event_name: 'Stop', session_id: 'abc', cwd: '/w' }));
-    await new Promise((resolve) => child.on('close', resolve));
-
-    const evt = await waitForEvt(path.join(home, 'ipc'));
-    assert.equal(evt.tmuxSession, 'oldtimer');
-    assert.equal(evt.machineId, 'old-box');
-    assert.equal(evt.hookState, 'done');
-  } finally {
-    iso.kill();
-  }
 });
 
 test('notify.js 在改名前启动的会话里：evt 落在旧名字指的配置根目录下，机器名取旧名字的变量', () => {

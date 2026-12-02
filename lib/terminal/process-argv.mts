@@ -21,7 +21,7 @@ export function darwinArgvRange(raw: string): [number, number] {
 
 // macOS ships the JavaScript for Automation bridge to libSystem. Read all
 // candidate PIDs in one process, with no compiler or additional runtime.
-function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<number, string[]> {
+function darwinArgvs(pids: number[]): Map<number, string[]> {
   const argmax = Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.argmax'], { encoding: 'utf8' }).trim());
   const size = Buffer.alloc(8);
   size.writeBigUInt64LE(BigInt(argmax));
@@ -44,11 +44,10 @@ function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<numbe
         if ($.sysctl(decode(mib).bytes, 3, data.mutableBytes, size.mutableBytes, null, 0) !== 0) return null;
         const raw = ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSISOLatin1StringEncoding));
         const [start, end] = argvRange(raw);
-        const range = ${field === 'argv' ? '$.NSMakeRange(start, end - start)' : '$.NSMakeRange(end, data.length - end)'};
-        return ObjC.unwrap(data.subdataWithRange(range).base64EncodedStringWithOptions(0));
+        return ObjC.unwrap(data.subdataWithRange($.NSMakeRange(start, end - start)).base64EncodedStringWithOptions(0));
       }));
     }`;
-  const json = execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...mibs], { encoding: 'utf8', maxBuffer: Math.max(1024 * 1024, argmax * 2 * pids.length) });
+  const json = execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, ...mibs], { encoding: 'utf8' });
   const args: (string | null)[] = JSON.parse(json);
   const out = new Map<number, string[]>();
   args.forEach((b64, i) => {
@@ -58,7 +57,7 @@ function darwinStrings(pids: number[], field: 'argv' | 'environment'): Map<numbe
 }
 
 export function processArgvs(pids: number[]): Map<number, string[]> {
-  if (pids.length && process.platform === 'darwin') return darwinStrings(pids, 'argv');
+  if (pids.length && process.platform === 'darwin') return darwinArgvs(pids);
   const out = new Map<number, string[]>();
   for (const pid of pids) {
     try {
@@ -68,19 +67,4 @@ export function processArgvs(pids: number[]): Map<number, string[]> {
     }
   }
   return out;
-}
-
-/** Inherited environment of the foreground program, including custom agent data directories. */
-export function migrationEnvironment(pid: number): NodeJS.ProcessEnv {
-  const entries = process.platform === 'darwin'
-    ? darwinStrings([pid], 'environment').get(pid)
-    : fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
-  if (!entries) throw new Error(`Cannot read environment of PID ${pid}`);
-  const env: NodeJS.ProcessEnv = Object.create(null);
-  for (const entry of entries) {
-    if (!entry) break;
-    const separator = entry.indexOf('=');
-    if (separator > 0) env[entry.slice(0, separator)] = entry.slice(separator + 1);
-  }
-  return env;
 }

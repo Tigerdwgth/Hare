@@ -1,7 +1,6 @@
 // tests/agent-bindings.test.js
 // 对话绑定台账（lib/agent-bindings.js）的规则：只在变化时写盘、0600 原子写、迟到事件不覆盖、SessionEnd 标结束、
 // 一个对话只留在最新的会话里、改名 / 停止 / 删历史 / 同一 server 里被 kill 的会话怎么处理。
-// 全部是真文件；事件不带 tmuxPane，不去查 tmux（查 tmux 的那条路在 agent-restore / daemon 端到端用例里走真 tmux）。
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -19,7 +18,7 @@ function tmpFile() {
 }
 
 const evt = (extra) => ({
-  hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
+  hookEvent: 'UserPromptSubmit', sessionId: 'c-1', tmuxPane: 'zmx:work', tmuxSession: 'work', agent: 'claude', cwd: '/proj', timestamp: 1000, ...extra,
 });
 
 test('第一次见到绑定就落盘（0600），同一批心跳立即推进时间并合并落盘', () => {
@@ -66,7 +65,7 @@ test('换了对话就改写；比当前绑定更早触发的迟到事件不能�
   assert.equal(loadBindings(file).sessions.work.conversationId, 'c-2');
 });
 
-test('不认识的 agent、不合法的对话 ID、不在 tmux 里的事件都不记', () => {
+test('不认识的 agent、不合法的对话 ID、不在 zmx 里的事件都不记', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt({ agent: '' })), false);
@@ -120,35 +119,13 @@ test('改名迁移、停止会话删条目、删对话历史删所有指向它�
   assert.deepEqual(loadBindings(file).sessions, {});
 });
 
-test('reconcile：同一个 tmux server 里消失的会话删掉；server 换了（崩溃重建）的条目原样保留', () => {
+test('v2 ledger only restores the migrated zmx dialogue after the upgrade', () => {
   const file = tmpFile();
-  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: {
-    killed: { agent: 'claude', conversationId: 'k', serverPid: 100 },
-    alive: { agent: 'claude', conversationId: 'a', serverPid: 100 },
-    fromOldServer: { agent: 'codex', conversationId: 'o', serverPid: 42 },
-  } }));
+  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: { work: { tmuxPane: '%1', conversationId: 'old' } },
+    zmxSessions: { work: { tmuxPane: 'zmx:work', conversationId: 'c-1', resurrectPane: {}, serverPid: 0 } } }));
   const ledger = createBindingLedger({ file });
-  assert.equal(ledger.reconcile(null), false, 'tmux 没在跑时什么都不做');
-  assert.equal(ledger.reconcile({ serverPid: 100, names: ['alive'] }), true);
-  assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['alive', 'fromOldServer']);
-});
-
-test('a reused tmux PID and a queued pre-reboot hook cannot take a recovered dialogue back from zmx', () => {
-  const file = tmpFile();
-  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: {
-    work: { agent: 'claude', conversationId: 'c-1', cwd: '/proj', tmuxPane: '%3', paneIndex: '2.1', serverPid: 100, seenAt: 1000 },
-  } }));
-  const ledger = createBindingLedger({ file });
-  assert.equal(ledger.reconcile({ serverPid: 100, startedAt: 2000, names: ['other'] }), false);
-  ledger.moveToZmx('work', 'work', 2100);
-  assert.equal(ledger.recordHookEvent(evt({ tmuxPane: '%3', timestamp: 1500 })), false);
-  const data = loadBindings(file);
-  assert.deepEqual(data.sessions, {});
-  assert.equal(data.zmxSessions.work.tmuxPane, 'zmx:work');
-  const source = data.zmxSessions.work.resurrectPane;
-  assert.equal(source.session, 'work');
-  assert.equal(source.paneIndex, '2.1');
-  assert.equal(source.migratedAt, data.zmxSessions.work.updatedAt);
+  assert.equal(ledger.recordHookEvent(evt({ tmuxPane: '%1' })), false);
+  assert.deepEqual(loadBindings(file), { version: 3, sessions: { work: { tmuxPane: 'zmx:work', conversationId: 'c-1' } } });
 });
 
 test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc- 前缀找', () => {
@@ -176,10 +153,10 @@ test('v1 bindings migrate once using the recorded backend of each pane', () => {
   } };
   fs.writeFileSync(file, JSON.stringify(legacy));
   const ledger = createBindingLedger({ file });
-  assert.equal(ledger.get('two', 'tmux'), null);
-  assert.deepEqual(ledger.get('two', 'zmx'), legacy.sessions.two);
+  assert.equal(ledger.get('one'), null);
+  assert.deepEqual(ledger.get('two'), legacy.sessions.two);
   const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(migrated, { version: 2, sessions: { one: legacy.sessions.one }, zmxSessions: { two: legacy.sessions.two } });
+  assert.deepEqual(migrated, { version: 3, sessions: { two: legacy.sessions.two } });
   const inode = fs.statSync(file).ino;
   createBindingLedger({ file });
   assert.equal(fs.statSync(file).ino, inode);

@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { loadHookStates, createHookStateSaver, type HookState } from '../lib/hook-state-store.mts';
-import { createIsolatedTmux } from './helpers/legacy.mts';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 
 const require = createRequire(import.meta.url);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-hookstate-'));
@@ -72,17 +72,17 @@ test('短时间内多次变化合成一次写', async () => {
   assert.equal(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).states).length, 20);
 });
 
-const iso = createIsolatedTmux('hare-hookstate-tmux-');
+const iso = createIsolatedZmx('hs-state-');
 
-test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemon 重启）之后仍然是 idle；会话没了的不带回来；晚到的旧事件盖不掉', { skip: iso ? false : 'tmux 不可用' }, () => {
-  const tmux = iso as NonNullable<typeof iso>;
+test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemon 重启）之后仍然是 idle；会话没了的不带回来；晚到的旧事件盖不掉', { skip: iso ? false : 'zmx 不可用' }, () => {
+  const zmx = iso as NonNullable<typeof iso>;
   const file = path.join(dir, 'ws.json');
   const alive = `cc-hs-alive-${process.pid}`;
   const gone = `cc-hs-gone-${process.pid}`;
   try {
-    tmux.tmux(['new-session', '-d', '-s', alive, 'sleep 600'], { stdio: 'ignore' });
-    tmux.tmux(['new-session', '-d', '-s', gone, 'sleep 600'], { stdio: 'ignore' });
-    tmux.useInProcess();
+    zmx.start(alive, ['sleep', '600']);
+    zmx.start(gone, ['sleep', '600']);
+    zmx.useInProcess();
     const { WsClient } = require('../lib/ws-client.js') as { WsClient: new (opts: object) => {
       updateHookState(id: string, state: string, tmux: string, at: number, extra: object): void;
       hookInfo(id: string): { phase: string; pane: string | null; agent: string | null } | null;
@@ -92,17 +92,17 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
 
     const first = make();
     assert.equal(first.hookInfo(alive.slice(3)), null, '没收到过 hook');
-    first.updateHookState('conv-alive', 'done', alive, 2000, { hookEvent: 'Stop', pane: '%1', agent: 'claude' });
-    first.updateHookState('conv-gone', 'done', gone, 2000, { hookEvent: 'Stop', pane: '%2', agent: 'codex' });
+    first.updateHookState('conv-alive', 'done', alive, 2000, { hookEvent: 'Stop', pane: 'zmx:' + alive, agent: 'claude' });
+    first.updateHookState('conv-gone', 'done', gone, 2000, { hookEvent: 'Stop', pane: 'zmx:' + gone, agent: 'codex' });
     first.disconnect();   // daemon 退出前落盘
 
-    tmux.tmux(['kill-session', '-t', `=${gone}`], { stdio: 'ignore' });
-    tmux.tmux(['new-session', '-d', '-s', gone, 'sleep 600'], { stdio: 'ignore' });
+    zmx.zmx(['kill', gone]);
+    zmx.start(gone, ['sleep', '600']);
 
     const second = make();
     // 列表里的 sessionId 三种写法（对话 ID、会话名、去掉 cc- 的名字）都要认得
     for (const key of ['conv-alive', alive, alive.slice(3)]) {
-      assert.deepEqual(second.hookInfo(key), { phase: 'idle', pane: '%1', agent: 'claude' }, key);
+      assert.deepEqual(second.hookInfo(key), { phase: 'idle', pane: 'zmx:' + alive, agent: 'claude' }, key);
     }
     assert.equal(second.hookInfo('conv-gone'), null, '会话没了的不带回来');
     assert.equal(second.hookInfo(gone.slice(3)), null);
@@ -114,30 +114,6 @@ test('WsClient：hook 报过 idle 的会话，换一个新的 WsClient（= daemo
     assert.equal(second.hookInfo(alive)?.phase, 'running');
     second.disconnect();
   } finally {
-    tmux.kill();
-  }
-});
-
-test('moving an idle agent to a second pane persists its delivery address', { skip: iso ? false : 'tmux 不可用' }, async () => {
-  const tmux = createIsolatedTmux('hs-pane-')!;
-  tmux.useInProcess();
-  try {
-    assert.equal(tmux.tmux(['new-session', '-ds', 'work', '-c', dir, 'sleep 600']).status, 0);
-    const firstPane = tmux.paneOf('work');
-    const secondPane = tmux.tmux(['split-window', '-t', firstPane, '-dP', '-F', '#{pane_id}', 'sleep 600']).stdout.trim();
-    const { WsClient } = require('../lib/ws-client.js');
-    const file = path.join(dir, 'pane.json');
-    const make = () => new WsClient({ machineId: 'workbox', hookStateFile: file });
-    const first = make();
-    first.updateHookState('conv', 'done', 'work', 2000, { hookEvent: 'Stop', pane: firstPane, agent: 'codex' });
-    first.disconnect();
-    const second = make();
-    second.updateHookState('conv', 'done', 'work', 3000, { hookEvent: 'Stop', pane: secondPane, agent: 'codex' });
-    second.disconnect();
-    const third = make();
-    assert.equal(third.hookInfo('work').pane, secondPane);
-    third.disconnect();
-  } finally {
-    tmux.kill();
+    zmx.kill();
   }
 });

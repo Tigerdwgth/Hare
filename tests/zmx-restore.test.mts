@@ -24,7 +24,6 @@ const MACHINE = 'zmx-restore';
 const FIXTURE = path.join(import.meta.dirname, 'fixtures', 'line-agent.js');
 const skip = zmxSkipReason();
 const zmxIso = (skip ? null : createIsolatedZmx('hzr-')) as IsolatedZmx;
-const tmuxIso = skip ? null : createIsolatedTmux('htr-');
 let rig: DaemonRig;
 let argvLog = '';
 
@@ -48,7 +47,6 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
       'cc-nodir': entry({ tmuxPane: 'zmx:cc-nodir', conversationId: 'conv-d', cwd: '/gone' }),
       'cc-bad': entry({ tmuxPane: 'zmx:cc-bad', conversationId: 'has space' }),
       '改过名': entry({ tmuxPane: 'zmx:cc-orig', conversationId: 'conv-r' }),
-      'cc-tmux': entry({ tmuxPane: '%3', conversationId: 'conv-x' }),
     },
     alive: new Set(['cc-alive']),
     bootId: BOOT,
@@ -56,10 +54,9 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
     dirExists: (dir) => dir === '/w',
   });
   const by = Object.fromEntries(plan.map((p) => [p.name, p]));
-  assert.equal(by['cc-tmux']?.action, 'recreate', '丢失的 tmux 会话也由 daemon 建回');
   assert.equal(plan[0]?.name, 'cc-lost', '新的在前');
   assert.deepEqual(plan.filter((p) => p.action === 'recreate').map((p) => [p.name, p.real]).sort(),
-    [['cc-lastboot', 'cc-lastboot'], ['cc-lost', 'cc-lost'], ['cc-tmux', undefined], ['改过名', 'cc-orig']], '原 zmx 会话保留 socket 名，tmux 会话首次分配');
+    [['cc-lastboot', 'cc-lastboot'], ['cc-lost', 'cc-lost'], ['改过名', 'cc-orig']], '原 zmx 会话保留 socket 名');
   assert.match(by['cc-alive']?.reason || '', /会话还在/);
   assert.match(by['cc-closed']?.reason || '', /这次开机里结束的/);
   assert.match(by['cc-ended']?.reason || '', /主动退出/);
@@ -120,7 +117,7 @@ async function dashboardSession(id: string): Promise<void> {
 before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
-    machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso, tmux: tmuxIso,
+    machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso,
     owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'early', 'late', 'mixed'],
   });
   argvLog = path.join(rig.data, 'argv.log');
@@ -130,7 +127,7 @@ before(async () => {
 after(async () => {
   if (skip) return;
   // 先收 zmx 会话：rig.close() 出错（daemon 停不下来）也不能把本测试的会话留在机器上
-  try { await rig?.close(); } finally { zmxIso.kill(); tmuxIso?.kill(); }
+  try { await rig?.close(); } finally { zmxIso.kill(); }
 });
 
 test('daemon archives an unreadable binding format and registers with the relay', { skip }, async () => {
@@ -212,64 +209,4 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   assert.deepEqual(zmxIso.names().sort(), sessionsBefore, '会话集合不变');
   assert.equal(resumes(conversation('keep')).length, 1, 'agent 对话只接回一次');
   assert.equal(resumes(conversation('keep2')).length, 1);
-});
-
-test('混合后端重启：先后重建的同名 tmux shell 都保留，面板的原归属、终端和台账指向接回原对话的 zmx', { skip: skip || !tmuxIso }, async () => {
-  const tmux = tmuxIso!;
-  await rig.stopDaemon();
-  const env = { LINE_AGENT_ARGV_LOG: argvLog };
-  await rig.startDaemon(env);
-  await dashboardSession('mixed');
-  for (const id of ['early', 'late']) {
-    const name = 'cc-' + id;
-    fs.mkdirSync(workdir(id));
-    assert.equal(tmux.tmux(['new-session', '-d', '-s', name, '-c', workdir(id), '/bin/sh']).status, 0);
-    rig.hookFrom({ TMUX: tmux.tmuxEnvValue(), TMUX_PANE: tmux.paneOf(name) },
-      { hook_event_name: 'Stop', session_id: conversation(id), cwd: workdir(id) });
-    await until(() => rig.bindings()[name]?.tmuxPane.startsWith('%'), '原 tmux 会话已登记');
-  }
-  await rig.stopDaemon();
-  await rig.startDaemon(env);
-  assert.equal(zmxHas('cc-early'), false, '仅重启 daemon 时，原 tmux 会话仍活着');
-  await rig.stopDaemon();
-  assert.equal(tmux.tmux(['kill-server']).status, 0);
-  assert.equal(zmxIso.zmx(['kill', 'cc-mixed']).status, 0);
-  assert.equal(tmux.tmux(['new-session', '-d', '-s', 'cc-early', '/bin/sh']).status, 0);
-  rig.writeConfig({ agentRestore, terminal: { backend: 'tmux' } });
-  await rig.startDaemon(env);
-  assert.equal(tmux.tmux(['new-session', '-d', '-s', 'cc-late', '/bin/sh']).status, 0);
-  for (const id of ['early', 'late', 'mixed']) {
-    const recovered = await until(() => resumes(conversation(id))[0], id + ' 对话接回', 15000, () => rig.logSince());
-    assert.deepEqual([recovered.argv, fs.realpathSync(recovered.cwd)], [['--resume', conversation(id)], workdir(id)]);
-    rig.toRelay({ type: 'open_terminal', sessionId: id, cols: 80, rows: 24 });
-    await until(() => rig.ptyText(id).includes('line-agent'), '原 ID 打开的是恢复的 agent');
-    assert.equal(rig.sessionOf(id)?.backend, 'zmx');
-    assert.equal(sessionOwners().getOwner(MACHINE, id), 'admin');
-    const ledger = JSON.parse(fs.readFileSync(path.join(rig.hareHome, 'agent-bindings.json'), 'utf8'));
-    assert.equal(ledger.sessions['cc-' + id], undefined);
-    assert.equal(ledger.zmxSessions['cc-' + id].conversationId, conversation(id));
-    assert.equal(ledger.zmxSessions['cc-' + id].tmuxPane, 'zmx:cc-' + id);
-    assert.equal(rig.relay.relay.machines.get(MACHINE)!.sessions!.filter(s => s.sessionId === id).length, 1);
-  }
-  for (const id of ['early', 'late']) {
-    assert.equal(tmux.tmux(['display-message', '-p', '-t', '=cc-' + id + ':', '#{pane_current_command}']).stdout.trim(), 'sh');
-  }
-  await rig.stopDaemon();
-  // A power cycle also removes the agent process. zmx kill only guarantees that its socket is removed.
-  const first = resumes(conversation('early'))[0]!;
-  const args = spawnSync('ps', ['-p', String(first.pid), '-o', 'args='], { encoding: 'utf8' }).stdout;
-  assert.ok(args.includes(FIXTURE) && args.trimEnd().endsWith('--resume ' + conversation('early')));
-  process.kill(first.pid, 'SIGKILL');
-  assert.equal(zmxIso.zmx(['kill', 'cc-early']).status, 0);
-  await until(() => !zmxHas('cc-early'), '第二次重启时原 zmx 丢失');
-  await rig.startDaemon(env);
-  await until(() => resumes(conversation('early')).length === 2, '已迁到 zmx 台账的对话再次接回', 15000, () => rig.logSince());
-  await until(() => rig.sessionOf('early')?.backend === 'zmx', '第二次重启后 relay 列出恢复的 zmx');
-  const oldPane = rig.bindings()['cc-early']!.resurrectPane;
-  rig.toRelay({ type: 'rename_session', sessionId: 'early', newName: 'renamed' });
-  await until(() => rig.bindings().renamed, 'zmx 改名');
-  rig.hookFrom(inZmx('cc-early'), { hook_event_name: 'Stop', session_id: conversation('next'), cwd: workdir('early') });
-  await until(() => rig.bindings().renamed?.conversationId === conversation('next'), 'zmx 改名后换了对话');
-  assert.equal(oldPane?.session, 'cc-early');
-  assert.deepEqual(rig.bindings().renamed!.resurrectPane, oldPane, '原窗格记录继续供 resurrect 过滤旧存档');
 });

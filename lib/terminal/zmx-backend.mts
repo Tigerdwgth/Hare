@@ -85,7 +85,6 @@ export interface AttachSpec {
 
 export interface AttachOptions {
   env?: NodeJS.ProcessEnv;
-  binary?: string;
   /** 给了就是「新建并附着」：会话里跑的命令（不给 argv 就是登录 shell）与标签。 */
   create?: { argv?: string[]; labels: string[] } | null;
 }
@@ -285,19 +284,19 @@ export function planNew(name: string, { tool, real }: { tool?: string; real?: st
  * node-pty 起 attach 客户端要的命令。会话不存在时 attach 会新建：create.argv 是会话里跑的命令（zmx 直接 exec，
  * 不过 shell），不给就是登录 shell。只有本次会话的首进程会发布本次创建的标签。
  */
-export function attachSpec(real: string, { env = process.env, create = null, binary = zx.ZMX_BIN }: AttachOptions = {}): AttachSpec {
+export function attachSpec(real: string, { env = process.env, create = null }: AttachOptions = {}): AttachSpec {
   const args = ['attach', real];
   if (create) {
     // attach --labels also relabels an existing socket. Only a newly created
     // session executes this command, so its receipt proves which create won.
     const argv = create.argv?.length ? create.argv : [env.SHELL || '/bin/sh', '-l'];
-    args.push('/bin/sh', '-c', '"$1" set "$ZMX_SESSION" "$2" && shift 2 && exec "$@"', 'hare-zmx', binary, create.labels.join(' '), ...argv);
+    args.push('/bin/sh', '-c', 'zmx set "$ZMX_SESSION" "$1" && shift && exec "$@"', 'hare-zmx', create.labels.join(' '), ...argv);
   }
-  return { file: binary, args, env: zx.attachEnv(env) };
+  return { file: zx.ZMX_BIN, args, env: zx.attachEnv(env) };
 }
 
 /** 会话的标签（`zmx get` 的输出：空格分隔的 k=v）里是不是已经有这些。 */
-export function labelsApplied(real: string, labels: readonly string[]): boolean {
+function labelsApplied(real: string, labels: readonly string[]): boolean {
   const r = zx.spawnZmxSync(['get', real]);
   if (r.status !== 0) return false;
   const have = new Set((r.stdout || '').split(/\s+/));
@@ -323,13 +322,12 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId, migrationId, zmxBinary }: ShellSessionOptions = {}): Outcome {
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId }: ShellSessionOptions = {}): Outcome {
   if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
   if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
   const { real, labels } = planNew(name, { tool, real: wanted });
   if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
-  if (migrationId) labels.push(`hare.migration=${migrationId}`);
-  const spec = attachSpec(real, { env, binary: zmxBinary, create: { labels, argv } });
+  const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';
   const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
