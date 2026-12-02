@@ -8,7 +8,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import * as proc from '../lib/terminal/proc.mts';
 import { createRequire } from 'node:module';
-import { createIsolatedTmux } from './helpers/legacy.mts';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
+import { resolvePane } from '../lib/terminal/zmx-backend.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -71,18 +72,17 @@ test('isShellName：路径、登录 shell 的前导 -、不是 shell 的命令',
   for (const name of ['claude', 'claude.exe', 'node', 'codex', '', undefined, 'bash-wrapper']) assert.ok(!proc.isShellName(name), String(name));
 });
 
-const iso = createIsolatedTmux('hare-fgcmd-');
+const iso = createIsolatedZmx('hare-fgcmd-');
 
-test('投递用的 resolvePane：会话用 bash 包着起时，报的是里面在跑的命令，不是 bash', { skip: iso ? false : 'tmux 不可用' }, async () => {
-  const tmux = iso as NonNullable<typeof iso>;
+test('投递用的 resolvePane：会话用 bash 包着起时，报的是里面在跑的命令，不是 bash', { skip: iso ? false : 'zmx 不可用' }, async () => {
+  const zmx = iso as NonNullable<typeof iso>;
   const name = `hare-fgcmd-${process.pid}`;
   try {
-    tmux.tmux(['new-session', '-d', '-s', name, `bash -c 'true && sleep 600; true'`], { stdio: 'ignore' });
-    tmux.useInProcess();
-    const { resolvePane } = require('../lib/messaging/delivery.js') as { resolvePane(name: string): { id: string; command: string } | null };
+    zmx.start(name, ['bash', '-c', 'true && sleep 600; true']);
+    zmx.useInProcess();
     const pane = await until(() => resolvePane(name), (p) => p?.command === 'sleep', '窗格里的 sleep 起来');
     assert.equal(pane?.command, 'sleep');
   } finally {
-    tmux.kill();
+    zmx.kill();
   }
 });

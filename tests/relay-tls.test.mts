@@ -16,7 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { createIsolatedTmux, startRealRelay } from './helpers/legacy.mts';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
+import { startRealRelay } from './helpers/legacy.mts';
 import type { RealRelay } from './helpers/legacy.mts';
 
 const require = createRequire(import.meta.url);
@@ -29,11 +30,11 @@ process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 delete process.env.TAILSCALE_SOCKS5;
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-// WsClient 连上就扫 tmux 会话：给它一个私有 tmux server
-const iso = createIsolatedTmux('hare-tls-');
+// WsClient 连上就扫 tmux 会话：给它一个私有 zmx socket 目录
+const iso = createIsolatedZmx('hare-tls-');
 if (iso) iso.useInProcess();
 const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
-const skip = !iso ? '本机没有 tmux' : !hasOpenssl ? '本机没有 openssl' : false;
+const skip = !iso ? '本机没有 zmx' : !hasOpenssl ? '本机没有 openssl' : false;
 
 const MACHINE = 'workbox';
 const CONFIG = path.join(process.env.HARE_HOME, 'config.json');
@@ -62,7 +63,6 @@ function selfSigned(certFile: string, keyFile: string, cn: string): void {
 function writeConfig(centralServer: Record<string, unknown>): void {
   fs.writeFileSync(CONFIG, JSON.stringify({
     machineId: MACHINE,
-    terminal: { backend: 'tmux' },
     centralServer: { enabled: true, url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE, ...centralServer },
   }), { mode: 0o600 });
 }

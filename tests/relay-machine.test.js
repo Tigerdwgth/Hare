@@ -81,16 +81,6 @@ test('getAllSessions 给每个会话打上 machineId 标签', () => {
   assert.ok(all.every(s => s.machineId === 'dev3'));
 });
 
-// 回到最新输出会改变会话的 copy-mode 状态，
-// 必须走会话归属校验，不能图省事标成 open。
-test('scroll_to_bottom 走会话归属校验，不是开放通道', () => {
-  for (const type of ['scroll_to_bottom']) {
-    const policy = BROWSER_POLICY[type];
-    assert.ok(policy, `${type} 必须在 BROWSER_POLICY 里登记，否则会被一律拒绝`);
-    assert.ok(!policy.open, `${type} 不能标成开放通道`);
-    assert.strictEqual(typeof policy.session, 'function', `${type} 必须声明取 sessionId 的方式`);
-    assert.strictEqual(policy.session({ sessionId: 'abc' }), 'abc');
-    // 认领语义只属于「新建会话」，回到最新输出套上去等于把别人的会话认成自己的
-    assert.ok(!policy.claimSession, `${type} 不该有 claimSession`);
-  }
+test('scrollback navigation has no relay operation', () => {
+  assert.equal(BROWSER_POLICY.scroll_to_bottom, undefined);
 });

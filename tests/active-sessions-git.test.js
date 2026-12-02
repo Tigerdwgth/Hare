@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-actgit-')));
 process.env.HOME = path.join(root, 'home');
@@ -16,7 +16,7 @@ process.env.HARE_HOME = path.join(root, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(root, 'ipc');
 delete process.env.TAILSCALE_SOCKS5;
 fs.mkdirSync(process.env.HOME, { recursive: true });
-const iso = createIsolatedTmux('hare-ag-');
+const iso = createIsolatedZmx('hare-ag-');
 if (iso) iso.useInProcess();
 
 const WebSocket = require('ws');
@@ -99,7 +99,7 @@ async function startRelay({ agentBindings = null } = {}) {
 
 test('active_sessions 的每个会话带 git：链接工作树、主工作区、claude 按启动目录；不在仓库里的不带字段', { skip: !iso }, async () => {
   for (const s of Object.values(SESSIONS)) {
-    iso.startIdleSession(s.tmux, s.cwd);
+    iso.start(s.tmux, ['/bin/sh'], { cwd: s.cwd });
   }
   const relay = await startRelay();
   try {
@@ -180,9 +180,9 @@ test('claude 会话按对话记录尾部的 cwd 认仓库：取最近一个在 g
   const repoBranch = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD');
   const ledger = createBindingLedger();
   for (const s of [ROAMING, STAYS]) {
-    iso.startIdleSession(s.tmux, s.cwd);
+    iso.start(s.tmux, ['/bin/sh'], { cwd: s.cwd });
     const bound = ledger.recordHookEvent({
-      hookEvent: 'UserPromptSubmit', sessionId: s.conv, tmuxSession: s.tmux, tmuxPane: iso.paneOf(s.tmux), agent: 'claude', cwd: s.cwd, timestamp: Date.now(),
+      hookEvent: 'UserPromptSubmit', sessionId: s.conv, tmuxSession: s.tmux, tmuxPane: 'zmx:' + s.tmux, agent: 'claude', cwd: s.cwd, timestamp: Date.now(),
     });
     assert.equal(bound, true);
   }
@@ -229,7 +229,7 @@ test('claude 会话按对话记录尾部的 cwd 认仓库：取最近一个在 g
     // 台账说这个会话里现在跑的是 codex：claude 的记录不再作数，只看窗格目录（主目录，不是仓库）→ 标记没了
     assert.equal(ledger.recordHookEvent({
       hookEvent: 'UserPromptSubmit', sessionId: 'cccccccc-1111-4222-8333-444444444444', tmuxSession: ROAMING.tmux,
-      tmuxPane: iso.paneOf(ROAMING.tmux), agent: 'codex', cwd: homeDir, timestamp: Date.now(),
+      tmuxPane: 'zmx:' + ROAMING.tmux, agent: 'codex', cwd: homeDir, timestamp: Date.now(),
     }), true);
     relay.client._pollActiveOnce();
     const asCodex = await relay.waitForSessions((m) => m[ROAMING.tmux] && !('git' in m[ROAMING.tmux]));

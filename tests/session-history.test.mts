@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
-import isolated from './helpers/isolated-tmux.js';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 import realRelay from './helpers/real-relay.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-history-'));
@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 const { WsClient, scanSessionHistory } = require('../lib/ws-client.js');
 const { createBindingLedger } = require('../lib/agent-bindings.js');
 const { PtyManager } = require('../lib/pty-manager.js');
-const socket = isolated.createIsolatedTmux();
+const socket = createIsolatedZmx();
 socket?.useInProcess();
 after(() => {
   socket?.kill();
@@ -45,7 +45,7 @@ test('delete_session preserves history and binding on failure and removes both o
     const h = await realRelay.startRealRelay({ dataDir: tmp, machineId: 'workbox' });
     const browser = await h.openAdminBrowser();
     const ledger = createBindingLedger();
-    ledger.recordHookEvent({ hookEvent: 'Stop', tmuxSession: 'work', sessionId, agent: 'codex', cwd: tmp });
+    ledger.recordHookEvent({ hookEvent: 'Stop', tmuxSession: 'work', tmuxPane: 'zmx:work', sessionId, agent: 'codex', cwd: tmp });
     const pm = new PtyManager();
     const client = new WsClient({ url: h.wsUrl, machineId: 'workbox', machineToken: h.machineToken,
       ptyManager: pm, agentBindings: ledger });
