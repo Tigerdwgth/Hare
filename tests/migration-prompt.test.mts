@@ -31,6 +31,14 @@ test('Claude distinguishes a suggestion from accepted text and inline completion
   assert.equal(claudePrompt(screen, 3), 'draft');
 });
 
+test('Claude identifies visible single-line and multiline drafts after the native footer disappears', () => {
+  const [top, suggestion, bottom] = claudeScreen('suggestion-bypass').split('\n');
+  const screen = (input: string) => [top, suggestion.replace(/\x1b\[2m.*$/u, input), bottom].join('\n');
+  assert.equal(claudePrompt(screen('x')), 'draft');
+  assert.equal(claudePrompt(screen('first\n  second'), 2, 2), 'draft');
+  assert.equal(claudePrompt([top, suggestion, bottom].join('\n')), 'unknown');
+});
+
 test('Claude keeps whitespace that renders identically to an empty input with a software cursor', () => {
   assert.notEqual(claudePrompt(claudeScreen('ambiguous-space')), 'empty');
 });
@@ -39,6 +47,9 @@ test('Claude recognizes its placeholder when the software cursor inverts the fir
   const screen = claudeScreen('suggestion-mixed').replace('\x1b[2m检', '\x1b[7m检\x1b[0m\x1b[2m\x1b[39m\x1b[49m');
   assert.equal(claudePrompt(screen), 'empty');
   assert.notEqual(claudePrompt(screen.replace('← 1 agent', '')), 'empty');
+  const single = screen.replace(/\x1b\[2m\x1b\[39m\x1b\[49m查[^\x1b]+\x1b\[0m/u, '');
+  assert.equal(claudePrompt(single), 'empty');
+  assert.equal(claudePrompt(single.replace('← 1 agent', '')), 'unknown');
 });
 
 test('Claude has no input evidence on an empty startup screen', () => {

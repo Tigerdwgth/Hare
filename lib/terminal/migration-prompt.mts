@@ -51,7 +51,7 @@ function claudePrompt(styled: string[], rows: string[], x: number, y: number, fo
   }
   const bottom = rows.findLastIndex(row => /^─+ *$/u.test(row));
   const top = rows.findLastIndex((row, i) => i < bottom && /^─+(?: .+ ─)? *$/u.test(row)) + 1;
-  if (!top || !/^❯[ \u00a0]/u.test(rows[top]) || footerAt <= bottom) return 'unknown';
+  if (!top || !/^❯[ \u00a0]/u.test(rows[top])) return 'unknown';
   if (/(?:^| · )esc to interrupt(?: · |$)/u.test(footer)) return 'interruptible';
   if (y < top || y >= bottom) return 'unknown';
   if (y !== top || top + 1 !== bottom || x !== 2) return 'draft';
@@ -60,12 +60,13 @@ function claudePrompt(styled: string[], rows: string[], x: number, y: number, fo
   // after typed text. Require both the placeholder's own paint and the native
   // empty-input footer, below any user-defined status lines.
   // A software cursor inverts just the first placeholder character.
-  const input = styled[top].slice(styled[top].indexOf('❯') + 2)
-    .replace(/^\x1b\[7m[^\x1b]\x1b\[0m(?:\x1b\[(?:39|49)m)*/u, '');
+  const input = styled[top].slice(styled[top].indexOf('❯') + 2);
+  const suffix = input.replace(/^\x1b\[7m[^\x1b]\x1b\[0m(?:\x1b\[(?:39|49)m)*/u, '');
   const blank = /^❯[ \u00a0] ?$/u.test(rows[top]);
-  const placeholder = /^\x1b\[2m(?:\x1b\[(?:39|49)m)*[^\x1b]+\x1b\[0m(?:\x1b\[(?:39|49)m)* *$/u.test(input);
+  const placeholder = (suffix === '' && suffix !== input) ||
+    /^\x1b\[2m(?:\x1b\[(?:39|49)m)*[^\x1b]+\x1b\[0m(?:\x1b\[(?:39|49)m)* *$/u.test(suffix);
   if (!blank && !placeholder) return 'draft';
-  return claudeEmptyFooter.test(footer) ? 'empty' : 'unknown';
+  return footerAt > bottom && claudeEmptyFooter.test(footer) ? 'empty' : 'unknown';
 }
 
 export function classifyMigrationPrompt(capture: string, agent: string): Prompt {
