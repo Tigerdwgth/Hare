@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { createIsolatedTmux } from './helpers/legacy.mts';
-import { classifyMigrationPrompt, migrationPrompt } from '../lib/terminal/migration-prompt.mts';
+import { classifyMigrationPrompt, migrationPrompt, workspaceTrustDialog } from '../lib/terminal/migration-prompt.mts';
 
 // Cropped capture-pane -e output. Conversation text, paths and suggestion
 // wording were anonymized. capture-pane itself does not record the cursor.
@@ -13,6 +13,13 @@ const claudeScreen = (fixture: string) =>
   fs.readFileSync(path.join(import.meta.dirname, 'fixtures/migration', 'claude-' + fixture + '.ansi'), 'utf8');
 const claudePrompt = (screen: string, x = 2, y = screen.split('\n').findIndex(row => row.includes('❯'))) =>
   classifyMigrationPrompt(x + ' ' + y + ' 0\n' + screen, 'claude');
+
+test('Claude trust detection reads the directory on the active dialog and ignores quoted history', () => {
+  const screen = claudeScreen('workspace-trust');
+  assert.deepEqual(workspaceTrustDialog(screen), { directory: '/Users/alice' });
+  assert.equal(workspaceTrustDialog(screen + claudeScreen('suggestion-monitor')), undefined);
+  assert.equal(workspaceTrustDialog(screen.replace('❯', ' ')), undefined);
+});
 
 for (const fixture of ['suggestion-monitor', 'suggestion-bypass', 'suggestion-mixed', 'suggestion-titled']) {
   test('Claude recognizes a native suggestion in the ' + fixture + ' capture', () => {
@@ -73,6 +80,12 @@ test('Claude recognizes its placeholder when the software cursor inverts the fir
   const single = screen.replace(/\x1b\[2m\x1b\[39m\x1b\[49m查[^\x1b]+\x1b\[0m/u, '');
   assert.equal(claudePrompt(single), 'empty');
   assert.equal(claudePrompt(single.replace('← 1 agent', '')), 'unknown');
+});
+
+test('Claude recognizes the manual permission mode footer only with its empty composer hint', () => {
+  const rows = claudeScreen('suggestion-bypass').trimEnd().split('\n').slice(0, -1);
+  assert.equal(claudePrompt([...rows, '  ⏸ manual mode on · ? for shortcuts'].join('\n')), 'empty');
+  assert.equal(claudePrompt([...rows, '  ⏸ manual mode on'].join('\n')), 'unknown');
 });
 
 test('Claude has no input evidence on an empty startup screen', () => {

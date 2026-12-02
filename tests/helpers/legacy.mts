@@ -241,6 +241,7 @@ export interface MigrationMachine {
   env(extra?: EnvPatch): NodeJS.ProcessEnv;
   startTmux(): Promise<void>;
   startDaemon(): Promise<void>;
+  stopDaemon(): Promise<void>;
   daemonLog(): string;
   session(name: string, opts?: { cwd?: string; typed?: string; command?: string }): string;
   type(name: string, text: string): void;
