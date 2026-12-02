@@ -16,7 +16,6 @@ import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
-import { createIsolatedTmux, sessionOwners } from './helpers/legacy.mts';
 import { planRecovery } from '../lib/terminal/zmx-restore.mts';
 import type { BindingEntry } from '../lib/terminal/zmx-restore.mts';
 
