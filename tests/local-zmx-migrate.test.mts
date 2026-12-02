@@ -80,18 +80,25 @@ function ledger() {
   return JSON.parse(fs.readFileSync(path.join(machine.hare, 'agent-bindings.json'), 'utf8'));
 }
 
+function hookSince(browser: BrowserSocket, start: number, name: string, event: string) {
+  return browser.msgs.slice(start).find(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === event);
+}
+
 async function conversation(name: string, owner: BrowserSocket) {
   const dir = fs.mkdtempSync(path.join(machine.work, 'conversation-'));
+  const opened = owner.msgs.length;
   machine.session(name, { cwd: dir, typed: 'claude' });
   const id = name.slice(3);
-  const conv = await until(() => visible(owner, id).find(s => s.phase === 'idle')?.conversationId, name + ' agent hook');
+  // The idle list can arrive before the startup Stop. Consume that Stop before
+  // typing so only the saved turn can satisfy the next wait.
+  const conv = await until(() => hookSince(owner, opened, name, 'Stop')?.sessionId, name + ' startup Stop');
   const secret = randomUUID().replaceAll('-', '');
   const prompt = `暗号是 ${secret}`;
   const start = owner.msgs.length;
   machine.type(name, prompt);
   await until(() => machine.agentLog().some(log => log.prompt === prompt), name + ' saved prompt');
-  await until(() => owner.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop')
-    && visible(owner, id)[0]?.phase === 'idle', name + ' finished turn');
+  await until(() => hookSince(owner, start, name, 'Stop')?.sessionId === conv
+    && visible(owner, id).some(s => s.phase === 'idle' && s.conversationId === conv), name + ' finished turn');
   return { conv, secret, dir };
 }
 
@@ -263,8 +270,10 @@ for (const agent of ['codex', 'opencode']) {
 
 test('local migrate-to-zmx skips running agents, foreground services and multi-pane layouts', { skip }, async () => {
   const { conv, dir } = await conversation('cc-busy', alice);
+  const start = alice.msgs.length;
   await machine.hook('cc-busy', 'UserPromptSubmit', conv, { hare_agent: 'claude', cwd: dir, prompt: 'working' });
-  await until(() => visible(alice, 'busy')[0]?.phase === 'running', 'busy agent');
+  await until(() => hookSince(alice, start, 'cc-busy', 'UserPromptSubmit')?.sessionId === conv
+    && visible(alice, 'busy')[0]?.phase === 'running', 'busy agent');
   machine.session('cc-service', { command: 'exec sleep 600' });
   machine.session('cc-layout');
   tmux('split-window', '-d', '-t', '=cc-layout:');
