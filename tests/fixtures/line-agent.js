@@ -30,6 +30,16 @@ const ARGV = process.argv.slice(2);
 const AS = process.env.LINE_AGENT_AS || 'claude';
 const STORE = process.env.LINE_AGENT_STORE === '1';
 
+// Serve hook inputs for several TUI clients from one persistent process.
+if (AS === 'codex' && ARGV[0] === 'app-server') {
+  const lines = require('node:readline').createInterface({ input: process.stdin });
+  lines.on('line', input => {
+    const result = spawnSync(process.execPath, [STATUS, '--codex'], { input, stdio: ['pipe', 'ignore', 'inherit'] });
+    if (result.status !== 0) throw new Error('Codex status hook failed');
+  });
+  return;
+}
+
 // 版本与登录态探测：像真 CLI 一样立即作答后退出（不起 TUI）
 const DEFAULT_VERSION = { claude: '2.1.329 (Claude Code)', codex: 'codex-cli 0.171.0', opencode: '1.19.5' };
 if (ARGV[0] === '--version' || ARGV[0] === '-v') {

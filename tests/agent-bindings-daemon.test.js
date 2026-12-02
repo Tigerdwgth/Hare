@@ -180,3 +180,43 @@ test('同一个 tmux server 里会话被 kill：daemon 下一轮扫描把条目�
   tmuxEnv.tmux(['kill-session', '-t', '=cc-gone']);
   await until(() => !bindings()['cc-gone'], 'kill-session 后条目删除');
 });
+
+test('共享 Codex 后台携带另一个窗格时按对话 ID 登记真正的前台客户端', { skip }, async (t) => {
+  const launcher = path.join(DATA, 'codex');
+  fs.symlinkSync(FIXTURE, launcher);
+  // The persistent app-server is launched *inside* Alice's pane, before its TUI.
+  // Both calls below have the same host process, pane environment and cwd.
+  const fixtureIpc = path.join(DATA, 'client-ipc');
+  fs.mkdirSync(fixtureIpc, { mode: 0o700 });
+  const fifo = path.join(DATA, 'hook-input');
+  assert.equal(spawnSync('mkfifo', ['-m', '600', fifo]).status, 0);
+  const writer = fs.openSync(fifo, fs.constants.O_RDWR);
+  t.after(() => fs.closeSync(writer));
+  const ids = { alice: 'd6e20f4f-87a5-4673-9495-51179d57f095', bob: '13a2e8a4-b99f-4e3c-8bb1-a79a5cb2452e' };
+  for (const [name, id] of Object.entries(ids)) {
+    const host = name === 'alice' ? 'CLAUDECODE=1 "$1" "$2" app-server <"$3" & ' : '';
+    const command = `${host}exec env CLAUDE_HOOKS_FEISHU_IPC_DIR="$4" "$1" "$2" resume -C "$5" "$6"`;
+    const result = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-c', DATA,
+      'env', 'LINE_AGENT_AS=codex', 'sh', '-c', command, 'sh',
+      process.execPath, launcher, fifo, fixtureIpc, DATA, id], { env: childEnv() });
+    assert.equal(result.status, 0);
+    panes[name] = tmuxEnv.paneOf(name);
+  }
+  // A single prompt argument containing "resume <id>" is not a resumed TUI.
+  const prompt = tmuxEnv.tmux(['new-session', '-d', '-s', 'kai', '-c', DATA,
+    'env', 'LINE_AGENT_AS=codex', `CLAUDE_HOOKS_FEISHU_IPC_DIR=${fixtureIpc}`,
+    process.execPath, launcher, `resume ${ids.bob}`], { env: childEnv() });
+  assert.equal(prompt.status, 0);
+  await until(() => fs.readdirSync(fixtureIpc).length >= 3, '三个客户端启动');
+  assert.equal(bindings().bob, undefined);
+  const fire = (id) => fs.writeSync(writer,
+    JSON.stringify({ hook_event_name: 'Stop', session_id: id, transcript_path: null, cwd: DATA }) + '\n');
+  fire(ids.bob);
+  await until(() => bindings().bob?.conversationId === ids.bob, '后台的 bob 对话写进 bob 的窗格');
+  assert.equal(bindings().bob.tmuxPane, panes.bob);
+  assert.equal(bindings().bob.agent, 'codex');
+  assert.equal(bindings().alice, undefined);
+  fire(ids.alice);
+  await until(() => bindings().alice?.conversationId === ids.alice, '另一个对话写进 alice');
+  assert.equal(bindings().alice.tmuxPane, panes.alice);
+});

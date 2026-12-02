@@ -39,8 +39,8 @@ const { extractMessageIds: inboundMessageIds } = require('../lib/messaging/proto
 function agentFor(data = {}, env = {}) {
   if (typeof data.hare_agent === 'string' && data.hare_agent) return data.hare_agent;
   const transcript = String(data.transcript_path || '');
-  if (env.CLAUDECODE === '1' || /[/\\]\.claude[/\\]/.test(transcript)) return 'claude';
   if (/[/\\]\.codex[/\\]|[/\\]rollout-[^/\\]*\.jsonl$/.test(transcript)) return 'codex';
+  if (env.CLAUDECODE === '1' || /[/\\]\.claude[/\\]/.test(transcript)) return 'claude';
   return '';
 }
 
@@ -106,15 +106,26 @@ function tmuxPanePid() {
 }
 
 // 后台 worker：数据由父进程经环境变量传入。
+function hookTerminal() {
+  if (process.env.HARE_AGENT === 'codex') {
+    // Default tmux socket must be resolved exactly as it is by the daemon.
+    delete process.env.TMUX;
+    delete process.env.TMUX_PANE;
+    const { codexSessionOfHook } = require('../lib/terminal/codex-identity.mts');
+    return codexSessionOfHook(process.env.HARE_SESSION_ID, process.env.HARE_HOOK_ANCESTORS.split(',').map(Number));
+  }
+  const zmx = process.env.HARE_HOOK_ANCESTORS ? currentZmxSession() : null;
+  return zmx || { tmuxSession: currentTmuxSession(), pane: process.env.TMUX_PANE };
+}
+
 function runWorker() {
   try {
     const fs = require('node:fs');
     const path = require('node:path');
     // Dashboard 只列 tmux 会话。不在 tmux 里的多是 `codex exec` 这类批量任务，
     // 它们的灯没地方显示，转发过去只会让浏览器不停响提示音。
-    const zmxSession = process.env.HARE_HOOK_ANCESTORS ? currentZmxSession() : null;
-    const tmuxSession = zmxSession ? zmxSession.tmuxSession : currentTmuxSession();
-    if (!tmuxSession) return;
+    const terminal = hookTerminal();
+    if (!terminal || !terminal.tmuxSession) return;
     const hookEvent = process.env.HARE_HOOK_EVENT;
     const sessionId = process.env.HARE_SESSION_ID || '';
     const { getMachineId } = require('../lib/config');
@@ -129,12 +140,12 @@ function runWorker() {
       // 问人的 PreToolUse 状态是 done，不算心跳：它要转发给浏览器
       heartbeat: HEARTBEAT_EVENTS.has(hookEvent) && process.env.HARE_HOOK_STATE === 'running',
       sessionId,
-      tmuxSession,
+      tmuxSession: terminal.tmuxSession,
       machineId: getMachineId(),
       cwd: process.env.HARE_CWD || process.cwd(),
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
-      tmuxPane: zmxSession ? zmxSession.pane : (process.env.TMUX_PANE || undefined),
+      tmuxPane: terminal.pane,
       agent: process.env.HARE_AGENT || undefined,
       inboundMessageIds: process.env.HARE_INBOUND_IDS ? process.env.HARE_INBOUND_IDS.split(',') : undefined,
       lastAssistantMessage: process.env.HARE_LAST_MESSAGE || undefined,
@@ -144,7 +155,8 @@ function runWorker() {
   } catch { /* 后台进程，任何错误都吞掉 */ }
 }
 
-function hookAncestors() {
+function hookAncestors(agent) {
+  if (agent === 'codex') return require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',');
   const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
   return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',') : '';
 }
@@ -163,20 +175,21 @@ async function main() {
   // SessionStart（含 --resume）在第一轮输入前登记对话。它没有工作状态，子代理也不登记。
   if (!hookState && (hookEvent !== 'SessionStart' || data.agent_id)) return;
 
+  const agent = process.argv.includes('--codex') ? 'codex' : agentFor(data, process.env);
   const child = spawn(process.execPath, [__filename, '--worker'], {
     detached: true,
     stdio: 'ignore',
     env: {
       ...process.env,
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
-      HARE_HOOK_ANCESTORS: hookAncestors(),
+      HARE_HOOK_ANCESTORS: hookAncestors(agent),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
       HARE_SESSION_ID: data.session_id || '',
       HARE_CWD: data.cwd || '',
       HARE_NOTIFICATION_TYPE: notificationTypeFor(hookEvent, data),
-      HARE_AGENT: agentFor(data, process.env),
+      HARE_AGENT: agent,
       HARE_INBOUND_IDS: hookEvent === 'UserPromptSubmit' ? inboundMessageIds(data.prompt).join(',') : '',
       HARE_LAST_MESSAGE: hookEvent === 'Stop' && typeof data.last_assistant_message === 'string'
         ? data.last_assistant_message.slice(0, LAST_MESSAGE_MAX) : '',
