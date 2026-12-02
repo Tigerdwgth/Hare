@@ -34,6 +34,38 @@ async function visitDarwinFiles(visit: Visit): Promise<void> {
   if (code !== 0) throw new Error(`lsof failed (${signal || code}): ${diagnostic.trim()}`);
 }
 
+// A CLI metadata query cannot own a conversation. Use the kernel's argument
+// boundaries: a longer command or a prompt containing "--help" remains live.
+export function agentMetadataQuery(argv: string[]): boolean {
+  if (!argv.length) return false;
+  const executable = path.basename(argv[0]);
+  const script = ['node', 'bun'].includes(executable) && argv[1];
+  const name = script ? path.basename(script).replace(/\.js$/, '') : executable;
+  const args = argv.slice(script ? 2 : 1);
+  return ['claude', 'codex', 'opencode', '.opencode'].includes(name) && args.length === 1 &&
+    ['--version', '-V', '--help', '-h'].includes(args[0]);
+}
+
+function threadExited(pid: number, tid: string): boolean {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/task/${tid}/stat`, 'utf8');
+    return ['Z', 'X'].includes(stat[stat.lastIndexOf(')') + 2]);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+}
+
+function processExited(pid: number): boolean {
+  try {
+    const tasks = fs.readdirSync(`/proc/${pid}/task`);
+    return tasks.every(tid => threadExited(pid, tid));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    throw error;
+  }
+}
+
 function visitLinuxFiles(processes: Map<number, string>, visit: Visit): void {
   for (const [pid, args] of processes) {
     const dir = `/proc/${pid}/fd`;
@@ -50,6 +82,11 @@ function visitLinuxFiles(processes: Map<number, string>, visit: Visit): void {
       // ptrace reads even to their login user. Inspect recognizable agents
       // conservatively without letting an unrelated protected job block startup.
       if (/^(?:\S*\/)?(?:\.?opencode|claude|codex)(?:\s|$)|^(?:\S*\/)?(?:node|bun|python[\d.]*)\s+\S*\/(?:codex|claude|opencode)(?:\.js)?(?:\s|$)/.test(args)) {
+        const argv = processArgvs([pid]).get(pid);
+        if (!argv || agentMetadataQuery(argv) || processExited(pid)) continue;
+        // The kernel clears cmdline as the group leader exits. A short-lived
+        // version probe can still have worker threads during this transition.
+        if (!argv.length && agentMetadataQuery(args.split(/\s+/))) continue;
         throw new Error(`无法检查 agent 进程 ${pid} 正打开的文件`, { cause: error });
       }
     }

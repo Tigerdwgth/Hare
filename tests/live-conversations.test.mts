@@ -10,7 +10,20 @@ import { test } from 'node:test';
 import restore from '../lib/agent-restore.js';
 import source from '../lib/migration/prepare.js';
 import journal from '../lib/migration/journal.js';
+import { agentMetadataQuery } from '../lib/terminal/conversation-file-use.mts';
 import { stopChild } from './helpers/stop-child.mts';
+
+test('only standalone version and help invocations can be excluded as agent metadata probes', () => {
+  for (const flag of ['--version', '-V', '--help', '-h']) {
+    assert.equal(agentMetadataQuery(['/bin/opencode', flag]), true);
+    assert.equal(agentMetadataQuery(['/bin/node', '/bin/codex.js', flag]), true);
+  }
+  assert.equal(agentMetadataQuery(['codex', 'resume', '--help']), false);
+  assert.equal(agentMetadataQuery(['claude', 'explain --version']), false);
+  assert.equal(agentMetadataQuery(['sh', '-c', 'opencode --version']), false);
+  assert.equal(agentMetadataQuery(['node', '/bin/check.js', '--help']), false);
+  assert.equal(agentMetadataQuery([]), false);
+});
 
 test('recovery finds the files held by a separately launched writer without a conversation ID in argv', async t => {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-writer-')));
