@@ -98,6 +98,22 @@ after(async () => {
 
 const skip = tmuxEnv ? false : '本机没有 tmux';
 
+test('Claude SessionStart 在首条输入前登记新开和接回的对话', { skip }, async () => {
+  tmuxEnv.startIdleSession('cc-start', DATA);
+  panes['cc-start'] = tmuxEnv.paneOf('cc-start');
+  for (const source of ['startup', 'resume']) {
+    const id = `idle-${source}`;
+    hookFrom('cc-start', {
+      hook_event_name: 'SessionStart', source, session_id: id, transcript_path: '/x/.claude/p.jsonl',
+    });
+    await until(() => bindings()['cc-start']?.conversationId === id, `${source} 未发话时台账已登记`);
+    assert.equal(bindings()['cc-start'].agent, 'claude');
+    assert.equal(bindings()['cc-start'].tmuxPane, panes['cc-start']);
+    await until(() => sessionOf('start')?.conversationId === id, 'relay 能看到新绑定');
+    assert.ok(!browser.msgs.some(m => m.type === 'hook_event' && m.sessionId === id));
+  }
+});
+
 test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带上 conversationId', { skip }, async () => {
   const entries = await until(() => {
     const b = bindings();

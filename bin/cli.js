@@ -221,7 +221,7 @@ async function main() {
 
   // 会话工作状态上报（黄灯/绿灯）。必须带 async:true，否则同步 hook 会拖慢 Claude。
   if (config.hooks.status) {
-    addStatusHandlers(claudeSettings.hooks, CLAUDE_STATUS_EVENTS, path.join(hooksBase, 'status.js'));
+    addStatusHandlers(claudeSettings.hooks, CLAUDE_STATUS_EVENTS, path.join(srcRoot, 'hooks', 'status.js'));
   }
 
   fs.mkdirSync(path.dirname(claudeSettingsPath), { recursive: true });

@@ -156,6 +156,7 @@ describe('安装器', () => {
     const settings = readJson('.claude', 'settings.json');
     assert.strictEqual(settings.model, 'x');
     assert.strictEqual(settings.hooks.Stop.length, 2);
+    assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
     assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
     assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].async, true);
   });

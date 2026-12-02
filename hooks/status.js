@@ -160,7 +160,8 @@ async function main() {
 
   const hookEvent = data.hook_event_name || '';
   const hookState = hookStateFor(hookEvent, data);
-  if (!hookState) return;
+  // SessionStart（含 --resume）在第一轮输入前登记对话。它没有工作状态，子代理也不登记。
+  if (!hookState && (hookEvent !== 'SessionStart' || data.agent_id)) return;
 
   const child = spawn(process.execPath, [__filename, '--worker'], {
     detached: true,
@@ -170,7 +171,7 @@ async function main() {
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
       HARE_HOOK_ANCESTORS: hookAncestors(),
       HARE_HOOK_EVENT: hookEvent,
-      HARE_HOOK_STATE: hookState,
+      HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
       HARE_SESSION_ID: data.session_id || '',
       HARE_CWD: data.cwd || '',
