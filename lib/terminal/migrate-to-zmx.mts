@@ -233,7 +233,8 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
   let closeAttempted = false;
   try {
     const made = await terminal.createShellSessionIn('zmx', j.name, {
-      cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id }, argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
+      cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id, HARE_LOCAL_MIGRATION_ZMX: probe.bin },
+      argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
     });
     if (!made.ok) throw failure('zmx_create_failed', made.error);
     const verifiedPid = agent && await verifyResume(j, stage, agent, env);

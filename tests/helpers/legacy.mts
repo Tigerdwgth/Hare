@@ -252,7 +252,7 @@ export interface MigrationMachine {
 export interface MigrationEnvModule {
   createRelay(opts: { dataDir: string }): MigrationRelay;
   createMachine(opts: {
-    name: string; root: string; relay: MigrationRelay; token: string;
+    name: string; root: string; relay: Pick<MigrationRelay, 'url'>; token: string;
     terminal?: { backend: string }; extraEnv?: EnvPatch; extraPath?: string[];
   }): MigrationMachine | null;
   git(cwd: string, args: string[]): string;
