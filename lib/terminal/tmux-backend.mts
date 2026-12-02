@@ -64,6 +64,16 @@ export function normalizeTmuxTimestamp(value: string | number): number {
   return n < 1e12 ? n * 1000 : n;
 }
 
+/** A missing tmux binary or server has no sessions. Other failures cannot establish that a recovery name is free. */
+export function listNames(): string[] {
+  const r = spawnTmuxSync(['list-sessions', '-F', '#{session_name}'], { encoding: 'utf8', timeout: 5000 });
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return [];
+  if (r.error) throw r.error;
+  if (r.status === 0) return r.stdout.trimEnd().split('\n');
+  if (/no server running|no such file or directory|connection refused/i.test(r.stderr)) return [];
+  throw new protocol.MessagingError('tmux_list_failed', r.stderr.trim());
+}
+
 export function getTmuxSessions(): ListedSession[] {
   // 用 list-panes 读取 cwd / start_command / activity，再按 session 去重
   // 扫描所有 tmux session（含手动创建的非 dashboard 会话），不再限定 cc- 前缀
@@ -104,7 +114,6 @@ const outcomeOf = (r: SpawnSyncReturns<string>): Outcome => (r.status === 0 ? { 
 // ── 会话 ──
 export const hasSession = (name: string): boolean => ptyManager().tmuxHasSession(name);
 export const listSessions = getTmuxSessions;
-export const listNames = (): string[] => getTmuxSessions().map((t) => t.tmuxName);
 
 /** Start a migration shell or wait for a worker's original pane to enter its directory. */
 export async function createShellSession(name: string, { cwd, argv = [] }: ShellSessionOptions = {}): Promise<Outcome> {

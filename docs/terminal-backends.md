@@ -161,7 +161,7 @@ interface TerminalBackend {
   对话绑定台账的 `tmuxPane`、投递 / 抓屏 / 恢复 / 迁移拿到的窗格 id 都是这个形式，`index.mts` 按前缀分派。
 - **列表**：`active_sessions` 里**只有 zmx 会话带 `backend: "zmx"`**；tmux 会话的列表项与从前一个字段都不差（旧前端、
   旧 relay 不受影响；relay 对会话对象原样透传，不用改）。
-- **同名**：daemon 恢复的 zmx agent 使用原会话名。即便 tmux-resurrect 建回了同名 shell，列表、网页终端都指向 zmx。
+- **同名**：daemon 恢复后，若外部工具又创建了同名 tmux，列表、网页终端都指向已恢复的 zmx。
   其它手动建立的跨后端同名会话仍优先显示 tmux。新建与改名都会检查两边。
 - **zmx 什么时候算「在用」**（`zmxActive()`）：新建会话用 zmx（默认，或显式选了它）；或者显式选了 tmux、但 Hare 的 zmx
   socket 目录存在且机器上装着 zmx（回退之后还活着的 zmx 会话）。显式选 tmux、从没用过 zmx 的机器上这个目录不存在，
@@ -298,7 +298,7 @@ Codex 0.172 的共享 app-server 为多个终端执行 hook。hook 继承该服�
 「10 秒再看一眼」是为了关机：关机时 launchd / systemd 几乎同时给所有进程发 SIGTERM，zmx 守护进程可能先退出，
 daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一眼只打标记，不删。
 
-恢复命令随新会话一起启动。已经运行的原会话、已结束或已迁走的对话会跳过。daemon 再次启动时会认出先前建好的 zmx 会话。若 resurrect 已经建回同名的空闲 tmux shell，它可以继续承载原来的窗口布局。面板把原来的名字指向恢复的 zmx agent，resurrect 晚于 daemon 完成时也一样。
+恢复前 daemon 核对 tmux 和 zmx 上实际存在的会话，按面板的 sessionId 比较名称。只要一边占用原名就跳过，包括 tmux-resurrect 重建的空 shell 或新对话。此时可用迁移命令检查原会话，或由用户手动处理。两个后端都空出原名、原对话也未在运行时，恢复命令才随新建的 zmx 会话启动。主动退出或已经迁走的对话也会跳过。
 
 ## 9. 限制与已知问题
 
