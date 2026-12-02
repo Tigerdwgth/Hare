@@ -33,10 +33,11 @@ public struct ActiveSession: Equatable, Sendable {
   public var askOpen: Bool
   public var folderId: String?
   public var folderOrder: Int?
+  public var mtime: Double?
 
   public init(sessionId: String, cwd: String = "", tool: String? = nil, isRunning: Bool = false,
               phase: String? = nil, owner: SessionOwner = .absent, sharedBy: String? = nil,
-              pinnedAt: Double? = nil, createdAt: Double? = nil, askOpen: Bool = false) {
+              pinnedAt: Double? = nil, createdAt: Double? = nil, askOpen: Bool = false, mtime: Double? = nil) {
     self.sessionId = sessionId
     self.cwd = cwd
     self.tool = tool
@@ -47,6 +48,7 @@ public struct ActiveSession: Equatable, Sendable {
     self.pinnedAt = pinnedAt
     self.createdAt = createdAt
     self.askOpen = askOpen
+    self.mtime = mtime
   }
 
   init?(json: [String: Any]) {
@@ -68,6 +70,12 @@ public struct ActiveSession: Equatable, Sendable {
     askOpen = json["askOpen"] as? Bool ?? false
     folderId = json["folderId"] as? String
     folderOrder = json["folderOrder"] as? Int
+    if let iso = json["mtime"] as? String {
+      let format = Date.ISO8601FormatStyle(includingFractionalSeconds: iso.contains("."))
+      mtime = (try? format.parse(iso)).map { $0.timeIntervalSince1970 * 1000 }
+    } else {
+      mtime = json["mtime"] as? Double
+    }
   }
 }
 

@@ -16,6 +16,7 @@ public struct TrackedSession: Equatable, Sendable {
   public var createdAt: Double? = nil
   public var folderId: String?
   public var folderOrder: Int?
+  public var mtime: Double?
   /// 菜单里显示的名字：默认只有会话名，不带机器；与别的会话重名时才加后缀区分（见 MenuNames）
   public internal(set) var menuName = ""
 
@@ -156,7 +157,7 @@ public struct SessionTracker: Sendable {
         out.append(TrackedSession(
           machineId: mid, sessionId: s.sessionId, cwd: s.cwd, tool: s.tool, isRunning: s.isRunning,
           daemonPhase: s.phase, phase: s.askOpen ? .permission : (phaseByKey[key] ?? (s.isRunning ? .working : .idle)),
-          pinnedAt: s.pinnedAt, createdAt: s.createdAt, folderId: s.folderId, folderOrder: s.folderOrder))
+          pinnedAt: s.pinnedAt, createdAt: s.createdAt, folderId: s.folderId, folderOrder: s.folderOrder, mtime: s.mtime))
       }
     }
     out.sort(by: Self.rosterOrder)
@@ -178,7 +179,18 @@ public struct SessionTracker: Sendable {
     let pinned = folders.filter { $0.pinnedOrder != nil }.sorted { $0.pinnedOrder! < $1.pinnedOrder! }
     let unfiled = roster.filter { !$0.isPinned && !($0.folderId.map(folderIds.contains) ?? false) }
     return pinned.map(entry) + roster.filter(\.isPinned).map(MenuEntry.session)
-      + (children[nil] ?? []).map(entry) + unfiled.map(MenuEntry.session)
+      + (children[nil] ?? []).map(entry) + unfiled.sorted(by: Self.activityOrder).map(MenuEntry.session)
+  }
+
+  private static func activityOrder(_ a: TrackedSession, _ b: TrackedSession) -> Bool {
+    let left = a.mtime ?? 0, right = b.mtime ?? 0
+    if left != right { return left > right }
+    let locale = Locale(identifier: "en")
+    let machine = a.machineId.compare(b.machineId, options: .numeric, locale: locale)
+    if machine != .orderedSame { return machine == .orderedAscending }
+    let title = a.title.compare(b.title, options: .numeric, locale: locale)
+    if title != .orderedSame { return title == .orderedAscending }
+    return a.sessionId.compare(b.sessionId, locale: locale) == .orderedAscending
   }
 
   /// 菜单顺序：置顶组在上（按置顶先后，与 Dashboard frontend/src/session-pins.js splitPinned 一致），

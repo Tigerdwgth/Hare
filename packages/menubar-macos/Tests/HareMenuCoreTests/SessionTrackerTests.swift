@@ -40,6 +40,16 @@ final class SessionTrackerTests: XCTestCase {
     XCTAssertEqual(tracker.light, .empty)
   }
 
+  func testUnfiledMenuOrdersActivityThenMachineThenTitle() {
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"old","createdAt":1,"mtime":1},{"sessionId":"row10","mtime":50},{"sessionId":"row2","mtime":50},{"sessionId":"restored","mtime":"2026-01-01T00:00:00.000Z"}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"laptop-a","sessions":[{"sessionId":"z","mtime":50}]}"#)
+    let ids = tracker.menuEntries.compactMap { entry -> String? in
+      if case .session(let session) = entry { return session.sessionId }
+      return nil
+    }
+    XCTAssertEqual(ids, ["restored", "z", "row2", "row10", "old"])
+  }
+
   func testProjectMenuFollowsFolderSnapshotsAndSessionMoves() {
     func paths(_ entries: [MenuEntry], prefix: String = "") -> [String] {
       entries.flatMap { entry -> [String] in
