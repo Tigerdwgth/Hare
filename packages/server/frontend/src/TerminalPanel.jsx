@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 
-// 尺寸停止变化多久之后才 fit + 通知 tmux（侧边栏宽度动画是 200ms，这里等它走完）
+// 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -89,8 +89,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   // declare = 「本观众重新宣告尺寸」，relay 收到会绕过「尺寸没变就不下发」的去重强制下发。
-  // 同一个 tmux 窗口可能被别的 sessionId 改过尺寸，relay 记的权威值未必是窗口的真实值 ——
-  // 切回这个 tab 必须能无条件把窗口拉正，这是用户唯一的手动兜底动作。
   function sendResize(size, { declare = false } = {}) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
@@ -100,9 +98,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 window-size manual，从此不再跟随任何客户端；而隐藏的面板永远量不到
-  // 尺寸去纠正它 —— 08-06 实测 16/19 个窗口卡死在兜底的 120x40，且缩小生效、放大回不来。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const currentWs = wsRef.current;
@@ -130,7 +126,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     currentWs.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
   }
 
-  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，tmux 照常跑。
+  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，zmx 会话继续运行。
   // 没开过（后台挂载从没显示过）就没有观众身份可退。
   function closeViewer() {
     const currentWs = wsRef.current;
@@ -153,7 +149,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   // 发送文字前将浏览器终端滚动到底部。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
@@ -269,7 +264,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       cursorBlink: true,
       fontSize: 14,
       fontFamily: '"JetBrains Mono", monospace',
-      // tmux 的内容在 alternate screen，xterm 自己的 scrollback 只存 attach 前的少量输出；
       // 行数越大每个终端预留的缓冲越多，同类产品（VS Code/Tabby）默认都是 1000
       scrollback: 2000,
       macOptionClickForcesSelection: true,
@@ -349,8 +343,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // 如果有选中文本则不处理（用户在选中操作）
       if (term.hasSelection()) return;
 
-      // tmux 鼠标上报开启时（典型多 pane 分屏），tap 转成 SGR 左键让 tmux 切换 pane，
-      // 并定位光标 —— 否则手机端点另一个 pane 永远切不过去（08-23 复现）。
       if (mouseActive()) {
         const rect = containerRef.current.getBoundingClientRect();
         const dim = term._core?._renderService?.dimensions?.css?.cell;
@@ -403,7 +395,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
     // 尺寸连续变化（侧边栏折叠的宽度动画、拖侧边栏边缘、拖窗口）时不逐帧 fit：
-    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 tmux 整屏重绘再推回一大段输出。
+    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 程序重新绘制终端再推回一大段输出。
     // 停下 RESIZE_SETTLE_MS 后只做一次（VS Code / Wave / Tabby 都是这么做的）。
     let _resizeTimer = 0;
     let _lastCols = 0;
@@ -438,13 +430,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       sendResize(size, { declare: true });
     });
 
-    // 手机触摸滚动。终端里跑的是 tmux attach，内容在 alternate screen 缓冲区里，
-    // xterm 自身没有 scrollback，term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。
-    // 桌面滚轮能滚是因为 xterm 把滚轮编码成 SGR 鼠标事件交给 tmux，tmux(mouse on) 自己滚动历史。
-    // 这里把手指滑动翻译成同样的 SGR 滚轮事件，走同一条路（08-17 实测 scroll_position 正常递增）。
+    // Scroll browser history locally, or send wheel input when the application tracks the mouse.
     let _touchY = 0;
     let _scrollAccum = 0;
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const onTouchStart = (e) => { _touchY = e.touches[0].clientY; _scrollAccum = 0; };
     const onTouchMove = (e) => {
       // 自然滚动（内容跟手）：手指下滑 = 看更早内容（滚轮上）；方向换算在
@@ -455,9 +444,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // 阻止页面滚动 / 下拉刷新，只让终端吃掉这次滑动
       e.preventDefault();
       if (mouseActive()) {
-        // tmux 已开鼠标上报：合成 SGR 滚轮事件。一个滚轮事件在 tmux copy-mode 里滚 5 行，
-        // 所以换算按「5 行 × 行高」的手指位移一步，手指和内容才是 1:1
-        // （见 terminal-touch-scroll.js）。
         const rect = containerRef.current.getBoundingClientRect();
         const dim = term._core?._renderService?.dimensions?.css?.cell;
         const cellW = dim?.width || 8;
@@ -477,11 +463,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           }));
         }
       } else {
-        // 无鼠标上报（如 tmux mouse off）：退回 xterm 本地滚动，聊胜于无。
-        // xterm scrollLines(正) = 滚到较新内容，所以这里取负号，让方向和 tmux 分支一致
-        // （手指下滑看更早）。
         _scrollAccum += dy;
-        const lineHeight = Math.max(14, term._core?._renderService?.dimensions?.css?.cell?.height || 18);
+        const lineHeight = term._core?._renderService?.dimensions?.css?.cell?.height || 18;
         const lines = Math.trunc(_scrollAccum / lineHeight);
         if (lines !== 0) {
           term.scrollLines(-lines);
@@ -494,8 +477,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     const onMouseClick = (ev) => {
       // 触摸设备已由 onTapEnd 处理，跳过
       if ('ontouchstart' in window) return;
-      // tmux 鼠标上报开启时，点击已由 onMousedownCapture 转成 SGR 事件发给 tmux
-      //（切换 pane 并定位光标），这里不再用箭头键做光标定位，避免同一击发两路
+      // 开启鼠标上报时，前台程序已收到这次点击。
       if (mouseActive()) return;
       if (term.hasSelection()) return;
       const cellWidth = term._core?._renderService?.dimensions?.css?.cell?.width;
@@ -523,10 +505,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       }
     };
 
-    // ── 鼠标（点击切 pane / 拖选复制）与可点链接 ──
+    // ── 应用内点击、拖选复制与可点链接 ──
     // 全部接线在 terminal-pointer.js，那里有完整的来龙去脉与三条铁律，
     // 并配了真 DOM 回归测试（tests/terminal-pointer.test.js）。
-    // 一句话：裸左键 = 切 pane，Option(mac)/Shift + 左键 = 选中（与 iTerm2 一致），
+    // 开启鼠标上报的应用接收裸左键，Option(mac)/Shift + 左键选中，
     // 悬停链接时放行给 xterm 才点得动链接。
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
       sendInput: (text) => sendText(text),
@@ -787,8 +769,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title={t('mobile.keyDown')}>↓</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title={t('mobile.keyLeft')}>←</button>
         <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title={t('mobile.keyRight')}>→</button>
-        {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
-            不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
         <button
           style={{ ...mBtnStyle, ...textBtn, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim, minWidth: '40px', fontSize: '0.75rem' }}
           onPointerDown={e => e.preventDefault()}
@@ -842,8 +822,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             term.clearSelection();
           }}
         >{t('common.copy')}</button>
-        {/* 复制为命令：选中后点它，折成多行的命令（Claude Code 按宽度硬折行并缩进 2 格、
-            tmux 滚历史时丢软换行标记）拼回一行可直接粘贴执行。普通复制不动，见 terminal-command-copy.js */}
         <button
           style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
           onPointerDown={e => e.preventDefault()}

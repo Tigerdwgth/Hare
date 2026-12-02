@@ -84,7 +84,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }
 
   // 发送文字前将浏览器终端滚动到底部。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
@@ -152,8 +151,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 manual，从此不跟随任何客户端，而隐藏的面板永远量不到尺寸去纠正它。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const socket = wsRef.current;
@@ -211,10 +209,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const term = new Terminal({
       theme: xtermTheme(T),
       cursorBlink: true,
-      // 手机屏窄，13px 能多放几列；再小 tmux 状态栏会糊
+      // 手机屏窄，13px 能多放几列
       fontSize: 13,
       fontFamily: '"JetBrains Mono", monospace',
-      // 内容在 tmux 的 alternate screen，xterm 自己的 scrollback 只存少量启动输出（同桌面版）
       scrollback: 2000,
     });
     const fitAddon = new FitAddon();
@@ -230,16 +227,13 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
     term.onData((data) => sendText(data));
 
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
       const dim = term._core?._renderService?.dimensions?.css?.cell;
       return { w: dim?.width || 8, h: dim?.height || 18 };
     };
 
     // ── 触摸滚动 ──
-    // 终端里跑的是 tmux attach，内容在 alternate screen 缓冲区，xterm 自身 scrollback 为空，
-    // term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。桌面滚轮能滚是因为
-    // xterm 把滚轮编码成 SGR 鼠标事件交给 tmux。这里把手指滑动翻译成同样的事件。
     let touchY = 0;
     let scrollAccum = 0;
     let tapStartTime = 0;
@@ -305,8 +299,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       scrollAccum += dy;
       const { w, h } = cellSize();
       if (mouseActive()) {
-        // 一个滚轮事件在 tmux copy-mode 里滚 5 行，所以换算按「5 行 × 行高」的
-        // 手指位移一步，手指和内容才是 1:1（见 terminal-touch-scroll.js）。
         const taken = takeWheelSteps(scrollAccum, h);
         scrollAccum = taken.accum;
         if (taken.steps === 0) return;
@@ -315,9 +307,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         const row = Math.max(1, Math.min(term.rows, Math.floor((cur.clientY - rect.top - 4) / h) + 1));
         sendText(buildWheelSequence(taken.steps, col, row));
       } else {
-        // 无鼠标上报（tmux mouse off / 裸 shell）：退回 xterm 本地滚动。
-        // scrollLines(正) = 滚到较新内容，取负号才和 tmux 分支同向（下滑=看更早）。
-        const lineHeight = Math.max(14, h);
+        const lineHeight = h;
         const lines = Math.trunc(scrollAccum / lineHeight);
         if (lines !== 0) {
           term.scrollLines(-lines);
@@ -345,13 +335,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       const rect = containerRef.current.getBoundingClientRect();
       const { w, h } = cellSize();
       if (mouseActive()) {
-        // tmux 开着鼠标上报（典型是分屏）：tap 合成 SGR 左键，tmux 据此切 pane。
         // 不 term.focus()，否则输入法会被顶出来。
         const { col, row } = clientXYToCell(ct.clientX, ct.clientY, rect, w, h, term.cols, term.rows);
         sendText(buildClickSequence(col, row));
         return;
       }
-      // 非 tmux 场景：同一行内点击 = 用左右方向键把光标挪过去
+      // 未开启应用鼠标上报时：同一行内点击 = 用左右方向键把光标挪过去
       const targetCol = Math.max(0, Math.floor((ct.clientX - rect.left - 4) / w));
       const targetRow = Math.floor((ct.clientY - rect.top - 4) / h);
       const buf = term.buffer.active;
@@ -436,7 +425,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── pty_data ──
-  // 关键时序：先注册 listener 再发 open_terminal，否则 tmux 刚 attach 时发的终端初始化与整屏重绘会丢，
+  // 关键时序：先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;

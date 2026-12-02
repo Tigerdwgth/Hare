@@ -49,8 +49,8 @@ const Divider = () => <div style={{ width: 1, background: useTheme().termBorder,
  * @param {(text: string) => void} props.onSendText 直接发字节给 PTY
  * @param {() => void} props.onSendLine    发送输入框内容 + 回车（空框 = 只发回车）
  * @param {() => void} props.onPickImage   打开相册选图
- * @param {() => void} props.onScrollToBottom 回到最新输出（退出 tmux copy-mode）
- * @param {(text: string) => void} props.onSendToProgram 发整段文字给程序（先退出 tmux copy-mode，否则文字会被吃掉）
+ * @param {() => void} props.onScrollToBottom 回到最新输出（滚动到最新输出）
+ * @param {(text: string) => void} props.onSendToProgram 发整段文字给程序（先滚动到最新输出）
  * @param {() => void} props.onInsertNewline 在输入框光标处换行（软键盘的回车是发送，没有 Shift+Enter）
  * @param {() => void} props.onCopyAll     复制选中内容，无选中则复制整个终端缓冲
  * @param {() => void} props.onCopyCommand 把选中行所在的命令拼成一行再复制（去缩进、拼回折断的行）
@@ -91,8 +91,6 @@ export default function MobileKeyBar({
       <KeyButton label="←" title={t('mobile.keyLeft')} onClick={send(KEY_SEQUENCES.left)} />
       <KeyButton label="⇧←" title={t('mobile.keyShiftLeft')} onClick={send(KEY_SEQUENCES.shiftLeft)} />
       <KeyButton label="→" title={t('mobile.keyRight')} onClick={send(KEY_SEQUENCES.right)} />
-      {/* 手指往上滑看历史之后，tmux 停在 copy-mode 就不跟新输出了；方向键是发给程序的
-          按键，回不到底部。这个按钮走 tmux 控制通路，一步跳回最新。 */}
       <KeyButton label="⤓" title={t('mobile.scrollToBottomTitle')} onClick={onScrollToBottom} tone={enterTone} />
       <KeyButton label="^C" title={t('mobile.ctrlCTitle')} onClick={send(KEY_SEQUENCES.ctrlC)} tone={{color:T.termDanger}} />
       <KeyButton label="⏎" title={t('mobile.enterTitle')} onClick={onSendLine} tone={enterTone} />

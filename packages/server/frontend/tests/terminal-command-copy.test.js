@@ -1,15 +1,8 @@
 // 「复制为命令」的测试。三层：
 //  1. 纯函数：真实输入输出，覆盖用户报告的那条 `mkdir … >>` 命令；
 //  2. 真 xterm（jsdom）：真选区 → selectionAsCommand，验列/行坐标换算与向外扩展；
-//  3. 真 tmux + node-pty + 真 xterm：把 bug 在真实链路上复现出来，再验修法。
-//     每个用例使用自己的 tmux socket；没有 tmux / node-pty 时跳过。
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { createRequire } from 'node:module';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { Terminal } from '@xterm/xterm';
 import { write } from './setup-jsdom.js';
 import {
@@ -64,12 +57,8 @@ describe('joinCommandRows：纯函数', () => {
     ])).toBe('echo hello world again and more');
   });
 
-  it('tmux 丢了 isWrapped：上一行写满、下一行顶格起笔 → 判为软换行直接相接', () => {
-    expect(joinCommandRows([
-      row("mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'ssh-ed25519 AAA", { full: true }),
-      row('AC3NzaC1lZDI1NTE5AAAAIDummyKey kai@w', { full: true }),
-      row("orkstation' >> ~/.ssh/authorized_keys"),
-    ])).toBe("mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDummyKey kai@workstation' >> ~/.ssh/authorized_keys");
+  it('preserves a hard break after a full row when the shell command is complete', () => {
+    expect(joinCommandRows([row('echo workbox'), row('pwd')])).toBe('echo workbox\npwd');
   });
 
   it('写满的行后面接缩进行：拿不准是不是同一条，不拼', () => {
@@ -105,10 +94,10 @@ describe('joinCommandRows：纯函数', () => {
     expect(continuationEdges(prose).every((e) => e === null)).toBe(true);
   });
 
-  it('宽字符（中文）行：full 由调用方按最后一列算好，这里只管拼接', () => {
+  it('宽字符（中文）行：根据 xterm 的软换行标记拼接', () => {
     expect(joinCommandRows([
       row('echo 你好世界你好世界你好世界', { full: true }),
-      row('再见'),
+      row('再见', { wrapped: true }),
     ])).toBe('echo 你好世界你好世界你好世界再见');
   });
 });
@@ -211,107 +200,5 @@ describe('selectionAsCommand：真 xterm 选区', () => {
     await setup(cmd, 30);
     term.selectLines(0, 2);
     expect(selectionAsCommand(term)).toBe(cmd);
-  });
-});
-
-// ── 真 tmux 链路 ──
-const require = createRequire(import.meta.url);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-function haveTmuxAndPty() {
-  try { execFileSync('tmux', ['-V'], { stdio: 'ignore' }); require.resolve('node-pty'); return true; } catch { return false; }
-}
-
-describe.skipIf(!haveTmuxAndPty())('真 tmux + node-pty + xterm：复现并验证修法', () => {
-  const COLS = 60;
-  const ROWS = 14;
-  let pty;
-  let proc;
-  let t;
-  let dir;
-  let dataSub;
-  const tmuxArgs = () => ['-f', '/dev/null', '-S', join(dir, 'tmux.sock')];
-  const tmux = (...args) => execFileSync('tmux', [...tmuxArgs(), ...args], { encoding: 'utf8' });
-
-  /**
-   * 起一个 tmux 会话，让它原样输出 text（经文件 cat，避开 shell 引号），再接 tail 命令；
-   * 用 pty attach，把 tmux 画出来的字节喂给真 xterm。
-   */
-  async function attach(text, tail = '') {
-    pty = require('node-pty');
-    dir = mkdtempSync(join(tmpdir(), 'hare-cmdcopy-'));
-    const file = join(dir, 'out.txt');
-    writeFileSync(file, text);
-    // 没有 tail 时不能留下空命令（`cat …; ; sleep 60`）：tmux 用 default-shell（= $SHELL）跑这一串，
-    // zsh 容忍空命令，bash / dash 报语法错，会话一起来就退出（GitHub 的 Ubuntu runner 上 $SHELL 是 bash）
-    tmux('new-session', '-d', '-s', 's', '-x', String(COLS), '-y', String(ROWS),
-      [`cat ${file}`, tail, 'sleep 60'].filter(Boolean).join('; '));
-    proc = pty.spawn('tmux', [...tmuxArgs(), 'attach-session', '-t', 's'], {
-      cols: COLS, rows: ROWS, env: { ...process.env, TERM: 'xterm-256color' },
-    });
-    t = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true });
-    t.open(document.createElement('div'));
-    dataSub = proc.onData((d) => t.write(d));
-    await sleep(1200);
-  }
-
-  const rowText = (y) => t.buffer.active.getLine(y).translateToString(true);
-  const findRow = (needle) => {
-    for (let y = 0; y < ROWS; y++) if (rowText(y).includes(needle)) return y;
-    throw new Error(`屏幕上找不到 ${needle}：\n${Array.from({ length: ROWS }, (_, y) => rowText(y)).join('\n')}`);
-  };
-
-  afterEach(() => {
-    dataSub?.dispose();
-    try { proc?.kill(); } catch { /* 已退出 */ }
-    try { tmux('kill-server'); } catch { /* 没起来 */ }
-    proc = t = null;
-    if (dir) rmSync(dir, { recursive: true, force: true });
-    dir = null;
-  });
-
-  it('(b) ink 硬换行+缩进：实时视图下 isWrapped 为 false、续行带缩进；复制命令得到一行', async () => {
-    // ink 折好的输出：每行都不超过窗口宽度、词边界断开、2 空格缩进、真换行
-    const l1 = "  echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDummyKey";
-    const l2 = "  kai@workstation' >> ~/.ssh/authorized_keys &&";
-    const l3 = '  chmod 600 ~/.ssh/authorized_keys';
-    await attach(`${l1}\n${l2}\n${l3}\n`);
-    const y = findRow('echo');
-    expect(t.buffer.active.getLine(y + 1).isWrapped).toBe(false);
-    expect(rowText(y + 1).startsWith('  kai@')).toBe(true);
-
-    t.selectLines(y, y + 2);
-    expect(t.getSelection()).toContain("\n  kai@workstation'");   // 普通复制：断行 + 缩进（bug）
-    expect(selectionAsCommand(t)).toBe(
-      "echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDummyKey kai@workstation' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys",
-    );
-  });
-
-  it('(a) 实时视图：tmux 保留 isWrapped，普通复制本来就是一行', async () => {
-    await attach(`${COMMAND}\n`);
-    const y = findRow('mkdir');
-    expect(t.buffer.active.getLine(y + 1).isWrapped).toBe(true);
-    t.selectLines(y, y + 3);
-    expect(t.getSelection()).toBe(COMMAND);
-    expect(selectionAsCommand(t)).toBe(COMMAND);
-  });
-
-  it('(a) copy-mode（往上滚历史）：tmux 重绘丢了 isWrapped，普通复制断成多行带填充；复制命令拼回一行', async () => {
-    await attach(`head1\nhead2\n${COMMAND}\n`, 'seq 1 40');
-    tmux('copy-mode', '-t', 's');
-    tmux('send-keys', '-t', 's', '-X', '-N', '100', 'scroll-up');
-    await sleep(800);
-    // copy-mode 在视图第一行右上角盖了位置指示（如 `[44/44]`），所以命令前垫两行，让它不落在第一行
-    const y = findRow('mkdir');
-    expect(y).toBeGreaterThan(0);
-    for (let k = 0; k < 3; k++) {
-      expect(t.buffer.active.getLine(y + k).isWrapped).toBe(false);   // 标记确实丢了
-    }
-    t.selectLines(y, y + 3);
-    expect(t.getSelection().split('\n').length).toBeGreaterThanOrEqual(4);   // 普通复制：断成多行（bug）
-    expect(selectionAsCommand(t)).toBe(COMMAND);
-    // 只选中间一行也能向两边扩出完整命令
-    t.selectLines(y + 1, y + 1);
-    expect(selectionAsCommand(t)).toBe(COMMAND);
   });
 });
