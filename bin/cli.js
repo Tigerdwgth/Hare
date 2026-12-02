@@ -130,8 +130,7 @@ async function main() {
     config.centralServer = { enabled: false, url: '', machineToken: '', machineId: '' };
   }
 
-  // 3. 保存配置。终端后端段不在问题里：原来写过的原样留着（显式选了 tmux 的机器重跑向导不会被换成 zmx），
-  // 没写过的不写 —— 吃默认值 zmx（docs/terminal-backends.md）
+  // Preserve the configured zmx socket directory.
   config.terminal = readRawConfig().terminal;
   saveConfig(config);
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
@@ -577,17 +576,13 @@ if (args[0] === 'msg') {
     console.error(`${removing ? '卸载' : '注册'}失败:`, error.message);
     process.exit(1);
   });
-} else if (args.includes('--install-agent-restore') || args.includes('--remove-agent-restore')) {
-  // 让 resurrect 留下 agent 窗格的 shell，并移除旧版在 tmux 中接回对话的调用。
-  const { installAgentRestore, removeAgentRestore } = require('../lib/agent-restore-install');
-  const removing = args.includes('--remove-agent-restore');
+} else if (args.includes('--remove-agent-restore')) {
   try {
-    const result = removing ? removeAgentRestore({ home: os.homedir() }) : installAgentRestore({ home: os.homedir() });
-    console.log(removing ? '已摘除 tmux-resurrect 的 agent 过滤：' : '已配置 tmux-resurrect 跳过 agent 进程：', result);
-    console.log('配置在下次 tmux server 启动时生效。Hare daemon 启动时会按台账在 zmx 接回丢失的 agent 对话。');
+    const result = require('../lib/agent-restore-install').removeAgentRestore({ home: os.homedir() });
+    console.log('已检查 Hare 写入的旧恢复配置', result);
     rl.close();
   } catch (error) {
-    console.error(`${removing ? '摘除' : '接入'}失败:`, error.message);
+    console.error(error.message);
     process.exit(1);
   }
 } else if (args.includes('--install-status-hooks')) {

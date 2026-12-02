@@ -115,10 +115,8 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     const calls = path.join(tmp, 'systemctl-calls.log');
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\necho "$*" >> "${calls}"\n`, { mode: 0o755 });
-    // 这条测的是 systemd 的重装流程，与终端后端无关：把这台「机器」配成 tmux 后端，装托管前的 zmx 预检就不参与
-    //（默认后端是 zmx 时，PATH 里找不到 zmx 会拒绝安装 —— 那条路径在 zmx-default-backend 的测试里）。
-    fs.mkdirSync(path.join(tmp, '.hare'));
-    fs.writeFileSync(path.join(tmp, '.hare', 'config.json'), JSON.stringify({ terminal: { backend: 'tmux' } }));
+    const zmx = execFileSync('/bin/sh', ['-c', 'command -v zmx'], { encoding: 'utf8' }).trim();
+    fs.symlinkSync(zmx, path.join(bin, 'zmx'));
     const install = (pathEnv) => execFileSync(process.execPath, ['-e',
       `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: 'systemd-user' })`,
     ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: pathEnv, LANG: 'zh_CN.UTF-8' } });

@@ -46,12 +46,27 @@ jobs:
             packages/server/package-lock.json
             packages/server/frontend/package-lock.json
 
-      # 文档面板（tests/docs-panel.test.jsx）连的是真后端：真 relay（packages/server）+ 进程内的真 daemon（lib/ws-client.js
-      # + 真 PtyManager，连私有 tmux server）+ 真 git 仓库。所以这个 job 也要 tmux（git 是 runner 自带的），
-      # 也要根目录与 packages/server 的运行时依赖（ws、node-pty、express、sql.js…）—— 只装前端依赖时它在 import 阶段就报
-      # Cannot find module 'ws'。
-      - name: 安装 tmux
-        run: sudo apt-get update && sudo apt-get install -y tmux
+      # The browser integration tests open real zmx sessions.
+      - &install-zmx
+        name: 安装 zmx（固定 ZMX_VERSION）
+        env:
+          ZMX_VERSION: '1.0.2'
+          ZMX_SHA256_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
+          ZMX_SHA256_AARCH64: '630c47a1ff93112df5a323e4cee8bfe9abaec0d16501f7f160c33093b914ee7c'
+        run: |
+          case "$(uname -m)" in
+            x86_64) arch=x86_64; sum="$ZMX_SHA256_X86_64" ;;
+            aarch64|arm64) arch=aarch64; sum="$ZMX_SHA256_AARCH64" ;;
+            *) echo "没有 $(uname -m) 的 zmx 官方二进制"; exit 1 ;;
+          esac
+          tarball="zmx-${ZMX_VERSION}-linux-${arch}.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://zmx.sh/a/$tarball"
+          echo "$sum  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$HOME/.local/bin" zmx
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          # 显式给一个临时 socket 目录：任何 zmx 命令都会建它的 socket 目录
+          ZMX_DIR="$(mktemp -d)" "$HOME/.local/bin/zmx" version
 
       - name: 安装依赖（前端 + 根 + server）
         id: deps
@@ -103,7 +118,7 @@ jobs:
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest
-    # 正常 3.5～5 分钟（起 Postgres 容器、装 tmux / zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
+    # 正常 3.5～5 分钟（起 Postgres 容器、装 zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -151,30 +166,9 @@ jobs:
             packages/server/package-lock.json
             packages/server/frontend/package-lock.json
 
-      - name: 安装 tmux（pty-manager / active-sessions 是真 tmux 集成测试，不是 mock）
-        run: sudo apt-get update && sudo apt-get install -y tmux
-
       # zmx 是新建会话的默认终端后端（docs/terminal-backends.md），zmx 的测试是真 zmx 集成测试：没有 zmx 时它们全部跳过，
       # 门禁就形同虚设。固定版本、从官方二进制装（不用会自动升级的装法），并核对 sha256。
-      - name: 安装 zmx（固定 ZMX_VERSION）
-        env:
-          ZMX_VERSION: '1.0.2'
-          ZMX_SHA256_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
-          ZMX_SHA256_AARCH64: '630c47a1ff93112df5a323e4cee8bfe9abaec0d16501f7f160c33093b914ee7c'
-        run: |
-          case "$(uname -m)" in
-            x86_64) arch=x86_64; sum="$ZMX_SHA256_X86_64" ;;
-            aarch64|arm64) arch=aarch64; sum="$ZMX_SHA256_AARCH64" ;;
-            *) echo "没有 $(uname -m) 的 zmx 官方二进制"; exit 1 ;;
-          esac
-          tarball="zmx-${ZMX_VERSION}-linux-${arch}.tar.gz"
-          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://zmx.sh/a/$tarball"
-          echo "$sum  $RUNNER_TEMP/$tarball" | sha256sum -c -
-          mkdir -p "$HOME/.local/bin"
-          tar -xzf "$RUNNER_TEMP/$tarball" -C "$HOME/.local/bin" zmx
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          # 显式给一个临时 socket 目录：任何 zmx 命令都会建它的 socket 目录
-          ZMX_DIR="$(mktemp -d)" "$HOME/.local/bin/zmx" version
+      - *install-zmx
 
       # 根测试跨三个 workspace。项目面板的 Chromium 用例会用 Vite 构建临时前端，
       # packages/server 的 feishu-live.test.mts 用前端真实的 Markdown 渲染（react-markdown + jsdom）对照飞书官方导出，

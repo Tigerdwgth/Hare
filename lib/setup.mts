@@ -5,7 +5,6 @@
 //
 // 每一步都可以重跑：做过的识别出来就跳过（配置里已是同一个 relay 且令牌有效时不再用掉邀请码；托管单元内容一样且在跑时不重装；
 // hook 与 MCP 的安装本身是幂等的）。任何一步失败就停在那里，把原因和下一步打出来。
-// 会改 ~/.tmux.conf 的 `--install-agent-restore` 不在流水里，只在最后提示。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -116,7 +115,7 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
     return { step, status: 'skipped', detail: `${file} 已是最新、服务在运行` };
   }
   // 手动起的 daemon 占着 pid 文件时，托管拉起的那一个会判「已在运行」直接退出、被反复拉起（2026-07-30 的事故）：先停掉它。
-  // 会话不受影响：zmx 会话各有自己的守护进程，tmux 会话在 tmux server 里。
+  // 会话不受影响：zmx 会话各有自己的守护进程。
   const daemon = (await import('./daemon.js')).default;
   const stopped = !fs.existsSync(file) && daemon.isRunning() ? `先停掉了手动起的 daemon（PID ${daemon.readPidFile()?.pid}，会话不受影响）；` : '';
   if (stopped) daemon.stopDaemon();
@@ -183,8 +182,5 @@ export async function runSetup(opts: SetupOptions): Promise<{ ok: boolean; steps
   }
   log('');
   log('✅ 这台机器已经接上 Dashboard。随时可以 hare doctor 自检。');
-  if (configLib.loadConfig().terminal?.backend === 'tmux') {
-    log('使用 tmux-resurrect 的机器请执行 hare --install-agent-restore，让它跳过 agent 进程。已装旧版也请重新执行一次。开机后由 daemon 在 zmx 接回原对话。');
-  }
   return { ok: true, steps };
 }

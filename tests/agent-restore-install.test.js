@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { BEGIN, END } = require('../lib/agent-restore-install');
 
 const CLI = path.resolve(__dirname, '..', 'bin', 'cli.js');
 const CONF = [
@@ -34,26 +33,8 @@ function config(t) {
   return { conf, boot, cli };
 }
 
-test('tmux-resurrect keeps user hooks and process rules; removing the Hare block restores the original config', (t) => {
-  const { conf, boot, cli } = config(t);
-  fs.writeFileSync(conf, CONF, { mode: 0o644 });
-  fs.writeFileSync(boot, BOOT, { mode: 0o755 });
-  assert.match(cli('--install-agent-restore'), /tmuxConf: 'changed', bootScript: 'unchanged'/);
-  const installed = fs.readFileSync(conf, 'utf8');
-  assert.ok(installed.indexOf(BEGIN) < installed.indexOf("run '~/.tmux"));
-  assert.deepEqual(installed.split(BEGIN)[0], CONF.split("run '~/.tmux")[0]);
-  assert.doesNotMatch(installed.slice(installed.indexOf(BEGIN)), /agents restore|set -g @resurrect-processes/);
-  assert.equal(fs.readFileSync(conf + '.bak-hare', 'utf8'), CONF);
-  assert.equal(fs.statSync(conf).mode & 0o777, 0o644);
-  assert.match(cli('--install-agent-restore'), /tmuxConf: 'unchanged', bootScript: 'unchanged'/);
-  assert.match(cli('--remove-agent-restore'), /tmuxConf: 'changed', bootScript: 'unchanged'/);
-  assert.equal(fs.readFileSync(conf, 'utf8'), CONF);
-  assert.equal(fs.readFileSync(boot, 'utf8'), BOOT);
-  assert.match(cli('--remove-agent-restore'), /tmuxConf: 'unchanged', bootScript: 'unchanged'/);
-});
-
 for (const marker of ['hare', 'vibeanything']) {
-  test(`reinstall removes both old ${marker} resume commands and keeps the boot script executable`, (t) => {
+  test(`cleanup backs up and removes both old ${marker} resume commands and keeps the boot script executable`, (t) => {
     const { conf, boot, cli } = config(t);
     const begin = `# >>> ${marker} agent-restore >>>`;
     const end = `# <<< ${marker} agent-restore <<<`;
@@ -63,11 +44,12 @@ for (const marker of ['hare', 'vibeanything']) {
       "run '~/.tmux",
     ].join('\n')));
     fs.writeFileSync(boot, BOOT.replace('while true', [begin, command, end, 'while true'].join('\n')), { mode: 0o755 });
-    assert.match(cli('--install-agent-restore'), /tmuxConf: 'changed', bootScript: 'changed'/);
-    const installed = fs.readFileSync(conf, 'utf8');
-    assert.equal(installed.split(BEGIN).length, 2);
-    assert.equal(installed.split(END).length, 2);
-    assert.doesNotMatch(installed, /agents restore --wait/);
+    const before = [conf, boot].map(file => fs.readFileSync(file));
+    cli('--remove-agent-restore');
+    for (const [i, file] of [conf, boot].entries()) {
+      const backup = fs.readdirSync(path.dirname(file)).find(n => n.startsWith(path.basename(file) + '.bak-hare-'));
+      assert.deepEqual(fs.readFileSync(path.join(path.dirname(file), backup)), before[i]);
+    }
     assert.equal(fs.statSync(boot).mode & 0o777, 0o755);
     assert.equal(fs.readFileSync(boot, 'utf8'), BOOT);
     cli('--remove-agent-restore');
@@ -77,5 +59,5 @@ for (const marker of ['hare', 'vibeanything']) {
 
 test('missing tmux config and boot script are left absent', (t) => {
   const { cli } = config(t);
-  assert.match(cli('--install-agent-restore'), /tmuxConf: 'missing', bootScript: 'missing'/);
+  assert.match(cli('--remove-agent-restore'), /tmuxConf: 'missing', bootScript: 'missing'/);
 });

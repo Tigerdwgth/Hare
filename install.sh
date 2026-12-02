@@ -47,7 +47,7 @@ usage() {
   --ref <分支|tag|提交>             装 GitHub 上某个 ref 的源码（本机 npm ci，需要能连 npm registry）
   --prefix <目录>                   安装目录（默认 ~/.local/share/hare，也可用 HARE_PREFIX）
   --private-node                    不用 PATH 里的 node，总是装一份私有 Node
-  --no-zmx                          不装 zmx（只当 relay，或这台机器用 tmux）
+  --no-zmx                          不装 zmx（只运行 relay）
   -h, --help                        显示本说明
 EOF
 }
@@ -217,7 +217,7 @@ ensure_node() {
 ensure_zmx() {
   step "zmx（需要 ≥ ${ZMX_MIN}，Hare 实测 ${ZMX_VERSION}）"
   if [ "${NO_ZMX}" = 1 ]; then
-    say '按 --no-zmx 跳过（这台机器只当 relay、或配置里选 tmux："terminal": { "backend": "tmux" }）'
+    say '按 --no-zmx 跳过（这台机器只运行 relay）'
     return
   fi
   _ours="${PREFIX}/bin/zmx"

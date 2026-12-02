@@ -76,7 +76,7 @@ function writeUnit(mutate: (text: string) => string = (t) => t): string {
 
 before(async () => {
   if (skip) return;
-  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hdr-data-', zmx: zmxIso, tmux: null, owned: [] });
+  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hdr-data-', zmx: zmxIso, owned: [] });
   bin = path.join(rig.data, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));

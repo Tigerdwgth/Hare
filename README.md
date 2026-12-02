@@ -19,7 +19,7 @@ English | [简体中文](README.zh-CN.md)
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions running on all your dev machines (in zmx by default, or in tmux). Watch their status, open them as terminals, hand out tasks. MIT licensed.
+Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard: one web console for the Claude Code, Codex and OpenCode sessions running on all your dev machines (in zmx). Watch their status, open them as terminals, hand out tasks. MIT licensed.
 
 **The next-generation ADE (Agentic Development Environment).** Your Claude Code, Codex and OpenCode sessions are scattered across terminal sessions on several dev machines. Hare gathers them into one place:
 
@@ -35,7 +35,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 ## Architecture
 
 ```
- dev machine A ─┐  terminal sessions (zmx by default, tmux supported): claude / codex / opencode / shell
+ dev machine A ─┐  terminal sessions (zmx): claude / codex / opencode / shell
  dev machine B ─┼─ daemon ──WebSocket──▶ relay (central server) ◀── browser: desktop / and mobile /m
  dev machine C ─┘   ├ hooks/status.js    agent status events      ◀── macOS menu bar light
                     ├ MCP server + CLI    messages / tasks / migration ──▶ Web Push / Feishu group bot
@@ -44,7 +44,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Part | Location | Responsibility |
 |---|---|---|
-| daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx and tmux as the source of truth (both kinds side by side in one list), including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx or tmux, not in the daemon, so restarting the daemon does not affect them |
+| daemon | `lib/`, `hooks/`, `bin/` | Runs on every dev machine:<br>• scans local sessions with zmx as the source of truth, including sessions created by hand<br>• opens PTY terminals for the browser<br>• reads agent hook events and derives the session status<br>• reports CPU, memory and GPU load<br>• offers MCP tools and a CLI to agents through a local socket<br>Sessions live in zmx, not in the daemon, so restarting the daemon does not affect them |
 | relay | `packages/server/` | Login, session ownership and sharing, pins, project folders (`project-folders.json`), the message inbox (memory only), the task board (`tasks.jsonl`), migration orchestration and notification delivery. Everything forwarded to a browser is filtered per user first |
 | front end | `packages/server/frontend/` | A React front end with two entry points: desktop `/` and mobile `/m` |
 | menu bar | `packages/menubar-macos/` | A small Swift app that shows only a status light and session names, never any conversation content |
@@ -55,8 +55,8 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Multi-machine session list | The sessions of every online dev machine in one list, zmx and tmux sessions side by side, including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Unfiled sessions form one flat list on desktop and mobile, ordered by recent activity, with a machine label on every row. Administrators can still group by owner. Renaming really renames the session (a tmux session is renamed in tmux; a zmx session keeps its socket name and carries the new name as a label) ([docs/session-folders.md](docs/session-folders.md), [docs/terminal-backends.md](docs/terminal-backends.md) section 5). Choose a dev machine in the new-session form, which remembers your last choice. History defaults to all machines; Files has its own remembered machine selection.Folders appear directly after pins and before the unfiled list, each with its own collapse control and count. Create folders with the folder icon beside New at the top.  |
-| Full terminal | The browser attaches straight to the session in zmx or tmux. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "Retry" button). The "⤓ Latest" button jumps back to the newest output (it leaves copy-mode in a tmux session; a zmx session's scrollback is replayed into the browser terminal and scrolled there). CJK input methods are supported |
+| Multi-machine session list | The sessions of every online dev machine in one list, including sessions created by hand. Sessions can be filed into **cross-machine project folders**: one folder holds sessions from any number of machines, and folders nest. The folder tree lives on the relay, one tree per user, so desktop and mobile show the same thing. Unfiled sessions form one flat list on desktop and mobile, ordered by recent activity, with a machine label on every row. Administrators can still group by owner. Renaming really renames the session (a zmx session keeps its socket name and carries the new name as a label) ([docs/session-folders.md](docs/session-folders.md), [docs/terminal-backends.md](docs/terminal-backends.md) section 5). Choose a dev machine in the new-session form, which remembers your last choice. History defaults to all machines; Files has its own remembered machine selection.Folders appear directly after pins and before the unfiled list, each with its own collapse control and count. Create folders with the folder icon beside New at the top.  |
+| Full terminal | The browser attaches straight to the session in zmx. A screenshot pasted into the terminal, or a file dropped on it, is uploaded to the machine the session runs on and its path is typed into the terminal. On desktop, images and documents pasted or dropped into the input box below the terminal first become attachment cards (images get a thumbnail; images and text documents can be opened for a preview), and their paths are sent together with your text when you press Enter (Enter waits until every card has finished uploading; a card that failed because the connection dropped has a "Retry" button). The "⤓ Latest" button jumps back to the newest output (the session's scrollback is replayed into the browser terminal and scrolled there). CJK input methods are supported |
 | Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Folders at any depth and sessions on different machines can be pinned to the top of the list. Pinned folders carry their subtrees and appear before pinned sessions; their order is adjustable. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
@@ -87,7 +87,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Crash recovery | At startup the daemon recreates lost, tracked agent sessions **in zmx**, including sessions originally in tmux. It keeps the Dashboard name, owner and working directory and resumes the recorded conversation ID. Install the daemon as a service for boot recovery. On machines with tmux-resurrect, run `hare --install-agent-restore` after upgrading so resurrect leaves agent panes at a shell. [Recovery and migration](docs/terminal-backends.md#8-开机恢复-agent-会话) |
+| Crash recovery | At startup the daemon recreates lost, tracked agent sessions **in zmx**. It keeps the Dashboard name, owner and working directory and resumes the recorded conversation ID. Install the daemon as a service for boot recovery. [Recovery and migration](docs/terminal-backends.md#8-开机恢复-agent-会话) |
 | Usage statistics | The "Usage" view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
@@ -114,7 +114,7 @@ If you find a Hare compatibility bug, file an issue on the project's GitHub with
 
 Hare runs on macOS and Linux (arm64 / x86_64). Three commands: start the relay, add a dev machine, upgrade. The install script brings its own Node when the one on your PATH is older than 22.18 (a private copy; your system Node is left alone) and zmx 1.0.2. It never uses sudo or edits your shell profile. Downloads of Node, zmx and Hare release bundles are verified with SHA-256; `--ref` source archives have no checksum and rely on HTTPS.
 
-**Terminal backends: zmx (default) and tmux.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2); the install script sets it up. To install it yourself, use the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. To keep using tmux on a machine, set `"terminal": { "backend": "tmux" }` in `~/.hare/config.json`. Existing tmux sessions keep working under every setting. See [docs/terminal-backends.md](docs/terminal-backends.md).
+**Terminal sessions use zmx.** New agent sessions run in [zmx](https://zmx.sh) by default, so dev machines need zmx ≥ 1.0.0 (Hare is tested against and pins 1.0.2); the install script sets it up. To install it yourself, use the official binary: `curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`, or `brew install neurosnap/tap/zmx` followed by `brew pin zmx`. Avoid installers that auto-upgrade: upgrading zmx can end every running session. A daemon run by launchd / systemd only sees the PATH captured by `hare service install`, so re-run it from a shell that finds zmx. See [docs/terminal-backends.md](docs/terminal-backends.md).
 
 ### Start the relay
 
@@ -175,7 +175,6 @@ hare service install|uninstall|status   # manage the daemon with launchd (macOS)
 # agent integration
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging to uninstall
-hare --install-agent-restore  # configure tmux-resurrect to leave agent panes at a shell (rerun to migrate)
 
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # session messaging; ask puts a question to the human
@@ -233,7 +232,7 @@ A regular user sees only their own usage on the page. An administrator sees ever
 
 When a Codex session prints a model capacity error (`model at capacity`) or a 429 rate-limit error (`exceeded retry limit, last status: 429 Too Many Requests`) in its terminal, Hare sends `continue` (plus Enter) to the pane that failed. It has the same effect as typing "continue" yourself to push a stuck Codex along.
 
-- **Scope**: only Codex sessions created from the Dashboard. A Codex started by hand in your own terminal (zmx or tmux) is left alone; Claude and other sessions never trigger it.
+- **Scope**: only Codex sessions created from the Dashboard. A Codex started by hand in your own terminal (zmx) is left alone; Claude and other sessions never trigger it.
 - **Cooldown**: after each automatic send, the same session is not triggered again for 30 seconds by default. Errors already on screen at the moment monitoring attaches do not count.
 - **Matching**: case-insensitive, against the last 2048 characters of output, so an error message that the output stream splits into chunks still matches.
 - **Turning it off / tuning**: edit the `codexWhip` section of `~/.hare/config.json` and restart the daemon:
@@ -310,7 +309,7 @@ Install with the commands in [Add a dev machine](#add-a-dev-machine). Once the s
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`. The Linux unit carries `KillMode=process`: restarting the daemon does not end the sessions in zmx or tmux.
+On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`. The Linux unit carries `KillMode=process`: restarting the daemon does not end the sessions in zmx.
 
 Upgrade with `hare upgrade` (see [Check and upgrade](#check-and-upgrade)): sessions are not affected, and it rolls back when the new version does not reach the relay. On a git checkout, `git pull` and restart the daemon.
 
@@ -373,7 +372,7 @@ The documents below are written in Chinese.
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | Name mapping and migration steps when upgrading from the old name, VibeAnything |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | Installing and using the macOS menu bar light |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | What the mobile page `/m` does and the design trade-offs behind it |
-| [docs/terminal-backends.md](docs/terminal-backends.md) | Terminal backends: zmx as the default for new sessions, tmux kept for existing sessions and as an opt-in, how sessions are restored after a reboot, and the differences between the two |
+| [docs/terminal-backends.md](docs/terminal-backends.md) | Terminal hosting in zmx, reboot recovery and upgrade instructions |
 | [docs/appearance.md](docs/appearance.md) | Appearance: theme and accent presets, how one color becomes the whole palette, where the choice is stored |
 | [docs/i18n.md](docs/i18n.md) | Interface languages (English / Simplified Chinese): how the language is chosen and stored, adding messages or a language, error codes from the relay, the coverage check |
 | [docs/typescript.md](docs/typescript.md) | TypeScript conventions: new code is written in TypeScript and run by Node directly (no build step), how to type-check, and how new TS and existing JS modules import each other |
