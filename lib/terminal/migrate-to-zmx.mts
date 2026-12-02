@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import agentRestore from '../agent-restore.js';
 import bindings from '../agent-bindings.js';
@@ -17,7 +18,10 @@ import { migrationEnvironment, processArgvs } from './process-argv.mts';
 import { migrationAgentClient, readMigrationHistory } from './tmux-migration-plan.mts';
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
-import { CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE } from './migration-prompt.mts';
+import {
+  captureMigrationPrompt, classifyMigrationPrompt, claudeFooterRow,
+  CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE,
+} from './migration-prompt.mts';
 
 type Ledger = ReturnType<typeof bindings.createBindingLedger>;
 type Source = NonNullable<MigrationPlan['source']>;
@@ -190,18 +194,35 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
 // command queue. No name or directory is interpolated into tmux syntax.
 function closeSource(source: Source, agent: Agent | undefined): void {
   const checks = [
-    ['pid', source.serverPid], ['session_id', source.sessionId], ['pane_id', source.paneId],
+    ['pid', source.serverPid], ['session_id', source.sessionId],
+    // display-message also expands strftime: compare the pane number so a
+    // literal ID such as %12 cannot be interpreted as a field width there.
+    ['s/^%//:pane_id', source.paneId.slice(1)],
     ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1], ['window_linked', 0],
   ].map(([key, val]) => `#{==:#{${key}},${val}}`);
   const identity = checks.reduce((a, b) => `#{&&:${a},${b}}`);
-  // C/r returns a one-based screen row. Claude removes the footer hint
-  // even for a space hidden by the cursor. Check it in the kill command's
-  // own queue so typing after the daemon's last inspection keeps the pane.
+  // C/r returns a one-based screen row.
   const sameRow = (regex: string, offset: number) =>
     `#{==:#{C/r:${regex}},#{e|+:#{cursor_y},${offset}}}`;
   let empty = '1';
   if (agent === 'claude') {
-    empty = `#{&&:#{==:#{cursor_x},2},#{&&:${sameRow('^❯[  ]*$', 1)},${sameRow('([?] for shortcuts|← for agents)', 3)}}}`;
+    const capture = captureMigrationPrompt(source.paneId);
+    if (classifyMigrationPrompt(capture, agent) !== 'empty') {
+      throw promptChanged();
+    }
+    const y = Number(capture.split(' ', 2)[1]);
+    const footer = claudeFooterRow(capture);
+    // Claude removes its empty-input shortcut on the first keystroke, even
+    // if the cursor moves back over identical text. Custom status lines can
+    // sit between the composer and the shortcut. Recheck the native footer
+    // in the same command queue as kill-session.
+    const onPrompt = `#{&&:#{==:#{cursor_x},2},#{==:#{cursor_y},${y}}}`;
+    // Match the verified footer literally. A working footer can retain the
+    // agent shortcut while adding "esc to interrupt". Quote both the POSIX
+    // regular expression and tmux format metacharacters in the captured text.
+    const footerText = stripVTControlCharacters(capture.split('\n')[footer]).trimEnd();
+    const literal = footerText.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/[#},]/gu, '#$&');
+    empty = `#{&&:${onPrompt},#{==:#{C/r:^${literal} *$},${footer}}}`;
   } else if (agent) {
     empty = sameRow(agent === 'codex' ? CODEX_EMPTY_LINE : OPENCODE_EMPTY_LINE, 1);
   }
@@ -210,11 +231,15 @@ function closeSource(source: Source, agent: Agent | undefined): void {
     'kill-session -t ' + source.sessionId, `display-message -p -t ${source.paneId} "#{?${identity},prompt_changed,changed}"`]);
   if (r.error) throw r.error;
   if (r.status === 0 && String(r.stdout).trim() === 'prompt_changed') {
-    throw failure('HARE_MIGRATION_PROMPT_CHANGED', '切换时输入框已变化，原窗格已保留 / The source prompt changed at cutover');
+    throw promptChanged();
   }
   if (r.status !== 0 || String(r.stdout).trim() === 'changed') {
     throw failure('tmux_source_changed', '原窗格已变化或未能关闭 / Original pane changed or could not be closed: ' + String(r.stderr).trim());
   }
+}
+
+function promptChanged() {
+  return failure('HARE_MIGRATION_PROMPT_CHANGED', '切换时输入框已变化，原窗格已保留 / The source prompt changed at cutover');
 }
 
 function processStart(pid: number): string {

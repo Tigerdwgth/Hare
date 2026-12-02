@@ -143,7 +143,7 @@ function runWorker() {
       sessionId,
       tmuxSession: terminal.tmuxSession,
       machineId: getMachineId(),
-      cwd: process.env.HARE_CWD || process.cwd(),
+      cwd: process.env.HARE_CWD,
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
       tmuxPane: terminal.pane,

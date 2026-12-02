@@ -133,13 +133,22 @@ export function parseListLine(line: string): ZmxEntry | null {
 /**
  * 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。
  */
-export function list(): ZmxEntry[] {
+export function list({ requireAll = false } = {}): ZmxEntry[] {
   const r = zx.spawnZmxSync(['list']);
-  if (r.status !== 0 || !r.stdout) return [];
+  if (r.status !== 0) {
+    if (requireAll) throw r.error || new Error(`Cannot list zmx sessions: ${r.stderr.trim()}`);
+    return [];
+  }
   const byName = new Map<string, ZmxEntry>();
   for (const line of r.stdout.split('\n')) {
     const entry = line && parseListLine(line);
-    if (!entry) continue;
+    if (!entry) {
+      // A live socket which didn't answer can have a Hare display name different from its filename.
+      if (requireAll && /^\s*(?:→ )?name=/.test(line) && !line.split('\t').includes('status=cleaning up')) {
+        throw new Error(`Cannot identify zmx session: ${line.trim()}`);
+      }
+      continue;
+    }
     const prev = byName.get(entry.name);
     if (!prev || entry.real === entry.name) byName.set(entry.name, entry);
   }

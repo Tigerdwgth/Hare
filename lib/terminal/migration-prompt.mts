@@ -1,10 +1,11 @@
 import { stripVTControlCharacters } from 'node:util';
 import tmux from '../tmux-exec.js';
 
-type Prompt = 'empty' | 'draft' | 'unknown';
+type Prompt = 'empty' | 'draft' | 'unknown' | 'workspace-trust' | 'interruptible';
 
 export const CODEX_EMPTY_LINE = '^ *› (Ask Codex to do anything|Ask a follow-up question) *$';
 export const OPENCODE_EMPTY_LINE = '^ *┃  Ask anything([.][.][.]|…) "[^"]+" *$';
+const claudeEmptyFooter = /^(?:⏵⏵ [^·]+(?: · [^·]+)* · )?(?:\? for shortcuts|← (?:for agents|[1-9][0-9]*\+? agents?))(?: · .*|  +.*| *)$/u;
 const codexEmptyLine = new RegExp(CODEX_EMPTY_LINE, 'u');
 const openCodeEmptyLine = new RegExp(OPENCODE_EMPTY_LINE, 'u');
 
@@ -17,12 +18,57 @@ function coloredText(line: string) {
 
 // The edit buffer is local to the source TUI. Only recognize the focused
 // composer. Text elsewhere in the conversation can contain identical prompts.
-export function migrationPrompt(pane: string, agent: string): Prompt {
+export function captureMigrationPrompt(pane: string): string {
   const r = tmux.spawnTmuxSync(['display-message', '-p', '-t', pane,
     '#{cursor_x} #{cursor_y} #{pane_in_mode}', ';', 'capture-pane', '-e', '-p', '-t', pane], { encoding: 'utf8' });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error(String(r.stderr).trim());
-  const styled = String(r.stdout).split('\n');
+  return String(r.stdout);
+}
+
+export function migrationPrompt(pane: string, agent: string): Prompt {
+  return classifyMigrationPrompt(captureMigrationPrompt(pane), agent);
+}
+
+// The metadata line at index zero makes this the one-based row used by C/r.
+export function claudeFooterRow(capture: string): number {
+  return capture.split('\n').findLastIndex(row => stripVTControlCharacters(row).trim() !== '');
+}
+
+function claudePrompt(styled: string[], rows: string[], x: number, y: number, footerAt: number): Prompt {
+  if (footerAt < 0) return 'unknown';
+  const footer = rows[footerAt].trim();
+  if (footer === 'Enter to confirm · Esc to cancel') {
+    const choices = rows.slice(0, footerAt).map(row => row.trim()).filter(Boolean);
+    const options = choices.slice(-2);
+    if (choices.includes('Accessing workspace:') &&
+        options.some(row => row.startsWith('❯ ')) &&
+        options.map(row => row.replace(/^❯ /u, '')).sort().join('\n') === 'No, exit\nYes, I trust this folder') {
+      return 'workspace-trust';
+    }
+  }
+  const bottom = rows.findLastIndex(row => /^─+ *$/u.test(row));
+  const top = rows.findLastIndex((row, i) => i < bottom && /^─+(?: .+ ─)? *$/u.test(row)) + 1;
+  if (!top || !/^❯[ \u00a0]/u.test(rows[top])) return 'unknown';
+  if (/(?:^| · )esc to interrupt(?: · |$)/u.test(footer)) return 'interruptible';
+  if (y < top || y >= bottom) return 'unknown';
+  if (y !== top || top + 1 !== bottom || x !== 2) return 'draft';
+  // Claude Code 2.1.331 paints the placeholder only for value.length === 0.
+  // The editor can also dim dictated/interim input or append a dim completion
+  // after typed text. Require both the placeholder's own paint and the native
+  // empty-input footer, below any user-defined status lines.
+  // A software cursor inverts just the first placeholder character.
+  const input = styled[top].slice(styled[top].indexOf('❯') + 2);
+  const suffix = input.replace(/^\x1b\[7m[^\x1b]\x1b\[0m(?:\x1b\[(?:39|49)m)*/u, '');
+  const blank = /^❯[ \u00a0] ?$/u.test(rows[top]);
+  const placeholder = (suffix === '' && suffix !== input) ||
+    /^\x1b\[2m(?:\x1b\[(?:39|49)m)*[^\x1b]+\x1b\[0m(?:\x1b\[(?:39|49)m)* *$/u.test(suffix);
+  if (!blank && !placeholder) return 'draft';
+  return footerAt > bottom && claudeEmptyFooter.test(footer) ? 'empty' : 'unknown';
+}
+
+export function classifyMigrationPrompt(capture: string, agent: string): Prompt {
+  const styled = capture.split('\n');
   const [x, y, inMode] = styled.shift()!.split(' ').map(Number);
   if (inMode) return 'unknown';
   const rows = styled.map(stripVTControlCharacters);
@@ -30,16 +76,7 @@ export function migrationPrompt(pane: string, agent: string): Prompt {
   if (line === undefined) return 'unknown';
 
   if (agent === 'claude') {
-    const border = (s: string) => /^─+\s*$/u.test(s);
-    let top = y;
-    while (top > 0 && !border(rows[top - 1])) top--;
-    if (!top || !rows[top].startsWith('❯') || !rows.slice(y + 1).some(border)) return 'unknown';
-    if (top !== y || !border(rows[y + 1]) || x !== 2) return 'draft';
-    if (!/^❯[ \u00a0] ?$/u.test(line)) return 'draft';
-    // The buffer can contain spaces with its cursor back at column two.
-    // Claude paints these footer hints only when input.value.length is zero.
-    return /(?:^|\s)(?:\? for shortcuts|← for agents)(?:\s|$)/u.test(rows[y + 2])
-      ? 'empty' : 'unknown';
+    return claudePrompt(styled, rows, x, y, claudeFooterRow(capture) - 1);
   }
 
   if (agent === 'codex') {

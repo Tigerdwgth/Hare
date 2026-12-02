@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import bindings from '../agent-bindings.js';
-import tmuxExec from '../tmux-exec.js';
+import * as tmux from './tmux-backend.mts';
 import protocol from '../messaging/protocol.js';
 import * as zx from './zmx-exec.mts';
 import * as zmx from './zmx-backend.mts';
@@ -15,17 +15,8 @@ interface Context {
   committed(event: Awaited<ReturnType<typeof migrateSession>>): void;
 }
 
-function tmuxNames(): string[] {
-  const r = tmuxExec.spawnTmuxSync(['list-sessions', '-F', '#{session_name}'], { encoding: 'utf8' });
-  if (r.error && (r.error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-  if (r.error) throw r.error;
-  if (r.status === 0) return String(r.stdout).trimEnd().split('\n');
-  if (/no server running|no such file or directory/i.test(String(r.stderr))) return [];
-  throw new protocol.MessagingError('tmux_list_failed', String(r.stderr).trim());
-}
-
 export async function runMigrations({ dryRun, session }: { dryRun: boolean; session?: string }, ctx: Context) {
-  const from = new Set(tmuxNames());
+  const from = new Set(tmux.listNames());
   // A read-only plan must also work on a machine which has never used zmx.
   const target = fs.existsSync(zx.socketDir()) ? zmx.list() : [];
   const names = session === undefined ? new Set([...from, ...target.map(s => s.name)]) : [session];

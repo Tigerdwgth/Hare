@@ -5,7 +5,71 @@ import { spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import { createIsolatedTmux } from './helpers/legacy.mts';
-import { migrationPrompt } from '../lib/terminal/migration-prompt.mts';
+import { classifyMigrationPrompt, migrationPrompt } from '../lib/terminal/migration-prompt.mts';
+
+// Cropped capture-pane -e output. Conversation text, paths and suggestion
+// wording were anonymized. capture-pane itself does not record the cursor.
+const claudeScreen = (fixture: string) =>
+  fs.readFileSync(path.join(import.meta.dirname, 'fixtures/migration', 'claude-' + fixture + '.ansi'), 'utf8');
+const claudePrompt = (screen: string, x = 2, y = screen.split('\n').findIndex(row => row.includes('❯'))) =>
+  classifyMigrationPrompt(x + ' ' + y + ' 0\n' + screen, 'claude');
+
+for (const fixture of ['suggestion-monitor', 'suggestion-bypass', 'suggestion-mixed', 'suggestion-titled']) {
+  test('Claude recognizes a native suggestion in the ' + fixture + ' capture', () => {
+    assert.equal(claudePrompt(claudeScreen(fixture)), 'empty');
+  });
+}
+
+test('Claude distinguishes a suggestion from accepted text and inline completion at the same cursor', () => {
+  const screen = claudeScreen('suggestion-mixed');
+  const start = '\u00a0\x1b[2m';
+  assert.equal(claudePrompt(screen.replace(start, '\u00a0')), 'draft');
+  assert.equal(claudePrompt(screen.replace(start, '\u00a0x\x1b[2m')), 'draft');
+  assert.equal(claudePrompt(screen.replace(start, '\u00a0 \x1b[2m')), 'draft');
+  assert.equal(claudePrompt(screen.replace('workbox', '\x1b[0mworkbox')), 'draft');
+  assert.notEqual(claudePrompt(screen.replace(start, '\x1b[2m\u00a0')), 'empty');
+  assert.equal(claudePrompt(screen, 3), 'draft');
+});
+
+test('Claude identifies visible single-line and multiline drafts after the native footer disappears', () => {
+  const [top, suggestion, bottom] = claudeScreen('suggestion-bypass').split('\n');
+  const screen = (input: string) => [top, suggestion.replace(/\x1b\[2m.*$/u, input), bottom].join('\n');
+  assert.equal(claudePrompt(screen('x')), 'draft');
+  assert.equal(claudePrompt(screen('first\n  second'), 2, 2), 'draft');
+  assert.equal(claudePrompt([top, suggestion, bottom].join('\n')), 'unknown');
+});
+
+test('Claude keeps whitespace that renders identically to an empty input with a software cursor', () => {
+  assert.notEqual(claudePrompt(claudeScreen('ambiguous-space')), 'empty');
+});
+
+test('Claude recognizes its placeholder when the software cursor inverts the first character', () => {
+  const screen = claudeScreen('suggestion-mixed').replace('\x1b[2m检', '\x1b[7m检\x1b[0m\x1b[2m\x1b[39m\x1b[49m');
+  assert.equal(claudePrompt(screen), 'empty');
+  assert.notEqual(claudePrompt(screen.replace('← 1 agent', '')), 'empty');
+  const single = screen.replace(/\x1b\[2m\x1b\[39m\x1b\[49m查[^\x1b]+\x1b\[0m/u, '');
+  assert.equal(claudePrompt(single), 'empty');
+  assert.equal(claudePrompt(single.replace('← 1 agent', '')), 'unknown');
+});
+
+test('Claude has no input evidence on an empty startup screen', () => {
+  assert.equal(claudePrompt('\n\n', 0, 0), 'unknown');
+});
+
+test('Claude recognizes an interruptible turn at the gray prompt below the compaction message', () => {
+  assert.equal(claudePrompt(claudeScreen('compacting')), 'interruptible');
+});
+
+test('Claude verifies an idle gray marker using the native empty-input hint below the status line', () => {
+  const compacting = claudeScreen('compacting');
+  const footer = claudeScreen('suggestion-bypass').trimEnd().split('\n').at(-1)!;
+  const rows = compacting.trimEnd().split('\n');
+  const top = rows.findIndex(row => row.includes('─'));
+  const idle = [...rows.slice(top, -1), footer].join('\n');
+  assert.equal(claudePrompt(idle), 'empty');
+  const custom = idle.replace(footer, '  [workbox] · ← 1 agent');
+  assert.equal(claudePrompt(custom), 'unknown');
+});
 
 test('real OpenCode distinguishes its native placeholder, whitespace drafts and an unprovable blank editor', async t => {
   const oc = spawnSync('/bin/sh', ['-c', 'command -v opencode'], { encoding: 'utf8' }).stdout.trim();
