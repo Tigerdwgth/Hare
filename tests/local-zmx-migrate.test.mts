@@ -297,6 +297,32 @@ test('local migrate-to-zmx preserves shell working directory and session environ
   assert.ok(!machine.sessions().includes(name));
 });
 
+test('local migrate-to-zmx rolls back when tmux accepts the close but keeps the source', { skip }, async t => {
+  const name = 'workbox-kept';
+  const pane = machine.session(name, { command: 'exec /bin/bash --noprofile --norc -i' });
+  // tmux expands user-configured command aliases inside if-shell.
+  tmux('set-option', '-s', 'command-alias[200]', 'kill-session=has-session');
+  t.after(() => tmux('set-option', '-su', 'command-alias[200]'));
+  const result = row(await migrate(['--session', name], 1), name);
+  assert.deepEqual([result.status, result.code], ['failed', 'tmux_source_still_present']);
+  assert.equal(machine.tmux.paneOf(name), pane);
+  assert.ok(!zmx.names().includes(name));
+  assert.ok(!fs.existsSync(path.join(machine.hare, 'tmux-zmx-migration.json')));
+});
+
+test('local migrate-to-zmx preserves a same-name tmux replacement and reports the collision', { skip }, async t => {
+  const name = 'workbox-recreated';
+  const pane = machine.session(name, { command: 'exec /bin/bash --noprofile --norc -i' });
+  tmux('set-hook', '-g', 'session-closed', 'new-session -d -s ' + name);
+  t.after(() => tmux('set-hook', '-gu', 'session-closed'));
+  const result = row(await migrate(['--session', name], 1), name);
+  assert.deepEqual([result.status, result.code], ['failed', 'tmux_source_replaced']);
+  assert.ok(machine.sessions().includes(name));
+  assert.notEqual(machine.tmux.paneOf(name), pane);
+  assert.ok(zmx.names().includes(name));
+  assert.ok(!fs.existsSync(path.join(machine.hare, 'tmux-zmx-migration.json')));
+});
+
 test('a resumed agent that exits into a different program cannot replace the source', { skip }, async () => {
   const name = 'cc-exited';
   const { conv, secret } = await conversation(name, alice);
