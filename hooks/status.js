@@ -136,6 +136,7 @@ function runWorker() {
     const tmpFile = `${evtFile}.tmp`;
     fs.writeFileSync(tmpFile, JSON.stringify({
       hookEvent,
+      ...(hookEvent === 'SessionStart' && { startSource: process.env.HARE_HOOK_START_SOURCE }),
       hookState: process.env.HARE_HOOK_STATE,
       // 问人的 PreToolUse 状态是 done，不算心跳：它要转发给浏览器
       heartbeat: HEARTBEAT_EVENTS.has(hookEvent) && process.env.HARE_HOOK_STATE === 'running',
@@ -185,6 +186,7 @@ async function main() {
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
       HARE_HOOK_ANCESTORS: hookAncestors(agent),
       HARE_HOOK_EVENT: hookEvent,
+      HARE_HOOK_START_SOURCE: data.source || '',
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
       HARE_SESSION_ID: data.session_id || '',

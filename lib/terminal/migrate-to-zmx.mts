@@ -23,14 +23,14 @@ type Source = NonNullable<MigrationPlan['source']>;
 type Agent = 'claude' | 'codex' | 'opencode';
 type Hook = {
   tmuxSession: string; tmuxPane: string; sessionId: string; agent: string;
-  hookEvent: string; timestamp: number; hookState?: string; cwd?: string; localMigrationId?: string;
+  hookEvent: string; timestamp: number; hookState?: string; cwd?: string; localMigrationId?: string; startSource?: string;
 };
 type Binding = NonNullable<ReturnType<Ledger['get']>>;
 type Journal = {
   name: string; id: string; real: string; source: Source; startedAt: number;
   previous: Binding | null; prepared: boolean;
 };
-type Stage = { last?: Hook; error?: Error; id: string; generation: string; agent: string; name: string; startedAt: number };
+type Stage = { last?: Hook; resumed?: boolean; error?: Error; id: string; generation: string; agent: string; name: string; startedAt: number };
 const stages = new Map<string, Stage>();
 const journalFile = () => path.join(paths.getBaseDir(), 'tmux-zmx-migration.json');
 const save = (j: Journal) => atomic.writeFileAtomic(journalFile(), JSON.stringify(j));
@@ -45,7 +45,13 @@ export function observeMigrationHook(evt: Hook, ledger?: Ledger): boolean {
     if (evt.timestamp >= stage.startedAt && (!evt.localMigrationId || evt.localMigrationId === stage.generation)) {
       if (evt.tmuxSession !== stage.name || evt.agent !== stage.agent || evt.sessionId !== stage.id || evt.hookEvent === 'SessionEnd') {
         stage.error = failure('zmx_resume_mismatch', '目标 agent 没有接回原对话 / The target agent did not resume the original conversation');
-      } else if (!stage.last || stage.last.timestamp <= evt.timestamp) stage.last = evt;
+      } else {
+        if (evt.agent === 'claude' && evt.hookEvent === 'SessionStart') {
+          if (evt.startSource === 'resume') stage.resumed = true;
+          else stage.error = failure('zmx_resume_mismatch', 'Claude did not report resuming the saved conversation');
+        }
+        if (!stage.last || stage.last.timestamp <= evt.timestamp) stage.last = evt;
+      }
     }
     return true;
   }
@@ -150,7 +156,7 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
   for (;;) {
     if (stage.error) throw stage.error;
     const target = getOwnedTarget(j);
-    if (stage.last || (history && hasRenderedHistory(target.pid, j.real, agent, stage.id, history))) return;
+    if (stage.resumed || (history && (stage.last || hasRenderedHistory(target.pid, j.real, agent, stage.id, history)))) return;
     if (Date.now() >= deadline) throw failure('zmx_resume_unverified', '没有收到原对话的加载证据 / Could not verify that the target loaded the original conversation');
     await delay(150);
   }
