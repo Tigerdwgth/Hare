@@ -21,7 +21,22 @@ async function holdModelRequest(t: TestContext) {
 test('real Claude without hooks detects in-flight turns in the plan and again at cutover', { skip: migrationSkip }, async t => {
   const { apiBase, requests } = await holdModelRequest(t);
   const { machine, tmux, zmx, session, migrate, sourceScreen } = await setupClaudeMigration(t, { sourceHooks: false, apiBase });
+  const registrations = path.join(machine.home, '.claude', 'sessions');
+  const [file] = fs.readdirSync(registrations).filter(name => /^\d+\.json$/.test(name));
+  const registration = path.join(registrations, file);
+  const status = () => JSON.parse(fs.readFileSync(registration, 'utf8')).status;
+  const inspectWithoutNativeStatus = async (code: string) => {
+    const original = fs.readFileSync(registration, 'utf8');
+    const older = JSON.parse(original);
+    delete older.status;
+    fs.writeFileSync(registration, JSON.stringify(older));
+    try {
+      const result = await migrate('--dry-run');
+      assert.deepEqual([result.status, result.code], ['skipped', code], JSON.stringify(result));
+    } finally { fs.writeFileSync(registration, original); }
+  };
   assert.equal((await migrate('--dry-run')).status, 'planned');
+  await inspectWithoutNativeStatus('HARE_MIGRATION_ACTIVITY_UNKNOWN');
   machine.type(session, 'Reply briefly.');
   await waitFor(() => requests() > 0, sourceScreen);
   for (const args of [['--dry-run'], []]) {
@@ -30,10 +45,8 @@ test('real Claude without hooks detects in-flight turns in the plan and again at
     assert.ok(machine.sessions().includes(session));
     assert.deepEqual(zmx.names(), []);
   }
-  const registrations = path.join(machine.home, '.claude', 'sessions');
-  const [file] = fs.readdirSync(registrations).filter(name => /^\d+\.json$/.test(name));
-  const status = () => JSON.parse(fs.readFileSync(path.join(registrations, file), 'utf8')).status;
   assert.equal(status(), 'busy');
+  await inspectWithoutNativeStatus('HARE_MIGRATION_BUSY');
   tmux('send-keys', '-t', '=' + session + ':', 'Escape');
   await waitFor(() => status() === 'idle', sourceScreen);
   // Claude restores an interrupted request to the composer for editing.

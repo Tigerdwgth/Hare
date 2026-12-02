@@ -40,7 +40,7 @@ export interface MigrationPlan {
 
 interface Context {
   ledger: Pick<ReturnType<typeof bindings.createBindingLedger>, 'get'>;
-  hookInfo(name: string): { phase: string; pane?: string | null } | null;
+  hookInfo(key: string): { phase: string; pane?: string | null; agent?: string | null; timestamp: number } | null;
 }
 
 function skip(plan: MigrationPlan, code: string, reason: string): MigrationPlan {
@@ -81,12 +81,12 @@ function argumentId(agent: Agent, args: string[]): string | undefined {
   }
 }
 
-function readClaudeRegistration(root: string, pid: number): { id: string; busy: boolean } | undefined {
+function readClaudeRegistration(root: string, pid: number): { id: string; status: unknown } | undefined {
   const file = path.join(root, 'sessions', pid + '.json');
   try {
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (record.pid === pid && bindings.isValidConversationId(record.sessionId)) {
-      return { id: record.sessionId, busy: record.status === 'busy' || record.status === 'waiting' };
+      return { id: record.sessionId, status: record.status };
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
@@ -122,7 +122,8 @@ function transcripts(agent: 'claude' | 'codex', id: string, root: string): strin
 }
 
 /** Read the agent's own turn state, including packed rollouts, without retaining conversation text. */
-async function storedConversation(agent: Agent, id: string, root: string): Promise<'missing' | 'present' | 'busy'> {
+async function storedConversation(agent: Agent, id: string, root: string,
+  claudeActivity?: { startedAt: number; idleAt: number }): Promise<'missing' | 'present' | 'busy' | 'unknown'> {
   if (agent === 'opencode') {
     if (!fs.existsSync(root)) return 'missing';
     const db = new DatabaseSync(root, { readOnly: true });
@@ -139,10 +140,21 @@ async function storedConversation(agent: Agent, id: string, root: string): Promi
   }
   const paths = transcripts(agent, id, root);
   if (paths.length !== 1) return 'missing';
-  let state: 'missing' | 'present' | 'busy' = 'missing';
+  let state: 'missing' | 'present' | 'busy' | 'unknown' = 'missing';
   for await (const row of records(paths[0])) {
     if (agent === 'claude') {
-      if (row.sessionId === id) return 'present';
+      if (row.sessionId !== id) continue;
+      if (!claudeActivity) return 'present';
+      if (state === 'missing') state = claudeActivity.idleAt ? 'present' : 'unknown';
+      const at = Date.parse(row.timestamp);
+      if (row.isSidechain || row.isMeta || !(at >= claudeActivity.startedAt && at > claudeActivity.idleAt)) continue;
+      // An unanswered prompt or tool use is evidence of outstanding work.
+      // A saved reply alone cannot establish that this live process is idle.
+      if (row.type === 'user' && row.message?.role === 'user') state = 'busy';
+      if (row.type === 'assistant' && row.message?.role === 'assistant') {
+        state = row.message.stop_reason === 'end_turn' ? 'unknown' : 'busy';
+      }
+      if (row.type === 'system' && row.subtype === 'turn_duration') state = 'unknown';
     } else if (state === 'missing') {
       if (row.type !== 'session_meta' || row.payload?.id !== id) return 'missing';
       state = 'present';
@@ -196,21 +208,24 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   }
   const evidence = new Map<string, string>();
   const entry = ctx.ledger.get(plan.name, 'tmux');
+  const start = execFileSync('ps', ['-o', 'lstart=', '-p', String(source.foregroundPid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
+  const startedAt = Date.parse(start.trim());
   // PID/creation fields bind ledger evidence to this instance of tmux.
   if (entry && !entry.endedAt && !entry.migratedTo && entry.agent === agent &&
       entry.tmuxPane === source.paneId && entry.serverPid === source.serverPid && bindings.isValidConversationId(entry.conversationId)) {
-    const start = execFileSync('ps', ['-o', 'lstart=', '-p', String(source.foregroundPid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-    if (entry.seenAt >= Date.parse(start.trim())) evidence.set('daemon ledger', entry.conversationId);
+    if (entry.seenAt >= startedAt) evidence.set('daemon ledger', entry.conversationId);
   }
   const argId = argumentId(agent, args);
   if (argId && bindings.isValidConversationId(argId)) evidence.set('foreground argv', argId);
   const root = agentRoot(agent, migrationEnvironment(source.foregroundPid));
+  let claudeIdle = false;
   if (agent === 'claude') {
     const registered = readClaudeRegistration(root, source.foregroundPid);
     if (registered) {
       evidence.set('Claude PID registration', registered.id);
-      if (registered.busy) return skip({ ...plan, conversationId: registered.id, sources: ['Claude PID registration'] },
+      if (registered.status === 'busy' || registered.status === 'waiting') return skip({ ...plan, conversationId: registered.id, sources: ['Claude PID registration'] },
         'BUSY', 'Claude 进程登记为工作中或等待输入 / Claude reports a running turn or a pending interaction');
+      claudeIdle = registered.status === 'idle';
     }
   } else if (agent === 'codex') {
     for (const file of openFiles(source.foregroundPid)) {
@@ -226,10 +241,15 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   const [id] = ids;
   const sources = [...evidence.keys()];
   const identified = { ...plan, conversationId: id, sources };
-  const record = await storedConversation(agent, id, root);
+  const conversationHook = ctx.hookInfo(id);
+  const idleAt = conversationHook?.phase === 'idle' && conversationHook.pane === source.paneId &&
+    conversationHook.agent === agent && conversationHook.timestamp >= startedAt && evidence.has('daemon ledger')
+    ? conversationHook.timestamp : 0;
+  const record = await storedConversation(agent, id, root, agent === 'claude' && !claudeIdle ? { startedAt, idleAt } : undefined);
   if (record === 'missing') return skip(identified, 'RECORD', '未找到唯一匹配的对话记录 / No unique matching conversation record');
   sources.push(agent + ' session record');
   if (record === 'busy') return skip(identified, 'BUSY', '对话记录显示回合未完成 / The session record shows an unfinished turn');
+  if (record === 'unknown') return skip(identified, 'ACTIVITY_UNKNOWN', '无法核实当前进程空闲 / Cannot verify that the source agent is idle');
   return identified;
 }
 
