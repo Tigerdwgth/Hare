@@ -5,7 +5,7 @@ type Prompt = 'empty' | 'draft' | 'unknown' | 'workspace-trust' | 'interruptible
 
 export const CODEX_EMPTY_LINE = '^ *› (Ask Codex to do anything|Ask a follow-up question) *$';
 export const OPENCODE_EMPTY_LINE = '^ *┃  Ask anything([.][.][.]|…) "[^"]+" *$';
-const claudeEmptyFooter = /^(?:⏵⏵ [^·]+(?: · [^·]+)* · )?(?:\? for shortcuts|← (?:for agents|[1-9][0-9]*\+? agents?))(?: · .*|  +.*| *)$/u;
+const claudeEmptyFooter = /^(?:(?:⏵⏵ [^·]+(?: · [^·]+)*|⏸ manual mode on) · )?(?:\? for shortcuts|← (?:for agents|[1-9][0-9]*\+? agents?))(?: · .*|  +.*| *)$/u;
 const codexEmptyLine = new RegExp(CODEX_EMPTY_LINE, 'u');
 const openCodeEmptyLine = new RegExp(OPENCODE_EMPTY_LINE, 'u');
 
@@ -38,15 +38,7 @@ export function claudeFooterRow(capture: string): number {
 function claudePrompt(styled: string[], rows: string[], x: number, y: number, footerAt: number): Prompt {
   if (footerAt < 0) return 'unknown';
   const footer = rows[footerAt].trim();
-  if (footer === 'Enter to confirm · Esc to cancel') {
-    const choices = rows.slice(0, footerAt).map(row => row.trim()).filter(Boolean);
-    const options = choices.slice(-2);
-    if (choices.includes('Accessing workspace:') &&
-        options.some(row => row.startsWith('❯ ')) &&
-        options.map(row => row.replace(/^❯ /u, '')).sort().join('\n') === 'No, exit\nYes, I trust this folder') {
-      return 'workspace-trust';
-    }
-  }
+  if (footer === trustFooter && workspaceTrustDialog(rows.join('\n'))) return 'workspace-trust';
   const bottom = rows.findLastIndex(row => /^─+ *$/u.test(row));
   const top = rows.findLastIndex((row, i) => i < bottom && /^─+(?: .+ ─)? *$/u.test(row)) + 1;
   if (!top || !/^❯[ \u00a0]/u.test(rows[top])) return 'unknown';
@@ -65,6 +57,20 @@ function claudePrompt(styled: string[], rows: string[], x: number, y: number, fo
     /^\x1b\[2m(?:\x1b\[(?:39|49)m)*[^\x1b]+\x1b\[0m(?:\x1b\[(?:39|49)m)* *$/u.test(suffix);
   if (!blank && !placeholder) return 'draft';
   return footerAt > bottom && claudeEmptyFooter.test(footer) ? 'empty' : 'unknown';
+}
+
+const trustFooter = 'Enter to confirm · Esc to cancel';
+
+/** Inspect the visible selection dialog only. A resumed turn can quote the same text. */
+export function workspaceTrustDialog(screen: string): { directory?: string } | undefined {
+  const lines = stripVTControlCharacters(screen).split('\n').map(row => row.trim()).filter(Boolean);
+  if (lines.at(-1) !== trustFooter) return;
+  const choices = lines.slice(-3, -1);
+  if (choices.filter(row => row.startsWith('❯ ')).length !== 1 ||
+      choices.map(row => row.replace(/^(?:❯ )?(?:[12]\. )?/u, '')).sort().join('\n') !== 'No, exit\nYes, I trust this folder') return;
+  const heading = lines.indexOf('Accessing workspace:');
+  if (heading < 0) return;
+  return { directory: lines[heading + 1] };
 }
 
 export function classifyMigrationPrompt(capture: string, agent: string): Prompt {
