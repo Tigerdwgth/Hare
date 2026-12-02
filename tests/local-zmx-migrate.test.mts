@@ -237,3 +237,25 @@ test('local migrate-to-zmx preserves shell working directory and session environ
   assert.equal(fs.readFileSync(saved, 'utf8'), `${dir}\n${value}\n`);
   assert.ok(!machine.sessions().includes(name));
 });
+
+test('a resumed agent that exits into a different program cannot replace the source', { skip }, async () => {
+  const name = 'cc-exited';
+  const { conv, secret } = await conversation(name, alice);
+  const pid = agentPid(name);
+  const entry = path.join(machine.agbin, 'claude');
+  const fixture = path.join(data, 'bin', 'claude');
+  // Let the real fixture read its transcript and emit SessionStart. The
+  // queued Ctrl-C then exits it, while the terminal stays alive in sleep.
+  fs.writeFileSync(entry, `#!/bin/sh\nprintf '\\003' | ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} "$@"\nexec sleep 600\n`);
+  try {
+    const failed = row(await migrate(['--session', name], 1), name);
+    assert.equal(failed.code, 'zmx_resume_exited');
+    assert.equal(agentPid(name), pid);
+    assert.equal(ledger().sessions[name].conversationId, conv);
+    assert.ok(!zmx.names().includes(name));
+    machine.type(name, '暗号是什么');
+    await until(() => machine.agentLog().some(e => e.answer === `暗号是 ${secret}`), 'original agent still answers');
+  } finally {
+    fs.writeFileSync(entry, launch);
+  }
+});

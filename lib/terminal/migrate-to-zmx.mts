@@ -14,7 +14,7 @@ import * as terminal from './index.mts';
 import * as zx from './zmx-exec.mts';
 import * as proc from './proc.mts';
 import { migrationEnvironment, processArgvs } from './process-argv.mts';
-import { readMigrationHistory } from './tmux-migration-plan.mts';
+import { migrationAgentClient, readMigrationHistory } from './tmux-migration-plan.mts';
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
 
@@ -24,13 +24,14 @@ type Agent = 'claude' | 'codex' | 'opencode';
 type Hook = {
   tmuxSession: string; tmuxPane: string; sessionId: string; agent: string;
   hookEvent: string; timestamp: number; hookState?: string; cwd?: string; localMigrationId?: string; startSource?: string;
+  migrationAncestors?: number[];
 };
 type Binding = NonNullable<ReturnType<Ledger['get']>>;
 type Journal = {
   name: string; id: string; real: string; source: Source; startedAt: number;
   previous: Binding | null; prepared: boolean;
 };
-type Stage = { last?: Hook; resumed?: boolean; error?: Error; id: string; generation: string; agent: string; name: string; startedAt: number };
+type Stage = { last?: Hook; resumed?: Hook; error?: Error; id: string; generation: string; agent: string; name: string; startedAt: number };
 const stages = new Map<string, Stage>();
 const journalFile = () => path.join(paths.getBaseDir(), 'tmux-zmx-migration.json');
 const save = (j: Journal) => atomic.writeFileAtomic(journalFile(), JSON.stringify(j));
@@ -47,7 +48,7 @@ export function observeMigrationHook(evt: Hook, ledger?: Ledger): boolean {
         stage.error = failure('zmx_resume_mismatch', '目标 agent 没有接回原对话 / The target agent did not resume the original conversation');
       } else {
         if (evt.agent === 'claude' && evt.hookEvent === 'SessionStart') {
-          if (evt.startSource === 'resume') stage.resumed = true;
+          if (evt.startSource === 'resume') stage.resumed = evt;
           else stage.error = failure('zmx_resume_mismatch', 'Claude did not report resuming the saved conversation');
         }
         if (!stage.last || stage.last.timestamp <= evt.timestamp) stage.last = evt;
@@ -106,40 +107,50 @@ export function recoverInterruptedMigration(ledger: Ledger): void {
   else fs.unlinkSync(journalFile());
 }
 
-function exactAgentArgs(argv: string[], command: string, agent: Agent): string[] | undefined {
-  if (command === agent || path.basename(argv[0]) === agent) return argv.slice(1);
-  if (command === 'node' && argv[1] && [agent, agent + '.js'].includes(path.basename(argv[1]))) return argv.slice(2);
-}
-
-// Codex and OpenCode do not always emit an idle hook when resuming. Verify the
-// native resume operand *and* a pair of previously persisted turns on the TUI.
-function hasRenderedHistory(root: number, real: string, agent: Agent, id: string, history: { user: string[]; assistant: string[] }): boolean {
-  if (!history.user.length || !history.assistant.length) return false;
+function foregroundClients(root: number, agent: Agent): {pid: number; args: string[]}[] {
   const group = proc.foregroundOf([root]).get(root)?.tpgid;
   const rows = proc.processRows();
   const parents = new Map(rows.map(row => [row.pid, row.ppid]));
   const candidates = rows.filter(row => row.pgid === group && proc.ancestorsOf(row.pid, parents).includes(root));
   const argvs = processArgvs(candidates.map(row => row.pid));
-  const matched = candidates.some(row => {
+  return candidates.flatMap(row => {
     const argv = argvs.get(row.pid);
-    if (!argv?.length) return false;
-    const args = exactAgentArgs(argv, row.command, agent);
-    if (!args) return false;
+    const client = argv && migrationAgentClient(row, argv);
+    return client?.agent === agent ? [{ pid: row.pid, args: client.args }] : [];
+  });
+}
+
+// Codex and OpenCode do not always emit an idle hook when resuming. Verify the
+// native resume operand *and* a pair of previously persisted turns on the TUI.
+function renderedBy(root: number, real: string, agent: Agent, id: string, history: { user: string[]; assistant: string[] }): number | undefined {
+  if (!history.user.length || !history.assistant.length) return;
+  const matched = foregroundClients(root, agent).find(({args}) => {
     if (agent === 'codex') {
       const [subcommand, target] = codexPositionals(args);
       return subcommand === 'resume' && target === id;
     }
     return args.some((arg, i) => (arg === '-s' || arg === '--session') && args[i + 1] === id);
   });
-  if (!matched) return false;
+  if (!matched) return;
   const r = zx.spawnZmxSync(['history', real]);
   if (r.status !== 0) throw failure('zmx_verify_failed', r.stderr.trim());
   const compact = (s: string) => s.replace(/\s/gu, '');
-  const screen = compact(r.stdout);
-  return [history.user, history.assistant].every(turns => turns.some(turn => {
+  const lines = r.stdout.split('\n').map(line => compact(line.trim().replace(/^[│┃›>•●❯]+\s*/u, '').replace(/[│┃]$/u, '')));
+  const boundaries = new Set<number>([0]);
+  let offset = 0;
+  for (const line of lines) { offset += line.length; boundaries.add(offset); }
+  const screen = lines.join('');
+  // Compare complete rendered turns, including turns wrapped over multiple
+  // rows. A short reply must not match a substring of the TUI's welcome text.
+  const rendered = [history.user, history.assistant].every(turns => turns.some(turn => {
     const text = compact(turn);
-    return text.length > 0 && screen.includes(text);
+    if (!text) return false;
+    for (let pos = screen.indexOf(text); pos >= 0; pos = screen.indexOf(text, pos + 1)) {
+      if (boundaries.has(pos) && boundaries.has(pos + text.length)) return true;
+    }
+    return false;
   }));
+  return rendered ? matched.pid : undefined;
 }
 
 function getOwnedTarget(j: Journal) {
@@ -156,7 +167,16 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
   for (;;) {
     if (stage.error) throw stage.error;
     const target = getOwnedTarget(j);
-    if (stage.resumed || (history && (stage.last || hasRenderedHistory(target.pid, j.real, agent, stage.id, history)))) return;
+    const receipt = stage.resumed;
+    if (receipt?.localMigrationId === stage.generation && receipt.migrationAncestors) {
+      const reporting = foregroundClients(target.pid, agent).find(({pid}) => receipt.migrationAncestors!.includes(pid));
+      if (!reporting) throw failure('zmx_resume_exited', '报告对话的目标 agent 已退出 / The agent that reported the resumed conversation has exited');
+      return reporting.pid;
+    }
+    if (history) {
+      const pid = renderedBy(target.pid, j.real, agent, stage.id, history);
+      if (pid) return pid;
+    }
     if (Date.now() >= deadline) throw failure('zmx_resume_unverified', '没有收到原对话的加载证据 / Could not verify that the target loaded the original conversation');
     await delay(150);
   }
@@ -213,7 +233,7 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
       cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id }, argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
     });
     if (!made.ok) throw failure('zmx_create_failed', made.error);
-    if (agent) await verifyResume(j, stage, agent, env);
+    const verifiedPid = agent && await verifyResume(j, stage, agent, env);
     const current = await context.sourceNow();
     if (current.action !== 'migrate') throw failure(current.code || 'tmux_source_changed', current.reason || 'Source changed');
     if (current.kind !== plan.kind || current.agent !== plan.agent || current.conversationId !== plan.conversationId ||
@@ -223,7 +243,7 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
     }
     if (stage.error) throw stage.error;
     const target = getOwnedTarget(j);
-    if (agent && proc.isShellName(terminal.zmx.snapshotPanes([target]).get(j.name)?.[0]?.command)) {
+    if (agent && !foregroundClients(target.pid, agent).some(({pid}) => pid === verifiedPid)) {
       throw failure('zmx_resume_exited', '目标 agent 已经退出 / Resumed agent has exited');
     }
     j.previous = ledger.get(j.name, 'tmux');

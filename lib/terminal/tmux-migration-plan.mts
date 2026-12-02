@@ -49,7 +49,7 @@ function skip(plan: MigrationPlan, code: string, reason: string): MigrationPlan 
 
 // Match the executable or a known npm launcher, never a word in an editor,
 // training job or shell's command line. Agent CLI service modes stay in tmux.
-function client(row: Row, argv: string[]): { agent: Agent; args: string[] } | null {
+export function migrationAgentClient(row: Row, argv: string[]): { agent: Agent; args: string[] } | null {
   let name = row.command;
   let args = argv.slice(1);
   if (name === 'node' || name === 'bun') {
@@ -230,7 +230,7 @@ export async function inspectTmuxSession(name: string, ctx: Context): Promise<Mi
   const argvs = processArgvs(foreground.map(row => row.pid));
   const clients = foreground.flatMap(row => {
     const argv = argvs.get(row.pid);
-    const match = argv && client(row, argv);
+    const match = argv && migrationAgentClient(row, argv);
     return match ? [{ row, ...match }] : [];
   });
   // The npm launcher can parent the native binary. Only the primary client
