@@ -213,10 +213,11 @@ function renderPrompt() {
     const footer = buf ? '' : '? for shortcuts';
     process.stdout.write(`\r\n${rule}\r\n❯ ${buf}\x1b[7m \x1b[0m\r\n${rule}\r\n${footer}\x1b[2A\x1b[${3 + buf.length}G`);
   } else if (AS === 'codex') {
-    const input = buf || '\x1b[2mAsk Codex about this project\x1b[0m';
-    process.stdout.write(`\r\n› ${input}\r\n\r\n? for shortcuts\x1b[2A\x1b[${3 + buf.length}G`);
+    const input = buf || '\x1b[2mAsk Codex to do anything\x1b[0m';
+    process.stdout.write(`\r\n\x1b[1m›\x1b[0m ${input}\r\n\r\n? for shortcuts\x1b[2A\x1b[${3 + buf.length}G`);
   } else {
-    process.stdout.write(`\r\n  ┃\r\n  ┃  ${buf}\r\n  ┃\r\n  ┃  Build\r\n  ╹▀▀▀▀\r\nctrl+p commands\x1b[4A\x1b[${6 + buf.length}G`);
+    const input = buf ? '\x1b[97m' + buf : '\x1b[90mAsk anything... "What is this project?"';
+    process.stdout.write(`\r\n  ┃\r\n  ┃  ${input}\x1b[0m\r\n  ┃\r\n  ┃  \x1b[94mBuild \x1b[97mModel \x1b[90mProvider\x1b[0m\r\n  ╹▀▀▀▀\r\nctrl+p commands\x1b[4A\x1b[${6 + buf.length}G`);
   }
 }
 
