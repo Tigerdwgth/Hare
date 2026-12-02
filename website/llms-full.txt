@@ -150,7 +150,6 @@ hare service install|uninstall|status
 
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging to uninstall
-hare --remove-agent-restore   # back up and remove the old Hare restore integration
 
 hare msg whoami|ls|send|read|wait|inbox|reply|ask
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait

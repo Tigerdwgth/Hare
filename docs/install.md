@@ -125,7 +125,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
 ### 从旧版升级
 
-先用迁移版本逐台完成会话迁移。在机器原来的系统账号下运行 `hare --remove-agent-restore`，撤销以前安装的恢复集成；输出中会给出每个修改文件的原样备份路径。随后安装 zmx 版本并重启 daemon。[升级与备份步骤](terminal-backends.md#从旧版升级)
+先用迁移版本逐台完成会话迁移，随后安装只使用 zmx 的版本并重启 daemon。[升级步骤](terminal-backends.md#从旧版升级)
 
 ## 7. `hare upgrade`
 

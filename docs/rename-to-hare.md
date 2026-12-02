@@ -83,12 +83,10 @@
 | Claude `settings.json`、Codex `hooks.json` 里的 hook | 脚本路径在 `<.vibeanything 或 vibeanything / VibeAnything>/hooks/` 下（`LEGACY_DIR_NAME`） | 算已经装过，不再加一套；卸载时一并摘掉。**路径不会自动改写**，见 3.4 | `lib/claude-hooks.js` `isLegacyScriptPath()` |
 | OpenCode 状态插件 | 文件名 `vibeanything-status.js`（`LEGACY_OPENCODE_PLUGIN`） | 安装、卸载时删掉 | `lib/agent-hooks.js` |
 | MCP 服务注册 | 服务名 `vibeanything`（`LEGACY_MCP_SERVER`） | Claude / Codex：安装时先摘掉再注册新名字，卸载时两个名字都摘。OpenCode 没有 remove 子命令，只提示手动删 | `lib/messaging/install.js` |
-| 旧恢复集成中由 Hare 管理的块 | `vibeanything agent-restore` 或 `hare agent-restore` 标记 | `hare --remove-agent-restore` 备份文件后撤销旧集成 | `lib/agent-restore-install.js` |
 
 更早一代的名字（`claude-hooks-feishu` / `claude-code-hooks-feishu`，`lib/claude-hooks.js`、`lib/ipc.js`、`hooks/format-python.sh`）原样保留。
 
-测试：`tests/claude-hooks.test.js`、`tests/agent-hooks.test.js`、`tests/messaging-install.test.js`（各家真 CLI、临时 HOME）、
-`tests/agent-restore-install.test.js`。
+测试：`tests/claude-hooks.test.js`、`tests/agent-hooks.test.js`、`tests/messaging-install.test.js`（各家真 CLI、临时 HOME）。
 
 ### 2.4 没做的（靠手工，见第 3 节）
 
@@ -173,11 +171,7 @@ hare --install-status-hooks     # 补齐缺的事件；Codex 的 hook 命令变�
 - 已经开着的 agent：Claude 的 hook 下次工具调用就用新路径；MCP 工具要重开 agent 才变成 `hare_*`，重开之前旧的 `vibe_*` 照常能用
   （那是改名前起的进程）。提示文字、`<hare-message>` 标记从 daemon 重启后生效。
 
-### 3.5 撤销旧恢复集成
-
-以前安装过 Hare 的恢复集成时，用原系统账号执行 `hare --remove-agent-restore`。命令输出被修改文件的备份路径。旧配置块的标记和备份方式见[升级步骤](terminal-backends.md#从旧版升级)。
-
-### 3.6 菜单栏程序与钥匙串（装了的 Mac）
+### 3.5 菜单栏程序与钥匙串（装了的 Mac）
 
 ```bash
 launchctl bootout gui/$(id -u)/com.vibeanything.menubar; rm -f ~/Library/LaunchAgents/com.vibeanything.menubar.plist
@@ -193,7 +187,7 @@ cd ~/Hare/packages/menubar-macos && ./install.sh
 - 默认配置不再排除任何人：`excludeOwners`、`excludeCwdPrefixes` 默认是空的。旧配置文件里写着的规则照样生效（上面那条 `mv` 保住了它）；
   没带过来、又需要排除的，照 `packages/menubar-macos/README.md` 自己写。
 
-### 3.7 浏览器
+### 3.6 浏览器
 
 不用做什么：打开新版页面时自动把旧前缀的键搬到新前缀（2.2）。两件小事：
 
@@ -201,7 +195,7 @@ cd ~/Hare/packages/menubar-macos && ./install.sh
   点系统通知跳不到对应会话。
 - 手机上「添加到主屏幕」的图标名字是添加时定的，想显示新名字就删掉重新添加。
 
-### 3.8 其它
+### 3.7 其它
 
 - **Postgres**（只有 `lib/token-storage.js` 用，daemon 和 relay 都不依赖它）：默认库名 / 用户名从 `vibeanything` 变成 `hare`。
   继续用旧库就在 `config.json` 的 `database` 段写明 `database` / `user`，或设 `DB_NAME` / `DB_USER`。

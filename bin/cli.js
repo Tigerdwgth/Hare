@@ -20,7 +20,7 @@ const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
 const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
-// `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
+// `agents` 可以在后台运行，占着 stdin 的 readline 会让进程不退出
 // `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
 // 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
 const rl = ['msg', 'task', 'machines', 'agents', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
@@ -253,7 +253,7 @@ async function main() {
 
 /**
  * 终端后端自检（lib/terminal/report.mts）：新建会话用哪个后端、zmx 装没装 / 版本 / 在不在 PATH 里。
- * 向导、join、--daemon status 都打印它；不能用时把两条出路（装 zmx / 配置里改回 tmux）一起打出来。
+ * 向导、join、--daemon status 都打印 zmx 的检查结果和修复提示。
  */
 function printTerminalBackend() {
   const report = require('../lib/terminal/report.mts').backendReport({ pathLabel: '当前 PATH' });
@@ -291,7 +291,7 @@ if (args[0] === 'msg') {
   // ── hare machines：各机器负载与 agent 版本；--suggest 按用途推荐目标机（4.3 节）
   require('../lib/messaging/task-cli').runMachines(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'agents') {
-  // ── hare agents restore：tmux 崩溃重建后按对话绑定台账接回 agent 对话（lib/agent-restore.js）
+  // ── hare agents restore：按对话绑定台账在 zmx 窗格接回 agent 对话（lib/agent-restore.js）
   require('../lib/agents-cli').run(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {
     console.error(`agents restore 失败: ${e.message}`);
     process.exitCode = 1;
@@ -576,15 +576,6 @@ if (args[0] === 'msg') {
     console.error(`${removing ? '卸载' : '注册'}失败:`, error.message);
     process.exit(1);
   });
-} else if (args.includes('--remove-agent-restore')) {
-  try {
-    const result = require('../lib/agent-restore-install').removeAgentRestore({ home: os.homedir() });
-    console.log('已检查 Hare 写入的旧恢复配置', result);
-    rl.close();
-  } catch (error) {
-    console.error(error.message);
-    process.exit(1);
-  }
 } else if (args.includes('--install-status-hooks')) {
   installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);

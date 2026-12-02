@@ -31,4 +31,4 @@ hare zmx attach workbox
 
 先在迁移版本逐台执行 `hare sessions migrate-to-zmx --dry-run`，核对计划后执行 `hare sessions migrate-to-zmx`。等忙碌的会话空闲后重跑。保留为常驻服务的 tmux 会话继续在原系统账号下单独管理。确认所有需要保留在面板中的会话都迁好后，才升级到只使用 zmx 的版本。
 
-曾安装 Hare 的 tmux-resurrect 集成时，以当时的系统账号执行 `hare --remove-agent-restore`。命令给每个需要改动的文件创建同目录的 `.bak-hare-<UUID>` 备份，并打印路径。它只删除 `~/.tmux.conf` 和 `~/.tmux/boot-restore.sh` 中由 `hare agent-restore` 或 `vibeanything agent-restore` 起止标记包住的段落。重复执行不会产生多余备份。磁盘配置在 tmux 下次正常启动时生效，现有服务继续运行。
+升级保留原有的 `~/.tmux.conf` 和 `~/.tmux/boot-restore.sh`。若 tmux-resurrect 的旧钩子仍调用已删除的 `resurrect-layout.mts`，它会在自己的恢复进程中报错并中止当次 tmux 恢复。Hare daemon 由自己的服务启动，在 zmx 中恢复对话。
