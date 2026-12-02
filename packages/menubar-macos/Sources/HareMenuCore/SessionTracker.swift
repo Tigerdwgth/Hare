@@ -14,6 +14,8 @@ public struct TrackedSession: Equatable, Sendable {
   public var pinnedAt: Double? = nil
   /// tmux 会话的创建时刻；旧 daemon 为 nil
   public var createdAt: Double? = nil
+  public var folderId: String?
+  public var folderOrder: Int?
   /// 菜单里显示的名字：默认只有会话名，不带机器；与别的会话重名时才加后缀区分（见 MenuNames）
   public internal(set) var menuName = ""
 
@@ -74,7 +76,13 @@ public enum AggregateLight: String, Equatable, Sendable {
 ///    阶段推进先 phaseFromHook 再 phaseFromRunning —— PixelView.jsx onHookEvent + 列表 effect 的先后；
 ///  · hook 只认已知会话（PixelView.jsx sessionKeyOfHook），sessionId 与 tmuxSession 两个候选都试，
 ///    外加 daemon 登记的「cc- 去前缀」名（lib/ws-client.js updateHookState）。
+public enum MenuEntry: Equatable, Sendable {
+  case folder(ProjectFolder, [MenuEntry])
+  case session(TrackedSession)
+}
+
 public struct SessionTracker: Sendable {
+  private var folders: [ProjectFolder] = []
   public private(set) var config: MenuBarConfig
   public private(set) var selfUsername: String?
 
@@ -97,6 +105,7 @@ public struct SessionTracker: Sendable {
   /// 换账号 / 退出登录：别人的阶段记忆不能带过去
   public mutating func reset() {
     selfUsername = nil
+    folders = []
     sessionsByMachine = [:]
     phaseByKey = [:]
     runningByKey = [:]
@@ -108,6 +117,8 @@ public struct SessionTracker: Sendable {
   public mutating func apply(_ message: RelayMessage) -> [String] {
     let before = attentionKeys()
     switch message {
+    case .projectFolders(let snapshot):
+      folders = snapshot
     case .whoami(let username, _):
       if let cur = selfUsername, cur != username { reset() }
       selfUsername = username
@@ -145,12 +156,29 @@ public struct SessionTracker: Sendable {
         out.append(TrackedSession(
           machineId: mid, sessionId: s.sessionId, cwd: s.cwd, tool: s.tool, isRunning: s.isRunning,
           daemonPhase: s.phase, phase: s.askOpen ? .permission : (phaseByKey[key] ?? (s.isRunning ? .working : .idle)),
-          pinnedAt: s.pinnedAt, createdAt: s.createdAt))
+          pinnedAt: s.pinnedAt, createdAt: s.createdAt, folderId: s.folderId, folderOrder: s.folderOrder))
       }
     }
     out.sort(by: Self.rosterOrder)
     MenuNames.assign(&out)
     return out
+  }
+
+  /// Same sidebar projection as folder-tree.js: pinned folders and sessions leave their original positions.
+  public var menuEntries: [MenuEntry] {
+    let roster = sessions
+    let folderIds = Set(folders.map(\.id))
+    let members = Dictionary(grouping: roster.filter { !$0.isPinned }, by: \.folderId)
+    let children = Dictionary(grouping: folders.filter { $0.pinnedOrder == nil }, by: \.parentId)
+    func entry(_ folder: ProjectFolder) -> MenuEntry {
+      let nested = (children[folder.id] ?? []).map(entry)
+      let rows = (members[folder.id] ?? []).sorted { ($0.folderOrder ?? 0) < ($1.folderOrder ?? 0) }
+      return .folder(folder, nested + rows.map(MenuEntry.session))
+    }
+    let pinned = folders.filter { $0.pinnedOrder != nil }.sorted { $0.pinnedOrder! < $1.pinnedOrder! }
+    let unfiled = roster.filter { !$0.isPinned && !($0.folderId.map(folderIds.contains) ?? false) }
+    return pinned.map(entry) + roster.filter(\.isPinned).map(MenuEntry.session)
+      + (children[nil] ?? []).map(entry) + unfiled.map(MenuEntry.session)
   }
 
   /// 菜单顺序：置顶组在上（按置顶先后，与 Dashboard frontend/src/session-pins.js splitPinned 一致），

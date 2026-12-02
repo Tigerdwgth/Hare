@@ -31,6 +31,8 @@ public struct ActiveSession: Equatable, Sendable {
   public var createdAt: Double?
   /// agent 向人提了问题、还没人答（relay.js _filterSessions 的 askOpen，agent-questions.js）：当「等你确认」
   public var askOpen: Bool
+  public var folderId: String?
+  public var folderOrder: Int?
 
   public init(sessionId: String, cwd: String = "", tool: String? = nil, isRunning: Bool = false,
               phase: String? = nil, owner: SessionOwner = .absent, sharedBy: String? = nil,
@@ -64,6 +66,8 @@ public struct ActiveSession: Equatable, Sendable {
     pinnedAt = json["pinnedAt"] as? Double
     createdAt = json["createdAt"] as? Double
     askOpen = json["askOpen"] as? Bool ?? false
+    folderId = json["folderId"] as? String
+    folderOrder = json["folderOrder"] as? Int
   }
 }
 
@@ -89,7 +93,15 @@ public struct HookEvent: Equatable, Sendable {
   }
 }
 
+public struct ProjectFolder: Decodable, Equatable, Sendable {
+  public let id: String
+  public let name: String
+  public let parentId: String?
+  public let pinnedOrder: Int?
+}
+
 public enum RelayMessage: Equatable, Sendable {
+  case projectFolders([ProjectFolder])
   case whoami(username: String, role: String)
   /// 在线开发机（machine_list.machines[].machineId）
   case machineList([String])
@@ -106,6 +118,10 @@ public enum RelayMessage: Equatable, Sendable {
     guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let type = obj["type"] as? String else { return nil }
     switch type {
+    case "project_folders":
+      struct Snapshot: Decodable { let folders: [ProjectFolder] }
+      guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data) else { return nil }
+      return .projectFolders(snapshot.folders)
     case "whoami":
       guard let username = obj["username"] as? String else { return nil }
       return .whoami(username: username, role: obj["role"] as? String ?? "user")

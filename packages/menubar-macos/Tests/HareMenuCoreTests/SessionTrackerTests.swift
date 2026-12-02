@@ -40,6 +40,29 @@ final class SessionTrackerTests: XCTestCase {
     XCTAssertEqual(tracker.light, .empty)
   }
 
+  func testProjectMenuFollowsFolderSnapshotsAndSessionMoves() {
+    func paths(_ entries: [MenuEntry], prefix: String = "") -> [String] {
+      entries.flatMap { entry -> [String] in
+        switch entry {
+        case .folder(let folder, let children):
+          let path = prefix + folder.name + "/"
+          return [path] + paths(children, prefix: path)
+        case .session(let row):
+          return [prefix + row.key]
+        }
+      }
+    }
+    feed(#"{"type":"project_folders","folders":[{"id":"a","name":"A","parentId":null},{"id":"b","name":"B","parentId":"a"},{"id":"c","name":"C","parentId":"a","pinnedOrder":0}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"one","folderId":"b","folderOrder":1},{"sessionId":"two","folderId":"a","pinnedAt":5},{"sessionId":"three","folderId":"deleted"},{"sessionId":"four","folderId":"c","owner":"bob"}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"laptop-a","sessions":[{"sessionId":"one","folderId":"b","folderOrder":0}]}"#)
+    XCTAssertEqual(paths(tracker.menuEntries), ["C/", "workbox::two", "A/", "A/B/", "A/B/laptop-a::one", "A/B/workbox::one", "workbox::three"])
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"one","folderId":"a","folderOrder":0}]}"#)
+    feed(#"{"type":"project_folders","folders":[{"id":"a","name":"A2","parentId":null}]}"#)
+    XCTAssertEqual(paths(tracker.menuEntries), ["A2/", "A2/workbox::one", "laptop-a::one"])
+    feed(#"{"type":"whoami","username":"alice","role":"user"}"#)
+    XCTAssertTrue(tracker.menuEntries.isEmpty)
+  }
+
   func testWorkingThenDoneThenAcknowledged() {
     feed(sessions("gpu", [("s1", "/w/a", true, "running", "admin")]))
     XCTAssertEqual(tracker.light, .working)
