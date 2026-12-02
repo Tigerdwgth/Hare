@@ -4,7 +4,7 @@
 // 一条消息那台的会话。这里用「回归见证」把那个错法也写进来，证明用例真的抓得住。
 
 import { describe, test, expect } from 'vitest';
-import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from '../src/session-merge.js';
+import { mergeActiveSessions, dropOfflineMachines, applySessionHook, focusSession, mergeTownSessions } from '../src/session-merge.js';
 import { renameOpenTerminals } from '../src/session-key.js';
 
 const sess = (sessionId, machineId, extra = {}) => ({ sessionId, machineId, ...extra });
@@ -12,12 +12,13 @@ const sess = (sessionId, machineId, extra = {}) => ({ sessionId, machineId, ...e
 describe('mergeActiveSessions', () => {
   test('快照复用内容相同的行；嵌套字段变动、字段消失和重新排序都生效', () => {
     const git = { branch: 'main', root: '/work' };
-    const prev = [sess('a', 'workbox', { git }), sess('b', 'workbox', { tool: 'bash' })];
-    expect(mergeActiveSessions(prev, JSON.parse(JSON.stringify(prev)), 'workbox')).toBe(prev);
+    const snapshot = [sess('a', 'workbox', { git }), sess('b', 'workbox', { tool: 'bash' })];
+    const prev = mergeActiveSessions([], snapshot, 'workbox');
+    expect(mergeActiveSessions(prev, JSON.parse(JSON.stringify(snapshot)), 'workbox')).toBe(prev);
     const next = mergeActiveSessions(prev, [
       { sessionId: 'b' }, { sessionId: 'a', git: { root: '/work', branch: 'main' } },
     ], 'workbox');
-    expect(next[0]).toEqual(sess('b', 'workbox'));
+    expect(next[0]).toEqual(sess('b', 'workbox', { activityPhase: 'idle', snapshotRunning: false }));
     expect(next[1]).toBe(prev[0]);
     const changed = mergeActiveSessions(next, [{ sessionId: 'a', git: { ...git, branch: 'topic' } }], 'workbox');
     expect(changed[0].git.branch).toBe('topic');
@@ -126,10 +127,12 @@ describe('renameOpenTerminals', () => {
   });
 });
 
-describe('setSessionRunning（hook 事件乐观点灯）', () => {
+describe('applySessionHook（hook 事件乐观点灯）', () => {
+  const runningHook = (list, machineId, sessionId, running) =>
+    applySessionHook(list, { machineId, sessionId, hookState: running ? 'running' : 'done' });
   test('只改这台机器上的那个会话', () => {
     const list = [sess('main', 'mA'), sess('main', 'mB')];
-    const next = setSessionRunning(list, 'mB', 'main', true);
+    const next = runningHook(list, 'mB', 'main', true);
     expect(next.map(s => `${s.machineId}:${!!s.isRunning}`)).toEqual(['mA:false', 'mB:true']);
     expect(next[0]).toBe(list[0]);
   });
@@ -137,9 +140,35 @@ describe('setSessionRunning（hook 事件乐观点灯）', () => {
   test('灯已经是这个颜色、或列表里没有这个会话：原样返回，不触发重渲染', () => {
     // hook 事件每次工具调用都发一条，绝大多数是「已经在跑又报一次在跑」或 UUID 对不上列表
     const list = [sess('main', 'mA', { isRunning: true }), sess('idle', 'mA')];
-    expect(setSessionRunning(list, 'mA', 'main', true)).toBe(list);
-    expect(setSessionRunning(list, 'mA', 'idle', false)).toBe(list);
-    expect(setSessionRunning(list, 'mA', '0a1b2c3d-uuid', true)).toBe(list);
+    expect(runningHook(list, 'mA', 'main', true)).toBe(list);
+    expect(runningHook(list, 'mA', 'idle', false)).toBe(list);
+    expect(runningHook(list, 'mA', '0a1b2c3d-uuid', true)).toBe(list);
+  });
+
+  test('folder status follows snapshot, hook and per-session focus transitions', () => {
+    const snapshot = (list, machineId, phase) => mergeActiveSessions(list,
+      [{ sessionId: 'main', isRunning: phase === 'running', phase }], machineId);
+    let list = snapshot([], 'workbox', 'idle');
+    list = snapshot(list, 'laptop-a', 'waiting');
+    const phase = (mid) => list.find(s => s.machineId === mid).activityPhase;
+    expect(phase('laptop-a')).toBe('permission');
+    list = applySessionHook(list, { machineId: 'workbox', tmuxSession: 'cc-main', sessionId: 'conversation',
+      hookEvent: 'UserPromptSubmit', hookState: 'running' });
+    expect(phase('workbox')).toBe('working');
+    list = snapshot(list, 'workbox', 'idle'); // First poll still predates the prompt.
+    expect(phase('workbox')).toBe('working');
+    list = snapshot(list, 'workbox', 'running');
+    list = snapshot(list, 'workbox', 'idle');
+    list = snapshot(list, 'laptop-a', 'idle');
+    expect(phase('workbox')).toBe('done');
+    expect(phase('laptop-a')).toBe('done');
+    list = focusSession(list, 'workbox', 'main');
+    list = snapshot(list, 'workbox', 'idle');
+    expect(phase('workbox')).toBe('idle');
+    expect(phase('laptop-a')).toBe('done');
+    list = applySessionHook(list, { machineId: 'workbox', sessionId: 'main', hookEvent: 'PermissionRequest' });
+    expect(phase('workbox')).toBe('permission');
+    expect(focusSession(list, 'workbox', 'main')).toBe(list);
   });
 });
 

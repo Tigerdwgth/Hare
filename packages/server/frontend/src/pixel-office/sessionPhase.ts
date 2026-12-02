@@ -80,6 +80,20 @@ export function phaseAfterFocus(cur: AgentPhase | undefined): AgentPhase | undef
   return cur === 'done' ? 'idle' : cur
 }
 
+/** Recover a missed permission hook from the daemon snapshot, as the menu bar does. */
+export function applyDaemonPhase(phase: AgentPhase, daemonPhase: string | undefined, running: boolean): AgentPhase {
+  if (!daemonPhase || running) return phase
+  if (daemonPhase === 'waiting') return 'permission'
+  return phase === 'permission' ? 'done' : phase
+}
+
+export function effectiveSessionPhase(session: {
+  isRunning?: boolean; phase?: string; activityPhase?: AgentPhase; askOpen?: boolean
+}): AgentPhase {
+  if (session.askOpen) return 'permission'
+  return session.activityPhase ?? applyDaemonPhase(session.isRunning ? 'working' : 'idle', session.phase, !!session.isRunning)
+}
+
 /**
  * 会话列表的排序档位：要你动手的在最前（等权限、干完了等你），然后是正在干的，
  * 然后是闲着的，离线的垫底。
@@ -91,6 +105,9 @@ export function rosterRank(phase: AgentPhase, offline: boolean): number {
   if (phase === 'working') return 2
   return 3
 }
+
+export const phasesByAttention = (['working', 'permission', 'done', 'idle'] satisfies AgentPhase[])
+  .sort((a, b) => rosterRank(a, false) - rosterRank(b, false))
 
 export interface RosterEntry {
   key: string

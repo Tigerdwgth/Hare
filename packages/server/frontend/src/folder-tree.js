@@ -1,4 +1,5 @@
 import { compareSessionActivity } from './session-list-utils';
+import { effectiveSessionPhase, phasesByAttention } from './pixel-office/sessionPhase';
 
 // folder-tree.js
 // 纯函数：把 relay 下发的平铺 folders + sessions 构建成多级文件夹树，供桌面侧栏、手机列表、像素小镇渲染。
@@ -62,16 +63,31 @@ export function sessionsInFolders(nodes) {
 }
 
 /** Sidebar projection: pinned nodes leave their original display position, not their stored parent. */
-export function splitPinnedFolders(rootFolders, folders) {
+export function splitPinnedFolders(rootFolders, folders, pinnedSessions) {
   const pinnedFolders = [];
   const byId = new Map(folders.map(f => [f.id, f]));
-  const visit = nodes => nodes.flatMap(node => {
+  const emptyCounts = () => ({ permission: 0, done: 0, working: 0, idle: 0 });
+  const pinnedCounts = new Map();
+  for (const s of pinnedSessions) {
+    if (!byId.has(s.folderId)) continue;
+    if (!pinnedCounts.has(s.folderId)) pinnedCounts.set(s.folderId, emptyCounts());
+    pinnedCounts.get(s.folderId)[effectiveSessionPhase(s)]++;
+  }
+  const visit = node => {
     const pinnedOrder = byId.get(node.id).pinnedOrder;
-    const result = { ...node, children: visit(node.children), pinnedOrder };
-    if (pinnedOrder !== undefined) { pinnedFolders.push(result); return []; }
-    return [result];
-  });
-  const roots = visit(rootFolders);
+    const counts = pinnedCounts.get(node.id) ?? emptyCounts();
+    for (const s of node.sessions) counts[effectiveSessionPhase(s)]++;
+    const children = node.children.map(visit);
+    // Count by stored membership before lifting pinned descendants into the pinned section.
+    for (const child of children) {
+      for (const phase of phasesByAttention) counts[phase] += child.counts[phase];
+    }
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const result = { ...node, children: children.filter(c => c.pinnedOrder === undefined), pinnedOrder, counts, total };
+    if (pinnedOrder !== undefined) pinnedFolders.push(result);
+    return result;
+  };
+  const roots = rootFolders.map(visit).filter(node => node.pinnedOrder === undefined);
   pinnedFolders.sort((a, b) => a.pinnedOrder - b.pinnedOrder);
   return { rootFolders: roots, pinnedFolders };
 }

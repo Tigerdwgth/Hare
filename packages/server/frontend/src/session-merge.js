@@ -13,6 +13,8 @@
 // 未归类会话的展示层另按最近活动时间排序。
 
 import { compareMachineId } from './machine-name.js';
+import { isSameSession } from './session-key.js';
+import { phaseFromRunning, phaseFromHook, phaseAfterFocus, applyDaemonPhase } from './pixel-office/sessionPhase';
 
 // Wire snapshots contain JSON values, including nested git metadata. Compare every
 // field so a new daemon field, or one removed by the relay, also reaches consumers.
@@ -30,12 +32,12 @@ function sameSnapshot(a, b) {
  * @param {string}   machineId 这条消息属于哪台机器
  * @returns {object[]} 合并后的新列表
  */
-export function mergeActiveSessions(prev, incoming, machineId) {
+export function mergeSessionSnapshot(prev, incoming, machineId, project = s => s) {
   const list = prev || [];
   const previous = new Map(list.filter(s => s.machineId === machineId).map(s => [s.sessionId, s]));
   const serverSessions = (incoming || []).map(s => {
-    const next = { ...s, machineId };
     const old = previous.get(s.sessionId);
+    const next = project({ ...s, machineId }, old);
     return sameSnapshot(old, next) ? old : next;
   });
   const otherMachines = list.filter(s => s.machineId !== machineId && !s._optimistic);
@@ -49,17 +51,38 @@ export function mergeActiveSessions(prev, incoming, machineId) {
   return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
 }
 
-/**
- * hook 事件的乐观点灯：把某台机器上某个会话的 isRunning 改成 running。
- * hook 事件是高频的（每次工具调用都当心跳发一条），绝大多数时候灯已经是这个颜色，
- * 或者事件指的是列表里没有的会话（UUID 与 tmux 名不同域）。这两种情况必须**原样返回**：
- * 每条事件都 map 出一个新数组，会让整个侧栏和像素小镇跟着重算一遍。
- * @returns {object[]} 没有要改的就原样返回（不触发重渲染）
- */
-export function setSessionRunning(list, machineId, sessionId, running) {
-  const hit = (s) => s.machineId === machineId && s.sessionId === sessionId;
-  if (!list.some(s => hit(s) && !!s.isRunning !== running)) return list;
-  return list.map(s => (hit(s) ? { ...s, isRunning: running } : s));
+export function mergeActiveSessions(prev, incoming, machineId) {
+  return mergeSessionSnapshot(prev, incoming, machineId, (session, old) => {
+    const snapshotRunning = !!session.isRunning;
+    const phase = phaseFromRunning(old?.activityPhase, old?.snapshotRunning, snapshotRunning);
+    return { ...session, snapshotRunning, activityPhase: applyDaemonPhase(phase, session.phase, snapshotRunning) };
+  });
+}
+
+export function applySessionHook(list, hook) {
+  // Some harnesses report a conversation UUID and the actual terminal name separately.
+  const candidates = [hook.sessionId, hook.tmuxSession];
+  if (hook.tmuxSession?.startsWith('cc-')) candidates.push(hook.tmuxSession.slice(3));
+  for (const id of candidates) {
+    if (!id) continue;
+    const session = list.find(s => isSameSession(s, hook.machineId, id));
+    if (!session) continue;
+    const previous = session.activityPhase ?? (session.isRunning ? 'working' : 'idle');
+    const running = hook.hookState ? hook.hookState === 'running' : !!session.isRunning;
+    let phase = phaseFromHook(previous, hook);
+    if (running !== !!session.isRunning) phase = phaseFromRunning(phase, !!session.isRunning, running);
+    if (phase === previous && running === !!session.isRunning) return list;
+    return list.map(s => s === session ? { ...s, activityPhase: phase, isRunning: running } : s);
+  }
+  return list;
+}
+
+export function focusSession(list, machineId, sessionId) {
+  const session = list.find(s => isSameSession(s, machineId, sessionId));
+  if (!session) return list;
+  const phase = phaseAfterFocus(session.activityPhase);
+  if (phase === session.activityPhase) return list;
+  return list.map(s => s === session ? { ...s, activityPhase: phase } : s);
 }
 
 /**
