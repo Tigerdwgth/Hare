@@ -112,6 +112,12 @@ test('Claude SessionStart 在首条输入前登记新开和接回的对话', { s
     await until(() => sessionOf('start')?.conversationId === id, 'relay 能看到新绑定');
     assert.ok(!browser.msgs.some(m => m.type === 'hook_event' && m.sessionId === id));
   }
+  hookFrom('cc-start', {
+    hook_event_name: 'SessionStart', source: 'startup', session_id: 'missing-directory',
+    transcript_path: '/x/.claude/p.jsonl', cwd: undefined,
+  });
+  await until(() => bindings()['cc-start']?.conversationId === 'missing-directory', '新对话已登记');
+  assert.equal(bindings()['cc-start'].cwd, '', 'hook 没有上报目录时保留未知');
 });
 
 test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带上 conversationId', { skip }, async () => {

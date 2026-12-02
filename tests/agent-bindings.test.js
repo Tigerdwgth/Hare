@@ -66,6 +66,16 @@ test('换了对话就改写；比当前绑定更早触发的迟到事件不能�
   assert.equal(loadBindings(file).sessions.work.conversationId, 'c-2');
 });
 
+test('a tool hook cannot replace the session directory, and a new conversation cannot inherit it', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  ledger.recordHookEvent(evt({ hookEvent: 'SessionStart' }));
+  ledger.recordHookEvent(evt({ hookEvent: 'PostToolUse', cwd: '/other', timestamp: 2000 }));
+  assert.equal(ledger.get('work').cwd, '/proj');
+  ledger.recordHookEvent(evt({ sessionId: 'c-2', cwd: undefined, timestamp: 3000 }));
+  assert.equal(loadBindings(file).sessions.work.cwd, '');
+});
+
 test('不认识的 agent、不合法的对话 ID、不在 tmux 里的事件都不记', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });

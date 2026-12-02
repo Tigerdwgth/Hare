@@ -1,19 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
 import { execFileSync } from 'node:child_process';
-import { createZstdDecompress } from 'node:zlib';
 import bindings from '../agent-bindings.js';
-import agents from '../migration/agents.js';
 import tmux from '../tmux-exec.js';
 import { ancestorsOf, cwdOf, foregroundOf, isShellName, processRows } from './proc.mts';
 import { migrationEnvironment, processArgvs } from './process-argv.mts';
 import { codexPositionals } from './codex-launch.mts';
 import { migrationPrompt } from './migration-prompt.mts';
+import { agentRoot, records, transcripts } from './conversation-record.mts';
+import type { Agent } from './conversation-record.mts';
 
-type Agent = 'claude' | 'codex' | 'opencode';
 type Row = ReturnType<typeof processRows>[number];
 
 export interface Source {
@@ -108,20 +105,6 @@ function openFiles(pid: number): string[] {
   return [...files];
 }
 
-async function* records(file: string): AsyncGenerator<Record<string, any>> {
-  const input = fs.createReadStream(file);
-  const stream = file.endsWith('.zst') ? input.pipe(createZstdDecompress()) : input;
-  if (stream !== input) input.on('error', err => stream.destroy(err));
-  const lines = createInterface({ input: stream, crlfDelay: Infinity });
-  try {
-    for await (const line of lines) if (line.trim()) yield JSON.parse(line);
-  } finally { lines.close(); stream.destroy(); input.destroy(); }
-}
-
-function transcripts(agent: 'claude' | 'codex', id: string, root: string): string[] {
-  return agent === 'claude' ? agents.findClaudeTranscripts(id, root) : agents.findCodexRollouts(id, root);
-}
-
 /** Read the agent's own turn state, including packed rollouts, without retaining conversation text. */
 async function storedConversation(agent: Agent, id: string, root: string,
   claudeActivity?: { startedAt: number; idleAt: number }): Promise<'missing' | 'present' | 'busy' | 'unknown'> {
@@ -165,13 +148,6 @@ async function storedConversation(agent: Agent, id: string, root: string,
     }
   }
   return state;
-}
-
-function agentRoot(agent: Agent, env: NodeJS.ProcessEnv): string {
-  const home = env.HOME || os.homedir();
-  if (agent === 'claude') return env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
-  if (agent === 'codex') return env.CODEX_HOME || path.join(home, '.codex');
-  return env.OPENCODE_DB || path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'opencode', 'opencode.db');
 }
 
 /** User-visible text only. Kept in daemon memory while proving the resumed TUI rendered this conversation. */
