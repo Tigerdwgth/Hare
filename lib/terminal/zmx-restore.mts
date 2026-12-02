@@ -76,11 +76,14 @@ function recoverySessions(log: Logger) {
   }
 }
 
-export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger): Promise<void> {
-  const bindings: Record<string, BindingEntry> = ledger.all();
-  if (!Object.keys(bindings).length) return;
-  const release = await agentRestore.acquireRestoreLock(120_000);
-  if (!release) throw new Error('Agent recovery could not acquire the agents restore lock');
+export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger, onLockBusy: () => void): Promise<void> {
+  if (!Object.keys(ledger.all()).length) return;
+  let release = await agentRestore.acquireRestoreLock();
+  if (!release) {
+    log('另一个 agents restore 正在运行，daemon 先上线，锁释放后继续恢复 / Agent recovery is waiting for an active restore');
+    onLockBusy();
+    release = (await agentRestore.acquireRestoreLock(Infinity))!;
+  }
   try {
     const sessions = recoverySessions(log);
     if (!sessions) return;
@@ -97,6 +100,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         await reportClaudeRecovery(target, target.recoveryId, log, true);
       }
     }
+    const bindings: Record<string, BindingEntry> = ledger.all();
     const plan = planRecovery({
       bindings, alive, bootId,
       sessionExists: name => sessions.ids.has(protocol.tmuxNameToSessionId(name)),
@@ -115,8 +119,6 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`[HARE_RECOVERY_CWD] 跳过 ${item.name}（${item.agent} ${item.conversationId}）：无法读取对话工作目录 / Cannot recover the session working directory: ${(error as Error).message}`);
         continue;
       }
-      ledger.setRecoveryCwd(item.name, cwd);
-      const command = agentRestore.buildResumeCommand({ ...item, cwd }, templates);
       let inUse: string | undefined;
       try {
         const running = await agentRestore.liveConversations(new Set([item.conversationId]));
@@ -125,6 +127,11 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`[HARE_RECOVERY_PROCESSES] 无法核实运行中的对话，已停止本轮恢复 / Cannot inspect live conversations: ${(error as Error).message}`);
         return;
       }
+      // While the daemon is online, stop, rename and hook events can change this binding during the filesystem checks.
+      const binding = ledger.get(item.name);
+      if (!binding || binding !== bindings[item.name] || binding.endedAt || binding.migratedTo ||
+          (binding.zmxGoneAt && binding.zmxGoneBoot === bootId)) continue;
+      ledger.setRecoveryCwd(item.name, cwd);
       if (inUse) {
         log(`zmx 会话的重启恢复：跳过 ${item.name}（${item.agent} ${item.conversationId}）：${inUse}`);
         continue;
@@ -135,6 +142,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`zmx 会话的重启恢复：跳过 ${item.name}：已经有同名会话`);
         continue;
       }
+      const command = agentRestore.buildResumeCommand({ ...item, cwd }, templates);
       const made = await terminal.createShellSession(item.name, {
         cwd, tool: item.agent, real: item.real, recoveryId: item.conversationId,
         argv: [process.env.SHELL || '/bin/sh', '-lic', command + '\nexec "$SHELL" -l'],

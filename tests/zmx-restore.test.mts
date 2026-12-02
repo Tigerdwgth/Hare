@@ -14,6 +14,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
@@ -126,7 +127,7 @@ before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
     machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso,
-    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试'],
+    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'waiting', 'closedwhilewaiting'],
   });
   argvLog = path.join(rig.data, 'argv.log');
   rig.writeConfig({ agentRestore });
@@ -272,4 +273,31 @@ test('daemon skips a Codex conversation held by an independent process until it 
   await rig.startDaemon(env);
   const started = await until(() => resumes(id)[0], '释放对话文件后恢复', 15000, () => rig.logSince(mark));
   assert.deepEqual([started.argv, fs.realpathSync(started.cwd)], [['resume', id], dir]);
+});
+
+test('daemon registers during a competing restore and recovers the remaining binding after the lock is released', { skip }, async () => {
+  await rig.stopDaemon();
+  rig.writeConfig({ agentRestore });
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  const sessions: Record<string, BindingEntry> = {};
+  for (const id of ['waiting', 'closedwhilewaiting']) {
+    fs.mkdirSync(workdir(id));
+    writeTranscript(id);
+    sessions['cc-' + id] = entry({ tmuxPane: 'zmx:cc-' + id, cwd: workdir(id), conversationId: conversation(id) });
+  }
+  fs.writeFileSync(file, JSON.stringify({ version: 3, sessions }));
+  zmxIso.start('cc-closedwhilewaiting', ['sleep', '300']);
+  const lock = new DatabaseSync(path.join(rig.hareHome, 'agent-restore.sqlite'));
+  lock.exec('BEGIN IMMEDIATE');
+  try {
+    await rig.startDaemon({ LINE_AGENT_ARGV_LOG: argvLog });
+    await until(() => rig.sessionOf('closedwhilewaiting'), 'relay lists the live session while the restore lock is held');
+    assert.equal(zmxHas('cc-waiting'), false);
+    rig.toRelay({ type: 'stop_terminal', sessionId: 'closedwhilewaiting' });
+    await until(() => !rig.bindings()['cc-closedwhilewaiting'], 'daemon honors a stop while waiting for the lock');
+  } finally { lock.close(); }
+  await until(() => resumes(conversation('waiting')).length === 1, 'daemon recovers the missing session after the lock is released');
+  await until(() => rig.sessionOf('waiting')?.backend === 'zmx', 'the recovered session is published');
+  assert.equal(zmxHas('cc-closedwhilewaiting'), false);
+  assert.deepEqual(resumes(conversation('closedwhilewaiting')), []);
 });
