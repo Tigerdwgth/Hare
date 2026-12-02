@@ -259,6 +259,24 @@ describe('会话列表 → 打开终端', () => {
 });
 
 describe('抽屉与切换会话', () => {
+  test('opening usage from the drawer preserves done until the terminal is shown', () => {
+    mount();
+    const filed = { ...SESSIONS[0], folderId: 'project' };
+    feedSessions([filed]);
+    act(() => ws().emit({ type: 'project_folders', folders: [{ id: 'project', name: 'Project', parentId: null }] }));
+    click(rowByCwd(filed.cwd));
+    click(byLabel('会话列表'));
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...filed, isRunning: false }] }));
+    const phase = () => host.querySelector('.folder-status').dataset.phase;
+    expect(phase()).toBe('done');
+    click(byLabel('用量'));
+    click(byLabel('会话列表'));
+    expect(phase()).toBe('done');
+    click(rowByCwd(filed.cwd));
+    click(byLabel('会话列表'));
+    expect(phase()).toBe('idle');
+  });
+
   test('有终端时列表收进抽屉，点 ☰ 才出来', () => {
     mount();
     feedSessions();

@@ -103,7 +103,7 @@ describe('sidebar session list in English', () => {
     expect(row('/data/train').textContent).toContain('now');
     const light = (cwd: string) => row(cwd).querySelector('span[title]')?.getAttribute('title');
     expect(light('/srv/api')).toBe('working');
-    expect(light('/data/train')).toBe('done · waiting for you');
+    expect(light('/data/train')).toBe('idle');
     expect(light('/srv/web')).toBe('needs your confirmation');
     expect(SESSION_WORKING_LABEL).toBe('working');
 
@@ -165,7 +165,8 @@ describe('shared session helpers in English', () => {
       .toBe('The session stopped, but its binding could not be removed: Permission denied');
     const git = getSessionGitLabel({ git: { repoName: 'hare', repoRoot: '/srv/hare', branch: null, head: 'abc1234', linked: true, worktree: 'wt-a', root: '/srv/wt-a' } });
     expect(git?.title).toBe('Repository: hare (/srv/hare)\nDetached HEAD: abc1234\nWorktree: wt-a (/srv/wt-a)');
-    expect(sessionLightTitle(false)).toBe('done · waiting for you');
+    expect(sessionLightTitle('idle')).toBe('idle');
+    expect(sessionLightTitle('done')).toBe('Done · waiting for you');
     expect(deepLinkFailureMessage({ machineId: 'laptop-a', sessionId: 'api' }, [])).toBe('Dev machine "laptop-a" is offline, so session "api" cannot be opened');
   });
 

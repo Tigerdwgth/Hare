@@ -26,6 +26,7 @@ echo "==> 组装 .app"
 APP_STAGE="$STAGE/HareMenuBar.app"
 mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
 cp "$SRC_DIR/Resources/Info.plist" "$APP_STAGE/Contents/Info.plist"
+cp -R "$SRC_DIR"/Resources/*.lproj "$APP_STAGE/Contents/Resources/"
 cp "$BIN" "$APP_STAGE/Contents/MacOS/HareMenuBar"
 
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"

@@ -3,6 +3,7 @@ import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import { sessionKey } from './session-key';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
+import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import {
   EVENT_KIND_LABEL, actorLabel, formatEventTime, isTerminalStatus, canMoveTask, orderCandidates, assignableSessions,
   taskEventText,
@@ -33,8 +34,9 @@ export function PriorityTag({ priority }) {
 export function SessionChip({ target: sessionRef, session, label, onOpenSession }) {
   const T = useTheme();
   const t = useT();
+  const phase = session && effectiveSessionPhase(session);
   const light = session
-    ? { ...sessionLightStyle(T, session.isRunning, 3, session.askOpen) }
+    ? sessionLightStyle(T, phase, 3)
     : { background: T.textMuted };
   const clickable = !!session && !!onOpenSession;
   return (
@@ -43,7 +45,7 @@ export function SessionChip({ target: sessionRef, session, label, onOpenSession 
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={clickable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onOpenSession(sessionRef); } } : undefined}
-      title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(session.isRunning, session.askOpen) }) : t('tasks.sessionGone')}
+      title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(phase, session.askOpen) }) : t('tasks.sessionGone')}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpenSession(sessionRef); } : undefined}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0,

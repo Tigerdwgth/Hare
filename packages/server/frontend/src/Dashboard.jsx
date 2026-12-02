@@ -30,7 +30,7 @@ import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
-import { mergeActiveSessions, dropOfflineMachines, setSessionRunning, mergeTownSessions } from './session-merge';
+import { mergeActiveSessions, dropOfflineMachines, applySessionHook, focusSession, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
@@ -361,12 +361,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'hook_event') {
             playSound(msg.hookEvent);
-            // 乐观更新红绿灯：hookState 为 running/done 时即时改对应会话的 isRunning，
-            // 不必等下一轮 active_sessions（后端 2.5s 轮询也会兜底刷新）。
-            if (msg.hookState && msg.sessionId) {
-              // 没变就原样返回：hook 事件每次工具调用都来一条，不能每条都让整个侧栏重算
-              setActiveSessions(prev => setSessionRunning(prev, msg.machineId, msg.sessionId, msg.hookState === 'running'));
-            }
+            setActiveSessions(prev => applySessionHook(prev, msg));
             window.dispatchEvent(new CustomEvent('hook:event', { detail: msg }));
           }
           if (msg.type === 'pty_error' && !isPendingLaunchError(ws, msg)) {
@@ -501,6 +496,14 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
   const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
   const docsExpanded = docsPanel.expanded || isMobile;
+  const readingTerminal = viewMode === 'terminal' && !(docsExpanded && (docsShown || project))
+    && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
+    && !showSettings && !showMachines && !showAddUser && !showPasswordModal;
+  useEffect(() => {
+    if (readingTerminal && active) {
+      setActiveSessions(prev => focusSession(prev, active.machineId, active.sessionId));
+    }
+  }, [active, readingTerminal]);
 
   function toggleDocsPanel() {
     setProjectId(null);

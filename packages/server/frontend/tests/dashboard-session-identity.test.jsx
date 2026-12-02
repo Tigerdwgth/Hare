@@ -133,8 +133,8 @@ describe('两台机器上的同名会话', () => {
       ws().emit({ type: 'hook_event', machineId: 'mB', sessionId: 'main', hookEvent: 'UserPromptSubmit', hookState: 'running' });
     });
     const light = (cwd) => item(cwd).querySelector('span[title]').getAttribute('title');
-    expect(light('/b')).toBe(sessionLightTitle(true));
-    expect(light('/a')).toBe(sessionLightTitle(false));
+    expect(light('/b')).toBe(sessionLightTitle('working'));
+    expect(light('/a')).toBe(sessionLightTitle('idle'));
   });
 });
 

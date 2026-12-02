@@ -53,6 +53,8 @@ export default {
   // ── 分组标题 ──
   groupSessions: { other: '{count} 会话' },
   groupWorking: { other: '{count} 工作中' },
+  groupWaiting: { other: '{count} 等你' },
+  groupDone: { other: '{count} 完成' },
   pinFolder: '置顶文件夹',
   unpinFolder: '取消置顶文件夹',
   unfiled: '未归类',

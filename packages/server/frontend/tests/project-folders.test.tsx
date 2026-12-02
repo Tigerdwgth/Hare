@@ -100,6 +100,28 @@ const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
 
 describe('桌面：顶层文件夹', () => {
+  test('folder status counts the stored subtree across pinned rows and stays visible on collapse', () => {
+    render({
+      projectFolders: FOLDERS.map(f => f.id === 'train' ? { ...f, pinnedOrder: 0 } : f),
+      activeSessions: [
+        { machineId: 'workbox', sessionId: 'main', folderId: 'arm', isRunning: true },
+        { machineId: 'laptop-a', sessionId: 'main', folderId: 'train', phase: 'waiting' },
+        { machineId: 'workbox', sessionId: 'review', folderId: 'train', activityPhase: 'done', pinnedAt: 1 },
+        { machineId: 'workbox', sessionId: 'notes', folderId: 'site' },
+        { machineId: 'workbox', sessionId: 'loose', folderId: null, askOpen: true },
+      ],
+    });
+    const status = (name: string) => folderRow(name).querySelector<HTMLElement>('.folder-status');
+    expect(status('机械臂')?.dataset.phase).toBe('permission');
+    expect(status('机械臂')?.textContent).toBe('1 等你 · 1 完成 · 1 工作中');
+    expect(status('训练')?.textContent).toBe('1 等你 · 1 完成');
+    expect(status('官网')?.dataset.phase).toBe('idle');
+    expect(status('官网')?.textContent).toBe('');
+    expect(status('空着的')).toBeNull();
+    click(folderRow('机械臂'));
+    expect(status('机械臂')?.textContent).toBe('1 等你 · 1 完成 · 1 工作中');
+  });
+
   test('IME Enter and Escape keep the inline folder editor until the committed name is submitted', () => {
     render(); rightClick(folderRow('官网')); click(menuItem('重命名'));
     const input = folderRow('官网').querySelector('input')!;

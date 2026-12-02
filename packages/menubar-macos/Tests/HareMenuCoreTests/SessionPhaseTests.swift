@@ -21,6 +21,8 @@ final class SessionPhaseTests: XCTestCase {
     XCTAssertEqual(PhaseRules.fromHook(.working, hook("PermissionRequest")), .permission)
     XCTAssertEqual(PhaseRules.fromHook(.working, hook("Notification", "permission_prompt")), .permission)
     XCTAssertEqual(PhaseRules.fromHook(.working, hook("Notification", "elicitation_dialog")), .permission)
+    XCTAssertEqual(PhaseRules.fromHook(.working, hook("Notification", "ask_user")), .permission)
+    XCTAssertEqual(PhaseRules.fromHook(.working, hook("PreToolUse", "ask_user")), .permission)
     // idle_prompt 不是权限确认
     XCTAssertEqual(PhaseRules.fromHook(.done, hook("Notification", "idle_prompt")), .done)
     // 没带子类型（旧 daemon）：只有正在干活时收到才是权限确认
