@@ -175,6 +175,49 @@ test('local migrate-to-zmx resumes the saved conversation, preserves its owner a
   assert.equal(machine.agentLog().filter(e => e.resumedFrom).length, 1);
 });
 
+for (const agent of ['codex', 'opencode']) {
+  test(`local migrate-to-zmx verifies ${agent} from saved turns rendered without a startup hook`, { skip }, async t => {
+    const bin = path.join(data, 'bin', agent);
+    const shim = path.join(machine.agbin, agent);
+    fs.symlinkSync(FIXTURE, bin);
+    const original = fs.readFileSync(shim, 'utf8');
+    if (agent === 'opencode' && !original.includes('export|import|session')) return t.skip('OpenCode data CLI unavailable');
+    t.after(() => fs.writeFileSync(shim, original));
+    // Keep the real OpenCode import/export commands in the machine fixture.
+    const entry = original.replace(/^LINE_AGENT_AS=.*$/m,
+      `LINE_AGENT_AS=${agent} LINE_AGENT_REPLAY_HISTORY=1 exec ${JSON.stringify(process.execPath)} ${JSON.stringify(bin)} "$@"`);
+    assert.notEqual(entry, original);
+    fs.writeFileSync(shim, entry);
+    const name = 'cc-' + agent;
+    const dir = fs.mkdtempSync(path.join(machine.work, 'saved-'));
+    const secret = agent === 'opencode' ? 'WV28K' : randomUUID().replaceAll('-', '');
+    let launch = agent;
+    if (agent === 'opencode') {
+      const fixture = path.join(import.meta.dirname, 'fixtures', 'migration', 'opencode-export.json');
+      const imported = await run(shim, ['import', fixture], { env: machine.env() });
+      assert.equal(imported.status, 0, imported.stderr);
+      launch += ' --session ' + JSON.parse(fs.readFileSync(fixture, 'utf8')).info.id;
+    }
+    machine.session(name, { cwd: dir, typed: launch });
+    const prompt = agent === 'opencode' ? '暗号是什么' : '暗号是 ' + secret;
+    await until(() => machine.tmux.capture(machine.tmux.paneOf(name)).includes('line-agent 就绪'), agent + ' listening');
+    const start = alice.msgs.length;
+    machine.type(name, prompt);
+    await until(() => alice.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop'), agent + ' source stopped');
+    const conv = ledger().sessions[name].conversationId;
+    const plan = row(await migrate(['--dry-run', '--session', name]), name);
+    assert.equal(plan.status, 'planned', JSON.stringify(plan));
+    assert.ok(plan.sources?.includes(agent + ' session record'));
+    const result = row(await migrate(['--session', name]), name);
+    assert.equal(result.status, 'migrated', JSON.stringify(result));
+    assert.ok(!machine.sessions().includes(name));
+    assert.equal(ledger().zmxSessions[name].conversationId, conv);
+    const count = machine.agentLog().length;
+    zmx.type(name, '暗号是什么');
+    await until(() => machine.agentLog().slice(count).some(e => e.answer === '暗号是 ' + secret), agent + ' answers from saved turns');
+  });
+}
+
 test('local migrate-to-zmx skips running agents, foreground services and multi-pane layouts', { skip }, async () => {
   const { conv, dir } = await conversation('cc-busy', alice);
   await machine.hook('cc-busy', 'UserPromptSubmit', conv, { hare_agent: 'claude', cwd: dir, prompt: 'working' });
