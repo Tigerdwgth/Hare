@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDisplayName</key>
 	<string>Hare 状态灯</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh-Hans</string>
 	<key>CFBundleExecutable</key>
 	<string>HareMenuBar</string>
 	<key>CFBundleIdentifier</key>

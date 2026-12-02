@@ -68,6 +68,30 @@ public enum AggregateLight: String, Equatable, Sendable {
   }
 }
 
+public struct PhaseSummary: Equatable, Sendable {
+  public private(set) var counts: [SessionPhase: Int] = [:]
+
+  init(_ sessions: [TrackedSession]) {
+    for session in sessions { counts[session.phase, default: 0] += 1 }
+  }
+
+  mutating func include(_ other: Self) {
+    counts.merge(other.counts, uniquingKeysWith: +)
+  }
+
+  public var light: AggregateLight {
+    SessionPhase.ranked.first { counts[$0] != nil }.map(AggregateLight.init) ?? .empty
+  }
+
+  public func countText(in bundle: Bundle = .main) -> String {
+    SessionPhase.ranked.compactMap { phase -> String? in
+      guard phase != .idle, let count = counts[phase] else { return nil }
+      let format = bundle.localizedString(forKey: "folder.count.\(phase.rawValue)", value: nil, table: "SessionStatus")
+      return String(format: format, count)
+    }.joined(separator: " · ")
+  }
+}
+
 /// 灯的状态机：吃 relay 下行消息，维护「我的」会话与它们的阶段。纯值类型，不碰网络与界面。
 ///
 /// 与 Dashboard 的对应关系：
@@ -78,7 +102,7 @@ public enum AggregateLight: String, Equatable, Sendable {
 ///  · hook 只认已知会话（PixelView.jsx sessionKeyOfHook），sessionId 与 tmuxSession 两个候选都试，
 ///    外加 daemon 登记的「cc- 去前缀」名（lib/ws-client.js updateHookState）。
 public enum MenuEntry: Equatable, Sendable {
-  case folder(ProjectFolder, [MenuEntry])
+  case folder(ProjectFolder, [MenuEntry], PhaseSummary)
   case session(TrackedSession)
 }
 
@@ -169,17 +193,32 @@ public struct SessionTracker: Sendable {
   public var menuEntries: [MenuEntry] {
     let roster = sessions
     let folderIds = Set(folders.map(\.id))
-    let members = Dictionary(grouping: roster.filter { !$0.isPinned }, by: \.folderId)
-    let children = Dictionary(grouping: folders.filter { $0.pinnedOrder == nil }, by: \.parentId)
-    func entry(_ folder: ProjectFolder) -> MenuEntry {
-      let nested = (children[folder.id] ?? []).map(entry)
-      let rows = (members[folder.id] ?? []).sorted { ($0.folderOrder ?? 0) < ($1.folderOrder ?? 0) }
-      return .folder(folder, nested + rows.map(MenuEntry.session))
+    let members = Dictionary(grouping: roster, by: \.folderId)
+    let children = Dictionary(grouping: folders, by: \.parentId)
+    var pinned: [(order: Int, entry: MenuEntry)] = []
+
+    // Count actual memberships before lifting pinned rows and subtrees into the pinned section.
+    func folderEntries(under parentId: String?) -> (entries: [MenuEntry], summary: PhaseSummary) {
+      var entries: [MenuEntry] = []
+      let rows = members[parentId, default: []]
+      var summary = PhaseSummary(rows)
+      for folder in children[parentId, default: []] {
+        let child = folderEntries(under: folder.id)
+        summary.include(child.summary)
+        let item = MenuEntry.folder(folder, child.entries, child.summary)
+        if let order = folder.pinnedOrder { pinned.append((order, item)) }
+        else { entries.append(item) }
+      }
+      if parentId != nil {
+        let visible = rows.filter { !$0.isPinned }.sorted { ($0.folderOrder ?? 0) < ($1.folderOrder ?? 0) }
+        entries += visible.map(MenuEntry.session)
+      }
+      return (entries, summary)
     }
-    let pinned = folders.filter { $0.pinnedOrder != nil }.sorted { $0.pinnedOrder! < $1.pinnedOrder! }
+    let roots = folderEntries(under: nil).entries
     let unfiled = roster.filter { !$0.isPinned && !($0.folderId.map(folderIds.contains) ?? false) }
-    return pinned.map(entry) + roster.filter(\.isPinned).map(MenuEntry.session)
-      + (children[nil] ?? []).map(entry) + unfiled.sorted(by: Self.activityOrder).map(MenuEntry.session)
+    return pinned.sorted { $0.order < $1.order }.map(\.entry) + roster.filter(\.isPinned).map(MenuEntry.session)
+      + roots + unfiled.sorted(by: Self.activityOrder).map(MenuEntry.session)
   }
 
   private static func activityOrder(_ a: TrackedSession, _ b: TrackedSession) -> Bool {
@@ -211,15 +250,14 @@ public struct SessionTracker: Sendable {
 
   /// 排查用的一行摘要：聚合灯色 + 各阶段计数，不含任何会话名或内容
   public var summary: String {
-    let counts = Dictionary(grouping: sessions, by: \.phase).mapValues(\.count)
-    let parts = SessionPhase.allCases.sorted { $0.rank < $1.rank }.map { "\($0.label) \(counts[$0] ?? 0)" }
-    return "灯=\(light.rawValue)（\(parts.joined(separator: " · "))）"
+    let summary = PhaseSummary(sessions)
+    let parts = SessionPhase.ranked.map { "\($0.label) \(summary.counts[$0] ?? 0)" }
+    return "灯=\(summary.light.rawValue)（\(parts.joined(separator: " · "))）"
   }
 
   /// 取最要紧的阶段（rank 最小）。不能取 sessions.first：菜单按置顶 / 创建先后排，排第一的不一定最要紧
   public var light: AggregateLight {
-    guard let top = sessions.min(by: { $0.phase.rank < $1.phase.rank }) else { return .empty }
-    return AggregateLight(phase: top.phase)
+    PhaseSummary(sessions).light
   }
 
   public func phase(machineId: String, sessionId: String) -> SessionPhase? {
@@ -285,10 +323,10 @@ public struct SessionTracker: Sendable {
     var next = PhaseRules.fromHook(cur, PhaseHook(hookEvent: hook.hookEvent, notificationType: hook.notificationType))
     if let state = hook.hookState, !state.isEmpty {
       let running = state == "running"
-      if sessionsByMachine[hook.machineId]![i].isRunning != running {
+      let wasRunning = sessionsByMachine[hook.machineId]![i].isRunning
+      if wasRunning != running {
         sessionsByMachine[hook.machineId]![i].isRunning = running
-        next = PhaseRules.fromRunning(next, wasRunning: runningByKey[key], running: running)
-        runningByKey[key] = running
+        next = PhaseRules.fromRunning(next, wasRunning: wasRunning, running: running)
       }
     }
     phaseByKey[key] = next

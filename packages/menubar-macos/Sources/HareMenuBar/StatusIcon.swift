@@ -107,6 +107,18 @@ enum StatusIcon {
     img.isTemplate = false
     return img
   }
+
+  static func folder(for light: AggregateLight, dark: Bool) -> NSImage {
+    let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)!
+    guard light != .empty else { return symbol }
+    let glyph = symbol.withSymbolConfiguration(.init(paletteColors: [.labelColor]))!
+    let lamp = image(.light(light), dark: dark)
+    return NSImage(size: NSSize(width: 29, height: 16), flipped: false) { _ in
+      glyph.draw(in: NSRect(x: 0, y: 1, width: 15, height: 14))
+      lamp.draw(in: NSRect(x: 14, y: 0, width: 15, height: 15))
+      return true
+    }
+  }
 }
 
 extension NSColor {

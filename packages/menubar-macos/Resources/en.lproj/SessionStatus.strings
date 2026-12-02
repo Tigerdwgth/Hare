@@ -1,0 +1,8 @@
+"folder.count.permission" = "%ld waiting";
+"folder.count.done" = "%ld done";
+"folder.count.working" = "%ld working";
+
+"等你确认" = "Needs your confirmation";
+"完成 · 等你" = "Done · waiting for you";
+"工作中" = "Working";
+"空闲" = "Idle";
