@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createIsolatedTmux, migrationEnv, relayAccounts } from './helpers/legacy.mts';
 import type { BrowserSocket, MigrationMachine, MigrationRelay } from './helpers/legacy.mts';
@@ -113,7 +114,7 @@ before(async () => {
   fs.symlinkSync(zmx.real, path.join(bin, 'zmx'));
   machine = createMachine({
     name: machineId, root: path.join(data, 'machine'), relay, token: machineToken,
-    extraEnv: { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', ZMX_DIR: undefined,
+    extraEnv: { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', LINE_AGENT_COMPOSER: '1', ZMX_DIR: undefined,
       ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined, SHELL: '/bin/sh', BASH_ENV: undefined, ENV: undefined },
     extraPath: [bin],
   })!;
@@ -221,6 +222,31 @@ for (const agent of ['codex', 'opencode']) {
     machine.type(name, prompt);
     await until(() => alice.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop'), agent + ' source stopped');
     const conv = ledger().sessions[name].conversationId;
+    // The last Hare hook still says idle. A new native turn is already on disk.
+    let finishTurn: () => void;
+    if (agent === 'codex') {
+      const store = path.join(machine.home, '.codex', 'sessions');
+      const rollout = fs.readdirSync(store, { recursive: true, encoding: 'utf8' }).find(f => f.endsWith('-' + conv + '.jsonl'));
+      assert.ok(rollout);
+      const turn = randomUUID();
+      const append = (type: string) => fs.appendFileSync(path.join(store, rollout),
+        JSON.stringify({ type: 'event_msg', payload: { type, turn_id: turn }, timestamp: new Date().toISOString() }) + '\n');
+      append('task_started');
+      finishTurn = () => append('turn_aborted');
+    } else {
+      const db = new DatabaseSync(path.join(machine.home, '.local/share/opencode/opencode.db'));
+      const assistant = db.prepare("SELECT id,data FROM message WHERE session_id=? AND json_extract(data,'$.role')='assistant' ORDER BY id DESC LIMIT 1").get(conv)!;
+      const update = db.prepare('UPDATE message SET data=? WHERE id=?');
+      const message = JSON.parse(String(assistant.data));
+      delete message.time.completed;
+      delete message.finish;
+      update.run(JSON.stringify(message), assistant.id);
+      finishTurn = () => { update.run(assistant.data, assistant.id); db.close(); };
+    }
+    try {
+      const busy = row(await migrate(['--dry-run', '--session', name]), name);
+      assert.deepEqual([busy.status, busy.code], ['skipped', 'HARE_MIGRATION_BUSY'], JSON.stringify(busy));
+    } finally { finishTurn(); }
     const plan = row(await migrate(['--dry-run', '--session', name]), name);
     assert.equal(plan.status, 'planned', JSON.stringify(plan));
     assert.ok(plan.sources?.includes(agent + ' session record'));
@@ -295,6 +321,32 @@ test('local migrate-to-zmx preserves shell working directory and session environ
   await until(() => fs.existsSync(saved) && fs.statSync(saved).size, 'shell writes cwd and environment');
   assert.equal(fs.readFileSync(saved, 'utf8'), `${dir}\n${value}\n`);
   assert.ok(!machine.sessions().includes(name));
+});
+
+test('local migrate-to-zmx rolls back when tmux accepts the close but keeps the source', { skip }, async t => {
+  const name = 'workbox-kept';
+  const pane = machine.session(name, { command: 'exec /bin/bash --noprofile --norc -i' });
+  // tmux expands user-configured command aliases inside if-shell.
+  tmux('set-option', '-s', 'command-alias[200]', 'kill-session=has-session');
+  t.after(() => tmux('set-option', '-su', 'command-alias[200]'));
+  const result = row(await migrate(['--session', name], 1), name);
+  assert.deepEqual([result.status, result.code], ['failed', 'tmux_source_still_present']);
+  assert.equal(machine.tmux.paneOf(name), pane);
+  assert.ok(!zmx.names().includes(name));
+  assert.ok(!fs.existsSync(path.join(machine.hare, 'tmux-zmx-migration.json')));
+});
+
+test('local migrate-to-zmx preserves a same-name tmux replacement and reports the collision', { skip }, async t => {
+  const name = 'workbox-recreated';
+  const pane = machine.session(name, { command: 'exec /bin/bash --noprofile --norc -i' });
+  tmux('set-hook', '-g', 'session-closed', 'new-session -d -s ' + name);
+  t.after(() => tmux('set-hook', '-gu', 'session-closed'));
+  const result = row(await migrate(['--session', name], 1), name);
+  assert.deepEqual([result.status, result.code], ['failed', 'tmux_source_replaced']);
+  assert.ok(machine.sessions().includes(name));
+  assert.notEqual(machine.tmux.paneOf(name), pane);
+  assert.ok(zmx.names().includes(name));
+  assert.ok(!fs.existsSync(path.join(machine.hare, 'tmux-zmx-migration.json')));
 });
 
 test('a resumed agent that exits into a different program cannot replace the source', { skip }, async () => {

@@ -17,6 +17,7 @@ import { migrationEnvironment, processArgvs } from './process-argv.mts';
 import { migrationAgentClient, readMigrationHistory } from './tmux-migration-plan.mts';
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
+import { CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE } from './migration-prompt.mts';
 
 type Ledger = ReturnType<typeof bindings.createBindingLedger>;
 type Source = NonNullable<MigrationPlan['source']>;
@@ -68,14 +69,17 @@ function tmux(args: string[]) {
   return tmuxExec.spawnTmuxSync(args, { encoding: 'utf8' });
 }
 
-function sourcePresent(j: Journal): boolean {
-  const r = tmux(['list-sessions', '-F', '#{pid} #{session_id}']);
+function sourceState(j: Journal): 'present' | 'replaced' | 'gone' {
+  const r = tmux(['list-sessions', '-F', '#{pid} #{session_id}\t#{session_name}']);
   if (r.error) throw r.error;
   if (r.status !== 0) {
-    if (/no server running|No such file or directory|Connection refused/.test(String(r.stderr))) return false;
+    if (/no server running|No such file or directory|Connection refused/.test(String(r.stderr))) return 'gone';
     throw failure('tmux_snapshot_failed', String(r.stderr).trim());
   }
-  return String(r.stdout).split('\n').includes(`${j.source.serverPid} ${j.source.sessionId}`);
+  const lines = String(r.stdout).split('\n');
+  const identity = `${j.source.serverPid} ${j.source.sessionId}\t`;
+  if (lines.some(line => line.startsWith(identity))) return 'present';
+  return lines.some(line => line.slice(line.indexOf('\t') + 1) === j.name) ? 'replaced' : 'gone';
 }
 
 function discardTarget(j: Journal) {
@@ -103,7 +107,7 @@ function rollback(j: Journal, ledger: Ledger) {
 export function recoverInterruptedMigration(ledger: Ledger): void {
   if (!fs.existsSync(journalFile())) return;
   const j: Journal = JSON.parse(fs.readFileSync(journalFile(), 'utf8'));
-  if (!j.prepared || sourcePresent(j)) rollback(j, ledger);
+  if (!j.prepared || sourceState(j) === 'present') rollback(j, ledger);
   else fs.unlinkSync(journalFile());
 }
 
@@ -184,15 +188,30 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
 
 // The server evaluates the layout/pane identity and executes the close in one
 // command queue. No name or directory is interpolated into tmux syntax.
-function closeSource(source: Source): void {
+function closeSource(source: Source, agent: Agent | undefined): void {
   const checks = [
     ['pid', source.serverPid], ['session_id', source.sessionId], ['pane_id', source.paneId],
-    ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1],
+    ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1], ['window_linked', 0],
   ].map(([key, val]) => `#{==:#{${key}},${val}}`);
-  const condition = checks.reduce((a, b) => `#{&&:${a},${b}}`);
-  const r = tmux(['if-shell', '-Ft', source.paneId, condition,
-    'kill-session -t ' + source.sessionId, 'display-message -p changed']);
+  const identity = checks.reduce((a, b) => `#{&&:${a},${b}}`);
+  // C/r returns a one-based screen row. Claude removes the footer hint
+  // even for a space hidden by the cursor. Check it in the kill command's
+  // own queue so typing after the daemon's last inspection keeps the pane.
+  const sameRow = (regex: string, offset: number) =>
+    `#{==:#{C/r:${regex}},#{e|+:#{cursor_y},${offset}}}`;
+  let empty = '1';
+  if (agent === 'claude') {
+    empty = `#{&&:#{==:#{cursor_x},2},#{&&:${sameRow('^❯[  ]*$', 1)},${sameRow('([?] for shortcuts|← for agents)', 3)}}}`;
+  } else if (agent) {
+    empty = sameRow(agent === 'codex' ? CODEX_EMPTY_LINE : OPENCODE_EMPTY_LINE, 1);
+  }
+  const prompt = agent ? `#{&&:#{==:#{pane_in_mode},0},${empty}}` : empty;
+  const r = tmux(['if-shell', '-Ft', source.paneId, `#{&&:${identity},${prompt}}`,
+    'kill-session -t ' + source.sessionId, `display-message -p -t ${source.paneId} "#{?${identity},prompt_changed,changed}"`]);
   if (r.error) throw r.error;
+  if (r.status === 0 && String(r.stdout).trim() === 'prompt_changed') {
+    throw failure('HARE_MIGRATION_PROMPT_CHANGED', '切换时输入框已变化，原窗格已保留 / The source prompt changed at cutover');
+  }
   if (r.status !== 0 || String(r.stdout).trim() === 'changed') {
     throw failure('tmux_source_changed', '原窗格已变化或未能关闭 / Original pane changed or could not be closed: ' + String(r.stderr).trim());
   }
@@ -227,10 +246,11 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
   if (!oldStart) throw failure('tmux_source_changed', '原进程已退出 / Source process exited');
   save(j);
   stages.set(pane, stage);
-  let closed = false;
+  let closeAttempted = false;
   try {
     const made = await terminal.createShellSessionIn('zmx', j.name, {
-      cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id }, argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
+      cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id, HARE_LOCAL_MIGRATION_ZMX: probe.bin },
+      argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
     });
     if (!made.ok) throw failure('zmx_create_failed', made.error);
     const verifiedPid = agent && await verifyResume(j, stage, agent, env);
@@ -262,8 +282,10 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
         paneId: source.paneId, migratedAt: at },
     } : null;
     ledger.replaceMigrationBindings(j.name, null, targetBinding);
-    closeSource(source);
-    closed = true;
+    closeAttempted = true;
+    closeSource(source, agent);
+    const state = sourceState(j);
+    if (state === 'present') throw failure('tmux_source_still_present', '原 tmux 会话仍在 / Original tmux session is still present');
     // Closing the last pane normally delivers SIGHUP. A surviving agent can
     // be terminated by PID only after checking that PID still names that process.
     if (agent && processStart(source.foregroundPid) === oldStart) {
@@ -271,13 +293,17 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
       catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
     }
     fs.unlinkSync(journalFile());
+    if (state === 'replaced') throw failure('tmux_source_replaced',
+      '原 tmux 会话已关闭，另一个同名 tmux 会话已出现，已保留 zmx 目标 / Another tmux session took the original name. The zmx target was kept');
     return stage.last;
   } catch (cause) {
-    if (!closed) {
-      try { rollback(j, ledger); }
-      catch (undo) {
-        throw failure('zmx_migration_rollback_failed', `${(cause as Error).message} / rollback: ${(undo as Error).message}`);
-      }
+    try {
+      // Once a close was attempted, removing the target is safe only while
+      // the original source still exists. A failed snapshot keeps the journal.
+      if (closeAttempted) recoverInterruptedMigration(ledger);
+      else rollback(j, ledger);
+    } catch (undo) {
+      throw failure('zmx_migration_rollback_failed', `${(cause as Error).message} / rollback: ${(undo as Error).message}`);
     }
     throw cause;
   } finally {

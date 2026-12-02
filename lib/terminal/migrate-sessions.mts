@@ -57,7 +57,9 @@ export async function runMigrations({ dryRun, session }: { dryRun: boolean; sess
       }
     } catch (err) {
       const error = err as Error & { code?: string };
-      sessions.push({ name, status: 'failed', code: error.code || 'migration_failed', reason: error.message });
+      // The cutover inspection uses the same skip codes as the initial plan.
+      const status = error.code?.startsWith('HARE_MIGRATION_') ? 'skipped' : 'failed';
+      sessions.push({ name, status, code: error.code || 'migration_failed', reason: error.message });
     }
   }
   return { sessions };

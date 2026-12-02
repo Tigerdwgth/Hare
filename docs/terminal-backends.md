@@ -325,7 +325,7 @@ daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一�
 见 [roadmap.md](roadmap.md#终端后端zmx--tmux)。
 ## 逐台迁移现有会话
 
-在每台开发机上，以运行 Hare daemon 的系统账号执行。先安装 zmx、更新 daemon 与状态 hook，再在普通 shell 里运行以下命令。源码安装可把 `hare` 换成 `node bin/cli.js`。
+在每台开发机上，以运行 Hare daemon 的系统账号执行。先安装 zmx、更新 daemon。用 daemon 所用的 Node（≥22.18）运行 `node bin/cli.js --install-status-hooks`，将旧的 `node ".../status.js"` 更新为绝对路径。重启 daemon 后在普通 shell 里运行以下命令。源码安装可把 `hare` 换成 `node bin/cli.js`。
 
 ```sh
 hare sessions migrate-to-zmx --dry-run
@@ -334,6 +334,12 @@ hare sessions migrate-to-zmx
 hare sessions migrate-to-zmx --dry-run
 ```
 
-结果按原会话名列出分类、对话 ID 与核实来源。忙的 agent 等待空闲后重跑。前台服务、后台任务、多窗口、多窗格和共享窗口保留在 tmux，继续用原来的终端管理。名称冲突和对话身份不清的会话也会列出原因。出现 `failed` 时命令返回 1，检查该行的 code 和原因后重跑。
+结果按原会话名列出分类、对话 ID 与核实来源。计划和切换前都会检查 agent 的忙闲和源输入框。遇到 `HARE_MIGRATION_BUSY`，等当前回合结束再迁。遇到 `HARE_MIGRATION_DRAFT`，可在原窗格提交草稿或自行清空，再重跑。不能核实空闲或空输入框时也会跳过，分别报 `HARE_MIGRATION_ACTIVITY_UNKNOWN` 和 `HARE_MIGRATION_PROMPT_UNKNOWN`。前台服务、后台任务、多窗口、多窗格和共享窗口保留在 tmux。出现 `failed` 时命令返回 1。
+
+如果在目标恢复期间开始输入，tmux 关闭前还会核对源输入框，发生变化时报 `HARE_MIGRATION_PROMPT_CHANGED` 并保留源窗格。Claude 隐藏空输入提示的布局、OpenCode 恢复后没有占位文字的编辑框等可能报 `HARE_MIGRATION_PROMPT_UNKNOWN`。这些布局里，未发送的空格或零宽字符可以和空框显示得完全一样。
+
+Claude 目标需在 30 秒内通过 `SessionStart` 报告 `source=resume` 和原对话 ID，daemon 还会核对本次创建标识和报告进程所属的前台窗格。遇到 `zmx_resume_unverified`，检查本机状态 hook 的安装和 Node 路径，确认目标能在原目录启动 agent。失败会保留原 tmux 窗格。
+
+daemon 关闭源会话后会重新列举 tmux 会话。`tmux_source_still_present` 表示原 server 和 session ID 仍在，已回滚目标。`tmux_source_replaced` 表示原会话已关闭，同时出现了新的同名 tmux 会话；此时保留已验证的 zmx 目标和新建的 tmux 会话，可检查 tmux 的 `session-closed` 钩子和恢复工具。
 
 daemon 在原工作目录、进程可读取的导出环境中启动 zmx，沿用已有恢复命令，并核实新终端实际载入的对话。切换沿用原面板标识与 relay 归属。Linux 内核提供的是进程启动时的环境，空闲 shell 启动后在内部更改的变量、未执行的命令行与 shell 局部变量不会自动复制。完成后用 `hare zmx list` 查看原生终端名。
