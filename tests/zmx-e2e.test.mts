@@ -366,13 +366,18 @@ test('改名与停止：zmx 会话改名后列表、归属、台账都跟到新�
     assert.equal(error.code, 'stop_failed');
     assert.match(error.error!, /SessionNotFound/);
     assert.ok(bindings()['web-renamed'], '失败时保留恢复台账');
+    assert.equal(browser.msgs.slice(at).some(m => m.type === 'session_stopped'), false);
   } finally {
     fs.renameSync(moved, socket);
   }
+  toRelay({ type: 'terminal_input', sessionId: 'web-renamed', data: Buffer.from('echo retained-$((3+4))\r').toString('base64') });
+  await until(() => ptyText('web-renamed', at).includes('retained-7'), '停止失败后原标签继续收发');
   toRelay({ type: 'stop_terminal', sessionId: 'web-renamed' });
   await until(() => !zmxEnv.names().includes('cc-webby'), 'zmx 会话结束');
   await until(() => !bindings()['web-renamed'], '停止后台账条目删除');
   await until(() => !sessionOf('web-renamed'), '列表里没有了');
+  await until(() => browser.msgs.slice(at).some(m => m.type === 'session_stopped' && m.machineId === MACHINE &&
+    m.sessionId === 'web-renamed'), '真实停止确认发送到浏览器');
 });
 
 test('agents restore：agent 退出后还在的 zmx 会话（空闲 shell），按台账送官方恢复命令接回原对话', { skip }, async () => {

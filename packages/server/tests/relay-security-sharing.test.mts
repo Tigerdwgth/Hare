@@ -24,7 +24,7 @@ let pins: typeof import('../session-pins.js');
 before(async () => {
   h = await startTaskRelay({
     users: [['admin', 'admin-pass', 'admin'], ['alice', 'alice-pass'], ['bob', 'bob-pass']],
-    machines: ['workbox', 'gpubox1'],
+    machines: ['workbox', 'gpubox1', 'laptop-a'],
   });
   pins = (await import('../session-pins.js')).default;
   await pins.init();
@@ -77,6 +77,67 @@ test('管理员（没开隐藏）能停别人的会话', async () => {
   const admin = await h.browser('admin');
   send(admin, { type: 'stop_terminal', machineId: 'gpubox1', sessionId: 'train' });
   await waitFor(() => machine.msgs.find((m) => m.type === 'pty_kill'), '管理员的停止转给开发机');
+  h.closeAll();
+});
+
+test('kill 失败只通知发起者，保留观众、置顶与归类；重试等回执和会话消失再确认', async () => {
+  const sessionId = 'review';
+  const machineId = 'laptop-a';
+  const target = { machineId, sessionId };
+  h.owners.setOwner(machineId, sessionId, 'alice');
+  const folder = folders.createFolder('alice', 'Work')!;
+  folders.assignSession('alice', machineId, sessionId, folder.id);
+  pins.pin('alice', machineId, sessionId);
+  const dev = await h.machine(machineId, [S(sessionId)], { capabilities: ['stop-result/1'] });
+  const alice = await h.browser('alice');
+  const bob = await h.browser('bob');
+  send(alice, { type: 'open_terminal', ...target });
+  send(alice, { type: 'stop_terminal', ...target });
+  const first = await waitFor(() => dev.msgs.find(m => m.type === 'pty_kill'), 'first stop');
+  assert.equal(typeof first.requestId, 'string');
+  const reply = { requestId: first.requestId, sessionId, browserId: first.browserId };
+  await dev.sessions([]);
+  send(dev, { type: 'pty_error', action: 'stop_terminal', code: 'stop_failed',
+    params: { detail: 'Permission denied' }, ...reply });
+  await waitFor(() => alice.msgs.some(m => m.code === 'stop_failed'), 'stop failure');
+  assert.equal(pins.pendingStops(machineId).length, 0);
+  assert.equal(alice.msgs.some(m => m.type === 'session_stopped'), false);
+  assert.equal(bob.msgs.some(m => m.code === 'stop_failed'), false);
+  assert.equal(folders.folderOf('alice', machineId, sessionId), folder.id);
+  assert.ok(pins.pinnedAt('alice', machineId, sessionId));
+  await dev.sessions([S(sessionId)]);
+  send(dev, { type: 'pty_data', sessionId, data: 'ok' });
+  await waitFor(() => alice.msgs.some(m => m.type === 'pty_data' && m.data === 'ok'), 'viewer still attached');
+  send(alice, { type: 'stop_terminal', ...target });
+  const retry = await waitFor(() => dev.msgs.find(m => m.type === 'pty_kill' && m.requestId !== first.requestId), 'retry');
+  send(dev, { type: 'pty_killed', sessionId, requestId: retry.requestId });
+  await dev.sessions([S(sessionId)]);
+  assert.equal(folders.folderOf('alice', machineId, sessionId), folder.id);
+  await dev.sessions([]);
+  await waitFor(() => alice.msgs.some(m => m.type === 'session_stopped' && m.sessionId === sessionId), 'confirmed stop');
+  assert.equal(folders.folderOf('alice', machineId, sessionId), null);
+  assert.equal(pins.pinnedAt('alice', machineId, sessionId), null);
+  assert.equal(bob.msgs.some(m => m.type === 'session_stopped'), false);
+  h.closeAll();
+});
+
+test('停止回执途中断线，重连仍在运行的会话保留置顶，后来自行退出也不算停止成功', async () => {
+  const machineId = 'laptop-a', sessionId = 'build';
+  const capabilities = ['stop-result/1'];
+  h.owners.setOwner(machineId, sessionId, 'alice');
+  pins.pin('alice', machineId, sessionId);
+  const dev = await h.machine(machineId, [S(sessionId)], { capabilities });
+  const alice = await h.browser('alice');
+  send(alice, { type: 'stop_terminal', machineId, sessionId });
+  await waitFor(() => dev.msgs.find(m => m.type === 'pty_kill'), 'stop sent');
+  dev.terminate();
+  await waitFor(() => !h.relay.machines.has(machineId), 'machine disconnected');
+  const next = await h.machine(machineId, [S(sessionId)], { capabilities });
+  await waitFor(() => alice.msgs.some(m => m.code === 'stop_interrupted'), 'interrupted stop reported');
+  await next.sessions([]);
+  assert.equal(pins.pendingStops(machineId).length, 0);
+  assert.ok(pins.pinnedAt('alice', machineId, sessionId));
+  assert.equal(alice.msgs.some(m => m.type === 'session_stopped'), false);
   h.closeAll();
 });
 

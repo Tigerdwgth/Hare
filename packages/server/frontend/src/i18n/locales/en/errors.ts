@@ -60,6 +60,7 @@ const en: DomainShape<typeof zh> = {
   change_password_failed: 'Could not change the password',
   machine_offline: 'Dev machine {machineId} is offline',
   stop_failed: 'Could not stop the session: {detail}',
+  stop_interrupted: 'The session is still running after the machine reconnected. Try again.',
   stop_cleanup_failed: 'The session stopped, but its binding could not be removed: {detail}',
   machine_not_registered: 'Machine not registered: {machineId}',
   push_not_subscribed: 'This device has not subscribed to push notifications yet',
