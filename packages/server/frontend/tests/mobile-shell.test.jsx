@@ -346,16 +346,6 @@ describe('关闭会话', () => {
     expect(localStorage.getItem('theme')).toBe('light');
   });
 
-  test('退出 copy-mode 失败不是归属被拒，会话不能被关掉', async () => {
-    mount();
-    feedSessions();
-    click(rowByCwd('/work/alpha'));
-    act(() => {
-      ws().emit({ type: 'pty_error', action: 'scroll_to_bottom', machineId: 'workbox', sessionId: 'cc-one', error: 'tmux session not found' });
-    });
-    await act(() => vi.dynamicImportSettled());
-    expect(terminals()).toHaveLength(1);
-  });
 });
 
 describe('新建会话', () => {

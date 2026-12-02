@@ -83,22 +83,16 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
+  // 发送文字前将浏览器终端滚动到底部。
   // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。tmux 滚历史时进的是 copy-mode，那份内容在 alternate screen，
-  // xterm 自己的 scrollback 是空的 —— term.scrollToBottom() 只管得着后者，
-  // 退出 copy-mode 只有开发机侧的 tmux 做得到。两条路都走，各管各的缓冲区。
-  // （桌面版 TerminalPanel.jsx 里是同一份实现，改一处要同步另一处。）
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 一条自动消失的提示。错误留久一点，够看清为什么没传上去。

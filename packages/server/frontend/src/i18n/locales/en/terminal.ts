@@ -12,7 +12,7 @@ const en: DomainShape<typeof zh> = {
   attachmentsStillUploading: 'Attachments are still uploading. Press Enter once they finish',
   dropHint: 'Drop to upload to this dev machine and type its path into the terminal',
   scrollLatest: '⤓ Latest',
-  scrollLatestTitle: 'Jump to the latest output (leaves tmux copy mode and scrolls to the bottom)',
+  scrollLatestTitle: 'Jump to the latest output',
   enterTitle: 'Enter: send the input box (empty box = send a plain Enter)',
   newline: 'Newline',
   newlineTitle: 'Insert a line break in the input box (does not send)',

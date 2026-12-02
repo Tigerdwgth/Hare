@@ -257,12 +257,11 @@ describe('把路径给 agent', () => {
 
     const before = ws().sent.length;
     await click(button('把路径给 agent'));
-    const after = ws().sent.slice(before).filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input');
+    const after = ws().sent.slice(before).filter(m => m.type === 'terminal_input');
     expect(after.map(m => [m.type, m.machineId, m.sessionId])).toEqual([
-      ['scroll_to_bottom', 'mA', 'alpha'],
       ['terminal_input', 'mA', 'alpha'],
     ]);
-    const typed = decode(after[1].data);
+    const typed = decode(after[0].data);
     expect(typed).toBe("'/proj/a/docs/my plan.md' ");
     expect(typed).not.toMatch(/[\r\n]/);
     expect(host.textContent).toContain('路径已放进终端输入，还没有回车');

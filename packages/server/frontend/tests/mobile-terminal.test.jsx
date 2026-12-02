@@ -113,20 +113,20 @@ describe('输入链路', () => {
   });
 });
 
-describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
+describe('往上滚过之后发文字', () => {
   const pressEnter = (input) => act(() => {
     input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const flow = () => ws.sent
-    .filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input')
-    .map(m => m.type === 'scroll_to_bottom' ? 'exit' : Buffer.from(m.data, 'base64').toString());
+    .filter(m => m.type === 'terminal_input')
+    .map(m => Buffer.from(m.data, 'base64').toString());
 
   test('输入框：先发退出 copy-mode，再发文字和回车', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '看看日志';
     pressEnter(input);
-    expect(flow()).toEqual(['exit', '看看日志', '\r']);
+    expect(flow()).toEqual(['看看日志', '\r']);
   });
 
   test('继续按钮同样先退出 copy-mode', () => {
@@ -135,7 +135,7 @@ describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '继续')
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
-    expect(flow()).toEqual(['exit', '继续\r']);
+    expect(flow()).toEqual(['继续\r']);
   });
 
   test('方向键要在 copy-mode 里生效，不能退出它', () => {

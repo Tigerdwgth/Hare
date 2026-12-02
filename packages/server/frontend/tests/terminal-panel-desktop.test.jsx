@@ -148,20 +148,20 @@ describe('输入诊断（输入法问题的事件留痕，见 src/ime-trace.js�
   });
 });
 
-describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
+describe('往上滚过之后发文字', () => {
   const pressEnter = (input) => act(() => {
     input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const flow = () => ws.sent
-    .filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input')
-    .map(m => m.type === 'scroll_to_bottom' ? 'exit' : Buffer.from(m.data, 'base64').toString());
+    .filter(m => m.type === 'terminal_input')
+    .map(m => Buffer.from(m.data, 'base64').toString());
 
   test('输入框：先发退出 copy-mode，再发文字和回车', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '看看日志';
     pressEnter(input);
-    expect(flow()).toEqual(['exit', '看看日志', '\r']);
+    expect(flow()).toEqual(['看看日志', '\r']);
   });
 
   test('继续按钮同样先退出 copy-mode', () => {
@@ -170,7 +170,7 @@ describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '继续')
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
-    expect(flow()).toEqual(['exit', '继续\r']);
+    expect(flow()).toEqual(['继续\r']);
   });
 
   test('方向键要在 copy-mode 里生效，不能退出它', () => {
@@ -257,16 +257,6 @@ describe('回到最新输出', () => {
   const bottomButton = () =>
     Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('最新'));
 
-  test('点「最新」发出 scroll_to_bottom，带对的 machineId / sessionId', () => {
-    mount();
-    const btn = bottomButton();
-    expect(btn).toBeTruthy();
-    act(() => { btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
-
-    expect(ws.sent.filter(m => m.type === 'scroll_to_bottom')).toEqual([
-      { type: 'scroll_to_bottom', machineId: 'workbox', sessionId: 's-1' },
-    ]);
-  });
 
   test('走的是控制通路，不是往 PTY 里敲字节', () => {
     mount();
@@ -276,7 +266,7 @@ describe('回到最新输出', () => {
     expect(ws.sent.filter(m => m.type === 'terminal_input')).toEqual([]);
   });
 
-  test('同时把 xterm 自己的视口也拉到底（非 tmux 的那部分内容归它管）', async () => {
+  test('把浏览器终端的视口拉到底', async () => {
     const { Terminal } = await import('@xterm/xterm');
     const orig = Terminal.prototype.scrollToBottom;
     let calls = 0;
@@ -501,7 +491,7 @@ describe('往终端里粘贴文件', () => {
     act(() => {
       ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/up/a b.png' }) }));
     });
-    expect(ws.sent.slice(-2).map(m => m.type)).toEqual(['scroll_to_bottom', 'terminal_input']);
+    expect(ws.sent.at(-1).type).toBe('terminal_input');
     expect(inputs().at(-1).data).toBe(b64("'/up/a b.png' "));
     expect(host.textContent).toContain('已插入 a b.png');
   });

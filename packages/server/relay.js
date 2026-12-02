@@ -71,7 +71,6 @@ const BROWSER_POLICY = {
   release_size:    { session: m => m.sessionId },
   // 把窗格拉回最新输出（退出 tmux copy-mode）。同样只能对自己的会话做 ——
   // 别人正翻着历史，不该被另一个人一键拽回底部。
-  scroll_to_bottom: { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
   delete_session:  { session: m => m.sessionId, ownerOnly: true },
@@ -1648,18 +1647,6 @@ class RelayServer {
       if (!browser.watching.has(watchKey())) return;
       browser.watching.set(watchKey(), null);
       this._syncSessionSize(msg.machineId, msg.sessionId);
-    } else if (msg.type === 'scroll_to_bottom') {
-      const sent = this._toMachine(msg.machineId, {
-        type: 'pty_scroll_bottom', browserId,
-        sessionId: msg.sessionId,
-      });
-      if (!sent) {
-        this._sendTo(browser, {
-          type: 'pty_error', action: msg.type,
-          machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable', code: 'machine_unavailable',
-        });
-      }
     } else if (msg.type === 'history_subscription') {
       if (!browser.history || typeof msg.visible !== 'boolean' || !msg.known ||
           typeof msg.known !== 'object' || Array.isArray(msg.known)) return;

@@ -152,28 +152,16 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
+  // 发送文字前将浏览器终端滚动到底部。
   // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。两个缓冲区各有各的路，都走一遍：
-  //
-  //  · 终端里跑的是 tmux attach，往上滚历史时 tmux 进的是 copy-mode，视图从此不跟随新输出。
-  //    那份内容在 alternate screen，**xterm 自己的 scrollback 是空的**，term.scrollToBottom()
-  //    对它完全无效 —— 只能让开发机侧 `tmux copy-mode -q` 退出模式（见 pty-manager.js）。
-  //  · 少数不经 tmux 的内容（attach 之前的启动输出）留在 xterm 自己的 scrollback 里，
-  //    那一份反过来只有 term.scrollToBottom() 管得着。
-  //
-  // 两条路各管各的缓冲区，互不影响，所以不需要先判断「现在是哪一种」——
-  // 判断本身也做不准（浏览器拿不到 tmux 的 pane_in_mode）。
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。

@@ -178,9 +178,6 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         console.warn('[mobile] 会话间消息请求被拒:', msg.action, msg.sessionId, msg.error);
       } else if (msg.type === 'pty_error' && msg.action === 'stop_terminal') {
         setActionError(stopErrorText(describeServerMessage(msg)));
-      } else if (msg.type === 'pty_error' && msg.action === 'scroll_to_bottom') {
-        // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关会话
-        console.warn('[mobile] 退出复制模式失败:', msg.sessionId, msg.error);
       } else if (msg.type === 'pty_error' && String(msg.action || '').startsWith('pty_')) {
         // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input …）：PTY 起不来、tmux 报错之类。
         // 不是「无权」，不能静默关会话 —— 否则点开只看到一闪就没了。与桌面版 Dashboard 同一判定。

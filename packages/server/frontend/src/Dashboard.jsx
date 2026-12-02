@@ -371,9 +371,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               notifyRef.current(describeServerMessage(msg, tNow('dashboard.unknownError')), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg.error), 'error');
-            } else if (msg.action === 'scroll_to_bottom') {
-              // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关 tab
-              console.warn('[dashboard] 退出复制模式失败:', msg.error);
             } else if (String(msg.action || '').startsWith('pty_')) {
               // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input / pty_resize …，
               // 见 lib/ws-client.js 的 _handleMessage）：PTY 起不来、tmux 命令报错之类。

@@ -14,7 +14,7 @@ export default {
   dropHint: '松手上传到这台开发机，并把路径敲进终端',
   // ── 工具条（窄按钮，英文用短词） ──
   scrollLatest: '⤓ 最新',
-  scrollLatestTitle: '回到最新输出（退出 tmux 复制模式，跳到最底部）',
+  scrollLatestTitle: '回到最新输出',
   enterTitle: '回车：发送输入框内容（空框 = 发一个回车）',
   newline: '换行',
   newlineTitle: '在输入框里换行（不发送）',

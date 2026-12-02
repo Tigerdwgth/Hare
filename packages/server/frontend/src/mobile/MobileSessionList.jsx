@@ -754,7 +754,7 @@ export default function MobileSessionList({
           title={t('mobile.renameSession')}
           // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的 tmux 会话名，
           // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
-          subtitle={t('mobile.tmuxName', { name: sheet.session.sessionId })}
+          subtitle={t('mobile.sessionNameValue', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}
           placeholder={t('mobile.sessionName')}
           onConfirm={(name) => { close(); onRenameSession(sheet.session.machineId, sheet.session.sessionId, name); }}
