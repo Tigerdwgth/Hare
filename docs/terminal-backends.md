@@ -277,6 +277,10 @@ daemon 在首次上报 relay 前读取 `~/.hare/agent-bindings.json` 的 tmux �
 
 启动命令使用台账里的对话 ID，默认是 `claude --resume <id>`、`codex resume <id>` 或 `opencode --session <id>`。包装脚本可在 `agentRestore.commands` 中配置。原 zmx 会话沿用实际 socket 名。原 tmux 条目在 zmx 创建成功后原子地移入 zmx 表，窗格改记为 `zmx:<实际名>`。daemon 和手动 `hare agents restore` 共用恢复锁。
 
+恢复目录取自对话记录。Claude 使用该对话主线最后一次记录的 `cwd`，Codex 使用最新回合的 `turn_context.cwd`，尚无回合时使用 `session_meta.cwd`，OpenCode 使用该会话数据库行的 `directory`。daemon 会修正旧台账中的目录。记录无法唯一定位、读不出工作目录或目录已消失时，日志说明原因并跳过该项。
+
+启动 agent 前还会核对本机的进程、Claude 登记和已打开的对话文件。例如独立启动的 Codex 即使命令行没有对话 ID，也可能持有该对话的 rollout 或写锁。OpenCode 的服务进程可以服务同库的多个会话；只能确认库在使用时，会跳过其中可能已打开的对话，并在日志中标明原因。
+
 升级时在开发机执行 `hare --install-status-hooks`。Claude Code 的 `SessionStart` 在新开和恢复时都带有 `session_id` 和 `cwd`，daemon 无须等到首轮输入就能登记。这个事件只更新绑定。[Claude Code hooks reference](https://code.claude.com/docs/en/hooks#sessionstart)
 
 Codex 0.172 的共享 app-server 为多个终端执行 hook。hook 继承该服务的环境，载荷里的 `session_id` 是线程 ID。Hare 为本地交互式 Codex 加上官方 `--no-daemon`，让 hook 的进程祖先对应实际窗格，同目录的多个会话以及 TUI 内的 `/new` 都可以区分。显式使用共享服务时，Hare 可以用前台 `codex resume <id>` 的完整 ID 匹配窗格。手动启动一个全新对话、使用选择器或自定义启动器时，请用 `codex --no-daemon`；仅凭共享服务的环境无法定位这类对话。自定义恢复模板按配置原样执行。[Codex hook 环境](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/registry.rs) · [TUI 的本地启动选项](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/daemon_startup.rs)

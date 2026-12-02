@@ -335,7 +335,7 @@ test('daemon skips a Codex conversation held by an independent process until it 
   const mark = rig.logMark();
   const env = { LINE_AGENT_ARGV_LOG: argvLog };
   await rig.startDaemon(env);
-  assert.match(rig.logSince(mark), new RegExp(`跳过 ${name}.*对话正在运行.*${writer.pid}`));
+  assert.match(rig.logSince(mark), new RegExp(`跳过 ${name}.*进程 ${writer.pid} 打开了它的对话文件`));
   assert.equal(zmxHas(name), false);
   assert.deepEqual(resumes(id), []);
 

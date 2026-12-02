@@ -138,7 +138,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
       let inUse: string | undefined;
       try {
         const running = await agentRestore.liveConversations(new Set([item.conversationId]));
-        inUse = running.get(item.conversationId);
+        inUse = running.get(item.conversationId)?.reason;
       } catch (error) {
         log(`[HARE_RECOVERY_PROCESSES] 无法核实运行中的对话，已停止本轮恢复 / Cannot inspect live conversations: ${(error as Error).message}`);
         return;
