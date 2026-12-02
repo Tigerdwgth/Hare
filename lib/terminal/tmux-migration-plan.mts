@@ -250,8 +250,10 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   if (record === 'missing') return skip(identified, 'RECORD', '未找到唯一匹配的对话记录 / No unique matching conversation record');
   sources.push(agent + ' session record');
   if (record === 'busy') return skip(identified, 'BUSY', '对话记录显示回合未完成 / The session record shows an unfinished turn');
-  if (record === 'unknown') return skip(identified, 'ACTIVITY_UNKNOWN', '无法核实当前进程空闲 / Cannot verify that the source agent is idle');
   const prompt = migrationPrompt(source.paneId, agent);
+  if (prompt === 'workspace-trust') return skip(identified, 'BUSY', 'Claude 正等待你在原窗格选择是否信任工作目录 / Claude is waiting for a workspace trust decision in the source pane');
+  if (prompt === 'interruptible') return skip(identified, 'BUSY', 'Claude 显示当前回合仍可中断 / Claude shows an interruptible turn in the source pane');
+  if (record === 'unknown') return skip(identified, 'ACTIVITY_UNKNOWN', '无法核实当前进程空闲 / Cannot verify that the source agent is idle');
   if (prompt === 'draft') return skip(identified, 'DRAFT', '输入框有未发送的草稿，请处理后重跑 / Unsent draft in the source pane');
   if (prompt === 'unknown') return skip(identified, 'PROMPT_UNKNOWN', '无法核实输入框为空，保留原窗格 / Cannot verify an empty source prompt');
   return identified;
