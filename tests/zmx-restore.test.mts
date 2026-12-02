@@ -344,6 +344,6 @@ test('daemon skips a Codex conversation held by an independent process until it 
   writer.stdin.end();
   await exited;
   await rig.startDaemon(env);
-  const started = await until(() => resumes(id)[0], '释放对话文件后恢复');
+  const started = await until(() => resumes(id)[0], '释放对话文件后恢复', 15000, () => rig.logSince(mark));
   assert.deepEqual([started.argv, fs.realpathSync(started.cwd)], [['resume', id], dir]);
 });
