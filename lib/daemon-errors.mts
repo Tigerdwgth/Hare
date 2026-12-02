@@ -18,6 +18,8 @@ export const DAEMON_ERROR_CODES = [
   'rename_session_not_found',// 会话不存在: X
   'rename_name_taken',       // 已存在同名会话: X
   'rename_failed',           // tmux / zmx 改名失败（底层输出在 params.detail）
+  'stop_failed',
+  'stop_cleanup_failed',
   // ── 文件访问（lib/ws-client.js 的 _listDir / _readFile、lib/project-docs.js）
   'access_denied',           // Access denied
   'directory_read_failed',

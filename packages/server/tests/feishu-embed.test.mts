@@ -1,7 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { componentPageUrl, componentSignature } from '../feishu-embed.mts';
+import { componentPageUrl, componentSignature, wikiComponentUrl } from '../feishu-embed.mts';
 import { startTaskRelay } from './helpers/task-relay.js';
+
+test('wiki component opens the underlying object on the tenant domain with its anchor', () => {
+  const link = 'https://workbox.feishu.cn/drive/wiki/NodeToken?from=project#heading';
+  for (const [type, path] of [['docx', 'docx'], ['doc', 'docs'], ['sheet', 'sheets']]) {
+    assert.equal(wikiComponentUrl(link, { obj_type: type, obj_token: 'ObjectToken' }),
+      `https://workbox.feishu.cn/${path}/ObjectToken?from=project#heading`);
+  }
+  assert.throws(() => wikiComponentUrl(link, { obj_type: 'bitable', obj_token: 'ObjectToken' }), { code: 'embed_unsupported' });
+});
 
 test('component signature matches the official millisecond SHA-1 vector', () => {
   assert.equal(componentSignature('a885c93b03d6b6057e992ddda519e6ac857b5d6c', 'Y7a8KkqX041bsSwT', 1609904126124, 'https://m.mm.cn/ttc/3541093/3131_1.html'), 'fc87e50e5fa427ffad0685cc5040a004531d8e9c');

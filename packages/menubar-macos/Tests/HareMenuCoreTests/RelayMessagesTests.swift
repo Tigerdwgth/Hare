@@ -34,7 +34,7 @@ final class RelayMessagesTests: XCTestCase {
     XCTAssertEqual(mid, "workbox")
     XCTAssertEqual(sessions.count, 3, "没有 sessionId 的项丢掉")
     XCTAssertEqual(sessions[0], ActiveSession(sessionId: "Hare", cwd: "/Users/kai/Hare", tool: "claude",
-                                              isRunning: true, phase: "running", owner: .user("admin")))
+                                              isRunning: true, phase: "running", owner: .user("admin"), mtime: 1764100000000))
     XCTAssertEqual(sessions[1].owner, .unowned)
     XCTAssertEqual(sessions[2].owner, .absent)
     XCTAssertNil(sessions[2].phase, "旧 daemon 不带 phase")

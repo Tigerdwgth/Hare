@@ -80,18 +80,25 @@ function ledger() {
   return JSON.parse(fs.readFileSync(path.join(machine.hare, 'agent-bindings.json'), 'utf8'));
 }
 
+function hookSince(browser: BrowserSocket, start: number, name: string, event: string) {
+  return browser.msgs.slice(start).find(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === event);
+}
+
 async function conversation(name: string, owner: BrowserSocket) {
   const dir = fs.mkdtempSync(path.join(machine.work, 'conversation-'));
+  const opened = owner.msgs.length;
   machine.session(name, { cwd: dir, typed: 'claude' });
   const id = name.slice(3);
-  const conv = await until(() => visible(owner, id).find(s => s.phase === 'idle')?.conversationId, name + ' agent hook');
+  // The idle list can arrive before the startup Stop. Consume that Stop before
+  // typing so only the saved turn can satisfy the next wait.
+  const conv = await until(() => hookSince(owner, opened, name, 'Stop')?.sessionId, name + ' startup Stop');
   const secret = randomUUID().replaceAll('-', '');
   const prompt = `暗号是 ${secret}`;
   const start = owner.msgs.length;
   machine.type(name, prompt);
   await until(() => machine.agentLog().some(log => log.prompt === prompt), name + ' saved prompt');
-  await until(() => owner.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop')
-    && visible(owner, id)[0]?.phase === 'idle', name + ' finished turn');
+  await until(() => hookSince(owner, start, name, 'Stop')?.sessionId === conv
+    && visible(owner, id).some(s => s.phase === 'idle' && s.conversationId === conv), name + ' finished turn');
   return { conv, secret, dir };
 }
 
@@ -263,8 +270,10 @@ for (const agent of ['codex', 'opencode']) {
 
 test('local migrate-to-zmx skips running agents, foreground services and multi-pane layouts', { skip }, async () => {
   const { conv, dir } = await conversation('cc-busy', alice);
+  const start = alice.msgs.length;
   await machine.hook('cc-busy', 'UserPromptSubmit', conv, { hare_agent: 'claude', cwd: dir, prompt: 'working' });
-  await until(() => visible(alice, 'busy')[0]?.phase === 'running', 'busy agent');
+  await until(() => hookSince(alice, start, 'cc-busy', 'UserPromptSubmit')?.sessionId === conv
+    && visible(alice, 'busy')[0]?.phase === 'running', 'busy agent');
   machine.session('cc-service', { command: 'exec sleep 600' });
   machine.session('cc-layout');
   tmux('split-window', '-d', '-t', '=cc-layout:');
@@ -378,6 +387,51 @@ test('Claude suggestion survives cutover checks while a draft entered at close k
   replay(idle);
   const migrated = row(await migrate(['--session', name]), name);
   assert.equal(migrated.status, 'migrated', JSON.stringify(migrated));
+  assert.ok(!machine.sessions().includes(name));
+  assert.equal(ledger().zmxSessions[name].conversationId, conv);
+});
+
+test('Claude migrates a blank bypass composer with a parked cursor and keeps a draft entered at close', { skip }, async () => {
+  const name = 'cc-laptop-a';
+  const { conv } = await conversation(name, alice);
+  const pane = machine.tmux.paneOf(name);
+  const tty = tmux('display-message', '-p', '-t', pane, '#{pane_tty}');
+  const blank = fs.readFileSync(new URL('./fixtures/migration/claude-blank-bypass-80.ansi', import.meta.url), 'utf8');
+  const replay = (screen: string) => fs.writeFileSync(tty, '\x1b[2J\x1b[H' + screen.replaceAll('\n', '\r\n') + '\x1b[10;1H');
+  tmux('resize-window', '-t', pane, '-x', '80', '-y', '24');
+  replay(blank);
+  const plan = row(await migrate(['--dry-run', '--session', name]), name);
+  assert.equal(plan.status, 'planned', JSON.stringify(plan));
+
+  const changed = blank.replace('❯\u00a0', '❯\u00a0draft');
+  // capture-pane trims a typed trailing space. Claude removes the native
+  // agent shortcut on input, giving the cutover check independent evidence.
+  const space = blank.replace('❯\u00a0', '❯\u00a0 ').replace(/(cycle\)).*$/mu, '$1\x1b[39m');
+  for (const draft of [changed, space]) {
+    replay(blank);
+    tmux('set-option', '-s', 'command-alias[200]', 'if-shell=wait-for -S close-ready ; wait-for allow-close ; if-shell');
+    const closing = migrate(['--session', name]);
+    try {
+      await promisify(execFile)(machine.tmux.real, ['-S', machine.tmux.sock, '-f', '/dev/null', 'wait-for', 'close-ready'],
+        { env: machine.env(), timeout: 30_000 });
+      replay(draft);
+      await until(() => {
+        const screen = tmux('capture-pane', '-p', '-t', pane);
+        return draft === changed ? screen.includes('❯\u00a0draft') : !screen.includes('← 6 agents');
+      }, 'draft redraw');
+    } finally {
+      tmux('wait-for', '-S', 'allow-close');
+      tmux('set-option', '-su', 'command-alias[200]');
+    }
+    assert.equal(row(await closing, name).code, 'HARE_MIGRATION_PROMPT_CHANGED');
+    assert.equal(machine.tmux.paneOf(name), pane);
+    assert.equal(ledger().sessions[name].conversationId, conv);
+    assert.ok(!zmx.names().includes(name));
+  }
+
+  replay(blank);
+  const result = row(await migrate(['--session', name]), name);
+  assert.equal(result.status, 'migrated', JSON.stringify(result));
   assert.ok(!machine.sessions().includes(name));
   assert.equal(ledger().zmxSessions[name].conversationId, conv);
 });

@@ -27,6 +27,29 @@ for (const fixture of ['suggestion-monitor', 'suggestion-bypass', 'suggestion-mi
   });
 }
 
+for (const width of [80, 220]) {
+  test('Claude verifies the blank bypass composer with a parked cursor in the ' + width + '-column capture', () => {
+    const screen = claudeScreen('blank-bypass-' + width);
+    // capture-pane records the styled cells. Supply the cursor separately,
+    // including a renderer parked on the blank line below the footer.
+    const parked = (text: string) => claudePrompt(text, 0, text.trimEnd().split('\n').length);
+    assert.equal(claudePrompt(screen), 'empty');
+    assert.equal(parked(screen), 'empty');
+    assert.equal(claudePrompt(screen, 0), 'empty');
+    assert.equal(claudePrompt(screen, 3), 'draft');
+    assert.equal(claudePrompt(screen.replace('❯\u00a0', '❯\u00a0 ')), 'draft');
+    const modeOnly = screen.replace(/(cycle\)).*$/mu, '$1\x1b[39m');
+    assert.equal(parked(modeOnly), 'unknown');
+    assert.equal(parked(modeOnly.replace('❯\u00a0', '❯\u00a0draft')), 'draft');
+    for (const typed of ['draft', ' ', '\u200b', '\n  second line']) {
+      assert.equal(parked(screen.replace('❯\u00a0', '❯\u00a0' + typed)), 'draft');
+    }
+    assert.equal(parked(screen.replaceAll('38;5;211m', '32m').replaceAll('38;5;246m', '32m')), 'unknown');
+    assert.equal(parked(screen.replace('←', '→')), 'unknown');
+    assert.equal(parked(screen.replace('❯\u00a0', '❯\u00a0\x1b[7m \x1b[0m')), 'draft');
+  });
+}
+
 test('Claude distinguishes a suggestion from accepted text and inline completion at the same cursor', () => {
   const screen = claudeScreen('suggestion-mixed');
   const start = '\u00a0\x1b[2m';

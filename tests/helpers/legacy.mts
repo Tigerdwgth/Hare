@@ -52,6 +52,7 @@ export interface BrowserMessage {
   data?: string;
   /** pty_error：哪个操作失败、原因。 */
   action?: string;
+  code?: string;
   error?: string;
   sessions?: RelaySession[];
   /** hook_event：哪个 hook、发生在哪个 Hare 会话（zmx 会话也写在 tmuxSession 里）。 */

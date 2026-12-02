@@ -42,9 +42,10 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
   const originalUrl = location.href;
   jsdom.reconfigure({ url: origin + '/?view=docs#chapter' });
   let relayOrigin = origin;
-  const embedUrls: string[] = [];
+  const embedRequests: { url: string; documentUrl: string }[] = [];
+  const wikiUrl = 'https://workbox.feishu.cn/wiki/NodeExampleToken12345?view=1#heading';
   globalThis.fetch = (url, init) => {
-    if (url === '/api/feishu/embed') embedUrls.push(JSON.parse(String(init!.body)).url);
+    if (url === '/api/feishu/embed') embedRequests.push(JSON.parse(String(init!.body)));
     return originalFetch(new URL(String(url), relayOrigin), { ...init, headers: { ...init!.headers, Origin: location.origin } });
   };
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
@@ -54,14 +55,14 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
     const project = { folderId: 'workbox', documentId: 'notes' };
     const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label);
     const render = (key: string, connection: 'disconnected' | 'reauthorize') => act(async () =>
-      root.render(<FeishuEmbed key={key} project={project} connection={connection} url="https://workbox.feishu.cn/docx/DocumentExampleToken12345"
+      root.render(<FeishuEmbed key={key} project={project} connection={connection} url={wikiUrl}
         name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
     await render('setup', 'disconnected');
-    expect(embedUrls).toEqual([origin + '/']);
+    expect(embedRequests).toEqual([{ url: origin + '/', documentUrl: wikiUrl }]);
     await until('HARE_FEISHU_APP_ID');
     expect(button('重新加载')).toBeUndefined();
     const external = host.querySelector('a')!;
-    expect(external.target).toBe('_blank'); expect(external.rel).toContain('noopener'); expect(external.href).toContain('/docx/DocumentExampleToken12345');
+    expect(external.target).toBe('_blank'); expect(external.rel).toContain('noopener'); expect(external.href).toBe(wikiUrl);
     const { FeishuSync } = requireServer('feishu-sync.mts'), { FeishuStore } = requireServer('feishu-store.mts'), auth = requireServer('auth.js');
     h.relay.feishu = new FeishuSync(h.relay, new FeishuStore(await auth.getDb(), auth.deriveHkdfSecret('feishu-tokens')), { appId: 'test-app', appSecret: 'test-secret', domain: 'feishu' });
     relayOrigin = 'http://localhost:1';

@@ -220,6 +220,7 @@ const VISIBILITY = {
   hook_event: (relay, b, msg) => relay._canSeeSessionEvent(b, msg.machineId, [msg.sessionId, msg.tmuxSession]),
   // 改名下发：判的是**新** sessionId —— 归属台账在广播之前已经迁移过去了，旧名此刻已不在账上。
   session_renamed: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.newSessionId),
+  session_stopped: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
   // 改名失败的回执只给看得见这个会话的人。以前是无差别广播，别人改名撞了名字，
   // 所有人的桌面版都会弹一次 alert，还顺带把会话名漏出去。
   rename_error: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
@@ -865,17 +866,38 @@ class RelayServer {
   _confirmStops(machineId, m) {
     for (const saved of pins.pendingStops(machineId)) {
       const { id, sessionId, actor } = saved;
+      const request = m.stopRequests.get(id);
       let snapshot = saved.snapshot;
       try {
+        if (request?.state === 'pending') continue;
+        if (request?.state === 'failed') {
+          pins.saveStop(id, null);
+          m.stopRequests.delete(id);
+          continue;
+        }
         if (!snapshot) {
           snapshot = m.confirmedStops.get(id);
           if (!snapshot) {
-            if (this._machineHasSession(machineId, sessionId)) continue;
+            if (this._machineHasSession(machineId, sessionId)) {
+              // A reconnect lost the result and the session is still live. A later exit
+              // must not be mistaken for confirmation of this interrupted request.
+              if (!request && saved.expectsResult) {
+                pins.saveStop(id, null);
+                this._broadcast({ type: 'pty_error', action: 'stop_terminal', machineId, sessionId,
+                  code: 'stop_interrupted', error: 'The session is still running after reconnect' },
+                null, b => b.user.username === actor && this._canAccess(b, machineId, sessionId));
+              }
+              continue;
+            }
             snapshot = {
               filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
               work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
             };
             m.confirmedStops.set(id, snapshot);
+            const key = owners.key(machineId, sessionId);
+            for (const viewer of this.browsers.values()) viewer.watching.delete(key);
+            this._sessionSizes.delete(key);
+            this._broadcast({ type: 'session_stopped', machineId, sessionId });
           }
           pins.saveStop(id, { ...saved, snapshot });
           m.confirmedStops.delete(id);
@@ -885,12 +907,39 @@ class RelayServer {
         pins.removeSession(machineId, sessionId, snapshot.pins);
         for (const username of projectFolders.removeSession(machineId, sessionId, snapshot.filings)) this._pushSessions(username);
         pins.saveStop(id, null);
+        m.stopRequests.delete(id);
       } catch (error) {
         for (const browser of this.browsers.values()) {
           const user = browser.user.username;
           if (user === actor || projectFolders.folderOf(user, machineId, sessionId)) {
             this._folderWriteFailed(browser, { type: 'stop_terminal', machineId }, error);
           }
+        }
+      }
+    }
+  }
+
+  _stopResult(machineId, msg) {
+    if (typeof msg.requestId !== 'string' || typeof msg.sessionId !== 'string') return;
+    const m = this.machines.get(machineId);
+    const request = m.stopRequests.get(msg.requestId);
+    if (!request || request.sessionId !== msg.sessionId) return;
+    if (msg.type === 'pty_killed') {
+      request.state = 'killed';
+      return;
+    }
+    // A binding cleanup error follows a successful kill. The next list still confirms it.
+    const browser = this.browsers.get(request.browserId);
+    if (browser && this._canAccess(browser, machineId, msg.sessionId)) this._sendTo(browser, { ...msg, machineId });
+    if (msg.code !== 'stop_cleanup_failed') {
+      request.state = 'failed';
+      try {
+        pins.saveStop(msg.requestId, null);
+        m.stopRequests.delete(msg.requestId);
+      } catch (error) {
+        // Leave the failure marked so the next list retries only cancellation.
+        for (const b of this.browsers.values()) if (b.user.username === request.actor) {
+          this._folderWriteFailed(b, { type: 'stop_terminal', machineId, sessionId: msg.sessionId }, error);
         }
       }
     }
@@ -1002,6 +1051,7 @@ class RelayServer {
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
+      stopRequests: new Map(),
     });
     this._broadcastMachineList();
     let scanHistory = false;
@@ -1409,6 +1459,10 @@ class RelayServer {
       this._deliverReply(machineId, msg);
       return;
     }
+    if (msg.type === 'pty_killed' || (msg.type === 'pty_error' && msg.action === 'stop_terminal')) {
+      this._stopResult(machineId, msg);
+      return;
+    }
     if (msg.type === 'pty_error' && msg.action === 'delete_session') {
       this._deliverReply(machineId, msg, 'session_deleted');
       return;
@@ -1717,10 +1771,8 @@ class RelayServer {
       // 关闭浏览器 tab：最后一个观众走了才断 PTY，tmux 始终保留（claude 继续跑）
       this._releaseViewer(browser, watchKey());
     } else if (msg.type === 'stop_terminal') {
-      // 停止进程：kill tmux session（真正终止 claude），不走引用计数
-      browser.watching.delete(watchKey());
-      this._sessionSizes.delete(watchKey());
-      if (this.machines.get(msg.machineId)?.ws.readyState !== 1) {
+      const machine = this.machines.get(msg.machineId);
+      if (machine?.ws.readyState !== 1) {
         // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
         this._sendTo(browser, {
           type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId,
@@ -1728,13 +1780,14 @@ class RelayServer {
         });
         return;
       }
-      // 置顶、归类等开发机确认会话真没了再清（_confirmStops）：pty_kill 没有回执，下一轮 active_sessions 里没有它就是停掉了
-      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username };
+      const expectsResult = machine.capabilities.includes('stop-result/1');
+      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username, expectsResult };
       try { pins.saveStop(stop.id, stop); } catch (error) {
         this._folderWriteFailed(browser, msg, error);
         return;
       }
-      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
+      machine.stopRequests.set(stop.id, { sessionId: msg.sessionId, actor: stop.actor, browserId, state: expectsResult ? 'pending' : 'sent' });
+      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId, browserId, requestId: stop.id });
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);

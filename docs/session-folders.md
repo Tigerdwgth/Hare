@@ -171,7 +171,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 | 发生了什么 | 归属记录 |
 |---|---|
 | 会话改名（`session_renamed`，sessionId 变了） | 所有人的记录都跟到新名字上。新名字上以前残留的记录（同名会话退出后留下的）被替换掉，旧名没归类时同样清空 |
-| 在 dashboard 里停止会话（`stop_terminal`） | 开发机确认它没了（之后的 `active_sessions` 里不再有它）才清；停止没发出去（机器已下线）或确认之前机器断线，记录留着 |
+| 在 dashboard 里停止会话（`stop_terminal`） | 支持 `stop-result/1` 的开发机回 `pty_killed`，且随后的 `active_sessions` 不再包含会话时，relay 推送 `session_stopped`、清理置顶和归类。kill 失败只向发起页回 `pty_error`，会话和标签保留。断线时用重连后的首份列表核对；旧 daemon 沿用列表确认。 |
 | 删除一段历史记录（`session_deleted`） | 同一个 id 的会话已经不在运行时清掉；还在跑（从历史页恢复出来的 Claude 会话用的就是对话 UUID）时不动 |
 | 开发机下线 | 留着。它的会话从列表里消失，文件夹还在；机器回来后原样归位 |
 | 会话自己退出（tmux / zmx 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |

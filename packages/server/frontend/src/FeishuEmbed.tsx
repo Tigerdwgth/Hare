@@ -38,11 +38,12 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
     };
     async function open() {
       try {
-        const auth = await feishuRequest<ComponentAuth>('/embed', 'POST', { url: window.location.origin + window.location.pathname }, token);
+        const { src, auth } = await feishuRequest<{ src: string; auth: ComponentAuth }>('/embed', 'POST',
+          { url: window.location.origin + window.location.pathname, documentUrl: url }, token);
         if (disposed) return;
         const Sdk = await loadDocComponent();
         if (disposed) return;
-        const component = new Sdk({ src: url, mount: target, auth, theme: T.mode, size: { width: '100%', height: '100%' },
+        const component = new Sdk({ src, mount: target, auth, theme: T.mode, size: { width: '100%', height: '100%' },
           config: { extensions: { content: { hyperlinkHandler: 'outer' } } },
           onAuthError: error => fail(componentFailure(error, true)), onError: error => fail(componentFailure(error)),
           onMountSuccess: () => {

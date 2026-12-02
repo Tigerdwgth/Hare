@@ -257,6 +257,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function closeTerminal(machineId, sessionId) {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
+    openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
     setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
@@ -354,6 +355,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             historyRevisions.current.delete(msg.machineId);
             setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
           }
+          if (msg.type === 'session_stopped') {
+            setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+            closeTerminal(msg.machineId, msg.sessionId);
+          }
           if (msg.type === 'hook_event') {
             playSound(msg.hookEvent);
             // 乐观更新红绿灯：hookState 为 running/done 时即时改对应会话的 isRunning，
@@ -372,7 +377,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             } else if (msg.action === 'delete_session') {
               notifyRef.current(describeServerMessage(msg, tNow('dashboard.unknownError')), 'error');
             } else if (msg.action === 'stop_terminal') {
-              notifyRef.current(stopErrorText(msg.error), 'error');
+              notifyRef.current(stopErrorText(msg), 'error');
             } else if (msg.action === 'scroll_to_bottom') {
               // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关 tab
               console.warn('[dashboard] 退出复制模式失败:', msg.error);
@@ -526,9 +531,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     if (!confirm(stopSessionPrompt(machineId, session, sessionId))) return;
     if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
-    setOpenTerminals(prev => prev.filter(t => !isSameSession(t, machineId, sessionId)));
-    setActiveSessions(prev => prev.filter(s => !isSameSession(s, machineId, sessionId)));
-    if (isSameSession(active, machineId, sessionId)) setActive(null);
   }
 
   // ── 会话间消息 ──────────────────────────────────────────────

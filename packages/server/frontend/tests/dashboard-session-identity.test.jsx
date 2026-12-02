@@ -103,7 +103,7 @@ describe('两台机器上的同名会话', () => {
     ]);
   });
 
-  test('停止 B 的 main 只关 B 的标签，A 的标签和列表项都还在', async () => {
+  test('停止 B 的 main 失败时保留标签和列表，重试确认后只关 B', async () => {
     await boot();
     await feedTwoMachines();
     await click(item('/a'));
@@ -111,6 +111,15 @@ describe('两台机器上的同名会话', () => {
     await click(item('/b').querySelector('button[title="停止此 session"]'));
 
     expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'mB', sessionId: 'main' }]);
+    await act(async () => ws().emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'mB',
+      sessionId: 'main', code: 'stop_failed', params: { detail: 'Permission denied' } }));
+    expect(host.textContent).toContain('停止失败：Permission denied');
+    expect(JSON.parse(localStorage.getItem('openTerminals'))).toHaveLength(2);
+    await click(item('/b').querySelector('button[title="停止此 session"]'));
+    await act(async () => {
+      ws().emit({ type: 'session_stopped', machineId: 'mB', sessionId: 'main' });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [] });
+    });
     const open = JSON.parse(localStorage.getItem('openTerminals'));
     expect(open.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mA:main']);
     expect(item('/a')).toBeTruthy();
