@@ -20,6 +20,19 @@ test('real Claude protects an unsent draft and resumes the saved conversation in
   });
   tmux('send-keys', '-t', '=' + session + ':', 'C-u');
   await waitFor(() => !sourceScreen().includes(draft), sourceScreen);
+  await t.test('a space at the start of the editor is preserved even when the cursor covers it', async () => {
+    const pane = '=' + session + ':';
+    const column = () => Number(tmux('display-message', '-p', '-t', pane, '#{cursor_x}'));
+    tmux('send-keys', '-t', pane, '-l', ' ');
+    await waitFor(() => column() === 3, sourceScreen);
+    tmux('send-keys', '-t', pane, 'Left');
+    await waitFor(() => column() === 2, sourceScreen);
+    assert.equal((await migrate('--dry-run')).status, 'skipped');
+    tmux('send-keys', '-t', pane, 'Right');
+    await waitFor(() => column() === 3, sourceScreen);
+    tmux('send-keys', '-t', pane, 'BSpace');
+    await waitFor(() => column() === 2, sourceScreen);
+  });
   const result = await migrate();
   assert.equal(result.status, 'migrated', JSON.stringify(result));
   assert.ok(!machine.sessions().includes(session));

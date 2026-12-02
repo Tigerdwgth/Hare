@@ -11,6 +11,7 @@ import tmux from '../tmux-exec.js';
 import { ancestorsOf, cwdOf, foregroundOf, isShellName, processRows } from './proc.mts';
 import { migrationEnvironment, processArgvs } from './process-argv.mts';
 import { codexPositionals } from './codex-launch.mts';
+import { migrationPrompt } from './migration-prompt.mts';
 
 type Agent = 'claude' | 'codex' | 'opencode';
 type Row = ReturnType<typeof processRows>[number];
@@ -250,6 +251,9 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   sources.push(agent + ' session record');
   if (record === 'busy') return skip(identified, 'BUSY', '对话记录显示回合未完成 / The session record shows an unfinished turn');
   if (record === 'unknown') return skip(identified, 'ACTIVITY_UNKNOWN', '无法核实当前进程空闲 / Cannot verify that the source agent is idle');
+  const prompt = migrationPrompt(source.paneId, agent);
+  if (prompt === 'draft') return skip(identified, 'DRAFT', '输入框有未发送的草稿，请处理后重跑 / Unsent draft in the source pane');
+  if (prompt === 'unknown') return skip(identified, 'PROMPT_UNKNOWN', '无法核实输入框为空，保留原窗格 / Cannot verify an empty source prompt');
   return identified;
 }
 

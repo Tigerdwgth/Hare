@@ -203,6 +203,23 @@ let pending = '';
 const START = '\x1b[200~';
 const END = '\x1b[201~';
 
+// Local-migration tests inspect the source TUI's focused composer. Keep it
+// on fresh lines below any transcript output, with the cursor in the editor.
+function renderPrompt() {
+  if (process.env.LINE_AGENT_COMPOSER !== '1') return;
+  process.stdout.write('\r\x1b[J\r\n');
+  const rule = '─'.repeat(process.stdout.columns);
+  if (AS === 'claude') {
+    const footer = buf ? '' : '? for shortcuts';
+    process.stdout.write(`\r\n${rule}\r\n❯ ${buf}\x1b[7m \x1b[0m\r\n${rule}\r\n${footer}\x1b[2A\x1b[${3 + buf.length}G`);
+  } else if (AS === 'codex') {
+    const input = buf || '\x1b[2mAsk Codex about this project\x1b[0m';
+    process.stdout.write(`\r\n› ${input}\r\n\r\n? for shortcuts\x1b[2A\x1b[${3 + buf.length}G`);
+  } else {
+    process.stdout.write(`\r\n  ┃\r\n  ┃  ${buf}\r\n  ┃\r\n  ┃  Build\r\n  ╹▀▀▀▀\r\nctrl+p commands\x1b[4A\x1b[${6 + buf.length}G`);
+  }
+}
+
 function feed(chunk) {
   let s = pending + chunk;
   pending = '';
@@ -236,6 +253,7 @@ function feed(chunk) {
       buf += ch;
     }
   }
+  renderPrompt();
 }
 
 if (RUN_ONCE) {
@@ -254,5 +272,6 @@ if (replayHistory && RESUME.id) {
     .map(line => JSON.parse(line)).filter(row => row.type === 'response_item').flatMap(row => row.payload.content.map(part => part.text));
   for (const turn of turns) process.stdout.write(turn + '\r\n');
 } else hook('Stop');                                         // 启动完成 = 空闲（phase idle）
+renderPrompt();
 // 恢复命令带的首轮 prompt（迁移说明）：像真 agent 一样当成第一次提交
 if (STORE && RESUME.prompt) setTimeout(() => handle(RESUME.prompt), 300);

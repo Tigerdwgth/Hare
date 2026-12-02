@@ -114,7 +114,7 @@ before(async () => {
   fs.symlinkSync(zmx.real, path.join(bin, 'zmx'));
   machine = createMachine({
     name: machineId, root: path.join(data, 'machine'), relay, token: machineToken,
-    extraEnv: { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', ZMX_DIR: undefined,
+    extraEnv: { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', LINE_AGENT_COMPOSER: '1', ZMX_DIR: undefined,
       ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined, SHELL: '/bin/sh', BASH_ENV: undefined, ENV: undefined },
     extraPath: [bin],
   })!;
