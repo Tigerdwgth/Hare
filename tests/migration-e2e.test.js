@@ -268,7 +268,7 @@ test('codex 替身：rollout 按原相对路径放进 B 的 $CODEX_HOME，`codex
   assert.equal(r.code, 0, `${r.out}\n${r.err}\n${B.daemonLog().slice(-3000)}`);
   const m = r.json.migration;
   assert.equal(m.state, 'done');
-  assert.match(m.plan.resumeCommand, /codex resume .*--full-auto.*-C /, '原启动参数（--full-auto）随恢复命令带过去');
+  assert.match(m.plan.resumeCommand, /codex --no-daemon resume .*--full-auto.*-C /, '原启动参数（--full-auto）随恢复命令带过去');
   assert.ok(fs.existsSync(path.join(B.home, '.codex', 'sessions', rel)), 'rollout 在 B 的同一相对路径');
   assert.ok(!fs.existsSync(path.join(rolloutA, rel)), 'A 的 rollout 已移走');
   const resumed = B.agentLog().filter((e) => e.resumedFrom).pop();

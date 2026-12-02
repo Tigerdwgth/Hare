@@ -459,7 +459,7 @@ test('Codex hook and restore keep the conversations of identically named zmx and
   assert.equal(restarted.get(name, 'zmx').conversationId, 'convo-two');
   const { plan } = await restoreAgents({ bindingsFile: file, dryRun: true, session: name });
   assert.deepEqual(new Map(plan.map((p: { pane: string; command: string }) => [p.pane, p.command])),
-    new Map([[pane, `cd '${work}' && codex resume convo-one`], ['zmx:work', `cd '${work}' && codex resume convo-two`]]));
+    new Map([[pane, `cd '${work}' && codex --no-daemon resume convo-one`], ['zmx:work', `cd '${work}' && codex --no-daemon resume convo-two`]]));
   await restoreAgents({ bindingsFile: file, session: name, templates: { codex: "tty > '{id}.tty' && sleep 60" } });
   assert.equal(fs.readFileSync(path.join(work, 'convo-one.tty'), 'utf8').trim(),
     tmuxIso.tmux(['display-message', '-pt', pane, '#{pane_tty}']).stdout.trim());

@@ -335,7 +335,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、copy-
   const byName = Object.fromEntries(dry.json.plan.map((p) => [p.name, p]));
   const quoted = `'${projDir}'`;
   assert.equal(byName['r-claude'].command, `cd ${quoted} && claude --resume conv-claude-1`);
-  assert.equal(byName['r-codex'].command, `cd ${quoted} && codex resume conv-codex-1`);
+  assert.equal(byName['r-codex'].command, `cd ${quoted} && codex --no-daemon resume conv-codex-1`);
   assert.equal(byName['r-open'].command, `cd ${quoted} && opencode --session ses_open1`);
   for (const name of ['r-claude', 'r-codex', 'r-open']) assert.equal(byName[name].action, 'resume', name);
   assert.match(byName['r-busy'].reason, /前台在跑 sleep/);
@@ -355,7 +355,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、copy-
   assert.equal(one.code, 0, one.out + one.err);
   assert.deepEqual(one.json.plan.map((p) => [p.name, p.action, p.started]), [['r-codex', 'resume', true]]);
   const codex = await until(() => argvEntries().length > baseline && argvEntries().slice(baseline), 'codex 替身起来');
-  assert.deepEqual(codex.map((e) => [e.as, e.argv, e.cwd]), [['codex', ['resume', 'conv-codex-1'], projDir]]);
+  assert.deepEqual(codex.map((e) => [e.as, e.argv, e.cwd]), [['codex', ['--no-daemon', 'resume', 'conv-codex-1'], projDir]]);
 
   // ── 全量：codex 已经活了（命令行带着它）不再送；claude / opencode 接回 ──
   const all = await runCli(['agents', 'restore', '--json']);

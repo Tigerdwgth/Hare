@@ -35,7 +35,7 @@ test('keptLaunchArgs：沿用模型 / 权限类参数，丢掉恢复参数与首
 
 test('resumeArgvs / resumeCommandLine：三家官方恢复命令；opencode 带首轮时先 run -s 再开 TUI；带 cwd 时先 cd，含空格与中文的参数加引号', () => {
   assert.deepEqual(agents.resumeArgvs('claude', 'u1', { prompt: 'p', extraArgs: ['--model', 'opus'] }), [['claude', '--model', 'opus', '--resume', 'u1', 'p']]);
-  assert.deepEqual(agents.resumeArgvs('codex', 'u2', { cwd: '/w', prompt: 'p' }), [['codex', 'resume', '-C', '/w', 'u2', 'p']]);
+  assert.deepEqual(agents.resumeArgvs('codex', 'u2', { cwd: '/w', prompt: 'p' }), [['codex', '--no-daemon', 'resume', '-C', '/w', 'u2', 'p']]);
   assert.deepEqual(agents.resumeArgvs('opencode', 'ses_1', { prompt: 'p', extraArgs: ['--model', 'x/y'] }),
     [['opencode', 'run', '--model', 'x/y', '--session', 'ses_1', 'p'], ['opencode', '--model', 'x/y', '--session', 'ses_1']]);
   assert.deepEqual(agents.resumeArgvs('opencode', 'ses_1'), [['opencode', '--session', 'ses_1']]);
