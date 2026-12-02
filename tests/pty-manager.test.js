@@ -157,13 +157,25 @@ test('buildLoginShellScript：没有命令时返回 null（不生成半截脚本
   assert.strictEqual(buildLoginShellScript([], { cwd: '/tmp' }), null);
 });
 
-test('exact session names keep stop, create and rename isolated from prefix matches', { skip }, () => {
+test('exact session names keep stop, create and rename isolated from prefix matches', { skip }, async (t) => {
   iso.start('cc-api-server', ['sleep', '600']);
   const pm = new PtyManager();
+  t.after(() => pm.destroyAll());
   assert.equal(terminal.locate('api').exists, false);
   assert.throws(() => pm.stopSession('api'), /zmx session not found/);
   assert.ok(terminal.hasSession('cc-api-server'));
-  assert.equal(pm.create('api', { command: ['sleep', '600'] }).isNew, true);
+  const { promise: attached, resolve } = Promise.withResolvers();
+  let output = '';
+  const { isNew } = pm.create('api', {
+    command: ['/bin/sh'],
+    onData(data) {
+      output += data;
+      if (output.includes('attached to [cc-api]')) resolve();
+    },
+  });
+  assert.equal(isNew, true);
+  pm.write('api', 'echo "attached to [$ZMX_SESSION]"\r');
+  await attached;
   assert.equal(terminal.zmx.findByName('cc-api').clients, 1);
   assert.equal(pm.renameSession('api', 'cc-api-s').ok, true);
   assert.ok(terminal.hasSession('cc-api-server'));

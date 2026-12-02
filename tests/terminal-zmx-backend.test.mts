@@ -186,7 +186,7 @@ test('createShellSession：不经网页终端建一个登录 shell 会话（迁�
   const pane = zmx.listPanes('mig-target')[0] as zmx.ZmxPane;
   assert.equal(pane.cwd, cwd);
   assert.equal(pane.command, 'sh');
-  assert.equal(zmx.findByName('mig-target')?.clients, 0, '建完客户端就断开');
+  await until(() => zmx.findByName('mig-target')?.clients === 0, '建会话的客户端断开');
   assert.deepEqual(zmx.createShellSession('mig-target', { cwd }), { ok: false, error: '已存在同名会话: mig-target' });
 
   // sendLine：往空闲 shell 送一行命令并回车；cursorLine：光标所在行（提示符画出来了没有）
