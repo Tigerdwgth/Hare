@@ -348,15 +348,18 @@ export function createShellSession(name: string, { cwd, env = process.env, tool,
   return ok ? { ok: true } : { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
 }
 
-export function killSession(name: string): Outcome {
-  const entry = findByName(name);
-  if (!entry) return { ok: false, error: `会话不存在: ${name}` };
-  const r = zx.spawnZmxSync(['kill', entry.real]);
-  if (r.status !== 0) return { ok: false, error: (r.stderr || r.stdout || 'zmx kill 失败').trim() };
+export function killSession(name: string, real = findByName(name)?.real): Outcome {
+  if (!real) return { ok: false, error: `zmx session not found: ${name}` };
+  const r = zx.spawnZmxSync(['kill', real]);
+  if (r.status !== 0) return { ok: false, error: r.error?.message || r.stderr.trim() || r.stdout.trim() || `zmx kill: ${r.signal || r.status}` };
   // `zmx kill` 发完请求就返回，守护进程随后才退出、socket 才消失（实测几十毫秒内还列得出来）。
   // 等它真的没了再返回：调用方（改名查重、迁移回滚、台账对账）都当「返回 = 会话已经不在」，tmux 的 kill-session 也是这样
   const deadline = Date.now() + KILL_WAIT_MS;
-  while (findByReal(entry.real) && Date.now() < deadline) sleepSync(20);
+  const socket = path.join(zx.socketDir(), real);
+  while (fs.lstatSync(socket, { throwIfNoEntry: false })) {
+    if (Date.now() >= deadline) return { ok: false, error: `zmx session still present after kill: ${real}` };
+    sleepSync(20);
+  }
   return { ok: true };
 }
 

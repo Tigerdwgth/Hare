@@ -215,6 +215,29 @@ test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调�
   assert.equal(pm.has('web'), false);
 });
 
+test('停止 zmx：kill 找不到 socket 时保留终端，恢复后可重试并确认 socket 消失', { skip }, async () => {
+  useBackend('zmx');
+  const pm = newManager();
+  zmxIso.start('workbox', ['/bin/sh']);
+  let output = '';
+  pm.create('workbox', { onData: (data: string) => { output += data; } });
+  await until(() => output.includes('$') || output.includes('#'), 'shell prompt on attached PTY');
+  const socket = path.join(zmxIso.dir, 'workbox');
+  const moved = path.join(work, 'workbox');
+  fs.renameSync(socket, moved);
+  try {
+    assert.throws(() => pm.destroyWithTmux('workbox'), /SessionNotFound/);
+    assert.equal(pm.has('workbox'), true);
+    pm.write('workbox', 'echo alive-$((6*7))\r');
+    await until(() => output.includes('alive-42'), 'failed stop preserves attached PTY input and output');
+  } finally {
+    fs.renameSync(moved, socket);
+  }
+  assert.equal(zmxIso.zmx(['get', 'workbox']).status, 0);
+  assert.equal(pm.destroyWithTmux('workbox'), 'workbox');
+  assert.equal(fs.existsSync(socket), false);
+});
+
 test('新建带命令的会话：命令退出后落回登录 shell（与 tmux 下同一份脚本），列表里的工具名取自命令', { skip }, async () => {
   useBackend('zmx');
   const pm = newManager();

@@ -453,7 +453,7 @@ test('精确匹配：删掉过期的 test 不会杀掉 test2', { skip: hasTmux ?
   tmuxExact('new-session', '-d', '-s', other, 'sleep 600');
   const pm = new PtyManager();
   try {
-    pm.destroyWithTmux(stale);
+    assert.throws(() => pm.destroyWithTmux(stale), /can't find session/);
     assert.ok(sessionAlive(other), 'destroyWithTmux(test) 杀掉了 test2');
   } finally {
     killExact(other);

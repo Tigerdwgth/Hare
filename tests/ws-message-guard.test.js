@@ -239,9 +239,12 @@ test('带 . 或 : 的 sessionId 不能借 tmux 的 target 语法打到别的会�
     // tmux 把 `=名字:`、`=名字.0`、`=名字:0` 都解析成那个会话的窗口/窗格；旧代码原样拿来当会话名
     for (const id of [`${victim}:`, `${victim}.0`, `${victim}:0`]) {
       assert.match(tmuxName(id), /^cc-/, `${id} 不是真实会话名，应走 cc- 新名`);
-      relay.send({ type: 'pty_kill', sessionId: id });
-      relay.send({ type: 'list_dir', path: `/nonexistent-barrier-${id}` });   // 回执到了说明 pty_kill 已处理完
-      await relay.waitFor((m) => m.type === 'dir_entries' && m.path === `/nonexistent-barrier-${id}`);
+      relay.send({ type: 'pty_kill', sessionId: id, requestId: id, browserId: 1 });
+      const reply = await relay.waitFor((m) => m.type === 'pty_error' && m.requestId === id);
+      assert.equal(reply.action, 'stop_terminal');
+      assert.equal(reply.code, 'stop_failed');
+      assert.equal(reply.browserId, 1);
+      assert.equal(reply.params.detail, reply.error);
       assert.ok(alive(), `pty_kill ${id} 不该杀掉 ${victim}`);
     }
   } finally {

@@ -357,6 +357,18 @@ test('改名与停止：zmx 会话改名后列表、归属、台账都跟到新�
   toRelay({ type: 'open_terminal', sessionId: 'web-renamed', cols: 96, rows: 28 });
   await until(() => ptyText('web-renamed', at).includes('still-23'), '用新名打开，回放里是原来的内容');
 
+  const socket = path.join(zmxEnv.dir, 'cc-webby');
+  const moved = path.join(DATA, 'cc-webby');
+  fs.renameSync(socket, moved);
+  try {
+    toRelay({ type: 'stop_terminal', sessionId: 'web-renamed' });
+    const error = await until(() => browser.msgs.slice(at).find(m => m.type === 'pty_error' && m.action === 'stop_terminal'), '浏览器收到 zmx kill 失败原因');
+    assert.equal(error.code, 'stop_failed');
+    assert.match(error.error!, /SessionNotFound/);
+    assert.ok(bindings()['web-renamed'], '失败时保留恢复台账');
+  } finally {
+    fs.renameSync(moved, socket);
+  }
   toRelay({ type: 'stop_terminal', sessionId: 'web-renamed' });
   await until(() => !zmxEnv.names().includes('cc-webby'), 'zmx 会话结束');
   await until(() => !bindings()['web-renamed'], '停止后台账条目删除');
