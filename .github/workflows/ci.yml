@@ -166,7 +166,7 @@ jobs:
             packages/server/package-lock.json
             packages/server/frontend/package-lock.json
 
-      # zmx 是新建会话的默认终端后端（docs/terminal-backends.md），zmx 的测试是真 zmx 集成测试：没有 zmx 时它们全部跳过，
+      # Hare 的终端会话由 zmx 托管（docs/terminal-backends.md）。机器缺少 zmx 时会跳过真实会话的集成测试，
       # 门禁就形同虚设。固定版本、从官方二进制装（不用会自动升级的装法），并核对 sha256。
       - *install-zmx
 
