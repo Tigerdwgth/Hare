@@ -54,7 +54,7 @@ final class SessionTrackerTests: XCTestCase {
     func paths(_ entries: [MenuEntry], prefix: String = "") -> [String] {
       entries.flatMap { entry -> [String] in
         switch entry {
-        case .folder(let folder, let children):
+        case .folder(let folder, let children, _):
           let path = prefix + folder.name + "/"
           return [path] + paths(children, prefix: path)
         case .session(let row):
@@ -82,6 +82,77 @@ final class SessionTrackerTests: XCTestCase {
     XCTAssertTrue(tracker.acknowledge())
     XCTAssertEqual(tracker.light, .idle, "点开菜单 = 看过了，灯回常态")
     XCTAssertFalse(tracker.acknowledge())
+  }
+
+  private func folderSummaries(_ entries: [MenuEntry]) -> [String: PhaseSummary] {
+    var result: [String: PhaseSummary] = [:]
+    for case let .folder(folder, children, summary) in entries {
+      result[folder.id] = summary
+      result.merge(folderSummaries(children)) { _, _ in
+        XCTFail("Folder appears twice in menu")
+        return summary
+      }
+    }
+    return result
+  }
+
+  func testEmptyAndAllIdleFolderLightsHaveNoCountText() throws {
+    feed(#"{"type":"project_folders","folders":[{"id":"a","name":"A"},{"id":"b","name":"B"}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"one","folderId":"b"},{"sessionId":"two","folderId":"b"}]}"#)
+    let folders = folderSummaries(tracker.menuEntries)
+    let empty = try XCTUnwrap(folders["a"])
+    let idle = try XCTUnwrap(folders["b"])
+    XCTAssertEqual(empty.light, .empty)
+    XCTAssertEqual(idle.light, .idle)
+    XCTAssertEqual(empty.countText(), "")
+    XCTAssertEqual(idle.countText(), "")
+  }
+
+  func testLateIdleSnapshotAfterPromptKeepsFolderWorkingUntilRosterShowsCompletion() {
+    feed(#"{"type":"project_folders","folders":[{"id":"a","name":"A"}]}"#)
+    func snapshot(running: Bool) {
+      feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"one","folderId":"a","isRunning":\#(running)}]}"#)
+    }
+    func light() -> AggregateLight? { folderSummaries(tracker.menuEntries)["a"]?.light }
+    snapshot(running: false)
+    feed(hook("workbox", "UserPromptSubmit", state: "running", sid: "one"))
+    XCTAssertEqual(light(), .working)
+    snapshot(running: false)
+    XCTAssertEqual(light(), .working)
+    snapshot(running: true)
+    snapshot(running: false)
+    XCTAssertEqual(light(), .done)
+    tracker.acknowledge()
+    XCTAssertEqual(light(), .idle)
+  }
+
+  func testNestedFolderCountsIncludePinnedMembersAndFollowAcknowledgement() throws {
+    feed(#"{"type":"project_folders","folders":[{"id":"a","name":"A"},{"id":"b","parentId":"a","name":"B"},{"id":"c","parentId":"b","name":"C","pinnedOrder":0}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"one","folderId":"a","isRunning":true},{"sessionId":"two","folderId":"c","isRunning":true},{"sessionId":"three","folderId":"c","pinnedAt":3,"askOpen":true},{"sessionId":"outside","askOpen":true}]}"#)
+    feed(#"{"type":"active_sessions","machineId":"laptop-a","sessions":[{"sessionId":"one","folderId":"b","isRunning":true}]}"#)
+    feed(hook("workbox", "Stop", state: "done", sid: "two"))
+    let folders = folderSummaries(tracker.menuEntries)
+    let parent = try XCTUnwrap(folders["a"])
+    XCTAssertEqual(parent.light, tracker.light)
+    XCTAssertEqual(parent.light, .permission)
+    XCTAssertEqual(parent.counts, [.working: 2, .done: 1, .permission: 1])
+    XCTAssertEqual(folders["b"]?.counts, [.working: 1, .done: 1, .permission: 1])
+    XCTAssertEqual(folders["c"]?.counts, [.done: 1, .permission: 1])
+    let resources = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath()
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("Resources")
+    let chinese = try XCTUnwrap(Bundle(url: resources.appendingPathComponent("zh-Hans.lproj")))
+    let english = try XCTUnwrap(Bundle(url: resources.appendingPathComponent("en.lproj")))
+    XCTAssertEqual(parent.countText(in: chinese), "1 等你 · 1 完成 · 2 工作中")
+    XCTAssertEqual(parent.countText(in: english), "1 waiting · 1 done · 2 working")
+    tracker.acknowledge()
+    let after = folderSummaries(tracker.menuEntries)
+    XCTAssertEqual(after["a"]?.countText(in: english), "1 waiting · 2 working")
+    XCTAssertEqual(after["c"]?.light, .permission)
+    feed(#"{"type":"active_sessions","machineId":"workbox","sessions":[{"sessionId":"two","folderId":"c","isRunning":true}]}"#)
+    XCTAssertEqual(folderSummaries(tracker.menuEntries)["a"]?.light, .working)
+    feed(hook("workbox", "Stop", state: "done", sid: "two"))
+    XCTAssertEqual(folderSummaries(tracker.menuEntries)["a"]?.light, .done)
   }
 
   func testHookStopIsImmediateAndHookMatchesTmuxName() {

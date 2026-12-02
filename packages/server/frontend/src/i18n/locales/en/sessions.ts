@@ -14,7 +14,7 @@ const en: DomainShape<typeof zh> = {
 
   // Status light states, worded as in README.md
   lightWorking: 'working',
-  lightIdle: 'done · waiting for you',
+  lightIdle: 'idle',
   lightAsk: 'needs your confirmation',
 
   menuPin: 'Pin',
@@ -48,6 +48,8 @@ const en: DomainShape<typeof zh> = {
 
   groupSessions: { one: '{count} session', other: '{count} sessions' },
   groupWorking: { other: '{count} working' },
+  groupWaiting: { other: '{count} waiting' },
+  groupDone: { other: '{count} done' },
   pinFolder: 'Pin folder',
   unpinFolder: 'Unpin folder',
   unfiled: 'Unfiled',

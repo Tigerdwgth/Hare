@@ -6,6 +6,8 @@ import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
+import { effectiveSessionPhase } from './pixel-office/sessionPhase';
+import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
 import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
 import { buildProjectTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
@@ -198,6 +200,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
   const [focused, setFocused] = useState(false);
   const showStop = hovered || focused;
   const detail = getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId);
+  const phase = effectiveSessionPhase(session);
   const detailTitle = compact ? [detail, getSessionGitLabel(session)?.title].filter(Boolean).join(' · ') : detail;
   const badges = (
     <>
@@ -235,10 +238,10 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
           <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: T.accentFill, flexShrink: 0 }} />
         )}
         <span
-          title={sessionLightTitle(session.isRunning, session.askOpen)}
+          title={sessionLightTitle(phase, session.askOpen)}
           style={{
             width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
-            ...sessionLightStyle(T, session.isRunning, 4, session.askOpen),
+            ...sessionLightStyle(T, phase, 4),
           }}
         />
         {!compact && badges}
@@ -473,7 +476,7 @@ function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, cal
 const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
-  const count = node.sessions.length + node.children.length;
+  const { total } = node;
 
   return (
       <div
@@ -485,7 +488,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
         onClick={() => { if (!editing) toggle(node.id); }}
         onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'folder', node }); }}
         style={{
-          display: 'flex', alignItems: 'center', gap: '4px',
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '4px',
           padding: '0.3rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
           cursor: 'pointer', fontSize: '0.76rem', color: T.textSecondary,
           opacity: drag.isDragging ? 0.4 : 1,
@@ -510,7 +513,8 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
           onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
-        {count > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{count}</span>}
+        <FolderStatus counts={node.counts} />
+        {total > 0 && <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{total}</span>}
       </div>
   );
 });
@@ -689,8 +693,8 @@ function RunningTab({ query, compact, onShare, activeSessions, projectFolders = 
   const folders = projectFolders || [];
   const tree = useMemo(() => {
     const full = buildProjectTree(projectFolders, rest);
-    return { ...full, ...splitPinnedFolders(full.rootFolders, projectFolders || []) };
-  }, [projectFolders, rest]);
+    return { ...full, ...splitPinnedFolders(full.rootFolders, projectFolders || [], pinned) };
+  }, [projectFolders, rest, pinned]);
   const { pinnedFolders } = tree;
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
 

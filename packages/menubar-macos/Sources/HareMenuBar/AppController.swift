@@ -220,9 +220,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func appendEntries(_ entries: [MenuEntry], to menu: NSMenu, dark: Bool) {
     for entry in entries {
       switch entry {
-      case .folder(let folder, let children):
-        let item = NSMenuItem(title: folder.name, action: nil, keyEquivalent: "")
-        item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+      case .folder(let folder, let children, let summary):
+        let item = menuItem(named: folder.name, status: summary.countText(), action: nil)
+        item.image = StatusIcon.folder(for: summary.light, dark: dark)
         let submenu = NSMenu(title: folder.name)
         submenu.autoenablesItems = false
         appendEntries(children, to: submenu, dark: dark)
@@ -230,19 +230,27 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.isEnabled = !children.isEmpty
         menu.addItem(item)
       case .session(let s):
-        let item = NSMenuItem(title: s.menuName, action: #selector(openSession(_:)), keyEquivalent: "")
+        let status = Bundle.main.localizedString(forKey: s.phase.label, value: nil, table: "SessionStatus")
+        let item = menuItem(named: s.menuName, status: status, action: #selector(openSession(_:)))
         item.target = self
         item.representedObject = [s.machineId, s.sessionId]
         item.image = StatusIcon.dot(for: s.phase, dark: dark)
-        let title = NSMutableAttributedString(string: s.menuName, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        title.append(NSAttributedString(string: "  \(s.phase.label)", attributes: [
-          .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-          .foregroundColor: NSColor.secondaryLabelColor,
-        ]))
-        item.attributedTitle = title
         menu.addItem(item)
       }
     }
+  }
+
+  private func menuItem(named name: String, status: String, action: Selector?) -> NSMenuItem {
+    let item = NSMenuItem(title: name, action: action, keyEquivalent: "")
+    guard !status.isEmpty else { return item }
+    let title = NSMutableAttributedString(string: name, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+    title.append(NSAttributedString(string: "  \(status)", attributes: [
+      .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+      .foregroundColor: NSColor.secondaryLabelColor,
+    ]))
+    item.attributedTitle = title
+    item.setAccessibilityLabel("\(name), \(status)")
+    return item
   }
 
   /// 点开菜单 = 看过了：「完成 · 等你」回到空闲，灯回到常态（菜单里仍按点开前的状态显示，让人看到是哪个完成了）

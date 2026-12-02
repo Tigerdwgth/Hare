@@ -78,6 +78,22 @@ async function boot({ withFolders = true } = {}) {
 }
 
 describe('项目文件夹：整页接线', () => {
+  test('opening a session under expanded docs leaves done unread until the terminal is revealed', async () => {
+    localStorage.setItem('hare-docs-panel', JSON.stringify({ open: true, expanded: true }));
+    await boot();
+    const snapshot = (isRunning: boolean) => emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+      { sessionId: 'main', cwd: '/work', folderId: 'arm', isRunning },
+    ] });
+    await snapshot(true);
+    await snapshot(false);
+    const phase = () => $(folderRow('机械臂'), '.folder-status').dataset.phase;
+    await fire(rowByCwd('/work'), 'click');
+    expect(host.querySelector('[data-docs-shell="expanded"]')).not.toBeNull();
+    expect(phase()).toBe('done');
+    await fire($(host, 'button[title="关闭文档面板"]'), 'click');
+    expect(phase()).toBe('idle');
+  });
+
   test('manually collapsing and expanding the sidebar keeps its selected tab', async () => {
     await boot();
     await fire(must($$(host, '.tab-btn').find(b => b.textContent?.includes('历史')), '历史'), 'click');

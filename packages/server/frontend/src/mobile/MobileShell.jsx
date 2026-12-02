@@ -125,7 +125,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     setHistorySearch,
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, acknowledgeSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -179,7 +179,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
-
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
@@ -225,6 +224,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const titleView = usageOpen ? t('dashboard.viewUsage') : docsSession ? t('dashboard.docs')
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
+  const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
+  useEffect(() => {
+    if (readingTerminal && activeTerminal) acknowledgeSession(activeTerminal.machineId, activeTerminal.sessionId);
+  }, [activeTerminal, readingTerminal, acknowledgeSession]);
   useDocumentTitle(drawerOpen ? null : activeSession, titleView);
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;

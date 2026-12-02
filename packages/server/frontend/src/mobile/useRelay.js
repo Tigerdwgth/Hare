@@ -1,6 +1,6 @@
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mergeActiveSessions, dropOfflineMachines, setSessionRunning } from '../session-merge';
+import { mergeActiveSessions, mergeSessionSnapshot, dropOfflineMachines, applySessionHook, focusSession } from '../session-merge';
 import { isSameSession } from '../session-key';
 import { applyPin } from '../session-pins';
 import { parseWsMessage } from '../ws-message';
@@ -27,8 +27,6 @@ import { describeServerMessage } from '../i18n/server-errors';
 
 const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1000;
-// 乐观红绿灯：hook_event 先把灯点亮，服务端 2.5s 轮询的 active_sessions 随后覆盖
-const HOOK_STATE_RUNNING = 'running';
 const EMPTY_MACHINES = [];
 
 /**
@@ -151,7 +149,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       } else if (msg.type === 'session_history') {
         if (typeof msg.revision === 'string') historyRevisions.current.set(msg.machineId, msg.revision);
         else historyRevisions.current.delete(msg.machineId);
-        setHistorySessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+        setHistorySessions(prev => mergeSessionSnapshot(prev, msg.sessions, msg.machineId));
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
         handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
@@ -170,11 +168,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         handlersRef.current.onSessionRenamed?.(msg.machineId, msg.oldSessionId, msg.newSessionId);
       } else if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
-        if (msg.hookState && msg.sessionId) {
-          // 灯没变就原样返回（与桌面版共用）：hook 事件是高频心跳，每条都生成新数组会让整个列表重渲染
-          const running = msg.hookState === HOOK_STATE_RUNNING;
-          setActiveSessions(prev => setSessionRunning(prev, msg.machineId, msg.sessionId, running));
-        }
+        setActiveSessions(prev => applySessionHook(prev, msg));
       } else if (isPendingLaunchError(wsRef.current, msg)) {
         // The launch form displays this request's error in place.
       } else if (msg.type === 'pty_error' && (MESSAGING_REQUEST_TYPES.has(msg.action)
@@ -290,10 +284,13 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send]);
 
   const clearActionError = useCallback(() => setActionError(''), []);
+  const acknowledgeSession = useCallback((machineId, sessionId) => {
+    setActiveSessions(prev => focusSession(prev, machineId, sessionId));
+  }, []);
 
   return {
     setHistorySearch,
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, acknowledgeSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

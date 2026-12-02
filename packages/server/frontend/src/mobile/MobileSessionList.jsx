@@ -24,6 +24,8 @@ import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
 import { sessionLightStyle, sessionLightTitle } from '../session-light';
+import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
+import { FolderStatus } from '../FolderStatus';
 import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity,
 } from '../session-list-utils';
@@ -46,26 +48,15 @@ const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
 const ROOT_FOLDER_KEY = '__root__';
 
-/** 一个文件夹（含所有子孙）里有多少会话 —— 折叠起来时也能一眼看出里面有没有东西。 */
-function countSessions(node) {
-  return node.sessions.length + node.children.reduce((n, c) => n + countSessions(c), 0);
-}
-
-/** 子孙里有没有正在跑的会话 —— 折叠时也要能看见「里面有活儿」。 */
-function hasRunning(node) {
-  return node.sessions.some(s => s.isRunning) || node.children.some(hasRunning);
-}
-
 function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
   const t = useT();
-  const total = countSessions(node);
-  const running = hasRunning(node);
+  const { total } = node;
   return (
     <div
       onClick={() => onToggle(node.id)}
       aria-label={t('mobile.folderAria', { name: node.name })}
       style={{
-        display: 'flex', alignItems: 'center', gap: '8px',
+        display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: '8px',
         minHeight: 52, padding: `4px 4px 4px ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
         background: T.bgCard,
@@ -85,14 +76,8 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
         style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
-      {/* 折叠状态下里面有正在跑的会话时点一下，免得把活儿藏起来看不见 */}
-      {collapsed && running && (
-        <span style={{
-          width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
-          ...sessionLightStyle(T, true, 5),
-        }} />
-      )}
-      <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>{total}</span>
+      <FolderStatus counts={node.counts} />
+      <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }}>{total}</span>
       <button
         type="button"
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
@@ -111,6 +96,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
 function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
+  const phase = effectiveSessionPhase(session);
   return (
     <div
       onClick={() => onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd)}
@@ -123,10 +109,10 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
       }}
     >
       <span
-        title={sessionLightTitle(session.isRunning, session.askOpen)}
+        title={sessionLightTitle(phase, session.askOpen)}
         style={{
           width: '9px', height: '9px', borderRadius: '50%', flexShrink: 0,
-          ...sessionLightStyle(T, session.isRunning, 5, session.askOpen),
+          ...sessionLightStyle(T, phase, 5),
         }}
       />
       <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
@@ -295,8 +281,8 @@ export default function MobileSessionList({
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
   const { rootFolders, pinnedFolders } = useMemo(
-    () => splitPinnedFolders(buildSessionTree(folders || [], folderSessions).rootFolders, folders || []),
-    [folders, folderSessions]
+    () => splitPinnedFolders(buildSessionTree(folders || [], folderSessions).rootFolders, folders || [], pinnedSessions),
+    [folders, folderSessions, pinnedSessions]
   );
 
   const pinnedContents = [...sessionsInFolders(pinnedFolders), ...pinnedSessions];
@@ -650,7 +636,7 @@ export default function MobileSessionList({
               {pinnedCollapsed && pinnedContents.some(s => s.isRunning) && (
                 <span style={{
                   width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
-                  ...sessionLightStyle(T, true, 5),
+                  ...sessionLightStyle(T, 'working', 5),
                 }} />
               )}
               <span style={{ color: T.textMuted, fontSize: '0.72rem', fontWeight: 400, flexShrink: 0 }}>{pinnedContents.length}</span>
@@ -726,7 +712,7 @@ export default function MobileSessionList({
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}
-          subtitle={t('mobile.folderSessionCount', { count: countSessions(sheet.node) })}
+          subtitle={t('mobile.folderSessionCount', { count: sheet.node.total })}
           items={folderMenuItems(sheet.node)}
           onClose={close}
         />

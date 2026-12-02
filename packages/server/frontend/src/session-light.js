@@ -14,16 +14,18 @@ subscribeLocale(() => {
 });
 
 /** @param {boolean} [askOpen] 有没人答的提问时盖过工作中 / 空闲 */
-export function sessionLightTitle(isRunning, askOpen = false) {
+export function sessionLightTitle(phase, askOpen = false) {
   if (askOpen) return t('sessions.lightAsk');
-  return t(isRunning ? 'sessions.lightWorking' : 'sessions.lightIdle');
+  if (phase === 'permission') return t('pixel.phasePermission');
+  if (phase === 'done') return t('pixel.phaseDone');
+  return t(phase === 'working' ? 'sessions.lightWorking' : 'sessions.lightIdle');
 }
 
-export function sessionLightStyle(T, isRunning, glowPx, askOpen = false) {
-  const color = askOpen ? T.danger : (isRunning ? T.working : T.success);
+export function sessionLightStyle(T, phase, glowPx) {
+  const color = phase === 'permission' ? T.danger : (phase === 'working' ? T.working : T.success);
   return {
     background: color,
     boxShadow: `0 0 ${glowPx}px ${color}`,
-    animation: askOpen || isRunning ? 'pulse 1.5s infinite' : undefined,
+    animation: phase === 'permission' || phase === 'working' ? 'pulse 1.5s infinite' : undefined,
   };
 }

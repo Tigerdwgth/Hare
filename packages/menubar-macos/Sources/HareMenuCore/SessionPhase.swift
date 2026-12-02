@@ -37,6 +37,8 @@ public enum SessionPhase: String, Sendable, Codable, CaseIterable {
     case .idle: return 3
     }
   }
+
+  static let ranked = allCases.sorted { $0.rank < $1.rank }
 }
 
 /// Dashboard 原样转发的 hook_event 里与阶段有关的字段。
@@ -53,7 +55,7 @@ public struct PhaseHook: Sendable, Equatable {
 
 public enum PhaseRules {
   /// 与 hooks/status.js 的 WAITING_NOTIFICATIONS 对齐、去掉 idle_prompt（sessionPhase.ts PERMISSION_NOTIFICATIONS）
-  static let permissionNotifications: Set<String> = ["permission_prompt", "elicitation_dialog"]
+  static let permissionNotifications: Set<String> = ["permission_prompt", "elicitation_dialog", "ask_user"]
 
   /// sessionPhase.ts phaseFromRunning：每轮会话列表到达时的阶段推进。
   /// 「干完了」只认会话列表自己从在跑变成不在跑；卡在权限确认上时 daemon 把灯熄了，阶段保持不动。
@@ -70,11 +72,11 @@ public enum PhaseRules {
       return .working
     case "PermissionRequest":
       return .permission
-    case "Notification":
+    case "Notification", "PreToolUse":
       if let type = hook.notificationType, !type.isEmpty {
         return permissionNotifications.contains(type) ? .permission : cur
       }
-      return cur == .working ? .permission : cur
+      return hook.hookEvent == "Notification" && cur == .working ? .permission : cur
     case "Stop", "StopFailure":
       return cur == .working || cur == .permission ? .done : cur
     case "Interrupt", "SessionEnd":
