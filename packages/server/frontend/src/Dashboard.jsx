@@ -166,6 +166,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [isAdmin, setIsAdmin] = useState(false);   // 由 relay 连接时下发的 whoami 决定
   const [username, setUsername] = useState('');    // 同上，用量面板「仅我」要用
   const [relayFeatures, setRelayFeatures] = useState(null);   // 同上：relay 支持的功能（旧 relay 不带，为 null）
+  const [publicHttpsOrigin, setPublicHttpsOrigin] = useState(null);
   // 管理员的「隐藏他人会话」开关：默认开着 —— 管理员日常只关心自己的窗口。
   // 真正的隐藏在服务端（relay 不再下发他人会话的列表 / PTY 流 / hook 事件），
   // 这里只是记住选择并同步给 relay。
@@ -311,6 +312,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             setIsAdmin(msg.role === 'admin');
             setUsername(msg.username || '');
             setRelayFeatures(msg.features || null);
+            setPublicHttpsOrigin(msg.publicHttpsOrigin);
             if (msg.features?.includes('history-subscription/1')) {
               historySocket = ws;
               syncHistoryVisibility();
@@ -658,7 +660,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
       {/* 窄屏（≤ 768px）规则：
           · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
           · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}

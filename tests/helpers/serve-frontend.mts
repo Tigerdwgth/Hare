@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { IncomingMessage, Server } from 'node:http';
 
 // Serve both browser entry points from this checkout, using the isolated relay for HTTP and WS.
-export async function serveFrontend(server: Server, tempDir: string) {
+export async function buildFrontend(tempDir: string) {
   const frontend = path.resolve(import.meta.dirname, '../../packages/server/frontend');
   const require = createRequire(path.join(frontend, 'package.json'));
   const dist = path.join(tempDir, 'dist');
@@ -12,6 +12,14 @@ export async function serveFrontend(server: Server, tempDir: string) {
   app.use(require('express').static(dist));
   app.get('/m', (_req: IncomingMessage, res: { sendFile(file: string): void }) => res.sendFile(path.join(dist, 'mobile.html')));
   const { app: relay } = require('../index.js');
-  server.removeListener('request', relay);
-  server.on('request', app.use(relay));
+  app.use(relay);
+  return (server: Server) => {
+    server.removeListener('request', relay);
+    server.on('request', app);
+  };
+}
+
+export async function serveFrontend(server: Server, tempDir: string) {
+  const serve = await buildFrontend(tempDir);
+  serve(server);
 }

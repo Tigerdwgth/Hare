@@ -62,9 +62,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
 
-  // 复制成功提示 state
-  const [copyNotification, setCopyNotification] = useState(false);
-  // 粘贴/拖入文件的状态：一条提示 + 拖拽悬停高亮
+  // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
   const [dragActive, setDragActive] = useState(false);
   // 上传通道（读文件、发送、回执配对、断线处理，见 upload-transport.ts）。终端里粘贴 / 拖入、输入框的附件、
@@ -179,10 +177,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。
   // 桌面端复制完要把焦点还给终端 —— 回退路径里的 textarea.select() 抢走了它。
   const copyTextToClipboard = (text) => copyToClipboard(text, {
-    onSuccess: () => {
-      setCopyNotification(true);
-      setTimeout(() => setCopyNotification(false), 1500);
-    },
+    onSuccess: () => notifyUpload(t('common.copied')),
+    onFailure: () => notifyUpload(t(window.isSecureContext ? 'terminal.copyBlocked' : 'terminal.copyBlockedHttp'), true),
     onRestoreFocus: () => termRef.current?.focus(),
   });
 
@@ -714,23 +710,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           style={{ width: '100%', height: '100%', padding: '4px' }}
         />
 
-        {/* 复制成功提示 */}
-        {copyNotification && (
-          <div style={{
-            position: 'absolute',
-            top: 8, right: 8,
-            zIndex: 20,
-            background: T.termPanel,
-            color: T.termSuccess,
-            borderRadius: T.radiusSm,
-            padding: '4px 12px',
-            fontSize: '0.75rem',
-            fontFamily: 'monospace',
-            pointerEvents: 'none',
-            animation: 'fadeInUp 0.12s ease',
-          }}>{t('common.copied')}</div>
-        )}
-
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
         {dragActive && (
           <div style={{
@@ -744,9 +723,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           }}>{t('terminal.dropHint')}</div>
         )}
 
-        {/* 上传进度 / 结果提示 */}
+        {/* 终端操作的结果提示 */}
         {uploadNotice && (
-          <div style={{
+          <div role={uploadNotice.error ? 'alert' : 'status'} style={{
             position: 'absolute',
             bottom: 8, right: 8,
             zIndex: 20,
@@ -757,7 +736,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
             fontSize: '0.75rem',
             fontFamily: 'monospace',
             maxWidth: '80%',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            overflowWrap: 'anywhere',
             pointerEvents: 'none',
           }}>{uploadNotice.text}</div>
         )}
