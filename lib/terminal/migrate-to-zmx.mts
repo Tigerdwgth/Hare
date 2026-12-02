@@ -19,7 +19,7 @@ import { migrationAgentClient, readMigrationHistory } from './tmux-migration-pla
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
 import {
-  captureMigrationPrompt, classifyMigrationPrompt, claudeFooterRow,
+  captureMigrationPrompt, classifyMigrationPrompt, claudeComposerRows, claudeFooterRow,
   CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE,
 } from './migration-prompt.mts';
 
@@ -210,17 +210,22 @@ function closeSource(source: Source, agent: Agent | undefined): void {
     if (classifyMigrationPrompt(capture, agent) !== 'empty') {
       throw promptChanged();
     }
-    const y = Number(capture.split(' ', 2)[1]);
+    const [x, y] = capture.split(' ', 2).map(Number);
+    const rows = capture.split('\n').map(stripVTControlCharacters);
     const footer = claudeFooterRow(capture);
     // Claude removes its empty-input shortcut on the first keystroke, even
     // if the cursor moves back over identical text. Custom status lines can
     // sit between the composer and the shortcut. Recheck the native footer
     // in the same command queue as kill-session.
-    const onPrompt = `#{&&:#{==:#{cursor_x},2},#{==:#{cursor_y},${y}}}`;
+    const sameCursor = `#{&&:#{==:#{cursor_x},${x}},#{==:#{cursor_y},${y}}}`;
+    const { top } = claudeComposerRows(rows);
+    // With a parked cursor, typing can change the composer without moving
+    // the terminal cursor. Check the bare marker at the verified screen row.
+    const onPrompt = top === y + 1 && x === 2 ? sameCursor : `#{&&:${sameCursor},#{==:#{C/r:^❯\u00a0$},${top}}}`;
     // Match the verified footer literally. A working footer can retain the
     // agent shortcut while adding "esc to interrupt". Quote both the POSIX
     // regular expression and tmux format metacharacters in the captured text.
-    const footerText = stripVTControlCharacters(capture.split('\n')[footer]).trimEnd();
+    const footerText = rows[footer].trimEnd();
     const literal = footerText.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/[#},]/gu, '#$&');
     empty = `#{&&:${onPrompt},#{==:#{C/r:^${literal} *$},${footer}}}`;
   } else if (agent) {

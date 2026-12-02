@@ -391,6 +391,51 @@ test('Claude suggestion survives cutover checks while a draft entered at close k
   assert.equal(ledger().zmxSessions[name].conversationId, conv);
 });
 
+test('Claude migrates a blank bypass composer with a parked cursor and keeps a draft entered at close', { skip }, async () => {
+  const name = 'cc-laptop-a';
+  const { conv } = await conversation(name, alice);
+  const pane = machine.tmux.paneOf(name);
+  const tty = tmux('display-message', '-p', '-t', pane, '#{pane_tty}');
+  const blank = fs.readFileSync(new URL('./fixtures/migration/claude-blank-bypass-80.ansi', import.meta.url), 'utf8');
+  const replay = (screen: string) => fs.writeFileSync(tty, '\x1b[2J\x1b[H' + screen.replaceAll('\n', '\r\n') + '\x1b[10;1H');
+  tmux('resize-window', '-t', pane, '-x', '80', '-y', '24');
+  replay(blank);
+  const plan = row(await migrate(['--dry-run', '--session', name]), name);
+  assert.equal(plan.status, 'planned', JSON.stringify(plan));
+
+  const changed = blank.replace('❯\u00a0', '❯\u00a0draft');
+  // capture-pane trims a typed trailing space. Claude removes the native
+  // agent shortcut on input, giving the cutover check independent evidence.
+  const space = blank.replace('❯\u00a0', '❯\u00a0 ').replace(/(cycle\)).*$/mu, '$1\x1b[39m');
+  for (const draft of [changed, space]) {
+    replay(blank);
+    tmux('set-option', '-s', 'command-alias[200]', 'if-shell=wait-for -S close-ready ; wait-for allow-close ; if-shell');
+    const closing = migrate(['--session', name]);
+    try {
+      await promisify(execFile)(machine.tmux.real, ['-S', machine.tmux.sock, '-f', '/dev/null', 'wait-for', 'close-ready'],
+        { env: machine.env(), timeout: 30_000 });
+      replay(draft);
+      await until(() => {
+        const screen = tmux('capture-pane', '-p', '-t', pane);
+        return draft === changed ? screen.includes('❯\u00a0draft') : !screen.includes('← 6 agents');
+      }, 'draft redraw');
+    } finally {
+      tmux('wait-for', '-S', 'allow-close');
+      tmux('set-option', '-su', 'command-alias[200]');
+    }
+    assert.equal(row(await closing, name).code, 'HARE_MIGRATION_PROMPT_CHANGED');
+    assert.equal(machine.tmux.paneOf(name), pane);
+    assert.equal(ledger().sessions[name].conversationId, conv);
+    assert.ok(!zmx.names().includes(name));
+  }
+
+  replay(blank);
+  const result = row(await migrate(['--session', name]), name);
+  assert.equal(result.status, 'migrated', JSON.stringify(result));
+  assert.ok(!machine.sessions().includes(name));
+  assert.equal(ledger().zmxSessions[name].conversationId, conv);
+});
+
 test('local migrate-to-zmx preserves a same-name tmux replacement and reports the collision', { skip }, async t => {
   const name = 'workbox-recreated';
   const pane = machine.session(name, { command: 'exec /bin/bash --noprofile --norc -i' });

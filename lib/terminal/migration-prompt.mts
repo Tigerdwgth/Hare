@@ -35,6 +35,12 @@ export function claudeFooterRow(capture: string): number {
   return capture.split('\n').findLastIndex(row => stripVTControlCharacters(row).trim() !== '');
 }
 
+export function claudeComposerRows(rows: string[]) {
+  const bottom = rows.findLastIndex(row => /^─+ *$/u.test(row));
+  const top = rows.findLastIndex((row, i) => i < bottom && /^─+(?: .+ ─)? *$/u.test(row)) + 1;
+  return { top, bottom };
+}
+
 function claudePrompt(styled: string[], rows: string[], x: number, y: number, footerAt: number): Prompt {
   if (footerAt < 0) return 'unknown';
   const footer = rows[footerAt].trim();
@@ -47,11 +53,23 @@ function claudePrompt(styled: string[], rows: string[], x: number, y: number, fo
       return 'workspace-trust';
     }
   }
-  const bottom = rows.findLastIndex(row => /^─+ *$/u.test(row));
-  const top = rows.findLastIndex((row, i) => i < bottom && /^─+(?: .+ ─)? *$/u.test(row)) + 1;
+  const { top, bottom } = claudeComposerRows(rows);
   if (!top || !/^❯[ \u00a0]/u.test(rows[top])) return 'unknown';
   if (/(?:^| · )esc to interrupt(?: · |$)/u.test(footer)) return 'interruptible';
-  if (y < top || y >= bottom) return 'unknown';
+  if (y < top || y >= bottom || (y === top && x < 2)) {
+    // Without the terminal cursor, identify the editor by its own paint and
+    // the native bypass footer. tmux can emit a separate color run per word.
+    const marker = '\x1b[39m❯\u00a0';
+    if (footerAt <= bottom || !styled[top].startsWith(marker)) return 'unknown';
+    const runs = coloredText(styled[footerAt]);
+    const words = (color: string) => runs.filter(run => run.color === color).map(run => run.text).join(' ');
+    const mode = words('38;5;211');
+    const help = words('38;5;246');
+    if (mode !== '⏵⏵ bypass permissions on' || footer !== mode + ' ' + help ||
+        !help.startsWith('(shift+tab to cycle)')) return 'unknown';
+    if (top + 1 !== bottom || styled[top] !== marker) return 'draft';
+    return /^\(shift\+tab to cycle\) · ← [1-9][0-9]*\+? agents?$/u.test(help) ? 'empty' : 'unknown';
+  }
   if (y !== top || top + 1 !== bottom || x !== 2) return 'draft';
   // Claude Code 2.1.331 paints the placeholder only for value.length === 0.
   // The editor can also dim dictated/interim input or append a dim completion
@@ -60,7 +78,7 @@ function claudePrompt(styled: string[], rows: string[], x: number, y: number, fo
   // A software cursor inverts just the first placeholder character.
   const input = styled[top].slice(styled[top].indexOf('❯') + 2);
   const suffix = input.replace(/^\x1b\[7m[^\x1b]\x1b\[0m(?:\x1b\[(?:39|49)m)*/u, '');
-  const blank = /^❯[ \u00a0] ?$/u.test(rows[top]);
+  const blank = /^❯[ \u00a0]$/u.test(rows[top]);
   const placeholder = (suffix === '' && suffix !== input) ||
     /^\x1b\[2m(?:\x1b\[(?:39|49)m)*[^\x1b]+\x1b\[0m(?:\x1b\[(?:39|49)m)* *$/u.test(suffix);
   if (!blank && !placeholder) return 'draft';
