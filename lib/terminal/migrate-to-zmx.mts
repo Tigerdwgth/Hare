@@ -249,6 +249,12 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
     j.previous = ledger.get(j.name, 'tmux');
     j.prepared = true;
     save(j);
+    if (agent) {
+      // A resurrect layout may later recreate a same-name shell. Publish the
+      // recovery receipt only after the target proved it loaded the dialogue.
+      const publish = zx.spawnZmxSync(['set', j.real, 'hare.recovery=' + stage.id]);
+      if (publish.status !== 0) throw failure('zmx_publish_failed', publish.error?.message || publish.stderr.trim());
+    }
     const at = Date.now();
     const targetBinding = agent ? {
       agent, conversationId: plan.conversationId, cwd: source.cwd, tmuxPane: pane, paneIndex: '0.0', serverPid: 0,

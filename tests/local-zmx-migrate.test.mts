@@ -173,6 +173,18 @@ test('local migrate-to-zmx resumes the saved conversation, preserves its owner a
   const rerun = row(await migrate(['--session', name]), name);
   assert.deepEqual([rerun.status, rerun.code], ['skipped', 'already_zmx']);
   assert.equal(machine.agentLog().filter(e => e.resumedFrom).length, 1);
+
+  // An old resurrect layout can bring back a same-name shell. The relay
+  // must continue to show its owner the terminal with the verified agent.
+  machine.session(name);
+  try {
+    const located = await run(process.execPath, ['-e',
+      'process.stdout.write(require("./lib/terminal/index.mts").locate("dialog").backend)'], { env: machine.env() });
+    assert.equal(located.status, 0, located.stderr);
+    assert.equal(located.stdout, 'zmx');
+  } finally {
+    tmux('kill-session', '-t', '=' + name);
+  }
 });
 
 for (const agent of ['codex', 'opencode']) {
@@ -201,6 +213,10 @@ for (const agent of ['codex', 'opencode']) {
     machine.session(name, { cwd: dir, typed: launch });
     const prompt = agent === 'opencode' ? '暗号是什么' : '暗号是 ' + secret;
     await until(() => machine.tmux.capture(machine.tmux.paneOf(name)).includes('line-agent 就绪'), agent + ' listening');
+    if (agent === 'codex') {
+      await until(() => alice.msgs.some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop'),
+        'Codex initial idle event');
+    }
     const start = alice.msgs.length;
     machine.type(name, prompt);
     await until(() => alice.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop'), agent + ' source stopped');
