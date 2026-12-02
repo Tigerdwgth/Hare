@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { stripVTControlCharacters } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import agentRestore from '../agent-restore.js';
 import bindings from '../agent-bindings.js';
@@ -19,7 +20,7 @@ import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
 import {
   captureMigrationPrompt, classifyMigrationPrompt, claudeFooterRow,
-  CLAUDE_EMPTY_FOOTER, CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE,
+  CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE,
 } from './migration-prompt.mts';
 
 type Ledger = ReturnType<typeof bindings.createBindingLedger>;
@@ -193,7 +194,10 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
 // command queue. No name or directory is interpolated into tmux syntax.
 function closeSource(source: Source, agent: Agent | undefined): void {
   const checks = [
-    ['pid', source.serverPid], ['session_id', source.sessionId], ['pane_id', source.paneId],
+    ['pid', source.serverPid], ['session_id', source.sessionId],
+    // display-message also expands strftime: compare the pane number so a
+    // literal ID such as %12 cannot be interpreted as a field width there.
+    ['s/^%//:pane_id', source.paneId.slice(1)],
     ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1], ['window_linked', 0],
   ].map(([key, val]) => `#{==:#{${key}},${val}}`);
   const identity = checks.reduce((a, b) => `#{&&:${a},${b}}`);
@@ -213,9 +217,12 @@ function closeSource(source: Source, agent: Agent | undefined): void {
     // sit between the composer and the shortcut. Recheck the native footer
     // in the same command queue as kill-session.
     const onPrompt = `#{&&:#{==:#{cursor_x},2},#{==:#{cursor_y},${y}}}`;
-    const shortcut = `#{==:#{C/r:${CLAUDE_EMPTY_FOOTER}},${footer}}`;
-    const busy = '#{C/r:^ *(⏵⏵ .+ · )?esc to interrupt( · .*| *)$}';
-    empty = `#{&&:${onPrompt},#{&&:${shortcut},#{!=:${busy},${footer}}}}`;
+    // Match the verified footer literally. A working footer can retain the
+    // agent shortcut while adding "esc to interrupt". Quote both the POSIX
+    // regular expression and tmux format metacharacters in the captured text.
+    const footerText = stripVTControlCharacters(capture.split('\n')[footer]).trimEnd();
+    const literal = footerText.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&').replace(/[#},]/gu, '#$&');
+    empty = `#{&&:${onPrompt},#{==:#{C/r:^${literal} *$},${footer}}}`;
   } else if (agent) {
     empty = sameRow(agent === 'codex' ? CODEX_EMPTY_LINE : OPENCODE_EMPTY_LINE, 1);
   }

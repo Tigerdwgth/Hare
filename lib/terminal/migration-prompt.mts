@@ -3,11 +3,9 @@ import tmux from '../tmux-exec.js';
 
 type Prompt = 'empty' | 'draft' | 'unknown' | 'workspace-trust' | 'interruptible';
 
-// Also evaluated by tmux C/r at cutover (POSIX ERE).
-export const CLAUDE_EMPTY_FOOTER = '^ *(⏵⏵ [^·]+( · [^·]+)* · )?([?] for shortcuts|← (for agents|[1-9][0-9]*[+]? agents?))( · .*|  +.*| *)$';
 export const CODEX_EMPTY_LINE = '^ *› (Ask Codex to do anything|Ask a follow-up question) *$';
 export const OPENCODE_EMPTY_LINE = '^ *┃  Ask anything([.][.][.]|…) "[^"]+" *$';
-const claudeEmptyFooter = new RegExp(CLAUDE_EMPTY_FOOTER, 'u');
+const claudeEmptyFooter = /^(?:⏵⏵ [^·]+(?: · [^·]+)* · )?(?:\? for shortcuts|← (?:for agents|[1-9][0-9]*\+? agents?))(?: · .*|  +.*| *)$/u;
 const codexEmptyLine = new RegExp(CODEX_EMPTY_LINE, 'u');
 const openCodeEmptyLine = new RegExp(OPENCODE_EMPTY_LINE, 'u');
 

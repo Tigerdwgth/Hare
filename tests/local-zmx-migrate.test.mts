@@ -344,29 +344,38 @@ test('Claude suggestion survives cutover checks while a draft entered at close k
   const tty = tmux('display-message', '-p', '-t', pane, '#{pane_tty}');
   tmux('resize-window', '-t', pane, '-x', '240', '-y', '24');
   const suggestion = fs.readFileSync(new URL('./fixtures/migration/claude-suggestion-monitor.ansi', import.meta.url), 'utf8');
-  const replay = (screen: string) => fs.writeFileSync(tty, '\x1b[2J\x1b[H' + screen.replaceAll('\n', '\r\n') + '\x1b[2;3H');
-  replay(suggestion);
+  const compacting = fs.readFileSync(new URL('./fixtures/migration/claude-compacting.ansi', import.meta.url), 'utf8');
+  // A transcript can mention the same shortcut as the footer.
+  const idle = 'esc to interrupt\n\n' + suggestion;
+  const replay = (screen: string) => fs.writeFileSync(tty, '\x1b[2J\x1b[H' + screen.replaceAll('\n', '\r\n') + '\x1b[4;3H');
+  replay(idle);
   const plan = row(await migrate(['--dry-run', '--session', name]), name);
   assert.equal(plan.status, 'planned', JSON.stringify(plan));
 
-  tmux('set-option', '-s', 'command-alias[200]', 'if-shell=wait-for -S close-ready ; wait-for allow-close ; if-shell');
-  const closing = migrate(['--session', name]);
-  try {
-    await promisify(execFile)(machine.tmux.real, ['-S', machine.tmux.sock, '-f', '/dev/null', 'wait-for', 'close-ready'],
-      { env: machine.env(), timeout: 30_000 });
-    // Same visible input and cursor after Home. Claude drops its empty-only footer when text is entered.
-    replay(suggestion.replace('\x1b[2m把结果整理成表格', '把结果整理成表格').replace(' · ← 1 agent · ↓ to manage', ''));
-    await until(() => !tmux('capture-pane', '-p', '-t', pane).includes('← 1 agent'), 'draft redraw');
-  } finally {
-    tmux('wait-for', '-S', 'allow-close');
-    tmux('set-option', '-su', 'command-alias[200]');
+  // Preserve both a newly typed draft with the cursor back at Home and a turn
+  // that started after our last inspection, with the cursor in the same spot.
+  const draft = idle.replace('\x1b[2m把结果整理成表格', '把结果整理成表格').replace(' · ← 1 agent · ↓ to manage', '');
+  const busy = compacting.replace('\n\n', '\nesc to interrupt\n');
+  for (const changed of [draft, busy]) {
+    replay(idle);
+    tmux('set-option', '-s', 'command-alias[200]', 'if-shell=wait-for -S close-ready ; wait-for allow-close ; if-shell');
+    const closing = migrate(['--session', name]);
+    try {
+      await promisify(execFile)(machine.tmux.real, ['-S', machine.tmux.sock, '-f', '/dev/null', 'wait-for', 'close-ready'],
+        { env: machine.env(), timeout: 30_000 });
+      replay(changed);
+      await until(() => !tmux('capture-pane', '-p', '-t', pane).includes('← 1 agent'), 'source redraw');
+    } finally {
+      tmux('wait-for', '-S', 'allow-close');
+      tmux('set-option', '-su', 'command-alias[200]');
+    }
+    assert.equal(row(await closing, name).code, 'HARE_MIGRATION_PROMPT_CHANGED');
+    assert.equal(machine.tmux.paneOf(name), pane);
+    assert.equal(ledger().sessions[name].conversationId, conv);
+    assert.ok(!zmx.names().includes(name));
   }
-  assert.equal(row(await closing, name).code, 'HARE_MIGRATION_PROMPT_CHANGED');
-  assert.equal(machine.tmux.paneOf(name), pane);
-  assert.equal(ledger().sessions[name].conversationId, conv);
-  assert.ok(!zmx.names().includes(name));
 
-  replay(suggestion);
+  replay(idle);
   const migrated = row(await migrate(['--session', name]), name);
   assert.equal(migrated.status, 'migrated', JSON.stringify(migrated));
   assert.ok(!machine.sessions().includes(name));
