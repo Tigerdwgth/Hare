@@ -81,11 +81,13 @@ function argumentId(agent: Agent, args: string[]): string | undefined {
   }
 }
 
-function readClaudeRegistration(root: string, pid: number): string | undefined {
+function readClaudeRegistration(root: string, pid: number): { id: string; busy: boolean } | undefined {
   const file = path.join(root, 'sessions', pid + '.json');
   try {
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (record.pid === pid && bindings.isValidConversationId(record.sessionId)) return record.sessionId;
+    if (record.pid === pid && bindings.isValidConversationId(record.sessionId)) {
+      return { id: record.sessionId, busy: record.status === 'busy' || record.status === 'waiting' };
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
@@ -189,7 +191,11 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   const root = agentRoot(agent, migrationEnvironment(source.foregroundPid));
   if (agent === 'claude') {
     const registered = readClaudeRegistration(root, source.foregroundPid);
-    if (registered) evidence.set('Claude PID registration', registered);
+    if (registered) {
+      evidence.set('Claude PID registration', registered.id);
+      if (registered.busy) return skip({ ...plan, conversationId: registered.id, sources: ['Claude PID registration'] },
+        'BUSY', 'Claude 进程登记为工作中或等待输入 / Claude reports a running turn or a pending interaction');
+    }
   } else if (agent === 'codex') {
     for (const file of openFiles(source.foregroundPid)) {
       if (!file.startsWith(path.join(root, 'sessions') + path.sep)) continue;
