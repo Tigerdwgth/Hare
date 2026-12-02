@@ -12,6 +12,7 @@ import { retryUpload, RateLimited, type EditGuard } from './feishu-document.mts'
 import type { RemoteSnapshot } from './feishu-sync-state.mts';
 
 export type FeishuDomain = 'feishu' | 'lark';
+export interface WikiObject { obj_type: string; obj_token: string }
 export interface FeishuConfig { appId: string; appSecret: string; domain: FeishuDomain }
 export function feishuConfig(env = process.env): FeishuConfig | null {
   if (!env.HARE_FEISHU_APP_ID && !env.HARE_FEISHU_APP_SECRET) return null;
@@ -113,9 +114,13 @@ export class FeishuApi {
   async resolve(link: string): Promise<string> {
     const { kind, token } = parseFeishuLink(link, this.domain, ['docx', 'wiki']);
     if (kind === 'docx') return token;
-    const data = await this.request<{ node: { obj_type: string; obj_token: string } }>('GET', `wiki/v2/spaces/get_node?token=${encodeURIComponent(token)}`);
-    if (data.node.obj_type !== 'docx') throw new SyncError('sync_not_docx');
-    return data.node.obj_token;
+    const node = await this.wikiNode(token);
+    if (node.obj_type !== 'docx') throw new SyncError('sync_not_docx');
+    return node.obj_token;
+  }
+  async wikiNode(token: string): Promise<WikiObject> {
+    const data = await this.request<{ node: WikiObject }>('GET', `wiki/v2/spaces/get_node?token=${encodeURIComponent(token)}`);
+    return data.node;
   }
   async document(id: string): Promise<{ revision_id: number; title: string }> {
     const data = await this.request<{ document: { revision_id: number; title: string } }>('GET', `docx/v1/documents/${encodeURIComponent(id)}`);
