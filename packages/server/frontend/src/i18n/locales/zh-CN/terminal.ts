@@ -23,6 +23,8 @@ export default {
   continueTitle: '继续：向终端发送「{text}」+ 回车',
   slashTitle: '先 Ctrl+C 打断，再发送 {cmd}',
   copyCommand: '复制命令',
+  copyBlocked: '浏览器阻止了复制。请检查此网站的剪贴板权限。',
+  copyBlockedHttp: '复制失败。HTTP 页面无法直接写入剪贴板。请选中文字后点「复制」，或用 HTTPS 打开面板。',
   copyCommandTitle: '把选中的命令拼成一行再复制（去缩进、拼回被折断的行）；先用鼠标选中命令',
   paste: '粘贴',
   pasteBlocked: '浏览器不让网页读剪贴板：点一下终端，直接按 Ctrl+V（Mac 用 Cmd+V）',
