@@ -34,6 +34,7 @@ export function createIsolatedTmux(prefix?: string): IsolatedTmux | null {
 /** relay 上报 / 下发的会话列表项（只列测试断言的字段）。 */
 export interface RelaySession {
   sessionId: string;
+  owner?: string;
   backend?: string;
   cwd?: string;
   agent?: string;
@@ -224,6 +225,7 @@ export interface MigrationAgentLog {
   answer?: string;
   resumedFrom?: string;
   cwd?: string;
+  historyTurns?: number;
 }
 
 export interface MigrationMachine {
@@ -233,12 +235,15 @@ export interface MigrationMachine {
   work: string;
   /** claude / codex / opencode 替身所在目录（PATH 最前面）。 */
   agbin: string;
+  tmux: IsolatedTmux;
   files: { failClaude: string };
   env(extra?: EnvPatch): NodeJS.ProcessEnv;
   startTmux(): Promise<void>;
   startDaemon(): Promise<void>;
   daemonLog(): string;
   session(name: string, opts?: { cwd?: string; typed?: string; command?: string }): string;
+  type(name: string, text: string): void;
+  hook(name: string, event: string, id: string, extra?: Record<string, unknown>): Promise<number>;
   sessions(): string[];
   agentLog(): MigrationAgentLog[];
   cleanup(): Promise<void>;
@@ -252,13 +257,15 @@ export interface MigrationEnvModule {
   }): MigrationMachine | null;
   git(cwd: string, args: string[]): string;
   CLI: string;
+  FIXTURE: string;
+  run(cmd: string, args: string[], opts: { env: NodeJS.ProcessEnv }): Promise<{status: number | null; stdout: string; stderr: string}>;
 }
 export const migrationEnv = (): MigrationEnvModule => require('./migration-env.js');
 
 /** 迁移测试建 users.db 用到的服务端模块（真模块；调用前先设好 DB_PATH）。 */
 export interface RelayAccounts {
   auth: Pick<typeof import('../../packages/server/auth.js'), 'createUser' | 'updateProfile'>;
-  owners: { init(): Promise<void> };
+  owners: SessionOwners & { init(): Promise<void> };
   machineTokens: {
     init(): Promise<void>;
     createInvite(opts: { machineId: string }): { code: string };

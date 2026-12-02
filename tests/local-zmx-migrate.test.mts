@@ -1,0 +1,239 @@
+import { before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createIsolatedTmux, migrationEnv, relayAccounts } from './helpers/legacy.mts';
+import type { BrowserSocket, MigrationMachine, MigrationRelay } from './helpers/legacy.mts';
+import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
+import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
+
+const probe = createIsolatedTmux('hlm-');
+probe?.kill();
+const skip = !probe ? 'tmux unavailable' : zmxSkipReason();
+const { createMachine, createRelay, run, CLI, FIXTURE } = migrationEnv();
+const data = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-local-')));
+const machineId = 'workbox';
+let machine: MigrationMachine;
+let zmx: IsolatedZmx;
+let relay: MigrationRelay;
+let alice: BrowserSocket;
+let bob: BrowserSocket;
+let launch: string;
+
+async function until<T>(predicate: () => T, description: string): Promise<NonNullable<T>> {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const value = predicate();
+    if (value) return value;
+    await delay(100);
+  }
+  throw new Error(`Timeout waiting for ${description}\n${machine.daemonLog().slice(-2000)}`);
+}
+
+function visible(browser: BrowserSocket, id: string) {
+  const list = browser.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === machineId);
+  return list?.sessions?.filter(row => row.sessionId === id) ?? [];
+}
+
+function tmux(...args: string[]) {
+  const result = machine.tmux.tmux(args, { env: machine.env() });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function agentPid(name: string) {
+  const shell = tmux('display-message', '-p', '-t', '=' + name + ':', '#{pane_pid}');
+  const pid = Number(execFileSync('ps', ['-p', shell, '-o', 'tpgid='], { encoding: 'utf8' }).trim());
+  assert.ok(pid > 0 && String(pid) !== shell, 'line-agent has its own foreground group');
+  return pid;
+}
+
+interface Plan {
+  name: string;
+  kind: string;
+  status: string;
+  code?: string;
+  reason?: string;
+  sources?: string[];
+  conversationId?: string;
+}
+
+async function migrate(args: string[], expectedExit = 0): Promise<Plan[]> {
+  const result = await run(process.execPath, [CLI, 'sessions', 'migrate-to-zmx', ...args], { env: machine.env() });
+  assert.equal(result.status, expectedExit, result.stderr + result.stdout);
+  return JSON.parse(result.stdout).sessions;
+}
+
+function row(plans: Plan[], name: string) {
+  const matching = plans.filter(p => p.name === name);
+  assert.equal(matching.length, 1, JSON.stringify(plans));
+  return matching[0];
+}
+
+function ledger() {
+  return JSON.parse(fs.readFileSync(path.join(machine.hare, 'agent-bindings.json'), 'utf8'));
+}
+
+async function conversation(name: string, owner: BrowserSocket) {
+  const dir = fs.mkdtempSync(path.join(machine.work, 'conversation-'));
+  machine.session(name, { cwd: dir, typed: 'claude' });
+  const id = name.slice(3);
+  const conv = await until(() => visible(owner, id).find(s => s.phase === 'idle')?.conversationId, name + ' agent hook');
+  const secret = randomUUID().replaceAll('-', '');
+  const prompt = `暗号是 ${secret}`;
+  const start = owner.msgs.length;
+  machine.type(name, prompt);
+  await until(() => machine.agentLog().some(log => log.prompt === prompt), name + ' saved prompt');
+  await until(() => owner.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop')
+    && visible(owner, id)[0]?.phase === 'idle', name + ' finished turn');
+  return { conv, secret, dir };
+}
+
+before(async () => {
+  if (skip) return;
+  process.env.DB_PATH = path.join(data, 'users.db');
+  process.env.JWT_SECRET = 'migration-e2e-secret';
+  const { auth, owners, machineTokens } = relayAccounts();
+  await auth.createUser('alice', 'alice-pass');
+  await auth.createUser('bob', 'bob-pass');
+  await owners.init();
+  await machineTokens.init();
+  const { machineToken } = machineTokens.redeemInvite(machineTokens.createInvite({ machineId }).code);
+  machineTokens.setDefaultOwner(machineId, 'alice');
+  owners.setOwner(machineId, 'dialog', 'bob');
+  relay = createRelay({ dataDir: data });
+  await relay.start();
+  zmx = createIsolatedZmx('hlz-')!;
+  const bin = path.join(data, 'bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync(zmx.real, path.join(bin, 'zmx'));
+  machine = createMachine({
+    name: machineId, root: path.join(data, 'machine'), relay, token: machineToken,
+    extraEnv: { HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', ZMX_DIR: undefined,
+      ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined, SHELL: '/bin/sh', BASH_ENV: undefined, ENV: undefined },
+    extraPath: [bin],
+  })!;
+  // A real script entry point gives ps the client name, just as a Node-installed agent would.
+  // Keep line-agent.js in its repository directory for its relative imports.
+  const entry = path.join(machine.agbin, 'claude');
+  const client = path.join(bin, 'claude');
+  fs.symlinkSync(FIXTURE, client);
+  launch = `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(client)} "$@"\n`;
+  fs.writeFileSync(entry, launch);
+  fs.writeFileSync(path.join(machine.home, '.profile'), `export PATH=${JSON.stringify(machine.env().PATH)}\n`);
+  const shell = await run('/bin/sh', ['-lc', 'command -v claude'], { env: machine.env() });
+  assert.equal(shell.stdout.trim(), entry);
+  await machine.startTmux();
+  alice = await relay.browser('alice', 'alice-pass');
+  bob = await relay.browser('bob', 'bob-pass');
+  await machine.startDaemon();
+  await until(() => visible(alice, 'keep').length, 'machine registration');
+});
+
+after(async () => {
+  bob?.close();
+  alice?.close();
+  await machine?.cleanup();
+  zmx?.kill();
+  await relay?.kill('SIGTERM');
+  fs.rmSync(data, { recursive: true, force: true });
+});
+
+test('local migrate-to-zmx resumes the saved conversation, preserves its owner and is idempotent', { skip }, async () => {
+  const name = 'cc-dialog';
+  const { conv, secret, dir } = await conversation(name, bob);
+  assert.equal(visible(alice, 'dialog')[0].owner, 'bob');
+  const previousPid = agentPid(name);
+  const planned = row(await migrate(['--dry-run']), name);
+  assert.deepEqual([planned.kind, planned.status, planned.conversationId], ['agent', 'planned', conv], JSON.stringify(planned));
+  assert.ok(planned.sources?.length);
+  assert.deepEqual(zmx.names(), []);
+  assert.ok(machine.sessions().includes(name));
+  assert.equal(ledger().sessions[name].conversationId, conv);
+
+  const result = await migrate(['--session', name]);
+  assert.equal(result.length, 1);
+  assert.equal(row(result, name).status, 'migrated');
+  await until(() => visible(bob, 'dialog').some(s => s.backend === 'zmx' && s.conversationId === conv), 'Bob sees resumed conversation');
+  assert.equal(visible(bob, 'dialog').length, 1);
+  assert.equal(visible(alice, 'dialog')[0].owner, 'bob');
+  assert.ok(!machine.sessions().includes(name));
+  assert.throws(() => process.kill(previousPid, 0), { code: 'ESRCH' });
+  assert.equal(ledger().sessions[name], undefined);
+  assert.equal(ledger().zmxSessions[name].conversationId, conv);
+  assert.equal(ledger().zmxSessions[name].tmuxPane, 'zmx:' + name);
+  assert.ok(machine.agentLog().some(e => e.resumedFrom && e.cwd === dir && e.historyTurns === 1));
+  zmx.type(name, '暗号是什么');
+  await until(() => machine.agentLog().some(e => e.answer === `暗号是 ${secret}`), 'new agent answers from old history');
+
+  const rerun = row(await migrate(['--session', name]), name);
+  assert.deepEqual([rerun.status, rerun.code], ['skipped', 'already_zmx']);
+  assert.equal(machine.agentLog().filter(e => e.resumedFrom).length, 1);
+});
+
+test('local migrate-to-zmx skips running agents, foreground services and multi-pane layouts', { skip }, async () => {
+  const { conv, dir } = await conversation('cc-busy', alice);
+  await machine.hook('cc-busy', 'UserPromptSubmit', conv, { hare_agent: 'claude', cwd: dir, prompt: 'working' });
+  await until(() => visible(alice, 'busy')[0]?.phase === 'running', 'busy agent');
+  machine.session('cc-service', { command: 'exec sleep 600' });
+  machine.session('cc-layout');
+  tmux('split-window', '-d', '-t', '=cc-layout:');
+  const sourcePids = tmux('list-panes', '-a', '-F', '#{session_name}:#{pane_pid}');
+  const plans = await migrate(['--dry-run']);
+  for (const [name, code] of [
+    ['cc-busy', 'HARE_MIGRATION_BUSY'], ['cc-service', 'HARE_MIGRATION_PROCESS'], ['cc-layout', 'HARE_MIGRATION_LAYOUT'],
+  ]) {
+    assert.equal(row(plans, name).code, code);
+    assert.equal(row(await migrate(['--session', name]), name).status, 'skipped');
+    assert.ok(!zmx.names().includes(name));
+  }
+  assert.equal(tmux('list-panes', '-a', '-F', '#{session_name}:#{pane_pid}'), sourcePids);
+});
+
+test('local migrate-to-zmx rolls back a live replacement that started an empty conversation', { skip }, async () => {
+  const name = 'cc-rollback';
+  const { conv, secret } = await conversation(name, alice);
+  const pane = machine.tmux.paneOf(name);
+  const original = tmux('display-message', '-p', '-t', pane, '#{pane_pid}:#{pane_tty}');
+  const previousPid = agentPid(name);
+  const entry = path.join(machine.agbin, 'claude');
+  // This launcher really starts another line-agent, but discards --resume and its ID.
+  // Keep the foreground process alive so an implementation that checks only liveness will fail.
+  const fresh = path.join(data, 'fresh', 'claude');
+  fs.mkdirSync(path.dirname(fresh));
+  fs.symlinkSync(FIXTURE, fresh);
+  fs.writeFileSync(entry, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fresh)}\n`, { mode: 0o755 });
+  try {
+    const failed = row(await migrate(['--session', name], 1), name);
+    assert.equal(failed.status, 'failed');
+    assert.ok(failed.code);
+  } finally {
+    fs.writeFileSync(entry, launch);
+  }
+  assert.equal(tmux('display-message', '-p', '-t', pane, '#{pane_pid}:#{pane_tty}'), original);
+  assert.equal(agentPid(name), previousPid);
+  assert.ok(!zmx.names().includes(name));
+  assert.equal(ledger().zmxSessions[name], undefined);
+  assert.equal(ledger().sessions[name].conversationId, conv);
+  machine.type(name, '暗号是什么');
+  await until(() => machine.agentLog().some(e => e.answer === `暗号是 ${secret}`), 'old process still has original conversation');
+});
+
+test('local migrate-to-zmx preserves shell working directory and session environment', { skip }, async () => {
+  const name = 'cc-shell';
+  const dir = fs.mkdtempSync(path.join(machine.work, 'shell-'));
+  const value = 'two words = one value';
+  tmux('new-session', '-d', '-s', name, '-c', dir, '-e', 'PROJECT_SETTING=' + value);
+  const planned = row(await migrate(['--dry-run', '--session', name]), name);
+  assert.deepEqual([planned.kind, planned.status], ['shell', 'planned']);
+  assert.equal(row(await migrate(['--session', name]), name).status, 'migrated');
+  zmx.type(name, 'printf "%s\\n" "$PWD" "$PROJECT_SETTING" > ./state');
+  const saved = path.join(dir, 'state');
+  await until(() => fs.existsSync(saved) && fs.statSync(saved).size, 'shell writes cwd and environment');
+  assert.equal(fs.readFileSync(saved, 'utf8'), `${dir}\n${value}\n`);
+  assert.ok(!machine.sessions().includes(name));
+});

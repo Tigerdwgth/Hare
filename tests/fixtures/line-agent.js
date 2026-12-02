@@ -149,7 +149,7 @@ function hook(event, extra = {}) {
   const r = spawnSync(process.execPath, [STATUS], {
     // 以 codex / opencode 的身份被拉起时显式报 hare_agent（status.js 优先认它），否则靠 transcript 路径认成 claude
     input: JSON.stringify({
-      hook_event_name: event, session_id: SESSION, cwd: process.cwd(), transcript_path: TRANSCRIPT,
+      hook_event_name: event, session_id: SESSION, cwd: process.cwd(), transcript_path: store?.file || TRANSCRIPT,
       ...(process.env.LINE_AGENT_AS ? { hare_agent: process.env.LINE_AGENT_AS } : {}), ...extra,
     }),
     stdio: ['pipe', 'ignore', 'ignore'],
@@ -240,6 +240,7 @@ process.stdout.write('line-agent 就绪。测试用假密钥 sk-ant-api03-FIXTUR
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', feed);
+if (STORE && AS === 'claude') hook('SessionStart', { source: RESUME.id ? 'resume' : 'startup' });
 hook('Stop');                                                // 启动完成 = 空闲（phase idle）
 // 恢复命令带的首轮 prompt（迁移说明）：像真 agent 一样当成第一次提交
 if (STORE && RESUME.prompt) setTimeout(() => handle(RESUME.prompt), 300);
