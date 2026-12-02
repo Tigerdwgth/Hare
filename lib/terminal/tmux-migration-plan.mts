@@ -121,21 +121,37 @@ function transcripts(agent: 'claude' | 'codex', id: string, root: string): strin
   return agent === 'claude' ? agents.findClaudeTranscripts(id, root) : agents.findCodexRollouts(id, root);
 }
 
-/** Check the stored ID, including packed rollouts, without loading long conversations into memory. */
-async function storedConversation(agent: Agent, id: string, root: string): Promise<boolean> {
+/** Read the agent's own turn state, including packed rollouts, without retaining conversation text. */
+async function storedConversation(agent: Agent, id: string, root: string): Promise<'missing' | 'present' | 'busy'> {
   if (agent === 'opencode') {
-    if (!fs.existsSync(root)) return false;
+    if (!fs.existsSync(root)) return 'missing';
     const db = new DatabaseSync(root, { readOnly: true });
-    try { return !!db.prepare('SELECT id FROM session WHERE id = ?').get(id); }
-    finally { db.close(); }
+    try {
+      if (!db.prepare('SELECT id FROM session WHERE id = ?').get(id)) return 'missing';
+      const last = db.prepare('SELECT data FROM message WHERE session_id = ? ORDER BY time_created DESC, id DESC LIMIT 1').get(id);
+      if (last) {
+        const msg = JSON.parse(String(last.data));
+        if (msg.role === 'user' || (msg.role === 'assistant' && !msg.error &&
+            (!msg.time.completed || msg.finish === 'tool-calls'))) return 'busy';
+      }
+      return 'present';
+    } finally { db.close(); }
   }
   const paths = transcripts(agent, id, root);
-  if (paths.length !== 1) return false;
+  if (paths.length !== 1) return 'missing';
+  let state: 'missing' | 'present' | 'busy' = 'missing';
   for await (const row of records(paths[0])) {
-    if (agent === 'codex') return row.type === 'session_meta' && row.payload?.id === id;
-    if (row.sessionId === id) return true;
+    if (agent === 'claude') {
+      if (row.sessionId === id) return 'present';
+    } else if (state === 'missing') {
+      if (row.type !== 'session_meta' || row.payload?.id !== id) return 'missing';
+      state = 'present';
+    } else if (row.type === 'event_msg') {
+      if (['task_started', 'turn_started'].includes(row.payload.type)) state = 'busy';
+      if (['task_complete', 'turn_complete', 'turn_aborted'].includes(row.payload.type)) state = 'present';
+    }
   }
-  return false;
+  return state;
 }
 
 function agentRoot(agent: Agent, env: NodeJS.ProcessEnv): string {
@@ -210,8 +226,10 @@ async function inspectAgent(plan: MigrationPlan, source: Source, agent: Agent, a
   const [id] = ids;
   const sources = [...evidence.keys()];
   const identified = { ...plan, conversationId: id, sources };
-  if (!await storedConversation(agent, id, root)) return skip(identified, 'RECORD', '未找到唯一匹配的对话记录 / No unique matching conversation record');
+  const record = await storedConversation(agent, id, root);
+  if (record === 'missing') return skip(identified, 'RECORD', '未找到唯一匹配的对话记录 / No unique matching conversation record');
   sources.push(agent + ' session record');
+  if (record === 'busy') return skip(identified, 'BUSY', '对话记录显示回合未完成 / The session record shows an unfinished turn');
   return identified;
 }
 

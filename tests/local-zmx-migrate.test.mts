@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createIsolatedTmux, migrationEnv, relayAccounts } from './helpers/legacy.mts';
 import type { BrowserSocket, MigrationMachine, MigrationRelay } from './helpers/legacy.mts';
@@ -221,6 +222,31 @@ for (const agent of ['codex', 'opencode']) {
     machine.type(name, prompt);
     await until(() => alice.msgs.slice(start).some(m => m.type === 'hook_event' && m.tmuxSession === name && m.hookEvent === 'Stop'), agent + ' source stopped');
     const conv = ledger().sessions[name].conversationId;
+    // The last Hare hook still says idle. A new native turn is already on disk.
+    let finishTurn: () => void;
+    if (agent === 'codex') {
+      const store = path.join(machine.home, '.codex', 'sessions');
+      const rollout = fs.readdirSync(store, { recursive: true, encoding: 'utf8' }).find(f => f.endsWith('-' + conv + '.jsonl'));
+      assert.ok(rollout);
+      const turn = randomUUID();
+      const append = (type: string) => fs.appendFileSync(path.join(store, rollout),
+        JSON.stringify({ type: 'event_msg', payload: { type, turn_id: turn }, timestamp: new Date().toISOString() }) + '\n');
+      append('task_started');
+      finishTurn = () => append('turn_aborted');
+    } else {
+      const db = new DatabaseSync(path.join(machine.home, '.local/share/opencode/opencode.db'));
+      const assistant = db.prepare("SELECT id,data FROM message WHERE session_id=? AND json_extract(data,'$.role')='assistant' ORDER BY id DESC LIMIT 1").get(conv)!;
+      const update = db.prepare('UPDATE message SET data=? WHERE id=?');
+      const message = JSON.parse(String(assistant.data));
+      delete message.time.completed;
+      delete message.finish;
+      update.run(JSON.stringify(message), assistant.id);
+      finishTurn = () => { update.run(assistant.data, assistant.id); db.close(); };
+    }
+    try {
+      const busy = row(await migrate(['--dry-run', '--session', name]), name);
+      assert.deepEqual([busy.status, busy.code], ['skipped', 'HARE_MIGRATION_BUSY'], JSON.stringify(busy));
+    } finally { finishTurn(); }
     const plan = row(await migrate(['--dry-run', '--session', name]), name);
     assert.equal(plan.status, 'planned', JSON.stringify(plan));
     assert.ok(plan.sources?.includes(agent + ' session record'));
