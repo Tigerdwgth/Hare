@@ -60,6 +60,8 @@ export default {
   wrong_old_password: '旧密码错误',
   change_password_failed: '修改失败',
   machine_offline: '开发机 {machineId} 不在线',
+  stop_failed: '停止失败：{detail}',
+  stop_cleanup_failed: '会话已停止，但清理会话绑定失败：{detail}',
   machine_not_registered: '机器未登记: {machineId}',
   push_not_subscribed: '这台设备还没订阅推送',
   feishu_not_configured: '还没配飞书机器人',

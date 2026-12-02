@@ -1,5 +1,6 @@
 import { shortMachineId, compareMachineId } from './machine-name';
 import { t } from './i18n';
+import { describeServerMessage } from './i18n/server-errors';
 
 const SESSION_PREFIXES = [
   'new-claude-',
@@ -118,11 +119,12 @@ export function canStopSession(session) {
 /**
  * relay 回「停止失败」（pty_error，action = stop_terminal）时给人看的那句话：确认框开着时开发机下线了，
  * 或者共享进来的会话（只有主人和管理员能停）。进程还在跑，桌面版与手机版都要让人知道没停掉。
- * @param {string|undefined} error relay 给的原因
+ * @param {import('./i18n/server-errors').ServerMessage} msg
  */
-export function stopErrorText(error) {
-  const reason = error === 'Machine unavailable' ? t('sessions.stopMachineOffline') : (error || t('sessions.unknownError'));
-  return t('sessions.stopFailed', { reason });
+export function stopErrorText(msg) {
+  const reason = describeServerMessage(msg, t('sessions.unknownError'));
+  if (msg.code === 'stop_failed' || msg.code === 'stop_cleanup_failed') return reason;
+  return t('sessions.stopFailed', { reason: reason === 'Machine unavailable' ? t('sessions.stopMachineOffline') : reason });
 }
 
 /**

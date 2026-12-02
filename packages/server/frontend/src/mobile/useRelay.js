@@ -38,12 +38,12 @@ const EMPTY_MACHINES = [];
  * @param {() => Promise<string|null>} handlers.onAuthFailed
  *        relay 回 4001（token 失效）→ 去续期：resolve 新票就用它重连；
  *        续期被拒时调用方已退出登录（组件卸载），其余情况（断网等）resolve null，按退避重连
- * @param {(machineId: string, sessionId: string) => void} [handlers.onSessionDenied]
+ * @param {(machineId: string, sessionId: string) => void} [handlers.onCloseSession]
  *        会话归属鉴权被拒：把这个会话的终端关掉，否则它会每次重连都重试
  * @param {(machineId: string, oldSessionId: string, newSessionId: string) => void} [handlers.onSessionRenamed]
  *        会话改名成功（sessionId 就是 tmux 名，改名后它会变）：把开着的标签换成新名
  */
-export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessionRenamed } = {}) {
+export default function useRelay(token, { onAuthFailed, onCloseSession, onSessionRenamed } = {}) {
   const [ws, setWs] = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
@@ -86,8 +86,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   useEffect(() => { tokenRef.current = token; }, [token]);
 
   // 回调放 ref：它们来自组件，每次渲染都是新函数；进 deps 会让 WS 每渲染一次就重连
-  const handlersRef = useRef({ onAuthFailed, onSessionDenied, onSessionRenamed });
-  useEffect(() => { handlersRef.current = { onAuthFailed, onSessionDenied, onSessionRenamed }; });
+  const handlersRef = useRef({ onAuthFailed, onCloseSession, onSessionRenamed });
+  useEffect(() => { handlersRef.current = { onAuthFailed, onCloseSession, onSessionRenamed }; });
 
   const send = useCallback((payload) => {
     const socket = wsRef.current;
@@ -152,6 +152,9 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         if (typeof msg.revision === 'string') historyRevisions.current.set(msg.machineId, msg.revision);
         else historyRevisions.current.delete(msg.machineId);
         setHistorySessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+      } else if (msg.type === 'session_stopped') {
+        setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+        handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
       } else if (msg.type === 'session_deleted') {
         historyRevisions.current.delete(msg.machineId);
         setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
@@ -179,7 +182,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         // 消息 / 看板 / 迁移请求被拒（会话不归自己）：不是终端出错，不能走下面的关会话
         console.warn('[mobile] 会话间消息请求被拒:', msg.action, msg.sessionId, msg.error);
       } else if (msg.type === 'pty_error' && msg.action === 'stop_terminal') {
-        setActionError(stopErrorText(describeServerMessage(msg)));
+        setActionError(stopErrorText(msg));
       } else if (msg.type === 'pty_error' && msg.action === 'scroll_to_bottom') {
         // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关会话
         console.warn('[mobile] 退出复制模式失败:', msg.sessionId, msg.error);
@@ -191,7 +194,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         // 不弹窗：localStorage 里可能存着隔离前打开的旧会话，每次重连都会重发
         // open_terminal，弹窗会被刷屏。直接把这个无权会话关掉。
         console.warn('[mobile] 会话操作被拒:', msg.action, msg.sessionId, msg.error);
-        handlersRef.current.onSessionDenied?.(msg.machineId, msg.sessionId);
+        handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
       }
     }
 
@@ -266,10 +269,8 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
 
 
-  // 停止会话：真杀进程。列表立刻移除，不等服务端回推（它下一轮扫描也会这么说）。
   const stopSession = useCallback((machineId, sessionId) => {
-    send({ type: 'stop_terminal', machineId, sessionId });
-    setActiveSessions(prev => prev.filter(s => !isSameSession(s, machineId, sessionId)));
+    if (!send({ type: 'stop_terminal', machineId, sessionId })) setActionError(t('mobile.notConnectedRetry'));
   }, [send]);
 
   // ── 会话 ──

@@ -772,4 +772,31 @@ describe('走查回归', () => {
       window.confirm = origConfirm;
     }
   });
+
+  test('停止失败保留列表与终端，重试后收到确认才关闭', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    try {
+      mount();
+      feedSessions();
+      click(rowByCwd('/work/alpha'));
+      click(byLabel('会话列表'));
+      const stop = () => {
+        click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
+        pickItem('停止会话');
+      };
+      const session = { machineId: 'workbox', sessionId: 'cc-one' };
+      stop();
+      act(() => ws().emit({ ...session, type: 'pty_error', action: 'stop_terminal',
+        code: 'stop_failed', params: { detail: 'Permission denied' } }));
+      expect(host.textContent).toContain('停止失败：Permission denied');
+      expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toHaveLength(1);
+      stop();
+      expect(ws().sent.filter(m => m.type === 'stop_terminal')).toEqual(Array(2).fill({ ...session, type: 'stop_terminal' }));
+      act(() => ws().emit({ ...session, type: 'session_stopped' }));
+      expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toEqual([]);
+      expect(host.textContent).not.toContain('/work/alpha');
+    } finally {
+      confirm.mockRestore();
+    }
+  });
 });

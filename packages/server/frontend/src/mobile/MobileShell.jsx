@@ -106,6 +106,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const closeTab = useCallback((machineId, sessionId) => {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
+    openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null)));
@@ -129,7 +130,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
-    onSessionDenied: closeTab,
+    onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
 
@@ -213,7 +214,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     if (!window.confirm(stopSessionPrompt(machineId, session, sessionId))) return;
     stopSession(machineId, sessionId);
-    closeTab(machineId, sessionId);
   }
 
   const activeSession = activeTerminal
