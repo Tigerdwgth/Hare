@@ -87,7 +87,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Crash recovery | The daemon records which conversation runs in each session, and reattaches it with `claude --resume`, `codex resume` or `opencode --session`:<br>• **zmx sessions** do not survive a reboot. When the daemon starts again (at boot, if it was installed with `hare service install`), it recreates the lost sessions under their old names and directories and resumes their conversations on its own. Only sessions that had an agent conversation come back, and a session you closed yourself while the daemon was running stays closed<br>• **tmux sessions**: after the tmux server crashes and is rebuilt (with the tmux-resurrect hooks that `--install-agent-restore` adds), `hare agents restore` resumes the original conversations<br>Details in [docs/terminal-backends.md](docs/terminal-backends.md) section 8 |
+| Crash recovery | At startup the daemon recreates lost, tracked agent sessions **in zmx**, including sessions originally in tmux. It keeps the Dashboard name, owner and working directory and resumes the recorded conversation ID. Install the daemon as a service for boot recovery. On machines with tmux-resurrect, run `hare --install-agent-restore` after upgrading so resurrect leaves agent panes at a shell. [Recovery and migration](docs/terminal-backends.md#8-开机恢复-agent-会话) |
 | Usage statistics | The "Usage" view of the Dashboard (on desktop, in the view switcher at the top of the sidebar) adds up the spending of the three agents (see [Usage statistics](#usage-statistics)) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
@@ -175,13 +175,13 @@ hare service install|uninstall|status   # manage the daemon with launchd (macOS)
 # agent integration
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging to uninstall
-hare --install-agent-restore  # --remove-agent-restore to uninstall
+hare --install-agent-restore  # configure tmux-resurrect to leave agent panes at a shell (rerun to migrate)
 
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # session messaging; ask puts a question to the human
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
 hare machines [--suggest new|task|migrate]      # machine load and recommendations
-hare agents restore [--dry-run] [--session <tmux session>]   # reattach conversations after a crash
+hare agents restore [--dry-run] [--session <session name>]   # manually resume in an existing idle pane
 hare agents migrate …                           # cross-machine migration (see --help)
 
 # onboarding, checks, upgrades

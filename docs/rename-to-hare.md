@@ -86,7 +86,7 @@ tmux 会话和里面的 agent 进程是长寿命的。改名前启动的会话�
 | Claude `settings.json`、Codex `hooks.json` 里的 hook | 脚本路径在 `<.vibeanything 或 vibeanything / VibeAnything>/hooks/` 下（`LEGACY_DIR_NAME`） | 算已经装过，不再加一套；卸载时一并摘掉。**路径不会自动改写**，见 3.4 | `lib/claude-hooks.js` `isLegacyScriptPath()` |
 | OpenCode 状态插件 | 文件名 `vibeanything-status.js`（`LEGACY_OPENCODE_PLUGIN`） | 安装、卸载时删掉 | `lib/agent-hooks.js` |
 | MCP 服务注册 | 服务名 `vibeanything`（`LEGACY_MCP_SERVER`） | Claude / Codex：安装时先摘掉再注册新名字，卸载时两个名字都摘。OpenCode 没有 remove 子命令，只提示手动删 | `lib/messaging/install.js` |
-| `~/.tmux.conf`、`~/.tmux/boot-restore.sh` 里的块 | 旧的块标记（`LEGACY_RESTORE_MARKERS`） | 重装时换成新标记的一个块，卸载时摘掉 | `lib/agent-restore-install.js` `stripBlock()` |
+| `~/.tmux.conf`、`~/.tmux/boot-restore.sh` 里的块 | 旧的块标记（`LEGACY_RESTORE_MARKERS`） | 重装时替换 tmux 配置块，摘除开机脚本中的恢复命令 | `lib/agent-restore-install.js` `stripBlock()` |
 
 更早一代的名字（`claude-hooks-feishu` / `claude-code-hooks-feishu`，`lib/claude-hooks.js`、`lib/ipc.js`、`hooks/format-python.sh`）原样保留。
 
@@ -181,7 +181,7 @@ hare --install-status-hooks     # 补齐缺的事件；Codex 的 hook 命令变�
 装过 `--install-agent-restore` 的机器：
 
 ```bash
-hare --install-agent-restore && tmux source-file ~/.tmux.conf   # 旧标记的块换成新的，命令指向新路径
+hare --install-agent-restore   # 下一次 tmux server 启动时读入新配置
 rm -f ~/.tmux.conf.bak-vibeanything ~/.tmux/boot-restore.sh.bak-vibeanything   # 旧备份，确认不要了再删
 ```
 

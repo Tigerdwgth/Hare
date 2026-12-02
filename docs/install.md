@@ -125,6 +125,15 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
 会改 `~/.tmux.conf` 的 `--install-agent-restore` 不在流水里，最后只打印一行提示，仍要用户自己执行。
 
+### 旧版开机恢复迁移
+
+1. 更新开发机的 Hare，确认 daemon 的 PATH 能找到 zmx（支持 1.0.0 起）。启动恢复固定使用 zmx，即便 `terminal.backend` 仍设为 `tmux`。已登记对话和 relay 归属沿用原台账与面板名称。
+2. 在该开发机运行 `hare --install-status-hooks`，给 Claude Code 补上 `SessionStart` 并更新 Codex 的 hook 配置。已在运行的 Claude 会话下次打开或恢复时才会触发启动事件。
+3. 使用 tmux-resurrect 的机器运行 `hare --install-agent-restore`。命令替换 `~/.tmux.conf` 的 Hare 管理块，从已有的 `~/.tmux/boot-restore.sh` 摘掉旧的 `agents restore` 调用。首次修改留有 `.bak-hare` 备份。resurrect 继续从原存档恢复布局和普通程序，agent 窗格只恢复 shell。
+4. 重启开发机的 Hare daemon，查看面板的会话名称、归属与对话 ID。开机自动执行需要 daemon 随系统启动。下一次 tmux server 启动时会读取新配置，现有 server 内存中可能还有旧的 post-restore 回调，仅重新加载配置无法保证清除该回调。无需为迁移提前关闭现有会话。
+
+用源码检出运行时将上面的 `hare` 换成 `node bin/cli.js`。`hare --remove-agent-restore` 摘除 tmux 的集成块。自动恢复由开发机 daemon 执行。[开机恢复细节](terminal-backends.md#8-开机恢复-agent-会话)
+
 ## 7. `hare upgrade`
 
 只用于安装脚本装的目录结构（`HARE_PREFIX/current`）。git 检出的机器提示「`git pull` 后重启，或用安装脚本换成可升级的目录」。
