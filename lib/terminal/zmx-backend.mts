@@ -1,19 +1,4 @@
-// lib/terminal/zmx-backend.mts
-// zmx 终端后端（https://zmx.sh ，实测版本 1.0.2）。实现 types.mts 的 TerminalBackend，与 tmux-backend.mts 一一对应，说明见 docs/terminal-backends.md。
-//
-// 与 tmux 的结构差异，决定了下面每个函数怎么写：
-//   - 每个会话一个独立守护进程、一个 PTY，没有窗口 / 窗格。这里把「窗格」定义成「会话本身」：
-//     窗格 id 写 `zmx:<zmx 会话名>`，带着前缀，拿到一个窗格 id 就知道它归哪个后端。
-//   - 没有改名命令。会话有两个名字：zmx 自己的名字（socket 文件名，建好就不变）和 Hare 会话名（列表里显示、
-//     hook / 消息 / 台账用的那个）。Hare 会话名存在标签 hare.name 里，没有这个标签时就是 zmx 名。
-//     本文件对外的函数一律收 Hare 会话名，内部换算成 zmx 名；窗格 id 里是 zmx 名，改名后仍然有效。
-//   - 没有 pane_current_path / pane_current_command 这类格式串。`zmx list` 给会话首进程的 pid，
-//     前台进程组、命令名、当前目录按 pid 自己查（proc.js）。list 里的 cwd 是 OSC 7 上报值，shell 不发就不变，不用它。
-//   - 送输入只有 `zmx send`（原始字节写进 PTY，经 stdin 给，不过 shell 也不过 argv）。没有 send-keys 的键名、
-//     没有 paste-buffer：回车自己写 \r，括号粘贴自己包 \e[200~ … \e[201~（先看会话有没有开 2004 模式）。
-//   - 抓屏用 `zmx history`：--screen 当前屏、--scrollback N 再加 N 行历史、--vt 带转义（结尾有光标位置）。
-//     折行不会拼回逻辑行（tmux 的 capture-pane -J 会）。
-//   - 没有「最后输出时间」。活跃度按屏幕内容有没有变来算（activity()）。
+// zmx 1.0.2 exposes one PTY per session. Hare display names are stored in labels so renaming keeps the socket and process alive.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,7 +40,6 @@ export interface ZmxEntry {
   cmd: string;
   /** 标签 hare.tool：新建时记下的程序名。 */
   tool: string;
-  recoveryId?: string;
 }
 
 /** 补上进程信息的会话。 */
@@ -125,7 +109,6 @@ export function parseListLine(line: string): ZmxEntry | null {
     createdMs: num('created') * 1000,
     cmd,
     tool: labels[TOOL_LABEL] || '',
-    ...(labels['hare.recovery'] && { recoveryId: labels['hare.recovery'] }),
   };
 }
 
@@ -322,11 +305,10 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId }: ShellSessionOptions = {}): Outcome {
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv }: ShellSessionOptions = {}): Outcome {
   if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
   if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
   const { real, labels } = planNew(name, { tool, real: wanted });
-  if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
   const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';
