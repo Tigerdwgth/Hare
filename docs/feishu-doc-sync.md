@@ -139,7 +139,7 @@ node --test packages/server/tests/feishu-sync.test.mts
 
 `packages/server/tests/feishu-live.test.mts` 没有 `HARE_FEISHU_TEST_USER_TOKEN` 时整组跳过。token 只放进进程环境变量，`HARE_FEISHU_TEST_DOMAIN` 选择 `feishu` 或 `lark`。测试在用户个人云空间根目录创建 `hare-sync-test-…` 文档，断言失败也执行删除清理。只有明确允许读取指定 wiki 时，才设置可选的 `HARE_FEISHU_TEST_WIKI_URL`。真实失败保留为失败，不修改为通过预期。
 
-截图使用 `website/tools/demo-screenshots/feishu-demo.mts`：真实 relay、真实 WsClient、私有 tmux 和临时项目文件，不启动 agent 程序。`feishu-shots.mts` 通过现有 CDP 驱动拍摄。中性场景数据和暂停的轮询用于展示界面状态，不代表真实账号授权已经成功。完整演示环境也可用 `demo-env.js /tmp/hare-demo feishu` 装载同一组场景。
+截图使用 `website/tools/demo-screenshots/feishu-demo.mts`：真实 relay、真实 WsClient、私有 zmx 和临时项目文件，不启动 agent 程序。`feishu-shots.mts` 通过现有 CDP 驱动拍摄。中性场景数据和暂停的轮询用于展示界面状态，不代表真实账号授权已经成功。完整演示环境也可用 `demo-env.js /tmp/hare-demo feishu` 装载同一组场景。
 
 ## 官方接口资料
 

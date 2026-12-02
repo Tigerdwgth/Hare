@@ -174,7 +174,7 @@ relay 和 daemon 跑在同一台机器上、`DB_PATH` 又指进 `~/.hare` 时，
 | 在 dashboard 里停止会话（`stop_terminal`） | 开发机确认它没了（之后的 `active_sessions` 里不再有它）才清；停止没发出去（机器已下线）或确认之前机器断线，记录留着 |
 | 删除一段历史记录（`session_deleted`） | 同一个 id 的会话已经不在运行时清掉；还在跑（从历史页恢复出来的 Claude 会话用的就是对话 UUID）时不动 |
 | 开发机下线 | 留着。它的会话从列表里消失，文件夹还在；机器回来后原样归位 |
-| 会话自己退出（tmux / zmx 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |
+| 会话自己退出（zmx 会话没了） | 留着（relay 分不清是退出还是机器暂时没报上来）。同名会话再出现时会落回原文件夹 |
 | 跨机迁移到另一台开发机 | 目标验证成功后，按每个人的源端状态替换目标完整身份上的归属并保留源位置；源未归类时清除目标旧归属；失败回滚保留源归属 |
 
 ## 消息契约
@@ -244,20 +244,18 @@ relay 把这两样当作导入的来源，不再下发给浏览器。
 
 ## 重命名 = 真改会话名（重要取舍）
 
-「重命名」改的是会话名本身，**不是显示别名**：tmux 会话执行 `tmux rename-session`；zmx 没有改名命令，
-zmx 会话的 socket 名不变、新名字写进标签 `hare.name`（[terminal-backends.md](terminal-backends.md) 第 5 节），
-之后的流程与 tmux 相同。下面的约束两种会话都适用（名字清洗规则、查重名都按两种后端一起算）：
+重命名时，Hare 将新的会话名写入 zmx 的 `hare.name` 标签，并在 relay 上迁移依赖该名称的记录。会话的 socket 名保持原值，已在运行的进程继续使用原终端。[终端会话](terminal-backends.md)
 
-- **会话名受 tmux 命名规则限制**：名字不能含 `.`、`:`、空白（tmux 的分隔符），这些字符会被清洗成 `-`（`sanitizeTmuxName`）；中文保留。与现存 tmux 会话**重名**会被拒绝，前端弹 `重命名失败` 提示。
-- **不能改成 `cc-` 开头的名字**（按清洗之后的名字判，`cc.x`、` cc-x` 一样）：`cc-` 是 Dashboard 新建会话的 tmux 名格式，扫描时前缀会被去掉当 sessionId，
+- Hare 会把 `.`、`:` 和空白规范成 `-`，保留中文。规范后的名字如果已有会话使用，面板会显示重命名失败。
+- **不能改成 `cc-` 开头的名字**（按清洗之后的名字判，`cc.x`、` cc-x` 一样）：`cc-` 是 Dashboard 新建会话的会话名格式，扫描时前缀会被去掉当 sessionId，
   改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全挂到一个不存在的 id 上。relay 在转给开发机之前直接回 `rename_error`，旧 daemon 不用升级。
-- **sessionId 会改变**：扫描时非 `cc-` 前缀的 tmux 名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类都迁到新 id。
-- **claude（`cc-`）会话重命名后与 `.jsonl` 历史脱钩**：tmux 名不再是 `cc-` 开头 → 扫描时当普通会话，cwd/工具图标退回从 tmux pane 读取，不再匹配 `~/.claude/projects` 的历史元数据。
+- **sessionId 会改变**：扫描时非 `cc-` 前缀的会话名直接作为 sessionId。重命名后该会话的 sessionId = 新名字。relay 收到 `session_renamed` 后把归属、置顶、文件夹归类都迁到新 id。
+- Dashboard 用会话名匹配的 Claude 历史元数据可能随改名改变。daemon 同时按对话绑定查找 Claude 的记录。
 - **已打开的终端 tab 跟着换名**：relay 把 `session_renamed` 推给看得见它的人，桌面版与手机版收到后把开着的 tab 换成新 sessionId（会话里的进程不受影响）。
 
 | type | 字段 | 开发机动作 |
 |---|---|---|
-| `rename_session` | machineId, sessionId, newName | tmux 会话 `tmux rename-session`，zmx 会话改标签 `hare.name`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
+| `rename_session` | machineId, sessionId, newName | 开发机更新 zmx 标签 `hare.name`；成功回 `session_renamed`，失败回 `rename_error`（`{ sessionId, error }`）。新名是 `cc-` 开头时 relay 不转，自己回 `rename_error` |
 
 ## 置顶
 
@@ -280,7 +278,7 @@ zmx 会话的 socket 名不变、新名字写进标签 `hare.name`（[terminal-b
 
 - relay：`packages/server/session-folders.mts`（存储 + 导入）、`packages/server/relay.js`（鉴权、投影、推送）、
   `packages/server/session-pins.js`（置顶）、`packages/server/session-owners.js`（旧文件夹的归属台账）
-- 开发机：`lib/pty-manager.js`（`renameTmuxSession` / `sanitizeTmuxName`）、`lib/ws-client.js`；
+- 开发机：`lib/pty-manager.js`（`renameSession` / `sanitizeTmuxName`）、`lib/ws-client.js`；
   `lib/session-metadata.js` 是搬家前的存储，只作为导入来源还在上报
 - 前端：`packages/server/frontend/src/` 下的 `useProjectFolders.ts`（树的状态与五个操作，桌面与手机共用）、
   `folder-tree.js`（建树 / 排序 / 按行命中 / 拖放解析，纯函数）、`useFolderCollapse.js`、`SessionTabs.jsx`、`FolderLaunch.tsx`、`NewSessionPanel.tsx`、
@@ -289,9 +287,9 @@ zmx 会话的 socket 名不变、新名字写进标签 `hare.name`（[terminal-b
   `packages/server/tests/session-folders-relay.test.mts`（真 relay：多人、重启、机器上下线、导入）、
   `packages/server/tests/session-folders-startup.test.mts`（生产启动入口 `node index.js`：重启后数据还在、坏文件拒绝启动、同目录的 daemon 文件不动）、
   `packages/server/tests/relay-security-sharing.test.mts`（共享的人停不掉会话、改名不继承旧名上的共享与归属）、
-  `tests/session-folders-e2e.test.mts`（真 relay + 真 daemon + 真 tmux + 真的旧数据文件）、
+  `tests/session-folders-e2e.test.mts`（真 relay + 真 daemon + 真 zmx + 真的旧数据文件）、
   `packages/server/frontend/tests/` 下的 `folder-tree.test.js`、`project-folders.test.tsx`（含真 dnd-kit 拖放）、
   `project-folders-dashboard.test.tsx`（整页接线）、`mobile-session-list.test.jsx`、`mobile-shell.test.jsx`
 
 文件夹启动的真实浏览器回归：`node website/tools/demo-screenshots/folder-launch-regressions.mts <截图目录>`。
-脚本自建临时 relay、真实 daemon 与私有 tmux，仅启动 bash，覆盖桌面 / 手机的行内「+」、菜单和项目面板入口及 relay 归属。
+脚本自建临时 relay、真实 daemon 与私有 zmx，仅启动 bash，覆盖桌面 / 手机的行内「+」、菜单和项目面板入口及 relay 归属。

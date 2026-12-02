@@ -17,14 +17,12 @@
 | 投递标记 | `<vibe-message …>` | `<hare-message …>` |
 | 配置 / 状态目录 | `~/.vibeanything` | `~/.hare` |
 | 环境变量 | `VIBEANYTHING_HOME` `VIBEANYTHING_MACHINE_ID` `VIBEANYTHING_PASSWORD` | `HARE_HOME` `HARE_MACHINE_ID` `HARE_PASSWORD` |
-| | `VIBE_TMUX_SOCKET` `VIBE_TMUX_CONF` `VIBE_TMUX_GUARD` | `HARE_TMUX_SOCKET` `HARE_TMUX_CONF` `HARE_TMUX_GUARD` |
 | | `VIBE_REAL_AGENTS` `VIBE_REAL_AGENT_E2E` `VIBE_REAL_AGENT_KEEP` `VIBE_PROBE_PASSWORD`（测试开关） | `HARE_*` |
 | | `VIBE_HOOK_*` `VIBE_SESSION_ID` `VIBE_CWD` 等（`hooks/status.js` 父进程传给自己的后台进程） | `HARE_*` |
 | daemon 服务 | `com.vibeanything.daemon`（launchd）/ `vibeanything-daemon.service`（systemd 用户级） | `com.hare.daemon` / `hare-daemon.service` |
 | 用量上报 | `com.vibeanything.usage-report` | `com.hare.usage-report` |
 | crontab 标记行 | `# vibeanything-daemon` | `# hare-daemon` |
 | OpenCode 状态插件 | `~/.config/opencode/plugins/vibeanything-status.js`（导出 `VibeAnythingStatus`） | `hare-status.js`（导出 `HareStatus`） |
-| tmux 配置块标记 | `# >>> vibeanything agent-restore >>>` | `# >>> hare agent-restore >>>` |
 | 跨机迁移的分支 / 工作树 | `vibe/migrate/<id>`、`<仓库>.vibe-<id>` | `hare/migrate/<id>`、`<仓库>.hare-<id>` |
 | socket 退路目录 | `$TMPDIR/vibe-<uid>/` | `$TMPDIR/hare-<uid>/` |
 | 菜单栏程序 | `VibeMenuBar` / `VibeMenuCore` / `vibe-menubar-probe` | `HareMenuBar` / `HareMenuCore` / `hare-menubar-probe` |
@@ -46,23 +44,22 @@
 
 ### 2.1 改名前启动的会话：环境变量
 
-tmux 会话和里面的 agent 进程是长寿命的。改名前启动的会话，环境里只有旧名字的变量；它们之后触发的 hook、
-新起的 MCP 服务、在里面敲的命令行，跑的却是新代码。所以**注入进会话、之后才被读**的三个变量按
+终端会话和里面的 agent 进程是长寿命的。改名前启动的会话，环境里只有旧名字的变量；它们之后触发的 hook、
+新起的 MCP 服务、在里面敲的命令行，跑的却是新代码。所以**注入进会话、之后才被读**的两个变量按
 「新名字优先、旧名字其次」读，写入处只写新名字：
 
 | 新名字 | 旧名字 | 怎么进的会话 | 谁读 |
 |---|---|---|---|
-| `HARE_HOME` | `VIBEANYTHING_HOME` | service unit / crontab 行写给 daemon，daemon 起的 tmux 会话继承它的环境 | `lib/paths.js` `getBaseDir()`、`hooks/format-python.sh` |
+| `HARE_HOME` | `VIBEANYTHING_HOME` | service unit / crontab 行写给 daemon，daemon 起的 终端会话继承它的环境 | `lib/paths.js` `getBaseDir()`、`hooks/format-python.sh` |
 | `HARE_MACHINE_ID` | `VIBEANYTHING_MACHINE_ID` | 有人给 daemon 或 shell 设了才有，同样被会话继承 | `lib/config.js` `getMachineId()` |
-| `HARE_TMUX_SOCKET` | `VIBE_TMUX_SOCKET` | 同上 | `lib/tmux-exec.js` `tmuxArgv()`、`hooks/status.js` |
 
 - 读法只有一个函数：`lib/legacy-names.js` 的 `sessionEnv(name)`，对照表是同文件的 `LEGACY_SESSION_ENV`。
 - `hooks/format-python.sh` 是 shell 脚本，复用不了这个函数，自己写了同样的两层默认值。
 - Codex 不把父进程环境整个透传给 MCP 服务，`lib/messaging/install.js` 的放行名单 `CODEX_ENV_VARS` 里同时列了
   `HARE_HOME` 和它的旧名字，否则旧会话里的 MCP 服务读不到自定义的配置目录。
-- 其余变量（测试开关、`HARE_TMUX_CONF` / `HARE_TMUX_GUARD`、`HARE_PASSWORD`、`hooks/status.js` 自己传给后台进程的那几个）
+- 其余变量（测试开关、`HARE_PASSWORD`、`hooks/status.js` 自己传给后台进程的那几个）
   不进会话，直接改名，不认旧名字。
-- 测试：`tests/rename-compat.test.js`（真 hook 脚本 + 私有 tmux，只给旧名字 / 新旧都给两种情况）。
+- 测试：`tests/rename-compat.test.js`（真 hook 脚本 + 私有 zmx，只给旧名字 / 新旧都给两种情况）。
 
 ### 2.2 浏览器里存的状态
 
@@ -86,7 +83,7 @@ tmux 会话和里面的 agent 进程是长寿命的。改名前启动的会话�
 | Claude `settings.json`、Codex `hooks.json` 里的 hook | 脚本路径在 `<.vibeanything 或 vibeanything / VibeAnything>/hooks/` 下（`LEGACY_DIR_NAME`） | 算已经装过，不再加一套；卸载时一并摘掉。**路径不会自动改写**，见 3.4 | `lib/claude-hooks.js` `isLegacyScriptPath()` |
 | OpenCode 状态插件 | 文件名 `vibeanything-status.js`（`LEGACY_OPENCODE_PLUGIN`） | 安装、卸载时删掉 | `lib/agent-hooks.js` |
 | MCP 服务注册 | 服务名 `vibeanything`（`LEGACY_MCP_SERVER`） | Claude / Codex：安装时先摘掉再注册新名字，卸载时两个名字都摘。OpenCode 没有 remove 子命令，只提示手动删 | `lib/messaging/install.js` |
-| `~/.tmux.conf`、`~/.tmux/boot-restore.sh` 里的块 | 旧的块标记（`LEGACY_RESTORE_MARKERS`） | 重装时替换 tmux 配置块，摘除开机脚本中的恢复命令 | `lib/agent-restore-install.js` `stripBlock()` |
+| 旧恢复集成中由 Hare 管理的块 | `vibeanything agent-restore` 或 `hare agent-restore` 标记 | `hare --remove-agent-restore` 备份文件后撤销旧集成 | `lib/agent-restore-install.js` |
 
 更早一代的名字（`claude-hooks-feishu` / `claude-code-hooks-feishu`，`lib/claude-hooks.js`、`lib/ipc.js`、`hooks/format-python.sh`）原样保留。
 
@@ -129,7 +126,7 @@ mv ~/.vibeanything ~/.hare && ln -s .hare ~/.vibeanything
 ```
 
 - 自定义过配置目录（unit 里写了 `VIBEANYTHING_HOME=<目录>`）的机器，目录不用动，3.3 重装服务时会写成 `HARE_HOME`。
-- shell 配置、脚本里自己设的 `VIBEANYTHING_HOME` / `VIBEANYTHING_MACHINE_ID` / `VIBE_TMUX_SOCKET` / `VIBEANYTHING_PASSWORD` 改成新名字
+- shell 配置、脚本里自己设的 `VIBEANYTHING_HOME` / `VIBEANYTHING_MACHINE_ID` / `VIBEANYTHING_PASSWORD` 改成新名字
   （前三个新代码还认旧名字，最后一个不认）。
 
 ### 3.3 服务单元
@@ -176,14 +173,9 @@ hare --install-status-hooks     # 补齐缺的事件；Codex 的 hook 命令变�
 - 已经开着的 agent：Claude 的 hook 下次工具调用就用新路径；MCP 工具要重开 agent 才变成 `hare_*`，重开之前旧的 `vibe_*` 照常能用
   （那是改名前起的进程）。提示文字、`<hare-message>` 标记从 daemon 重启后生效。
 
-### 3.5 tmux 配置
+### 3.5 撤销旧恢复集成
 
-装过 `--install-agent-restore` 的机器：
-
-```bash
-hare --install-agent-restore   # 下一次 tmux server 启动时读入新配置
-rm -f ~/.tmux.conf.bak-vibeanything ~/.tmux/boot-restore.sh.bak-vibeanything   # 旧备份，确认不要了再删
-```
+以前安装过 Hare 的恢复集成时，用原系统账号执行 `hare --remove-agent-restore`。命令输出被修改文件的备份路径。旧配置块的标记和备份方式见[升级步骤](terminal-backends.md#从旧版升级)。
 
 ### 3.6 菜单栏程序与钥匙串（装了的 Mac）
 
@@ -224,5 +216,5 @@ hare --daemon status && tail -3 ~/.hare/daemon.log
 launchctl list | grep -i -e vibeanything -e hare        # macOS：只剩 com.hare.*
 systemctl --user list-units | grep -i -e vibeanything -e hare   # Linux：只剩 hare-daemon.service
 grep -n -i vibeanything ~/.claude/settings.json ~/.claude.json ~/.codex/hooks.json ~/.codex/config.toml \
-  ~/.config/opencode/opencode.json* ~/.tmux.conf 2>/dev/null   # 应该没有输出（~/.claude.json 里的项目路径记录除外）
+  ~/.config/opencode/opencode.json* 2>/dev/null   # 应该没有输出（~/.claude.json 里的项目路径记录除外）
 ```
