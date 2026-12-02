@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import relayHelper from '../../packages/server/tests/helpers/task-relay.js';
-import isolated from './isolated-tmux.js';
+import { createIsolatedZmx } from './isolated-zmx.mts';
 import { FixtureCleanup } from './fixture-cleanup.mts';
 import { stopChild } from './stop-child.mts';
 import * as folders from '../../packages/server/session-folders.mts';
@@ -33,15 +33,15 @@ async function start(cleanup: FixtureCleanup) {
   cleanup.defer(() => h.stop());
   const dir = fs.mkdtempSync(path.join(os.platform() === 'win32' ? os.tmpdir() : '/tmp', 'hare-docs-'));
   cleanup.defer(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const iso = isolated.createIsolatedTmux('hare-review-');
-  if (!iso) throw new Error('The annotation demo needs tmux');
+  const iso = createIsolatedZmx('hare-review-');
+  if (!iso) throw new Error('The annotation demo needs zmx');
   cleanup.defer(() => iso.kill());
   const home = path.join(dir, 'alice'),
     hare = path.join(home, '.hare'),
     ipc = path.join(dir, 'ipc'),
-    zmx = path.join(dir, 'z');
+    zmx = iso.dir;
   const project = path.join(dir, 'project');
-  for (const d of [hare, ipc, zmx, project]) fs.mkdirSync(d, { recursive: true });
+  for (const d of [hare, ipc, project]) fs.mkdirSync(d, { recursive: true });
   const env = {
     HOME: home,
     HARE_HOME: hare,
@@ -52,9 +52,6 @@ async function start(cleanup: FixtureCleanup) {
     LOGNAME: 'alice',
     TERM: 'xterm-256color',
     LANG: 'en_US.UTF-8',
-    HARE_TMUX_SOCKET: iso.sock,
-    HARE_TMUX_CONF: '/dev/null',
-    HARE_TMUX_GUARD: '1',
     HARE_ZMX_DIR: zmx,
     ZMX_DIR: zmx,
     HARE_ZMX_GUARD: '1',
@@ -71,7 +68,6 @@ async function start(cleanup: FixtureCleanup) {
         machineToken: h.tokens.workbox,
         machineId: 'workbox',
       },
-      terminal: { backend: 'tmux' },
     }),
   );
   const md = path.join(project, 'review.md'),
@@ -91,20 +87,7 @@ async function start(cleanup: FixtureCleanup) {
   h.relay.localDocs.store.init(h.dataDir);
   const folder = folders.createFolder('alice', 'Release notes')!;
   folders.assignSession('alice', 'workbox', 'review', folder.id);
-  const made = iso.tmux(
-    [
-      'new-session',
-      '-d',
-      '-s',
-      'cc-review',
-      '-c',
-      project,
-      process.execPath,
-      path.join(root, 'tests/fixtures/line-agent.js'),
-    ],
-    { env },
-  );
-  if (made.status !== 0) throw new Error(made.stderr);
+  iso.start('cc-review', [process.execPath, path.join(root, 'tests/fixtures/line-agent.js')], { cwd: project, env });
   const log = fs.openSync(path.join(dir, 'daemon.log'), 'a');
   const daemon = spawn(process.execPath, [cli, '--daemon', 'start', '--foreground'], {
     env,
@@ -136,10 +119,9 @@ async function start(cleanup: FixtureCleanup) {
       const result = await add(file);
       if (result.status !== 200) throw new Error(JSON.stringify(result.body));
     }
-    const pane = iso.paneOf('cc-review');
     function launch(args: string[]) {
       const child = spawn(process.execPath, [cli, 'annotations', ...args, '--json'], {
-        env: { ...env, TMUX_PANE: pane },
+        env: { ...env, ZMX_SESSION: 'cc-review' },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
       const result = new Promise<any>((resolve, reject) => {

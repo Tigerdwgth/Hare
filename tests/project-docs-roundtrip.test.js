@@ -8,15 +8,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-pdocs-rt-')));
 process.env.HOME = path.join(TMP, 'home');
 process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-// daemon 连上 relay 就会扫 tmux 会话：给它一个私有 tmux server，绝不碰用户正在用的那个
-const iso = createIsolatedTmux('hare-pdr-');
+// daemon 枚举本测试的私有 zmx 目录。
+const iso = createIsolatedZmx('hare-pdr-');
 if (iso) iso.useInProcess();
 
 const { startRealRelay } = require('./helpers/real-relay');
@@ -26,7 +26,7 @@ const { PtyManager } = require('../lib/pty-manager');
 const MACHINE = 'docs-a';
 const REPO = path.join(TMP, 'repo');
 const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
-const skip = !iso ? '本机没有 tmux' : !hasGit ? '本机没有 git' : false;
+const skip = !iso ? '本机没有 zmx' : !hasGit ? '本机没有 git' : false;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(pred, what, ms = 8000) {

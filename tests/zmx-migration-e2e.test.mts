@@ -14,12 +14,10 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
-import { createIsolatedTmux, migrationEnv, relayAccounts } from './helpers/legacy.mts';
+import { migrationEnv, relayAccounts } from './helpers/legacy.mts';
 import type { BrowserSocket, MigrationMachine, MigrationRelay, MigrationView, RelaySession } from './helpers/legacy.mts';
 
-const probe = createIsolatedTmux('hzm-');
-probe?.kill();
-const skip: string | false = !probe ? '本机没有 tmux' : zmxSkipReason();
+const skip = zmxSkipReason();
 const DATA = skip ? '' : fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vzmig-')));
 const SECRET = 'Q4Z8M';
 const { createRelay, createMachine, git, CLI } = migrationEnv();
@@ -57,18 +55,7 @@ function zmxMachine(name: string, zmx: IsolatedZmx, token: string): MigrationMac
     HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1', SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined,
     ZMX_DIR: undefined, ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined,
   };
-  // 这台机器的 PATH 是收紧过的（替身、tmux shim、node、系统目录）：zmx 单独放一个只有它的目录加进去
-  const zmxBin = path.join(DATA, `${name}-zmxbin`);
-  fs.mkdirSync(zmxBin, { recursive: true });
-  fs.symlinkSync(zmx.real, path.join(zmxBin, 'zmx'));
-  const machine = createMachine({
-    name, root: path.join(DATA, name), relay, token, terminal: { backend: 'zmx' }, extraEnv, extraPath: [zmxBin],
-  }) as MigrationMachine;
-  // zmx 新建会话起的是**登录** shell：macOS 的 /etc/profile（path_helper）会把系统目录排到替身前面，`claude` 就成了真的。
-  // 像用户在自己的 profile 里配 PATH 那样，把替身目录放回最前；并在动手前核对一遍，认错了宁可整份失败。
-  fs.writeFileSync(path.join(machine.home, '.profile'), `PATH=${JSON.stringify(machine.agbin)}:"$PATH"\nexport PATH\n`);
-  const resolved = spawnSync('/bin/sh', ['-l', '-c', 'command -v claude'], { env: machine.env(), encoding: 'utf8' }).stdout.trim();
-  assert.equal(resolved, path.join(machine.agbin, 'claude'), '登录 shell 里的 claude 必须是替身');
+  const machine = createMachine({ name, root: path.join(DATA, name), relay, token, zmx, extraEnv }) as MigrationMachine;
   return machine;
 }
 
@@ -171,8 +158,8 @@ before(async () => {
   git(A.work, ['clone', origin, path.join(A.work, 'proj')]);
   git(B.work, ['clone', origin, path.join(B.work, 'projB')]);
 
-  await A.startTmux();
-  await B.startTmux();
+
+  B.session('keep', { command: 'sleep 600' });
   zA.start('cc-ctl', ['sleep', '1000000'], { cwd: A.home, env: A.env() });
   alice = await relay.browser('alice', 'alice-pass');
   await A.startDaemon();
@@ -196,9 +183,9 @@ test('automatic placement starts a zmx worker on the requested machine and dispa
 after(async () => {
   if (skip) return;
   alice?.close();
-  for (const m of [A, B]) await m?.cleanup();   // 按 PID 收 daemon，只 kill 私有 tmux server
-  zA?.kill();                                    // 逐个 zmx kill 私有目录里的会话
-  zB?.kill();
+  for (const m of [A, B]) await m?.cleanup();   // 按 PID 收 daemon，收回私有 zmx 会话
+
+
   await relay?.kill('SIGTERM');
   fs.rmSync(DATA, { recursive: true, force: true });
 });
@@ -212,9 +199,8 @@ test('zmx → zmx：源机 zmx 会话里的 agent 迁到目标机，落在新建
   assert.equal(m.conversationId, conv);
   assert.deepEqual(m.target, { machineId: 'zmig-b', sessionId: 'zsrc' });
 
-  // 目标机：新会话在 zmx 里（不在 tmux 里），接回的是同一段对话
+  // 目标机：新会话在 zmx 里，接回的是同一段对话
   assert.ok(zB.names().includes('cc-zsrc'), `目标机的 zmx 会话：${zB.names().join(',')}`);
-  assert.ok(!B.sessions().includes('cc-zsrc'), '没有建到 tmux 里');
   const target = await until(() => {
     const s = sessionOf('zmig-b', 'zsrc');
     return s?.conversationId === conv ? s : null;
@@ -243,7 +229,7 @@ test('目标机 agent 起不来：回滚 —— 目标机新建的 zmx 会话删
   const m = r.migration as MigrationView;
   assert.equal(m.state, 'rolled_back', r.out);
   assert.equal(m.error?.step, 'starting');
-  // 与 tmux 的迁移端到端同样只断言这两项（rollback 里还有 relay 记的 targetMayRun / sourceNote）
+  // rollback 同时包含 relay 记录的 targetMayRun / sourceNote。
   assert.equal(m.rollback?.targetCleaned, true);
   assert.equal(m.rollback?.sourceRelaunched, true);
   assert.ok(!zB.names().includes('cc-zfail'), '目标机的 zmx 会话删了');

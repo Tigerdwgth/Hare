@@ -1,12 +1,10 @@
 // tests/zmx-e2e.test.mts
 // zmx 终端后端的端到端（docs/terminal-backends.md）：全部是真组件 ——
-//   真 relay（tests/helpers/real-relay.js）、真 daemon 子进程（bin/cli.js --daemon start --foreground，config.json 里
-//   terminal.backend = "zmx"）、私有 zmx socket 目录（helpers/isolated-zmx.mts）与私有 tmux server（helpers/isolated-tmux.js）
-//   并存、真 CLI 子进程、按浏览器协议登录的真 ws 客户端。会话里的「agent」是 tests/fixtures/line-agent.js：
+//   真 relay（tests/helpers/real-relay.js）、真 daemon 子进程、私有 zmx socket 目录、真 CLI 子进程、按浏览器协议登录的真 ws 客户端。会话里的「agent」是 tests/fixtures/line-agent.js：
 //   开括号粘贴、按回车认提交、经真 hooks/status.js 上报状态、要求显式回复时在自己的会话里跑真 `hare msg reply`。
 //
 // 会话布局（机器 zmx-a，全部归 admin）：
-//   tmux：cc-tagent（line-agent）、cc-tsender（sleep，发送方）
+//   zmx：cc-tagent（line-agent）、cc-tsender（sleep，发送方）
 //   zmx ：cc-zagent（line-agent）、cc-zsender（sleep，发送方）、cc-zshell（/bin/sh）、cc-quiet（sleep）、cc-busy（每秒打一行）
 //   另有用例自己从「网页终端」新建的 webby（走 daemon，落在 zmx 里）与 cc-zrestore（恢复用）。
 import { test, before, after } from 'node:test';
@@ -19,13 +17,10 @@ import { stopChild } from './helpers/stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
-import { createIsolatedTmux, startRealRelay, sessionOwners } from './helpers/legacy.mts';
-import type { BrowserSocket, IsolatedTmux, RealRelay, RelaySession } from './helpers/legacy.mts';
+import { startRealRelay, sessionOwners } from './helpers/legacy.mts';
+import type { BrowserSocket, RealRelay, RelaySession } from './helpers/legacy.mts';
 
-const tmuxOrNull = createIsolatedTmux('vzmx-');
-const skip: string | false = !tmuxOrNull ? '本机没有 tmux' : zmxSkipReason();
-// 跳过时是 null：用例都带 skip，不会碰
-const tmuxEnv = tmuxOrNull as IsolatedTmux;
+const skip = zmxSkipReason();
 const zmxEnv = (skip ? null : createIsolatedZmx('hze-')) as IsolatedZmx;
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
@@ -111,17 +106,16 @@ let daemon: ChildProcess;
 let browser: BrowserSocket;
 
 function childEnv(extra: EnvPatch = {}): NodeJS.ProcessEnv {
-  return tmuxEnv.env({
+  return zmxEnv.env({
     HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipcDir,
     HARE_ZMX_DIR: zmxEnv.dir, HARE_ZMX_GUARD: '1', ZMX_DIR: undefined, ZMX_SESSION: undefined, ZMX_SESSION_PREFIX: undefined,
-    PATH: `${agentsBin}:${tmuxEnv.shimDir}:${process.env.PATH}`, SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined,
+    PATH: `${agentsBin}:${process.env.PATH}`, SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, LANG: 'en_US.UTF-8',
     LINE_AGENT_ARGV_LOG: argvLog, ...extra,
   });
 }
 
-/** 会话里的进程看到的身份变量：tmux 窗格是 TMUX / TMUX_PANE，zmx 会话是 ZMX_SESSION / ZMX_DIR。 */
-const inTmux = (name: string): Identity => ({ TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: tmuxEnv.paneOf(name) });
+/** 会话里的进程看到的身份变量：ZMX_SESSION / ZMX_DIR。 */
 const inZmx = (name: string): Identity => ({ ZMX_SESSION: name, ZMX_DIR: zmxEnv.dir });
 const nowhere: Identity = {};
 
@@ -159,7 +153,7 @@ const sessionsOf = (): RelaySession[] => relayEnv.relay.machines.get(MACHINE)?.s
 const sessionOf = (id: string): RelaySession | undefined => sessionsOf().find((s) => s.sessionId === id);
 const prompts = (name: string): AgentLogEntry[] => jsonLines<AgentLogEntry>(logs[name] as string);
 const bindings = (): Record<string, Binding | undefined> =>
-  (fs.existsSync(bindingsFile) ? (JSON.parse(fs.readFileSync(bindingsFile, 'utf8')) as { zmxSessions: Record<string, Binding> }).zmxSessions : {});
+  (fs.existsSync(bindingsFile) ? (JSON.parse(fs.readFileSync(bindingsFile, 'utf8')) as { sessions: Record<string, Binding> }).sessions : {});
 const ptyText = (sessionId: string, from: number = 0): string => browser.msgs.slice(from)
   .filter((m) => m.type === 'pty_data' && m.sessionId === sessionId).map((m) => Buffer.from(m.data || '', 'base64').toString()).join('');
 const toRelay = (m: Record<string, unknown>): void => browser.send(JSON.stringify({ machineId: MACHINE, ...m }));
@@ -177,18 +171,12 @@ before(async () => {
   const owners = sessionOwners();
   for (const id of ['tagent', 'tsender', 'zagent', 'zsender', 'zshell', 'quiet', 'busy', 'webby', 'zrestore']) owners.setOwner(MACHINE, id, 'admin');
 
-  // ── tmux 会话（私有 server）──
+  // ── 私有 zmx 会话──
   logs.tagent = path.join(DATA, 'tagent.log');
   logs.zagent = path.join(DATA, 'zagent.log');
-  const tmuxNew = (name: string, command: string): void => assert.equal(
-    tmuxEnv.tmux(['new-session', '-d', '-s', name, '-c', DATA, '-x', '160', '-y', '40', command], { env: childEnv(), stdio: 'ignore' }).status, 0, `建 tmux 会话 ${name} 失败`);
-  // exec：让 agent 自己成为窗格进程（终端前台进程组的组长）。tmux 用 `$SHELL -c` 跑这条命令，macOS 的 /bin/sh（bash）
-  // 会把最后一条简单命令直接 exec，Linux 的 dash 不会 —— 那样窗格的当前命令是 sh，投递按普通 shell 拒绝（not_agent）
-  tmuxNew('cc-tagent', `exec env LINE_AGENT_LOG=${JSON.stringify(logs.tagent)} ${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`);
-  tmuxNew('cc-tsender', 'sleep 100000');
-
-  // ── zmx 会话（私有目录）：像用户在自己终端里 `hare zmx attach <名字> <命令>` 那样建 ──
   const zmxNew = (name: string, argv: string[], extra: EnvPatch = {}): void => zmxEnv.start(name, argv, { cwd: DATA, env: childEnv(extra), cols: 160, rows: 40 });
+  zmxNew('cc-tagent', agentCommand, { LINE_AGENT_LOG: logs.tagent });
+  zmxNew('cc-tsender', ['sleep', '600']);
   zmxNew('cc-zagent', agentCommand, { LINE_AGENT_LOG: logs.zagent });
   zmxNew('cc-zsender', ['sleep', '100000']);
   zmxNew('cc-zshell', ['/bin/sh']);
@@ -199,31 +187,29 @@ before(async () => {
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE, defaultWorkDir: DATA,
     centralServer: { enabled: true, url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE },
-    terminal: { backend: 'zmx' },
   }), { mode: 0o600 });
   const log = fs.openSync(daemonLog, 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: childEnv(), stdio: ['ignore', log, log] });
   fs.closeSync(log);
-  await until(() => ['tagent', 'tsender', 'zagent', 'zsender', 'zshell', 'quiet', 'busy'].every((id) => sessionOf(id)), 'daemon 上报两种后端的会话');
+  await until(() => ['tagent', 'tsender', 'zagent', 'zsender', 'zshell', 'quiet', 'busy'].every((id) => sessionOf(id)), 'daemon 上报全部会话');
   browser = await relayEnv.openAdminBrowser();
 });
 
 after(async () => {
-  if (skip) { tmuxOrNull?.kill(); return; }
+  if (skip) return;
   browser?.close();
   if (daemon) await stopChild(daemon);
   await relayEnv?.close();
   zmxEnv.kill();              // 逐个 zmx kill 本目录里的会话
-  tmuxEnv.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-test('会话列表：tmux 与 zmx 会话并存，只有 zmx 会话带 backend；cwd / 工具 / 状态灯（hook 经 ZMX_SESSION 认会话）都有', { skip }, async () => {
+test('会话列表：zmx 会话带 backend；cwd / 工具 / 状态灯（hook 经 ZMX_SESSION 认会话）都有', { skip }, async () => {
   await until(() => sessionOf('zagent')?.phase === 'idle' && sessionOf('tagent')?.phase === 'idle', '两个 line-agent 启动后上报 idle');
   const z = sessionOf('zagent') as RelaySession;
   const t = sessionOf('tagent') as RelaySession;
   assert.equal(z.backend, 'zmx');
-  assert.equal('backend' in t, false, 'tmux 会话的列表项没有新字段');
+  assert.equal(t.backend, 'zmx');
   assert.equal(z.cwd, DATA);
   assert.equal(z.agent, 'claude', 'status.js 报的 agent 类型');
   assert.equal(z.isRunning, false);
@@ -231,11 +217,11 @@ test('会话列表：tmux 与 zmx 会话并存，只有 zmx 会话带 backend；
   // 浏览器经 relay 收到的列表原样带着这个字段
   await until(() => browser.msgs.some((m) => m.type === 'active_sessions' && m.machineId === MACHINE
     && !!m.sessions?.some((s) => s.sessionId === 'zagent' && s.backend === 'zmx')
-    && !!m.sessions?.some((s) => s.sessionId === 'tagent' && !('backend' in s))), '浏览器收到带 backend 的列表');
+    && !!m.sessions?.some((s) => s.sessionId === 'tagent' && s.backend === 'zmx')), '浏览器收到带 backend 的列表');
   // 对话绑定台账：窗格 id 是 zmx:<zmx 会话名>，列表带 conversationId
   const entry = await until(() => bindings()['cc-zagent'], 'zmx 会话记进台账');
-  assert.deepEqual({ agent: entry.agent, pane: entry.tmuxPane, index: entry.paneIndex, server: entry.serverPid },
-    { agent: 'claude', pane: 'zmx:cc-zagent', index: '0.0', server: 0 });
+  assert.deepEqual({ agent: entry.agent, pane: entry.tmuxPane },
+    { agent: 'claude', pane: 'zmx:cc-zagent' });
   await until(() => sessionOf('zagent')?.conversationId === entry.conversationId, '列表带 conversationId');
 });
 
@@ -243,8 +229,8 @@ test('whoami：zmx 会话里的调用方按 ZMX_SESSION 认出来；不在任何
   const r = await msg(inZmx('cc-zsender'), ['whoami']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual({ ref: r.json.ref, principal: r.json.principal, pane: r.json.pane }, { ref: `${MACHINE}/zsender`, principal: 'admin', pane: 'zmx:cc-zsender' });
-  const t = await msg(inTmux('cc-tsender'), ['whoami']);
-  assert.equal(t.json.ref, `${MACHINE}/tsender`, 'tmux 窗格里的调用方照旧');
+  const t = await msg(inZmx('cc-tsender'), ['whoami']);
+  assert.equal(t.json.ref, `${MACHINE}/tsender`, '独立发送方身份');
   const outside = await msg(nowhere, ['whoami']);
   assert.equal(outside.code, 1);
   assert.equal(outside.json.error.code, 'not_in_session');
@@ -253,14 +239,14 @@ test('whoami：zmx 会话里的调用方按 ZMX_SESSION 认出来；不在任何
   assert.equal(foreign.json.error.code, 'not_in_session');
 });
 
-test('tmux → zmx 投递：多行正文括号粘贴进 zmx 会话、只提交一次、逐字一致；会话里的 agent 用真 CLI 显式回复', { skip }, async () => {
+test('发送方向 agent 投递：多行正文括号粘贴进 zmx 会话、只提交一次、逐字一致；会话里的 agent 用真 CLI 显式回复', { skip }, async () => {
   const text = '请显式回复：看下 "train-rover" 的 loss\n第二行：中文、引号 \' " 与 <尖括号>\n\n$HOME `不展开` -d --flag';
-  const sent = await msg(inTmux('cc-tsender'), ['send', `${MACHINE}/zagent`], { input: text });
+  const sent = await msg(inZmx('cc-tsender'), ['send', `${MACHINE}/zagent`], { input: text });
   assert.equal(sent.code, 0, sent.out + sent.err);
   const m = sent.json.messages[0] as MsgJson['messages'][number];
   assert.equal(await until(() => viaOf(m.id), '投递回执'), 'zmx', '回执标明经 zmx 送达');
 
-  const waited = await msg(inTmux('cc-tsender'), ['wait', m.id, '--timeout', '20']);
+  const waited = await msg(inZmx('cc-tsender'), ['wait', m.id, '--timeout', '20']);
   assert.equal(waited.json.status, 'replied', waited.out + waited.err);
   assert.equal(waited.json.reply.text, 'pong（显式回复）');
   assert.equal(waited.json.reply.from, `${MACHINE}/zagent`, 'zmx 会话里跑的 `hare msg reply` 认对了自己的身份');
@@ -273,24 +259,24 @@ test('tmux → zmx 投递：多行正文括号粘贴进 zmx 会话、只提交�
   assert.equal(replied.replyExit, 0, replied.replyOut);
 });
 
-test('zmx → tmux 投递与自动回复；zmx → zmx 的回信粘回发送方；read 读到 zmx 会话的输出', { skip }, async () => {
+test('两个 zmx 会话 投递与自动回复；zmx → zmx 的回信粘回发送方；read 读到 zmx 会话的输出', { skip }, async () => {
   await until(() => sessionOf('zagent')?.phase === 'idle' && sessionOf('tagent')?.phase === 'idle', '两个 agent 空闲');
   const sent = await msg(inZmx('cc-zsender'), ['send', `${MACHINE}/tagent`, '-m', '从 zmx 会话发来']);
   const id = (sent.json.messages[0] as MsgJson['messages'][number]).id;
-  assert.equal(await until(() => viaOf(id), '投递回执'), 'tmux');
+  assert.equal(await until(() => viaOf(id), '投递回执'), 'zmx');
   const waited = await msg(inZmx('cc-zsender'), ['wait', id, '--timeout', '20']);
   assert.equal(waited.json.status, 'replied', waited.out + waited.err);
   assert.equal(waited.json.reply.auto, true);
   assert.ok(prompts('tagent').some((e) => e.prompt?.includes(`from="${MACHINE}/zsender"`)));
 
-  // zmx agent 发给 tmux agent，不挂 wait：对方的自动回复作为回信粘回 zmx 会话（msg-push/1）
+  // 两个 agent 之间发送消息，不挂 wait：对方的自动回复作为回信粘回 zmx 会话（msg-push/1）
   await until(() => sessionOf('zagent')?.phase === 'idle' && sessionOf('tagent')?.phase === 'idle', '两个 agent 空闲');
   const pushed = await msg(inZmx('cc-zagent'), ['send', `${MACHINE}/tagent`, '-m', '推送测试：随便问一句']);
   const pid = (pushed.json.messages[0] as MsgJson['messages'][number]).id;
   const back = await until(() => prompts('zagent').find((e) => e.prompt?.includes(`reply-to="${pid}"`)), '回信粘进 zmx 会话', 25000);
   assert.match(back.prompt || '', new RegExp(`from="${MACHINE}/tagent"`));
 
-  const read = await msg(inTmux('cc-tsender'), ['read', `${MACHINE}/zagent`, '--lines', '50']);
+  const read = await msg(inZmx('cc-tsender'), ['read', `${MACHINE}/zagent`, '--lines', '50']);
   assert.equal(read.code, 0, read.out + read.err);
   assert.equal(read.json.pane, 'zmx:cc-zagent');
   assert.match(read.json.text, /line-agent 就绪/);
@@ -299,10 +285,10 @@ test('zmx → tmux 投递与自动回复；zmx → zmx 的回信粘回发送方�
 
 test('zmx 里的普通 shell：永不粘贴，返回 undeliverable(not_agent)，屏幕上没出现任何字符', { skip }, async () => {
   const before = zmxEnv.screen('cc-zshell');
-  const sent = await msg(inTmux('cc-tsender'), ['send', `${MACHINE}/zshell`, '-m', 'echo 不该被执行']);
+  const sent = await msg(inZmx('cc-tsender'), ['send', `${MACHINE}/zshell`, '-m', 'echo 不该被执行']);
   const first = sent.json.messages[0] as MsgJson['messages'][number];
   if (first.status !== 'undeliverable') {
-    const waited = await msg(inTmux('cc-tsender'), ['wait', first.id, '--timeout', '10']);
+    const waited = await msg(inZmx('cc-tsender'), ['wait', first.id, '--timeout', '10']);
     assert.equal(waited.json.status, 'failed');
     assert.equal(waited.json.message.reason, 'not_agent');
   } else {
@@ -318,7 +304,6 @@ test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表；输
   await until(() => sessionOf('webby'), '新会话进列表');
   assert.equal(sessionOf('webby')?.backend, 'zmx');
   assert.deepEqual(zmxEnv.names().includes('cc-webby'), true, '会话建在 zmx 里');
-  assert.equal(tmuxEnv.tmux(['has-session', '-t', '=cc-webby']).status, 1, 'tmux 里没有');
 
   const ask = async (text: string, pattern: RegExp): Promise<RegExpExecArray> => {
     const at = browser.msgs.length;
@@ -350,7 +335,7 @@ test('改名与停止：zmx 会话改名后列表、归属、台账都跟到新�
   await until(() => bindings()['web-renamed'] && !bindings()['cc-webby'], '台账条目迁到新名');
   assert.equal(bindings()['web-renamed']?.tmuxPane, 'zmx:cc-webby', '窗格 id 不随改名变');
   await until(() => sessionOwners().getOwner(MACHINE, 'web-renamed') === 'admin', '归属台账跟到新名');
-  // 改名后的 hook 报新名（等价于 tmux 的 #S）；用新名还能打开同一个会话
+  // 改名后的 hook 报新名；用新名还能打开同一个会话
   hookFrom(inZmx('cc-webby'), { hook_event_name: 'UserPromptSubmit', session_id: 'conv-webby-1', prompt: 'again' });
   await until(() => sessionOf('web-renamed')?.isRunning === true, '改名后的 hook 记在新名下');
   const at = browser.msgs.length;
@@ -396,5 +381,5 @@ test('会话在别处被结束（用户自己 zmx kill）：列表里马上没�
   const marked = await until(() => bindings()['cc-zagent']?.zmxGoneAt, '台账条目先打上「看到不在了」的标记');
   await until(() => !bindings()['cc-zagent'], '确认仍不在后台账条目删除', 30000);
   assert.ok(Date.now() - marked >= 10000, '确认要隔够 10 秒');
-  assert.ok(sessionOf('tagent'), 'tmux 会话不受影响');
+  assert.ok(sessionOf('tagent'), '独立会话继续运行');
 });
