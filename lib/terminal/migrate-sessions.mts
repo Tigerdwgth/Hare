@@ -6,6 +6,7 @@ import * as zx from './zmx-exec.mts';
 import * as zmx from './zmx-backend.mts';
 import { inspectTmuxSession } from './tmux-migration-plan.mts';
 import { migrateSession } from './migrate-to-zmx.mts';
+import type { TrustReview } from './migrate-to-zmx.mts';
 
 interface Context {
   ledger: ReturnType<typeof bindings.createBindingLedger>;
@@ -15,7 +16,7 @@ interface Context {
   committed(event: Awaited<ReturnType<typeof migrateSession>>): void;
 }
 
-export async function runMigrations({ dryRun, session }: { dryRun: boolean; session?: string }, ctx: Context) {
+export async function runMigrations({ dryRun, session, review }: { dryRun: boolean; session?: string; review?: TrustReview }, ctx: Context) {
   const from = new Set(tmux.listNames());
   // A read-only plan must also work on a machine which has never used zmx.
   const target = fs.existsSync(zx.socketDir()) ? zmx.list() : [];
@@ -26,6 +27,7 @@ export async function runMigrations({ dryRun, session }: { dryRun: boolean; sess
     return inspectTmuxSession(name, ctx);
   };
   for (const name of names) {
+    if (review?.cancelled()) break;
     const id = protocol.tmuxNameToSessionId(name);
     const existing = target.find(t => protocol.tmuxNameToSessionId(t.name) === id);
     if (!from.has(name)) {
@@ -42,7 +44,7 @@ export async function runMigrations({ dryRun, session }: { dryRun: boolean; sess
         sessions.push({ ...result, status: 'skipped', code: 'name_conflict', reason: '同一面板名称已有另一个会话或绑定' });
       } else if (dryRun) sessions.push({ ...result, status: 'planned' });
       else {
-        const evt = await migrateSession(plan, { ledger: ctx.ledger, templates: ctx.templates, sourceNow: () => inspect(name) });
+        const evt = await migrateSession(plan, { ledger: ctx.ledger, templates: ctx.templates, sourceNow: () => inspect(name), review });
         ctx.committed(evt);
         sessions.push({ ...result, status: 'migrated' });
       }

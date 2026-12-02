@@ -61,6 +61,12 @@ export function planRecovery({ bindings, alive, bootId, sessionExists }: Recover
 type Ledger = ReturnType<typeof bindingsModule.createBindingLedger>;
 type Logger = (line: string) => void;
 
+async function reportClaudeRecovery(target: terminal.zmx.ZmxEntry, conversationId: string, log: Logger, existing = false) {
+  const problem = await agentRestore.claudeRestoreProblem(terminal.zmx.paneIdOf(target.real), target.pid, conversationId, existing);
+  if (problem) log(`[${problem.code}] ${target.name}（claude ${conversationId}）：${problem.reason}`);
+  return !problem;
+}
+
 function recoverySessions(log: Logger) {
   try {
     const zmx = terminal.zmx.list({ requireAll: true });
@@ -106,6 +112,15 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
       if (hit?.recoveryId && hit.recoveryId === entry.conversationId && !Object.hasOwn(zmxBindings, name)) {
         ledger.moveToZmx(name, hit.real, Date.now());
         delete lostTmux[name];
+      }
+    }
+    // A previous startup may have created the socket before it could inspect Claude.
+    // Report a still-visible trust prompt without starting the conversation a second time.
+    for (const target of existing) {
+      const entry = ledger.get(target.name, 'zmx');
+      if (target.recoveryId && entry?.agent === 'claude' && !entry.endedAt && !entry.migratedTo &&
+          entry.conversationId === target.recoveryId && entry.tmuxPane === terminal.zmx.paneIdOf(target.real)) {
+        await reportClaudeRecovery(target, target.recoveryId, log, true);
       }
     }
     // 两张表可以各有一个同名对话。保留 zmx 原条目，不能把另一段对话覆盖到它头上。
@@ -162,12 +177,11 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`zmx 会话的重启恢复：建 ${item.name} 失败：${made.error}`);
         continue;
       }
-      if (!item.real) {
-        const created = terminal.zmx.findByName(item.name);
-        if (created?.recoveryId !== item.conversationId) throw new Error(`Lost recovery receipt for ${item.name}`);
-        ledger.moveToZmx(item.name, created.real, createdAt);
-      }
+      const created = terminal.zmx.findByName(item.name);
+      if (created?.recoveryId !== item.conversationId) throw new Error(`Lost recovery receipt for ${item.name}`);
+      if (!item.real) ledger.moveToZmx(item.name, created.real, createdAt);
       restored.add(item.conversationId);
+      if (item.agent === 'claude' && !await reportClaudeRecovery(created, item.conversationId, log)) continue;
       log(`zmx 会话的重启恢复：已建回 ${item.name}（${cwd}），启动 ${item.agent} 恢复对话 ${item.conversationId}`);
     }
   } finally {

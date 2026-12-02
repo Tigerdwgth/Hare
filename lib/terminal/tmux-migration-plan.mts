@@ -79,7 +79,24 @@ function argumentId(agent: Agent, args: string[]): string | undefined {
   }
 }
 
-function readClaudeRegistration(root: string, pid: number): { id: string; status: unknown } | undefined {
+export function foregroundProcesses(root: number) {
+  const group = foregroundOf([root]).get(root)?.tpgid;
+  const rows = processRows();
+  const parents = new Map(rows.map(row => [row.pid, row.ppid]));
+  const candidates = rows.filter(row => row.pgid === group && ancestorsOf(row.pid, parents).includes(root));
+  const argvs = processArgvs(candidates.map(row => row.pid));
+  return candidates.flatMap(row => {
+    const argv = argvs.get(row.pid);
+    return argv ? [{ row, argv, client: migrationAgentClient(row, argv) }] : [];
+  });
+}
+
+export function foregroundClients(root: number, agent: Agent) {
+  return foregroundProcesses(root).flatMap(({row, client}) =>
+    client?.agent === agent ? [{ pid: row.pid, args: client.args }] : []);
+}
+
+export function readClaudeRegistration(root: string, pid: number): { id: string; status: unknown } | undefined {
   const file = path.join(root, 'sessions', pid + '.json');
   try {
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));

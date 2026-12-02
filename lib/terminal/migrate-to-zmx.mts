@@ -14,13 +14,14 @@ import tmuxExec from '../tmux-exec.js';
 import * as terminal from './index.mts';
 import * as zx from './zmx-exec.mts';
 import * as proc from './proc.mts';
-import { migrationEnvironment, processArgvs } from './process-argv.mts';
-import { migrationAgentClient, readMigrationHistory } from './tmux-migration-plan.mts';
+import { migrationEnvironment } from './process-argv.mts';
+import { foregroundClients, readMigrationHistory } from './tmux-migration-plan.mts';
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
+import { currentClaudeScreen, trustRequired } from './claude-workspace-trust.mts';
 import {
   captureMigrationPrompt, classifyMigrationPrompt, claudeFooterRow,
-  CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE,
+  CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE, workspaceTrustDialog,
 } from './migration-prompt.mts';
 
 type Ledger = ReturnType<typeof bindings.createBindingLedger>;
@@ -115,19 +116,6 @@ export function recoverInterruptedMigration(ledger: Ledger): void {
   else fs.unlinkSync(journalFile());
 }
 
-function foregroundClients(root: number, agent: Agent): {pid: number; args: string[]}[] {
-  const group = proc.foregroundOf([root]).get(root)?.tpgid;
-  const rows = proc.processRows();
-  const parents = new Map(rows.map(row => [row.pid, row.ppid]));
-  const candidates = rows.filter(row => row.pgid === group && proc.ancestorsOf(row.pid, parents).includes(root));
-  const argvs = processArgvs(candidates.map(row => row.pid));
-  return candidates.flatMap(row => {
-    const argv = argvs.get(row.pid);
-    const client = argv && migrationAgentClient(row, argv);
-    return client?.agent === agent ? [{ pid: row.pid, args: client.args }] : [];
-  });
-}
-
 // Codex and OpenCode do not always emit an idle hook when resuming. Verify the
 // native resume operand *and* a pair of previously persisted turns on the TUI.
 function renderedBy(root: number, real: string, agent: Agent, id: string, history: { user: string[]; assistant: string[] }): number | undefined {
@@ -169,10 +157,14 @@ function getOwnedTarget(j: Journal) {
   return entry;
 }
 
-async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.ProcessEnv) {
+export type TrustReview = { notify: (real: string, cwd: string) => void; cancelled: () => boolean };
+
+async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.ProcessEnv, review?: TrustReview) {
   const history = agent === 'claude' ? null : await readMigrationHistory(agent, stage.id, env);
-  const deadline = Date.now() + 30_000;
+  let deadline = Date.now() + 30_000;
+  let reviewing = false;
   for (;;) {
+    if (review?.cancelled()) throw failure('zmx_migration_cancelled', '迁移已取消 / Migration cancelled');
     if (stage.error) throw stage.error;
     const target = getOwnedTarget(j);
     const receipt = stage.resumed;
@@ -181,7 +173,27 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
       if (!reporting) throw failure('zmx_resume_exited', '报告对话的目标 agent 已退出 / The agent that reported the resumed conversation has exited');
       return reporting.pid;
     }
-    if (history) {
+    if (agent === 'claude') {
+      const dialog = workspaceTrustDialog(currentClaudeScreen(terminal.zmx.paneIdOf(j.real)));
+      if (dialog) {
+        if (dialog.directory !== j.source.cwd) throw trustRequired(dialog.directory,
+          '。目标与原目录不符 / Target differs from the original directory: ' + j.source.cwd);
+        if (!review) throw trustRequired(dialog.directory,
+          '。请在交互式终端重跑迁移 / Rerun migration in an interactive terminal to review the prompt.');
+        if (!reviewing) {
+          const clients = foregroundClients(target.pid, 'claude');
+          if (!clients.some(({pid}) => proc.cwdOf([pid]).get(pid) === j.source.cwd)) throw trustRequired(dialog.directory);
+          review.notify(j.real, j.source.cwd);
+          reviewing = true;
+        }
+        await delay(150);
+        continue;
+      }
+      if (reviewing) {
+        reviewing = false;
+        deadline = Date.now() + 30_000;
+      }
+    } else if (history) {
       const pid = renderedBy(target.pid, j.real, agent, stage.id, history);
       if (pid) return pid;
     }
@@ -278,7 +290,7 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
       argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
     });
     if (!made.ok) throw failure('zmx_create_failed', made.error);
-    const verifiedPid = agent && await verifyResume(j, stage, agent, env);
+    const verifiedPid = agent && await verifyResume(j, stage, agent, env, context.review);
     const current = await context.sourceNow();
     if (current.action !== 'migrate') throw failure(current.code || 'tmux_source_changed', current.reason || 'Source changed');
     if (current.kind !== plan.kind || current.agent !== plan.agent || current.conversationId !== plan.conversationId ||
@@ -336,7 +348,7 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
   }
 }
 
-type Context = { ledger: Ledger; templates: Record<string, string>; sourceNow: () => Promise<MigrationPlan> };
+type Context = { ledger: Ledger; templates: Record<string, string>; sourceNow: () => Promise<MigrationPlan>; review?: TrustReview };
 
 export async function migrateSession(plan: MigrationPlan, context: Context): Promise<Hook | undefined> {
   const release = await agentRestore.acquireRestoreLock();
