@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createBindingLedger, loadBindings, isValidConversationId } = require('../lib/agent-bindings');
+const { createBindingLedger, loadBindings, isValidConversationId, ZMX_GONE_CONFIRM_MS } = require('../lib/agent-bindings');
 
 const dirs = [];
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
@@ -74,6 +74,36 @@ test('a tool hook cannot replace the session directory, and a new conversation c
   assert.equal(ledger.get('work').cwd, '/proj');
   ledger.recordHookEvent(evt({ sessionId: 'c-2', cwd: undefined, timestamp: 3000 }));
   assert.equal(loadBindings(file).sessions.work.cwd, '');
+});
+
+test('reconciliation keeps skipped zmx bindings until this daemon observes their sockets', () => {
+  const file = tmpFile();
+  const boot = { bootId: 'current' };
+  let clock = ZMX_GONE_CONFIRM_MS * 2;
+  const binding = (name, extra) => ({
+    tmuxPane: 'zmx:' + name, agent: 'claude', conversationId: 'conv-' + name, seenAt: 1, ...extra,
+  });
+  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: {}, zmxSessions: {
+    skipped: binding('skipped'),
+    old: binding('old', { zmxGoneBoot: 'previous', zmxGoneAt: 1 }),
+    closing: binding('closing', { zmxGoneBoot: boot.bootId, zmxGoneAt: clock }),
+  } }));
+  const ledger = createBindingLedger({ file, now: () => clock });
+  ledger.reconcileZmx(new Set(), boot);
+  clock += ZMX_GONE_CONFIRM_MS;
+  ledger.reconcileZmx(new Set(), boot);
+  let entries = loadBindings(file).zmxSessions;
+  assert.deepEqual(Object.keys(entries).sort(), ['old', 'skipped']);
+  assert.equal(entries.old.zmxGoneBoot, undefined);
+  assert.equal(entries.skipped.zmxGoneAt, undefined);
+  assert.equal(ledger.hasUnconfirmedZmxGone(), false);
+  ledger.reconcileZmx(new Set(['skipped']), boot);
+  ledger.reconcileZmx(new Set(), boot);
+  assert.equal(ledger.hasUnconfirmedZmxGone(), true);
+  clock += ZMX_GONE_CONFIRM_MS;
+  ledger.reconcileZmx(new Set(), boot);
+  entries = loadBindings(file).zmxSessions;
+  assert.deepEqual(Object.keys(entries), ['old']);
 });
 
 test('不认识的 agent、不合法的对话 ID、不在 tmux 里的事件都不记', () => {
