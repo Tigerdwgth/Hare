@@ -236,9 +236,12 @@ test('sessionId 含点或冒号时只能匹配全名', { skip: hasZmx ? false : 
     assert.ok(alive());
     for (const id of [`${victim}:`, `${victim}.0`, `${victim}:0`]) {
       assert.equal(require('../lib/terminal/index.mts').locate(id).exists, false);
-      relay.send({ type: 'pty_kill', sessionId: id });
-      relay.send({ type: 'list_dir', path: `/nonexistent-barrier-${id}` });   // 回执到了说明 pty_kill 已处理完
-      await relay.waitFor((m) => m.type === 'dir_entries' && m.path === `/nonexistent-barrier-${id}`);
+      relay.send({ type: 'pty_kill', sessionId: id, requestId: id, browserId: 1 });
+      const reply = await relay.waitFor((m) => m.type === 'pty_error' && m.requestId === id);
+      assert.equal(reply.action, 'stop_terminal');
+      assert.equal(reply.code, 'stop_failed');
+      assert.equal(reply.browserId, 1);
+      assert.equal(reply.params.detail, reply.error);
       assert.ok(alive(), `pty_kill ${id} 不该杀掉 ${victim}`);
     }
   } finally {

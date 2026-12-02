@@ -106,6 +106,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const closeTab = useCallback((machineId, sessionId) => {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
+    openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null)));
@@ -124,12 +125,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     setHistorySearch,
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, username, isAdmin, relayFeatures, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
-    onSessionDenied: closeTab,
+    onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
 
@@ -213,7 +214,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
     if (!window.confirm(stopSessionPrompt(machineId, session, sessionId))) return;
     stopSession(machineId, sessionId);
-    closeTab(machineId, sessionId);
   }
 
   const activeSession = activeTerminal
@@ -283,7 +283,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures}}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',

@@ -2,6 +2,8 @@ export default {
   embedExternal: "新标签页在飞书打开",
   embedRetry: "重新加载",
   embedLoading: "正在打开飞书文档…",
+  embedOpenHttps: "改用 HTTPS 打开",
+  embed_insecure_context: "请用 HTTPS 打开面板以嵌入飞书文档。飞书需要浏览器的 Web Crypto 加密会话信息，当前 HTTP 页面无法使用它。",
   embed_not_configured: "relay 尚未配置飞书应用。请设置 HARE_FEISHU_APP_ID 和 HARE_FEISHU_APP_SECRET 并重启 relay。",
   embed_region: "此飞书官方 SDK 使用中国区接口，不能用于 Lark 应用。请在 Lark 中打开。",
   embed_sdk: "无法加载飞书 SDK，请检查网络及 script-src 是否允许 sf1-scmcdn-cn.feishucdn.com。",

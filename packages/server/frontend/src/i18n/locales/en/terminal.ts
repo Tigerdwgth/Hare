@@ -22,6 +22,8 @@ const en: DomainShape<typeof zh> = {
   copyCommand: 'Copy cmd',
   copyCommandTitle: 'Copy the selected command as one line (removes indentation, rejoins wrapped lines). Select the command with the mouse first',
   paste: 'Paste',
+  copyBlocked: 'The browser blocked copying. Check the clipboard permission for this site.',
+  copyBlockedHttp: 'Copy failed. HTTP pages cannot write directly to the clipboard. Select the text and click Copy, or open the dashboard over HTTPS.',
   pasteBlocked: "The browser won't let this page read the clipboard. Click the terminal and press Ctrl+V (Cmd+V on Mac)",
   pasted: 'Pasted into the terminal',
   clipboardEmpty: 'The clipboard is empty',

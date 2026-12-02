@@ -109,7 +109,9 @@ export type ZmxSpawnOptions = Partial<Omit<SpawnSyncOptionsWithStringEncoding, '
 
 /** spawnSync('zmx', …) 的替代：输出按 utf8 字符串返回，带超时。 */
 export function spawnZmxSync(args: readonly string[], opts: ZmxSpawnOptions = {}): SpawnSyncReturns<string> {
-  return spawnSync(ZMX_BIN, args, { timeout: TIMEOUT_MS, ...opts, encoding: 'utf8', env: zmxEnv(opts.env) });
+  // Previously migrated sessions retain their installed zmx path even when their hook's PATH lacks zmx.
+  const env = zmxEnv(opts.env);
+  return spawnSync(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, args, { timeout: TIMEOUT_MS, ...opts, encoding: 'utf8', env });
 }
 
 /**

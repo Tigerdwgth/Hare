@@ -148,8 +148,10 @@ describe('安装器', () => {
     const settings = readJson('.claude', 'settings.json');
     assert.strictEqual(settings.model, 'x');
     assert.strictEqual(settings.hooks.Stop.length, 2);
-    assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
-    assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
+    const expected = JSON.stringify(process.execPath) + ' "/repo dir/hooks/status.js"';
+    assert.strictEqual(settings.hooks.Stop[1].hooks[0].command, expected);
+    assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].command, expected);
+    assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].command, expected);
     assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].async, true);
   });
 
@@ -168,7 +170,7 @@ describe('安装器', () => {
     const { hooks } = readJson('.codex', 'hooks.json');
     assert.strictEqual(hooks.SessionEnd[0].hooks[0].async, undefined);
     assert.strictEqual(hooks.Stop[0].hooks[0].async, true);
-    assert.equal(hooks.Stop[0].hooks[0].command, 'node "/repo dir/hooks/status.js" --codex');
+    assert.equal(hooks.Stop[0].hooks[0].command, JSON.stringify(process.execPath) + ' "/repo dir/hooks/status.js" --codex');
     assert.ok(hooks.Interrupt);
   });
 
@@ -220,7 +222,7 @@ describe('安装器', () => {
     for (const handlers of Object.values(readJson('.claude', 'settings.json').hooks)) assert.strictEqual(handlers.length, 1);
     for (const handlers of Object.values(readJson('.codex', 'hooks.json').hooks)) {
       assert.strictEqual(handlers.length, 1);
-      assert.equal(handlers[0].hooks[0].command, 'node "/repo dir/hooks/status.js" --codex');
+      assert.equal(handlers[0].hooks[0].command, JSON.stringify(process.execPath) + ' "/repo dir/hooks/status.js" --codex');
     }
 
     // 卸载时旧路径的条目也摘得掉

@@ -62,7 +62,7 @@ after(() => {
   fs.rmSync(work, { recursive: true, force: true });
 });
 
-test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调尺寸 / 第二个观众补屏 / 回到底部空操作', { skip }, async () => {
+test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调尺寸 / 第二个观众补屏', { skip }, async () => {
   const pm = newManager();
   const cwd = fs.mkdtempSync(path.join(work, 'web-'));
   let out1 = '';
@@ -107,6 +107,28 @@ test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调�
   assert.equal(pm.stopSession('web'), 'cc-web');
   assert.equal(terminal.zmx.hasSession('cc-web'), false);
   assert.equal(pm.has('web'), false);
+});
+
+test('停止 zmx：kill 找不到 socket 时保留终端，恢复后可重试并确认 socket 消失', { skip }, async () => {
+  const pm = newManager();
+  zmxIso.start('workbox', ['/bin/sh']);
+  let output = '';
+  pm.create('workbox', { onData: (data: string) => { output += data; } });
+  await until(() => output.includes('$') || output.includes('#'), 'shell prompt on attached PTY');
+  const socket = path.join(zmxIso.dir, 'workbox');
+  const moved = path.join(work, 'workbox');
+  fs.renameSync(socket, moved);
+  try {
+    assert.throws(() => pm.stopSession('workbox'), /SessionNotFound/);
+    assert.equal(pm.has('workbox'), true);
+    pm.write('workbox', 'echo alive-$((6*7))\r');
+    await until(() => output.includes('alive-42'), 'failed stop preserves attached PTY input and output');
+  } finally {
+    fs.renameSync(moved, socket);
+  }
+  assert.equal(zmxIso.zmx(['get', 'workbox']).status, 0);
+  assert.equal(pm.stopSession('workbox'), 'workbox');
+  assert.equal(fs.existsSync(socket), false);
 });
 
 test('新建带命令的会话：命令退出后落回登录 shell，列表里的工具名取自命令', { skip }, async () => {
@@ -228,6 +250,25 @@ test('改名：zmx 会话改的是会话名（标签），不能与已有会话�
   assert.equal(pm.stopSession('重构-登录-页'), '重构-登录-页');
   assert.equal(terminal.zmx.findByReal('cc-before'), null);
   zmxIso.zmx(['kill', 'taken']);
+});
+
+test('already running zmx session hooks identify the pane with their inherited binary when PATH has no zmx', { skip }, async () => {
+  const name = 'workbox-hook';
+  const ipcDir = fs.mkdtempSync(path.join(work, 'ipc-'));
+  zmxIso.start(name, ['sleep', '600']);
+  try {
+    const result = spawnSync(process.execPath, [path.join(ROOT, 'hooks', 'status.js')], {
+      input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'started-conversation', cwd: work }),
+      encoding: 'utf8',
+      env: zmxIso.env({ HARE_LOCAL_MIGRATION_ZMX: zmxIso.real, PATH: work, ZMX_SESSION: name, ZMX_DIR: zmxIso.dir,
+        TMUX: undefined, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipcDir }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const event = await until(() => fs.readdirSync(ipcDir).find(file => file.endsWith('.json')), 'hook session identity');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(ipcDir, event), 'utf8')).tmuxPane, `zmx:${name}`);
+  } finally {
+    zmxIso.zmx(['kill', name]);
+  }
 });
 
 test('creating a session under a released display name allocates a separate zmx pane', { skip }, () => {

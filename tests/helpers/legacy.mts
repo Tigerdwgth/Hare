@@ -28,6 +28,7 @@ export interface BrowserMessage {
   data?: string;
   /** pty_error：哪个操作失败、原因。 */
   action?: string;
+  code?: string;
   error?: string;
   sessions?: RelaySession[];
   /** hook_event：哪个 hook、发生在哪个 Hare 会话（zmx 会话也写在 tmuxSession 里）。 */
@@ -207,6 +208,7 @@ export interface MigrationMachine {
   files: { failClaude: string };
   env(extra?: EnvPatch): NodeJS.ProcessEnv;
   startDaemon(): Promise<void>;
+  stopDaemon(): Promise<void>;
   daemonLog(): string;
   session(name: string, opts?: { cwd?: string; typed?: string; command?: string }): string;
   sessions(): string[];
@@ -217,7 +219,7 @@ export interface MigrationMachine {
 export interface MigrationEnvModule {
   createRelay(opts: { dataDir: string }): MigrationRelay;
   createMachine(opts: {
-    name: string; root: string; relay: MigrationRelay; token: string;
+    name: string; root: string; relay: Pick<MigrationRelay, 'url'>; token: string;
     zmx?: import('./isolated-zmx.mts').IsolatedZmx; extraEnv?: EnvPatch; extraPath?: string[];
   }): MigrationMachine | null;
   git(cwd: string, args: string[]): string;

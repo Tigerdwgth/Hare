@@ -11,10 +11,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import type { EnvPatch, IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
+import { stopChild } from './helpers/stop-child.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
 import { planRecovery } from '../lib/terminal/zmx-restore.mts';
 import type { BindingEntry } from '../lib/terminal/zmx-restore.mts';
@@ -43,14 +46,12 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
       'cc-ended': entry({ tmuxPane: 'zmx:cc-ended', conversationId: 'conv-e', endedAt: 3 }),
       'cc-moved': entry({ tmuxPane: 'zmx:cc-moved', conversationId: 'conv-m', migratedTo: { machineId: 'b', migrationId: 'm1' } }),
       'cc-taken': entry({ tmuxPane: 'zmx:cc-taken', conversationId: 'conv-t' }),
-      'cc-nodir': entry({ tmuxPane: 'zmx:cc-nodir', conversationId: 'conv-d', cwd: '/gone' }),
       'cc-bad': entry({ tmuxPane: 'zmx:cc-bad', conversationId: 'has space' }),
       '改过名': entry({ tmuxPane: 'zmx:cc-orig', conversationId: 'conv-r' }),
     },
     alive: new Set(['cc-alive']),
     bootId: BOOT,
     sessionExists: (name) => name === 'cc-taken',
-    dirExists: (dir) => dir === '/w',
   });
   const by = Object.fromEntries(plan.map((p) => [p.name, p]));
   assert.equal(plan[0]?.name, 'cc-lost', '新的在前');
@@ -61,7 +62,6 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
   assert.match(by['cc-ended']?.reason || '', /主动退出/);
   assert.match(by['cc-moved']?.reason || '', /已迁移到 b/);
   assert.match(by['cc-taken']?.reason || '', /同名会话/);
-  assert.match(by['cc-nodir']?.reason || '', /工作目录不存在/);
   assert.match(by['cc-bad']?.reason || '', /不完整/);
 });
 
@@ -81,6 +81,14 @@ const resumes = (conv: string): ArgvEntry[] => (fs.existsSync(argvLog) ? fs.read
   .map((l) => JSON.parse(l) as ArgvEntry).filter((e) => e.argv.includes(conv));
 const workdir = (name: string): string => path.join(rig.data, `w-${name}`);
 const conversation = (id: string): string => `conv-${process.pid}-${id}`;
+
+function writeTranscript(id: string): string {
+  const dir = path.join(rig.home, '.claude', 'projects', 'workbox');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, conversation(id) + '.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ type: 'user', sessionId: conversation(id), cwd: workdir(id) }) + '\n');
+  return file;
+}
 
 /** `zmx list` 给的会话首进程 pid。 */
 function rootPid(real: string): number {
@@ -108,8 +116,9 @@ async function dashboardSession(id: string): Promise<void> {
   rig.toRelay({ type: 'open_terminal', sessionId: id, cols: 100, rows: 30, command: ['/bin/sh'], cwd: workdir(id) });
   await until(() => rig.sessionOf(id)?.backend === 'zmx', `${id} 建在 zmx 里`);
   const name = `cc-${id}`;
-  rig.hookFrom(inZmx(name), { hook_event_name: 'UserPromptSubmit', session_id: conversation(id), prompt: 'hi', cwd: workdir(id) });
-  rig.hookFrom(inZmx(name), { hook_event_name: 'Stop', session_id: conversation(id), cwd: workdir(id) });
+  const input = { session_id: conversation(id), cwd: workdir(id), transcript_path: writeTranscript(id) };
+  rig.hookFrom(inZmx(name), { ...input, hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+  rig.hookFrom(inZmx(name), { ...input, hook_event_name: 'Stop' });
   await until(() => rig.bindings()[name]?.conversationId === conversation(id), `台账记下 ${name}`);
 }
 
@@ -117,7 +126,7 @@ before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
     machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso,
-    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'early', 'late', 'mixed'],
+    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试'],
   });
   argvLog = path.join(rig.data, 'argv.log');
   rig.writeConfig({ agentRestore });
@@ -176,6 +185,12 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   assert.equal(zmxIso.zmx(['kill', 'cc-keep2']).status, 0);
   await until(() => !zmxHas('cc-keep2'), 'cc-keep2 结束');
 
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  const oldLedger = JSON.parse(fs.readFileSync(file, 'utf8'));
+  oldLedger.sessions['cc-keep'].cwd = path.join(rig.data, 'missing-dir');
+  oldLedger.sessions['恢复-测试'].cwd = path.join(rig.home, '.claude', 'projects');
+  fs.writeFileSync(file, JSON.stringify(oldLedger));
+
   const logFrom = rig.logMark();
   await rig.startDaemon(env);
   await until(() => zmxHas('cc-keep') && zmxHas('cc-keep2'), '丢了的两个会话按原 zmx 名建回来');
@@ -195,6 +210,8 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   assert.equal(rig.bindings()['cc-keep']?.tmuxPane, 'zmx:cc-keep');
   assert.equal(rig.bindings()['cc-keep']?.zmxGoneAt, undefined);
   assert.equal(rig.bindings()['恢复-测试']?.tmuxPane, 'zmx:cc-keep2');
+  assert.equal(rig.bindings()['cc-keep']?.cwd, workdir('keep'));
+  assert.equal(rig.bindings()['恢复-测试']?.cwd, workdir('keep2'));
 
   // ── 再重启两次：不重复建、不重复接 ──
   const sessionsBefore = zmxIso.names().sort();
@@ -208,4 +225,51 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   assert.deepEqual(zmxIso.names().sort(), sessionsBefore, '会话集合不变');
   assert.equal(resumes(conversation('keep')).length, 1, 'agent 对话只接回一次');
   assert.equal(resumes(conversation('keep2')).length, 1);
+});
+
+test('daemon skips a Codex conversation held by an independent process until it closes the rollout', { skip }, async t => {
+  await rig.stopDaemon();
+  const id = randomUUID();
+  const name = 'cc-writer';
+  const dir = workdir('writer');
+  fs.mkdirSync(dir);
+  const records = path.join(rig.home, '.codex', 'sessions', '2026', '01', '01');
+  fs.mkdirSync(records, { recursive: true });
+  const rollout = path.join(records, `rollout-2026-01-01T00-00-00-${id}.jsonl`);
+  fs.writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id, cwd: dir } }) + '\n');
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  const entry = { agent: 'codex', conversationId: id, cwd: rig.home, tmuxPane: 'zmx:' + name };
+  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: {}, zmxSessions: { [name]: entry } }));
+  rig.writeConfig({ agentRestore: { commands: { codex: `${quote(process.execPath)} ${quote(FIXTURE)} resume {id}` } } });
+  // No terminal, hook or conversation ID in argv. The open rollout is the only evidence.
+  const writer = spawn('python3', ['-c', 'import os, sys\nwith open(os.environ["ROLLOUT"], "a"):\n print("ready", flush=True)\n sys.stdin.read()'], {
+    env: rig.env({ ROLLOUT: rollout }), stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  t.after(() => stopChild(writer));
+  await once(writer.stdout, 'data');
+  const mark = rig.logMark();
+  const env = { LINE_AGENT_ARGV_LOG: argvLog };
+  await rig.startDaemon(env);
+  assert.match(rig.logSince(mark), new RegExp(`跳过 ${name}.*进程 ${writer.pid} 打开了它的对话文件`));
+  assert.equal(zmxHas(name), false);
+  assert.deepEqual(resumes(id), []);
+
+  await rig.stopDaemon();
+  const exited = once(writer, 'exit');
+  writer.stdin.end();
+  await exited;
+  // A manual zmx session and cc-writer would have the same Dashboard sessionId.
+  zmxIso.start('writer', ['sleep', '300']);
+  const occupant = rootPid('writer');
+  const occupiedMark = rig.logMark();
+  await rig.startDaemon(env);
+  assert.match(rig.logSince(occupiedMark), /跳过 cc-writer.*同名会话/);
+  assert.equal(zmxHas(name), false);
+  assert.equal(rootPid('writer'), occupant);
+  assert.deepEqual(resumes(id), []);
+  await rig.stopDaemon();
+  assert.equal(zmxIso.zmx(['kill', 'writer']).status, 0);
+  await rig.startDaemon(env);
+  const started = await until(() => resumes(id)[0], '释放对话文件后恢复', 15000, () => rig.logSince(mark));
+  assert.deepEqual([started.argv, fs.realpathSync(started.cwd)], [['resume', id], dir]);
 });

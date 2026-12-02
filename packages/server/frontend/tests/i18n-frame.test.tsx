@@ -159,8 +159,10 @@ describe('shared session helpers in English', () => {
   test('stop prompt, stop error, git tooltip and deep link failures', () => {
     const session = { machineId: 'workbox', sessionId: 'api', cwd: '/srv/api', tool: 'claude' };
     expect(stopSessionPrompt('workbox', session, 'api')).toBe('Stop "workbox:api"? The claude process running in it will be terminated.');
-    expect(stopErrorText('Machine unavailable')).toBe('Could not stop the session: the dev machine is offline');
-    expect(stopErrorText(undefined)).toBe('Could not stop the session: unknown error');
+    expect(stopErrorText({ error: 'Machine unavailable' })).toBe('Could not stop the session: the dev machine is offline');
+    expect(stopErrorText({})).toBe('Could not stop the session: unknown error');
+    expect(stopErrorText({ code: 'stop_cleanup_failed', params: { detail: 'Permission denied' } }))
+      .toBe('The session stopped, but its binding could not be removed: Permission denied');
     const git = getSessionGitLabel({ git: { repoName: 'hare', repoRoot: '/srv/hare', branch: null, head: 'abc1234', linked: true, worktree: 'wt-a', root: '/srv/wt-a' } });
     expect(git?.title).toBe('Repository: hare (/srv/hare)\nDetached HEAD: abc1234\nWorktree: wt-a (/srv/wt-a)');
     expect(sessionLightTitle(false)).toBe('done · waiting for you');

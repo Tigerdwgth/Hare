@@ -272,6 +272,7 @@ The relay reads these environment variables:
 | `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
+| `HARE_PUBLIC_HTTPS_ORIGIN` | unset | Public HTTPS origin for this dashboard, e.g. `https://relay.example.com`. On an insecure HTTP page, the Feishu document panel uses this address to link to the same document over HTTPS. Overrides `server.publicHttpsOrigin` in the relay's `~/.hare/config.json`. Restart the relay after changing it. |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
 | `HARE_PUSH_EXTRA_HOSTS` | empty | Extra push-service hosts accepted for Web Push subscriptions, comma separated: `push.example.com`, `*.push.example.com` (subdomains), `push.example.com:8443` (only that port). By default only the known push services are accepted ([docs/notifications.md](docs/notifications.md) section 6) |
 | `HARE_FEISHU_EXTRA_HOSTS` | empty | Extra hosts accepted for Feishu bot webhooks, same syntax. By default only `open.feishu.cn` and `open.larksuite.com` |

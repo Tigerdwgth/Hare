@@ -83,6 +83,7 @@ export interface ShellSessionOptions {
   env?: NodeJS.ProcessEnv;
   tool?: string;
   real?: string;
+  recoveryId?: string;
 }
 
 export interface SessionTarget {

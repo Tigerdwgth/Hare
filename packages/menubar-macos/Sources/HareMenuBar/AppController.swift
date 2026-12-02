@@ -195,28 +195,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(.separator())
 
     if case .light = look {
-      let sessions = tracker.sessions
-      if sessions.isEmpty {
+      let entries = tracker.menuEntries
+      if entries.isEmpty {
         let none = NSMenuItem(title: "没有你的会话", action: nil, keyEquivalent: "")
         none.isEnabled = false
         menu.addItem(none)
       }
-      let dark = isDarkMenuBar
-      for (i, s) in sessions.enumerated() {
-        // 置顶组和其余的之间加一道分隔线
-        if i > 0, sessions[i - 1].isPinned, !s.isPinned { menu.addItem(.separator()) }
-        let item = NSMenuItem(title: s.menuName, action: #selector(openSession(_:)), keyEquivalent: "")
-        item.target = self
-        item.representedObject = [s.machineId, s.sessionId]
-        item.image = StatusIcon.dot(for: s.phase, dark: dark)
-        let title = NSMutableAttributedString(string: s.menuName, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        title.append(NSAttributedString(string: "  \(s.phase.label)", attributes: [
-          .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-          .foregroundColor: NSColor.secondaryLabelColor,
-        ]))
-        item.attributedTitle = title
-        menu.addItem(item)
-      }
+      appendEntries(entries, to: menu, dark: isDarkMenuBar)
       menu.addItem(.separator())
     }
 
@@ -230,6 +215,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     add("重新载入配置", #selector(reloadConfig))
     menu.addItem(.separator())
     add("退出 HareMenuBar", #selector(quit))
+  }
+
+  private func appendEntries(_ entries: [MenuEntry], to menu: NSMenu, dark: Bool) {
+    for entry in entries {
+      switch entry {
+      case .folder(let folder, let children):
+        let item = NSMenuItem(title: folder.name, action: nil, keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        let submenu = NSMenu(title: folder.name)
+        submenu.autoenablesItems = false
+        appendEntries(children, to: submenu, dark: dark)
+        item.submenu = submenu
+        item.isEnabled = !children.isEmpty
+        menu.addItem(item)
+      case .session(let s):
+        let item = NSMenuItem(title: s.menuName, action: #selector(openSession(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = [s.machineId, s.sessionId]
+        item.image = StatusIcon.dot(for: s.phase, dark: dark)
+        let title = NSMutableAttributedString(string: s.menuName, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        title.append(NSAttributedString(string: "  \(s.phase.label)", attributes: [
+          .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
+          .foregroundColor: NSColor.secondaryLabelColor,
+        ]))
+        item.attributedTitle = title
+        menu.addItem(item)
+      }
+    }
   }
 
   /// 点开菜单 = 看过了：「完成 · 等你」回到空闲，灯回到常态（菜单里仍按点开前的状态显示，让人看到是哪个完成了）

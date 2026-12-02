@@ -52,7 +52,11 @@ OAuth state 同时绑定 Hare 用户和发起浏览器的 HttpOnly nonce cookie�
 2. 在开发者后台「安全设置」登记 OAuth 重定向 URL `https://<relay 外部主机>/api/feishu/callback`。在 Hare 设置的「飞书同步」中连接账号，已连接的用户重新授权新增权限。组件接入指南未将网页应用能力或 H5 可信域名列为普通 Web 页面必备项。如果后台提示域名不匹配，在安全设置中核对 H5 可信域名与实际访问的 `https://<relay 外部主机>`。
 3. 文档所有者在飞书分享设置中授予该账号相应权限。需要修改正文时授予编辑权限，需要划词评论与回复时允许该用户评论。
 
-relay 使用当前用户的 JSAPI ticket，按宿主页面的协议、主机、端口和路径签名，省略查询串与片段。浏览器用签名启动官方组件，组件宽高跟随标题栏下方的可用区域。中国区支持 docx 与 wiki 原链接，包括带查询参数的知识库链接。Lark 文档保留外部打开入口。[组件鉴权流程](https://open.feishu.cn/document/uYjL24iN/uUDO3YjL1gzN24SN4cjN) · [快速接入，第 3 步「调用组件」](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/introduction)
+飞书 SDK 通过 Web Crypto 加密文档会话。浏览器在非安全 HTTP 页面上无法提供所需接口，Hare 会显示原因并提供飞书原文链接。在 relay 上设置 `HARE_PUBLIC_HTTPS_ORIGIN=https://relay.example.com`，或在 relay 的 `~/.hare/config.json` 中设置 `server.publicHttpsOrigin`，面板就会同时提供返回当前文档的 HTTPS 链接。填写用户能访问的 HTTPS 入口，包括主机和可选端口，省略路径、查询参数和片段。环境变量优先。修改后重启 relay。
+
+relay 使用当前用户的 JSAPI ticket，按宿主页面的协议、主机、端口和路径签名，省略查询串与片段。浏览器用签名启动官方组件，组件宽高跟随标题栏下方的可用区域。中国区 docx 链接直接加载。Lark 文档保留外部打开入口。[组件鉴权流程](https://open.feishu.cn/document/uYjL24iN/uUDO3YjL1gzN24SN4cjN) · [快速接入，第 3 步「调用组件」](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/introduction)
+
+对知识库链接，relay 用当前用户已有的 `wiki:node:read` 权限调用 `get_node`，在原租户域名下以底层文档或表格的类型和 token 构造组件地址，保留查询参数和锚点。飞书 FAQ 第 22 条明确要求按此方式加载知识库文档。SDK 1.0.13 的 `getSrc` 会把传入的 `/wiki/` 原样放进 iframe URL，不解析节点。项目文档可用标题栏的文件夹按钮切换，需要飞书全站导航或打开组件不支持的类型时，用标题栏的外部链接返回原知识库页面。[官方 FAQ，第 22 条](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/faq) · [获取知识空间节点信息](https://open.feishu.cn/document/ukTMukTMukTM/uUDN04SN0QjL1QDN/wiki-v2/space/get_node)
 
 桌面飞书正文里的 docx、wiki 超链接在当前面板打开，普通网页链接在新标签页打开。本地 Markdown 的飞书文档链接以及指向本地 Markdown、HTML 的相对链接也加入同一阅读历史。刷新页面后恢复当前文档。飞书移动端 SDK 的功能表仅在 PC 栏标记支持宿主处理正文链接；移动端原生编辑器内的链接遵循飞书自身行为。[功能配置「内容」](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/feature-config) · [超链接点击事件](https://open.feishu.cn/document/uYjL24iN/uYDO3YjL2gzN24iN3cjN/event-listener/hyperlink-click)
 

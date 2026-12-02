@@ -21,6 +21,12 @@ hare zmx attach workbox
 
 状态 hook 将对话 ID、agent、原目录和窗格写入开发机的绑定台账。daemon 启动时按台账在 zmx 中重建丢失的会话，并使用对应 agent 的恢复命令。面板名称与 relay 归属保留。已主动退出或已迁走的对话会跳过。开机自动运行需要先用 `hare service install` 安装服务。
 
+恢复使用对话记录中的工作目录。Claude 取对话主线最后记录的 `cwd`，Codex 取最新回合的 `turn_context.cwd`（首回合之前取 `session_meta.cwd`），OpenCode 取会话的 `directory`。daemon 据此修正台账。无法唯一定位对话、无法读取目录或目录已消失时，日志会说明跳过原因。
+
+如果原名已被 zmx 会话占用，或本机进程仍持有对话，daemon 会跳过恢复。OpenCode 服务可能同时打开同库的多个对话，只能确认数据库被占用时也会跳过。Claude 恢复时如要求信任目录，请在该会话中查看提示并作出选择。
+
+更新开发机后，用 daemon 所用的 Node（≥ 22.18）执行 `node bin/cli.js --install-status-hooks`。Claude 在 `SessionStart` 就能登记。Hare 启动的交互式 Codex 使用 `--no-daemon`，hook 能通过进程找到原窗格。在终端里手动启动新 Codex 对话时也可用 `codex --no-daemon`。
+
 ## 从旧版升级
 
 先在迁移版本逐台执行 `hare sessions migrate-to-zmx --dry-run`，核对计划后执行 `hare sessions migrate-to-zmx`。等忙碌的会话空闲后重跑。保留为常驻服务的 tmux 会话继续在原系统账号下单独管理。确认所有需要保留在面板中的会话都迁好后，才升级到只使用 zmx 的版本。

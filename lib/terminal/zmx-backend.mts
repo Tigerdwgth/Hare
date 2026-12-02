@@ -40,6 +40,7 @@ export interface ZmxEntry {
   cmd: string;
   /** 标签 hare.tool：新建时记下的程序名。 */
   tool: string;
+  recoveryId?: string;
 }
 
 /** 补上进程信息的会话。 */
@@ -109,19 +110,29 @@ export function parseListLine(line: string): ZmxEntry | null {
     createdMs: num('created') * 1000,
     cmd,
     tool: labels[TOOL_LABEL] || '',
+    ...(labels['hare.recovery'] && { recoveryId: labels['hare.recovery'] }),
   };
 }
 
 /**
  * 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。
  */
-export function list(): ZmxEntry[] {
+export function list({ requireAll = false } = {}): ZmxEntry[] {
   const r = zx.spawnZmxSync(['list']);
-  if (r.status !== 0 || !r.stdout) return [];
+  if (r.status !== 0) {
+    if (requireAll) throw r.error || new Error(`Cannot list zmx sessions: ${r.stderr.trim()}`);
+    return [];
+  }
   const byName = new Map<string, ZmxEntry>();
   for (const line of r.stdout.split('\n')) {
     const entry = line && parseListLine(line);
-    if (!entry) continue;
+    if (!entry) {
+      // A live socket which didn't answer can have a Hare display name different from its filename.
+      if (requireAll && /^\s*(?:→ )?name=/.test(line) && !line.split('\t').includes('status=cleaning up')) {
+        throw new Error(`Cannot identify zmx session: ${line.trim()}`);
+      }
+      continue;
+    }
     const prev = byName.get(entry.name);
     if (!prev || entry.real === entry.name) byName.set(entry.name, entry);
   }
@@ -305,10 +316,11 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv }: ShellSessionOptions = {}): Outcome {
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId }: ShellSessionOptions = {}): Outcome {
   if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
   if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
   const { real, labels } = planNew(name, { tool, real: wanted });
+  if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
   const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';
@@ -319,15 +331,18 @@ export function createShellSession(name: string, { cwd, env = process.env, tool,
   return ok ? { ok: true } : { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
 }
 
-export function killSession(name: string): Outcome {
-  const entry = findByName(name);
-  if (!entry) return { ok: false, error: `会话不存在: ${name}` };
-  const r = zx.spawnZmxSync(['kill', entry.real]);
-  if (r.status !== 0) return { ok: false, error: (r.stderr || r.stdout || 'zmx kill 失败').trim() };
+export function killSession(name: string, real = findByName(name)?.real): Outcome {
+  if (!real) return { ok: false, error: `zmx session not found: ${name}` };
+  const r = zx.spawnZmxSync(['kill', real]);
+  if (r.status !== 0) return { ok: false, error: r.error?.message || r.stderr.trim() || r.stdout.trim() || `zmx kill: ${r.signal || r.status}` };
   // `zmx kill` 发完请求就返回，守护进程随后才退出、socket 才消失（实测几十毫秒内还列得出来）。
-  // 等它真的没了再返回：调用方（改名查重、迁移回滚、台账对账）都当「返回 = 会话已经不在」，tmux 的 kill-session 也是这样
+  // 收到请求还不能确认停止，等对应的 socket 消失再发成功回执。
   const deadline = Date.now() + KILL_WAIT_MS;
-  while (findByReal(entry.real) && Date.now() < deadline) sleepSync(20);
+  const socket = path.join(zx.socketDir(), real);
+  while (fs.lstatSync(socket, { throwIfNoEntry: false })) {
+    if (Date.now() >= deadline) return { ok: false, error: `zmx session still present after kill: ${real}` };
+    sleepSync(20);
+  }
   return { ok: true };
 }
 

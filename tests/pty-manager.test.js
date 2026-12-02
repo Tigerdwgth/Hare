@@ -161,7 +161,7 @@ test('exact session names keep stop, create and rename isolated from prefix matc
   iso.start('cc-api-server', ['sleep', '600']);
   const pm = new PtyManager();
   assert.equal(terminal.locate('api').exists, false);
-  pm.stopSession('api');
+  assert.throws(() => pm.stopSession('api'), /zmx session not found/);
   assert.ok(terminal.hasSession('cc-api-server'));
   assert.equal(pm.create('api', { command: ['sleep', '600'] }).isNew, true);
   assert.equal(terminal.zmx.findByName('cc-api').clients, 1);

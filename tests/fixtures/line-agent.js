@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tests/fixtures/line-agent.js —— 端到端测试里放在 tmux 窗格中、代替真实 agent TUI 的程序。
+// tests/fixtures/line-agent.js —— 端到端测试里放在 zmx 会话中、代替真实 agent TUI 的程序。
 //
 // 它只做真实 agent 在这条链路上会做的事，全部走真实组件：
 //   - 开启括号粘贴模式（\e[?2004h），终端原始模式读输入，像 TUI 一样按「粘贴块 + 回车」认一次提交；
@@ -209,7 +209,7 @@ function feed(chunk) {
         pending = s.slice(s.length - keep);
         return;
       }
-      // tmux paste-buffer 与 xterm 一样把正文里的换行写成 \r，括号粘贴块里的 \r 是换行不是提交
+      // 括号粘贴块里的 \r 表示正文换行。
       buf += s.slice(0, end).replace(/\r/g, '\n');
       s = s.slice(end + END.length);
       inPaste = false;

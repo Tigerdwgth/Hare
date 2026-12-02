@@ -22,7 +22,7 @@ export function registerFeishuRoutes(app: App, authenticated: Handler, current: 
   app.post('/api/feishu/embed', authenticated, route(async (req, res) => {
     const url = componentPageUrl(req.body.url, req.get('origin'), req.get('host'));
     res.set('Cache-Control', 'no-store');
-    res.json(await embedAuth(current(), req.user.username, url));
+    res.json(await embedAuth(current(), req.user.username, url, req.body.documentUrl));
   }));
   app.post('/api/feishu/connect', authenticated, route(async (req, res) => {
     const origin = req.get('origin');

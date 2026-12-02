@@ -104,7 +104,7 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
 
   // Supply the pinned docComponentSdk script to exercise the vendor's iframe
   // lifecycle offline. The only HTTP fixtures are the two signature responses.
-  it('destroys a Feishu SDK instance once after pending startup finishes', {
+  it('passes the underlying document of a wiki link to the SDK and destroys it once after pending startup finishes', {
     skip: !process.env.FEISHU_DOC_SDK_PATH && 'Set FEISHU_DOC_SDK_PATH to the pinned official SDK',
   }, async () => {
     await page.s('Page.addScriptToEvaluateOnNewDocument', {
@@ -124,12 +124,14 @@ describe('Feishu panel in Chromium', { skip: !existsSync(chromePath) && 'Chrome 
     // only cleanup observed below is the user leaving that document.
     await page.evaluate(`history.replaceState({folderDocument:{folderId:${JSON.stringify(visit.folderId)}}}, '')`);
     await page.s('Page.reload', {});
-    const link = '[data-folder-project-panel] article a[href="' + docUrl + '"]';
+    const link = '[data-folder-project-panel] article a[href="' + wikiUrl + '"]';
     await visible('[data-folder-project-panel] article [role=status]');
     await page.clickEl(link);
     await until(() => !!signatureId, 'The embed did not request a signature');
-    await reply(signatureId!, { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] });
+    await reply(signatureId!, { src: docUrl, auth: { host: origin, appId: 'example', openId: 'alice', url: origin, timestamp: 1, nonceStr: 'test', signature: 'test', jsApiList: ['DocsComponent'] } });
     await until(() => !!verifyId, 'The SDK did not start signature verification');
+    assert.equal(await page.evaluate('window.docComponentSdk.options.src'), docUrl);
+    assert.equal(await page.evaluate(`document.querySelector('${embed} header a').href`), wikiUrl);
     await page.evaluate('const sdk = window.docComponentSdk; window.resetStates = []; sdk.onReset(() => window.resetStates.push(!!sdk.channel))');
     await page.clickEl(embed + ' header button[aria-label=返回列表]');
     assert.deepEqual(await page.evaluate('window.resetStates'), []);

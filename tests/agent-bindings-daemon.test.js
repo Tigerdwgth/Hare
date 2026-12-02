@@ -1,6 +1,6 @@
 // tests/agent-bindings-daemon.test.js
 // 对话绑定台账的端到端：真 relay（tests/helpers/real-relay.js）+ 真 daemon 子进程（bin/cli.js --daemon start --foreground）
-// + 私有 tmux server + 窗格里的 line-agent 经真 hooks/status.js 写真 evt 文件 → daemon 消费、落盘、active_sessions 带 conversationId；
+// + 私有 zmx 会话里的 line-agent 经真 hooks/status.js 写真 evt 文件 → daemon 消费、落盘、active_sessions 带 conversationId；
 // 管理员浏览器真发 rename_session / stop_terminal / delete_session，在私有 server 里 kill-session，看台账怎么跟着变。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -107,6 +107,12 @@ test('Claude SessionStart 在首条输入前登记新开和接回的对话', { s
     await until(() => sessionOf('start')?.conversationId === id, 'relay 能看到新绑定');
     assert.ok(!browser.msgs.some(m => m.type === 'hook_event' && m.sessionId === id));
   }
+  hookFrom('cc-start', {
+    hook_event_name: 'SessionStart', source: 'startup', session_id: 'missing-directory',
+    transcript_path: '/x/.claude/p.jsonl', cwd: undefined,
+  });
+  await until(() => bindings()['cc-start']?.conversationId === 'missing-directory', '新对话已登记');
+  assert.equal(bindings()['cc-start'].cwd, '', 'hook 没有上报目录时保留未知');
 });
 
 test('daemon 消费 hook 的 evt：台账落盘（0600），active_sessions 带上 conversationId', { skip }, async () => {

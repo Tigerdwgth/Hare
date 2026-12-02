@@ -18,6 +18,7 @@ const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
+const { loadConfig } = require('../../lib/config');
 const sitePreview = require('./site-preview.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const versionInfo = require('../../lib/version-info.mts');
@@ -69,8 +70,6 @@ const BROWSER_POLICY = {
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
   release_size:    { session: m => m.sessionId },
-  // 把窗格拉回最新输出（退出 tmux copy-mode）。同样只能对自己的会话做 ——
-  // 别人正翻着历史，不该被另一个人一键拽回底部。
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
   delete_session:  { session: m => m.sessionId, ownerOnly: true },
@@ -218,6 +217,7 @@ const VISIBILITY = {
   hook_event: (relay, b, msg) => relay._canSeeSessionEvent(b, msg.machineId, [msg.sessionId, msg.tmuxSession]),
   // 改名下发：判的是**新** sessionId —— 归属台账在广播之前已经迁移过去了，旧名此刻已不在账上。
   session_renamed: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.newSessionId),
+  session_stopped: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
   // 改名失败的回执只给看得见这个会话的人。以前是无差别广播，别人改名撞了名字，
   // 所有人的桌面版都会弹一次 alert，还顺带把会话名漏出去。
   rename_error: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
@@ -309,12 +309,23 @@ function authenticateMachine(token, requestedMachineId) {
 const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
 const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
 
+function publicHttpsOrigin(value) {
+  if (value === '') return null;
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+  if (!url || url.protocol !== 'https:' || url.href !== url.origin + '/') {
+    throw new Error('HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin must be an HTTPS origin, e.g. https://relay.example.com');
+  }
+  return url.origin;
+}
+
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
    *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
    */
   constructor({ preview, traffic } = {}) {
+    const config = loadConfig().server;
+    this.publicHttpsOrigin = publicHttpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin);
     /** @type {import('./feishu-sync.mts').FeishuSync | null} */
     this.feishu = null;
     // 没 initTraffic 时只在内存里计数（单测）
@@ -343,7 +354,7 @@ class RelayServer {
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
-    this.site = new sitePreview.SitePreview(this, preview);
+    this.site = new sitePreview.SitePreview(this, preview ?? config.preview);
     this.localDocs = new LocalDocs(this);
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
@@ -852,17 +863,38 @@ class RelayServer {
   _confirmStops(machineId, m) {
     for (const saved of pins.pendingStops(machineId)) {
       const { id, sessionId, actor } = saved;
+      const request = m.stopRequests.get(id);
       let snapshot = saved.snapshot;
       try {
+        if (request?.state === 'pending') continue;
+        if (request?.state === 'failed') {
+          pins.saveStop(id, null);
+          m.stopRequests.delete(id);
+          continue;
+        }
         if (!snapshot) {
           snapshot = m.confirmedStops.get(id);
           if (!snapshot) {
-            if (this._machineHasSession(machineId, sessionId)) continue;
+            if (this._machineHasSession(machineId, sessionId)) {
+              // A reconnect lost the result and the session is still live. A later exit
+              // must not be mistaken for confirmation of this interrupted request.
+              if (!request && saved.expectsResult) {
+                pins.saveStop(id, null);
+                this._broadcast({ type: 'pty_error', action: 'stop_terminal', machineId, sessionId,
+                  code: 'stop_interrupted', error: 'The session is still running after reconnect' },
+                null, b => b.user.username === actor && this._canAccess(b, machineId, sessionId));
+              }
+              continue;
+            }
             snapshot = {
               filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
               work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
             };
             m.confirmedStops.set(id, snapshot);
+            const key = owners.key(machineId, sessionId);
+            for (const viewer of this.browsers.values()) viewer.watching.delete(key);
+            this._sessionSizes.delete(key);
+            this._broadcast({ type: 'session_stopped', machineId, sessionId });
           }
           pins.saveStop(id, { ...saved, snapshot });
           m.confirmedStops.delete(id);
@@ -872,12 +904,39 @@ class RelayServer {
         pins.removeSession(machineId, sessionId, snapshot.pins);
         for (const username of projectFolders.removeSession(machineId, sessionId, snapshot.filings)) this._pushSessions(username);
         pins.saveStop(id, null);
+        m.stopRequests.delete(id);
       } catch (error) {
         for (const browser of this.browsers.values()) {
           const user = browser.user.username;
           if (user === actor || projectFolders.folderOf(user, machineId, sessionId)) {
             this._folderWriteFailed(browser, { type: 'stop_terminal', machineId }, error);
           }
+        }
+      }
+    }
+  }
+
+  _stopResult(machineId, msg) {
+    if (typeof msg.requestId !== 'string' || typeof msg.sessionId !== 'string') return;
+    const m = this.machines.get(machineId);
+    const request = m.stopRequests.get(msg.requestId);
+    if (!request || request.sessionId !== msg.sessionId) return;
+    if (msg.type === 'pty_killed') {
+      request.state = 'killed';
+      return;
+    }
+    // A binding cleanup error follows a successful kill. The next list still confirms it.
+    const browser = this.browsers.get(request.browserId);
+    if (browser && this._canAccess(browser, machineId, msg.sessionId)) this._sendTo(browser, { ...msg, machineId });
+    if (msg.code !== 'stop_cleanup_failed') {
+      request.state = 'failed';
+      try {
+        pins.saveStop(msg.requestId, null);
+        m.stopRequests.delete(msg.requestId);
+      } catch (error) {
+        // Leave the failure marked so the next list retries only cancellation.
+        for (const b of this.browsers.values()) if (b.user.username === request.actor) {
+          this._folderWriteFailed(b, { type: 'stop_terminal', machineId, sessionId: msg.sessionId }, error);
         }
       }
     }
@@ -989,6 +1048,7 @@ class RelayServer {
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
+      stopRequests: new Map(),
     });
     this._broadcastMachineList();
     let scanHistory = false;
@@ -1141,7 +1201,7 @@ class RelayServer {
     const features = [sitePreview.FEATURE];
     if (browser.history) features.push(HISTORY_SUBSCRIPTION);
     if (this.feishu) features.push('feishu-doc-sync/1');
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
@@ -1394,6 +1454,10 @@ class RelayServer {
     }
     if (REPLY_TYPES[msg.type]) {
       this._deliverReply(machineId, msg);
+      return;
+    }
+    if (msg.type === 'pty_killed' || (msg.type === 'pty_error' && msg.action === 'stop_terminal')) {
+      this._stopResult(machineId, msg);
       return;
     }
     if (msg.type === 'pty_error' && msg.action === 'delete_session') {
@@ -1692,10 +1756,8 @@ class RelayServer {
       // 关闭浏览器 tab：最后一个观众走了才断 PTY，tmux 始终保留（claude 继续跑）
       this._releaseViewer(browser, watchKey());
     } else if (msg.type === 'stop_terminal') {
-      // 停止进程：kill tmux session（真正终止 claude），不走引用计数
-      browser.watching.delete(watchKey());
-      this._sessionSizes.delete(watchKey());
-      if (this.machines.get(msg.machineId)?.ws.readyState !== 1) {
+      const machine = this.machines.get(msg.machineId);
+      if (machine?.ws.readyState !== 1) {
         // 确认框开着的时候机器下线了：什么都没停，所有人的置顶、归类原样留着
         this._sendTo(browser, {
           type: 'pty_error', action: 'stop_terminal', machineId: msg.machineId, sessionId: msg.sessionId,
@@ -1703,13 +1765,14 @@ class RelayServer {
         });
         return;
       }
-      // 置顶、归类等开发机确认会话真没了再清（_confirmStops）：pty_kill 没有回执，下一轮 active_sessions 里没有它就是停掉了
-      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username };
+      const expectsResult = machine.capabilities.includes('stop-result/1');
+      const stop = { id: randomUUID(), machineId: msg.machineId, sessionId: msg.sessionId, actor: browser.user.username, expectsResult };
       try { pins.saveStop(stop.id, stop); } catch (error) {
         this._folderWriteFailed(browser, msg, error);
         return;
       }
-      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId });
+      machine.stopRequests.set(stop.id, { sessionId: msg.sessionId, actor: stop.actor, browserId, state: expectsResult ? 'pending' : 'sent' });
+      this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId, browserId, requestId: stop.id });
     } else if (msg.type === 'delete_session') {
       if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
         this._expectReply(browserId, msg.machineId, msg);

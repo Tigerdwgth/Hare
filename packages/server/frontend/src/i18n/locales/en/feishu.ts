@@ -2,6 +2,8 @@ export default {
   embedExternal: "Open in Feishu in a new tab",
   embedRetry: "Reload",
   embedLoading: "Opening Feishu document…",
+  embedOpenHttps: "Open via HTTPS",
+  embed_insecure_context: "Open the dashboard over HTTPS to embed this document. Feishu needs the browser’s Web Crypto API to encrypt the session, and this HTTP page cannot use it.",
   embed_not_configured: "The relay has no Feishu app configured. Set HARE_FEISHU_APP_ID and HARE_FEISHU_APP_SECRET and restart the relay.",
   embed_region: "This official Feishu SDK uses China-region endpoints and cannot authenticate a Lark app. Open the document in Lark.",
   embed_sdk: "Could not load the Feishu SDK. Check your network and allow sf1-scmcdn-cn.feishucdn.com in script-src.",

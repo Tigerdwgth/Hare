@@ -732,9 +732,7 @@ function startServer(opts = {}) {
   const fs = require('node:fs');
   const { RelayServer, addMachineTokens } = require('./relay');
   if (opts.machineTokens?.length) addMachineTokens(opts.machineTokens);
-  // 直接浏览的上限与时限：CLI 启动时由 bin/cli.js 从 config.json 传进来，systemd 直接跑 index.js 时在这里读同一份配置
-  const preview = opts.preview || require('../../lib/config').loadConfig().server?.preview;
-  const relay = new RelayServer({ preview });
+  const relay = new RelayServer({ preview: opts.preview });
   global.relayServer = relay;
 
   // 检查是否启用 HTTPS
