@@ -79,6 +79,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
   const [isAdmin, setIsAdmin] = useState(false);
   const [username, setUsername] = useState('');
   const [relayFeatures, setRelayFeatures] = useState(null);   // whoami 的 features：relay 支持的功能（旧 relay 不带，为 null）
+  const [publicHttpsOrigin, setPublicHttpsOrigin] = useState(null);
   const wsRef = useRef(null);
   // 重连要用最新的票：续期会换票，而连接的 effect 只在登录态变化时重建，闭包里的 token 会过时
   const tokenRef = useRef(token);
@@ -135,6 +136,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
         setUsername(msg.username || '');
         if (msg.features?.includes('history-subscription/1')) setHistorySocket(wsRef.current);
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
+        setPublicHttpsOrigin(msg.publicHttpsOrigin);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
@@ -293,7 +295,7 @@ export default function useRelay(token, { onAuthFailed, onSessionDenied, onSessi
 
   return {
     setHistorySearch,
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

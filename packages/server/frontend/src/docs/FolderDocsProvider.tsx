@@ -27,6 +27,7 @@ export interface FolderDocsContext {
   machines: Machine[];
   sessions: DocSession[];
   features: string[];
+  publicHttpsOrigin: string | null;
 }
 export const Docs = createContext<FolderDocsContext | null>(null);
 export function FolderDocsProvider({ value, children }: { value: FolderDocsContext; children: ReactNode }) {

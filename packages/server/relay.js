@@ -18,6 +18,7 @@ const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
+const { loadConfig } = require('../../lib/config');
 const sitePreview = require('./site-preview.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const versionInfo = require('../../lib/version-info.mts');
@@ -310,12 +311,23 @@ function authenticateMachine(token, requestedMachineId) {
 const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
 const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
 
+function publicHttpsOrigin(value) {
+  if (value === '') return null;
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+  if (!url || url.protocol !== 'https:' || url.href !== url.origin + '/') {
+    throw new Error('HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin must be an HTTPS origin, e.g. https://relay.example.com');
+  }
+  return url.origin;
+}
+
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
    *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
    */
   constructor({ preview, traffic } = {}) {
+    const config = loadConfig().server;
+    this.publicHttpsOrigin = publicHttpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin);
     /** @type {import('./feishu-sync.mts').FeishuSync | null} */
     this.feishu = null;
     // 没 initTraffic 时只在内存里计数（单测）
@@ -344,7 +356,7 @@ class RelayServer {
     // agent 对话跨机迁移（记录、租约、步骤编排、回滚），见 migrations.js；没 initMigrations 时只存内存
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
-    this.site = new sitePreview.SitePreview(this, preview);
+    this.site = new sitePreview.SitePreview(this, preview ?? config.preview);
     this.localDocs = new LocalDocs(this);
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
@@ -1142,7 +1154,7 @@ class RelayServer {
     const features = [sitePreview.FEATURE];
     if (browser.history) features.push(HISTORY_SUBSCRIPTION);
     if (this.feishu) features.push('feishu-doc-sync/1');
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });

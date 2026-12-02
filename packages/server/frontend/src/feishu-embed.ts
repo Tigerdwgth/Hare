@@ -1,4 +1,4 @@
-import type { Failure } from './feishu';
+import type { Failure, FeishuProject } from './feishu';
 export const DOC_COMPONENT_SDK = 'https://sf1-scmcdn-cn.feishucdn.com/obj/feishu-static/docComponentSdk/lib/1.0.13.js';
 export interface ComponentAuth { appId: string; openId: string; signature: string; timestamp: number; nonceStr: string; url: string; jsApiList: string[] }
 export function feishuDocumentUrl(value: string): URL | null {
@@ -6,6 +6,37 @@ export function feishuDocumentUrl(value: string): URL | null {
   const url = new URL(value, location.href);
   return url.protocol === 'https:' && !url.username && !url.password && /(^|\.)feishu\.cn$/.test(url.hostname)
     && /^\/(?:drive\/)?(docx|wiki)\/[a-zA-Z0-9]+\/?$/.test(url.pathname) ? url : null;
+}
+export function projectHttpsUrl(origin: string, project: FeishuProject): string {
+  const url = new URL(origin);
+  url.pathname = location.pathname;
+  url.search = location.search;
+  url.hash = location.hash;
+  url.searchParams.set('panelFolder', project.folderId);
+  url.searchParams.set('panelDocument', project.documentId);
+  if (project.url) url.searchParams.set('panelDocumentUrl', project.url);
+  else url.searchParams.delete('panelDocumentUrl');
+  return url.href;
+}
+
+export function embedUnavailableCode(url: string): string | null {
+  if (!URL.canParse(url)) return 'sync_bad_link';
+  if (/(^|\.)larksuite\.com$/.test(new URL(url).hostname)) return 'embed_region';
+  return window.isSecureContext === false ? 'embed_insecure_context' : null;
+}
+
+// A change of origin starts with fresh browser storage. Restore the panel into
+// this history entry before login or either dashboard reads its initial state.
+export function restoreLinkedProject() {
+  const url = new URL(location.href);
+  const folderId = url.searchParams.get('panelFolder');
+  const documentId = url.searchParams.get('panelDocument');
+  if (!folderId || !documentId) return;
+  const linked = url.searchParams.get('panelDocumentUrl');
+  if (linked !== null && !feishuDocumentUrl(linked)) return;
+  const visit = linked === null ? { documentId } : { documentId, url: linked };
+  for (const key of ['panelFolder', 'panelDocument', 'panelDocumentUrl']) url.searchParams.delete(key);
+  history.replaceState({ ...history.state, folderDocument: { folderId, visit } }, '', url);
 }
 interface ComponentOptions {
   config: { extensions: { content: { hyperlinkHandler: 'outer' } } };

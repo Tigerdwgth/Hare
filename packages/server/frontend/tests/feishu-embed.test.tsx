@@ -5,11 +5,36 @@ import { returningProject, useFeishuProjectSelection } from '../src/feishu';
 import FolderProjectPanel from '../src/FolderProjectPanel';
 import FeishuEmbed from '../src/FeishuEmbed';
 import { FeishuError } from '../src/FeishuSync';
-import { componentFailure } from '../src/feishu-embed';
+import { componentFailure, projectHttpsUrl, restoreLinkedProject } from '../src/feishu-embed';
 import { requireServer } from './support/server-source';
 const { startTaskRelay } = requireServer('tests/helpers/task-relay.js');
 declare const jsdom: { reconfigure(options: { url: string }): void };
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+test('a project HTTPS link restores a followed document on the same mobile route after changing origin', () => {
+  const originalUrl = location.href;
+  const originalState = history.state;
+  try {
+    jsdom.reconfigure({ url: 'http://workbox/m?lang=en#chapter' });
+    const project = { folderId: 'notes', documentId: 'first', url: 'https://workbox.feishu.cn/wiki/Linked?view=1#heading' };
+    const link = projectHttpsUrl('https://relay.example.com', project);
+    jsdom.reconfigure({ url: link });
+    history.replaceState({ previous: true }, '');
+    restoreLinkedProject();
+    expect(location.href).toBe('https://relay.example.com/m?lang=en#chapter');
+    expect(history.state).toEqual({ previous: true, folderDocument: { folderId: 'notes', visit: { documentId: 'first', url: project.url } } });
+
+    jsdom.reconfigure({ url: 'http://workbox/?panelDocumentUrl=stale&lang=zh' });
+    const direct = projectHttpsUrl('https://relay.example.com', { folderId: 'notes', documentId: 'second' });
+    jsdom.reconfigure({ url: direct });
+    restoreLinkedProject();
+    expect(history.state.folderDocument).toEqual({ folderId: 'notes', visit: { documentId: 'second' } });
+    expect(location.search).toBe('?lang=zh');
+  } finally {
+    jsdom.reconfigure({ url: originalUrl });
+    history.replaceState(originalState, '');
+  }
+});
+
 test('real component and HTTP relay: connect, reauthorize, retry a failed load and restore the selected document', async () => {
   const h = await startTaskRelay({ users: [['alice', 'password']], machines: [] });
   const originalFetch = globalThis.fetch;
