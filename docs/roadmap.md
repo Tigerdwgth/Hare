@@ -463,12 +463,11 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 
 ## 崩溃恢复后接回 agent 对话
 
-对话绑定台账在 `~/.hare/agent-bindings.json`，接回用 `hare agents restore`。
+开发机 daemon 从 `~/.hare/agent-bindings.json` 读取原会话后端、工作目录与对话 ID，在 zmx 自动接回。已有空闲窗格仍可用 `hare agents restore` 手动接回。
 
 ### 各开发机执行 `--install-agent-restore`
 
-现有各开发机都还没有执行 `hare --install-agent-restore`（会改 `~/.tmux.conf` 与 `~/.tmux/boot-restore.sh`，需确认后执行），
-所以 tmux 崩溃重建后还要手动跑 `hare agents restore`。没有 `boot-restore.sh` 的机器只装 tmux.conf 那一段。
+使用 tmux-resurrect 的机器升级后重跑 `hare --install-agent-restore`，让它只在 agent 窗格中恢复 shell。已装旧版的迁移步骤见[部署文档](install.md#旧版开机恢复迁移)。
 
 ### 自定义启动器的自动识别
 
@@ -629,7 +628,7 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
   （「只有祖先链、没有环境变量」这条判定路径有测试，但没有用真 Codex 的 MCP 白名单环境端到端测过）；为了不改变 tmux 机器上的
   Codex 配置，这一期没有动白名单。
 - 前端在 zmx 会话里提供「看更早的历史」入口（浏览器只留 2000 行，zmx 存 10000 行）。
-- 重启恢复只建回带 agent 对话的 zmx 会话，普通 shell 会话与窗口布局不恢复。
+- 重启时，daemon 把两种后端里有绑定的 agent 会话建回 zmx。tmux 窗口布局由 tmux-resurrect 恢复。
 
 ## 界面多语言
 

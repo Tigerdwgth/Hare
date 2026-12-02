@@ -91,6 +91,11 @@ export interface ShellSessionOptions {
   tool?: string;
   /** zmx：用这个 zmx 会话名（重启恢复按台账里原来的名字建回，窗格 id 与台账对得上）；tmux 不用。 */
   real?: string;
+  /** 恢复创建的会话：标签用来识别已建好的原对话和同名的 resurrect 窗格。 */
+  recoveryId?: string;
+  /** Local migration must be able to identify its own provisional socket after a daemon restart. */
+  migrationId?: string;
+  zmxBinary?: string;
 }
 
 /**

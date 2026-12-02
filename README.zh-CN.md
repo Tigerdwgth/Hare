@@ -86,7 +86,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 崩溃恢复 | daemon 会记下每个会话里在跑哪个对话，用 `claude --resume`、`codex resume`、`opencode --session` 把原对话接回来：<br>• **zmx 会话**机器重启后就没了。daemon 再次启动时（用 `hare service install` 装成服务的，开机即启动）按原名、原目录把丢了的会话建回来，并自动接回对话。只恢复跑过 agent 对话的会话；daemon 运行期间你自己关掉的会话不会回来<br>• **tmux 会话**：tmux server 崩溃、被重建后（靠 `--install-agent-restore` 接入的 tmux-resurrect 钩子），`hare agents restore` 把原对话接回来<br>详见 [docs/terminal-backends.md](docs/terminal-backends.md) 第 8 节 |
+| 崩溃恢复 | daemon 启动时在 **zmx** 里建回台账中丢失的 agent 会话，包括原先在 tmux 里的会话。面板名称、归属和工作目录沿用原值，agent 按登记的对话 ID 接回。装成服务后开机自动恢复。用 tmux-resurrect 的机器升级后重跑 `hare --install-agent-restore`，让 resurrect 把 agent 窗格留在 shell。[恢复与迁移步骤](docs/terminal-backends.md#8-开机恢复-agent-会话) |
 | 用量统计 | Dashboard 的「用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
@@ -174,13 +174,13 @@ hare service install|uninstall|status   # daemon 交给 launchd（macOS）/ syst
 # agent 集成
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging 卸载
-hare --install-agent-restore  # --remove-agent-restore 卸载
+hare --install-agent-restore  # 让 tmux-resurrect 把 agent 窗格留在 shell；重跑可迁移旧安装
 
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
 hare machines [--suggest new|task|migrate]      # 机器负载与推荐
-hare agents restore [--dry-run] [--session <tmux 会话名>]   # 崩溃后接回对话
+hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的空闲窗格里接回对话
 hare agents migrate …                           # 跨机迁移（--help 看参数）
 
 # 装机、自检、升级

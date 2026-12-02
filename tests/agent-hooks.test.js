@@ -156,6 +156,7 @@ describe('安装器', () => {
     const settings = readJson('.claude', 'settings.json');
     assert.strictEqual(settings.model, 'x');
     assert.strictEqual(settings.hooks.Stop.length, 2);
+    assert.strictEqual(settings.hooks.SessionStart[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
     assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].command, 'node "/repo dir/hooks/status.js"');
     assert.strictEqual(settings.hooks.PreToolUse[0].hooks[0].async, true);
   });
@@ -175,7 +176,18 @@ describe('安装器', () => {
     const { hooks } = readJson('.codex', 'hooks.json');
     assert.strictEqual(hooks.SessionEnd[0].hooks[0].async, undefined);
     assert.strictEqual(hooks.Stop[0].hooks[0].async, true);
+    assert.equal(hooks.Stop[0].hooks[0].command, 'node "/repo dir/hooks/status.js" --codex');
     assert.ok(hooks.Interrupt);
+  });
+
+  test('Darwin 进程参数保留空格和空参数，只取 argc 个参数', () => {
+    const { darwinArgvRange } = require('../lib/terminal/process-argv.mts');
+    const args = ['codex', 'resume alice', '含空格 的参数', ''];
+    const count = Buffer.alloc(4);
+    count.writeInt32LE(args.length);
+    const record = Buffer.concat([count, Buffer.from('/tmp/program\0\0\0' + args.join('\0') + '\0NAME=value\0')]);
+    const [start, end] = darwinArgvRange(record.toString('latin1'));
+    assert.deepEqual(record.subarray(start, end).toString().split('\0').slice(0, -1), args);
   });
 
   test('Codex 信任走官方 RPC：只信任本项目的 hook，第二次无事可做', { skip: hasCodex ? false : 'codex 未安装' }, async () => {
@@ -214,7 +226,10 @@ describe('安装器', () => {
     assert.strictEqual(installClaude({ home, statusScript }).added, 0);
     assert.strictEqual(installCodexHooksFile({ home, statusScript }).added, 0);
     for (const handlers of Object.values(readJson('.claude', 'settings.json').hooks)) assert.strictEqual(handlers.length, 1);
-    for (const handlers of Object.values(readJson('.codex', 'hooks.json').hooks)) assert.strictEqual(handlers.length, 1);
+    for (const handlers of Object.values(readJson('.codex', 'hooks.json').hooks)) {
+      assert.strictEqual(handlers.length, 1);
+      assert.equal(handlers[0].hooks[0].command, 'node "/repo dir/hooks/status.js" --codex');
+    }
 
     // 卸载时旧路径的条目也摘得掉
     removeStatusHooks({ home, statusScript });

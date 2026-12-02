@@ -29,6 +29,17 @@ const LOG = process.env.LINE_AGENT_LOG;
 const ARGV = process.argv.slice(2);
 const AS = process.env.LINE_AGENT_AS || 'claude';
 const STORE = process.env.LINE_AGENT_STORE === '1';
+const replayHistory = process.env.LINE_AGENT_REPLAY_HISTORY === '1';
+
+// Serve hook inputs for several TUI clients from one persistent process.
+if (AS === 'codex' && ARGV[0] === 'app-server') {
+  const lines = require('node:readline').createInterface({ input: process.stdin });
+  lines.on('line', input => {
+    const result = spawnSync(process.execPath, [STATUS, '--codex'], { input, stdio: ['pipe', 'ignore', 'inherit'] });
+    if (result.status !== 0) throw new Error('Codex status hook failed');
+  });
+  return;
+}
 
 // 版本与登录态探测：像真 CLI 一样立即作答后退出（不起 TUI）
 const DEFAULT_VERSION = { claude: '2.1.329 (Claude Code)', codex: 'codex-cli 0.171.0', opencode: '1.19.5' };
@@ -73,7 +84,7 @@ const RUN_ONCE = STORE && AS === 'opencode' && ARGV[0] === 'run';
 const SESSION = RESUME.id || (STORE && AS !== 'opencode' ? require('node:crypto').randomUUID() : `line-agent-${process.pid}`);
 // 崩溃恢复测试（tests/agent-restore.test.js）要断言「送进窗格的命令行」：启动参数与工作目录另记一份
 if (process.env.LINE_AGENT_ARGV_LOG) {
-  fs.appendFileSync(process.env.LINE_AGENT_ARGV_LOG, `${JSON.stringify({ argv: ARGV, cwd: process.cwd(), as: process.env.LINE_AGENT_AS || '' })}\n`);
+  fs.appendFileSync(process.env.LINE_AGENT_ARGV_LOG, `${JSON.stringify({ pid: process.pid, argv: ARGV, cwd: process.cwd(), as: process.env.LINE_AGENT_AS || '' })}\n`);
 }
 const TRANSCRIPT = '/tmp/line-agent/.claude/projects/fixture.jsonl';   // 让 status.js 认出 agent=claude
 
@@ -124,6 +135,12 @@ function remember(prompt, answer) {
   if (!store) return;
   store.history.push(prompt);
   if (store.file) fs.appendFileSync(store.file, `${JSON.stringify({ type: 'user', sessionId: SESSION, cwd: process.cwd(), prompt, answer })}\n`);
+  if (AS === 'codex' && replayHistory) {
+    for (const [role, text] of [['user', prompt], ['assistant', answer || `Received: ${prompt}`]]) {
+      const type = role === 'user' ? 'input_text' : 'output_text';
+      fs.appendFileSync(store.file, JSON.stringify({ type: 'response_item', payload: { type: 'message', role, content: [{ type, text }] } }) + '\n');
+    }
+  }
 }
 /** 问暗号：从这段对话的历史里找「暗号是 X」。 */
 function answerFor(prompt) {
@@ -139,7 +156,7 @@ function hook(event, extra = {}) {
   const r = spawnSync(process.execPath, [STATUS], {
     // 以 codex / opencode 的身份被拉起时显式报 hare_agent（status.js 优先认它），否则靠 transcript 路径认成 claude
     input: JSON.stringify({
-      hook_event_name: event, session_id: SESSION, cwd: process.cwd(), transcript_path: TRANSCRIPT,
+      hook_event_name: event, session_id: SESSION, cwd: process.cwd(), transcript_path: store?.file || TRANSCRIPT,
       ...(process.env.LINE_AGENT_AS ? { hare_agent: process.env.LINE_AGENT_AS } : {}), ...extra,
     }),
     stdio: ['pipe', 'ignore', 'ignore'],
@@ -230,6 +247,12 @@ process.stdout.write('line-agent 就绪。测试用假密钥 sk-ant-api03-FIXTUR
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', feed);
-hook('Stop');                                                // 启动完成 = 空闲（phase idle）
+if (STORE && AS === 'claude') hook('SessionStart', { source: RESUME.id ? 'resume' : 'startup' });
+if (replayHistory && RESUME.id) {
+  // These clients can paint the stored conversation without firing a hook until the next turn.
+  const turns = AS === 'opencode' ? store.history : fs.readFileSync(store.file, 'utf8').trim().split('\n')
+    .map(line => JSON.parse(line)).filter(row => row.type === 'response_item').flatMap(row => row.payload.content.map(part => part.text));
+  for (const turn of turns) process.stdout.write(turn + '\r\n');
+} else hook('Stop');                                         // 启动完成 = 空闲（phase idle）
 // 恢复命令带的首轮 prompt（迁移说明）：像真 agent 一样当成第一次提交
 if (STORE && RESUME.prompt) setTimeout(() => handle(RESUME.prompt), 300);

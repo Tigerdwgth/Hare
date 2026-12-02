@@ -7,7 +7,7 @@
 //
 // 第一条用例复现 2026-11-19 的事故再验证修法：
 //   旧配置（@resurrect-processes 带 "~claude"）→ server 被杀 → resurrect 恢复 → claude 以新对话启动（不带 --resume）；
-//   装上 --install-agent-restore 的配置 → 同样的恢复 → 窗格只恢复成 shell，恢复钩子送进 `claude --resume <原对话>`。
+//   装上 --install-agent-restore 的配置 → 同样的恢复 → agent 窗格只恢复成 shell，其余程序照常恢复。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -138,6 +138,7 @@ before(() => {
     fs.writeFileSync(path.join(agentsBin, agent),
       `#!/usr/bin/env node\nprocess.env.LINE_AGENT_AS = ${JSON.stringify(agent)};\nrequire(${JSON.stringify(FIXTURE)});\n`, { mode: 0o755 });
   }
+  fs.copyFileSync(path.join(agentsBin, 'claude'), path.join(agentsBin, 'custom-launcher'));
 });
 
 after(async () => {
@@ -199,12 +200,13 @@ test('agents restore waits for a starting pane and sends the bound conversation 
   }
 });
 
-test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之后只恢复 shell，钩子送 claude --resume 接回原对话', { skip: skipResurrect }, async () => {
+test('tmux-resurrect skips saved agents even with :all:, keeps other processes and leaves the snapshot intact', { skip: skipResurrect }, async () => {
   const { createBindingLedger, loadBindings } = require('../lib/agent-bindings');
   const conf = [
     `set -g @resurrect-dir '${path.join(DATA, 'resurrect')}'`,
-    `set -g @resurrect-processes '"~claude" "~codex"'`,
+    "set -g @resurrect-processes ':all:'",
     "run '~/.tmux/plugins/tpm/tpm'",
+    `set -g @resurrect-hook-pre-restore-all 'echo restored >> "${path.join(DATA, 'pre-restore')}"'`,
     '',
   ].join('\n');
   fs.writeFileSync(path.join(home, '.tmux.conf'), conf);
@@ -213,7 +215,7 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
   const serverA = startServer();
   sourceConf(conf);
   const pane = await newShell('work');
-  tmux(['send-keys', '-t', pane, 'claude --dangerously-skip-permissions', 'Enter']);
+  tmux(['send-keys', '-t', pane, 'custom-launcher --dangerously-skip-permissions', 'Enter']);
   const first = await until(() => argvEntries()[0], 'claude 启动');
   assert.deepEqual(first.argv, ['--dangerously-skip-permissions']);
   const ledger = createBindingLedger({ file: bindingsFile });
@@ -227,7 +229,12 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
   assert.equal(fs.statSync(bindingsFile).mode & 0o777, 0o600);
   const conversationId = entry.conversationId;
 
+  const other = await newShell('other');
+  tmux(['send-keys', '-t', other, 'sleep 600', 'Enter']);
+  await until(() => paneField(other, 'pane_current_command') === 'sleep', 'unrelated job started');
   resurrect('save.sh');
+  const snapshot = path.join(DATA, 'resurrect', 'last');
+  const original = fs.readFileSync(snapshot, 'utf8');
   await killServer();
 
   // server 没了之后 agent 的 SessionEnd（真 status.js）写不出 evt：查不到 tmux 会话名 —— 所以崩溃不会被当成「主动退出」
@@ -251,6 +258,8 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
   await killServer();
 
   // ── 装上接回：重复装一次也不变 ──
+  // The daemon may already have moved the binding to zmx before resurrect starts.
+  ledger.moveToZmx('work', 'work', Date.now());
   const installed = await runCli(['--install-agent-restore']);
   assert.equal(installed.code, 0, installed.out + installed.err);
   assert.match(installed.out, /tmuxConf: 'changed'/);
@@ -259,19 +268,25 @@ test('事故复现 + 修法：旧配置下 resurrect 起成新对话；装上之
 
   startServer();
   sourceConf(installedConf);
+  sourceConf(installedConf);
+  const hook = tmux(['show-option', '-gqv', '@resurrect-hook-pre-restore-all']).stdout;
+  assert.equal(hook.split('resurrect-layout.mts').length, 2, hook);
   const before = argvEntries().length;
   resurrect('restore.sh');
-  const resumed = await until(() => argvEntries()[before], '恢复钩子接回对话', 30000);
-  assert.deepEqual(resumed.argv, ['--resume', conversationId]);
-  assert.equal(resumed.cwd, projDir);
-  assert.equal(resumed.as, 'claude');
-  await sleep(1500);
-  assert.equal(argvEntries().length, before + 1, 'resurrect 自己没有再拉起一个新对话');
-  const log = await until(() => {
-    const f = path.join(hareHome, 'agent-restore.log');
-    return fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('已接回 work') && fs.readFileSync(f, 'utf8');
-  }, '恢复日志');
-  assert.match(log, /cd '.*proj dir' && claude --resume line-agent-\d+/);
+  await until(() => paneField('=other:', 'pane_current_command') === 'sleep', 'unrelated job restored');
+  assert.match(paneField('=work:', 'pane_current_command'), /^(?:ba)?sh$/, hook);
+  assert.equal(argvEntries().length, before, 'tmux must not launch the agent');
+  assert.equal(fs.readFileSync(snapshot, 'utf8'), original);
+  assert.equal(fs.readFileSync(path.join(DATA, 'pre-restore'), 'utf8'), 'restored\nrestored\n');
+  // A fresh save of an unrelated job in the old pane belongs to tmux again.
+  tmux(['send-keys', '-t', '=work:', 'sleep 601', 'Enter']);
+  await until(() => paneField('=work:', 'pane_current_command') === 'sleep', 'new job in the old pane');
+  resurrect('save.sh');
+  await killServer();
+  startServer();
+  sourceConf(installedConf);
+  resurrect('restore.sh');
+  await until(() => paneField('=work:', 'pane_current_command') === 'sleep', 'new snapshot restores the new job');
   await killServer();
 });
 
@@ -320,7 +335,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、copy-
   const byName = Object.fromEntries(dry.json.plan.map((p) => [p.name, p]));
   const quoted = `'${projDir}'`;
   assert.equal(byName['r-claude'].command, `cd ${quoted} && claude --resume conv-claude-1`);
-  assert.equal(byName['r-codex'].command, `cd ${quoted} && codex resume conv-codex-1`);
+  assert.equal(byName['r-codex'].command, `cd ${quoted} && codex --no-daemon resume conv-codex-1`);
   assert.equal(byName['r-open'].command, `cd ${quoted} && opencode --session ses_open1`);
   for (const name of ['r-claude', 'r-codex', 'r-open']) assert.equal(byName[name].action, 'resume', name);
   assert.match(byName['r-busy'].reason, /前台在跑 sleep/);
@@ -340,7 +355,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、copy-
   assert.equal(one.code, 0, one.out + one.err);
   assert.deepEqual(one.json.plan.map((p) => [p.name, p.action, p.started]), [['r-codex', 'resume', true]]);
   const codex = await until(() => argvEntries().length > baseline && argvEntries().slice(baseline), 'codex 替身起来');
-  assert.deepEqual(codex.map((e) => [e.as, e.argv, e.cwd]), [['codex', ['resume', 'conv-codex-1'], projDir]]);
+  assert.deepEqual(codex.map((e) => [e.as, e.argv, e.cwd]), [['codex', ['--no-daemon', 'resume', 'conv-codex-1'], projDir]]);
 
   // ── 全量：codex 已经活了（命令行带着它）不再送；claude / opencode 接回 ──
   const all = await runCli(['agents', 'restore', '--json']);

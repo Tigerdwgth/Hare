@@ -288,7 +288,18 @@ test('buildLoginShellCommand：参数带单引号也能原样还原', () => {
     argv[0].replace(/^.*exit \$\?; /, "printf '%s@@' ").replace(/; exec .*$/, '')
   ], { encoding: 'utf8' });
   assert.strictEqual(inner.status, 0, inner.stderr);
-  assert.deepStrictEqual(inner.stdout.split('@@').slice(0, 3), ['codex', '-c', "model='o3'"]);
+  assert.deepStrictEqual(inner.stdout.split('@@').slice(0, 4), ['codex', '--no-daemon', '-c', "model='o3'"]);
+});
+
+test('Codex local TUI keeps hooks in the pane for new and resumed threads, preserving remote and positional arguments', () => {
+  const script = (...args) => buildLoginShellCommand(['codex', ...args]);
+  assert.match(script('resume', 'dialogue'), /--no-daemon/);
+  assert.match(script('--', '--remote'), /--no-daemon/);
+  assert.equal(script('--no-daemon', 'fork', '--last').match(/--no-daemon/g).length, 1);
+  assert.doesNotMatch(script('resume', '--remote', 'unix:/workbox.sock', 'dialogue'), /--no-daemon/);
+  assert.doesNotMatch(script('--remote=unix:/workbox.sock'), /--no-daemon/);
+  assert.doesNotMatch(script('exec', 'resume', 'dialogue'), /--no-daemon/);
+  assert.doesNotMatch(script('-c', 'model="demo"', 'remote-control', 'status'), /--no-daemon/);
 });
 
 test('buildLoginShellCommand：claude 自动补 --dangerously-skip-permissions，且不重复补', () => {

@@ -75,11 +75,11 @@ test('join：一条命令加入、起 daemon、装 hook，relay 上看到本机�
   assert.equal(r.code, 0, r.out);
   for (const step of ['加入 relay', '终端后端', '托管', '状态 hook', 'MCP 工具', '确认连上']) assert.match(r.out, new RegExp(`\\] ${step} …`));
   assert.match(r.out, new RegExp(`${MACHINE} → ws://127\\.0\\.0\\.1:${rig.relay.port}/ws`));
-  assert.match(r.out, /Claude Code 新增 9 条/);
+  assert.match(r.out, /Claude Code 新增 10 条/);
   assert.match(r.out, /看得到这台机器在线/);
   assert.ok(rig.relay.relay.machines.has(MACHINE));
   const settings = JSON.parse(fs.readFileSync(path.join(rig.home, '.claude', 'settings.json'), 'utf8'));
-  assert.ok(JSON.stringify(settings).includes(path.join(path.dirname(CLI), '..', 'hooks', 'status.js').replace(/\/bin\/\.\./, '')));
+  assert.ok(settings.hooks.SessionStart[0].hooks[0].command.includes(path.join(path.dirname(CLI), '..', 'hooks', 'status.js')));
 });
 
 test('重跑：setup 与带用过的邀请码的 join 都跳过做过的步骤，不再用掉邀请码', { skip }, async () => {

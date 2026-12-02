@@ -78,7 +78,7 @@ export function isShellName(command: unknown): boolean {
 interface ProcessRow { pid: number; ppid: number; pgid: number; command: string }
 
 /** 全部进程的 pid / ppid / pgid / 命令名（一次 ps）。 */
-function processRows(): ProcessRow[] {
+export function processRows(): ProcessRow[] {
   const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,comm='], { encoding: 'utf8', timeout: TIMEOUT_MS });
   const rows: ProcessRow[] = [];
   for (const line of (r.stdout || '').split('\n')) {

@@ -22,7 +22,7 @@
 | `"backend": "zmx"` | 没装 / 太旧 | **报错退出** | — | — | — |
 | `"backend": "tmux"` | 无所谓 | 正常（不检查 zmx） | tmux | 照常 | socket 目录还在且装着 zmx 时照常列出、可用；否则一次 zmx 都不调 |
 
-- **按会话名分派，先问 tmux 再问 zmx**（第 3 节）：已有的 tmux 会话永远先被找到，与配置无关。
+- **按会话名分派**（第 3 节）：开机恢复的 zmx agent 保留原名对应的面板入口，其余同名会话优先显示 tmux。
 - **没装 tmux 的新机器**：默认配置下照常工作。tmux 一侧的查询（列表、对账、状态轮询）只是拿到空结果（`spawn` 失败），
   不报错、不写日志（`tests/zmx-default-backend.test.mts`「没装 tmux 的机器」）。
 - 后端在 daemon 运行期间不能换（已经开着的网页终端、台账都按启动时的选择建的）：改完配置要重启 daemon。
@@ -117,7 +117,7 @@ zmx 会话都结束后可以删掉 socket 目录，此后这台机器上一次 z
 | `identity.mts` | 「这个进程在哪个 zmx 会话里」：hook 与命令行 / MCP 共用 |
 | `index.mts` | 注册表与分派：`locate`、合并的会话列表 / 窗格表、按窗格 id 分派的各项操作、`assertUsable`、`currentBootId` |
 | `report.mts` | 终端后端自检（1.4 节）：向导、`join`、`service install`、`--daemon status` 共用 |
-| `zmx-restore.mts` | zmx 会话的重启恢复（第 8 节）：`planRecovery`（判定表）、`recreateLostSessions`、`resumeRecovered` |
+| `zmx-restore.mts` | daemon 的开机恢复（第 8 节）。`planRecovery` 判定条目，`recreateLostSessions` 建立 zmx 会话并启动对话 |
 
 `TerminalBackend`（两种后端各实现一份，`index.mts` 里 `const BY_ID: Record<BackendId, TerminalBackend> = { tmux, zmx }` 同时是编译期核对）：
 
@@ -155,14 +155,14 @@ interface TerminalBackend {
 - **sessionId 命名空间共用**：浏览器、relay、台账、消息地址都只认会话名 / sessionId，不认后端。Dashboard 新建的会话
   名字仍是 `cc-<sessionId>`，手动会话的 sessionId 就是会话名，规则与 tmux 一字不差。
 - **按会话名分派**（`index.mts` 的 `locate(sessionId)`，是 `pty-manager` `tmuxName()` 的延伸）：已有同名会话 → 就是它；
-  已有 `cc-<id>` → 就是它；都没有 → 将要用**配置的后端**新建的 `cc-<id>`。每一步都**先问 tmux 再问 zmx**。
+  已有 `cc-<id>` → 就是它；都没有 → 将要用**配置的后端**新建的 `cc-<id>`。同名时使用下面的规则。
   zmx 不在用（见下）时 `locate` 就是原来的 `tmuxName()`，一次 zmx 都不调。
 - **按窗格 id 分派**：窗格 id 自己带着后端 —— tmux 的是 `%12`，zmx 的是 `zmx:<zmx 会话名>`。hook 事件的 `tmuxPane`、
   对话绑定台账的 `tmuxPane`、投递 / 抓屏 / 恢复 / 迁移拿到的窗格 id 都是这个形式，`index.mts` 按前缀分派。
 - **列表**：`active_sessions` 里**只有 zmx 会话带 `backend: "zmx"`**；tmux 会话的列表项与从前一个字段都不差（旧前端、
   旧 relay 不受影响；relay 对会话对象原样透传，不用改）。
-- **同名**：tmux 与 zmx 各有一个同名（或同 sessionId）的会话时，tmux 的算数，zmx 那个不进列表（用户自己在终端里
-  `hare zmx attach` 起了个与 tmux 会话同名的 zmx 会话才会这样）。新建、改名都查两边，Hare 自己不会造出同名。
+- **同名**：daemon 恢复的 zmx agent 使用原会话名。即便 tmux-resurrect 建回了同名 shell，列表、网页终端都指向 zmx。
+  其它手动建立的跨后端同名会话仍优先显示 tmux。新建与改名都会检查两边。
 - **zmx 什么时候算「在用」**（`zmxActive()`）：新建会话用 zmx（默认，或显式选了它）；或者显式选了 tmux、但 Hare 的 zmx
   socket 目录存在且机器上装着 zmx（回退之后还活着的 zmx 会话）。显式选 tmux、从没用过 zmx 的机器上这个目录不存在，
   所有入口直接走 tmux 分支，行为与引入本层之前逐字节一致。
@@ -249,7 +249,7 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 | 补屏（新观众） | 换 attach 客户端，tmux 重绘整屏 | 同样换客户端；zmx 的回放是**整份回滚历史（最多 10000 行）+ 当前屏 + 终端模式**，浏览器 xterm 直接滚得到历史。换客户端前先给已经在看的观众发 RIS（`\ec`），否则历史在他们那里叠成两份 | `terminal-backends`「网页终端」 |
 | 调尺寸 | `resize-window` | 客户端 PTY `resize` + 给客户端发 `SIGWINCH` 让它把尺寸报给会话。会话尺寸只听 leader 客户端（第 6 节）：Hare 换客户端时旧客户端被杀、leader 空出来，新客户端首包数据后发 `SIGWINCH` 认领（实测 5/5） | `terminal-backends`「网页终端」 |
 | 回到底部（`pty_scroll_bottom`） | 退出 copy-mode | 成功的空操作（没有 copy-mode；前端每次发送整段文字前都会调，不能报错） | 同上 |
-| hook 状态灯 | `hooks/status.js`：`$TMUX_PANE` → 会话名 | 在 Hare 的 zmx 目录存在时，按进程祖先找会话首进程。脱离进程树时按 `ZMX_SESSION` + `ZMX_DIR` 匹配。事件的 `tmuxSession` 是显示名，`tmuxPane` 是带 `zmx:` 前缀的实际窗格。台账按后端分别保存和恢复同名会话 | `zmx-e2e`「会话列表」「改名与停止」、`terminal-backends`「Codex hook and restore」 |
+| hook 状态灯 | Claude / OpenCode 可通过 `TMUX_PANE` 查窗格。Codex 的会话识别见第 8 节 | 进程祖先可定位实际 zmx 会话。事件的 `tmuxSession` 是显示名，`tmuxPane` 是带 `zmx:` 前缀的实际窗格 | `zmx-e2e`、`terminal-backends`、`agent-bindings-daemon` |
 | 嵌套（zmx 里起 tmux / tmux 里起 zmx） | — | 按进程祖先中更近的窗格识别。hook 主进程在 worker 脱离前保存祖先链，通过 `HARE_HOOK_ANCESTORS` 传递，Codex 过滤 zmx 环境变量时仍可识别 | `terminal-backends`「会话身份」 |
 | 命令行 / MCP 身份（`hare msg whoami` 等） | `$TMUX_PANE`，或沿父进程链找 `pane_pid` | zmx 在用时先按祖先链 / 环境认 zmx 会话，再走原来的 tmux 判定。Codex 的 MCP 白名单环境里没有 `ZMX_SESSION`，靠祖先链认 | `zmx-e2e`「whoami」 |
 | 会话间消息投递 | `copy-mode -q` + `load-buffer` + `paste-buffer -p -d` + `send-keys Enter`；回执 `via: "tmux"` | `zmx send`（经 stdin 送原始字节，不受 argv 长度与选项解析影响）。先看 `zmx history --vt --screen` 里有没有 `\e[?2004h`：程序开了括号粘贴 → `\e[200~<正文，\n 写成 \r>\e[201~\r` **一次写入**；没开 → 原文 + `\r`（与 tmux `paste-buffer -p` 看窗格模式同理）。回执 `via: "zmx"`。200KB 正文实测完整到达 | `terminal-zmx-backend`「paste」、`zmx-e2e` 三条投递用例 |
@@ -259,7 +259,7 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 | 改名 | `rename-session` | 改标签 `hare.name`（第 5 节） | `terminal-zmx-backend`「改名」、`terminal-backends`「改名」、`zmx-e2e`「改名与停止」 |
 | 对话绑定台账 | 条目带 tmux server pid；同一 server 里会话没了才摘（server 换了 = 崩溃，留着给恢复） | 条目的 `tmuxPane` 是 `zmx:<zmx 会话名>`、`serverPid` 为 0。没有共用的 server，改用「daemon 亲眼看着它没了 + 开机标识」（第 8 节）：第一次看到会话不在 `zmx list` 里只打标记（`zmxGoneAt` / `zmxGoneBoot`），同一个 daemon 隔 10 秒再看仍不在才摘；`zmx list` 本身失败时不动；探测超时的会话算活着 | `zmx-e2e`「会话在别处被结束」、`terminal-backends`「并存」 |
 | `hare agents restore` | 往空闲 shell 窗格送官方恢复命令 | 同一流程：窗格表合并两种后端，光标行用 `--vt` 快照结尾的光标位置对 `--screen` 纯文本取行，送命令用 `zmx send`。只对**还活着**的 zmx 会话（agent 退了、shell 还在）有效 | `zmx-e2e`「agents restore」 |
-| 崩溃 / 开机后重建会话 | `--install-agent-restore`：tmux-resurrect 钩子重建会话再 restore | daemon 启动时按台账建回丢了的 zmx 会话（原名、原 zmx 名、原目录），连上 relay 后接回 agent 对话（第 8 节）。不需要 `--install-agent-restore`（执行它会多打印一行说明） | `zmx-restore`「重启恢复」「planRecovery」 |
+| 崩溃 / 开机后重建会话 | 原 tmux server 消失后，daemon 在 zmx 恢复登记的对话。装有 tmux-resurrect 的机器用 `--install-agent-restore` 调整窗格恢复 | daemon 在 zmx 按原名、原目录接回登记的对话（第 8 节） | `zmx-restore`、`agent-restore` |
 | 跨机迁移：源机冻结 / 打包 / 关会话 | `paneInfo`、结束 agent 进程组、写 tty 提示、`send-keys Enter` | 进程信息按 pid 查；提示用 `zmx print`（只进显示，程序收不到）；回车用 `zmx send`。**会话首进程就是 agent**（`zmx attach x claude` 这样起的）在规划阶段明确拒绝：agent 一退会话即消失，没有 tmux 的 `remain-on-exit` / `respawn-pane`，冻结后无法回滚。Dashboard 新建的会话（命令外面包着登录 shell）不受影响 | `zmx-migration-e2e` 三条 |
 | 跨机迁移：目标机建会话 / 回滚 | `new-session -d` / `kill-session` | 目标机按**它自己配置的后端**建：zmx 下用 node-pty 起一个 attach 客户端建出登录 shell 会话、会话出现后断开；journal 记后端，回滚按它删 | 同上 |
 | codex 容量 / 限流自动续跑（抽鞭子） | 每个窗格「最近一处错误」的行号（`history_size` + 屏内行号）判重，`send-keys continue Enter` | 整份 `zmx history` 里最后一处错误的行号判重（重新 attach 回放多少遍都是同一个值，新错误才更大），`zmx send "continue\r"`。挂上时屏幕上已有的错误算见过 | `terminal-zmx-backend`「codex 续跑」、`terminal-backends`「codex 抽鞭子」 |
@@ -269,22 +269,19 @@ hare zmx history cc-1a2b3c    # 其余 zmx 子命令同理
 
 网页终端通过 `attach-session` 显示整个 tmux 窗口。用户用 tmux 快捷键创建的窗格照常显示，键盘和鼠标输入直接交给 tmux。
 
-## 8. 重启恢复（zmx 会话）
+## 8. 开机恢复 agent 会话
 
-**问题**：zmx 没有常驻 server、也没有 tmux-resurrect 这类重建机制，机器重启（或守护进程被系统杀掉）后 zmx 会话就没了。
-tmux 那一侧是：tmux server 启动时 resurrect 重建会话（只恢复 shell），`post-restore-all` 钩子再调 `hare agents restore`
-往空闲 shell 里送官方 resume 命令（`--install-agent-restore` 接入）。
+开发机应安装 zmx，并让 daemon 能从 PATH 找到各 agent 的启动命令。`hare service install` 装好后，launchd 或 systemd 在开机时拉起 daemon。手动启动 daemon 也会执行同一套恢复。
 
-**zmx 这一侧由 daemon 启动时做**（`lib/terminal/zmx-restore.mts`，`lib/daemon.js` 在连 relay 之前调）：
+daemon 在首次上报 relay 前读取 `~/.hare/agent-bindings.json` 的 tmux 和 zmx 两张表，按原工作目录创建 zmx 会话。原 Hare 名称和面板 sessionId 沿用，relay 上按机器和 sessionId 保存的归属继续生效。`terminal.backend` 只决定普通新建会话的后端，开机恢复目标固定为 zmx。
 
-1. `recreateLostSessions`（同步，在连 relay、第一次扫描 / 对账**之前**）：读对话绑定台账，挑出该建回来的 zmx 条目，
-   用 `createShellSession` 按**原来的 zmx 会话名**（台账窗格 id `zmx:<名>` 里那个；改过名的另记 `hare.name`）、原 Hare 会话名、
-   原工作目录建一个登录 shell 会话（环境与 Dashboard 新建会话相同，标签 `hare.tool` 记 agent 名）。窗格 id 因此不变，台账不用改。
-2. `resumeRecovered`（连上 relay 后在后台）：对刚建回来的那几个会话跑 `agents restore` 的同一套流程（空闲 shell 才送、
-   对话没在别处跑才送、`config.json` 的 `agentRestore.commands` 模板、同一把锁；锁被 tmux 的恢复钩子占着时最多等 2 分钟）。
+启动命令使用台账里的对话 ID，默认是 `claude --resume <id>`、`codex resume <id>` 或 `opencode --session <id>`。包装脚本可在 `agentRestore.commands` 中配置。原 zmx 会话沿用实际 socket 名。原 tmux 条目在 zmx 创建成功后原子地移入 zmx 表，窗格改记为 `zmx:<实际名>`。daemon 和手动 `hare agents restore` 共用恢复锁。
 
-触发时机：daemon 每次启动。机器开机后 daemon 由 `hare service install` 装的 launchd / systemd 拉起（这是开机自动恢复的前提）；
-手动 `hare --daemon start` 也一样。
+升级时在开发机执行 `hare --install-status-hooks`。Claude Code 的 `SessionStart` 在新开和恢复时都带有 `session_id` 和 `cwd`，daemon 无须等到首轮输入就能登记。这个事件只更新绑定。[Claude Code hooks reference](https://code.claude.com/docs/en/hooks#sessionstart)
+
+Codex 0.172 的共享 app-server 为多个终端执行 hook。hook 继承该服务的环境，载荷里的 `session_id` 是线程 ID。Hare 为本地交互式 Codex 加上官方 `--no-daemon`，让 hook 的进程祖先对应实际窗格，同目录的多个会话以及 TUI 内的 `/new` 都可以区分。显式使用共享服务时，Hare 可以用前台 `codex resume <id>` 的完整 ID 匹配窗格。手动启动一个全新对话、使用选择器或自定义启动器时，请用 `codex --no-daemon`；仅凭共享服务的环境无法定位这类对话。自定义恢复模板按配置原样执行。[Codex hook 环境](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/registry.rs) · [TUI 的本地启动选项](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/tui/src/daemon_startup.rs)
+
+机器使用 tmux-resurrect 时，再执行一次 `hare --install-agent-restore`。旧的 tmux 恢复回调和开机脚本中的 Hare 命令随之迁移。下次开机前的安装步骤见[部署文档](install.md#旧版开机恢复迁移)。
 
 **「机器重启丢的」与「用户关掉的」怎么分**（tmux 那套靠「同一个 server pid 里会话没了 = 用户关的，server 换了 = 崩溃」）：
 
@@ -301,16 +298,7 @@ tmux 那一侧是：tmux server 启动时 resurrect 重建会话（只恢复 she
 「10 秒再看一眼」是为了关机：关机时 launchd / systemd 几乎同时给所有进程发 SIGTERM，zmx 守护进程可能先退出，
 daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一眼只打标记，不删。
 
-**幂等**：建回来之后会话就在 `zmx list` 里，daemon 再重启不会再建；建之前两种后端都查过同名；恢复命令只往空闲 shell 送，
-对话已经在跑（进程命令行里带着对话 ID）就跳过，所以反复重启不会重复建、不会重复接（`zmx-restore`「重启恢复」里连续重启两次核对）。
-
-**与 tmux 那套的差异**：
-
-- tmux 恢复的是整个窗口 / 分屏布局与每个窗格的 shell（resurrect 存档）；zmx 只按台账恢复**有 agent 对话的会话**，
-  没跑过 agent（台账里没有）的 zmx 会话（普通 shell、`sleep`）不会建回来。
-- tmux 由 tmux server 启动触发（continuum / 开机脚本 / 手动 `prefix+Ctrl-r`）；zmx 由 daemon 启动触发。
-- 恢复只发生在 daemon 启动那一刻。建回会话之后、对话接回之前 daemon 又挂了，下次启动时会话已经在了，不会再送恢复命令
-  （与 tmux 的恢复钩子只跑一次一样）；这时在那个会话里手动 `hare agents restore --session <名>`。
+恢复命令随新会话一起启动。已经运行的原会话、已结束或已迁走的对话会跳过。daemon 再次启动时会认出先前建好的 zmx 会话。若 resurrect 已经建回同名的空闲 tmux shell，它可以继续承载原来的窗口布局。面板把原来的名字指向恢复的 zmx agent，resurrect 晚于 daemon 完成时也一样。
 
 ## 9. 限制与已知问题
 
@@ -325,7 +313,7 @@ daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一�
 - **抓屏折行不拼回**：`hare msg read` 读 zmx 会话时，超过终端宽度的长行按屏幕折行分成多行返回。
 - **尺寸跟 leader 客户端**：自己的终端与 Dashboard 同时附着时，尺寸跟最后敲键盘的那个（第 6 节）。
 - **回滚长度**：zmx 存最多 10000 行，浏览器 xterm 只留 2000 行；更早的内容用 `hare zmx history <名>` 看。
-- **同名遮蔽**：与 tmux 会话同名的 zmx 会话不进列表（第 3 节）。
+- **同名遮蔽**：面板只展示一个会话。daemon 恢复的 zmx agent 优先，其它同名情况优先 tmux（第 3 节）。
 - **`attach` 不存在的名字会新建**：用户在自己的终端里打错名字会多出一个会话；Hare 自己新建前都先查过两种后端。
 - **活跃度精度**：zmx 没有「最后输出时间」，按屏幕内容采样（运行中的会话每 2.5 秒一次）。只在屏幕外滚动、屏幕内容恰好不变的输出看不出来（实际不会持续 15 秒）。
 - **列表开销**：每个 zmx 会话一次 `zmx history --screen`（约 1.5 ms）+ 每轮一次 `ps` / `lsof`（macOS 约 10 ms）。
@@ -335,3 +323,17 @@ daemon 在自己退出前的那一轮扫描里看到它们没了 —— 这一�
 ## 10. 待实现
 
 见 [roadmap.md](roadmap.md#终端后端zmx--tmux)。
+## 逐台迁移现有会话
+
+在每台开发机上，以运行 Hare daemon 的系统账号执行。先安装 zmx、更新 daemon 与状态 hook，再在普通 shell 里运行以下命令。源码安装可把 `hare` 换成 `node bin/cli.js`。
+
+```sh
+hare sessions migrate-to-zmx --dry-run
+hare sessions migrate-to-zmx --session workbox
+hare sessions migrate-to-zmx
+hare sessions migrate-to-zmx --dry-run
+```
+
+结果按原会话名列出分类、对话 ID 与核实来源。忙的 agent 等待空闲后重跑。前台服务、后台任务、多窗口、多窗格和共享窗口保留在 tmux，继续用原来的终端管理。名称冲突和对话身份不清的会话也会列出原因。出现 `failed` 时命令返回 1，检查该行的 code 和原因后重跑。
+
+daemon 在原工作目录、进程可读取的导出环境中启动 zmx，沿用已有恢复命令，并核实新终端实际载入的对话。切换沿用原面板标识与 relay 归属。Linux 内核提供的是进程启动时的环境，空闲 shell 启动后在内部更改的变量、未执行的命令行与 shell 局部变量不会自动复制。完成后用 `hare zmx list` 查看原生终端名。
