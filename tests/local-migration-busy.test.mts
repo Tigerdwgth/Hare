@@ -36,7 +36,15 @@ test('real Claude without hooks detects in-flight turns in the plan and again at
   assert.equal(status(), 'busy');
   tmux('send-keys', '-t', '=' + session + ':', 'Escape');
   await waitFor(() => status() === 'idle', sourceScreen);
-  assert.equal((await migrate('--dry-run')).status, 'planned');
+  // Claude restores an interrupted request to the composer for editing.
+  const hasRestoredPrompt = () => /^❯\s+Reply briefly\.\s*$/mu.test(sourceScreen());
+  await waitFor(hasRestoredPrompt, sourceScreen);
+  const draft = await migrate('--dry-run');
+  assert.deepEqual([draft.status, draft.code], ['skipped', 'HARE_MIGRATION_DRAFT'], JSON.stringify(draft));
+  tmux('send-keys', '-t', '=' + session + ':', 'C-u');
+  await waitFor(() => !hasRestoredPrompt(), sourceScreen);
+  const ready = await migrate('--dry-run');
+  assert.equal(ready.status, 'planned', JSON.stringify(ready));
   // Hold the target launcher until another real turn has started in the source.
   const previousRequests = requests();
   const entry = path.join(machine.agbin, 'claude');
