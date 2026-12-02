@@ -146,6 +146,7 @@ function runWorker() {
       // 等权限（permission_prompt）还是干完了等输入（idle_prompt）：灯都是绿的，像素小镇要区分
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
       tmuxPane: terminal.pane,
+      ...(process.env.HARE_LOCAL_MIGRATION && { localMigrationId: process.env.HARE_LOCAL_MIGRATION }),
       agent: process.env.HARE_AGENT || undefined,
       inboundMessageIds: process.env.HARE_INBOUND_IDS ? process.env.HARE_INBOUND_IDS.split(',') : undefined,
       lastAssistantMessage: process.env.HARE_LAST_MESSAGE || undefined,

@@ -93,6 +93,9 @@ export interface ShellSessionOptions {
   real?: string;
   /** 恢复创建的会话：标签用来识别已建好的原对话和同名的 resurrect 窗格。 */
   recoveryId?: string;
+  /** Local migration must be able to identify its own provisional socket after a daemon restart. */
+  migrationId?: string;
+  zmxBinary?: string;
 }
 
 /**

@@ -1,0 +1,270 @@
+// The local daemon is the only writer of both the migration journal and the
+// binding ledger. The original tmux pane remains authoritative until cutover.
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import agentRestore from '../agent-restore.js';
+import bindings from '../agent-bindings.js';
+import atomic from '../atomic-file.js';
+import paths from '../paths.js';
+import tmuxExec from '../tmux-exec.js';
+import * as terminal from './index.mts';
+import * as zx from './zmx-exec.mts';
+import * as proc from './proc.mts';
+import { migrationEnvironment, processArgvs } from './process-argv.mts';
+import { readMigrationHistory } from './tmux-migration-plan.mts';
+import type { MigrationPlan } from './tmux-migration-plan.mts';
+import { codexPositionals } from './codex-launch.mts';
+
+type Ledger = ReturnType<typeof bindings.createBindingLedger>;
+type Source = NonNullable<MigrationPlan['source']>;
+type Agent = 'claude' | 'codex' | 'opencode';
+type Hook = {
+  tmuxSession: string; tmuxPane: string; sessionId: string; agent: string;
+  hookEvent: string; timestamp: number; hookState?: string; cwd?: string; localMigrationId?: string;
+};
+type Binding = NonNullable<ReturnType<Ledger['get']>>;
+type Journal = {
+  name: string; id: string; real: string; source: Source; startedAt: number;
+  previous: Binding | null; prepared: boolean;
+};
+type Stage = { last?: Hook; error?: Error; id: string; generation: string; agent: string; name: string; startedAt: number };
+const stages = new Map<string, Stage>();
+const journalFile = () => path.join(paths.getBaseDir(), 'tmux-zmx-migration.json');
+const save = (j: Journal) => atomic.writeFileAtomic(journalFile(), JSON.stringify(j));
+const failure = (code: string, message: string) => Object.assign(new Error(message), { code });
+const label = (j: Journal) => `hare.migration=${j.id}`;
+
+/** Staging hooks must never erase a source binding or clear its busy flag.
+ * The creation receipt distinguishes delayed hooks from an earlier attempt. */
+export function observeMigrationHook(evt: Hook, ledger?: Ledger): boolean {
+  const stage = stages.get(evt.tmuxPane);
+  if (stage) {
+    if (evt.timestamp >= stage.startedAt && (!evt.localMigrationId || evt.localMigrationId === stage.generation)) {
+      if (evt.tmuxSession !== stage.name || evt.agent !== stage.agent || evt.sessionId !== stage.id || evt.hookEvent === 'SessionEnd') {
+        stage.error = failure('zmx_resume_mismatch', '目标 agent 没有接回原对话 / The target agent did not resume the original conversation');
+      } else if (!stage.last || stage.last.timestamp <= evt.timestamp) stage.last = evt;
+    }
+    return true;
+  }
+  if (evt.localMigrationId && terminal.zmx.isPane(evt.tmuxPane) &&
+      ledger?.get(evt.tmuxSession, 'zmx')?.localMigrationId !== evt.localMigrationId) {
+    return !terminal.zmx.labelsApplied(terminal.zmx.realOfPane(evt.tmuxPane), ['hare.migration=' + evt.localMigrationId]);
+  }
+  const old = ledger?.get(evt.tmuxSession, 'zmx')?.resurrectPane;
+  return !!old && old.paneId === evt.tmuxPane && !terminal.tmux.paneLocation(evt.tmuxPane);
+}
+
+function tmux(args: string[]) {
+  return tmuxExec.spawnTmuxSync(args, { encoding: 'utf8' });
+}
+
+function sourcePresent(j: Journal): boolean {
+  const r = tmux(['list-sessions', '-F', '#{pid} #{session_id}']);
+  if (r.error) throw r.error;
+  if (r.status !== 0) {
+    if (/no server running|No such file or directory|Connection refused/.test(String(r.stderr))) return false;
+    throw failure('tmux_snapshot_failed', String(r.stderr).trim());
+  }
+  return String(r.stdout).split('\n').includes(`${j.source.serverPid} ${j.source.sessionId}`);
+}
+
+function discardTarget(j: Journal) {
+  if (!fs.existsSync(path.join(zx.socketDir(), j.real))) return;
+  if (!terminal.zmx.labelsApplied(j.real, [label(j)])) {
+    throw failure('zmx_migration_cleanup_failed', '目标 socket 身份未核实 / Cannot confirm ownership of the target socket');
+  }
+  const r = zx.spawnZmxSync(['kill', j.real]);
+  if (r.status !== 0) throw failure('zmx_migration_cleanup_failed', r.stderr.trim());
+  const deadline = Date.now() + 3000;
+  while (fs.existsSync(path.join(zx.socketDir(), j.real))) {
+    if (Date.now() >= deadline) throw failure('zmx_migration_cleanup_failed', '目标会话没有退出 / Target session is still present');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+  }
+}
+
+function rollback(j: Journal, ledger: Ledger) {
+  discardTarget(j);
+  if (j.prepared) ledger.replaceMigrationBindings(j.name, j.previous, null);
+  fs.unlinkSync(journalFile());
+}
+
+/** A crash before the exact tmux session disappears rolls back; after its
+ * removal both the target and its new binding have already been verified. */
+export function recoverInterruptedMigration(ledger: Ledger): void {
+  if (!fs.existsSync(journalFile())) return;
+  const j: Journal = JSON.parse(fs.readFileSync(journalFile(), 'utf8'));
+  if (!j.prepared || sourcePresent(j)) rollback(j, ledger);
+  else fs.unlinkSync(journalFile());
+}
+
+function exactAgentArgs(argv: string[], command: string, agent: Agent): string[] | undefined {
+  if (command === agent || path.basename(argv[0]) === agent) return argv.slice(1);
+  if (command === 'node' && argv[1] && [agent, agent + '.js'].includes(path.basename(argv[1]))) return argv.slice(2);
+}
+
+// Codex and OpenCode do not always emit an idle hook when resuming. Verify the
+// native resume operand *and* a pair of previously persisted turns on the TUI.
+function hasRenderedHistory(root: number, real: string, agent: Agent, id: string, history: { user: string[]; assistant: string[] }): boolean {
+  if (!history.user.length || !history.assistant.length) return false;
+  const group = proc.foregroundOf([root]).get(root)?.tpgid;
+  const rows = proc.processRows();
+  const parents = new Map(rows.map(row => [row.pid, row.ppid]));
+  const candidates = rows.filter(row => row.pgid === group && proc.ancestorsOf(row.pid, parents).includes(root));
+  const argvs = processArgvs(candidates.map(row => row.pid));
+  const matched = candidates.some(row => {
+    const argv = argvs.get(row.pid);
+    if (!argv?.length) return false;
+    const args = exactAgentArgs(argv, row.command, agent);
+    if (!args) return false;
+    if (agent === 'codex') {
+      const [subcommand, target] = codexPositionals(args);
+      return subcommand === 'resume' && target === id;
+    }
+    return args.some((arg, i) => (arg === '-s' || arg === '--session') && args[i + 1] === id);
+  });
+  if (!matched) return false;
+  const r = zx.spawnZmxSync(['history', real]);
+  if (r.status !== 0) throw failure('zmx_verify_failed', r.stderr.trim());
+  const compact = (s: string) => s.replace(/\s/gu, '');
+  const screen = compact(r.stdout);
+  return [history.user, history.assistant].every(turns => turns.some(turn => {
+    const text = compact(turn);
+    return text.length > 0 && screen.includes(text);
+  }));
+}
+
+function getOwnedTarget(j: Journal) {
+  const entry = terminal.zmx.findByReal(j.real);
+  if (!entry || entry.name !== j.name || !terminal.zmx.labelsApplied(j.real, [label(j)])) {
+    throw failure('zmx_migration_target_changed', '目标会话已退出或被替换 / Target session exited or changed');
+  }
+  return entry;
+}
+
+async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.ProcessEnv) {
+  const history = agent === 'claude' ? null : await readMigrationHistory(agent, stage.id, env);
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    if (stage.error) throw stage.error;
+    const target = getOwnedTarget(j);
+    if (stage.last || (history && hasRenderedHistory(target.pid, j.real, agent, stage.id, history))) return;
+    if (Date.now() >= deadline) throw failure('zmx_resume_unverified', '没有收到原对话的加载证据 / Could not verify that the target loaded the original conversation');
+    await delay(150);
+  }
+}
+
+// The server evaluates the layout/pane identity and executes the close in one
+// command queue. No name or directory is interpolated into tmux syntax.
+function closeSource(source: Source): void {
+  const checks = [
+    ['pid', source.serverPid], ['session_id', source.sessionId], ['pane_id', source.paneId],
+    ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1],
+  ].map(([key, val]) => `#{==:#{${key}},${val}}`);
+  const condition = checks.reduce((a, b) => `#{&&:${a},${b}}`);
+  const r = tmux(['if-shell', '-Ft', source.paneId, condition,
+    'kill-session -t ' + source.sessionId, 'display-message -p changed']);
+  if (r.error) throw r.error;
+  if (r.status !== 0 || String(r.stdout).trim() === 'changed') {
+    throw failure('tmux_source_changed', '原窗格已变化或未能关闭 / Original pane changed or could not be closed: ' + String(r.stderr).trim());
+  }
+}
+
+function processStart(pid: number): string {
+  const r = spawnSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8' });
+  if (r.error) throw r.error;
+  return r.stdout.trim();
+}
+
+async function execute(plan: MigrationPlan, source: Source, context: Context): Promise<Hook | undefined> {
+  const { ledger } = context;
+  const env = migrationEnvironment(source.foregroundPid);
+  const probe = zx.probeZmx();
+  const problem = zx.probeProblem(probe);
+  if (problem || !probe.bin) throw failure('zmx_unavailable', String(problem));
+  zx.ensureSocketDir();
+  if (terminal.zmx.hasSession(plan.name) || ledger.get(plan.name, 'zmx')) throw failure('zmx_name_taken', 'zmx 已有同名会话 / zmx name already in use');
+  const id = randomUUID();
+  const j: Journal = { id, name: plan.name, real: terminal.zmx.planNew(plan.name).real,
+    source, startedAt: Date.now(), previous: null, prepared: false };
+  const agent = plan.agent as Agent | undefined;
+  const pane = terminal.zmx.paneIdOf(j.real);
+  const stage: Stage = { name: plan.name, generation: id, id: plan.conversationId || '', agent: agent || '', startedAt: j.startedAt };
+  // The source environment has already been initialized. A login profile may
+  // reset its PATH or cd elsewhere, so resume in a non-login command shell.
+  const resume = agent && agentRestore.buildResumeCommand({ agent, conversationId: stage.id, cwd: source.cwd }, context.templates);
+  const shell = env.SHELL || '/bin/sh';
+  const argv = resume ? ['/bin/sh', '-c', resume + '\nexec "$1" -i', 'hare-restore', shell] : [shell, '-i'];
+  const oldStart = processStart(source.foregroundPid);
+  if (!oldStart) throw failure('tmux_source_changed', '原进程已退出 / Source process exited');
+  save(j);
+  stages.set(pane, stage);
+  let closed = false;
+  try {
+    const made = await terminal.createShellSessionIn('zmx', j.name, {
+      cwd: source.cwd, env: { ...env, HARE_LOCAL_MIGRATION: id }, argv, tool: agent, real: j.real, migrationId: id, zmxBinary: probe.bin,
+    });
+    if (!made.ok) throw failure('zmx_create_failed', made.error);
+    if (agent) await verifyResume(j, stage, agent, env);
+    const current = await context.sourceNow();
+    if (current.action !== 'migrate') throw failure(current.code || 'tmux_source_changed', current.reason || 'Source changed');
+    if (current.kind !== plan.kind || current.agent !== plan.agent || current.conversationId !== plan.conversationId ||
+        !current.source || Object.keys(source).some(key => source[key as keyof Source] !== current.source![key as keyof Source]) ||
+        processStart(source.foregroundPid) !== oldStart) {
+      throw failure('tmux_source_changed', '原进程、目录或对话已改变 / Source process, directory or conversation changed');
+    }
+    if (stage.error) throw stage.error;
+    const target = getOwnedTarget(j);
+    if (agent && proc.isShellName(terminal.zmx.snapshotPanes([target]).get(j.name)?.[0]?.command)) {
+      throw failure('zmx_resume_exited', '目标 agent 已经退出 / Resumed agent has exited');
+    }
+    j.previous = ledger.get(j.name, 'tmux');
+    j.prepared = true;
+    save(j);
+    const at = Date.now();
+    const targetBinding = agent ? {
+      agent, conversationId: plan.conversationId, cwd: source.cwd, tmuxPane: pane, paneIndex: '0.0', serverPid: 0,
+      seenAt: at, updatedAt: at, localMigrationId: id, resurrectPane: { session: j.name, paneIndex: current.source.paneIndex,
+        paneId: source.paneId, migratedAt: at },
+    } : null;
+    ledger.replaceMigrationBindings(j.name, null, targetBinding);
+    closeSource(source);
+    closed = true;
+    // Closing the last pane normally delivers SIGHUP. A surviving agent can
+    // be terminated by PID only after checking that PID still names that process.
+    if (agent && processStart(source.foregroundPid) === oldStart) {
+      try { process.kill(source.foregroundPid, 'SIGTERM'); }
+      catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
+    }
+    fs.unlinkSync(journalFile());
+    return stage.last;
+  } catch (cause) {
+    if (!closed) {
+      try { rollback(j, ledger); }
+      catch (undo) {
+        throw failure('zmx_migration_rollback_failed', `${(cause as Error).message} / rollback: ${(undo as Error).message}`);
+      }
+    }
+    throw cause;
+  } finally {
+    stages.delete(pane);
+  }
+}
+
+type Context = { ledger: Ledger; templates: Record<string, string>; sourceNow: () => Promise<MigrationPlan> };
+
+export async function migrateSession(plan: MigrationPlan, context: Context): Promise<Hook | undefined> {
+  const release = await agentRestore.acquireRestoreLock();
+  if (!release) throw failure('zmx_migration_in_progress', '已有恢复或迁移任务 / Another restore or migration is running');
+  try {
+    recoverInterruptedMigration(context.ledger);
+    return await execute(plan, plan.source!, context);
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code) throw cause;
+    throw failure('zmx_migration_failed', (cause as Error).message);
+  } finally {
+    release();
+  }
+}
