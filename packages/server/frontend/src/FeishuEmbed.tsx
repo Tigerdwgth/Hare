@@ -1,14 +1,18 @@
 import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
+import { Docs } from './docs/FolderDocsProvider';
 import { Icon } from './icons';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { FeishuError, feishuErrorMessage } from './FeishuSync';
 import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type FeishuState, type Failure } from './feishu';
-import { feishuDocumentUrl, loadDocComponent, componentFailure, type ComponentAuth, type DocComponent } from './feishu-embed';
+import { feishuDocumentUrl, loadDocComponent, componentFailure, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project: FeishuProject; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
+  const publicHttpsOrigin = useContext(Docs)?.publicHttpsOrigin;
+  const insecureContext = window.isSecureContext === false;
+  const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
+  const error: Failure | null = insecureContext ? { code: 'embed_insecure_context', params: {} } : loadError;
   const [connecting, setConnecting] = useState(false), [connectError, setConnectError] = useState<Failure | null>(null);
   const [documentTitle, setDocumentTitle] = useState('');
   const [titleError, setTitleError] = useState<Failure | null>(null);
@@ -19,6 +23,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
     catch (error) { setConnectError(failureOf(error)); setConnecting(false); }
   }
   useEffect(() => {
+    if (insecureContext) return;
     let disposed = false, mountedComponent: DocComponent | null = null;
     // start() may append the iframe after navigation while SDK authentication is pending.
     const target = document.createElement('div');
@@ -66,7 +71,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
     }
     void open();
     return () => { disposed = true; target.remove(); if (mountedComponent) mountedComponent.destroy(); };
-  }, [url, token, connection, attempt, T.mode, name, onDocumentLink]);
+  }, [url, token, connection, attempt, T.mode, name, onDocumentLink, insecureContext]);
   const setupCode = error?.code;
   const needsConnection = setupCode === 'embed_connect' || setupCode === 'sync_reauthorize';
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';
@@ -80,6 +85,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
         : feishuErrorMessage(t.locale, error)}</span>
       {needsConnection && <button disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
       {canReload && <button onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
+      {insecureContext && publicHttpsOrigin && <a href={projectHttpsUrl(publicHttpsOrigin, project)}>{t('feishu.embedOpenHttps')}</a>}
       <a href={url} target="_blank" rel="noopener noreferrer">{t('feishu.open')}</a>
     </div> : !ready && <small role="status">{t('feishu.embedLoading')}</small>}
     {titleError && <FeishuError error={titleError} />}
