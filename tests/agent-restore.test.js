@@ -138,6 +138,7 @@ before(() => {
     fs.writeFileSync(path.join(agentsBin, agent),
       `#!/usr/bin/env node\nprocess.env.LINE_AGENT_AS = ${JSON.stringify(agent)};\nrequire(${JSON.stringify(FIXTURE)});\n`, { mode: 0o755 });
   }
+  fs.copyFileSync(path.join(agentsBin, 'claude'), path.join(agentsBin, 'custom-launcher'));
 });
 
 after(async () => {
@@ -204,8 +205,8 @@ test('tmux-resurrect skips saved agents even with :all:, keeps other processes a
   const conf = [
     `set -g @resurrect-dir '${path.join(DATA, 'resurrect')}'`,
     "set -g @resurrect-processes ':all:'",
-    `set -g @resurrect-hook-pre-restore-all 'echo restored >> "${path.join(DATA, 'pre-restore')}"'`,
     "run '~/.tmux/plugins/tpm/tpm'",
+    `set -g @resurrect-hook-pre-restore-all 'echo restored >> "${path.join(DATA, 'pre-restore')}"'`,
     '',
   ].join('\n');
   fs.writeFileSync(path.join(home, '.tmux.conf'), conf);
@@ -214,7 +215,7 @@ test('tmux-resurrect skips saved agents even with :all:, keeps other processes a
   const serverA = startServer();
   sourceConf(conf);
   const pane = await newShell('work');
-  tmux(['send-keys', '-t', pane, 'claude --dangerously-skip-permissions', 'Enter']);
+  tmux(['send-keys', '-t', pane, 'custom-launcher --dangerously-skip-permissions', 'Enter']);
   const first = await until(() => argvEntries()[0], 'claude 启动');
   assert.deepEqual(first.argv, ['--dangerously-skip-permissions']);
   const ledger = createBindingLedger({ file: bindingsFile });
@@ -257,6 +258,8 @@ test('tmux-resurrect skips saved agents even with :all:, keeps other processes a
   await killServer();
 
   // ── 装上接回：重复装一次也不变 ──
+  // The daemon may already have moved the binding to zmx before resurrect starts.
+  ledger.moveToZmx('work', 'work', Date.now());
   const installed = await runCli(['--install-agent-restore']);
   assert.equal(installed.code, 0, installed.out + installed.err);
   assert.match(installed.out, /tmuxConf: 'changed'/);
@@ -275,6 +278,15 @@ test('tmux-resurrect skips saved agents even with :all:, keeps other processes a
   assert.equal(argvEntries().length, before, 'tmux must not launch the agent');
   assert.equal(fs.readFileSync(snapshot, 'utf8'), original);
   assert.equal(fs.readFileSync(path.join(DATA, 'pre-restore'), 'utf8'), 'restored\nrestored\n');
+  // A fresh save of an unrelated job in the old pane belongs to tmux again.
+  tmux(['send-keys', '-t', '=work:', 'sleep 601', 'Enter']);
+  await until(() => paneField('=work:', 'pane_current_command') === 'sleep', 'new job in the old pane');
+  resurrect('save.sh');
+  await killServer();
+  startServer();
+  sourceConf(installedConf);
+  resurrect('restore.sh');
+  await until(() => paneField('=work:', 'pane_current_command') === 'sleep', 'new snapshot restores the new job');
   await killServer();
 });
 
