@@ -17,6 +17,7 @@ const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 const hostname = 'relay.example.com';
 const documentUrl = 'https://workbox.feishu.cn/docx/DocExample';
 const followedUrl = 'https://workbox.feishu.cn/wiki/WikiExample';
+const larkUrl = 'https://workbox.larksuite.com/wiki/WikiExample';
 const error = '[data-feishu-embed] [role=alert]';
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']>>;
 
@@ -55,6 +56,7 @@ describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Ch
     folderId = folder.id;
     folders.updatePanel('alice', folderId, { collection: 'documents', action: 'add', url: documentUrl, name: 'Document' });
     documentId = folders.listFolders('alice')[0].panel.documents[0].id;
+    folders.updatePanel('alice', folderId, { collection: 'documents', action: 'add', url: larkUrl, name: 'Lark' });
 
     // Both listeners serve the same relay and the same project. Only the transport changes.
     const cert = makeCert([hostname]);
@@ -103,6 +105,10 @@ describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Ch
       assert.equal(await page.evaluate('document.querySelectorAll("[data-feishu-embed] iframe").length'), 0);
       if (!configured) {
         assert.equal(links.length, 1);
+        await page.clickEl('[data-feishu-embed] header button[aria-label="返回列表"]');
+        await page.clickEl(`[data-folder-project-panel] article a[href="${larkUrl}"]`);
+        await page.waitForEl(error);
+        assert.match(await page.evaluate(`document.querySelector('${error}').textContent`), /请在 Lark 中打开/);
         return;
       }
 

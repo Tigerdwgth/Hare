@@ -22,6 +22,13 @@ test('a project HTTPS link restores a followed document on the same mobile route
     restoreLinkedProject();
     expect(location.href).toBe('https://relay.example.com/m?lang=en#chapter');
     expect(history.state).toEqual({ previous: true, folderDocument: { folderId: 'notes', visit: { documentId: 'first', url: project.url } } });
+
+    jsdom.reconfigure({ url: 'http://workbox/?panelDocumentUrl=stale&lang=zh' });
+    const direct = projectHttpsUrl('https://relay.example.com', { folderId: 'notes', documentId: 'second' });
+    jsdom.reconfigure({ url: direct });
+    restoreLinkedProject();
+    expect(history.state.folderDocument).toEqual({ folderId: 'notes', visit: { documentId: 'second' } });
+    expect(location.search).toBe('?lang=zh');
   } finally {
     jsdom.reconfigure({ url: originalUrl });
     history.replaceState(originalState, '');

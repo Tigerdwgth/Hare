@@ -15,7 +15,14 @@ export function projectHttpsUrl(origin: string, project: FeishuProject): string 
   url.searchParams.set('panelFolder', project.folderId);
   url.searchParams.set('panelDocument', project.documentId);
   if (project.url) url.searchParams.set('panelDocumentUrl', project.url);
+  else url.searchParams.delete('panelDocumentUrl');
   return url.href;
+}
+
+export function embedUnavailableCode(url: string): string | null {
+  if (!URL.canParse(url)) return 'sync_bad_link';
+  if (/(^|\.)larksuite\.com$/.test(new URL(url).hostname)) return 'embed_region';
+  return window.isSecureContext === false ? 'embed_insecure_context' : null;
 }
 
 // A change of origin starts with fresh browser storage. Restore the panel into
