@@ -63,7 +63,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ### 运维与账号
 
-- 崩溃恢复：daemon 记下每个会话里在跑哪个对话，用 `claude --resume`、`codex resume`、`opencode --session` 接回原对话。zmx 会话机器重启后就没了，daemon 再次启动时按原名、原目录把它们建回来并自动接回对话（只恢复跑过 agent 对话的会话）；tmux 会话在 tmux server 崩溃、由 tmux-resurrect 重建后（钩子由 `--install-agent-restore` 接入），由 `hare agents restore` 接回。
+- 崩溃恢复：机器重启后，daemon 根据台账把丢失的 tmux 和 zmx agent 会话统一建回 zmx，沿用原名、工作目录和面板归属，接回原对话。使用 tmux-resurrect 的机器执行 `hare --install-agent-restore` 后，插件照常恢复布局和其他程序，agent 对话由 daemon 接回。
 - 用量统计：「用量」标签页按开发机、用户、harness、模型汇总三家 agent 的花费；桌面与手机版均支持机器多选、日期范围、每日堆叠趋势和机器展开明细；数据由各开发机调用 ccusage（https://ccusage.com）采集后上报。
 - Codex 自动续跑：从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动发 `continue`（可在配置里关闭）。
 - 可选的 Claude Code 本地 hook：危险命令拦截、Python 自动格式化、`git commit` 前检查、Write 工具相对路径修正。
@@ -148,7 +148,7 @@ hare service install|uninstall|status
 
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging 卸载
-hare --install-agent-restore  # --remove-agent-restore 卸载
+hare --install-agent-restore  # 安装或更新 tmux-resurrect 集成；--remove-agent-restore 卸载
 
 hare msg whoami|ls|send|read|wait|inbox|reply|ask
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
@@ -242,7 +242,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 **支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话（zmx 或 tmux）也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
 
-**zmx 和 tmux 是什么关系？该选哪个？** 两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，在同一个列表里并存。新建的会话默认放进 zmx；已有的 tmux 会话在任何配置下都照常可用，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 并重启 daemon。机器重启后，zmx 会话由 daemon 建回并接回对话；tmux 会话靠 tmux-resurrect 加 `hare --install-agent-restore` 恢复。升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 固定 1.0.2。
+**zmx 和 tmux 是什么关系？该选哪个？** Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 `~/.hare/config.json` 中设置 `"terminal": { "backend": "tmux" }`，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 `hare --install-agent-restore`，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。
 
 **数据放在哪里？** 在用户自己的 relay 和开发机上，见「数据与隐私」。
 
@@ -260,6 +260,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 最近更新
 
+- 2026-12-02：开机时，daemon 会将已登记的 tmux 和 zmx agent 会话统一建回 zmx 并接回原对话。装过旧版 tmux-resurrect 集成的机器请重新执行 `hare --install-agent-restore`。
 - 2026-11-30: 新建会话时在表单里选择开发机并记住上次选择；历史默认显示全部机器，目录页单独选择并记忆开发机。
 - 2026-11-30：复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。
 - 2026-11-30：终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。

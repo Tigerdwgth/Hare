@@ -65,7 +65,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 
 ### Operations and accounts
 
-- Crash recovery: the daemon records which conversation runs in which session and resumes it with `claude --resume`, `codex resume`, `opencode --session`. zmx sessions do not survive a reboot; when the daemon starts again it recreates them under their old names and directories and resumes their conversations itself (only sessions that had an agent conversation come back). For tmux sessions, after a tmux server crash and a tmux-resurrect rebuild (hooks added by `--install-agent-restore`), `hare agents restore` resumes them.
+- Crash recovery: After a reboot, the daemon restores lost tmux and zmx agent sessions recorded in its ledger. It recreates each session in zmx under its original name and working directory, preserves its dashboard owner and resumes the recorded conversation. On machines with tmux-resurrect, `hare --install-agent-restore` lets the plugin restore layouts and other programs while the daemon resumes the agents.
 - Usage statistics: a usage tab sums the spending of the three agents by machine, user, harness or model, with machine multiselect, date ranges, daily stacked trends and expandable machine details on desktop and mobile; data is collected on each dev machine with ccusage (https://ccusage.com) and reported to the relay.
 - Codex auto-continue: Codex sessions created from the Dashboard receive `continue` automatically after a capacity error or a 429 rate limit (configurable).
 - Optional local Claude Code hooks: dangerous-command guard, Python auto-format, a check before `git commit`, relative-path fix for the Write tool.
@@ -150,7 +150,7 @@ hare service install|uninstall|status
 
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging to uninstall
-hare --install-agent-restore  # --remove-agent-restore to uninstall
+hare --install-agent-restore  # install or update the tmux-resurrect integration (--remove-agent-restore to uninstall)
 
 hare msg whoami|ls|send|read|wait|inbox|reply|ask
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
@@ -244,7 +244,7 @@ The third column describes a category in general terms; no specific product is n
 
 **Which agents are supported?** Claude Code, Codex and OpenCode. Plain shell sessions (zmx or tmux) are listed and can be opened, but have no agent status and never receive messages.
 
-**How do zmx and tmux relate, and which should I pick?** Both keep terminal sessions running on a dev machine; Hare supports both, side by side in one list. New sessions go into zmx by default. Existing tmux sessions keep working under every setting and are never migrated or ended. To keep new sessions on tmux for a machine, set `"terminal": { "backend": "tmux" }` in its `~/.hare/config.json` and restart the daemon. After a reboot the daemon recreates zmx sessions and resumes their conversations; tmux sessions come back through tmux-resurrect plus `hare --install-agent-restore`. Upgrading zmx can end every running zmx session, so Hare pins 1.0.2.
+**How do zmx and tmux relate, and which should I pick?** Hare lists tmux and zmx sessions together. New sessions use zmx by default. To create new sessions in tmux on a machine, set `"terminal": { "backend": "tmux" }` in its `~/.hare/config.json` and restart the daemon. Existing sessions keep running in their original backend. After a reboot, the daemon recreates lost, recorded agent sessions from either backend in zmx, with their original names, working directories and conversations. If you use tmux-resurrect, run `hare --install-agent-restore` so it restores the layout and skips agent commands. Run it again if you installed the previous integration. Hare pins zmx to 1.0.2 because an upgrade can end running zmx sessions.
 
 **Where does data live?** On the user's own relay and dev machines. See "Data and privacy".
 
@@ -262,6 +262,7 @@ The third column describes a category in general terms; no specific product is n
 
 ## Recent changes
 
+- 2026-12-02: After a reboot, the daemon now resumes recorded tmux and zmx agent sessions in zmx. Run `hare --install-agent-restore` again to update an older tmux-resurrect integration.
 - 2026-11-30: Choose a dev machine in the new-session form, which remembers your last choice. History defaults to all machines; Files has its own remembered machine selection.
 - 2026-11-30 — Copy a prompt to have your agent install Hare on one machine or across several machines, then verify the setup in the Dashboard.
 - 2026-11-30 — Terminal backends: new sessions are hosted in zmx by default, existing tmux sessions keep working, and a machine can opt into tmux; the daemon recreates zmx sessions after a reboot and resumes their conversations.

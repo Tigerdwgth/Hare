@@ -67,7 +67,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-01"
+      "dateModified": "2026-12-02"
     },
     {
       "@type": "SoftwareApplication",
@@ -143,7 +143,7 @@
         {
           "@type": "Question",
           "name": "How do zmx and tmux relate? What happens to my existing tmux sessions, and which should I pick?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Both keep terminal sessions running on a dev machine, and Hare supports both: the two kinds sit side by side in one list (zmx sessions carry a small zmx tag). New sessions go into zmx by default (zmx.sh: one daemon process per session, with the scrollback scrolled right in the browser terminal). Existing tmux sessions are listed, opened, messaged and closed as before under every setting; they are never migrated or ended. To keep new sessions on tmux for a machine, set \"terminal\": { \"backend\": \"tmux\" } in its ~/.hare/config.json and restart the daemon. After a reboot, zmx sessions are recreated by the daemon when it starts and their agent conversations are resumed (only sessions that had an agent conversation come back), while tmux sessions come back through tmux-resurrect plus hare --install-agent-restore. Upgrading zmx can end every running zmx session, so Hare pins version 1.0.2." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare lists tmux and zmx sessions together. New sessions use zmx by default. To create new sessions in tmux on a machine, set \"terminal\": { \"backend\": \"tmux\" } in its ~/.hare/config.json and restart the daemon. Existing sessions keep running in their original backend. After a reboot, the daemon recreates lost, recorded agent sessions from either backend in zmx, with their original names, working directories and conversations. If you use tmux-resurrect, run hare --install-agent-restore so it restores the layout and skips agent commands. Run it again if you installed the previous integration. Hare pins zmx to 1.0.2 because an upgrade can end running zmx sessions." }
         },
         {
           "@type": "Question",
@@ -345,7 +345,7 @@
         <article class="card"><h4>Task board</h4><p>Work items across machines and agents: create, claim, hand over, review. A session can be marked as a worker; automatic assignment only targets idle worker sessions and recommends one based on load (MCP tools <code>hare_task_*</code>, command <code>hare task</code>).</p><p class="src">docs/agent-tasks.md</p></article>
         <article class="card"><h4>Cross-machine migration</h4><p>Move an agent conversation to another machine and continue there. Uncommitted and unpushed changes travel with it and are restored in a new worktree on the target (branch <code>hare/migrate/&lt;id&gt;</code>); the source session is closed and the conversation archived for 30 days.</p></article>
         <article class="card"><h4>Load awareness</h4><p>Every dev machine reports CPU, memory and GPU memory. <code>hare machines --suggest new|task|migrate</code> recommends a machine by load.</p></article>
-        <article class="card"><h4>Crash recovery</h4><p>The daemon records which conversation runs in each session and brings it back with each agent's official resume command. zmx sessions do not survive a reboot: when the daemon starts again it recreates them under their old names and directories and resumes their conversations on its own (only sessions that had an agent conversation come back). For tmux sessions, after the tmux server crashes and tmux-resurrect rebuilds it, <code>hare agents restore</code> reattaches the conversations.</p><p class="src">docs/terminal-backends.md</p></article>
+        <article class="card"><h4>Crash recovery</h4><p>After a reboot, the daemon restores lost tmux and zmx agent sessions recorded in its ledger. It recreates each session in zmx under its original name and working directory, preserves its dashboard owner and resumes the recorded conversation. On machines with tmux-resurrect, <code>hare --install-agent-restore</code> lets the plugin restore layouts and other programs while the daemon resumes the agents.</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -682,7 +682,7 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
       </details>
       <details>
         <summary>How do zmx and tmux relate? What happens to my existing tmux sessions, and which should I pick?</summary>
-        <div class="a"><p>Both keep terminal sessions running on a dev machine, and Hare supports both: the two kinds sit side by side in one list (zmx sessions carry a small zmx tag). New sessions go into zmx by default (<a href="https://zmx.sh" rel="noopener">zmx.sh</a>: one daemon process per session, with the scrollback scrolled right in the browser terminal). Existing tmux sessions are listed, opened, messaged and closed as before under every setting; they are never migrated or ended. To keep new sessions on tmux for a machine, set <code>"terminal": { "backend": "tmux" }</code> in its <code>~/.hare/config.json</code> and restart the daemon. After a reboot, zmx sessions are recreated by the daemon when it starts and their agent conversations are resumed (only sessions that had an agent conversation come back), while tmux sessions come back through tmux-resurrect plus <code>hare --install-agent-restore</code>. Upgrading zmx can end every running zmx session, so Hare pins version 1.0.2.</p></div>
+        <div class="a"><p>Hare lists tmux and zmx sessions together. New sessions use zmx by default. To create new sessions in tmux on a machine, set <code>"terminal": { "backend": "tmux" }</code> in its <code>~/.hare/config.json</code> and restart the daemon. Existing sessions keep running in their original backend. After a reboot, the daemon recreates lost, recorded agent sessions from either backend in zmx, with their original names, working directories and conversations. If you use tmux-resurrect, run <code>hare --install-agent-restore</code> so it restores the layout and skips agent commands. Run it again if you installed the previous integration. Hare pins zmx to 1.0.2 because an upgrade can end running zmx sessions.</p></div>
       </details>
       <details>
         <summary>Where does my data live? Does it go through a third party?</summary>
@@ -725,9 +725,10 @@ hare upgrade --ref main  <span class="c"># new version, daemon restarted (sessio
     <div class="sec-head">
       <span class="sec-no">08 / Recent changes</span>
       <h2 id="log-title">Recent changes</h2>
-      <p>Current version: 4.3.0 (<code>package.json</code>). Dates are taken from the documents under <code>docs/</code> in the repository. This page was last updated on <time datetime="2026-11-30">2026-11-30</time>.</p>
+      <p>Current version: 4.3.0 (<code>package.json</code>). Dates are taken from the documents under <code>docs/</code> in the repository. This page was last updated on <time datetime="2026-12-02">2026-12-02</time>.</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-02">2026-12-02</time><p>After a reboot, the daemon now resumes recorded tmux and zmx agent sessions in zmx. Run <code>hare --install-agent-restore</code> again to update an older tmux-resurrect integration.</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>Session rows now show the current harness with an icon and short name; ownership appears in group headings. The message overview is now in the session-list toolbar. Demo screenshots refreshed.</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>Folders appear directly after pins and before the unfiled list, each with its own collapse control and count. Create folders with the folder icon beside New at the top.</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>Project folders at any depth can be pinned with their subtrees, before pinned sessions. Reorder by dragging on desktop or moving up/down on mobile; changes sync across devices.</p></li>

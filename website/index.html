@@ -67,7 +67,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-01"
+      "dateModified": "2026-12-02"
     },
     {
       "@type": "SoftwareApplication",
@@ -143,7 +143,7 @@
         {
           "@type": "Question",
           "name": "zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？",
-          "acceptedAnswer": { "@type": "Answer", "text": "两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（zmx.sh，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 ~/.hare/config.json 里写 \"terminal\": { \"backend\": \"tmux\" } 并重启 daemon。机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 hare --install-agent-restore 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 ~/.hare/config.json 中设置 \"terminal\": { \"backend\": \"tmux\" }，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 hare --install-agent-restore，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。" }
         },
         {
           "@type": "Question",
@@ -340,7 +340,7 @@
         <article class="card"><h4>任务看板</h4><p>跨机器、跨 agent 的工作项：建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，并按负载推荐派给谁（MCP 工具 <code>hare_task_*</code>，命令行 <code>hare task</code>）。</p><p class="src">docs/agent-tasks.md</p></article>
         <article class="card"><h4>跨机迁移</h4><p>把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 <code>hare/migrate/&lt;id&gt;</code>）还原；源机的会话关掉，对话归档 30 天。</p></article>
         <article class="card"><h4>负载感知</h4><p>每台开发机上报 CPU、内存和 GPU 显存。<code>hare machines --suggest new|task|migrate</code> 按负载推荐机器。</p></article>
-        <article class="card"><h4>崩溃恢复</h4><p>daemon 记下每个会话里在跑哪个对话，用三家各自的官方恢复命令把原对话接回来。zmx 会话机器重启后就没了，daemon 再次启动时按原名、原目录把它们建回来并自动接回对话（只恢复跑过 agent 对话的会话）；tmux 会话在 tmux server 崩溃、由 tmux-resurrect 重建后，由 <code>hare agents restore</code> 接回。</p><p class="src">docs/terminal-backends.md</p></article>
+        <article class="card"><h4>崩溃恢复</h4><p>机器重启后，daemon 根据台账把丢失的 tmux 和 zmx agent 会话统一建回 zmx，沿用原名、工作目录和面板归属，接回原对话。使用 tmux-resurrect 的机器执行 <code>hare --install-agent-restore</code> 后，插件照常恢复布局和其他程序，agent 对话由 daemon 接回。</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -679,7 +679,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？</summary>
-        <div class="a"><p>两者都是让终端会话在开发机上一直跑着的工具，Hare 都支持，两种会话在同一个列表里并存（zmx 会话带一个 zmx 小标签）。新建的会话默认放进 zmx（<a href="https://zmx.sh" rel="noopener">zmx.sh</a>，每个会话一个独立的守护进程，回滚历史直接在浏览器终端里滚）；已经存在的 tmux 会话在任何配置下都照常列出、打开、收发消息、关闭，不会被迁走或结束。想让某台机器新建的会话继续用 tmux，在它的 <code>~/.hare/config.json</code> 里写 <code>"terminal": { "backend": "tmux" }</code> 并重启 daemon。机器重启后，zmx 会话由 daemon 启动时按记录建回并接回 agent 对话（只恢复跑过 agent 对话的会话），tmux 会话靠 tmux-resurrect 加 <code>hare --install-agent-restore</code> 恢复；升级 zmx 可能结束所有正在跑的 zmx 会话，所以 Hare 把版本固定在 1.0.2。</p></div>
+        <div class="a"><p>Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 <code>~/.hare/config.json</code> 中设置 <code>"terminal": { "backend": "tmux" }</code>，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 <code>hare --install-agent-restore</code>，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。</p></div>
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
@@ -718,9 +718,10 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="sec-head">
       <span class="sec-no">08 / 最近更新</span>
       <h2 id="log-title">最近更新</h2>
-      <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-11-30">2026-11-30</time>。</p>
+      <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-12-02">2026-12-02</time>。</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-02">2026-12-02</time><p>开机时，daemon 会将已登记的 tmux 和 zmx agent 会话统一建回 zmx 并接回原对话。装过旧版 tmux-resurrect 集成的机器请重新执行 <code>hare --install-agent-restore</code>。</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。会话消息总览移至列表工具栏。演示截图已更新。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>任意层级的项目文件夹可置顶，带子树显示在置顶会话前；桌面拖拽、手机上移下移排序，跨设备同步。</p></li>
