@@ -17,6 +17,7 @@ import { migrationEnvironment, processArgvs } from './process-argv.mts';
 import { migrationAgentClient, readMigrationHistory } from './tmux-migration-plan.mts';
 import type { MigrationPlan } from './tmux-migration-plan.mts';
 import { codexPositionals } from './codex-launch.mts';
+import { CODEX_EMPTY_LINE, OPENCODE_EMPTY_LINE } from './migration-prompt.mts';
 
 type Ledger = ReturnType<typeof bindings.createBindingLedger>;
 type Source = NonNullable<MigrationPlan['source']>;
@@ -198,10 +199,14 @@ function closeSource(source: Source, agent: Agent | undefined): void {
   // own queue so typing after the daemon's last inspection keeps the pane.
   const sameRow = (regex: string, offset: number) =>
     `#{==:#{C/r:${regex}},#{e|+:#{cursor_y},${offset}}}`;
-  const empty = agent === 'claude'
-    ? `#{&&:#{==:#{cursor_x},2},#{&&:${sameRow('^❯[  ]*$', 1)},${sameRow('([?] for shortcuts|← for agents)', 3)}}}`
-    : '1';
-  const r = tmux(['if-shell', '-Ft', source.paneId, `#{&&:${identity},${empty}}`,
+  let empty = '1';
+  if (agent === 'claude') {
+    empty = `#{&&:#{==:#{cursor_x},2},#{&&:${sameRow('^❯[  ]*$', 1)},${sameRow('([?] for shortcuts|← for agents)', 3)}}}`;
+  } else if (agent) {
+    empty = sameRow(agent === 'codex' ? CODEX_EMPTY_LINE : OPENCODE_EMPTY_LINE, 1);
+  }
+  const prompt = agent ? `#{&&:#{==:#{pane_in_mode},0},${empty}}` : empty;
+  const r = tmux(['if-shell', '-Ft', source.paneId, `#{&&:${identity},${prompt}}`,
     'kill-session -t ' + source.sessionId, `display-message -p -t ${source.paneId} "#{?${identity},prompt_changed,changed}"`]);
   if (r.error) throw r.error;
   if (r.status === 0 && String(r.stdout).trim() === 'prompt_changed') {
