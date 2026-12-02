@@ -187,15 +187,26 @@ async function verifyResume(j: Journal, stage: Stage, agent: Agent, env: NodeJS.
 
 // The server evaluates the layout/pane identity and executes the close in one
 // command queue. No name or directory is interpolated into tmux syntax.
-function closeSource(source: Source): void {
+function closeSource(source: Source, agent: Agent | undefined): void {
   const checks = [
     ['pid', source.serverPid], ['session_id', source.sessionId], ['pane_id', source.paneId],
     ['pane_pid', source.panePid], ['session_windows', 1], ['window_panes', 1], ['window_linked', 0],
   ].map(([key, val]) => `#{==:#{${key}},${val}}`);
-  const condition = checks.reduce((a, b) => `#{&&:${a},${b}}`);
-  const r = tmux(['if-shell', '-Ft', source.paneId, condition,
-    'kill-session -t ' + source.sessionId, 'display-message -p changed']);
+  const identity = checks.reduce((a, b) => `#{&&:${a},${b}}`);
+  // C/r returns a one-based screen row. Claude removes the footer hint
+  // even for a space hidden by the cursor. Check it in the kill command's
+  // own queue so typing after the daemon's last inspection keeps the pane.
+  const sameRow = (regex: string, offset: number) =>
+    `#{==:#{C/r:${regex}},#{e|+:#{cursor_y},${offset}}}`;
+  const empty = agent === 'claude'
+    ? `#{&&:#{==:#{cursor_x},2},#{&&:${sameRow('^❯[  ]*$', 1)},${sameRow('([?] for shortcuts|← for agents)', 3)}}}`
+    : '1';
+  const r = tmux(['if-shell', '-Ft', source.paneId, `#{&&:${identity},${empty}}`,
+    'kill-session -t ' + source.sessionId, `display-message -p -t ${source.paneId} "#{?${identity},prompt_changed,changed}"`]);
   if (r.error) throw r.error;
+  if (r.status === 0 && String(r.stdout).trim() === 'prompt_changed') {
+    throw failure('HARE_MIGRATION_PROMPT_CHANGED', '切换时输入框已变化，原窗格已保留 / The source prompt changed at cutover');
+  }
   if (r.status !== 0 || String(r.stdout).trim() === 'changed') {
     throw failure('tmux_source_changed', '原窗格已变化或未能关闭 / Original pane changed or could not be closed: ' + String(r.stderr).trim());
   }
@@ -267,7 +278,7 @@ async function execute(plan: MigrationPlan, source: Source, context: Context): P
     } : null;
     ledger.replaceMigrationBindings(j.name, null, targetBinding);
     closeAttempted = true;
-    closeSource(source);
+    closeSource(source, agent);
     const state = sourceState(j);
     if (state === 'present') throw failure('tmux_source_still_present', '原 tmux 会话仍在 / Original tmux session is still present');
     // Closing the last pane normally delivers SIGHUP. A surviving agent can
