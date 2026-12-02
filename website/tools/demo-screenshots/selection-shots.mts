@@ -52,7 +52,7 @@ try {
   await p.clickEl('button.mach-chip[title="gpubox1"]');
   assert.equal(await p.evaluate('document.querySelectorAll(".hist-item").length'), 1);
   await p.shot(path.join(out, 'history-filter.png'));
-  // Existing demo tmux session: restoring attaches to it, never starts a real agent.
+  // Existing demo zmx session: restoring attaches to it, never starts a real agent.
   await p.clickEl('button[title="claude --resume eval-nightly"]');
   await sleep(1400);
   assert.ok(await p.evaluate('JSON.parse(localStorage.getItem("openTerminals")).some(t=>t.machineId==="gpubox1" && t.sessionId==="eval-nightly")'));

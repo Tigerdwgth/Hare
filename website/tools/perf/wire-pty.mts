@@ -60,17 +60,12 @@ async function daemon() {
 
 async function trial(compressed: boolean) {
   const { startTaskRelay } = target('./packages/server/tests/helpers/task-relay.js');
-  const { createIsolatedTmux } = target('./tests/helpers/isolated-tmux.js');
+  const { createIsolatedZmx } = target('./tests/helpers/isolated-zmx.mts');
   const { launch } = require('../demo-screenshots/cdp.js');
-  const iso = createIsolatedTmux('hare-wire-tmux-');
-  assert(iso, 'tmux is required');
-  const tmux = (args: string[]) => {
-    const res = iso.tmux(args);
-    assert.equal(res.status, 0, res.stderr);
-  };
+  const iso = createIsolatedZmx('hare-wire-zmx-');
+  assert(iso, 'zmx is required');
   try {
-    tmux(['new-session', '-d', '-s', 'notes', '-c', os.homedir(), process.execPath, self, '--pane']);
-    tmux(['set-option', '-g', 'status', 'off']);
+    iso.start('notes', [process.execPath, self, '--pane'], { cwd: os.homedir() });
     const h = await startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
     try {
       // An intermediary can omit the optional extension offer. This exercises
@@ -80,7 +75,7 @@ async function trial(compressed: boolean) {
       });
       const env = iso.env({
         WIRE_URL: `ws://127.0.0.1:${h.port}/ws`, WIRE_TOKEN: h.tokens.workbox,
-        HARE_ZMX_DIR: process.env.ZMX_DIR, HARE_ZMX_GUARD: '1',
+        HARE_ZMX_DIR: iso.dir, HARE_ZMX_GUARD: '1',
       });
       const child = fork(self, ['--daemon'], { env, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
       const exited = once(child, 'exit');
@@ -132,7 +127,7 @@ async function trial(compressed: boolean) {
           const cpu = process.cpuUsage();
           const machineStart = machine._socket.bytesRead;
           const browserStart = browser._socket.bytesWritten;
-          tmux(['send-keys', '-t', '=notes:', 'run', 'Enter']);
+          iso.type('notes', 'run');
           const latency: number[] = await page.evaluate('window.wireDone');
           const usage = process.cpuUsage(cpu);
           const end = delivered();

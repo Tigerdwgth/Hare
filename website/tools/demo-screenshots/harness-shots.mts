@@ -106,13 +106,8 @@ async function main() {
   }
   async function hook(event: string, agent: string) {
     const machine = path.join(demo, 'workbox');
-    const sock = path.join(machine, 't.sock');
     const env = { ...process.env, HOME: path.join(machine, 'alice'), HARE_HOME: path.join(machine, 'alice/.hare'),
-      CLAUDE_HOOKS_FEISHU_IPC_DIR: path.join(machine, 'ipc'), HARE_TMUX_SOCKET: sock, HARE_TMUX_CONF: '/dev/null',
-      TMUX: `${sock},0,0`, TMUX_PANE: undefined, ZMX_SESSION: undefined, ZMX_DIR: path.join(machine, 'z') };
-    // Select the demo shell by name; no input is sent to a real agent.
-    const { execFileSync } = await import('node:child_process');
-    env.TMUX_PANE = execFileSync('tmux', ['-S', sock, '-f', '/dev/null', 'display-message', '-p', '-t', '=notes:', '#{pane_id}'], { env: { ...env, TMUX: undefined }, encoding: 'utf8' }).trim();
+      CLAUDE_HOOKS_FEISHU_IPC_DIR: path.join(machine, 'ipc'), ZMX_SESSION: 'notes', ZMX_DIR: path.join(machine, 'z') };
     await run(process.execPath, [path.resolve('hooks/status.js')], env, JSON.stringify({ hook_event_name: event, hare_agent: agent, session_id: 'demo-shell-harness', cwd: env.HOME }));
   }
   async function wait(p, expression: string) {
