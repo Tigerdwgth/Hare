@@ -331,6 +331,15 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 
 面板里的 iframe 另带同一组 `sandbox` 属性（两者取交集），并 `referrerpolicy="no-referrer"`。
 
+**从外部网页跳回 Hare 时的边界。** 外部看板的 iframe 保留网页自己的源，以便使用本站存储、Cookie 和需要校验源的接口（第三方 Cookie 仍受浏览器设置限制）。它的权限为
+`allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads`，顶层导航保持受限。浏览器先检查目标与 Dashboard 的源不同。
+网页随后可以在 iframe 内自行导航。跳到 `/preview/` 时，新文档仍受该响应的 CSP sandbox 约束，源变为不透明。跳到其它 Hare 路由时，旧网页的脚本随导航卸载：
+桌面、手机及 SPA 回退只提供发布包内的静态 HTML，构建缺失时显示固定文本。接口数据以 JSON 返回，批注桥是固定 JavaScript，OAuth 回调使用重定向。
+开发机提供的 HTML 只通过带隔离头的预览路由作为 HTTP 文档发送。新增返回用户内容的路由时也须保持这一边界。
+
+`tests/site-preview-browser.test.mts` 在 Chromium 的独立网页源和 Dashboard 源各写入不同的存储标记。外部网页在面板沙箱中读回自己的标记，
+随后跳到同一 iframe 内的 `/preview/<凭据>/evil.html`。预览页消息的源为 `null`，读取 localStorage 抛出 `SecurityError`，父页面的标记保持原值。
+
 **预览页能做的**：跑脚本（包括模块脚本、相对 `import`）；`fetch` / `XMLHttpRequest` 同一前缀下的任何允许读的文件；
 加载站外的脚本、样式、图片；提交表单（只能是 GET 到预览路由，或发往站外）；开弹窗（打开的若是预览地址，同样带沙箱头；打开站外页面时它逃出沙箱正常显示）；
 触发下载；向它能访问到的网络发请求 —— 与单文件方式一样，这一条没有收紧（见第 12 节的 roadmap）。
@@ -507,7 +516,9 @@ hare show https://relay.example.com/report
 
 支持 `.html`、`.htm`、`.md`、`.markdown` 和有 `index.html` 的目录。HTML 用第 11 节的预览凭据，变更数据文件、脚本或样式会触发刷新。Markdown 沿用文档查看器。飞书用现有文档组件，地区、权限或文档类型不支持时可以打开原文。
 
-普通 HTTP(S) 网页由浏览器加载到只允许脚本的不透明源沙箱。relay 用无凭据的 GET 检查响应头，遇到跳转逐跳检查 DNS 并固定连接地址。私有、回环、保留地址以及 relay 本机接口地址不能作为探测目标。服务端检查强制执行的 CSP `frame-ancestors` 和 `X-Frame-Options`；检查失败会显示原因及原文入口。Hare 自身源和 HTTPS 页面中的 HTTP 地址在浏览器侧直接给出提示。站点若为登录浏览器和匿名探测返回不同策略，仍以浏览器实际执行的策略为准，标题栏始终提供原文入口。
+普通 HTTP(S) 网页使用第 11.3 节的外部网页沙箱。relay 逐跳核对 DNS，只对公网目标发无凭据的 GET，并将连接固定到核对过的地址。私有（含 CGNAT）、回环、保留及 relay 本机地址直接交给浏览器加载。
+超时、连接失败或公网目标未返回可显示的成功响应时，也由浏览器尝试。标题栏下方的小字提供新标签页入口，可单独关闭。Hare 自身源、HTTPS 面板中的 HTTP 目标以及成功响应中明确拒绝嵌入的 CSP `frame-ancestors` 或 `X-Frame-Options` 会显示原因。HTTP 看板可用主按钮在新标签页打开。
+登录态、地区和浏览器策略可能影响实际加载结果；标题栏始终保留原文入口。
 
 最近展示按开发机和会话记录在 relay 数据目录的 `session-shows.json`，重复目标更新到最新位置。默认保留 20 条，先淘汰最旧的未置顶项，置顶项均保留。会话改名、迁移时一起移动，迁移中项目内的绝对路径随目标目录更新，停止会话时清理。部署顺序为 relay、开发机 daemon、前端。relay 和开发机声明 `show/1`。
 

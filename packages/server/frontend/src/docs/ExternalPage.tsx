@@ -2,21 +2,15 @@ import { useEffect, useState } from 'react';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { Icon } from '../icons';
+import { EXTERNAL_FRAME_SANDBOX, localFramePolicy, type ExternalFramePolicy } from './external-frame';
 
 const reasons = {
   self: 'docs.frameSelf', mixed_content: 'docs.frameMixed', frame_policy: 'docs.framePolicy', invalid_url: 'docs.frameInvalid',
 } as const;
 const notices = { private_address: 'docs.framePrivate', unverified: 'docs.frameUnverified' } as const;
-type Policy = {allowed: true; notice?: keyof typeof notices} | {allowed: false; reason: keyof typeof reasons};
-export function localFramePolicy(value: string, origin: string): Policy | null {
-  const url = new URL(value), dashboard = new URL(origin);
-  if (url.origin === dashboard.origin) return { allowed: false, reason: 'self' };
-  if (dashboard.protocol === 'https:' && url.protocol === 'http:') return { allowed: false, reason: 'mixed_content' };
-  return null;
-}
 export default function ExternalPage({ url, title, token }: { url: string; title: string; token: string }) {
   const t = useT();
-  const [policy, setPolicy] = useState<Policy | null>(null), [error, setError] = useState('');
+  const [policy, setPolicy] = useState<ExternalFramePolicy | null>(null), [error, setError] = useState('');
   const [dismissed, setDismissed] = useState(false);
   const local = localFramePolicy(url, location.origin);
   useEffect(() => {
@@ -44,7 +38,7 @@ export default function ExternalPage({ url, title, token }: { url: string; title
       <span>{t(notices[result.notice])}{openLink}</span>
       <button type="button" aria-label={t('common.close')} title={t('common.close')} onClick={() => setDismissed(true)}><Icon name="close" size={14}/></button>
     </div>}
-    <iframe className="show-frame" src={url} title={title} sandbox="allow-scripts" referrerPolicy="no-referrer" />
+    <iframe className="show-frame" src={url} title={title} sandbox={EXTERNAL_FRAME_SANDBOX} referrerPolicy="no-referrer" />
   </>;
   if (!result && !error) return <p className="show-message" role="status">{t('docs.preparingPage')}</p>;
   return <div className="show-message" role="alert"><Icon name="warning" />

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import ExternalPage, { localFramePolicy } from '../src/docs/ExternalPage';
+import ExternalPage from '../src/docs/ExternalPage';
+import { localFramePolicy } from '../src/docs/external-frame';
 import useDocsPanelLayout from '../src/docs/useDocsPanelLayout';
 import FeishuEmbed from '../src/FeishuEmbed';
 

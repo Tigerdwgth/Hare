@@ -11,7 +11,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
+import { EXTERNAL_FRAME_SANDBOX } from '../packages/server/frontend/src/docs/external-frame.ts';
 import isolatedTmux from './helpers/isolated-tmux.js';
 import realRelay from './helpers/real-relay.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
@@ -221,4 +225,43 @@ test('iframe 里打开指向 markdown 的地址：中转页在沙箱里跑起来
   })()`);
   const msg = await until<any>(() => p.evaluate('window.frameResult'), '收到打开文档的请求');
   assert.deepEqual(msg, { source: 'hare-site-preview', type: 'open-doc', path: 'docs/design.md', hash: 'intro' });
+});
+
+test('external dashboard has its own storage; navigating its frame to a Hare preview restores an opaque origin', { skip }, async t => {
+  const p = await openPage(t);
+  await p.goto(base + '/api/build', 200);
+  await p.evaluate("localStorage.setItem('frame-test', 'dashboard')");
+  write('evil.html', `<!doctype html><title>Preview storage check</title><script>
+    let storage;
+    try { localStorage.getItem('frame-test'); storage = 'available'; }
+    catch (error) { storage = error.name; }
+    parent.postMessage({ stage: 'preview', storage }, '*');
+  </script>`);
+  const external = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><title>Board storage check</title><script>
+      let storage;
+      try { localStorage.setItem('frame-test', 'board'); storage = localStorage.getItem('frame-test'); }
+      catch (error) { storage = error.name; }
+      parent.postMessage({ stage: 'board', storage }, '*');
+      location.replace(${JSON.stringify(base + preview.base + 'evil.html')});
+    </script>`);
+  });
+  external.listen(0, '127.0.0.1');
+  await once(external, 'listening');
+  t.after(() => new Promise<void>(resolve => external.close(() => resolve())));
+  const board = `http://127.0.0.1:${(external.address() as AddressInfo).port}`;
+  await p.evaluate(`(() => {
+    const frame = document.createElement('iframe');
+    frame.sandbox = ${JSON.stringify(EXTERNAL_FRAME_SANDBOX)};
+    window.stages = {};
+    window.addEventListener('message', e => {
+      if (e.source === frame.contentWindow) window.stages[e.data.stage] = [e.origin, e.data.storage];
+    });
+    frame.src = ${JSON.stringify(board)};
+    document.body.appendChild(frame);
+  })()`);
+  await until(() => p.evaluate('window.stages.preview'), 'preview reported its storage boundary');
+  assert.deepEqual(await p.evaluate('window.stages'), { board: [board, 'board'], preview: ['null', 'SecurityError'] });
+  assert.equal(await p.evaluate("localStorage.getItem('frame-test')"), 'dashboard');
 });
