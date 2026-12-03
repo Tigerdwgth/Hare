@@ -52,13 +52,20 @@ test('360px mobile permission shortcuts deliver exactly one byte to zmx and clos
     })()`), true);
     let received = '';
     for (const label of choices) {
-      const point = await page.evaluate(`(() => {
+      const locate = () => page.evaluate(`(() => {
         const button = [...document.querySelectorAll('.terminal-permission-answers button')].find(b => b.textContent === ${JSON.stringify(label)});
         button.scrollIntoView({ block: 'nearest' });
         const r = button.getBoundingClientRect();
         return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
       })()`);
-      assert.equal(await page.evaluate(`document.elementFromPoint(${point.x}, ${point.y})?.closest('button')?.textContent`), label);
+      // The choices resize the terminal, which moves them once more. Tap after they stop moving.
+      let point = await locate();
+      await t.waitFor(async () => {
+        const previous = point;
+        point = await locate();
+        assert.deepEqual(point, previous);
+        assert.equal(await page.evaluate(`document.elementFromPoint(${point.x}, ${point.y})?.closest('button')?.textContent`), label);
+      });
       await page.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
       await page.s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       received += label[0];

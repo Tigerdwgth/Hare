@@ -359,13 +359,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
   }
 
+  /// 和登录框一样从 run loop 里弹：在主队列任务里 runModal 会占住主队列，没人点掉之前状态灯不更新
   private func showProblem(_ text: String, server: String) {
-    let alert = NSAlert()
-    alert.messageText = MenuText.get("error.title")
-    alert.informativeText = MenuText.get("menu.problem", server, text)
-    alert.addButton(withTitle: MenuText.get("action.ok"))
-    NSApp.activate(ignoringOtherApps: true)
-    alert.runModal()
+    RunLoop.main.perform { MainActor.assumeIsolated {
+      let alert = NSAlert()
+      alert.messageText = MenuText.get("error.title")
+      alert.informativeText = MenuText.get("menu.problem", server, text)
+      alert.addButton(withTitle: MenuText.get("action.ok"))
+      NSApp.activate(ignoringOtherApps: true)
+      alert.runModal()
+    } }
   }
 
   @objc private func quit() {

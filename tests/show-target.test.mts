@@ -6,7 +6,7 @@ import test from 'node:test';
 import { resolveShowTarget } from '../lib/show-target.mts';
 
 test('show resolves documents, line numbers, directory indexes and document links before publishing', async t => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-board-'));
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-board-')));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const board = path.join(cwd, 'board');
   fs.mkdirSync(board);

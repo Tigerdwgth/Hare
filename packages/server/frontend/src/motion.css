@@ -102,3 +102,15 @@ body { font-family: var(--hare-font); }
     scroll-behavior: auto !important;
   }
 }
+
+/* 手机会话列表。放在两个入口共用的样式里：单独一个文件会让手机首屏多一次请求 */
+.mobile-session-list :is(input[type=search], .sess-msg-badge) {
+  min-height: 44px !important;
+}
+.mobile-session-list .sess-msg-badge {
+  min-width: 44px;
+  justify-content: center;
+}
+.mobile-sess-meta :is(.session-harness, .sess-git-branch, .sess-git-worktree, .sess-migration-badge, .sess-msg-badge span) {
+  font-size: 12px !important;
+}
