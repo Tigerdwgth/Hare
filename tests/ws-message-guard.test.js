@@ -269,6 +269,7 @@ test('灯变了只发 active_sessions，不重发 folders；周期轮询没变�
   const lamp = (msg) => msg.sessions.find((s) => s.sessionId === name)?.isRunning;
   try {
     await relay.waitFor((m) => m.type === 'folders');   // 连上时的那一轮（强制，两样都发）
+    await relay.waitFor((m) => m.type === 'machine_stats'); // 首份机况异步采集，等这次连接的初始上报到齐再计数
 
     let mark = relay.received.length;
     relay.client.updateHookState('uuid-lamp', 'running', name);
