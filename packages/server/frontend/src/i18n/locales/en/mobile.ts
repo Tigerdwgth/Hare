@@ -14,13 +14,7 @@ const en: DomainShape<typeof zh> = {
   boardShort: 'Board',
   toggleTheme: 'Toggle theme',
   notConnectedRetry: 'Not connected to the server yet. Try again shortly.',
-  tapToDismiss: '{error} (tap to dismiss)',
 
-  // ── relay errors ──
-  folderActionFailed: 'Folder action failed',
-  renameFailed: 'Rename failed',
-  terminalActionFailed: 'Terminal action failed: {error}',
-  unknownError: 'Unknown error',
 
   // ── session list ──
   noOnlineMachines: 'No dev machines online',
@@ -51,7 +45,7 @@ const en: DomainShape<typeof zh> = {
   unpin: 'Unpin',
   pinHint: 'Stays on top on every dev machine',
   unpinHint: 'Back to its dev machine\'s list',
-  renameSessionHint: 'Renames the tmux session',
+  renameSessionHint: 'Change the session name',
   moveToFolderEllipsis: 'Move to folder…',
   unfiled: 'Unfiled',
   shareWindow: 'Share window…',
@@ -65,7 +59,7 @@ const en: DomainShape<typeof zh> = {
   workerOnHint: 'Auto-assign sends tasks here',
   workerOffHint: 'Mark it to get auto-assigned tasks',
   stopSession: 'Stop session',
-  stopSessionHint: 'Kills its processes',
+  stopSessionHint: 'End programs running in this session',
 
   // ── folder ⋯ sheet, target picker, prompt sheets ──
   newSubfolder: 'New subfolder inside',
@@ -84,7 +78,7 @@ const en: DomainShape<typeof zh> = {
   folderName: 'Folder name',
   createConfirm: 'Create',
   renameSession: 'Rename session',
-  tmuxName: 'tmux name {name}',
+  tmuxName: 'Current name: {name}',
   sessionName: 'Session name',
   renameFolder: 'Rename folder',
 

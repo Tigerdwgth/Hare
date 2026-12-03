@@ -234,7 +234,7 @@ describe('desktop Dashboard frame in English', () => {
       ws().emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [{ sessionId: 'train', cwd: '/data/train', tool: 'bash' }, { sessionId: 'eval', cwd: '/data/eval', tool: 'bash' }] });
     });
 
-    expect(host.textContent).toContain('Pick a session or start a new terminal');
+    expect(host.textContent).toContain('Select or start a session');
     expect(host.querySelector('button[aria-label="Change password"]')).not.toBeNull();
     expect(host.querySelector('button[aria-label="Sign out"]')).not.toBeNull();
     expect(host.querySelector('[role="group"][aria-label="Views"]')?.textContent).toBe('DocsTerminalPixelUsage');

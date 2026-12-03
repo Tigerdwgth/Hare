@@ -3,6 +3,9 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/messages';
 
 const en: DomainShape<typeof zh> = {
+  emptyRecipients: 'There are no sessions to receive this message',
+  targetFailure: '{target} ({reason})',
+  recipientUnavailable: 'Session unavailable or permission denied',
   statusQueued: 'Queued',
   systemSender: 'System',
   statusDelivering: 'Delivering',
@@ -23,7 +26,7 @@ const en: DomainShape<typeof zh> = {
   reasonTargetUnknown: 'Not yet known whether the recipient is idle; queued',
   reasonNoHook: 'The recipient has no status hooks installed, so Hare cannot tell whether it is idle; queued',
   reasonHumanTyping: "Someone is typing in the recipient's terminal; queued",
-  reasonRelayUnavailable: "The recipient's dev machine cannot reach the relay right now; queued",
+  reasonRelayUnavailable: "The recipient's dev machine cannot reach the server. The message is queued.",
   reasonPasteFailed: "Could not paste into the recipient's terminal; will retry shortly",
   reasonTargetOffline: "The recipient's dev machine is offline; it will be delivered once the machine is back",
   reasonNotAgent: 'The recipient session is not running an agent (it is a plain shell)',

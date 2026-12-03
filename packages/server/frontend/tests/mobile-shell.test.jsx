@@ -336,6 +336,10 @@ describe('关闭会话', () => {
       ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'workbox', sessionId: 'cc-one', error: 'denied' });
     });
     expect(terminals()).toHaveLength(0);
+    const notice = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent.includes('denied'));
+    expect(notice).toBeDefined();
+    click(notice);
+    expect(host.textContent).not.toContain('denied');
   });
 
   test('开发机侧处理失败（pty_open 等）不是归属被拒：会话不关，提示失败原因', async () => {

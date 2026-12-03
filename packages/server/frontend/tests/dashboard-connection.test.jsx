@@ -178,7 +178,7 @@ describe('登录票不进日志', () => {
 });
 
 describe('pty_error 分清「开发机处理失败」与「无权」', () => {
-  test('PTY 起不来：标签留着并提示原因；relay 判无权：静默关掉标签', async () => {
+  test('PTY 起不来保留标签，访问被拒关闭标签，两种失败都显示原因', async () => {
     await boot();
     await feedOneMachine();
     await click(item('/a'));
@@ -196,6 +196,7 @@ describe('pty_error 分清「开发机处理失败」与「无权」', () => {
       ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'mA', sessionId: 'main', error: '无权访问该会话' });
     });
     expect(composers()).toHaveLength(0);
+    expect(host.textContent).toContain('无权访问该会话');
     expect(openTerminalsStored()).toEqual([]);
   });
 });

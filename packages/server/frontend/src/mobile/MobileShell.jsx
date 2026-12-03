@@ -3,6 +3,7 @@ import ReconnectBanner from '../ReconnectBanner';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
+import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
 import MobileHeader from './MobileHeader';
 import { useDocumentTitle } from '../useDocumentTitle';
@@ -125,15 +126,15 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, acknowledgeSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
-    projectFolders, actionError, clearActionError, showActionError,
+    projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
-
   const questionDock = useQuestionCollapse(messaging.questions);
+
   useEffect(() => {
     for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
   }, [activeSessions]);
@@ -255,8 +256,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onDeleteFolder: projectFolders.deleteFolder,
     onMoveFolder: projectFolders.moveFolder,
     onPinFolder: projectFolders.pinFolder,
-    actionError,
-    onClearActionError: clearActionError,
     // 跨机迁移只读：会话行上的迁移状态（迁移中 → 目标机 / 已迁到 …）；relay 不支持时不给
     migrationBadges: migrations.available ? migrations.sessionBadges : undefined,
     // relay 不支持会话间消息时都不给：列表里没有徽标，⋯ 里没有「消息」
@@ -306,16 +305,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
       />
 
-      {/* 终端铺满时会话列表收在抽屉里，列表里那条操作错误看不到 —— 终端操作失败（PTY 起不来等）在这里同样露出来 */}
-      {actionError && openTerminals.length > 0 && !drawerOpen && (
-        <div
-          onClick={clearActionError}
-          style={{
-            padding: '6px 12px', background: T.dangerDim, color: T.danger,
-            fontSize: '0.76rem', flexShrink: 0, borderBottom: `1px solid ${T.border}`,
-          }}
-        >{t('mobile.tapToDismiss', { error: actionError })}</div>
-      )}
+      <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
         {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
@@ -372,7 +362,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
             <LazyPanel>
               <MobileMessagesPage
-                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
+                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
                 threads={messaging.threads}
                 hasMore={messaging.hasMore}
                 sessionLabel={messaging.sessionLabel}

@@ -4,6 +4,11 @@ import type { Domain } from '../../types';
 
 export default {
   launchPending: '正在启动…',
+  sessionStopped: '会话已停止',
+  sessionRenamed: '会话已重命名',
+  sessionMoved: '会话已移动',
+  messagingFailed: '消息操作失败：{reason}',
+  migrationFailed: '迁移失败：{reason}',
   launchOffline: '开发机 {name} 已离线',
   launchTimeout: '开发机 {name} 没有回应，会话可能没起来。可以重试。',
   // ── 侧栏 ──
@@ -60,8 +65,8 @@ export default {
   modelSwitch: '切换到 {model}',
 
   // ── 空状态 ──
-  emptyTitle: '选择 Session 或新建终端',
-  emptyHint: '从左侧面板选择，或点击"目录" Tab',
+  emptyTitle: '选择或新建会话',
+  emptyHint: '从左侧选择会话，也可以从目录启动',
 
   // ── 行内提示 ──
   newBuild: '前端有新版本已上线',
