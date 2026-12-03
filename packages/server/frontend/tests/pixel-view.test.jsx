@@ -47,7 +47,7 @@ const clickTab = (text) => act(() => {
 
 const typesOf = (t) => messages.filter(m => m?.type === t);
 const session = (over = {}) => ({
-  machineId: 'workbox', sessionId: 'cc-one', cwd: '/work/alpha', tool: 'claude', isRunning: false, ...over,
+  machineId: 'workbox', sessionId: 'cc-one', cwd: '/work/alpha', tool: 'claude', isRunning: false, statusPhase: over.isRunning ? 'working' : 'idle', ...over,
 });
 
 beforeEach(() => {
@@ -184,62 +184,13 @@ describe('增删会话', () => {
   });
 });
 
-describe('hook 事件不能凭空造小人', () => {
-  const hook = (detail) => act(() => {
-    window.dispatchEvent(new window.CustomEvent('hook:event', { detail }));
-  });
-
-  test('UserPromptSubmit 立刻点亮对应小人（不等 2.5 秒那轮扫描）', () => {
-    render([session({ sessionId: 'cc-one', isRunning: false })]);
-    messages.length = 0;
-    hook({ hookEvent: 'UserPromptSubmit', machineId: 'workbox', sessionId: 'cc-one' });
-    expect(typesOf('agentToolStart')).toHaveLength(1);
-  });
-
-  test('Stop → 收气泡置 idle、阶段记为「干完了」；之后的 Notification（idle_prompt）不算等权限', () => {
-    render([session({ sessionId: 'cc-one', isRunning: true })]);
-    messages.length = 0;
-    hook({ hookEvent: 'Stop', machineId: 'workbox', sessionId: 'cc-one' });
-    expect(typesOf('agentStatus').map(m => m.status)).toEqual(['idle']);
-    expect(typesOf('agentPhase').map(m => m.phase)).toEqual(['done']);
-
-    // 停下 60 秒后 Claude 会发一条 idle_prompt 通知 —— 它不是权限确认
-    messages.length = 0;
-    hook({ hookEvent: 'Notification', machineId: 'workbox', sessionId: 'cc-one' });
-    expect(messages).toEqual([]);
-  });
-
-  test('干活时收到 Notification（权限确认）→ 等待确认', () => {
-    render([session({ sessionId: 'cc-one', isRunning: true })]);
-    messages.length = 0;
-    hook({ hookEvent: 'Notification', machineId: 'workbox', sessionId: 'cc-one' });
-    expect(typesOf('agentStatus').map(m => m.status)).toEqual(['waiting']);
-    expect(typesOf('agentPhase').map(m => m.phase)).toEqual(['permission']);
-  });
-
-  test('hook 里的 sessionId 是 claude 的 UUID（和 tmux 名不是一个命名空间）→ 丢掉，不新建小人', () => {
-    render([session({ sessionId: 'cc-one' })]);
-    messages.length = 0;
-    hook({
-      hookEvent: 'Stop', machineId: 'workbox',
-      sessionId: '3f2b1a40-dead-4beef-9999-000000000000',
-    });
-    expect(messages).toEqual([]);
-  });
-
-  test('hook 带的是 tmuxSession 时也能认出来', () => {
-    render([session({ sessionId: 'my-dev', isRunning: true })]);
-    messages.length = 0;
-    hook({ hookEvent: 'Stop', machineId: 'workbox', sessionId: 'some-uuid', tmuxSession: 'my-dev' });
-    expect(typesOf('agentStatus').map(m => m.status)).toEqual(['idle']);
-  });
-
-  test('没有 sessionId 的 hook 事件直接忽略', () => {
-    render([session()]);
-    messages.length = 0;
-    hook({ hookEvent: 'Stop' });
-    expect(messages).toEqual([]);
-  });
+test('新快照只更新同一会话的状态，小人 ID 保持稳定', () => {
+  render([session({ statusPhase: 'working' })]);
+  const id = typesOf('agentInfo')[0].id;
+  messages.length = 0;
+  render([session({ statusPhase: 'question' })]);
+  expect(typesOf('agentPhase')).toEqual([{ type: 'agentPhase', id, phase: 'question' }]);
+  expect(typesOf('agentCreated')).toHaveLength(0);
 });
 
 describe('点小人跳转', () => {
@@ -393,7 +344,7 @@ describe('机器标签页', () => {
     expect(typesOf('agentClosed')).toHaveLength(1);
     expect(typesOf('agentCreated')).toHaveLength(1);
     const rooms = lastOf('layoutLoaded').layout.places.filter(p => p.kind === 'room');
-    expect(rooms.map(r => r.label)).toEqual(['未分类']);
+    expect(rooms.map(r => r.label)).toEqual(['未归类']);
   });
 });
 
@@ -415,9 +366,9 @@ describe('楼层：一台开发机一个标签页，一个分类文件夹一间�
     expect(seats.filter(s => s.includes('workbox|folder:beta:'))).toHaveLength(1);
     expect(lastOf('layoutLoaded').layout.places.map(r => r.label).sort()).toEqual(['研究', '研究 / 实验', '空房'].sort());
   });
-  test('没有分类的空机器显示未分类，不使用默认启动路径', () => {
+  test('没有分类的空机器显示未归类，不使用默认启动路径', () => {
     render([], [{ machineId: 'workbox', defaultWorkDir: '/physical/path' }]);
-    expect(lastOf('layoutLoaded').layout.places.map(r => r.label)).toEqual(['未分类']);
+    expect(lastOf('layoutLoaded').layout.places.map(r => r.label)).toEqual(['未归类']);
   });
   test('仅改变真实启动路径不重建房间、不换座位', () => {
     render([session({ sessionId: 'a', folderId: 'alpha' })], undefined, folders);
@@ -452,7 +403,7 @@ describe('楼层：一台开发机一个标签页，一个分类文件夹一间�
     expect(lastOf('seatPlan').walk).toBe(true);
     expect(lastOf('seatPlan').plan[id]).toContain('folder:beta:');
   });
-  test('分类数据晚于会话到达时，从未分类重新安置到正确房间', () => {
+  test('分类数据晚于会话到达时，从未归类重新安置到正确房间', () => {
     const members = [session({ folderId: 'beta' })];
     render(members);
     expect(Object.values(lastOf('seatPlan').plan)[0]).toContain('|root:');

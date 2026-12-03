@@ -71,7 +71,7 @@ export default {
   evtReviewerHuman: 'reviewer：人',
 
   // ── 「要求」一行（requirementsText） ──
-  requirementMachine: '机器 {machine}',
+  requirementMachine: '开发机 {machine}',
   requirementGpu: 'GPU 空闲 ≥ {gb}GB',
 
   // ── task_error 的码（taskErrorText） ──
@@ -80,7 +80,7 @@ export default {
   errorBadTransition: '当前状态不能这样改',
   errorBusy: '对方正忙',
   errorAssigneeNotOwner: '只能派给你自己的会话',
-  errorUnsupportedDaemon: '那台开发机的 daemon 版本太旧，不支持任务',
+  errorUnsupportedDaemon: '那台开发机上的 Hare 版本太旧，不支持任务',
   errorRateLimited: '操作太频繁，稍后再试',
   errorBadRequest: '请求不合法',
   errorDenied: '没有权限',
@@ -132,7 +132,7 @@ export default {
   suggestionsLabel: '推荐结果',
   computing: '正在计算…',
   noSuitableSession: '没有合适的会话',
-  machinesForNewSession: '适合新开会话的机器（先在那里开一个会话再派）',
+  machinesForNewSession: '适合新开会话的开发机（先在那里开一个会话再派）',
   handOverTo: '交接给…',
   assignTo: '指派…',
   autoAssign: '自动派',
@@ -140,8 +140,8 @@ export default {
   // ── 桌面看板（TaskBoard） ──
   boardTitle: '任务看板',
   newTaskButton: '新建任务',
-  filterByMachine: '按机器过滤',
-  allMachines: '全部机器',
+  filterByMachine: '按开发机过滤',
+  allMachines: '全部开发机',
   filterByAgent: '按 agent 过滤',
   allAgents: '全部 agent',
   onlyMineLabel: '只看我的',

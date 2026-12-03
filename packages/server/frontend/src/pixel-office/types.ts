@@ -234,4 +234,4 @@ export interface Character {
  *  · done       —— 刚干完一轮、在等新的输入，用户还没去看过
  *  · idle       —— 空闲（绿灯），已经看过或者一开始就闲着
  */
-export type AgentPhase = 'working' | 'permission' | 'done' | 'idle'
+export type AgentPhase = 'working' | 'permission' | 'question' | 'done' | 'idle'

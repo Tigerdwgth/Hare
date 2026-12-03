@@ -367,7 +367,7 @@ describe('新 relay', () => {
     expect(rows.map(r => r.dataset.candidate)).toEqual(['workbox/cc-two', 'workbox/cc-one', 'gpu']);
     expect(rows[0].querySelector('.task-candidate-reasons').textContent).toBe('idle 12 分钟 · cwd 相同');
     expect(rows[1].disabled).toBe(true);
-    expect(rows[2].disabled).toBe(true);   // 机器只是提示：先去那里开会话
+    expect(rows[2].disabled).toBe(true);   // 开发机只是提示：先去那里开会话
     await click(rows[0]);
     expect(sent('assign_task')).toEqual([{ type: 'assign_task', requestId: expect.any(String), taskId: 'T-1', ifVersion: 1, machineId: 'workbox', sessionId: 'cc-two' }]);
     expect(d.querySelector('[role="listbox"]')).toBeNull();   // 选了就收起
@@ -379,7 +379,7 @@ describe('新 relay', () => {
     await click(byText('自动派', d));
     expect(sent('assign_task')[2]).toEqual({ type: 'assign_task', requestId: expect.any(String), taskId: 'T-1', ifVersion: 1, auto: true });
     await act(async () => { ws().emit({ type: 'task_error', requestId: sent('assign_task')[2].requestId, taskId: 'T-1', error: { code: 'unsupported_daemon', message: 'gpu 没有 tasks/1' } }); });
-    expect(host.textContent).toContain('自动派失败：那台开发机的 daemon 版本太旧，不支持任务（gpu 没有 tasks/1）');
+    expect(host.textContent).toContain('自动派失败：那台开发机上的 Hare 版本太旧，不支持任务（gpu 没有 tasks/1）');
 
     // relay 推来派出去之后的状态：认领者变了，按钮变成「交接给…」
     await act(async () => { ws().emit({ type: 'task', task: task({ id: 'T-1', title: '待办的', status: 'in_progress', assignee: asg('cc-one'), version: 2 }) }); });

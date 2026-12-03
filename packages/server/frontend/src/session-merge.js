@@ -9,8 +9,6 @@
 // 未归类会话的展示层另按最近活动时间排序。
 
 import { compareMachineId } from './machine-name.js';
-import { isSameSession } from './session-key.js';
-import { phaseFromRunning, phaseFromHook, phaseAfterFocus, applyDaemonPhase } from './pixel-office/sessionPhase';
 
 // Wire snapshots contain JSON values, including nested git metadata. Compare every
 // field so a new daemon field, or one removed by the relay, also reaches consumers.
@@ -33,41 +31,13 @@ export function mergeActiveSessions(prev, incoming, machineId) {
   const previous = new Map(list.filter(s => s.machineId === machineId).map(s => [s.sessionId, s]));
   const serverSessions = (incoming || []).map(s => {
     const old = previous.get(s.sessionId);
-    const snapshotRunning = !!s.isRunning;
-    const phase = phaseFromRunning(old?.activityPhase, old?.snapshotRunning, snapshotRunning);
-    const next = { ...s, machineId, snapshotRunning, activityPhase: applyDaemonPhase(phase, s.phase, snapshotRunning) };
+    const next = { ...s, machineId };
     return sameSnapshot(old, next) ? old : next;
   });
   const otherMachines = list.filter(s => s.machineId !== machineId);
   const next = [...otherMachines, ...serverSessions]
     .sort((a, b) => compareMachineId(a.machineId, b.machineId));
   return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
-}
-
-export function applySessionHook(list, hook) {
-  // Some harnesses report a conversation UUID and the actual terminal name separately.
-  const candidates = [hook.sessionId, hook.tmuxSession];
-  if (hook.tmuxSession?.startsWith('cc-')) candidates.push(hook.tmuxSession.slice(3));
-  for (const id of candidates) {
-    if (!id) continue;
-    const session = list.find(s => isSameSession(s, hook.machineId, id));
-    if (!session) continue;
-    const previous = session.activityPhase ?? (session.isRunning ? 'working' : 'idle');
-    const running = hook.hookState ? hook.hookState === 'running' : !!session.isRunning;
-    let phase = phaseFromHook(previous, hook);
-    if (running !== !!session.isRunning) phase = phaseFromRunning(phase, !!session.isRunning, running);
-    if (phase === previous && running === !!session.isRunning) return list;
-    return list.map(s => s === session ? { ...s, activityPhase: phase, isRunning: running } : s);
-  }
-  return list;
-}
-
-export function focusSession(list, machineId, sessionId) {
-  const session = list.find(s => isSameSession(s, machineId, sessionId));
-  if (!session) return list;
-  const phase = phaseAfterFocus(session.activityPhase);
-  if (phase === session.activityPhase) return list;
-  return list.map(s => s === session ? { ...s, activityPhase: phase } : s);
 }
 
 /**

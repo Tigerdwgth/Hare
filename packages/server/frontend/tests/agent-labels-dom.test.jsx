@@ -101,13 +101,13 @@ describe('名牌的 DOM', () => {
     expect(getComputedStyle(el).display).toBe('flex');   // 还原时不会因为没了 display 而错版
   });
 
-  test('空闲不写副行（绿灯已经说了），在跑的写清在跑什么工具', async () => {
+  test('空闲不写副行（绿灯已经说了），工作中的显示状态', async () => {
     render({ agentInfos: { 1: info('甲'), 2: info('乙', { running: true, tool: 'Bash' }) } });
     await nextFrame();
     const 甲 = labels().find(d => d.textContent.includes('甲'));
     const 乙 = labels().find(d => d.textContent.includes('乙'));
     expect(甲.textContent).toBe('甲');
-    expect(乙.textContent).toContain('Bash 工作中');   // 与侧栏黄灯同一个说法
+    expect(乙.textContent).toContain('工作中');   // 与侧栏黄灯同一个说法
   });
 
   test('机器名不再每人背一遍（屋顶名牌已经写了），但悬停还查得到', async () => {
@@ -130,14 +130,14 @@ describe('名牌的 DOM', () => {
     expect(picked).toEqual([2]);
   });
 
-  test('四个阶段各有各的样子：干完了 / 等你确认 用实心标记，工作中写工具名，空闲不写副行', async () => {
+  test('四个阶段各有各的样子：干完了 / 等你确认 用实心标记，工作中显示状态词，空闲不写副行', async () => {
     render({
       agentInfos: { 1: info('甲', { running: true, tool: 'codex' }), 2: info('乙') },
       agentPhases: { 1: 'working', 2: 'done' },
     });
     await nextFrame();
-    expect(labels().find(d => d.textContent.includes('甲')).textContent).toBe('codex 工作中甲');
-    expect(labels().find(d => d.textContent.includes('乙')).textContent).toBe('✓ 完成 · 等你乙');
+    expect(labels().find(d => d.textContent.includes('甲')).textContent).toBe('工作中甲');
+    expect(labels().find(d => d.textContent.includes('乙')).textContent).toBe('✓ 已完成乙');
     render({ agentPhases: { 1: 'permission', 2: 'idle' } });
     await nextFrame();
     expect(labels().find(d => d.textContent.includes('甲')).textContent).toBe('! 等你确认甲');

@@ -88,13 +88,13 @@ describe('按 Hare 分类分房间', () => {
     expect(house.rooms.find(r => r.key === 'm|folder:b')).toMatchObject({ label: '研究 / 实验', sessionKeys: ['m::3'] });
     expect(house.rooms.find(r => r.key === 'm|folder:empty').sessionKeys).toEqual([]);
   });
-  test('未分类与已删除分类的会话进入未分类；默认分类文件夹不建房', () => {
+  test('未归类与已删除分类的会话进入未归类；默认分类文件夹不建房', () => {
     const [house] = buildTownSpec([
       S('m', 'a', null), S('m', 'b', 'deleted'),
     ], [{ machineId: 'm', defaultWorkDir: '/physical' }], folders);
-    expect(house.rooms.find(r => r.label === '未分类').sessionKeys).toEqual(['m::a', 'm::b']);
+    expect(house.rooms.find(r => r.label === '未归类').sessionKeys).toEqual(['m::a', 'm::b']);
     expect(house.rooms.some(r => r.path === '/physical')).toBe(false);
-    expect(buildTownSpec([], [{ machineId: 'm' }])[0].rooms[0].label).toBe('未分类');
+    expect(buildTownSpec([], [{ machineId: 'm' }])[0].rooms[0].label).toBe('未归类');
   });
   test('同名同 id 分类按机器隔离，未在线的历史分类不凭空造机器', () => {
     const specs = buildTownSpec([S('m', 'x', 'a'), S('n', 'x', 'a')], [], {

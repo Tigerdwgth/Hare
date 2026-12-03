@@ -174,7 +174,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     expect(dialog().closest('.migrate-overlay').style.position).toBe('fixed');
     const [creq] = sent('migrate_candidates');
     expect(creq).toEqual({ type: 'migrate_candidates', requestId: expect.any(String), machineId: 'workbox', sessionId: 'rover' });
-    expect(dialog().textContent).toContain('正在比较各台机器…');
+    expect(dialog().textContent).toContain('正在比较各台开发机…');
     expect(dialog().textContent).toContain('claude · 3f9a1c2e');
 
     // 候选：没 blocker 的在前，第一项是推荐；blocker 灰显不可点、写明原因
@@ -297,7 +297,7 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     // 换一台：回到候选，重新请求
     await click(byText('重新选择目标机', dialog()));
     expect(sent('migrate_candidates')).toHaveLength(3);
-    expect(dialog().textContent).toContain('正在比较各台机器…');
+    expect(dialog().textContent).toContain('正在比较各台开发机…');
   });
 
   test('回滚：写明失败在哪一步、源会话是否恢复、目标是否清理；回滚失败给手工步骤与「重试回滚」', async () => {

@@ -207,7 +207,7 @@ describe('移到哪列、要求一行字', () => {
     expect(requirementsText(null)).toBe('');
     expect(requirementsText({})).toBe('');
     expect(requirementsText({ machine: 'laptop-a.tailnet-example.ts.net', agent: 'codex', cwd: '/w/api', gpu: { minFreeMB: 20480 } }))
-      .toBe('机器 laptop-a · codex · /w/api · GPU 空闲 ≥ 20GB');
+      .toBe('开发机 laptop-a · codex · /w/api · GPU 空闲 ≥ 20GB');
   });
 });
 

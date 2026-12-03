@@ -261,20 +261,23 @@ describe('会话列表 → 打开终端', () => {
 describe('抽屉与切换会话', () => {
   test('opening usage from the drawer preserves done until the terminal is shown', () => {
     mount();
-    const filed = { ...SESSIONS[0], folderId: 'project' };
+    const filed = { ...SESSIONS[0], folderId: 'project', statusPhase: 'working' };
     feedSessions([filed]);
     act(() => ws().emit({ type: 'project_folders', folders: [{ id: 'project', name: 'Project', parentId: null }] }));
     click(rowByCwd(filed.cwd));
     click(byLabel('会话列表'));
-    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...filed, isRunning: false }] }));
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...filed, statusPhase: 'done', completionId: 'turn', completionUnread: true }] }));
     const phase = () => host.querySelector('.folder-status').dataset.phase;
     expect(phase()).toBe('done');
     click(byLabel('用量'));
     click(byLabel('会话列表'));
     expect(phase()).toBe('done');
+    const receipts = () => ws().sent.filter(m => m.type === 'read_session_completion');
+    expect(receipts()).toHaveLength(0);
     click(rowByCwd(filed.cwd));
+    expect(receipts()).toEqual([{ type: 'read_session_completion', machineId: 'workbox', sessionId: filed.sessionId, completionId: 'turn' }]);
     click(byLabel('会话列表'));
-    expect(phase()).toBe('idle');
+    expect(phase()).toBe('done');
   });
 
   test('有终端时列表收进抽屉，点 ☰ 才出来', () => {

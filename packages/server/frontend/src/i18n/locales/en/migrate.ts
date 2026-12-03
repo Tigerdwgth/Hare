@@ -51,7 +51,7 @@ const en: DomainShape<typeof zh> = {
   errorBadState: 'Not possible in the current state',
   errorBadRequest: 'Invalid request',
   errorOffline: 'The dev machine is offline',
-  errorUnsupportedDaemon: 'The daemon on that dev machine is too old for migration',
+  errorUnsupportedDaemon: 'Hare on that dev machine is too old for migration',
   errorRateLimited: 'Too many requests. Try again shortly',
 
   actionFailed: 'Migration action failed: {reason}',

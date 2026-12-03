@@ -28,9 +28,6 @@ export default {
   secretPlaceholder: '签名密钥（可不填）',
   feishuSaved: '已保存，可以发一条试试',
   kindsLabel: '推哪几种',
-  kindPermission: '等你确认',
-  kindDone: '做完了',
-  kindAsk: 'agent 在问你',
   /** 几个通道各自的失败原因拼在一起 */
   errorSeparator: '；',
   requestFailedHttp: '请求失败（HTTP {status}）',

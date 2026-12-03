@@ -75,7 +75,7 @@ const en: DomainShape<typeof zh> = {
   errorBadTransition: 'The task cannot move to that state from here',
   errorBusy: 'That session is busy',
   errorAssigneeNotOwner: 'You can only assign tasks to your own sessions',
-  errorUnsupportedDaemon: 'The daemon on that dev machine is too old for tasks',
+  errorUnsupportedDaemon: 'Hare on that dev machine is too old for tasks',
   errorRateLimited: 'Too many requests. Try again shortly',
   errorBadRequest: 'Invalid request',
   errorDenied: 'Permission denied',

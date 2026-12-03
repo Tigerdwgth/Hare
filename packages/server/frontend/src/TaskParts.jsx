@@ -45,7 +45,7 @@ export function SessionChip({ target: sessionRef, session, label, onOpenSession 
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={clickable ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onOpenSession(sessionRef); } } : undefined}
-      title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(phase, session.askOpen) }) : t('tasks.sessionGone')}
+      title={session ? t('tasks.sessionOpenTerminal', { status: sessionLightTitle(phase) }) : t('tasks.sessionGone')}
       onClick={clickable ? (e) => { e.stopPropagation(); onOpenSession(sessionRef); } : undefined}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0,

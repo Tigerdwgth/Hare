@@ -61,9 +61,9 @@ function noopContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   }) as unknown as CanvasRenderingContext2D;
 }
 
-interface TownSession { machineId: string; sessionId: string; cwd: string; tool: string; isRunning: boolean; folderId?: string }
+interface TownSession { machineId: string; sessionId: string; cwd: string; tool: string; isRunning: boolean; statusPhase: string; folderId?: string }
 const session = (over: Partial<TownSession> = {}): TownSession => ({
-  machineId: 'workbox', sessionId: 'alpha', cwd: '/work/alpha', tool: 'claude', isRunning: false, ...over,
+  machineId: 'workbox', sessionId: 'alpha', cwd: '/work/alpha', tool: 'claude', isRunning: false, statusPhase: over.isRunning ? 'working' : 'idle', ...over,
 });
 
 function renderTown(sessions: TownSession[], machines = [{ machineId: 'workbox' }]): void {
@@ -74,7 +74,6 @@ function renderTown(sessions: TownSession[], machines = [{ machineId: 'workbox' 
           activeSessions={sessions}
           machines={machines}
           foldersByMachine={{}}
-          activeSession={null}
           onFocusSession={() => {}}
           onCloseSession={() => {}}
         />
@@ -114,7 +113,7 @@ describe('像素小镇：英文界面', () => {
     renderTown([session({ sessionId: 'alpha', isRunning: true }), session({ sessionId: 'beta' })]);
 
     const alpha = must(agentLabels().find((el) => el.textContent?.includes('alpha')), 'alpha 的名牌');
-    expect(alpha.textContent).toContain('claude working');
+    expect(alpha.textContent).toContain('Working');
     expect($(alpha, 'button').title).toBe('alpha\nworkbox\n/work/alpha\nClick to open the terminal');
 
     expect(placeLabels().map((el) => el.textContent)).toEqual(['Uncategorized']);
@@ -125,7 +124,7 @@ describe('像素小镇：英文界面', () => {
 
     const roster = $(host, '[data-testid="pixel-roster"]');
     expect(roster.textContent).toContain('Sessions');
-    expect(rosterRows().map((el) => el.textContent)).toEqual(['alphaclaude working · workbox', 'betaIdle · workbox']);
+    expect(rosterRows().map((el) => el.textContent)).toEqual(['alphaWorking · workbox', 'betaIdle · workbox']);
     expect(rosterRows()[0].title).toBe('alpha · workbox\nClick to open the terminal');
     expect($(roster, '[title="1 working"]')).toBeTruthy();
     expect($(roster, '[data-testid="pixel-roster-toggle"]').title).toBe('Hide the session list');
@@ -138,15 +137,10 @@ describe('像素小镇：英文界面', () => {
   });
 
   test('等你确认 / 干完了 / 离线机器：名牌与会话列表的英文状态', () => {
-    renderTown([session({ sessionId: 'alpha', isRunning: true })], []);
-    act(() => {
-      window.dispatchEvent(new window.CustomEvent('hook:event', {
-        detail: { hookEvent: 'PermissionRequest', machineId: 'workbox', tmuxSession: 'alpha' },
-      }));
-    });
+    renderTown([session({ sessionId: 'alpha', statusPhase: 'permission' })], []);
     const alpha = must(agentLabels().find((el) => el.textContent?.includes('alpha')), 'alpha 的名牌');
-    expect(alpha.textContent).toContain('! Needs your confirmation');
-    expect(rosterRows()[0].textContent).toContain('Needs your confirmation');
+    expect(alpha.textContent).toContain('! Needs approval');
+    expect(rosterRows()[0].textContent).toContain('Needs approval');
     expect($(host, '[data-testid="pixel-roster"] [title="1 waiting for you"]')).toBeTruthy();
     // 不在 machines 里 = relay 认为它离线
     expect(machineTab().title).toBe('workbox (offline) · 1 folder · 1 session');
@@ -162,15 +156,15 @@ describe('像素小镇：英文界面', () => {
   test('先中文渲染，换成英文后同一棵树立即变英文；楼层不重建，存档的签名不变', () => {
     act(() => chooseLocale('zh-CN'));
     renderTown([session({ sessionId: 'alpha', isRunning: true })]);
-    expect(placeLabels().map((el) => el.textContent)).toEqual(['未分类']);
-    expect(agentLabels()[0].textContent).toContain('claude 工作中');
+    expect(placeLabels().map((el) => el.textContent)).toEqual(['未归类']);
+    expect(agentLabels()[0].textContent).toContain('工作中');
     expect($(host, '[data-testid="pixel-roster"]').textContent).toContain('会话');
     const layoutBefore = __officeStateForTest().getLayout();
     const sigBefore = localStorage.getItem('hare:pixelLayoutSig:workbox');
 
     act(() => chooseLocale('en'));
     expect(placeLabels().map((el) => el.textContent)).toEqual(['Uncategorized']);
-    expect(agentLabels()[0].textContent).toContain('claude working');
+    expect(agentLabels()[0].textContent).toContain('Working');
     expect($(host, '[data-testid="pixel-roster"]').textContent).toContain('Sessions');
     expect(host.textContent).not.toMatch(HAN);
     // 同一张地图（没有因为换语言重新生成楼层），存档签名也没动

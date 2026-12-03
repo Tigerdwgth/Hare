@@ -234,7 +234,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();
     expect(host.querySelector('.sess-task-badge')).toBeNull();
-    expect(host.querySelector('select')).toBeNull();   // 机器下拉照旧
+    expect(host.querySelector('select')).toBeNull();   // 开发机下拉照旧
     // 负载在「设置」面板里；旧 relay 没有负载字段 → 面板里一句说明，不画空行
     await click(host.querySelector('button[aria-label="设置"]'));
     await waitFor(() => host.querySelector('[role="dialog"][aria-label="设置"]'), '设置');
@@ -486,7 +486,7 @@ describe('看板', () => {
     expect(rows[0].querySelector('.task-candidate-reasons').textContent).toBe('idle 12 分钟 · cwd 相同 · mA CPU 19%');
     expect(rows[1].disabled).toBe(true);
     expect(rows[1].querySelector('.task-candidate-blockers').textContent).toBe('正在做 T-2');
-    expect(rows[2].disabled).toBe(true);   // 机器候选只是参考，不能直接派
+    expect(rows[2].disabled).toBe(true);   // 开发机候选只是参考，不能直接派
     await click(rows[0]);
     expect(sent('assign_task')).toEqual([{ type: 'assign_task', requestId: expect.any(String), taskId: 'T-1', ifVersion: 1, machineId: 'mA', sessionId: 'train' }]);
     expect(d.querySelector('[role="listbox"]')).toBeNull();
@@ -495,7 +495,7 @@ describe('看板', () => {
     expect(sent('assign_task')[1]).toEqual({ type: 'assign_task', requestId: expect.any(String), taskId: 'T-1', ifVersion: 1, auto: true });
     // 被拒的人话（不是终端错误）
     await act(async () => { ws().emit({ type: 'task_error', requestId: sent('assign_task')[1].requestId, taskId: 'T-1', error: { code: 'unsupported_daemon', message: 'mB 没有 tasks/1' } }); });
-    expect(host.textContent).toContain('自动派失败：那台开发机的 daemon 版本太旧，不支持任务（mB 没有 tasks/1）');
+    expect(host.textContent).toContain('自动派失败：那台开发机上的 Hare 版本太旧，不支持任务（mB 没有 tasks/1）');
   });
 });
 

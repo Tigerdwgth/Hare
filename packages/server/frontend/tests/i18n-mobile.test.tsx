@@ -231,7 +231,7 @@ describe('MobileShell（英文）', () => {
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Profile"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Toggle theme"]')).toBeTruthy();
-    expect(host.textContent).toContain('No running sessions.');
+    expect(host.textContent).toContain('Ask your administrator for an invite code.');
 
     await act(async () => { $(host, 'button[aria-label="Board"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     await waitFor(() => host.querySelector('[role="region"][aria-label="Task list"]'), '任务列表');

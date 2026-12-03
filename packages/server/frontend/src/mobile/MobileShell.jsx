@@ -1,3 +1,4 @@
+import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { useOpenTerminals } from '../useOpenTerminals';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
@@ -124,7 +125,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, acknowledgeSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -224,13 +225,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     : tasksOpen ? t('dashboard.viewTasks')
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
-  useEffect(() => {
-    if (readingTerminal && activeTerminal) acknowledgeSession(activeTerminal.machineId, activeTerminal.sessionId);
-  }, [activeTerminal, readingTerminal, acknowledgeSession]);
+  useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
   useDocumentTitle(drawerOpen ? null : activeSession, titleView);
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
+    isAdmin,
     rebalance,
     selfUsername: username,
     machines: onlineMachines,

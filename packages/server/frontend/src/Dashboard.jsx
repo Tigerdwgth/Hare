@@ -1,3 +1,4 @@
+import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
@@ -30,7 +31,7 @@ import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
-import { mergeActiveSessions, dropOfflineMachines, applySessionHook, focusSession, mergeTownSessions } from './session-merge';
+import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
@@ -111,7 +112,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
   const [showAddUser, setShowAddUser]       = useState(false);
-  const [showMachines, setShowMachines]     = useState(false);   // 开发机台账（仅管理员）
+  const [showMachines, setShowMachines]     = useState(() => new URLSearchParams(location.search).get('panel') === 'machines');   // 开发机台账（仅管理员）
   const [showSettings, setShowSettings]     = useState(() => new URLSearchParams(location.search).has('feishu') && !returningProject());   // 设置面板（开发机负载）
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
@@ -312,6 +313,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
               ? { machineId: mid, sessionId: newSessionId } : cur));
           }
+          if (msg.type === 'session_status_error') notifyRef.current(describeServerMessage(msg), 'error');
           if (msg.type === 'rename_error') {
             notifyRef.current(tNow('dashboard.renameFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
           }
@@ -325,8 +327,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }
           if (msg.type === 'hook_event') {
             playSound(msg.hookEvent);
-            setActiveSessions(prev => applySessionHook(prev, msg));
-            window.dispatchEvent(new CustomEvent('hook:event', { detail: msg }));
           }
           if (msg.type === 'pty_error' && !isPendingLaunchError(ws, msg)) {
             if (MESSAGING_REQUEST_TYPES.has(msg.action) || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action)) {
@@ -447,12 +447,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const docsExpanded = docsPanel.expanded || isMobile;
   const readingTerminal = viewMode === 'terminal' && !(docsExpanded && (docsShown || project))
     && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
-    && !showSettings && !showMachines && !showAddUser && !showPasswordModal;
-  useEffect(() => {
-    if (readingTerminal && active) {
-      setActiveSessions(prev => focusSession(prev, active.machineId, active.sessionId));
-    }
-  }, [active, readingTerminal]);
+    && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
+  useReadSessionCompletion(listedSession, readingTerminal && wsReady, sendWs);
 
   function toggleDocsPanel() {
     setProjectId(null);
@@ -768,7 +764,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <Icon name="folder-plus" size={14} />
                 </button>}
               </div>
-              <SessionTabs compact={compact}
+              <SessionTabs isAdmin={isAdmin} compact={compact}
                 tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
@@ -1055,7 +1051,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             {viewMode === 'pixel' && (
               <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <LazyPanel>
-                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={townFolders} activeSession={active} onFocusSession={(sessionId, machineId) => {
+                <PixelView activeSessions={townSessions} machines={machines} foldersByMachine={townFolders} onFocusSession={(sessionId, machineId) => {
                   // 点小人 = 打开那个会话的终端。原来只 setActive 不 openTerminal ——
                   // 对一个还没开过标签的会话，切过去是一片空占位（终端层只渲染 openTerminals）。
                   const sameMachine = (s) => (s.machineId || 'local') === (machineId || 'local');
@@ -1153,7 +1149,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
-      {showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
+      {isAdmin && showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (
         <LazyPanel overlayZIndex={80}>
           <SettingsModal

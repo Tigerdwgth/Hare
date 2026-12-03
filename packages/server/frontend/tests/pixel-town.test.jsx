@@ -46,7 +46,7 @@ let root;
 let focused;
 
 const session = (over = {}) => ({
-  machineId: 'workbox', sessionId: 'a', cwd: '/work/alpha', tool: 'claude', isRunning: false, ...over,
+  machineId: 'workbox', sessionId: 'a', cwd: '/work/alpha', tool: 'claude', isRunning: false, statusPhase: over.isRunning ? 'working' : 'idle', ...over,
 });
 
 function render(activeSessions, machines = [{ machineId: 'workbox' }], activeSession = null) {
@@ -74,9 +74,6 @@ function remount() {
   root = createRoot(host);
 }
 
-const hook = (detail) => act(() => {
-  window.dispatchEvent(new window.CustomEvent('hook:event', { detail }));
-});
 const os = () => __officeStateForTest();
 const labelOf = (text) => [...host.querySelectorAll('[data-phase]')]
   .find((el) => el.style.zIndex === '44' && el.textContent.includes(text));
@@ -111,6 +108,13 @@ afterEach(() => {
 });
 
 describe('缺陷回归', () => {
+  test('首次打开小镇时名牌和跨机列表直接显示权限与提问', () => {
+    render([session({ sessionId: 'review', statusPhase: 'permission' }),
+      session({ sessionId: 'choice', statusPhase: 'question' })]);
+    expect(labelOf('review').textContent).toContain('等你确认');
+    expect(labelOf('choice').textContent).toContain('等你回答');
+    expect(rosterItems().map(row => row.dataset.phase)).toEqual(['permission', 'question']);
+  });
   test('编辑模式里保存的布局，切走视图再切回来还在（挂载那一轮不能按 0×0 的画布重新生成楼层）', () => {
     render([session()]);
     const saved = JSON.parse(localStorage.getItem('hare:pixelLayout:workbox'));
@@ -130,16 +134,16 @@ describe('缺陷回归', () => {
     expect(labelOf('dev').dataset.phase).toBe('idle');
     render([session({ sessionId: 'dev', isRunning: true })]);
     expect(labelOf('dev').dataset.phase).toBe('working');
-    expect(labelOf('dev').textContent).toContain('claude 工作中');
+    expect(labelOf('dev').textContent).toContain('工作中');
   });
 
   test('等权限之后继续干活 → 不再挂着「等你确认」，权限气泡收掉', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
-    hook({ hookEvent: 'PermissionRequest', machineId: 'workbox', tmuxSession: 'dev' });
+    render([session({ sessionId: 'dev', statusPhase: 'permission' })]);
     expect(labelOf('dev').dataset.phase).toBe('permission');
     expect(characterOf('dev').bubbleType).toBe('permission');
     // daemon 在 PermissionRequest 时把灯熄了；用户点了同意，下一个工具调用又把灯点亮
-    render([session({ sessionId: 'dev', isRunning: false })]);
+    render([session({ sessionId: 'dev', statusPhase: 'permission' })]);
     expect(labelOf('dev').dataset.phase).toBe('permission');
     render([session({ sessionId: 'dev', isRunning: true })]);
     expect(labelOf('dev').dataset.phase).toBe('working');
@@ -176,12 +180,12 @@ describe('缺陷回归', () => {
 });
 
 describe('一眼看出谁在干、谁干完了在等你', () => {
-  test('干完一轮 → 名牌标「完成 · 等你」，头顶挂常驻的完成气泡（不会两秒后自己消失）', () => {
+  test('干完一轮 → 名牌标「已完成」，头顶挂常驻的完成气泡（不会两秒后自己消失）', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
-    render([session({ sessionId: 'dev', isRunning: false })]);
+    render([session({ sessionId: 'dev', statusPhase: 'done', completionUnread: true })]);
     const label = labelOf('dev');
     expect(label.dataset.phase).toBe('done');
-    expect(label.textContent).toContain('✓ 完成 · 等你');
+    expect(label.textContent).toContain('✓ 已完成');
     const ch = characterOf('dev');
     expect(ch.bubbleType).toBe('waiting');
     os().update(10);
@@ -196,51 +200,35 @@ describe('一眼看出谁在干、谁干完了在等你', () => {
 
   test('「干完了」的标记熬得过切走视图再切回来', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
-    render([session({ sessionId: 'dev', isRunning: false })]);
+    render([session({ sessionId: 'dev', statusPhase: 'done', completionUnread: true })]);
     remount();
-    render([session({ sessionId: 'dev', isRunning: false })]);
+    render([session({ sessionId: 'dev', statusPhase: 'done', completionUnread: true })]);
     expect(labelOf('dev').dataset.phase).toBe('done');
     expect(characterOf('dev').bubbleType).toBe('waiting');
   });
 
-  test('点名牌 → 打开那个会话的终端，并清掉「干完了」的标记', () => {
+  test('点名牌打开正确的会话，完成状态仍保留', () => {
     render([session({ machineId: 'gpubox1', sessionId: 'dev', isRunning: true })], [{ machineId: 'gpubox1' }]);
-    render([session({ machineId: 'gpubox1', sessionId: 'dev', isRunning: false })], [{ machineId: 'gpubox1' }]);
+    render([session({ machineId: 'gpubox1', sessionId: 'dev', statusPhase: 'done', completionUnread: true })], [{ machineId: 'gpubox1' }]);
     const chip = labelOf('dev').querySelector('button');
     act(() => chip.click());
     expect(focused).toEqual([['dev', 'gpubox1']]);
-    expect(labelOf('dev').dataset.phase).toBe('idle');
-    expect(characterOf('dev').bubbleType).toBe(null);
+    expect(labelOf('dev').dataset.phase).toBe('done');
   });
 
-  test('从侧栏打开了它的终端（小镇卸载期间），回到小镇时「干完了」的标记已清', () => {
-    const sessions = (running) => [
-      session({ sessionId: 'dev', isRunning: running }),
-      session({ sessionId: 'other', isRunning: running }),
-    ];
-    render(sessions(true));
-    render(sessions(false));
-    remount();   // 切去看终端：小镇卸载
-    render(sessions(false), undefined, { machineId: 'workbox', sessionId: 'dev' });
-    expect(labelOf('dev').dataset.phase).toBe('idle');
-    expect(characterOf('dev').bubbleType).toBe(null);
-    expect(labelOf('other').dataset.phase).toBe('done');   // 没看过的照旧提醒
-    expect(focused).toEqual([]);                            // 只清标记，不再跳一次终端
+  test('别的端读过完成事件后，小镇仍显示完成，只统计尚未读的会话', () => {
+    render([session({ sessionId: 'seen', statusPhase: 'done', completionUnread: false }),
+      session({ sessionId: 'pending', statusPhase: 'done', completionUnread: true })]);
+    expect(labelOf('seen').dataset.phase).toBe('done');
+    expect(labelOf('pending').dataset.phase).toBe('done');
+    expect(host.querySelector('[title="1 个等你"]')).toBeTruthy();
   });
 
   test('等你确认：PermissionRequest 挂琥珀色的权限气泡、名牌标「! 等你确认」', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
-    hook({ hookEvent: 'PermissionRequest', machineId: 'workbox', tmuxSession: 'dev' });
+    render([session({ sessionId: 'dev', statusPhase: 'permission' })]);
     expect(labelOf('dev').textContent).toContain('! 等你确认');
     expect(characterOf('dev').bubbleType).toBe('permission');
-  });
-
-  test('Notification 带了 permission_prompt 子类型时以它为准；idle_prompt 不算', () => {
-    render([session({ sessionId: 'p', isRunning: true }), session({ sessionId: 'q', isRunning: true })]);
-    hook({ hookEvent: 'Notification', notificationType: 'idle_prompt', machineId: 'workbox', tmuxSession: 'q' });
-    expect(labelOf('q').dataset.phase).toBe('working');
-    hook({ hookEvent: 'Notification', notificationType: 'permission_prompt', machineId: 'workbox', tmuxSession: 'p' });
-    expect(labelOf('p').dataset.phase).toBe('permission');
   });
 
   test('空闲的人坐回工位歇着时不播打字帧（定格坐姿），工作中的才打字', () => {
@@ -273,9 +261,8 @@ describe('会话列表', () => {
       session({ machineId: 'gpubox1', sessionId: 'far-run', isRunning: true }),
     ];
     render(before, [{ machineId: 'workbox' }, { machineId: 'gpubox1' }]);
-    hook({ hookEvent: 'PermissionRequest', machineId: 'workbox', tmuxSession: 'perm-1' });
-    // daemon 在 PermissionRequest 时也把灯熄了，所以 perm-1 这一轮也是 isRunning=false
-    render(before.map((s) => (['done-1', 'perm-1'].includes(s.sessionId) ? { ...s, isRunning: false } : s)),
+    render(before.map(s => s.sessionId === 'done-1' ? { ...s, statusPhase: 'done', completionUnread: true }
+      : s.sessionId === 'perm-1' ? { ...s, statusPhase: 'permission' } : s),
       [{ machineId: 'workbox' }, { machineId: 'gpubox1' }]);
     const rows = rosterItems();
     expect(rows.map((r) => r.dataset.phase)).toEqual(['permission', 'done', 'working', 'working', 'idle']);
@@ -284,20 +271,20 @@ describe('会话列表', () => {
     expect(rows.some((r) => r.textContent.includes('far-run') && r.textContent.includes('gpubox1'))).toBe(true);
   });
 
-  test('点列表里的一行 → 打开那个会话的终端（别的机器上的也行），干完了的标记清掉', () => {
+  test('点列表里的一行 → 打开那个会话的终端（别的机器上的也行），保留完成标记', () => {
     const machines = [{ machineId: 'workbox' }, { machineId: 'gpubox1' }];
     render([session({ sessionId: 'here' }), session({ machineId: 'gpubox1', sessionId: 'far', isRunning: true })], machines);
-    render([session({ sessionId: 'here' }), session({ machineId: 'gpubox1', sessionId: 'far', isRunning: false })], machines);
+    render([session({ sessionId: 'here' }), session({ machineId: 'gpubox1', sessionId: 'far', statusPhase: 'done', completionUnread: true })], machines);
     const far = rosterItems().find((r) => r.textContent.includes('far'));
     expect(far.dataset.phase).toBe('done');
     act(() => far.click());
     expect(focused).toEqual([['far', 'gpubox1']]);
-    expect(rosterItems().find((r) => r.textContent.includes('far')).dataset.phase).toBe('idle');
+    expect(rosterItems().find((r) => r.textContent.includes('far')).dataset.phase).toBe('done');
   });
 
   test('可以收起，收起后还看得到有几个在等你；选择记在 localStorage', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
-    render([session({ sessionId: 'dev', isRunning: false })]);
+    render([session({ sessionId: 'dev', statusPhase: 'done', completionUnread: true })]);
     const toggle = () => host.querySelector('[data-testid="pixel-roster-toggle"]');
     expect(host.querySelector('[data-testid="pixel-roster"]').dataset.open).toBe('true');
     act(() => toggle().click());

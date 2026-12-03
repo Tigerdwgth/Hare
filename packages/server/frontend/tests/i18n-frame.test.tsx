@@ -12,7 +12,7 @@ import SessionMessageBadge from '../src/SessionMessageBadge.jsx';
 import NoticeStack from '../src/NoticeStack.jsx';
 import { LazyPanel } from '../src/LazyPanel.jsx';
 import { lazyPanel } from '../src/lazy-chunk.js';
-import { SESSION_WORKING_LABEL, sessionLightTitle } from '../src/session-light.js';
+import { sessionLightTitle } from '../src/session-light.js';
 import { stopSessionPrompt, stopErrorText, getSessionGitLabel } from '../src/session-list-utils.js';
 import { deepLinkFailureMessage } from '../src/deep-link.js';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -56,8 +56,8 @@ const buttonWithText = (text: string) => [...host.querySelectorAll('button')].fi
 
 const now = Date.now();
 const SESSIONS = [
-  { machineId: 'workbox', sessionId: 'api', cwd: '/srv/api', tool: 'claude', isRunning: true, mtime: new Date(now - 5 * MINUTE).toISOString() },
-  { machineId: 'workbox', sessionId: 'web', cwd: '/srv/web', tool: 'codex', isRunning: false, askOpen: true, mtime: new Date(now - 3 * 60 * MINUTE).toISOString() },
+  { machineId: 'workbox', sessionId: 'api', cwd: '/srv/api', tool: 'claude', isRunning: true, statusPhase: 'working', mtime: new Date(now - 5 * MINUTE).toISOString() },
+  { machineId: 'workbox', sessionId: 'web', cwd: '/srv/web', tool: 'codex', isRunning: false, askOpen: true, statusPhase: 'question', mtime: new Date(now - 3 * 60 * MINUTE).toISOString() },
   { machineId: 'gpubox1', sessionId: 'train', cwd: '/data/train', tool: 'bash', isRunning: false, mtime: new Date(now).toISOString(), pinnedAt: now },
   { machineId: 'gpubox1', sessionId: 'eval', cwd: '/data/eval', tool: 'bash', isRunning: false, folderId: 'fa', sharedBy: 'bob' },
 ];
@@ -93,7 +93,7 @@ describe('sidebar session list in English', () => {
 
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('Pinned');
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('1 session');
-    expect(host.querySelector('.unfiled-title')?.textContent).toBe('Unfiled');
+    expect(host.querySelector('.unfiled-title')?.textContent).toBe('Unfiled1 Waiting for your answer · 1 Working');
     expect(host.querySelector('.unfiled-list')?.querySelectorAll('.sess-machine')).toHaveLength(2);
 
     // 右侧时间列：英文短形式；状态灯三态与 README 一致
@@ -101,10 +101,10 @@ describe('sidebar session list in English', () => {
     expect(row('/srv/web').textContent).toContain('3h');
     expect(row('/data/train').textContent).toContain('now');
     const light = (cwd: string) => row(cwd).querySelector('span[title]')?.getAttribute('title');
-    expect(light('/srv/api')).toBe('working');
-    expect(light('/data/train')).toBe('idle');
-    expect(light('/srv/web')).toBe('needs your confirmation');
-    expect(SESSION_WORKING_LABEL).toBe('working');
+    expect(light('/srv/api')).toBe('Working');
+    expect(light('/data/train')).toBe('Idle');
+    expect(light('/srv/web')).toBe('Waiting for your answer');
+    expect(sessionLightTitle('working')).toBe('Working');
 
     expect(row('/data/eval').textContent).toContain('Shared');
     expect(row('/data/eval').querySelector('[title="Shared by bob"]')).not.toBeNull();
@@ -139,9 +139,9 @@ describe('sidebar session list in English', () => {
 
     act(() => chooseLocale('en'));
     expect(host.querySelector('.tab-btn')?.textContent).toBe('Sessions4');
-    expect(row('/srv/api').querySelector('span[title]')?.getAttribute('title')).toBe('working');
+    expect(row('/srv/api').querySelector('span[title]')?.getAttribute('title')).toBe('Working');
     expect(row('/data/train').textContent).toContain('now');
-    expect(SESSION_WORKING_LABEL).toBe('working');
+    expect(sessionLightTitle('working')).toBe('Working');
     expect(host.textContent).not.toMatch(HAN);
   });
 });
@@ -158,8 +158,8 @@ describe('shared session helpers in English', () => {
       .toBe('The session stopped, but its binding could not be removed: Permission denied');
     const git = getSessionGitLabel({ git: { repoName: 'hare', repoRoot: '/srv/hare', branch: null, head: 'abc1234', linked: true, worktree: 'wt-a', root: '/srv/wt-a' } });
     expect(git?.title).toBe('Repository: hare (/srv/hare)\nDetached HEAD: abc1234\nWorktree: wt-a (/srv/wt-a)');
-    expect(sessionLightTitle('idle')).toBe('idle');
-    expect(sessionLightTitle('done')).toBe('Done · waiting for you');
+    expect(sessionLightTitle('idle')).toBe('Idle');
+    expect(sessionLightTitle('done')).toBe('Done');
     expect(deepLinkFailureMessage({ machineId: 'laptop-a', sessionId: 'api' }, [])).toBe('Dev machine "laptop-a" is offline, so session "api" cannot be opened');
   });
 

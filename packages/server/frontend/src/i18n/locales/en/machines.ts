@@ -48,7 +48,7 @@ const en: DomainShape<typeof zh> = {
   countRunning: 'run {n}',
   countIdle: 'idle {n}',
   countWaiting: 'wait {n}',
-  noLoadTitle: 'No load data (the daemon on this dev machine is outdated, or it has just connected)',
+  noLoadTitle: 'No load data (Hare on this dev machine is outdated, or it has just connected)',
   cpuTitle: 'CPU utilization {pct}',
   memLabel: 'Mem',
   memTitle: 'Memory used {pct}',

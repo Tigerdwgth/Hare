@@ -29,9 +29,9 @@ test('switching sessions and machines, rename, directory display name, close and
 });
 
 test('sidebar waiting flag appears and clears; unmount restores Hare', async () => {
-  await act(() => root.render(<Page session={{ ...session, askOpen: true }} />));
+  await act(() => root.render(<Page session={{ ...session, statusPhase: 'question' }} />));
   expect(document.title).toBe('● demo · workbox — Hare');
-  await act(() => root.render(<Page session={{ ...session, askOpen: false }} />));
+  await act(() => root.render(<Page session={{ ...session, statusPhase: 'idle' }} />));
   expect(document.title).toBe('demo · workbox — Hare');
   await act(() => root.render(null));
   expect(document.title).toBe('Hare');

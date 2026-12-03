@@ -49,8 +49,8 @@ export default {
   hideOthersOffTitle: '当前：查看全部会话（管理员视图）。点击隐藏其他用户的会话',
   onlyMine: '只看我的',
   allSessions: '全部会话',
-  soundOnTitle: '提示音：开（只影响这台机器的浏览器，点此静音）',
-  soundOffTitle: '提示音：关（只影响这台机器的浏览器，点此开启）',
+  soundOnTitle: '提示音：开（只影响此浏览器，点此静音）',
+  soundOffTitle: '提示音：关（只影响此浏览器，点此开启）',
   toLight: '切换到日间模式',
   toDark: '切换到夜间模式',
   modelNeedsSession: '先打开一个 claude 会话',
@@ -58,8 +58,8 @@ export default {
   modelSwitch: '切换模型为 {model}（向当前终端发送 /model {model}）',
 
   // ── 空状态 ──
-  emptyTitle: '选择 Session 或新建终端',
-  emptyHint: '从左侧面板选择，或点击"目录" Tab',
+  emptyTitle: '选择会话或新建终端',
+  emptyHint: '从左侧选择会话，或打开目录创建会话',
 
   // ── 行内提示 ──
   newBuild: '前端有新版本已上线',

@@ -6,16 +6,16 @@
 
 | 种类 | 什么时候 | 判据来源 |
 |---|---|---|
-| 等你确认 `permission` | 会话停在权限框 / AskUserQuestion 之类的提问框上 | `session-phase.js`，与菜单栏状态灯、Dashboard 小镇同一套规则 |
-| 做完了 `done` | 会话从在跑变成停下（列表 isRunning 或 Stop hook） | 同上 |
-| 在问你 `ask` | agent 调了 `hare_ask` / `msg ask` | `agent-questions.js` |
+| 等你确认 `permission` | 权限或计划需要批准 | `session-phase.js`，与菜单栏状态灯、Dashboard 小镇同一套规则 |
+| 已完成 `done` | 会话从在跑变成停下（列表 isRunning 或 Stop hook） | 同上 |
+| 等你回答 `ask` | 原生提问框或 agent 调用 `hare_ask` / `msg ask` | `session-phase.js` 和 `agent-questions.js` |
 
 - **只在「新进入」时发**：relay 第一次见到一个会话（relay 重启、机器重连）只记状态，不发；同一会话同一种通知 30 秒内只发一次。
 - **发给会话的主人**（归属台账），无主会话发给这台机器的默认主人；都没有就不发。共享给别人的会话不发给被共享的人。
-- **内容只有会话名、状态、机器名**，例如「hare-proj 做完了 · m1 · 点开查看」。对话内容、问题内容都不出现在通知里。
+- **内容只有会话名、状态、机器名**，例如「已完成 · workbox」。对话内容、问题内容都不出现在通知里。
 - 每个人在通知设置里关掉不想要的种类：桌面版是侧栏的「设置 → 通知」（齿轮图标），手机版是顶栏头像「个人信息 → 通知」。
 
-状态只在 relay 内存里（`session-notifier.js`），由开发机的 `active_sessions` 与 `hook_event` 推出来，不需要开发机改任何东西。
+relay 按开发机快照、状态事件与未回答的问题生成会话状态。每次完成事件和已读用户保存在 `users.db` 同目录的 `session-status.json`。在网页、手机或菜单栏打开会话后，同账号的「需要你」同步更新，原位置继续显示「已完成」。
 
 ## 2. 系统通知（Web Push）
 
@@ -57,7 +57,7 @@
   （`tests/helpers/local-https.mts`：追加 `localhost:<端口>`、允许回环、信任现生成的证书）；同一文件里还测了不合规地址被拒、存量数据载入时过滤、
   发送前 DNS 解析到元数据地址不发、推送服务回跳转不跟随。
 - `packages/server/tests/outbound-guard.test.mts`：白名单与各种绕法、特殊网段、混合解析结果、按检查过的地址连接（SNI / Host 用原主机名、只解析一次）、不跟随跳转。
-- `packages/server/frontend/tests/server-parity.test.js`：服务端阶段判据 / 会话名与前端逐条对拍。
+- `packages/server/frontend/tests/server-parity.test.js`：服务端与前端显示的会话名逐条对拍。
 - `packages/server/frontend/tests/notification-settings.test.jsx`：设置界面（飞书、种类、不支持推送时的说明）。
 
 ## 6. 目的地址的守门（防 SSRF）

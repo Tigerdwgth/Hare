@@ -99,7 +99,7 @@ describe('台账', () => {
     render();
     await flush();
     expect(host.textContent).toContain('添加开发机');
-    expect(host.textContent).toMatch(/还没有机器/);
+    expect(host.textContent).toMatch(/还没有开发机/);
   });
 
   test('读取失败时说清楚，而不是一直停在「读取中」', async () => {
@@ -127,7 +127,7 @@ describe('签发邀请码', () => {
     expect(host.textContent).toContain('vai_ABC123');
     const pre = host.querySelector('pre').textContent;
     expect(pre).toContain(`hare join --server ${location.origin} --code vai_ABC123`);
-    expect(pre).toContain('--machine-id <这台机器的名字>');
+    expect(pre).toContain('--machine-id <这台开发机的名字>');
     expect(pre).toContain('hare service install');
     expect(host.textContent).toMatch(/只显示这一次/);
   });
@@ -139,7 +139,7 @@ describe('签发邀请码', () => {
     });
     render();
     await flush();
-    const input = host.querySelector('input[aria-label="新机器备注"]');
+    const input = host.querySelector('input[aria-label="新开发机备注"]');
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
     act(() => {
       setter.call(input, '实验室 4090');
@@ -245,7 +245,7 @@ describe('信任共用账号', () => {
     expect(box('laptop-a').checked).toBe(true);
     expect(box('workbox').getAttribute('aria-label')).toBe('信任 workbox 的共用账号');
     expect(row('workbox').textContent).toContain('信任共用账号');
-    expect(row('workbox').textContent).toContain('打开后它们的 agent 可以互相冒充并触达对方在其他机器上的会话；只在这些用户互相信任时打开');
+    expect(row('workbox').textContent).toContain('打开后它们的 agent 可以互相冒充并触达对方在其他开发机上的会话；只在这些用户互相信任时打开');
   });
 
   test('当前被判为共用账号的机器给出提示：没信任时说明只能触达本机；不是共用账号的不提示', async () => {

@@ -66,8 +66,9 @@ const MAX_LABEL_STACK = 6
 interface PhaseLook { color: string; dim: string; tagKey: PlainMessageKey | null; mark: string }
 const PHASE_LOOK: Record<AgentPhase, PhaseLook> = {
   working: { color: 'var(--pixel-working, #facc15)', dim: 'var(--pixel-working-dim)', tagKey: null, mark: '' },
-  permission: { color: 'var(--pixel-permission, #ef4444)', dim: 'var(--pixel-permission-dim)', tagKey: 'pixel.phasePermission', mark: '!' },
-  done: { color: 'var(--pixel-done, #10b981)', dim: 'var(--pixel-done-dim)', tagKey: 'pixel.phaseDone', mark: '✓' },
+  permission: { color: 'var(--pixel-permission, #ef4444)', dim: 'var(--pixel-permission-dim)', tagKey: 'status.permission', mark: '!' },
+  question: { color: 'var(--pixel-permission, #ef4444)', dim: 'var(--pixel-permission-dim)', tagKey: 'status.question', mark: '?' },
+  done: { color: 'var(--pixel-done, #10b981)', dim: 'var(--pixel-done-dim)', tagKey: 'status.done', mark: '✓' },
   idle: { color: 'var(--pixel-idle, #10b981)', dim: '', tagKey: null, mark: '' },
 }
 const OFFLINE_LOOK: PhaseLook = { color: 'var(--pixel-offline, rgba(148,163,184,0.7))', dim: '', tagKey: 'pixel.phaseOffline', mark: '' }
@@ -239,14 +240,14 @@ export function AgentLabels({
         // 阶段以集成层推下来的为准；还没推到（刚建出来那一帧）时按 running 先顶上
         const phase: AgentPhase = agentPhases?.[id] ?? (info?.running ? 'working' : 'idle')
         const look = isOffline ? OFFLINE_LOOK : PHASE_LOOK[phase]
-        const strong = !isOffline && !isSub && (phase === 'done' || phase === 'permission')
+        const strong = !isOffline && !isSub && (phase === 'done' || phase === 'permission' || phase === 'question')
 
         const labelText = subLabelMap.get(id) || info?.label || `Agent #${id}`
         // 副行只在它比状态灯多说了点什么时才出现：机器名由标签页负责（悬停还查得到），
         // 「空闲」= 绿灯，重复一遍只是占地方
         let tag = ''
         if (!isSub && info) {
-          if (!isOffline && phase === 'working') tag = t('pixel.phaseWorking', { tool: info.tool })
+          if (!isOffline && phase === 'working') tag = t('status.working')
           else if (look.tagKey) tag = t(look.tagKey)
         }
         const hoverTitle = info

@@ -169,7 +169,7 @@ describe('Machine load', () => {
 
   test('no data: the dash keeps an English tooltip', async () => {
     await render(<LoadBars stats={null} />);
-    expect($(host, '.load-none').getAttribute('title')).toBe('No load data (the daemon on this dev machine is outdated, or it has just connected)');
+    expect($(host, '.load-none').getAttribute('title')).toBe('No load data (Hare on this dev machine is outdated, or it has just connected)');
   });
 });
 
@@ -203,8 +203,8 @@ describe('Notifications', () => {
     expect(text()).toContain('2 devices have notifications on');
     expect(text()).toContain('Feishu group bot');
     expect(text()).toContain('Notify me when');
-    expect(text()).toContain('Needs your confirmation');
-    expect(text()).toContain('An agent asks you');
+    expect(text()).toContain('Needs approval');
+    expect(text()).toContain('Waiting for your answer');
     expect($(host, '[aria-label="Feishu signing secret"]').getAttribute('placeholder')).toBe('Signing secret (optional)');
     expect(text()).not.toMatch(CJK);
 

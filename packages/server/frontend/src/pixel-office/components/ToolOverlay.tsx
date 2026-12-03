@@ -4,7 +4,7 @@ import type { OfficeState } from '../engine/officeState.js'
 import type { SubagentCharacter } from '../../pixel-hooks/useExtensionMessages.js'
 import { TILE_SIZE, CharacterState } from '../types.js'
 import { CHARACTER_SITTING_OFFSET_PX } from '../../pixel-constants.js'
-import { useT, type TFunction } from '../../i18n/react'
+import { useT } from '../../i18n/react'
 
 /** 卡片上沿离脚底多远（世界像素） */
 const TOOL_OVERLAY_FOOT_GAP_PX = 2
@@ -18,31 +18,6 @@ interface ToolOverlayProps {
   zoom: number
   panRef: React.RefObject<{ x: number; y: number }>
   onCloseAgent: (id: number) => void
-}
-
-/** Derive a short human-readable activity string from tools/status */
-function getActivityText(
-  agentId: number,
-  agentTools: Record<number, ToolActivity[]>,
-  isActive: boolean,
-  t: TFunction,
-): string {
-  const tools = agentTools[agentId]
-  if (tools && tools.length > 0) {
-    // Find the latest non-done tool
-    const activeTool = [...tools].reverse().find((t) => !t.done)
-    if (activeTool) {
-      if (activeTool.permissionWait) return t('pixel.phasePermission')
-      return activeTool.status
-    }
-    // All tools done but agent still active (mid-turn) — keep showing last tool status
-    if (isActive) {
-      const lastTool = tools[tools.length - 1]
-      if (lastTool) return lastTool.status
-    }
-  }
-
-  return t('pixel.phaseIdle')
 }
 
 export function ToolOverlay({
@@ -140,18 +115,18 @@ export function ToolOverlay({
         let activityText: string
         if (isSub) {
           if (subHasPermission) {
-            activityText = t('pixel.phasePermission')
+            activityText = t('status.permission')
           } else {
             const sub = subagentCharacters.find((s) => s.id === id)
             activityText = sub ? sub.label : 'Subtask'
           }
         } else {
-          activityText = getActivityText(id, agentTools, ch.isActive, t)
+          activityText = t(`status.${ch.phase ?? 'idle'}`)
         }
 
         // Determine dot color
         const tools = agentTools[id]
-        const hasPermission = subHasPermission || tools?.some((t) => t.permissionWait && !t.done)
+        const hasPermission = subHasPermission || ch.phase === 'permission' || ch.phase === 'question'
         const hasActiveTools = tools?.some((t) => !t.done)
         const isActive = ch.isActive
 

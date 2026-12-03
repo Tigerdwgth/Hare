@@ -82,7 +82,7 @@ describe('项目文件夹：整页接线', () => {
     localStorage.setItem('hare-docs-panel', JSON.stringify({ open: true, expanded: true }));
     await boot();
     const snapshot = (isRunning: boolean) => emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
-      { sessionId: 'main', cwd: '/work', folderId: 'arm', isRunning },
+      { sessionId: 'main', cwd: '/work', folderId: 'arm', statusPhase: isRunning ? 'working' : 'done', completionId: isRunning ? null : 'turn', completionUnread: !isRunning },
     ] });
     await snapshot(true);
     await snapshot(false);
@@ -90,8 +90,11 @@ describe('项目文件夹：整页接线', () => {
     await fire(rowByCwd('/work'), 'click');
     expect(host.querySelector('[data-docs-shell="expanded"]')).not.toBeNull();
     expect(phase()).toBe('done');
+    const receipts = () => (ws().sent as { type: string }[]).filter(m => m.type === 'read_session_completion');
+    expect(receipts()).toHaveLength(0);
     await fire($(host, 'button[title="关闭文档面板"]'), 'click');
-    expect(phase()).toBe('idle');
+    expect(receipts()).toEqual([{ type: 'read_session_completion', machineId: 'workbox', sessionId: 'main', completionId: 'turn' }]);
+    expect(phase()).toBe('done');
   });
 
   test('manually collapsing and expanding the sidebar keeps its selected tab', async () => {

@@ -28,7 +28,7 @@ mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
 cp "$SRC_DIR/Resources/Info.plist" "$APP_STAGE/Contents/Info.plist"
 cp -R "$SRC_DIR"/Resources/*.lproj "$APP_STAGE/Contents/Resources/"
 # Install the dashboard's status vocabulary directly as native string tables.
-STATUS_WORDS="$SRC_DIR/../server/frontend/src/i18n/session-status.json"
+STATUS_WORDS="$SRC_DIR/../server/i18n/session-status.json"
 for language in zh-CN en; do
   localization="$language"
   if [ "$language" = zh-CN ]; then localization=zh-Hans; fi

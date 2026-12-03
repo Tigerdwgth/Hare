@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PixelApp from './PixelApp';
 import { useTheme } from './theme';
 import { pixelThemeCss, PIXEL_SCOPE_CLASS } from './pixel-theme';
@@ -8,7 +8,7 @@ import {
   buildTownSpec, buildFloorPlan, emitFloorLayout, townSessionKey, townMachineKey,
 } from './pixel-office/layout/townLayout.js';
 import {
-  phaseFromRunning, phaseFromHook, phaseAfterFocus, sortRoster,
+  effectiveSessionPhase, sortRoster,
 } from './pixel-office/sessionPhase.js';
 import { setStatusPalette } from './pixel-office/statusPalette.js';
 import SessionRoster from './pixel-components/SessionRoster.jsx';
@@ -27,8 +27,7 @@ import { useT } from './i18n/react';
 // 现在的规则：
 //   · 一台机器 + 一个 sessionId = 一个小人（key 带 machineId，两台机器上同名 tmux 不会撞）；
 //   · 会话消失就回收 id（画布上移除 + 两张表都删）；
-//   · 红绿灯**只认 active_sessions 里的 isRunning**（它本身就是 hook 驱动的，与侧栏同源），
-//     hook 事件只用来「立刻点亮」，且查不到已知会话就丢掉，绝不新建小人；
+//   · 从 relay 的会话快照读取阶段，切换视图与设备时共享同一结果。
 //   · 标签、机器名、工作目录、在不在跑，通过 agentInfo 一起下发给子系统去画。
 //
 // 2026-10-10 的大改：**一台开发机一个标签页，一层楼只画这一台机器**。
@@ -57,8 +56,6 @@ export function __resetPixelViewStateForTest() {
   idToKey.clear();
   idToSession.clear();
   sentSeats.clear();
-  phaseByKey.clear();
-  runningByKey.clear();
   activeSig = null;
   nextAgentId = 1;
 }
@@ -76,25 +73,6 @@ const sentSeats = new Map();
 // 所有人跟着瞬移一次。localStorage 只负责跨页面刷新保存，真值在这里。
 let activeSig = null;
 let nextAgentId = 1;
-// 会话 key → 工作阶段（工作中 / 等权限 / 干完了等你 / 空闲，见 pixel-office/sessionPhase.ts），
-// 以及上一轮会话列表里的 isRunning（「干完了」要靠它判出从在跑到不在跑的那一下）。
-// 必须是模块级：「干完了、等你去看」的标记要熬过切走视图再切回来。
-// 覆盖所有机器的会话 —— 小镇只画当前这台，但会话列表要列全部。
-const phaseByKey = new Map();
-const runningByKey = new Map();
-// 阶段表变了要让会话列表重画：表在 React 之外，按「外部数据源」订阅（useSyncExternalStore）
-let phaseVersion = 0;
-const phaseListeners = new Set();
-function notifyPhases() {
-  phaseVersion++;
-  for (const listener of phaseListeners) listener();
-}
-const subscribePhases = (listener) => {
-  phaseListeners.add(listener);
-  return () => phaseListeners.delete(listener);
-};
-const getPhaseVersion = () => phaseVersion;
-
 function agentIdFor(session) {
   const key = sessionKey(session);
   if (!keyToId.has(key)) {
@@ -269,7 +247,7 @@ function infoFor(session) {
     machine: shortMachineId(session.machineId),
     cwd: session.cwd || '',
     tool: session.tool || 'claude',
-    running: !!session.isRunning,
+    running: effectiveSessionPhase(session) === 'working',
     // 本浏览器 localStorage 里留着标签、但机器上已经没有这个会话了（关机/几天前关掉的）。
     // 照旧画出来，但要标清楚，别让人以为那是个活会话。
     offline: !!session.offline,
@@ -291,7 +269,7 @@ function postPhase(id, phase, info) {
     post({ type: 'agentToolsClear', id });   // 清掉上一轮的权限标记，工具气泡从头来
     post({ type: 'agentToolStart', id, toolId: `run-${id}`, status: runningStatus(info) });
     post({ type: 'agentStatus', id, status: 'active' });
-  } else if (phase === 'permission') {
+  } else if (phase === 'permission' || phase === 'question') {
     post({ type: 'agentToolPermission', id });
     post({ type: 'agentStatus', id, status: 'waiting' });
   } else {
@@ -306,18 +284,6 @@ function measureStage(el) {
   const r = el.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   return { width: Math.round(r.width * dpr), height: Math.round(r.height * dpr) };
-}
-
-/** hook 事件指的是哪个会话（返回会话 key，认不出就 null）。只认已知会话，绝不新建。 */
-function sessionKeyOfHook(machineId, candidates) {
-  for (const sid of candidates) {
-    const direct = `${machineId || 'local'}::${sid}`;
-    if (phaseByKey.has(direct)) return direct;
-    // machineId 没带上时退一步：按 sessionId 在已知会话里找唯一匹配
-    const matches = [...phaseByKey.keys()].filter((k) => k.endsWith(`::${sid}`));
-    if (matches.length === 1) return matches[0];
-  }
-  return null;
 }
 
 /** 会话列表的「窄屏」判据：窄屏上列表浮在画布上（默认收起），宽屏上占一条侧栏 */
@@ -349,7 +315,7 @@ function pickHouse(houses, preferred) {
   )[0];
 }
 
-export default function PixelView({ activeSessions, machines, foldersByMachine, activeSession, onFocusSession, onCloseSession }) {
+export default function PixelView({ activeSessions, machines, foldersByMachine, onFocusSession, onCloseSession }) {
   const T = useTheme();
   const t = useT();
   // id → 上一轮下发过的状态，用来只在**变化时**发消息：activeSessions 每 2.5 秒就刷一次，
@@ -370,8 +336,6 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
   const stageRef = useRef(null);
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const [preferredMachine, setPreferredMachine] = useState(loadPreferredMachine);
-  // 阶段表（模块级）变了之后让会话列表重画一次
-  useSyncExternalStore(subscribePhases, getPhaseVersion);
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
   const [rosterOpen, setRosterOpen] = useState(() => loadRosterOpen(window.matchMedia(NARROW_QUERY).matches));
 
@@ -437,26 +401,6 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
   }, []);
 
   useEffect(() => {
-    // 阶段：**所有机器**的会话都推进一遍（会话列表要列全部），画布只画当前这台
-    let phasesChanged = false;
-    const alive = new Set();
-    for (const s of activeSessions) {
-      if (!s?.sessionId) continue;
-      const key = sessionKey(s);
-      alive.add(key);
-      const running = !!s.isRunning;
-      const next = phaseFromRunning(phaseByKey.get(key), runningByKey.get(key), running);
-      runningByKey.set(key, running);
-      if (phaseByKey.get(key) !== next) { phaseByKey.set(key, next); phasesChanged = true; }
-    }
-    for (const key of [...phaseByKey.keys()]) {
-      if (alive.has(key)) continue;
-      phaseByKey.delete(key);
-      runningByKey.delete(key);
-      phasesChanged = true;
-    }
-    if (phasesChanged) notifyPhases();
-
     if (!house) {
       // 一台机器都没有了：PixelApp 跟着卸载，它的 React 状态（layoutReady / agents）归零。
       // 机器回来时 PixelApp 重新挂载，必须当成一次新的挂载把人和地图重灌一遍 ——
@@ -529,7 +473,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     // 才重发，于是会话开跑之后名牌一直写着「空闲」。
     for (const [id, session] of want) {
       const info = infoFor(session);
-      const phase = phaseByKey.get(sessionKey(session));
+      const phase = effectiveSessionPhase(session);
       const prev = sentRef.current.get(id);
       if (!prev || prev.label !== info.label || prev.machine !== info.machine
           || prev.cwd !== info.cwd || prev.offline !== info.offline || prev.running !== info.running) {
@@ -558,36 +502,6 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     }
   }, [house, stage, activeSessions]);
 
-  /**
-   * 打开某个会话的终端（点小人、点名牌、点会话列表都走这里）。
-   * 用户去看了，「干完了、等你」的提醒就到此为止。
-   */
-  const acknowledgeDone = useCallback((key) => {
-    const cur = phaseByKey.get(key);
-    const next = phaseAfterFocus(cur);
-    if (next === cur) return;
-    phaseByKey.set(key, next);
-    const id = keyToId.get(key);
-    const info = id && sentRef.current.get(id);
-    if (info) {
-      postPhase(id, next, info);
-      sentRef.current.set(id, { ...info, phase: next });
-    }
-    notifyPhases();
-  }, []);
-
-  const focusSession = useCallback((key, sessionId, machineId) => {
-    acknowledgeDone(key);
-    if (onFocusSession) onFocusSession(sessionId, machineId);
-  }, [acknowledgeDone, onFocusSession]);
-
-  // 从侧栏（而不是小镇）打开的终端：小镇在看终端时是卸载的，回来时 activeSession 就是用户
-  // 刚才看着的那个会话，它的「干完了」提醒同样到此为止。
-  const activeKey = activeSession ? sessionKey(activeSession) : null;
-  useEffect(() => {
-    if (activeKey) acknowledgeDone(activeKey);
-  }, [activeKey, acknowledgeDone]);
-
   // 子系统发回来的动作。它原来是发给 VS Code 扩展宿主的（pixel-vscodeApi 把
   // vscode.postMessage 转成这个事件），移植后只有 focusAgent 被接住，其余**全部丢弃** ——
   // 于是「保存布局」是假的、关会话按钮点了没反应。这里按类型分流。
@@ -598,7 +512,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
 
       if (msg.type === 'focusAgent') {
         const target = idToSession.get(msg.id);
-        if (target) focusSession(idToKey.get(msg.id), target.sessionId, target.machineId);
+        if (target) onFocusSession(target.sessionId, target.machineId);
         return;
       }
 
@@ -645,31 +559,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     }
     window.addEventListener('pixel:postMessage', onPixelMessage);
     return () => window.removeEventListener('pixel:postMessage', onPixelMessage);
-  }, [focusSession, onCloseSession]);
-
-  // hook 事件只做「立刻改阶段」（点亮、干完了、卡在权限上），权威状态仍由 active_sessions
-  // 兜底（2.5 秒一轮）。关键：hook 里的 sessionId 可能是 claude 的 UUID，与 tmux 会话名
-  // 不是一个命名空间 —— 查不到已知会话就**丢掉**，绝不顺手造一个画布上不存在的小人。
-  useEffect(() => {
-    function onHookEvent(e) {
-      const { hookEvent, sessionId, tmuxSession, machineId, notificationType } = e.detail || {};
-      const key = sessionKeyOfHook(machineId, [sessionId, tmuxSession].filter(Boolean));
-      if (!key) return;
-      const cur = phaseByKey.get(key);
-      const next = phaseFromHook(cur, { hookEvent, notificationType });
-      if (!next || next === cur) return;
-      phaseByKey.set(key, next);
-      const id = keyToId.get(key);
-      const info = id && sentRef.current.get(id);
-      if (info) {
-        postPhase(id, next, info);
-        sentRef.current.set(id, { ...info, phase: next });
-      }
-      notifyPhases();
-    }
-    window.addEventListener('hook:event', onHookEvent);
-    return () => window.removeEventListener('hook:event', onHookEvent);
-  }, []);
+  }, [onFocusSession, onCloseSession]);
 
   // 会话列表：所有机器的会话，要你动手的排最前
   const roster = sortRoster(activeSessions.filter((s) => s?.sessionId).map((s) => {
@@ -679,7 +569,8 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       label: getRunningSessionTitle(s),
       machine: shortMachineId(s.machineId),
       tool: s.tool || 'claude',
-      phase: phaseByKey.get(key) || (s.isRunning ? 'working' : 'idle'),
+      phase: effectiveSessionPhase(s),
+      completionUnread: s.completionUnread,
       offline: !!s.offline,
       onHere: !!house && townMachineKey(s) === house.key,
       sessionId: s.sessionId,
@@ -754,7 +645,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
           open={rosterOpen}
           floating={narrow}
           onToggle={toggleRoster}
-          onPick={(e) => focusSession(e.key, e.sessionId, e.machineId)}
+          onPick={(e) => onFocusSession(e.sessionId, e.machineId)}
         />
       </div>
 

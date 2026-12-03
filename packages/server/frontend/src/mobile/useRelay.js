@@ -1,6 +1,6 @@
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mergeActiveSessions, dropOfflineMachines, applySessionHook, focusSession } from '../session-merge';
+import { mergeActiveSessions, dropOfflineMachines } from '../session-merge';
 import { isSameSession } from '../session-key';
 import { applyPin } from '../session-pins';
 import { parseWsMessage } from '../ws-message';
@@ -126,6 +126,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
         // 改成把错误交给界面用行内提示显示。
         setActionError(describeServerMessage(msg, t('mobile.folderActionFailed')));
+      } else if (msg.type === 'session_status_error') {
+        setActionError(describeServerMessage(msg));
       } else if (msg.type === 'rename_error') {
         setActionError(describeServerMessage(msg, t('mobile.renameFailed')));
       } else if (msg.type === 'session_renamed') {
@@ -134,7 +136,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         handlersRef.current.onSessionRenamed?.(msg.machineId, msg.oldSessionId, msg.newSessionId);
       } else if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
-        setActiveSessions(prev => applySessionHook(prev, msg));
       } else if (isPendingLaunchError(wsRef.current, msg)) {
         // The launch form displays this request's error in place.
       } else if (msg.type === 'pty_error' && (MESSAGING_REQUEST_TYPES.has(msg.action)
@@ -253,12 +254,9 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send]);
 
   const clearActionError = useCallback(() => setActionError(''), []);
-  const acknowledgeSession = useCallback((machineId, sessionId) => {
-    setActiveSessions(prev => focusSession(prev, machineId, sessionId));
-  }, []);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, acknowledgeSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

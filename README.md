@@ -68,7 +68,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 
 | Feature | Description |
 |---|---|
-| Status lights | All three agents report their status: Claude Code and Codex through hooks, OpenCode through a plugin, all installed by `--install-status-hooks`. Three states:<br>• **working**<br>• **done · waiting for you**<br>• **needs your confirmation**: a permission request or a question dialog (`AskUserQuestion` / `ExitPlanMode` / Codex `request_user_input`) |
+| Status lights | The desktop, phone and menu bar share five states: Working, Needs approval, Waiting for your answer, Done and Idle. Needs you groups approvals, questions and unread completions. Opening a session marks that completion as read across your devices. |
 | Phone / Feishu notifications | When a session needs confirmation, finishes, or an agent asks you something, the session's owner gets a system notification (Web Push) and a Feishu group-bot card. A notification contains only the session name, the state and the machine name ([docs/notifications.md](docs/notifications.md)) |
 | Pixel town | Every session is a pixel character that moves around according to the session's state |
 | macOS menu bar light | Watches only your own sessions. Pinned sessions come first in the menu, the rest are ordered by creation time. Clicking a session switches to the Dashboard tab that is already open and opens the session there ([packages/menubar-macos/README.md](packages/menubar-macos/README.md)) |

@@ -49,7 +49,7 @@ async function typeInto(input, value) {
 
 const sessions = (askOpen) => [
   { sessionId: 'api', cwd: '/w/api', tool: 'claude' },
-  { sessionId: 'train', cwd: '/w/train', tool: 'claude', ...(askOpen ? { askOpen: true } : {}) },
+  { sessionId: 'train', cwd: '/w/train', tool: 'claude', askOpen, statusPhase: askOpen ? 'question' : 'idle' },
 ];
 function question(over = {}) {
   return {

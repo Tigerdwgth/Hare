@@ -36,7 +36,7 @@
 日志里会写怎么到 系统设置 → 隐私与安全性 → 自动化 里补开。
 
 菜单栏按开发机合并服务器推送的 `active_sessions`。每行的 `statusPhase`、`statusAt`、`completionId` 和
-`completionUnread` 与网页共用。安装脚本从前端的 `i18n/session-status.json` 生成原生中英状态词表。
+`completionUnread` 与网页共用。安装脚本从共享词表 `packages/server/i18n/session-status.json` 生成原生中英状态词表。
 日志只记录灯色和计数。
 
 ## 哪些会话算「我的」

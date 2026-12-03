@@ -67,7 +67,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 状态灯 | 三家 agent 都通过 hook 上报状态：Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `--install-status-hooks` 安装。分三种状态：<br>• **工作中**<br>• **完成 · 等你**<br>• **等你确认**：权限请求，或者提问框（`AskUserQuestion` / `ExitPlanMode` / Codex 的 `request_user_input`） |
+| 状态灯 | 桌面、手机和菜单栏共用五种状态：工作中、等你确认、等你回答、已完成、空闲。「需要你」集中显示权限、提问和未读的完成事件。在任一端打开会话，即可同步已读。 |
 | 手机 / 飞书通知 | 会话等你确认、做完了、或者 agent 在问你时，给会话的主人发系统通知（Web Push）和飞书群机器人卡片。通知里只有会话名、状态和机器名（[docs/notifications.md](docs/notifications.md)） |
 | 像素小镇 | 每个会话对应一个像素小人，按会话状态走动 |
 | macOS 菜单栏状态灯 | 只看属于你的会话。菜单里置顶的会话排在最上面，其余按创建先后排。点一个会话，会切到已经开着的 Dashboard 标签页并打开它（[packages/menubar-macos/README.md](packages/menubar-macos/README.md)） |

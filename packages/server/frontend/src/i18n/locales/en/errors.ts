@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  session_status_save_failed: 'Could not save the read status: {detail}',
   no_target: "No target machine is available",
   no_binding: "The session has no bound agent conversation",
   not_agent: "Choose an agent session",
@@ -16,7 +17,7 @@ const en: DomainShape<typeof zh> = {
   dependency_cycle: "The task dependencies form a cycle",
   task_blocked: "Dependencies are still open",
   children_unfinished: "Some subtasks are still open",
-  annotation_upgrade: 'Update the machine daemon to use document annotations',
+  annotation_upgrade: 'Update Hare on the dev machine to use document annotations',
   annotation_invalid: "Invalid document or annotation",
   annotation_forbidden: "You cannot change this item",
   annotation_not_found: "Annotation no longer exists",
@@ -50,7 +51,7 @@ const en: DomainShape<typeof zh> = {
   unsupported_accent: 'Unknown accent color (choose a preset: {presets}, or #rrggbb)',
   no_profile_fields: 'Nothing to change (nickname / avatar / language)',
   save_failed: 'Could not save',
-  relay_unavailable: 'The relay is not available',
+  relay_unavailable: 'Could not reach the server',
   share_forbidden: 'Only the session owner or an admin can manage sharing',
   session_not_found: 'Session not found',
   share_user_required: 'Choose a user to share with',

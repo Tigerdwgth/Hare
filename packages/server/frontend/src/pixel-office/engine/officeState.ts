@@ -779,7 +779,7 @@ export class OfficeState {
       this.setAgentActive(id, true)
       ch.bubbleType = null
       ch.bubbleTimer = 0
-    } else if (phase === 'permission') {
+    } else if (phase === 'permission' || phase === 'question') {
       // 卡在权限确认上：人留在工位（显示器亮着），但不打字，头顶挂琥珀色的「…」
       this.setAgentActive(id, true)
       this.showPermissionBubble(id)

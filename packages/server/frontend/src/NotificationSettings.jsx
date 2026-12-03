@@ -12,9 +12,9 @@ import { describeServerMessage } from './i18n/server-errors';
 
 // 文字是函数：渲染时按当前界面语言取词
 const KIND_TEXT = [
-  ['permission', (t) => t('notify.kindPermission')],
-  ['done', (t) => t('notify.kindDone')],
-  ['ask', (t) => t('notify.kindAsk')],
+  ['permission', (t) => t('status.permission')],
+  ['done', (t) => t('status.done')],
+  ['ask', (t) => t('status.question')],
 ];
 
 export default function NotificationSettings({ token }) {
