@@ -97,6 +97,15 @@ describe('项目文件夹：整页接线', () => {
     expect(phase()).toBe('done');
   });
 
+  test('opening a question also reads the completion behind it', async () => {
+    await boot();
+    await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+      { sessionId: 'review', cwd: '/review', statusPhase: 'question', completionId: 'previous-turn', completionUnread: true },
+    ] });
+    await fire(rowByCwd('/review'), 'click');
+    expect(ws().sent).toContainEqual({ type: 'read_session_completion', machineId: 'workbox', sessionId: 'review', completionId: 'previous-turn' });
+  });
+
   test('manually collapsing and expanding the sidebar keeps its selected tab', async () => {
     await boot();
     await fire(must($$(host, '.tab-btn').find(b => b.textContent?.includes('目录')), '目录'), 'click');

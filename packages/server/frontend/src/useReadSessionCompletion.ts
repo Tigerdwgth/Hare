@@ -3,7 +3,6 @@ import { useEffect } from 'react';
 interface Completion {
   machineId: string;
   sessionId: string;
-  statusPhase: string;
   completionId: string | null;
   completionUnread: boolean;
 }
@@ -18,7 +17,7 @@ interface ReadReceipt {
 export function useReadSessionCompletion(
   session: Completion | null | undefined, visible: boolean, send: (receipt: ReadReceipt) => boolean,
 ) {
-  const completionId = session?.statusPhase === 'done' && session.completionUnread ? session.completionId : null;
+  const completionId = session?.completionUnread ? session.completionId : null;
   const machineId = session?.machineId;
   const sessionId = session?.sessionId;
   useEffect(() => {
