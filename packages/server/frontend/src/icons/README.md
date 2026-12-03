@@ -55,7 +55,7 @@ import { Icon, ICON_BUTTON_BOX } from './icons';
 
 | 哪里 | 留的字符 | 为什么 |
 |---|---|---|
-| 终端触屏键盘条（`TerminalPanel.jsx`、`mobile/MobileKeyBar.jsx`）、词条「⤓ 最新」 | `↑ ↓ ← → ⏎ ⇥ ⤓` | 键帽：画的就是键盘上那颗键。按钮设了 `font-variant-emoji: text`，系统不会换成彩色表情 |
+| 终端触屏键盘条（`TerminalToolbar.tsx`、`mobile/MobileKeyBar.jsx`）、词条「⤓ 最新」 | `↑ ↓ ← → ⏎ ⇥ ⤓` | 键帽：画的就是键盘上那颗键。按钮设了 `font-variant-emoji: text`，系统不会换成彩色表情 |
 | 迁移标记、设置步骤、诊断文字、线程页标题、迁移计划里的仓库路径 | `→ ←` | 句子里的排版箭头，读作「从 A 到 B」或「设置 → 群机器人」，不是图标 |
 | 像素小镇（`pixel-components/`） | `✓ ✕` | 跟像素角色一起保持像素风，不在这套线性图标的范围里 |
 

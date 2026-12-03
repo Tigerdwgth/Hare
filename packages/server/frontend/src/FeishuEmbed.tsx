@@ -9,7 +9,8 @@ import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type Feish
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project: FeishuProject; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
-  const publicHttpsOrigin = useContext(Docs)?.publicHttpsOrigin;
+  const docs = useContext(Docs);
+  const publicHttpsOrigin = docs?.publicHttpsOrigin;
   const unavailableCode = embedUnavailableCode(url);
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
@@ -83,6 +84,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
       <Icon name="warning" style={{ flexShrink: 0, color: T.warning }} />
       <span style={{ flex: 1 }}>{needsConnection ? t(reauthorize ? 'feishu.reauthorize' : 'feishu.disconnected')
         : feishuErrorMessage(t.locale, error)}</span>
+      {setupCode === 'embed_not_configured' && docs?.isAdmin && <small>{t('feishu.embedAdminSetup')}</small>}
       {needsConnection && <button disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
       {canReload && <button onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
       {setupCode === 'embed_insecure_context' && publicHttpsOrigin && <a href={projectHttpsUrl(publicHttpsOrigin, project)}>{t('feishu.embedOpenHttps')}</a>}

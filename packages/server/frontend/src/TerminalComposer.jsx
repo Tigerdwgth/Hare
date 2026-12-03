@@ -117,6 +117,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onLineSent,
   tray,
   skillContext,
+  disabled = false,
 }, ref) {
   const t = useT();
   const T = useTheme();
@@ -328,15 +329,17 @@ const TerminalComposer = forwardRef(function TerminalComposer({
           {tray}
         </div>
       )}
-      {skillContext && menuToken && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
+      {skillContext && menuToken && !disabled && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
         rows={1}
+        disabled={disabled}
+        title={disabled ? t('terminal.inputDisconnected') : undefined}
         aria-label={t('terminal.composerLabel')}
         aria-autocomplete={skillContext ? 'list' : undefined}
         aria-controls={menuToken ? menuId : undefined}
-        placeholder={placeholder ?? t('terminal.composerPlaceholder')}
+        placeholder={disabled ? t('terminal.inputDisconnected') : placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

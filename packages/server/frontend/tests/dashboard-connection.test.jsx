@@ -178,7 +178,7 @@ describe('登录票不进日志', () => {
 });
 
 describe('pty_error 分清「开发机处理失败」与「无权」', () => {
-  test('PTY 起不来：标签留着并提示原因；relay 判无权：静默关掉标签', async () => {
+  test('PTY 起不来保留标签，访问被拒关闭标签，两种失败都显示原因', async () => {
     await boot();
     await feedOneMachine();
     await click(item('/a'));
@@ -196,8 +196,32 @@ describe('pty_error 分清「开发机处理失败」与「无权」', () => {
       ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'mA', sessionId: 'main', error: '无权访问该会话' });
     });
     expect(composers()).toHaveLength(0);
+    expect(host.textContent).toContain('无权访问该会话');
     expect(openTerminalsStored()).toEqual([]);
   });
+});
+
+test('terminal heading follows all five relay states and a failed read receipt leaves Done visible', async () => {
+  await boot();
+  await feedOneMachine();
+  await click(item('/a'));
+  const heading = host.querySelector('[data-terminal-heading]');
+  for (const [statusPhase, label] of [['idle', '空闲'], ['working', '工作中'], ['permission', '等你确认'],
+    ['question', '等你回答'], ['done', '已完成']]) {
+    await act(async () => ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [
+      { sessionId: 'main', cwd: '/a', tool: 'bash', statusPhase,
+        completionId: statusPhase === 'done' ? 'turn' : null, completionUnread: statusPhase === 'done' },
+    ] }));
+    expect(heading.querySelector('[role="img"]').getAttribute('aria-label')).toBe(label);
+    expect(heading.textContent).toContain(label);
+  }
+  expect(sent('read_session_completion')).toEqual([
+    { type: 'read_session_completion', machineId: 'mA', sessionId: 'main', completionId: 'turn' },
+  ]);
+  await act(async () => ws().emit({ type: 'session_status_error', machineId: 'mA', sessionId: 'main',
+    code: 'session_status_save_failed', params: { detail: 'ENOSPC' } }));
+  expect(Array.from(host.querySelectorAll('[role="status"]'), el => el.textContent)).toContain('无法保存会话已读状态：ENOSPC');
+  expect(heading.textContent).toContain('已完成');
 });
 
 describe('不白白重渲染', () => {

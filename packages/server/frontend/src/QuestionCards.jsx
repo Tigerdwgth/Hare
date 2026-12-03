@@ -4,7 +4,7 @@ import { useT } from './i18n/react';
 
 // agent 向人提的问题（relay 的 agent-questions.js，docs/session-messaging.md 3.7 节）：一张卡片一个问题，
 // 选项是按钮，也可以不选、自己写一句。答完 relay 把回答粘回提问的会话，卡片随 session_question(removed) 消失。
-// 桌面版（右上角浮层）与手机版（会话列表顶上）共用；外层的定位由调用方决定。
+// 桌面和手机在主区顶部共用同一套回答交互。
 
 // 回答失败的原因：relay 的 session_question_result.error（码），offline 是本地没发出去
 const ERROR_KEYS = {
@@ -64,7 +64,7 @@ function QuestionCard({ q, state, onAnswer, sessionLabel, onOpenSession, size })
       style={{
         pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: md ? '8px' : '6px',
         padding: md ? '12px' : '10px 12px', borderRadius: T.radiusMd, background: T.bgCard,
-        border: `1px solid ${T.border}`, boxShadow: md ? undefined : T.shadow,
+        border: `1px solid ${T.border}`,
         fontFamily: T.fontSans, color: T.textPrimary, wordBreak: 'break-word',
       }}
     >

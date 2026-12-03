@@ -8,7 +8,7 @@ import { Icon } from './icons';
 // 也不拦截鼠标 —— 容器 pointerEvents:none，只有提示本身能点，否则它会把下面的
 // 终端点击吃掉（终端右下角正是 tmux 状态栏和输入行）。
 
-export default function NoticeStack({ notices, onDismiss }) {
+export default function NoticeStack({ notices, onDismiss, mobile = false }) {
   const T = useTheme();
   const t = useT();
   if (!notices?.length) return null;
@@ -16,9 +16,9 @@ export default function NoticeStack({ notices, onDismiss }) {
   return (
     <div
       style={{
-        position: 'fixed', right: '14px', bottom: '14px', zIndex: 60,
+        position: 'fixed', right: '14px', bottom: 'calc(14px + var(--safe-bottom, 0px))', zIndex: 1300,
         display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end',
-        pointerEvents: 'none', maxWidth: 'min(420px, 60vw)',
+        pointerEvents: 'none', maxWidth: mobile ? 'calc(100% - 28px)' : 'min(420px, 60vw)',
       }}
     >
       {notices.map(n => {

@@ -1,0 +1,68 @@
+import { useState, type ComponentProps, type CSSProperties } from 'react';
+import Avatar from '../Avatar';
+import { Icon } from '../icons';
+import { useT } from '../i18n/react';
+import { sessionHarness } from '../session-harness';
+import { TerminalStatus } from '../TerminalHeading';
+import { useTheme } from '../theme';
+import { MobileActionSheet } from './MobileSheet';
+
+type Props = {
+  title: string; machineId?: string; session?: ComponentProps<typeof TerminalStatus>['session'];
+  connected: boolean; profile: ComponentProps<typeof Avatar>['profile']; isDark: boolean;
+  questions: number; collapsed: boolean; onQuestions: () => void;
+  onDrawer: () => void; onProfile: () => void; onUsage: () => void; onBoard?: () => void; onTheme: () => void;
+};
+
+export default function MobileHeader({ title, machineId, session, connected, profile, isDark, questions,
+  collapsed, onQuestions, onDrawer, onProfile, onUsage, onBoard, onTheme }: Props) {
+  const T = useTheme(), t = useT();
+  const [menu, setMenu] = useState(false), [expanded, setExpanded] = useState(false);
+  const harness = session && sessionHarness(session);
+  const button: CSSProperties = {
+    minWidth: 44, minHeight: 44, padding: 0, flexShrink: 0, display: 'grid', placeItems: 'center',
+    background: 'none', border: 0, color: T.textSecondary, font: 'inherit',
+  };
+  const ellipsis: CSSProperties = { overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
+  const items: ComponentProps<typeof MobileActionSheet>['items'] = [
+    { key: 'usage', label: t('dashboard.viewUsage'), icon: 'chart', onSelect: onUsage },
+    { key: 'theme', label: t('mobile.toggleTheme'), icon: isDark ? 'sun' : 'moon', onSelect: onTheme },
+  ];
+  if (machineId) {
+    items.unshift({ key: 'profile', label: t('mobile.profile'), icon: 'user', onSelect: onProfile });
+    if (onBoard) items.push({ key: 'board', label: t('mobile.taskBoard'), icon: 'board', onSelect: onBoard });
+  }
+  return <>
+    <header className="mobile-header" data-terminal={!!machineId} data-expanded={expanded} style={{
+      display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0, padding: '1px 4px',
+      background: T.bgPanel, borderBottom: `1px solid ${T.border}`,
+    }}>
+      {machineId && <button className="mobile-landscape-heading" type="button" aria-expanded={expanded}
+        aria-label={t(expanded ? 'mobile.hideHeader' : 'mobile.showHeader')} onClick={() => setExpanded(!expanded)}
+        style={{ ...button, display: undefined, minHeight: 22, fontSize: T.fontCaption }}>
+        <span style={ellipsis}>{title}</span><Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={14}/>
+      </button>}
+      <div className="mobile-header-details" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 2 }}>
+        <button type="button" onClick={onDrawer} aria-label={t('mobile.sessionList')} title={t('mobile.sessionList')} style={button}><Icon name="menu" size={20}/></button>
+        {!machineId && <button type="button" onClick={onProfile} aria-label={t('mobile.profile')} style={button}><Avatar profile={profile} size={22} radius="50%" style={{ display: 'block' }}/></button>}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <strong style={{ ...ellipsis, display: 'block', fontSize: 13 }}>{title}</strong>
+          {machineId && <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0, color: T.textSecondary, fontSize: T.fontCaption }}>
+            <TerminalStatus compact session={session} connected={connected}/>
+            <span style={ellipsis}>{machineId}{harness && ` · ${t(harness.labelKey)}`}</span>
+          </div>}
+        </div>
+        {!machineId && onBoard && <button type="button" onClick={onBoard} title={t('mobile.taskBoard')} aria-label={t('mobile.boardShort')} style={button}><Icon name="board" size={20}/></button>}
+      </div>
+      {questions > 0 && <button className="mobile-question-count" type="button"
+        onClick={onQuestions} aria-expanded={!collapsed} aria-label={t('messages.pendingQuestions', { count: questions })}
+        style={{ ...button, color: T.accent, fontSize: T.fontCaption }}>
+        <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{questions}</span>
+      </button>}
+      <button className="mobile-header-more" type="button" onClick={() => setMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
+    </header>
+    {menu && <MobileActionSheet title={t('common.more')} items={items.map(item => ({
+      ...item, onSelect: () => { setMenu(false); item.onSelect(); },
+    }))} onClose={() => setMenu(false)}/>}
+  </>;
+}

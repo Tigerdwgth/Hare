@@ -148,7 +148,8 @@ describe('手机版顶栏', () => {
     });
     expect(iconOf(byLabel('会话列表'))).toBe('menu');
     expect(byLabel('会话列表').title).toBe('会话列表');
-    const theme = byLabel('切换主题');
+    await click(byLabel('更多'));
+    const theme = [...host.querySelectorAll('button')].find(b => b.textContent === '切换主题')!;
     expect(iconOf(theme)).toBe('sun');
     await click(theme);
     expect(toggled).toBe(1);

@@ -16,6 +16,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { createUploadTransport } from '../upload-transport';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
+import { readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
@@ -44,7 +45,7 @@ const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击�
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN }) {
   const t = useT();
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
@@ -75,6 +76,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [pasteFallback, setPasteFallback] = useState(null);    // null=不显示；字符串=手动粘贴框里的内容
   const [dragActive, setDragActive] = useState(false);
   const [directKeyboard, setDirectKeyboard] = useState(false);
+  const [permissionOptions, setPermissionOptions] = useState([]);
 
   function sendText(text) {
     const socket = wsRef.current;
@@ -491,7 +493,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   useEffect(() => {
     const textarea = containerRef.current?.querySelector('.xterm-helper-textarea');
     if (!textarea) return;
-    if (directKeyboard) {
+    if (directKeyboard && connected) {
       textarea.removeAttribute('readonly');
       textarea.inputMode = 'text';
       termRef.current?.focus();
@@ -500,7 +502,23 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       textarea.setAttribute('readonly', '');
       textarea.blur();
     }
-  }, [directKeyboard]);
+  }, [directKeyboard, connected]);
+
+  useEffect(() => {
+    if (!permissionPending || !visible || !connected) {
+      setPermissionOptions([]);
+      return;
+    }
+    const term = termRef.current;
+    const refresh = () => {
+      const next = readPermissionOptions(term);
+      setPermissionOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
+    };
+    refresh();
+    const parsed = term.onWriteParsed(refresh);
+    const resized = term.onResize(refresh);
+    return () => { parsed.dispose(); resized.dispose(); };
+  }, [permissionPending, visible, connected]);
 
   return (
     <div style={{
@@ -662,13 +680,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         )}
       </div>
 
-      <div style={{
+      <div className="mobile-terminal-dock">
+      <div className="mobile-terminal-composer" style={{
         display: 'flex', gap: '6px', padding: '5px 8px',
         borderTop: `1px solid ${T.termBorder}`, background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          disabled={!connected}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
@@ -678,6 +698,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       </div>
 
       <MobileKeyBar
+        disabled={!connected}
+        harness={harness}
+        permissionPending={permissionPending}
+        options={permissionOptions}
         onSendText={sendText}
         onSendToProgram={sendToProgram}
         onSendLine={() => composerRef.current?.sendLine()}
@@ -709,6 +733,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         directKeyboard={directKeyboard}
         onToggleDirectKeyboard={() => setDirectKeyboard(v => !v)}
       />
+      </div>
 
       {/* 相册选图：手机上没有拖拽、粘贴也不顺手，这个按钮才是主入口。
           accept="image/*" 在 iOS 上会同时给出「照片图库 / 拍照 / 浏览文件」。 */}

@@ -50,6 +50,16 @@
         -webkit-text-size-adjust: 100%; /* 横屏时 Safari 会自作主张放大字号 */
       }
       #root { height: 100%; width: 100%; }
+      .mobile-landscape-heading { display: none; }
+      @media (orientation: landscape) and (max-height: 550px) {
+        .mobile-header[data-terminal=true] .mobile-landscape-heading {
+          display: flex; align-items: center; gap: 4px; justify-content: flex-start;
+        }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-landscape-heading { flex: 1; min-width: 0; }
+        .mobile-header[data-terminal=true][data-expanded=false] :is(.mobile-header-details, .mobile-header-more) { display: none !important; }
+        .mobile-header[data-terminal=true][data-expanded=false] .mobile-question-count { min-height: 22px !important; }
+        .mobile-header[data-terminal=true][data-expanded=true] .mobile-landscape-heading span { display: none; }
+      }
       /* 手指点按不要有 300ms 双击缩放延迟，也不要蓝色高亮块 */
       button, [role="button"] { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
       /* 断线时的状态点在闪 */

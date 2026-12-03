@@ -3,6 +3,14 @@
 import type { Domain } from '../../types';
 
 export default {
+  launchPending: '正在启动…',
+  sessionStopped: '会话已停止',
+  sessionRenamed: '会话已重命名',
+  sessionMoved: '会话已移动',
+  messagingFailed: '消息操作失败：{reason}',
+  migrationFailed: '迁移失败：{reason}',
+  launchOffline: '开发机 {name} 已离线',
+  launchTimeout: '开发机 {name} 没有回应，会话可能没起来。可以重试。',
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
@@ -53,13 +61,12 @@ export default {
   soundOffTitle: '提示音：关（只影响此浏览器，点此开启）',
   toLight: '切换到日间模式',
   toDark: '切换到夜间模式',
-  modelNeedsSession: '先打开一个 claude 会话',
-  modelOnlyClaude: '只有 claude 会话能切换模型（当前终端是 {tool}）',
-  modelSwitch: '切换模型为 {model}（向当前终端发送 /model {model}）',
+  awaitingSession: '正在连接会话',
+  modelSwitch: '切换到 {model}',
 
   // ── 空状态 ──
-  emptyTitle: '选择会话或新建终端',
-  emptyHint: '从左侧选择会话，或打开目录创建会话',
+  emptyTitle: '选择或新建会话',
+  emptyHint: '从左侧选择会话，也可以从目录启动',
 
   // ── 行内提示 ──
   newBuild: '前端有新版本已上线',

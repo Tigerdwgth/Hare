@@ -470,15 +470,6 @@ describe('项目文件夹', () => {
     }
   });
 
-  test('操作失败时行内提示，点一下能关掉', () => {
-    const cleared = [];
-    renderWithFolders({ actionError: '没有权限', onClearActionError: () => cleared.push(1) });
-    expect(host.textContent).toContain('没有权限');
-    const banner = Array.from(host.querySelectorAll('div')).find(d => d.textContent.startsWith('没有权限'));
-    click(banner);
-    expect(cleared).toEqual([1]);
-  });
-
   test('没有文件夹时显示平铺列表、提示与新建按钮', () => {
     renderWithFolders({ folders: [], folderSessions: [], sessions: SESSIONS });
     expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();

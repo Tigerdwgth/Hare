@@ -269,7 +269,8 @@ describe('抽屉与切换会话', () => {
     act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...filed, statusPhase: 'done', completionId: 'turn', completionUnread: true }] }));
     const phase = () => host.querySelector('.folder-status').dataset.phase;
     expect(phase()).toBe('done');
-    click(byLabel('用量'));
+    click(byLabel('更多'));
+    click(byText('用量'));
     click(byLabel('会话列表'));
     expect(phase()).toBe('done');
     const receipts = () => ws().sent.filter(m => m.type === 'read_session_completion');
@@ -338,6 +339,10 @@ describe('关闭会话', () => {
       ws().emit({ type: 'pty_error', action: 'open_terminal', machineId: 'workbox', sessionId: 'cc-one', error: 'denied' });
     });
     expect(terminals()).toHaveLength(0);
+    const notice = [...host.querySelectorAll('[role="status"]')].find(n => n.textContent.includes('denied'));
+    expect(notice).toBeDefined();
+    click(notice);
+    expect(host.textContent).not.toContain('denied');
   });
 
   test('开发机侧处理失败（pty_open 等）不是归属被拒：会话不关，提示失败原因', async () => {
@@ -350,6 +355,20 @@ describe('关闭会话', () => {
     await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);
     expect(host.textContent).toContain('终端操作失败：posix_spawnp failed');
+  });
+
+  test('a failed read receipt shows the relay reason in a notice and leaves the terminal open', async () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+    act(() => ws().emit({
+      type: 'session_status_error', machineId: 'workbox', sessionId: 'cc-one',
+      code: 'session_status_save_failed', params: { detail: 'ENOSPC' },
+    }));
+    expect(terminals()).toHaveLength(1);
+    expect([...host.querySelectorAll('[role="status"]')].map(n => n.textContent))
+      .toContain('无法保存会话已读状态：ENOSPC');
   });
 
   test('退出登录清掉手机版的打开列表与当前会话（下一个登录的人不继承），主题等设备偏好保留', async () => {

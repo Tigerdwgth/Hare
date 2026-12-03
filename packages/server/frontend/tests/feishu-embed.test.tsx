@@ -59,7 +59,8 @@ test('real component and HTTP relay: connect, reauthorize, retry a failed load a
         name="Project notes" token={h.jwts.alice} onBack={() => { backed = true; }} />));
     await render('setup', 'disconnected');
     expect(embedRequests).toEqual([{ url: origin + '/', documentUrl: wikiUrl }]);
-    await until('HARE_FEISHU_APP_ID');
+    await until('飞书未接入，可直接在飞书中打开');
+    expect(host.textContent).not.toContain('HARE_FEISHU_APP_ID');
     expect(button('重新加载')).toBeUndefined();
     const external = host.querySelector('a')!;
     expect(external.target).toBe('_blank'); expect(external.rel).toContain('noopener'); expect(external.href).toBe(wikiUrl);

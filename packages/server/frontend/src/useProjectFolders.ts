@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { isSameSession } from './session-key';
 import { t } from './i18n';
+import type { Notify } from './session-action-feedback';
 
 // 项目文件夹（跨开发机）：树与「会话 → 文件夹」的归属都记在 relay 上、按登录用户存
 // （packages/server/session-folders.mts）。桌面版（Dashboard）与手机版（mobile/useRelay）共用这一个 hook。
@@ -63,6 +64,7 @@ function isProjectFoldersMessage(msg: { type: string }): msg is ProjectFoldersMe
 export default function useProjectFolders<S extends FiledSession>(
   send: (msg: ProjectFolderRequest) => boolean,
   setActiveSessions: Dispatch<SetStateAction<S[]>>,
+  notify: Notify,
 ) {
   const [folders, setFolders] = useState<ProjectFolder[] | null>(null);   // null = relay 没推过
   // 这条连接收到 whoami 之后还没见到 project_folders（见文件头：先到 session_list = 旧 relay）
@@ -88,9 +90,12 @@ export default function useProjectFolders<S extends FiledSession>(
   /** 把会话放进文件夹；folderId 为空 = 从文件夹里拿出来（回到所在开发机的分组里）。 */
   const moveSession = useCallback((machineId: string, sessionId: string, folderId: string | null | undefined, position?: number) => {
     const fid = folderId || null;
-    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid, ...(position === undefined ? {} : { position }) })) return;
+    if (!send({ type: 'move_session', machineId, sessionId, folderId: fid, ...(position === undefined ? {} : { position }) })) {
+      notify(t('dashboard.notConnected'), 'error');
+      return;
+    }
     setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid, pinnedAt: undefined } : s)));
-  }, [send, setActiveSessions]);
+  }, [send, setActiveSessions, notify]);
 
   const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
     send({ type: 'create_folder', name: String(name || '').trim() || t('sessions.newFolderName'), parentId: parentId || null });

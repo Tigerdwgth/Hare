@@ -239,7 +239,6 @@ export default function MobileSessionList({
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
   onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
-  actionError, onClearActionError,
   // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
   messageBadges, onViewMessages, onViewAllMessages, unreadMessages = 0,
   // 跨机迁移状态（只读）：relay 不支持时不给
@@ -553,17 +552,6 @@ export default function MobileSessionList({
       </div>
 
       {(storageFailed || pinStorageFailed) && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
-      {actionError && (
-        <div
-          onClick={onClearActionError}
-          style={{
-            padding: '8px 12px', background: T.dangerDim, color: T.danger,
-            fontSize: '0.76rem', fontFamily: T.fontSans, flexShrink: 0,
-            borderBottom: `1px solid ${T.border}`,
-          }}
-        >{t('mobile.tapToDismiss', { error: actionError })}</div>
-      )}
-
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
         <SessionSearch query={query} onChange={setQuery} />
       </div>
@@ -671,7 +659,10 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)' }}>
+      {project && <div style={{
+        position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)',
+        padding: 'var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)', background: T.bgBase,
+      }}>
         <LazyPanel>
           <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>

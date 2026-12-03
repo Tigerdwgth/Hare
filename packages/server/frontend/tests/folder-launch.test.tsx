@@ -76,6 +76,7 @@ test('directory failure stays in the form, focuses the directory and permits a c
     await act(async () => launch.click());
     expect(closed).toBe(false);
     expect(launch.disabled).toBe(true);
+    expect(launch.textContent).toBe('正在启动…');
     expect(requests[0].cwd).toBe(dir + '/missing');
     await act(async () => requests[0].reject(new Error(describeServerMessage({
       code: 'launch_directory_missing', params: { path: requests[0].cwd },

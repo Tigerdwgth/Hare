@@ -1,5 +1,6 @@
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
+import ReconnectBanner from './ReconnectBanner';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { preload } from 'react-dom';
@@ -14,11 +15,13 @@ import { composerSession } from './composer-session';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
+import { TerminalHeading } from './TerminalHeading';
+import { canMigrate, isOpenMigration } from './migrations';
 import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
 // 点小人打开会话时要拼启动命令（与侧栏点会话走同一套规则）
-import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt, stopErrorText } from './session-list-utils';
+import { getRunningSessionCommand, getRunningSessionTitle, stopSessionPrompt } from './session-list-utils';
 import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
@@ -50,18 +53,13 @@ import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
-import { TASK_REQUEST_TYPES } from './tasks';
-import { MESSAGING_REQUEST_TYPES } from './session-messages';
+import { reportSessionAction } from './session-action-feedback';
 import useMigrations from './useMigrations';
-import { MIGRATION_REQUEST_TYPES } from './migrations';
 import { useDeepLinkOpen } from './deep-link';
 import './sidebar.css';
 import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
 import { useT } from './i18n/react';
-// ws 的 onmessage 是建连那一刻的闭包：里面取词要用调用那一刻的语言，不能用渲染时的 t
-import { t as tNow } from './i18n';
-import { describeServerMessage } from './i18n/server-errors';
 import { Icon, ICON_BUTTON_BOX } from './icons';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
@@ -128,7 +126,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
-  useEffect(() => { notifyRef.current = notify; }, [notify]);
 
   // 线上换了前端产物（部署只 rsync dist、不重启服务）→ 提示这个开着好几天的标签页去刷新。
   // 不自动刷：页面上可能有没发出去的输入框内容，什么时候重载由用户决定。
@@ -167,8 +164,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useEffect(() => { tokenRef.current = token; }, [token]);
   const authCallbacksRef = useRef({ onAuthFailed });
   useEffect(() => { authCallbacksRef.current = { onAuthFailed }; });
-  // ws 的 onmessage 是建连那一刻的闭包，而 notify 每次渲染都是新函数 —— 走 ref 拿最新的那个
-  const notifyRef = useRef(notify);
   // 读文档清单 / 正文 / 文档里的图片（docs/doc-client.js）。回执按请求配对，别的标签页、别人点开的文件不会串进来
   const [openWs, setOpenWs] = useState(null);   // 已经连上的那条连接（重连后换成新的）
   const docClient = useDocClient(openWs);
@@ -198,7 +193,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const migrations = useMigrations(sendWs, wsReady, { onNotice: notify });
   // 项目文件夹（跨开发机，docs/session-folders.md）：树记在 relay 上、按用户存；relay 没推过 project_folders
   // （旧版本）时 available 为假，侧栏不显示文件夹这一层，右键菜单里也没有「移到文件夹」
-  const projectFolders = useProjectFolders(sendWs, setActiveSessions);
+  const projectFolders = useProjectFolders(sendWs, setActiveSessions, notify);
   const handleFolderMessage = projectFolders.handleMessage;
   const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
@@ -232,6 +227,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, [activeTerminal, activeSessions]);
   const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
   const canSwitchModel = wsReady && isClaude;
+  const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
+  const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -280,78 +277,52 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       };
 
       ws.onmessage = (e) => {
-        try {
-          // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
-          const msg = parseWsMessage(e);
-          if (!msg || msg.type === 'pty_data') return;
-          if (handleSessionMessage(msg)) return;   // session_messages / session_message
-          if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
-          if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
-          if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
-          if (handleFolderMessage(msg)) return;    // project_folders
-          if (msg.type === 'whoami') {
-            setIsAdmin(msg.role === 'admin');
-            setUsername(msg.username || '');
-            setRelayFeatures(msg.features || null);
-            setPublicHttpsOrigin(msg.publicHttpsOrigin);
-          }
-          if (msg.type === 'session_list')    setSessions(msg.sessions || []);
-          if (msg.type === 'machine_list') {
-            setOnlineMachines(msg.machines);
-            // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
-            setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
-          }
-          if (msg.type === 'active_sessions') {
-            // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
-            setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-          }
-          if (msg.type === 'session_renamed') {
-            // 改名成功：sessionId 就是 tmux 名，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
-            // 这是建连时的闭包，只能用函数式更新，不读 state。
-            const { machineId: mid, oldSessionId, newSessionId } = msg;
-            setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
-            setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
-              ? { machineId: mid, sessionId: newSessionId } : cur));
-          }
-          if (msg.type === 'session_status_error') notifyRef.current(describeServerMessage(msg), 'error');
-          if (msg.type === 'rename_error') {
-            notifyRef.current(tNow('dashboard.renameFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
-          }
-          if (msg.type === 'folder_error') {
-            // 文件夹操作被拒：文件夹已经在别处删掉了、或到了数量上限
-            notifyRef.current(tNow('dashboard.folderFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
-          }
-          if (msg.type === 'session_stopped') {
-            setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+        // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
+        const msg = parseWsMessage(e);
+        if (!msg || msg.type === 'pty_data' || isPendingLaunchError(ws, msg)) return;
+        if (handleSessionMessage(msg)) return;   // session_messages / session_message
+        if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
+        if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
+        if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
+        if (handleFolderMessage(msg)) return;    // project_folders
+        if (msg.type === 'whoami') {
+          setIsAdmin(msg.role === 'admin');
+          setUsername(msg.username || '');
+          setRelayFeatures(msg.features || null);
+          setPublicHttpsOrigin(msg.publicHttpsOrigin);
+        }
+        if (msg.type === 'session_list') setSessions(msg.sessions);
+        if (msg.type === 'machine_list') {
+          setOnlineMachines(msg.machines);
+          // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
+          setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
+        }
+        if (msg.type === 'active_sessions') {
+          // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
+          setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+        }
+        if (msg.type === 'session_renamed') {
+          // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
+          // 这是建连时的闭包，只能用函数式更新，不读 state。
+          const { machineId: mid, oldSessionId, newSessionId } = msg;
+          setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
+          setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
+            ? { machineId: mid, sessionId: newSessionId } : cur));
+        }
+        if (msg.type === 'session_stopped') {
+          setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+          closeTerminal(msg.machineId, msg.sessionId);
+        }
+        if (msg.type === 'hook_event') {
+          playSound(msg.hookEvent);
+        }
+        if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
+          || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
+          reportSessionAction(msg, notify);
+          if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
             closeTerminal(msg.machineId, msg.sessionId);
           }
-          if (msg.type === 'hook_event') {
-            playSound(msg.hookEvent);
-          }
-          if (msg.type === 'pty_error' && !isPendingLaunchError(ws, msg)) {
-            if (MESSAGING_REQUEST_TYPES.has(msg.action) || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action)) {
-              // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
-              // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
-              console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
-            } else if (msg.action === 'stop_terminal') {
-              notifyRef.current(stopErrorText(msg), 'error');
-            } else if (msg.action === 'scroll_to_bottom') {
-              // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关 tab
-              console.warn('[dashboard] 退出复制模式失败:', msg.error);
-            } else if (String(msg.action || '').startsWith('pty_')) {
-              // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input / pty_resize …，
-              // 见 lib/ws-client.js 的 _handleMessage）：PTY 起不来、tmux 命令报错之类。
-              // 这不是「无权」，不能走下面的静默关 tab —— 那样用户点开会话只看到标签一闪就没了。
-              notifyRef.current(tNow('dashboard.terminalFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
-            } else if (msg.sessionId) {
-              // 会话归属鉴权拒绝（relay 回的，action 是浏览器协议的消息名）：不弹窗。localStorage 里可能存着隔离前打开的旧 tab，
-              // 每次重连都会重发 open_terminal，弹窗会被刷屏。
-              // 直接关掉这个无权会话的 tab，避免它无限重试。
-              console.warn('[dashboard] 会话操作被拒:', msg.action, msg.sessionId, msg.error);
-              closeTerminal(msg.machineId, msg.sessionId);
-            }
-          }
-        } catch {}
+        }
       };
 
       ws.onerror = (e) => console.error('[dashboard] WebSocket error:', e);
@@ -388,7 +359,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
+  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表。
@@ -542,7 +513,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const name = String(newName || '').trim();
     if (!name) return;
     // 真改 tmux 名 → sessionId 会变，不做乐观改名，等服务器回推刷新
-    sendWs({ type: 'rename_session', machineId, sessionId, newName: name });
+    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) notConnected();
   }
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
@@ -605,7 +576,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
       {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
@@ -681,15 +652,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           >
             {sidebar.collapsed ? '»' : '«'}
           </button>}
-          {relayState === 'disconnected' && (
-            <div role="status" title={t('common.reconnecting')} style={{
-              padding: !isMobile && sidebar.collapsed ? '34px 4px 6px' : '6px 32px 6px 12px',
-              background: T.dangerDim, color: T.danger, fontSize: '0.72rem',
-            }}>{!isMobile && sidebar.collapsed ? '!' : t('common.reconnecting')}</div>
-          )}
           {!isMobile && (
             <div style={{
-              padding: sidebar.collapsed ? (relayState === 'disconnected' ? '8px 0' : '34px 0 8px') : compact ? '8px 32px 8px 6px' : '8px 32px 8px 12px',
+              padding: sidebar.collapsed ? '34px 0 8px' : compact ? '8px 32px 8px 6px' : '8px 32px 8px 12px',
               borderBottom: `1px solid ${T.border}`,
             }}>
               <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
@@ -838,6 +803,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {relayState === 'disconnected' && <ReconnectBanner />}
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
@@ -927,45 +893,24 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               >
                 <Icon name={isDark ? 'sun' : 'moon'} />
               </button>
-              {/* 快速切换模型：自动向当前终端发 /model opus|fable，省 token */}
-              {[
-                { model: 'opus', label: 'Opus', fg: isDark ? '#a5b4fc' : '#484698', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
-                { model: 'fable', label: 'Fable', fg: T.warning, bg: T.bgCard, bd: T.border },
-              ].map(({ model, label, fg, bg, bd }) => (
-                <button
-                  key={model}
-                  className="view-pill model-pill"
-                  onClick={() => sendModelCommand(model)}
-                  disabled={!canSwitchModel}
-                  title={!listedSession
-                    ? t('dashboard.modelNeedsSession')
-                    : !isClaude
-                      ? t('dashboard.modelOnlyClaude', { tool: listedSession.agent || listedSession.tool })
-                      : t('dashboard.modelSwitch', { model })}
-                  style={{
-                    background: bg, border: `1px solid ${bd}`, color: fg,
-                    borderRadius: T.radiusPill,
-                    cursor: canSwitchModel ? 'pointer' : 'not-allowed',
-                    padding: isMobile ? '3px 8px' : '3px 10px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
-                    fontWeight: 600, fontFamily: T.fontSans,
-                    whiteSpace: 'nowrap', flexShrink: 0,
-                    opacity: canSwitchModel ? 1 : 0.45,
-                    transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
               {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
               {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
             </div>
           </div>
 
+          <QuestionStack
+            questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
+          />
           {/* 内容区：终端始终挂载，避免切视图时 xterm 实例被销毁 */}
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
-            <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
+              {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
+                onModel={sendModelCommand} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
+                onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
+                  ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
+              />}
               <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
                   {...composerSession(term, activeSessions, onlineMachines)}
@@ -975,7 +920,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   command={term.command}
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
-                  ws={wsRef.current}
+                  ws={openWs}
+                  connected={wsReady}
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>
@@ -1105,7 +1051,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               }}>
               <LazyPanel>
                 <MessagesPanel
-                  groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
+                  groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
                   threads={messaging.threads}
                   hasMore={messaging.hasMore}
                   sessionFilter={messageFilter}
@@ -1190,10 +1136,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       )}
       <NoticeStack notices={notices} onDismiss={dismiss} />
-      <QuestionStack
-        questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-        sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
-      />
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}

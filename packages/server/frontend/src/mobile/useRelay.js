@@ -9,14 +9,11 @@ import { playSound } from '../sound';
 import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
 import useMachineLoad from '../useMachineLoad';
-import { TASK_REQUEST_TYPES } from '../tasks';
-import { MESSAGING_REQUEST_TYPES } from '../session-messages';
+import useNotices from '../useNotices';
+import { reportSessionAction } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
-import { MIGRATION_REQUEST_TYPES } from '../migrations';
-import { stopErrorText } from '../session-list-utils';
 import { t } from '../i18n';
-import { describeServerMessage } from '../i18n/server-errors';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
 // 桌面版 Dashboard 把连接和界面揉在一个组件里，手机版把连接独立成 hook，
@@ -49,8 +46,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
-  // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
-  const [actionError, setActionError] = useState('');
+  const { notices, notify, dismiss } = useNotices();
+  const showActionError = useCallback(message => notify(message, 'error'), [notify]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [username, setUsername] = useState('');
   const [relayFeatures, setRelayFeatures] = useState(null);   // whoami 的 features：relay 支持的功能（旧 relay 不带，为 null）
@@ -78,16 +75,15 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const messaging = useSessionMessages(send, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;
   // 任务看板（与桌面版共用 useTasks）：relay 没推过 tasks 时 available 为假，手机上没有「看板」入口。
-  // 看板操作失败的提示走同一条行内提示（actionError）。
-  const tasks = useTasks(send, wsReady, activeSessions, { onNotice: setActionError });
+  const tasks = useTasks(send, wsReady, activeSessions, { onNotice: notify });
   const handleTaskMessage = tasks.handleMessage;
   // 跨机迁移（与桌面版共用 useMigrations）：手机上只读 —— 会话行显示迁移状态，不提供发起入口（设计 6.2）。
   // relay 没推过 migrations 时 available 为假，行上没有标记；重连后自己补拉一次 list_migrations。
-  const migrations = useMigrations(send, wsReady, { onNotice: setActionError });
+  const migrations = useMigrations(send, wsReady, { onNotice: notify });
   const handleMigrationMessage = migrations.handleMessage;
   // 项目文件夹（与桌面版共用 useProjectFolders）：树与归属都记在 relay 上、按用户存，跨开发机。
   // relay 没推过 project_folders 时 available 为假，手机上没有文件夹这一段和「移动到文件夹」。
-  const projectFolders = useProjectFolders(send, setActiveSessions);
+  const projectFolders = useProjectFolders(send, setActiveSessions, notify);
   const handleFolderMessage = projectFolders.handleMessage;
   // 机器负载（machine_list 的 stats/load 与 machine_stats），机器胶囊里显示
   const machineLoad = useMachineLoad();
@@ -101,6 +97,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     let disposed = false;
 
     function handleMessage(msg) {
+      if (isPendingLaunchError(wsRef.current, msg)) return;
       if (handleSessionMessage(msg)) return;   // session_messages / session_message
       if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
       if (handleMigrationMessage(msg)) return; // 迁移：migrations / migration / migration_candidates / migration_error
@@ -122,40 +119,18 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
         handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
-      } else if (msg.type === 'folder_error') {
-        // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
-        // 改成把错误交给界面用行内提示显示。
-        setActionError(describeServerMessage(msg, t('mobile.folderActionFailed')));
-      } else if (msg.type === 'session_status_error') {
-        setActionError(describeServerMessage(msg));
-      } else if (msg.type === 'rename_error') {
-        setActionError(describeServerMessage(msg, t('mobile.renameFailed')));
       } else if (msg.type === 'session_renamed') {
         // 改名成功。会话列表由开发机随后推的 active_sessions 刷新，这里只管一件
         // 列表管不了的事：把开着的那个标签指向新名（旧名已经不存在了）。
         handlersRef.current.onSessionRenamed?.(msg.machineId, msg.oldSessionId, msg.newSessionId);
       } else if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
-      } else if (isPendingLaunchError(wsRef.current, msg)) {
-        // The launch form displays this request's error in place.
-      } else if (msg.type === 'pty_error' && (MESSAGING_REQUEST_TYPES.has(msg.action)
-        || TASK_REQUEST_TYPES.has(msg.action) || MIGRATION_REQUEST_TYPES.has(msg.action))) {
-        // 消息 / 看板 / 迁移请求被拒（会话不归自己）：不是终端出错，不能走下面的关会话
-        console.warn('[mobile] 会话间消息请求被拒:', msg.action, msg.sessionId, msg.error);
-      } else if (msg.type === 'pty_error' && msg.action === 'stop_terminal') {
-        setActionError(stopErrorText(msg));
-      } else if (msg.type === 'pty_error' && msg.action === 'scroll_to_bottom') {
-        // 每次发送前都会退出 copy-mode，失败不代表无权访问，不能走下面的关会话
-        console.warn('[mobile] 退出复制模式失败:', msg.sessionId, msg.error);
-      } else if (msg.type === 'pty_error' && String(msg.action || '').startsWith('pty_')) {
-        // 开发机侧处理失败（action 是开发机协议的 pty_open / pty_input …）：PTY 起不来、tmux 报错之类。
-        // 不是「无权」，不能静默关会话 —— 否则点开只看到一闪就没了。与桌面版 Dashboard 同一判定。
-        setActionError(t('mobile.terminalActionFailed', { error: describeServerMessage(msg, t('mobile.unknownError')) }));
-      } else if (msg.type === 'pty_error' && msg.sessionId) {
-        // 不弹窗：localStorage 里可能存着隔离前打开的旧会话，每次重连都会重发
-        // open_terminal，弹窗会被刷屏。直接把这个无权会话关掉。
-        console.warn('[mobile] 会话操作被拒:', msg.action, msg.sessionId, msg.error);
-        handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
+      } else if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
+        || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
+        reportSessionAction(msg, notify);
+        if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
+          handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
+        }
       }
     }
 
@@ -227,12 +202,12 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       window.removeEventListener('online', reconnectNow);
       wsRef.current?.close();
     };
-  }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage]);
+  }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
 
 
   const stopSession = useCallback((machineId, sessionId) => {
-    if (!send({ type: 'stop_terminal', machineId, sessionId })) setActionError(t('mobile.notConnectedRetry'));
-  }, [send]);
+    if (!send({ type: 'stop_terminal', machineId, sessionId })) showActionError(t('mobile.notConnectedRetry'));
+  }, [send, showActionError]);
 
   // ── 会话 ──
   // 真改开发机上的 tmux 名，成功后 sessionId 会跟着变（新名由开发机回的 session_renamed 给出），
@@ -240,24 +215,22 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const renameSession = useCallback((machineId, sessionId, newName) => {
     const name = String(newName || '').trim();
     if (!name) return;
-    send({ type: 'rename_session', machineId, sessionId, newName: name });
-  }, [send]);
+    if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) showActionError(t('mobile.notConnectedRetry'));
+  }, [send, showActionError]);
 
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
     if (!send({ type: 'pin_session', machineId, sessionId, pinned })) {
-      setActionError(t('mobile.notConnectedRetry'));
+      showActionError(t('mobile.notConnectedRetry'));
       return;
     }
     setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }, [send]);
-
-  const clearActionError = useCallback(() => setActionError(''), []);
+  }, [send, showActionError]);
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
-    projectFolders, actionError, clearActionError, showActionError: setActionError,
+    projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   };
 }
