@@ -473,10 +473,9 @@ function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, cal
 // 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
-const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
-  const { total } = node;
 
   return (
       <div
@@ -513,7 +512,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
           onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
-        <FolderStatus counts={node.counts} />
+        <FolderStatus counts={{ permission, done, working, idle }} />
         {total > 0 && <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{total}</span>}
       </div>
   );
@@ -525,7 +524,8 @@ function FolderNode({ node, depth, collapse, list, T }) {
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   return (
     <div className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
-      <FolderRow node={node} depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
+      <FolderRow node={node.folder} total={node.total} {...node.counts}
+        depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
         setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder}
         onOpenProject={callbacks.onOpenProject} onRenameFolder={callbacks.onRenameFolder} />

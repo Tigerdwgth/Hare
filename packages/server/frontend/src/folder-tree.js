@@ -74,7 +74,8 @@ export function splitPinnedFolders(rootFolders, folders, pinnedSessions) {
     pinnedCounts.get(s.folderId)[effectiveSessionPhase(s)]++;
   }
   const visit = node => {
-    const pinnedOrder = byId.get(node.id).pinnedOrder;
+    const folder = byId.get(node.id);
+    const pinnedOrder = folder.pinnedOrder;
     const counts = pinnedCounts.get(node.id) ?? emptyCounts();
     for (const s of node.sessions) counts[effectiveSessionPhase(s)]++;
     const children = node.children.map(visit);
@@ -83,7 +84,7 @@ export function splitPinnedFolders(rootFolders, folders, pinnedSessions) {
       for (const phase of phasesByAttention) counts[phase] += child.counts[phase];
     }
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    const result = { ...node, children: children.filter(c => c.pinnedOrder === undefined), pinnedOrder, counts, total };
+    const result = { ...node, folder, children: children.filter(c => c.pinnedOrder === undefined), pinnedOrder, counts, total };
     if (pinnedOrder !== undefined) pinnedFolders.push(result);
     return result;
   };

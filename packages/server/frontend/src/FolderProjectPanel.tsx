@@ -1,5 +1,5 @@
 import { AddLocalDocument, FolderDocumentViewer } from './docs/FolderDocuments';
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
@@ -47,7 +47,7 @@ function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => 
     </div>
   </div>;
 }
-export default function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
+function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
@@ -155,3 +155,5 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
     </div>}
   </section>;
 }
+
+export default memo(FolderProjectPanel);
