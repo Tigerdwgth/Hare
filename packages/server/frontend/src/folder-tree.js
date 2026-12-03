@@ -70,8 +70,12 @@ export function needsYouSessions(sessions) {
     || b.statusAt - a.statusAt || a.machineId.localeCompare(b.machineId) || a.sessionId.localeCompare(b.sessionId));
 }
 
+function emptyCounts() {
+  return { permission: 0, question: 0, done: 0, working: 0, idle: 0 };
+}
+
 export function countSessionPhases(sessions) {
-  const counts = { permission: 0, question: 0, done: 0, working: 0, idle: 0 };
+  const counts = emptyCounts();
   for (const s of sessions) counts[effectiveSessionPhase(s)]++;
   return counts;
 }
@@ -80,22 +84,24 @@ export function countSessionPhases(sessions) {
 export function splitPinnedFolders(rootFolders, folders, pinnedSessions) {
   const pinnedFolders = [];
   const byId = new Map(folders.map(f => [f.id, f]));
-  const pinnedMembers = new Map();
+  const pinnedCounts = new Map();
   for (const s of pinnedSessions) {
     if (!byId.has(s.folderId)) continue;
-    if (!pinnedMembers.has(s.folderId)) pinnedMembers.set(s.folderId, []);
-    pinnedMembers.get(s.folderId).push(s);
+    if (!pinnedCounts.has(s.folderId)) pinnedCounts.set(s.folderId, emptyCounts());
+    pinnedCounts.get(s.folderId)[effectiveSessionPhase(s)]++;
   }
   const visit = node => {
-    const pinnedOrder = byId.get(node.id).pinnedOrder;
-    const counts = countSessionPhases(node.sessions.concat(pinnedMembers.get(node.id) ?? []));
+    const folder = byId.get(node.id);
+    const pinnedOrder = folder.pinnedOrder;
+    const counts = pinnedCounts.get(node.id) ?? emptyCounts();
+    for (const s of node.sessions) counts[effectiveSessionPhase(s)]++;
     const children = node.children.map(visit);
     // Count by stored membership before lifting pinned descendants into the pinned section.
     for (const child of children) {
       for (const phase of phasesByAttention) counts[phase] += child.counts[phase];
     }
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    const result = { ...node, children: children.filter(c => c.pinnedOrder === undefined), pinnedOrder, counts, total };
+    const result = { ...node, folder, children: children.filter(c => c.pinnedOrder === undefined), pinnedOrder, counts, total };
     if (pinnedOrder !== undefined) pinnedFolders.push(result);
     return result;
   };

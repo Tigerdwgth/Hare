@@ -4,9 +4,9 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
+  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
-import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
+import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { copyTextToClipboard } from '../clipboard';
@@ -40,7 +40,6 @@ import { useTheme, xtermTheme } from '../theme';
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
-const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击判定
 
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
@@ -227,7 +226,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
+    openTerminal(term, containerRef.current);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;
@@ -244,12 +243,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       return { w: dim?.width || 8, h: dim?.height || 18 };
     };
 
-    // ── 触摸滚动 ──
-    // 终端里跑的是 tmux attach，内容在 alternate screen 缓冲区，xterm 自身 scrollback 为空，
-    // term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。桌面滚轮能滚是因为
-    // xterm 把滚轮编码成 SGR 鼠标事件交给 tmux。这里把手指滑动翻译成同样的事件。
-    let touchY = 0;
-    let scrollAccum = 0;
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
     let tapStartTime = 0;
     let tapStartX = 0;
     let tapStartY = 0;
@@ -267,17 +261,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // navigator.clipboard，复制要回退 document.execCommand，而它**必须在用户手势的
     // 调用栈里**才生效。touchend 是真手势，定时器不是。
     const selectLineAt = (clientY) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
+      const rect = containerRef.current.querySelector('.xterm-rows').getBoundingClientRect();
       const { h } = cellSize();
-      const viewportRow = Math.max(0, Math.min(term.rows - 1, Math.floor((clientY - rect.top - 4) / h)));
+      const viewportRow = Math.max(0, Math.min(term.buffer.active.length - term.buffer.active.viewportY - 1, Math.floor((clientY - rect.top) / h)));
       const absolute = term.buffer.active.viewportY + viewportRow;
       term.selectLines(absolute, absolute);
     };
 
     const onTouchStart = (e) => {
-      touchY = e.touches[0].clientY;
-      scrollAccum = 0;
       tapStartTime = Date.now();
       tapStartX = e.touches[0].clientX;
       tapStartY = e.touches[0].clientY;
@@ -300,43 +291,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         cancelLongPress();
         longPressFired = false;
       }
-      // 自然滚动（内容跟手）：手指下滑 = 看更早内容（滚轮上）。方向换算在
-      // fingerDeltaToAccum 里并配了单测（历史上反过一次）。
-      // preventDefault 必须无条件先调，不能放在死区判断之后：手指起步慢的时候
-      // 前几个 touchmove 的 dy 都小于死区，一旦这几下没 preventDefault，浏览器就把
-      // 这次手势认成自己的滚动/回弹，**之后再调 preventDefault 也不管用了**（手势
-      // 归属只在开头判定一次）——表现就是「刚开始滑的时候一顿一顿的」。
-      e.preventDefault();
-      const dy = fingerDeltaToAccum(touchY, cur.clientY);
-      touchY = cur.clientY;
-      if (Math.abs(dy) < SCROLL_DEAD_ZONE_PX) return;
-      scrollAccum += dy;
-      const { w, h } = cellSize();
-      if (mouseActive()) {
-        // 一个滚轮事件在 tmux copy-mode 里滚 5 行，所以换算按「5 行 × 行高」的
-        // 手指位移一步，手指和内容才是 1:1（见 terminal-touch-scroll.js）。
-        const taken = takeWheelSteps(scrollAccum, h);
-        scrollAccum = taken.accum;
-        if (taken.steps === 0) return;
-        const rect = containerRef.current.getBoundingClientRect();
-        const col = Math.max(1, Math.min(term.cols, Math.floor((cur.clientX - rect.left - 4) / w) + 1));
-        const row = Math.max(1, Math.min(term.rows, Math.floor((cur.clientY - rect.top - 4) / h) + 1));
-        sendText(buildWheelSequence(taken.steps, col, row));
-      } else {
-        // 无鼠标上报（tmux mouse off / 裸 shell）：退回 xterm 本地滚动。
-        // scrollLines(正) = 滚到较新内容，取负号才和 tmux 分支同向（下滑=看更早）。
-        const lineHeight = Math.max(14, h);
-        const lines = Math.trunc(scrollAccum / lineHeight);
-        if (lines !== 0) {
-          term.scrollLines(-lines);
-          scrollAccum -= lines * lineHeight;
-        }
-      }
     };
 
     const onTouchEnd = (e) => {
       cancelLongPress();
-      scrollAccum = 0;
       if (longPressFired) {
         // 长按已经把整行选中了，松手这一下（真用户手势）负责复制
         const text = term.getSelection();
@@ -415,11 +373,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       onDragState: setDragActive,
     });
 
-    const onTouchCancel = () => { cancelLongPress(); scrollAccum = 0; longPressFired = false; };
+    const onTouchCancel = () => { cancelLongPress(); longPressFired = false; };
 
     const el = containerRef.current;
     el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
@@ -427,6 +385,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       cancelLongPress();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       ro.disconnect();
+      disposeTouchScroll();
       disposeFontRefit();
       imeHandle.dispose();
       imeCommitHandle.dispose();

@@ -144,6 +144,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
   const [launchFolder, setLaunchFolder] = useState(null);
+  const launchFromProject = useCallback(() => setLaunchFolder(projectId), [projectId]);
+  const closeProject = useCommittedCallback(() => setProjectId(null));
   const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
@@ -973,7 +975,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  {project ? <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
+                  {project ? <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} onLaunch={launchFromProject} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={closeProject} /> : <ProjectDocsPanel
                     key={`${activeTerminal.machineId}\u0000${docsCwd}`}
                     client={docClient}
                     machineId={activeTerminal.machineId}

@@ -122,10 +122,11 @@ describe('ContextMenu 的图标栏', () => {
 
   test('一项都没带图标：和原来一样只有文字', () => {
     render(<ContextMenu x={0} y={0} onClose={onClose} items={[{ label: '重命名', onClick: () => {} }, null, { label: '删除', danger: true, onClick: () => {} }]} />);
-    const items = $$(host, '[role="menuitem"]');
+    const menu = $(document, '[role="menu"]');
+    const items = $$(menu, '[role="menuitem"]');
     expect(items.map(i => i.textContent)).toEqual(['重命名', '删除']);
-    expect(host.querySelector('svg')).toBeNull();
-    expect(host.querySelector('[data-menu-icon]')).toBeNull();
+    expect(menu.querySelector('svg')).toBeNull();
+    expect(menu.querySelector('[data-menu-icon]')).toBeNull();
   });
 
   test('有一项带图标：每一项都留出图标格，文字对齐同一列；点了照常触发', () => {
@@ -136,7 +137,7 @@ describe('ContextMenu 的图标栏', () => {
       null,
       { label: '删除文件夹', icon: 'trash', danger: true, onClick: () => {} },
     ]} />);
-    const items = $$(host, '[role="menuitem"]');
+    const items = $$(document, '[role="menu"] [role="menuitem"]');
     expect(items.map(i => i.textContent)).toEqual(['置顶', '共享窗口…', '删除文件夹']);
     expect(items.map(i => i.querySelectorAll('[data-menu-icon]').length)).toEqual([1, 1, 1]);
     expect(items.map(i => i.querySelector('svg')?.getAttribute('data-icon') ?? null)).toEqual(['pin', null, 'trash']);

@@ -6,7 +6,8 @@ import { LazyPanel } from '../LazyPanel';
 import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
-import { useMemo, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
@@ -50,9 +51,8 @@ const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
 const ROOT_FOLDER_KEY = '__root__';
 
-function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
   const t = useT();
-  const { total } = node;
   return (
     <div
       onClick={() => onToggle(node.id)}
@@ -78,12 +78,12 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
       <button type="button" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
         onClick={e => { e.stopPropagation(); onLaunch(node.id); }}
         style={{ minWidth: 44, minHeight: 44, flexShrink: 0, background: 'none', border: 'none', color: T.accent, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={20} /></button>
-      <FolderStatus counts={node.counts} />
+      <FolderStatus counts={{ permission, question, done, working, idle }} />
       <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: 12, flexShrink: 0 }}><Icon name="terminal" size={13} /> {total}</span>
       <button
         type="button"
         aria-label={t('mobile.folderActionsAria', { name: node.name })}
-        onClick={(e) => { e.stopPropagation(); onMenu(node); }}
+        onClick={(e) => { e.stopPropagation(); onMenu(node, total); }}
         style={{
           minWidth: 44, minHeight: 44, flexShrink: 0,
           background: 'none', border: 'none', color: T.textMuted,
@@ -92,11 +92,11 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
       ><Icon name="more" size={20} /></button>
     </div>
   );
-}
+});
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, age, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const name = getRunningSessionTitle(session);
@@ -160,11 +160,11 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           <bdi>{detail}</bdi>
         </span>
-        <span style={{ color: T.textMuted }}>{timeAgo(session.mtime)}</span>
+        <span style={{ color: T.textMuted }}>{age}</span>
       </div>
     </div>
   );
-}
+});
 
 // Shared ordering actions for the session, folder, and destination menus.
 function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
@@ -282,9 +282,13 @@ export default function MobileSessionList({
   const close = () => setSheet(null);
 
   // ── 会话行的 ⋯ ──
-  function openSessionMenu(session) {
+  const openSessionMenu = useCallback(session => {
     setSheet({ kind: 'session', session });
-  }
+  }, []);
+  const openFolderMenu = useCallback((node, total) => setSheet({ kind: 'folder', node, total }), []);
+  const openRow = useCommittedCallback(onOpen);
+  const closeRowTab = useCommittedCallback(onCloseTab);
+  const viewRowMessages = useCommittedCallback(onViewMessages);
 
   function sessionMenuItems(session) {
     const pinned = isPinned(session);
@@ -455,10 +459,10 @@ export default function MobileSessionList({
     const rows = [
       <FolderRow
         key={`f:${node.id}`}
-        node={node} depth={depth} collapsed={collapsed}
+        node={node.folder} total={node.total} {...node.counts} depth={depth} collapsed={collapsed}
         onToggle={toggle}
         onLaunch={setLaunchFolder}
-        onMenu={(n) => setSheet({ kind: 'folder', node: n })}
+        onMenu={openFolderMenu}
         T={T}
       />,
     ];
@@ -478,20 +482,22 @@ export default function MobileSessionList({
   }
 
   function renderSession(s, depth, machineLabel) {
+    const key = sessionKey(s.machineId, s.sessionId);
     return (
       <SessionRow
-        key={`${s.machineId}:${s.sessionId}`}
+        key={key}
         session={s}
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
-        isOpen={openSessionKeys.has(sessionKey(s.machineId, s.sessionId))}
-        isActive={activeSessionKey === sessionKey(s.machineId, s.sessionId)}
-        onViewMessages={onViewMessages}
-        msgBadge={messageBadges?.get(sessionKey(s.machineId, s.sessionId))}
-        migrationBadge={migrationBadges?.get(sessionKey(s.machineId, s.sessionId))}
-        onOpen={onOpen}
-        onCloseTab={onCloseTab}
+        age={timeAgo(s.mtime)}
+        isOpen={openSessionKeys.has(key)}
+        isActive={activeSessionKey === key}
+        onViewMessages={viewRowMessages}
+        msgBadge={messageBadges?.get(key)}
+        migrationBadge={migrationBadges?.get(key)}
+        onOpen={openRow}
+        onCloseTab={closeRowTab}
         onMenu={openSessionMenu}
         T={T}
       />
@@ -671,7 +677,7 @@ export default function MobileSessionList({
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}
-          subtitle={t('mobile.folderSessionCount', { count: sheet.node.total })}
+          subtitle={t('mobile.folderSessionCount', { count: sheet.total })}
           items={folderMenuItems(sheet.node)}
           onClose={close}
         />

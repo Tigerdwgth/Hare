@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTheme } from './theme';
 import { placeContextMenu } from './menu-placement';
 import { Icon } from './icons';
@@ -77,7 +78,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
     fontSize: T.fontBody,
   };
 
-  return (
+  return createPortal(
     <div ref={ref} role="menu" className="hare-pop" onKeyDown={navigate} onMouseDown={e => e.stopPropagation()} style={{ ...style, transformOrigin: 'top left' }}>
       {items.map((it, i) => it === null ? (
         <div key={`sep-${i}`} role="separator" style={{ height: 1, background: T.border, margin: '4px 2px' }} />
@@ -106,6 +107,6 @@ export default function ContextMenu({ x, y, items, onClose }) {
           </>
         ) : it.label}</div>
       ))}
-    </div>
+    </div>, document.body
   );
 }

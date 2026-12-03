@@ -1,10 +1,20 @@
-.workspace-sidebar::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  backdrop-filter: blur(16px);
-  pointer-events: none;
+@media (max-width: 768px) {
+  .workspace-sidebar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    backdrop-filter: blur(16px);
+    pointer-events: none;
+  }
+}
+.session-scroller {
+  contain: strict;
+  will-change: scroll-position;
+}
+.session-scroller .sess-item {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3.5rem;
 }
 .workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.sidebar-create-actions button,.sess-item button) {
   min-inline-size: var(--hare-control-size,28px);
