@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { loadBindings: loadBeforeUpgrade } = require('./fixtures/main-live-binding-reader.cjs');
 const { createBindingLedger, loadBindings, isValidConversationId, ZMX_GONE_CONFIRM_MS } = require('../lib/agent-bindings');
 
 const dirs = [];
@@ -163,11 +164,36 @@ test('改名迁移、停止会话删条目、删对话历史删所有指向它�
 
 test('v2 ledger only restores the migrated zmx dialogue after the upgrade', () => {
   const file = tmpFile();
-  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: { work: { tmuxPane: '%1', conversationId: 'old' } },
+  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: {
+    work: { tmuxPane: '%1', agent: 'claude', conversationId: 'old' },
+    other: { tmuxPane: '%2', agent: 'codex', conversationId: 'other-id' },
+  },
     zmxSessions: { work: { tmuxPane: 'zmx:work', conversationId: 'c-1', resurrectPane: {}, serverPid: 0 } } }));
+  const log = path.join(path.dirname(file), 'daemon.log');
+  const before = fs.readFileSync(file);
+  assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(fs.existsSync(log), false);
   const ledger = createBindingLedger({ file });
   assert.equal(ledger.recordHookEvent(evt({ tmuxPane: '%1' })), false);
-  assert.deepEqual(loadBindings(file), { version: 3, sessions: { work: { tmuxPane: 'zmx:work', conversationId: 'c-1' } } });
+  assert.deepEqual(loadBeforeUpgrade(file), { version: 2, sessions: {}, zmxSessions: { work: { tmuxPane: 'zmx:work', conversationId: 'c-1' } } });
+  const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /tmux.*"work".*"claude".*"old"/);
+  assert.match(lines[1], /tmux.*"other".*"codex".*"other-id"/);
+  createBindingLedger({ file });
+  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), lines);
+});
+
+test('opening a v3 ledger makes every zmx binding readable on rollback', () => {
+  const file = tmpFile();
+  const sessions = {
+    work: { tmuxPane: 'zmx:work', agent: 'codex', conversationId: 'conv-work', seenAt: 123 },
+    other: { tmuxPane: 'zmx:other', agent: 'opencode', conversationId: 'conv-other', endedAt: 456 },
+  };
+  fs.writeFileSync(file, JSON.stringify({ version: 3, sessions }));
+  createBindingLedger({ file });
+  assert.deepEqual(loadBeforeUpgrade(file), { version: 2, sessions: {}, zmxSessions: sessions });
 });
 
 test('forActiveSession：手动会话按 tmux 名、Dashboard 自建会话按 cc- 前缀找', () => {
@@ -198,7 +224,7 @@ test('v1 bindings migrate once using the recorded backend of each pane', () => {
   assert.equal(ledger.get('one'), null);
   assert.deepEqual(ledger.get('two'), legacy.sessions.two);
   const migrated = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(migrated, { version: 3, sessions: { two: legacy.sessions.two } });
+  assert.deepEqual(migrated, { version: 2, sessions: {}, zmxSessions: { two: legacy.sessions.two } });
   const inode = fs.statSync(file).ino;
   createBindingLedger({ file });
   assert.equal(fs.statSync(file).ino, inode);
@@ -224,8 +250,10 @@ test('history deletion reconciles the ledger on either side of unlink, including
   ledger.recordHookEvent(evt());
   ledger.deleteHistory('c-1', history);
   const prepared = fs.readFileSync(file);
+  assert.deepEqual(loadBeforeUpgrade(file).zmxSessions, {});
   // Restore the original inode to reproduce interruption before unlink.
   fs.linkSync(held, history);
+  assert.equal(loadBeforeUpgrade(file).zmxSessions.work.conversationId, 'c-1');
   assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
   assert.equal(createBindingLedger({ file }).get('work').conversationId, 'c-1');
   fs.unlinkSync(history);

@@ -46,7 +46,7 @@ function childEnv(extra = {}) {
   });
 }
 
-const bindings = () => (fs.existsSync(bindingsFile) ? JSON.parse(fs.readFileSync(bindingsFile, 'utf8')).sessions : {});
+const bindings = () => (fs.existsSync(bindingsFile) ? JSON.parse(fs.readFileSync(bindingsFile, 'utf8')).zmxSessions : {});
 const sessionsOf = () => relayEnv.relay.machines.get(MACHINE)?.sessions || [];
 const sessionOf = (id) => sessionsOf().find((s) => s.sessionId === id);
 
