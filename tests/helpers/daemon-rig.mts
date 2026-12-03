@@ -157,7 +157,7 @@ export async function createDaemonRig({ machine, prefix, zmx, extraEnv = {}, own
     bindings() {
       const file = path.join(hareHome, 'agent-bindings.json');
       if (!fs.existsSync(file)) return {};
-      return JSON.parse(fs.readFileSync(file, 'utf8')).sessions;
+      return JSON.parse(fs.readFileSync(file, 'utf8')).zmxSessions;
     },
     hookFrom(identity, input) {
       spawnSync(process.execPath, [STATUS], {
