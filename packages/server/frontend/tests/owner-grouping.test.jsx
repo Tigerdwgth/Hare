@@ -27,7 +27,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 function renderDesktop(activeSessions = SESSIONS) {
   act(() => root.render(<ThemeContext.Provider value={DARK}>
-    <SessionTabs selfUsername="admin" activeSessions={activeSessions} historySessions={[]} openTerminals={[]}
+    <SessionTabs selfUsername="admin" activeSessions={activeSessions} openTerminals={[]}
       active={null} projectFolders={FOLDERS}
       onCreateFolder={(...a) => calls.push(a)} />
   </ThemeContext.Provider>));

@@ -168,9 +168,9 @@ describe('MobileActionSheet 的图标栏', () => {
 // 第一批换成线性图标的入口：这些文件连注释里都不该再出现对应的表情字符（改回去或新加一个都会被拦下）。
 // 全 src/ 的字面量扫描在文件末尾。
 const REPLACED: Record<string, string[]> = {
-  'src/Dashboard.jsx': ['🔑', '👤', '⚙', '🖥', '⏻', '⌨', '🎮', '📊', '📋', '📄', '🕘', '📁', '🔔', '🔕', '☀', '🌙'],
+  'src/Dashboard.jsx': ['🔑', '👤', '⚙', '🖥', '⏻', '⌨', '🎮', '📊', '📋', '📄', '📁', '🔔', '🔕', '☀', '🌙'],
   'src/ViewSwitcher.tsx': ['📚', '⌨', '🎮', '📊', '📋', '📄'],
-  'src/RailButton.tsx': ['📚', '⌨', '🎮', '📊', '📋', '🖥', '🕘', '📁', '✉'],
+  'src/RailButton.tsx': ['📚', '⌨', '🎮', '📊', '📋', '🖥', '📁', '✉'],
   'src/mobile/MobileShell.jsx': ['☰', '✉', '📋', '☀', '🌙'],
   'src/Login.jsx': ['☀', '🌙'],
 };
@@ -183,7 +183,7 @@ describe('守护：已换成图标的入口里没有表情字符', () => {
   });
 
   test('图标名都是登记过的', () => {
-    const names: IconName[] = ['key', 'user-plus', 'settings', 'monitor', 'power', 'book', 'terminal', 'gamepad', 'chart', 'board', 'file-text', 'sessions', 'history', 'folder', 'mail', 'menu', 'sun', 'moon', 'bell', 'bell-off'];
+    const names: IconName[] = ['key', 'user-plus', 'settings', 'monitor', 'power', 'book', 'terminal', 'gamepad', 'chart', 'board', 'file-text', 'sessions', 'folder', 'mail', 'menu', 'sun', 'moon', 'bell', 'bell-off'];
     for (const n of names) expect(ICON_NAMES).toContain(n);
   });
 });

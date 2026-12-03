@@ -6,12 +6,11 @@ type SearchableSession = {
   machineId?: string;
   cwd?: string;
   tool?: string;
-  summary?: string;
 };
 
 export function matchesSession(session: SearchableSession, query: string) {
   const term = query.trim().toLowerCase();
-  return [session.sessionId, session.machineId, session.cwd, session.tool, session.summary]
+  return [session.sessionId, session.machineId, session.cwd, session.tool]
     .some(field => field?.toLowerCase().includes(term));
 }
 

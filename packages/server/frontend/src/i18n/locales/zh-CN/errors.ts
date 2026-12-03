@@ -111,6 +111,5 @@ export default {
   missing_asset_path: '没有给文件路径',
   unsupported_asset_type: '不支持的资源类型：{ext}',
   file_not_found: '文件不存在',
-  history_delete_failed: '删除历史失败：{detail}',
   project_docs_git_error: 'git 状态没取到：{detail}',
 } as const satisfies Domain;

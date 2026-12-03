@@ -10,7 +10,7 @@ describe('session harness identity', () => {
     }
   }
   for (const tool of ['claude', 'codex', 'opencode', 'gemini']) {
-    it(`unknown or absent hook falls back to ${tool}, including history`, () => {
+    it(`unknown or absent hook falls back to ${tool}`, () => {
       expect(sessionHarness({ agent: 'unknown', tool })?.id).toBe(tool);
       expect(sessionHarness({ tool })?.id).toBe(tool);
     });

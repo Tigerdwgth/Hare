@@ -1,5 +1,5 @@
 // 「sessions」功能域的简体中文词条（源语言：键与参数以这份为准，见 docs/i18n.md）
-// 侧栏的会话列表：页签、置顶组、项目文件夹、未归类列表、会话行、右键菜单、历史、共享窗口、状态灯。
+// 侧栏的会话列表：页签、置顶组、项目文件夹、未归类列表、会话行、右键菜单、共享窗口、状态灯。
 import type { Domain } from '../../types';
 
 export default {
@@ -10,7 +10,6 @@ export default {
   harnessGemini: 'Gemini',
   harnessTerminal: '终端',
   tabSessions: '会话',
-  tabHistory: '历史',
   tabFiles: '目录',
 
   // ── 状态灯三态（桌面与手机共用） ──
@@ -38,7 +37,6 @@ export default {
 
   // ── 会话行 ──
   taskBadgeTitle: '正在做 {tasks}（点击在看板上打开）',
-  restoring: '恢复中…',
   sharedBy: '由 {user} 共享',
   sharedBadge: '共享',
   unownedTitle: '无主会话：仅管理员可见，建议转交给使用者',
@@ -88,14 +86,6 @@ export default {
   search: '搜索会话',
   noMatches: '没有匹配的会话，请更换关键词',
 
-  // ── 历史 ──
-  emptySession: '空会话',
-  launchCodexTitle: '在此目录启动 codex',
-  historyNew: '新建',
-  historyResume: '恢复',
-  historyDeleteTitle: '删除此 session',
-  historyDelete: '删除',
-  noHistory: '无历史 session',
 
   // ── git 标记的悬停提示 ──
   gitRepo: '仓库：{name}（{root}）',

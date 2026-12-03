@@ -113,7 +113,7 @@ describe('侧栏窄条与顶栏', () => {
     await bootDashboard('user');
     await act(async () => { ws().emit({ type: 'whoami', role: 'user', username: 'kai', features: { messaging: 1 } }); });
     await click(byTitle('折叠侧边栏'));
-    for (const [name, icon] of [['会话', 'sessions'], ['历史', 'history'], ['目录', 'folder']]) {
+    for (const [name, icon] of [['会话', 'sessions'], ['目录', 'folder']]) {
       const b = byLabel(name);
       expect(iconOf(b)).toBe(icon);
       expect(b.textContent).toBe(name);

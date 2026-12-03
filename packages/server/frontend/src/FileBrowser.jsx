@@ -7,6 +7,7 @@ import { loadLastDir, saveLastDir } from './machine-prefs';
 import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
+import { compareSessionActivity } from './session-list-utils';
 import { docKindOf } from './docs/doc-paths';
 import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
@@ -238,24 +239,20 @@ export default function FileBrowser(props) {
   </div>;
 }
 
-function MachineFiles({ ws, machineId, machines, historySessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
+function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
-  const homeDir = (machines || []).find(mc => mc.machineId === machineId)?.defaultWorkDir || '';
+  const homeDir = machines.find(m => m.machineId === machineId).defaultWorkDir;
+  const recentDirs = useMemo(() => {
+    const sessions = activeSessions.filter(s => s.machineId === machineId && s.cwd).sort(compareSessionActivity);
+    return [...new Set(sessions.map(s => s.cwd))].slice(0, 5);
+  }, [activeSessions, machineId]);
 
   // 起始目录：这台机器上次浏览到哪就回哪 → 其次开发机配置的 defaultWorkDir
   // → 再次最近用过的目录 → 兜底根目录。
-  const getInitialPath = (mid) => {
-    const remembered = loadLastDir(mid);
-    if (remembered) return remembered;
-    const m = (machines || []).find(mc => mc.machineId === mid);
-    if (m?.defaultWorkDir) return m.defaultWorkDir;
-    const recent = [...new Set((historySessions || []).filter(s => s.machineId === mid).map(s => s.cwd).filter(Boolean))];
-    return recent[0] || '/';
-  };
   // treeRoot = 当前浏览的目录；draft = 用户正在输入的草稿（null 表示没在编辑）。
   // 两个 state 各自独立，不需要每次导航都成对同步。
-  const [treeRoot, setTreeRoot] = useState(() => getInitialPath(machineId));
+  const [treeRoot, setTreeRoot] = useState(() => loadLastDir(machineId) || homeDir || recentDirs[0] || '/');
   const [draft, setDraft] = useState(null);
   const [directoryStorageFailed, setDirectoryStorageFailed] = useState(false);
   useEffect(() => {
@@ -275,10 +272,6 @@ function MachineFiles({ ws, machineId, machines, historySessions, onLaunch, onPr
 
   // 把来源机器和路径交给启动表单；换目标机后使用那台机器自己的默认目录。
   const launchWithMachine = (path, cmd) => onLaunch(path, cmd, machineId);
-
-  const recentDirs = useMemo(() => [...new Set((historySessions || [])
-    .filter(s => !machineId || s.machineId === machineId)
-    .map(s => s.cwd).filter(Boolean))].slice(0, 5), [historySessions, machineId]);
 
   return (
     <div style={{

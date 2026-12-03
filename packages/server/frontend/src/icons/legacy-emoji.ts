@@ -26,7 +26,6 @@ export const LEGACY_EMOJI_ICONS = {
   '📋': 'board',
   '📄': 'file-text',
   '📃': 'file',
-  '🕘': 'history',
   '📁': 'folder',
   '📂': 'folder-open',
   '🗂': 'folders',

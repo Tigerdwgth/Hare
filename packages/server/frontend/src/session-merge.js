@@ -5,10 +5,6 @@
 // —— 2026-02-27 踩过一次，表现为「多台开发机只剩最后一条消息那台」。
 // 所以合并必须以 machineId 为分区键：只替换这台机器的分区，别人的原样留着。
 //
-// `_optimistic` 是前端自己塞进去的占位（恢复历史会话时立刻显示「恢复中…」，
-// 10 秒后自行清掉）。它没有对应的服务端记录，按 machineId 过滤会把它误删，
-// 所以单独拎出来保留；服务端真的把它扫出来了（同 sessionId）就让位给真数据。
-//
 // 合并结果按 machineId 排好（同一台机器内保持开发机给的顺序），避免推送顺序改变基础列表。
 // 未归类会话的展示层另按最近活动时间排序。
 
@@ -27,36 +23,25 @@ function sameSnapshot(a, b) {
 
 /**
  * 合并一条 `active_sessions` 到现有列表。
- * @param {object[]} prev      现有列表（含其它机器与本地乐观占位）
+ * @param {object[]} prev      现有列表（含其它机器）
  * @param {object[]} incoming  这条消息里的会话（该机器的全量）
  * @param {string}   machineId 这条消息属于哪台机器
  * @returns {object[]} 合并后的新列表
  */
-export function mergeSessionSnapshot(prev, incoming, machineId, project = s => s) {
+export function mergeActiveSessions(prev, incoming, machineId) {
   const list = prev || [];
   const previous = new Map(list.filter(s => s.machineId === machineId).map(s => [s.sessionId, s]));
   const serverSessions = (incoming || []).map(s => {
     const old = previous.get(s.sessionId);
-    const next = project({ ...s, machineId }, old);
+    const snapshotRunning = !!s.isRunning;
+    const phase = phaseFromRunning(old?.activityPhase, old?.snapshotRunning, snapshotRunning);
+    const next = { ...s, machineId, snapshotRunning, activityPhase: applyDaemonPhase(phase, s.phase, snapshotRunning) };
     return sameSnapshot(old, next) ? old : next;
   });
-  const otherMachines = list.filter(s => s.machineId !== machineId && !s._optimistic);
-  // 让位只看同一台机器：别的机器上恰好同名的会话不是它的真身，不能把它顶掉
-  const optimistic = list.filter(
-    s => s._optimistic && !(s.machineId === machineId && serverSessions.some(ss => ss.sessionId === s.sessionId))
-  );
-  // Array.prototype.sort 是稳定排序：同一台机器内的先后不变，乐观占位仍排在该机器的真数据之后
-  const next = [...otherMachines, ...serverSessions, ...optimistic]
+  const otherMachines = list.filter(s => s.machineId !== machineId);
+  const next = [...otherMachines, ...serverSessions]
     .sort((a, b) => compareMachineId(a.machineId, b.machineId));
   return next.length === list.length && next.every((s, i) => s === list[i]) ? list : next;
-}
-
-export function mergeActiveSessions(prev, incoming, machineId) {
-  return mergeSessionSnapshot(prev, incoming, machineId, (session, old) => {
-    const snapshotRunning = !!session.isRunning;
-    const phase = phaseFromRunning(old?.activityPhase, old?.snapshotRunning, snapshotRunning);
-    return { ...session, snapshotRunning, activityPhase: applyDaemonPhase(phase, session.phase, snapshotRunning) };
-  });
 }
 
 export function applySessionHook(list, hook) {

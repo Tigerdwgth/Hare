@@ -28,7 +28,7 @@ test('desktop search finds a session in a collapsed project and opens it with En
   const opened: string[] = [];
   try {
     act(() => root.render(<Tabs activeSessions={sessions.map(s => ({ ...s, folderId: 'project' }))}
-      historySessions={[]} projectFolders={[{ id: 'project', name: 'Project', parentId: null }]}
+      projectFolders={[{ id: 'project', name: 'Project', parentId: null }]}
       onOpen={(mid: string, sid: string) => opened.push(mid + '/' + sid)} />));
     act(() => host.querySelector<HTMLElement>('.folder-row')!.click());
     expect(host.querySelector('.sess-item')).toBeNull();
@@ -51,7 +51,7 @@ for (const mobile of [false, true]) {
     try {
       act(() => root.render(<ThemeContext.Provider value={DARK}>
         {mobile ? <Mobile sessions={sessions} machines={[]} openSessionKeys={new Set()} />
-          : <Tabs activeSessions={sessions} historySessions={[]} />}
+          : <Tabs activeSessions={sessions} />}
       </ThemeContext.Provider>));
       const labels = [...host.querySelectorAll('[title^="开发机 "]')];
       expect(labels.map(e => e.textContent)).toEqual(['workbox', 'gpubox1', 'gpubox1', 'workbox']);

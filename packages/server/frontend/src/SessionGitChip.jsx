@@ -2,7 +2,7 @@ import { useTheme } from './theme';
 import { getSessionGitLabel } from './session-list-utils';
 
 // 会话行上的 git 标记（docs/git-worktree-display.md）。桌面版 SessionTabs 与手机版 MobileSessionList 共用。
-//   「仓库名 ⑂ 分支」一枚胶囊（样式同历史页签的分支徽章）；分离头指针时分支位置是等宽的短提交号。
+//   「仓库名 ⑂ 分支」一枚胶囊；分离头指针时分支位置是等宽的短提交号。
 //   会话在链接工作树（git worktree add 出来的）里时，后面再跟一枚描边的工作树标记 —— 同一个仓库开在
 //   不同工作树里的几个会话，靠分支名和这枚标记一眼分开。
 // 图标用内联 SVG：⑂ 这类符号在部分系统字体里缺字形。

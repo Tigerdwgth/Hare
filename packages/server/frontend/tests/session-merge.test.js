@@ -55,35 +55,7 @@ describe('mergeActiveSessions', () => {
     expect(next.every(s => s.machineId === 'edgebox')).toBe(true);
   });
 
-  test('本地乐观占位保留 —— 它没有对应的服务端记录，按机器过滤会误删', () => {
-    const prev = [sess('restoring', 'workbox', { _optimistic: true })];
-    const next = mergeActiveSessions(prev, [], 'workbox');
-    expect(next.map(s => s.sessionId)).toEqual(['restoring']);
-  });
-
-  test('服务端真的扫出来了，占位就让位给真数据（不留重复行）', () => {
-    const prev = [sess('restoring', 'workbox', { _optimistic: true })];
-    const next = mergeActiveSessions(prev, [{ sessionId: 'restoring', cwd: '/work' }], 'workbox');
-    expect(next).toHaveLength(1);
-    expect(next[0]._optimistic).toBeUndefined();
-    expect(next[0].cwd).toBe('/work');
-  });
-
-  test('占位属于哪台机器都保留 —— 按 machineId 过滤那一步不能把它捎走', () => {
-    const prev = [sess('restoring', 'gpubox1', { _optimistic: true })];
-    const next = mergeActiveSessions(prev, [{ sessionId: 'x' }], 'workbox');
-    expect(next.map(s => s.sessionId).sort()).toEqual(['restoring', 'x']);
-  });
-
-  test('别的机器上恰好同名的会话扫出来了，这台机器的占位不让位', () => {
-    // 让位只看同一台机器：mA 上真有个 restoring，不代表 mB 上那个恢复中的会话已经起来了
-    const prev = [sess('restoring', 'mB', { _optimistic: true })];
-    const next = mergeActiveSessions(prev, [{ sessionId: 'restoring' }], 'mA');
-    expect(next.map(s => `${s.machineId}:${s.sessionId}:${!!s._optimistic}`).sort())
-      .toEqual(['mA:restoring:false', 'mB:restoring:true']);
-  });
-
-  test('空消息 / 空历史都不炸', () => {
+  test('空消息与空列表', () => {
     expect(mergeActiveSessions(undefined, undefined, 'workbox')).toEqual([]);
     expect(mergeActiveSessions([], null, 'workbox')).toEqual([]);
   });

@@ -6,7 +6,7 @@ import { LazyPanel } from '../LazyPanel';
 import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
@@ -237,7 +237,7 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
 export default function MobileSessionList({
   token, selfUsername,
   machines, machineLoad,
-  sessions, historySessions = [], onHistorySearchChange, openSessionKeys, activeSessionKey,
+  sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession,
   onOpen, onCloseTab, onStop, onCreate, onRenameSession,
@@ -263,12 +263,6 @@ export default function MobileSessionList({
   useSessionAgeClock(allSessions);
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
-  useEffect(() => {
-    if (searching && onHistorySearchChange) {
-      onHistorySearchChange(true);
-      return () => onHistorySearchChange(false);
-    }
-  }, [searching, onHistorySearchChange]);
   const [showLoad, setShowLoad] = useState(false);
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const project = folders && folders.find(f => f.id === projectId && f.panel);
@@ -522,7 +516,6 @@ export default function MobileSessionList({
   });
 
   const matches = searching ? allSessions.filter(s => matchesSession(s, query)) : null;
-  const historyMatches = matches ? historySessions.filter(s => matchesSession(s, query)) : [];
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
 
@@ -598,20 +591,7 @@ export default function MobileSessionList({
 
       {matches ? <>
         {matches.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
-        {historyMatches.length > 0 && <section aria-label={t('sessions.tabHistory')}>
-          <h3 style={{ margin: 0, padding: '8px 12px', background: T.bgCard, fontSize: T.fontCaption, color: T.textSecondary }}>{t('sessions.tabHistory')}</h3>
-          {historyMatches.map(s => <div key={sessionKey(s.machineId, s.sessionId)} style={{
-            display: 'flex', gap: T.space2, alignItems: 'center', padding: '4px 12px', borderBottom: `1px solid ${T.border}`,
-          }}>
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>{s.summary || getRunningSessionTitle(s)}</div>
-              <small style={{ color: T.textSecondary }}>{shortMachineId(s.machineId)}</small>
-            </div>
-            {(!s.tool || s.tool === 'claude') && <button type="button" style={headerBtn({color:T.accent})}
-              onClick={() => onOpen(s.machineId, s.sessionId, ['claude', '--resume', s.sessionId], s.cwd)}>{t('sessions.historyResume')}</button>}
-          </div>)}
-        </section>}
-        {matches.length === 0 && historyMatches.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
+        {matches.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
       </> : <>
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
           <>

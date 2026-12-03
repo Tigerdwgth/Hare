@@ -124,8 +124,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    setHistorySearch,
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, historySessions, stopSession, acknowledgeSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, acknowledgeSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -232,13 +231,11 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
-    onHistorySearchChange: setHistorySearch,
     rebalance,
     selfUsername: username,
     machines: onlineMachines,
     machineLoad,
     sessions: projectTree.unfiled,
-    historySessions,
     pinnedSessions,
     onPinSession: pinSession,
     openSessionKeys,

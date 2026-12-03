@@ -19,7 +19,6 @@ export default {
   logout: '退出登录',
   machinePreferenceFailed: '无法读取或保存本地偏好；本次选择仍可使用。（PREFERENCE_STORAGE_FAILED）',
   pickMachine: '选择开发机',
-  allMachines: '所有开发机',
 
   // ── 折叠窄条 ──
   railExpandTo: '展开侧栏，看「{name}」',
@@ -69,7 +68,6 @@ export default {
   folderFailed: '文件夹操作失败：{reason}',
   terminalFailed: '终端操作失败：{reason}',
   unknownError: '未知错误',
-  deleteSessionConfirm: '确定删除此 session？',
   sessionGone: '这个会话已经不在了',
   migratedNotListed: '新会话还没出现在列表里，稍等几秒再试',
   passwordChanged: '密码已修改，其他设备需要重新登录',

@@ -86,7 +86,7 @@ function renderTabs() {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <Tabs
-        selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} historySessions={[]} openTerminals={[]}
+        selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} openTerminals={[]}
         active={null} onOpen={() => {}} onPinSession={() => {}} onMoveSession={() => {}}
       />
     </ThemeContext.Provider>

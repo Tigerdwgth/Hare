@@ -55,7 +55,7 @@ async function openMenu(launches) {
   await act(async () => {
     root.render(
       <FileBrowser ws={ws} machineId="m1" machines={[{ machineId: 'm1', defaultWorkDir: '/work' }]}
-        historySessions={[]} onLaunch={(...args) => launches.push(args)} />,
+        activeSessions={[]} onLaunch={(...args) => launches.push(args)} />,
     );
   });
   // 路径栏的 ▶（目录树还没回 dir_entries，页面上只有这一个）

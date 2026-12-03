@@ -1,6 +1,6 @@
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mergeActiveSessions, mergeSessionSnapshot, dropOfflineMachines, applySessionHook, focusSession } from '../session-merge';
+import { mergeActiveSessions, dropOfflineMachines, applySessionHook, focusSession } from '../session-merge';
 import { isSameSession } from '../session-key';
 import { applyPin } from '../session-pins';
 import { parseWsMessage } from '../ws-message';
@@ -23,7 +23,7 @@ import { describeServerMessage } from '../i18n/server-errors';
 // 界面组件只消费状态、调用 send()。
 //
 // 协议与桌面版完全一致（同一个 relay、同一份 BROWSER_POLICY），差别只在
-// 手机版用不到的消息（文件浏览、历史会话、用量）不订阅也不处理。
+// 手机版用不到的消息（文件浏览、用量）不订阅也不处理。
 
 const MAX_RECONNECT_DELAY = 30_000;
 const INITIAL_RECONNECT_DELAY = 1000;
@@ -49,29 +49,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
-  const [historySessions, setHistorySessions] = useState([]);
-  const [historySearch, setHistorySearch] = useState(false);
-  const [historySocket, setHistorySocket] = useState(null);
-  const historyRevisions = useRef(new Map());
-  useEffect(() => {
-    if (!historySocket) return;
-    function subscribe() {
-      if (historySocket.readyState === WebSocket.OPEN) historySocket.send(JSON.stringify({
-        type: 'history_subscription', visible: historySearch && !document.hidden,
-        known: Object.fromEntries(historyRevisions.current),
-      }));
-    }
-    if (historySearch) {
-      subscribe();
-      document.addEventListener('visibilitychange', subscribe);
-      return () => {
-        document.removeEventListener('visibilitychange', subscribe);
-        if (historySocket.readyState === WebSocket.OPEN) historySocket.send(JSON.stringify({
-          type: 'history_subscription', visible: false, known: Object.fromEntries(historyRevisions.current),
-        }));
-      };
-    }
-  }, [historySearch, historySocket]);
   // 文件夹/改名这类「没有自己的窗口」的操作出错时的行内提示（手机上不弹系统框，见下）
   const [actionError, setActionError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
@@ -132,30 +109,19 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       if (msg.type === 'whoami') {
         setIsAdmin(msg.role === 'admin');
         setUsername(msg.username || '');
-        if (msg.features?.includes('history-subscription/1')) setHistorySocket(wsRef.current);
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
         setPublicHttpsOrigin(msg.publicHttpsOrigin);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
-        const online = new Set(msg.machines.map(machine => machine.machineId));
-        for (const id of historyRevisions.current.keys()) if (!online.has(id)) historyRevisions.current.delete(id);
-        setHistorySessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'session_list') {
         setSessions(msg.sessions || []);
       } else if (msg.type === 'active_sessions') {
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-      } else if (msg.type === 'session_history') {
-        if (typeof msg.revision === 'string') historyRevisions.current.set(msg.machineId, msg.revision);
-        else historyRevisions.current.delete(msg.machineId);
-        setHistorySessions(prev => mergeSessionSnapshot(prev, msg.sessions, msg.machineId));
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
         handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
-      } else if (msg.type === 'session_deleted') {
-        historyRevisions.current.delete(msg.machineId);
-        setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
       } else if (msg.type === 'folder_error') {
         // 桌面版这里是 alert()，手机上弹系统框会挡住半屏且要多点一次，
         // 改成把错误交给界面用行内提示显示。
@@ -198,7 +164,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
       // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
       const scope = loadHideOthers() ? '1' : '0';
-      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${tokenRef.current}&ownOnly=${scope}&capability=session-delta%2F1&capability=history-subscription%2F1`);
+      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${tokenRef.current}&ownOnly=${scope}&capability=session-delta%2F1`);
       wsRef.current = socket;
       setWs(socket);
 
@@ -292,8 +258,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, []);
 
   return {
-    setHistorySearch,
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, historySessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, acknowledgeSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, acknowledgeSession, messaging, tasks, migrations, machineLoad,
     projectFolders, actionError, clearActionError, showActionError: setActionError,
     renameSession, pinSession,
   };

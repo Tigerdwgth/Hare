@@ -86,7 +86,7 @@ function renderDesktop(overrides = {}) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <SessionTabs
-        selfUsername="kai" activeSessions={SESSIONS} historySessions={[]} openTerminals={[]}
+        selfUsername="kai" activeSessions={SESSIONS} openTerminals={[]}
         active={null} projectFolders={[{ id: 'f1', name: '机械臂', parentId: null }]}
         onOpen={(...a) => calls.push(['open', ...a])}
         onStop={(...a) => calls.push(['stop', ...a])}

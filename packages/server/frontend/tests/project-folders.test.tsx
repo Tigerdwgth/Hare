@@ -60,7 +60,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <Tabs
-        selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} historySessions={[]} openTerminals={[]}
+        selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} openTerminals={[]}
         active={null}
         onOpen={(...a: unknown[]) => calls.push(['open', ...a])}
         onPinSession={(...a: unknown[]) => calls.push(['pin', ...a])}
