@@ -38,7 +38,7 @@ function machineEnv(dir: string) {
   for (const sub of [bin, home, path.join(home, '.hare'), path.join(home, 'project'), path.join(dir, 'ipc'), path.join(dir, 'z')])
     fs.mkdirSync(sub);
   // The demo machine sees a small real toolchain, with no host agents or GPU tools.
-  for (const cmd of ['env', 'sh', 'bash', 'sleep', 'git', 'df', 'ps', 'pgrep', 'readlink', 'uname', 'stty', 'tty', 'id']) {
+  for (const cmd of ['env', 'sh', 'bash', 'sleep', 'git', 'df', 'ps', 'pgrep', 'readlink', 'uname', 'stty', 'tty', 'id', 'groups']) {
     const real = execFileSync('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd], { env: { PATH: '/usr/bin:/bin' }, encoding: 'utf8' }).trim();
     fs.symlinkSync(real, path.join(bin, cmd));
   }
@@ -189,7 +189,31 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
     watchTerminalRoute, browserPort, machinePort,
     historyPosition: () => history().position,
     writeTerminal: (text: string) => control({ text }),
-    startPager: (mouse = true) => control({ pager: mouse ? 'mouse' : 'arrows' }),
+    async startInteractiveShell() {
+      assert(zmx);
+      const verified = path.join(dir, 'shell-verified'), exited = path.join(dir, 'shell-exited');
+      const ready = path.join(dir, 'shell-ready');
+      fs.rmSync(ready, {force:true});
+      fs.rmSync(verified, {force:true});
+      fs.rmSync(exited, {force:true});
+      await control({shell:true});
+      await harness.waitFor(() => fs.existsSync(ready), 'bash startup');
+      zmx.type(sessionName, 'printf "%s" "$BASH_VERSION" > "$TMPDIR/shell-verified"');
+      await harness.waitFor(() => fs.existsSync(verified) && fs.statSync(verified).size > 0, 'bash command receipt');
+      return {
+        version:fs.readFileSync(verified,'utf8'),
+        startPager(mouse = true) {
+          const file = path.join(dir, 'review.txt');
+          fs.writeFileSync(file, Array.from({length:2500}, (_, i) => 'Row ' + (i + 1) + ' | sample | passed').join('\n'));
+          const options = mouse ? '--mouse --wheel-lines=5' : '';
+          zmx.type(sessionName, '/usr/bin/less ' + options + ' +1200g "$TMPDIR/review.txt"');
+        },
+        stop:async () => {
+          zmx.type(sessionName, 'exit');
+          await harness.waitFor(() => fs.existsSync(exited), 'bash exit');
+        },
+      };
+    },
     paneSize: async () => JSON.parse(await requestControl({size:true})) as [number, number],
     resetHistory() { if (history().inMode) tmux('send-keys', '-t', target, '-X', 'cancel'); },
     stats: () => ({ ...counts, sessions: names.length, folders: leaves.length * 2 + parents.length, pinnedSessions: 4, streamingPanes: 3,

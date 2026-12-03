@@ -48,19 +48,20 @@ async function main() {
   control.on('connection', socket => {
     const lines = readline.createInterface({ input: socket });
     lines.on('line', async command => {
-      const { running, fill, text, pager, size } = JSON.parse(command);
+      const { running, fill, text, size, shell } = JSON.parse(command);
       if (size) {
         socket.end(JSON.stringify(process.stdout.getWindowSize()) + '\n');
         return;
       }
       if (typeof running === 'boolean') live = running;
       if (typeof text === 'string') await write(text);
-      if (pager) {
-        const file = path.join(dir, 'review.txt');
-        fs.writeFileSync(file, Array.from({length: 2500}, (_, i) => `Row ${i + 1} | sample | passed`).join('\n'));
-        // less inherits the foreground PTY and handles real user input.
-        const options = pager === 'mouse' ? ['--mouse', '--wheel-lines=5'] : [];
-        const child = spawn('/usr/bin/less', [...options, '+1200g', file], {stdio: 'inherit'});
+      if (shell) {
+        const rc = path.join(dir, 'bashrc');
+        fs.writeFileSync(rc, 'PS1="shell$ "\nprintf ready > "$TMPDIR/shell-ready"\n');
+        const child = spawn('/bin/bash', ['--noprofile', '--rcfile', rc, '-i'], {
+          env: {...process.env, HISTFILE:'/dev/null'}, stdio:'inherit',
+        });
+        child.once('exit', () => fs.writeFileSync(path.join(dir,'shell-exited'),''));
         await once(child, 'spawn');
       }
       // Exactly one terminal row each, including after the phone has resized the pane.
@@ -76,10 +77,13 @@ async function main() {
   });
   control.listen(path.join(dir, id + '.sock'));
   // Exercise the same hooks/status.js -> daemon -> relay path as the website demos.
+  // Node restores inherited TTY attributes at exit. A concurrent hook must
+  // never restore cooked mode over the foreground program's raw-mode input.
+  const hookErrors = fs.openSync(path.join(dir, id + '-hooks.log'), 'a');
   let running = false;
   setInterval(() => {
     running = !running;
-    const hook = spawn(process.execPath, [hookScript], { stdio: ['pipe', 'ignore', 'inherit'] });
+    const hook = spawn(process.execPath, [hookScript], { stdio: ['pipe', 'ignore', hookErrors] });
     hook.stdin.end(JSON.stringify({ session_id: conversation, cwd: process.cwd(), hare_agent: 'claude',
       hook_event_name: running ? 'UserPromptSubmit' : 'Stop' }));
   }, 700);

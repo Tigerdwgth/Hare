@@ -149,6 +149,8 @@ async function main() {
           await openScenario(page,load,mobile?'D-terminal':'A-idle',out);
           await locateTerminal(page);
           await load.setOutput(false);
+          const shell = await load.startInteractiveShell();
+          await fs.writeFile(path.join(out,name+'-shell.json'), JSON.stringify({executable:'bash',version:shell.version}));
           if (remote) {
             const deadline = Date.now() + 10000;
             const size = await page.evaluate('[window.scrollTerminal.cols, window.scrollTerminal.rows]');
@@ -156,7 +158,7 @@ async function main() {
               assert(Date.now() < deadline, 'Browser and PTY dimensions have not converged');
               await cdp.sleep(40);
             }
-            await load.startPager();
+            shell.startPager();
           }
           for (let n = 1; n <= Number(repeats); n++) {
             for (const cpu of rates.split(',').map(Number)) await sample(page,load,name,cpu,n,out);
@@ -166,6 +168,7 @@ async function main() {
             await page.s('Input.insertText', {text:'q'});
             await waitForPage(page, "b.type === 'normal'", 'Pager did not quit');
           }
+          await shell.stop();
         } finally { await page.close(); }
       }
     } finally { await browser.close(); }
