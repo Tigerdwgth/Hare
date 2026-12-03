@@ -63,6 +63,15 @@ test('real HTTP: boundary rejects malformed items; no text or list truncation; f
   } finally { fs.rmdirSync(file); fs.renameSync(backup, file); }
   assert.equal((await edit(project.id, { collection: 'todos', action: 'add', text: 'Retry' })).status, 200);
 });
+test('a shared web presentation can be filed and survives a folder reload', async () => {
+  const folder = folders.createFolder('alice', 'Links')!;
+  const doc = { collection: 'documents', action: 'add', kind: 'web', url: 'https://relay.example.com/report', name: 'Report' };
+  assert.equal((await edit(folder.id, doc)).status, 200);
+  assert.equal((await edit(folder.id, { ...doc, url: 'data:text/html,hello' })).status, 400);
+  folders.init(h.dataDir);
+  const saved = folders.listFolders('alice').find(f => f.id === folder.id)!.panel.documents[0];
+  assert.deepEqual(saved, { id: saved.id, kind: 'web', url: doc.url, name: doc.name });
+});
 test('v3 migration preserves pins; malformed panels reject complete load and leave the source intact', () => {
   const dir = fs.mkdtempSync(path.join(h.dataDir, 'migration-')), file = path.join(dir, folders.FILE_NAME);
   const old = { version: 3, folders: [{ id: 'project', owner: 'alice', name: 'Project', parentId: null, createdAt: 1, order: 0, pinnedOrder: 0 }], assignments: [], launches: [], organized: [], imported: { folders: [], sessions: [] } };

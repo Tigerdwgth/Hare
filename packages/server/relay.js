@@ -103,10 +103,10 @@ const BROWSER_POLICY = {
   // 文件浏览器：普通用户本来就能在任意开发机上新建会话（机器没有归属概念），所以请求不按
   // 机器收口；但回执只定向回发起的那个浏览器（见 _expectReply），不再广播给所有人。
   list_dir:             { open: true },
-  read_file:            { open: true },
+  read_file:            { documentSession: true },
   // 项目文档面板（docs/project-docs.md）：与文件浏览器同一套规则。「只读项目根里面的」由开发机判（lib/project-docs.js）
   list_project_docs:    { open: true },
-  read_project_asset:   { open: true },
+  read_project_asset:   { documentSession: true },
   // 直接浏览 HTML 看板（docs/project-docs.md 第 11 节，site-preview.mts）：申请预览凭据与上面同一档；
   // 从会话打开时带 sessionId，按会话归属与共享规则校验（判在 site-preview.mts，被拒回 site_granted 而不是 pty_error）。
   // 问「变了没有」只认这个人自己的凭据（同样判在 site-preview.mts）
@@ -400,6 +400,7 @@ class RelayServer {
     const { reply, field, sessionScoped } = REPLY_MATCH[msg.type];
     const k = this._replyKey(machineId, reply, msg[field], sessionScoped ? msg.sessionId : undefined);
     const pending = this._pendingReplies.get(k) || { waiting: new Set(), at: now, browserRequestId };
+    if (msg.sessionId && (msg.type === 'read_file' || msg.type === 'read_project_asset')) pending.documentSession = msg.sessionId;
     if (msg.type === 'list_dir') pending.directory = this._pathOnlyDirectory(machineId, msg);
     pending.waiting.add(browserId);
     pending.at = now;
@@ -440,10 +441,13 @@ class RelayServer {
     if (!pending) return;
     this._pendingReplies.delete(k);
     const response = { ...msg, machineId };
-    if (msg.type === 'file_content' || msg.type === 'dir_entries') response.requestId = pending.browserRequestId ?? undefined;
+    if (['file_content', 'dir_entries', 'project_asset'].includes(msg.type)) response.requestId = pending.browserRequestId ?? undefined;
     for (const browserId of pending.waiting) {
       const browser = this.browsers.get(browserId);
-      if (sessionScoped && !this._canAccess(browser, machineId, msg.sessionId)) {
+      if (pending.documentSession && !this._canReadSessionDocument(browser, machineId, pending.documentSession)) {
+        this._sendTo(browser, { type: msg.type, machineId, path: msg.path, requestId: response.requestId,
+          code: 'session_forbidden', error: 'You do not have access to this session' });
+      } else if (sessionScoped && !this._canAccess(browser, machineId, msg.sessionId)) {
         this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, requestId: msg.requestId, code: 'session_forbidden' });
       } else this._sendTo(browser, response);
     }
@@ -665,6 +669,11 @@ class RelayServer {
   // 单一真源是 session-owners 的 canAccess / canAccessFolder，语义见那里。
   _canAccess(browser, machineId, sessionId) {
     return owners.canAccess(browser?.user, machineId, sessionId, { ownOnly: !!browser?.ownOnly });
+  }
+
+  _canReadSessionDocument(browser, machineId, sessionId) {
+    return (this._machineHasSession(machineId, sessionId) || !!owners.getOwner(machineId, sessionId))
+      && this._canAccess(browser, machineId, sessionId);
   }
 
   /** 「这个浏览器看得见某会话」的谓词（负载投影用）。 */
@@ -1525,6 +1534,12 @@ class RelayServer {
     if (!policy) return false;
     if (!policy.noMachine && (typeof msg.machineId !== 'string' || !msg.machineId)) return false;
     if (policy.open) return true;
+    if (policy.documentSession) {
+      if (msg.sessionId == null || this._canReadSessionDocument(browser, msg.machineId, msg.sessionId)) return true;
+      this._sendTo(browser, { type: REPLY_MATCH[msg.type].reply, machineId: msg.machineId, path: msg.path, requestId: msg.requestId,
+        code: 'session_forbidden', error: 'You do not have access to this session' });
+      return false;
+    }
 
     if (policy.task) {
       const taskId = policy.task(msg);
@@ -1697,6 +1712,7 @@ class RelayServer {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
       if (msg.type === 'read_file') {
+        if (msg.sessionId != null) read.sessionId = msg.sessionId;
         if (typeof msg.knownMtime === 'number') read.knownMtime = msg.knownMtime;
         if (msg.includeProjectRoot === true) read.includeProjectRoot = true;
       }
@@ -1748,8 +1764,8 @@ class RelayServer {
       const sent = this._toMachine(msg.machineId, { type: 'list_project_docs', cwd: msg.cwd, requestId: msg.requestId });
       if (sent) this._expectReply(browserId, msg.machineId, msg);
     } else if (msg.type === 'read_project_asset') {
-      const sent = this._toMachine(msg.machineId, { type: 'read_project_asset', cwd: msg.cwd, path: msg.path, requestId: msg.requestId });
-      if (sent) this._expectReply(browserId, msg.machineId, msg);
+      const read = { type: msg.type, cwd: msg.cwd, path: msg.path, sessionId: msg.sessionId, requestId: randomUUID() };
+      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'upload_file') {
       // 粘贴/拖入的文件：relay 只做转发，不落盘 —— 文件必须躺在跑 claude 的那台机器上
       const sent = this._toMachine(msg.machineId, {

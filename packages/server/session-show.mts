@@ -158,7 +158,7 @@ export class SessionShows {
     const id = randomUUID();
     const timer = setTimeout(() => {
       this.lookups.delete(id);
-      reply({ code: 'directory_no_response' });
+      reply({ code: 'annotation_no_response' });
     }, 15000);
     this.lookups.set(id, { browser, session, requestId: msg.requestId, remember: msg.type === 'show_open', timer });
     this.relay._toMachine(session.machineId, { type: 'show_resolve', requestId: id, sessionId: session.sessionId,

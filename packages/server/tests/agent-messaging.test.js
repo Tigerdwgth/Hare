@@ -145,7 +145,7 @@ test('dashboard message is seen by its author while queued', async () => {
   } finally { closeAll(); }
 });
 
-test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 agent_* 都在 AGENT_POLICY 里登记', () => {
+test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 agent_* 都在 AGENT_POLICY 里登记', async () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'relay.js'), 'utf8');
   const sendCalls = src.split('\n').filter((l) => l.includes('browser.ws.send('));
   assert.equal(sendCalls.length, 2, 'browser.ws.send 只出现在 _sendTo 的两处（无投影 / 有投影）');
@@ -156,11 +156,12 @@ test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 a
 
   const { AGENT_POLICY } = require('../agent-messaging.js');
   const { BUILDERS } = require('../../../lib/messaging/daemon-endpoint.js');
-  const sent = new Set(Object.entries(BUILDERS).map(([method, b]) => {
+  const sent = new Set(await Promise.all(Object.entries(BUILDERS).map(async ([method, b]) => {
+    if (method === 'show') return (await b({ target: 'https://relay.example.com/report', cwd: TMP })).type;
     if (method === 'annotation') return b({ action:'list', machine:'workbox', path:'/notes.md' }).type;
     // action：migrate 必须带动作（plan 用得上 session），其余 builder 忽略它
     try { return b({ to: ['m/s'], text: 'x', id: 'm_x', target: 'm/s', session: 'm/s', action: 'plan', question: 'x' }).type; } catch { return null; }
-  }));
+  })));
   sent.add('agent_cancel');
   for (const type of sent) assert.ok(Object.hasOwn(AGENT_POLICY, type), `${type} 没在 AGENT_POLICY 登记`);
 });

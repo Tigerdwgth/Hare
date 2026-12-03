@@ -99,7 +99,7 @@ export interface RelayLike {
   _toMachine(machineId: string, obj: object): boolean;
   _sendTo(browser: BrowserEntry | undefined, msg: object): boolean;
   /** 会话归属与共享的唯一判据（session-owners.canAccess，含管理员的「隐藏他人会话」） */
-  _canAccess(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
+  _canReadSessionDocument(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
   /** 流量统计（traffic-stats.mts）：转给浏览器的文件字节记在 http / preview 下。 */
   traffic: Pick<TrafficMeter, 'ingress'>;
 }
@@ -265,7 +265,8 @@ export class SitePreview {
     if (typeof msg.path !== 'string' || !msg.path.startsWith('/')) { reply({ code: 'bad_path', error: '路径必须是绝对路径' }); return; }
     // 从会话打开（文档面板）：按会话归属与共享规则校验。不走 BROWSER_POLICY 的 optionalSession —— 那条拒绝回的是 pty_error，
     // 前端会把它当成「会话被拒」关掉终端标签，而这里只该让预览失败
-    if (sessionId != null && (typeof sessionId !== 'string' || !this.relay._canAccess(browser, machineId, sessionId))) {
+    const allowed = () => sessionId == null || (typeof sessionId === 'string' && this.relay._canReadSessionDocument(browser, machineId, sessionId));
+    if (!allowed()) {
       reply({ code: 'forbidden', error: '无权访问该会话' });
       return;
     }
@@ -284,6 +285,7 @@ export class SitePreview {
       return;
     }
     if (r.error) { reply({ code: r.code || 'io', error: r.error }); return; }
+    if (!allowed()) { reply({ code: 'forbidden', error: '无权访问该会话' }); return; }
     const ttlMs = this.opts.tokenTtlMinutes * 60_000;
     const exp = Date.now() + ttlMs;
     const n = crypto.randomBytes(12).toString('base64url');

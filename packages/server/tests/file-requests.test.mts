@@ -7,7 +7,7 @@ import { PtyManager } from '../../../lib/pty-manager.js';
 import helper from './helpers/task-relay.js';
 
 test('file requests through the relay and daemon', async t => {
-  const h = await helper.startTaskRelay({ users: [['alice', 'password']], machines: ['workbox'] });
+  const h = await helper.startTaskRelay({ users: [['alice', 'password', 'user']], machines: ['workbox'] });
   t.after(() => h.stop());
   const machine = await h.machine('workbox', [], { capabilities: ['file-read-id/1'] });
   const daemon = new WsClient({ url: machine.url, machineToken: h.tokens.workbox, machineId: 'workbox', ptyManager: new PtyManager() });
@@ -32,6 +32,25 @@ test('file requests through the relay and daemon', async t => {
     const checked = await helper.waitFor(() => cached.msgs.find(m => m.type === 'file_content'), 'cache validation');
     assert.equal(checked.unchanged, true);
     assert.equal(checked.requestId, request.requestId);
+  });
+
+  await t.test('session document and image replies recheck sharing after a read was requested', async () => {
+    h.owners.claimOwner('workbox', 'notes', 'kai');
+    await machine.sessions([helper.S('notes')]);
+    const tab = await h.browser('alice');
+    for (const [type, response] of [['read_file', 'file_content'], ['read_project_asset', 'project_asset']]) {
+      h.owners.addShare('workbox', 'notes', 'alice');
+      const begin = machine.msgs.length;
+      const read = { sessionId: 'notes', machineId: 'workbox', path: file, cwd: h.dataDir };
+      const result = tab.req(type, read, [response]);
+      const forwarded = await helper.waitFor(() => machine.msgs.slice(begin).find(m => m.type === type), 'session read');
+      h.owners.removeShare('workbox', 'notes', 'alice');
+      machine.send(JSON.stringify({ type: response, requestId: forwarded.requestId, path: file, content: 'private' }));
+      const denied = await result;
+      assert.equal(denied.code, 'session_forbidden');
+      assert.equal(denied.content, undefined);
+      assert.equal((await tab.req(type, read, [response])).code, 'session_forbidden');
+    }
   });
 
   await t.test('directory HTTP caller receives its own directory entries', async () => {
