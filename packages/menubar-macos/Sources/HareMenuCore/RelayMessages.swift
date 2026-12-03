@@ -1,7 +1,7 @@
 import Foundation
 
 // relay → 浏览器协议里菜单栏用得到的几条消息（packages/server/relay.js）。
-// 其余类型（session_history、tasks、pty_data …）一律忽略 —— 菜单栏只要灯，不碰任何内容。
+// 菜单栏只显示状态，忽略 tasks、pty_data 等内容消息。
 
 /// 会话对象上的 owner 字段有三种形态，含义不同，必须分开：
 ///  · 缺省：relay 只给管理员投影 owner（relay.js _filterSessions 的 withOwner），普通用户收到的列表里

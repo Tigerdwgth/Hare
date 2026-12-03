@@ -37,10 +37,6 @@ async function main() {
       assert.deepEqual([...new Set(identities)].sort(), ['claude','codex','gemini','opencode','shell']);
       await layout(page);
       await page.shot(path.join(output, `desktop-${theme}.png`));
-      await page.evaluate(`[...document.querySelectorAll('button.tab-btn')].find(e=>e.textContent.startsWith('历史')).click()`);
-      await wait(page, `document.querySelector('.hist-item .session-harness') !== null`);
-      await layout(page);
-      await page.shot(path.join(output, `history-${theme}.png`));
       await mobile.goto(`${base}/m`);
       await wait(mobile, `document.querySelectorAll('.session-harness').length >= 6`);
       await mobile.evaluate(`document.querySelector('button[aria-expanded="true"]')?.click()`);
@@ -93,7 +89,7 @@ async function main() {
     fs.writeFileSync(path.join(proxyState, 'state.json'), JSON.stringify({ ...state, port: server.httpServer.address().port }), { mode: 0o600 });
     await run(process.execPath, [path.resolve('website/tools/demo-screenshots/shots.js'), proxyState, path.join(output, 'website')]);
     fs.rmSync(proxyState, { recursive: true });
-    console.log('Verified five harnesses, both themes, history, mobile title, and shell → Claude → Codex → shell over real hooks.');
+    console.log('Verified five harnesses, both themes, mobile title, and shell → Claude → Codex → shell over real hooks.');
   } finally {
     await browser.close();
     await new Promise<void>(resolve => server.httpServer.close(() => resolve()));

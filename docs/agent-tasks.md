@@ -301,7 +301,7 @@ Hare 不提供定时器（第 1.4 节）。
   找到原任务，把 `assignee` 指过去并记一条事件。所以 `agents restore` 与第 5 节的迁移都不会让任务「失主」。
 - **自动释放**：认领会话所在机器**在线**、列表里已经没有这个会话、也找不到同 `conversationId` 的会话，持续 30 分钟 → 任务回 todo（`auto_released`）。
   机器**离线**时不释放（可能只是网络断了，恢复后 agent 还在做）。30 分钟给崩溃恢复留出余量。
-- 停止 / 删除会话（`stop_terminal` / `delete_session`，人的明确操作）：立即释放，记 `released`。
+- 停止会话（`stop_terminal`，人的明确操作）：立即释放，记 `released`。
 
 ---
 

@@ -245,31 +245,7 @@ onlineMachines.forEach(m => map.set(m.machineId, { machineId: m.machineId, sessi
 
 - [ ] **Step 2: FileBrowser.jsx 初始路径使用 machine.defaultWorkDir**
 
-在 `packages/server/frontend/src/FileBrowser.jsx` 第 167 行的 FileBrowser 组件中，找到初始化 `treeRoot` 的代码：
-
-```js
-const [treeRoot, setTreeRoot] = useState(() => {
-  const recent = [...new Set((historySessions || []).map(s => s.cwd).filter(Boolean))];
-  return recent[0] || '/';
-});
-const [treeRootInput, setTreeRootInput] = useState(() => {
-  const recent = [...new Set((historySessions || []).map(s => s.cwd).filter(Boolean))];
-  return recent[0] || '/';
-});
-```
-
-替换为：
-
-```js
-const getInitialPath = (mid) => {
-  const m = (machines || []).find(mc => mc.machineId === (mid || machineId));
-  if (m?.defaultWorkDir) return m.defaultWorkDir;
-  const recent = [...new Set((historySessions || []).map(s => s.cwd).filter(Boolean))];
-  return recent[0] || '/';
-};
-const [treeRoot, setTreeRoot] = useState(() => getInitialPath(machineId));
-const [treeRootInput, setTreeRootInput] = useState(() => getInitialPath(machineId));
-```
+已有浏览路径时沿用。首次打开且机器没有配置 `defaultWorkDir` 时，从该机器上可见的活动会话取最近目录。
 
 - [ ] **Step 3: machineId 切换时重置路径为该机器的 defaultWorkDir**
 

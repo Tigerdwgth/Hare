@@ -2,7 +2,7 @@
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task.
 
-**Goal:** 实现 Web Dashboard v2 的 6 个功能模块：PTY命令可配置+历史session、文件浏览器、运行中session发现、terminal input bug修复（已完成）、Pixel Agents集成、monorepo拆分。
+**Goal:** 实现 Web Dashboard v2 的 6 个功能模块：PTY命令可配置、文件浏览器、运行中session发现、terminal input bug修复（已完成）、Pixel Agents集成、monorepo拆分。
 
 **Architecture:** ws-client 在开发机扫描 JSONL 文件并通过 WebSocket 推送数据；relay 转发浏览器↔机器消息；前端 React SPA 新增三 tab 侧边栏 + 像素视图切换。
 
@@ -97,137 +97,6 @@ git commit -m "feat: pty_open 支持 command 和 cwd 字段，默认启动 claud
 
 ---
 
-### Task 2: 历史 Session 列表（后端）
-
-**Files:**
-- Modify: `lib/ws-client.js`
-- Test: `tests/session-history.test.js`
-
-**Step 1: 写失败测试**
-
-```js
-// tests/session-history.test.js
-const { scanSessionHistory } = require('../lib/ws-client');
-test('scanSessionHistory returns array', async () => {
-  const result = await scanSessionHistory();
-  expect(Array.isArray(result)).toBe(true);
-});
-test('session has required fields', async () => {
-  const result = await scanSessionHistory();
-  if (result.length > 0) {
-    expect(result[0]).toHaveProperty('sessionId');
-    expect(result[0]).toHaveProperty('cwd');
-    expect(result[0]).toHaveProperty('timestamp');
-  }
-});
-```
-
-**Step 2: 运行测试确认失败**
-
-```bash
-node --test tests/session-history.test.js 2>&1 | head -10
-```
-
-**Step 3: 在 lib/ws-client.js 新增 scanSessionHistory 函数**
-
-```js
-const fs = require('node:fs');
-const path = require('node:path');
-const os = require('node:os');
-const { glob } = require('node:fs/promises'); // Node 22+，或用 fast-glob
-
-async function scanSessionHistory() {
-  const base = path.join(os.homedir(), '.claude', 'projects');
-  const sessions = new Map(); // sessionId → entry
-  let files = [];
-  try {
-    // 递归找所有 .jsonl 文件
-    for await (const f of fs.readdirSync(base, { recursive: true })
-      .filter(f => f.endsWith('.jsonl'))
-      .map(f => path.join(base, f))) {
-      files.push(f);
-    }
-  } catch { return []; }
-  // 改用同步递归
-  files = findJsonlFiles(base);
-  for (const file of files) {
-    try {
-      const content = fs.readFileSync(file, 'utf-8');
-      for (const line of content.split('\n')) {
-        if (!line.trim()) continue;
-        try {
-          const d = JSON.parse(line);
-          if (d.sessionId && d.cwd && !sessions.has(d.sessionId)) {
-            // 读第一条 user message 作为摘要
-            let summary = '';
-            for (const l2 of content.split('\n')) {
-              try {
-                const d2 = JSON.parse(l2);
-                if (d2.type === 'user' && d2.message?.content) {
-                  const c = d2.message.content;
-                  summary = Array.isArray(c)
-                    ? (c.find(x => x.type === 'text')?.text || '').slice(0, 60)
-                    : String(c).slice(0, 60);
-                  break;
-                }
-              } catch {}
-            }
-            sessions.set(d.sessionId, {
-              sessionId: d.sessionId,
-              cwd: d.cwd,
-              timestamp: d.timestamp || '',
-              gitBranch: d.gitBranch || '',
-              summary
-            });
-            break;
-          }
-        } catch {}
-      }
-    } catch {}
-  }
-  return [...sessions.values()].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-}
-
-function findJsonlFiles(dir) {
-  const results = [];
-  try {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) results.push(...findJsonlFiles(full));
-      else if (entry.name.endsWith('.jsonl')) results.push(full);
-    }
-  } catch {}
-  return results;
-}
-
-module.exports = { WsClient, scanSessionHistory };
-```
-
-**Step 4: 在 WsClient._handleMessage 中处理 scan_history**
-
-```js
-} else if (msg.type === 'scan_history') {
-  scanSessionHistory().then(sessions => {
-    this._send({ type: 'session_history', sessions });
-  });
-}
-```
-
-**Step 5: 运行测试**
-
-```bash
-node --test tests/session-history.test.js
-```
-
-**Step 6: Commit**
-
-```bash
-git add lib/ws-client.js tests/session-history.test.js
-git commit -m "feat: ws-client 支持 scan_history，返回历史 session 列表"
-```
-
----
-
 ### Task 3: 运行中 Session 发现（JSONL mtime）
 
 **Files:**
@@ -289,7 +158,7 @@ function scanActiveSessions() {
   }
   return active;
 }
-module.exports = { WsClient, scanSessionHistory, scanActiveSessions };
+module.exports = { WsClient, scanActiveSessions };
 ```
 
 **Step 4: WsClient 连接后每 10s 推送活跃 session**
@@ -385,7 +254,7 @@ function listDir(dirPath) {
       .sort((a, b) => a.name.localeCompare(b.name));
   } catch { return []; }
 }
-module.exports = { WsClient, scanSessionHistory, scanActiveSessions, listDir };
+module.exports = { WsClient, scanActiveSessions, listDir };
 ```
 
 **Step 4: WsClient 处理 list_dir 消息**
@@ -431,7 +300,7 @@ git commit -m "feat: ws-client 支持 list_dir，返回目录列表"
 
 ---
 
-### Task 5: 前端 — 三 Tab 侧边栏 + 文件浏览器
+### Task 5: 前端 — 侧边栏 + 文件浏览器
 
 **Files:**
 - Modify: `packages/server/frontend/src/Dashboard.jsx`
@@ -440,21 +309,19 @@ git commit -m "feat: ws-client 支持 list_dir，返回目录列表"
 
 **Step 1: 创建 SessionTabs.jsx**
 
-三个 tab：活跃 / 运行中 / 历史。接收 props：
+会话和目录两个 tab。接收 props：
 - `sessions` — 活跃 session 列表（现有）
 - `activeSessions` — 运行中列表（mtime）
-- `historySessions` — 历史列表
 - `active` — 当前选中
 - `onOpen(machineId, sessionId, command, cwd)` — 打开终端回调
 
-历史 tab 每行 hover 显示 `[▶]` `[↩]` 按钮。
 
 **Step 2: 创建 FileBrowser.jsx**
 
 接收 props：`ws`, `machineId`, `onLaunch(cwd)`
 
 三个区域：
-1. 最近目录（从 historySessions 取前5个唯一 cwd）
+1. 最近目录（从当前机器的活动会话取最近 5 个唯一 cwd）
 2. 目录树（发送 list_dir，展示可展开列表）
 3. 手动输入框
 
@@ -462,7 +329,7 @@ git commit -m "feat: ws-client 支持 list_dir，返回目录列表"
 
 - 左侧面板顶部加 `[+]` 按钮，点击展开 FileBrowser
 - 将 session 列表替换为 `<SessionTabs>`
-- WebSocket onmessage 新增处理 `session_history`、`active_sessions`、`dir_entries`
+- WebSocket onmessage 新增处理 `active_sessions`、`dir_entries`
 - `openTerminal` 函数接受可选 `command` 和 `cwd` 参数
 
 **Step 4: 构建前端**
@@ -477,7 +344,7 @@ Expected: 构建成功，无错误
 
 ```bash
 git add packages/server/frontend/src/
-git commit -m "feat: 三Tab侧边栏（活跃/运行中/历史）+ 文件浏览器"
+git commit -m "feat: 会话侧边栏+ 文件浏览器"
 ```
 
 ---
@@ -644,6 +511,6 @@ git commit -m "refactor: monorepo 拆分为 core/feishu/daemon/cli/server 五个
 
 ## 执行顺序建议
 
-Task 1 → 2 → 3 → 4（后端，可并行）→ Task 5（前端）→ Task 6（Pixel）→ Task 7（monorepo，最后做，影响最大）
+Task 1 → 3 → 4（后端，可并行）→ Task 5（前端）→ Task 6（Pixel）→ Task 7（monorepo，最后做，影响最大）
 
 Task 7 建议单独一个 PR，其余合并为一个 PR。

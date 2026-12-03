@@ -29,14 +29,12 @@
 
 ```jsx
 // 目录树根路径：默认用最近目录的第一个，否则用 /
-const defaultRoot = [...new Set((historySessions || [])
-  .filter(s => !selectedMachineId || s.machineId === selectedMachineId)
-  .map(s => s.cwd).filter(Boolean))][0] || '/';
+const defaultRoot = recentDirs[0] || '/';
 const [treeRoot, setTreeRoot] = useState(defaultRoot);
 const [treeRootInput, setTreeRootInput] = useState(defaultRoot);
 ```
 
-注意：这里 `defaultRoot` 在每次渲染时重新计算，但 `useState` 只取初始值，所以不会自动跟随 historySessions 更新（符合预期：用户主动导航才改变根路径）。
+用户开始浏览之后，活动会话的目录更新不会改变已打开的路径。
 
 **Step 2: 替换"目录树"区块，增加路径导航栏**
 

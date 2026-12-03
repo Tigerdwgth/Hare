@@ -177,7 +177,7 @@ git commit -m "feat(api): add password change endpoint with validation"
 ## Task 3: Frontend - Machine selection at the point of use
 
 The implemented UI selects the machine inside the new-session form and the Files tab.
-History defaults to all machines and has its own filter. See [session-folders.md](../session-folders.md).
+See [session-folders.md](../session-folders.md).
 
 ---
 
@@ -431,8 +431,7 @@ git commit -m "feat(ui): add password change modal with validation"
 
 1. Open Dashboard with multiple machines connected; the session list includes all machines.
 2. Open the new-session form and select its target machine.
-3. Verify that History defaults to all machines and its chips filter only history.
-4. Select a machine in Files; reopen it and verify that the selection is remembered.
+3. Select a machine in Files; reopen it and verify that the selection is remembered.
 
 **Step 2: Test password change**
 
@@ -460,7 +459,6 @@ Add to README.md:
 
 ### 开发机选择
 - 新建会话表单选择目标开发机
-- 历史页默认全部机器，页内筛选
 - 目录页独立选择并记住开发机
 
 ### 修改密码

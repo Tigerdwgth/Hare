@@ -218,7 +218,7 @@ process.on('SIGINT', () => shutdown(0));
   fs.writeFileSync(path.join(evals, 'README.md'), '# evals\n\nDemo evaluation repo.\n');
   gb.sh('git init -q -b main && git add -A && git commit -q -m "init"', evals);
 
-  // 真实历史文件，由 daemon 扫描；ID 对应下面已有的演示会话，恢复只会重新连接它们。
+  // 演示对话落盘，让浏览器验收可以区分「只在对话摘要里」和「在活动会话里」的搜索词。
   for (const [m, sessionId, cwd, summary] of [
     [wb, 'shop-api', shop, 'Review checkout idempotency'],
     [gb, 'eval-nightly', evals, 'Compare evaluation baselines'],

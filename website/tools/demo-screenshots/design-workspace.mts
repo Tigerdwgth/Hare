@@ -105,17 +105,6 @@ export default async function workspace(ctx: DesignContext) {
   await wait('!!document.querySelector(".unfiled-list .sess-name[title=notes]")');
   await click(row('notes')+' .sess-name');
   await wait('document.title.includes("notes")');
-  await click('.tab-btn[aria-label^="历史"]');
-  await wait('!!document.querySelector(".hist-item")');
-  await pointer(ctx,'.hist-item:has(button[title="claude --resume shop-api"])','none');
-  await shot('history');
-  if (!before) {
-    await fill(ctx,'input[type=search]','idempotency');
-    await wait('document.querySelectorAll(".hist-item").length === 1');
-  }
-  await click('.hist-btn[title="claude --resume shop-api"]');
-  await wait('document.title.includes("shop-api")');
-  await click('.tab-btn[aria-label^="会话"]');
   if (!before) {
     await fill(ctx,'input[type=search]','notes');
     await wait('document.querySelectorAll(".sess-item").length === 1');
@@ -159,8 +148,8 @@ export default async function workspace(ctx: DesignContext) {
   await click('button[title="折叠侧边栏"]');
   await wait('!!document.querySelector("button[title=展开侧边栏]")');
   await shot('sidebar-rail');
-  await click('button[title="展开侧栏，看「历史」"]');
-  await wait('!!document.querySelector(".hist-item")');
+  await click('button[title="展开侧边栏"]');
+  await wait('!!document.querySelector(".sess-item")');
 
   await go('/');
   await pointer(ctx,folder,'none');

@@ -6,7 +6,7 @@
 ## 概述
 
 在现有 Web Dashboard 基础上，新增 6 个功能模块：
-1. PTY 默认命令可配置（默认 `claude`）+ 历史 session 列表
+1. PTY 默认命令可配置（默认 `claude`）
 2. 文件浏览器（新建终端入口）
 3. 连接已有 session（基于 JSONL mtime 发现）
 4. Terminal input bug 修复（已完成）
@@ -15,7 +15,7 @@
 
 ---
 
-## 模块1：PTY 默认命令 + 历史 Session 列表
+## 模块1：PTY 默认命令
 
 ### PTY 命令可配置
 
@@ -28,24 +28,8 @@
 
 默认值：`["claude"]`。支持：
 - `["claude"]` — 新建 CC session
-- `["claude", "--resume", "<sessionId>"]` — 恢复历史 session
 - `["tmux", "attach-session", "-t", "<name>"]` — attach tmux
 - `["bash"]` — 普通 shell
-
-### 历史 Session 列表
-
-后端新增 `scan_history` WS 消息，ws-client 扫描 `~/.claude/projects/**/*.jsonl`，
-每个文件读取第一条含 `cwd`/`sessionId`/`timestamp`/`gitBranch` 的行，
-返回去重后的 session 列表（按 timestamp 降序）。
-
-前端左侧面板新增 **历史** tab，每条显示：
-- sessionId 前8位
-- cwd（取最后一段目录名）
-- 日期
-- git branch
-- 第一条用户消息摘要（前60字）
-
-hover 时右侧出现两个按钮：`[▶]`（新建，tooltip: 在此目录启动 claude）、`[↩]`（恢复，tooltip: claude --resume）
 
 ---
 
@@ -55,7 +39,7 @@ hover 时右侧出现两个按钮：`[▶]`（新建，tooltip: 在此目录启�
 
 ```
 ┌─────────────────────────────┐
-│ 最近目录（从历史 session 取）  │
+│ 最近目录（取自当前机器的活动会话）  │
 │  /work/demo/hooks      [▶] │
 │  /root/pixel-agents     [▶] │
 ├─────────────────────────────┤
@@ -167,7 +151,6 @@ hooks → core（仅 ipc）
 
 每个模块配套单元测试：
 - `tests/pty-command.test.js` — pty_open command 字段解析
-- `tests/session-history.test.js` — JSONL 扫描与解析
 - `tests/file-browser.test.js` — list_dir 消息处理
 - `tests/active-sessions.test.js` — mtime 发现逻辑
 - `tests/agent-status.test.js` — hooks → agent_status 事件

@@ -24,7 +24,7 @@ public final class RelayConnection {
   public static let refreshInterval: Double = 6 * 3600
   public static let wakeRefreshMinGap: Double = 3600
   static let pingInterval: Double = 30
-  /// session_history 等大消息远超 URLSession 默认的 1MB 上限，超了会直接断线
+  /// 大型会话快照可能超出 URLSession 默认的 1 MB 消息上限。
   static let maximumMessageSize = 64 * 1024 * 1024
 
   public private(set) var state: State = .stopped {

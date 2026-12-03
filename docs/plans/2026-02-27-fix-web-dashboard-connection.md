@@ -4,7 +4,7 @@
 
 **Goal:** 修复 Web Dashboard 无法显示 terminal session 和像素人的问题
 
-**Architecture:** 问题根因是多层数据断裂：(1) IPC sessions 目录不存在导致 `session_list` 为空；(2) `active_sessions` 消息缺少 `machineId` 导致前端无法正确关联；(3) `session_history` 缺少 `machineId` 导致历史 Tab 无法打开终端；(4) PixelView 在 activeSessions 为空时不初始化。修复策略：后端补全 machineId 注入 + 前端增强空状态处理。
+**Architecture:** 问题根因是多层数据断裂：(1) IPC sessions 目录不存在导致 `session_list` 为空；(2) `active_sessions` 消息缺少 `machineId` 导致前端无法正确关联；(3) PixelView 在 activeSessions 为空时不初始化。修复策略：后端补全 machineId 注入 + 前端增强空状态处理。
 
 **Tech Stack:** Node.js, WebSocket, React
 
@@ -22,12 +22,6 @@
 - 但 `Dashboard.jsx:34` 处理时用的是 `msg.machineId`，这是正确的
 - **真正问题**：`active_sessions` 每 10 秒才发一次，浏览器连接后要等最多 10 秒才能收到
 - 且浏览器连接时 relay 没有主动触发一次 active_sessions 推送
-
-### 根因 3：`session_history` 缺少 machineId
-- `ws-client.js:176` 发送 `{ type: 'session_history', sessions }`
-- `relay.js:70` 转发时注入 `machineId` 到消息顶层：`{ ...msg, machineId }`
-- 但 `Dashboard.jsx:35` 只取 `msg.sessions`，**没有把 machineId 注入到每个 session 对象**
-- `HistoryTab:163` 使用 `s.machineId || 'local'`，所以所有历史 session 的 machineId 都是 `'local'`
 
 ### 根因 4：PixelView 空状态不初始化
 - `PixelView.jsx:17` `if (!activeSessions.length) return;` 导致 `layoutLoaded` 消息永远不发送
@@ -78,8 +72,6 @@ describe('RelayServer browser connection', () => {
     expect(browserMessages.some(m => m.type === 'session_list')).toBe(true);
     // 应该触发机器推送 active_sessions
     expect(machineMessages.some(m => m.type === 'scan_active')).toBe(true);
-    // 应该触发机器推送 scan_history
-    expect(machineMessages.some(m => m.type === 'scan_history')).toBe(true);
   });
 });
 ```
@@ -94,7 +86,7 @@ Expected: FAIL — `relay._addBrowser` 不存在
 在 `relay.js` 中：
 
 1. 添加 `_addBrowser(ws)` 方法，从 `attachToHttpServer` 中提取浏览器注册逻辑
-2. 浏览器连接时，除了发送 `session_list` 和 `scan_history`，还发送 `scan_active` 给所有机器
+2. 浏览器连接时，除了发送 `session_list`，还发送 `scan_active` 给所有机器
 
 ```javascript
 // relay.js 新增方法
@@ -106,7 +98,6 @@ _addBrowser(ws) {
   for (const [, m] of this.machines) {
     if (m.ws.readyState === 1) {
       m.ws.send(JSON.stringify({ type: 'scan_active' }));
-      m.ws.send(JSON.stringify({ type: 'scan_history' }));
     }
   }
   return browserId;
@@ -188,35 +179,6 @@ Expected: PASS
 ```bash
 git add lib/ws-client.js tests/ws-client-scan.test.js
 git commit -m "fix: ws-client 连接时立即发送 active_sessions + 处理 scan_active"
-```
-
----
-
-### Task 3: 修复 Dashboard.jsx — session_history 注入 machineId
-
-**Files:**
-- Modify: `packages/server/frontend/src/Dashboard.jsx:30-36`
-
-**Step 1: 修改 onmessage 处理**
-
-```javascript
-ws.onmessage = (e) => {
-  try {
-    const msg = JSON.parse(e.data);
-    if (msg.type === 'session_list')    setSessions(msg.sessions || []);
-    if (msg.type === 'active_sessions') setActiveSessions((msg.sessions || []).map(s => ({ ...s, machineId: msg.machineId })));
-    if (msg.type === 'session_history') setHistorySessions((msg.sessions || []).map(s => ({ ...s, machineId: s.machineId || msg.machineId })));
-  } catch {}
-};
-```
-
-关键变化：`session_history` 处理时，把 relay 注入的顶层 `msg.machineId` 传递到每个 session 对象。
-
-**Step 2: Commit**
-
-```bash
-git add packages/server/frontend/src/Dashboard.jsx
-git commit -m "fix: Dashboard session_history 注入 machineId 到每个 session"
 ```
 
 ---
@@ -324,12 +286,11 @@ Expected: 看到 `[relay] machine registered: local-dev` 和 `active_sessions` �
 
 - 访问 Web Dashboard
 - 检查 "运行中" Tab 是否显示当前活跃的 Claude Code session
-- 检查 "历史" Tab 是否显示历史 session
 - 切换到 "像素" 视图，确认不再卡在 Loading
 
 **Step 5: Final commit**
 
 ```bash
 git add -A
-git commit -m "fix: Web Dashboard 连接修复 — session 列表、历史、像素人全部正常"
+git commit -m "fix: Web Dashboard 连接修复 — session 列表和像素人全部正常"
 ```

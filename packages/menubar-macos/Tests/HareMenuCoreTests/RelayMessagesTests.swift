@@ -52,7 +52,6 @@ final class RelayMessagesTests: XCTestCase {
   }
 
   func testIgnoresContentBearingMessages() {
-    XCTAssertNil(RelayMessage.decode(#"{"type":"session_history","machineId":"m","sessions":[{"id":"x","firstPrompt":"secret"}]}"#))
     XCTAssertNil(RelayMessage.decode(#"{"type":"pty_data","machineId":"m","sessionId":"s","data":"aGk="}"#))
     XCTAssertNil(RelayMessage.decode("not json"))
   }
