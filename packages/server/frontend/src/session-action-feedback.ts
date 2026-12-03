@@ -20,7 +20,7 @@ export function reportSessionAction(msg: Reply, notify: Notify) {
 
   const reason = describeServerMessage(msg, t('dashboard.unknownError'));
   if (msg.type === 'folder_error') notify(t('dashboard.folderFailed', { reason }), 'error');
-  else if (msg.type === 'rename_error') notify(t('dashboard.renameFailed', { reason }), 'error');
+  else if (msg.type === 'rename_error' || msg.action === 'rename_session') notify(t('dashboard.renameFailed', { reason }), 'error');
   else {
     const { action } = msg;
     if (action === 'stop_terminal') notify(stopErrorText(msg), 'error');

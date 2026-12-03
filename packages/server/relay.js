@@ -159,10 +159,6 @@ const REPLY_MATCH = {
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
   list_project_docs:  { reply: 'project_docs',  field: 'requestId' },
   read_project_asset: { reply: 'project_asset', field: 'requestId' },
-  // 改名失败（撞名等）只回给按下改名的那个浏览器。成功时开发机回的是 session_renamed
-  // （广播，所有观众都要换名），那时把这条登记清掉；改成同名时开发机什么也不回，登记由 TTL 清。
-  // 走 relay 侧登记而不是让开发机回传 browserId：老版本 daemon 不用升级就能生效。
-  rename_session: { reply: 'rename_error',    field: 'sessionId' },
 };
 const REPLY_TYPES = Object.fromEntries(Object.entries(REPLY_MATCH).map(([req, m]) => [m.reply, req]));
 // 等回执的登记最多留这么久。开发机处理失败时回的是 pty_error 而不是对应回执
@@ -1017,7 +1013,7 @@ class RelayServer {
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
-      capabilities: [], fileReads: new Map(),
+      capabilities: [], fileReads: new Map(), renameRequests: new Map(),
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
@@ -1038,6 +1034,14 @@ class RelayServer {
 
   _cancelMachineReplies(machineId) {
     const prefix = `${machineId}\0`;
+    const machine = this.machines.get(machineId);
+    if (machine) {
+      for (const [sessionId, waiting] of machine.renameRequests) {
+        while (waiting.length) this._finishRename(machineId, sessionId, {
+          type: 'rename_error', machineId, sessionId, code: 'machine_offline', params: { machineId },
+        });
+      }
+    }
     for (const k of this._pendingReplies.keys()) if (k.startsWith(prefix)) this._pendingReplies.delete(k);
     for (const pending of this._httpDirectories.values()) {
       if (pending.machineId === machineId) pending.offline();
@@ -1373,13 +1377,7 @@ class RelayServer {
       });
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
-      // 改名成功：等失败回执的登记作废（否则之后同名会话再改名失败，会回给这次的发起者）
-      const key = this._replyKey(machineId, 'rename_error', msg.oldSessionId);
-      const pending = this._pendingReplies.get(key);
-      if (pending) {
-        this._pendingReplies.delete(key);
-        for (const id of pending.waiting) this._sendTo(this.browsers.get(id), { type: 'session_action_succeeded', action: 'rename_session' });
-      }
+      this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
       // 也要下发给浏览器：sessionId 就是 tmux 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
@@ -1399,6 +1397,10 @@ class RelayServer {
     }
     if (msg.type === 'file_content') {
       this._deliverFileRead(machineId, msg);
+      return;
+    }
+    if (msg.type === 'rename_error' || (msg.type === 'pty_error' && msg.action === 'rename_session')) {
+      this._finishRename(machineId, msg.sessionId, { ...msg, type: 'rename_error', machineId });
       return;
     }
     if (REPLY_TYPES[msg.type]) {
@@ -1764,14 +1766,24 @@ class RelayServer {
       }
     } else if (msg.type === 'rename_session') {
       // 会话重命名：透传给目标开发机，由 ws-client 改 tmux 名。保留前缀先在这里拒掉（老 daemon 不用升级）
-      if (sanitizeTmuxName(msg.newName).startsWith(RESERVED_TMUX_PREFIX)) {
+      const name = sanitizeTmuxName(msg.newName);
+      if (name.startsWith(RESERVED_TMUX_PREFIX)) {
         this._sendTo(browser, {
           type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
           error: `「${RESERVED_TMUX_PREFIX}」开头的名字留给 Dashboard 新建的会话，换一个名字`,
           code: 'reserved_session_name', params: { prefix: RESERVED_TMUX_PREFIX },
         });
+      } else if (name === msg.sessionId && this.machines.has(msg.machineId)) {
+        // The daemon does not emit a rename result when the public name stays the same.
+        if (this._machineHasSession(msg.machineId, msg.sessionId)) this._sendTo(browser, { type: 'session_action_succeeded', action: 'rename_session' });
+        else this._sendTo(browser, { type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
+          code: 'rename_session_not_found', params: { sessionId: msg.sessionId } });
       } else if (this._toMachine(msg.machineId, msg)) {
-        this._expectReply(browserId, msg.machineId, msg);
+        // The daemon synchronously handles each rename and replies in wire order.
+        // Keep one position per request even when the same tab sends two, or leaves.
+        const queue = this.machines.get(msg.machineId).renameRequests;
+        if (!queue.has(msg.sessionId)) queue.set(msg.sessionId, []);
+        queue.get(msg.sessionId).push(browserId);
       } else {
         this._sendTo(browser, {
           type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
@@ -1779,6 +1791,18 @@ class RelayServer {
         });
       }
     }
+  }
+
+  _finishRename(machineId, sessionId, reply) {
+    const requests = this.machines.get(machineId).renameRequests;
+    const waiting = requests.get(sessionId);
+    if (!waiting) return;
+    const browser = this.browsers.get(waiting.shift());
+    if (!waiting.length) requests.delete(sessionId);
+    if (!browser) return;
+    if (reply.type === 'rename_error' && !this._canAccess(browser, machineId, sessionId)) {
+      this._denyAccess(browser, 'rename_session', machineId, sessionId);
+    } else this._sendTo(browser, reply);
   }
 
   _listComposerTargets(browser, { machineId, sessionId, requestId }) {
