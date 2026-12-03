@@ -1,4 +1,5 @@
 import { useOpenTerminals } from '../useOpenTerminals';
+import ReconnectBanner from '../ReconnectBanner';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -294,6 +295,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
+      {disconnected && <ReconnectBanner />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <header style={{
@@ -382,6 +384,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}
               ws={ws}
+              connected={wsReady}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
           ))}</LazyPanel>
@@ -502,15 +505,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         </LazyPanel>
       )}
 
-      {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}
-      {disconnected && (
-        <div role="status" style={{
-          position: 'absolute', top: 'calc(var(--safe-top) + 48px)', left: 0, right: 0, zIndex: 60,
-          background: T.bgCard, borderBottom: `1px solid ${T.danger}`, color: T.danger,
-          textAlign: 'center', padding: '8px 12px', fontSize: T.fontCaption,
-          pointerEvents: 'none',
-        }}>{t('common.reconnecting')}</div>
-      )}
     </div>
     </FolderDocsProvider>
     </FeishuEnabled.Provider>

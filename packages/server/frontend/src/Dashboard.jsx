@@ -1,4 +1,5 @@
 import { useOpenTerminals } from './useOpenTerminals';
+import ReconnectBanner from './ReconnectBanner';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { preload } from 'react-dom';
@@ -685,15 +686,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           >
             {sidebar.collapsed ? '»' : '«'}
           </button>}
-          {relayState === 'disconnected' && (
-            <div role="status" title={t('common.reconnecting')} style={{
-              padding: !isMobile && sidebar.collapsed ? '34px 4px 6px' : '6px 32px 6px 12px',
-              background: T.dangerDim, color: T.danger, fontSize: '0.72rem',
-            }}>{!isMobile && sidebar.collapsed ? '!' : t('common.reconnecting')}</div>
-          )}
           {!isMobile && (
             <div style={{
-              padding: sidebar.collapsed ? (relayState === 'disconnected' ? '8px 0' : '34px 0 8px') : compact ? '8px 32px 8px 6px' : '8px 32px 8px 12px',
+              padding: sidebar.collapsed ? '34px 0 8px' : compact ? '8px 32px 8px 6px' : '8px 32px 8px 12px',
               borderBottom: `1px solid ${T.border}`,
             }}>
               <ViewSwitcher layout={sidebar.collapsed ? 'rail' : 'sidebar'} {...viewSwitcher} />
@@ -842,6 +837,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          {relayState === 'disconnected' && <ReconnectBanner />}
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
@@ -983,7 +979,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   command={term.command}
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
-                  ws={wsRef.current}
+                  ws={openWs}
+                  connected={wsReady}
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>
