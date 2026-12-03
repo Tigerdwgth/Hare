@@ -115,6 +115,8 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
   const other = randomUUID();
   const relay = await connectRelay();
   t.after(() => relay.close());
+  const hub = require('../lib/messaging').attachMessaging(relay.client, { socketPath: path.join(root, 'worker-msg.sock') });
+  t.after(() => hub.close());
   const launch = launchId => relay.send({ type: 'launch_worker', sessionId: name, launchId, agent: 'opencode', cwd: root });
   iso.start(sessionName, ['/bin/cat']);
   launch(reservation);
@@ -136,7 +138,26 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
   assert.equal(iso.zmx(['list']).stdout.match(/pid=(\d+)/)[1], first);
   relay.send({ type: 'inspect_worker', sessionId: name, launchId: other });
   assert.equal((await relay.waitFor(m => m.type === 'worker_presence' && m.launchId === other)).exists, false);
+  const delivery = { type: 'msg_deliver', sessionId: name, workerLaunchId: reservation,
+    messageId: 'assigned', text: 'private assignment', fromUser: 'alice', taskId: 'T-1', taskKind: 'assign' };
+  relay.send(delivery);
+  await relay.waitFor(m => m.type === 'msg_deferred' && m.messageId === delivery.messageId);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);
+  iso.start(sessionName, ['/bin/cat']);
+  await relay.waitFor(m => m.type === 'msg_undeliverable' && m.messageId === delivery.messageId && m.reason === 'session_gone');
+  assert.doesNotMatch(iso.screen(sessionName), /private assignment/);
+  assert.equal(iso.zmx(['kill', sessionName]).status, 0);
+
+  const prefix = 'cc-' + '校'.repeat(50);
+  const terminal = require('../lib/terminal/index.mts');
+  for (const suffix of ['正文', '附录']) {
+    const sessionId = prefix + suffix;
+    const launchId = randomUUID();
+    relay.send({ type: 'launch_worker', sessionId, launchId, agent: 'opencode', cwd: root });
+    await relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === sessionId && s.workerLaunchId === launchId));
+    assert.equal(terminal.locateExisting(sessionId).workerLaunchId, launchId);
+  }
+  for (const suffix of ['正文', '附录']) assert.equal(terminal.killSession('cc-' + prefix + suffix).ok, true);
 });
 
 test('处理函数里抛出的异常（非字段问题）同样回 pty_error 而不是带走进程', async () => {

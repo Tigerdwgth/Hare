@@ -365,7 +365,8 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  */
 export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId, workerLaunchId }: ShellSessionOptions = {}): Outcome {
   const entries = list({ requireAll: !!workerLaunchId });
-  if (findByName(name, entries)) return { ok: false, error: `已存在同名会话: ${name}` };
+  const namesake = workerLaunchId ? findBySessionId(protocol.tmuxNameToSessionId(name), entries) : findByName(name, entries);
+  if (namesake) return { ok: false, error: `已存在同名会话: ${name}` };
   if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted, entries))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
   const { real, labels } = planNew(name, { tool, real: wanted, entries: workerLaunchId ? entries : undefined });
   if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
@@ -377,7 +378,21 @@ export function createShellSession(name: string, { cwd, env = process.env, tool,
   client.onData((d: string) => { output += d; });
   const ok = waitForSession(real, { labels });
   try { client.kill(); } catch { /* 已退出 */ }
-  return ok ? { ok: true } : { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
+  if (!ok) return { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
+  if (workerLaunchId) {
+    // A native zmx client can claim the plain name while our cc- socket is being created.
+    // Both spellings have one public address. Withdraw only the socket bearing our receipt.
+    const id = protocol.tmuxNameToSessionId(name);
+    const live = list({ requireAll: true });
+    if (live.some(e => e.real !== real && protocol.tmuxNameToSessionId(e.name) === id)) {
+      if (findByReal(real, live)?.workerLaunchId === workerLaunchId) {
+        const removed = killSession(name, real);
+        if (!removed.ok) throw new Error(removed.error);
+      }
+      return { ok: false, error: `已存在同名会话: ${id}` };
+    }
+  }
+  return { ok: true };
 }
 
 export function killSession(name: string, real = findByName(name)?.real): Outcome {
