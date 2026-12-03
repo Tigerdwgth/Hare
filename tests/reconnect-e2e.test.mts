@@ -70,6 +70,39 @@ test('relay 重启（1012 + 停机 1.5 秒）：daemon 在时间窗内连回、�
   assert.equal(await ask('keep', 'echo "b[$((40+2))]"', /b\[(\d+)\]/), '42');
 });
 
+test('an offline viewer reattaches if the terminal exits between the first report and attach, then returns', { skip }, async () => {
+  await rig.stopDaemon();
+  const id = 'notes';
+  const real = 'cc-' + id;
+  iso.start(real, ['/bin/sh'], { env: rig.env() });
+  rig.toRelay({ type: 'open_terminal', create: false, sessionId: id, cols: 80, rows: 24 });
+  const relay = rig.relay.relay as unknown as {
+    _viewerCount(machineId: string, sessionId: string): number;
+    machines: Map<string, { ws: import('ws').WebSocket }>;
+  };
+  await until(() => relay._viewerCount(MACHINE, id) === 1, 'offline viewer registered');
+  let killed: number | null | undefined;
+  rig.relay.server.once('upgrade', () => {
+    const { ws } = relay.machines.get(MACHINE)!;
+    // The real inventory is already on the wire. Remove its target before relay can send the attach.
+    const interrupt = (raw: Buffer) => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type === 'active_sessions' && msg.sessions.some((s: { sessionId: string }) => s.sessionId === id)) {
+        ws.off('message', interrupt);
+        killed = iso.zmx(['kill', real]).status;
+      }
+    };
+    ws.prependListener('message', interrupt);
+  });
+  await rig.startDaemon();
+  await until(() => killed !== undefined, 'original report in flight');
+  assert.equal(killed, 0);
+  await until(() => !rig.sessionOf(id), 'daemon reported the terminal absent');
+  iso.start(real, ['/bin/sh'], { env: rig.env() });
+  await until(() => rig.sessionOf(id), 'returned terminal listed');
+  assert.equal(await ask(id, 'echo "resumed[$((7*6))]"', /resumed\[(\d+)\]/), '42');
+});
+
 test('令牌被撤销（4003）：不按网络故障快速重试，日志说明原因与修法', { skip }, async () => {
   const mark = rig.logMark();
   const login = await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } });

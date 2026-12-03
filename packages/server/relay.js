@@ -554,9 +554,10 @@ class RelayServer {
   _reattachViewers(machineId, sessions, firstReport) {
     const alive = new Set(sessions.map(sessionIdOf));
     for (const [browserId, browser] of this.browsers) {
-      if (firstReport) {
-        for (const k of browser.watching.keys()) {
-          if (owners.parseKey(k).machineId === machineId && !browser.pendingOpens.has(k)) browser.pendingOpens.set(k, null);
+      for (const k of browser.watching.keys()) {
+        const { machineId: watched, id } = owners.parseKey(k);
+        if (watched === machineId && (firstReport || !alive.has(id)) && !browser.pendingOpens.has(k)) {
+          browser.pendingOpens.set(k, null);
         }
       }
       for (const [k, launch] of browser.pendingOpens) {
