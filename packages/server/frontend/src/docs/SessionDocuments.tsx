@@ -100,7 +100,7 @@ export default function SessionDocuments(props: PanelProps) {
     </header>}
     {historyOpen && <div className="show-history">
       {!entries ? <p>{t('common.loading')}</p> : !entries.length ? <p>{t('docs.showEmpty')}</p> :
-        entries.map(row => <div className="show-history-row" key={row.target}>
+        entries.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)).map(row => <div className="show-history-row" key={row.target}>
           <Icon name={icons[row.kind]} size={18}/>
           <button className="show-history-title" title={row.target} onClick={() => remember(row.target, undefined, undefined, row.title)}>
             <strong>{row.title}</strong><small>{row.target}</small>
