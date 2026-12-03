@@ -7,6 +7,8 @@ import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } fr
 import type { ComponentProps, ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
+import { Terminal } from '@xterm/xterm';
+import { documentCandidates, resolveCandidates } from '../src/terminal-show-links';
 import ProjectDocsPanelJs from '../src/docs/ProjectDocsPanel.jsx';
 import MarkdownPreviewJs from '../src/MarkdownPreview.jsx';
 import { createDocClient } from '../src/docs/doc-client.js';
@@ -155,6 +157,29 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     await new Promise<void>(done => ws.addEventListener('close', () => done(), { once: true }));
     expect(await client.probeShow(session, 'notes.md')).toBeNull();
     await expect(client.showRequest({ type: 'show_open', ...session, target: 'notes.md' })).rejects.toThrow();
+  });
+
+  test('both hard-wrap fragments resolve on the daemon until a readable single-line target takes precedence', async () => {
+    const session = { machineId: MACHINE, sessionId: 'workbox' };
+    backend.iso.startIdleSession(session.sessionId, backend.repo);
+    backend.relay.refreshSessionLists();
+    await waitFor(() => backend.relay.machines.get(MACHINE).sessions.some((s: { sessionId: string }) => s.sessionId === session.sessionId), 'terminal session');
+    const term = new Terminal({ cols: 60, rows: 5 });
+    const leaf = 'validation.md';
+    const prefix = 'reports/training/';
+    await new Promise<void>(done => term.write('\x1b[32m⏺\x1b[0m ' + prefix + '\r\n  ' + leaf, done));
+    const paths = async (row: number) => (await resolveCandidates(documentCandidates(term, row),
+      target => client.probeShow(session, target))).map(c => c.path);
+    try {
+      expect(await paths(1)).toEqual([]);
+      expect(await paths(2)).toEqual([]);
+      const joined = backend.write(prefix + leaf, 'report');
+      expect(await paths(1)).toEqual([joined]);
+      expect(await paths(2)).toEqual([joined]);
+      const single = backend.write(leaf, 'summary');
+      expect(await paths(1)).toEqual([]);
+      expect(await paths(2)).toEqual([single]);
+    } finally { term.dispose(); }
   });
 
   test('看板目录进了清单（board/ 的 html、其它目录下的 index.html）；iframe 指向 relay 上的真实地址，沙箱与 relay 的头一致', async () => {

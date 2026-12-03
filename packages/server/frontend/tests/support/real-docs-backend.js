@@ -41,7 +41,7 @@ export function backendPrerequisite() {
 
 /**
  * @param {{ machineId: string }} opts
- * @returns {Promise<{ machineId: string, repo: string, tmp: string, iso: object,
+ * @returns {Promise<{ machineId: string, repo: string, tmp: string, iso: { startIdleSession: (name: string, cwd: string) => void },
  *   write: (rel: string, content: string | Buffer) => string, git: (...args: string[]) => void,
  *   touchLater: (rel: string, ms: number) => void,
  *   httpGet: (urlPath: string, headers?: Record<string, string>) => Promise<{ status: number, body: string, headers: Record<string, string | string[] | undefined> }>,
