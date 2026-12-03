@@ -234,9 +234,10 @@ class AgentMessaging {
       }
       const result = this[policy.run](caller, msg, machineId);
       if (result instanceof Promise) {
-        result.then(value => this._reply(machineId, msg.requestId, { result: value }), e => {
-          if (!(e instanceof AgentError)) throw e;
-          this._replyError(machineId, msg.requestId, e);
+        // A rejection here is outside the relay's per-message guard, and an unhandled one would end the process.
+        result.then(value => this._reply(machineId, msg.requestId, { result: value })).catch(e => {
+          if (e instanceof AgentError) this._replyError(machineId, msg.requestId, e);
+          else this.relay._safely(`machine(${machineId})`, () => { throw e; });
         });
       } else if (result !== undefined) this._reply(machineId, msg.requestId, { result });
     } catch (e) {

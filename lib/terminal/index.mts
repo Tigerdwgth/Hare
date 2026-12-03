@@ -27,7 +27,7 @@ export const zmxActivity = (names?: readonly string[]) => zmxActive() ? zmx.acti
 export function locate(sessionId: string): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);
   const entries = zmxActive() ? zmx.list() : [];
-  const hit = zmx.findBySessionId(sessionId, entries) || zmx.findByName(sessionId, entries) || zmx.findByName(dashboard, entries);
+  const hit = zmx.findByName(sessionId, entries) || zmx.findBySessionId(sessionId, entries) || zmx.findByName(dashboard, entries);
   return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true,
     ...(hit.workerLaunchId && { workerLaunchId: hit.workerLaunchId }) }
     : { backend: 'zmx', name: dashboard, exists: false };

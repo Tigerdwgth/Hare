@@ -947,7 +947,7 @@ class AgentTasks {
     };
     try {
       const result = this._browserRequest(browser, who, msg);
-      if (result instanceof Promise) result.catch(failed);
+      if (result instanceof Promise) result.catch(e => this.relay._safely('task request', () => failed(e)));
     } catch (e) { failed(e); }
   }
 
