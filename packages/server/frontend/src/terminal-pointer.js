@@ -1,17 +1,15 @@
 // 终端鼠标与链接的事件接线（从 TerminalPanel.jsx 抽出，便于在真 DOM 上回归测试）。
 //
 // ── 背景：为什么这块特别容易坏 ──
-// tmux `set -g mouse on` 会让终端进入「应用鼠标上报」模式，此后左键归应用（tmux）所有：
-// xterm 把左键编码成 SGR 序列发给 tmux（于是能点击切 pane），并且**主动 disable 自己的
-// 选区服务**（xterm 6.0.0 源码：areMouseEventsActive ? _selectionService.disable() : enable()）。
+// Mouse-aware terminal applications receive clicks. Hare also supports drag selection.
 //
-// 这看起来像「选中/点链接」和「点击切 pane」只能二选一，其实不是 ——
+// 这看起来像「选中/点链接」和「应用点击」只能二选一，其实不是 ——
 // iTerm2 / VS Code / Windows Terminal / xterm 的通行解法是**修饰键豁免**，xterm.js 原生就实现了：
 //
 //   shouldForceSelection(e) { return isMac ? e.altKey && macOptionClickForcesSelection : e.shiftKey }
 //   mousedown: 上报激活时，若 shouldForceSelection 为真 → 不上报给应用，走本地选中
 //
-// 即「裸左键 = 切 pane，Option(mac)/Shift(其他) + 左键 = 选中」。左键不止一个，修饰键就是第二个。
+// 即「裸左键 = 点击，Option(mac)/Shift(其他) + 左键 = 选中」。左键不止一个，修饰键就是第二个。
 //
 // ── 08-25 回归的教训（这就是本模块存在的理由）──
 // 上一版把判定写在 container 的 capture 阶段 mousedown 里，无差别 `stopPropagation()` 吞掉所有
@@ -66,7 +64,7 @@ export function withForcedSelection(ev, modifier) {
 }
 
 /**
- * 给终端接上鼠标（点击切 pane / 拖选复制）与可点链接。
+ * 给终端接上鼠标（应用点击 / 拖选复制）与可点链接。
  *
  * @param {import('@xterm/xterm').Terminal} term
  * @param {HTMLElement} container  term.open() 的宿主元素
@@ -81,8 +79,8 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   const selectionService = core?._selectionService;
   const forceModifier = detectForceSelectionModifier(selectionService);
 
-  // tmux 是否开了鼠标上报（等价于「左键此刻归 tmux 所有」）
-  const mouseActive = () => core?.coreMouseService?.activeProtocol !== 'NONE';
+  // The foreground application enables mouse tracking through terminal modes.
+  const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
 
   // ── 链接 ──
   // 没有这个 addon，终端里的 URL 根本不会被识别成链接（本项目此前从未装过，
@@ -123,7 +121,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     if (overLink) return;
 
     ev.preventDefault();
-    ev.stopPropagation();   // 阻止 xterm 在 mousedown 就替我们决定（上报 tmux or 选中）
+    ev.stopPropagation();   // 阻止 xterm 在 mousedown 就替我们决定（上报应用 or 选中）
     // stopPropagation 顺带把 xterm 自己那条 `ev.preventDefault(); this.focus();`
     // （CoreBrowserTerminal.ts 的 el mousedown）也掐了，所以必须在这里原地补上 focus。
     // 时机很要紧：mousedown 被 preventDefault 后浏览器不会再自行转移焦点，
@@ -145,7 +143,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     const action = pointer.up(ev.button);
     downEvent = null;
     if (action === 'click') {
-      // 纯点击：合成 SGR 左键发给 tmux → 切换 pane，随后聚焦终端以便继续输入
+      // 纯点击：合成 SGR 左键发给前台应用，随后聚焦终端以便继续输入
       const { col, row } = cellOf(ev.clientX, ev.clientY);
       sendInput?.(buildClickSequence(col, row));
       term.focus();   // 焦点在 mousedown 就给过了，这里只是兜底（放行分支下 xterm 未必 focus）

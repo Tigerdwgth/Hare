@@ -114,7 +114,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null)));
   }, []);
 
-  // 会话改名成功后 sessionId 会变（sessionId 就是开发机上的 tmux 名）。开着的标签
+  // 会话改名成功后 sessionId 会变（sessionId 就是开发机上的会话名）。开着的标签
   // 必须跟着换名字，否则它指着一个已经不存在的名字：手机一切后台就重连，重连时
   // 那个标签会照旧名发 open_terminal，开发机找不到就**新建**一个空会话。
   // 与 closeTab 同理，这是 ws 回调里调的，读 ref 而不是 state。

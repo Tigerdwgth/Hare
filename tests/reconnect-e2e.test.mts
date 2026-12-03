@@ -1,21 +1,21 @@
 // tests/reconnect-e2e.test.mts
 // daemon 断线重连的节奏（lib/reconnect-backoff.mts）在真链路上：真 relay（本进程，tests/helpers/real-relay.js）+ 真 daemon 子进程
-// （bin/cli.js --daemon start --foreground，helpers/daemon-rig.mts）+ 私有 tmux server 里的真会话。
+// （bin/cli.js --daemon start --foreground，helpers/daemon-rig.mts）+ 私有 zmx 目录里的真会话。
 //   1. relay「重启」：以 1012 关掉开发机连接、停止监听 1.5 秒再恢复 —— daemon 在预期时间窗内连回，停机期间不狂刷重连，
 //      会话还在、经新连接照样能附着和输入；
 //   2. 令牌被撤销（relay 以 4003 关闭）：daemon 不再按网络故障快速重试，日志说明原因与修法。
 // 一个测试进程只能起一个 relay，所以单独成文件。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createIsolatedTmux } from './helpers/legacy.mts';
-import type { IsolatedTmux } from './helpers/legacy.mts';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
+import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
 
 const MACHINE = 'workbox';
 const DOWN_MS = 1500;
-const iso = createIsolatedTmux('hrc-') as IsolatedTmux;
-const skip = iso ? false : '本机没有 tmux';
+const iso = createIsolatedZmx('hrc-') as IsolatedZmx;
+const skip = iso ? false : '本机没有 zmx';
 let rig: DaemonRig;
 
 const count = (text: string, needle: string): number => text.split(needle).length - 1;
@@ -30,8 +30,8 @@ async function ask(sessionId: string, line: string, pattern: RegExp): Promise<st
 
 before(async () => {
   if (skip) return;
-  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hrc-data-', zmx: null, tmux: iso, owned: [] });
-  rig.writeConfig({ terminal: { backend: 'tmux' } });
+  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hrc-data-', zmx: iso, owned: [] });
+  rig.writeConfig();
   await rig.startDaemon();
 });
 
@@ -65,7 +65,7 @@ test('relay 重启（1012 + 停机 1.5 秒）：daemon 在时间窗内连回、�
   assert.ok(attempts >= 1 && attempts <= 4, `停机期间尝试了 ${attempts} 次（固定间隔或不退避会更多）\n${log}`);
 
   // 会话还在：重新附着（浏览器重连后也是这样做的），照样能输入
-  assert.equal(iso.tmux(['has-session', '-t', 'cc-keep']).status, 0, 'tmux 会话还在');
+  assert.equal(iso.zmx(['get', 'cc-keep']).status, 0, 'zmx 会话还在');
   rig.toRelay({ type: 'open_terminal', sessionId: 'keep', cols: 100, rows: 30 });
   assert.equal(await ask('keep', 'echo "b[$((40+2))]"', /b\[(\d+)\]/), '42');
 });

@@ -398,7 +398,7 @@ describe('连通性：每个人都走得到自己的工位', () => {
 });
 
 describe('会话 key', () => {
-  test('带机器名，两台机器上同名 tmux 不会撞', () => {
+  test('带机器名，两台机器上同名会话 不会撞', () => {
     expect(townSessionKey({ machineId: 'a', sessionId: 'x' })).toBe('a::x');
     expect(townSessionKey({ sessionId: 'x' })).toBe('local::x');
   });

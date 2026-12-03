@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { createDaemonRig, until } from './helpers/daemon-rig.mts';
 import type { BrowserMessage, BrowserSocket } from './helpers/legacy.mts';
-import { createIsolatedTmux } from './helpers/isolated-tmux.js';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 
 const require = createRequire(import.meta.url);
 const machineId = 'workbox';
@@ -23,27 +23,26 @@ function request(browser: BrowserSocket, type: string, requestId: string, extra 
 }
 
 test('composer discovery uses the live session directory and returns only to its authorized browser', async t => {
-  const tmux = createIsolatedTmux('hare-skills-');
-  if (!tmux) return t.skip('tmux unavailable');
-  const rig = await createDaemonRig({ machine: machineId, prefix: 'hare-skills-', zmx: null, tmux, owned: [sessionId] });
+  const zmx = createIsolatedZmx('hare-skills-');
+  if (!zmx) return t.skip('zmx unavailable');
+  const rig = await createDaemonRig({ machine: machineId, prefix: 'hare-skills-', zmx, owned: [sessionId] });
   const observers: BrowserSocket[] = [];
   t.after(async () => {
     for (const browser of observers) browser.close();
     await rig.close();
-    tmux.kill();
+    zmx.kill();
   });
   const project = path.join(rig.home, 'notes');
   const commandDir = path.join(project, '.claude', 'commands');
   fs.mkdirSync(commandDir, { recursive: true });
   fs.writeFileSync(path.join(commandDir, 'summarize.md'), '---\ndescription: Summarize changes\n---\nList the changes.');
-  rig.writeConfig({ terminal: { backend: 'tmux' } });
-  tmux.startIdleSession(sessionId, project);
-  tmux.startIdleSession('review', project);
-  tmux.startIdleSession('scratch', project);
+  rig.writeConfig();
+  zmx.start(sessionId, ['sleep', '600'], { cwd: project });
+  zmx.start('review', ['sleep', '600'], { cwd: project });
+  zmx.start('scratch', ['sleep', '600'], { cwd: project });
   const owners = require('../packages/server/session-owners.js');
   owners.setOwner(machineId, 'review', 'bob');
   await rig.startDaemon({
-    HARE_ZMX_DIR: path.join(rig.home, 'zmx'), HARE_ZMX_GUARD: '1',
     CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_CONFIG_HOME: undefined,
   });
   await until(() => rig.sessionOf(sessionId), 'live session on the relay');

@@ -1,6 +1,6 @@
 // tests/pty-output-batcher.test.js
 // daemon 终端输出合批。前半部分用注入的时钟测语义（顺序、前沿立即发、节流窗口、上限、结束标记、断线丢弃、会话隔离）；
-// 后半部分走真 WebSocket + 真 WsClient + 真 PtyManager + 隔离 tmux，cat 一个大文件，
+// 后半部分走真 WebSocket + 真 WsClient + 真 PtyManager + 私有 zmx 会话，cat 一个大文件，
 // 核对消息条数确实降下来、字节顺序完整、结束标记在最后。
 // 本文件改了 HOME / HARE_HOME / IPC，所以单独成文件（node --test 每个文件一个进程）。
 const assert = require('node:assert');
@@ -8,15 +8,14 @@ const { test, after } = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-ptyb-'));
 process.env.HOME = path.join(root, 'home');
 process.env.HARE_HOME = path.join(root, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(root, 'ipc');
-// 私有 tmux server（tests/helpers/isolated-tmux.js）：进程内的 daemon 代码经 HARE_TMUX_SOCKET 一律 `-S <私有 socket>`，
-// 测试建的会话、扫到的会话都在这里。不再靠 TMUX_TMPDIR —— 继承了 $TMUX 时它不起作用（LESSONS_LEARNED 2026-11-19）。
-const iso = createIsolatedTmux('hare-ptyb-t-');
+// 测试和进程内 daemon 共用这个私有 zmx socket 目录。
+const iso = createIsolatedZmx('hare-ptyb-t-');
 if (iso) iso.useInProcess();
 fs.mkdirSync(process.env.HOME, { recursive: true });
 
@@ -25,7 +24,7 @@ const { createPtyOutputBatcher } = require('../lib/pty-output-batcher');
 const { WsClient } = require('../lib/ws-client');
 const { PtyManager } = require('../lib/pty-manager');
 
-const hasTmux = !!iso;
+const hasZmx = !!iso;
 
 after(() => {
   if (iso) iso.kill();   // 只是 -S 指定的这个私有 server
@@ -144,7 +143,7 @@ test('空数据不发、不开窗口', () => {
   assert.strictEqual(clock.pending(), 0);
 });
 
-// ── 真 tmux 端到端 ──────────────────────────────────────────────
+// ── 真 zmx 端到端 ──────────────────────────────────────────────
 
 async function connectRelay() {
   const wss = new WebSocket.Server({ port: 0 });
@@ -178,7 +177,7 @@ const until = async (cond, ms = 15000) => {
   }
 };
 
-test('真 tmux cat 大文件：pty_data 条数远少于 PTY 回调次数，字节流逐字节一致，结束标记在最后', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('真 zmx cat 大文件：pty_data 条数远少于 PTY 回调次数，字节流逐字节一致，结束标记在最后', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
   const file = path.join(root, 'big.txt');
   const N = 20000;
   fs.writeFileSync(file, Array.from({ length: N }, (_, i) => `line-${String(i).padStart(6, '0')} \x1b[32mok\x1b[0m 中文\n`).join(''));
@@ -212,6 +211,6 @@ test('真 tmux cat 大文件：pty_data 条数远少于 PTY 回调次数，字�
     assert.strictEqual(mine.filter(m => m.data === '').length, 1);
   } finally {
     await relay.close();
-    iso.tmux(['kill-session', '-t', `=cc-${id}`], { stdio: 'ignore' });
+    iso.zmx(['kill', `cc-${id}`]);
   }
 });

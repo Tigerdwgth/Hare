@@ -20,7 +20,7 @@ public struct TrackedSession: Equatable, Sendable {
   }
   /// 我置顶它的时刻；nil = 没置顶
   public var pinnedAt: Double? = nil
-  /// tmux 会话的创建时刻；旧 daemon 为 nil
+  /// 终端会话的创建时刻；旧 daemon 为 nil
   public var createdAt: Double? = nil
   public var folderId: String?
   public var folderOrder: Int?
@@ -236,7 +236,7 @@ public struct SessionTracker: Sendable {
   }
 
   /// 菜单顺序：置顶组在上（按置顶先后，与 Dashboard frontend/src/session-pins.js splitPinned 一致），
-  /// 其余按 tmux 会话创建先后（先建的在上）；旧 daemon 不带创建时刻的排在后面。同一时刻再按名字 → 机器 → key 定序。
+  /// 其余按终端会话创建先后（先建的在上）；旧 daemon 不带创建时刻的排在后面。同一时刻再按名字 → 机器 → key 定序。
   static func rosterOrder(_ a: TrackedSession, _ b: TrackedSession) -> Bool {
     if a.isPinned != b.isPinned { return a.isPinned }
     let (x, y) = a.isPinned ? (a.pinnedAt, b.pinnedAt) : (a.createdAt, b.createdAt)

@@ -161,27 +161,27 @@ afterEach(() => {
 });
 
 describe('文字不能丢', () => {
-  const EXIT = '<退出 copy-mode>';
-  const withExit = () => ({ onBeforeSendLine: () => sent.push(EXIT) });
+  const SCROLL = '<回到最新输出>';
+  const withScroll = () => ({ onBeforeSendLine: () => sent.push(SCROLL) });
 
-  test('先退出 copy-mode 再发文字，否则文字被 copy-mode 当按键吃掉', () => {
-    const { input } = render(withExit());
+  test('发送整行前先滚动到最新输出', () => {
+    const { input } = render(withScroll());
     input.value = '你好';
     key(input, 'Enter');
-    expect(sent).toEqual([EXIT, '你好', '\r']);
+    expect(sent).toEqual([SCROLL, '你好', '\r']);
   });
 
-  test('输入法组合中按回车，兑现时同样先退出 copy-mode', () => {
-    const { input } = render(withExit());
+  test('输入法组合中按回车，提交时先滚动到最新输出', () => {
+    const { input } = render(withScroll());
     composition(input, 'compositionstart');
     input.value = '继续';
     key(input, 'Enter', { isComposing: true });
     composition(input, 'compositionend', '继续');
-    expect(sent).toEqual([EXIT, '继续', '\r']);
+    expect(sent).toEqual([SCROLL, '继续', '\r']);
   });
 
-  test('空框回车只是一次回车，不退出 copy-mode', () => {
-    const { input } = render(withExit());
+  test('空输入框只发回车，保留当前位置', () => {
+    const { input } = render(withScroll());
     key(input, 'Enter');
     expect(sent).toEqual(['\r']);
   });

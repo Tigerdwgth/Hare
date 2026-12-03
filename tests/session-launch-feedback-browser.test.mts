@@ -17,9 +17,9 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   t.after(() => cleanup.close());
   const zmx = createIsolatedZmx()!;
   cleanup.defer(() => zmx.kill());
-  const rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-launch-', zmx, tmux: null, owned: [] });
+  const rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-launch-', zmx, owned: [] });
   cleanup.defer(() => rig.close());
-  rig.writeConfig({ terminal: { backend: 'zmx' } });
+  rig.writeConfig();
   await serveFrontend(rig.relay.server, rig.data);
   const browser = await cdp.launch(['--no-proxy-server']);
   cleanup.defer(() => browser.close());

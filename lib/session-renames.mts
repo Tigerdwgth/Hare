@@ -1,7 +1,7 @@
 // lib/session-renames.mts
 // 会话改名之前触发、改名之后才被 daemon 消费的 hook 事件，报的还是旧会话名：把它换成现在的名字。
 //
-// hook（hooks/status.js）在后台 worker 里取会话名（tmux 的 #S、zmx 的 hare.name 标签），写进 IPC 目录，daemon 轮询消费。
+// hook（hooks/status.js）在后台 worker 里取会话名（zmx 的 hare.name 标签），写进 IPC 目录，daemon 轮询消费。
 // 取名和消费之间隔着一段时间（worker 起进程、daemon 的轮询间隔，机器忙时更长）。这中间会话被改了名，
 // 事件拿着旧名进来：对话绑定台账把条目建回旧名下、顺手删掉新名下的那条（同一对话只留一处），
 // 红绿灯也记到一个已经不存在的名字上。会话空闲时没有下一条 hook 来纠正，就一直错着。
@@ -13,7 +13,7 @@
 export const RENAME_KEEP_MS = 5 * 60_000;
 
 export interface SessionRenames {
-  /** 会话 oldName 刚被改成 newName（名字是 hook 报的那种：tmux 会话名 / Hare 会话名）。 */
+  /** 会话 oldName 刚被改成 newName（名字是 hook 报的那种：Hare 会话名）。 */
   record(oldName: string, newName: string): void;
   /** firedAt 时刻触发、报的会话名是 name 的事件，现在该记在哪个名字下。 */
   current(name: string, firedAt: number): string;

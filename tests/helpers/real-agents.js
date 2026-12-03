@@ -52,11 +52,13 @@ function readClaudeToken(realHome) {
 
 /**
  * 搭临时 HOME：凭据只读拷贝、各家最小配置、跑真 `--install-status-hooks` 与 `--install-messaging`。
- * @param {{ want: string[], shimDir: string }} opts shimDir：tmux shim 所在目录（PATH 最前面）
+ * @param {{ want: string[], zmxDir: string }} opts
  */
-function stageAgentHome({ want, shimDir }) {
+function stageAgentHome({ want, zmxDir }) {
   const realHome = os.homedir();
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vrae-')));
+  const shimDir = path.join(root, 'bin');
+  fs.mkdirSync(shimDir);
   const home = path.join(root, 'home');
   const hareHome = path.join(home, '.hare');
   const secrets = path.join(root, 'secrets');
@@ -115,16 +117,16 @@ function stageAgentHome({ want, shimDir }) {
   }
 
   const env = {
-    HOME: home, HARE_HOME: hareHome, CODEX_HOME: path.join(home, '.codex'),
+    HOME: home, HARE_HOME: hareHome, HARE_ZMX_DIR: zmxDir, CODEX_HOME: path.join(home, '.codex'),
     PATH: `${shimDir}:${path.dirname(process.execPath)}:${process.env.PATH}`,
     USER: os.userInfo().username, LOGNAME: os.userInfo().username, SHELL: '/bin/zsh',
     TMPDIR: os.tmpdir(), LANG: 'en_US.UTF-8', TERM: 'xterm-256color',
     DISABLE_AUTOUPDATER: '1', OPENCODE_DISABLE_AUTOUPDATE: '1',
   };
-  // 窗格启动器：tmux 给窗格设的 TMUX / TMUX_PANE 要留下（status.js、MCP 服务靠它们认窗格），其余从零给
+  // 窗格启动器：zmx 给会话设的 ZMX_SESSION / ZMX_DIR 要留下（status.js、MCP 服务靠它们认窗格），其余从零给
   const launcher = path.join(shimDir, 'agent-env');
   const kv = Object.entries(env).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
-  fs.writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/env -i TMUX="$TMUX" TMUX_PANE="$TMUX_PANE" ${kv} "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(launcher, `#!/bin/sh\nexec /usr/bin/env -i ZMX_SESSION="$ZMX_SESSION" ZMX_DIR="$ZMX_DIR" ${kv} "$@"\n`, { mode: 0o755 });
 
   const run = (args, extra = {}) => spawnSync('/usr/bin/env', ['-i', ...Object.entries({ ...env, ...extra }).map(([k, v]) => `${k}=${v}`), ...args],
     { encoding: 'utf8', timeout: 120_000, input: '' });
@@ -147,7 +149,7 @@ function stageAgentHome({ want, shimDir }) {
   }
 
   return {
-    root, home, hareHome, env, launcher, available, run,
+    root, home, hareHome, shimDir, env, launcher, available, run,
     /** 用户真实凭据文件有没有被动过（应当一个都没有）。 */
     changedOriginals: () => originals.filter(([file, hash]) => sha256(file) !== hash).map(([file]) => file),
     cleanup: () => fs.rmSync(root, { recursive: true, force: true }),

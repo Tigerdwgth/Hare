@@ -10,7 +10,7 @@ import GroupMessageForm from './GroupMessageForm';
 
 // 桌面版的会话间消息抽屉（docs/session-messaging.md 6.1）。懒加载，不进首屏块。
 //
-// 盖在终端区右侧，不挤压终端：终端区一变窄就触发 resize，tmux 窗口跟着缩，连累同时在看的
+// 盖在终端区右侧，不挤压终端：终端区一变窄就触发 resize，PTY 窗口跟着缩，连累同时在看的
 // 其他观众（LESSONS_LEARNED「2026-11-05」）。所以它是浮层而不是并排的一栏 —— 浮层外壳
 // （绝对定位、宽度、阴影）在 Dashboard 里，这里只填满外壳。
 

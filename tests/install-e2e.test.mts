@@ -56,7 +56,7 @@ async function ask(sessionId: string, text: string, pattern: RegExp): Promise<st
 
 before(async () => {
   if (skip) return;
-  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hie-data-', zmx: zmxIso, tmux: null, owned: ['keep'] });
+  rig = await createDaemonRig({ machine: MACHINE, prefix: 'hie-data-', zmx: zmxIso, owned: ['keep'] });
   bin = path.join(rig.data, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));

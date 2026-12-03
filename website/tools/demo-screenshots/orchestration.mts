@@ -47,7 +47,7 @@ try {
     [laptop, checks, 'tests', '回归检查全部通过，可以审核。', 'in_review'],
   ]) {
     const sent = await peer.deliver(msg => msg.taskId === task.id);
-    peer.receipt('msg_delivered', sent.messageId, { sessionId: sid, via: 'tmux' });
+    peer.receipt('msg_delivered', sent.messageId, { sessionId: sid, via: 'zmx' });
     peer.receipt('msg_auto_reply', sent.messageId, { sessionId: sid, text: report });
     const update = await peer.call(sid, 'agent_task_update', { id: task.id, status, result: report });
     assert.ok(update.result, JSON.stringify(update.error));

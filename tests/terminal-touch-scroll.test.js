@@ -14,19 +14,11 @@ before(async () => {
   mod = await import('../packages/server/frontend/src/terminal-touch-scroll.js');
 });
 
-// 一个滚轮步对应的手指/内容像素。全部断言都从常量推导，改 N 时不用回来改数字。
-const step = () => mod.TMUX_LINES_PER_WHEEL * CELL_H;
-
-test('每个滚轮事件滚几行必须和开发机 tmux 的绑定一致', () => {
-  // 这是跨系统耦合：前端按这个值把手指位移换算成滚轮事件，tmux 按自己的绑定
-  // 决定一个事件滚几行。两边不一致，内容就不跟手（写 2 而 tmux 是 5 → 快 2.5 倍）。
-  // 三台开发机的 ~/.tmux.conf 已统一绑成 -N 2，新增机器必须一起配。
-  assert.strictEqual(mod.TMUX_LINES_PER_WHEEL, 2);
-});
+// 一个单元格行高对应一步滚轮输入。
+const step = () => CELL_H;
 
 test('手指与内容 1:1：滑一屏的距离就滚一屏，不放大', () => {
-  const { takeWheelSteps, TMUX_LINES_PER_WHEEL } = mod;
-  // 一个滚轮事件滚 N 行 → N*18px 内容位移，手指也该走同样多
+  const { takeWheelSteps } = mod;
   const { steps, accum } = takeWheelSteps(step(), CELL_H);
   assert.strictEqual(steps, 1);
   assert.strictEqual(accum, 0);
@@ -34,19 +26,8 @@ test('手指与内容 1:1：滑一屏的距离就滚一屏，不放大', () => {
   // 换算回内容位移，应与手指位移相当（1:1，允许不足一步的余量）
   const fingerPx = step() * 3;
   const r = takeWheelSteps(fingerPx, CELL_H);
-  const contentPx = r.steps * TMUX_LINES_PER_WHEEL * CELL_H;
+  const contentPx = r.steps * CELL_H;
   assert.strictEqual(contentPx, fingerPx, '滑多远就滚多远');
-});
-
-test('回归见证：旧的「每 16px 一个滚轮事件」把幅度放大了', () => {
-  const { TMUX_LINES_PER_WHEEL, pixelsPerWheelStep } = mod;
-  const OLD_PX_PER_STEP = 16;                                       // 旧实现写死的
-  const fingerPx = step() * 6;
-  const oldContentPx = Math.trunc(fingerPx / OLD_PX_PER_STEP) * TMUX_LINES_PER_WHEEL * CELL_H;
-  // 放大倍数就是「正确步长 / 旧的 16px」，与 N 取值无关
-  assert.strictEqual(pixelsPerWheelStep(CELL_H) / OLD_PX_PER_STEP > 1, true);
-  assert.ok(oldContentPx > fingerPx,
-    '旧实现手指划一点点就滚掉一大片 —— 这就是「一下跳到非常上边」');
 });
 
 test('滚轮下（向最新）：步数为负不再抛异常，方向用 SGR 65', () => {
@@ -79,9 +60,11 @@ test('remote scrolling rounds to the nearest step and accounts for the fractiona
 
 test('取走整步后余数进位到下一次', () => {
   const { takeWheelSteps } = mod;
-  const r = takeWheelSteps(step() + 10, CELL_H);
+  const remainder = step() / 3;
+  const r = takeWheelSteps(step() + remainder, CELL_H);
   assert.strictEqual(r.steps, 1);
-  assert.strictEqual(r.accum, 10);
+  assert.strictEqual(r.accum, remainder);
+  assert.deepEqual(takeWheelSteps(r.accum + step() - remainder, CELL_H), { steps: 1, accum: 0 });
 });
 
 test('单帧步数封顶，但超出部分留在累计里而不是静默丢弃', () => {
@@ -98,10 +81,9 @@ test('单帧步数封顶，但超出部分留在累计里而不是静默丢弃',
 
 test('拿不到行高时回落到默认 18px，不会除以 0', () => {
   const { pixelsPerWheelStep } = mod;
-  const { TMUX_LINES_PER_WHEEL } = mod;
-  assert.strictEqual(pixelsPerWheelStep(0), TMUX_LINES_PER_WHEEL * 18);
-  assert.strictEqual(pixelsPerWheelStep(undefined), TMUX_LINES_PER_WHEEL * 18);
-  assert.strictEqual(pixelsPerWheelStep(24), TMUX_LINES_PER_WHEEL * 24);
+  assert.strictEqual(pixelsPerWheelStep(0), 18);
+  assert.strictEqual(pixelsPerWheelStep(undefined), 18);
+  assert.strictEqual(pixelsPerWheelStep(24), 24);
 });
 
 // ── 方向（2026-08-24）：自然滚动，内容跟手 ──

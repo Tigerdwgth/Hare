@@ -48,7 +48,7 @@ async function main() {
   control.on('connection', socket => {
     const lines = readline.createInterface({ input: socket });
     lines.on('line', async command => {
-      const { running, fill, text, size, shell } = JSON.parse(command);
+      const { running, text, size, shell } = JSON.parse(command);
       if (size) {
         socket.end(JSON.stringify(process.stdout.getWindowSize()) + '\n');
         return;
@@ -63,12 +63,6 @@ async function main() {
         });
         child.once('exit', () => fs.writeFileSync(path.join(dir,'shell-exited'),''));
         await once(child, 'spawn');
-      }
-      // Exactly one terminal row each, including after the phone has resized the pane.
-      if (fill) {
-        const rows = ['\x1b[1;36m## 批次校验\x1b[0m', '| sample | 结果 |', '|:-------|-----:|',
-          '| A | \x1b[32m通过\x1b[0m |', '| B | \x1b[32m通过\x1b[0m |', '- Summary complete'];
-        await write(Array.from({ length: fill }, (_, i) => rows[i % rows.length] + '\n').join(''));
       }
       // Queue behind any pending PTY write before acknowledging a pause.
       await write('');

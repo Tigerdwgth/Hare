@@ -5,7 +5,7 @@ import { parseWsMessage } from './ws-message';
 import { sessionKey } from './session-key';
 
 // 尺寸下限，与 relay 的 sanitizeSize 保持一致。容器还没布局好时 fit 出来的
-// 假尺寸（线上实测发出过 10x6）一旦进到 tmux，会把整个窗口压成 10 列 ——
+// 假尺寸（线上实测发出过 10x6）一旦传给 PTY，会把整个窗口压成 10 列 ——
 // 该会话的所有观众（包括本机真实终端）当场错位，而且不会自愈。
 export const MIN_COLS = 20;
 export const MIN_ROWS = 5;

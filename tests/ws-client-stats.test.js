@@ -7,7 +7,7 @@ const { test, after } = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const realCpus = os.cpus().length;
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-wsstats-')));
@@ -16,8 +16,8 @@ process.env.HARE_HOME = path.join(root, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(root, 'ipc');
 delete process.env.TAILSCALE_SOCKS5;
 fs.mkdirSync(process.env.HOME, { recursive: true });
-// WsClient 连上后会扫 tmux 会话：一律走私有 server（rules：测试进程里任何 tmux 调用都要私有 socket）
-const iso = createIsolatedTmux('hare-wss-');
+// WsClient 连上后会扫 zmx 会话，因此测试和 daemon 共用私有 socket 目录。
+const iso = createIsolatedZmx('hare-wss-');
 if (iso) iso.useInProcess();
 
 const WebSocket = require('ws');

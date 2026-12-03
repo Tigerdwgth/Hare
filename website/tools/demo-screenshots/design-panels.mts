@@ -94,9 +94,8 @@ async function answer(ctx: DesignContext) {
 function seedNextQuestion(ctx: DesignContext) {
   const base = path.join(ctx.demoDir, 'gpubox1');
   const home = path.join(base, 'alice');
-  const socket = path.join(base, 't.sock');
-  const env = {HOME:home, HARE_HOME:path.join(home,'.hare'), PATH:process.env.PATH, HARE_TMUX_SOCKET:socket, TMUX:socket+',0,0', TMUX_PANE:''};
-  env.TMUX_PANE = execFileSync('tmux', ['-S',socket,'display-message','-p','-t','=eval-nightly:','#{pane_id}'], {env:{...env,TMUX:undefined}, encoding:'utf8'}).trim();
+  const env = { HOME: home, HARE_HOME: path.join(home, '.hare'), PATH: process.env.PATH,
+    ZMX_SESSION: 'eval-nightly', ZMX_DIR: path.join(base, 'z') };
   const cli = fileURLToPath(new URL('../../../bin/cli.js', import.meta.url));
   execFileSync(process.execPath, [cli, 'msg', 'ask', '-m', '评测结果里有 v2 和 v3 两个划分，对比表用哪一个？', '--options','只用 v3|v2 和 v3 都列|先只出 v2', '--json'], {env, stdio:['ignore','pipe','pipe']});
 }

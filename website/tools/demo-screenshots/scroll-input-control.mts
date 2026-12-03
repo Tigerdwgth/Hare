@@ -13,7 +13,7 @@ import { measureScroll } from './scroll-trace.mts';
 const [out, dist] = process.argv.slice(2);
 assert(out && dist, 'Usage: node scroll-input-control.mts OUTPUT DIST');
 await fs.mkdir(out, {recursive: true});
-const load = await startScrollLoad(path.resolve(dist), 'zmx');
+const load = await startScrollLoad(path.resolve(dist));
 try {
   const browser = await cdp.launch(['--window-size=1440,1000']);
   try {

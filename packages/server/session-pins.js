@@ -97,7 +97,7 @@ function unpin(username, machineId, sessionId) {
 }
 
 /**
- * 会话改名（真改 tmux 名 → sessionId 变化）：所有人对它的置顶一起迁到新 id，置顶时间不变。
+ * 会话改名（真改 zmx 名 → sessionId 变化）：所有人对它的置顶一起迁到新 id，置顶时间不变。
  * 不迁的话，改个名字会话就从每个人的置顶组里掉出去。
  * @returns {string[]} 受影响的用户名
  */
@@ -124,7 +124,7 @@ function renameSession(machineId, oldId, newId) {
 
 /**
  * 会话被停掉 / 删除：清掉所有人对它的置顶。
- * 不清的话，以后这台机器上再建一个同名 tmux 会话，会一出现就挂在置顶组里。
+ * 不清的话，以后这台机器上再建一个同名 zmx 会话，会一出现就挂在置顶组里。
  * @returns {string[]} 受影响的用户名
  */
 function sessionPins(machineId, sessionId) {

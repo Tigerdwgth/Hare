@@ -84,22 +84,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
+  // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。tmux 滚历史时进的是 copy-mode，那份内容在 alternate screen，
-  // xterm 自己的 scrollback 是空的 —— term.scrollToBottom() 只管得着后者，
-  // 退出 copy-mode 只有开发机侧的 tmux 做得到。两条路都走，各管各的缓冲区。
-  // （桌面版 TerminalPanel.jsx 里是同一份实现，改一处要同步另一处。）
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 一条自动消失的提示。错误留久一点，够看清为什么没传上去。
@@ -159,8 +152,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 manual，从此不跟随任何客户端，而隐藏的面板永远量不到尺寸去纠正它。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const socket = wsRef.current;
@@ -218,10 +210,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const term = new Terminal({
       theme: xtermTheme(T),
       cursorBlink: true,
-      // 手机屏窄，13px 能多放几列；再小 tmux 状态栏会糊
+      // 手机屏窄，13px 能多放几列
       fontSize: 13,
       fontFamily: '"JetBrains Mono", monospace',
-      // 内容在 tmux 的 alternate screen，xterm 自己的 scrollback 只存少量启动输出（同桌面版）
       scrollback: 2000,
     });
     const fitAddon = new FitAddon();
@@ -237,7 +228,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
     term.onData((data) => sendText(data));
 
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
       const dim = term._core?._renderService?.dimensions?.css?.cell;
       return { w: dim?.width || 8, h: dim?.height || 18 };
@@ -311,13 +302,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       const rect = containerRef.current.getBoundingClientRect();
       const { w, h } = cellSize();
       if (mouseActive()) {
-        // tmux 开着鼠标上报（典型是分屏）：tap 合成 SGR 左键，tmux 据此切 pane。
         // 不 term.focus()，否则输入法会被顶出来。
         const { col, row } = clientXYToCell(ct.clientX, ct.clientY, rect, w, h, term.cols, term.rows);
         sendText(buildClickSequence(col, row));
         return;
       }
-      // 非 tmux 场景：同一行内点击 = 用左右方向键把光标挪过去
+      // 未开启应用鼠标上报时：同一行内点击 = 用左右方向键把光标挪过去
       const targetCol = Math.max(0, Math.floor((ct.clientX - rect.left - 4) / w));
       const targetRow = Math.floor((ct.clientY - rect.top - 4) / h);
       const buf = term.buffer.active;
@@ -403,7 +393,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── pty_data ──
-  // 关键时序：先注册 listener 再发 open_terminal，否则 tmux 刚 attach 时发的终端初始化与整屏重绘会丢，
+  // 关键时序：先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;

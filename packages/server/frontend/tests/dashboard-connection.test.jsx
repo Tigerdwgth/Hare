@@ -240,7 +240,7 @@ describe('不白白重渲染', () => {
     const before = commits;
     await hook('main', 'running');                 // 灯本来就亮着（工具调用当心跳，一轮几十条）
     await hook('main', 'running');
-    await hook('0a1b2c3d-not-in-list', 'done');    // claude 的 UUID，列表里是 tmux 名，对不上
+    await hook('0a1b2c3d-not-in-list', 'done');    // claude 的 UUID，列表里是会话名，对不上
     expect(commits).toBe(before);
   });
 

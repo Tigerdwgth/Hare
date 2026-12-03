@@ -69,7 +69,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 2. **Node**：`HARE_NODE` 指定的 → PATH 里的 `node`，版本 ≥ 22.18 就用它；否则（或 `--private-node`）下载 Node 24.22.3（LTS）官方包到
    `HARE_PREFIX/node/`，核对写死的 sha256。**不改**用户的系统 Node 和 PATH。
 3. **zmx**：PATH 里有 ≥ 1.0.0 的就用它；否则下载 1.0.2 官方包（GitHub Release），核对写死的 sha256，放到 `HARE_PREFIX/bin/zmx`。
-   `--no-zmx` 跳过（只当 relay、或这台机器用 tmux）。
+   `--no-zmx` 跳过（仅运行 relay）。
 4. **代码**：默认取 GitHub Release 的 `hare.tar.gz`（带全部生产依赖，见第 8 节）并核对同目录的 `hare.tar.gz.sha256`；
    `--version v4.3.0` 取指定版本；`--ref <分支|tag|提交>` 取 GitHub 的源码包、在本机 `npm ci --omit=dev`；`HARE_BUNDLE_URL` 直接给一个包的地址（可以是 `file://`，
    给没有外网的机器手搬）。解到 `versions/<版本>-<提交>`，再原子地换 `current`。
@@ -97,7 +97,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 |---|---|
 | Node | 跑 doctor 的 Node、PATH 里的 `node`、托管单元里写的 Node、已注册 hook 用的 Node（hook 命令是裸 `node` 时就是 PATH 里那份） |
 | node-pty | 能否加载并起一个 `/bin/sh -c true` |
-| 终端后端 | 复用 `lib/terminal/report.mts`：按**托管单元里的 PATH**（装了托管时）或当前 PATH 查 zmx；socket 目录留给会话名的长度；tmux 后端查 `tmux -V` |
+| 终端后端 | 复用 `lib/terminal/report.mts`：按**托管单元里的 PATH**（装了托管时）或当前 PATH 查 zmx；socket 目录留给会话名的长度 |
 | 配置 | `config.json` 在不在、是不是合法 JSON、`centralServer` 三项齐不齐、权限 |
 | relay | 用机器令牌请求 `GET /api/machines/self`（经 `TAILSCALE_SOCKS5` 时走同一个 SOCKS5 代理）：连不上 / 令牌无效或已撤销 / relay 太旧（404）/ 这台机器此刻在不在线 / relay 与本机代码版本是否一致 |
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
@@ -123,16 +123,9 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 `--join-only` 只做第 1 步（旧行为）。`hare invite` 打印的一行安装命令按签发那台机器的装法带参数：Release 整包装的不带 `--ref`，按 ref 装的带同一个 `--ref`，
 git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前，打印出来的命令也能直接用）。`hare setup` 是同一条流水去掉第 1 步，给已经 join 过的机器重跑。
-会改 `~/.tmux.conf` 的 `--install-agent-restore` 不在流水里，最后只打印一行提示，仍要用户自己执行。
+### 从旧版升级
 
-### 旧版开机恢复迁移
-
-1. 更新开发机的 Hare，确认 daemon 的 PATH 能找到 zmx（支持 1.0.0 起）。启动恢复固定使用 zmx，即便 `terminal.backend` 仍设为 `tmux`。已登记对话和 relay 归属沿用原台账与面板名称。
-2. 在该开发机运行 `hare --install-status-hooks`，给 Claude Code 补上 `SessionStart` 并更新 Codex 的 hook 配置。已在运行的 Claude 会话下次打开或恢复时才会触发启动事件。
-3. 使用 tmux-resurrect 的机器运行 `hare --install-agent-restore`。命令替换 `~/.tmux.conf` 的 Hare 管理块，从已有的 `~/.tmux/boot-restore.sh` 摘掉旧的 `agents restore` 调用。首次修改留有 `.bak-hare` 备份。resurrect 继续从原存档恢复布局和普通程序，agent 窗格只恢复 shell。
-4. 重启开发机的 Hare daemon，查看面板的会话名称、归属与对话 ID。开机自动执行需要 daemon 随系统启动。下一次 tmux server 启动时会读取新配置，现有 server 内存中可能还有旧的 post-restore 回调，仅重新加载配置无法保证清除该回调。无需为迁移提前关闭现有会话。
-
-用源码检出运行时将上面的 `hare` 换成 `node bin/cli.js`。`hare --remove-agent-restore` 摘除 tmux 的集成块。自动恢复由开发机 daemon 执行。[开机恢复细节](terminal-backends.md#8-开机恢复-agent-会话)
+先用迁移版本逐台完成会话迁移，随后安装只使用 zmx 的版本并重启 daemon。[升级步骤](terminal-backends.md#从旧版升级)
 
 ## 7. `hare upgrade`
 
@@ -142,7 +135,7 @@ git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前
 2. **兼容性检查（不通过就不切换）**：新版本 `engines.node` 与 `bin/node` 的版本；新版本要求的 zmx 最低版本与装着的 zmx（**升级从不动 zmx**：换 zmx 可能结束所有会话）。
 3. 切换：原子地把 `current` 换到新目录，记下旧目录。
 4. 重启：先 relay（本机装了 `hare-relay` 托管时），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元）；
-   没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起。**会话不受影响**：zmx 会话各有自己的守护进程，tmux 会话在 tmux server 里，重启的只是 daemon（有测试）。
+   没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
 5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本。
 6. 失败就回滚：`current` 换回旧目录、再重启一次、等旧版本连上，退出码 1，并打印 daemon 日志最后几行。成功后只保留当前与上一个版本。
 
@@ -193,7 +186,6 @@ daemon 的 `register` 多带一个 `daemon` 字段：`{ version, commit, node, p
 | Dockerfile / compose | 无法实测（第 9 节） |
 | 自动升级 zmx | 换 zmx 可能结束所有会话；升级只检查、不动 |
 | 安装脚本改 shell 配置 / 用 sudo | 不静默改用户环境；需要的那一行打印出来 |
-| 自动执行 `--install-agent-restore` | 改 `~/.tmux.conf`，必须用户明确同意 |
 | 把已有的 git 检出就地升级 | 现有机器上有本地改动；就地 `git checkout` 回滚不干净。用安装脚本装一份新的目录结构即可迁过来 |
 
 ## 12. 验证

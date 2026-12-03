@@ -1,9 +1,9 @@
 // tests/migration-real-agents.test.js
 // 对话迁移第二层：真 Claude Code / Codex / OpenCode 的「暗号」测试（docs/agent-tasks.md 7.3 节）。
-// 会花真钱、要登录凭据，默认跳过：`HARE_REAL_AGENT_E2E=1 env -u TMUX node --test tests/migration-real-agents.test.js`
+// 会花真钱、要登录凭据，默认跳过：`HARE_REAL_AGENT_E2E=1 node --test tests/migration-real-agents.test.js`
 // 只测其中几家：`HARE_REAL_AGENTS=claude,opencode`（默认三家；没装 / 没凭据的那家跳过并写明原因）。
 //
-// 全是真组件：真 relay 进程、两个真 daemon 子进程（各自独立 HOME / HARE_HOME / 私有 tmux socket）、真 git 仓库、
+// 全是真组件：真 relay 进程、两个真 daemon 子进程（各自独立 HOME / HARE_HOME / 私有 zmx socket）、真 git 仓库、
 // 真 agent TUI（凭据只读，配置在临时 HOME，tests/helpers/real-agents.js）、真 `hare agents migrate`。
 // 每家：A 上首轮告诉它一个随机暗号 → 迁到 B → 在 B 的新会话里问暗号 → 从 B 上这段对话自己的记录里读回答，必须是那个暗号。
 // 驱动规则同 messaging-real-agents：只在认出界面时发键（信任文件夹框），认不出就带着抓屏失败，绝不盲发。
@@ -15,7 +15,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn, spawnSync } = require('node:child_process');
 const { stopChild } = require('./helpers/stop-child.mts');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 const { stageAgentHome, codexThrottled } = require('./helpers/real-agents');
 const { createRelay, until, sleep, git, CLI } = require('./helpers/migration-env');
 
@@ -29,51 +29,45 @@ const SESS = { claude: 'cc-rcla', codex: 'cc-rcdx', opencode: 'cc-rocd' };
 let relay;
 const M = {};
 
-/** 一台真机器：私有 tmux + 临时 HOME（真凭据只读拷入）+ 真 daemon。 */
+/** 一台真机器：私有 zmx + 临时 HOME（真凭据只读拷入）+ 真 daemon。 */
 function machine(name, token) {
-  const tmux = createIsolatedTmux(`vmr${name.slice(-1)}-`);
-  if (!tmux) throw new Error('本机没有 tmux');
+  const zmx = createIsolatedZmx(`vmr${name.slice(-1)}-`);
+  if (!zmx) throw new Error('本机没有 zmx');
   let stage = null;
   try {
-    stage = stageAgentHome({ want: WANT, shimDir: tmux.shimDir });
-    return setupMachine(name, token, tmux, stage);
+    stage = stageAgentHome({ want: WANT, zmxDir: zmx.dir });
+    return setupMachine(name, token, zmx, stage);
   } catch (e) {
-    tmux.kill();                    // 搭到一半失败：只收自己的私有 server 与临时目录
+    zmx.kill();                    // 搭到一半失败：只收自己的私有 server 与临时目录
     stage?.cleanup();
     throw e;
   }
 }
 
-function setupMachine(name, token, tmux, stage) {
+function setupMachine(name, token, zmx, stage) {
   fs.mkdirSync(stage.hareHome, { recursive: true, mode: 0o700 });
   // 恢复命令里写的是 agent 本名：claude 也走带令牌的启动器（codex / opencode 的凭据已在临时 HOME 里）
-  if (stage.available.claude === true) fs.writeFileSync(path.join(tmux.shimDir, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(path.join(tmux.shimDir, 'claude-run'))} "$@"\n`, { mode: 0o755 });
+  if (stage.available.claude === true) fs.writeFileSync(path.join(stage.shimDir, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(path.join(stage.shimDir, 'claude-run'))} "$@"\n`, { mode: 0o755 });
   const work = path.join(stage.home, 'work');
   fs.mkdirSync(work, { recursive: true });
-  const env = tmux.env({
+  const env = zmx.env({
     ...stage.env, CLAUDE_CONFIG_DIR: undefined, XDG_DATA_HOME: undefined, XDG_CONFIG_HOME: undefined, HARE_MACHINE_ID: undefined,
     CLAUDECODE: undefined, CLAUDE_CODE_ENTRYPOINT: undefined, GIT_DIR: undefined, GIT_WORK_TREE: undefined,
   });
-  const t = (args) => tmux.tmux(args, { env });
-  if (t(['new-session', '-d', '-s', 'keep', '-x', '160', '-y', '45', 'sleep 1000000']).status !== 0) throw new Error('起 tmux 失败');
-  t(['set-option', '-g', 'default-command', '/bin/sh']);   // 非登录 shell：PATH 原样继承（避免 path_helper 把 shim 挤后）
-  t(['new-session', '-d', '-s', 'cc-ctl', '-x', '120', '-y', '30', 'sleep 1000000']);
+  for (const id of ['keep', 'cc-ctl']) zmx.start(id, ['sleep', '600'], { env });
   fs.writeFileSync(path.join(stage.hareHome, 'config.json'), JSON.stringify({
     machineId: name, defaultWorkDir: work, centralServer: { enabled: true, url: relay.url, machineToken: token, machineId: name },
     migration: { workspaceRoots: [work] },
-    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
-    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const log = fs.openSync(path.join(stage.root, 'daemon.log'), 'a');
   const daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env, stdio: ['ignore', log, log] });
   fs.closeSync(log);
-  const screen = (s) => t(['capture-pane', '-p', '-J', '-t', `=${s}:`, '-S', '-80']).stdout || '';
   return {
-    name, tmux, stage, work, env, t, daemon, screen,
-    keys: (s, ...k) => t(['send-keys', '-t', `=${s}:`, ...k]),
-    has: (s) => t(['has-session', '-t', `=${s}`]).status === 0,
+    name, zmx, stage, work, env, daemon, screen: zmx.screen,
+    keys: (name, key) => zmx.send(name, { Enter: '\r', Up: '\x1b[A' }[key]),
+    has: (name) => zmx.zmx(['get', name]).status === 0,
     cli: (args) => new Promise((resolve) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, TMUX: tmux.tmuxEnvValue(), TMUX_PANE: tmux.paneOf('cc-ctl') }, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, [CLI, ...args], { env: { ...env, ZMX_DIR: zmx.dir, ZMX_SESSION: 'cc-ctl' }, stdio: ['ignore', 'pipe', 'pipe'] });
       let out = '';
       let err = '';
       child.stdout.on('data', (d) => { out += d; });
@@ -178,7 +172,7 @@ after(async () => {
   const changed = [];
   for (const m of [M.A, M.B].filter(Boolean)) {
     await stopChild(m.daemon);
-    m.tmux.kill();                  // 只是 -S 指定的私有 server
+    m.zmx.kill();                  // 只是 -S 指定的私有 server
     changed.push(...m.stage.changedOriginals());
     // agent 退出后还可能往临时 HOME 的 Library/ 里补写（macOS），删除要能重试
     await sleep(1000);
@@ -203,11 +197,9 @@ for (const agent of ['claude', 'codex', 'opencode']) {
     const secret = crypto.randomBytes(3).toString('hex').toUpperCase();
     const cwd = path.join(M.repoA, 'src');
     fs.mkdirSync(cwd, { recursive: true });
-    const r0 = M.A.t(['new-session', '-d', '-s', name, '-x', '160', '-y', '45', '-c', cwd]);
-    assert.equal(r0.status, 0, r0.stderr);
-    await sleep(800);
+    M.A.zmx.start(name, ['/bin/sh'], { cwd, env: M.A.env, cols: 160, rows: 45 });
     const argv = BOOT[agent](`暗号是 ${secret}。记住它，只回复「收到」，不要用任何工具`);
-    M.A.t(['send-keys', '-t', `=${name}:`, '-l', argv.map((a, i) => (i === 0 ? a : `'${a}'`)).join(' ')]);
+    M.A.zmx.send(name, argv.map((a, i) => (i === 0 ? a : `'${a}'`)).join(' '));
     M.A.keys(name, 'Enter');
     const diagA = () => `${M.A.screen(name)}\n${agent === 'codex' ? codexThrottled(M.A.stage.home, STARTED) || '' : ''}`;
     await until(() => { answerTrust(M.A, name); return sessionOf('real-a', sid)?.phase === 'idle' && sessionOf('real-a', sid)?.conversationId; },
@@ -240,7 +232,7 @@ for (const agent of ['claude', 'codex', 'opencode']) {
     if (agent === 'opencode') await until(() => /ctrl\+p/.test(M.B.screen(target)), 'B 上 OpenCode TUI 就绪', 60_000, () => M.B.screen(target));
     await sleep(1500);
     const question = '我之前告诉你的暗号是什么？只回复暗号本身，不要用任何工具';
-    M.B.keys(target, '-l', question);
+    M.B.zmx.send(target, question);
     await until(() => M.B.screen(target).replace(/\s+/g, '').includes('我之前告诉你的暗号'), 'B 的输入框里出现打的字', 10_000, () => M.B.screen(target));
     M.B.keys(target, 'Enter');
     const answer = await until(() => answersAfter(agent, M.B.stage.home, conv, question).join(' ').trim() || null,

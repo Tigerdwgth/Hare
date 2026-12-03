@@ -67,7 +67,6 @@ export default {
   uploadReadFailed: '读取失败',
   uploadTooLarge: '超过 {mb}MB，未上传',
   readFileFailed: '读取文件失败',
-  // ── 终端后端（tmux / zmx） ──
   // ── 输入诊断留痕（ime-trace.js：自动存到开发机的诊断文件） ──
   traceSourceTerminal: '终端',
   traceSourceComposer: '输入框',

@@ -1,9 +1,9 @@
 // tests/messaging-real-agents.test.js
 // 会话间消息第二层：真实的 Claude Code / Codex / OpenCode（docs/session-messaging.md 7.3 节）。
-// 会花真钱、要登录凭据，默认跳过：`HARE_REAL_AGENT_E2E=1 env -u TMUX node --test tests/messaging-real-agents.test.js`
+// 会花真钱、要登录凭据，默认跳过：`HARE_REAL_AGENT_E2E=1 node --test tests/messaging-real-agents.test.js`
 // 只测其中几家：`HARE_REAL_AGENTS=claude,opencode`（默认三家都测，没装 / 没凭据的那家跳过并写明原因）。
 //
-// 全是真组件：进程内真 relay、真 daemon 子进程、私有 tmux（-S 独立 socket，tests/helpers/isolated-tmux.js）、
+// 全是真组件：进程内真 relay、真 daemon 子进程、私有 zmx 目录、
 // 真 agent TUI（凭据只读、配置全在临时 HOME，见 tests/helpers/real-agents.js）。每个 agent 只做极小的任务（「只回复 pongN」）。
 // 驱动规则：只在认出界面时发键（信任文件夹框、权限确认框、/mcp 面板），认不出就带着抓屏失败，绝不盲发。
 //
@@ -16,20 +16,18 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { stopChild } = require('./helpers/stop-child.mts');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 const { stageAgentHome, submittedPrompts, codexThrottled } = require('./helpers/real-agents');
 
 const ENABLED = process.env.HARE_REAL_AGENT_E2E === '1';
 const WANT = (process.env.HARE_REAL_AGENTS || 'claude,codex,opencode').split(',').map((s) => s.trim()).filter(Boolean);
-const tmuxEnv = ENABLED ? createIsolatedTmux('vrat-') : null;
+const zx = ENABLED ? createIsolatedZmx('vrat-') : null;
 const CLI = path.join(__dirname, '..', 'bin', 'cli.js');
 const MACHINE = 'real-a';
 const REPLY_TIMEOUT_S = 120;
 
 let stage, relay, server, daemon, data;
 const events = [];      // relay 推给浏览器的每一次消息状态变化（含 removed：被发送方取走后删除）
-const panes = {};
-const agentPids = [];   // 窗格里 agent 的 PID（启动器一路 exec，pane_pid 就是 agent 本身）
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(pred, what, ms = 30_000, onTimeout = () => '') {
@@ -42,18 +40,18 @@ async function until(pred, what, ms = 30_000, onTimeout = () => '') {
   throw new Error(`超时：${what}\n${onTimeout()}`);
 }
 
-const screen = (name) => tmuxEnv.tmux(['capture-pane', '-p', '-J', '-t', `=${name}:`, '-S', '-80']).stdout;
+const screen = (name) => zx.screen(name);
 const STARTED = Date.now();
 /** 失败时附带的现场：抓屏，再加上 Codex 后端有没有在限流（限流时 TUI 只显示 Working，等不来回答）。 */
 const diag = (name) => [screen(name), has('codex') ? codexThrottled(stage.home, STARTED) : null].filter(Boolean).join('\n');
-const keys = (name, ...k) => tmuxEnv.tmux(['send-keys', '-t', `=${name}:`, ...k]);
+const keys = (name, key) => zx.send(name, { Enter: '\r', Down: '\x1b[B', Escape: '\x1b' }[key]);
 const sessionsOf = () => relay.machines.get(MACHINE)?.sessions || [];
 const phaseOf = (id) => sessionsOf().find((s) => s.sessionId === id)?.phase;
 const statusesOf = (id) => events.filter((e) => e.id === id && !e.removed).map((e) => e.status);
 const has = (agent) => stage?.available[agent] === true;
 // skip 在登记用例时就要定下来，那时还没搭环境；各家有没有凭据要到 before() 之后才知道，所以分两步：
-//   GATE：整个文件跑不跑（没开开关 / 没 tmux）；用例里再调 missing(t, …) 跳过缺凭据的那家，并写明原因。
-const GATE = !ENABLED ? '设 HARE_REAL_AGENT_E2E=1 才跑（真 agent、要凭据、花钱）' : (tmuxEnv ? false : '本机没有 tmux');
+//   GATE：整个文件跑不跑（没开开关 / 没 zmx）；用例里再调 missing(t, …) 跳过缺凭据的那家，并写明原因。
+const GATE = !ENABLED ? '设 HARE_REAL_AGENT_E2E=1 才跑（真 agent、要凭据、花钱）' : (zx ? false : '本机没有 zmx');
 function missing(t, ...agents) {
   const lacking = agents.filter((a) => !has(a));
   if (!lacking.length) return false;
@@ -65,7 +63,7 @@ function missing(t, ...agents) {
 function msg(args, { input } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, 'msg', ...args, '--json'], {
-      env: { ...stage.env, TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: panes['cc-snd'] }, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...stage.env, ZMX_DIR: zx.dir, ZMX_SESSION: 'cc-snd' }, stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -93,11 +91,7 @@ async function boot(name, argv) {
   const sid = name.slice(3);
   const cwd = path.join(stage.home, `work-${sid}`);
   fs.mkdirSync(cwd, { recursive: true });
-  const r = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '160', '-y', '45', '-c', cwd,
-    [stage.launcher, ...argv].map((a) => JSON.stringify(a)).join(' ')]);
-  assert.equal(r.status, 0, r.stderr);
-  panes[name] = tmuxEnv.paneOf(name);
-  agentPids.push(Number(tmuxEnv.tmux(['display-message', '-p', '-t', panes[name], '#{pane_pid}']).stdout.trim()));
+  zx.start(name, [stage.launcher, ...argv], { cwd, env: stage.env, cols: 160, rows: 45 });
   await until(async () => {
     if (phaseOf(sid) === 'idle') return true;
     const s = screen(name);
@@ -115,7 +109,7 @@ async function boot(name, argv) {
 /** 往 agent 的输入框里打一句（扮演用户），打完确认字在框里再回车。 */
 async function typePrompt(name, text) {
   await until(() => phaseOf(name.slice(3)) === 'idle', `${name} 空闲`, 60_000, () => diag(name));
-  keys(name, '-l', text);
+  zx.send(name, text);
   await until(() => diag(name).replace(/\s+/g, '').includes(text.slice(0, 12).replace(/\s+/g, '')), `${name} 输入框里出现打的字`, 10_000, () => diag(name));
   keys(name, 'Enter');
 }
@@ -123,7 +117,7 @@ async function typePrompt(name, text) {
 /** 看某个面板（/mcp）：输入命令、等到预期文字、Esc 关掉。 */
 async function slashPanel(name, command, expect, closeHint) {
   await until(() => phaseOf(name.slice(3)) === 'idle', `${name} 空闲`, 60_000, () => diag(name));
-  keys(name, '-l', command);
+  zx.send(name, command);
   await until(() => diag(name).includes(command), `${name} 输入了 ${command}`, 10_000, () => diag(name));
   await sleep(500);
   keys(name, 'Enter');
@@ -133,8 +127,8 @@ async function slashPanel(name, command, expect, closeHint) {
 }
 
 before(async () => {
-  if (!ENABLED || !tmuxEnv) return;
-  stage = stageAgentHome({ want: WANT, shimDir: tmuxEnv.shimDir });
+  if (!ENABLED || !zx) return;
+  stage = stageAgentHome({ want: WANT, zmxDir: zx.dir });
   data = path.join(stage.root, 'relay');
   fs.mkdirSync(data);
   process.env.DB_PATH = path.join(data, 'users.db');
@@ -170,16 +164,13 @@ before(async () => {
   fs.mkdirSync(stage.hareHome, { recursive: true, mode: 0o700 });
   fs.writeFileSync(path.join(stage.hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE, centralServer: { enabled: true, url: `ws://127.0.0.1:${port}/ws`, machineToken, machineId: MACHINE },
-    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
-    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const log = fs.openSync(path.join(stage.root, 'daemon.log'), 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: stage.env, stdio: ['ignore', log, log] });
   fs.closeSync(log);
   await until(() => relay.machines.get(MACHINE)?.capabilities?.includes('messaging/1'), 'daemon 连上 relay');
 
-  tmuxEnv.tmux(['new-session', '-d', '-s', 'cc-snd', '-x', '120', '-y', '30', 'sleep 100000']);
-  panes['cc-snd'] = tmuxEnv.paneOf('cc-snd');
+  zx.start('cc-snd', ['sleep', '600'], { env: stage.env });
   const first = '只回复 OK 两个字母，不要用任何工具';
   const boots = [];
   if (has('claude')) {
@@ -197,10 +188,8 @@ after(async () => {
   relay?._agents.stop();
   for (const m of relay ? relay.machines.values() : []) m.ws.terminate();
   await new Promise((r) => (server ? server.close(r) : r()));
-  tmuxEnv.kill();               // 只是 -S 指定的私有 server：里面的 agent 随之退出
+  zx.kill();               // End the isolated zmx sessions and their terminal programs.
   // agent 收到 SIGHUP 后还会往临时 HOME 写退出日志（Claude 的 mcp-logs）：等它们都退出再删目录，否则删完又长出来
-  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-  await until(() => !agentPids.some(alive), 'agent 进程全部退出', 15_000).catch((e) => console.error(e.message, agentPids.filter(alive)));
   const changed = stage.changedOriginals();
   if (process.env.HARE_REAL_AGENT_KEEP !== '1') stage.cleanup();
   assert.deepEqual(changed, [], '用户真实的凭据文件不能被改');
@@ -294,28 +283,6 @@ test('claude 停在权限确认框（waiting）：不投递、确认框没被答
   assert.ok(fs.existsSync(path.join(stage.home, 'work-clp', 'perm-probe.txt')));
 });
 
-test('claude 窗格停在 copy-mode：投递前被退出，文字完整到达', { skip: GATE }, async (t) => {
-  if (missing(t, 'claude')) return;
-  tmuxEnv.tmux(['copy-mode', '-t', panes['cc-cla']]);
-  tmuxEnv.tmux(['send-keys', '-t', panes['cc-cla'], '-X', 'history-top']);
-  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-cla'], '#{pane_in_mode}']).stdout.trim(), '1');
-  const id = await send('cla', '只回复 pong-copy 这几个字母（这句话里有中文“引号”，回复里不要带），不用工具');
-  const r = await waitReply(id);
-  assert.match(r.json?.reply?.text || '', /pong-copy/, r.out);
-  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-cla'], '#{pane_in_mode}']).stdout.trim(), '0');
-});
-
-/** 让 sender（真 agent）用 MCP 的 hare_send + hare_wait 问 target，断言请求、回复、回复被 sender 取走三件事。 */
-async function mcpRoundTrip(sender, target) {
-  const since = Date.now();
-  await typePrompt(`cc-${sender}`, `用 hare MCP 的 hare_send 给会话 ${MACHINE}/${target} 发消息：只回复 pong 加上 3+4 的结果连写，不要运行命令。`
-    + '然后用 hare_wait 等它回复（timeout 50），最后只输出你拿到的回复原文。不要运行 shell 命令。');
-  const req = await until(() => events.find((e) => e.at >= since && e.from === sender && e.to === target && !e.replyTo), `${sender} 经 MCP 发出消息`, 120_000, () => diag(`cc-${sender}`));
-  const rep = await until(() => events.find((e) => e.replyTo === req.id), `${target} 的回复`, 120_000, () => diag(`cc-${target}`));
-  assert.match(rep.text, /pong\s*7/);
-  await until(() => events.some((e) => e.id === rep.id && e.removed), `${sender} 的 hare_wait 取走回复`, 90_000, () => diag(`cc-${sender}`));
-  await until(() => phaseOf(sender) === 'idle' && /pong\s*7/.test(screen(`cc-${sender}`)), `${sender} 输出回复`, 90_000, () => diag(`cc-${sender}`));
-}
 
 test('MCP 互发：claude → codex', { skip: GATE }, async (t) => {
   if (missing(t, 'claude', 'codex')) return;

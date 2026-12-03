@@ -1,8 +1,7 @@
 // 深链接：`/?open=<encodeURIComponent(machineId::sessionId)>` —— 进页后直接打开（或切到）那个会话的终端。
 // 菜单栏状态灯（packages/menubar-macos）点会话时用它打开 Dashboard；桌面版与手机版（/m?open=…）共用。
 //
-// 键的写法与 session-key.js 的 sessionKey 一致（machineId::sessionId）。sessionId 是 tmux 名，tmux 不允许名字里
-// 有冒号，所以按**第一个** `::` 切开即可；machineId 来自台账，同样不含 `::`。
+// 键与 session-key.js 的 sessionKey 一致。machineId 不含 `::`，第一个分隔符后面是完整的 sessionId。
 //
 // 什么时候算「打开不了」：relay 不回放缓存的会话列表，而是让各开发机重扫（relay.js _addBrowser → scan_active），
 // 所以连上之后列表是一台机器一台机器陆续到的。会话出现就打开；连上后 DEEP_LINK_TIMEOUT_MS 还没出现，

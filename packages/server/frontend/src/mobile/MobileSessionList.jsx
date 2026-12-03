@@ -703,7 +703,7 @@ export default function MobileSessionList({
       {sheet?.kind === 'rename-session' && (
         <MobilePromptSheet
           title={t('mobile.renameSession')}
-          // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的 tmux 会话名，
+          // 说清楚改的是什么：这不是给列表加个别名，是真去改开发机上的会话名，
           // 名字里的 . : 空格会被换成 -，撞名会被开发机拒掉（错误走上面那条行内提示）。
           subtitle={t('mobile.sessionIdLabel', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}

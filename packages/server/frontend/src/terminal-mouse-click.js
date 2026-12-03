@@ -1,9 +1,6 @@
 // 桌面端鼠标「点击 vs 拖选」的纯函数部分（事件绑定在 TerminalPanel.jsx）。
 //
-// 背景：tmux(set -g mouse on) 开启鼠标上报后，xterm 把左键当应用事件上报 tmux ——
-// 点击能切换 pane，但拖选会废（tmux 端不处理拖拽）。TerminalPanel 的做法是
 // mousedown 先不决定，攒到「位移超过阈值」再判：动了 = 拖选（xterm 原生选区），
-// 没动 = 点击（把左键合成 SGR 鼠标事件发进 PTY，tmux 据此切换 pane）。
 // 这里只放可单测的纯计算。
 export const CLICK_DRAG_THRESHOLD_PX = 5;
 
@@ -14,7 +11,6 @@ export function shouldTreatAsDrag(startX, startY, curX, curY) {
 
 /**
  * SGR 左键点击序列：按钮 0 = 左键按下/释放。col/row 为 1-based 单元格位置。
- * tmux 的 MouseDown1Pane 绑定点到即切 pane（08-23 实测有效）。
  */
 export function buildClickSequence(col, row) {
   return `\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`;
@@ -40,7 +36,7 @@ export function clientXYToCell(cx, cy, rect, cellW, cellH, cols, rows) {
  *  - down: 无
  *  - move: 'drag'（位移首次超过阈值，此时应把原始 mousedown 交给 xterm 原生选区）；
  *          'none'（还没到阈值，或已经在拖）
- *  - up:   'click'（纯点击，应合成 SGR 左键发给 tmux 切 pane）；
+ *  - up:   'click'（纯点击，向开启鼠标上报的程序发送 SGR 左键）；
  *          'select'（拖选结束，取选区复制）；'cancel'（非左键松开）；'none'（没 down 过）
  */
 export function createPointerTracker() {

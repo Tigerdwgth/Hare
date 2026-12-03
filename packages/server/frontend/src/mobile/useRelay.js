@@ -36,7 +36,7 @@ const EMPTY_MACHINES = [];
  * @param {(machineId: string, sessionId: string) => void} [handlers.onCloseSession]
  *        会话归属鉴权被拒：把这个会话的终端关掉，否则它会每次重连都重试
  * @param {(machineId: string, oldSessionId: string, newSessionId: string) => void} [handlers.onSessionRenamed]
- *        会话改名成功（sessionId 就是 tmux 名，改名后它会变）：把开着的标签换成新名
+ *        会话改名成功（sessionId 就是会话名，改名后它会变）：把开着的标签换成新名
  */
 export default function useRelay(token, { onAuthFailed, onCloseSession, onSessionRenamed } = {}) {
   const [ws, setWs] = useState(null);
@@ -45,7 +45,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const [machineSnapshot, setMachines] = useState(null);
   const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
-  const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的 tmux 会话
+  const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的终端会话
   const { notices, notify, dismiss } = useNotices();
   const showActionError = useCallback(message => notify(message, 'error'), [notify]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -210,8 +210,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send, showActionError]);
 
   // ── 会话 ──
-  // 真改开发机上的 tmux 名，成功后 sessionId 会跟着变（新名由开发机回的 session_renamed 给出），
-  // 所以这里**不做乐观改名**：本地猜的名字和 tmux 清洗（`.`/`:`/空白 → `-`）后的结果可能不一样。
+  // 开发机改名成功后用 session_renamed 回报新的 sessionId，再更新本地标签。
   const renameSession = useCallback((machineId, sessionId, newName) => {
     const name = String(newName || '').trim();
     if (!name) return;

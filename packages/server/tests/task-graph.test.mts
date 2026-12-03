@@ -46,14 +46,14 @@ test('fan-out validates the whole graph, resumes deferred dispatch and delivers 
     assert.deepEqual(graph.body.tasks.map((t: { id: string }) => t.id), [publish.id, check.id]);
     assert.equal((await worker.call('worker', 'agent_task_claim', { id: publish.id })).error.code, 'task_blocked');
     const first = await worker.deliver(m => m.taskId === check.id);
-    worker.receipt('msg_delivered', first.messageId, { sessionId: 'worker', via: 'tmux' });
+    worker.receipt('msg_delivered', first.messageId, { sessionId: 'worker', via: 'zmx' });
     const ids = [check.id, publish.id];
     const all = coordinator.call('kai', 'agent_wait', { tasks: ids, until: 'tasks_done', timeoutMs: 2000 });
     const any = coordinator.call('kai', 'agent_wait', { tasks: ids, until: 'task_done', timeoutMs: 2000 });
     await worker.call('worker', 'agent_task_update', { id: check.id, status: 'done', result: 'checks passed' });
     assert.equal((await any).result.task.result, 'checks passed');
     const next = await worker.deliver(m => m.taskId === publish.id);
-    worker.receipt('msg_delivered', next.messageId, { sessionId: 'worker', via: 'tmux' });
+    worker.receipt('msg_delivered', next.messageId, { sessionId: 'worker', via: 'zmx' });
     await worker.call('worker', 'agent_task_update', { id: publish.id, status: 'done', result: 'published' });
     assert.deepEqual((await all).result.tasks.map((t: { result: string }) => t.result), ['checks passed', 'published']);
     const notice = await coordinator.deliver(m => m.taskId === parent.id && m.taskKind === 'status');

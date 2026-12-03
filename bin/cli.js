@@ -9,6 +9,11 @@
     process.exit(1);
   }
 }
+const args = process.argv.slice(2);
+if (args[0] === 'sessions' || args[0] === '--remove-agent-restore') {
+  console.error(`hare ${args[0]} 命令已移除。`);
+  process.exit(1);
+}
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,10 +25,10 @@ const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
 const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
-// `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
+// `agents` 可以在后台运行，占着 stdin 的 readline 会让进程不退出
 // `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
 // 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
-const rl = ['msg', 'task', 'machines', 'agents', 'sessions', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+const rl = ['msg', 'task', 'machines', 'agents', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -130,8 +135,7 @@ async function main() {
     config.centralServer = { enabled: false, url: '', machineToken: '', machineId: '' };
   }
 
-  // 3. 保存配置。终端后端段不在问题里：原来写过的原样留着（显式选了 tmux 的机器重跑向导不会被换成 zmx），
-  // 没写过的不写 —— 吃默认值 zmx（docs/terminal-backends.md）
+  // Preserve the configured zmx socket directory.
   config.terminal = readRawConfig().terminal;
   saveConfig(config);
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
@@ -254,7 +258,7 @@ async function main() {
 
 /**
  * 终端后端自检（lib/terminal/report.mts）：新建会话用哪个后端、zmx 装没装 / 版本 / 在不在 PATH 里。
- * 向导、join、--daemon status 都打印它；不能用时把两条出路（装 zmx / 配置里改回 tmux）一起打出来。
+ * 向导、join、--daemon status 都打印 zmx 的检查结果和修复提示。
  */
 function printTerminalBackend() {
   const report = require('../lib/terminal/report.mts').backendReport({ pathLabel: '当前 PATH' });
@@ -262,9 +266,6 @@ function printTerminalBackend() {
   if (!report.ok) console.log('  （由 launchd / systemd 托管的 daemon 用 `hare service install` 时的 PATH；解决之前 daemon 启动会直接报错退出）');
   return report;
 }
-
-// 处理子命令与各种 --flag
-const args = process.argv.slice(2);
 
 /** `--name value` 与 `--name=value` 两种写法都认。 */
 function flagValue(name, fallback = null) {
@@ -285,8 +286,6 @@ if (args[0] === 'msg') {
   require('../lib/messaging/cli').run(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'annotations') {
   require('../lib/messaging/annotations-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
-} else if (args[0] === 'sessions') {
-  require('../lib/sessions-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'task') {
   // ── hare task：任务看板（docs/agent-tasks.md 3.1 节），与 msg 同一个本机 socket
   require('../lib/messaging/task-cli').runTask(args.slice(1)).then((code) => { process.exitCode = code; });
@@ -294,7 +293,7 @@ if (args[0] === 'msg') {
   // ── hare machines：各机器负载与 agent 版本；--suggest 按用途推荐目标机（4.3 节）
   require('../lib/messaging/task-cli').runMachines(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'agents') {
-  // ── hare agents restore：tmux 崩溃重建后按对话绑定台账接回 agent 对话（lib/agent-restore.js）
+  // ── hare agents restore：按对话绑定台账在 zmx 窗格接回 agent 对话（lib/agent-restore.js）
   require('../lib/agents-cli').run(args.slice(1)).then((code) => { process.exitCode = code; }, (e) => {
     console.error(`agents restore 失败: ${e.message}`);
     process.exitCode = 1;
@@ -579,19 +578,6 @@ if (args[0] === 'msg') {
     console.error(`${removing ? '卸载' : '注册'}失败:`, error.message);
     process.exit(1);
   });
-} else if (args.includes('--install-agent-restore') || args.includes('--remove-agent-restore')) {
-  // 让 resurrect 留下 agent 窗格的 shell，并移除旧版在 tmux 中接回对话的调用。
-  const { installAgentRestore, removeAgentRestore } = require('../lib/agent-restore-install');
-  const removing = args.includes('--remove-agent-restore');
-  try {
-    const result = removing ? removeAgentRestore({ home: os.homedir() }) : installAgentRestore({ home: os.homedir() });
-    console.log(removing ? '已摘除 tmux-resurrect 的 agent 过滤：' : '已配置 tmux-resurrect 跳过 agent 进程：', result);
-    console.log('配置在下次 tmux server 启动时生效。Hare daemon 启动时会按台账在 zmx 接回丢失的 agent 对话。');
-    rl.close();
-  } catch (error) {
-    console.error(`${removing ? '摘除' : '接入'}失败:`, error.message);
-    process.exit(1);
-  }
 } else if (args.includes('--install-status-hooks')) {
   installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);

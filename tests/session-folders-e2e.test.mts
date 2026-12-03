@@ -1,10 +1,10 @@
 // tests/session-folders-e2e.test.mts
 // 项目文件夹的整条链路：真浏览器 WS → 真 relay（tests/helpers/real-relay.js）→ 真 daemon（进程内的 WsClient）
-// → 私有 tmux server 里的真会话 + 开发机上真的旧 session-folders.json。不扮演任何一端。
+// → 私有 zmx 目录里的真会话 + 开发机上真的旧 session-folders.json。不扮演任何一端。
 //
 // 验的是「搬家」这件事本身：开发机上已有的文件夹与归属自动进到 relay 的跨机器文件夹里、只进一次；
 // 此后的文件夹操作全在 relay 上完成，开发机上的旧文件一个字节都不动（回退用）；
-// 会话真改了 tmux 名之后还在原来的文件夹里。daemon 用的是没改过的线上代码 —— 它不认任何新消息，也不需要认。
+// 会话的 Hare 名称改变之后还在原来的文件夹里。daemon 用的是没改过的线上代码 —— 它不认任何新消息，也不需要认。
 // 本文件改了 HOME / HARE_HOME，所以单独成文件（node --test 每个文件一个进程）。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,10 +16,10 @@ import type { FolderView } from '../packages/server/session-folders.mts';
 import { named, lastTreeIn, filingIn } from '../packages/server/tests/helpers/folder-wire.mts';
 import type { Filing } from '../packages/server/tests/helpers/folder-wire.mts';
 // 这两个助手自己不读 HOME / DB_PATH（real-relay 是在 startRealRelay() 里设好 DB_PATH 之后才 require 服务端模块的），可以静态 import
-import isolatedTmux from './helpers/isolated-tmux.js';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 import realRelay from './helpers/real-relay.js';
 
-const { createIsolatedTmux } = isolatedTmux;
+
 const { startRealRelay } = realRelay;
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-folders-e2e-')));
@@ -27,8 +27,8 @@ process.env.HOME = path.join(TMP, 'home');
 process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-// daemon 连上 relay 就会扫 tmux 会话：给它一个私有 tmux server，绝不碰用户正在用的那个
-const iso = createIsolatedTmux('hare-fe2e-');
+// daemon 枚举本测试的私有 zmx 目录。
+const iso = createIsolatedZmx('hare-fe2e-');
 if (iso) iso.useInProcess();
 
 // lib/ws-client.js 在加载的那一刻就按 os.homedir() 算好要扫描的目录，服务端模块一加载就读 DB_PATH。
@@ -39,7 +39,7 @@ let WsClient: WsClientClass;
 let PtyManager: PtyManagerClass;
 
 const MACHINE = 'workbox';
-const skip = !iso ? '本机没有 tmux' : false;
+const skip = !iso ? '本机没有 zmx' : false;
 const LEGACY_FILE = path.join(process.env.HARE_HOME, 'session-folders.json');
 // 开发机上搬家之前的数据：两级文件夹，api 在子文件夹里，notes 在父文件夹里，loose 没分组
 const LEGACY = {
@@ -80,11 +80,7 @@ const filedAs = (expected: Filing, what: string) => until(
   `${what}（现在是 ${JSON.stringify(filing())}）`,
 );
 const send = (msg: object) => browser.send(JSON.stringify(msg));
-/** 在私有 tmux server 上执行一条 tmux 命令（显式 -S，见 helpers/isolated-tmux.js）。 */
-function tmux(args: string[]) {
-  assert.ok(iso, '本机没有 tmux');
-  return iso.tmux(args);
-}
+
 
 function startDaemon() {
   pty = new PtyManager();
@@ -98,8 +94,7 @@ before(async () => {
   ({ WsClient } = (await import('../lib/ws-client.js')).default);
   ({ PtyManager } = (await import('../lib/pty-manager.js')).default);
   for (const name of ['api', 'notes', 'loose']) {
-    const r = tmux(['new-session', '-d', '-s', name, '-c', TMP]);
-    assert.equal(r.status, 0, `起 tmux 会话 ${name} 失败：${r.stderr}`);
+    iso!.start(name, ['/bin/sh'], { cwd: TMP });
   }
   fs.writeFileSync(LEGACY_FILE, JSON.stringify(LEGACY, null, 2));
 
@@ -159,13 +154,13 @@ test('之后的文件夹操作全在 relay 上：新建、归类、拿出来，�
   assert.equal(lastTree()?.filter((f) => f.name === '机械臂').length, 1, '重扫没有把旧文件夹再导一遍');
 });
 
-test('会话真改了 tmux 名（sessionId 跟着变）：还在原来的文件夹里', { skip }, async () => {
+test('会话的 Hare 名称改变（sessionId 跟着变）：还在原来的文件夹里', { skip }, async () => {
   const api = folder('接口');
   send({ type: 'rename_session', machineId: MACHINE, sessionId: 'api', newName: 'api-v2' });
   await until(() => browser.msgs.find((m) => m.type === 'session_renamed' && m.newSessionId === 'api-v2'), '改名成功的回推');
   await until(() => filing()?.['api-v2'] === api.id, `api-v2 仍在「接口」里（现在是 ${JSON.stringify(filing())}）`);
   assert.equal(Object.keys(filing() ?? {}).includes('api'), false);
-  assert.equal(tmux(['has-session', '-t', '=api-v2']).status, 0, 'tmux 里真的改了名');
+  assert.match(iso!.zmx(['get', 'api']).stdout, /hare.name=api-v2/);
 });
 
 test('daemon 断线重连、relay 重新载入数据：文件夹不多不少，归属原样', { skip }, async () => {

@@ -248,7 +248,7 @@ describe('面板的摆法', () => {
 });
 
 describe('把路径给 agent', () => {
-  test('带引号的路径加一个空格进当前会话的终端输入，没有回车；先让 tmux 退出翻历史的模式', async () => {
+  test('带引号的路径加一个空格进当前会话的终端输入，没有回车', async () => {
     await boot();
     await openDocsForA();
     await click(host.querySelector('[data-doc-path="docs/my plan.md"]'));
@@ -258,12 +258,11 @@ describe('把路径给 agent', () => {
 
     const before = ws().sent.length;
     await click(button('把路径给 agent'));
-    const after = ws().sent.slice(before).filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input');
+    const after = ws().sent.slice(before).filter(m => m.type === 'terminal_input');
     expect(after.map(m => [m.type, m.machineId, m.sessionId])).toEqual([
-      ['scroll_to_bottom', 'mA', 'alpha'],
       ['terminal_input', 'mA', 'alpha'],
     ]);
-    const typed = decode(after[1].data);
+    const typed = decode(after[0].data);
     expect(typed).toBe("'/proj/a/docs/my plan.md' ");
     expect(typed).not.toMatch(/[\r\n]/);
     expect(host.textContent).toContain('路径已放进终端输入，还没有回车');

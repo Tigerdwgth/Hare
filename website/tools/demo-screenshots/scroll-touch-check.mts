@@ -6,7 +6,7 @@ import { startScrollLoad } from './scroll-load.mts';
 
 const [dist] = process.argv.slice(2);
 assert(dist, 'Usage: node scroll-touch-check.mts DIST');
-const load = await startScrollLoad(path.resolve(dist), 'zmx');
+const load = await startScrollLoad(path.resolve(dist));
 try {
   const browser = await cdp.launch();
   try {

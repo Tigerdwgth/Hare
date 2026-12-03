@@ -131,11 +131,10 @@ export function write(term, data) {
 }
 
 /**
- * 让 xterm 进入「应用鼠标上报」状态，等价于 tmux `set -g mouse on`。
- * 这是本项目所有鼠标 bug 的前提条件：上报一开，左键就归应用（tmux）所有。
+ * 让 xterm 进入「应用鼠标上报」状态。开启后左键事件交给前台程序。
  */
 export function enableMouseReporting(term) {
-  // SGR + 任意事件上报，正是 tmux mouse on 时终端收到的序列
+  // SGR 编码与任意事件上报。
   return write(term, '\x1b[?1000h\x1b[?1006h');
 }
 

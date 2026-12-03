@@ -17,9 +17,9 @@ test('360px mobile permission shortcuts deliver exactly one byte to zmx and clos
   const zmx = createIsolatedZmx()!;
   cleanup.defer(() => zmx.kill());
   const machine = 'workbox';
-  const rig = await createDaemonRig({ machine, prefix: 'hare-keys-', zmx, tmux: null, owned: ['keys', 'options'] });
+  const rig = await createDaemonRig({ machine, prefix: 'hare-keys-', zmx, owned: ['keys', 'options'] });
   cleanup.defer(() => rig.close());
-  rig.writeConfig({ terminal: { backend: 'zmx' } });
+  rig.writeConfig();
   await serveFrontend(rig.relay.server, rig.data);
   const prompts = { keys: 'Allow this action? [y/n]', options: 'Permission needed\r\n1. Allow once    2. Always allow this action    3. No' };
   for (const [name, prompt] of Object.entries(prompts)) {

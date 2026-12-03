@@ -2,13 +2,11 @@
 // 迁移端到端测试的两台「模拟开发机」+ 真 relay 进程（docs/agent-tasks.md 7.3 节）：
 //   - relay：真 `node packages/server/index.js` 子进程（独立数据目录、HTTP、127.0.0.1），能被 SIGKILL 再拉起（测「relay 中途重启」）；
 //     users.db 在启动前由本进程按真模块建好（用户、邀请码换的机器令牌、机器默认主人、会话归属）。
-//   - 每台机器：独立 HOME / HARE_HOME / IPC 目录 / 私有 tmux server（-S 独立 socket，tests/helpers/isolated-tmux.js）
+//   - 每台机器：独立 HOME / HARE_HOME / IPC 目录 / 私有 zmx 目录
 //     + 真 daemon 子进程（bin/cli.js --daemon start --foreground）。PATH 里 claude / codex / opencode 是替身启动脚本：
 //     起 tests/fixtures/line-agent.js（LINE_AGENT_STORE=1，对话落在官方位置）；opencode 的 export / import / session
 //     子命令交给真 opencode（会话在真 OpenCode 的 SQLite 里）。
-//   - tmux 一律经私有 socket，环境去掉 TMUX；server 的 default-command 设 /bin/sh（非登录 shell，PATH 原样继承 ——
-//     登录 shell 的 path_helper 会把 /opt/homebrew/bin 排到替身前面，起成真 claude，LESSONS_LEARNED 2026-11-25）。
-//   - 收尾只按 PID 结束自己起的进程、只 -S <私有 socket> kill-server。
+//   - Each terminal inherits the test environment and runs in its private zmx directory.
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
@@ -16,7 +14,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
 const { stopChild } = require('./stop-child.mts');
-const { createIsolatedTmux } = require('./isolated-tmux');
+const { createIsolatedZmx } = require('./isolated-zmx.mts');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
@@ -102,10 +100,9 @@ function createRelay({ dataDir }) {
   const logFile = path.join(dataDir, 'relay.log');
   const env = () => {
     const e = { ...process.env, DB_PATH: path.join(dataDir, 'users.db'), JWT_SECRET: 'migration-e2e-secret', PORT: String(port), HOST: '127.0.0.1',
-      SSL_CERT: path.join(dataDir, 'no-cert.pem'), SSL_KEY: path.join(dataDir, 'no-key.pem'), HOME: path.join(dataDir, 'relay-home'), HARE_TMUX_GUARD: '1' };
+      SSL_CERT: path.join(dataDir, 'no-cert.pem'), SSL_KEY: path.join(dataDir, 'no-key.pem'), HOME: path.join(dataDir, 'relay-home') };
     delete e.NODE_TEST_CONTEXT;
-    delete e.TMUX;
-    delete e.TMUX_PANE;
+    delete e.ZMX_SESSION;
     return e;
   };
   return {
@@ -148,18 +145,9 @@ function createRelay({ dataDir }) {
   };
 }
 
-/**
- * 一台模拟开发机。
- * @param {{ name: string, root: string, relay, token: string, terminal?: object, extraEnv?: object, extraPath?: string[] }} opts
- *   terminal：写进 config.json 的 terminal 段（选终端后端，见 docs/terminal-backends.md）。**默认 { backend: 'tmux' }**：
- *   这个助手模拟的是 tmux 开发机（自带私有 tmux server，migration-e2e 测的是 tmux 下的迁移），所以默认值代表「tmux 机器」，
- *   不代表产品默认（产品默认已是 zmx）；模拟 zmx 机器时显式传 { backend: 'zmx' }（zmx-migration-e2e）。
- *   extraEnv：这台机器所有进程多带的环境变量（zmx 后端的私有 socket 目录 HARE_ZMX_DIR 就从这里给）；
- *   extraPath：PATH 里多加的目录（排在替身与 node 之后）。都不给时与默认后端翻转之前完全一样。
- */
-function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' }, extraEnv = {}, extraPath = [] }) {
-  const tmux = createIsolatedTmux(`vmig-${name.slice(-1)}-`);
-  if (!tmux) return null;
+/** A developer machine with its own zmx directory, home, relay credentials and conversation stores. */
+function createMachine({ name, root, relay, token, zmx = createIsolatedZmx('vmig-'), extraEnv = {}, extraPath = [] }) {
+  if (!zmx) return null;
   const home = path.join(root, 'home');
   const hare = path.join(root, 'hare');
   const ipc = path.join(root, 'ipc');
@@ -194,38 +182,27 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
   hooks.installCodexHooksFile({ home, statusScript: STATUS });
   hooks.installOpencodePlugin({ home, statusScript: STATUS });
 
-  const env = (extra = {}) => tmux.env({
+  fs.symlinkSync(zmx.real, path.join(agbin, 'zmx'));
+  const env = (extra = {}) => zmx.env({
     HOME: home, HARE_HOME: hare, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc,
-    PATH: [agbin, tmux.shimDir, path.dirname(NODE), ...extraPath, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
-    LINE_AGENT_STORE: '1', LINE_AGENT_LOG: files.agentLog,
+    PATH: [agbin, path.dirname(NODE), ...extraPath, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined, LINE_AGENT_STORE: '1', LINE_AGENT_LOG: files.agentLog,
     OPENCODE_DISABLE_AUTOUPDATE: '1', DISABLE_AUTOUPDATER: '1', LANG: 'en_US.UTF-8',
     CLAUDE_CONFIG_DIR: undefined, CODEX_HOME: undefined, XDG_DATA_HOME: undefined, XDG_CONFIG_HOME: undefined,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined, CLAUDE_CODE_ENTRYPOINT: undefined,
     GIT_DIR: undefined, GIT_WORK_TREE: undefined, ...extraEnv, ...extra,
   });
 
+  fs.writeFileSync(path.join(home, '.profile'), `export PATH=${JSON.stringify(env().PATH)}\n`);
+
   let daemon = null;
-  const panes = {};
-
-  function t(args, opts = {}) {
-    return tmux.tmux(args, { env: env(), ...opts });
-  }
-
   return {
-    name, root, home, hare, work, files, tmux, panes, env, realOpencode, agbin,
-    async startTmux() {
-      const r = t(['new-session', '-d', '-s', 'keep', '-x', '200', '-y', '50', 'sleep 1000000']);
-      if (r.status !== 0) throw new Error(`起 tmux 失败：${r.stderr}`);
-      // exec：default-shell 是 dash 时（Debian / Ubuntu 上 SHELL=/bin/sh）`sh -c /bin/sh` 会 fork，窗格初始进程就不是
-      // 那个交互 shell 了，「空闲 shell」判据全错（tests/agent-restore.test.js 的 startServer 有详细说明）
-      t(['set-option', '-g', 'default-command', 'exec /bin/sh']);
-    },
+    name, root, home, hare, work, files, zmx, env, realOpencode, agbin,
     async startDaemon() {
       fs.writeFileSync(path.join(hare, 'config.json'), JSON.stringify({
         machineId: name, defaultWorkDir: work,
         centralServer: { enabled: true, url: relay.url, machineToken: token, machineId: name },
         migration: { workspaceRoots: [work] },
-        terminal,
       }), { mode: 0o600 });
       const fd = fs.openSync(path.join(root, 'daemon.log'), 'a');
       daemon = spawn(NODE, [CLI, '--daemon', 'start', '--foreground'], { env: env(), stdio: ['ignore', fd, fd] });
@@ -237,23 +214,14 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
     daemonLog: () => fs.readFileSync(path.join(root, 'daemon.log'), 'utf8'),
     /** 建会话：cwd 里起 /bin/sh；给了 typed 就像人一样敲进去（agent 是 shell 的子进程）；给了 command 则它就是窗格初始进程。 */
     session(sessionName, { cwd, typed, command } = {}) {
-      const args = ['new-session', '-d', '-s', sessionName, '-x', '200', '-y', '50', '-c', cwd || home];
-      if (command) args.push(command);
-      const r = t(args);
-      if (r.status !== 0) throw new Error(`建会话 ${sessionName} 失败：${r.stderr}`);
-      panes[sessionName] = tmux.paneOf(sessionName);
-      if (typed) t(['send-keys', '-t', panes[sessionName], '-l', typed]) && t(['send-keys', '-t', panes[sessionName], 'Enter']);
-      return panes[sessionName];
+      zmx.start(sessionName, command ? ['/bin/sh', '-c', 'exec ' + command] : ['/bin/sh'], { cwd: cwd || home, env: env(), cols: 200, rows: 50 });
+      if (typed) zmx.type(sessionName, typed);
+      return 'zmx:' + sessionName;
     },
-    /** 往 agent 窗格里像人一样敲一行并回车。 */
-    type(sessionName, text) {
-      const pane = tmux.paneOf(sessionName);
-      t(['send-keys', '-t', pane, '-l', text]);
-      t(['send-keys', '-t', pane, 'Enter']);
-    },
-    hasSession: (s) => t(['has-session', '-t', `=${s}`]).status === 0,
-    capture: (s) => tmux.capture(tmux.paneOf(s)),
-    sessions: () => (t(['list-sessions', '-F', '#{session_name}']).stdout || '').split('\n').filter(Boolean),
+    type: zmx.type,
+    hasSession: (s) => zmx.zmx(['get', s]).status === 0,
+    capture: zmx.screen,
+    sessions: zmx.names,
     agentLog() {
       if (!fs.existsSync(files.agentLog)) return [];
       return fs.readFileSync(files.agentLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -261,7 +229,7 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
     /** 以某个窗格的身份跑真 CLI（异步）。 */
     cli(sessionName, args, { timeoutMs = 240_000 } = {}) {
       return new Promise((resolve) => {
-        const child = spawn(NODE, [CLI, ...args], { env: env({ TMUX: tmux.tmuxEnvValue(), TMUX_PANE: tmux.paneOf(sessionName) }), stdio: ['ignore', 'pipe', 'pipe'] });
+        const child = spawn(NODE, [CLI, ...args], { env: env({ ZMX_DIR: zmx.dir, ZMX_SESSION: sessionName }), stdio: ['ignore', 'pipe', 'pipe'] });
         let out = '';
         let err = '';
         const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
@@ -278,14 +246,14 @@ function createMachine({ name, root, relay, token, terminal = { backend: 'tmux' 
     /** 以窗格身份报一次 hook（真 hooks/status.js → IPC → daemon），用来把会话置成 running / idle。 */
     hook(sessionName, event, sessionId, extra = {}) {
       return new Promise((resolve) => {
-        const child = spawn(NODE, [STATUS], { env: env({ TMUX: tmux.tmuxEnvValue(), TMUX_PANE: tmux.paneOf(sessionName) }), stdio: ['pipe', 'ignore', 'ignore'] });
+        const child = spawn(NODE, [STATUS], { env: env({ ZMX_DIR: zmx.dir, ZMX_SESSION: sessionName }), stdio: ['pipe', 'ignore', 'ignore'] });
         child.stdin.end(JSON.stringify({ hook_event_name: event, session_id: sessionId, cwd: home, transcript_path: '/tmp/line-agent/.claude/projects/fixture.jsonl', ...extra }));
         child.on('close', resolve);
       });
     },
     async cleanup() {
       await this.stopDaemon();
-      tmux.kill();
+      zmx.kill();
     },
   };
 }

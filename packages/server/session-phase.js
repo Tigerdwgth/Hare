@@ -64,7 +64,7 @@ function isAutoSessionId(sessionId) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid);
 }
 
-/** 会话的显示名：有意义的 tmux 名原样用，自动起的名字改用 cwd 末段。 */
+/** 会话的显示名：有意义的 zmx 名原样用，自动起的名字改用 cwd 末段。 */
 function runningSessionTitle(session) {
   const sid = String(session?.sessionId || '');
   if (sid && !isAutoSessionId(sid)) return sid;

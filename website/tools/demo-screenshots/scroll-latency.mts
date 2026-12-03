@@ -133,7 +133,7 @@ async function main() {
   assert(out && dist && ['loopback','wan'].includes(link), 'Usage: node scroll-latency.mts OUT DIST loopback|wan [cases] [repeats] [rates]');
   await fs.mkdir(out, {recursive:true});
   const links = link === 'wan' ? {browserRtt:60, machineRtt:40} : {browserRtt:0, machineRtt:0};
-  const load = await startScrollLoad(path.resolve(dist), 'zmx', links);
+  const load = await startScrollLoad(path.resolve(dist), links);
   try {
     await fs.writeFile(path.join(out,'rtt.json'), JSON.stringify({...links,
       browserMeasured:await measureRtt(load.browserPort), machineMeasured:await measureRtt(load.machinePort)}));

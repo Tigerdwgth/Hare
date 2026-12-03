@@ -145,6 +145,5 @@ describe('MobileShell 里打开文档页', () => {
     await click(buttons().find(b => b.textContent.trim() === '把路径给 agent'));
     const input = sent('terminal_input').at(-1);
     expect([input.machineId, input.sessionId, decode(input.data)]).toEqual(['workbox', 'cc-one', '/work/alpha/CLAUDE.md ']);
-    expect(sent('scroll_to_bottom').at(-1)).toEqual({ type: 'scroll_to_bottom', machineId: 'workbox', sessionId: 'cc-one' });
   });
 });

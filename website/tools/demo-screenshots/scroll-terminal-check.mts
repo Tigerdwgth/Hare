@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import cdp from './cdp.js';
+import { locateTerminal } from './scroll-benchmark.mts';
 import { startScrollLoad } from './scroll-load.mts';
 
 const [dist, out] = process.argv.slice(2);
@@ -33,6 +34,8 @@ async function main() {
       await p.evaluate('Object.assign(localStorage, ' + JSON.stringify({token: f.token, 'hare:locale':'zh-CN', theme:'dark', viewMode:'terminal'}) + '); true');
       await p.goto(f.url + '/?open=' + encodeURIComponent('workbox::' + f.sessionName), 0);
       await p.waitForEl('.xterm-rows > div span');
+      await locateTerminal(p);
+      const historyPosition = () => p.evaluate('window.scrollTerminal.buffer.active.baseY - window.scrollTerminal.buffer.active.viewportY');
       await p.evaluate('document.fonts.ready.then(() => true)');
       await f.setOutput(false);
       const readRows = () => p.evaluate(`Array.from(document.querySelectorAll('.xterm-rows > div'), el => el.textContent.replaceAll('\u00a0', ' ').trimEnd())`);
@@ -76,13 +79,12 @@ async function main() {
       await p.s('Input.dispatchMouseEvent', {type:'mouseReleased', x:start.x + row.width, y:start.y, button:'left', buttons:0, clickCount:1});
       await until(async () => await p.evaluate('navigator.clipboard.readText()') === lines[0], 'drag selection in clipboard');
 
-      // Make the scrolled-to historical rows individually identifiable. tmux may
-      // adjust its numeric offset as more output arrives while this text stays fixed.
+      // The distance from the bottom grows as new output arrives. Check the actual row contents.
       await f.writeTerminal('\n' + Array.from({length:240}, (_, i) => 'history-' + i).join('\n') + '\nFOLLOW-START');
       await until(async () => (await readRows()).includes('FOLLOW-START'), 'follow at bottom');
       const x = clip.x + clip.width / 2, y = clip.y + clip.height / 2;
       for (let i = 0; i < 5; i++) await p.s('Input.dispatchMouseEvent', {type:'mouseWheel', x, y, deltaX:0, deltaY:-110});
-      await until(() => f.historyPosition() > 0, 'tmux copy mode');
+      await until(async () => await historyPosition() > 0, 'xterm scrollback');
       await until(async () => !(await readRows()).includes('FOLLOW-START'), 'historical viewport');
       const atScroll = f.stats().targetRows;
       await f.setOutput(true);
@@ -94,14 +96,14 @@ async function main() {
       await f.setOutput(false);
       const produced = f.stats().targetRows - before;
       assert.deepEqual((await readRows()).slice(2, 8), frozen);
-      assert(f.historyPosition() > 0);
-      await p.clickEl('button', '⤓ 最新');
-      await until(() => f.historyPosition() === 0, 'return to latest');
+      assert(await historyPosition() > 0);
+      await p.clickEl('button[title="回到最新输出"]');
+      await until(async () => await historyPosition() === 0, 'return to latest');
       await f.writeTerminal('\nFOLLOW-END');
       await until(async () => (await readRows()).includes('FOLLOW-END'), 'resumed output');
       const result = { colsAndRows: { width:clip.width, height:clip.height, rows:rows.length }, inputBytes:Buffer.byteLength(sample),
         inputSha256:sha(sample), ptyBytes:payload.length, ptySha256:sha(payload), cellsSha256:sha(JSON.stringify(rows)), rows,
-        copied:lines[0], frozen, receivedWhileFrozen:produced, atBottom:f.historyPosition(), latest:'FOLLOW-END' };
+        copied:lines[0], frozen, receivedWhileFrozen:produced, atBottom:await historyPosition(), latest:'FOLLOW-END' };
       await fs.writeFile(path.join(out,'result.json'), JSON.stringify(result, null, 2) + '\n');
       console.log('PASS terminal cell content, clipboard selection, stable history during output and return to latest', result.cellsSha256);
     } finally { await browser.close(); }

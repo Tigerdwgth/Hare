@@ -1,26 +1,6 @@
 // 「复制为命令」：把终端里被折成多行的 shell 命令拼回一行，粘贴即可执行。
 //
-// ── 背景：为什么普通复制得到的是断行 ──
-// 用户在 Dashboard 里看 Claude Code 的输出，选中一条 `mkdir … >>` 开头的长命令复制，
-// 粘到 shell 里变成两行、每行带前导空格，在 `>>` 处断开 → 语法错误（2026-10-20）。
-// 真机复现（tmux 3.7c + node-pty + 真 xterm，见 tests/terminal-command-copy.test.js）查清有两种成因：
-//
-//  (b) 硬换行 + 缩进。Claude Code（ink）自己按宽度在**词边界**折行，并给每行补 2 空格
-//      缩进（「⏺ 」标记占的两列）。xterm 收到的是真换行，续行 isWrapped=false，
-//      行首还有缩进 —— 这是用户那条命令的真实成因（断点在 `>>` 之后而非恰好第 N 列，
-//      续行带 2 空格缩进，两条都是软换行不可能有的特征）。xterm 的选区拼接帮不上忙。
-//  (a) 软换行的标记丢失。tmux 在**实时视图**里会保留 isWrapped（实测 3.7c），但 **copy-mode
-//      （往上滚历史时 tmux 进的就是它）和左右分屏的 pane 里**，tmux 逐行用光标定位重绘，
-//      每一行都 isWrapped=false，且 copy-mode 还会把每行补空格到满宽。被折开的行于是被
-//      当成独立的几行复制。
-//
-// 普通复制（拖选即复制、Ctrl+C、「复制」按钮）保持 xterm 原样，**不偷偷改用户的选区**；
-// 这里是一个明确的另起入口（桌面「复制命令」按钮、手机键盘条同名按钮），规则保守：
-// 只在能确定「这几行本是一条命令」时才拼，拿不准的一律保留换行。
-//
-// 分两层：
-//  · 纯函数 continuationEdges / joinCommandRows —— 输入是行描述 {text, wrapped, full}，可单测；
-//  · selectionAsCommand —— 从 xterm 的 buffer 读行描述，并把选区向上下扩到完整命令。
+// Join xterm soft wraps and shell syntax continued across explicit line breaks.
 
 /** 向选区上下最多扩展多少行（防止一整屏都被当成一条命令）。 */
 export const MAX_EXPAND_ROWS = 40;
@@ -39,7 +19,6 @@ const HEAD_PIPE = /^\|(?!\|)\s/;
  * @property {string}  text    这一行的原文：只去掉「从没写过」的空单元格，**写过的空格保留**
  *                          （软换行拼接要保留恰好落在行尾的那个空格）
  * @property {boolean} wrapped xterm 的 isWrapped：终端确认这一行是上一行的软换行续行
- * @property {boolean} full    最后一列上有非空白字符（行被写满了，下一行可能是软换行的续行）
  */
 
 const isBlank = (s) => s.trim() === '';
@@ -94,9 +73,6 @@ export function continuationEdges(rows) {
     const cur = rows[i + 1];
     if (isBlank(cur.text) || isBlank(prev.text)) continue;
     if (cur.wrapped) {
-      edges[i] = 'soft';
-    } else if (prev.full && !/^\s/.test(cur.text)) {
-      // tmux 丢了 isWrapped：上一行写满到最后一列、下一行顶格起笔，只能是被折开的同一行
       edges[i] = 'soft';
     } else if (operatorBridges(prev, cur)) {
       edges[i] = 'space';
@@ -173,14 +149,10 @@ export function expandToCommand(rows, a, b, can = { up: true, down: true }) {
 
 // ── xterm 适配层 ──
 
-/** 读 buffer 第 y 行的行描述。cols 是终端列数。 */
-function readRow(buffer, y, cols) {
+/** 读 buffer 第 y 行的行描述。 */
+function readRow(buffer, y) {
   const line = buffer.getLine(y);
-  const cell = line.getCell(cols - 1);
-  const chars = cell ? cell.getChars() : '';
-  // 宽字符占两格，后一格 chars 为空且 width=0 —— 说明这一行也写到了最后一列
-  const full = chars.trim() !== '' || (cell && chars === '' && cell.getWidth() === 0);
-  return { text: line.translateToString(true), wrapped: line.isWrapped, full: !!full };
+  return { text: line.translateToString(true), wrapped: line.isWrapped };
 }
 
 /** 按「列」（不是字符下标，宽字符占两列）截取第 y 行。 */
@@ -207,7 +179,7 @@ export function selectionAsCommand(term) {
   const w0 = Math.max(0, y1 - MAX_EXPAND_ROWS);
   const w1 = Math.min(buffer.length - 1, y2 + MAX_EXPAND_ROWS);
   const rows = [];
-  for (let y = w0; y <= w1; y++) rows.push(readRow(buffer, y, cols));
+  for (let y = w0; y <= w1; y++) rows.push(readRow(buffer, y));
 
   const a = y1 - w0;
   const b = y2 - w0;

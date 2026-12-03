@@ -151,7 +151,7 @@ test('共享过的会话退出后，另一个私有会话改成它的名字：�
   const machine = await h.machine('workbox', [S('scratch')]);
   const bob = await h.browser('bob');
 
-  // alice 把私有的 scratch 改名成 build（开发机改完 tmux 名后回 session_renamed）
+  // alice 把私有的 scratch 改名成 build（开发机改完 zmx 名后回 session_renamed）
   send(machine, { type: 'session_renamed', oldSessionId: 'scratch', newSessionId: 'build' });
   await machine.sessions([S('build')]);
   h.relay.refreshSessionLists();

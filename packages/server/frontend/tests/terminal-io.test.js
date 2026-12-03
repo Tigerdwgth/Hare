@@ -113,7 +113,7 @@ describe('measureTerminalSize', () => {
     expect(fit.fit).not.toHaveBeenCalled();
   });
 
-  test('算出荒唐的小尺寸一律丢弃 —— 10x6 进了 tmux 会把窗口永久压成 10 列', () => {
+  test('丢弃 10x6 这类会把其他观众的终端挤窄的尺寸', () => {
     expect(measureTerminalSize(el(800, 600), { cols: 10, rows: 6 }, fakeFit())).toBeNull();
     expect(measureTerminalSize(el(800, 600), { cols: 100, rows: 2 }, fakeFit())).toBeNull();
   });
@@ -407,7 +407,7 @@ describe('installWebFontRefit', () => {
     expect(calls).toBe(2);
   });
 
-  test('卸载后不再回调 —— 面板关掉了还去 resize 别人的 tmux 窗口是真事故', () => {
+  test('卸载后不再回调 —— 面板关掉了还去 resize 其他观众的终端是真事故', () => {
     const fonts = fakeFonts();
     let calls = 0;
     const dispose = installWebFontRefit(fakeTerm(), () => { calls++; }, { fonts });

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 站点基址：https://tigerdwgth.github.io/Hare/ 。换域名时用 website/tools/set-base-url.sh 一次替换全部出现处（见 website/README.md）。 -->
 <title>Hare（狡兔）— 多机 Claude Code / Codex / OpenCode 会话控制台</title>
-<meta name="description" content="Hare（狡兔）是自托管的开源 ADE：把多台开发机上的 Claude Code、Codex、OpenCode 会话（zmx 或 tmux）汇到一个网页控制台，看状态灯、开终端、让 agent 互发消息和派任务，手机与飞书提醒。">
+<meta name="description" content="Hare（狡兔）是自托管的开源 ADE：把多台开发机上的 Claude Code、Codex、OpenCode 会话（zmx）汇到一个网页控制台，看状态灯、开终端、让 agent 互发消息和派任务，手机与飞书提醒。">
 <link rel="canonical" href="https://tigerdwgth.github.io/Hare/">
 <link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/">
 <link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/">
@@ -74,12 +74,12 @@
       "@id": "https://tigerdwgth.github.io/Hare/#software",
       "name": "Hare",
       "alternateName": "狡兔",
-      "description": "自托管的开源 ADE（Agentic Development Environment）：一个网页控制台（桌面版与手机 PWA），把多台开发机上的 Claude Code、Codex、OpenCode 会话（终端后端默认 zmx，也支持 tmux）汇到一处，提供状态灯、完整终端、agent 之间的消息与提问、任务看板、跨机迁移，以及 Web Push 与飞书群机器人通知。",
+      "description": "自托管的开源 ADE（Agentic Development Environment）：一个网页控制台（桌面版与手机 PWA），把多台开发机上的 Claude Code、Codex、OpenCode 会话（由 zmx 托管）汇到一处，提供状态灯、完整终端、agent 之间的消息与提问、任务看板、跨机迁移，以及 Web Push 与飞书群机器人通知。",
       "url": "https://tigerdwgth.github.io/Hare/",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Agentic Development Environment",
       "operatingSystem": "macOS, Linux",
-      "softwareRequirements": "Node.js >= 22.18, zmx or tmux",
+      "softwareRequirements": "Node.js >= 22.18, zmx",
       "softwareVersion": "4.3.0",
       "license": "https://github.com/Tigerdwgth/Hare/blob/main/LICENSE",
       "isAccessibleForFree": true,
@@ -89,8 +89,8 @@
       "screenshot": "https://tigerdwgth.github.io/Hare/assets/img/screenshots/desktop-terminal.webp",
       "image": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
       "featureList": [
-        "多台开发机的终端会话（zmx 与 tmux）汇成一个列表",
-        "两种终端后端：新会话默认用 zmx，已有的 tmux 会话照常可用",
+        "多台开发机的终端会话（zmx）汇成一个列表",
+        "daemon 重启时，zmx 保持终端会话运行",
         "浏览器里的完整终端（桌面版与手机版 /m）",
         "Claude Code、Codex、OpenCode 的会话状态灯",
         "agent 之间的消息与向人提问（MCP 工具与命令行）",
@@ -123,7 +123,7 @@
         {
           "@type": "Question",
           "name": "Hare 是什么？",
-          "acceptedAnswer": { "@type": "Answer", "text": "Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。" }
         },
         {
           "@type": "Question",
@@ -133,17 +133,17 @@
         {
           "@type": "Question",
           "name": "和直接用 tmux、zmx 或其他终端复用器相比，多了什么？",
-          "acceptedAnswer": { "@type": "Answer", "text": "zmx 和 tmux 负责让会话在一台机器上一直跑着，Hare 建在它们之上（新建的会话默认用 zmx，已有的 tmux 会话照常可用），不替代它们。多出来的是：跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。" }
         },
         {
           "@type": "Question",
           "name": "支持哪些 agent？",
-          "acceptedAnswer": { "@type": "Answer", "text": "Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 会话（zmx 或 tmux）同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 会话（zmx）同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。" }
         },
         {
           "@type": "Question",
-          "name": "zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？",
-          "acceptedAnswer": { "@type": "Answer", "text": "Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 ~/.hare/config.json 中设置 \"terminal\": { \"backend\": \"tmux\" }，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 hare --install-agent-restore，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。" }
+          "name": "开发机重启后，Hare 怎样接回对话？",
+          "acceptedAnswer": { "@type": "Answer", "text": "daemon 启动时读取本机会话台账，在 zmx 中按原名和工作目录重建丢失的会话，并让 agent 接回记录的对话。已经主动退出的对话会跳过。" }
         },
         {
           "@type": "Question",
@@ -232,7 +232,7 @@
         </a>
         <a class="btn" href="#quickstart">快速开始</a>
       </div>
-      <p class="meta">需要 Node.js ≥ 22.18 与 zmx（或 tmux） · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
+      <p class="meta">需要 Node.js ≥ 22.18 与 zmx · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
     </div>
     <figure class="shot">
       <div class="frame">
@@ -243,7 +243,7 @@
                alt="Hare 桌面版界面截图：左栏平铺 gpubox1 和 workbox 上的六个会话，每行标出机器名，每个会话带状态灯、git 仓库与分支标记，其中四个是 zmx 会话、带 zmx 小标签；右侧是 zmx 会话 shop-api 的终端；右上角是另一台机器上的 agent 提出的带三个选项的问题。">
         </picture>
       </div>
-      <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。六个会话里四个是 zmx 会话（新会话的默认后端，侧栏带 zmx 小标签；终端底下没有 tmux 状态栏），notes 和 eval-nightly 两个是 tmux 会话，体现两种会话并存。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
+      <figcaption><b>界面截图 · 演示环境。</b>前端是真实的；后端是用仓库代码在临时目录里起的 relay 和两个 daemon（扮演 workbox、gpubox1 两台开发机）。会话里跑的都是占位程序，终端里的文字不是真实 agent 的输出。</figcaption>
     </figure>
   </div>
   <div class="wrap">
@@ -262,16 +262,16 @@
       <h2 id="what-title">一段话说清楚 Hare</h2>
     </div>
     <div class="define">
-      <p><strong>Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。</strong>它把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一处：左栏列出所有机器上的会话，每个会话一盏状态灯，点开就是完整终端；agent 之间可以互发消息、互相提问、按任务看板派活和交接；会话等你确认、做完了、或者在问你时，通过手机系统通知（Web Push）和飞书群机器人提醒你。</p>
+      <p><strong>Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。</strong>它把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一处：左栏列出所有机器上的会话，每个会话一盏状态灯，点开就是完整终端；agent 之间可以互发消息、互相提问、按任务看板派活和交接；会话等你确认、做完了、或者在问你时，通过手机系统通知（Web Push）和飞书群机器人提醒你。</p>
       <p>架构是三层：浏览器 ↔ relay（Node.js + WebSocket 的中央服务器）↔ 每台开发机上的 daemon。全部跑在你自己的机器上，MIT 协议，源码在 <a href="https://github.com/Tigerdwgth/Hare" rel="noopener">github.com/Tigerdwgth/Hare</a>。</p>
     </div>
     <h3 class="sr-only">术语</h3>
     <dl class="terms">
       <div><dt>ADE</dt><dd>Agentic Development Environment。Hare 用它指「面向 agent 的开发环境」：界面围绕「人指挥多个编码 agent」来组织，而不是围绕「人写代码」。</dd></div>
       <div><dt>relay</dt><dd>中央服务器，一个 Node.js 进程。负责账号登录、会话归属与共享、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。</dd></div>
-      <div><dt>daemon</dt><dd>跑在每台开发机上的后台进程。扫描本机的 zmx 与 tmux 会话、给浏览器开终端、读 agent 的 hook 事件算出状态、上报负载，并主动连到 relay。</dd></div>
-      <div><dt>会话</dt><dd>开发机上的一个终端会话，里面通常跑着一个 agent（或普通 shell）。新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用；会话托管在 zmx / tmux 里、不在 daemon 里，daemon 或 relay 重启都不影响它。</dd></div>
-      <div><dt>终端后端</dt><dd>托管会话的程序：<a href="https://zmx.sh" rel="noopener">zmx</a>（默认，每个会话一个独立守护进程）或 tmux（兼容保留）。某台机器可以在配置里显式选 tmux。</dd></div>
+      <div><dt>daemon</dt><dd>跑在每台开发机上的后台进程。扫描本机的 zmx 会话、给浏览器开终端、读 agent 的 hook 事件算出状态、上报负载，并主动连到 relay。</dd></div>
+      <div><dt>会话</dt><dd>开发机上的一个终端会话，里面通常跑着一个 agent（或普通 shell）。会话由 zmx 托管，daemon 或 relay 重启时仍会运行。</dd></div>
+      <div><dt>终端后端</dt><dd>托管会话的程序：<a href="https://zmx.sh" rel="noopener">zmx</a>，每个会话有一个独立守护进程。</dd></div>
       <div><dt>状态 hook</dt><dd>agent 在提交 prompt、调用工具、停下、请求权限时触发的回调。Hare 用它得到会话状态，由 <code>hare --install-status-hooks</code> 安装。</dd></div>
       <div><dt>MCP 工具</dt><dd>Hare 注册给 agent 的一组工具（<code>hare_send</code>、<code>hare_ask</code>、<code>hare_task_*</code> 等），让 agent 自己发消息、提问、认领任务。</dd></div>
     </dl>
@@ -289,8 +289,8 @@
     <div class="group">
       <h3><span class="lamp" aria-hidden="true"></span>会话聚合与终端</h3>
       <div class="cards">
-        <article class="card"><h4>多机会话列表</h4><p>所有在线开发机的会话汇在一个列表里，zmx 会话与 tmux 会话并存（zmx 会话带一个 zmx 小标签），包括手动建的会话。会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改会话名。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></article>
-        <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 zmx 或 tmux 里的会话。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。</p></article>
+        <article class="card"><h4>多机会话列表</h4><p>所有在线开发机的会话汇在一个列表里，包括手动建的会话。会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；重命名会真的改会话名。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></article>
+        <article class="card"><h4>完整终端</h4><p>浏览器里直接 attach 到 zmx 里的会话。粘贴截图或拖入文件时，文件会传到会话所在的开发机，并把路径敲进终端。支持中文输入法。</p></article>
         <article class="card"><h4>手机版 <code>/m</code></h4><p>单独为手机做的界面，可以加到主屏幕当 PWA 用。工具条上有 <code>/clear</code>、<code>/compact</code>、粘贴、方向键等常用按键。</p></article>
         <article class="card"><h4>中文 / 英文界面</h4><p>桌面版、手机版和登录页都有中文与英文两种界面。第一次打开时选一次（按浏览器语言预选），之后可以在设置里随时切换；选择存在账号里，换设备登录也一样。</p><p class="src">docs/i18n.md</p></article>
         <article class="card"><h4>git 仓库 / 分支 / 工作树标记</h4><p>会话行上标出它所在的仓库和分支；开在 <code>git worktree</code> 里的会话再加一枚工作树标记。</p><p class="src">docs/git-worktree-display.md</p></article>
@@ -340,7 +340,7 @@
         <article class="card"><h4>任务看板</h4><p>跨机器、跨 agent 的工作项：建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，并按负载推荐派给谁（MCP 工具 <code>hare_task_*</code>，命令行 <code>hare task</code>）。</p><p class="src">docs/agent-tasks.md</p></article>
         <article class="card"><h4>跨机迁移</h4><p>把一个 agent 对话迁到另一台机器接着跑。没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 <code>hare/migrate/&lt;id&gt;</code>）还原；源机的会话关掉，对话归档 30 天。</p></article>
         <article class="card"><h4>负载感知</h4><p>每台开发机上报 CPU、内存和 GPU 显存。<code>hare machines --suggest new|task|migrate</code> 按负载推荐机器。</p></article>
-        <article class="card"><h4>崩溃恢复</h4><p>机器重启后，daemon 根据台账把丢失的 tmux 和 zmx agent 会话统一建回 zmx，沿用原名、工作目录和面板归属，接回原对话。使用 tmux-resurrect 的机器执行 <code>hare --install-agent-restore</code> 后，插件照常恢复布局和其他程序，agent 对话由 daemon 接回。</p><p class="src">docs/terminal-backends.md</p></article>
+        <article class="card"><h4>崩溃恢复</h4><p>机器重启后，daemon 根据台账把丢失的 zmx agent 会话建回，沿用原名、工作目录和面板归属，接回原对话。</p><p class="src">docs/terminal-backends.md</p></article>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -396,19 +396,19 @@
     <div class="sec-head">
       <span class="sec-no">03 / 架构</span>
       <h2 id="arch-title">三层：浏览器、relay、daemon</h2>
-      <p>开发机上的 daemon 主动连到 relay；浏览器、菜单栏应用只和 relay 说话。会话始终留在各开发机上，托管在 zmx（默认）或 tmux 里。</p>
+      <p>开发机上的 daemon 主动连到 relay；浏览器、菜单栏应用只和 relay 说话。会话始终留在各开发机上，托管在 zmx 里。</p>
     </div>
     <div class="arch">
       <svg class="wide" viewBox="0 0 1040 416" role="img" aria-labelledby="arch-w-t arch-w-d">
         <title id="arch-w-t">Hare 架构图</title>
-        <desc id="arch-w-d">左边三台开发机 workbox、laptop-a、gpubox1，每台上有 zmx / tmux 会话和一个 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 右边连着浏览器（桌面版和手机版）、macOS 菜单栏状态灯，并向 Web Push 和飞书群机器人发通知。</desc>
+        <desc id="arch-w-d">左边三台开发机 workbox、laptop-a、gpubox1，每台上有 zmx 会话和一个 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 右边连着浏览器（桌面版和手机版）、macOS 菜单栏状态灯，并向 Web Push 和飞书群机器人发通知。</desc>
         <!-- 开发机 ×3 -->
         <g>
           <rect class="box" x="20" y="24" width="340" height="112"/>
           <text class="t-h" x="34" y="48">开发机 workbox</text>
           <rect class="l-run" x="306" y="37" width="10" height="10"/><rect class="l-done" x="322" y="37" width="10" height="10"/><rect class="l-wait" x="338" y="37" width="10" height="10"/>
           <rect class="box-in" x="34" y="60" width="190" height="62"/>
-          <text class="t-s" x="46" y="84">zmx / tmux 会话</text>
+          <text class="t-s" x="46" y="84">zmx 会话</text>
           <text class="t-m" x="46" y="106">claude · codex · shell</text>
           <rect class="box-in" x="240" y="60" width="106" height="62"/>
           <text class="t-h" x="293" y="96" text-anchor="middle">daemon</text>
@@ -419,7 +419,7 @@
           <text class="t-h" x="34" y="176">开发机 laptop-a</text>
           <rect class="l-done" x="322" y="165" width="10" height="10"/><rect class="l-done" x="338" y="165" width="10" height="10"/>
           <rect class="box-in" x="34" y="188" width="190" height="62"/>
-          <text class="t-s" x="46" y="212">zmx / tmux 会话</text>
+          <text class="t-s" x="46" y="212">zmx 会话</text>
           <text class="t-m" x="46" y="234">opencode · claude</text>
           <rect class="box-in" x="240" y="188" width="106" height="62"/>
           <text class="t-h" x="293" y="224" text-anchor="middle">daemon</text>
@@ -430,7 +430,7 @@
           <text class="t-h" x="34" y="304">开发机 gpubox1</text>
           <rect class="l-run" x="322" y="293" width="10" height="10"/><rect class="l-run" x="338" y="293" width="10" height="10"/>
           <rect class="box-in" x="34" y="316" width="190" height="62"/>
-          <text class="t-s" x="46" y="340">zmx / tmux 会话</text>
+          <text class="t-s" x="46" y="340">zmx 会话</text>
           <text class="t-m" x="46" y="362">codex · claude</text>
           <rect class="box-in" x="240" y="316" width="106" height="62"/>
           <text class="t-h" x="293" y="352" text-anchor="middle">daemon</text>
@@ -474,12 +474,12 @@
       </svg>
       <svg class="tall" viewBox="0 0 360 476" role="img" aria-labelledby="arch-t-t arch-t-d">
         <title id="arch-t-t">Hare 架构图</title>
-        <desc id="arch-t-d">上方是开发机，里面有 zmx / tmux 会话和 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 下面连着浏览器、macOS 菜单栏状态灯，并向 Web Push 和飞书发通知。</desc>
+        <desc id="arch-t-d">上方是开发机，里面有 zmx 会话和 daemon；daemon 通过 WebSocket 连到中间的 relay；relay 下面连着浏览器、macOS 菜单栏状态灯，并向 Web Push 和飞书发通知。</desc>
         <rect class="box" x="10" y="10" width="340" height="156"/>
         <text class="t-h" x="24" y="36">开发机 × N</text>
         <rect class="l-run" x="296" y="24" width="10" height="10"/><rect class="l-done" x="312" y="24" width="10" height="10"/><rect class="l-wait" x="328" y="24" width="10" height="10"/>
         <rect class="box-in" x="24" y="50" width="150" height="102"/>
-        <text class="t-s" x="36" y="74">zmx / tmux 会话</text>
+        <text class="t-s" x="36" y="74">zmx 会话</text>
         <text class="t-m" x="36" y="98">claude · codex</text>
         <text class="t-m" x="36" y="118">opencode · shell</text>
         <rect class="box-in" x="190" y="50" width="146" height="102"/>
@@ -517,7 +517,7 @@
         <caption>各部分在仓库里的位置与职责（与 README 的架构表一致）</caption>
         <thead><tr><th scope="col">部分</th><th scope="col">位置</th><th scope="col">职责</th></tr></thead>
         <tbody>
-          <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>跑在每台开发机上：以 zmx 和 tmux 为准扫描本机会话（两种会话在同一个列表里并存）；给浏览器开 PTY 终端；读 agent 的 hook 事件算出会话状态；上报 CPU、内存、GPU 负载；通过本机 socket 给 agent 提供 MCP 工具和命令行。</td></tr>
+          <tr><th scope="row">daemon</th><td class="path"><code>lib/</code> <code>hooks/</code> <code>bin/</code></td><td>跑在每台开发机上：扫描本机 zmx 会话；给浏览器开 PTY 终端；读 agent 的 hook 事件算出会话状态；上报 CPU、内存、GPU 负载；通过本机 socket 给 agent 提供 MCP 工具和命令行。</td></tr>
           <tr><th scope="row">relay</th><td class="path"><code>packages/server/</code></td><td>账号登录、会话归属与共享、置顶、消息收件箱（只存内存）、任务看板（<code>tasks.jsonl</code>）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤。</td></tr>
           <tr><th scope="row">前端</th><td class="path"><code>packages/server/frontend/</code></td><td>React 写的前端，两个入口：桌面版 <code>/</code> 和手机版 <code>/m</code>。</td></tr>
           <tr><th scope="row">菜单栏</th><td class="path"><code>packages/menubar-macos/</code></td><td>Swift 写的 macOS 小应用，只显示状态灯和会话名。</td></tr>
@@ -591,7 +591,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <div>
         <h3><span class="lamp" aria-hidden="true"></span>适合</h3>
         <ul>
-          <li>同时在两台以上机器（笔记本、工作站、GPU 服务器）上跑编码 agent，会话跑在 zmx 或 tmux 里（新会话默认 zmx）。</li>
+          <li>同时在两台以上机器（笔记本、工作站、GPU 服务器）上跑编码 agent，会话跑在 zmx 里。</li>
           <li>想在离开电脑时用手机看进度，回答 agent 的确认和提问。</li>
           <li>想让几个 agent 分工：互相发消息，按看板认领、交接、互相 review。</li>
           <li>希望一切自托管、放在内网（比如 Tailscale）里。</li>
@@ -603,9 +603,9 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
         <ul>
           <li>只在一台电脑上开一两个 agent 终端：直接用 tmux、zmx 或终端标签页就够了。</li>
           <li>想要官方托管服务：Hare 需要自行部署 relay，并在每台开发机安装 daemon；可用安装脚本完成安装。</li>
-          <li>会话不在 zmx / tmux 里的工作流：Hare 只管理这两种终端会话，不在其中的批量任务（比如 <code>codex exec</code>）不参与。</li>
+          <li>会话不在 zmx 里的工作流：Hare 管理 zmx 会话，不在其中的批量任务（比如 <code>codex exec</code>）不参与。</li>
           <li>想要代码编辑器：Hare 不是 IDE，不提供代码编辑；项目文档面板没有正文编辑器，绑定飞书后可通过同步更新文件。</li>
-          <li>原生 Windows 开发机：daemon 的系统托管只有 launchd（macOS）和 systemd（Linux）两种，终端后端也只有 zmx 和 tmux。</li>
+          <li>原生 Windows 开发机：daemon 的系统托管只有 launchd（macOS）和 systemd（Linux）两种，终端后端也只有 zmx。</li>
         </ul>
       </div>
     </div>
@@ -617,7 +617,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="sec-head">
       <span class="sec-no">06 / 对比</span>
       <h2 id="cmp-title">和「直接用 tmux」「单机 agent 终端管理工具」比</h2>
-      <p>这里比的是做法的类别，不是具体产品。Hare 建在终端会话管理器（zmx，或 tmux）之上，不替代它们；第二列以 tmux 为例。</p>
+      <p>这里比的是做法的类别，不是具体产品。Hare 建在终端会话管理器 zmx 之上；第二列以 tmux 为例。</p>
     </div>
     <div class="table-wrap" tabindex="0" role="region" aria-label="对比表，可左右滚动">
       <table class="compare">
@@ -625,14 +625,14 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <tr><th scope="col">比较项</th><th scope="col">Hare</th><th scope="col">直接用 tmux（ssh + attach）</th><th scope="col">单机 agent 终端管理工具（类别）</th></tr>
         </thead>
         <tbody>
-          <tr><th scope="row">管理范围</th><td class="hare">多台机器上的 zmx / tmux 会话，一个列表</td><td>一台机器；多台要逐台 ssh</td><td>通常是运行该工具的那一台电脑</td></tr>
+          <tr><th scope="row">管理范围</th><td class="hare">多台机器上的 zmx 会话，一个列表</td><td>一台机器；多台要逐台 ssh</td><td>通常是运行该工具的那一台电脑</td></tr>
           <tr><th scope="row">入口</th><td class="hare">浏览器（桌面版 <code>/</code>、手机版 <code>/m</code>）、macOS 菜单栏</td><td>终端</td><td>通常是桌面应用或本机的终端界面</td></tr>
           <tr><th scope="row">agent 状态</th><td class="hare">由 hook 上报：工作中 / 完成·等你 / 等你确认</td><td>只有窗口活动和响铃提示（<code>monitor-activity</code>、<code>monitor-bell</code>），不区分 agent 的状态</td><td>视产品而定</td></tr>
           <tr><th scope="row">agent 之间通信</th><td class="hare">MCP 工具和命令行，可以跨机器</td><td>没有现成机制，要自己写脚本</td><td>视产品而定，一般限于本机</td></tr>
           <tr><th scope="row">任务分派</th><td class="hare">任务看板：建任务、认领、交接、review</td><td>没有</td><td>视产品而定</td></tr>
           <tr><th scope="row">不在电脑前</th><td class="hare">手机 PWA、Web Push 系统通知、飞书群机器人</td><td>要在手机上用 ssh 客户端</td><td>视产品而定</td></tr>
           <tr><th scope="row">换机器接着跑</th><td class="hare">跨机迁移对话，连同未提交的改动</td><td>没有</td><td>一般不涉及</td></tr>
-          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx（或 tmux）；通过安装脚本安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
+          <tr><th scope="row">部署成本</th><td class="hare">要自己起一台 relay，每台开发机装 daemon；Node.js ≥ 22.18 + zmx；通过安装脚本安装</td><td>装上 tmux 即可</td><td>通常装一个应用即可</td></tr>
         </tbody>
       </table>
     </div>
@@ -641,7 +641,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <h3 style="margin-top:40px">已知限制（截至 2026-11-30）</h3>
     <ul>
       <li>还没有发布到 npm，使用安装脚本安装；依赖里的 <code>node-pty</code> 是原生模块，没有预编译包的平台要现场编译。</li>
-      <li>只管理 zmx 或 tmux 里的会话。</li>
+      <li>只管理 zmx 里的会话。</li>
       <li>读 zmx 会话的输出时，超过终端宽度的长行按屏幕折行返回，不拼回一行。</li>
       <li>zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，版本固定在 1.0.2。</li>
       <li>agent 之间的消息只存在 relay 的内存里，不落盘；投递是「至多一次」，对方一直不空闲时消息会排队，最长 24 小时后过期。任务看板是落盘的。</li>
@@ -663,7 +663,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="faq">
       <details open>
         <summary>Hare 是什么？</summary>
-        <div class="a"><p>Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。</p></div>
+        <div class="a"><p>Hare（狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面：看每个会话的状态、打开完整终端、让 agent 互发消息和派任务，并在会话需要你时提醒你。</p></div>
       </details>
       <details>
         <summary>ADE 是什么意思？</summary>
@@ -671,15 +671,15 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>和直接用 tmux、zmx 或其他终端复用器相比，多了什么？</summary>
-        <div class="a"><p>zmx 和 tmux 负责让会话在一台机器上一直跑着，Hare 建在它们之上（新建的会话默认用 zmx，已有的 tmux 会话照常可用），不替代它们。多出来的是：跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话。</p></div>
+        <div class="a"><p>zmx 在每台开发机上托管会话。Hare 提供跨机器的统一会话列表、浏览器和手机入口、基于 agent hook 的状态灯、agent 之间的消息与提问、任务看板、把对话迁到另一台机器，以及手机系统通知和飞书提醒。会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。</p></div>
       </details>
       <details>
         <summary>支持哪些 agent？</summary>
-        <div class="a"><p>Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 会话（zmx 或 tmux）同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。</p></div>
+        <div class="a"><p>Claude Code、Codex 和 OpenCode。三家都通过各自的机制上报状态（Claude Code 和 Codex 用 hook，OpenCode 用插件），也都可以注册 Hare 的 MCP 工具。普通 shell 会话（zmx）同样会出现在列表里、可以打开终端，但没有 agent 状态，也不会被投递消息。</p></div>
       </details>
       <details>
-        <summary>zmx 和 tmux 是什么关系？已有的 tmux 会话怎么办？该选哪个？</summary>
-        <div class="a"><p>Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 <code>~/.hare/config.json</code> 中设置 <code>"terminal": { "backend": "tmux" }</code>，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 <code>hare --install-agent-restore</code>，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。</p></div>
+        <summary>开发机重启后，Hare 怎样接回对话？</summary>
+        <div class="a"><p>daemon 启动时读取本机会话台账，在 zmx 中按原名和工作目录重建丢失的会话，并让 agent 接回记录的对话。已经主动退出的对话会跳过。</p></div>
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
@@ -721,7 +721,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-12-02">2026-12-02</time>。</p>
     </div>
     <ol class="log">
-      <li><time datetime="2026-12-02">2026-12-02</time><p>开机时，daemon 会将已登记的 tmux 和 zmx agent 会话统一建回 zmx 并接回原对话。装过旧版 tmux-resurrect 集成的机器请重新执行 <code>hare --install-agent-restore</code>。</p></li>
+      <li><time datetime="2026-12-02">2026-12-02</time><p>Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。会话消息总览移至列表工具栏。演示截图已更新。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>任意层级的项目文件夹可置顶，带子树显示在置顶会话前；桌面拖拽、手机上移下移排序，跨设备同步。</p></li>
@@ -729,7 +729,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       <li><time datetime="2026-11-30">2026-11-30</time><p>终端顶部精简，保留完整的 tmux 窗口显示与「最新输出」操作。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。 <a href="#quickstart">快速开始</a></p></li>
-      <li><time datetime="2026-11-30">2026-11-30</time><p>终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
+      <li><time datetime="2026-11-30">2026-11-30</time><p>新增 zmx 会话与开机恢复。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">terminal-backends.md</a></p></li>
       <li><time datetime="2026-11-29">2026-11-29</time><p>项目文档面板（Markdown / HTML，文件变了自动刷新）；会话行上的 git 仓库 / 分支 / 工作树标记。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">project-docs.md</a> · <a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/git-worktree-display.md" rel="noopener">git-worktree-display.md</a></p></li>
       <li><time datetime="2026-11-28">2026-11-28</time><p>手机系统通知（Web Push）与飞书群机器人通知。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">notifications.md</a></p></li>
       <li><time datetime="2026-11-27">2026-11-27</time><p>回信主动推送回发送方的会话；agent 向人提带选项的问题（<code>hare_ask</code>）。<a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/session-messaging.md" rel="noopener">session-messaging.md</a> 3.6、3.7 节</p></li>
@@ -772,7 +772,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/agent-tasks.md" rel="noopener">任务看板与迁移</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/notifications.md" rel="noopener">手机 / 飞书通知</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/project-docs.md" rel="noopener">项目文档面板</a></li>
-          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">终端后端（zmx / tmux）</a></li>
+          <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/terminal-backends.md" rel="noopener">终端后端（zmx）</a></li>
         </ul>
       </div>
       <div>

@@ -89,7 +89,7 @@ describe('按键发出的字节', () => {
     });
   }
 
-  test('继续是发给程序的文字，要走先退出 copy-mode 的通路', () => {
+  test('继续通过整行发送操作交给程序', () => {
     render();
     click('继续');
     expect(calls).toEqual([['program', KEY_SEQUENCES.resume]]);
@@ -171,8 +171,6 @@ describe('手机上的可点性', () => {
   });
 });
 
-// 手机上滑历史进 tmux copy-mode 之后，方向键是发给程序的按键、回不到底部，
-// 而这条工具条是手机端唯一的操作入口 —— 没有这个按钮就真的只能等它自己刷新。
 test('「⤓」调的是回到最新，不是往 PTY 发字节', () => {
   render();
   click('⤓');

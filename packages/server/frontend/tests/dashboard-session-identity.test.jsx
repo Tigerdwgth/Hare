@@ -3,7 +3,7 @@
 // fetch、window.confirm，以及 getComputedStyle 的百分比尺寸（jsdom 没有布局，见下）。
 //
 // 锁住 2026-11-06 复现的几类错配：
-//  · sessionId 就是 tmux 名，两台机器上重名很常见 —— 只按 sessionId 认会话，输入会发去另一台机器；
+//  · sessionId 就是会话名，两台机器上重名很常见 —— 只按 sessionId 认会话，输入会发去另一台机器；
 //  · 改名后标签不跟着换，重连时按旧名 open_terminal，开发机会新建一个同名幽灵会话；
 //  · file_content / dir_entries 不核对是不是本页请求的那台机器、那个路径；
 //  · 机器下线后它的会话一直挂在列表里；
@@ -46,7 +46,7 @@ async function boot() {
   await act(async () => { ws().open(); });
 }
 
-/** 两台机器，各有一个名叫 main 的 tmux 会话（手动 `tmux new -s main` 就是这样）。 */
+/** 两台机器，各有一个名叫 main 的终端会话。 */
 async function feedTwoMachines() {
   await act(async () => {
     ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });

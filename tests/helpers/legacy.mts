@@ -2,39 +2,15 @@
 // 新的 .mts 测试要用到的旧 CommonJS 模块（测试助手与 lib 里的被测模块）。它们没有类型，这里把**用到的那部分接口**
 // 写成类型，经 createRequire 加载 —— 调用时才加载：有的模块（real-relay、ws-client）加载前要先设好环境变量。
 import { createRequire } from 'node:module';
-import type { SpawnSyncOptions, SpawnSyncReturns } from 'node:child_process';
 import type { ListedSession, Pane } from '../../lib/terminal/types.mts';
 import type { EnvPatch } from './isolated-zmx.mts';
 
 const require = createRequire(import.meta.url);
 
-// ── tests/helpers/isolated-tmux.js ──
-export interface IsolatedTmux {
-  root: string;
-  sock: string;
-  /** PATH 里放在最前面的目录：里面的 tmux 是指向私有 socket 的 shim。 */
-  shimDir: string;
-  real: string;
-  env(extra?: EnvPatch): NodeJS.ProcessEnv;
-  tmux(args: string[], opts?: SpawnSyncOptions): SpawnSyncReturns<string>;
-  useInProcess(): void;
-  paneOf(name: string): string;
-  capture(target: string): string;
-  /** 窗格里进程看到的 $TMUX。 */
-  tmuxEnvValue(): string;
-  kill(): void;
-}
-
-/** 私有 tmux server；本机没有 tmux 时返回 null。 */
-export function createIsolatedTmux(prefix?: string): IsolatedTmux | null {
-  return require('./isolated-tmux.js').createIsolatedTmux(prefix);
-}
-
 // ── tests/helpers/real-relay.js ──
 /** relay 上报 / 下发的会话列表项（只列测试断言的字段）。 */
 export interface RelaySession {
   sessionId: string;
-  owner?: string;
   backend?: string;
   cwd?: string;
   agent?: string;
@@ -64,6 +40,8 @@ export interface BrowserMessage {
 
 export interface BrowserSocket {
   msgs: BrowserMessage[];
+  on(event: 'message', listener: (data: Buffer) => void): void;
+  off(event: 'message', listener: (data: Buffer) => void): void;
   send(data: string): void;
   close(): void;
 }
@@ -106,19 +84,18 @@ export interface PtyOpenOptions {
   onExit?: () => void;
 }
 
-export type RenameResult = { ok: true; oldTmuxName: string; newTmuxName: string } | { ok: false; error: string };
+export type RenameResult = { ok: true; oldName: string; newName: string } | { ok: false; error: string };
 
 export interface PtyManagerLike {
   create(sessionId: string, opts?: PtyOpenOptions): { isNew: boolean };
   write(sessionId: string, data: string): void;
   resize(sessionId: string, cols: number, rows: number): void;
-  scrollToBottom(sessionId: string): void;
   has(sessionId: string): boolean;
-  renameTmuxSession(sessionId: string, newName: string): RenameResult;
+  renameSession(sessionId: string, newName: string): RenameResult;
   /** 断开网页终端，会话保留。 */
   destroy(sessionId: string): void;
   /** 结束会话，返回会话名。 */
-  destroyWithTmux(sessionId: string): string;
+  stopSession(sessionId: string): string;
   destroyAll(): void;
   _sessions: Map<string, { backend: string; tmuxName: string }>;
 }
@@ -154,10 +131,7 @@ export interface BindingEntry {
   conversationId: string;
   cwd: string;
   tmuxPane: string;
-  paneIndex: string;
-  serverPid: number;
   endedAt?: number;
-  resurrectPane?: { session: string; paneIndex: string; migratedAt: number };
   /** zmx 会话：daemon 第一次看到它不在了的时刻与当时的开机标识（reconcileZmx）。 */
   zmxGoneAt?: number;
   zmxGoneBoot?: string;
@@ -175,14 +149,12 @@ export interface HookEventRecord {
 export interface BindingLedger {
   recordHookEvent(evt: HookEventRecord): boolean;
   get(name: string): BindingEntry | null;
-  reconcile(snapshot: { serverPid: number; names: string[] } | null): boolean;
   reconcileZmx(alive: Set<string>, boot: { bootId: string }): boolean;
 }
 
 export interface AgentBindingsModule {
   createBindingLedger(opts: { file: string; now?: () => number }): BindingLedger;
   ZMX_GONE_CONFIRM_MS: number;
-  tmuxServerSnapshot(): { serverPid: number; names: string[] } | null;
 }
 export const agentBindings = (): AgentBindingsModule => require('../../lib/agent-bindings.js');
 
@@ -226,7 +198,6 @@ export interface MigrationAgentLog {
   answer?: string;
   resumedFrom?: string;
   cwd?: string;
-  historyTurns?: number;
 }
 
 export interface MigrationMachine {
@@ -236,16 +207,12 @@ export interface MigrationMachine {
   work: string;
   /** claude / codex / opencode 替身所在目录（PATH 最前面）。 */
   agbin: string;
-  tmux: IsolatedTmux;
   files: { failClaude: string };
   env(extra?: EnvPatch): NodeJS.ProcessEnv;
-  startTmux(): Promise<void>;
   startDaemon(): Promise<void>;
   stopDaemon(): Promise<void>;
   daemonLog(): string;
   session(name: string, opts?: { cwd?: string; typed?: string; command?: string }): string;
-  type(name: string, text: string): void;
-  hook(name: string, event: string, id: string, extra?: Record<string, unknown>): Promise<number>;
   sessions(): string[];
   agentLog(): MigrationAgentLog[];
   cleanup(): Promise<void>;
@@ -255,19 +222,17 @@ export interface MigrationEnvModule {
   createRelay(opts: { dataDir: string }): MigrationRelay;
   createMachine(opts: {
     name: string; root: string; relay: Pick<MigrationRelay, 'url'>; token: string;
-    terminal?: { backend: string }; extraEnv?: EnvPatch; extraPath?: string[];
+    zmx?: import('./isolated-zmx.mts').IsolatedZmx; extraEnv?: EnvPatch; extraPath?: string[];
   }): MigrationMachine | null;
   git(cwd: string, args: string[]): string;
   CLI: string;
-  FIXTURE: string;
-  run(cmd: string, args: string[], opts: { env: NodeJS.ProcessEnv }): Promise<{status: number | null; stdout: string; stderr: string}>;
 }
 export const migrationEnv = (): MigrationEnvModule => require('./migration-env.js');
 
 /** 迁移测试建 users.db 用到的服务端模块（真模块；调用前先设好 DB_PATH）。 */
 export interface RelayAccounts {
   auth: Pick<typeof import('../../packages/server/auth.js'), 'createUser' | 'updateProfile'>;
-  owners: SessionOwners & { init(): Promise<void> };
+  owners: { init(): Promise<void> };
   machineTokens: {
     init(): Promise<void>;
     createInvite(opts: { machineId: string }): { code: string };

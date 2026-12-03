@@ -186,7 +186,7 @@ test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换�
     assert.equal(e.summary, 'idle (permission 0 · question 0 · done 0 · working 0 · idle 2)');
     assert.equal(e.user, 'admin');
 
-    // 2. hook 点亮（UUID 与 tmux 名不同域，靠 tmuxSession 对上）
+    // 2. hook 点亮：relay 用消息里的终端会话名把助手的 UUID 对到 zmx 会话。
     const uuid = crypto.randomUUID();
     let m = probe.mark();
     mini.hook({ hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: uuid, tmuxSession: 'mine' });

@@ -69,7 +69,7 @@ async function createPeers(h: Relay) {
           peer.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId, data: msg.data }));
           break;
         case 'msg_deliver':
-          peer.receipt('msg_delivered', msg.messageId, { via: 'tmux' });
+          peer.receipt('msg_delivered', msg.messageId, { via: 'zmx' });
           break;
       }
     });

@@ -241,7 +241,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   // 关闭一个 tab（不杀进程）。不读闭包里的 openTerminals/active —— ws 消息回调
   // （归属被拒时自动关窗）拿到的是首次渲染的旧闭包，必须走 ref + 函数式更新。
-  // 一律按 machineId + sessionId 认会话：两台机器上同名 tmux 很常见（见 session-key.js）。
+  // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
   function closeTerminal(machineId, sessionId) {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
@@ -514,7 +514,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function renameSession(machineId, sessionId, newName) {
     const name = String(newName || '').trim();
     if (!name) return;
-    // 真改 tmux 名 → sessionId 会变，不做乐观改名，等服务器回推刷新
+    // 真改会话名 → sessionId 会变，不做乐观改名，等服务器回推刷新
     if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) notConnected();
   }
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表

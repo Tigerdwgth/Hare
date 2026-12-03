@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const {
   CRONTAB_MARKER, buildCrontabLines, stripOurCrontabLines, crontabWithOurLines,
@@ -23,6 +23,38 @@ function sandbox() {
 
 // 向导的 8 个问题：4 个 hook 开关 + 路径修复 + 格式化工具 全部回车默认，Dashboard 与 crontab 选 n
 const WIZARD_ANSWERS = ['', '', '', '', '', '', 'n', 'n'];
+
+test('已移除的 sessions 和 --remove-agent-restore 命令报错退出', (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.root, { recursive: true, force: true }));
+  for (const args of [['sessions'], ['sessions', 'migrate-to-zmx'], ['--remove-agent-restore']]) {
+    const result = spawnSync(process.execPath, [CLI, ...args], {
+      env: { ...process.env, HOME: box.home, HARE_HOME: box.hare }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    assert.strictEqual(result.status, 1);
+    assert.ok(result.stderr.includes(args[0]), result.stderr);
+    assert.match(result.stderr, /已移除/);
+    assert.doesNotMatch(result.stdout, /安装向导/);
+    assert.ok(!fs.existsSync(box.hare));
+  }
+});
+
+test('配置仍选 tmux 且找不到 zmx 时，daemon 启动错误直接给出最低版本', (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.root, { recursive: true, force: true }));
+  fs.mkdirSync(box.hare);
+  fs.writeFileSync(path.join(box.hare, 'config.json'), JSON.stringify({
+    centralServer: { enabled: true, url: 'ws://localhost:0/ws', machineToken: 'test' },
+    terminal: { backend: 'tmux' },
+  }));
+  const result = spawnSync(process.execPath, [CLI, '--daemon', 'start', '--foreground'], {
+    env: { HOME: box.home, PATH: box.home, HARE_HOME: box.hare, HARE_ZMX_DIR: path.join(box.root, 'zmx') },
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.strictEqual(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr.split('\n')[0], /需要安装 zmx ≥ 1\.0\.0/);
+  assert.match(result.stderr, /PATH 里找不到 zmx/);
+});
 
 /**
  * 像人一样答题：每出现一个提示（以 ": " 结尾）才写下一行。
@@ -86,7 +118,7 @@ test('向导：重复运行不重复装；用户自己的 ~/.claude/hooks/notify
   }
 });
 
-test('向导：保存后打印终端后端自检；config.json 原有的 terminal 段原样保留（显式 tmux 不会被换成 zmx），没写过的不写', async () => {
+test('向导保留 zmx socket 路径且清理旧后端选项', async () => {
   const box = sandbox();
   try {
     const configPath = path.join(box.hare, 'config.json');
@@ -94,15 +126,15 @@ test('向导：保存后打印终端后端自检；config.json 原有的 termina
     assert.strictEqual(first.status, 0, first.stdout + first.stderr);
     const written = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     assert.strictEqual('terminal' in written, false, '没写过 terminal 段：不写，吃默认值 zmx');
-    assert.match(first.stdout, /新建会话的终端后端: zmx（默认值，配置文件里没有写 terminal\.backend）/);
+    assert.match(first.stdout, /终端后端: zmx/);
     // 本机装没装 zmx 都要有结论：可用就是 ✅ 那一行，不可用就是问题 + 两条出路
-    assert.match(first.stdout, /zmx: .*✅|❌[\s\S]*1\. 装 zmx[\s\S]*2\. 继续用 tmux/);
+    assert.match(first.stdout, /zmx: .*✅|❌[\s\S]*装 zmx/);
 
-    fs.writeFileSync(configPath, JSON.stringify({ ...written, terminal: { backend: 'tmux' } }));
+    fs.writeFileSync(configPath, JSON.stringify({ ...written, terminal: { backend: 'tmux', zmx: { socketDir: box.hare } } }));
     const again = await runWizard(box);
     assert.strictEqual(again.status, 0, again.stdout + again.stderr);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).terminal, { backend: 'tmux' });
-    assert.match(again.stdout, /新建会话的终端后端: tmux（配置文件里显式指定）/);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')).terminal, { zmx: { socketDir: box.hare } });
+    assert.match(again.stdout, /终端后端: zmx/);
   } finally {
     fs.rmSync(box.root, { recursive: true, force: true });
   }

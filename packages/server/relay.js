@@ -68,10 +68,8 @@ const BROWSER_POLICY = {
   read_session_completion: { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
-  release_size:    { session: m => m.sessionId },
-  // 把窗格拉回最新输出（退出 tmux copy-mode）。同样只能对自己的会话做 ——
-  // 别人正翻着历史，不该被另一个人一键拽回底部。
   scroll_to_bottom: { session: m => m.sessionId },
+  release_size:    { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
@@ -141,10 +139,10 @@ const STRING_FIELDS = ['machineId', 'sessionId', 'folderId', 'parentId', 'path',
   'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId', 'token', 'completionId'];
 
 /**
- * 新认领的 sessionId 必须是「tmux 名稳定」的：开发机把 sessionId 映射成 tmux 名时会
+ * 新认领的 sessionId 必须是「zmx 名稳定」的：开发机把 sessionId 映射成 zmx 名时会
  * 加 cc- 前缀、把 . : 空白换掉、去掉结尾的 -、截到 48 个码点（lib/pty-manager.js tmuxName），
- * 也会把与现有 tmux 名相同的 sessionId 直接当成那个会话。不满足这些条件的新 id 可能落到
- * **别人已有的 tmux 窗口**上（例如拿 cc-<他人会话 id> 认领），台账按字符串精确比对拦不住。
+ * 也会把与现有 zmx 名相同的 sessionId 直接当成那个会话。不满足这些条件的新 id 可能落到
+ * **别人已有的 zmx 窗口**上（例如拿 cc-<他人会话 id> 认领），台账按字符串精确比对拦不住。
  * 前端新建会话的 id 是 new-<命令>-<时间戳>。
  */
 function isClaimableSessionId(id) {
@@ -229,12 +227,12 @@ const VISIBILITY = {
 const FOLDER_TREE_TYPES = new Set(['create_folder', 'rename_folder', 'move_folder', 'delete_folder', 'pin_folder']);
 // 项目文件夹上线前的旧页面发来的文件夹请求（带 machineId）：旧页面会把 folder_error 显示成「文件夹操作失败：…」
 const LEGACY_PAGE_ERROR = '页面是旧版本，看不到新的项目文件夹：请刷新页面后再整理文件夹';
-// 「cc-」开头的 tmux 名是 Dashboard 新建会话的专用格式：开发机扫描时会把前缀去掉当 sessionId（cc-review → review），
+// 「cc-」开头的 zmx 名是 Dashboard 新建会话的专用格式：开发机扫描时会把前缀去掉当 sessionId（cc-review → review），
 // 改名成这种名字，改名回执里的新名与之后扫描出来的 sessionId 对不上，归属、共享、归类全都挂到一个不存在的 id 上
 const RESERVED_TMUX_PREFIX = 'cc-';
 
 // 终端尺寸下限。低于这个值的一定是「容器还没布局好」时 fit 出来的假尺寸
-// （线上实测出现过 10x6），放进 tmux 会把整个窗口压成 10 列，所有观众一起错位，
+// （线上实测出现过 10x6），放进 zmx 会把整个窗口压成 10 列，所有观众一起错位，
 // 而且前端「尺寸没变就不重发」的去重会让它永远不自愈。
 const MIN_COLS = 20;
 const MIN_ROWS = 5;
@@ -490,8 +488,8 @@ class RelayServer {
   }
 
   // ── 终端尺寸协商 ────────────────────────────────────────────
-  // 一个会话在开发机上只有一个 tmux 窗口。多个观众各按自己的浏览器尺寸发 resize，
-  // 谁后发谁生效，另一端的排版当场错位；而 tmux 多客户端本身就取最小尺寸。
+  // 一个会话在开发机上只有一个 zmx 窗口。多个观众各按自己的浏览器尺寸发 resize，
+  // 谁后发谁生效，另一端的排版当场错位；因此由 relay 汇总当前可见观众的尺寸。
   // 所以权威尺寸 = 所有观众的最小值，由 relay 统一算出、只在变化时下发。
 
   /** 会话当前的观众数（用于「最后一个人走了才关 PTY」）。 */
@@ -516,10 +514,10 @@ class RelayServer {
   }
 
   /**
-   * 重算并下发权威尺寸；结果没变就不发（tmux resize-window 会打断所有观众的排版）。
+   * 重算并下发权威尺寸；结果没变就不发（PTY resize 会打断所有观众的排版）。
    *
-   * force = 观众显式重新宣告尺寸（切回 tab）。这条去重的前提是「relay 记的值就是 tmux
-   * 窗口的真实值」，而这个前提并不总成立 —— 同一个 tmux 窗口可能被别的 sessionId 改过。
+   * force = 观众显式重新宣告尺寸（切回 tab）。这条去重的前提是「relay 记的值就是 zmx
+   * 窗口的真实值」，而这个前提并不总成立 —— 同一个 zmx 窗口可能被别的 sessionId 改过。
    * 所以重新宣告必须能穿透去重，否则窗口一旦被拽偏就永远不自愈。
    */
   _syncSessionSize(machineId, sessionId, { force = false } = {}) {
@@ -554,8 +552,8 @@ class RelayServer {
   /**
    * 某个浏览器不再看这个会话。最后一个观众离开时才关掉开发机上的 PTY ——
    * 没有引用计数的话，一端关 tab 会把另一端的流也掐断；而浏览器直接断线时
-   * 从来没人通知开发机，attach 客户端就永远挂在 tmux 上，还继续用它那份
-   * （可能是错的）尺寸参与 tmux 的窗口大小计算。
+   * 从来没人通知开发机，attach 客户端就永远挂在 zmx 上，还继续用它那份
+   * （可能是错的）尺寸影响会话的终端布局。
    */
   _releaseViewer(browser, watchKey) {
     browser.watching.delete(watchKey);
@@ -1008,7 +1006,7 @@ class RelayServer {
       }
     }
     console.log(`[relay] machine registered: ${machineId}`);
-    // sessionsKnown = 这条连接是否已经报过 active_sessions（以 tmux 为准的真实列表）。
+    // sessionsKnown = 这条连接是否已经报过 active_sessions（以 zmx 为准的真实列表）。
     // 报之前 sessions 是空的，「列表里没有」不能当成「机器上没有」（见 _isUnclaimedNewSession）。
     // session_list 不算：它出自另一套扫描，失败时会发空数组。
     // lastLogged = 周期性消息上一次打日志时的摘要（见 _logMachineMessage），随连接重建清空
@@ -1358,7 +1356,7 @@ class RelayServer {
       // 带 browserId = 定向回该浏览器（补屏快照），否则广播给所有观众。
       // 可见性判定统一在 _sendTo 的 VISIBILITY 里，两条路都要过。
       // 开发机的原始 PTY 消息只有 sessionId；浏览器需要 machineId 区分不同机器的
-      // 同名 tmux 会话。补齐后只序列化一次，所有观众复用同一份字符串。
+      // 同名 zmx 会话。补齐后只序列化一次，所有观众复用同一份字符串。
       const routed = { ...msg, machineId };
       const payload = JSON.stringify(routed);
       if (msg.browserId) {
@@ -1369,7 +1367,7 @@ class RelayServer {
       return;
     }
     // 会话改名后同步归属台账，否则改名会把会话变成无主（普通用户从列表里丢失）。
-    // 新名由开发机给出（tmux 侧真实结果），relay 不自行推算。
+    // 新名由开发机给出（zmx 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
@@ -1381,7 +1379,7 @@ class RelayServer {
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._finishRename(machineId, msg.oldSessionId, { type: 'session_action_succeeded', action: 'rename_session' });
-      // 也要下发给浏览器：sessionId 就是 tmux 名，改完之后开着的那个标签还指着旧名，
+      // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
       return;
@@ -1490,8 +1488,8 @@ class RelayServer {
    * 开发机的 hook_event 同时带着 Claude UUID（sessionId）和所在窗口（tmuxSession）。
    * 用窗口对应的会话归属登记 UUID，后续仅带 UUID 的事件也能送给主人。
    *
-   * tmux 窗口名有两种来路：dashboard 建的是 cc-<sessionId>，手动建的就是 sessionId 本身，
-   * 所以两种 key 都查。只在 UUID 还无主、且 tmux 那头恰好对应**一个**主人时登记 ——
+   * zmx 窗口名有两种来路：dashboard 建的是 cc-<sessionId>，手动建的就是 sessionId 本身，
+   * 所以两种 key 都查。只在 UUID 还无主、且 zmx 那头恰好对应**一个**主人时登记 ——
    * 已有主的 UUID 绝不改归属，对不上或对出两个人都不下结论。
    * 只从开发机连接进来（hook_event 不在 BROWSER_POLICY 里，浏览器发了也会被丢弃）。
    */
@@ -1655,6 +1653,15 @@ class RelayServer {
       this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     } else if (msg.type === 'terminal_input') {
       this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
+    } else if (msg.type === 'scroll_to_bottom') {
+      // Older pages leave tmux copy-mode before sending input.
+      if (this.machines.get(msg.machineId)?.capabilities.includes('zmx-only/1')) return;
+      if (!this._toMachine(msg.machineId, { type: 'pty_scroll_bottom', browserId, sessionId: msg.sessionId })) {
+        this._sendTo(browser, {
+          type: 'pty_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
+          error: 'Machine unavailable', code: 'machine_unavailable',
+        });
+      }
     } else if (msg.type === 'terminal_resize') {
       const size = sanitizeSize(msg.cols, msg.rows);
       if (!size) return;          // 容器没布局好时算出来的假尺寸，丢掉
@@ -1667,18 +1674,6 @@ class RelayServer {
       if (!browser.watching.has(watchKey())) return;
       browser.watching.set(watchKey(), null);
       this._syncSessionSize(msg.machineId, msg.sessionId);
-    } else if (msg.type === 'scroll_to_bottom') {
-      const sent = this._toMachine(msg.machineId, {
-        type: 'pty_scroll_bottom', browserId,
-        sessionId: msg.sessionId,
-      });
-      if (!sent) {
-        this._sendTo(browser, {
-          type: 'pty_error', action: msg.type,
-          machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable', code: 'machine_unavailable',
-        });
-      }
     } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
@@ -1702,7 +1697,7 @@ class RelayServer {
     } else if (msg.type === 'pty_attach') {
       if (!browser.watching.has(watchKey())) browser.watching.set(watchKey(), null);
     } else if (msg.type === 'close_terminal') {
-      // 关闭浏览器 tab：最后一个观众走了才断 PTY，tmux 始终保留（claude 继续跑）
+      // 关闭浏览器 tab：最后一个观众走了才断 PTY，zmx 始终保留（claude 继续跑）
       this._releaseViewer(browser, watchKey());
     } else if (msg.type === 'stop_terminal') {
       const machine = this.machines.get(msg.machineId);
@@ -1779,7 +1774,7 @@ class RelayServer {
         this._folderWriteFailed(browser, msg, e);
       }
     } else if (msg.type === 'rename_session') {
-      // 会话重命名：透传给目标开发机，由 ws-client 改 tmux 名。保留前缀先在这里拒掉（老 daemon 不用升级）
+      // 会话重命名：透传给目标开发机，由 ws-client 改 zmx 名。保留前缀先在这里拒掉（老 daemon 不用升级）
       const name = sanitizeTmuxName(msg.newName);
       if (name.startsWith(RESERVED_TMUX_PREFIX)) {
         this._sendTo(browser, {

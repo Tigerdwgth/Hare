@@ -61,13 +61,13 @@ test('systemd user unit：前台模式 + Restart=always（顶替 crontab 每 5 �
   assert.match(unit, /^Environment=HARE_HOME=\/root\/\.hare$/m);
   assert.match(unit, /^Restart=always$/m);
   // zmx 会话的守护进程从 daemon 的进程树 fork 出去、仍在这个 unit 的 cgroup 里：重启 daemon 只能结束 daemon 自己
-  assert.match(unit, /^KillMode=process$/m, 'systemctl --user restart 不能把 zmx / tmux 会话连带杀掉');
+  assert.match(unit, /^KillMode=process$/m, 'systemctl --user restart 不能把 zmx 会话连带杀掉');
   assert.match(unit, /^WantedBy=default\.target$/m, 'user unit 挂 default.target，不是 multi-user');
   // 日志交给 journald：unit 里不写重定向，省掉「日志长到 30MB 没人转存」那条老问题
   assert.ok(!unit.includes('StandardOutput='), 'user unit 不自己接管日志文件');
 });
 
-test('托管进程带上安装时的 PATH 与语言环境 —— launchd / systemd 的默认 PATH 里没有 tmux、claude、codex', () => {
+test('托管进程带上安装时的 PATH 与语言环境 —— launchd / systemd 的默认 PATH 里没有 zmx、claude、codex', () => {
   const env = { PATH: '/opt/homebrew/bin:/usr/bin:/bin', LANG: 'zh_CN.UTF-8', LC_CTYPE: 'zh_CN.UTF-8', SECRET_TOKEN: 'x' };
   assert.deepStrictEqual(svc.serviceEnv({ home: '/home/u/.hare', env }), {
     HARE_HOME: '/home/u/.hare', PATH: '/opt/homebrew/bin:/usr/bin:/bin', LANG: 'zh_CN.UTF-8', LC_CTYPE: 'zh_CN.UTF-8',
@@ -106,7 +106,7 @@ test('不支持的平台：安装/卸载直接报错，不去写一个没人会�
 test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 daemon 换上新的 PATH / 语言环境', () => {
   // 不碰本机的 systemd：子进程把 HOME / HARE_HOME 指到临时目录，PATH 最前面放一个记录参数的 systemctl 替身
   //（installService 和线上一样按 PATH 找 systemctl）。`enable --now` 对已经在跑的服务什么都不做，
-  // 旧进程继续用装之前的环境 —— 用户照文档在对的 shell 里重装，还是找不到 tmux。
+  // 旧进程继续用装之前的环境 —— 用户照文档在对的 shell 里重装，还是找不到 zmx。
   const fs = require('node:fs');
   const { execFileSync } = require('node:child_process');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-service-'));
@@ -115,10 +115,8 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     const calls = path.join(tmp, 'systemctl-calls.log');
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\necho "$*" >> "${calls}"\n`, { mode: 0o755 });
-    // 这条测的是 systemd 的重装流程，与终端后端无关：把这台「机器」配成 tmux 后端，装托管前的 zmx 预检就不参与
-    //（默认后端是 zmx 时，PATH 里找不到 zmx 会拒绝安装 —— 那条路径在 zmx-default-backend 的测试里）。
-    fs.mkdirSync(path.join(tmp, '.hare'));
-    fs.writeFileSync(path.join(tmp, '.hare', 'config.json'), JSON.stringify({ terminal: { backend: 'tmux' } }));
+    const zmx = execFileSync('/bin/sh', ['-c', 'command -v zmx'], { encoding: 'utf8' }).trim();
+    fs.symlinkSync(zmx, path.join(bin, 'zmx'));
     const install = (pathEnv) => execFileSync(process.execPath, ['-e',
       `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).installService({ platform: 'systemd-user' })`,
     ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: pathEnv, LANG: 'zh_CN.UTF-8' } });

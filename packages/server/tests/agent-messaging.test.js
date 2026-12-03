@@ -1,8 +1,8 @@
 // packages/server/tests/agent-messaging.test.js
-// relay 侧会话间消息的协议与权限（docs/session-messaging.md 7.2 节里不需要 tmux 的那些）：
+// relay 侧会话间消息的协议与权限（docs/session-messaging.md 7.2 节里不需要 zmx 的那些）：
 // 真 HTTP + 真 WebSocket 握手 + 真 sql.js 临时库。开发机一端由测试扮演 —— 它就是一条带 x-machine-token 的
 // WS 连接，收发的都是线上同一套 agent_* / msg_* 协议（与 relay-security.test.js 同一做法）。
-// 真 daemon + 真 tmux + 真 CLI 的整条链路在根目录 tests/messaging-e2e.test.js。
+// 真 daemon + 真 zmx + 真 CLI 的整条链路在根目录 tests/messaging-e2e.test.js。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
@@ -232,12 +232,12 @@ test('投递：queued → msg_deliver 下发 → delivering → delivered；回�
       type: 'msg_deliver', messageId: id, sessionId: 'a1', text: '你好', from: { machineId: 'mB', sessionId: 'a9' },
       threadId: relay._agents.store.get(id).threadId, expectReply: true,
     });
-    mB.receipt('msg_delivered', id, { sessionId: 'a1', via: 'tmux' });      // 不是目标机，不作数
+    mB.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });      // 不是目标机，不作数
     await sleep(50);
     assert.equal(relay._agents.store.get(id).status, 'queued');
     mA.receipt('msg_delivering', id, { sessionId: 'a1' });
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivering', 'delivering');
-    mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'tmux' });
+    mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', 'delivered');
     assert.ok(relay._agents.store.get(id).readAt, '粘贴进窗格 = 收件方已读');
   } finally { closeAll(); }
@@ -371,7 +371,7 @@ test('回复：只能回复发给自己的；显式回复优先，随后的自�
   const mB = await machine('mB', [S('a9')]);
   try {
     const id = (await mB.call('a9', 'agent_send', { to: [to('mA', 'a1')], text: '问' })).result.messages[0].id;
-    mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'tmux' });
+    mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', 'delivered');
     const notMine = await mA.call('a2', 'agent_send', { replyTo: id, text: '冒名回复' });
     assert.equal(notMine.error.code, 'denied');
@@ -447,7 +447,7 @@ test('会话改名：消息跟到新 sessionId；浏览器推送按可见性过�
       ['msg_deliver', 'a1'], ['msg_cancel', undefined], ['msg_deliver', 'a1-new'],
     ]);
     mA.send(JSON.stringify({ type: 'msg_undeliverable', messageId: id, sessionId: 'a1', reason: 'session_gone' }));
-    mA.send(JSON.stringify({ type: 'msg_delivered', messageId: id, sessionId: 'a1-new', via: 'tmux' }));
+    mA.send(JSON.stringify({ type: 'msg_delivered', messageId: id, sessionId: 'a1-new', via: 'zmx' }));
     await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', '新名上的送达回执生效');
     owners.renameSession('mA', 'a1-new', 'a1');   // 还原归属，免得影响后面的用例
     relay._agents.onSessionRenamed('mA', 'a1-new', 'a1');
@@ -541,7 +541,7 @@ async function pushMachine(machineId, sessions) {
 /** a9 → a1 发一条并让 mA 回执已粘贴，返回消息 id。 */
 async function sendDelivered(mA, mB, text = '问') {
   const id = (await mB.call('a9', 'agent_send', { to: [to('mA', 'a1')], text })).result.messages[0].id;
-  mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'tmux' });
+  mA.receipt('msg_delivered', id, { sessionId: 'a1', via: 'zmx' });
   await waitFor([1], () => relay._agents.store.get(id).status === 'delivered', 'delivered');
   return id;
 }
@@ -561,7 +561,7 @@ test('回信推送：发送方没挂 wait 时回信排队并粘回它的窗格�
     assert.equal(deliver.replyToText, '训练用哪张卡？');
     assert.equal(deliver.expectReply, false);
     mB.receipt('msg_delivering', rid, { sessionId: 'a9' });
-    mB.receipt('msg_delivered', rid, { sessionId: 'a9', via: 'tmux' });
+    mB.receipt('msg_delivered', rid, { sessionId: 'a9', via: 'zmx' });
     await waitFor([1], () => relay._agents.store.get(rid) === null && relay._agents.store.get(id) === null, '两条都回收');
     // 回信不期待回复：随后 Stop 的自动回复丢弃，不会来回弹
     mB.receipt('msg_auto_reply', rid, { sessionId: 'a9', text: '收到' });
@@ -670,7 +670,7 @@ test('提问：参数校验；问题推给看得见提问会话的浏览器（�
     // 再答一次：已经答过
     alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'r2', machineId: 'mB', sessionId: 'a9', questionId: q.id, text: '晚了' }));
     assert.equal((await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'r2', '重复回执')).error, 'not_found');
-    mB.receipt('msg_delivered', deliver.messageId, { sessionId: 'a9', via: 'tmux' });
+    mB.receipt('msg_delivered', deliver.messageId, { sessionId: 'a9', via: 'zmx' });
     await waitFor([1], () => relay._agents.store.get(deliver.messageId) === null, '回答粘完即回收');
   } finally { closeAll(); }
 });

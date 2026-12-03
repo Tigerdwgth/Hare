@@ -1,7 +1,7 @@
 // tests/messaging-e2e.test.js
 // 会话间消息端到端（docs/session-messaging.md 第 7 节第一层）：全部是真组件 ——
 //   真 relay（本进程起 http + ws，真 sql.js 临时库）、真 daemon 子进程（bin/cli.js --daemon start --foreground）、
-//   私有 tmux server（-S 独立 socket，见 tests/helpers/isolated-tmux.js）、真 CLI 子进程、真 MCP SDK 客户端。
+//   私有 zmx 目录、真 CLI 子进程、真 MCP SDK 客户端。
 // 窗格里的「agent」是 tests/fixtures/line-agent.js：开括号粘贴、按回车认提交、经真 hooks/status.js 上报状态。
 //
 // 会话布局（机器 e2e-a）：
@@ -9,7 +9,7 @@
 //   cc-beta    alice 的会话，line-agent（接收方）
 //   cc-bobs    bob 的会话，line-agent（越权目标）
 //   cc-shellbox alice 的会话，/bin/sh（普通 shell，永不粘贴）
-//   loose      无主会话（手动建的 tmux），sleep
+//   loose      无主会话（手动建的 zmx），sleep
 //   cc-delta / cc-epsilon  alice 的会话，sleep（没装 hook 的程序：消息只会排队，用来测撤回）
 //   cc-gamma   alice 的会话，line-agent（回信推送：它发出的消息的回信要粘回它这里）
 const { test, before, after } = require('node:test');
@@ -20,16 +20,16 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { stopChild } = require('./helpers/stop-child.mts');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
-const tmuxEnv = createIsolatedTmux('vme2e-');
+const zx = createIsolatedZmx('vme2e-');
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'cli.js');
 const MCP = path.join(ROOT, 'bin', 'hare-mcp.js');
 const FIXTURE = path.join(__dirname, 'fixtures', 'line-agent.js');
 const MACHINE = 'e2e-a';
 
-const DATA = tmuxEnv ? fs.mkdtempSync(path.join(os.tmpdir(), 'vme2e-data-')) : null;
+const DATA = zx ? fs.mkdtempSync(path.join(os.tmpdir(), 'vme2e-data-')) : null;
 if (DATA) {
   process.env.DB_PATH = path.join(DATA, 'users.db');
   process.env.JWT_SECRET = 'messaging-e2e-secret';
@@ -54,10 +54,11 @@ const panes = {};
 const logs = {};
 
 function childEnv(extra = {}) {
-  return tmuxEnv.env({
+  return zx.env({
     HOME: home, HARE_HOME: hareHome, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipcDir,
     HARE_MACHINE_ID: undefined, TAILSCALE_SOCKS5: undefined, CLAUDECODE: undefined,
-    LANG: 'en_US.UTF-8', ...extra,
+    SHELL: '/bin/sh', ENV: undefined, BASH_ENV: undefined,
+    PATH: path.join(DATA, 'bin') + ':' + process.env.PATH, LANG: 'en_US.UTF-8', ...extra,
   });
 }
 
@@ -65,7 +66,7 @@ function childEnv(extra = {}) {
 function msg(pane, args, { input, json = true } = {}) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, 'msg', ...args, ...(json ? ['--json'] : [])], {
-      env: childEnv({ TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: pane }), stdio: ['pipe', 'pipe', 'pipe'],
+      env: childEnv({ ZMX_DIR: zx.dir, ZMX_SESSION: pane }), stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '';
     let err = '';
@@ -102,7 +103,7 @@ const phaseOf = (id) => sessionsOf().find((s) => s.sessionId === id)?.phase;
 const prompts = (name) => (fs.existsSync(logs[name]) ? fs.readFileSync(logs[name], 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : []);
 
 before(async () => {
-  if (!tmuxEnv) return;
+  if (!zx) return;
   for (const d of [home, hareHome, ipcDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
   // ── relay ──
@@ -135,33 +136,30 @@ before(async () => {
   port = server.address().port;
   adminToken = (await request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } })).body.token;
 
-  // ── 私有 tmux 里的会话 ──
+  // ── 私有 zmx 目录里的会话 ──
+  fs.mkdirSync(path.join(DATA, 'bin'));
   const base = childEnv();
-  const create = (name, command, extraEnv = {}) => {
-    const envPrefix = Object.entries(extraEnv).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(' ');
-    const r = tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '160', '-y', '40', envPrefix ? `env ${envPrefix} ${command}` : command],
-      { env: base, stdio: 'ignore' });
-    assert.equal(r.status, 0, `建会话 ${name} 失败`);
-    panes[name] = tmuxEnv.paneOf(name);
+  fs.writeFileSync(path.join(home, '.profile'), `export PATH=${JSON.stringify(base.PATH)}\n`);
+  const create = (name, argv, extraEnv = {}) => {
+    zx.start(name, argv, { env: childEnv(extraEnv), cols: 160, rows: 40 });
+    panes[name] = name;
   };
   logs.beta = path.join(DATA, 'beta.log');
   logs.bobs = path.join(DATA, 'bobs.log');
   logs.gamma = path.join(DATA, 'gamma.log');
-  create('cc-alpha', 'sleep 100000');
-  create('cc-beta', `${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`, { LINE_AGENT_LOG: logs.beta });
-  create('cc-bobs', `${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`, { LINE_AGENT_LOG: logs.bobs });
-  create('cc-shellbox', '/bin/sh');
-  create('loose', 'sleep 100000');
-  create('cc-delta', 'sleep 100000');
-  create('cc-epsilon', 'sleep 100000');
-  create('cc-gamma', `${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`, { LINE_AGENT_LOG: logs.gamma });
+  create('cc-alpha', ['sleep', '100000']);
+  create('cc-beta', [process.execPath, FIXTURE], { LINE_AGENT_LOG: logs.beta });
+  create('cc-bobs', [process.execPath, FIXTURE], { LINE_AGENT_LOG: logs.bobs });
+  create('cc-shellbox', ['/bin/sh']);
+  create('loose', ['sleep', '100000']);
+  create('cc-delta', ['sleep', '100000']);
+  create('cc-epsilon', ['sleep', '100000']);
+  create('cc-gamma', [process.execPath, FIXTURE], { LINE_AGENT_LOG: logs.gamma });
 
   // ── 真 daemon ──
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE,
     centralServer: { enabled: true, url: `ws://127.0.0.1:${port}/ws`, machineToken, machineId: MACHINE },
-    // 这条测的是 tmux 机器：默认后端已是 zmx（docs/terminal-backends.md），显式选 tmux
-    terminal: { backend: 'tmux' },
   }), { mode: 0o600 });
   const daemonLog = fs.openSync(path.join(DATA, 'daemon.log'), 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: base, stdio: ['ignore', daemonLog, daemonLog] });
@@ -173,27 +171,27 @@ before(async () => {
 });
 
 after(async () => {
-  if (!tmuxEnv) return;
+  if (!zx) return;
   if (daemon) await stopChild(daemon);
   relay?._agents.stop();
   for (const ws of relay ? [...relay.machines.values()].map((m) => m.ws) : []) ws.terminate();
   await new Promise((r) => (server ? server.close(r) : r()));
-  tmuxEnv.kill();
+  zx.kill();
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-const skip = tmuxEnv ? false : '本机没有 tmux';
+const skip = zx ? false : '本机没有 zmx';
 
 
-test('whoami：在 tmux 窗格里返回 机器/会话 与主人；不在 tmux 里报 not_in_session', { skip }, async () => {
+test('whoami：在 zmx 会话里返回 机器/会话 与主人；不在 zmx 里报 not_in_session', { skip }, async () => {
   const r = await msg(panes['cc-alpha'], ['whoami']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.json.ref, `${MACHINE}/alpha`);
   assert.equal(r.json.principal, 'alice');
   assert.equal(r.json.ownerSource, 'ledger');
-  assert.equal(r.json.pane, panes['cc-alpha']);
+  assert.equal(r.json.pane, 'zmx:cc-alpha');
 
-  // 不在任何窗格里（没有 TMUX_PANE，父进程链也不在私有 server 的窗格里）
+  // 不在任何窗格里（没有 ZMX_SESSION，父进程链也不在会话里）
   const outside = await new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, 'msg', 'whoami', '--json'], { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
@@ -324,7 +322,7 @@ test('read：读到对方窗格输出，凭据在目标机上被脱敏', { skip 
   const r = await msg(panes['cc-alpha'], ['read', `${MACHINE}/beta`, '--lines', '50']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.equal(r.json.ref, `${MACHINE}/beta`);
-  assert.equal(r.json.pane, panes['cc-beta']);
+  assert.equal(r.json.pane, 'zmx:cc-beta');
   assert.match(r.json.text, /line-agent 就绪/);
   assert.match(r.json.text, /\[REDACTED:api_key\]/);
   assert.ok(!r.json.text.includes('FIXTUREFIXTURE'), '原文不出机器');
@@ -350,7 +348,7 @@ test('越权：别人的会话 send / read / wait 都被拒，且与「会话不
 });
 
 test('普通 shell 会话：永不粘贴，返回 undeliverable(not_agent)，窗格里没出现任何字符', { skip }, async () => {
-  const before = tmuxEnv.capture(panes['cc-shellbox']);
+  const before = zx.screen(panes['cc-shellbox']);
   const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/shellbox`, '-m', 'echo 不该被执行']);
   const id = sent.json.messages[0].id;
   const first = sent.json.messages[0].status;
@@ -363,7 +361,7 @@ test('普通 shell 会话：永不粘贴，返回 undeliverable(not_agent)，窗
     assert.equal(sent.json.messages[0].reason, 'not_agent');
   }
   await sleep(500);
-  assert.equal(tmuxEnv.capture(panes['cc-shellbox']), before, 'shell 窗格内容前后一致');
+  assert.equal(zx.screen(panes['cc-shellbox']), before, 'shell 窗格内容前后一致');
 });
 
 test('无主会话：没配 defaultOwner 拒绝（no_owner）；管理员配置后按默认主人认定身份', { skip }, async () => {
@@ -413,7 +411,7 @@ test('MCP：官方 SDK 列出消息、编排、worker、批注和迁移工具，
   const client = new Client({ name: 'hare-e2e', version: '1.0.0' });
   await client.connect(new StdioClientTransport({
     command: process.execPath, args: [MCP], stderr: 'pipe',
-    env: childEnv({ TMUX: tmuxEnv.tmuxEnvValue(), TMUX_PANE: panes['cc-alpha'] }),
+    env: childEnv({ ZMX_DIR: zx.dir, ZMX_SESSION: panes['cc-alpha'] }),
   }));
   try {
     const { tools } = await client.listTools();
@@ -447,14 +445,18 @@ test('MCP：官方 SDK 列出消息、编排、worker、批注和迁移工具，
   }
 });
 
-test('没装 hook 的目标：消息排队（no_hook）；tmux 会话没了之后目标机判 undeliverable(session_gone)', { skip }, async () => {
+test('没装 hook 的目标：消息排队（no_hook）；zmx 会话没了之后目标机判 undeliverable(session_gone)', { skip }, async () => {
   const sent = await msg(panes['cc-alpha'], ['send', `${MACHINE}/delta`, '-m', '排着']);
   const id = sent.json.messages[0].id;
-  await until(() => relay._agents.store.get(id)?.reason === 'no_hook', '目标机回 msg_deferred(no_hook)');
+  const queued = await until(() => {
+    const entry = relay._agents.store.get(id);
+    return entry?.reason && entry;
+  }, '目标机回报原因');
+  assert.equal(queued.reason, 'no_hook', JSON.stringify(queued));
   assert.equal(relay._agents.store.get(id).status, 'queued');
   const ls = await msg(panes['cc-alpha'], ['ls', '--query', 'delta']);
   assert.equal(ls.json.sessions[0].pendingFromMe, 1);
-  tmuxEnv.tmux(['kill-session', '-t', '=cc-delta']);
+  zx.zmx(['kill', 'cc-delta']);
   const waited = await msg(panes['cc-alpha'], ['wait', id, '--timeout', '10']);
   assert.equal(waited.json.status, 'failed');
   assert.equal(waited.json.message.status, 'undeliverable');
@@ -486,7 +488,8 @@ test('浏览器：主人看得到消息推送与列表、未读数；别人看�
     assert.equal('_seenBy' in pushed.message, false, '内部字段不出 relay');
 
     alice.send(JSON.stringify({ type: 'list_session_messages', machineId: MACHINE, sessionId: 'epsilon' }));
-    const list = await until(() => alice.msgs.find((m) => m.type === 'session_messages' && m.sessionId === 'epsilon'), 'alice 拿到列表');
+    const list = await until(() => alice.msgs.find((m) => m.type === 'session_messages' && m.sessionId === 'epsilon'
+      && m.messages.some(item => item.id === id)), 'alice 拿到列表');
     assert.ok(list.messages.some((m) => m.id === id));
     assert.deepEqual(list.unread.find((u) => u.sessionId === 'epsilon'), { machineId: MACHINE, sessionId: 'epsilon', count: 1 });
 
@@ -507,7 +510,7 @@ test('浏览器：主人看得到消息推送与列表、未读数；别人看�
     const gone = await until(() => alice.msgs.find((m) => m.type === 'session_message' && m.message.id === id
       && m.message.status === 'undeliverable'), 'alice 看到 session_gone');
     assert.equal(gone.message.reason, 'session_gone');
-    await until(() => tmuxEnv.tmux(['has-session', '-t', '=cc-epsilon']).status !== 0, '目标机执行 pty_kill');
+    await until(() => zx.zmx(['get', 'cc-epsilon']).status !== 0, '目标机执行 pty_kill');
   } finally {
     alice.close();
     bob.close();

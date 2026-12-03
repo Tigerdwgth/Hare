@@ -28,7 +28,7 @@
 
 默认值：`["claude"]`。支持：
 - `["claude"]` — 新建 CC session
-- `["tmux", "attach-session", "-t", "<name>"]` — attach tmux
+- `hare zmx attach <socket-name>` 在本地终端附着已有会话。
 - `["bash"]` — 普通 shell
 
 ---
@@ -62,7 +62,7 @@
 
 参考 pixel-agents `feature/adopt-existing-sessions` 分支：
 扫描 `~/.claude/projects/**/*.jsonl`，mtime < 30s 视为活跃 session。
-不依赖 tmux/进程，bash/tmux/任何终端里的 CC 均可发现。
+会话历史从 Claude 的项目记录读取，运行中的终端从本机 daemon 的 zmx 会话列表取得。
 
 ### 前端
 

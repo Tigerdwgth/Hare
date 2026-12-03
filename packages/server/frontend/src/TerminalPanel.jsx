@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 
-// 尺寸停止变化多久之后才 fit + 通知 tmux（侧边栏宽度动画是 200ms，这里等它走完）
+// 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -88,8 +88,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   // declare = 「本观众重新宣告尺寸」，relay 收到会绕过「尺寸没变就不下发」的去重强制下发。
-  // 同一个 tmux 窗口可能被别的 sessionId 改过尺寸，relay 记的权威值未必是窗口的真实值 ——
-  // 切回这个 tab 必须能无条件把窗口拉正，这是用户唯一的手动兜底动作。
   function sendResize(size, { declare = false } = {}) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
@@ -99,9 +97,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 window-size manual，从此不再跟随任何客户端；而隐藏的面板永远量不到
-  // 尺寸去纠正它 —— 08-06 实测 16/19 个窗口卡死在兜底的 120x40，且缩小生效、放大回不来。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const currentWs = wsRef.current;
@@ -129,7 +125,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     currentWs.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
   }
 
-  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，tmux 照常跑。
+  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，zmx 会话继续运行。
   // 没开过（后台挂载从没显示过）就没有观众身份可退。
   function closeViewer() {
     const currentWs = wsRef.current;
@@ -151,28 +147,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
+  // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。两个缓冲区各有各的路，都走一遍：
-  //
-  //  · 终端里跑的是 tmux attach，往上滚历史时 tmux 进的是 copy-mode，视图从此不跟随新输出。
-  //    那份内容在 alternate screen，**xterm 自己的 scrollback 是空的**，term.scrollToBottom()
-  //    对它完全无效 —— 只能让开发机侧 `tmux copy-mode -q` 退出模式（见 pty-manager.js）。
-  //  · 少数不经 tmux 的内容（attach 之前的启动输出）留在 xterm 自己的 scrollback 里，
-  //    那一份反过来只有 term.scrollToBottom() 管得着。
-  //
-  // 两条路各管各的缓冲区，互不影响，所以不需要先判断「现在是哪一种」——
-  // 判断本身也做不准（浏览器拿不到 tmux 的 pane_in_mode）。
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。
@@ -278,7 +261,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       cursorBlink: true,
       fontSize: 14,
       fontFamily: '"JetBrains Mono", monospace',
-      // tmux 的内容在 alternate screen，xterm 自己的 scrollback 只存 attach 前的少量输出；
       // 行数越大每个终端预留的缓冲越多，同类产品（VS Code/Tabby）默认都是 1000
       scrollback: 2000,
       macOptionClickForcesSelection: true,
@@ -358,8 +340,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // 如果有选中文本则不处理（用户在选中操作）
       if (term.hasSelection()) return;
 
-      // tmux 鼠标上报开启时（典型多 pane 分屏），tap 转成 SGR 左键让 tmux 切换 pane，
-      // 并定位光标 —— 否则手机端点另一个 pane 永远切不过去（08-23 复现）。
       if (mouseActive()) {
         const rect = containerRef.current.getBoundingClientRect();
         const dim = term._core?._renderService?.dimensions?.css?.cell;
@@ -412,7 +392,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
     // 尺寸连续变化（侧边栏折叠的宽度动画、拖侧边栏边缘、拖窗口）时不逐帧 fit：
-    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 tmux 整屏重绘再推回一大段输出。
+    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 程序重新绘制终端再推回一大段输出。
     // 停下 RESIZE_SETTLE_MS 后只做一次（VS Code / Wave / Tabby 都是这么做的）。
     let _resizeTimer = 0;
     let _lastCols = 0;
@@ -453,8 +433,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     const onMouseClick = (ev) => {
       // 触摸设备已由 onTapEnd 处理，跳过
       if ('ontouchstart' in window) return;
-      // tmux 鼠标上报开启时，点击已由 onMousedownCapture 转成 SGR 事件发给 tmux
-      //（切换 pane 并定位光标），这里不再用箭头键做光标定位，避免同一击发两路
+      // 开启鼠标上报时，前台程序已收到这次点击。
       if (mouseActive()) return;
       if (term.hasSelection()) return;
       const cellWidth = term._core?._renderService?.dimensions?.css?.cell?.width;
@@ -482,10 +461,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       }
     };
 
-    // ── 鼠标（点击切 pane / 拖选复制）与可点链接 ──
+    // ── 应用内点击、拖选复制与可点链接 ──
     // 全部接线在 terminal-pointer.js，那里有完整的来龙去脉与三条铁律，
     // 并配了真 DOM 回归测试（tests/terminal-pointer.test.js）。
-    // 一句话：裸左键 = 切 pane，Option(mac)/Shift + 左键 = 选中（与 iTerm2 一致），
+    // 开启鼠标上报的应用接收裸左键，Option(mac)/Shift + 左键选中，
     // 悬停链接时放行给 xterm 才点得动链接。
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
       sendInput: (text) => sendText(text),

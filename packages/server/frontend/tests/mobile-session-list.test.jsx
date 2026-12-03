@@ -163,7 +163,7 @@ describe('打开 / 关闭 / 停止', () => {
     click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('重命名'));
     const input = host.querySelector('.hare-sheet-up input');
-    expect(input.value).toBe('my-shell');            // 用户自己起的 tmux 名，标题即原名
+    expect(input.value).toBe('my-shell');            // 用户自己起的会话名，标题即原名
     type(input, 'my-dev');
     click(sheetItem('确定'));
     expect(calls).toEqual([['renameSession', 'workbox', 'my-shell', 'my-dev']]);

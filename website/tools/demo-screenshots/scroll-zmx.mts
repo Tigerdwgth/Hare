@@ -44,7 +44,7 @@ async function prepare(page: Page, load: Load, fence: string) {
   })`);
 }
 
-async function run(page: Page, load: Load, name: Case, cpu: number, repeat: number, out: string) {
+export async function runZmxSample(page: Page, load: Load, name: Case, cpu: number, repeat: number, out: string) {
   const id = `${name}-${cpu}x-r${repeat}`;
   await prepare(page, load, id + '-ready');
   const mobile = name === 'D-terminal', live = name !== 'A-idle';
@@ -92,27 +92,31 @@ async function run(page: Page, load: Load, name: Case, cpu: number, repeat: numb
   return sample;
 }
 
-const [out, dist, picks = 'A-live,A-idle,D-terminal', repeats = '3', rates = '1,4'] = process.argv.slice(2);
-assert(out && dist, 'Usage: node scroll-zmx.mts OUTPUT DIST [cases] [repeats] [CPU rates]');
-await fs.mkdir(out, {recursive:true});
-const load = await startScrollLoad(path.resolve(dist), 'zmx');
-try {
-  const browser = await cdp.launch(['--window-size=1440,1000']);
+async function main() {
+  const [out, dist, picks = 'A-live,A-idle,D-terminal', repeats = '3', rates = '1,4'] = process.argv.slice(2);
+  assert(out && dist, 'Usage: node scroll-zmx.mts OUTPUT DIST [cases] [repeats] [CPU rates]');
+  await fs.mkdir(out, {recursive:true});
+  const load = await startScrollLoad(path.resolve(dist));
   try {
-    const results = [];
-    for (const key of picks.split(',')) {
-      assert(key === 'A-live' || key === 'A-idle' || key === 'D-terminal');
-      const mobile = key === 'D-terminal';
-      const page = await browser.newPage({width:mobile?390:1440,height:mobile?844:900,mobile,isolated:true,scale:1});
-      try {
-        await load.setOutput(true);
-        await openScenario(page,load,key,out);
-        await locateTerminal(page);
-        for (let n=1; n<=Number(repeats); n++) {
-          for (const cpu of rates.split(',').map(Number)) results.push(await run(page,load,key,cpu,n,out));
-        }
-      } finally { await page.close(); }
-    }
-    await fs.writeFile(path.join(out,'samples.json'), JSON.stringify(results,null,2));
-  } finally { await browser.close(); }
-} finally { await load.stop(); }
+    const browser = await cdp.launch(['--window-size=1440,1000']);
+    try {
+      const results = [];
+      for (const key of picks.split(',')) {
+        assert(key === 'A-live' || key === 'A-idle' || key === 'D-terminal');
+        const mobile = key === 'D-terminal';
+        const page = await browser.newPage({width:mobile?390:1440,height:mobile?844:900,mobile,isolated:true,scale:1});
+        try {
+          await load.setOutput(true);
+          await openScenario(page,load,key,out);
+          await locateTerminal(page);
+          for (let n=1; n<=Number(repeats); n++) {
+            for (const cpu of rates.split(',').map(Number)) results.push(await runZmxSample(page,load,key,cpu,n,out));
+          }
+        } finally { await page.close(); }
+      }
+      await fs.writeFile(path.join(out,'samples.json'), JSON.stringify(results,null,2));
+    } finally { await browser.close(); }
+  } finally { await load.stop(); }
+}
+
+if (import.meta.main) await main();

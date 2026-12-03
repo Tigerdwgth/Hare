@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import cdp from './cdp.js';
 import { startScrollLoad } from './scroll-load.mts';
+import { runZmxSample } from './scroll-zmx.mts';
 import { installScrollProbe, measureScroll } from './scroll-trace.mts';
 
 type Browser = Awaited<ReturnType<typeof cdp.launch>>;
@@ -12,7 +13,8 @@ type Page = Awaited<ReturnType<Browser['newPage']>>;
 type Load = Awaited<ReturnType<typeof startScrollLoad>>;
 const cases = ['C-list', 'B-sidebar', 'A-live', 'A-idle', 'D-terminal', 'E-project', 'E-document'] as const;
 type Case = typeof cases[number];
-const isTerminal = (name: Case) => name.startsWith('A-') || name === 'D-terminal';
+const isTerminal = (name: Case): name is 'A-live' | 'A-idle' | 'D-terminal' =>
+  name === 'A-live' || name === 'A-idle' || name === 'D-terminal';
 const isMobile = (name: Case) => name === 'C-list' || name === 'D-terminal';
 
 async function waitFor(page: Page, expression: string) {
@@ -146,22 +148,20 @@ export async function wheel(page: Page, center: Point, distance: number) {
 }
 
 async function runSample(page: Page, fixture: Load, name: Case, cpu: number, repeat: number, out: string) {
-  const terminal = isTerminal(name), mobile = isMobile(name);
-  await fixture.setOutput(name !== 'A-idle');
-  if (terminal) {
-    await fixture.resetHistory();
-    await fixture.fillScrollback();
+  if (isTerminal(name)) {
+    return runZmxSample(page, fixture, name, cpu, repeat, out);
   }
+  const mobile = isMobile(name);
   const {x,y,distance} = await page.evaluate(`(() => {
     const el = window.scrollBenchmarkTarget, rect = el.getBoundingClientRect();
     if (!el.isConnected) throw new Error('Scroll container unmounted');
-    ${terminal ? '' : 'el.scrollTop = 0;'}
+    el.scrollTop = 0;
     const x = rect.left + rect.width * .48, y = rect.top + rect.height * .5;
     if (!el.contains(document.elementFromPoint(x,y))) throw new Error('Scroll point is obscured');
-    return {x,y,distance:${terminal ? 'Math.min(300, rect.height * .58)' : 'Math.min(320, rect.height * .58, (el.scrollHeight - el.clientHeight) * .35)'}};
+    return {x,y,distance:Math.min(320, rect.height * .58, (el.scrollHeight - el.clientHeight) * .35)};
   })()`);
   assert(distance > 50, 'Insufficient scroll extent');
-  const position = () => terminal ? fixture.historyPosition() : page.evaluate('window.scrollBenchmarkTarget.scrollTop');
+  const position = () => page.evaluate('window.scrollBenchmarkTarget.scrollTop');
   await page.s('Emulation.setCPUThrottlingRate', {rate:cpu});
   await cdp.sleep(250);
   const positions = [await position()], atLift: number[] = [];
@@ -176,11 +176,11 @@ async function runSample(page: Page, fixture: Load, name: Case, cpu: number, rep
       try {
         for (const sign of mobile ? [1,-1,1,-1] : [1,-1]) {
           if (mobile) {
-            await touchSwipe(page, {x,y}, sign * distance * (terminal ? 1 : -1));
+            await touchSwipe(page, {x,y}, -sign * distance);
             atLift.push(await position());
             await cdp.sleep(170);
           } else {
-            await wheel(page, {x,y}, sign * distance * (terminal ? -1 : 1));
+            await wheel(page, {x,y}, sign * distance);
             await cdp.sleep(100);
           }
           positions.push(await position());
@@ -200,11 +200,6 @@ async function runSample(page: Page, fixture: Load, name: Case, cpu: number, rep
     assert(i % 2 === 1 ? change > 0 : change < 0, `${sampleId} scroll did not reverse: ${positions}`);
   }
   assert(counts.statusMessages > 0, sampleId + ' did not receive any status traffic');
-  if (terminal) {
-    assert(counts.terminalBytes > 0, sampleId + ' did not receive terminal redraws');
-    assert(name === 'A-idle' ? after.targetRows === before.targetRows : after.targetRows > before.targetRows,
-      sampleId + ' source activity does not match the requested scenario');
-  }
   console.log(sampleId, 'positions', positions.join(' / '), 'status updates', counts.statusMessages, 'PTY bytes', counts.terminalBytes);
   return sample;
 }
@@ -229,6 +224,7 @@ async function main() {
         try {
           await fixture.setOutput(true);
           await openScenario(page, fixture, name, out);
+          if (isTerminal(name)) await locateTerminal(page);
           if (checkRenders && ['B-sidebar','E-project','E-document'].includes(name)) {
             const { checkDesktopRendering } = await import('./scroll-render-check.mts');
             await checkDesktopRendering(page, name);

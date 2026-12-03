@@ -779,7 +779,7 @@ class AgentMessaging {
       changed = this.store.update(m.id, { status: 'delivering', reason: null });
       this._armDelivering(m);
     } else if (msg.type === 'msg_delivered' && PENDING_STATUSES.has(m.status)) {
-      changed = this.store.update(m.id, { status: 'delivered', via: str(msg.via) ? msg.via : 'tmux', reason: null, readAt: t });
+      changed = this.store.update(m.id, { status: 'delivered', via: str(msg.via) ? msg.via : 'terminal', reason: null, readAt: t });
       // 回信粘进了发送会话：原消息的结果算发送方取走了（之后可以回收）
       const orig = m.replyTo && this.store.get(m.replyTo);
       if (orig && same(orig.from, m.to)) orig.collected = true;

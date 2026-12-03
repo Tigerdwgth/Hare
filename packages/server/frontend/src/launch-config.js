@@ -14,8 +14,8 @@ export function getLaunchCommand(command) {
   return (command && command.length > 0) ? command : DEFAULT_LAUNCH_COMMAND;
 }
 
-// sessionId 会成为开发机上的 tmux 名，relay 只放行字母、数字、- 和 _（`.` `:` 会被 tmux 改写，
-// 可能撞上别人的窗口），总长不超过 48。所以只取命令名本身（去掉路径）、小写、其余字符折成 -，
+// sessionId 会成为开发机上的会话名，relay 只放行字母、数字、- 和 _，总长不超过 48。
+// 所以只取命令名本身（去掉路径）、小写、其余字符折成 -，
 // 并截短：`/usr/bin/python3.11` → `new-python3-11-<时间戳>`。daemon 用 `new-<工具>-` 推断工具名。
 const COMMAND_NAME_MAX = 24;
 

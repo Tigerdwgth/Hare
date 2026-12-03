@@ -770,7 +770,7 @@ function resumeCommandText(agent, id, cwd, extra = []) {
 
 /** 回滚没完成时给人的手工步骤。 */
 function manualSteps(m) {
-  return `确认 ${m.target.machineId} 上没有在跑对话 ${m.conversationId}（tmux 里迁移新建的会话、${m.plan?.targetCwd || '目标目录'}），`
+  return `确认 ${m.target.machineId} 上没有在跑对话 ${m.conversationId}（迁移时创建的 zmx 会话、${m.plan?.targetCwd || '目标目录'}），`
     + `再在 ${m.source.machineId} 的原会话里手动恢复：${m.agent === 'claude' ? `claude --resume ${m.conversationId}` : m.agent === 'codex' ? `codex resume ${m.conversationId}` : `opencode --session ${m.conversationId}`}；`
     + '机器重新在线后可在界面上「重试回滚」。';
 }

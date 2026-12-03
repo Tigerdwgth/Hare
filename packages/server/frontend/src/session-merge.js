@@ -43,7 +43,7 @@ export function mergeActiveSessions(prev, incoming, machineId) {
 /**
  * 像素小镇要画的会话：relay 扫出来的活会话（权威）+ 本浏览器开着标签、但机器上已经没有的会话
  * （localStorage 里几天前的死标签，照旧画出来但标成离线，不假装它还活着）。
- * 去重必须带 machineId：两台机器上同名 tmux 是两个会话，按 sessionId 去重会吃掉其中一个。
+ * 去重必须带 machineId：两台机器上同名会话 是两个会话，按 sessionId 去重会吃掉其中一个。
  */
 export function mergeTownSessions(activeSessions, openTerminals) {
   const key = (s) => `${s.machineId || 'local'}::${s.sessionId}`;

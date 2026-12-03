@@ -182,7 +182,7 @@ describe('会话', () => {
       id: 'mg-b', state: 'starting', source: { machineId: 'workbox', sessionId: 'b' }, target: { machineId: 'GpuRig.tail.ts.net', sessionId: 'b' }, updatedAt: T0,
     });
     const failed = migration({ id: 'mg-c', state: 'failed', source: { machineId: 'workbox', sessionId: 'c' }, error: { step: 'starting', message: '源机离线' }, updatedAt: T0 });
-    const done = migration({ id: 'mg-d', state: 'done', source: { machineId: 'workbox', sessionId: 'd' }, target: { machineId: 'GpuRig', sessionId: 'd-m' }, finishPending: ['关掉源 tmux 会话'], updatedAt: T0 });
+    const done = migration({ id: 'mg-d', state: 'done', source: { machineId: 'workbox', sessionId: 'd' }, target: { machineId: 'GpuRig', sessionId: 'd-m' }, finishPending: ['关掉源会话'], updatedAt: T0 });
     const badges = sessionMigrationBadges([planned, copying, failed, done], now);
     expect(badges.get('workbox::a')).toMatchObject({ migrationId: 'mg-a', tone: 'muted', text: '待迁移 → GpuRig' });
     expect(badges.get('workbox::b')).toMatchObject({ tone: 'accent', text: '迁移中 → GpuRig' });

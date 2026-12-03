@@ -1,26 +1,24 @@
 # 会话间消息（窗口互相交流）设计
 
 > 状态：设计稿，未实现。日期 2026-11-19。
-> 范围：让一个 tmux 会话里的 agent（Claude Code / Codex / OpenCode，或普通 shell 里的脚本）
+> 范围：让一个 zmx 会话里的 agent（Claude Code / Codex / OpenCode，或普通 shell 里的脚本）
 > 能**找到**别的会话、**发消息**给它、**看**它在干什么、**拿到**它的回复。
 > 这是「个人 superagent + 多工作机 + 多 agent 管理」的第一块地基：后续的任务分派、负载均衡
 > 都建立在「会话可寻址、可投递、可观测、有回执」之上。
 >
-> 终端后端：本文写于只有 tmux 的时候，文中的「tmux 会话 / 窗格」现在同样指 zmx 会话（新建会话的默认后端）。
-> zmx 会话的投递（`zmx send`，程序开了括号粘贴时整段一次写入）、抓屏（`zmx history`，折行不拼回）、调用方身份识别见
-> [terminal-backends.md](terminal-backends.md) 第 7 节；下文讲的是 tmux 一侧的实现。
+> 每个 zmx 会话对应一个终端。投递使用 `zmx send`，抓屏使用 `zmx history`。名称、socket 目录和会话恢复见[终端与恢复](terminal-backends.md)。
 
 ## 0. 一页结论
 
 | 问题 | 结论 |
 |---|---|
 | 形态 | **一个核心 + 两个入口**：`lib/messaging/` 核心模块；入口一是命令行 `hare msg …`（任何 shell 都能用），入口二是 stdio MCP 服务（Claude Code / Codex / OpenCode 三家都按官方方式注册）。两者都只是同一个本机客户端的薄壳。 |
-| 链路 | agent → 本机 unix socket → **本机 daemon**（已有的 ws-client 长连接）→ relay（鉴权 + 收件箱 + 路由）→ 目标机 daemon → 目标 tmux 窗格。不新开端口、不让 agent 直连 relay。 |
+| 链路 | agent → 本机 unix socket → **本机 daemon**（已有的 ws-client 长连接）→ relay（鉴权 + 收件箱 + 路由）→ 目标机 daemon → 目标 zmx 会话。不新开端口、不让 agent 直连 relay。 |
 | 投递 | **relay 收件箱是真源**，「何时、怎么送进对方 agent」由目标机 daemon 按对方状态决定。第一期只用一条通道：对方 agent **空闲**时往它所在的窗格做**带门控的括号粘贴**；忙 / 等权限 / 是普通 shell / 有人正在打字 → 不送，排队。第二期再加 hook 注入（Claude `Stop`/`PostToolUse`/`asyncRewake`，Codex `Stop`）以减少粘贴。 |
 | 回复 | 显式回复（`msg reply` / `hare_reply`）+ **自动回复**：Claude / Codex 的 `Stop` hook 自带 `last_assistant_message`，消费了这条消息的那一轮结束时，最后一段回答自动作为回复回给发送方。 |
-| 身份 | 开发机由机器 token 认证（relay 台账决定 machineId）；调用方会话由本机解析出的 tmux 窗格认定；**代理身份 = 该会话在 relay 归属台账里的主人**，且一律按「隐藏他人会话」（`ownOnly`）语义判权 —— 管理员的 agent 也碰不到别人的会话。 |
+| 身份 | 开发机由机器 token 认证（relay 台账决定 machineId）；调用方会话由本机解析出的 zmx 会话认定；**代理身份 = 该会话在 relay 归属台账里的主人**，且一律按「隐藏他人会话」（`ownOnly`）语义判权 —— 管理员的 agent 也碰不到别人的会话。 |
 | 隐私 | 发 / 读都过 `session-owners.canAccess` 这一个真源；读输出在**源机器上**脱敏后才离开机器；输出不落盘，只记审计（谁读了谁、多少行）。 |
-| 第一期 | 7 个工具（whoami / ls / send / read / wait / inbox / reply）、≤10 个目标的小广播、空闲粘贴投递、Stop 自动回复、relay 收件箱 7 天保留、桌面消息面板 + 会话行徽标、手机只读消息页、真 relay + 真 tmux + 真 CLI 的端到端测试。 |
+| 第一期 | 7 个工具（whoami / ls / send / read / wait / inbox / reply）、≤10 个目标的小广播、空闲粘贴投递、Stop 自动回复、relay 收件箱 7 天保留、桌面消息面板 + 会话行徽标、手机只读消息页、真 relay + 真 zmx + 真 CLI 的端到端测试。 |
 
 ---
 
@@ -44,14 +42,13 @@
 
 | 来源 | 形态 | 说明 |
 |---|---|---|
-| tmux 会话名 | `cc-<id>` 或手动名（`main`、`Hare`） | `pty-manager.tmuxName`（`lib/pty-manager.js:46-57`）；`-t` 必须用 `=名字` 精确匹配（`:36-42`） |
-| dashboard 的 sessionId | 去掉 `cc-` 前缀的 tmux 名；恢复的 Claude 会话是 UUID | `getTmuxSessions` / `mergeActiveSessionMetadata`（`lib/ws-client.js:155-199`）；relay 归属台账、置顶、共享都以它为键 |
+| Hare 会话名 | `cc-<id>` 或手动名 | zmx 的 `hare.name` 标签存储面板名称，原生 socket 名在改名后保持不变 |
+| Dashboard 的 sessionId | 去掉 `cc-` 前缀的 Hare 会话名 | `lib/terminal/zmx-backend.mts` 的 `listSessions` 生成条目，relay 按该 ID 存储归属、置顶和共享 |
 | agent 自己的 session_id | Claude / Codex 的 UUID、OpenCode 的 sessionID | hook stdin 里的 `session_id`；与 dashboard id 不同域（LESSONS_LEARNED「2026-06-04 hook 红绿灯的 sessionId 匹配 bug」） |
 
-桥梁只有一条：**进程所在的 tmux 窗格**。`hooks/status.js:30-37` 用 `$TMUX_PANE` + `tmux display-message -p '#S'` 拿会话名；
-`updateHookState` 把 UUID、tmux 名、去前缀名三个 key 都登记（`lib/ws-client.js:555-572`）。
+`hooks/status.js` 按调用进程的祖先与 zmx 会话首进程匹配，并识别 Hare 目录内的 `ZMX_SESSION`。`updateHookState` 将对话 ID、面板名称与去前缀的名称关联。
 本设计沿用：**对外寻址只用 `machineId + dashboard sessionId`**，agent 侧 UUID 只在 hook 关联时出现。
-sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tmux 会话名」），任何以它为键的新表都要接
+改名会改变 Dashboard sessionId。任何以它为键的新表都要处理
 「改名迁移 / 停止 / 删除」三处（LESSONS_LEARNED「2026-11-16 会话置顶」）。
 
 ### 1.3 状态灯的来源
@@ -66,16 +63,12 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
   只有 `hook_event.notificationType` 能区分（`status.js:64-65`）—— 投递门控必须用到这个区分（第 3 节）。
 - 三家 agent 的安装：Claude `~/.claude/settings.json`；Codex `~/.codex/hooks.json` + 通过官方 `codex app-server`
   的 `hooks/list` + `config/batchWrite` 写信任（`lib/agent-hooks.js:99-159`）；OpenCode 插件（`:161-169`、`hooks/opencode-status.mjs`）。
-- 只在 tmux 里的 agent 才上报（`status.js:46-47`），不在 tmux 里的 `codex exec` 之类不参与 —— 本设计同样只面向 tmux 会话。
+- 状态 hook 只为能定位到 Hare zmx 会话的 agent 上报。
 
-### 1.4 往 tmux 里送字的已知坑
+### 1.4 往终端送入多行正文
 
-- 窗格停在 copy-mode 时写进去的字会被吃掉，要先 `copy-mode -q`（LESSONS_LEARNED「2026-11-04 输入框发送后文字到不了程序」；
-  `pty-manager.buildScrollToBottomArgs` `:183-185`）。
-- 多行文字要用括号粘贴，否则每个换行都是一次回车；回车紧跟结束标记，zsh / Claude Code / Codex / OpenCode 实测都只提交一次
-  （LESSONS_LEARNED「2026-11-05 输入框太长没法编辑」）。
-- 按键要直接 `send-keys -t <pane_id>` 给目标窗格，不能写进 attach 的 PTY（那会落在当前活动窗格）——
-  抽鞭子已经这样做（`lib/pty-manager.js:250-261`）。
+`lib/terminal/zmx-backend.mts` 的 `paste` 读取目标终端模式，将正文的换行转换为回车。应用启用括号粘贴时，正文包在粘贴起止标记内，提交回车紧跟结束标记。所有字节经 stdin 一次写入 `zmx send`。
+
 - 驱动真实 TUI 不能盲发按键（LESSONS_LEARNED「2026-11-04 真实 CLI 的 E2E 驱动脚本按回车触发了升级」）。
 
 ### 1.5 归属、共享、管理员
@@ -87,7 +80,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
   管理员开着 `ownOnly` 时同样不能停别人的），被共享的人发了也被 relay 拒绝（`relay.js` 的 `ownerOnly`）。
 - 会话改名时归属与共享名单以旧名的完整状态**替换**新名：一个共享过的会话退出后，另一个会话改成它的名字，
   旧收件人不会因此看见新会话（`renameSession`）。
-- 无主会话（手动建的 tmux 从没经 dashboard 打开过）只对管理员可见；批量认领接口 `POST /api/session-owners/claim-all`（`index.js:206-228`）。
+- 无主会话（手动建的 zmx 会话从没经 dashboard 打开过）只对管理员可见；批量认领接口 `POST /api/session-owners/claim-all`（`index.js:206-228`）。
 - 开发机身份：台账 token 绑定 machineId，客户端自报的 `x-machine-id` 不作数（`relay.js:162-179`）。
 
 ---
@@ -114,7 +107,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
 | agent | 官方注册方式 | 要点 |
 |---|---|---|
 | Claude Code | `claude mcp add --transport stdio --scope user hare -- node <repo>/bin/hare-mcp.js`，写入 `~/.claude.json`（[MCP 文档](https://code.claude.com/docs/en/mcp)） | `--` 之后原样传给服务；`--env` 要放在服务名之前且中间隔一个别的选项。工具超时由 `MCP_TOOL_TIMEOUT` 或服务级 `timeout` 控制 |
-| Codex | `~/.codex/config.toml` 的 `[mcp_servers.hare]`：`command`、`args`、`env_vars`、`tool_timeout_sec`（默认 60）、`startup_timeout_sec`（默认 10）；CLI 为 `codex mcp add <name> -- <command>`（[Codex MCP 文档](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)） | `env_vars` 是「允许并转发」的环境变量名单 —— 说明 Codex 不会把父进程环境整个透传，**`TMUX`、`TMUX_PANE` 要显式列进去**。写配置走已在用的 `codex app-server` `config/batchWrite`（`lib/agent-hooks.js:140-147`），不手改 TOML |
+| Codex | `~/.codex/config.toml` 的 `[mcp_servers.hare]`：`command`、`args`、`env_vars`、`tool_timeout_sec`（默认 60）、`startup_timeout_sec`（默认 10）；CLI 为 `codex mcp add <name> -- <command>`（[Codex MCP 文档](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)） | `env_vars` 是「允许并转发」的环境变量名单 —— 说明 Codex 不会把父进程环境整个透传，**`ZMX_DIR`、`ZMX_SESSION` 要显式列进去**。写配置走已在用的 `codex app-server` `config/batchWrite`（`lib/agent-hooks.js:140-147`），不手改 TOML |
 | OpenCode | 配置里的本地服务：`type: "local"`、`command` 为数组、`environment`、`disabled`、`timeout.{startup,catalog,execution}`；`opencode mcp add`（加 `--global` 为全局）（[OpenCode MCP 文档](https://opencode.ai/docs/mcp-servers/)） | 当前文档的结构是 `mcp.servers.<name>`，而 OpenCode 版本迭代很快（本机曾从 1.18 升到 1.19），**实现时以本机版本的 `opencode mcp add --global` 为准，不手写 JSON** |
 
 安装入口仿照 `--install-status-hooks`（`lib/agent-hooks.js:176-190`）新增 `hare --install-messaging`：
@@ -133,7 +126,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
 { "ref": "workbox/api-server", "machineId": "workbox", "sessionId": "api-server",
   "principal": "alice", "agent": "claude", "pane": "%12" }
 ```
-找不到身份（不在 tmux 里、会话无主且没配默认主人）时返回 `{ "error": "not_in_session" | "no_principal", "hint": "…" }`。
+找不到身份（不在 Hare 的 zmx 会话里、会话无主且没配默认主人）时返回 `{ "error": "not_in_session" | "no_principal", "hint": "…" }`。
 调用方所在机器被限制为只能触达本机时（共用账号且管理员没有信任它，第 4.2 节）多带 `"sharedAccount": true` 与 `"sharedAccountHint": "…"`（出路提示），`ls` 的返回同样带这两个字段；不受限时 `whoami` 回 `"sharedAccount": false`，`ls` 不带。
 
 #### ② `hare_list_sessions` / `msg ls`
@@ -183,7 +176,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
 | `pane` | `agent\|active\|all`? | 默认 `agent`：hook 上报过的 agent 所在窗格；没有则当前活动窗格；`all` 把各窗格依次拼上（带窗格标题行） |
 
 返回：`{ "ref", "pane", "text", "lines", "truncated", "redactions": 3, "phase", "capturedAt" }`。
-`text` 是 `tmux capture-pane -p -J`（纯文本、拼回折行，不带转义序列），在**目标机上**脱敏后返回（第 4.4 节）。
+`text` 来自 `zmx history --scrollback <行数> <socket-name>`，按终端记录的行返回，保留屏幕折行。目标机在发送前脱敏（第 4.4 节）。
 
 #### ⑤ `hare_wait` / `msg wait`
 等待回复或状态变化，二者可同时给：
@@ -232,13 +225,13 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 
 ### 3.1 两条路的比较
 
-| | A. 直接往 tmux 窗格输入 | B. 收件箱 + hook 在合适时机注入 |
+| | A. 直接往 zmx 会话输入 | B. 收件箱 + hook 在合适时机注入 |
 |---|---|---|
 | 覆盖面 | 三家 agent 都能用，idle 时立刻生效 | 依赖各家 hook 能力，参差不齐（下表） |
 | 对方忙 | 文字会进输入框或被当成排队消息，行为因 agent 而异，**不可靠** | 正合适：Claude `PostToolUse` 的 `additionalContext` 放在工具结果旁；Claude / Codex 的 `Stop` 用 `decision:"block"` 让它接着干 |
 | 对方在等权限确认 | **危险**：字符会被当成对确认框的回答 | 不会误答 |
 | 普通 shell | **危险**：文字成了命令被执行 | 无 hook，送不进去（这是对的） |
-| copy-mode / 人在打字 | 会被吃掉或和人的草稿拼在一起 | 不受影响 |
+| 人在打字 | 可能与草稿拼在一起，按最近人工输入时间延后 | 不受影响 |
 | 对方 idle 时能否唤醒 | 能 | Claude 只有 `asyncRewake`（exit 2 立即唤醒，见下）；Codex 明确「后台 hook 结束不会开新一轮」；OpenCode 走插件 API |
 | 可见性 | 用户在终端里能看到这条 prompt，像人发的一样 | 注入的上下文在 Claude 里不作为聊天消息显示，用户不易察觉 |
 
@@ -272,7 +265,7 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 | `unknown` | 从没收到过该会话的 hook 事件（普通 shell、没装 hook 的 agent），或 `running` 被「窗格静默 15s」熄灭（`ws-client.js:598-606`）—— 这种熄灭可能是 Esc 打断，也可能是卡在某个界面，**不当成 idle** |
 
 `hooks/status.js` 的改动（都在 worker 里，不影响「绝不阻塞 agent」）：
-- 带上 `tmuxPane`（`$TMUX_PANE`，如 `%12`）：投递直接打到 agent 所在窗格，分屏后也不会打错。
+- 字段 `tmuxPane` 的值为 `zmx:<socket-name>`，改名后也能定位原终端。
 - `UserPromptSubmit` 时若 `prompt` 里有投递标记 `<hare-message id="m_…">`，带上 `inboundMessageId`：精确知道「哪一轮在处理哪条消息」。
 - `Stop` 时带上 `last_assistant_message` 的前 8000 字（只写进 0700 的 IPC 目录，daemon 决定要不要用）。
 
@@ -281,19 +274,11 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 目标机 daemon 收到 `msg_deliver` 后，**同时满足**以下条件才投递，否则保持 `queued`，在下一次状态变化时重试：
 
 1. 目标会话 `phase === 'idle'`，且该会话有 hook 记录（证明窗格里是 agent）。`unknown` / `waiting` / `running` 一律不投。
-2. 窗格存在，且 `#{pane_current_command}` 不是 shell（双保险：防 agent 退出后落回 zsh，`buildLoginShellCommand` 会让窗格落回登录 shell，`lib/pty-manager.js:119-142`）。
+2. 目标终端存在，前台正在运行 agent。daemon 查询前台进程组，检查登录 shell 包装器里面实际运行的程序。
 3. 最近 10 秒内没有人从 dashboard 往这个会话打字（ws-client 在 `pty_input` 分支记录时间戳，`lib/ws-client.js:680-682`）—— 避免和人的草稿拼成一条。
 4. 同一会话一次只投一条，投完等它进入 `running` 再考虑下一条；多条积压时合并成一次投递（正文里逐条列出）。
 
-投递动作（复用 `pty-manager` 现有的 tmux 封装，`runTmux` / `paneTarget` 需要导出）：
-```
-tmux copy-mode -q -t <pane>                 # 退出 copy-mode（无害空操作，见 pty-manager.js:175-185）
-tmux load-buffer -b hare-<id> -             # 正文经 stdin 进缓冲区，不经 shell 转义
-tmux paste-buffer -p -d -b hare-<id> -t <pane>   # -p：应用开启了括号粘贴时用括号粘贴；-d：粘完删缓冲区
-tmux send-keys -t <pane> Enter
-```
-投递成功后回 `msg_delivered{via:'tmux'}`；任何一步失败回 `msg_deferred{reason}`，消息回到 `queued`。
-`paste-buffer -p` + 单独一次 `send-keys Enter` 在三家 TUI 上是否都只提交一次，**要在第 7 节的真 CLI 测试里逐一实测**（11-05 实测的是「结束标记与回车同一次 write」，形式不同）。
+目标机确认门控条件后把正文粘贴到目标 zmx 会话。成功时回 `msg_delivered{via:'zmx'}`。终端读取或投递失败时回 `msg_deferred{reason}`，消息继续排队。
 
 送进去的正文格式（Claude 文档建议注入内容写成陈述句、不要写成系统命令，否则可能触发提示注入防御）：
 ```text
@@ -364,9 +349,7 @@ agent 调 `hare_ask { question, options?, timeout? }` 或 `hare msg ask -m "<问
 agent 进程 ──① 本机解析所在窗格──▶ 本机 daemon ──② 机器 token 连接──▶ relay ──③ 查归属台账──▶ 代理身份
 ```
 
-1. **会话**：入口（命令行或 MCP 服务）解析自己所在的窗格：优先 `$TMUX_PANE`；没有时（某些 agent 不透传环境变量）
-   沿父进程链向上找，直到命中 `tmux list-panes -a -F '#{pane_pid} #{pane_id} #{session_name}'` 里的某个 `pane_pid`。
-   tmux 名 → dashboard sessionId 的换算用与 `getTmuxSessions` 完全相同的规则（去 `cc-` 前缀，`lib/ws-client.js:172-174`），抽成共用函数，不另写一份。
+1. **会话**。命令行或 MCP 服务按祖先链匹配 `zmx list` 报告的会话首进程。若进程已脱离祖先链，则核对 `ZMX_DIR` 与 `ZMX_SESSION`。Hare 会话名按同一规则去掉 `cc-` 前缀得到 Dashboard sessionId。
 2. **机器**：daemon 经已建立的机器连接转发请求，relay 只认连接上的 machineId（台账决定，`relay.js:162-179`），请求体里自报的机器名一律忽略。
    relay 再核对 `fromSessionId` 确实在这台机器最近一次 `active_sessions` 里（`m.sessionsKnown` 为真），否则拒绝。
 3. **代理身份（principal）**：`owners.getOwner(machineId, fromSessionId)`。消息与审计都记这个用户名。
@@ -389,11 +372,11 @@ agent 进程 ──① 本机解析所在窗格──▶ 本机 daemon ──②
 这需要 relay 能同步查到 principal 的角色 —— auth 目前只在 JWT 里带 role（`relay.js:979-982`），
 要在 `auth.js` 加一份与 `session-owners` 同形态的「用户名 → 角色」同步缓存（init 载入、建号/改角色时更新）。
 
-**无主的发送会话**（手动建的 tmux 从没经 dashboard 打开过）：没有主人就没有代理身份，第一期直接拒绝并提示
-「请在 Dashboard 认领该会话，或给这台机器配置默认主人」。用户现在大量会话是手动 tmux，所以给机器台账加一个可选字段
+**无主的发送会话**（手动建的 zmx 会话从没经 dashboard 打开过）：没有主人就没有代理身份，第一期直接拒绝并提示
+「请在 Dashboard 认领该会话，或给这台机器配置默认主人」。用户现在大量会话是手动终端，所以给机器台账加一个可选字段
 `defaultOwner`（`packages/server/machine-tokens.js`，管理员设置）：无主会话发起请求时按它认定身份。是否这样做见第 11 节待拍板。
 
-**信任边界要说清楚**：同一台机器上同一个 Unix 账号下的进程本来就能 `tmux send-keys` 到该账号的任何会话，
+**信任边界要说清楚**：同一台机器上同一个 Unix 账号下的进程本来就能 `zmx send` 到该账号的任何会话，
 本机内不存在会话之间的隔离，入口也没法证明「调用者真在它声称的那个窗格里」（Node 拿不到 unix socket 对端 PID）。
 所以**真正的边界是「机器 + Unix 账号」**。风险在于：若两个 dashboard 用户的会话跑在同一台机器的同一个 Unix 账号下，
 B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上的会话。缓解：
@@ -479,7 +462,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 | 方向 | type | 字段 | 说明 |
 |---|---|---|---|
 | relay → 目标机 | `msg_deliver` | messageId, sessionId, text, from | 进投递器队列（第 3.3 节） |
-| 目标机 → relay | `msg_delivered` | messageId, sessionId, via, at | `via` ∈ `tmux`（第一期）/ `hook_stop` / `hook_tool` / `hook_rewake` / `plugin`（第二期） |
+| 目标机 → relay | `msg_delivered` | messageId, sessionId, via, at | `via` ∈ `zmx`（第一期）/ `hook_stop` / `hook_tool` / `hook_rewake` / `plugin`（第二期） |
 | 目标机 → relay | `msg_deferred` | messageId, sessionId, reason | 仍在排队，reason 给 UI 显示（如 `target_running`、`human_typing`） |
 | 目标机 → relay | `msg_undeliverable` | messageId, sessionId, reason | `not_agent` / `session_gone` |
 | 目标机 → relay | `msg_auto_reply` | messageId, sessionId, text | 第 3.4 节 |
@@ -560,22 +543,20 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 
 ## 7. 测试方案
 
-全部用真实组件：真 relay 进程、真 daemon 进程、真 tmux、真 agent CLI；不用 mock / 假 ws。
+全部用真实组件：真 relay 进程、真 daemon 进程、真 zmx、真 agent CLI；不用 mock / 假 ws。
 现有 `tests/relay-machine.test.js` 那种「假 ws 对象」单测保留，但不计入本功能的验收。
 
-### 7.1 环境隔离（照 LESSONS_LEARNED「2026-11-04 跑真 tmux 测试…」）
+### 7.1 环境隔离
 
-- 每台「模拟开发机」= 一个独立 `HARE_HOME` + 一个 daemon 进程 + 一个私有 tmux server：
-  daemon 的 `PATH` 前面放 shim `exec <真 tmux> -L hare-e2e-<机器名> -f /dev/null "$@"`，私有 `-L` 不设 `TMUX_TMPDIR`。
-  这样两台「机器」各自只扫到自己的会话，也不会加载 `~/.tmux.conf` 把用户的会话恢复一份。
+- 每台模拟开发机使用独立临时 `HOME`、`HARE_HOME`、daemon 进程和 zmx socket 目录。Hare 读取 `HARE_ZMX_DIR`，测试里的原生 zmx 命令使用同一目录作为 `ZMX_DIR`。
 - relay：`DB_PATH=<临时目录>/users.db node packages/server/index.js --port <随机端口>`，用 HTTP 接口建用户 alice / bob（虚构名，LESSONS_LEARNED「2026-10-23」）、发邀请码让两台机器 `join`。
-- 测试结束按 PID 关 daemon、`tmux -L … kill-server`，不按名字杀进程。
+- 按 PID 关闭测试 daemon，在本次测试私有目录内逐个关闭 zmx 会话并清理临时文件。
 
 ### 7.2 第一层：协议与权限（确定性，不需要大模型）
 
 | 用例 | 断言 |
 |---|---|
-| `msg whoami` 在 tmux 窗格里 / 不在 tmux 里 / 会话无主 | 返回正确 ref / `not_in_session` / `no_principal` |
+| `msg whoami` 在 zmx 会话里 / 不在 Hare 的 zmx 会话里 / 会话无主 | 返回正确 ref / `not_in_session` / `no_principal` |
 | alice 的会话 `ls` | 只看到 alice 的；bob 共享给 alice 的出现；管理员主人的 agent 看不到 bob 的（`ownOnly`） |
 | alice 的会话 `send` / `read` bob 的会话 | `denied`，且与「会话不存在」返回完全一致 |
 | `send` 到 zsh 会话 | `undeliverable(not_agent)`，zsh 窗格里**没有**出现任何字符（`capture-pane` 前后对比） |
@@ -592,7 +573,7 @@ relay 下发给开发机执行的动作沿用 `pty_*` / `msg_*` 动作名。所�
 
 ### 7.3 第二层：三家真实 agent
 
-在私有 tmux server 里起真实的 `claude`、`codex`、`opencode`，hooks 用 `--install-status-hooks` 装进临时 HOME / `CODEX_HOME`，
+在私有 zmx 目录里起真实的 `claude`、`codex`、`opencode`，hooks 用 `--install-status-hooks` 装进临时 HOME / `CODEX_HOME`，
 MCP 用 `--install-messaging` 注册。驱动规则：关掉更新检查（Codex `-c check_for_update_on_startup=false`、OpenCode `OPENCODE_DISABLE_AUTOUPDATE=1`），
 **每次发键前先 `capture-pane` 确认界面**，不是预期界面就中止（LESSONS_LEARNED「2026-11-04 真实 CLI 的 E2E 驱动脚本…」）。
 
@@ -602,7 +583,6 @@ MCP 用 `--install-messaging` 注册。驱动规则：关掉更新检查（Codex
 | 同上，B 不显式回复 | 收到 `auto: true` 的回复，内容即 B 本轮最后一段回答 |
 | B 正在跑长任务时发消息 | 状态停在 `queued(target_running)`；B 的 `Stop` 之后才送达，且只送一次 |
 | B 停在权限确认框（不带 `--dangerously-skip-permissions` 起一个 claude，让它跑需要确认的命令） | 不投递；确认框没有被答复 |
-| B 窗格在 copy-mode | 投递前被退出，文字完整到达 |
 | dashboard 有人刚在 B 里打字 | 延后 10 秒投递 |
 | 多行正文、含中文与引号 | 只提交一次，内容逐字一致 |
 | 三家各当一次发送方、一次接收方 | 全部通过；OpenCode 作接收方时只验显式回复 |
@@ -610,14 +590,10 @@ MCP 用 `--install-messaging` 注册。驱动规则：关掉更新检查（Codex
 
 #### 7.3 实测记录（2026-11-20，workbox）
 
-**环境**：Claude Code 2.1.329（Sonnet 5.5）、codex-cli 0.167.0（gpt-6-astra，reasoning low，`-s danger-full-access -a never`）、
-OpenCode 1.19.5（DeepSeek V4）、tmux 3.7c、node 25.6。进程内真 relay + 真 daemon 子进程 + 私有 tmux（`-S` 独立 socket），
-临时 HOME 里跑真 `--install-status-hooks` / `--install-messaging`，用户真实的 `~/.claude`、`~/.codex`、`~/.config/opencode` 一律没碰
-（跑前后核对了 mtime 与 auth.json 的 sha256）。凭据只读：Claude 从钥匙串读 access token 经 `CLAUDE_CODE_OAUTH_TOKEN` 给临时进程
-（不拷 refresh token，临时进程不可能轮换掉用户的登录态）；Codex / OpenCode 拷一份 auth.json。
+以下数据记录 2026-11-20 使用旧终端后端的实测结果。参与的客户端为 Claude Code 2.1.329、Codex CLI 0.167.0 和 OpenCode 1.19.5。当前 zmx 路径使用独立的端到端测试。
 
 **自动化**：`tests/messaging-real-agents.test.js`（环境搭建在 `tests/helpers/real-agents.js`），默认跳过，
-`HARE_REAL_AGENT_E2E=1 env -u TMUX node --test tests/messaging-real-agents.test.js` 才跑；`HARE_REAL_AGENTS=claude,opencode` 只测几家，
+`HARE_REAL_AGENT_E2E=1 node --test tests/messaging-real-agents.test.js` 才跑；`HARE_REAL_AGENTS=claude,opencode` 只测几家，
 `HARE_REAL_AGENT_KEEP=1` 留下临时目录排查（里面有凭据拷贝，看完手动删）。13 个用例，三家全开约 5 分钟；每家只做「只回复 pongN」这种极小任务。
 只在认出界面时发键（Claude 的「信任此文件夹」框、权限确认框、`/mcp` 面板），认不出就带着抓屏失败。
 
@@ -626,7 +602,6 @@ OpenCode 1.19.5（DeepSeek V4）、tmux 3.7c、node 25.6。进程内真 relay + 
 | ① 括号粘贴 + 单独一次 Enter：只提交一次，多行中文 / 引号 / 反引号 / `$HOME` 逐字到达，输入框无残留 | ✅ 会话记录里该 id 只有 1 条用户消息，正文逐字包含（Claude 把粘贴包成 `<pasted_content>` 交给模型，原文不变）；80 行 / 1.1 万字节长文同样 1 次 | ✅ rollout 里 1 条 `response_item(role=user)`，逐字 | ✅ opencode.db 里 1 条用户消息，逐字；80 行长文 1 次 |
 | ② 门控 running：对方在跑时排队，Stop 后才投 | ✅ B 停在 `queued(target_running)` 16 秒，A 的 Stop 后 0.0 秒投出；后台任务完成的通知轮也有 `UserPromptSubmit`（prompt 是 `<task-notification>`），同样算 running | ✅ 停 20 秒，Stop 后投出，只投一次 | ✅ 停 18 秒，Stop 后投出 |
 | ② 门控 waiting：停在权限确认框时不投 | ✅ `--permission-mode default` 起的 claude 弹「Do you want to proceed?」时 phase=waiting，B 停在 `queued(target_waiting)`，5 秒后抓屏与之前逐字一致、文件没被建；人放行后 A 结束、B 才投 | 不适用（按约定 Codex 全权限运行，不弹审批） | 未测（同上，全放行配置） |
-| ② copy-mode | ✅ 窗格在 copy-mode 顶部时投递，先退出 copy-mode，文字完整到达 | — | — |
 | ③ hook 字段 | ✅ `Stop` 带 `last_assistant_message`（另挂一个记录 hook 抓到原始输入）；`UserPromptSubmit` 的 `prompt` 里带投递标记 | ✅ `Stop` 有 `last_assistant_message`：0.167.0 二进制内嵌的 `stop.command.input` schema 里是 `NullableString`，实测自动回复拿到 `pong-x1` | ❌ 插件只报 `session.status`，没有 prompt 与本轮回答 → 第一期只能显式回复（设计如此，见下方修复 1） |
 | ③ 回复回到发送方 | ✅ 自动回复（`auto: true`）；显式 `hare_reply` 与 Bash 里 `hare msg reply` 都通，显式优先、随后的 Stop 不再多出自动回复 | ✅ 自动回复；显式 `hare_reply` | ✅ 显式 `hare_reply` |
 | ④ MCP 注册与调用 | ✅ `claude mcp list`：`✔ Connected`；`/mcp` 面板 `hare  7 tools` | ✅ `codex mcp list`：enabled；`/mcp`：`hare: connected (7 tools)` | ✅ `opencode mcp list`：connected；侧栏 `hare Connected` |
@@ -642,19 +617,17 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
 1. **对 OpenCode 承诺了不存在的自动回复**：投递正文固定写「不显式回复的话，本轮最后一段回答会自动回给对方」，但 OpenCode 的插件没有本轮回答，
    对方 agent 信了这句话就不回，发送方的 `wait` 只能等到超时。修法：`protocol.supportsAutoReply(agent)`（OpenCode 为否），
    `delivery.js` 按 hook 报的 agent 选措辞，OpenCode 收到的是「这个会话的回答不会自动回给对方，对方在等回复，请显式回复」。
-   测试：`tests/messaging-units.test.js`（措辞）、`tests/messaging-delivery.test.js`（真 tmux + line-agent，hook 报 opencode / claude 各投一次），
+   测试：`tests/messaging-units.test.js`（措辞）、`tests/messaging-delivery.test.js`（真 zmx + line-agent，hook 报 opencode / claude 各投一次），
    真 OpenCode 用例里也断言了收到的正文。
 
 **实测确认、没改代码的结论**：
 
-- `paste-buffer -p` + 单独一次 `send-keys Enter` 在三家都只提交一次，第 9 节「不通过就改成结束标记与回车同一次写入」的退路用不上。
+- 当前 zmx 投递将粘贴结束标记与回车一次送入目标 PTY。
 - 一个**刚启动、还没做过一轮**的 agent 没有任何 hook 记录（phase `unknown`），消息排队（`no_hook`）到它第一次 Stop 才投。
 - hook 状态会落盘（`<HARE_HOME>/hook-states.json`，`lib/hook-state-store.mts`）：daemon 重启后，之前报过 idle 的会话仍然是 idle，
   发给它的消息 / 派活照常能投。从前这份状态只在内存里，daemon 一重启，所有空闲着的 agent 会话都退回 `no_hook`，
   消息一直排队到有人去那个会话里说话为止（空闲的 agent 不会自己再发 hook 事件）。
-- 「窗格里是不是 shell」不能只看 tmux 的 `pane_current_command`：Hare 用 `bash -l -c '…; claude …'` 起 agent，Linux 上 tmux 报的是
-  前台进程组的组长，也就是外面那层 bash（macOS 的 tmux 报的是 claude）。报的是 shell 时要按进程组再看里面实际在跑什么
-  （`lib/terminal/proc.mts` 的 `foregroundCommands`），否则 Linux 开发机上 Hare 起的每个 agent 会话都会被判成 `not_agent`。
+- 判断前台程序时需要查看 shell 包装器所在进程组的实际子进程。
   Claude 启动时有 `SessionStart`（实测 `source: "startup"`），但它和「信任此文件夹」框、输入框就绪的先后没测清，
   拿它当 idle 有往对话框里粘贴的风险，第一期不改（如要改，先实测这个时序）；
   自动化用例用命令行参数给首轮 prompt（不往 TUI 里打字）让 agent 先报一次 idle。
@@ -665,13 +638,13 @@ TUI 只显示 `Working (2m…)`；账号当时周额度只剩 12%），不是投
 - Codex 的 hook 信任键是规范路径：HOME 里带 `//` 或经过 `/var → /private/var` 软链时，app-server 写的信任与 TUI 算的对不上，
   启动弹「Hooks need review」。真实 HOME 是规范路径不受影响；测试的临时根目录取 realpath。
 
-**未验证**：dashboard 人工输入 10 秒窗口与多条合并投递（daemon 逻辑，与 TUI 无关，已由 `messaging-delivery.test.js` 在真 tmux 上覆盖）；
+**当时未验证的项目**包括三家真实 TUI 上的人工输入 10 秒窗口与多条合并投递（由 `messaging-delivery.test.js` 覆盖 daemon 逻辑）；
 Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审批）；Codex 长文粘贴与自动化里的 codex → claude（后端 429，探索阶段 codex → claude 已手工跑通）；
 前端两个真 Chrome（不在本次范围，另一个代理在改前端）。
 
 ### 7.4 单元测试（真模块）
 
-`redact.js` 规则表、ref 解析、`phase` 计算、tmux 名 ↔ sessionId 换算、`session-messages.js`（真 sql.js 临时库：保留期清理、改名迁移、批量删除只落一次盘）、
+`redact.js` 规则表、ref 解析、`phase` 计算、Hare 会话名 ↔ sessionId 换算、`session-messages.js`（真 sql.js 临时库：保留期清理、改名迁移、批量删除只落一次盘）、
 `session-messages.js` 前端归并与未读计算（vitest）。
 
 ---
@@ -685,7 +658,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 | 模块 | 内容 |
 |---|---|
 | `lib/messaging/protocol.js` | 消息类型名、限长、ref 解析与格式化、错误码 |
-| `lib/messaging/identity.js` | 解析调用方窗格 / 会话（`$TMUX_PANE` → 父进程链兜底），与 `getTmuxSessions` 共用换算函数 |
+| `lib/messaging/identity.js` | 解析调用方所在的 zmx，会话名按共用规则换算成面板 ID |
 | `lib/messaging/socket-path.js` | 本机 socket 路径（含超长退路） |
 | `lib/messaging/client.js` | 本机 socket 客户端 |
 | `lib/messaging/cli.js` + `bin/cli.js` 的 `msg` 分支 | 7 个子命令（照 `args[0] === 'join'` 的写法，`bin/cli.js:280`） |
@@ -723,14 +696,14 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 |---|---|---|
 | 提示注入顺着消息扩散 | 一个读了恶意网页的 agent 可以给同主人的其他会话发指令，对方当成用户 prompt 执行 | 正文包在 `<hare-message>` 里、注明来源是另一个 agent；agent 按 `ownOnly` 判权，触达面不超过主人自己的会话；hop 上限 6、限流；面板里所有往来对主人可见可查 |
 | 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件（LESSONS_LEARNED「2026-11-04 状态灯不准」），`phase` 可能滞后 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口；第二期用 hook 注入取代大部分粘贴 |
-| `paste-buffer -p` + 回车在某家 TUI 上提交两次或不提交 | 与 11-05 实测的写法形式不同 | 第 7.3 节逐家实测，不通过的那家改用「结束标记与回车同一次写入」 |
+| TUI 对多行输入的提交次数有差异 | 客户端可能有不同的粘贴处理 | 用第 7 节的消息标记核对 agent 会话记录中的提交次数与正文 |
 | 共用 Unix 账号可冒充 | 第 4.2 节 | 默认共用账号机器限制为只能触达本机，被拒时提示出路；文档建议一人一账号一 daemon。管理员可对互相信任的机器打开「信任共用账号」去掉这条限制（仍按主人 `ownOnly` 判权），代价是同机用户的 agent 能冒充彼此、触达对方在其他机器上的会话 —— 面板上写明风险、打开前确认，默认关 |
 | 两个 agent 互等 / 互相回复死循环 | A wait B、B wait A；或礼貌性来回 | hop 上限；`wait` 有超时；自动回复不会再触发自动回复（`auto` 回复的 `expectReply` 恒为 false） |
 | Codex 60 秒工具超时 | 长 `wait` 被 Codex 杀掉 | MCP 入口 `wait` 上限 50s，返回 `timeout` 让 agent 再调；安装时可在 `tool_timeout_sec` 调大 |
 | OpenCode 配置 / 插件 API 变动快 | 文档结构与本机已装版本可能不同 | 注册一律走 `opencode mcp add`；插件注入放第二期，先核对本机版本 |
 | sessionId 变化 | 改名、恢复会话后 id 变 | 消息表接改名迁移；线程按 `threadId` 而不是 sessionId 串 |
 | relay 单点 | relay 挂了消息不可用 | 收件箱落库，重启后恢复；本机 socket 立即报 `relay_unavailable`，不静默挂起 |
-| daemon 事件循环被拖住 | capture / tmux 调用是 `spawnSync` | 复用 `runTmux` 的 5 秒超时（`lib/pty-manager.js:24-30`）；`read_output` 行数上限 400 |
+| daemon 事件循环被拖住 | 抓屏使用同步子进程 | `lib/terminal/zmx-exec.mts` 为 zmx 命令设置 5 秒超时；`read_output` 行数上限 400 |
 
 ---
 
@@ -751,7 +724,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 ## 11. 已拍板（2026-11-20 用户确认）
 
 1. **无主会话发起请求算谁**：采用方案 a —— 每台机器配 `defaultOwner`（`machine-tokens.js` 台账字段），无主会话按它认定身份；未配置 `defaultOwner` 的机器上，无主会话的请求拒绝（`no_owner`），提示去配置或认领。
-2. **第一期空闲投递接受往 tmux 粘贴**：按第 3.3 节带门控的括号粘贴实现。
+2. **第一期空闲投递接受往 zmx 粘贴**：按第 3.3 节带门控的括号粘贴实现。
 3. **保留期：不落盘、不留审计**（用户原话「不用保留，让 agent 自己看就行」）。覆盖第 4.5 节：
    - 消息只存在 relay **内存**里，不建 `session_messages` / `session_message_audit` 表，不写 `users.db`。
    - 消息到终态（已回复 / 已被收件方读过且无需回复 / 投递失败）并被发送方取走结果后即删除；兜底上限：每条在内存里最多留 24 小时、每会话最多 200 条（超出丢最旧的），防止内存涨。
@@ -760,7 +733,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 
 ## 在会话里处理本地文档批注
 
-「交给 agent」通过现有消息队列投递。消息中的命令可直接在该会话的 shell 工具中运行。可以只回复，也可以修改文件后回复变更说明。用 `hare annotations` 处理线程，`--machine` 指文档所在的开发机。调用方身份由本机 daemon 的消息 socket 和当前 tmux / zmx 会话确定，沿用会话归属和共用账号的跨机限制。
+「交给 agent」通过现有消息队列投递。消息中的命令可直接在该会话的 shell 工具中运行。可以只回复，也可以修改文件后回复变更说明。用 `hare annotations` 处理线程，`--machine` 指文档所在的开发机。调用方身份由本机 daemon 的消息 socket 和当前 zmx 会话确定，沿用会话归属和共用账号的跨机限制。
 
 ```sh
 hare annotations list --machine workbox --path /home/alice/project/README.md

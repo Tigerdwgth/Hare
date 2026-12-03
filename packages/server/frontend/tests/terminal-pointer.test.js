@@ -70,7 +70,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('前提：tmux 鼠标上报会关掉 xterm 自己的选区服务', () => {
+describe('前提：应用 鼠标上报会关掉 xterm 自己的选区服务', () => {
   it('这是所有「选不中」问题的根因，也是 xterm 私有 API 的契约锚点', async () => {
     await setup({ mouseReporting: false });
     expect(term._core._selectionService._enabled).toBe(true);
@@ -113,7 +113,7 @@ describe('基本特性：能选中', () => {
     // 事件必须活着到达 xterm 的选区服务：这正是上一版被 stopPropagation 吞掉的那条路
     expect(spy).toHaveBeenCalledTimes(1);
     expect(term._core._selectionService.shouldForceSelection(spy.mock.calls[0][0])).toBe(true);
-    // 放行意味着我们不碰它，更不该合成 SGR 序列发给 tmux。
+    // 放行意味着我们不碰它，更不该合成 SGR 序列发给 应用。
     // 注意：不能用 defaultPrevented 判断「有没有被我们拦」—— xterm 自己的 mousedown
     // handler 第一句就是 preventDefault()，放行后它必然为 true。
     // 「事件真的到达 xterm」的唯一可靠证据就是 handleMouseDown 被调用。
@@ -153,7 +153,7 @@ describe('基本特性：能选中', () => {
     fireMouse(document, 'mouseup', { x: 20 * CELL_WIDTH, y: 0 });
 
     expect(copied).toEqual(['selected text']);
-    // 拖选不是点击，不该给 tmux 发切 pane 序列
+    // 拖选不是点击，不该给 应用 发点击 序列
     expect(sent).toEqual([]);
   });
 
@@ -210,14 +210,14 @@ describe('基本特性：能点链接', () => {
 
     fireMouse(screenEl(), 'mousedown', { x: 12 * CELL_WIDTH, y: 0 });
 
-    // 放行 = 不发 SGR 切 pane，且事件能继续到 xterm（Linkifier 与选区服务都在其上）
+    // 放行 = 不发 SGR 点击，且事件能继续到 xterm（Linkifier 与选区服务都在其上）
     expect(sent).toEqual([]);
     expect(spy).toHaveBeenCalledTimes(1);
 
     fireMouse(document, 'mouseup', { x: 12 * CELL_WIDTH, y: 0 });
   });
 
-  it('离开链接后恢复常规判定（点击照旧切 pane）', async () => {
+  it('离开链接后恢复常规判定（点击照旧点击）', async () => {
     await setup();
     const link = await findFirstLink();
     link.hover(new window.MouseEvent('mousemove'), link.text, link.range);
@@ -229,7 +229,7 @@ describe('基本特性：能点链接', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('链接激活时调用 openLink 而不是把点击当成切 pane', async () => {
+  it('链接激活时调用 openLink 而不是把点击当成点击', async () => {
     await setup();
     const link = await findFirstLink();
     link.activate(new window.MouseEvent('click'), link.text);
@@ -238,8 +238,8 @@ describe('基本特性：能点链接', () => {
   });
 });
 
-describe('基本特性：点击仍能切 pane（不能为了选中把它修没）', () => {
-  it('裸左键点击（无位移）合成 SGR 左键发给 tmux', async () => {
+describe('基本特性：点击仍能点击（不能为了选中把它修没）', () => {
+  it('裸左键点击（无位移）合成 SGR 左键发给 应用', async () => {
     await setup();
     fireMouse(screenEl(), 'mousedown', { x: 3 * CELL_WIDTH, y: 2 * CELL_HEIGHT });
     fireMouse(document, 'mouseup', { x: 3 * CELL_WIDTH, y: 2 * CELL_HEIGHT });

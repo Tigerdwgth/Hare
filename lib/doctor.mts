@@ -14,7 +14,6 @@ import service from './service.js';
 import agentHooks from './agent-hooks.js';
 import versionCompare from './version-compare.js';
 import { backendReport } from './terminal/report.mts';
-import { terminalSettings } from './terminal/settings.mts';
 import * as zx from './terminal/zmx-exec.mts';
 import { buildInfo, describe, sameBuild } from './version-info.mts';
 import { fetchSelf, describeSelf } from './relay-self.mts';
@@ -169,18 +168,11 @@ function checkTerminal(unit: InstalledUnit | null): Check[] {
   const detail = report.lines.slice(1).filter((l) => !l.trim().startsWith('zmx socket 目录')).join('\n') || undefined;
   if (report.ok) out.push(ok(g, 'backend', `${report.lines[0]}；按${label} 检查`, detail));
   else out.push(bad('fail', g, 'backend', `${report.lines[0]}；按${label} 找不到可用的 zmx`, report.error as string));
-  if (report.backend === 'zmx') {
-    const dir = zx.socketDirOrNull();
-    if (dir) {
-      const room = zx.maxNameBytes(dir);
-      out.push(room >= 24 ? ok(g, 'zmx.socket-dir', `zmx socket 目录 ${dir}（留给会话名 ${room} 字节）`)
-        : bad('fail', g, 'zmx.socket-dir', `zmx socket 目录太深：${dir}（留给会话名只有 ${room} 字节）`, `在 ${paths.getConfigPath()} 里把 terminal.zmx.socketDir 指到一个短路径`));
-    }
-  } else {
-    const tmux = which('tmux', pathEnv);
-    const v = tmux ? spawnSync(tmux, ['-V'], { encoding: 'utf8', timeout: 5000 }).stdout.trim() : '';
-    out.push(tmux ? ok(g, 'tmux', `tmux: ${v}（${tmux}）`)
-      : bad('fail', g, 'tmux', `配置选了 tmux，但${label}里找不到 tmux`, '装 tmux，或删掉 terminal.backend 改用默认的 zmx'));
+  const dir = zx.socketDirOrNull();
+  if (dir) {
+    const room = zx.maxNameBytes(dir);
+    out.push(room >= 24 ? ok(g, 'zmx.socket-dir', `zmx socket 目录 ${dir}（留给会话名 ${room} 字节）`)
+      : bad('fail', g, 'zmx.socket-dir', `zmx socket 目录太深：${dir}（留给会话名只有 ${room} 字节）`, `在 ${paths.getConfigPath()} 里把 terminal.zmx.socketDir 指到一个短路径`));
   }
   return out;
 }
@@ -270,7 +262,7 @@ function checkDaemonAndService(unit: InstalledUnit | null): Check[] {
   out.push(missing.length ? bad('fail', g, 'service.file', `托管单元 ${unit.file} 指向的文件不存在: ${missing.join('、')}`, '代码挪过位置：在新位置重跑 hare service install')
     : ok(g, 'service.file', `托管单元 ${unit.file}`));
   if (!unit.killModeProcess) {
-    out.push(bad('fail', g, 'service.killmode', '托管单元缺 KillMode=process：重启服务会把所有 zmx / tmux 会话一起杀掉', '重跑 hare service install（会写入 KillMode=process）'));
+    out.push(bad('fail', g, 'service.killmode', '托管单元缺 KillMode=process：重启服务会把所有 zmx 会话一起杀掉', '重跑 hare service install（会写入 KillMode=process）'));
   }
   const active = service.serviceRunning({ platform });
   out.push(active ? ok(g, 'service.running', '托管的 daemon 在运行')
@@ -346,7 +338,7 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
   const agents = checkAgents(home);
   const daemon = require('./daemon.js') as { isRunning(): boolean };
   const checks = [
-    ok('版本', 'version', `本机代码 ${describe(buildInfo())}（${paths.repoRoot()}）；新建会话的后端 ${terminalSettings().backend}`),
+    ok('版本', 'version', `本机代码 ${describe(buildInfo())}（${paths.repoRoot()}）；终端 zmx`),
     ...checkNode(unit, agents.claudeBareNode),
     await checkNodePty(),
     ...checkTerminal(unit),

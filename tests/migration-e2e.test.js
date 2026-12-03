@@ -1,7 +1,7 @@
 // tests/migration-e2e.test.js
 // agent 对话跨机迁移端到端（docs/agent-tasks.md 7.3 节里不需要大模型的那些行）。全部是真组件：
 //   真 relay 进程（node packages/server/index.js，能 SIGKILL 再拉起）、两个真 daemon 子进程（各自独立 HOME /
-//   HARE_HOME / 私有 tmux socket）、真 `hare agents migrate` 命令行、按浏览器协议登录的真 ws 客户端、
+//   HARE_HOME / 私有 zmx directory）、真 `hare agents migrate` 命令行、按浏览器协议登录的真 ws 客户端、
 //   真 git 仓库（裸 origin + 两台各 clone 一份到不同路径；A 有未推送提交、未提交改动、未跟踪文件、被忽略的 .env、
 //   未被忽略的凭据样式文件）、真 opencode 的 export / import（会话在真 SQLite 里）。
 // 「agent」是替身 tests/fixtures/line-agent.js（LINE_AGENT_STORE=1）：对话落在官方位置、按 ID 恢复时从那里读回历史，
@@ -17,10 +17,10 @@ const os = require('node:os');
 const path = require('node:path');
 // 用例里调外部命令一律走异步的 run，不用 spawnSync：同步调用期间测试的浏览器连接回不了 relay 的 ping（见 helpers/migration-env.js 的 run）
 const { createRelay, createMachine, until, sleep, git, which, run } = require('./helpers/migration-env');
-const { realTmuxPath } = require('./helpers/isolated-tmux');
+const { realZmxPath } = require('./helpers/isolated-zmx.mts');
 
-const HAS_TMUX = !!realTmuxPath();
-const DATA = HAS_TMUX ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vmige2e-'))) : null;
+const HAS_ZMX = !!realZmxPath();
+const DATA = HAS_ZMX ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vmige2e-'))) : null;
 const SECRET = 'K7Q2X';
 let relay;
 let A;
@@ -66,10 +66,9 @@ function setupRepos() {
 }
 
 /** 在 A 上起一个替身 agent 会话，告诉它暗号，等它的对话 ID 出现在 relay 的会话列表里（绑定台账 → active_sessions）。 */
-async function startAgentOnA(sessionName, agent, { asPane = false, resumeId = null } = {}) {
+async function startAgentOnA(sessionName, agent, { resumeId = null } = {}) {
   const cmd = agent === 'opencode' ? `opencode --session ${resumeId}` : agent === 'codex' ? 'codex --full-auto' : 'claude --dangerously-skip-permissions';
-  if (asPane) A.session(sessionName, { cwd: agentCwd(), command: cmd });
-  else A.session(sessionName, { cwd: agentCwd(), typed: cmd });
+  A.session(sessionName, { cwd: agentCwd(), typed: cmd });
   const sid = sessionName.replace(/^cc-/, '');
   const entry = await until(() => sessionOf('mig-a', sid)?.conversationId && sessionOf('mig-a', sid)?.phase === 'idle' && sessionOf('mig-a', sid),
     `${sessionName} 的对话 ID 上报`, 20_000, () => A.capture(sessionName));
@@ -112,7 +111,7 @@ async function askSecret(machine, sessionName) {
 const migrateCli = (from, args) => from.cli('cc-ctl', ['agents', 'migrate', ...args, '--json']);
 
 before(async () => {
-  if (!HAS_TMUX) return;
+  if (!HAS_ZMX) return;
   // ── users.db（真模块，在 relay 进程启动前建好）──
   process.env.DB_PATH = path.join(DATA, 'users.db');
   process.env.JWT_SECRET = 'migration-e2e-secret';
@@ -140,8 +139,8 @@ before(async () => {
   A = createMachine({ name: 'mig-a', root: path.join(DATA, 'A'), relay, token: tokens['mig-a'] });
   B = createMachine({ name: 'mig-b', root: path.join(DATA, 'B'), relay, token: tokens['mig-b'] });
   setupRepos();
-  await A.startTmux();
-  await B.startTmux();
+  A.session('keep', { command: 'sleep 600' });
+  B.session('keep', { command: 'sleep 600' });
   A.session('cc-ctl', { command: 'sleep 1000000' });
   A.session('cc-bobctl', { command: 'sleep 1000000' });
   alice = await relay.browser('alice', 'alice-pass');
@@ -156,20 +155,20 @@ before(async () => {
 // 每条用例自己一条浏览器连接：哪条用例里连接断了（被 relay 判心跳超时、relay 被杀），下一条照样从一条活连接开始，
 // 不会一条失败、后面全部超时。新连接一建好 relay 就让各开发机重推会话列表，sessionOf 读得到
 beforeEach(async () => {
-  if (!HAS_TMUX) return;
+  if (!HAS_ZMX) return;
   alice?.close();
   alice = await relay.browser('alice', 'alice-pass');
 });
 
 after(async () => {
-  if (!HAS_TMUX) return;
+  if (!HAS_ZMX) return;
   alice?.close();
   for (const m of [A, B]) await m?.cleanup();
   await relay?.kill('SIGTERM');
   fs.rmSync(DATA, { recursive: true, force: true });
 });
 
-const skip = HAS_TMUX ? false : '本机没有 tmux';
+const skip = HAS_ZMX ? false : '本机没有 zmx';
 
 test('claude 替身：迁到 B 后答对暗号；代码三件套进新 worktree、.env 与凭据不带；B 原仓库不变；A 归档并关会话，restore 跳过、手动 resume 找不到；任务跟过去', { skip }, async () => {
   const conv = await startAgentOnA('cc-cla', 'claude');
@@ -332,7 +331,7 @@ test('拒绝：别人的会话（bob 迁 alice 的）、源正在跑（确认时
 });
 
 test('失败注入：B 上 agent 起不来 → 回滚：B 的 worktree / 分支 / 对话文件 / 新会话全删，A 原窗格（agent 是窗格进程）重新接回、暗号仍在；迁移中租约挡住派活', { skip }, async () => {
-  const conv = await startAgentOnA('cc-fail', 'claude', { asPane: true });
+  const conv = await startAgentOnA('cc-fail', 'claude');
   const short = conv.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8);
   const branchesBefore = git(repoB(), ['branch', '--list']);
   const sessionsBefore = B.sessions();

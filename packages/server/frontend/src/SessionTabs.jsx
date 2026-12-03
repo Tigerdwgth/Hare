@@ -671,7 +671,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, acti
   // 正在拖的东西（drag 的 data）。只用来决定要不要露出「移出文件夹」的放置区
   const [dragging, setDragging] = useState(null);
   // 已打开会话的集合：来自浏览器 openTerminals，用于在会话列表里标记“已打开”。
-  // 键带 machineId：两台机器上同名 tmux 会话不能互相标成已打开（见 session-key.js）
+  // 键带 machineId：两台机器上同名会话不能互相标成已打开（见 session-key.js）
   const openSessionKeys = useMemo(() => new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId))), [openTerminals]);
   // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
   const { pinned, rest } = useMemo(() => splitPinned(activeSessions), [activeSessions]);

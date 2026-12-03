@@ -1,5 +1,5 @@
 // tests/zmx-isolation.test.mts
-// 测试套件绝不能碰用户自己的 zmx 会话（与 tests/tmux-isolation.test.js 对 tmux 做的是同一件事）。三道防线各测一遍：
+// 测试套件绝不能碰用户自己的 zmx 会话。三道防线各测一遍：
 //   1. 静态：lib / bin / hooks 里只有 lib/terminal/zmx-exec.mts 能起 zmx 进程；测试文件一律经 helpers/isolated-zmx.mts；
 //   2. 运行时哨兵：测试进程里（HARE_ZMX_GUARD / NODE_TEST_CONTEXT）没给 HARE_ZMX_DIR，zmx 后端视为不存在 ——
 //      daemon 的会话列表路径、命令行的身份解析一次 zmx 都不调；
@@ -11,14 +11,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createIsolatedTmux } from './helpers/legacy.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-zmxiso-')));
-const tmuxIso = createIsolatedTmux('hare-zi-');
 
 after(() => {
-  tmuxIso?.kill();
   fs.rmSync(work, { recursive: true, force: true });
 });
 
@@ -74,15 +71,13 @@ function recordingZmx(): { binDir: string; calls: () => string[] } {
   return { binDir, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : []) };
 }
 
-test('哨兵：测试进程里没给 HARE_ZMX_DIR —— 会话列表、会话定位、命令行身份解析一次 zmx 都不调', { skip: tmuxIso ? false : '本机没有 tmux' }, () => {
+test('哨兵：测试进程里没给 HARE_ZMX_DIR —— 会话列表、会话定位、命令行身份解析一次 zmx 都不调', () => {
   const { binDir, calls } = recordingZmx();
   const home = fs.mkdtempSync(path.join(work, 'home-'));
-  // 配置里甚至选了 zmx：哨兵之下仍然不碰
-  fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ terminal: { backend: 'zmx' } }));
-  const env = (tmuxIso as NonNullable<typeof tmuxIso>).env({
+  const env = { ...process.env,
     HOME: home, HARE_HOME: home, PATH: `${binDir}:${process.env.PATH}`,
     HARE_ZMX_DIR: undefined, HARE_ZMX_GUARD: '1', ZMX_SESSION: 'someone-elses', ZMX_DIR: undefined,
-  });
+  };
   const script = `
     const terminal = require(${JSON.stringify(path.join(ROOT, 'lib', 'terminal', 'index.mts'))});
     const { resolveCaller } = require(${JSON.stringify(path.join(ROOT, 'lib', 'messaging', 'identity.js'))});
@@ -93,7 +88,7 @@ test('哨兵：测试进程里没给 HARE_ZMX_DIR —— 会话列表、会话�
     }));`;
   const r = spawnSync(process.execPath, ['-e', script], { env, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { active: false, sessions: 0, target: { backend: 'tmux', name: 'cc-fresh' }, caller: 'not_in_session' });
+  assert.deepEqual(JSON.parse(r.stdout), { active: false, sessions: 0, target: { backend: 'zmx', name: 'cc-fresh', exists: false }, caller: 'not_in_session' });
   assert.deepEqual(calls(), [], 'zmx 一次都没被调用');
   assert.equal(fs.existsSync(path.join(home, 'zmx')), false, '没有顺手建出 socket 目录');
 });
