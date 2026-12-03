@@ -331,3 +331,18 @@ test('daemon registers and lists live sessions while its own startup recovery is
   await until(() => rig.sessionOf('slow'), 'relay reports the recovered session');
   await until(() => resumes(id).length === 1, 'agent resumes the conversation');
 });
+
+test('relay handshake runs during a batch of missing recovery records', { skip }, async () => {
+  await rig.stopDaemon();
+  const zmxSessions = Object.fromEntries(Array.from({ length: 512 }, (_, i) => [
+    'cc-missing-' + i, entry({ tmuxPane: 'zmx:cc-missing-' + i, conversationId: 'missing-' + i }),
+  ]));
+  fs.writeFileSync(path.join(rig.hareHome, 'agent-bindings.json'), JSON.stringify({ version: 2, sessions: {}, zmxSessions }));
+  const mark = rig.logMark();
+  let atHandshake: string | undefined;
+  rig.relay.server.once('upgrade', () => { atHandshake = rig.logSince(mark); });
+  await rig.startDaemon();
+  assert.equal(typeof atHandshake, 'string');
+  assert.doesNotMatch(atHandshake!, /HARE_RECOVERY_CWD.*cc-missing-511（/);
+  await until(() => /HARE_RECOVERY_CWD.*cc-missing-511（/.test(rig.logSince(mark)), 'daemon completes the recovery batch');
+});

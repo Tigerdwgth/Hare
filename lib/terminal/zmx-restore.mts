@@ -1,5 +1,6 @@
 // daemon 启动时把丢失的 agent 建到 zmx。恢复命令是新会话的启动命令，
 // 因此即使 daemon 在建好 socket 后退出，也不会留下一个等着 daemon 再送命令的空 shell。
+import { setImmediate } from 'node:timers/promises';
 import bindingsModule from '../agent-bindings.js';
 import agentRestore from '../agent-restore.js';
 import protocol from '../messaging/protocol.js';
@@ -106,6 +107,8 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
     });
     const restored = new Set<string>();
     for (const item of plan) {
+      // Missing transcripts and SQLite lookups finish synchronously. Let relay I/O run between bindings.
+      await setImmediate();
       if (restored.has(item.conversationId)) item.reason = '这次启动已恢复同一对话';
       if (item.reason) {
         if (item.reason !== ALIVE) log(`zmx 会话的重启恢复：跳过 ${item.name}（${item.agent} ${item.conversationId}）：${item.reason}`);
