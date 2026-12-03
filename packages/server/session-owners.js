@@ -93,7 +93,7 @@ function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() 
     },
 
     /**
-     * 迁移归属到新 id（会话改名会真改 tmux 名 → sessionId 变化），一次落盘。
+     * 迁移归属到新 id（会话改名会真改 zmx 名 → sessionId 变化），一次落盘。
      * 以旧 id 的状态**替换**新 id：旧 id 无主时新 id 上残留的主人（以前一个同名会话退出后留下的）也要清掉，
      * 否则那个人会凭这条残留看见、接管改名后的会话。
      * @returns 台账是否有变化
@@ -122,7 +122,7 @@ function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() 
      *
      * opts.ownOnly = 管理员的「隐藏他人会话」视图开关（每条浏览器连接各自持有）。
      * 开启后 admin 退化为「自己的 + 无主的」：无主不算别人的窗口 —— 管理员直接在
-     * 开发机上手动建的 tmux 从没经 dashboard 打开过就是无主，连它一起藏会让人以为
+     * 开发机上手动建的 zmx 从没经 dashboard 打开过就是无主，连它一起藏会让人以为
      * 自己的会话丢了。普通用户本来就只看得到自己的，这个开关对其无影响。
      */
     canAccess(user, machineId, id, { ownOnly = false } = {}) {
@@ -255,7 +255,7 @@ function claimOwner(machineId, sessionId, owner) {
 
 /**
  * 会话改名：归属与共享名单都以旧名上的**完整状态替换**新名（空共享名单也一样覆盖）。
- * tmux 不允许改成已存在的名字，所以新名上还有记录就是以前一个同名会话退出后留下的 ——
+ * zmx 不允许改成已存在的名字，所以新名上还有记录就是以前一个同名会话退出后留下的 ——
  * 一个共享过的会话自己退出了，另一个私有会话改成它的名字，旧收件人不能因此看见、访问新会话。
  */
 function renameSession(machineId, oldId, newId) {

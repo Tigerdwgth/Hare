@@ -5,24 +5,14 @@ import fs from 'node:fs';
 import { ancestorsOf, argsOf, foregroundOf, processRows } from './proc.mts';
 import { codexPositionals } from './codex-launch.mts';
 import { processArgvs } from './process-argv.mts';
-import * as tmux from './tmux-backend.mts';
 import * as zmx from './zmx-backend.mts';
 import { socketDirOrNull } from './zmx-exec.mts';
 import type { SessionIdentity } from './identity.mts';
-import legacy from '../legacy-names.js';
 
 type PaneRoot = SessionIdentity & { pid: number };
 
 function terminalRoots(): PaneRoot[] {
   const roots: PaneRoot[] = [];
-  const guarded = process.env.HARE_TMUX_GUARD === '1' || process.env.NODE_TEST_CONTEXT;
-  if (!guarded || legacy.sessionEnv('HARE_TMUX_SOCKET')) {
-    for (const panes of tmux.snapshotPanes().values()) {
-      for (const pane of panes) {
-        if (!pane.dead) roots.push({ pane: pane.id, tmuxSession: pane.session, pid: pane.pid });
-      }
-    }
-  }
   const dir = socketDirOrNull();
   if (dir && fs.existsSync(dir)) {
     for (const entry of zmx.list()) {

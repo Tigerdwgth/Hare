@@ -64,8 +64,7 @@ claude 的对话记录（`~/.claude/projects/<目录>/<对话 ID>.jsonl`）每�
    临时 cd 到非仓库目录（`/tmp`、记忆目录）不会让标记消失。问到就停，后面的不再起 git。
 4. 尾部一个仓库目录都没有，才看启动目录。
 
-**codex 等其余会话：窗格的当前目录**（tmux 是 `pane_current_path`；zmx 会话取前台进程组组长的当前目录，语义相同，
-见 [terminal-backends.md](terminal-backends.md) 第 7 节），也就是 agent 进程自己的 cwd。codex 的记录（`~/.codex/sessions` 下的 rollout）
+**Codex 等其余会话：终端的当前目录**。zmx 后端读取前台进程组组长的 cwd。Codex 的记录（`~/.codex/sessions` 下的 rollout）
 里带目录的只有每轮一条的 `turn_context.cwd`；拿本机唯一一个运行中的 codex 会话核对过，它就是启动目录，和窗格目录是同一个值，
 工具调用（`exec_command`）的参数里也没有工作目录字段 —— 去别的仓库干活是写在命令文本里的，没有单独的字段可读。
 所以 codex 只有在仓库 / 工作树目录里启动的会话有标记。
@@ -106,7 +105,7 @@ claude 的对话记录（`~/.claude/projects/<目录>/<对话 ID>.jsonl`）每�
 
 - `tests/git-info.test.js`：真 git 仓库、真链接工作树、分离头指针、未提交仓库、裸仓库、子目录、非仓库；缓存有效期 / 作废 / 并发；按顺序取第一个仓库。
 - `tests/transcript-cwds.test.js`：真 jsonl 文件——顺序与去重、转义路径、只认顶层 cwd、大文件的半截首行、超大末条、正在写的末行、上限、按 mtime + 大小缓存。
-- `tests/active-sessions-git.test.js`：真 WsClient + 私有 tmux 里的真会话 + 真对话台账 + 本地 ws 服务端，验证字段、状态轮询不读文件不起 git、
+- `tests/active-sessions-git.test.js`：真 WsClient + 私有 zmx 里的真会话 + 真对话台账 + 本地 ws 服务端，验证字段、状态轮询不读文件不起 git、
   60 秒那一轮刷新分支；记录序列「主目录 → 仓库 → 工作树 → 非仓库目录」取到工作树，追加回到主工作区的记录后变成主工作区。
 - `packages/server/frontend/tests/session-git-chip.test.jsx`、`session-list-utils.test.js`：桌面与手机的行。
 

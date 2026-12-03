@@ -1,5 +1,5 @@
 import { AddLocalDocument, FolderDocumentViewer } from './docs/FolderDocuments';
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
@@ -49,7 +49,7 @@ function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => 
     </div>
   </div>;
 }
-export default function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
+function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
   const T = useTheme(), t = useT(), feishu = useFeishu(token);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
@@ -124,7 +124,7 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
       selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
         ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>
         : <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
-    ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
+    ) : <div style={{ padding: 16, overflow: 'auto', flex: 1, backgroundColor: 'inherit' }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><h3>{t('project.todos')}</h3><button style={button} onClick={() => { const next = !hide; setHide(next); try { localStorage.setItem('hare-project-hide-completed', next ? '1' : '0'); } catch (error) { setError(failureOf(error)); } }}>{t(hide ? 'project.showCompleted' : 'project.hideCompleted')}</button></div>
@@ -159,3 +159,5 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
     </div>}
   </section>;
 }
+
+export default memo(FolderProjectPanel);

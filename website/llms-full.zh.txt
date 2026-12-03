@@ -1,6 +1,6 @@
 # Hare（狡兔）—— 全文说明
 
-> Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一处。MIT 协议。源码：https://github.com/Tigerdwgth/Hare
+> Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一处。MIT 协议。源码：https://github.com/Tigerdwgth/Hare
 > 名字取自「狡兔有三窟」（《战国策·齐策四》，英文 A cunning hare has three burrows）：agent 住在很多个窝里（多台开发机上的会话），Hare 是通向它们的同一个入口。
 > 项目历史：2026 年 2 月开始开发（GitHub 仓库创建于 2026-02-26）；原名 VibeAnything，2026-11-29 改名为 Hare，公开的 git 历史在改名时重新开始。
 
@@ -8,7 +8,7 @@
 
 ## Hare 是什么
 
-Hare 是给「同时跑好几个编码 agent 的人」用的网页控制台，有桌面版 `/` 和手机版 `/m`（可以加到主屏幕当 PWA）。agent（Claude Code、Codex、OpenCode）跑在一台或多台开发机的终端会话里：新建的会话默认托管在 zmx（https://zmx.sh）里，tmux 会话照常支持、在同一个列表里并存。Hare 把这些会话列在一个列表里，每个会话一盏状态灯；点开任意会话就是浏览器里的完整终端；agent 之间可以通过 MCP 工具和命令行互发消息、派任务；会话需要人处理时，通过手机系统通知（Web Push）和飞书群机器人提醒。
+Hare 是给「同时跑好几个编码 agent 的人」用的网页控制台，有桌面版 `/` 和手机版 `/m`（可以加到主屏幕当 PWA）。agent（Claude Code、Codex、OpenCode）跑在一台或多台开发机的终端会话里：会话由 zmx（https://zmx.sh）托管。Hare 把这些会话列在一个列表里，每个会话一盏状态灯；点开任意会话就是浏览器里的完整终端；agent 之间可以通过 MCP 工具和命令行互发消息、派任务；会话需要人处理时，通过手机系统通知（Web Push）和飞书群机器人提醒。
 
 ADE 是 Agentic Development Environment 的缩写。Hare 用它指「面向 agent 的开发环境」：IDE 围绕人写代码来组织界面，ADE 围绕人指挥多个编码 agent 来组织界面——看它们的状态、给它们派活、在它们需要确认时介入。
 
@@ -19,9 +19,9 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 ## 术语
 
 - **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
-- **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。以 zmx 和 tmux 为准扫描本机会话（包括手动建的，两种会话在同一个列表里并存），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
-- **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话。
-- **终端后端**：托管会话的程序。zmx 是新建会话的默认后端（每个会话一个独立守护进程）；tmux 兼容保留，已有的 tmux 会话在任何配置下都照常可用，某台机器也可以在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }` 让新会话也用 tmux。详见 docs/terminal-backends.md。
+- **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。扫描本机 zmx 会话（包括手动创建的会话），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
+- **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。
+- **终端后端**：托管会话的程序。zmx 为每个会话启动一个独立的守护进程。详见 docs/terminal-backends.md。
 - **状态 hook**：agent 在提交 prompt、调用工具、一轮结束、请求权限时触发的回调。Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `hare --install-status-hooks` 安装。
 - **会话地址**：`机器名/会话名`，例如 `gpubox1/train-rover`。
 
@@ -35,8 +35,8 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ### 会话聚合与终端
 
-- 多机会话列表，会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上；zmx 会话与 tmux 会话并存。重命名会真的改会话名（tmux 会话改的是 tmux 会话名；zmx 会话的 socket 名不变，新名字记在标签里）。 桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。 文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。
-- 浏览器里的完整终端，直接 attach 到 zmx 或 tmux 里的会话。粘贴截图或拖入文件时，文件传到会话所在的开发机，并把路径敲进终端。支持中文输入法。
+- 多机会话列表，会话可以归进跨开发机的项目文件夹：一个文件夹里能放任意几台机器上的会话，可以多级嵌套，文件夹树按用户存在 relay 上。重命名时，zmx 保留原 socket 名，将面板使用的名字写入标签。 桌面和手机的未归类会话按最近活动时间平铺，每行标出开发机；管理员保留按人分组。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。 文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。
+- 浏览器里的完整终端，直接 attach 到 zmx 里的会话。粘贴截图或拖入文件时，文件传到会话所在的开发机，并把路径敲进终端。支持中文输入法。
 - 归属与共享：每个会话属于一个用户；普通用户只看得到自己的会话和别人共享给自己的会话；每台机器可以设一个默认主人。
 - 置顶：任意层级的文件夹带子树置顶，排在置顶会话前面，可调整置顶顺序；按用户记在 relay 上，跨设备同步。
 - git 标记：会话行上显示它所在的仓库、分支和工作树。
@@ -63,7 +63,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ### 运维与账号
 
-- 崩溃恢复：机器重启后，daemon 根据台账把丢失的 tmux 和 zmx agent 会话统一建回 zmx，沿用原名、工作目录和面板归属，接回原对话。使用 tmux-resurrect 的机器执行 `hare --install-agent-restore` 后，插件照常恢复布局和其他程序，agent 对话由 daemon 接回。
+- 崩溃恢复：机器重启后，daemon 根据台账把丢失的 zmx agent 会话建回，沿用原名、工作目录和面板归属，接回原对话。
 - 用量统计：「用量」标签页按开发机、用户、harness、模型汇总三家 agent 的花费；桌面与手机版均支持机器多选、日期范围、每日堆叠趋势和机器展开明细；数据由各开发机调用 ccusage（https://ccusage.com）采集后上报。
 - Codex 自动续跑：从 Dashboard 新建的 Codex 会话遇到容量不足或 429 限流时，自动发 `continue`（可在配置里关闭）。
 - 可选的 Claude Code 本地 hook：危险命令拦截、Python 自动格式化、`git commit` 前检查、Write 工具相对路径修正。
@@ -72,7 +72,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 ## 架构
 
 ```
- 开发机 A ─┐  终端会话（默认 zmx，也支持 tmux）：claude / codex / opencode / shell
+ 开发机 A ─┐  终端会话（zmx）：claude / codex / opencode / shell
  开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
  开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
                ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
@@ -88,7 +88,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 
 ## 系统要求
 
-- 每台机器需要 Node.js ≥ 22.18，以及 zmx（默认的终端后端）或 tmux。
+- 每台机器需要 Node.js ≥ 22.18，以及 zmx。
 - daemon 的系统托管：launchd（macOS）或 systemd 用户级服务（Linux）。
 - 没有发布到 npm。用 `install.sh` 安装：它准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；`--ref` 源码包没有校验和，仅靠 HTTPS。
 
@@ -148,12 +148,11 @@ hare service install|uninstall|status
 
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging 卸载
-hare --install-agent-restore  # 安装或更新 tmux-resurrect 集成；--remove-agent-restore 卸载
 
 hare msg whoami|ls|send|read|wait|inbox|reply|ask
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
 hare machines [--suggest new|task|migrate]
-hare agents restore [--dry-run] [--session <tmux 会话名>]
+hare agents restore [--dry-run] [--session <会话名>]
 hare agents migrate …
 
 hare invite --server <relay 地址> --user <管理员> [--machine-id <机器>] [--label <备注>] [--ttl <分钟>]
@@ -209,7 +208,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 ## 已知限制（截至 2026-11-30）
 
 - 还没有发布到 npm，使用安装脚本安装。
-- 只管理 zmx 或 tmux 里的会话；不在其中的批量任务（比如 `codex exec`）不参与。
+- 只管理 zmx 里的会话；不在其中的批量任务（比如 `codex exec`）不参与。
 - agent 读 zmx 会话的输出时，长行按屏幕折行返回。
 - zmx 会话的重启恢复只建回跑过 agent 对话的会话；升级 zmx 可能结束所有正在跑的 zmx 会话，实测版本固定在 1.0.2。
 - Dashboard 界面支持中文与英文（第一次使用时选择，可在设置里切换，偏好跟着账号走）；仓库里的大部分文档与命令行输出是中文。
@@ -223,26 +222,26 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 | 比较项 | Hare | 直接用 tmux（ssh + attach） | 单机 agent 终端管理工具（类别） |
 |---|---|---|---|
-| 管理范围 | 多台机器上的 zmx / tmux 会话，一个列表 | 一台机器；多台要逐台 ssh | 通常是运行该工具的那一台电脑 |
+| 管理范围 | 多台机器上的 zmx 会话，一个列表 | 一台机器；多台要逐台 ssh | 通常是运行该工具的那一台电脑 |
 | 入口 | 浏览器（桌面版、手机 PWA）、macOS 菜单栏 | 终端 | 通常是桌面应用或本机的终端界面 |
 | agent 状态 | 由 agent hook 上报，三种状态 | 只有窗口活动和响铃提示 | 视产品而定 |
 | agent 之间通信 | MCP 工具和命令行，可以跨机器 | 没有现成机制 | 视产品而定，一般限于本机 |
 | 任务分派 | 任务看板 | 没有 | 视产品而定 |
 | 不在电脑前 | 手机 PWA、Web Push、飞书群机器人 | 手机上的 ssh 客户端 | 视产品而定 |
 | 换机器接着跑 | 迁移对话，连同未提交的改动 | 没有 | 一般不涉及 |
-| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + zmx（或 tmux），通过安装脚本安装 | 装上 tmux 即可 | 通常装一个应用即可 |
+| 部署成本 | 自己起 relay，每台开发机装 daemon，Node.js ≥ 22.18 + zmx，通过安装脚本安装 | 装上 tmux 即可 | 通常装一个应用即可 |
 
 第三列描述的是一个类别的常见形态；没有点名具体产品，因为没有逐项核实过它们的公开文档。
 
 ## 常见问题
 
-**Hare 是什么？** 一个自托管的开源网页控制台（ADE，Agentic Development Environment），把多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一个页面，提供状态灯、终端、agent 间消息、任务看板和通知。
+**Hare 是什么？** 一个自托管的开源网页控制台（ADE，Agentic Development Environment），把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个页面，提供状态灯、终端、agent 间消息、任务看板和通知。
 
-**和直接用 tmux、zmx 相比多了什么？** zmx 和 tmux 让会话在一台机器上一直跑着；Hare 建在它们之上（新建的会话默认用 zmx，已有的 tmux 会话照常可用），多出跨机器的会话列表、浏览器和手机入口、基于 hook 的状态灯、agent 之间的消息与提问、任务看板、对话迁移，以及手机和飞书通知。
+**和直接用 tmux、zmx 相比多了什么？** zmx 在每台开发机上托管会话。Hare 提供跨机器的会话列表、浏览器和手机入口、基于 hook 的状态灯、agent 之间的消息与提问、任务看板、对话迁移，以及手机和飞书通知。
 
-**支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话（zmx 或 tmux）也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
+**支持哪些 agent？** Claude Code、Codex、OpenCode。普通 shell 会话（zmx）也会列出、可以打开，但没有 agent 状态，也不会被投递消息。
 
-**zmx 和 tmux 是什么关系？该选哪个？** Hare 在同一列表中显示 tmux 和 zmx 会话。新建会话默认使用 zmx。要让某台开发机新建会话时使用 tmux，在它的 `~/.hare/config.json` 中设置 `"terminal": { "backend": "tmux" }`，然后重启 daemon。已有会话继续在原后端运行。机器重启后，daemon 会把已登记且丢失的 tmux 或 zmx agent 会话建回 zmx，沿用原名和工作目录，接回原对话。如果使用 tmux-resurrect，请执行 `hare --install-agent-restore`，让它恢复布局并跳过 agent 启动命令。已装过旧版集成的机器也要重新执行一次。升级 zmx 可能结束正在运行的会话，因此 Hare 将其固定在 1.0.2。
+**开发机重启后，Hare 怎样接回对话？** daemon 启动时读取本机会话台账，在 zmx 中按原名和工作目录重建丢失的会话，并让 agent 接回记录的对话。已经主动退出的对话会跳过。
 
 **数据放在哪里？** 在用户自己的 relay 和开发机上，见「数据与隐私」。
 
@@ -260,10 +259,10 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 最近更新
 
-- 2026-12-02：开机时，daemon 会将已登记的 tmux 和 zmx agent 会话统一建回 zmx 并接回原对话。装过旧版 tmux-resurrect 集成的机器请重新执行 `hare --install-agent-restore`。
+- 2026-12-02：Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。
 - 2026-11-30: 新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。
 - 2026-11-30：复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。
-- 2026-11-30：终端后端：新建的会话默认托管在 zmx 里，已有的 tmux 会话照常可用，某台机器也可以显式配置成全用 tmux；zmx 会话在机器重启后由 daemon 建回并接回对话。
+- 2026-11-30：新增 zmx 会话与开机恢复。
 - 2026-11-29：项目文档面板；会话行上的 git 仓库 / 分支 / 工作树标记。
 - 2026-11-28：Web Push 系统通知与飞书群机器人通知。
 - 2026-11-27：回信主动推送回发送方的会话；`hare_ask` 向人提问。

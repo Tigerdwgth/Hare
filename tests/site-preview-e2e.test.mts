@@ -14,11 +14,11 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import isolatedTmux from './helpers/isolated-tmux.js';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 import realRelay from './helpers/real-relay.js';
 import { createSiteServer } from '../lib/site-files.mts';
 
-const { createIsolatedTmux } = isolatedTmux;
+
 const { startRealRelay } = realRelay;
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -28,11 +28,11 @@ process.env.HOME = path.join(TMP, 'home');
 process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-// daemon 连上 relay 就会扫 tmux 会话：给它一个私有 tmux server，绝不碰用户正在用的那个
-const iso = createIsolatedTmux('hare-site-');
+// daemon 枚举本测试的私有 zmx 目录。
+const iso = createIsolatedZmx('hare-site-');
 if (iso) iso.useInProcess();
 const hasGit = spawnSync('git', ['--version'], { stdio: 'ignore' }).status === 0;
-const skip = !iso ? '本机没有 tmux' : !hasGit ? '本机没有 git' : false;
+const skip = !iso ? '本机没有 zmx' : !hasGit ? '本机没有 git' : false;
 
 const MACHINE = 'workbox';
 const OLD_MACHINE = 'laptop-a';

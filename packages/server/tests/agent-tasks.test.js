@@ -1,7 +1,7 @@
 // packages/server/tests/agent-tasks.test.js
-// 任务看板 relay 侧的协议、权限、并发、派活、review 流程、重启重发（docs/agent-tasks.md 7.1 节里不需要 tmux 的那些）。
+// 任务看板 relay 侧的协议、权限、并发、派活、review 流程、重启重发（docs/agent-tasks.md 7.1 节里不需要 zmx 的那些）。
 // 真 relay（真 http + ws、临时数据目录里的真 tasks.jsonl、真 sql.js 库）；开发机由测试按 machine 协议扮演，
-// 浏览器是带 JWT 的真 WS 连接（tests/helpers/task-relay.js）。经真 daemon / CLI / 私有 tmux 的端到端用例在根目录 tests/。
+// 浏览器是带 JWT 的真 WS 连接（tests/helpers/task-relay.js）。经真 daemon / CLI / 私有 zmx 的端到端用例在根目录 tests/。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -166,7 +166,7 @@ test('派活：人指派 → 窗格收到带 taskId 的 msg_deliver（from=null�
     assert.equal(d.expectReply, true);
     assert.match(d.text, new RegExp(`^# ${t.id} 训练（P1）\\n\\n跑起来`));
     mA.receipt('msg_delivering', d.messageId, { sessionId: 'a1' });
-    mA.receipt('msg_delivered', d.messageId, { sessionId: 'a1', via: 'tmux' });
+    mA.receipt('msg_delivered', d.messageId, { sessionId: 'a1', via: 'zmx' });
     await waitFor(() => store().get(t.id).status === 'in_progress', '送达即进行中');
     const live = store().get(t.id);
     assert.equal(live.dispatch.delivered, true);
@@ -197,7 +197,7 @@ test('Stop 自动回复成为 report 事件；agent 指派时 from 是它的会�
     const d = await mA.deliver((m) => m.taskId === t.id);
     assert.deepEqual(d.from, to('mA', 'a3'));
     assert.equal(d.fromUser, undefined);
-    mA.receipt('msg_delivered', d.messageId, { sessionId: 'a2', via: 'tmux' });
+    mA.receipt('msg_delivered', d.messageId, { sessionId: 'a2', via: 'zmx' });
     await waitFor(() => store().get(t.id).status === 'in_progress', '进行中');
     mA.receipt('msg_auto_reply', d.messageId, { sessionId: 'a2', text: '我看完了任务' });
     await waitFor(() => store().get(t.id).events.some((e) => e.kind === 'report'), 'report');
@@ -233,7 +233,7 @@ test('review 流程：in_review → 打回（认领者收到 kind=changes）→ 
     const rv = await mA.deliver((m) => m.taskId === t.id && m.taskKind === 'review');
     assert.equal(rv.sessionId, 'a2');
     assert.match(rv.text, /结论：初版/);
-    mA.receipt('msg_delivered', rv.messageId, { sessionId: 'a2', via: 'tmux' });
+    mA.receipt('msg_delivered', rv.messageId, { sessionId: 'a2', via: 'zmx' });
 
     const self = await mA.call('a1', 'agent_task_review', { id: t.id, verdict: 'approve' });
     assert.equal(self.error.code, 'bad_transition');
@@ -330,7 +330,7 @@ test('relay 重启：任务从 tasks.jsonl 恢复（末行写了一半也照常�
   assert.equal(again.text, first.text);
   assert.equal(again.fromUser, 'alice');
   // daemon 认出粘过的 id，直接补 delivered 回执
-  mC.receipt('msg_delivered', again.messageId, { sessionId: 'c1', via: 'tmux' });
+  mC.receipt('msg_delivered', again.messageId, { sessionId: 'c1', via: 'zmx' });
   await waitFor(() => store().get(t.id).status === 'in_progress', '送达');
   assert.equal(store().get(t.id).events.filter((e) => e.kind === 'dispatched').length, 1, '重发不重复记 dispatched');
   // 机器再重连一次（relay 没重启）：已送达的不再发
@@ -349,7 +349,7 @@ test('任务进展推送（msg-push/1）：别人汇报 / 完成时粘回建任�
   try {
     const t = (await mA.call('a1', 'agent_task_create', { title: '推送测试', assignTo: to('mA', 'a2') })).result.task;
     const assign = await mA.deliver((m) => m.taskId === t.id && m.taskKind === 'assign');
-    mA.receipt('msg_delivered', assign.messageId, { sessionId: 'a2', via: 'tmux' });
+    mA.receipt('msg_delivered', assign.messageId, { sessionId: 'a2', via: 'zmx' });
     await waitFor(() => store().get(t.id).status === 'in_progress', '派活送达');
     assert.ok(!mA.msgs.some((m) => m.taskKind === 'status'), '建任务、派活送达都不推');
 
@@ -363,7 +363,7 @@ test('任务进展推送（msg-push/1）：别人汇报 / 完成时粘回建任�
 
     // 进展通知不能回复；a1 处理它那一轮的自动回复不记成汇报
     assert.equal((await mA.call('a1', 'agent_send', { replyTo: report.messageId, text: '收到' })).error.code, 'bad_request');
-    mA.receipt('msg_delivered', report.messageId, { sessionId: 'a1', via: 'tmux' });
+    mA.receipt('msg_delivered', report.messageId, { sessionId: 'a1', via: 'zmx' });
     mA.receipt('msg_auto_reply', report.messageId, { sessionId: 'a1', text: '好的' });
     await sleep(50);
     assert.equal(kinds(t.id).filter((k) => k === 'report').length, 1);
@@ -391,7 +391,7 @@ test('任务进展推送：建任务的机器没声明 msg-push/1（旧 daemon�
   try {
     const t = (await mA.call('a1', 'agent_task_create', { title: '旧 daemon', assignTo: to('mA', 'a2') })).result.task;
     const assign = await mA.deliver((m) => m.taskId === t.id && m.taskKind === 'assign');
-    mA.receipt('msg_delivered', assign.messageId, { sessionId: 'a2', via: 'tmux' });
+    mA.receipt('msg_delivered', assign.messageId, { sessionId: 'a2', via: 'zmx' });
     await waitFor(() => store().get(t.id).status === 'in_progress', '派活送达');
     await mA.call('a2', 'agent_task_update', { id: t.id, status: 'done', result: 'ok' });
     await sleep(50);
@@ -405,11 +405,11 @@ test('只认当前这次派发：交接之后，旧会话迟到的回答记成 n
   try {
     const t = (await mA.call('a1', 'agent_task_create', { title: '迟到的汇报', assignTo: to('mA', 'a2') })).result.task;
     const first = await mA.deliver((m) => m.taskId === t.id && m.taskKind === 'assign');
-    mA.receipt('msg_delivered', first.messageId, { sessionId: 'a2', via: 'tmux' });
+    mA.receipt('msg_delivered', first.messageId, { sessionId: 'a2', via: 'zmx' });
     await waitFor(() => store().get(t.id).status === 'in_progress', '派活送达');
     assert.ok((await mA.call('a2', 'agent_task_update', { id: t.id, handoffTo: to('mA', 'a3'), note: '交给 a3' })).result);
     const second = await mA.deliver((m) => m.taskId === t.id && m.taskKind === 'handoff');
-    mA.receipt('msg_delivered', second.messageId, { sessionId: 'a3', via: 'tmux' });
+    mA.receipt('msg_delivered', second.messageId, { sessionId: 'a3', via: 'zmx' });
     await waitFor(() => sameAssignee(t.id, 'a3') && store().get(t.id).status === 'in_progress', '交接送达');
     const statusBefore = mA.msgs.filter((m) => m.taskKind === 'status').length;
 

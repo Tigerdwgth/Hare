@@ -1,12 +1,12 @@
 import { memo, useEffect, useRef, useState } from 'react';
 
-// 尺寸停止变化多久之后才 fit + 通知 tmux（侧边栏宽度动画是 200ms，这里等它走完）
+// 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from './launch-config';
-import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from './terminal-touch-scroll';
+import { attachTerminalTouchScroll } from './terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
 import { useTerminalDocuments } from './terminal-show-links';
@@ -14,11 +14,12 @@ import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand } from './terminal-command-copy';
-import { SLASH_COMMANDS, sendSlashCommand } from './slash-commands';
+import { sendSlashCommand } from './slash-commands';
+import TerminalToolbar from './TerminalToolbar';
 import TerminalComposer from './TerminalComposer';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
@@ -47,7 +48,7 @@ function TerminalTab({ visible = true, ...props }) {
   return visited ? <TerminalPanel {...props} visible={visible} /> : null;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -89,8 +90,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   // declare = 「本观众重新宣告尺寸」，relay 收到会绕过「尺寸没变就不下发」的去重强制下发。
-  // 同一个 tmux 窗口可能被别的 sessionId 改过尺寸，relay 记的权威值未必是窗口的真实值 ——
-  // 切回这个 tab 必须能无条件把窗口拉正，这是用户唯一的手动兜底动作。
   function sendResize(size, { declare = false } = {}) {
     const currentWs = wsRef.current;
     if (currentWs?.readyState !== WebSocket.OPEN) return;
@@ -100,9 +99,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 window-size manual，从此不再跟随任何客户端；而隐藏的面板永远量不到
-  // 尺寸去纠正它 —— 08-06 实测 16/19 个窗口卡死在兜底的 120x40，且缩小生效、放大回不来。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const currentWs = wsRef.current;
@@ -130,7 +127,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     currentWs.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
   }
 
-  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，tmux 照常跑。
+  // 关 tab：退掉本连接的观众身份。最后一个观众走了 relay 才断 PTY，zmx 会话继续运行。
   // 没开过（后台挂载从没显示过）就没有观众身份可退。
   function closeViewer() {
     const currentWs = wsRef.current;
@@ -152,28 +149,15 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
+  // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。两个缓冲区各有各的路，都走一遍：
-  //
-  //  · 终端里跑的是 tmux attach，往上滚历史时 tmux 进的是 copy-mode，视图从此不跟随新输出。
-  //    那份内容在 alternate screen，**xterm 自己的 scrollback 是空的**，term.scrollToBottom()
-  //    对它完全无效 —— 只能让开发机侧 `tmux copy-mode -q` 退出模式（见 pty-manager.js）。
-  //  · 少数不经 tmux 的内容（attach 之前的启动输出）留在 xterm 自己的 scrollback 里，
-  //    那一份反过来只有 term.scrollToBottom() 管得着。
-  //
-  // 两条路各管各的缓冲区，互不影响，所以不需要先判断「现在是哪一种」——
-  // 判断本身也做不准（浏览器拿不到 tmux 的 pane_in_mode）。
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 统一复制入口（HTTP 非 secure context 下的回退实现见 clipboard.js）。
@@ -279,14 +263,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       cursorBlink: true,
       fontSize: 14,
       fontFamily: '"JetBrains Mono", monospace',
-      // tmux 的内容在 alternate screen，xterm 自己的 scrollback 只存 attach 前的少量输出；
       // 行数越大每个终端预留的缓冲越多，同类产品（VS Code/Tabby）默认都是 1000
       scrollback: 2000,
       macOptionClickForcesSelection: true,
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
+    openTerminal(term, containerRef.current);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;
@@ -359,8 +342,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // 如果有选中文本则不处理（用户在选中操作）
       if (term.hasSelection()) return;
 
-      // tmux 鼠标上报开启时（典型多 pane 分屏），tap 转成 SGR 左键让 tmux 切换 pane，
-      // 并定位光标 —— 否则手机端点另一个 pane 永远切不过去（08-23 复现）。
       if (mouseActive()) {
         const rect = containerRef.current.getBoundingClientRect();
         const dim = term._core?._renderService?.dimensions?.css?.cell;
@@ -413,7 +394,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
     // 尺寸连续变化（侧边栏折叠的宽度动画、拖侧边栏边缘、拖窗口）时不逐帧 fit：
-    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 tmux 整屏重绘再推回一大段输出。
+    // 每次 fit 都会重排 xterm，每次发出去的 resize 都让 程序重新绘制终端再推回一大段输出。
     // 停下 RESIZE_SETTLE_MS 后只做一次（VS Code / Wave / Tabby 都是这么做的）。
     let _resizeTimer = 0;
     let _lastCols = 0;
@@ -448,64 +429,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       sendResize(size, { declare: true });
     });
 
-    // 手机触摸滚动。终端里跑的是 tmux attach，内容在 alternate screen 缓冲区里，
-    // xterm 自身没有 scrollback，term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。
-    // 桌面滚轮能滚是因为 xterm 把滚轮编码成 SGR 鼠标事件交给 tmux，tmux(mouse on) 自己滚动历史。
-    // 这里把手指滑动翻译成同样的 SGR 滚轮事件，走同一条路（08-17 实测 scroll_position 正常递增）。
-    let _touchY = 0;
-    let _scrollAccum = 0;
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
-    const onTouchStart = (e) => { _touchY = e.touches[0].clientY; _scrollAccum = 0; };
-    const onTouchMove = (e) => {
-      // 自然滚动（内容跟手）：手指下滑 = 看更早内容（滚轮上）；方向换算在
-      // fingerDeltaToAccum 里并配了单测（08-24 之前方向反了：上滑=看历史）。
-      const dy = fingerDeltaToAccum(_touchY, e.touches[0].clientY);
-      _touchY = e.touches[0].clientY;
-      if (Math.abs(dy) < 2) return;
-      // 阻止页面滚动 / 下拉刷新，只让终端吃掉这次滑动
-      e.preventDefault();
-      if (mouseActive()) {
-        // tmux 已开鼠标上报：合成 SGR 滚轮事件。一个滚轮事件在 tmux copy-mode 里滚 5 行，
-        // 所以换算按「5 行 × 行高」的手指位移一步，手指和内容才是 1:1
-        // （见 terminal-touch-scroll.js）。
-        const rect = containerRef.current.getBoundingClientRect();
-        const dim = term._core?._renderService?.dimensions?.css?.cell;
-        const cellW = dim?.width || 8;
-        const cellH = dim?.height || 18;
-        _scrollAccum += dy;
-        const taken = takeWheelSteps(_scrollAccum, cellH);
-        _scrollAccum = taken.accum;
-        if (taken.steps === 0) return;
-        const col = Math.max(1, Math.min(term.cols, Math.floor((e.touches[0].clientX - rect.left - 4) / cellW) + 1));
-        const row = Math.max(1, Math.min(term.rows, Math.floor((e.touches[0].clientY - rect.top - 4) / cellH) + 1));
-        const seq = buildWheelSequence(taken.steps, col, row);
-        const currentWs = wsRef.current;
-        if (currentWs?.readyState === WebSocket.OPEN) {
-          currentWs.send(JSON.stringify({
-            type: 'terminal_input', machineId, sessionId,
-            data: encodeInput(seq)
-          }));
-        }
-      } else {
-        // 无鼠标上报（如 tmux mouse off）：退回 xterm 本地滚动，聊胜于无。
-        // xterm scrollLines(正) = 滚到较新内容，所以这里取负号，让方向和 tmux 分支一致
-        // （手指下滑看更早）。
-        _scrollAccum += dy;
-        const lineHeight = Math.max(14, term._core?._renderService?.dimensions?.css?.cell?.height || 18);
-        const lines = Math.trunc(_scrollAccum / lineHeight);
-        if (lines !== 0) {
-          term.scrollLines(-lines);
-          _scrollAccum -= lines * lineHeight;
-        }
-      }
-    };
-    const onTouchEnd = () => { _scrollAccum = 0; };
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
     // 桌面端点击定位光标（鼠标 click）
     const onMouseClick = (ev) => {
       // 触摸设备已由 onTapEnd 处理，跳过
       if ('ontouchstart' in window) return;
-      // tmux 鼠标上报开启时，点击已由 onMousedownCapture 转成 SGR 事件发给 tmux
-      //（切换 pane 并定位光标），这里不再用箭头键做光标定位，避免同一击发两路
+      // 开启鼠标上报时，前台程序已收到这次点击。
       if (mouseActive()) return;
       if (term.hasSelection()) return;
       const cellWidth = term._core?._renderService?.dimensions?.css?.cell?.width;
@@ -533,10 +463,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       }
     };
 
-    // ── 鼠标（点击切 pane / 拖选复制）与可点链接 ──
+    // ── 应用内点击、拖选复制与可点链接 ──
     // 全部接线在 terminal-pointer.js，那里有完整的来龙去脉与三条铁律，
     // 并配了真 DOM 回归测试（tests/terminal-pointer.test.js）。
-    // 一句话：裸左键 = 切 pane，Option(mac)/Shift + 左键 = 选中（与 iTerm2 一致），
+    // 开启鼠标上报的应用接收裸左键，Option(mac)/Shift + 左键选中，
     // 悬停链接时放行给 xterm 才点得动链接。
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
       documents, openLink: documents.openWeb,
@@ -572,9 +502,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     const el = containerRef.current;
     if (el) {
-      el.addEventListener('touchstart', onTouchStart, { passive: true });
-      el.addEventListener('touchmove', onTouchMove, { passive: false });
-      el.addEventListener('touchend', onTouchEnd, { passive: true });
       el.addEventListener('touchstart', onTapStart, { passive: true });
       el.addEventListener('touchend', onTapEnd, { passive: true });
       el.addEventListener('click', onMouseClick);
@@ -584,15 +511,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       clearTimeout(_resizeTimer);
       ro.disconnect();
       disposeFontRefit();
+      disposeTouchScroll();
       pointerHandle.dispose();
       imeHandle.dispose();
       imeCommitHandle.dispose();
       uploadHandle.dispose();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (el) {
-        el.removeEventListener('touchstart', onTouchStart);
-        el.removeEventListener('touchmove', onTouchMove);
-        el.removeEventListener('touchend', onTouchEnd);
         el.removeEventListener('touchstart', onTapStart);
         el.removeEventListener('touchend', onTapEnd);
         el.removeEventListener('click', onMouseClick);
@@ -679,25 +604,31 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
   }, [visible, machineId, sessionId]);
 
-  const btnStyle = {
-    background: T.termPanel, border: `1px solid ${T.termBorder}`,
-    color: T.termMuted, borderRadius: T.radiusSm, cursor: 'pointer',
-    padding: '2px 10px', fontSize: T.fontCaption, fontFamily: T.fontMono,
-    minHeight: T.controlSize, minWidth: T.controlSize, flexShrink: 0,
-  };
+  function copyTerminal() {
+    const term = termRef.current;
+    if (!term.hasSelection()) term.selectAll();
+    const selection = term.getSelection();
+    if (selection) copyTextToClipboard(selection);
+    term.clearSelection();
+  }
 
-  // 手机方向键按钮样式
-  const mBtnStyle = {
-    ...btnStyle, color: T.termText,
-    padding: '0', fontSize: '1.1rem',
-    // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
-    fontVariantEmoji: 'text',
-    minHeight: 'max(36px, var(--hare-control-size,28px))', minWidth: 'max(36px, var(--hare-control-size,28px))',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
-  };
-  // 带文字的按钮（最新 / 换行 / 继续 / 复制 / 复制命令 / 粘贴）：英文比两个汉字宽，留一点内边距、不折行
-  const textBtn = { padding: '0 6px', whiteSpace: 'nowrap' };
+  async function pasteClipboard() {
+    const hint = t('terminal.pasteBlocked');
+    if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
+    let text;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      notifyUpload(hint, true);
+      return;
+    }
+    if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
+    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+      notifyUpload(t('terminal.pasted'));
+    } else {
+      notifyUpload(t('dashboard.notConnected'), true);
+    }
+  }
 
   return (
     <div style={{
@@ -707,10 +638,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       flexDirection: 'column',
       ...style,
     }}>
-      <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
+      <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
           ref={containerRef}
-          style={{ width: '100%', height: '100%', padding: '4px' }}
+          style={{ width: '100%', height: '100%', padding: '4px', touchAction: 'none' }}
         />
 
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
@@ -754,6 +685,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          disabled={!connected}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
@@ -771,102 +703,11 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         />
       </div>
 
-      {/* 快捷键栏：单行横向滚动，手机上不会被截断 */}
-      <div style={{
-        display: 'flex', gap: '4px', padding: '4px 8px',
-        background: T.termBase, flexShrink: 0,
-        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
-      }}>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title={t('mobile.keyDown')}>↓</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title={t('mobile.keyLeft')}>←</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title={t('mobile.keyRight')}>→</button>
-        {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
-            不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim, minWidth: '40px', fontSize: '0.75rem' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={scrollToBottom}
-          title={t('terminal.scrollLatestTitle')}
-        >{t('terminal.scrollLatest')}</button>
-        {/* 回车：输入框有内容 = 整行发送（composer），空框 = 发一个回车 */}
-        <button
-          style={{ ...mBtnStyle, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={sendLine}
-          title={t('terminal.enterTitle')}
-        >⏎</button>
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.8rem' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => composerRef.current.insertNewline()}
-          title={t('terminal.newlineTitle')}
-        >{t('terminal.newline')}</button>
-        {/* 继续：向终端发送「继续」+ 回车（Claude Code 停在确认点/checkpoint 时一键续跑） */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, color: T.termSuccess, fontSize: T.fontCaption }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
-          title={t('terminal.continueTitle', { text: CONTINUE_PROMPT })}
-        >{t('terminal.continue')}</button>
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button style={{ ...mBtnStyle, color: T.termDanger }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\t')} title="Tab">⇥</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b')} title="Escape">Esc</button>
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        {SLASH_COMMANDS.map(cmd => (
-          <button
-            key={cmd}
-            style={btnStyle}
-            onPointerDown={e => e.preventDefault()}
-            onClick={() => sendSlashCommand(sendText, cmd)}
-            title={t('terminal.slashTitle', { cmd })}
-          >{cmd}</button>
-        ))}
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => {
-            const term = termRef.current;
-            if (!term) return;
-            const sel = term.getSelection();
-            if (!sel) { term.selectAll(); const all = term.getSelection(); if (all) { copyTextToClipboard(all); term.clearSelection(); } return; }
-            copyTextToClipboard(sel);
-            term.clearSelection();
-          }}
-        >{t('common.copy')}</button>
-        {/* 复制为命令：选中后点它，折成多行的命令（Claude Code 按宽度硬折行并缩进 2 格、
-            tmux 滚历史时丢软换行标记）拼回一行可直接粘贴执行。普通复制不动，见 terminal-command-copy.js */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={copyAsCommand}
-          title={t('terminal.copyCommandTitle')}
-        >{t('terminal.copyCommand')}</button>
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => {
-            // HTTP（非 secure context）下浏览器不给网页读剪贴板，而且**存在也可能当场被拒**。
-            // 两条路都要有出口：原来这里是 alert + 空 catch —— 弹窗阻塞整页，被拒时
-            // 则一点反应没有（手机版 09-22 栽的就是「失败没出口」，见 LESSONS_LEARNED）。
-            const hint = t('terminal.pasteBlocked');
-            if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
-            navigator.clipboard.readText()
-              .then(text => {
-                // 和输入框、xterm 原生粘贴同一套规则：多行按 bracketed paste 发，否则每个换行都是一次回车
-                if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
-                if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
-                  notifyUpload(t('terminal.pasted'));
-                } else {
-                  notifyUpload(t('dashboard.notConnected'), true);
-                }
-              })
-              .catch(() => notifyUpload(hint, true));
-          }}
-        >{t('terminal.paste')}</button>
-      </div>
+      <TerminalToolbar shell={harness === 'shell'} disabled={!connected}
+        sendKey={sendText} sendLine={sendLine} insertNewline={() => composerRef.current.insertNewline()}
+        scrollToBottom={scrollToBottom} resume={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
+        slash={cmd => sendSlashCommand(sendText, cmd)}
+        copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>
   );
 }

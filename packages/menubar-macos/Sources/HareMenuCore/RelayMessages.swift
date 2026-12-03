@@ -28,7 +28,7 @@ public struct ActiveSession: Equatable, Sendable {
   public var sharedBy: String?
   /// 我置顶它的时刻（毫秒）：relay 只给置顶了它的人带这个字段（relay.js _filterSessions）
   public var pinnedAt: Double?
-  /// tmux 会话的创建时刻（毫秒，lib/ws-client.js getTmuxSessions 的 session_created）；旧 daemon 不带
+  /// 开发机报告的终端会话创建时刻（毫秒）；旧 daemon 不带
   public var createdAt: Double?
   public var folderId: String?
   public var folderOrder: Int?

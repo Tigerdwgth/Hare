@@ -45,7 +45,7 @@ const svcCalls = (): string[] => (fs.existsSync(path.join(rig.data, 'svc-calls.l
 
 before(async () => {
   if (skip) return;
-  rig = await createDaemonRig({ machine: 'placeholder', prefix: 'hst-data-', zmx: zmxIso, tmux: null, owned: [] });
+  rig = await createDaemonRig({ machine: 'placeholder', prefix: 'hst-data-', zmx: zmxIso, owned: [] });
   bin = path.join(rig.data, 'bin');
   const noZmx = path.join(rig.data, 'bin-nozmx');
   fs.mkdirSync(bin);
@@ -136,6 +136,6 @@ test('托管单元的 PATH 里找不到 zmx：停在后端自检，不写新的�
   const r = await cli(['setup', '--wait', '0'], { withZmx: false });
   assert.equal(r.code, 1);
   assert.match(r.out, /❌ .*找不到 zmx/);
-  assert.match(r.out, /二选一/);
+  assert.match(r.out, /装 zmx/);
   assert.ok(!fs.existsSync(file));
 });

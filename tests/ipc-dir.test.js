@@ -1,6 +1,6 @@
 // tests/ipc-dir.test.js
 // IPC 目录默认按用户隔离：hook 写 evt 的目录与 daemon 读的目录必须是同一个算法算出来的同一个目录。
-// 真跑 hooks/status.js（私有 tmux socket 里），真读写文件，不替身。
+// 真跑 hooks/status.js（私有 zmx 会话里），真读写文件，不替身。
 // 本文件改了 TMPDIR / HOME / HARE_HOME，所以单独成文件（node --test 每个文件一个进程）。
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test, before, after, beforeEach } = require('node:test');
 const { spawn } = require('node:child_process');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'va-ipcdir-'));
 const HARE_HOME = path.join(ROOT, 'hare');
@@ -54,16 +54,11 @@ test('显式配置行为不变：环境变量优先，其次 config.json 的 ipc
 });
 
 test('hook（status.js 子进程）写 evt 的目录就是 daemon 读的目录，daemon 收到后点亮该会话', async () => {
-  // 私有 tmux server（helpers/isolated-tmux）；status.js 经 HARE_TMUX_SOCKET 连它
-  const iso = createIsolatedTmux('va-ipc-t-');
-  const tmux = (...args) => iso.tmux(args).stdout.trim();
-  tmux('new-session', '-d', '-s', 'probe', 'sleep 60');
+  // 测试和 status.js 共用私有 zmx socket 目录。
+  const iso = createIsolatedZmx('va-ipc-t-');
+  iso.start('probe', ['sleep', '60']);
   try {
-    const env = { ...process.env,
-      TMUX: `${tmux('display-message', '-p', '#{socket_path}')},0,0`,
-      TMUX_PANE: tmux('display-message', '-p', '#{pane_id}'),
-      HARE_TMUX_SOCKET: iso.sock,
-    };
+    const env = iso.env({ ZMX_DIR: iso.dir, ZMX_SESSION: 'probe' });
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'hooks', 'status.js')], { env, stdio: ['pipe', 'ignore', 'ignore'] });
     child.stdin.end(JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 'sess-ipc', cwd: '/w' }));
     await new Promise(r => child.once('exit', r));
@@ -79,7 +74,7 @@ test('hook（status.js 子进程）写 evt 的目录就是 daemon 读的目录�
     daemon.drainHookEvents(dir, client);
     assert.deepStrictEqual(evts(), [], 'daemon 读完要删掉');
     assert.strictEqual(client._hookStates.get('sess-ipc').state, 'running');
-    assert.strictEqual(client._hookStates.get('probe').state, 'running', 'tmux 会话名也要登记');
+    assert.strictEqual(client._hookStates.get('probe').state, 'running', 'zmx 会话名也要登记');
   } finally {
     iso.kill();
   }

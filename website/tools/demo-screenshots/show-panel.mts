@@ -11,7 +11,6 @@ import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import cdp from './cdp.js';
 import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
-import tmux from '../../../tests/helpers/isolated-tmux.js';
 import { stopChild } from '../../../tests/helpers/stop-child.mts';
 
 const require = createRequire(import.meta.url), root = path.resolve(import.meta.dirname, '../../..');
@@ -25,10 +24,10 @@ fs.mkdirSync(out,{recursive:true});
 Object.assign(process.env, {HOME:home,HARE_HOME:path.join(home,'.hare'),DB_PATH:path.join(dir,'users.db'),
   CLAUDE_HOOKS_FEISHU_IPC_DIR:path.join(dir,'ipc'),JWT_SECRET:randomBytes(32).toString('hex')});
 for(const key of ['TMUX','TMUX_PANE','ZMX_SESSION','CODEX_HOME','CLAUDE_CONFIG_DIR']) delete process.env[key];
-const zmx = createIsolatedZmx(), iso = tmux.createIsolatedTmux(); assert(zmx && iso);
-iso.useInProcess(); zmx.useInProcess();
+const zmx = createIsolatedZmx(); assert(zmx);
+zmx.useInProcess();
 const log = fs.openSync(path.join(dir,'services.log'),'a');
-const cleanup: Array<() => any> = [() => fs.rmSync(dir,{recursive:true,force:true}),()=>fs.closeSync(log),()=>iso.kill(),()=>zmx.kill()];
+const cleanup: Array<() => any> = [() => fs.rmSync(dir,{recursive:true,force:true}),()=>fs.closeSync(log),()=>zmx.kill()];
 async function until<T>(fn:()=>Promise<T>|T, label:string, ms=15000):Promise<T> {
   const end = Date.now()+ms;
   while(Date.now()<end){const value=await fn(); if(value)return value; await cdp.sleep(35);}

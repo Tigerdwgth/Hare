@@ -2,20 +2,22 @@ import { useState, type FormEvent } from 'react';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { makeInputBase, useTheme } from './theme';
+import { describeReason } from './session-messages';
+import type { Notify } from './session-action-feedback';
 
 type Props = {
   token: string;
+  notify: Notify;
   folders: { id: string; name: string }[] | null;
   sessions: { machineId: string; sessionId: string; folderId?: string | null }[];
 };
 
-export default function GroupMessageForm({ token, folders, sessions }: Props) {
+export default function GroupMessageForm({ token, folders, sessions, notify }: Props) {
   const t = useT();
   const T = useTheme();
   const [to, setTo] = useState('@pinned');
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState('');
   const options = new Map<string, string>();
   const names = new Map(folders?.map(folder => [folder.id, folder.name]));
   for (const s of sessions) {
@@ -24,20 +26,28 @@ export default function GroupMessageForm({ token, folders, sessions }: Props) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setPending(true);
-    setNotice('');
     try {
       const res = await fetch('/api/messages/send', { method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ to: [to], text }) });
       const result = await res.json();
       if (!res.ok) throw new Error(describeServerMessage(result, t('messages.sendFailed')));
-      const failed = result.messages.filter((m: { status: string }) => ['denied', 'undeliverable', 'rejected'].includes(m.status));
-      const accepted = result.messages.length - failed.length;
-      setNotice(failed.length ? t('messages.groupPartial', { count: accepted, targets: failed.map((m: { to: string }) => m.to).join(', ') })
-        : t('messages.groupSent', { count: accepted }));
-      if (accepted) setText('');
+      const replies: { status: string; to: string; reason?: string }[] = result.messages;
+      if (!replies.length) {
+        notify(t('messages.emptyRecipients'), 'error');
+        return;
+      }
+      const failed = replies.filter(m => ['denied', 'undeliverable', 'rejected'].includes(m.status));
+      const accepted = replies.length - failed.length;
+      if (failed.length) {
+        const targets = failed.map(m => t('messages.targetFailure', {
+          target: m.to, reason: m.reason ? describeReason(m.reason) : t('messages.recipientUnavailable'),
+        })).join(', ');
+        notify(t('messages.groupPartial', { count: accepted, targets }), 'error');
+      } else notify(t('messages.groupSent', { count: accepted }), 'info');
+      if (accepted) setText(current => current === text ? '' : current);
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : t('messages.sendFailed'));
+      notify(err instanceof Error ? err.message : t('messages.sendFailed'), 'error');
     } finally {
       setPending(false);
     }
@@ -51,6 +61,5 @@ export default function GroupMessageForm({ token, folders, sessions }: Props) {
     </select>
     <textarea aria-label={t('messages.messageText')} placeholder={t('messages.messageText')} value={text} onChange={e => setText(e.target.value)} rows={2} style={field} />
     <button disabled={pending || !text.trim()} type="submit" style={{ ...field, cursor: 'pointer' }}>{t('messages.send')}</button>
-    {notice && <div role="status" style={{ gridColumn: '1 / -1', color: T.textSecondary, fontSize: '0.75rem', overflowWrap: 'anywhere' }}>{notice}</div>}
   </form>;
 }

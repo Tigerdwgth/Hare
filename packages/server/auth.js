@@ -178,7 +178,7 @@ function migrateTokenVersionColumn(db) {
 }
 
 // machine_tokens.default_owner 迁移：可空，NULL = 这台机器没有默认主人。
-// 无主会话（手动建的 tmux，从没经 dashboard 打开过）发起会话间消息时按它认定代理身份（设计第 11 节）。
+// 无主会话（手动建的 zmx，从没经 dashboard 打开过）发起会话间消息时按它认定代理身份（设计第 11 节）。
 function migrateMachineDefaultOwnerColumn(db) {
   if (tableColumns(db, 'machine_tokens').includes('default_owner')) return;
   db.run('ALTER TABLE machine_tokens ADD COLUMN default_owner TEXT');

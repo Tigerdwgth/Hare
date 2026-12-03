@@ -1,5 +1,5 @@
 // tests/helpers/isolated-zmx.mts
-// 测试专用的私有 zmx socket 目录（与 helpers/isolated-tmux.js 同一套规矩，换成 zmx）：
+// 测试专用的私有 zmx socket 目录：
 //   - zmx 没有「server」，隔离靠 socket 目录：每个测试文件一个自己建的目录，经 ZMX_DIR 显式传给每一次 zmx 调用；
 //     环境里去掉 ZMX_SESSION / ZMX_SESSION_PREFIX / ZMX_DIR —— 从某个 zmx 会话里跑测试时，带着 ZMX_SESSION 的
 //     `zmx attach` 会变成「让外层客户端切换会话」；
@@ -53,6 +53,7 @@ export interface IsolatedZmx {
   screen(name: string): string;
   /** 像人一样往会话里敲一行并回车。 */
   type(name: string, text: string): void;
+  send(name: string, bytes: string): void;
   /** 结束本目录里的全部会话（逐个按名字 `zmx kill`），删目录，还原环境。 */
   kill(): void;
 }
@@ -152,6 +153,10 @@ export function createIsolatedZmx(prefix: string = 'hzx-'): IsolatedZmx | null {
   return {
     dir, real, env, zmx, names, start, useInProcess,
     screen: (name: string): string => zmx(['history', '--screen', name]).stdout || '',
+    send(name, bytes) {
+      const result = zmx(['send', name], { input: bytes });
+      if (result.status !== 0) throw new Error(result.stderr);
+    },
     type: (name: string, text: string): void => { zmx(['send', name], { input: `${text}\r` }); },
     /** 结束本目录里的全部会话（逐个按名字 `zmx kill`），删目录，还原环境。 */
     kill(): void {

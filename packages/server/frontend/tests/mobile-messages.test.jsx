@@ -74,7 +74,7 @@ function message(over = {}) {
   return {
     id: 'm1', threadId: 't1', from: ref('cc-one'), to: ref('cc-two'), principal: 'alice',
     text: '帮我看下 beta 的单测为什么挂了', replyTo: null, hop: 0, createdAt: 1_700_000_000_000,
-    status: 'delivered', statusAt: 1_700_000_000_000, via: 'tmux', reason: null,
+    status: 'delivered', statusAt: 1_700_000_000_000, via: 'zmx', reason: null,
     auto: false, expectReply: true, replyId: null, seen: false, ...over,
   };
 }

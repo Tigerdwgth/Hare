@@ -665,8 +665,8 @@ function moveMember(set: Set<string>, from: string, to: string): void {
 }
 
 /**
- * 会话改名（真改 tmux 名 → sessionId 变化）：以**旧名上的完整状态替换新名**。
- * tmux 不允许改成已存在的名字，所以新名上如果还有记录，那是以前一个同名会话退出后留下的 ——
+ * 会话改名（真改 zmx 名 → sessionId 变化）：以**旧名上的完整状态替换新名**。
+ * zmx 不允许改成已存在的名字，所以新名上如果还有记录，那是以前一个同名会话退出后留下的 ——
  * 旧名没归类、新名上却残留着归属时，必须把残留清掉，否则改名后的会话一出现就躺在别人当年的文件夹里。
  * 开发机上的旧归属也会跟着改名，所以「已处理过」「亲手整理过」的标记同样要迁。
  * @returns 归属发生变化的用户名
@@ -717,7 +717,7 @@ export function forgetTransferReceipts(confirmed: (id: string) => boolean): void
 
 /**
  * 会话被停掉 / 删除：清掉所有人对它的归属（连同「亲手整理过」的标记）。
- * 不清的话，以后这台机器上再建一个同名 tmux 会话，会一出现就躺在别的项目的文件夹里。
+ * 不清的话，以后这台机器上再建一个同名 zmx 会话，会一出现就躺在别的项目的文件夹里。
  * @returns 受影响的用户名
  */
 export function sessionFilings(machineId: string, sessionId: string) {

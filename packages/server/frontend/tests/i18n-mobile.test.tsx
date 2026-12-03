@@ -175,12 +175,12 @@ describe('键盘条', () => {
     expect(button('复制命令')).toBeTruthy();
 
     act(() => chooseLocale('en'));
-    expect(button('Newline').title).toBe('New line in the input box (does not send)');
+    expect(button('Newline').title).toBe('Insert a line break in the input box (does not send)');
     for (const label of ['Esc', '⇥', '^C', '⏎', 'Continue', 'Image', 'Copy', 'Copy cmd', 'Paste', 'Direct']) {
       expect(button(label)).toBeTruthy();
     }
     expect(button('↑').title).toBe('Up arrow');
-    expect(button('Direct').title).toMatch(/^Now: input box mode/);
+    expect(button('Direct').title).toMatch(/^Using the input box/);
     expect(button('/clear').title).toBe('Interrupt with Ctrl+C, then send /clear');
     expect(host.textContent).not.toMatch(HAN);
   });
@@ -230,7 +230,7 @@ describe('MobileShell（英文）', () => {
     expect(host.textContent).not.toContain('Connection lost');
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Profile"]')).toBeTruthy();
-    expect($(host, 'button[aria-label="Toggle theme"]')).toBeTruthy();
+    expect($(host, 'button[aria-label="More"]')).toBeTruthy();
     expect(host.textContent).toContain('Ask your administrator for an invite code.');
 
     await act(async () => { $(host, 'button[aria-label="Board"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
@@ -247,12 +247,12 @@ describe('MobileShell（英文）', () => {
     await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai' }] });
 
     await emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'cc-alpha' });
-    expect(host.textContent).toContain('Rename failed (tap to dismiss)');
+    expect(host.textContent).toContain('Rename failed: unknown error');
 
     await emit({ type: 'folder_error', error: 'Folder not found' });
-    expect(host.textContent).toContain('Folder not found (tap to dismiss)');
+    expect(host.textContent).toContain('Folder action failed: Folder not found');
 
     await emit({ type: 'pty_error', action: 'pty_open', machineId: 'workbox', sessionId: 'cc-alpha' });
-    expect(host.textContent).toContain('Terminal action failed: Unknown error (tap to dismiss)');
+    expect(host.textContent).toContain('Terminal action failed: unknown error');
   });
 });

@@ -72,7 +72,7 @@ test('updateHookState 更新内存 Map 并在状态变化时触发红绿灯重�
   assert.strictEqual(sendCount, 2);
 });
 
-test('cc- 开头的 tmux 会话：hook 登记的名字要能匹配列表里去掉前缀的 sessionId', () => {
+test('cc- 开头的 zmx 会话：hook 登记的名字要能匹配列表里去掉前缀的 sessionId', () => {
   const client = createClient({});
   client._sendActiveSessions = () => {};
   client.updateHookState('uuid-not-in-list', 'running', 'cc-new-claude-1');
@@ -90,45 +90,27 @@ test('迟到的旧事件不能盖掉新状态（异步 hook 落盘顺序不固�
   assert.strictEqual(client._computeIsRunning('s', 3000), true);
 });
 
-describe('窗格静默判定', () => {
-  const T0 = 1_000_000;
-  const setup = (activityMs) => {
+describe('zmx session activity', () => {
+  const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
+  const iso = createIsolatedZmx('hzws-');
+  iso?.useInProcess();
+  require('node:test').after(() => iso?.kill());
+  test('a live screen keeps a running session active, then silence expires it until the next hook', { skip: !iso }, () => {
+    const name = 'activity';
+    iso.start(name, ['/bin/sh', '-i']);
     const client = createClient({});
-    client._sendActiveSessions = () => {};
-    client._readTmuxActivity = () => new Map([['tm', activityMs]]);
-    client.updateHookState('s', 'running', 'tm', T0);
-    return client;
-  };
-
-  test('长工具调用期间没有 hook，但窗格还在刷新：保持黄灯', () => {
-    const now = T0 + 10 * HOOK_SILENCE_LIMIT_MS;
-    const client = setup(now - 1000);
-    client._expireSilentHooks(now);
-    assert.strictEqual(client._computeIsRunning('s', now), true);
-  });
-
-  test('Esc 打断没有结束事件，窗格静默超限后转绿', () => {
-    const client = setup(T0);
-    const now = T0 + HOOK_SILENCE_LIMIT_MS + 1;
-    client._expireSilentHooks(now);
-    assert.strictEqual(client._computeIsRunning('s', now), false);
-  });
-
-  test('转绿后 attach 重绘产生的输出不能让它复亮，只有下一条 hook 可以', () => {
-    const client = setup(T0);
-    const expiredAt = T0 + HOOK_SILENCE_LIMIT_MS + 1;
+    const started = Date.now() - 10 * HOOK_SILENCE_LIMIT_MS;
+    client.updateHookState('s', 'running', name, started);
+    client._expireSilentHooks();
+    assert.equal(client._computeIsRunning('s'), true);
+    const expiredAt = Date.now() + HOOK_SILENCE_LIMIT_MS + 1;
     client._expireSilentHooks(expiredAt);
-    client._readTmuxActivity = () => new Map([['tm', expiredAt + 100]]);
+    assert.equal(client._computeIsRunning('s', expiredAt), false);
+    iso.type(name, 'echo repaint');
     client._expireSilentHooks(expiredAt + 200);
-    assert.strictEqual(client._computeIsRunning('s', expiredAt + 200), false);
-    client.updateHookState('s', 'running', 'tm', expiredAt + 300);
-    assert.strictEqual(client._computeIsRunning('s', expiredAt + 300), true);
-  });
-
-  test('没有运行中的会话时不查 tmux', () => {
-    const client = createClient({});
-    client._readTmuxActivity = () => { throw new Error('不该查 tmux'); };
-    assert.doesNotThrow(() => client._expireSilentHooks());
+    assert.equal(client._computeIsRunning('s', expiredAt + 200), false);
+    client.updateHookState('s', 'running', name, expiredAt + 300);
+    assert.equal(client._computeIsRunning('s', expiredAt + 300), true);
   });
 });
 
@@ -177,27 +159,27 @@ test('pty_open attach 已有会话（!isNew）不额外重发 active_sessions', 
   assert.strictEqual(sendCount, 0, 'attach 已有会话不应额外触发 active_sessions 重发');
 });
 
-test('状态轮询检测到 tmux 会话集合变化时触发全量重扫（覆盖终端裸跑 claude）', () => {
+test('状态轮询检测到 zmx 会话集合变化时触发全量重扫（覆盖终端裸跑 claude）', () => {
   let sendCount = 0;
   const client = createClient({});
   client._send = () => {};
   client._sendActiveSessions = () => { sendCount++; };
   client._lastEnrichedBase = [];
-  client._lastTmuxSig = 'cc-a|cc-b';
+  client._lastSessionSignature = 'cc-a|cc-b';
 
   // 集合未变 → 不重扫
-  client._currentTmuxSignature = () => 'cc-a|cc-b';
+  client._sessionSignature = () => 'cc-a|cc-b';
   client._pollStatusOnce();
   assert.strictEqual(sendCount, 0, '会话集合未变不应重扫');
 
   // 出现新会话 → 重扫一次并更新签名
-  client._currentTmuxSignature = () => 'cc-a|cc-b|cc-new';
+  client._sessionSignature = () => 'cc-a|cc-b|cc-new';
   client._pollStatusOnce();
   assert.strictEqual(sendCount, 1, '新会话导致集合变化应触发一次全量重扫');
-  assert.strictEqual(client._lastTmuxSig, 'cc-a|cc-b|cc-new', '签名应更新为最新集合');
+  assert.strictEqual(client._lastSessionSignature, 'cc-a|cc-b|cc-new', '签名应更新为最新集合');
 
   // 会话退出 → 也重扫
-  client._currentTmuxSignature = () => 'cc-a';
+  client._sessionSignature = () => 'cc-a';
   client._pollStatusOnce();
   assert.strictEqual(sendCount, 2, '会话退出导致集合变化也应触发重扫');
 

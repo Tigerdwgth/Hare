@@ -1,7 +1,7 @@
 // tests/session-renames.test.mts
 // 改名之前触发、改名之后才被 daemon 消费的 hook 事件（lib/session-renames.mts）。
 //
-// 前半是纯函数；后半走真链路：私有 tmux server 里的真会话、进程内的真 WsClient + 真 PtyManager（真 `tmux rename-session`）、
+// 前半是纯函数；后半走真链路：私有 zmx 会话、进程内的真 WsClient + 真 PtyManager（实际更新会话别名）、
 // 真对话绑定台账、真 drainHookEvents 消费 IPC 目录里的 evt 文件（与 hooks/status.js 的 worker 写的同一格式）。
 // 复现的是 CI 上 zmx-e2e「改名与停止」偶发超时的那一次：Stop 的 worker 在改名之前取到旧名，改名之后才落盘被消费，
 // 台账把条目建回旧名下、删掉新名下的那条（同一对话只留一处），从此新名下没有绑定。
@@ -12,7 +12,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSessionRenames } from '../lib/session-renames.mts';
-import { agentBindings, createIsolatedTmux } from './helpers/legacy.mts';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
+import * as zmx from '../lib/terminal/zmx-backend.mts';
+import { agentBindings } from './helpers/legacy.mts';
 import type { BindingLedger } from './helpers/legacy.mts';
 
 test('改名之前触发的事件换成新名；之后触发的（后来新建的同名会话）不换；没记过的名字原样', () => {
@@ -62,9 +64,9 @@ process.env.HOME = path.join(TMP, 'home');
 process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-const iso = createIsolatedTmux('hare-rn-');
+const iso = createIsolatedZmx('hare-rn-');
 if (iso) iso.useInProcess();
-const skip = !iso ? '本机没有 tmux' : false;
+const skip = !iso ? '本机没有 zmx' : false;
 const IPC = process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR;
 
 // lib/ws-client.js 加载时就按 os.homedir() 算路径：上面的 process.env 设好之后才动态加载，这里只取类型
@@ -75,14 +77,15 @@ let drainHookEvents: (dir: string, wsClient: InstanceType<WsClientClass>) => voi
 
 let seq = 0;
 /** 写一份 hooks/status.js 的 worker 落盘的那种 evt 文件。 */
+let physical = 'cc-old';
 function hookEvt(evt: { hookEvent: string; hookState: string; sessionId: string; tmuxSession: string; timestamp: number }): void {
   const file = path.join(IPC, `evt-${evt.timestamp}-${process.pid}-${seq++}.json`);
-  fs.writeFileSync(file, JSON.stringify({ ...evt, agent: 'claude', cwd: TMP, machineId: 'renames-test' }));
+  fs.writeFileSync(file, JSON.stringify({ ...evt, tmuxPane: 'zmx:' + physical, agent: 'claude', cwd: TMP, machineId: 'renames-test' }));
 }
 
 before(async () => {
   if (skip) return;
-  assert.equal(iso!.tmux(['new-session', '-d', '-s', 'cc-old', '-x', '80', '-y', '24', 'sleep 600']).status, 0);
+  iso!.start(physical, ['sleep', '600'], { labels: ['hare.name=cc-old'] });
   const { WsClient } = (await import('../lib/ws-client.js')).default;
   const { PtyManager } = (await import('../lib/pty-manager.js')).default;
   ({ drainHookEvents } = (await import('../lib/daemon.js')).default);
@@ -104,7 +107,7 @@ test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都
   // worker 已经取好旧名（cc-old）、还没落盘
   const stopFiredAt = Date.now() - 1;
   client._handleMessage(JSON.stringify({ type: 'rename_session', sessionId: 'old', newName: 'renamed' }));
-  assert.equal(iso!.tmux(['has-session', '-t', '=renamed']).status, 0, 'tmux 会话真的改了名');
+  assert.equal(zmx.findByName('renamed')?.real, 'cc-old');
   assert.equal(ledger.get('renamed')?.conversationId, conv, '改名时台账条目迁到新名');
   assert.equal(client.hookInfo('renamed')?.phase, 'running', '改名即保留状态');
   assert.equal(client.hookInfo('old'), null, '旧名别名释放');
@@ -118,7 +121,8 @@ test('Stop 在改名之前触发、改名之后才消费：台账和红绿灯都
 });
 
 test('改名之后新建的同名会话：它的事件照旧记在旧名下，不被当成改名前的', { skip }, () => {
-  assert.equal(iso!.tmux(['new-session', '-d', '-s', 'cc-old', '-x', '80', '-y', '24', 'sleep 600']).status, 0);
+  physical = 'new-worker';
+  iso!.start(physical, ['sleep', '600'], { labels: ['hare.name=cc-old'] });
   const conv = 'c0ffee00-0000-4000-8000-000000000002';
   hookEvt({ hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: conv, tmuxSession: 'cc-old', timestamp: Date.now() + 1 });
   drainHookEvents(IPC, client);

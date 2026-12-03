@@ -160,7 +160,7 @@ test('机器刚连上、还没报 active_sessions 时不认领：普通用户被
   alice.close(); machine.close();
 });
 
-test('会落到别人 tmux 窗口上的新 sessionId（cc- 前缀 / 清洗后会变的字符 / 超长）不认领', async () => {
+test('会落到别人 zmx 窗口上的新 sessionId（cc- 前缀 / 清洗后会变的字符 / 超长）不认领', async () => {
   owners.setOwner('alias1', 'bob-uuid-2', 'bob');
   const machine = await openMachine('legacy-token', 'alias1', [{ sessionId: 'bob-uuid-2' }]);
   const alice = await openBrowser('alice');
@@ -333,7 +333,7 @@ test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事�
   await waitFor(machine.msgs, (m) => m.type === 'pty_open', '新建会话下发');
   const sessionId = 'aaaa0000-0000-4000-8000-000000000001';
 
-  // claude 在 alice 的会话里跑起来，hook 报出 UUID 与它所在的 tmux 窗口（dashboard 建的带 cc- 前缀）
+  // claude 在 alice 的会话里跑起来，hook 报出 UUID 与它所在的 zmx 窗口（dashboard 建的带 cc- 前缀）
   send(machine, { type: 'hook_event', hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId, tmuxSession: 'cc-new-claude-100' });
   await waitFor(alice.msgs, m => m.type === 'hook_event' && m.sessionId === sessionId, 'alice 收到 hook');
   assert.equal(owners.getOwner('workbox', sessionId), 'alice');
@@ -347,8 +347,8 @@ test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事�
   alice.close(); bob.close(); machine.close();
 });
 
-test('hook_event 推断不改已有归属、不凭空认领，手动建的 tmux 名（无 cc-）也能对上', async () => {
-  owners.setOwner('hook2', 'main', 'bob');              // 手动建的 tmux 会话，sessionId 就是 tmux 名
+test('hook_event 推断不改已有归属、不凭空认领，手动建的 zmx 名（无 cc-）也能对上', async () => {
+  owners.setOwner('hook2', 'main', 'bob');              // 手动建的 zmx 会话，sessionId 就是 zmx 名
   owners.setOwner('hook2', 'uuid-owned', 'admin');
   const machine = await openMachine('legacy-token', 'hook2', [{ sessionId: 'main' }]);
   send(machine, { type: 'hook_event', hookState: 'running', sessionId: 'uuid-main', tmuxSession: 'main' });
@@ -358,7 +358,7 @@ test('hook_event 推断不改已有归属、不凭空认领，手动建的 tmux 
   await sleep(100);
   assert.equal(owners.getOwner('hook2', 'uuid-main'), 'bob');
   assert.equal(owners.getOwner('hook2', 'uuid-owned'), 'admin', '已有主的 UUID 不改归属');
-  assert.equal(owners.getOwner('hook2', 'uuid-ghost'), null, 'tmux 对不上台账就不认领');
+  assert.equal(owners.getOwner('hook2', 'uuid-ghost'), null, 'zmx 对不上台账就不认领');
   // machineId 以连接为准，消息里自报的不作数：登记在 hook2，不会落到 hook1
   assert.equal(owners.getOwner('hook1', 'uuid-other-machine'), null);
   assert.equal(owners.getOwner('hook2', 'uuid-other-machine'), 'bob');
@@ -446,7 +446,7 @@ test('开发机回的 pty_error 不带 browserId 时只发给看得见该会话�
   const alice = await openBrowser('alice');
   const bob = await openBrowser('bob');
   const admin = await openBrowser('admin');
-  send(machine, { type: 'pty_error', action: 'pty_input', sessionId: 'new-alice-err', error: 'tmux: /home/alice/secret-proj' });
+  send(machine, { type: 'pty_error', action: 'pty_input', sessionId: 'new-alice-err', error: 'zmx: /home/alice/secret-proj' });
   send(machine, { type: 'pty_error', action: 'list_dir', error: 'EACCES /home/alice' });
   await waitFor(admin.msgs, (m) => m.type === 'pty_error' && m.action === 'list_dir', 'admin 收到无会话的报错');
   await waitFor(alice.msgs, (m) => m.type === 'pty_error' && m.sessionId === 'new-alice-err', '主人收到');

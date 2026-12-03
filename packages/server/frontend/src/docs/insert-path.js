@@ -10,7 +10,5 @@ import { quotePath } from '../terminal-upload';
  * @returns {boolean} 发出去了没有
  */
 export function insertPathIntoSession(send, { machineId, sessionId }, path) {
-  // tmux 停在 copy-mode（往上翻过历史）时，敲进去的字会被它吃掉：先退出来
-  if (!send({ type: 'scroll_to_bottom', machineId, sessionId })) return false;
   return send({ type: 'terminal_input', machineId, sessionId, data: encodeInput(`${quotePath(path)} `) });
 }

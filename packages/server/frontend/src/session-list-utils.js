@@ -33,7 +33,7 @@ export function stripSessionPrefix(sessionId) {
 }
 
 // 自动生成的 sessionId：dashboard 自建（cc-/new-* 前缀）或 claude 的 UUID 会话。
-// 这类名字无意义，标题用 cwd 末段更友好；其余（手动创建 / 用户重命名的 tmux 名）
+// 这类名字无意义，标题用 cwd 末段更友好；其余（手动创建 / 用户重命名的会话名）
 // 本身就是有意义的名字，应直接作为标题显示。
 export function isAutoSessionId(sessionId) {
   const sid = String(sessionId || '');
@@ -45,7 +45,7 @@ export function isAutoSessionId(sessionId) {
 
 export function getRunningSessionTitle(session) {
   const sid = String(session?.sessionId || '');
-  // 用户重命名 / 手动创建的会话：sessionId 即用户起的 tmux 名 → 直接显示
+  // 用户重命名 / 手动创建的会话：sessionId 即用户起的会话名 → 直接显示
   if (sid && !isAutoSessionId(sid)) return sid;
   // 自动会话：用 cwd 末段
   const cwd = String(session?.cwd || '').trim();

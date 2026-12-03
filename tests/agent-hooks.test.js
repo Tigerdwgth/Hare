@@ -5,7 +5,7 @@ const path = require('node:path');
 const { describe, test, beforeEach, afterEach } = require('node:test');
 const { spawn, spawnSync } = require('node:child_process');
 const { hookStateFor } = require('../hooks/status');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx, zmxSkipReason } = require('./helpers/isolated-zmx.mts');
 const {
   CLAUDE_STATUS_EVENTS, CODEX_STATUS_EVENTS, installClaude, installCodexHooksFile,
   installOpencodePlugin, removeStatusHooks, trustCodexStatusHooks,
@@ -45,30 +45,22 @@ describe('hook 事件 → 灯的状态', () => {
   }
 });
 
-describe('status.js 真实执行', () => {
-  // 私有 tmux server（helpers/isolated-tmux：显式 -S、-f /dev/null）；status.js 经 HARE_TMUX_SOCKET 连同一个 server
-  let iso;
-  const tmux = (...args) => iso.tmux(args).stdout.trim();
-  let ipc;
-  let tmuxEnv;
+describe('status.js 真实执行', { skip: zmxSkipReason() }, () => {
+  let iso, ipc, envInSession;
   beforeEach(() => {
-    iso = createIsolatedTmux('va-status-t-');
+    iso = createIsolatedZmx('hz-status-');
     ipc = fs.mkdtempSync(path.join(os.tmpdir(), 'va-status-'));
-    tmux('new-session', '-d', '-s', 'probe', 'sleep 60');
-    tmuxEnv = {
-      TMUX: `${tmux('display-message', '-p', '#{socket_path}')},0,0`,
-      TMUX_PANE: tmux('display-message', '-p', '#{pane_id}'),
-      HARE_TMUX_SOCKET: iso.sock,
-    };
+    iso.start('probe', ['sleep', '60']);
+    envInSession = { HARE_ZMX_DIR: iso.dir, ZMX_DIR: iso.dir, ZMX_SESSION: 'probe' };
   });
   afterEach(() => {
     iso.kill();
     fs.rmSync(ipc, { recursive: true, force: true });
   });
 
-  function run(payload, env = tmuxEnv) {
+  function run(payload, env = envInSession) {
     const child = spawn(process.execPath, [STATUS_SCRIPT], {
-      env: { ...process.env, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, TMUX: '', TMUX_PANE: '', ...env },
+      env: { ...process.env, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, ZMX_DIR: '', ZMX_SESSION: '', HARE_ZMX_DIR: iso.dir, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let output = '';
@@ -129,7 +121,7 @@ describe('status.js 真实执行', () => {
     assert.strictEqual(evt.notificationType, 'permission_prompt');
   });
 
-  test('不在 tmux 里的批量任务不上报（否则浏览器每次 Stop 都响提示音）', async () => {
+  test('不在 zmx 里的批量任务不上报（否则浏览器每次 Stop 都响提示音）', async () => {
     await run(JSON.stringify({ hook_event_name: 'Stop', session_id: 'exec', cwd: '/w' }), {});
     await new Promise(r => setTimeout(r, 500));
     assert.deepStrictEqual(fs.readdirSync(ipc), []);

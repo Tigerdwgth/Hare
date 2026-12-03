@@ -71,7 +71,7 @@ export function processArgvs(pids: number[]): Map<number, string[]> {
 }
 
 /** Inherited environment of the foreground program, including custom agent data directories. */
-export function migrationEnvironment(pid: number): NodeJS.ProcessEnv {
+export function processEnvironment(pid: number): NodeJS.ProcessEnv {
   const entries = process.platform === 'darwin'
     ? darwinStrings([pid], 'environment').get(pid)
     : fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');

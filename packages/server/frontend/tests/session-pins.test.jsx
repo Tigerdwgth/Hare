@@ -17,7 +17,7 @@ let host;
 let root;
 let calls;
 
-// 三台开发机。workbox 与 gpu 上各有一个叫 main 的会话（手动 tmux new -s main 就会这样）。
+// 三台开发机。workbox 与 gpu 上各有一个叫 main 的会话。
 const SESSIONS = [
   { machineId: 'workbox', sessionId: 'web', cwd: '/mac/web', statusPhase: 'working', isRunning: true },
   { machineId: 'workbox', sessionId: 'main', cwd: '/mac/main', isRunning: false, pinnedAt: 3000 },

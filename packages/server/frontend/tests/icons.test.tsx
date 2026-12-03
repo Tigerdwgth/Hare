@@ -122,10 +122,11 @@ describe('ContextMenu 的图标栏', () => {
 
   test('一项都没带图标：和原来一样只有文字', () => {
     render(<ContextMenu x={0} y={0} onClose={onClose} items={[{ label: '重命名', onClick: () => {} }, null, { label: '删除', danger: true, onClick: () => {} }]} />);
-    const items = $$(host, '[role="menuitem"]');
+    const menu = $(document, '[role="menu"]');
+    const items = $$(menu, '[role="menuitem"]');
     expect(items.map(i => i.textContent)).toEqual(['重命名', '删除']);
-    expect(host.querySelector('svg')).toBeNull();
-    expect(host.querySelector('[data-menu-icon]')).toBeNull();
+    expect(menu.querySelector('svg')).toBeNull();
+    expect(menu.querySelector('[data-menu-icon]')).toBeNull();
   });
 
   test('有一项带图标：每一项都留出图标格，文字对齐同一列；点了照常触发', () => {
@@ -136,7 +137,7 @@ describe('ContextMenu 的图标栏', () => {
       null,
       { label: '删除文件夹', icon: 'trash', danger: true, onClick: () => {} },
     ]} />);
-    const items = $$(host, '[role="menuitem"]');
+    const items = $$(document, '[role="menu"] [role="menuitem"]');
     expect(items.map(i => i.textContent)).toEqual(['置顶', '共享窗口…', '删除文件夹']);
     expect(items.map(i => i.querySelectorAll('[data-menu-icon]').length)).toEqual([1, 1, 1]);
     expect(items.map(i => i.querySelector('svg')?.getAttribute('data-icon') ?? null)).toEqual(['pin', null, 'trash']);
@@ -199,7 +200,7 @@ const PROSE_ARROW = '句子里的排版箭头，读作「从 A 到 B」/「设�
 
 const KEPT: Readonly<Record<string, KeptGlyphs>> = {
   'src/icons/legacy-emoji.ts': { chars: '*', reason: '对照表本身：按原文匹配旧表情的数据' },
-  'src/TerminalPanel.jsx': { chars: ['↑', '↓', '←', '→', '⏎', '⇥'], reason: KEY_CAPS },
+  'src/TerminalToolbar.tsx': { chars: ['↑', '↓', '←', '→', '⏎', '⇥'], reason: KEY_CAPS },
   'src/mobile/MobileKeyBar.jsx': { chars: ['⇥', '↑', '↓', '←', '→', '⤓', '⏎'], reason: KEY_CAPS },
   'src/i18n/locales/zh-CN/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ 最新」是${KEY_CAPS}；诊断文字里的「→已取消」「旧→新」是${PROSE_ARROW}` },
   'src/i18n/locales/en/terminal.ts': { chars: ['⤓', '→'], reason: `「⤓ Latest」是${KEY_CAPS}；诊断文字里的「→cancelled」「oldest→newest」是${PROSE_ARROW}` },
@@ -266,7 +267,7 @@ describe('守护：src/ 里登记过的旧表情清零', () => {
   });
 
   test('键帽按文字画（font-variant-emoji: text）', () => {
-    for (const file of ['src/TerminalPanel.jsx', 'src/mobile/MobileKeyBar.jsx']) {
+    for (const file of ['src/TerminalToolbar.tsx', 'src/mobile/MobileKeyBar.jsx']) {
       expect(readText(`packages/server/frontend/${file}`), file).toMatch(/fontVariantEmoji: 'text'/);
     }
   });

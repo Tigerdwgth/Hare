@@ -176,7 +176,7 @@ class SessionNotifier {
 
   // ── 内部 ────────────────────────────────────────────────────
 
-  /** hook 指的是哪个已知会话：sessionId、tmux 名、tmux 名去掉 cc- 依次试（与菜单栏同）。 */
+  /** hook 指的是哪个已知会话：sessionId、zmx 名、zmx 名去掉 cc- 依次试（与菜单栏同）。 */
   _resolve(list, hook) {
     const candidates = [hook.sessionId, hook.tmuxSession];
     if (typeof hook.tmuxSession === 'string' && hook.tmuxSession.startsWith('cc-')) candidates.push(hook.tmuxSession.slice(3));

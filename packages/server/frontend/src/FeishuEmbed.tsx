@@ -9,7 +9,8 @@ import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type Feish
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, session, hideHeader, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
-  const publicHttpsOrigin = useContext(Docs)?.publicHttpsOrigin;
+  const docs = useContext(Docs);
+  const publicHttpsOrigin = docs?.publicHttpsOrigin;
   const unavailableCode = embedUnavailableCode(url) ?? (feishuDocumentUrl(url) ? null : 'embed_unsupported');
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
@@ -85,6 +86,7 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
       <Icon name="warning" style={{ flexShrink: 0, color: T.warning }} />
       <span style={{ flex: 1 }}>{needsConnection ? t(reauthorize ? 'feishu.reauthorize' : 'feishu.disconnected')
         : feishuErrorMessage(t.locale, error)}</span>
+      {setupCode === 'embed_not_configured' && docs?.isAdmin && <small>{t('feishu.embedAdminSetup')}</small>}
       {needsConnection && <button disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
       {canReload && <button onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
       {setupCode === 'embed_insecure_context' && httpsLink && <a href={httpsLink}>{t('feishu.embedOpenHttps')}</a>}

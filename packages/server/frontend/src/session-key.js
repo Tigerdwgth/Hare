@@ -1,8 +1,7 @@
 // 会话在前端的唯一标识：machineId + sessionId。桌面版（Dashboard / SessionTabs）与
 // 手机版（MobileShell / MobileSessionList / useRelay）共用。
 //
-// 为什么不能只认 sessionId：它就是开发机上的 tmux 名（手动建的会话直接用 tmux 名，
-// 见 lib/ws-client.js 的 getTmuxSessions），两台机器上重名很常见（0、main、dev…）。
+// sessionId 源于开发机上的会话名，两台机器上重名很常见（0、main、dev…）。
 // 只按 sessionId 比对时，点 B 机的 main 会切到已经开着的 A 机 main，打的字发去 A 机
 // （2026-11-06 复现）；停止 / 关闭 / 状态灯也会串到另一台。
 
@@ -18,7 +17,7 @@ export function isSameSession(s, machineId, sessionId) {
 
 /**
  * 会话改名（session_renamed）后把开着的标签指向新名。
- * sessionId 就是 tmux 名，改名后旧名已经不存在：不跟着换的话，下次重连那个标签会照旧名
+ * sessionId 就是会话名，改名后旧名已经不存在：不跟着换的话，下次重连那个标签会照旧名
  * 发 open_terminal，开发机找不到就**新建**一个同名会话，再跑一遍启动命令。
  * 命令里也可能带着旧名（`claude --resume <id>`），一起换掉。
  *

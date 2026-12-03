@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { preview } from '../../../packages/server/frontend/node_modules/vite/dist/node/index.js';
-import isolated from '../../../tests/helpers/isolated-tmux.js';
+import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
 import { createDaemonRig, until } from '../../../tests/helpers/daemon-rig.mts';
 import cdp from './cdp.js';
 
@@ -25,13 +25,13 @@ Object.assign(process.env, {
   HOME: tmpHome, HARE_HOME: path.join(tmpHome, '.hare'), ZMX_DIR: path.join(tmpHome, 'z'),
   HARE_ZMX_DIR: path.join(tmpHome, 'z'), HARE_ZMX_GUARD: '1',
 });
-for (const key of ['TMUX', 'TMUX_PANE', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME']) delete process.env[key];
+for (const key of ['ZMX_SESSION', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME']) delete process.env[key];
 
 async function main() {
   fs.mkdirSync(output, { recursive: true });
-  const tmux = isolated.createIsolatedTmux('hare-demo-');
-  assert.ok(tmux);
-  const rig = await createDaemonRig({ machine, prefix: 'hare-composer-', zmx: null, tmux, owned: [] });
+  const zmx = createIsolatedZmx('hare-demo-');
+  assert.ok(zmx);
+  const rig = await createDaemonRig({ machine, prefix: 'hare-composer-', zmx, owned: [] });
   const chrome = await cdp.launch();
   const server = await preview({
     root: path.resolve('packages/server/frontend'), configFile: false, build: { outDir: path.resolve(build) },
@@ -43,7 +43,7 @@ async function main() {
     } },
   });
   const base = 'http://127.0.0.1:' + server.httpServer.address().port;
-  const extra = { ZMX_DIR: path.join(rig.data, 'z'), HARE_ZMX_DIR: path.join(rig.data, 'z'), HARE_ZMX_GUARD: '1' };
+  const extra = { ZMX_DIR: zmx.dir, HARE_ZMX_DIR: zmx.dir, HARE_ZMX_GUARD: '1' };
   try {
     const password = randomBytes(20).toString('hex');
     await require('../../../packages/server/auth.js').createUser('alice', password, 'user');
@@ -52,18 +52,12 @@ async function main() {
     const commands = path.join(project, '.claude/commands');
     fs.mkdirSync(commands, { recursive: true });
     fs.writeFileSync(path.join(commands, projectCommand + '.md'), '---\ndescription: Summarize this project’s changes\n---\nSummarize the changes.');
-    fs.mkdirSync(extra.ZMX_DIR);
     for (const id of [session, 'review', 'notes']) owners.setOwner(machine, id, 'alice');
-    rig.writeConfig({ terminal: { backend: 'tmux' } });
+    rig.writeConfig();
     // The demo process identifies itself in the start command. It only displays sample terminal output.
-    const args = ['new-session', '-d', '-s', session, '-x', '130', '-y', '35', '-c', project,
-      'env', 'DEMO_SCRIPT=docs-site', 'DEMO_REPO_ROOT=' + path.resolve('.'), process.execPath,
-      path.join(import.meta.dirname, 'demo-agent.js'), '--as', 'claude'];
-    const started = tmux.tmux(args, { env: rig.env(extra) });
-    assert.equal(started.status, 0, started.stderr);
-    tmux.startIdleSession('review', project);
-    tmux.startIdleSession('notes', project);
-    assert.equal(tmux.tmux(['set-option', '-g', 'status', 'off']).status, 0);
+    zmx.start(session, [process.execPath, path.join(import.meta.dirname, 'demo-agent.js'), '--as', 'claude'],
+      { cwd: project, env: rig.env({ ...extra, DEMO_SCRIPT: 'docs-site', DEMO_REPO_ROOT: path.resolve('.') }), cols: 130, rows: 35, labels: ['hare.tool=claude'] });
+    for (const name of ['review', 'notes']) zmx.start(name, ['sleep', '600'], { cwd: project });
     await rig.startDaemon(extra);
     await until(() => rig.sessionOf(session), 'active demo session');
     const { body } = await rig.relay.request('POST', '/api/login', { body: { username: 'alice', password } });
@@ -170,7 +164,7 @@ async function main() {
   } finally {
     await chrome.close();
     await server.close();
-    tmux.kill();
+    zmx.kill();
     await rig.close();
   }
 }

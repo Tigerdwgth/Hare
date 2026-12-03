@@ -40,15 +40,20 @@ afterEach(() => {
   host.remove();
 });
 
-function mount() {
+function mount(props = {}) {
   act(() => {
-    root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} />);
+    root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} {...props} />);
   });
 }
 
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
 
 describe('桌面版终端的输入链路', () => {
+  test('命令行会话隐藏助手命令，保留剪贴板工具', () => {
+    mount({ harness: 'shell' });
+    expect(host.querySelector('[role="group"][aria-label="剪贴板"]')).toBeTruthy();
+    expect([...host.querySelectorAll('button')].some(b => ['/clear', '/compact'].includes(b.textContent))).toBe(false);
+  });
   test('输入框敲回车 = 整行 + 回车发进 PTY，带对的 machineId / sessionId', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
@@ -148,32 +153,32 @@ describe('输入诊断（输入法问题的事件留痕，见 src/ime-trace.js�
   });
 });
 
-describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
+describe('往上滚过之后发文字', () => {
   const pressEnter = (input) => act(() => {
     input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const flow = () => ws.sent
-    .filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input')
-    .map(m => m.type === 'scroll_to_bottom' ? 'exit' : Buffer.from(m.data, 'base64').toString());
+    .filter(m => m.type === 'terminal_input')
+    .map(m => Buffer.from(m.data, 'base64').toString());
 
-  test('输入框：先发退出 copy-mode，再发文字和回车', () => {
+  test('输入框依次发送文字和回车', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '看看日志';
     pressEnter(input);
-    expect(flow()).toEqual(['exit', '看看日志', '\r']);
+    expect(flow()).toEqual(['看看日志', '\r']);
   });
 
-  test('继续按钮同样先退出 copy-mode', () => {
+  test('继续按钮发送指令和回车', () => {
     mount();
     act(() => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '继续')
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
-    expect(flow()).toEqual(['exit', '继续\r']);
+    expect(flow()).toEqual(['继续\r']);
   });
 
-  test('方向键要在 copy-mode 里生效，不能退出它', () => {
+  test('方向键只发送对应的按键序列', () => {
     mount();
     act(() => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '↑')
@@ -250,33 +255,19 @@ describe('桌面版终端的输出链路', () => {
 
 // ── 回到最新输出 ──
 //
-// 用户的原话是「它自动滑动到最顶端了，然后我没法直接到最底部」。滚上去之后 tmux 停在
-// copy-mode，那份内容在 alternate screen —— **浏览器这边怎么滚都没用**，必须让开发机侧
-// 退出 copy-mode。所以这个按钮的价值全在「那条 ws 消息确实发出去了」上。
 describe('回到最新输出', () => {
   const bottomButton = () =>
     Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('最新'));
 
-  test('点「最新」发出 scroll_to_bottom，带对的 machineId / sessionId', () => {
-    mount();
-    const btn = bottomButton();
-    expect(btn).toBeTruthy();
-    act(() => { btn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
-    expect(ws.sent.filter(m => m.type === 'scroll_to_bottom')).toEqual([
-      { type: 'scroll_to_bottom', machineId: 'workbox', sessionId: 's-1' },
-    ]);
-  });
-
-  test('走的是控制通路，不是往 PTY 里敲字节', () => {
+  test('回到最新只滚动浏览器视口', () => {
     mount();
+    const before = ws.sent.length;
     act(() => { bottomButton().dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
-    // 关键：不能用「发个 q / Esc 退出 copy-mode」来实现 —— 不在 copy-mode 时
-    // 那个字节会被直接敲进正在跑的程序（比如把 q 打进正在改论文的编辑器）。
-    expect(ws.sent.filter(m => m.type === 'terminal_input')).toEqual([]);
+    expect(ws.sent).toHaveLength(before);
   });
 
-  test('同时把 xterm 自己的视口也拉到底（非 tmux 的那部分内容归它管）', async () => {
+  test('把浏览器终端的视口拉到底', async () => {
     const { Terminal } = await import('@xterm/xterm');
     const orig = Terminal.prototype.scrollToBottom;
     let calls = 0;
@@ -290,13 +281,14 @@ describe('回到最新输出', () => {
     }
   });
 
-  test('ws 断开时不炸，只是这一次没发出去', () => {
+  test('离线时也能滚动本地历史', () => {
     mount();
     ws.readyState = 3;                 // CLOSED
+    const before = ws.sent.length;
     expect(() => {
       act(() => { bottomButton().dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
     }).not.toThrow();
-    expect(ws.sent.filter(m => m.type === 'scroll_to_bottom')).toEqual([]);
+    expect(ws.sent).toHaveLength(before);
   });
 });
 
@@ -469,7 +461,7 @@ describe('网页字体晚到的自愈', () => {
     expect(fontFamilyInUse()).not.toBe(before);    // 值变了 = CharSizeService 重量过
   });
 
-  test('面板卸载后字体事件不再惊动终端（监听摘干净，否则会去 resize 别人的 tmux）', () => {
+  test('面板卸载后字体事件不再惊动终端（监听摘干净，否则会去 resize 其他观众的终端）', () => {
     const fonts = installFakeFontFaceSet();
     mount();
     act(() => root.unmount());
@@ -491,7 +483,7 @@ describe('往终端里粘贴文件', () => {
     await vi.waitFor(() => expect(ws.sent.some(m => m.type === 'upload_file')).toBe(true), { timeout: 2000 });
   });
 
-  test('传完把路径（加好引号）敲进终端，先退出 tmux copy-mode', async () => {
+  test('传完把路径（加好引号）敲进终端', async () => {
     mount();
     const ev = pasteIntoTerminal(new File(['x'], 'a b.png', { type: 'image/png' }));
     expect(ev.defaultPrevented).toBe(true);
@@ -501,7 +493,7 @@ describe('往终端里粘贴文件', () => {
     act(() => {
       ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId: upload.uploadId, path: '/up/a b.png' }) }));
     });
-    expect(ws.sent.slice(-2).map(m => m.type)).toEqual(['scroll_to_bottom', 'terminal_input']);
+    expect(ws.sent.at(-1).type).toBe('terminal_input');
     expect(inputs().at(-1).data).toBe(b64("'/up/a b.png' "));
     expect(host.textContent).toContain('已插入 a b.png');
   });
@@ -514,6 +506,6 @@ describe('往终端里粘贴文件', () => {
       ws.readyState = 3;
       ws.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('shot.png：连接断开了，没等到开发机的回执');
+    expect(host.textContent).toContain('shot.png：连接中断，无法确认上传结果');
   });
 });

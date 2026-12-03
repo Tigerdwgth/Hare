@@ -614,7 +614,7 @@ function resizes(machine) {
   return machine.sent.filter(m => m.type === 'pty_resize').map(m => `${m.cols}x${m.rows}`);
 }
 
-test('容器没布局好时算出的假尺寸被丢弃，不会把 tmux 窗口压小', () => {
+test('容器没布局好时算出的假尺寸被丢弃，不会把 zmx 窗口压小', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
@@ -745,7 +745,7 @@ test('declare 重新宣告尺寸会穿透去重（切回 tab 一定把窗口拉�
 
   relay.handleBrowserMessage(alice.id, JSON.stringify({ type: 'terminal_resize', ...same, declare: true }));
   assert.deepStrictEqual(resizes(machine), ['180x45'],
-    'relay 记的值未必等于 tmux 窗口的真实值，重新宣告必须能强制下发');
+    'relay 记的值未必等于 zmx 窗口的真实值，重新宣告必须能强制下发');
 });
 
 test('open_terminal 不带尺寸（面板还没显示出来）时不参与协商', () => {

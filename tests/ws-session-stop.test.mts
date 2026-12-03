@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { createIsolatedTmux, startRealRelay } from './helpers/legacy.mts';
+import { startRealRelay } from './helpers/legacy.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 
 const data = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-stop-')));
@@ -14,14 +14,11 @@ process.env.HOME = path.join(data, 'home');
 process.env.HARE_HOME = path.join(data, 'hare');
 fs.mkdirSync(process.env.HOME);
 fs.mkdirSync(process.env.HARE_HOME);
-const tmux = createIsolatedTmux('hare-stop-');
-const skip = !tmux ? 'tmux unavailable' : zmxSkipReason();
+const skip = zmxSkipReason();
 const zmx = skip ? null : createIsolatedZmx('hzstop-');
-tmux?.useInProcess();
 zmx?.useInProcess();
 after(() => {
   zmx?.kill();
-  tmux?.kill();
   fs.rmSync(data, { recursive: true, force: true });
 });
 
@@ -47,7 +44,7 @@ test('stopping a renamed zmx session publishes its removal between status polls'
     };
     client._pollStatusOnce();
     await barrier();
-    const before = client._lastTmuxSig;
+    const before = client._lastSessionSignature;
 
     zmx!.start('cc-short-lived', ['sleep', '600'], { cwd: data });
     client._handleMessage(JSON.stringify({ type: 'scan_active' }));
@@ -57,7 +54,7 @@ test('stopping a renamed zmx session publishes its removal between status polls'
 
     client._handleMessage(JSON.stringify({ type: 'pty_kill', sessionId: 'renamed' }));
     assert.equal(zmx!.names().includes('cc-short-lived'), false);
-    assert.equal(client._currentTmuxSignature(), before, 'the next poll sees the original name set');
+    assert.equal(client._sessionSignature(), before, 'the next poll sees the original name set');
     client._pollStatusOnce();
     await barrier();
     assert.equal(machine.sessions!.some(s => s.sessionId === 'renamed'), false, 'relay must not retain the stopped session');

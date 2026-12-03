@@ -1,10 +1,12 @@
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { useOpenTerminals } from '../useOpenTerminals';
+import ReconnectBanner from '../ReconnectBanner';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
+import NoticeStack from '../NoticeStack';
 import { DefaultMachineProvider } from '../DefaultMachine';
-import SessionHarnessBadge from '../SessionHarnessBadge';
+import MobileHeader from './MobileHeader';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled, returningProject } from '../feishu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,7 +23,6 @@ import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
-import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
@@ -29,7 +30,7 @@ import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
-import MobileQuestions from './MobileQuestions';
+import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
 import { SessionShow, useSessionShow } from '../docs/useSessionShow';
 import { ShowBanner } from '../docs/ShowIndicators';
@@ -115,7 +116,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null)));
   }, []);
 
-  // 会话改名成功后 sessionId 会变（sessionId 就是开发机上的 tmux 名）。开着的标签
+  // 会话改名成功后 sessionId 会变（sessionId 就是开发机上的会话名）。开着的标签
   // 必须跟着换名字，否则它指着一个已经不存在的名字：手机一切后台就重连，重连时
   // 那个标签会照旧名发 open_terminal，开发机找不到就**新建**一个空会话。
   // 与 closeTab 同理，这是 ws 回调里调的，读 ref 而不是 state。
@@ -128,13 +129,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
-    projectFolders, actionError, clearActionError, showActionError,
+    projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
+  const questionDock = useQuestionCollapse(messaging.questions);
 
   useEffect(() => {
     for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
@@ -264,8 +266,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onDeleteFolder: projectFolders.deleteFolder,
     onMoveFolder: projectFolders.moveFolder,
     onPinFolder: projectFolders.pinFolder,
-    actionError,
-    onClearActionError: clearActionError,
     // 跨机迁移只读：会话行上的迁移状态（迁移中 → 目标机 / 已迁到 …）；relay 不支持时不给
     migrationBadges: migrations.available ? migrations.sessionBadges : undefined,
     // relay 不支持会话间消息时都不给：列表里没有徽标，⋯ 里没有「消息」
@@ -293,7 +293,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -303,72 +303,29 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
+      {disconnected && <ReconnectBanner />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: '4px',
-        padding: '2px 4px', borderBottom: `1px solid ${T.border}`,
-        background: T.bgPanel, flexShrink: 0,
-      }}>
-        <button
-          type="button"
-          onClick={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
-          title={t('mobile.sessionList')}
-          aria-label={t('mobile.sessionList')}
-          style={TOPBAR_BTN(T)}
-        ><Icon name="menu" size={20} /></button>
-        {/* 站点图标那一格改成当前用户的头像，点开就是个人信息 ——
-            手机版顶栏只有这么宽，塞不下第二个入口。没设过头像时显示的还是那只兔子。 */}
-        <button
-          type="button"
-          onClick={() => setProfileOpen(true)}
-          title={t('mobile.profile')}
-          aria-label={t('mobile.profile')}
-          style={TOPBAR_BTN(T)}
-        >
-          <Avatar profile={profile || { username }} size={22} radius="50%" />
-        </button>
-        <span style={{
-          flex: 1, minWidth: 0, fontSize: '0.85rem', fontWeight: 600,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{title}</span>
-        {activeSession && <SessionHarnessBadge session={activeSession} />}
-        <button type="button" onClick={() => { setDrawerOpen(false); setUsageOpen(true); }} aria-label={t('dashboard.viewUsage')} style={TOPBAR_BTN(T)}><Icon name="chart" size={20} /></button>
-        {/* 任务看板：relay 没推过 tasks（旧版本）时不出现 */}
-        {tasks.available && (
-          <button
-            type="button"
-            onClick={() => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); }}
-            title={t('mobile.taskBoard')}
-            aria-label={t('mobile.boardShort')}
-            style={TOPBAR_BTN(T)}
-          ><Icon name="board" size={20} /></button>
-        )}
-        <button type="button" onClick={onToggleTheme} title={t('mobile.toggleTheme')} aria-label={t('mobile.toggleTheme')} style={TOPBAR_BTN(T)}>
-          <Icon name={isDark ? 'sun' : 'moon'} size={20} />
-        </button>
-        {/* 顶栏不放退出按钮（用户 2026-09-22 明确要求去掉）：它紧挨着高频的主题按钮，
-            误触一下就要重登一次。token 被撤销时 useRelay 收到 4001 → 续期被拒 → 自动退出登录，
-            那条路不受影响。要手动退出去桌面版。 */}
-      </div>
+      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
+        profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
+        collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
+        onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
+        onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
+        onUsage={() => { setDrawerOpen(false); setUsageOpen(true); }}
+        onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
+      />
 
-      {/* 终端铺满时会话列表收在抽屉里，列表里那条操作错误看不到 —— 终端操作失败（PTY 起不来等）在这里同样露出来 */}
-      {actionError && openTerminals.length > 0 && !drawerOpen && (
-        <div
-          onClick={clearActionError}
-          style={{
-            padding: '6px 12px', background: T.dangerDim, color: T.danger,
-            fontSize: '0.76rem', flexShrink: 0, borderBottom: `1px solid ${T.border}`,
-          }}
-        >{t('mobile.tapToDismiss', { error: actionError })}</div>
-      )}
+      <NoticeStack notices={notices} onDismiss={dismiss} mobile />
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {/* agent 的提问：盖在内容区顶上（列表页、终端页都看得到），答完自动消失 */}
-        <MobileQuestions overlay={openTerminals.length > 0}
-          questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-          sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
-        />
+        {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
+          flex: '0 1 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
+          display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
+        }}>
+          <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.sessionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
+          />
+        </section>}
         {openTerminals.length === 0 ? (
           <MobileSessionList {...sessionListProps} token={token} />
         ) : (
@@ -382,6 +339,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}
               ws={ws}
+              connected={wsReady}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
           ))}</LazyPanel>
@@ -414,7 +372,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
             <LazyPanel>
               <MobileMessagesPage
-                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions }}
+                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
                 threads={messaging.threads}
                 hasMore={messaging.hasMore}
                 sessionLabel={messaging.sessionLabel}
@@ -504,15 +462,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         </LazyPanel>
       )}
 
-      {/* relay 断线时给一条明确提示：手机常在弱网/切后台，静默重连会让人以为终端卡死 */}
-      {disconnected && (
-        <div role="status" style={{
-          position: 'absolute', top: 'calc(var(--safe-top) + 48px)', left: 0, right: 0, zIndex: 60,
-          background: T.bgCard, borderBottom: `1px solid ${T.danger}`, color: T.danger,
-          textAlign: 'center', padding: '8px 12px', fontSize: T.fontCaption,
-          pointerEvents: 'none',
-        }}>{t('common.reconnecting')}</div>
-      )}
     </div>
     </FolderDocsProvider></SessionShow.Provider>
     </FeishuEnabled.Provider>

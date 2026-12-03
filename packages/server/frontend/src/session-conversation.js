@@ -1,5 +1,5 @@
 // 会话里 agent 正在跑的对话 ID（开发机的对话绑定台账经 active_sessions 带下来的 conversationId）。
-// 右键菜单里给一项「复制对话 ID」：tmux 崩溃重建后想手动 `claude --resume <id>` / `codex resume <id>` 时要用。
+// 右键菜单里给一项「复制对话 ID」：终端会话重建后想手动 `claude --resume <id>` / `codex resume <id>` 时要用。
 // 旧开发机不带这个字段，菜单里就没有这一项。
 import { copyTextToClipboard } from './clipboard.js';
 import { t } from './i18n';

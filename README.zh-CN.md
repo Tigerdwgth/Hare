@@ -20,7 +20,7 @@
 [![Node.js >= 22.18](https://img.shields.io/badge/node-%3E%3D22.18-2fa35c.svg)](package.json)
 [![GitHub: Tigerdwgth/Hare](https://img.shields.io/badge/GitHub-Tigerdwgth%2FHare-1d1b16.svg?logo=github)](https://github.com/Tigerdwgth/Hare)
 
-Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（默认跑在 zmx 里，也支持 tmux）汇到一个网页里，看状态、开终端、派任务。MIT 协议。
+Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制台（dashboard）：把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一个网页里，看状态、开终端、派任务。MIT 协议。
 
 **下一代 ADE（Agentic Development Environment，面向 agent 的开发环境）。** 你的 Claude Code、Codex、OpenCode 会话分散在多台开发机的终端会话里，Hare 把它们汇到一处：
 
@@ -34,7 +34,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 ## 架构
 
 ```
- 开发机 A ─┐  终端会话（默认 zmx，也支持 tmux）：claude / codex / opencode / shell
+ 开发机 A ─┐  终端会话（zmx）：claude / codex / opencode / shell
  开发机 B ─┼─ daemon ──WebSocket──▶ relay（中央服务器）◀── 浏览器：桌面版 / 手机版 /m
  开发机 C ─┘   ├ hooks/status.js      agent 状态事件      ◀── macOS 菜单栏状态灯
                ├ MCP 服务 + 命令行     消息 / 任务 / 迁移   ──▶ Web Push / 飞书群机器人
@@ -43,7 +43,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 部分 | 位置 | 职责 |
 |---|---|---|
-| daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 以 zmx 和 tmux 为准扫描本机会话（两种会话在同一个列表里并存），包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 或 tmux 里、不在 daemon 里，daemon 重启不影响会话 |
+| daemon | `lib/`、`hooks/`、`bin/` | 跑在每台开发机上，负责：<br>• 扫描本机的 zmx 会话，包括手动建的会话<br>• 给浏览器开 PTY 终端<br>• 读 agent 的 hook 事件，算出会话状态<br>• 上报 CPU、内存、GPU 负载<br>• 通过本机 socket 给 agent 提供 MCP 工具和命令行<br>会话本身托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话 |
 | relay | `packages/server/` | 负责账号登录、会话归属与共享、置顶、项目文件夹（`project-folders.json`）、消息收件箱（只存内存）、任务看板（`tasks.jsonl`）、迁移编排和通知下发。转发给浏览器的数据都先按用户过滤 |
 | 前端 | `packages/server/frontend/` | React 写的前端，有两个入口：桌面版 `/` 和手机版 `/m` |
 | 菜单栏 | `packages/menubar-macos/` | Swift 写的小应用，只显示状态灯和会话名，不显示任何对话内容 |
@@ -54,8 +54,8 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，zmx 会话与 tmux 会话并存，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话在桌面和手机均按最近活动时间平铺，逐行标出开发机；管理员仍可按人分组。重命名会真的改会话名（tmux 会话改的是 tmux 会话名；zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md) 第 5 节）。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。 |
-| 完整终端 | 浏览器里直接 attach 到 zmx 或 tmux 里的会话。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」回到最新输出（tmux 会话会先退出 copy-mode；zmx 会话的回滚历史回放在浏览器终端里，直接在那里滚回底部）。支持中文输入法 |
+| 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话在桌面和手机均按最近活动时间平铺，逐行标出开发机；管理员仍可按人分组。重命名会真的改会话名（zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md)）。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。 |
+| 完整终端 | 浏览器里直接 attach 到 zmx 里的会话。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」回到最新输出（zmx 会话的回滚历史回放在浏览器终端里，直接在那里滚回底部）。支持中文输入法 |
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 任意层级的文件夹和不同机器上的会话都可以置顶到列表最上面。文件夹带完整子树，排在置顶会话前面，可调整置顶顺序。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
@@ -86,7 +86,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 | 功能 | 说明 |
 |---|---|
-| 崩溃恢复 | daemon 启动时在 **zmx** 里建回台账中丢失的 agent 会话，包括原先在 tmux 里的会话。面板名称、归属和工作目录沿用原值，agent 按登记的对话 ID 接回。装成服务后开机自动恢复。用 tmux-resurrect 的机器升级后重跑 `hare --install-agent-restore`，让 resurrect 把 agent 窗格留在 shell。[恢复与迁移步骤](docs/terminal-backends.md#8-开机恢复-agent-会话) |
+| 崩溃恢复 | daemon 启动时在 **zmx** 里建回台账中丢失的 agent 会话。面板名称、归属和工作目录沿用原值，agent 按登记的对话 ID 接回。装成服务后开机自动恢复。[恢复与迁移步骤](docs/terminal-backends.md#8-开机恢复-agent-会话) |
 | 用量统计 | Dashboard 的「用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
@@ -113,7 +113,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 
 支持 macOS 与 Linux（arm64 / x86_64）。三条命令：起 relay、加开发机、升级。安装脚本自己准备 Node（PATH 里没有 ≥ 22.18 的就装一份私有的，不动系统那份）和 zmx 1.0.2，不用 sudo、不改 shell 配置。Node、zmx 和 Hare Release 整包下载会核对 SHA-256；`--ref` 源码包没有校验和，仅靠 HTTPS。
 
-**终端后端：zmx（默认）与 tmux。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2），安装脚本会装好它；自己装时用官方二进制：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。不想用 zmx 的机器在 `~/.hare/config.json` 里写 `"terminal": { "backend": "tmux" }`。已有的 tmux 会话在任何配置下都照常可用。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
+**终端会话使用 zmx。** 新建的 agent 会话默认托管在 [zmx](https://zmx.sh) 里，开发机需要 zmx ≥ 1.0.0（Hare 实测并固定 1.0.2），安装脚本会装好它；自己装时用官方二进制：`curl -fsSL https://zmx.sh/a/zmx-1.0.2-<linux|macos>-<x86_64|aarch64>.tar.gz | tar -xz -C ~/.local/bin zmx`，或 `brew install neurosnap/tap/zmx` 后 `brew pin zmx`。不要用会自动升级的装法：升级 zmx 可能结束所有正在跑的会话。由 launchd / systemd 托管的 daemon 只认 `hare service install` 时的 PATH，装好 zmx 后在能找到它的 shell 里重跑一次。详见 [docs/terminal-backends.md](docs/terminal-backends.md)。
 
 ### 起 relay
 
@@ -174,7 +174,6 @@ hare service install|uninstall|status   # daemon 交给 launchd（macOS）/ syst
 # agent 集成
 hare --install-status-hooks
 hare --install-messaging      # --remove-messaging 卸载
-hare --install-agent-restore  # 让 tmux-resurrect 把 agent 窗格留在 shell；重跑可迁移旧安装
 
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
@@ -236,7 +235,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 （`exceeded retry limit, last status: 429 Too Many Requests`）错误时，自动向出错的那个窗格
 发 `continue`（回车），等效于用户敲 "continue" 推卡住的 codex 继续执行。
 
-- **生效范围**：只管从 Dashboard 新建的 codex 会话。手动在自己终端里（zmx 或 tmux）起的 codex 不管；claude 等其它会话不会触发。
+- **生效范围**：只管从 Dashboard 新建的 codex 会话。手动在自己终端里（zmx）起的 codex 不管；claude 等其它会话不会触发。
 - **防抖冷却**：同一会话每次自动发送后默认 30 秒内不再重复触发；挂上监控那一刻屏幕上已有的错误不算。
 - **错误匹配**：不区分大小写，基于最近 2048 字符的输出尾部匹配，错误文本被输出流分块切碎也能命中。
 - **关闭/调参**：编辑 `~/.hare/config.json` 的 `codexWhip` 段，改完重启 daemon：
@@ -314,7 +313,7 @@ location / {
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。Linux 的单元带 `KillMode=process`：重启 daemon 不会结束 zmx / tmux 里的会话。
+Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。Linux 的单元带 `KillMode=process`：重启 daemon 不会结束 zmx 里的会话。
 
 升级用 `hare upgrade`（见[自检与升级](#自检与升级)）：会话不受影响，没连上 relay 就自动回滚。git 检出的机器 `git pull` 后重启 daemon。
 
@@ -377,7 +376,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
-| [docs/terminal-backends.md](docs/terminal-backends.md) | 终端后端：新会话默认用 zmx，已有会话与显式配置的机器继续用 tmux；重启后的恢复方式，两种后端的差异 |
+| [docs/terminal-backends.md](docs/terminal-backends.md) | zmx 会话、开机恢复与升级步骤 |
 | [docs/appearance.md](docs/appearance.md) | 外观：主题与强调色的预设、从一个颜色推出整套配色的规则、存在哪里 |
 | [docs/i18n.md](docs/i18n.md) | 界面多语言（简体中文 / 英文）：语言怎么选、存在哪，怎么加词条或加一种语言，relay 错误的 code 约定，覆盖率检查 |
 | [docs/typescript.md](docs/typescript.md) | TypeScript 约定：新代码一律用 TypeScript 写、由 Node 直接运行（没有构建步骤），怎么做类型检查，新 TS 与旧 JS 模块怎么互相引用 |

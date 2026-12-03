@@ -14,19 +14,11 @@ before(async () => {
   mod = await import('../packages/server/frontend/src/terminal-touch-scroll.js');
 });
 
-// 一个滚轮步对应的手指/内容像素。全部断言都从常量推导，改 N 时不用回来改数字。
-const step = () => mod.TMUX_LINES_PER_WHEEL * CELL_H;
-
-test('每个滚轮事件滚几行必须和开发机 tmux 的绑定一致', () => {
-  // 这是跨系统耦合：前端按这个值把手指位移换算成滚轮事件，tmux 按自己的绑定
-  // 决定一个事件滚几行。两边不一致，内容就不跟手（写 2 而 tmux 是 5 → 快 2.5 倍）。
-  // 三台开发机的 ~/.tmux.conf 已统一绑成 -N 2，新增机器必须一起配。
-  assert.strictEqual(mod.TMUX_LINES_PER_WHEEL, 2);
-});
+// 一个单元格行高对应一步滚轮输入。
+const step = () => CELL_H;
 
 test('手指与内容 1:1：滑一屏的距离就滚一屏，不放大', () => {
-  const { takeWheelSteps, TMUX_LINES_PER_WHEEL } = mod;
-  // 一个滚轮事件滚 N 行 → N*18px 内容位移，手指也该走同样多
+  const { takeWheelSteps } = mod;
   const { steps, accum } = takeWheelSteps(step(), CELL_H);
   assert.strictEqual(steps, 1);
   assert.strictEqual(accum, 0);
@@ -34,19 +26,8 @@ test('手指与内容 1:1：滑一屏的距离就滚一屏，不放大', () => {
   // 换算回内容位移，应与手指位移相当（1:1，允许不足一步的余量）
   const fingerPx = step() * 3;
   const r = takeWheelSteps(fingerPx, CELL_H);
-  const contentPx = r.steps * TMUX_LINES_PER_WHEEL * CELL_H;
+  const contentPx = r.steps * CELL_H;
   assert.strictEqual(contentPx, fingerPx, '滑多远就滚多远');
-});
-
-test('回归见证：旧的「每 16px 一个滚轮事件」把幅度放大了', () => {
-  const { TMUX_LINES_PER_WHEEL, pixelsPerWheelStep } = mod;
-  const OLD_PX_PER_STEP = 16;                                       // 旧实现写死的
-  const fingerPx = step() * 6;
-  const oldContentPx = Math.trunc(fingerPx / OLD_PX_PER_STEP) * TMUX_LINES_PER_WHEEL * CELL_H;
-  // 放大倍数就是「正确步长 / 旧的 16px」，与 N 取值无关
-  assert.strictEqual(pixelsPerWheelStep(CELL_H) / OLD_PX_PER_STEP > 1, true);
-  assert.ok(oldContentPx > fingerPx,
-    '旧实现手指划一点点就滚掉一大片 —— 这就是「一下跳到非常上边」');
 });
 
 test('滚轮下（向最新）：步数为负不再抛异常，方向用 SGR 65', () => {
@@ -55,28 +36,35 @@ test('滚轮下（向最新）：步数为负不再抛异常，方向用 SGR 65'
   assert.strictEqual(steps, -2, '向最新方向应得到负步数');
 
   const seq = buildWheelSequence(steps, 3, 4);   // 旧代码在这里 RangeError
-  assert.strictEqual(seq, '\x1b[<65;3;4M\x1b[<65;3;4m'.repeat(2));
+  assert.strictEqual(seq, '\x1b[<65;3;4M'.repeat(2));
 });
 
-test('向上滚用 SGR 64，按下+释放成对发出', () => {
+test('SGR wheel matches xterm desktop encoding with one report per detent', () => {
   const { buildWheelSequence } = mod;
-  assert.strictEqual(buildWheelSequence(1, 10, 20), '\x1b[<64;10;20M\x1b[<64;10;20m');
+  assert.strictEqual(buildWheelSequence(1, 10, 20), '\x1b[<64;10;20M');
   assert.strictEqual(buildWheelSequence(0, 10, 20), '');
 });
 
-test('不足一步的位移留在累计里，不丢也不提前触发', () => {
+test('remote scrolling rounds to the nearest step and accounts for the fractional distance both ways', () => {
   const { takeWheelSteps } = mod;
-  const small = step() - 1;
+  const small = step() / 2 - 1;
   const r = takeWheelSteps(small, CELL_H);
   assert.strictEqual(r.steps, 0);
   assert.strictEqual(r.accum, small, '没发出去的位移必须原样留着，下一帧接着攒');
+  for (const sign of [1, -1]) {
+    const crossing = takeWheelSteps(sign * (small + 2), CELL_H);
+    assert.equal(crossing.steps, sign);
+    assert.equal(crossing.accum + crossing.steps * step(), sign * (small + 2));
+  }
 });
 
 test('取走整步后余数进位到下一次', () => {
   const { takeWheelSteps } = mod;
-  const r = takeWheelSteps(step() + 10, CELL_H);
+  const remainder = step() / 3;
+  const r = takeWheelSteps(step() + remainder, CELL_H);
   assert.strictEqual(r.steps, 1);
-  assert.strictEqual(r.accum, 10);
+  assert.strictEqual(r.accum, remainder);
+  assert.deepEqual(takeWheelSteps(r.accum + step() - remainder, CELL_H), { steps: 1, accum: 0 });
 });
 
 test('单帧步数封顶，但超出部分留在累计里而不是静默丢弃', () => {
@@ -93,10 +81,9 @@ test('单帧步数封顶，但超出部分留在累计里而不是静默丢弃',
 
 test('拿不到行高时回落到默认 18px，不会除以 0', () => {
   const { pixelsPerWheelStep } = mod;
-  const { TMUX_LINES_PER_WHEEL } = mod;
-  assert.strictEqual(pixelsPerWheelStep(0), TMUX_LINES_PER_WHEEL * 18);
-  assert.strictEqual(pixelsPerWheelStep(undefined), TMUX_LINES_PER_WHEEL * 18);
-  assert.strictEqual(pixelsPerWheelStep(24), TMUX_LINES_PER_WHEEL * 24);
+  assert.strictEqual(pixelsPerWheelStep(0), 18);
+  assert.strictEqual(pixelsPerWheelStep(undefined), 18);
+  assert.strictEqual(pixelsPerWheelStep(24), 24);
 });
 
 // ── 方向（2026-08-24）：自然滚动，内容跟手 ──
@@ -129,18 +116,11 @@ test('回归见证：旧方向（上滑=看更早）被锁死，不再出现', (
   assert.ok(fingerDeltaToAccum(0, 90) > 0, '下滑必须为正，否则方向又反了');
 });
 
-test('TerminalPanel 必须走统一换算，不能再手搓 repeat/固定 16px', () => {
+test('both terminal entry points install the shared touch gesture handler', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  const src = fs.readFileSync(
-    path.join(__dirname, '../packages/server/frontend/src/TerminalPanel.jsx'), 'utf8');
-
-  assert.ok(/takeWheelSteps\(/.test(src) && /buildWheelSequence\(/.test(src),
-    '触摸滚动应复用 terminal-touch-scroll.js');
-  assert.ok(/fingerDeltaToAccum\(/.test(src),
-    '手势方向必须走 fingerDeltaToAccum，不能再手写 _touchY - clientY（会反转方向）');
-  assert.ok(!/one\.repeat\(steps\)/.test(src),
-    'repeat(负步数) 会抛 RangeError，向下滚会整段失效');
-  assert.ok(!/_scrollAccum\s*\/\s*16/.test(src),
-    '固定 16px 一步与 tmux 的 5 行/滚轮不匹配，会放大 5 倍');
+  for (const file of ['TerminalPanel.jsx', 'mobile/MobileTerminal.jsx']) {
+    const src = fs.readFileSync(path.join(__dirname, '../packages/server/frontend/src', file), 'utf8');
+    assert.match(src, /attachTerminalTouchScroll\(term, containerRef.current, sendText\)/);
+  }
 });

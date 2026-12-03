@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const STATUS_SCRIPT = fileURLToPath(new URL('./status.js', import.meta.url));
 
 /**
- * 子会话和主会话共用一个 tmux 窗口，所以按「还有没有会话在忙」上报，
+ * 子会话和主会话共用一个终端会话，所以按「还有没有会话在忙」上报，
  * 否则子代理一结束灯就灭了，而主会话还在工作。
  * @param {(hookEvent: string, sessionId: string, extra?: object) => void} report
  */

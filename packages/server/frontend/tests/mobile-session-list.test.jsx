@@ -100,6 +100,25 @@ describe('机器选择', () => {
 });
 
 describe('红绿灯', () => {
+  test('一条会话变更只重新计算该行；未变的行仍调用最新的打开操作', () => {
+    let detailReads = 0;
+    const unchanged = {
+      ...SESSIONS[1],
+      get cwd() { detailReads++; return IDLE_ROW; },
+    };
+    render({ sessions: [SESSIONS[0], unchanged] });
+    expect(detailReads).toBeGreaterThan(0);
+    detailReads = 0;
+    render({
+      sessions: [{ ...SESSIONS[0], statusPhase: 'idle' }, unchanged],
+      onOpen: (...args) => calls.push(['latest', ...args]),
+    });
+    expect(row(RUNNING_ROW).querySelector('span[title="空闲"]')).toBeTruthy();
+    expect(detailReads).toBe(0);
+    click(row(IDLE_ROW));
+    expect(calls).toEqual([['latest', 'workbox', 'my-shell', ['claude', '--resume', 'my-shell'], IDLE_ROW]]);
+  });
+
   test('relay 的 working 是黄灯，idle 是绿灯', () => {
     render();
     const running = row(RUNNING_ROW).querySelector('span[title="工作中"]');
@@ -144,7 +163,7 @@ describe('打开 / 关闭 / 停止', () => {
     click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
     click(sheetItem('重命名'));
     const input = host.querySelector('.hare-sheet-up input');
-    expect(input.value).toBe('my-shell');            // 用户自己起的 tmux 名，标题即原名
+    expect(input.value).toBe('my-shell');            // 用户自己起的会话名，标题即原名
     type(input, 'my-dev');
     click(sheetItem('确定'));
     expect(calls).toEqual([['renameSession', 'workbox', 'my-shell', 'my-dev']]);
@@ -281,6 +300,20 @@ const hasRow = (cwd) => Array.from(host.querySelectorAll('div')).some(
 const createFolderButton = () => host.querySelector('button[aria-label="新建文件夹"]');
 
 describe('项目文件夹', () => {
+  test('相邻文件夹状态变化时，保留未变的待办徽标并刷新当前汇总', () => {
+    let reads = 0;
+    const panel = { get todos() { reads++; return [{ completedAt: null }]; } };
+    const folders = FOLDERS.map(folder => folder.id === 'f-misc' ? { ...folder, panel } : folder);
+    renderWithFolders({ folders });
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    renderWithFolders({ folders, folderSessions: FOLDER_SESSIONS.map(s => ({ ...s, statusPhase: 'idle' })) });
+    expect(folderRow('工作').querySelector('.folder-status').dataset.phase).toBe('idle');
+    expect(reads).toBe(0);
+    click(folderMenu('工作'));
+    expect(host.querySelector('.hare-sheet-up').textContent).toContain('2 个会话');
+  });
+
   test('按树渲染：子文件夹缩进在父级下；一个文件夹里放着两台开发机的会话，每行标出机器名', () => {
     renderWithFolders();
     expect(folderRow('工作')).toBeTruthy();
@@ -468,15 +501,6 @@ describe('项目文件夹', () => {
     } finally {
       window.confirm = real;
     }
-  });
-
-  test('操作失败时行内提示，点一下能关掉', () => {
-    const cleared = [];
-    renderWithFolders({ actionError: '没有权限', onClearActionError: () => cleared.push(1) });
-    expect(host.textContent).toContain('没有权限');
-    const banner = Array.from(host.querySelectorAll('div')).find(d => d.textContent.startsWith('没有权限'));
-    click(banner);
-    expect(cleared).toEqual([1]);
   });
 
   test('没有文件夹时显示平铺列表、提示与新建按钮', () => {

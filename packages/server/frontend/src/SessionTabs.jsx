@@ -192,6 +192,10 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
     disabled: !filing,
   });
   const drop = useDroppable({ id: `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
+  const setRowRef = useCallback(el => {
+    drag.setNodeRef(el);
+    drop.setNodeRef(el);
+  }, [drag.setNodeRef, drop.setNodeRef]);
   const t = useT();
   // 停止按钮只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨取消置顶 / 关闭，
   // 鼠标扫过去顺手一点就把进程杀了。别人共享进来的会话不给停止入口。
@@ -212,7 +216,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
   );
   return (
     <div
-      ref={el => { drag.setNodeRef(el); drop.setNodeRef(el); }}
+      ref={setRowRef}
       {...drag.listeners}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -457,10 +461,9 @@ function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, cal
 // 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
-const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
-  const { total } = node;
 
   return (
       <div
@@ -497,7 +500,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
           onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onLaunchFolder(node.id); }}
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
-        <FolderStatus counts={node.counts} />
+        <FolderStatus counts={{ permission, question, done, working, idle }} />
         <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.7rem', flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
       </div>
   );
@@ -509,7 +512,8 @@ function FolderNode({ node, depth, collapse, list, T }) {
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   return (
     <div className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
-      <FolderRow node={node} depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
+      <FolderRow node={node.folder} total={node.total} {...node.counts}
+        depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
         setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder}
         onOpenProject={callbacks.onOpenProject} onRenameFolder={callbacks.onRenameFolder} />
@@ -669,8 +673,8 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, acti
   // 正在拖的东西（drag 的 data）。只用来决定要不要露出「移出文件夹」的放置区
   const [dragging, setDragging] = useState(null);
   // 已打开会话的集合：来自浏览器 openTerminals，用于在会话列表里标记“已打开”。
-  // 键带 machineId：两台机器上同名 tmux 会话不能互相标成已打开（见 session-key.js）
-  const openSessionKeys = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
+  // 键带 machineId：两台机器上同名会话不能互相标成已打开（见 session-key.js）
+  const openSessionKeys = useMemo(() => new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId))), [openTerminals]);
   // 置顶的会话聚到最上面的置顶组（跨开发机），不在下面再出现一次
   const { pinned, rest } = useMemo(() => splitPinned(activeSessions), [activeSessions]);
   // 归进文件夹的在项目文件夹里（跨开发机），剩下没归类的按最近活动时间平铺
@@ -718,7 +722,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, acti
     compact,
     onShare, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
     onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder),
-    folderPaths: projectFolders ? flattenFolderPaths(projectFolders) : null,
+    folderPaths: useMemo(() => projectFolders ? flattenFolderPaths(projectFolders) : null, [projectFolders]),
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };
 
@@ -731,7 +735,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, acti
   }
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
+    <div className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', background: T.bgPanel }}>
       <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}

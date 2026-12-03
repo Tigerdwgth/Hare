@@ -1,10 +1,10 @@
-// Real Chrome → relay → daemon → private tmux. Only bash is launched.
+// Real Chrome → relay → daemon → private zmx. Only bash is launched.
 // node website/tools/demo-screenshots/folder-launch-regressions.mts <shots-dir> [baseline]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import isolated from '../../../tests/helpers/isolated-tmux.js';
+import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
 import realRelay from '../../../tests/helpers/real-relay.js';
 import cdp from './cdp.js';
 const require = createRequire(import.meta.url);
@@ -22,10 +22,8 @@ async function main() {
   process.env.ZMX_DIR = path.join(tmp, 'zmx'); process.env.SHELL = '/bin/bash';
   for (const dir of [process.env.HOME, process.env.HARE_HOME, process.env.ZMX_DIR]) fs.mkdirSync(dir);
   fs.writeFileSync(path.join(process.env.HOME, '.bashrc'), "PS1='demo$ '\n");
-  fs.writeFileSync(path.join(process.env.HARE_HOME, 'config.json'), JSON.stringify({ terminal: { backend: 'tmux' } }));
-  const iso = isolated.createIsolatedTmux('hare-launch-'); assert.ok(iso); iso.useInProcess();
-  iso.startIdleSession('demo', tmp);
-  assert.equal(iso.tmux(['set-option', '-g', 'status', 'off']).status, 0);
+  const iso = createIsolatedZmx('hare-launch-'); assert.ok(iso); iso.useInProcess();
+  iso.start('demo', ['sleep', '600'], { cwd: tmp });
   const store = require('../../../packages/server/session-folders.mts');
   const h = await realRelay.startRealRelay({ dataDir: tmp, machineId: 'workbox', admin: ['alice', 'demo-pass'] });
   store.init(tmp);
@@ -96,11 +94,11 @@ async function main() {
         await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65, commands: ['selectAll'] });
         await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65 });
         await page.s('Input.insertText', { text: '/tmp/hare-directory-does-not-exist' });
-        const beforeInvalid = iso.tmux(['list-sessions', '-F', '#{session_name}']).stdout;
+        const beforeInvalid = iso.names().sort().join('\n');
         await click('[role="dialog"] button', '在这里启动');
         await until(() => page.evaluate(`document.querySelector('[role="dialog"] [role="alert"]')?.textContent === '目录不存在：/tmp/hare-directory-does-not-exist'`), 'inline missing-directory error');
         assert.equal(await page.evaluate(`document.activeElement === document.querySelector('[role="dialog"] input')`), true, 'directory receives focus');
-        assert.equal(iso.tmux(['list-sessions', '-F', '#{session_name}']).stdout, beforeInvalid, 'failed launch leaves no session');
+        assert.equal(iso.names().sort().join('\n'), beforeInvalid, 'failed launch leaves no session');
         await page.evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
         await page.shot(path.join(output, label + '-missing-directory.png'));
         await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a', code: 'KeyA', modifiers: 4, windowsVirtualKeyCode: 65, commands: ['selectAll'] });
@@ -113,7 +111,7 @@ async function main() {
         await until(() => h.relay.getAllSessions().some(s => !before.has(s.sessionId) && store.folderOf('alice', 'workbox', s.sessionId) === folder.id), 'new session assigned to folder');
         const session = h.relay.getAllSessions().find(s => !before.has(s.sessionId));
         await until(() => h.relay.getAllSessions().some(s => s.sessionId === session.sessionId && s.cwd === fs.realpathSync(tmp)), 'shell reaches requested directory');
-        assert.equal(iso.tmux(['has-session', '-t', '=cc-' + session.sessionId]).status, 0, 'real tmux session exists');
+        assert.equal(iso.zmx(['get', 'cc-' + session.sessionId]).status, 0, 'real zmx session exists');
         results.push({ label, menu: true, form: true, created: true, assigned: true });
         console.log('PASS', label);
       } catch (error) {

@@ -101,7 +101,7 @@ test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内
     assert.ok(!mW.msgs.some((m) => m.type === 'msg_deliver' && m.sessionId === 'n1'), '非接活会话从不被派');
 
     // w1 做完 → 变回 idle → 第三个派给它
-    mW.receipt('msg_delivered', d1.messageId, { sessionId: 'w1', via: 'tmux' });
+    mW.receipt('msg_delivered', d1.messageId, { sessionId: 'w1', via: 'zmx' });
     await waitFor(() => f.tasks.store.get(t1.id).status === 'in_progress', 'w1 进行中');
     await mW.call('w1', 'agent_task_update', { id: t1.id, status: 'done', result: 'ok' });
     await mW.sessions([S('w2', { phase: 'running' }), S('w1', { phase: 'running' }), S('n1'), S('boss', { phase: 'running' })]);

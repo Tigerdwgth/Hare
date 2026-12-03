@@ -40,8 +40,6 @@ import { useTheme } from './theme';
 // 据此认出第二个并吞掉（11-15 真 Chrome 回放复现：框里「你好」+ 拼音 n，退格后只剩「你」）。
 //
 // ── 文字不能丢 ──
-// 往上滚过历史时 tmux 停在 copy-mode，这时写进 PTY 的文字全被 copy-mode 当按键吃掉，回车只
-// 退出 copy-mode，程序什么也收不到。所以整行发送前先调 onBeforeSendLine 让调用方退出它。
 // 连接断开时 onSendText 返回 false：文字留在框里，连上后再按一次回车即可。
 //
 // ── 长文字：框向上长，不挤终端 ──
@@ -92,7 +90,7 @@ const IME_ENTER_ECHO_MS = 300;
 /**
  * @param {object} props
  * @param {(text: string) => boolean} props.onSendText 把文本发进 PTY（调用方负责编码与 ws 发送），连接断开时返回 false
- * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：退出 tmux copy-mode
+ * @param {() => void} props.onBeforeSendLine 发送非空整行之前调用：查看最新输出
  * @param {() => boolean} props.isBracketedPaste 程序此刻是否开了 bracketed paste，决定多行内容怎么发
  * @param {object} [props.inputStyle]   叠加在默认样式上（手机版调大内边距/换主题色）
  * @param {string} [props.placeholder]
@@ -117,6 +115,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   onLineSent,
   tray,
   skillContext,
+  disabled = false,
 }, ref) {
   const t = useT();
   const T = useTheme();
@@ -328,15 +327,17 @@ const TerminalComposer = forwardRef(function TerminalComposer({
           {tray}
         </div>
       )}
-      {skillContext && menuToken && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
+      {skillContext && menuToken && !disabled && <ComposerSkillMenu ref={menuRef} context={skillContext} token={menuToken}
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
         rows={1}
+        disabled={disabled}
+        title={disabled ? t('terminal.inputDisconnected') : undefined}
         aria-label={t('terminal.composerLabel')}
         aria-autocomplete={skillContext ? 'list' : undefined}
         aria-controls={menuToken ? menuId : undefined}
-        placeholder={placeholder ?? t('terminal.composerPlaceholder')}
+        placeholder={disabled ? t('terminal.inputDisconnected') : placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

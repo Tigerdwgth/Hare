@@ -1,6 +1,6 @@
 // tests/terminal-mouse-click.test.js
 // 桌面端终端「点击 vs 拖选」的换算：位移阈值判定 + SGR 左键点击序列 + 坐标换算。
-// 覆盖 2026-08-23 修复：tmux 分屏后鼠标点击切换 pane（原先把左键全当选中，tmux 收不到点击）。
+// 应用启用鼠标上报时，短点击须送给应用，拖动须保留文字选区。
 const assert = require('node:assert');
 const { test, before } = require('node:test');
 
@@ -41,7 +41,7 @@ test('clientXYToCell：换算到 1-based 单元格并 clamp 边界', () => {
 
 // ── createPointerTracker：点击 vs 拖选 状态机（2026-08-24 抽出来单测，防止又退化）──
 
-test('tracker：不动/小抖动松开 = click（应合成 SGR 左键发 tmux 切 pane）', () => {
+test('tracker：不动/小抖动松开 = click（应合成 SGR 左键发给应用）', () => {
   const { createPointerTracker } = mod;
   const t = createPointerTracker();
   t.down(100, 50);

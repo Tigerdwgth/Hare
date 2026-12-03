@@ -3,14 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createCodexWhip } = require('../lib/codex-whip');
 
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
-// 私有 tmux server（LESSONS_LEARNED 2026-11-25）：测试自己的 tmux 调用走 iso.tmux（显式 -S），
-// 进程内的 lib 调用经 useInProcess() 设的 HARE_TMUX_SOCKET 落到同一个私有 server。
-const iso = createIsolatedTmux('hare-whip-');
+// 测试和进程内的 lib 共用这个私有 zmx socket 目录。
+const iso = createIsolatedZmx('hare-whip-');
 if (iso) iso.useInProcess();
 test.after(() => { if (iso) iso.kill(); });
-const hasTmux = !!iso;
+const hasZmx = !!iso;
 
 function makeWhip(overrides = {}) {
   const writes = [];
@@ -121,41 +120,38 @@ async function waitFor(fn, ms = 5000) {
   return false;
 }
 
-const paneText = (name) =>
-  iso.tmux(['capture-pane', '-t', name, '-p'], { encoding: 'utf8' }).stdout || '';
+const paneText = (name) => iso.screen(name);
 
-// 集成：codex 会话经 PTY 输出限流错误 → 自动写 continue\r（tmux 把输入转给 shell 执行）
-test('pty-manager 集成：codex 会话命中错误后 PTY 收到 continue', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+// 集成：codex 会话经 PTY 输出限流错误 → 自动写 continue\r（zmx 把输入转给 shell 执行）
+test('pty-manager 集成：codex 会话命中错误后 PTY 收到 continue', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
   const { PtyManager } = require('../lib/pty-manager');
   const id = `whip-${process.pid}`;
   const name = `cc-${id}`;
-  iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
   const mgr = new PtyManager({ codexWhip: { enabled: true, cooldownMs: 30000 } });
   try {
     mgr.create(id, { cols: 100, rows: 30, command: ['codex', '--help'], onData: () => {} });
     // 等 codex 命令退出落到登录 shell 后，模拟输出一段限流错误
     await sleep(600);
-    iso.tmux(['send-keys', '-t', name, "echo 'exceeded retry limit, last status: 429 Too Many Requests, request id: integ-1'", 'Enter']);
+    iso.type(name, "echo 'exceeded retry limit, last status: 429 Too Many Requests, request id: integ-1'");
     // shell 收到 whip 写的 continue\r 会执行 continue 并报错（输出里出现 continue）
     const hit = await waitFor(() => paneText(name).includes('continue'));
     assert.ok(hit, `5s 内 PTY 未出现 continue，capture-pane:\n${paneText(name)}`);
   } finally {
     mgr.destroyAll();
-    iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
+    iso.zmx(['kill', name]);
   }
 });
 
 // 集成：非 codex 会话输出同样的错误 → 不写 continue（只对 codex 生效）
-test('pty-manager 集成：非 codex 会话不触发自动 continue', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('pty-manager 集成：非 codex 会话不触发自动 continue', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
   const { PtyManager } = require('../lib/pty-manager');
   const id = `whipneg-${process.pid}`;
   const name = `cc-${id}`;
-  iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
   const mgr = new PtyManager({ codexWhip: { enabled: true, cooldownMs: 30000 } });
   try {
     mgr.create(id, { cols: 100, rows: 30, command: ['bash'], onData: () => {} });
     await sleep(600);
-    iso.tmux(['send-keys', '-t', name, "echo 'model at capacity'", 'Enter']);
+    iso.type(name, "echo 'model at capacity'");
     // 等 echo 输出渲染完，再确认没有 continue 被执行（shell 不会凭空打出 continue 报错）
     await sleep(800);
     const out = paneText(name);
@@ -163,7 +159,7 @@ test('pty-manager 集成：非 codex 会话不触发自动 continue', { skip: ha
     assert.ok(!out.includes('continue:'), `非 codex 会话不应执行 continue，capture-pane:\n${out}`);
   } finally {
     mgr.destroyAll();
-    iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
+    iso.zmx(['kill', name]);
   }
 });
 
@@ -171,7 +167,7 @@ test('pty-manager 集成：非 codex 会话不触发自动 continue', { skip: ha
 // 分屏后焦点在别的 pane 时，continue 必须进出错的那个 pane。
 // 不跑真 codex：预先建好会话跑一个假 agent（读一行就回显，读到 emit 就打印限流错误），
 // 再以 codex 命令打开它，PtyManager 就会挂上抽鞭子。
-test('pty-manager 集成：重绘不重复触发，continue 发到出错的 pane 而不是活动 pane', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('pty-manager 集成：重绘不重复触发，continue 只发给出错的会话', { skip: hasZmx ? false : 'zmx 不可用' }, async () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
@@ -187,11 +183,9 @@ test('pty-manager 集成：重绘不重复触发，continue 发到出错的 pane
   ].join('\n'), { mode: 0o755 });
   const id = `whipredraw-${process.pid}`;
   const name = `cc-${id}`;
-  const exact = (...a) => iso.tmux(a, { encoding: 'utf8' });
-  exact('kill-session', '-t', `=${name}`);
-  exact('new-session', '-d', '-s', name, '-x', '120', '-y', '30', `sh ${agent}`);
-  const agentPane = exact('display', '-p', '-t', `=${name}:`, '#{pane_id}').stdout.trim();
-  const capture = (pane) => exact('capture-pane', '-p', '-t', pane).stdout;
+  const agentPane = name;
+  iso.start(name, ['/bin/sh', agent]);
+  const capture = (session) => iso.screen(session);
   const continues = (pane) => (capture(pane).match(/got:\[continue\]/g) || []).length;
   // 冷却设 0：只靠「是不是新错误」挡重绘，冷却帮不上忙
   const mgr = new PtyManager({ codexWhip: { enabled: true, cooldownMs: 0 } });
@@ -199,7 +193,7 @@ test('pty-manager 集成：重绘不重复触发，continue 发到出错的 pane
   try {
     open();
     await sleep(300);
-    exact('send-keys', '-t', agentPane, 'emit', 'Enter');
+    iso.type(agentPane, 'emit');
     assert.ok(await waitFor(() => continues(agentPane) === 1), `首次错误应触发一次 continue:\n${capture(agentPane)}`);
 
     // 错误文本还在屏幕上，再换两次 attach 客户端
@@ -209,18 +203,16 @@ test('pty-manager 集成：重绘不重复触发，continue 发到出错的 pane
     await sleep(500);
     assert.strictEqual(continues(agentPane), 1, `重新 attach 的重绘又敲了 continue:\n${capture(agentPane)}`);
 
-    // 分屏：新 pane 跑同一个回显脚本并成为活动 pane
-    exact('split-window', '-t', `=${name}:`, `sh ${agent}`);
-    const otherPane = exact('display', '-p', '-t', `=${name}:`, '#{pane_id}').stdout.trim();
-    assert.notStrictEqual(otherPane, agentPane);
+    const otherPane = name + '-other';
+    iso.start(otherPane, ['/bin/sh', agent]);
     await sleep(300);
-    exact('send-keys', '-t', agentPane, 'emit', 'Enter');
+    iso.type(agentPane, 'emit');
     assert.ok(await waitFor(() => continues(agentPane) === 2), `第二次错误应在出错的 pane 触发:\n${capture(agentPane)}`);
     await sleep(300);
     assert.strictEqual(continues(otherPane), 0, `continue 敲进了活动 pane:\n${capture(otherPane)}`);
   } finally {
     mgr.destroyAll();
-    exact('kill-session', '-t', `=${name}`);
+    iso.zmx(['kill', name]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

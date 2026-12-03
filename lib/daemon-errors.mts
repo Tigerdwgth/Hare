@@ -13,11 +13,11 @@ export const DAEMON_ERROR_CODES = [
   // ── 消息字段校验（lib/ws-client.js 的 assertMessageFields）
   'invalid_message_field',   // 字段 X 类型不合法
   'agent_skills_read_failed',
-  // ── 会话改名（lib/pty-manager.js 的 renameTmuxSession）
+  // ── 会话改名（lib/pty-manager.js 的 renameSession）
   'rename_empty_name',       // 名称不能为空
   'rename_session_not_found',// 会话不存在: X
   'rename_name_taken',       // 已存在同名会话: X
-  'rename_failed',           // tmux / zmx 改名失败（底层输出在 params.detail）
+  'rename_failed',           // zmx 改名失败（底层输出在 params.detail）
   'stop_failed',
   'stop_cleanup_failed',
   // ── 文件访问（lib/ws-client.js 的 _listDir / _readFile、lib/project-docs.js）

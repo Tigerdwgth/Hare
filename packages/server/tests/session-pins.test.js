@@ -181,7 +181,7 @@ test('被共享的会话也能置顶', () => {
   assert.deepEqual(pinnedIds(alice, 'mac'), ['bobs']);
 });
 
-test('会话改名后仍在置顶组里（sessionId 就是 tmux 名，改名后它会变）', () => {
+test('会话改名后仍在置顶组里（sessionId 就是 zmx 名，改名后它会变）', () => {
   const relay = new RelayServer();
   owners.setOwner('mac', 'old', 'alice');
   fakeMachine(relay, 'mac', [{ sessionId: 'old' }]);

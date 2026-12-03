@@ -1,5 +1,5 @@
 // tests/messaging-delivery.test.js
-// 目标机投递器（lib/messaging/delivery.js）在**真 tmux**（私有 -S socket）上的门控与粘贴：
+// 目标机投递器（lib/messaging/delivery.js）在私有 zmx 会话上的门控与粘贴：
 // 窗格里跑 tests/fixtures/line-agent.js（开括号粘贴、回车认提交），它记下的每次提交就是 TUI 收到的东西。
 // 会话的 phase / 人工输入时刻是投递器的输入状态（daemon 里来自 hook 与 pty_input），这里直接给定；时钟可注入。
 // 本文件改了 PATH / IPC 目录，单独成文件（node --test 每个文件一个进程）。
@@ -7,16 +7,17 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
-const tmuxEnv = createIsolatedTmux('vmdlv-');
-const skip = tmuxEnv ? false : '本机没有 tmux';
+const zx = createIsolatedZmx('vmdlv-');
+const skip = zx ? false : '本机没有 zmx';
 const FIXTURE = path.join(__dirname, 'fixtures', 'line-agent.js');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let createDelivery;
 const logs = {};
 const panes = {};
+const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'delivery-'));
 
 async function until(pred, what, ms = 8000) {
   const end = Date.now() + ms;
@@ -33,27 +34,25 @@ const prompts = (name) => (fs.existsSync(logs[name])
   : []);
 
 before(async () => {
-  if (!tmuxEnv) return;
-  // 被测代码直接调 `tmux`：走 shim（显式 -S 私有 socket），并去掉指向用户 tmux 的变量
-  Object.assign(process.env, tmuxEnv.env({
-    HARE_HOME: path.join(tmuxEnv.root, 'hare'), CLAUDE_HOOKS_FEISHU_IPC_DIR: path.join(tmuxEnv.root, 'ipc'),
-  }));
-  delete process.env.TMUX;
-  delete process.env.TMUX_PANE;
+  if (!zx) return;
+  zx.useInProcess();
+  process.env.HARE_HOME = path.join(dir, 'hare');
+  process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(dir, 'ipc');
   ({ createDelivery } = require('../lib/messaging/delivery'));
-  const env = process.env;
   for (const name of ['cc-t1', 'cc-t2', 'cc-t3']) {
-    logs[name] = path.join(tmuxEnv.root, `${name}.log`);
-    tmuxEnv.tmux(['new-session', '-d', '-s', name, '-x', '120', '-y', '30',
-      `env LINE_AGENT_LOG=${JSON.stringify(logs[name])} ${JSON.stringify(process.execPath)} ${JSON.stringify(FIXTURE)}`], { env, stdio: 'ignore' });
-    panes[name] = tmuxEnv.paneOf(name);
+    logs[name] = path.join(dir, name + '.log');
+    zx.start(name, [process.execPath, FIXTURE], { env: { LINE_AGENT_LOG: logs[name] } });
+    panes[name] = 'zmx:' + name;
   }
-  tmuxEnv.tmux(['new-session', '-d', '-s', 'cc-sh', '-x', '120', '-y', '30', '/bin/sh'], { env, stdio: 'ignore' });
-  panes['cc-sh'] = tmuxEnv.paneOf('cc-sh');
-  await until(() => tmuxEnv.capture(panes['cc-t3']).includes('就绪'), 'line-agent 起来');
+  zx.start('cc-sh', ['/bin/sh']);
+  panes['cc-sh'] = 'zmx:cc-sh';
+  for (const name of ['cc-t1', 'cc-t2', 'cc-t3']) await until(() => zx.screen(name).includes('就绪'), name + ' 就绪');
 });
 
-after(() => { if (tmuxEnv) tmuxEnv.kill(); });
+after(() => {
+  zx?.kill();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /** 一个投递器 + 它收到的输入状态与发出的回执。 */
 function harness() {
@@ -78,11 +77,11 @@ test('空闲的 agent 窗格：括号粘贴 + 回车，只提交一次、逐字�
   const h = harness();
   h.state.hooks.set('t1', { phase: 'idle', pane: panes['cc-t1'] });
   h.d.enqueue(msg('m_one', 't1', '第一行\n第二行 "引号" 与 中文'));
-  await until(() => prompts('cc-t1').length === 1, 'line-agent 收到');
+  assert.deepEqual(h.sent.map((m) => m.type), ['msg_delivering', 'msg_delivered'], JSON.stringify(h.sent));
+  await until(() => prompts('cc-t1').length > 0, 'line-agent 收到');
   const [p] = prompts('cc-t1');
   assert.ok(p.includes('<hare-message id="m_one" from="m/sender" thread="t_1">\n第一行\n第二行 "引号" 与 中文\n</hare-message>'), p);
-  assert.deepEqual(h.sent.map((m) => m.type), ['msg_delivering', 'msg_delivered']);
-  assert.equal(h.of('msg_delivered')[0].via, 'tmux');
+  assert.equal(h.of('msg_delivered')[0].via, 'zmx');
 
   // 至多一次：relay 重发同一条（例如重连后），只补回执，不再粘贴
   h.d.enqueue(msg('m_one', 't1', '第一行'));
@@ -145,30 +144,27 @@ test('等权限确认（waiting）/ running / 没 hook：一律不投，窗格�
   h.d.stop();
 });
 
-test('10 秒内有人从 dashboard 打过字：延后；窗口过了再投。copy-mode 中的窗格先退出 copy-mode', { skip }, async () => {
+test('10 秒内有人从 dashboard 打过字：延后；窗口过了再投', { skip }, async () => {
   const h = harness();
   const before = prompts('cc-t3').length;
   h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
   h.state.human.set('t3', h.now() - 2000);
-  tmuxEnv.tmux(['copy-mode', '-t', panes['cc-t3']]);
-  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-t3'], '#{pane_in_mode}']).stdout.trim(), '1');
   h.d.enqueue(msg('m_typing', 't3', '等人打完字'));
   assert.equal(h.of('msg_deferred', 'm_typing')[0].reason, 'human_typing');
   h.advance(8001);                       // 注入的时钟越过 10 秒窗口，投递器的 2 秒重试会接住
   await until(() => prompts('cc-t3').length === before + 1, '窗口过后投递', 6000);
   assert.ok(prompts('cc-t3').at(-1).includes('等人打完字'));
-  assert.equal(tmuxEnv.tmux(['display-message', '-p', '-t', panes['cc-t3'], '#{pane_in_mode}']).stdout.trim(), '0');
   h.d.stop();
 });
 
 test('窗格是 shell：undeliverable(not_agent)，shell 里没出现任何字符；会话没了：session_gone', { skip }, async () => {
   const h = harness();
-  const before = tmuxEnv.capture(panes['cc-sh']);
+  const before = zx.screen('cc-sh');
   h.state.hooks.set('sh', { phase: 'idle', pane: panes['cc-sh'] });   // 就算 hook 说空闲（agent 退回了 shell）
   h.d.enqueue(msg('m_sh', 'sh', 'echo pwned'));
   assert.deepEqual(h.of('msg_undeliverable', 'm_sh').map((m) => m.reason), ['not_agent']);
   await sleep(300);
-  assert.equal(tmuxEnv.capture(panes['cc-sh']), before);
+  assert.equal(zx.screen('cc-sh'), before);
 
   h.d.enqueue(msg('m_gone', 'no-such', 'x'));
   assert.deepEqual(h.of('msg_undeliverable', 'm_gone').map((m) => m.reason), ['session_gone']);

@@ -28,7 +28,7 @@ test('launcher menu still exposes both codex and claude', () => {
   assert.ok(labels.includes('claude'));
 });
 
-test('createSessionId：带路径和点号的命令折成只含字母数字和 - 的 tmux 名', () => {
+test('createSessionId：带路径和点号的命令折成只含字母数字和 - 的会话名', () => {
   assert.equal(createSessionId(['/usr/bin/Python3.11', '-m', 'x'], 1700000000000), 'new-python3-11-1700000000000');
 });
 

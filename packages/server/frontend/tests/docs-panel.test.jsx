@@ -1,7 +1,7 @@
 // 项目文档面板（src/docs/ProjectDocsPanel.jsx）的端到端：真组件 + 真 WebSocket + 真 relay + 真 daemon + 真实临时 git 仓库
 //（见 support/real-docs-backend.js，没有任何一端是扮演的）。
 // 覆盖：清单分组与置顶、git 标记、过滤、点开文档、文档间链接在面板里打开并能退回、图片经开发机读回、
-// HTML 文档与没加载的资源提示、把路径给 agent（真敲进 tmux 会话、没有回车）、文档与清单的自动刷新。
+// HTML 文档与没加载的资源提示、把路径给 agent（真敲进 zmx 会话、没有回车）、文档与清单的自动刷新。
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { Buffer } from 'node:buffer';
 import fs from 'node:fs';
@@ -51,9 +51,8 @@ beforeAll(async () => {
   write('docs/plan.md', '# 新计划\n');
   fs.writeFileSync(path.join(backend.tmp, 'outside.png'), PNG_BYTES);
 
-  // 一个真的 tmux 会话（里面跑 cat）：「把路径给 agent」要真的敲进它的输入
-  const made = backend.iso.tmux(['new-session', '-d', '-s', SESSION, '-c', backend.repo, '-x', '200', '-y', '40', 'cat']);
-  expect(made.status).toBe(0);
+  // 一个真的 zmx 会话（里面跑 cat）：「把路径给 agent」要真的敲进它的输入
+  backend.iso.start(SESSION, ['cat'], { cwd: backend.repo, cols: 200, rows: 40 });
 }, 60000);
 
 afterAll(async () => {
@@ -333,13 +332,13 @@ describe('文档驱动的动作', { skip }, () => {
       click(button('把路径给 agent'));
       const quoted = `'${abs('docs/设计 说明.md')}'`;
       const pane = await waitFor(() => {
-        const text = backend.iso.capture(`=${SESSION}:`);
+        const text = backend.iso.screen(SESSION);
         return text.includes(quoted) ? text : null;
-      }, '路径出现在 tmux 窗格里');
+      }, '路径出现在 zmx 窗格里');
       expect(inserted).toEqual([abs('docs/设计 说明.md')]);
       // cat 会把收到的每一行再打印一遍：路径只出现一次，说明没有回车，还停在输入行上
       await sleep(300);
-      expect(backend.iso.capture(`=${SESSION}:`).split(quoted).length - 1).toBe(1);
+      expect(backend.iso.screen(SESSION).split(quoted).length - 1).toBe(1);
       expect(pane.split(quoted).length - 1).toBe(1);
       await waitFor(() => host.textContent.includes('路径已放进终端输入，还没有回车'), '面板上的提示');
     } finally {

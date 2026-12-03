@@ -94,6 +94,8 @@ test('两个人各建各的跨机器文件夹：互相看不见，管理员也�
   // 同一个人的另一个页面跟着变
   await treeHas(phone, '训练');
   await filedAs(phone, 'gpubox1', { train: sub.id });
+  await waitFor(() => alice.msgs.filter(m => m.type === 'session_action_succeeded').length === 2, 'moving sessions acknowledges each saved move');
+  assert.equal(phone.msgs.some(m => m.type === 'session_action_succeeded'), false);
 
   send(bob, { type: 'create_folder', name: '评测' });
   const bobs = await treeHas(bob, '评测');
@@ -130,6 +132,24 @@ test('两个人各建各的跨机器文件夹：互相看不见，管理员也�
   await filedAs(aliceAgain, 'workbox', { web: project.id });
   await filedAs(aliceAgain, 'gpubox1', { train: sub.id });
   await filedAs(bobAgain, 'gpubox1', { 'bobs-eval': bobs.id });
+});
+
+test('concurrent renames of one session return each result to its requesting tab', async () => {
+  h.owners.setOwner('workbox', 'notes', 'alice');
+  const machine = await h.machine('workbox', [S('notes')]);
+  const first = await h.browser('alice');
+  const second = await h.browser('alice');
+  const rename = (ws: TrackedSocket, newName: string) => send(ws, { type: 'rename_session', machineId: 'workbox', sessionId: 'notes', newName });
+  rename(first, 'draft');
+  await waitFor(() => machine.msgs.some(m => m.type === 'rename_session'), 'first rename forwarded');
+  rename(second, 'review');
+  await waitFor(() => machine.msgs.filter(m => m.type === 'rename_session').length === 2, 'both requests are in flight');
+  send(machine, { type: 'session_renamed', oldSessionId: 'notes', newSessionId: 'draft' });
+  send(machine, { type: 'rename_error', sessionId: 'notes', code: 'rename_session_not_found', params: { sessionId: 'notes' } });
+  await waitFor(() => first.msgs.some(m => m.type === 'session_action_succeeded'), 'first tab acknowledged');
+  await waitFor(() => second.msgs.some(m => m.type === 'rename_error' || m.type === 'pty_error'), 'second tab receives its failure');
+  assert.equal(first.msgs.some(m => m.type === 'rename_error' || m.type === 'pty_error'), false);
+  assert.equal(second.msgs.some(m => m.type === 'session_action_succeeded'), false);
 });
 
 test('开发机下线再上线：文件夹里它的会话先消失、回来后原样归位；另一台机器的会话一直在', async () => {

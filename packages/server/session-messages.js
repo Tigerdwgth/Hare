@@ -167,7 +167,7 @@ function createMessageStore({ now = Date.now, maxAgeMs = MAX_AGE_MS, perSessionL
       return [...messages.values()].filter(m => m.to.machineId === machineId && m.status === 'queued');
     },
 
-    /** 会话改名（真改 tmux 名 → sessionId 变了）：消息跟到新 id。 */
+    /** 会话改名（真改 zmx 名 → sessionId 变了）：消息跟到新 id。 */
     renameSession(machineId, oldId, newId) {
       return this.moveSession(machineId, oldId, machineId, newId);
     },

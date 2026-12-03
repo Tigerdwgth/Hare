@@ -20,12 +20,12 @@ import { useT } from './i18n/react';
 //   · 标签写的是 `Agent #1`、`Agent #2`（子系统的内部自增 id），谁是谁只能猜；
 //   · 初始化时给每个小人发一条硬编码的 `Working...`，于是所有人永远「在干活」；
 //   · hook 事件里的 sessionId 和 active_sessions 里的 sessionId **不是同一个命名空间**
-//     （一个是 claude 的 UUID，一个是 tmux 会话名），用它去查 id 会**凭空造出**
+//     （一个是 claude 的 UUID，一个是 终端会话名），用它去查 id 会**凭空造出**
 //     一个画布上不存在的小人；
 //   · id 映射是 module 级的 Map，会话关掉也不回收，切走视图再切回来还会重复初始化。
 //
 // 现在的规则：
-//   · 一台机器 + 一个 sessionId = 一个小人（key 带 machineId，两台机器上同名 tmux 不会撞）；
+//   · 一台机器 + 一个 sessionId = 一个小人（key 带 machineId，两台机器上同名会话 不会撞）；
 //   · 会话消失就回收 id（画布上移除 + 两张表都删）；
 //   · 从 relay 的会话快照读取阶段，切换视图与设备时共享同一结果。
 //   · 标签、机器名、工作目录、在不在跑，通过 agentInfo 一起下发给子系统去画。

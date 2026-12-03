@@ -98,7 +98,9 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
     await click(host.querySelector('a')!);
     await until(() => !!host.querySelector('[data-feishu-embed] [role=alert]'));
-    expect(host.querySelector('[data-feishu-embed] [role=alert]')!.textContent).toContain('relay 尚未配置飞书应用');
+    const setup = host.querySelector('[data-feishu-embed] [role=alert]')!.textContent;
+    expect(setup).toContain('飞书未接入，可直接在飞书中打开');
+    expect(setup).not.toContain('HARE_FEISHU_APP_ID');
     expect(host.querySelector('.folder-doc-viewer')).toBeNull();
     expect(host.querySelector('[data-feishu-embed] a')!.getAttribute('target')).toBe('_blank');
     await click(button('返回列表'));

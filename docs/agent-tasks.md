@@ -7,12 +7,7 @@
 >   把一个 agent 对话从机器 A 搬到机器 B 接着跑。
 >
 > 前置：会话间消息第一期（`docs/session-messaging.md`，第 11 节为已拍板项）已实现；
-> 「tmux 会话 ↔ agent 对话 ID 绑定 + 崩溃后自动接回」（开发机本地台账 + `agents restore`）由另一个代理在做，
-> 本文依赖它，字段名暂写作 `conversationId`，**以它最终实现为准**（第 1.3 节列出本文需要它提供的接口）。
->
-> 终端后端：本文写于只有 tmux 的时候，文中的「tmux 会话」现在同样指 zmx 会话（新建会话的默认后端）。zmx 会话的迁移
-> （源机冻结、目标机按它自己配置的后端建会话、回滚）与对话台账见 [terminal-backends.md](terminal-backends.md) 第 7 节；
-> zmx 会话的首进程就是 agent 时（`zmx attach x claude` 这样起的）迁移在规划阶段就会被拒绝。
+> 开发机 daemon 管理 zmx 会话和 agent 对话 ID 的绑定。开机恢复与跨机迁移都使用这份台账。源端冻结时需要保留 shell 供回滚，首进程本身就是 agent 的会话会在规划阶段给出原因。[终端与恢复](terminal-backends.md)
 >
 > 文中 `文件:行号` 取自 2026-11-25 的工作区。`lib/`、`hooks/`、`bin/cli.js` 与前端正被另一个代理修改，这些文件的行号会漂移，以同时给出的函数名为准。
 
@@ -33,7 +28,7 @@
 | ⑤ cwd 与代码 | 只支持 git 仓库：目标机按「同路径 → 工作区根下同 origin 的仓库 → clone」找仓库；源机的未推送提交 / 未提交改动 / 未跟踪文件打包带上，在目标机**新开 worktree** 还原，不碰目标机已有工作区（**待拍板 3**）；被忽略的文件与所有凭据一律不搬；对话内容不改写，用迁移后第一轮 prompt 说明路径映射 |
 | ⑤ 不两边同时跑 | 先冻结源 agent 再拷贝；relay 对话租约；源机绑定台账标 `migratedTo` 让 `agents restore` 跳过；源对话文件移入 `migrated/` 归档（**待拍板 4**）。任何回滚失败都停在「两边都不跑」 |
 | ⑤ 谁能迁 | 主人可以在 Dashboard 发起。开启 `migration.allowAgents` 后，其 agent 可迁移主人的其他空闲会话。目标限「我的机器」。 |
-| 第一期 | 1a 看板 + 负载（6 个任务工具 + `hare_suggest_target`、`hare task` / `machines`、桌面看板、手机看板可审）；1b 迁移（三家 agent、git 目录、人发起），依赖绑定台账上线。真 relay + 真 daemon + 私有 tmux + 真 CLI + 真 git + 三家真 agent 的「暗号」用例验证迁移确实接回了同一段对话 |
+| 第一期 | 1a 看板 + 负载（6 个任务工具 + `hare_suggest_target`、`hare task` / `machines`、桌面看板、手机看板可审）；1b 迁移（三家 agent、git 目录、人发起），依赖绑定台账上线。真 relay + 真 daemon + 私有 zmx + 真 CLI + 真 git；可选的三家真 agent「暗号」用例验证迁移确实接回了同一段对话 |
 
 ---
 
@@ -69,14 +64,11 @@
 全仓库 `lib/` 与 `packages/server/*.js` 里没有 `os.loadavg` / `os.freemem` / `nvidia-smi` 的调用；
 没有记录本机装了哪些 agent CLI、什么版本；也没有磁盘余量。第 4 节补齐。
 
-### 1.3 依赖：会话 ↔ 对话绑定（另一个代理在做）
+### 1.3 依赖：会话与对话绑定
 
-现在 dashboard sessionId 与 agent 对话 ID 只在两处碰头：Claude 会话靠扫 `~/.claude/projects/**/*.jsonl` 首行的 `sessionId`+`cwd`
-按 tmux 名前缀对上（`ws-client.js` `scanActiveSessions`，只对 dashboard 用 UUID 起名的会话有效）；hook 事件里带 agent 的 `session_id`。
-手动建的 tmux 会话（用户大量在用）里跑的 agent，dashboard 不知道它是哪个对话。
-LESSONS_LEARNED「2026-11-19 子代理一条清理命令杀掉了 workbox 的真实 tmux server」已经记下：没有这层对应关系，崩溃后只能起新对话。
+状态 hook 报告 agent 的对话 ID 与 zmx 会话名。本机 daemon 将绑定持久化到 `agent-bindings.json`，并在 `active_sessions` 中报告。手动命名的会话也可通过 hook 绑定原对话。
 
-本设计**不自己做绑定**，需要绑定台账提供以下接口（字段名以实际实现为准，下文统一写 `conversationId`）：
+任务与迁移依赖下列能力。
 
 | 需要的能力 | 用途 |
 |---|---|
@@ -289,12 +281,12 @@ Hare 不提供定时器（第 1.4 节）。
 
 没有合适的空闲接活会话时，relay 为已就绪的自动任务预约 worker。显式 `hare_spawn` 接受待办任务号并使用同一选择流程。
 任务指定的 harness 优先，其次使用主人设置的默认 harness（初始为 Claude）。在符合要求的机器中优先使用用户默认机器，再按 placement 排序。
-目录取任务的 `requirements.cwd` 或选中机器的默认工作目录。daemon 声明 `spawn/1`，使用本机的 tmux 或 zmx 后端启动。
+目录取任务的 `requirements.cwd` 或选中机器的默认工作目录。daemon 声明 `spawn/1`，使用本机的 zmx启动。
 新会话可接活且有侧栏标记，启动后报告对应 harness 的 idle 状态时才收派活消息。
 每个用户的自动会话上限初始为 2，可在设置中调整，0 关闭自动启动。启动中的预约和已存在的自动会话均占名额。
 任务完成保留会话，空闲时可接后续任务。配额不足时，自动任务留在队列，显式申请返回 `worker_limit`。
 
-### 2.8 任务跟着对话走，不跟着 tmux 名走
+### 2.8 任务跟着对话走，不跟着 会话名走
 
 - 认领时记下 `assignee.conversationId`（有绑定时）。会话改名：接 `session_renamed`，任务里的 sessionId 跟着改（与消息、置顶同一处）。
 - **崩溃恢复 / 迁移后**，同一个 `conversationId` 出现在别的会话（甚至别的机器）上：relay 在 `active_sessions` 更新时按 `conversationId`
@@ -485,9 +477,9 @@ planning ──▶ planned ──(人确认)──▶ freezing ──▶ copying
 | ④ 冻结 | relay + 源机 | 源会话 phase 必须是 `idle`（`running` / `waiting` 一律拒绝 —— 不打断正在干活或等人确认的 agent）。relay 把对话租约（5.6）置为 `migrating`；源机 daemon 结束窗格里的 agent 进程（按 `pane_pid` 的子进程找，SIGTERM，10 秒内等它退出、文件写完），窗格留在 shell 并打印一行「正在迁移到 B …」 |
 | ⑤ 传输 | 源机 → relay → 目标机 | 经已有的机器 WebSocket 分块（256KB、base64、每块带序号，每文件带 sha256），目标机每 8 块回一次 ack 做流控；relay 只转发不落盘、不缓存超过窗口的数据；单次上限 500MB。先写到目标机暂存目录 `<HARE_HOME>/migrations/<迁移id>/`，全部校验通过再移到正式位置 |
 | ⑥ 落地 | 目标机 daemon | 代码同步（5.3）；对话文件放到正式位置：Claude 放进 `~/.claude/projects/<目标 cwd 的编码>/`（编码结果超过 200 字符时不自己算哈希，列为 blocker）；Codex 按原相对路径放进 `$CODEX_HOME/sessions/`；OpenCode 在目标 cwd 里跑 `opencode import <文件>` |
-| ⑦ 启动 | 目标机 daemon | 新建 tmux 会话（优先沿用原会话名，撞名加 `-m`），cwd = 目标目录，命令 = 恢复命令（Claude `claude --resume <id>`、Codex `codex resume <id> -C <目录>`、OpenCode `opencode -s <id>`）+ 绑定台账记下的原启动参数（模型、权限模式）；首轮 prompt 用命令行参数给出「迁移说明」（5.4），各家是否支持「恢复 + 首轮 prompt」实现时以 `--help` 核对，不支持的那家改成排队消息，等它第一次 Stop 后投递 |
+| ⑦ 启动 | 目标机 daemon | 新建 zmx 会话（优先沿用原会话名，撞名加 `-m`），cwd = 目标目录，命令 = 恢复命令（Claude `claude --resume <id>`、Codex `codex resume <id> -C <目录>`、OpenCode `opencode -s <id>`）+ 绑定台账记下的原启动参数（模型、权限模式）；首轮 prompt 用命令行参数给出「迁移说明」（5.4），各家是否支持「恢复 + 首轮 prompt」实现时以 `--help` 核对，不支持的那家改成排队消息，等它第一次 Stop 后投递 |
 | ⑧ 验证 | relay | 60 秒内收到新会话的 hook 事件且其 agent `session_id` === `conversationId`，并完成迁移说明那一轮（Stop）→ 通过；写入目标机绑定台账 |
-| ⑨ 收尾 | relay + 两端 | 租约指向新位置；源机绑定台账标 `migratedTo`；源机对话文件移入 `<HARE_HOME>/migrated/<迁移id>/`（保留 30 天，见 5.6 与待拍板 4）；关掉源 tmux 会话；任务的 `assignee` 按 `conversationId` 指到新会话（第 2.8 节）；发往源会话、还在排队的消息改投新会话（与会话改名迁移同一个函数）；归属台账给新会话登记同一个主人 |
+| ⑨ 收尾 | relay + 两端 | 租约指向新位置；源机绑定台账标 `migratedTo`；源机对话文件移入 `<HARE_HOME>/migrated/<迁移id>/`（保留 30 天，见 5.6 与待拍板 4）；关掉源 zmx 会话；任务的 `assignee` 按 `conversationId` 指到新会话（第 2.8 节）；发往源会话、还在排队的消息改投新会话（与会话改名迁移同一个函数）；归属台账给新会话登记同一个主人 |
 
 ### 5.3 cwd 与代码：只用 git，目标机上开新 worktree
 
@@ -579,7 +571,7 @@ relay 在迁移中途重启后，按记录的阶段继续或回滚（④ 之前�
 | 目标机「同一绝对路径」的仓库直接用 | 只认目标机自己地盘（HOME 或 `migration.workspaceRoots`）之下的同路径仓库 | 挂载进来的共享目录、别的账号的路径不是这台机器的工作区 |
 | 原启动参数从绑定台账取 | 规划 / 冻结时从 `ps` 读 agent 进程的命令行，按白名单保留（模型、权限模式、`--add-dir` 等），路径参数映射到目标仓库，映射不了的丢掉并列 warning | 绑定台账不记启动参数 |
 | 恢复命令带首轮 prompt（三家都用交互式恢复命令） | OpenCode 是 `opencode run -s <id> "<迁移说明>" && opencode -s <id>` 两段 | TUI 恢复时不提交 `--prompt`（5.1 第 3 条） |
-| — | 冻结时窗格本身就是 agent 进程（`tmux new-session … claude`）：先 `remain-on-exit`，agent 退出后 `respawn-pane` 换成 shell（显式给 `default-command` / `default-shell`，不给命令会重跑 agent） | 回滚时要在原窗格里拉起 |
+| 冻结时窗格首进程就是 agent | 规划阶段报告无法冻结 | agent 退出会关闭这个 zmx 会话，原终端里需要有 shell 才能回滚 |
 | — | 目标机新目录里 Claude / Codex 可能弹「信任此文件夹」：迁移**不替用户点**，也不改 `~/.claude.json` / `config.toml`；验证期间需要人在 Dashboard 上点一下（真 agent 测试里由测试扮演用户点） | 信任是用户对目录的授权，自动改配置文件还会和运行中的 agent 抢写 |
 
 错误码：`not_found`（看不见与不存在一样）、`denied`、`not_agent`、`no_binding`、`unsupported_daemon`、`conflict`、`no_target`、`bad_state`、`busy`、`offline`、`migrating`（租约挡住派活）。
@@ -621,13 +613,7 @@ relay 在迁移中途重启后，按记录的阶段继续或回滚（④ 之前�
 
 ## 7. 测试方案
 
-全部用真实组件：真 relay 进程、真 daemon 进程、私有 tmux、真 `hare` 命令行、真 git、真 agent CLI；不用 mock / 假 ws。
-环境隔离照消息的做法（`docs/session-messaging.md` 7.1、`tests/helpers/isolated-tmux.js`）：
-
-- 每台「模拟开发机」= 独立的 `HOME`（迁移要两份互不相干的 `~/.claude` / `~/.codex` / OpenCode 数据目录）+ 独立 `HARE_HOME` + 一个 daemon + 一个私有 tmux server。
-- tmux 一律经 shim `exec <真 tmux> -S <私有 socket> -f /dev/null "$@"`，子进程环境先删 `TMUX` / `TMUX_PANE` / `TMUX_TMPDIR`，
-  手动命令也是 `env -u TMUX tmux -S <socket> …`；清理只用 `-S <socket> kill-server` 与按 PID 结束自己起的进程，跑完 `ps` 核对无残留
-  （LESSONS_LEARNED「2026-11-19 子代理一条清理命令杀掉了 workbox 的真实 tmux server」）。
+测试使用真实 relay、daemon、git 和 CLI。每台模拟机器有独立的临时 `HOME`、`HARE_HOME` 和 zmx socket 目录。`tests/helpers/isolated-zmx.mts` 把 Hare 的 `HARE_ZMX_DIR` 与原生 zmx 的 `ZMX_DIR` 指向同一个私有目录。清理时逐个关闭该目录中测试建立的会话，按 PID 结束测试启动的 daemon。
 - 临时根目录取 `realpath`（Codex 信任键，LESSONS_LEARNED「2026-11-20」）；用户真实的 `~/.claude`、`~/.codex`、OpenCode 数据跑前后核对 mtime / sha256 不变。
 
 ### 7.1 看板：协议、权限、并发（确定性，不需要大模型）
@@ -772,4 +758,4 @@ Codex / OpenCode 拷一份 auth.json 到临时目录）。git 远端是临时目
 1. **任务落盘**：relay 数据目录的 `tasks.jsonl`，done / canceled 30 天后清理（第 2.3 节）。
 2. **自动指派只派给标了「接活」的会话**，默认所有会话都不接活（第 2.7 节）。
 3. **迁移时未推送提交 / 未提交改动打包带上**，在目标机新开 worktree（分支 `hare/migrate/<id>`）还原，不碰目标机已有工作区；凭据与 `.gitignore` 忽略的文件不带（第 5.3 节）。
-4. **迁移成功后源机对话文件移入 `~/.hare/migrated/<迁移id>/` 归档 30 天，并关掉源 tmux 会话**（第 5.6 节）。
+4. **迁移成功后源机对话文件移入 `~/.hare/migrated/<迁移id>/` 归档 30 天，并关掉源 zmx 会话**（第 5.6 节）。

@@ -4,9 +4,9 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
+  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
-import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
+import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
@@ -17,6 +17,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { createUploadTransport } from '../upload-transport';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
+import { readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
@@ -40,12 +41,11 @@ import { useTheme, xtermTheme } from '../theme';
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
-const SCROLL_DEAD_ZONE_PX = 2; // 小于这个位移不当滚动，留给点击判定
 
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN }) {
   const t = useT();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -77,6 +77,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [pasteFallback, setPasteFallback] = useState(null);    // null=不显示；字符串=手动粘贴框里的内容
   const [dragActive, setDragActive] = useState(false);
   const [directKeyboard, setDirectKeyboard] = useState(false);
+  const [permissionOptions, setPermissionOptions] = useState([]);
 
   function sendText(text) {
     const socket = wsRef.current;
@@ -85,22 +86,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     return true;
   }
 
-  // 发给程序的整段文字（继续、粘贴、上传路径）：tmux 停在 copy-mode 时文字会被它吃掉，先退出来。
-  // 方向键、滚轮等按键序列不能走这里，它们本来就要在 copy-mode 里生效。
+  // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
     scrollToBottom();
     return sendText(text);
   }
 
-  // 回到最新输出。tmux 滚历史时进的是 copy-mode，那份内容在 alternate screen，
-  // xterm 自己的 scrollback 是空的 —— term.scrollToBottom() 只管得着后者，
-  // 退出 copy-mode 只有开发机侧的 tmux 做得到。两条路都走，各管各的缓冲区。
-  // （桌面版 TerminalPanel.jsx 里是同一份实现，改一处要同步另一处。）
+  // zmx history is replayed into the browser terminal.
   function scrollToBottom() {
     termRef.current?.scrollToBottom();
-    const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({ type: 'scroll_to_bottom', machineId, sessionId }));
   }
 
   // 一条自动消失的提示。错误留久一点，够看清为什么没传上去。
@@ -160,8 +154,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }));
   }
 
-  // 开 PTY。**只接受真量出来的尺寸**：猜出来的默认值一旦进了 tmux resize-window，
-  // 窗口就被钉成 manual，从此不跟随任何客户端，而隐藏的面板永远量不到尺寸去纠正它。
+  // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
   function sendOpenTerminal(size) {
     const socket = wsRef.current;
@@ -219,15 +212,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const term = new Terminal({
       theme: xtermTheme(T),
       cursorBlink: true,
-      // 手机屏窄，13px 能多放几列；再小 tmux 状态栏会糊
+      // 手机屏窄，13px 能多放几列
       fontSize: 13,
       fontFamily: '"JetBrains Mono", monospace',
-      // 内容在 tmux 的 alternate screen，xterm 自己的 scrollback 只存少量启动输出（同桌面版）
       scrollback: 2000,
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
+    openTerminal(term, containerRef.current);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;
@@ -238,18 +230,13 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
     term.onData((data) => sendText(data));
 
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
       const dim = term._core?._renderService?.dimensions?.css?.cell;
       return { w: dim?.width || 8, h: dim?.height || 18 };
     };
 
-    // ── 触摸滚动 ──
-    // 终端里跑的是 tmux attach，内容在 alternate screen 缓冲区，xterm 自身 scrollback 为空，
-    // term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。桌面滚轮能滚是因为
-    // xterm 把滚轮编码成 SGR 鼠标事件交给 tmux。这里把手指滑动翻译成同样的事件。
-    let touchY = 0;
-    let scrollAccum = 0;
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
     let tapStartTime = 0;
     let tapStartX = 0;
     let tapStartY = 0;
@@ -267,17 +254,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // navigator.clipboard，复制要回退 document.execCommand，而它**必须在用户手势的
     // 调用栈里**才生效。touchend 是真手势，定时器不是。
     const selectLineAt = (clientY) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
+      const rect = containerRef.current.querySelector('.xterm-rows').getBoundingClientRect();
       const { h } = cellSize();
-      const viewportRow = Math.max(0, Math.min(term.rows - 1, Math.floor((clientY - rect.top - 4) / h)));
+      const viewportRow = Math.max(0, Math.min(term.buffer.active.length - term.buffer.active.viewportY - 1, Math.floor((clientY - rect.top) / h)));
       const absolute = term.buffer.active.viewportY + viewportRow;
       term.selectLines(absolute, absolute);
     };
 
     const onTouchStart = (e) => {
-      touchY = e.touches[0].clientY;
-      scrollAccum = 0;
       tapStartTime = Date.now();
       tapStartX = e.touches[0].clientX;
       tapStartY = e.touches[0].clientY;
@@ -300,43 +284,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         cancelLongPress();
         longPressFired = false;
       }
-      // 自然滚动（内容跟手）：手指下滑 = 看更早内容（滚轮上）。方向换算在
-      // fingerDeltaToAccum 里并配了单测（历史上反过一次）。
-      // preventDefault 必须无条件先调，不能放在死区判断之后：手指起步慢的时候
-      // 前几个 touchmove 的 dy 都小于死区，一旦这几下没 preventDefault，浏览器就把
-      // 这次手势认成自己的滚动/回弹，**之后再调 preventDefault 也不管用了**（手势
-      // 归属只在开头判定一次）——表现就是「刚开始滑的时候一顿一顿的」。
-      e.preventDefault();
-      const dy = fingerDeltaToAccum(touchY, cur.clientY);
-      touchY = cur.clientY;
-      if (Math.abs(dy) < SCROLL_DEAD_ZONE_PX) return;
-      scrollAccum += dy;
-      const { w, h } = cellSize();
-      if (mouseActive()) {
-        // 一个滚轮事件在 tmux copy-mode 里滚 5 行，所以换算按「5 行 × 行高」的
-        // 手指位移一步，手指和内容才是 1:1（见 terminal-touch-scroll.js）。
-        const taken = takeWheelSteps(scrollAccum, h);
-        scrollAccum = taken.accum;
-        if (taken.steps === 0) return;
-        const rect = containerRef.current.getBoundingClientRect();
-        const col = Math.max(1, Math.min(term.cols, Math.floor((cur.clientX - rect.left - 4) / w) + 1));
-        const row = Math.max(1, Math.min(term.rows, Math.floor((cur.clientY - rect.top - 4) / h) + 1));
-        sendText(buildWheelSequence(taken.steps, col, row));
-      } else {
-        // 无鼠标上报（tmux mouse off / 裸 shell）：退回 xterm 本地滚动。
-        // scrollLines(正) = 滚到较新内容，取负号才和 tmux 分支同向（下滑=看更早）。
-        const lineHeight = Math.max(14, h);
-        const lines = Math.trunc(scrollAccum / lineHeight);
-        if (lines !== 0) {
-          term.scrollLines(-lines);
-          scrollAccum -= lines * lineHeight;
-        }
-      }
     };
 
     const onTouchEnd = (e) => {
       cancelLongPress();
-      scrollAccum = 0;
       if (longPressFired) {
         // 长按已经把整行选中了，松手这一下（真用户手势）负责复制
         const text = term.getSelection();
@@ -357,13 +308,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     };
     const moveCursor = (ct, rect, w, h) => {
       if (mouseActive()) {
-        // tmux 开着鼠标上报（典型是分屏）：tap 合成 SGR 左键，tmux 据此切 pane。
         // 不 term.focus()，否则输入法会被顶出来。
         const { col, row } = clientXYToCell(ct.clientX, ct.clientY, rect, w, h, term.cols, term.rows);
         sendText(buildClickSequence(col, row));
         return;
       }
-      // 非 tmux 场景：同一行内点击 = 用左右方向键把光标挪过去
+      // 未开启应用鼠标上报时：同一行内点击 = 用左右方向键把光标挪过去
       const targetCol = Math.max(0, Math.floor((ct.clientX - rect.left - 4) / w));
       const targetRow = Math.floor((ct.clientY - rect.top - 4) / h);
       const buf = term.buffer.active;
@@ -419,11 +369,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       onDragState: setDragActive,
     });
 
-    const onTouchCancel = () => { cancelLongPress(); scrollAccum = 0; longPressFired = false; };
+    const onTouchCancel = () => { cancelLongPress(); longPressFired = false; };
 
     const el = containerRef.current;
     el.addEventListener('touchstart', onTouchStart, { passive: true });
-    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchCancel, { passive: true });
 
@@ -431,6 +381,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       cancelLongPress();
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       ro.disconnect();
+      disposeTouchScroll();
       disposeFontRefit();
       imeHandle.dispose();
       imeCommitHandle.dispose();
@@ -448,7 +399,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── pty_data ──
-  // 关键时序：先注册 listener 再发 open_terminal，否则 tmux 刚 attach 时发的终端初始化与整屏重绘会丢，
+  // 关键时序：先注册 listener 再发 open_terminal，否则 zmx 刚 attach 时发的终端初始化与整屏重绘会丢，
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;
@@ -497,7 +448,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   useEffect(() => {
     const textarea = containerRef.current?.querySelector('.xterm-helper-textarea');
     if (!textarea) return;
-    if (directKeyboard) {
+    if (directKeyboard && connected) {
       textarea.removeAttribute('readonly');
       textarea.inputMode = 'text';
       termRef.current?.focus();
@@ -506,7 +457,23 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       textarea.setAttribute('readonly', '');
       textarea.blur();
     }
-  }, [directKeyboard]);
+  }, [directKeyboard, connected]);
+
+  useEffect(() => {
+    if (!permissionPending || !visible || !connected) {
+      setPermissionOptions([]);
+      return;
+    }
+    const term = termRef.current;
+    const refresh = () => {
+      const next = readPermissionOptions(term);
+      setPermissionOptions(current => next.length === current.length && next.every((label, i) => current[i] === label) ? current : next);
+    };
+    refresh();
+    const parsed = term.onWriteParsed(refresh);
+    const resized = term.onResize(refresh);
+    return () => { parsed.dispose(); resized.dispose(); };
+  }, [permissionPending, visible, connected]);
 
   return (
     <div style={{
@@ -668,13 +635,15 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         )}
       </div>
 
-      <div style={{
+      <div className="mobile-terminal-dock">
+      <div className="mobile-terminal-composer" style={{
         display: 'flex', gap: '6px', padding: '5px 8px',
         borderTop: `1px solid ${T.termBorder}`, background: T.termBase, flexShrink: 0,
       }}>
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          disabled={!connected}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
@@ -684,6 +653,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       </div>
 
       <MobileKeyBar
+        disabled={!connected}
+        harness={harness}
+        permissionPending={permissionPending}
+        options={permissionOptions}
         onSendText={sendText}
         onSendToProgram={sendToProgram}
         onSendLine={() => composerRef.current?.sendLine()}
@@ -715,6 +688,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         directKeyboard={directKeyboard}
         onToggleDirectKeyboard={() => setDirectKeyboard(v => !v)}
       />
+      </div>
 
       {/* 相册选图：手机上没有拖拽、粘贴也不顺手，这个按钮才是主入口。
           accept="image/*" 在 iOS 上会同时给出「照片图库 / 拍照 / 浏览文件」。 */}

@@ -14,13 +14,7 @@ export default {
   toggleTheme: '切换主题',
   notConnectedRetry: '还没连上服务器，稍后再试',
   /** 行内错误条：点一下关掉 */
-  tapToDismiss: '{error}（点一下关掉）',
 
-  // ── relay 回执里的操作错误（useRelay） ──
-  folderActionFailed: '文件夹操作失败',
-  renameFailed: '重命名失败',
-  terminalActionFailed: '终端操作失败：{error}',
-  unknownError: '未知错误',
 
   // ── 会话列表（MobileSessionList） ──
   noOnlineMachines: '没有在线的开发机',
@@ -61,7 +55,7 @@ export default {
   workerOnHint: '自动指派会派给它',
   workerOffHint: '标上后自动指派才会派给它',
   stopSession: '停止会话',
-  stopSessionHint: '结束会话中运行的进程',
+  stopSessionHint: '结束会话中运行的程序',
 
   // ── 文件夹 ⋯ 面板、目标选择、输入面板 ──
   newSubfolder: '在里面新建子文件夹',
@@ -90,24 +84,16 @@ export default {
   keyLeft: '左方向键',
   keyRight: '右方向键',
   keyShiftLeft: 'Shift+左方向键（回答 Codex 问题）',
-  scrollToBottomTitle: '回到最新输出（退出 tmux 复制模式，跳到最底部）',
   ctrlCTitle: 'Ctrl+C（中断当前命令）',
-  enterTitle: '回车：发送输入框内容（空框 = 发一个回车）',
-  newlineKey: '换行',
-  newlineTitle: '在输入框里换行（不发送）',
-  resumeKey: '继续',
   resumeTitle: '向终端发送「继续」+ 回车',
-  slashTitle: '先 Ctrl+C 打断，再发送 {cmd}',
   imageKey: '图片',
   imageTitle: '从相册选图上传到这台开发机，并把路径敲进终端',
-  copyTitle: '复制选中内容；没有选中则复制整个终端缓冲（长按终端某行可选中该行）',
-  copyCommandKey: '复制命令',
-  copyCommandTitle: '先长按终端里命令的任意一行选中，再点这里：把整条命令拼成一行复制（去缩进、拼回被折断的行）',
-  pasteKey: '粘贴',
-  pasteTitle: '把剪贴板内容敲进终端（HTTP 页面读不到剪贴板时会弹出手动粘贴框）',
+  copyTitle: '复制选中的文字，未选中时复制终端内容',
+  copyCommandTitle: '长按选中命令，再将它拼成一行复制',
+  pasteTitle: '将剪贴板内容粘贴到终端',
   directKey: '直连',
-  directOnTitle: '当前：按键直达终端（TUI 的 y/n、vim 用这个）。点此切回输入框模式',
-  directOffTitle: '当前：输入框模式（打整行再发）。点此让按键直达终端',
+  directOnTitle: '按键直达终端，点此切回输入框模式',
+  directOffTitle: '输入框模式，点此将每个按键直接发给终端',
 
   // ── 终端（MobileTerminal）：提示条、手动复制 / 粘贴面板、输入框 ──
   clipboardEmpty: '剪贴板是空的',
@@ -119,10 +105,10 @@ export default {
   emptyLine: '这一行是空的',
   dropToUpload: '松手上传到这台开发机',
   copyBlockedTitle: '浏览器挡住了自动复制',
-  copyBlockedHint: '页面走的是 HTTP，拿不到剪贴板接口。长按下面的文字选中，再点「拷贝」。',
+  copyBlockedHint: '长按下面的文字，选中后点「拷贝」。',
   copyTextAria: '待复制的内容',
   pasteBlockedTitle: '浏览器不让网页读剪贴板',
-  pasteBlockedHint: '页面走的是 HTTP，拿不到剪贴板接口。长按下面的框粘贴，再点「发送到终端」。',
+  pasteBlockedHint: '长按下面的输入框粘贴，再点「发送到终端」。',
   pasteTextAria: '要粘贴到终端的内容',
   sendToTerminal: '发送到终端',
   composerDirect: '直连模式：按键直达终端',
@@ -174,7 +160,8 @@ export default {
   fieldNote: '备注',
 
   // ── 提问（MobileQuestions） ──
-  questionsWaiting: { other: '{count} 个问题等你回答' },
+  hideHeader: '收起顶栏',
+  showHeader: '展开顶栏',
 
   // ── 会话间消息（MobileMessages） ──
   readOnly: '只读',

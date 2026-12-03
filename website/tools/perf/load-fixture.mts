@@ -74,7 +74,7 @@ async function runRelay(options: Options, home: string) {
       if (msg.type === 'scan_active') ws.send(JSON.stringify({ type: 'active_sessions', sessions }));
       if (msg.type === 'pty_open') ws.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId,
         data: Buffer.from(`Hare demo: ${msg.sessionId}\r\n`).toString('base64') }));
-      if (msg.type === 'msg_deliver') ws.receipt('msg_delivered', msg.messageId, { sessionId: msg.sessionId, via: 'tmux' });
+      if (msg.type === 'msg_deliver') ws.receipt('msg_delivered', msg.messageId, { sessionId: msg.sessionId, via: 'zmx' });
     });
     return { ws, sessions, outputs: sessions.filter(s => s.isRunning) };
   }));

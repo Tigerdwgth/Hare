@@ -161,7 +161,7 @@ describe.skipIf(skip)('面板里直接浏览', () => {
 
   test('both hard-wrap fragments resolve on the daemon until a readable single-line target takes precedence', async () => {
     const session = { machineId: MACHINE, sessionId: 'workbox' };
-    backend.iso.startIdleSession(session.sessionId, backend.repo);
+    backend.iso.start(session.sessionId, ['cat'], { cwd: backend.repo });
     backend.relay.refreshSessionLists();
     await waitFor(() => backend.relay.machines.get(MACHINE).sessions.some((s: { sessionId: string }) => s.sessionId === session.sessionId), 'terminal session');
     const term = new Terminal({ cols: 60, rows: 5 });

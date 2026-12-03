@@ -49,7 +49,7 @@ test('共享失败保留界面并显示原因', async () => {
 test('桌面右键菜单连接共享面板', async () => {
   await act(async () => root.render(<SessionTabs token="desktop-token" activeSessions={[session]} openTerminals={[]} />));
   await act(async () => host.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
-  await click([...host.querySelectorAll('div')].find(el => el.textContent === '共享会话…'));
+  await click([...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent === '共享会话…'));
   expect(host.querySelector('[role="dialog"]')).toBeTruthy();
   const [url, options] = fetch.mock.calls.at(-1);
   expect(new URL(url, 'http://localhost').searchParams.get('sessionId')).toBe('示例会话');

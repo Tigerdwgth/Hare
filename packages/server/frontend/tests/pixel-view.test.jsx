@@ -75,7 +75,7 @@ describe('谁是谁：下发真实会话信息', () => {
     const infos = typesOf('agentInfo');
     expect(infos).toHaveLength(1);
     expect(infos[0].info).toEqual({
-      label: 'my-dev',                 // 用户自己起的 tmux 名 → 直接当标题（与侧栏同一套规则）
+      label: 'my-dev',                 // 用户自己起的会话名 → 直接当标题（与侧栏同一套规则）
       machine: 'laptop-a',               // 机器名剥掉 DNS 域（与侧栏同一份 machine-name.js）
       cwd: '/work/alpha',
       tool: 'claude',
@@ -156,7 +156,7 @@ describe('增删会话', () => {
     expect(typesOf('agentClosed')).toHaveLength(1);
   });
 
-  test('两台机器上同名 tmux 是两个小人（key 带 machineId，切标签页不会互相顶掉）', () => {
+  test('两台机器上同名会话 是两个小人（key 带 machineId，切标签页不会互相顶掉）', () => {
     // 一台机器一个标签页，所以画布上一次只有一台机器的人；
     // 但两边的 key 带着 machineId，各自是独立的小人（id 不同、不会互相覆盖）
     render([

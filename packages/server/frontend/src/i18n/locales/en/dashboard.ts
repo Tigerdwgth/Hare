@@ -3,6 +3,14 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/dashboard';
 
 const en: DomainShape<typeof zh> = {
+  launchPending: 'Starting…',
+  sessionStopped: 'Session stopped',
+  sessionRenamed: 'Session renamed',
+  sessionMoved: 'Session moved',
+  messagingFailed: 'Message action failed: {reason}',
+  migrationFailed: 'Migration failed: {reason}',
+  launchOffline: 'Dev machine {name} is offline',
+  launchTimeout: 'Dev machine {name} did not respond. The session may not have started. You can try again.',
   expandSidebar: 'Expand sidebar',
   collapseSidebar: 'Collapse sidebar',
   messagesTitle: 'Messages between sessions (what agents send each other, read-only)',
@@ -47,12 +55,11 @@ const en: DomainShape<typeof zh> = {
   soundOffTitle: 'Sounds: off (only this browser on this machine). Click to turn on',
   toLight: 'Switch to light mode',
   toDark: 'Switch to dark mode',
-  modelNeedsSession: 'Open a claude session first',
-  modelOnlyClaude: 'Only claude sessions can switch models (this terminal runs {tool})',
-  modelSwitch: 'Switch the model to {model} (sends /model {model} to the current terminal)',
+  awaitingSession: 'Connecting to session',
+  modelSwitch: 'Switch to {model}',
 
-  emptyTitle: 'Pick a session or start a new terminal',
-  emptyHint: 'Choose one in the left panel, or open the "Files" tab',
+  emptyTitle: 'Select or start a session',
+  emptyHint: 'Choose a session on the left or start one from Files',
 
   newBuild: 'A new version of the frontend is live',
   notConnected: 'Not connected to the server yet. Try again in a moment',

@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const P = require('../lib/messaging/protocol');
 const { BUILDERS } = require('../lib/messaging/daemon-endpoint');
@@ -142,14 +142,14 @@ test('wait 等任务：只给 tasks 默认 task_changed；没给 tasks 时请求
 
 // ── 只支持消息的 relay（任务看板之前的版本）：任务请求立即 unsupported，消息请求照常转发 ──
 
-const iso = createIsolatedTmux('vtu-');
+const iso = createIsolatedZmx('vtu-');
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vtu-')));
 after(() => {
   if (iso) iso.kill();
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 unsupported，不发给 relay；消息请求照常转发', { skip: iso ? false : '本机没有 tmux' }, async () => {
+test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 unsupported，不发给 relay；消息请求照常转发', { skip: iso ? false : '本机没有 zmx' }, async () => {
   iso.useInProcess();
   process.env.HARE_HOME = path.join(root, 'hare');
   const WebSocket = require('ws');
@@ -182,9 +182,9 @@ test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 un
     // session-delta/1 与 doc-sync/2 是 daemon 固有能力，不依赖消息模块或 relay 的任务能力。
     // site/1（直接浏览 HTML，lib/site-files.mts）与消息模块无关：Node 能跑 .mts 才有
     const site = process.features.typescript ? ['site/1'] : [];
-    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'spawn/1', 'stats/1', 'session-delta/1', 'show/1', 'doc-sync/2', 'local-docs/1', 'agent-skills/1', 'file-read-id/1', 'stop-result/1', ...site], '挂了消息模块就声明任务、展示、推送和启动 worker 的能力');
+    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'spawn/1', 'stats/1', 'session-delta/1', 'show/1', 'doc-sync/2', 'local-docs/1', 'agent-skills/1', 'file-read-id/1', 'stop-result/1', 'zmx-only/1', ...site], '挂了消息模块就声明任务、展示、推送和启动 worker 的能力');
     await new Promise((r) => setTimeout(r, 100));   // relay_hello 到达
-    const opts = { socketPath, caller: { pane: '%1', tmuxSession: 'cc-s' } };
+    const opts = { socketPath, caller: { pane: 'zmx:cc-s', tmuxSession: 'cc-s' } };
     for (const [method, params] of [['task_list', {}], ['task_create', { title: 'x' }], ['suggest_target', {}], ['wait', { tasks: ['T-1'] }]]) {
       const t0 = Date.now();
       await assert.rejects(request(method, params, opts), (e) => e.code === 'unsupported' && /任务看板/.test(e.message), method);

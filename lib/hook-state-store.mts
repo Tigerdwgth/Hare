@@ -10,7 +10,6 @@
 // 会话已经不在了的条目在读的时候丢掉（同名的新会话不能继承旧会话的状态）。
 import fs from 'node:fs';
 import atomic from './atomic-file.js';
-import tmuxExec from './tmux-exec.js';
 import * as zmx from './terminal/zmx-backend.mts';
 import { currentBootId } from './terminal/index.mts';
 
@@ -20,7 +19,7 @@ export interface HookState {
   /** 最后一次 hook 事件发生的时刻（ms）。 */
   ts: number;
   statusHook?: { hookEvent: string; notificationType?: string; timestamp: number };
-  /** 会话名（tmux 会话名 / zmx 会话的 Hare 名）；不在终端会话里的 agent 没有。 */
+  /** 会话名（zmx 会话的 Hare 名）；不在终端会话里的 agent 没有。 */
   tmux?: string;
   /** agent 所在窗格。 */
   pane?: string;
@@ -44,10 +43,7 @@ export function sessionInstance(name: string, pane?: string): string | undefined
     if (e?.name === name) return `zmx:${currentBootId()}:${e.pid}:${e.createdMs}`;
     return undefined;
   }
-  const r = tmuxExec.spawnTmuxSync(['display-message', '-p', '-t', `=${name}:`, '#{session_name}\t#{pid}:#{start_time}:#{session_id}'], { encoding: 'utf8' });
-  if (r.status !== 0) return undefined;
-  const [session, identity] = String(r.stdout).trim().split('\t');
-  return session === name ? `tmux:${currentBootId()}:${identity}` : undefined;
+  return undefined;
 }
 
 /**

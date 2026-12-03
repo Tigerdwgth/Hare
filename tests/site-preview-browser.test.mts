@@ -16,11 +16,11 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { EXTERNAL_FRAME_SANDBOX } from '../packages/server/frontend/src/docs/external-frame.ts';
-import isolatedTmux from './helpers/isolated-tmux.js';
+import { createIsolatedZmx } from './helpers/isolated-zmx.mts';
 import realRelay from './helpers/real-relay.js';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 
-const { createIsolatedTmux } = isolatedTmux;
+
 const { startRealRelay } = realRelay;
 const require = createRequire(import.meta.url);
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -36,12 +36,12 @@ process.env.HOME = path.join(TMP, 'home');
 process.env.HARE_HOME = path.join(TMP, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(TMP, 'ipc');
 for (const d of [process.env.HOME, process.env.HARE_HOME, process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR]) fs.mkdirSync(d, { recursive: true });
-const iso = createIsolatedTmux('hare-sbr-');
+const iso = createIsolatedZmx('hare-sbr-');
 if (iso) {
   cleanup.defer(() => iso.kill());
   iso.useInProcess();
 }
-const skip = !fs.existsSync(CHROME) ? '本机没有 Chrome' : !iso ? '本机没有 tmux' : false;
+const skip = !fs.existsSync(CHROME) ? '本机没有 Chrome' : !iso ? '本机没有 zmx' : false;
 
 const MACHINE = 'workbox';
 const PROJ = path.join(TMP, 'proj');   // 不在 git 仓库里

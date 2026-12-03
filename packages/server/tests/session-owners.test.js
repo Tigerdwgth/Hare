@@ -56,7 +56,7 @@ test('owner and viewer tuple keys round-trip both identifiers', () => {
   assert.deepStrictEqual(owners.parseKey(owners.key(machineId, sessionId)), { machineId, id: sessionId });
 });
 
-test('renameSession 把归属迁到新 sessionId（tmux 改名后 id 会变）', () => {
+test('renameSession 把归属迁到新 sessionId（zmx 改名后 id 会变）', () => {
   owners.setOwner('m1', 'old', 'alice');
   assert.strictEqual(owners.renameSession('m1', 'old', 'new'), true);
   assert.strictEqual(owners.getOwner('m1', 'new'), 'alice');

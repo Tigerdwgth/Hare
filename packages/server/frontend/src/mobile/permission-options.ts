@@ -1,0 +1,56 @@
+// i18n-allow-file: These patterns match terminal output in its original language.
+import type { Terminal } from '@xterm/xterm';
+
+// Read the live screen, independent of the user's scroll position. A wrapped row
+// continues the same label, including any spaces written at the right margin.
+export function readPermissionOptions(term: Terminal): string[] {
+  const buffer = term.buffer.active;
+  const lines: string[] = [];
+  let previousReachedMargin = false;
+  for (let index = buffer.baseY; index < buffer.length; index++) {
+    const row = buffer.getLine(index)!;
+    const next = buffer.getLine(index + 1);
+    const text = row.translateToString(!next?.isWrapped);
+    // zmx replays a screen with cursor positioning, losing isWrapped. A filled
+    // right margin followed by unindented continuation text recovers that wrap.
+    const continuation = previousReachedMargin && /^\S/u.test(text) && !/^\d+[.)、]\s/u.test(text);
+    if ((row.isWrapped || continuation) && lines.length) lines[lines.length - 1] += text;
+    else lines.push(text);
+    const lastCell = row.getCell(term.cols - 1)!;
+    previousReachedMargin = lastCell.getChars() !== '' || lastCell.getWidth() === 0;
+  }
+  return numberedOptions(lines);
+}
+
+const marker = /(?:^\s*(?:[❯›>]\s*)?|\s{2,})(\d+[.)、]\s+\S)/gu;
+const permissionHeader = /permission needed|do you want to (?:allow|proceed|run)|would you like to (?:allow|run)|允许|是否继续|权限确认/iu;
+const commandPreview = /^\s*(?:run command|command|运行命令|命令)\s*[:：]/iu;
+const footer = /^\s*(?:enter to (?:confirm|select)|esc to cancel|press esc to cancel|回车确认|按 Esc 取消)/iu;
+
+// Accept only the last complete, consecutively numbered menu. A selection cursor
+// or permission prompt distinguishes choices from numbered instructions in output.
+export function numberedOptions(lines: string[]): string[] {
+  const options: string[] = [];
+  let prompted = false;
+  let selected = false;
+  let consecutive = true;
+  for (const line of lines) {
+    if (!line.trim() || footer.test(line)) continue;
+    const matches = [...line.matchAll(marker)];
+    if (!matches.length || line.slice(0, matches[0].index).trim()) {
+      prompted = permissionHeader.test(line) || (prompted && !options.length && commandPreview.test(line));
+      options.length = 0;
+      selected = false;
+      consecutive = true;
+      continue;
+    }
+    if (/^\s*[❯›>]/u.test(line)) selected = true;
+    for (const [i, match] of matches.entries()) {
+      const start = match.index + match[0].indexOf(match[1]);
+      const label = line.slice(start, matches[i + 1]?.index).trimEnd();
+      if (!label.startsWith(String(options.length + 1)) || !/^\d[.)、]/u.test(label)) consecutive = false;
+      options.push(label);
+    }
+  }
+  return consecutive && (selected || prompted) && options.length >= 2 ? options : [];
+}

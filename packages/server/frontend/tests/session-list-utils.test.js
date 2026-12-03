@@ -21,7 +21,7 @@ test('running session title prefers project directory name', () => {
 });
 
 test('running session title shows user-given name for renamed/manual sessions', () => {
-  // 用户重命名后的会话（tmux 名即新名）应直接显示该名，而非 cwd 末段
+  // 用户重命名后的会话（会话名即新名）应直接显示该名，而非 cwd 末段
   assert.equal(
     getRunningSessionTitle({ sessionId: '我的项目', cwd: '/workspace/emos' }),
     '我的项目',

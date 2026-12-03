@@ -26,7 +26,7 @@ test('ref：按第一个 / 切，会话名可以含 /；格式不对报 bad_requ
   assert.equal(P.formatRef({ machineId: 'm', sessionId: 's' }), 'm/s');
 });
 
-test('tmux 名 → sessionId：去掉 cc- 前缀，手动会话名原样（与 getTmuxSessions 同一条规则）', () => {
+test('会话名 → sessionId：去掉 cc- 前缀，手动会话名原样', () => {
   assert.equal(P.tmuxNameToSessionId('cc-new-claude-1'), 'new-claude-1');
   assert.equal(P.tmuxNameToSessionId('main'), 'main');
   assert.equal(P.tmuxNameToSessionId('ccx'), 'ccx');
@@ -172,7 +172,7 @@ test('agent 字段：有 hook 证据用 hook 报的；没有时只认得出 shel
   assert.equal(resolveAgent({ agent: 'codex' }, 'claude'), 'codex');
   assert.equal(resolveAgent({ agent: null }, 'codex'), 'codex');
   assert.equal(resolveAgent(null, 'zsh'), 'shell');
-  assert.equal(resolveAgent(null, 'claude'), 'unknown', '手动 tmux 会话的 tool 默认推成 claude，但没有 hook 证据');
+  assert.equal(resolveAgent(null, 'claude'), 'unknown', '手动 zmx 会话的 tool 默认推成 claude，但没有 hook 证据');
   for (const cmd of ['zsh', '-zsh', 'bash', '/bin/sh', 'fish']) assert.equal(isShellCommand(cmd), true, cmd);
   for (const cmd of ['claude', 'node', 'codex', 'sleep']) assert.equal(isShellCommand(cmd), false, cmd);
 });
@@ -182,18 +182,17 @@ test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里
   const sent = [];
   client._send = (m) => sent.push(m);
   client._lastEnrichedBase = [{ sessionId: 'work', cwd: '/w', mtime: 1, tool: 'claude', folderId: null }];
-  client.updateHookState('uuid', 'done', 'cc-work', 1000, { hookEvent: 'Stop', pane: '%7', agent: 'claude' });
-  assert.deepEqual(client.hookInfo('work', 1000), { phase: 'idle', pane: '%7', agent: 'claude' });
+  client.updateHookState('uuid', 'done', 'cc-work', 1000, { hookEvent: 'Stop', pane: 'zmx:cc-work', agent: 'claude' });
+  assert.deepEqual(client.hookInfo('work', 1000), { phase: 'idle', pane: 'zmx:cc-work', agent: 'claude' });
   assert.equal(sent.at(-1).sessions[0].phase, 'idle');
   assert.equal(sent.at(-1).sessions[0].agent, 'claude');
 
   client.updateHookState('uuid', 'done', 'cc-work', 2000, { hookEvent: 'PermissionRequest' });
   assert.equal(client.hookInfo('work').phase, 'waiting', '灯仍是绿的，但 phase 变了也要重发');
   assert.equal(sent.at(-1).sessions[0].phase, 'waiting');
-  assert.equal(client.hookInfo('work').pane, '%7', '后来的事件没带窗格时沿用之前的');
+  assert.equal(client.hookInfo('work').pane, 'zmx:cc-work', '后来的事件没带窗格时沿用之前的');
 
   client.updateHookState('uuid', 'running', 'cc-work', 3000, { hookEvent: 'UserPromptSubmit' });
-  client._readTmuxActivity = () => new Map([['cc-work', 3000]]);
   client._expireSilentHooks(3000 + HOOK_SILENCE_LIMIT_MS + 1);
   assert.equal(client.hookInfo('work').phase, 'unknown', '静默熄灭的不当 idle（可能卡在某个界面）');
   assert.equal(client.hookInfo('never-seen'), null);

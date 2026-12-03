@@ -56,6 +56,33 @@ const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => b.te
 const click = (t) => act(() => { byText(t).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
 describe('基本构件都在', () => {
+  test('等待权限时从终端显示的编号选项提取原文，点击只发送对应数字', async () => {
+    mount({ permissionPending: true });
+    const text = 'Permission needed\r\n  1. Allow once    2. Always allow    3. No\r\n';
+    await act(async () => {
+      ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64(text),
+      }) }));
+      await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    expect(byText('2. Always allow')).toBeTruthy();
+    click('2. Always allow');
+    expect(inputs().map(m => decode(m.data))).toEqual(['2']);
+    mount({ permissionPending: false });
+    expect(byText('2. Always allow')).toBeUndefined();
+  });
+
+  test('断线停用输入框，重连后恢复原有草稿', () => {
+    mount({ connected: true });
+    const input = host.querySelector('textarea[aria-label="终端输入框"]');
+    input.value = 'later';
+    mount({ connected: false });
+    expect(input.disabled).toBe(true);
+    expect(input.title).toMatch(/连接/);
+    mount({ connected: true });
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('later');
+  });
   test('终端 + 输入框 + 工具条 + 相册入口', () => {
     mount();
     expect(host.querySelector('.xterm')).toBeTruthy();
@@ -113,32 +140,32 @@ describe('输入链路', () => {
   });
 });
 
-describe('往上滚过之后发文字（tmux 停在 copy-mode）', () => {
+describe('往上滚过之后发文字', () => {
   const pressEnter = (input) => act(() => {
     input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
   });
   const flow = () => ws.sent
-    .filter(m => m.type === 'scroll_to_bottom' || m.type === 'terminal_input')
-    .map(m => m.type === 'scroll_to_bottom' ? 'exit' : Buffer.from(m.data, 'base64').toString());
+    .filter(m => m.type === 'terminal_input')
+    .map(m => Buffer.from(m.data, 'base64').toString());
 
-  test('输入框：先发退出 copy-mode，再发文字和回车', () => {
+  test('输入框依次发送文字和回车', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = '看看日志';
     pressEnter(input);
-    expect(flow()).toEqual(['exit', '看看日志', '\r']);
+    expect(flow()).toEqual(['看看日志', '\r']);
   });
 
-  test('继续按钮同样先退出 copy-mode', () => {
+  test('继续按钮发送指令和回车', () => {
     mount();
     act(() => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '继续')
         .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
     });
-    expect(flow()).toEqual(['exit', '继续\r']);
+    expect(flow()).toEqual(['继续\r']);
   });
 
-  test('方向键要在 copy-mode 里生效，不能退出它', () => {
+  test('方向键只发送对应的按键序列', () => {
     mount();
     act(() => {
       Array.from(host.querySelectorAll('button')).find(b => b.textContent === '↑')
@@ -287,7 +314,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       oldWs.readyState = 3;
       oldWs.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('d.png：连接断开了，没等到开发机的回执');
+    expect(host.textContent).toContain('d.png：连接中断，无法确认上传结果');
     ws = fakeWs();
     mount();
     act(() => {
@@ -332,38 +359,9 @@ describe('⌨ 直连模式', () => {
 
 // ── 滚动手势的归属（2026-09-22 修「滑起来一顿一顿」）────────────────────
 //
-// 手机上手势归属只在开头判定一次：起步那几个 touchmove 如果没 preventDefault，
-// 浏览器就把这次手势认成自己的页面滚动/回弹，之后再 preventDefault 也没用。
-// 而起步慢的时候 dy 恰恰都小于死区 —— 这两条撞在一起就是发涩的来源。
+// The browser assigns the gesture at pointerdown, before passive moves arrive.
 describe('滚动手势必须被终端独占', () => {
-  /** 造一个真 TouchEvent 形状的事件（jsdom 没有 Touch/TouchEvent 构造器）。 */
-  function touch(el, type, points) {
-    const list = points.map(p => ({ clientX: p.x, clientY: p.y }));
-    const ev = new window.Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(ev, 'touches', { value: type === 'touchend' ? [] : list });
-    Object.defineProperty(ev, 'changedTouches', { value: list });
-    el.dispatchEvent(ev);
-    return ev;
-  }
-
   const termEl = () => host.querySelector('.xterm').parentElement;
-
-  test('位移小于死区的 touchmove 也要 preventDefault', () => {
-    mount();
-    const el = termEl();
-    touch(el, 'touchstart', [{ x: 100, y: 300 }]);
-    // 1px —— 比 SCROLL_DEAD_ZONE_PX(2) 小，正是慢起步的头几帧
-    const ev = touch(el, 'touchmove', [{ x: 100, y: 301 }]);
-    expect(ev.defaultPrevented).toBe(true);
-  });
-
-  test('正常滑动的 touchmove 同样 preventDefault', () => {
-    mount();
-    const el = termEl();
-    touch(el, 'touchstart', [{ x: 100, y: 300 }]);
-    const ev = touch(el, 'touchmove', [{ x: 100, y: 340 }]);
-    expect(ev.defaultPrevented).toBe(true);
-  });
 
   test('终端容器声明 touch-action: none，浏览器不参与手势判定', () => {
     mount();

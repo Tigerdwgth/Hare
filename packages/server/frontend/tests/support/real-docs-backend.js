@@ -1,5 +1,5 @@
 // 文档面板测试用的真后端：真 relay（tests/helpers/real-relay.js：真 HTTP + 真 WebSocket + 真 sql.js 临时库 + 真登录）
-// + 真 daemon（进程内的 lib/ws-client.js WsClient + 真 PtyManager，连私有 tmux server）+ 真实临时 git 仓库。
+// + 真 daemon（进程内的 lib/ws-client.js WsClient + 真 PtyManager，连私有 zmx server）+ 真实临时 git 仓库。
 // 浏览器这一端是一条真的 WebSocket 连接（ws 库的客户端，接口与浏览器的 WebSocket 一致：addEventListener / send /
 // readyState）。不用 jsdom 自带的那个：它底下是 undici 的实现，在 vitest 换过全局 Event 的环境里一连上就抛
 // 「event 必须是 Event 的实例」。被测组件收发的每条消息都走完整条链路，没有任何一端是扮演的。
@@ -31,17 +31,17 @@ export async function waitFor(fn, what, ms = 10000) {
   }
 }
 
-/** 本机有没有 tmux 和 git（都没有就整份跳过，与仓库根的端到端测试同一做法）。 */
+/** 本机有没有 zmx 和 git（都没有就整份跳过，与仓库根的端到端测试同一做法）。 */
 export function backendPrerequisite() {
   const has = (cmd) => spawnSync('/bin/sh', ['-c', `command -v ${cmd}`], { stdio: 'ignore' }).status === 0;
-  if (!has('tmux')) return '本机没有 tmux';
+  if (!has('zmx')) return '本机没有 zmx';
   if (!has('git')) return '本机没有 git';
   return null;
 }
 
 /**
  * @param {{ machineId: string }} opts
- * @returns {Promise<{ machineId: string, repo: string, tmp: string, iso: { startIdleSession: (name: string, cwd: string) => void },
+ * @returns {Promise<{ machineId: string, repo: string, tmp: string, iso: { start: (name: string, argv: string[], opts: { cwd: string }) => void },
  *   write: (rel: string, content: string | Buffer) => string, git: (...args: string[]) => void,
  *   touchLater: (rel: string, ms: number) => void,
  *   httpGet: (urlPath: string, headers?: Record<string, string>) => Promise<{ status: number, body: string, headers: Record<string, string | string[] | undefined> }>,
@@ -58,9 +58,9 @@ export async function startDocsBackend({ machineId }) {
   process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(tmp, 'ipc');
   for (const key of ['HOME', 'HARE_HOME', 'CLAUDE_HOOKS_FEISHU_IPC_DIR']) fs.mkdirSync(process.env[key], { recursive: true });
 
-  // daemon 一连上就扫 tmux 会话：给它一个私有 tmux server，绝不碰用户正在用的那个
-  const { createIsolatedTmux } = require(path.join(REPO_ROOT, 'tests/helpers/isolated-tmux.js'));
-  const iso = createIsolatedTmux('hare-dfe-');
+  // daemon 一连上就扫 zmx 会话：给它一个私有 zmx server，绝不碰用户正在用的那个
+  const { createIsolatedZmx } = require(path.join(REPO_ROOT, 'tests/helpers/isolated-zmx.mts'));
+  const iso = createIsolatedZmx('hare-dfe-');
   iso.useInProcess();
   const { startRealRelay } = require(path.join(REPO_ROOT, 'tests/helpers/real-relay.js'));
   const { WsClient } = require(path.join(REPO_ROOT, 'lib/ws-client.js'));
@@ -126,7 +126,7 @@ export async function startDocsBackend({ machineId }) {
     client.disconnect();
     pty.destroyAll();
     await relayEnv.close();
-    iso.kill();   // 只收 -S 指定的这个私有 server
+    iso.kill();   // 清理这个私有 socket 目录
     fs.rmSync(tmp, { recursive: true, force: true });
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];

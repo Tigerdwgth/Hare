@@ -5,7 +5,7 @@
 //   兼容性检查（Node、zmx；不通过就不切换）→ 原子地换 current → 重启（relay 在前、daemon 在后）→
 //   限定时间内 relay 上看到本机在线且报的是新版本 → 否则换回旧目录、再重启、等旧版本连上，退出码 1。
 //
-// 重启只动 daemon 本身：zmx 会话各有自己的守护进程，tmux 会话在 tmux server 里，都不受影响（systemd 单元缺 KillMode=process 时先重写单元）。
+// 重启只动 daemon 本身：zmx 会话各有自己的守护进程，都不受影响（systemd 单元缺 KillMode=process 时先重写单元）。
 // 升级从不动 zmx：换 zmx 可能结束所有会话。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,6 @@ import { buildInfo, buildInfoOf, describe, sameBuild, versionDirName, BUILD_FILE
 import type { BuildInfo } from './version-info.mts';
 import { bundleUrl, sourceUrl } from './release-source.mts';
 import { waitOnline, describeSelf } from './relay-self.mts';
-import { terminalSettings } from './terminal/settings.mts';
 import * as zx from './terminal/zmx-exec.mts';
 
 type Layout = NonNullable<ReturnType<typeof paths.installLayout>>;
@@ -114,7 +113,7 @@ function checkCompatible(dir: string, info: BuildInfo, layout: Layout): void {
   if (need && (!have || versionCompare.compareVersions(have, need) < 0)) {
     throw new UpgradeError(`新版本要求 Node ${engines}，${layout.node} 是 ${have ? `v${have}` : '跑不起来的'}。先重跑安装脚本（加 --private-node 装一份私有 Node），再升级`);
   }
-  if (info.zmx && terminalSettings().backend === 'zmx') {
+  if (info.zmx) {
     const probe = zx.probeZmx(process.env.PATH || '');
     if (!probe.version || versionCompare.compareVersions(probe.version, info.zmx.min) < 0) {
       throw new UpgradeError(`新版本要求 zmx ≥ ${info.zmx.min}，这台机器上是 ${probe.version || '没有'}。升级 zmx 可能结束所有会话：先在 Dashboard 里收尾，`

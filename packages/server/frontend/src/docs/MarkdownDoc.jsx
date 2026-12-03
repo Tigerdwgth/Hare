@@ -202,6 +202,13 @@ function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onD
   const { entries, body } = useMemo(() => splitFrontmatter(content), [content]);
   const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink }), [docPath, root, onNavigate, loadAsset, onDocumentLink]);
   const css = useMemo(() => markdownCss(T), [T]);
+  // Parsing and highlighting depend on the source. Links and images still read
+  // current navigation and asset handlers through DocContext.
+  const markdown = useMemo(() => (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
+      {body}
+    </ReactMarkdown>
+  ), [body]);
 
   // 目录从渲染出来的标题里取（id 是 rehype-slug 给的，重名标题它已经加了序号）
   useEffect(() => {
@@ -216,9 +223,7 @@ function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onD
       <div className="md-body" ref={bodyRef}>
         {entries.length > 0 && <Frontmatter entries={entries} />}
         <DocContext.Provider value={ctx}>
-          <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
-            {body}
-          </ReactMarkdown>
+          {markdown}
         </DocContext.Provider>
       </div>
     </>

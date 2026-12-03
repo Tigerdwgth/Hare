@@ -611,7 +611,7 @@ test('共享进来的会话可以放进自己的文件夹，主人那边不受�
 
 // ── relay：会话的生命周期 ────────────────────────────────────
 
-test('会话改名后仍在原来的文件夹里（sessionId 就是 tmux 名，改名后它会变）', () => {
+test('会话改名后仍在原来的文件夹里（sessionId 就是 zmx 名，改名后它会变）', () => {
   const relay = new RelayServer();
   owners.setOwner('workbox', 'old', 'alice');
   const machine = fakeMachine(relay, 'workbox', [{ sessionId: 'old' }]);

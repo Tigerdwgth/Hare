@@ -15,7 +15,6 @@ const OLD_ACCENTS = /#6366f1|#818cf8|rgba?\(\s*99\s*,\s*102\s*,\s*241|#58a6ff|rg
 /** 确实该写死的几处：文件 → 理由 */
 const ALLOWED: Readonly<Record<string, string>> = {
   'src/accent/presets.ts': '「靛蓝」预设本身的基准色（默认强调色就是从它推出来的）',
-  'src/Dashboard.jsx': '顶栏「Opus」模型按钮的识别色，与「Fable」的橙色并列区分两个模型；跟着强调色变会和 Fable 撞色',
 };
 
 const sources = () => filesUnder(SRC).filter((f) => /\.(jsx?|tsx?)$/.test(f)).map((f) => f.slice('packages/server/frontend/'.length));

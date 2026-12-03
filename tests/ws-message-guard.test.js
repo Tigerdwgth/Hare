@@ -1,5 +1,5 @@
 // tests/ws-message-guard.test.js
-// relay 下发的消息字段来自浏览器，不可信。这里全部走真的 WebSocket 连接 + 真 PtyManager + 真 tmux：
+// relay 下发的消息字段来自浏览器，不可信。这里全部走真的 WebSocket 连接 + 真 PtyManager + 真 zmx：
 // 坏消息要换来一条 pty_error，而不是让 daemon 进程退出（旧代码一条不带 data 的 pty_input 就崩）。
 // 本文件改了 HOME / HARE_HOME / IPC 目录，所以单独成文件（node --test 每个文件一个进程）。
 const assert = require('node:assert');
@@ -8,29 +8,27 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-wsguard-'));
 process.env.HOME = path.join(root, 'home');
 process.env.HARE_HOME = path.join(root, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(root, 'ipc');
-// 私有 tmux server（tests/helpers/isolated-tmux.js）：进程内的 daemon 代码经 HARE_TMUX_SOCKET 一律 `-S <私有 socket>`，
-// 测试建的会话、扫到的会话都在这里。不再靠 TMUX_TMPDIR —— 继承了 $TMUX 时它不起作用（LESSONS_LEARNED 2026-11-19）。
-const iso = createIsolatedTmux('hare-wsg-');
+const iso = createIsolatedZmx('hare-wsg-');
 if (iso) iso.useInProcess();
 fs.mkdirSync(process.env.HOME, { recursive: true });
 
 const WebSocket = require('ws');
 const { WsClient } = require('../lib/ws-client');
-const { PtyManager, tmuxName } = require('../lib/pty-manager');
+const { PtyManager } = require('../lib/pty-manager');
 const sessionMeta = require('../lib/session-metadata');
 
-const hasTmux = !!iso;
-const killExact = (name) => iso.tmux(['kill-session', '-t', `=${name}`], { stdio: 'ignore' });
+const hasZmx = !!iso;
+const killExact = (name) => iso.zmx(['kill', name]);
 
 after(() => {
   if (iso) iso.kill();   // 只是 -S 指定的这个私有 server
-  // 私有 tmux server 被结束时，里面的 shell 还可能往临时 HOME 里写最后一笔（历史文件等），删到一半目录又多出文件就是 ENOTEMPTY
+  // 私有 zmx 会话结束时，里面的 shell 还可能往临时 HOME 里写最后一笔（历史文件等），删到一半目录又多出文件就是 ENOTEMPTY
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
@@ -120,7 +118,7 @@ test('处理函数里抛出的异常（非字段问题）同样回 pty_error 而
 
 // node-pty 真的 spawn 失败（PTY / fd 耗尽，LESSONS_LEARNED 11-04 那次 daemon 就是这样崩了 9 次）。
 // 只在本进程里把 fd 用光：openpty 拿不到 fd 就同步抛异常，影响不到系统里别的进程。
-test('pty_open 时 node-pty spawn 失败：回 pty_error，fd 恢复后同一会话能正常打开', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('pty_open 时 node-pty spawn 失败：回 pty_error，fd 恢复后同一会话能正常打开', { skip: hasZmx ? false : 'zmx unavailable' }, async () => {
   const relay = await connectRelay();
   const id = `hare-wsg-${process.pid}`;
   killExact(`cc-${id}`);
@@ -229,16 +227,15 @@ test('list_dir 与 read_file 共用黑名单：~/.ssh、指向它的软链接、
   }
 });
 
-test('带 . 或 : 的 sessionId 不能借 tmux 的 target 语法打到别的会话上', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('sessionId 含点或冒号时只能匹配全名', { skip: hasZmx ? false : 'zmx unavailable' }, async () => {
   const victim = `hare-own-${process.pid}`;
-  iso.tmux(['new-session', '-d', '-s', victim, 'sleep 600'], { stdio: 'ignore' });
+  iso.start(victim, ['sleep', '600']);
   const relay = await connectRelay();
-  const alive = () => iso.tmux(['has-session', '-t', `=${victim}`], { stdio: 'ignore' }).status === 0;
+  const alive = () => iso.names().includes(victim);
   try {
     assert.ok(alive());
-    // tmux 把 `=名字:`、`=名字.0`、`=名字:0` 都解析成那个会话的窗口/窗格；旧代码原样拿来当会话名
     for (const id of [`${victim}:`, `${victim}.0`, `${victim}:0`]) {
-      assert.match(tmuxName(id), /^cc-/, `${id} 不是真实会话名，应走 cc- 新名`);
+      assert.equal(require('../lib/terminal/index.mts').locate(id).exists, false);
       relay.send({ type: 'pty_kill', sessionId: id, requestId: id, browserId: 1 });
       const reply = await relay.waitFor((m) => m.type === 'pty_error' && m.requestId === id);
       assert.equal(reply.action, 'stop_terminal');
@@ -253,11 +250,11 @@ test('带 . 或 : 的 sessionId 不能借 tmux 的 target 语法打到别的会�
   }
 });
 
-test('灯变了只发 active_sessions，不重发 folders；周期轮询没变化什么都不发；scan_active 两样都发', { skip: hasTmux ? false : 'tmux 不可用' }, async () => {
+test('灯变了只发 active_sessions，不重发 folders；周期轮询没变化什么都不发；scan_active 两样都发', { skip: hasZmx ? false : 'zmx unavailable' }, async () => {
   const name = `hare-lamp-${process.pid}`;
   // 等窗格命令在非 git 临时目录里启动后再扫描；new-session 返回时 cwd 还可能是 server 的仓库目录，
   // 那样异步 git 补全和后续 cwd 变化都会正确地触发额外的 active_sessions。
-  iso.startIdleSession(name, root);
+  iso.start(name, ['/bin/sh', '-i'], { cwd: root });
   const relay = await connectRelay();
   let n = 0;
   // 消息按发送顺序到达：list_dir 的回执到了，在它之前发出的消息就都已经到了
@@ -339,9 +336,9 @@ test('show resolution rejects malformed fields and names only a readable local d
   } finally { await relay.close(); }
 });
 
-test('session-delta/1 reports one changed row after relay_hello and a full list on explicit scan', { skip: !hasTmux }, async () => {
+test('session-delta/1 reports one changed row after relay_hello and a full list on explicit scan', { skip: !hasZmx }, async () => {
   const sessions = ['wire-one', 'wire-two'];
-  for (const id of sessions) iso.startIdleSession(id, root);
+  for (const id of sessions) iso.start(id, ['/bin/sh', '-i'], { cwd: root });
   const relay = await connectRelay();
   try {
     const first = await relay.waitFor(m => m.type === 'active_sessions');
@@ -364,9 +361,9 @@ test('session-delta/1 reports one changed row after relay_hello and a full list 
   }
 });
 
-test('harness identity follows shell hooks, agent-only changes and SessionEnd', { skip: !hasTmux }, async () => {
+test('harness identity follows shell hooks, agent-only changes and SessionEnd', { skip: !hasZmx }, async () => {
   const name = 'harness-shell';
-  iso.tmux(['new-session', '-d', '-s', name, '-c', root, '/bin/bash --noprofile --norc'], { stdio: 'ignore' });
+  iso.start(name, ['/bin/bash', '--noprofile', '--norc'], { cwd: root });
   const relay = await connectRelay();
   const report = agent => relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === name && s.agent === agent));
   try {

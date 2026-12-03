@@ -3,21 +3,17 @@ const assert = require('node:assert');
 const { test, after } = require('node:test');
 const {
   scanActiveSessions,
-  getTmuxSessions,
   inferActiveSessionTool,
   mergeActiveSessionMetadata,
 } = require('../lib/ws-client');
 
-const { createIsolatedTmux } = require('./helpers/isolated-tmux');
-
-// 私有 tmux server（LESSONS_LEARNED 2026-11-25）：测试自己的 tmux 调用走 iso.tmux（显式 -S），
-// 进程内的 lib 调用经 useInProcess() 设的 HARE_TMUX_SOCKET 落到同一个私有 server。
-const iso = createIsolatedTmux('hare-act-');
+const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
+const { listSessions } = require('../lib/terminal/index.mts');
+const iso = createIsolatedZmx('hza-');
 if (iso) iso.useInProcess();
 after(() => { if (iso) iso.kill(); });
-const hasTmux = !!iso;
-const tmuxKill = (name) => iso.tmux(['kill-session', '-t', name], { stdio: 'ignore' });
-const tmuxNew = (name) => iso.tmux(['new-session', '-d', '-s', name, 'sleep 600'], { stdio: 'ignore' });
+const stop = name => iso.zmx(['kill', name]);
+const start = name => iso.start(name, ['sleep', '600']);
 
 test('scanActiveSessions returns array', () => {
   const result = scanActiveSessions();
@@ -33,8 +29,8 @@ test('active session has required fields', () => {
   }
 });
 
-test('mergeActiveSessionMetadata keeps tmux cwd and infers codex tool without claude jsonl metadata', () => {
-  const tmuxSessions = [{
+test('mergeActiveSessionMetadata keeps the terminal cwd and infers codex tool without claude jsonl metadata', () => {
+  const sessions = [{
     tmuxName: 'cc-new-codex-1710000000000',
     sessionIdPrefix: 'new-codex-1710000000000',
     cwd: '/workspace/emos',
@@ -43,7 +39,7 @@ test('mergeActiveSessionMetadata keeps tmux cwd and infers codex tool without cl
     createdMs: 1709990000000,
   }];
 
-  const result = mergeActiveSessionMetadata(tmuxSessions, new Map());
+  const result = mergeActiveSessionMetadata(sessions, new Map());
 
   assert.deepStrictEqual(result, [{
     sessionId: 'new-codex-1710000000000',
@@ -51,11 +47,12 @@ test('mergeActiveSessionMetadata keeps tmux cwd and infers codex tool without cl
     mtime: 1710000000000,
     tool: 'codex',
     createdAt: 1709990000000,
+    backend: 'zmx',
   }]);
 });
 
 test('mergeActiveSessionMetadata prefers claude jsonl metadata when available', () => {
-  const tmuxSessions = [{
+  const sessions = [{
     tmuxName: 'cc-sess-123',
     sessionIdPrefix: 'sess-123',
     cwd: '/workspace/fallback',
@@ -71,7 +68,7 @@ test('mergeActiveSessionMetadata prefers claude jsonl metadata when available', 
     }],
   ]);
 
-  const result = mergeActiveSessionMetadata(tmuxSessions, claudeMeta);
+  const result = mergeActiveSessionMetadata(sessions, claudeMeta);
 
   assert.deepStrictEqual(result, [{
     sessionId: 'sess-123',
@@ -79,6 +76,7 @@ test('mergeActiveSessionMetadata prefers claude jsonl metadata when available', 
     mtime: 1710000001234,
     tool: 'claude',
     createdAt: 1709990000000,
+    backend: 'zmx',
   }]);
 });
 
@@ -92,51 +90,51 @@ test('inferActiveSessionTool recognizes dashboard session ids and start commands
 });
 
 test('mergeActiveSessionMetadata 透传手动会话（无 cc- 前缀、无 jsonl 元数据）', () => {
-  const tmuxSessions = [{
+  const sessions = [{
     tmuxName: 'mywork',
     sessionIdPrefix: 'mywork',
     cwd: '/home/kai/proj',
     startCommand: '',
     activityMs: 1710000000000,
   }];
-  const result = mergeActiveSessionMetadata(tmuxSessions, new Map());
+  const result = mergeActiveSessionMetadata(sessions, new Map());
   assert.strictEqual(result.length, 1);
   assert.strictEqual(result[0].sessionId, 'mywork');
   assert.strictEqual(result[0].cwd, '/home/kai/proj');
   assert.strictEqual(result[0].mtime, 1710000000000);
 });
 
-// ── 以下为真实 tmux 集成测试：验证“扫描到所有 tmux”这一改动 ──
-test('getTmuxSessions 扫描到手动创建的非 cc- 会话，并以原名作为 sessionId', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
+// ── 以下为真实 zmx 会话的扫描和元数据 ──
+test('listSessions 扫描到手动创建的非 cc- 会话，并以原名作为 sessionId', { skip: iso ? false : 'zmx unavailable' }, () => {
   const name = `hare-manual-${process.pid}`;
-  tmuxKill(name); tmuxNew(name);
+  start(name);
   try {
     const before = Date.now();
-    const found = getTmuxSessions().find(s => s.tmuxName === name);
-    assert.ok(found, '应扫描到手动 tmux 会话');
+    const found = listSessions().find(s => s.tmuxName === name);
+    assert.ok(found, '应扫描到手动 zmx 会话');
     // session_created 是秒级：刚建的会话创建时刻落在测试开始前后几秒内
     assert.ok(Math.abs(found.createdMs - before) < 60_000, `createdMs=${found.createdMs}`);
     assert.strictEqual(found.sessionIdPrefix, name, '非 cc- 会话的 sessionId 应为原名');
-  } finally { tmuxKill(name); }
+  } finally { stop(name); }
 });
 
-test('getTmuxSessions 对 cc- 前缀会话剥离前缀', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
+test('listSessions 对 cc- 前缀会话剥离前缀', { skip: iso ? false : 'zmx unavailable' }, () => {
   const raw = `unit${process.pid}`;
   const name = `cc-${raw}`;
-  tmuxKill(name); tmuxNew(name);
+  start(name);
   try {
-    const found = getTmuxSessions().find(s => s.tmuxName === name);
+    const found = listSessions().find(s => s.tmuxName === name);
     assert.ok(found);
     assert.strictEqual(found.sessionIdPrefix, raw, 'cc- 会话应剥离前缀');
-  } finally { tmuxKill(name); }
+  } finally { stop(name); }
 });
 
-test('scanActiveSessions 结果包含手动会话且 sessionId 为原名', { skip: hasTmux ? false : 'tmux 不可用' }, () => {
+test('scanActiveSessions 结果包含手动会话且 sessionId 为原名', { skip: iso ? false : 'zmx unavailable' }, () => {
   const name = `hare-scan-${process.pid}`;
-  tmuxKill(name); tmuxNew(name);
+  start(name);
   try {
     const found = scanActiveSessions().find(s => s.sessionId === name);
     assert.ok(found, 'scanActiveSessions 应包含手动会话');
     assert.strictEqual(typeof found.mtime, 'number');
-  } finally { tmuxKill(name); }
+  } finally { stop(name); }
 });
