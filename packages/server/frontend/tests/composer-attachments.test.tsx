@@ -261,7 +261,7 @@ describe('读文件期间与断线（2026-11-30 审查）', () => {
     await give('paste', [pngFile()]);
     drop(ws);
     expect(card(0).dataset.status).toBe('error');
-    expect(card(0).textContent).toContain('连接断开');
+    expect(card(0).textContent).toContain('连接中断，无法确认上传结果');
     expect($(card(0), 'button[aria-label="重试 shot.png"]')).toBeTruthy();
 
     renderPanel(fakeWs());                                                            // Dashboard 重连后换上的新连接

@@ -98,10 +98,10 @@ describe('composer skill menu', () => {
     const { input } = render({ skillContext: { ...agent, harness: 'shell' } });
     type(input, '/');
     expect(host.querySelectorAll('[role=option][aria-disabled=true]').length).toBeGreaterThan(0);
-    expect(host.textContent).toMatch(/shell/i);
+    expect(host.textContent).toMatch(/命令行|shell/i);
     expect(host.querySelector('[data-skill-group=agent]')).toBeNull();
     render({ skillContext: agent });
-    expect(host.querySelector('[data-skill-group=agent]').textContent).toMatch(/过旧|too old/i);
+    expect(host.querySelector('[data-skill-group=agent]').textContent).toMatch(/请更新|too old/i);
     expect(host.querySelector('[role=option][aria-disabled=true]')).toBeNull();
   });
 

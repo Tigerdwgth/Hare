@@ -6,12 +6,18 @@ import type { Terminal } from '@xterm/xterm';
 export function readPermissionOptions(term: Terminal): string[] {
   const buffer = term.buffer.active;
   const lines: string[] = [];
+  let previousReachedMargin = false;
   for (let index = buffer.baseY; index < buffer.length; index++) {
     const row = buffer.getLine(index)!;
     const next = buffer.getLine(index + 1);
     const text = row.translateToString(!next?.isWrapped);
-    if (row.isWrapped && lines.length) lines[lines.length - 1] += text;
+    // zmx replays a screen with cursor positioning, losing isWrapped. A filled
+    // right margin followed by unindented continuation text recovers that wrap.
+    const continuation = previousReachedMargin && /^\S/u.test(text) && !/^\d+[.)、]\s/u.test(text);
+    if ((row.isWrapped || continuation) && lines.length) lines[lines.length - 1] += text;
     else lines.push(text);
+    const lastCell = row.getCell(term.cols - 1)!;
+    previousReachedMargin = lastCell.getChars() !== '' || lastCell.getWidth() === 0;
   }
   return numberedOptions(lines);
 }

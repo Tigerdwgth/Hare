@@ -89,7 +89,7 @@ const en: DomainShape<typeof zh> = {
   keyRight: 'Right arrow',
   keyShiftLeft: 'Shift+Left arrow (answers Codex questions)',
   ctrlCTitle: 'Ctrl+C (interrupt the current command)',
-  resumeTitle: 'Send "继续" (continue) + Enter to the terminal',
+  resumeTitle: 'Continue: send "继续" + Enter to the terminal',
   imageKey: 'Image',
   imageTitle: 'Pick a photo, upload it to this dev machine, and type its path into the terminal',
   copyTitle: 'Copy the selection, or the terminal contents if nothing is selected',
