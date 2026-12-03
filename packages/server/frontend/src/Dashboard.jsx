@@ -333,6 +333,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       ws.onclose = (e) => {
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
         setRelayState('disconnected');
+        setOnlineMachines(null);
+        setActiveSessions([]);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
@@ -930,7 +932,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />}
               <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
-                  {...composerSession(term, activeSessions, onlineMachines)}
+                  {...composerSession(term, activeSessions, machineSnapshot, wsReady)}
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
                   sessionId={term.sessionId}
@@ -938,7 +940,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
                   ws={openWs}
-                  connected={wsReady}
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />
               ))}</LazyPanel>

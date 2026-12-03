@@ -331,7 +331,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         ) : (
           <LazyPanel>{openTerminals.map(t => (
             <MobileTerminal
-              {...composerSession(t, activeSessions, onlineMachines)}
+              {...composerSession(t, activeSessions, machineSnapshot, wsReady)}
               key={sessionKey(t.machineId, t.sessionId)}
               machineId={t.machineId}
               sessionId={t.sessionId}
@@ -339,7 +339,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}
               ws={ws}
-              connected={wsReady}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />
           ))}</LazyPanel>

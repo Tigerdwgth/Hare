@@ -1,4 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import ReconnectBanner from '../ReconnectBanner';
+import { useCommittedCallback } from '../useCommittedCallback';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -45,7 +47,7 @@ const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false }) {
   const t = useT();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -79,12 +81,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [directKeyboard, setDirectKeyboard] = useState(false);
   const [permissionOptions, setPermissionOptions] = useState([]);
 
-  function sendText(text) {
+  const sendText = useCommittedCallback(text => {
     const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return false;
+    if (!connected || socket?.readyState !== WebSocket.OPEN) return false;
     socket.send(JSON.stringify({ type: 'terminal_input', machineId, sessionId, data: encodeInput(text) }));
     return true;
-  }
+  });
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -480,6 +482,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       flex: 1, minHeight: 0, display: visible ? 'flex' : 'none',
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
+      {machineOffline && <ReconnectBanner machineId={machineId} />}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <div
           ref={containerRef}

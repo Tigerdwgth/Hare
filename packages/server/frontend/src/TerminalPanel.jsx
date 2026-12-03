@@ -1,4 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import ReconnectBanner from './ReconnectBanner';
+import { useCommittedCallback } from './useCommittedCallback';
 
 // 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
@@ -48,7 +50,7 @@ function TerminalTab({ visible = true, ...props }) {
   return visited ? <TerminalPanel {...props} visible={visible} /> : null;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -136,10 +138,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     currentWs.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
   }
 
-  function sendText(text) {
+  const sendText = useCommittedCallback((text, source = t('terminal.traceSourceComposer')) => {
     const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return false;
-    imeTrace.recordSend(t('terminal.traceSourceComposer'), text);
+    if (!connected || currentWs?.readyState !== WebSocket.OPEN) return false;
+    imeTrace.recordSend(source, text);
     currentWs.send(JSON.stringify({
       type: 'terminal_input',
       machineId,
@@ -147,7 +149,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       data: encodeInput(text),
     }));
     return true;
-  }
+  });
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -310,16 +312,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // onData 只会在本效应跑完之后触发
       const data = imeCommitHandle.filterOutgoing(raw);
       if (!data) return;
-      const currentWs = wsRef.current;
-      if (currentWs?.readyState === WebSocket.OPEN) {
-        imeTrace.recordSend(t('terminal.traceSourceTerminal'), data);
-        currentWs.send(JSON.stringify({
-          type: 'terminal_input',
-          machineId,
-          sessionId,
-          data: encodeInput(data)
-        }));
-      }
+      sendText(data, t('terminal.traceSourceTerminal'));
     });
 
     // 手机端点击定位光标：点击终端某个位置 → 计算目标列 → 发送箭头键移动光标
@@ -638,6 +631,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       flexDirection: 'column',
       ...style,
     }}>
+      {machineOffline && <ReconnectBanner machineId={machineId} />}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
           ref={containerRef}

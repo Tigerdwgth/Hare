@@ -1,7 +1,7 @@
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
-export default function ReconnectBanner() {
+export default function ReconnectBanner({ machineId }: { machineId?: string }) {
   const t = useT();
   const T = useTheme();
   return <div role="status" className="reconnect-banner" style={{
@@ -9,6 +9,6 @@ export default function ReconnectBanner() {
     display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', fontSize: T.fontCaption,
   }}>
     <span aria-hidden="true" style={{ background: T.textMuted, width: 8, height: 8, borderRadius: '50%' }} />
-    {t('common.reconnecting')}
+    {machineId === undefined ? t('common.reconnecting') : t('errors.machine_offline', { machineId })}
   </div>;
 }

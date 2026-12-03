@@ -156,6 +156,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
       socket.onclose = (e) => {
         setRelayState('disconnected');
+        setMachines(null);
+        setActiveSessions([]);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，调用方会退出登录，组件卸载后 disposed 为真，不再重连。
