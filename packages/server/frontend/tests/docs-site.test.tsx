@@ -139,6 +139,15 @@ async function openHtml(rel: string, extra = {}) {
 }
 
 describe.skipIf(skip)('面板里直接浏览', () => {
+  test('code-only show errors reject the matching requests with translated details', async () => {
+    const missingMachine = client.showRequest({ type: 'show_open', machineId: 'laptop-a', sessionId: 'notes', target: 'notes.md' });
+    const missingEntry = client.showRequest({ type: 'show_remove', machineId: MACHINE, sessionId: 'notes', target: 'notes.md' });
+    await Promise.all([
+      expect(missingMachine).rejects.toMatchObject({ code: 'machine_offline', message: expect.stringMatching(/laptop-a/) }),
+      expect(missingEntry).rejects.toMatchObject({ code: 'folder_item_not_found', message: expect.stringMatching(/已|清单/) }),
+    ]);
+  });
+
   test('看板目录进了清单（board/ 的 html、其它目录下的 index.html）；iframe 指向 relay 上的真实地址，沙箱与 relay 的头一致', async () => {
     mountPanel();
     await waitFor(() => row('board/index.html'), '清单');
