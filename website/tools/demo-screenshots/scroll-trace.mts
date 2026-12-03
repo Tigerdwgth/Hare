@@ -169,15 +169,20 @@ export function analyzeScrollTrace(events: TraceEvent[], reactCommits: number) {
   // is visible in the presentation cadence even without STATE_DROPPED.
   const missedVsyncs = sorted.reduce((sum, ms) => sum + Math.max(0, Math.round(ms * 60 / 1000) - 1), 0);
   const percentile = (p: number) => sorted[Math.ceil(p * sorted.length) - 1];
-  const tasks = main.filter(e => e.name === 'RunTask' && e.dur! >= 50000
+  const overlapping = main.filter(e => e.name === 'RunTask' && e.dur! >= 50000
     && e.ts < end.ts && e.ts + e.dur! > begin.ts);
-  const longTaskMs = tasks.reduce((sum, e) =>
+  // Starting the recorder can itself take >50 ms. Separate the residual
+  // overlap of tasks already running when input measurement begins.
+  const tasks = overlapping.filter(e => e.ts >= begin.ts);
+  const inWindowMs = (slices: TraceEvent[]) => slices.reduce((sum, e) =>
     sum + (Math.min(end.ts, e.ts + e.dur!) - Math.max(begin.ts, e.ts)) / 1000, 0);
   return {
     windowMs: (end.ts - begin.ts) / 1000, ...frames, missedVsyncs,
     missedVsyncPct: 100 * missedVsyncs / (missedVsyncs + intervals.length),
     p50Ms: percentile(.50), p95Ms: percentile(.95), p99Ms: percentile(.99),
-    longTasks: tasks.length, longTaskMs, reactCommits, meanMainMsPerFrame, intervals,
+    longTasks: tasks.length, longTaskMs: inWindowMs(tasks),
+    preexistingLongTaskOverlapMs: inWindowMs(overlapping.filter(e => e.ts < begin.ts)),
+    reactCommits, meanMainMsPerFrame, intervals,
     ...evidence, hotFunctionSamples: sampledFunctions(events, begin, end.ts),
   };
 }
