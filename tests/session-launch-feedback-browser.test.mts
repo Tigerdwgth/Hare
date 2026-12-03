@@ -41,6 +41,8 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   const hasButton = (label: string, disabled: boolean) => page.evaluate(
     `Array.from(document.querySelectorAll('[role=dialog] button')).some(b => b.textContent === ${JSON.stringify(label)} && b.disabled === ${disabled})`);
   const alert = () => page.evaluate("document.querySelector('[role=dialog] [role=alert]')?.textContent");
+  // Launches queued before the first report deliberately pause their deadline.
+  await t.waitFor(() => assert.ok(rig.browser.msgs.some(m => m.type === 'active_sessions' && m.machineId === 'workbox')), { timeout: 20_000 });
   // Only suspend the child created above. Keep its WebSocket connected while the browser deadline expires.
   assert.ok(daemon.kill('SIGSTOP'));
   try {
