@@ -112,7 +112,7 @@ test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内
   } finally { h.closeAll(); f.restore(); }
 });
 
-test('删除活跃会话的历史保留任务，停止经名单确认后释放并清除接活标记', async () => {
+test('停止经名单确认后释放任务并清除接活标记', async () => {
   const f = freshTasks({});
   const mX = await h.machine('mX', [S('x1'), S('x2')]);
   const alice = await h.browser('alice');
@@ -120,11 +120,6 @@ test('删除活跃会话的历史保留任务，停止经名单确认后释放�
     await mX.call('x1', 'agent_task_worker', { on: true });
     const t = (await mX.call('x2', 'agent_task_create', { title: '被停掉的' })).result.task;
     await mX.call('x1', 'agent_task_claim', { id: t.id });
-    alice.send(JSON.stringify({ type: 'delete_session', machineId: 'mX', sessionId: 'x1' }));
-    await waitFor(() => mX.msgs.some(m => m.type === 'delete_session'), 'delete_session');
-    assert.equal(f.tasks.store.get(t.id).status, 'in_progress');
-    mX.send(JSON.stringify({ type: 'session_deleted', sessionId: 'x1' }));
-    await waitFor(() => alice.msgs.some(m => m.type === 'session_deleted'), 'session_deleted');
     assert.equal(f.tasks.store.isWorker('mX', 'x1'), true);
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: 'mX', sessionId: 'x1' }));
     await waitFor(() => mX.msgs.find((m) => m.type === 'pty_kill' && m.sessionId === 'x1'), 'pty_kill');

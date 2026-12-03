@@ -89,8 +89,4 @@ test('共享 API 保留归属、只授权目标用户，持久化并即时撤销
   assert.deepEqual(owners.getShares('m1', '示例会话'), []);
   assert.deepEqual(owners.getShares('m1', 'renamed'), ['bob']);
   assert.equal(owners.getOwner('m1', 'renamed'), 'alice');
-  relay.handleMachineMessage('m1', JSON.stringify({ type: 'session_deleted', sessionId: 'renamed' }));
-  await owners.init();
-  assert.deepEqual(owners.getShares('m1', 'renamed'), []);
-  assert.equal(owners.getOwner('m1', 'renamed'), null);
 });

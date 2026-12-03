@@ -275,7 +275,7 @@ function renameSession(machineId, oldId, newId) {
 }
 
 /**
- * 能不能做「收不回来的事」（停掉进程、删掉对话记录）：只看归属台账 —— 主人本人，或管理员（受「隐藏他人会话」约束）。
+ * 能不能停止会话进程：只看归属台账 —— 主人本人，或管理员（受「隐藏他人会话」约束）。
  * 共享进来的人能看、能敲（canAccess），但不在这里：共享不把杀进程的权力一起交出去。
  */
 const canControl = (user, machineId, sessionId, opts) => sessions.canAccess(user, machineId, sessionId, opts);

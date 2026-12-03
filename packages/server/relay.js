@@ -2,7 +2,6 @@
 const { FeishuSync } = require('./feishu-sync.mts');
 const { randomUUID } = require('node:crypto');
 const { WebSocketServer } = require('ws');
-const { createHash } = require('node:crypto');
 const { verifyToken } = require('./auth');
 const owners = require('./session-owners');
 const pins = require('./session-pins');
@@ -26,7 +25,6 @@ const versionInfo = require('../../lib/version-info.mts');
 const { createTrafficMeter } = require('./traffic-stats.mts');
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
-const HISTORY_SUBSCRIPTION = 'history-subscription/1';
 
 /**
  * register 里 daemon 自报的版本信息（docs/install.md 第 10 节）：只留认识的字段、只要短字符串。
@@ -55,7 +53,7 @@ function sessionIdOf(s) {
 //   claimSession: 该会话在开发机上还不存在时视为新建，认领归属而不是拒绝
 //   open: 尚未按归属收口的通道，显式声明开放（见 README「待实现」），而不是靠遗漏放行
 //   ownerOnly: 只有会话主人（或管理员，受「隐藏他人会话」约束）能做 —— 共享是让人一起看、一起敲，
-//     停掉进程、删掉对话记录这类收不回来的事不跟着共享交出去（owners.canControl）
+//     停掉进程的权限由 owners.canControl 单独判定
 //   noMachine: 不指向某一台开发机的消息；其余类型的 machineId 必须是非空字符串
 //   taskBoard: 任务看板请求（docs/agent-tasks.md 3.3 节）：归属按 task.owner 判，判在 agent-tasks.js；
 //     被拒一律回 task_error（不回 pty_error —— 它带 sessionId，前端会关掉终端标签）
@@ -75,7 +73,6 @@ const BROWSER_POLICY = {
   scroll_to_bottom: { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
-  delete_session:  { session: m => m.sessionId, ownerOnly: true },
   // 往开发机写文件：只能对自己的会话做，否则等于拿到了别人机器的落盘权
   upload_file:     { session: m => m.sessionId },
   list_agent_skills: { session: m => m.sessionId, composerReply: 'agent_skills' },
@@ -106,8 +103,6 @@ const BROWSER_POLICY = {
   // 问「变了没有」只认这个人自己的凭据（同样判在 site-preview.mts）
   site_grant:           { open: true },
   site_changes:         { open: true },
-  scan_history:         { open: true, noMachine: true },
-  history_subscription: { open: true, noMachine: true },
   set_visibility_scope: { open: true, noMachine: true },
   // 会话间消息面板（docs/session-messaging.md 5.3 节）：给了 sessionId 就校验它的归属；
   // 不给则列出该用户看得见的全部（逐条过滤在 PROJECTIONS.session_messages 里）
@@ -149,7 +144,7 @@ const STRING_FIELDS = ['machineId', 'sessionId', 'folderId', 'parentId', 'path',
  * 加 cc- 前缀、把 . : 空白换掉、去掉结尾的 -、截到 48 个码点（lib/pty-manager.js tmuxName），
  * 也会把与现有 tmux 名相同的 sessionId 直接当成那个会话。不满足这些条件的新 id 可能落到
  * **别人已有的 tmux 窗口**上（例如拿 cc-<他人会话 id> 认领），台账按字符串精确比对拦不住。
- * 前端新建会话的 id 是 new-<命令>-<时间戳>、恢复会话是 UUID，都满足。
+ * 前端新建会话的 id 是 new-<命令>-<时间戳>。
  */
 function isClaimableSessionId(id) {
   return !id.startsWith('cc-') && !/[.:\s]/.test(id) && !id.endsWith('-') && Array.from(id).length <= 48;
@@ -164,7 +159,6 @@ const REPLY_MATCH = {
   // 同一个目录会被定时重复请求（面板的自动刷新），所以按浏览器每次生成的 requestId 配对，不按路径
   list_project_docs:  { reply: 'project_docs',  field: 'requestId' },
   read_project_asset: { reply: 'project_asset', field: 'requestId' },
-  delete_session: { reply: 'session_deleted', field: 'sessionId' },
   // 改名失败（撞名等）只回给按下改名的那个浏览器。成功时开发机回的是 session_renamed
   // （广播，所有观众都要换名），那时把这条登记清掉；改成同名时开发机什么也不回，登记由 TTL 清。
   // 走 relay 侧登记而不是让开发机回传 browserId：老版本 daemon 不用升级就能生效。
@@ -178,7 +172,7 @@ const REPLY_TTL_MS = 5 * 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'session_history', 'hook_event', 'machine_stats',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'hook_event', 'machine_stats',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -190,10 +184,6 @@ const PROJECTIONS = {
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）
   project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username) }),
-  // 历史会话（cwd、首句 prompt、文件路径）按会话归属过滤，规则与运行中会话一致
-  session_history: (relay, b, msg) => ({
-    ...msg, sessions: (msg.sessions || []).filter(s => relay._canAccess(b, msg.machineId, sessionIdOf(s))),
-  }),
   // 会话间消息：列表逐条按可见性过滤、按用户算未读；单条推送换上这个用户的 seen（内部的 _seenBy 不出 relay）
   session_messages: (relay, b, msg) => relay._agents.projectList(b, msg),
   session_message:  (relay, b, msg) => ({ ...msg, message: projectOne(msg.message, b.user.username) }),
@@ -430,9 +420,9 @@ class RelayServer {
   }
 
   /** 回执只发给登记的调用者。 */
-  _deliverReply(machineId, msg, replyType = msg.type) {
-    const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[replyType]];
-    const k = this._replyKey(machineId, replyType, msg[field], sessionScoped ? msg.sessionId : undefined);
+  _deliverReply(machineId, msg) {
+    const { field, sessionScoped } = REPLY_MATCH[REPLY_TYPES[msg.type]];
+    const k = this._replyKey(machineId, msg.type, msg[field], sessionScoped ? msg.sessionId : undefined);
     const http = this._httpDirectories.get(k);
     if (http) { http.resolve(msg); return; }
     const pending = this._pendingReplies.get(k);
@@ -589,12 +579,6 @@ class RelayServer {
    */
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
-    if (msg.type === 'session_history' && browser.history && !browser.history.visible) {
-      // A suspended subscriber may resume after the reporting machine disconnects.
-      // Reapply current access rules when delivering the latest snapshot.
-      browser.history.deferred?.set(msg.machineId, msg);
-      return false;
-    }
     const gate = VISIBILITY[msg.type];
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];
@@ -625,22 +609,6 @@ class RelayServer {
       if (!update) return false;
       payload = JSON.stringify({ ...update, machineId: msg.machineId });
       wireType = update.type;
-    } else if (msg.type === 'session_history' && browser.history) {
-      // Hash only the viewer's authorized rows. Tabs for the same identity
-      // share the projection, digest and serialized snapshot on this broadcast.
-      const key = `history\0${identity}`;
-      let snapshot = projected?.get(key);
-      if (!snapshot) {
-        const view = project(this, browser, msg);
-        const revision = createHash('sha256').update(JSON.stringify(view.sessions)).digest('base64url');
-        snapshot = { revision, view };
-        projected?.set(key, snapshot);
-      }
-      if (browser.history.known.get(msg.machineId) === snapshot.revision) {
-        return this._sendTo(browser, { type: 'session_history_current', machineId: msg.machineId });
-      }
-      browser.history.known.set(msg.machineId, snapshot.revision);
-      payload = snapshot.payload ??= JSON.stringify({ ...snapshot.view, revision: snapshot.revision });
     } else {
       payload = projected?.get(identity);
       if (payload === undefined) {
@@ -1054,12 +1022,6 @@ class RelayServer {
       stopRequests: new Map(),
     });
     this._broadcastMachineList();
-    let scanHistory = false;
-    for (const browser of this.browsers.values()) {
-      if (!browser.history || browser.history.visible) scanHistory = true;
-      else browser.history.needsScan = true;
-    }
-    if (scanHistory) this._toMachine(machineId, { type: 'scan_history' });
     this._agents.onMachineConnected(machineId);
   }
 
@@ -1068,7 +1030,6 @@ class RelayServer {
     this.machines.delete(machineId);
     for (const b of this.browsers.values()) {
       b.sessionSenders?.delete(machineId);
-      b.history?.known.delete(machineId);
     }
     this._broadcastMachineList();
   }
@@ -1165,12 +1126,7 @@ class RelayServer {
    * 否则内容未变会跳过广播，前端要等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
-    let scanHistory = false;
     for (const b of this.browsers.values()) {
-      if (b.history) {
-        if (b.history.visible) scanHistory = true;
-        else b.history.needsScan = true;
-      }
       b.lastListHash = '';
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
@@ -1184,7 +1140,6 @@ class RelayServer {
       this._broadcast({ type: 'active_sessions', machineId, sessions: m.sessions });
     }
     this._toMachines({ type: 'scan_active' });
-    if (scanHistory) this._toMachines({ type: 'scan_history' });
   }
 
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
@@ -1194,15 +1149,11 @@ class RelayServer {
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
-    if (capabilities.includes(HISTORY_SUBSCRIPTION)) {
-      browser.history = { visible: false, needsScan: true, known: new Map(), deferred: null };
-    }
     console.log(`[relay] browser #${browserId} (${user.username}) connected, ${this.machines.size} machines`);
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
     const features = [sitePreview.FEATURE];
-    if (browser.history) features.push(HISTORY_SUBSCRIPTION);
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
@@ -1226,7 +1177,6 @@ class RelayServer {
     this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
-    if (!browser.history) this._toMachines({ type: 'scan_history' });
     return browserId;
   }
 
@@ -1267,7 +1217,6 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     browser.ownOnly = !!ownOnly;
-    if (browser.history) browser.history.known.clear();
 
     for (const watchKey of [...browser.watching.keys()]) {
       const { machineId, id } = owners.parseKey(watchKey);
@@ -1319,7 +1268,6 @@ class RelayServer {
       || msg.type === 'site_meta' || msg.type === 'site_chunk') return;
     const detail = msg.type === 'session_list' ? `(${(msg.sessions||[]).length} sessions)` :
       msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
-      msg.type === 'session_history' ? `(${(msg.sessions||[]).length} history)` :
       msg.type === 'folders' ? `(${(msg.folders||[]).length} folders)` : '';
     const logged = this.machines.get(machineId)?.lastLogged;
     if (logged && QUIET_LOG_TYPES.has(msg.type)) {
@@ -1412,7 +1360,7 @@ class RelayServer {
       }
       return;
     }
-    // 会话改名/删除后同步归属台账，否则改名会把会话变成无主（普通用户从列表里丢失）。
+    // 会话改名后同步归属台账，否则改名会把会话变成无主（普通用户从列表里丢失）。
     // 新名由开发机给出（tmux 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
@@ -1430,22 +1378,13 @@ class RelayServer {
       this._broadcast({ ...msg, machineId });
       return;
     }
-    // 删的是这段对话的**历史记录**（开发机只删 .jsonl）。同一个 id 还在运行中（从历史页恢复出来的 Claude 会话
-    // 用的就是对话 UUID）时 tmux 照跑，它的归属、共享、置顶、归类都还要用，不能跟着历史一起清
-    if (msg.type === 'session_deleted' && msg.sessionId && !this._machineHasSession(machineId, msg.sessionId)) {
-      owners.removeOwner(machineId, msg.sessionId);
-      pins.removeSession(machineId, msg.sessionId);
-      this._safely('项目文件夹 removeSession', () => {
-        for (const username of projectFolders.removeSession(machineId, msg.sessionId)) this._pushSessions(username);
-      });
-      this._agents.onSessionGone(machineId, msg.sessionId);
-      this._tasks.onSessionGone(machineId, msg.sessionId, 'system');
-    }
     if (msg.type === 'hook_event') {
       this._inferHookSessionOwner(machineId, msg);
       this._notifier.onHookEvent(machineId, msg);
+      this._broadcast({ ...msg, machineId });
+      return;
     }
-    // 目录列表 / 文件内容 / 删除回执：只回给发起请求的浏览器。以前是无差别广播，
+    // 目录列表 / 文件内容回执只回给发起请求的浏览器。以前是无差别广播，
     // 任何人点开一个文件，所有登录用户都收到全文。
     if (msg.type === 'dir_entries') {
       this._deliverDirectory(machineId, msg);
@@ -1461,10 +1400,6 @@ class RelayServer {
     }
     if (msg.type === 'pty_killed' || (msg.type === 'pty_error' && msg.action === 'stop_terminal')) {
       this._stopResult(machineId, msg);
-      return;
-    }
-    if (msg.type === 'pty_error' && msg.action === 'delete_session') {
-      this._deliverReply(machineId, msg, 'session_deleted');
       return;
     }
     if (msg.type === 'pty_error' && msg.browserId) {
@@ -1534,17 +1469,12 @@ class RelayServer {
     // 以前无差别广播，会话名和报错原文会漏给所有登录用户。
     if (msg.type === 'pty_error') {
       this._broadcast({ ...msg, machineId }, null, b => this._canSeeSessionEvent(b, machineId, [msg.sessionId]));
-      return;
-    }
-    if (msg.type === 'hook_event' || msg.type === 'session_history') {
-      this._broadcast({ ...msg, machineId });
     }
   }
 
   /**
-   * 历史会话的归属推断。Dashboard 新建的会话在台账里记的是 new-<命令>-<时间戳>，
-   * 而历史列表（session_history）里是 claude 侧的 UUID，两者不同域；能把它们对上的只有
-   * hook 事件 —— 它同时带着 UUID（sessionId）和所在的 tmux 窗口名（tmuxSession）。
+   * 开发机的 hook_event 同时带着 Claude UUID（sessionId）和所在窗口（tmuxSession）。
+   * 用窗口对应的会话归属登记 UUID，后续仅带 UUID 的事件也能送给主人。
    *
    * tmux 窗口名有两种来路：dashboard 建的是 cc-<sessionId>，手动建的就是 sessionId 本身，
    * 所以两种 key 都查。只在 UUID 还无主、且 tmux 那头恰好对应**一个**主人时登记 ——
@@ -1726,25 +1656,6 @@ class RelayServer {
           error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
-    } else if (msg.type === 'history_subscription') {
-      if (!browser.history || typeof msg.visible !== 'boolean' || !msg.known ||
-          typeof msg.known !== 'object' || Array.isArray(msg.known)) return;
-      const known = Object.entries(msg.known);
-      if (known.some(([, digest]) => typeof digest !== 'string' || !/^[\w-]{43}$/.test(digest))) return;
-      browser.history.visible = msg.visible;
-      browser.history.known = new Map(known.filter(([id]) => this.machines.has(id)));
-      if (!msg.visible) {
-        browser.history.deferred ??= new Map();
-      } else if (browser.history.deferred) {
-        for (const snapshot of browser.history.deferred.values()) this._sendTo(browser, snapshot);
-        browser.history.deferred = null;
-      }
-      if (msg.visible && browser.history.needsScan) {
-        browser.history.needsScan = false;
-        this._toMachines({ type: 'scan_history' });
-      }
-    } else if (msg.type === 'scan_history') {
-      this._toMachines({ type: 'scan_history' });
     } else if (msg.type === 'list_dir' || msg.type === 'read_file') {
       // 标签页可独立生成相同的请求号，转给 daemon 时为每次读取另分配唯一编号。
       const read = { type: msg.type, path: msg.path, requestId: randomUUID() };
@@ -1788,13 +1699,6 @@ class RelayServer {
       }
       machine.stopRequests.set(stop.id, { sessionId: msg.sessionId, actor: stop.actor, browserId, state: expectsResult ? 'pending' : 'sent' });
       this._toMachine(msg.machineId, { type: 'pty_kill', sessionId: msg.sessionId, browserId, requestId: stop.id });
-    } else if (msg.type === 'delete_session') {
-      if (this._toMachine(msg.machineId, { type: 'delete_session', sessionId: msg.sessionId })) {
-        this._expectReply(browserId, msg.machineId, msg);
-      } else {
-        this._sendTo(browser, { type: 'pty_error', action: msg.type, machineId: msg.machineId,
-          sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
-      }
     } else if (TASK_BROWSER_TYPES.has(msg.type)) {
       this._tasks.handleBrowser(browser, msg);
     } else if (MIGRATION_BROWSER_TYPES.has(msg.type)) {

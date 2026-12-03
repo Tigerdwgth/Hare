@@ -1,7 +1,7 @@
 // packages/server/tests/relay-security-sharing.test.mts
 // 共享与改名两处权限缺口（relay-security.test.js 的姊妹篇）：真 HTTP 登录、真 WebSocket（浏览器 JWT / 开发机 token）、
 // 真 sql.js 临时库。开发机一端由测试扮演 —— 一条带 x-machine-token 的 WS 连接，收发线上同一套协议。
-//   · 共享是「一起看、一起敲」：被共享的人不能停掉主人的进程、删掉主人的对话记录；
+//   · 共享是「一起看、一起敲」：被共享的人不能停掉主人的进程；
 //   · 会话改名到一个以前用过的名字：新名上残留的主人、共享名单、置顶、归类都不能被改名后的会话继承。
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
@@ -37,7 +37,7 @@ const send = (ws: TrackedSocket, msg: object) => ws.send(JSON.stringify(msg));
 const listed = (ws: TrackedSocket, machineId: string) =>
   ws.msgs.filter((m) => m.type === 'active_sessions' && m.machineId === machineId).at(-1)?.sessions?.map((s) => s.sessionId);
 
-test('共享进来的人能看、能敲，但停不掉主人的会话、删不了主人的对话记录；主人和管理员可以', async () => {
+test('共享进来的人能看、能敲，只有主人和管理员可以停会话', async () => {
   h.owners.setOwner('workbox', 'main', 'alice');
   h.owners.addShare('workbox', 'main', 'bob');
   const machine = await h.machine('workbox', [S('main')]);
@@ -52,15 +52,13 @@ test('共享进来的人能看、能敲，但停不掉主人的会话、删不�
   send(bob, { type: 'terminal_input', machineId: 'workbox', sessionId: 'main', data: 'ls\r' });
   await waitFor(() => machine.msgs.find((m: WireMessage & { data?: string }) => m.type === 'pty_input' && m.data === 'ls\r'), 'bob 的输入转给开发机');
 
-  for (const type of ['stop_terminal', 'delete_session']) {
-    send(bob, { type, machineId: 'workbox', sessionId: 'main' });
-    await waitFor(() => bob.msgs.find((m: WireMessage & { action?: string }) => m.type === 'pty_error' && m.action === type), `bob 的 ${type} 被拒`);
-  }
+  send(bob, { type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' });
+  await waitFor(() => bob.msgs.find((m: WireMessage & { action?: string }) => m.type === 'pty_error' && m.action === 'stop_terminal'), 'bob 的停止请求被拒');
   // 管理员开着「隐藏他人会话」时同样不能停别人的
   send(hiding, { type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' });
   await waitFor(() => hiding.msgs.find((m: WireMessage & { action?: string }) => m.type === 'pty_error' && m.action === 'stop_terminal'), '隐藏他人会话的管理员被拒');
   await sleep(50);
-  assert.equal(machine.msgs.some((m) => m.type === 'pty_kill' || m.type === 'delete_session'), false, '一条都没转给开发机');
+  assert.equal(machine.msgs.some((m) => m.type === 'pty_kill'), false, '停止请求没有转给开发机');
   assert.equal(folders.folderOf('alice', 'workbox', 'main'), project.id, '主人的归类原样留着');
   h.relay.refreshSessionLists();
   await waitFor(() => listed(bob, 'workbox')?.includes('main'), 'bob 仍然看得见这个共享会话');

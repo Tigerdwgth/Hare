@@ -185,26 +185,7 @@ test('认领新会话时清掉该 key 上残留的共享名单', async () => {
   alice.close(); machine.close();
 });
 
-test('delete_session 校验归属：别人的会话被拒，自己的转发且回执只给自己', async () => {
-  owners.setOwner('del1', 'bob-hist', 'bob');
-  const machine = await openMachine('legacy-token', 'del1', []);
-  const alice = await openBrowser('alice');
-  const bob = await openBrowser('bob');
-  send(alice, { type: 'delete_session', machineId: 'del1', sessionId: 'bob-hist' });
-  await waitFor(alice.msgs, (m) => m.type === 'pty_error' && m.sessionId === 'bob-hist', 'alice 被拒');
-  assert.equal(machine.msgs.some((m) => m.type === 'delete_session'), false);
-
-  send(bob, { type: 'delete_session', machineId: 'del1', sessionId: 'bob-hist' });
-  await waitFor(machine.msgs, (m) => m.type === 'delete_session', 'bob 的删除下发');
-  send(machine, { type: 'session_deleted', sessionId: 'bob-hist' });
-  await waitFor(bob.msgs, (m) => m.type === 'session_deleted', 'bob 收到回执');
-  await sleep(50);
-  assert.equal(alice.msgs.some((m) => m.type === 'session_deleted'), false);
-  assert.equal(owners.getOwner('del1', 'bob-hist'), null);
-  alice.close(); bob.close(); machine.close();
-});
-
-// ── 2. 文件浏览回执定向 + 历史会话按归属过滤 ─────────────────
+// ── 2. 文件浏览回执定向 ─────────────────
 
 test('read_file / list_dir 的回执只发给发起请求的浏览器', async () => {
   const machine = await openMachine('legacy-token', 'fs1', []);
@@ -233,29 +214,6 @@ test('read_file / list_dir 的回执只发给发起请求的浏览器', async ()
   send(machine, { type: 'file_content', requestId: read.requestId, path: read.path, content: 'again' });
   await sleep(50);
   assert.equal(bob.msgs.some((m) => m.type === 'file_content'), false);
-  alice.close(); bob.close(); admin.close(); machine.close();
-});
-
-test('session_history 按会话归属过滤，管理员看全部', async () => {
-  owners.setOwner('hist1', 'uuid-alice', 'alice');
-  owners.setOwner('hist1', 'uuid-bob', 'bob');
-  const machine = await openMachine('legacy-token', 'hist1', []);
-  const alice = await openBrowser('alice');
-  const bob = await openBrowser('bob');
-  const admin = await openBrowser('admin');
-  for (const b of [alice, bob, admin]) b.msgs.length = 0;
-  send(machine, {
-    type: 'session_history',
-    sessions: [
-      { sessionId: 'uuid-alice', cwd: '/a', summary: 'alice 的第一句' },
-      { sessionId: 'uuid-bob', cwd: '/b', summary: 'bob 的第一句' },
-      { sessionId: 'uuid-nobody', cwd: '/c', summary: '无主' },
-    ],
-  });
-  const ids = async (b, who) => (await waitFor(b.msgs, (m) => m.type === 'session_history', who)).sessions.map((s) => s.sessionId);
-  assert.deepEqual(await ids(alice, 'alice'), ['uuid-alice']);
-  assert.deepEqual(await ids(bob, 'bob'), ['uuid-bob']);
-  assert.deepEqual(await ids(admin, 'admin'), ['uuid-alice', 'uuid-bob', 'uuid-nobody']);
   alice.close(); bob.close(); admin.close(); machine.close();
 });
 
@@ -365,30 +323,26 @@ test('用邀请码给已登记机器换 token：旧凭据建立的连接被踢�
   fresh.close();
 });
 
-// ── 8. 历史会话归属：由 hook_event 推断 UUID 的主人 ──────────
+// ── 8. Hook 事件与会话归属 ─────────────────────
 
-/** 机器推一份历史列表，返回某浏览器收到的那份里的 sessionId。 */
-async function historyIds(machine, browser, sessions, who) {
-  browser.msgs.length = 0;
-  send(machine, { type: 'session_history', sessions });
-  return (await waitFor(browser.msgs, (m) => m.type === 'session_history', who)).sessions.map((s) => s.sessionId);
-}
-
-test('新建会话 → 收到 hook_event → 该 UUID 的历史对主人可见、对他人不可见', async () => {
-  const machine = await openMachine('legacy-token', 'hook1', []);
+test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事件', async () => {
+  const machine = await openMachine('legacy-token', 'workbox', []);
   const alice = await openBrowser('alice');
   const bob = await openBrowser('bob');
-  send(alice, { type: 'open_terminal', machineId: 'hook1', sessionId: 'new-claude-100', cols: 100, rows: 30 });
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-claude-100', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open', '新建会话下发');
-  const history = [{ sessionId: 'aaaa-uuid-1', cwd: '/a', summary: 'alice 的第一句' }];
-  assert.deepEqual(await historyIds(machine, alice, history, 'alice 推断前'), []);
+  const sessionId = 'aaaa0000-0000-4000-8000-000000000001';
 
   // claude 在 alice 的会话里跑起来，hook 报出 UUID 与它所在的 tmux 窗口（dashboard 建的带 cc- 前缀）
-  send(machine, { type: 'hook_event', hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: 'aaaa-uuid-1', tmuxSession: 'cc-new-claude-100' });
-  await waitFor(alice.msgs, (m) => m.type === 'hook_event', 'alice 收到 hook');
-  assert.equal(owners.getOwner('hook1', 'aaaa-uuid-1'), 'alice');
-  assert.deepEqual(await historyIds(machine, alice, history, 'alice'), ['aaaa-uuid-1']);
-  assert.deepEqual(await historyIds(machine, bob, history, 'bob'), []);
+  send(machine, { type: 'hook_event', hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId, tmuxSession: 'cc-new-claude-100' });
+  await waitFor(alice.msgs, m => m.type === 'hook_event' && m.sessionId === sessionId, 'alice 收到 hook');
+  assert.equal(owners.getOwner('workbox', sessionId), 'alice');
+
+  send(machine, { type: 'hook_event', hookEvent: 'Stop', hookState: 'done', sessionId });
+  await waitFor(alice.msgs, m => m.type === 'hook_event' && m.hookEvent === 'Stop', '按 UUID 投递');
+  owners.setOwner('workbox', 'main', 'bob');
+  send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'main' }] });
+  await waitFor(bob.msgs, m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === 'main'), 'bob 收到后续列表');
   assert.equal(bob.msgs.some((m) => m.type === 'hook_event'), false);
   alice.close(); bob.close(); machine.close();
 });
