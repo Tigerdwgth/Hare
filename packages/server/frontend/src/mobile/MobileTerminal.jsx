@@ -8,6 +8,7 @@ import {
 } from '../terminal-io';
 import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
+import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { copyTextToClipboard } from '../clipboard';
 import { selectionAsCommand } from '../terminal-command-copy';
@@ -46,6 +47,7 @@ export default memo(MobileTerminal);
 
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible }) {
   const t = useT();
+  const documents = useTerminalDocuments({ machineId, sessionId });
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
   const containerRef = useRef(null);
@@ -350,6 +352,10 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
       const rect = containerRef.current.getBoundingClientRect();
       const { w, h } = cellSize();
+      const screen = term.element.querySelector('.xterm-screen').getBoundingClientRect();
+      documents.tap(term, Math.floor((ct.clientX - screen.left) / w) + 1, Math.floor((ct.clientY - screen.top) / h) + 1, () => moveCursor(ct, rect, w, h));
+    };
+    const moveCursor = (ct, rect, w, h) => {
       if (mouseActive()) {
         // tmux 开着鼠标上报（典型是分屏）：tap 合成 SGR 左键，tmux 据此切 pane。
         // 不 term.focus()，否则输入法会被顶出来。

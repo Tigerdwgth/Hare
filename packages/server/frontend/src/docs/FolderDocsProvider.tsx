@@ -42,6 +42,7 @@ export function FolderDocsProvider({ value, children }: { value: FolderDocsConte
             <FolderDocumentViewer
               machineId={machineId}
               initialPath={path}
+              sessionId={params.get('session') ?? undefined}
               initialHash={params.get('hash') ?? ''}
               initialSearch={params.get('search') ?? ''}
               folderId={params.get('folder')}

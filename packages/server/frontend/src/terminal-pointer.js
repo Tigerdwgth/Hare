@@ -76,7 +76,7 @@ export function withForcedSelection(ev, modifier) {
  * @param {(uri: string, event: MouseEvent) => void} [opts.openLink]  链接激活，默认新标签打开
  * @returns {{ dispose: () => void }}
  */
-export function attachTerminalPointer(term, container, { sendInput, onCopy, openLink } = {}) {
+export function attachTerminalPointer(term, container, { sendInput, onCopy, openLink, documents } = {}) {
   const core = term._core;
   const selectionService = core?._selectionService;
   const forceModifier = detectForceSelectionModifier(selectionService);
@@ -100,6 +100,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     },
   );
   term.loadAddon(webLinks);
+  const files = documents?.install(term, { hover: () => { overLink = true; }, leave: () => { overLink = false; } });
 
   // ── 鼠标 ──
   const pointer = createPointerTracker();
@@ -177,6 +178,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
 
   return {
     dispose() {
+      files?.dispose();
       container.removeEventListener('mousedown', onMouseDownCapture, true);
       document.removeEventListener('mousedown', onSelectMouseDown);
       document.removeEventListener('mousemove', onMouseMoveDoc);

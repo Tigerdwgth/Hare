@@ -9,6 +9,7 @@ import { getLaunchCommand } from './launch-config';
 import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from './terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
+import { useTerminalDocuments } from './terminal-show-links';
 import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
@@ -49,6 +50,7 @@ function TerminalTab({ visible = true, ...props }) {
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
+  const documents = useTerminalDocuments({ machineId, sessionId });
   // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
   const containerRef = useRef(null);
@@ -537,6 +539,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 一句话：裸左键 = 切 pane，Option(mac)/Shift + 左键 = 选中（与 iTerm2 一致），
     // 悬停链接时放行给 xterm 才点得动链接。
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
+      documents, openLink: documents.openWeb,
       sendInput: (text) => sendText(text),
       onCopy: (text) => copyTextToClipboard(text),
     });
