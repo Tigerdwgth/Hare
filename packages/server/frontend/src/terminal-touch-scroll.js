@@ -83,6 +83,62 @@ export function buildWheelSequence(steps, col, row) {
   return one.repeat(n);
 }
 
+// A history viewport can move one row while the DOM renderer recreates every
+// cell on the screen. Move overlapping historical rows intact.
+// A marker follows the old first row through trims even while output is live.
+function reuseHistoryRows(term, renderer, rows) {
+  const render = renderer.renderRows;
+  let marker;
+  let paintedCols;
+  let paintedRows;
+  function invalidate() {
+    if (marker) { marker.dispose(); marker = undefined; }
+  }
+  const core = term._core;
+  const listeners = [
+    term.onResize(invalidate), term.buffer.onBufferChange(invalidate),
+    core.optionsService.onOptionChange(invalidate), core._themeService.onChangeColors(invalidate),
+    core._charSizeService.onCharSizeChange(invalidate), core._coreBrowserService.onDprChange(invalidate),
+  ];
+  renderer.renderRows = (start, end) => {
+    if (start === term.rows) return render.call(renderer, start, end); // fractional edge
+    const b = term.buffer.active;
+    if (start !== 0 || end !== term.rows - 1 || b.type !== 'normal' ||
+        b.viewportY + term.rows > b.baseY || term.hasSelection() || core.linkifier.currentLink) {
+      invalidate();
+      return render.call(renderer, start, end);
+    }
+    const sameGrid = term.cols === paintedCols && term.rows === paintedRows;
+    const delta = sameGrid && marker && !marker.isDisposed ? b.viewportY - marker.line : term.rows;
+    if (delta === 0) return;
+    invalidate();
+    const elements = renderer._rowElements;
+    if (Math.abs(delta) >= term.rows) {
+      render.call(renderer, start, end);
+    } else if (delta > 0) {
+      const next = elements.at(-1).nextSibling; // the optional fractional edge
+      for (const el of elements.splice(0, delta)) {
+        elements.push(el);
+        rows.insertBefore(el, next);
+      }
+      render.call(renderer, term.rows - delta, end);
+    } else {
+      const exposed = elements.splice(delta);
+      elements.unshift(...exposed);
+      rows.prepend(...exposed);
+      render.call(renderer, 0, -delta - 1);
+    }
+    marker = term.registerMarker(b.viewportY - b.baseY - b.cursorY);
+    paintedCols = term.cols;
+    paintedRows = term.rows;
+  };
+  return () => {
+    renderer.renderRows = render;
+    invalidate();
+    for (const listener of listeners) listener.dispose();
+  };
+}
+
 // Normal-buffer history is already in the browser. xterm 6's DOM renderer
 // normally paints whole rows. While a finger is down, render the one extra
 // exposed row with the same renderer (colors, wide cells and selection).
@@ -95,6 +151,7 @@ export function attachTerminalTouchScroll(term, host, sendText) {
   let lastY = 0;
   let remainder = 0;
   let offset = 0;
+  const releaseRows = reuseHistoryRows(term, renderer, rows);
 
   function align() {
     offset = 0;
@@ -188,6 +245,7 @@ export function attachTerminalTouchScroll(term, host, sendText) {
     host.removeEventListener('pointerup', onUp);
     host.removeEventListener('pointercancel', onUp);
     render.dispose();
+    releaseRows();
     resize.dispose();
     buffers.dispose();
     align();
