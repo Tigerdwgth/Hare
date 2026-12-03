@@ -109,6 +109,7 @@ public final class RelayConnection {
     retryTask = nil
     pingTimer?.invalidate()
     task?.cancel(with: .goingAway, reason: nil)
+    state = .connecting
     let url: URL
     do {
       url = try config.relayWebSocketURL(token: auth.token)
@@ -119,7 +120,6 @@ public final class RelayConnection {
     let t = urlSession.webSocketTask(with: url)
     t.maximumMessageSize = Self.maximumMessageSize
     task = t
-    state = .connecting
     t.resume()
     Task { [weak self] in await self?.receiveLoop(t, gen) }
     pingTimer = Timer.scheduledTimer(withTimeInterval: Self.pingInterval, repeats: true) { [weak self] _ in
