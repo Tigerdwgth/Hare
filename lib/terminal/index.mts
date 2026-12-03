@@ -28,12 +28,14 @@ export function locate(sessionId: string): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);
   const entries = zmxActive() ? zmx.list() : [];
   const hit = zmx.findBySessionId(sessionId, entries) || zmx.findByName(sessionId, entries) || zmx.findByName(dashboard, entries);
-  return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true, workerLaunchId: hit.workerLaunchId }
+  return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true,
+    ...(hit.workerLaunchId && { workerLaunchId: hit.workerLaunchId }) }
     : { backend: 'zmx', name: dashboard, exists: false };
 }
 
 export const locateExisting = locate;
-export const resolvePane = (target: SessionTarget) => zmx.resolvePane(target.name);
+export const resolvePane = (target: SessionTarget) => zmx.resolvePane(target.name,
+  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined);
 
 export async function createShellSession(name: string, opts: ShellSessionOptions = {}): Promise<Outcome & {backend: 'zmx'}> {
   let cwd;

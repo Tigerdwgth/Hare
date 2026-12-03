@@ -142,14 +142,17 @@ test('launch_worker refuses a real zmx namesake and only replays the labelled re
     messageId: 'assigned', text: 'private assignment', fromUser: 'alice', taskId: 'T-1', taskKind: 'assign' };
   relay.send(delivery);
   await relay.waitFor(m => m.type === 'msg_deferred' && m.messageId === delivery.messageId);
+  const terminal = require('../lib/terminal/index.mts');
+  const claimed = terminal.locateExisting(name);
+  assert.equal(terminal.resolvePane(claimed).id, 'zmx:' + sessionName);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);
   iso.start(sessionName, ['/bin/cat']);
+  assert.equal(terminal.resolvePane(claimed), null);
   await relay.waitFor(m => m.type === 'msg_undeliverable' && m.messageId === delivery.messageId && m.reason === 'session_gone');
   assert.doesNotMatch(iso.screen(sessionName), /private assignment/);
   assert.equal(iso.zmx(['kill', sessionName]).status, 0);
 
   const prefix = 'cc-' + '校'.repeat(50);
-  const terminal = require('../lib/terminal/index.mts');
   for (const suffix of ['正文', '附录']) {
     const sessionId = prefix + suffix;
     const launchId = randomUUID();

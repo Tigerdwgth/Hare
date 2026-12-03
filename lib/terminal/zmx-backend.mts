@@ -285,8 +285,10 @@ export function paneInfo(paneId: string): (ZmxPane & PaneLocation & PaneProcess)
 export const paneLocation = (paneId: string): PaneLocation | null => paneInfo(paneId);
 export const paneProcess = (paneId: string): PaneProcess | null => paneInfo(paneId);
 
-export function resolvePane(name: string): PaneRef | null {
-  const [pane] = listPanes(name);
+export function resolvePane(name: string, worker?: { real: string, launchId: string }): PaneRef | null {
+  const entry = worker ? findByReal(worker.real) : findByName(name);
+  if (!entry || entry.name !== name || (worker && entry.workerLaunchId !== worker.launchId)) return null;
+  const [pane] = withProcInfo([entry]).map(toPane);
   return pane ? { id: pane.id, command: pane.command, session: pane.session } : null;
 }
 
