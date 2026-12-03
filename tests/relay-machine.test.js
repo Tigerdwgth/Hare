@@ -81,6 +81,6 @@ test('getAllSessions 给每个会话打上 machineId 标签', () => {
   assert.ok(all.every(s => s.machineId === 'dev3'));
 });
 
-test('scrollback navigation has no relay operation', () => {
-  assert.equal(BROWSER_POLICY.scroll_to_bottom, undefined);
+test('scrollback navigation uses the terminal session access policy', () => {
+  assert.equal(BROWSER_POLICY.scroll_to_bottom.session({ sessionId: 'mine' }), 'mine');
 });

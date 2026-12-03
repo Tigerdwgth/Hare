@@ -8,7 +8,10 @@ test('relay and daemon message tables and handlers contain no split operations',
   for (const file of ['../packages/server/relay.js', '../lib/ws-client.js']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     for (const type of removed) assert.doesNotMatch(source, new RegExp(`\\b${type}\\b`), `${file}: ${type}`);
-    assert.doesNotMatch(source, /\bpty_scroll_bottom\b/);
-    assert.doesNotMatch(source, /\bscroll_to_bottom\b/);
   }
+});
+
+test('the zmx-only daemon has no tmux scroll operation', () => {
+  const source = readFileSync(new URL('../lib/ws-client.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /\b(?:pty_scroll_bottom|scroll_to_bottom)\b/);
 });
