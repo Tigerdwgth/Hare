@@ -93,9 +93,9 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     await settled(() => !!host.querySelector('input[type=checkbox][aria-label="Renamed"]'));
     expect(todos()[0].text).toBe('Renamed');
     await click(button('删除条目')); await settled(() => host.querySelectorAll('input[type=checkbox]').length === 1);
-    await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/wiki/ABC');
+    await fill(field('网页或飞书文档链接'), 'https://workbox.feishu.cn/wiki/ABC');
     await fill(field('显示名（可选）'), 'Project notes'); await submit(1);
-    await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
+    await settled(() => host.querySelector('a')?.textContent === 'Project notes' && field('网页或飞书文档链接').value === '' && field('显示名（可选）').value === '');
     await click(host.querySelector('a')!);
     await until(() => !!host.querySelector('[data-feishu-embed] [role=alert]'));
     const setup = host.querySelector('[data-feishu-embed] [role=alert]')!.textContent;
@@ -142,14 +142,22 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     socket.resume();
     await settled(() => row().querySelector('input') === null && row().querySelector('a')?.textContent === 'https://workbox.feishu.cn/wiki/ABC');
     expect(row().querySelector('a')!.textContent).toBe('https://workbox.feishu.cn/wiki/ABC');
-    await fill(field('飞书 docx / wiki 链接'), 'https://workbox.feishu.cn/docx/DEF');
+    await fill(field('网页或飞书文档链接'), 'https://workbox.feishu.cn/docx/DEF');
     await fill(field('显示名（可选）'), 'Second document'); await submit(1);
-    await settled(() => documents().querySelectorAll('article').length === 2 && field('飞书 docx / wiki 链接').value === '' && field('显示名（可选）').value === '');
+    await settled(() => documents().querySelectorAll('article').length === 2 && field('网页或飞书文档链接').value === '' && field('显示名（可选）').value === '');
     expect(docButton('下移').disabled).toBe(false);
     await click(docButton('下移')); await settled(() => row().textContent === 'Second document');
     expect(storedDocs()[0].name).toBe('Second document');
     await click(docButton('删除条目')); await settled(() => documents().querySelectorAll('article').length === 1);
     expect(storedDocs()).toHaveLength(1);
+    await fill(field('网页或飞书文档链接'), `${window.location.origin}/report`);
+    await fill(field('显示名（可选）'), 'Report page'); await submit(1);
+    await settled(() => documents().querySelectorAll('article').length === 2 && field('网页或飞书文档链接').value === '');
+    expect(storedDocs()[1]).toMatchObject({ kind: 'web', name: 'Report page' });
+    await click([...documents().querySelectorAll('a')].find(a => a.textContent === 'Report page')!);
+    expect(host.querySelector('[data-feishu-embed]')).toBeNull();
+    expect(host.querySelector('.show-message')).not.toBeNull();
+    await click(button('返回列表'));
 
     expect(host.querySelector('article')!.draggable).toBe(false);
   } finally { await act(async () => root.unmount()); socket.terminate(); host.remove(); }

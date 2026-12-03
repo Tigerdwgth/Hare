@@ -28,7 +28,7 @@ export function registerFolderPanelRoutes(app: App, authenticated: Handler, curr
         const edit = parseEdit(req.body);
         let resolved: { name: string; documentId: string } | undefined;
         if (edit.collection === 'documents' && edit.kind === 'local' && edit.action === 'add') edit.path = (await relay.localDocs.check(edit.machineId!, edit.path!)).path;
-        if ((edit.kind === undefined || edit.kind === 'feishu') && edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected') {
+        if (edit.kind === 'feishu' && edit.collection === 'documents' && edit.action === 'add' && sync && sync.connectionStatus(owner) === 'connected') {
           const api = sync.api(owner), documentId = await api.resolve(edit.url!);
           resolved = { name: (await api.document(documentId)).title, documentId };
         }

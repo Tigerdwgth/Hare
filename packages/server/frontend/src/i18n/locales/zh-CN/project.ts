@@ -35,7 +35,7 @@ export default {
   "created": "创建于",
   "completed": "完成于",
   "notConnected": "尚未连接飞书。可以添加文档链接，并自行填写显示名。",
-  "link": "飞书 docx / wiki 链接",
+  "link": "网页或飞书文档链接",
   "renameDocument": "改名",
   "name": "显示名（可选）",
   "createDocument": "新建飞书文档"

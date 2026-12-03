@@ -18,6 +18,9 @@ function webUrl(value: unknown): boolean {
 export function documentLink(url: string): { kind: string; token: string } {
   return parseFeishuLink(url, /(^|\.)larksuite\.com$/.test(new URL(url).hostname) ? 'lark' : 'feishu', ['docx', 'wiki']);
 }
+const isDocumentLink = (url: string): boolean => {
+  try { documentLink(url); return true; } catch { return false; }
+};
 export function validatePanel(value: unknown, migrateTodoTimes = false): asserts value is FolderPanel {
   if (!record(value) || !Array.isArray(value.todos) || !Array.isArray(value.documents)) throw new Error('Invalid folder panel');
   for (const rows of [value.todos, value.documents]) {
@@ -63,15 +66,17 @@ export function parseEdit(input: unknown): PanelEdit {
   } else {
     if ((input.action === 'add' || input.name !== undefined) && typeof input.name !== 'string') return invalid('name');
     if (input.action === 'add') {
-      if (input.kind === 'web') return webUrl(input.url) ? input as PanelEdit : invalid('url');
       if (input.kind === 'local') {
         if (!text(input.machineId)) return invalid('machineId');
         if (!text(input.path)) return invalid('path');
         return input as PanelEdit;
       }
-      if (input.kind !== undefined && input.kind !== 'feishu') return invalid('kind');
-      if (typeof input.url !== 'string') return invalid('url');
-      try { documentLink(input.url); } catch { return invalid('url'); }
+      if (!webUrl(input.url)) return invalid('url');
+      const document = isDocumentLink(input.url as string);
+      // A pasted link carries no kind: Feishu documents get the Feishu viewer, anything else is a web page.
+      if (input.kind === undefined) return { ...input, kind: document ? 'feishu' : 'web' } as PanelEdit;
+      if (input.kind !== 'feishu' && input.kind !== 'web') return invalid('kind');
+      if (input.kind === 'feishu' && !document) return invalid('url');
     }
   }
   return input as PanelEdit;

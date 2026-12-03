@@ -48,7 +48,7 @@ test('real relay: concurrent browser edits sync privately, timestamps, ordering,
 });
 test('real HTTP: boundary rejects malformed items; no text or list truncation; failed writes leave authoritative state', async () => {
   const project = folders.createFolder('alice', 'Validation')!;
-  for (const body of [null, {}, { collection: 'todos', action: 'add', text: 1 }, { collection: 'todos', action: 'add', text: 'two\nlines' }, { collection: 'todos', action: 'add', text: '' }, { collection: 'documents', action: 'add', url: 'https://relay.example.com/docx/ABC', name: '' }, { collection: 'todos', action: 'move', id: 'missing', position: -1 }]) {
+  for (const body of [null, {}, { collection: 'todos', action: 'add', text: 1 }, { collection: 'todos', action: 'add', text: 'two\nlines' }, { collection: 'todos', action: 'add', text: '' }, { collection: 'documents', action: 'add', kind: 'feishu', url: 'https://relay.example.com/docx/ABC', name: '' }, { collection: 'documents', action: 'add', url: 'relay.example.com', name: '' }, { collection: 'todos', action: 'move', id: 'missing', position: -1 }]) {
     assert.equal((await h.request('POST', `/api/project-folders/${project.id}/items`, { token: h.jwts.alice, body })).status, 400);
   }
   const long = 'a'.repeat(100000);
@@ -71,6 +71,14 @@ test('a shared web presentation can be filed and survives a folder reload', asyn
   folders.init(h.dataDir);
   const saved = folders.listFolders('alice').find(f => f.id === folder.id)!.panel.documents[0];
   assert.deepEqual(saved, { id: saved.id, kind: 'web', url: doc.url, name: doc.name });
+});
+test('a pasted link without a kind is filed as a Feishu document or a web page', async () => {
+  const folder = folders.createFolder('alice', 'Pasted')!;
+  const urls = { 'https://workbox.feishu.cn/wiki/ABC': 'feishu', 'https://workbox.feishu.cn/base/ABC': 'web', 'https://relay.example.com/docx/ABC': 'web', 'http://relay.example.com:8080/board?run=1#loss': 'web' };
+  for (const url of Object.keys(urls)) assert.equal((await edit(folder.id, { collection: 'documents', action: 'add', url, name: '' })).status, 200);
+  folders.init(h.dataDir);
+  const saved = folders.listFolders('alice').find(f => f.id === folder.id)!.panel.documents;
+  assert.deepEqual(Object.fromEntries(saved.map(d => [d.kind === 'local' ? d.path : d.url, d.kind])), urls);
 });
 test('v3 migration preserves pins; malformed panels reject complete load and leave the source intact', () => {
   const dir = fs.mkdtempSync(path.join(h.dataDir, 'migration-')), file = path.join(dir, folders.FILE_NAME);

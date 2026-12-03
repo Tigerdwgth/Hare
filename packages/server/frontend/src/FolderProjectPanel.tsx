@@ -5,6 +5,7 @@ import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { useFeishu, failureOf, type DocumentVisit, type DocumentNavigation, type Failure } from './feishu';
 import FeishuEmbed from './FeishuEmbed';
+import { feishuDocumentUrl } from './feishu-embed';
 import ExternalPage from './docs/ExternalPage';
 import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import { FeishuError, FeishuStatus } from './FeishuSync';
@@ -144,7 +145,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
         {!connected && <p style={{ color: T.textMuted }}>{t('project.notConnected')}</p>}
         <form onSubmit={e => { e.preventDefault(); void send({ collection: 'documents', action: 'add', url, name }).then(ok => { if (ok) { setUrl(''); setName(''); } }); }} style={{ display: 'grid', gap: 8 }}>
           <input aria-label={t('project.link')} placeholder={t('project.link')} type="url" required style={input} value={url} disabled={busy} onChange={e => setUrl(e.target.value)} />
-          {!connected && <input aria-label={t('project.name')} placeholder={t('project.name')} style={input} value={name} disabled={busy} onChange={e => setName(e.target.value)} />}
+          {(!connected || (url && !feishuDocumentUrl(url))) && <input aria-label={t('project.name')} placeholder={t('project.name')} style={input} value={name} disabled={busy} onChange={e => setName(e.target.value)} />}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button style={button} disabled={busy}>{t('project.add')}</button>{connected && <button type="button" style={button} disabled={busy} onClick={() => void send({}, true)}>{t('project.createDocument')}</button>}</div>
         </form>
         {panel.documents.map((row, index) => {
