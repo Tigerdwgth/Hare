@@ -114,24 +114,30 @@ export function parseListLine(line: string): ZmxEntry | null {
   };
 }
 
-/**
- * 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。
- */
-export function list({ requireAll = false } = {}): ZmxEntry[] {
+interface ListOptions {
+  requireAll?: boolean;
+  previousEntry?: (real: string, detail: string) => ZmxEntry | undefined;
+}
+
+/** 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。 */
+export function list({ requireAll = false, previousEntry }: ListOptions = {}): ZmxEntry[] {
   const r = zx.spawnZmxSync(['list']);
   if (r.status !== 0) {
-    if (requireAll) throw r.error || new Error(`Cannot list zmx sessions: ${r.stderr.trim()}`);
-    return [];
+    throw new Error(`Cannot list zmx sessions: ${r.error?.message || r.stderr.trim() || r.signal || r.status}`);
   }
   const byName = new Map<string, ZmxEntry>();
   for (const line of r.stdout.split('\n')) {
-    const entry = line && parseListLine(line);
+    let entry = parseListLine(line);
     if (!entry) {
-      // A live socket which didn't answer can have a Hare display name different from its filename.
-      if (requireAll && /^\s*(?:→ )?name=/.test(line) && !line.split('\t').includes('status=cleaning up')) {
-        throw new Error(`Cannot identify zmx session: ${line.trim()}`);
-      }
-      continue;
+      if (!/^\s*(?:→ )?name=/.test(line) || line.endsWith('\tstatus=cleaning up')) continue;
+      const detail = `Cannot identify zmx session: ${line.trim()}`;
+      if (requireAll) throw new Error(detail);
+      if (!previousEntry) continue;
+      // Names may contain tabs. The error and status are the final two fields.
+      const match = /^(?:→ | {2})?name=(.*)\terr=[^\t]+\tstatus=[^\t]+$/.exec(line);
+      if (!match) throw new Error(detail);
+      entry = previousEntry(match[1] as string, detail) ?? null;
+      if (!entry) continue;
     }
     const prev = byName.get(entry.name);
     if (!prev || entry.real === entry.name) byName.set(entry.name, entry);
@@ -184,6 +190,34 @@ export function listSessions(sessions = list()): ListedSession[] {
     createdMs: e.createdMs,
     backend: id,
   }));
+}
+
+// Keep cached process metadata out of operations that require a live pane or cwd.
+// Only the reporting client owns a snapshot, keyed by socket name across Hare renames.
+interface ReportedSession {
+  entry: ZmxEntry;
+  row: ListedSession;
+}
+
+export class SessionInventory {
+  #previous: Map<string, ReportedSession> | null = null;
+
+  scan(): ListedSession[] {
+    const next = new Map<string, ReportedSession>();
+    const entries = list({ previousEntry: (real, detail) => {
+      // On cold start the relay can still have persisted read receipts for this socket.
+      if (!this.#previous) throw new Error(detail);
+      console.error(`[zmx] ${detail}`);
+      const cached = this.#previous.get(real);
+      if (cached) next.set(real, cached);
+      return cached?.entry;
+    } });
+    const fresh = entries.filter(entry => !next.has(entry.real));
+    const rows = listSessions(fresh);
+    fresh.forEach((entry, i) => next.set(entry.real, { entry, row: rows[i]! }));
+    this.#previous = new Map(entries.map(entry => [entry.real, next.get(entry.real)!]));
+    return Array.from(this.#previous.values(), reported => reported.row);
+  }
 }
 
 /** 只要名字（状态轮询每 2.5 秒比一次会话集合，不查进程信息）。 */
