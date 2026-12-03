@@ -332,38 +332,9 @@ describe('⌨ 直连模式', () => {
 
 // ── 滚动手势的归属（2026-09-22 修「滑起来一顿一顿」）────────────────────
 //
-// 手机上手势归属只在开头判定一次：起步那几个 touchmove 如果没 preventDefault，
-// 浏览器就把这次手势认成自己的页面滚动/回弹，之后再 preventDefault 也没用。
-// 而起步慢的时候 dy 恰恰都小于死区 —— 这两条撞在一起就是发涩的来源。
+// The browser assigns the gesture at pointerdown, before passive moves arrive.
 describe('滚动手势必须被终端独占', () => {
-  /** 造一个真 TouchEvent 形状的事件（jsdom 没有 Touch/TouchEvent 构造器）。 */
-  function touch(el, type, points) {
-    const list = points.map(p => ({ clientX: p.x, clientY: p.y }));
-    const ev = new window.Event(type, { bubbles: true, cancelable: true });
-    Object.defineProperty(ev, 'touches', { value: type === 'touchend' ? [] : list });
-    Object.defineProperty(ev, 'changedTouches', { value: list });
-    el.dispatchEvent(ev);
-    return ev;
-  }
-
   const termEl = () => host.querySelector('.xterm').parentElement;
-
-  test('位移小于死区的 touchmove 也要 preventDefault', () => {
-    mount();
-    const el = termEl();
-    touch(el, 'touchstart', [{ x: 100, y: 300 }]);
-    // 1px —— 比 SCROLL_DEAD_ZONE_PX(2) 小，正是慢起步的头几帧
-    const ev = touch(el, 'touchmove', [{ x: 100, y: 301 }]);
-    expect(ev.defaultPrevented).toBe(true);
-  });
-
-  test('正常滑动的 touchmove 同样 preventDefault', () => {
-    mount();
-    const el = termEl();
-    touch(el, 'touchstart', [{ x: 100, y: 300 }]);
-    const ev = touch(el, 'touchmove', [{ x: 100, y: 340 }]);
-    expect(ev.defaultPrevented).toBe(true);
-  });
 
   test('终端容器声明 touch-action: none，浏览器不参与手势判定', () => {
     mount();

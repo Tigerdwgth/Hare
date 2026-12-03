@@ -64,20 +64,114 @@ export function pixelsPerWheelStep(cellHeight) {
  */
 export function takeWheelSteps(accum, cellHeight) {
   const px = pixelsPerWheelStep(cellHeight);
-  const raw = Math.trunc(accum / px);
+  const raw = Math.sign(accum) * Math.floor(Math.abs(accum / px) + 0.5);
   if (raw === 0) return { steps: 0, accum };
   const steps = Math.max(-MAX_WHEEL_STEPS_PER_MOVE, Math.min(MAX_WHEEL_STEPS_PER_MOVE, raw));
   return { steps, accum: accum - steps * px };
 }
 
 /**
- * 合成 SGR 滚轮序列。SGR: 64 = 滚轮上，65 = 滚轮下；按下+释放各一条。
+ * SGR wheel reports carry direction (64/65) and position. A wheel has no
+ * button release. Sending an extra lowercase m makes less scroll twice.
  * @param {number} steps 带符号步数，>0 滚轮上
  */
 export function buildWheelSequence(steps, col, row) {
   const n = Math.abs(steps);
   if (n === 0) return '';
   const btn = steps > 0 ? 64 : 65;
-  const one = `\x1b[<${btn};${col};${row}M\x1b[<${btn};${col};${row}m`;
+  const one = `\x1b[<${btn};${col};${row}M`;
   return one.repeat(n);
+}
+
+// Normal-buffer history is already in the browser. xterm 6's DOM renderer
+// normally paints whole rows. While a finger is down, render the one extra
+// exposed row with the same renderer (colors, wide cells and selection).
+export function attachTerminalTouchScroll(term, host, sendText) {
+  const renderer = term._core._renderService._renderer.value;
+  const rows = host.querySelector('.xterm-rows');
+  const selection = host.querySelector('.xterm-selection');
+  const edge = document.createElement('div');
+  let pointerId = null;
+  let lastY = 0;
+  let remainder = 0;
+  let offset = 0;
+
+  function align() {
+    offset = 0;
+    rows.style.translate = '';
+    selection.style.translate = '';
+    edge.remove();
+  }
+
+  function drawEdge() {
+    if (!offset) return;
+    if (term.buffer.active.viewportY >= term.buffer.active.baseY) { align(); return; }
+    edge.style.cssText = renderer._rowElements[0].style.cssText;
+    edge.style.position = 'absolute';
+    edge.style.top = '100%';
+    if (!edge.parentNode) rows.appendChild(edge);
+    renderer._rowElements.push(edge);
+    try { renderer.renderRows(term.rows, term.rows); }
+    finally { renderer._rowElements.pop(); }
+  }
+
+  const onDown = e => {
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    pointerId = e.pointerId;
+    lastY = e.clientY;
+    remainder = 0;
+  };
+  const onMove = e => {
+    if (e.pointerId !== pointerId) return;
+    const dy = fingerDeltaToAccum(lastY, e.clientY);
+    lastY = e.clientY;
+    if (!dy) return;
+    const cell = renderer.dimensions.css.cell;
+    if (term.modes.mouseTrackingMode !== 'none') {
+      if (offset) align();
+      const taken = takeWheelSteps(remainder + dy, cell.height);
+      remainder = taken.accum;
+      if (!taken.steps) return;
+      const rect = term._core.screenElement.getBoundingClientRect();
+      const col = Math.max(1, Math.min(term.cols, Math.floor((e.clientX - rect.left) / cell.width) + 1));
+      const row = Math.max(1, Math.min(term.rows, Math.floor((e.clientY - rect.top) / cell.height) + 1));
+      sendText(buildWheelSequence(taken.steps, col, row));
+      return;
+    }
+    const buffer = term.buffer.active;
+    const pos = Math.max(0, Math.min(buffer.baseY * cell.height, buffer.viewportY * cell.height + offset - dy));
+    const top = Math.floor(pos / cell.height);
+    const previousOffset = offset;
+    offset = pos - top * cell.height;
+    const crossedRow = top !== buffer.viewportY;
+    if (crossedRow) term.scrollToLine(top);
+    if (offset) {
+      rows.style.translate = selection.style.translate = `0 ${-offset}px`;
+      if (!previousOffset || crossedRow) drawEdge();
+    } else if (previousOffset) align();
+  };
+  const onUp = e => {
+    if (e.pointerId !== pointerId) return;
+    pointerId = null;
+    if (offset) {
+      const roundUp = offset >= renderer.dimensions.css.cell.height / 2;
+      align();
+      if (roundUp) term.scrollLines(1);
+    }
+  };
+  // touch-action:none selects the terminal at pointerdown. A non-passive
+  // touchmove would make Chromium wait for the renderer to acknowledge each move.
+  const render = term.onRender(drawEdge);
+  host.addEventListener('pointerdown', onDown, {passive:true});
+  host.addEventListener('pointermove', onMove, {passive:true});
+  host.addEventListener('pointerup', onUp);
+  host.addEventListener('pointercancel', onUp);
+  return () => {
+    host.removeEventListener('pointerdown', onDown);
+    host.removeEventListener('pointermove', onMove);
+    host.removeEventListener('pointerup', onUp);
+    host.removeEventListener('pointercancel', onUp);
+    render.dispose();
+    align();
+  };
 }

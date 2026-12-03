@@ -55,21 +55,26 @@ test('滚轮下（向最新）：步数为负不再抛异常，方向用 SGR 65'
   assert.strictEqual(steps, -2, '向最新方向应得到负步数');
 
   const seq = buildWheelSequence(steps, 3, 4);   // 旧代码在这里 RangeError
-  assert.strictEqual(seq, '\x1b[<65;3;4M\x1b[<65;3;4m'.repeat(2));
+  assert.strictEqual(seq, '\x1b[<65;3;4M'.repeat(2));
 });
 
-test('向上滚用 SGR 64，按下+释放成对发出', () => {
+test('SGR wheel matches xterm desktop encoding with one report per detent', () => {
   const { buildWheelSequence } = mod;
-  assert.strictEqual(buildWheelSequence(1, 10, 20), '\x1b[<64;10;20M\x1b[<64;10;20m');
+  assert.strictEqual(buildWheelSequence(1, 10, 20), '\x1b[<64;10;20M');
   assert.strictEqual(buildWheelSequence(0, 10, 20), '');
 });
 
-test('不足一步的位移留在累计里，不丢也不提前触发', () => {
+test('remote scrolling rounds to the nearest step and accounts for the fractional distance both ways', () => {
   const { takeWheelSteps } = mod;
-  const small = step() - 1;
+  const small = step() / 2 - 1;
   const r = takeWheelSteps(small, CELL_H);
   assert.strictEqual(r.steps, 0);
   assert.strictEqual(r.accum, small, '没发出去的位移必须原样留着，下一帧接着攒');
+  for (const sign of [1, -1]) {
+    const crossing = takeWheelSteps(sign * (small + 2), CELL_H);
+    assert.equal(crossing.steps, sign);
+    assert.equal(crossing.accum + crossing.steps * step(), sign * (small + 2));
+  }
 });
 
 test('取走整步后余数进位到下一次', () => {
@@ -129,18 +134,11 @@ test('回归见证：旧方向（上滑=看更早）被锁死，不再出现', (
   assert.ok(fingerDeltaToAccum(0, 90) > 0, '下滑必须为正，否则方向又反了');
 });
 
-test('TerminalPanel 必须走统一换算，不能再手搓 repeat/固定 16px', () => {
+test('both terminal entry points install the shared touch gesture handler', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  const src = fs.readFileSync(
-    path.join(__dirname, '../packages/server/frontend/src/TerminalPanel.jsx'), 'utf8');
-
-  assert.ok(/takeWheelSteps\(/.test(src) && /buildWheelSequence\(/.test(src),
-    '触摸滚动应复用 terminal-touch-scroll.js');
-  assert.ok(/fingerDeltaToAccum\(/.test(src),
-    '手势方向必须走 fingerDeltaToAccum，不能再手写 _touchY - clientY（会反转方向）');
-  assert.ok(!/one\.repeat\(steps\)/.test(src),
-    'repeat(负步数) 会抛 RangeError，向下滚会整段失效');
-  assert.ok(!/_scrollAccum\s*\/\s*16/.test(src),
-    '固定 16px 一步与 tmux 的 5 行/滚轮不匹配，会放大 5 倍');
+  for (const file of ['TerminalPanel.jsx', 'mobile/MobileTerminal.jsx']) {
+    const src = fs.readFileSync(path.join(__dirname, '../packages/server/frontend/src', file), 'utf8');
+    assert.match(src, /attachTerminalTouchScroll\(term, containerRef.current, sendText\)/);
+  }
 });

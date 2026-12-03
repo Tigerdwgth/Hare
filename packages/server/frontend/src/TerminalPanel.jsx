@@ -6,7 +6,7 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from './launch-config';
-import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from './terminal-touch-scroll';
+import { attachTerminalTouchScroll } from './terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 import { attachTerminalPointer } from './terminal-pointer';
 import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
@@ -446,58 +446,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       sendResize(size, { declare: true });
     });
 
-    // 手机触摸滚动。终端里跑的是 tmux attach，内容在 alternate screen 缓冲区里，
-    // xterm 自身没有 scrollback，term.scrollLines() 永远无效 —— 这正是「手机上滑不动」的根因。
-    // 桌面滚轮能滚是因为 xterm 把滚轮编码成 SGR 鼠标事件交给 tmux，tmux(mouse on) 自己滚动历史。
-    // 这里把手指滑动翻译成同样的 SGR 滚轮事件，走同一条路（08-17 实测 scroll_position 正常递增）。
-    let _touchY = 0;
-    let _scrollAccum = 0;
-    const mouseActive = () => term._core?.coreMouseService?.activeProtocol !== 'NONE';
-    const onTouchStart = (e) => { _touchY = e.touches[0].clientY; _scrollAccum = 0; };
-    const onTouchMove = (e) => {
-      // 自然滚动（内容跟手）：手指下滑 = 看更早内容（滚轮上）；方向换算在
-      // fingerDeltaToAccum 里并配了单测（08-24 之前方向反了：上滑=看历史）。
-      const dy = fingerDeltaToAccum(_touchY, e.touches[0].clientY);
-      _touchY = e.touches[0].clientY;
-      if (Math.abs(dy) < 2) return;
-      // 阻止页面滚动 / 下拉刷新，只让终端吃掉这次滑动
-      e.preventDefault();
-      if (mouseActive()) {
-        // tmux 已开鼠标上报：合成 SGR 滚轮事件。一个滚轮事件在 tmux copy-mode 里滚 5 行，
-        // 所以换算按「5 行 × 行高」的手指位移一步，手指和内容才是 1:1
-        // （见 terminal-touch-scroll.js）。
-        const rect = containerRef.current.getBoundingClientRect();
-        const dim = term._core?._renderService?.dimensions?.css?.cell;
-        const cellW = dim?.width || 8;
-        const cellH = dim?.height || 18;
-        _scrollAccum += dy;
-        const taken = takeWheelSteps(_scrollAccum, cellH);
-        _scrollAccum = taken.accum;
-        if (taken.steps === 0) return;
-        const col = Math.max(1, Math.min(term.cols, Math.floor((e.touches[0].clientX - rect.left - 4) / cellW) + 1));
-        const row = Math.max(1, Math.min(term.rows, Math.floor((e.touches[0].clientY - rect.top - 4) / cellH) + 1));
-        const seq = buildWheelSequence(taken.steps, col, row);
-        const currentWs = wsRef.current;
-        if (currentWs?.readyState === WebSocket.OPEN) {
-          currentWs.send(JSON.stringify({
-            type: 'terminal_input', machineId, sessionId,
-            data: encodeInput(seq)
-          }));
-        }
-      } else {
-        // 无鼠标上报（如 tmux mouse off）：退回 xterm 本地滚动，聊胜于无。
-        // xterm scrollLines(正) = 滚到较新内容，所以这里取负号，让方向和 tmux 分支一致
-        // （手指下滑看更早）。
-        _scrollAccum += dy;
-        const lineHeight = Math.max(14, term._core?._renderService?.dimensions?.css?.cell?.height || 18);
-        const lines = Math.trunc(_scrollAccum / lineHeight);
-        if (lines !== 0) {
-          term.scrollLines(-lines);
-          _scrollAccum -= lines * lineHeight;
-        }
-      }
-    };
-    const onTouchEnd = () => { _scrollAccum = 0; };
+    const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText);
     // 桌面端点击定位光标（鼠标 click）
     const onMouseClick = (ev) => {
       // 触摸设备已由 onTapEnd 处理，跳过
@@ -569,9 +519,6 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     const el = containerRef.current;
     if (el) {
-      el.addEventListener('touchstart', onTouchStart, { passive: true });
-      el.addEventListener('touchmove', onTouchMove, { passive: false });
-      el.addEventListener('touchend', onTouchEnd, { passive: true });
       el.addEventListener('touchstart', onTapStart, { passive: true });
       el.addEventListener('touchend', onTapEnd, { passive: true });
       el.addEventListener('click', onMouseClick);
@@ -581,15 +528,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       clearTimeout(_resizeTimer);
       ro.disconnect();
       disposeFontRefit();
+      disposeTouchScroll();
       pointerHandle.dispose();
       imeHandle.dispose();
       imeCommitHandle.dispose();
       uploadHandle.dispose();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (el) {
-        el.removeEventListener('touchstart', onTouchStart);
-        el.removeEventListener('touchmove', onTouchMove);
-        el.removeEventListener('touchend', onTouchEnd);
         el.removeEventListener('touchstart', onTapStart);
         el.removeEventListener('touchend', onTapEnd);
         el.removeEventListener('click', onMouseClick);
@@ -708,7 +653,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         <div
           ref={containerRef}
           className="desktop-terminal"
-          style={{ width: '100%', height: '100%', padding: '4px' }}
+          style={{ width: '100%', height: '100%', padding: '4px', touchAction: 'none' }}
         />
 
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
