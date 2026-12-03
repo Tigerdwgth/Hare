@@ -10,6 +10,7 @@ import type { IsolatedZmx } from './helpers/isolated-zmx.mts';
 import { ptyManagerModule } from './helpers/legacy.mts';
 import type { PtyManagerLike } from './helpers/legacy.mts';
 import * as terminal from '../lib/terminal/index.mts';
+import { terminalSettings } from '../lib/terminal/settings.mts';
 import { zmxSessionOfProcess } from '../lib/terminal/identity.mts';
 import { ancestorsOf } from '../lib/terminal/proc.mts';
 import type { ListedSession, Pane } from '../lib/terminal/types.mts';
@@ -60,6 +61,38 @@ after(() => {
     else process.env[k] = v;
   }
   fs.rmSync(work, { recursive: true, force: true });
+});
+
+test('socket 目录在进程内固定，配置改写后新进程才采用新目录', () => {
+  const configFile = path.join(hareHome, 'config.json');
+  const first = path.join(work, 'first');
+  const second = path.join(work, 'second');
+  const config = (socketDir: string) => JSON.stringify({ terminal: { zmx: { socketDir } } });
+  fs.writeFileSync(configFile, config(first));
+  try {
+    assert.equal(terminalSettings().zmxSocketDir, first);
+    fs.writeFileSync(configFile, '{');
+    assert.equal(terminalSettings().zmxSocketDir, first);
+    fs.writeFileSync(configFile, config(second));
+    assert.equal(terminalSettings().zmxSocketDir, first);
+    const next = spawnSync(process.execPath, ['-p', "require('./lib/terminal/settings.mts').terminalSettings().zmxSocketDir"], {
+      cwd: ROOT, env: { ...process.env, HOME: work, HARE_HOME: hareHome }, encoding: 'utf8',
+    });
+    assert.equal(next.status, 0, next.stderr);
+    assert.equal(next.stdout.trim(), second);
+  } finally {
+    fs.unlinkSync(configFile);
+  }
+});
+
+test('status hook 在 daemon 从未启动的机器上跳过 zmx，socket 目录仍由 daemon 创建', { skip }, () => {
+  const dir = path.join(work, 'uninitialized');
+  const worker = spawnSync(process.execPath, [path.join(ROOT, 'hooks', 'status.js'), '--worker'], {
+    env: zmxIso.env({ HOME: work, HARE_HOME: hareHome, HARE_ZMX_DIR: dir, HARE_HOOK_ANCESTORS: '', HARE_AGENT: 'claude' }),
+    encoding: 'utf8',
+  });
+  assert.equal(worker.status, 0, worker.stderr);
+  assert.equal(fs.existsSync(dir), false);
 });
 
 test('网页终端（PtyManager）在 zmx 下：新建 / 输出 / 输入 / 调尺寸 / 第二个观众补屏', { skip }, async () => {

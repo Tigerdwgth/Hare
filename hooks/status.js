@@ -68,6 +68,7 @@ function hookStateFor(hookEvent, data = {}) {
 
 // Resolve the actual zmx client before the hook worker detaches.
 function hookTerminal() {
+  if (!process.env.HARE_HOOK_ANCESTORS) return null;
   const ancestors = process.env.HARE_HOOK_ANCESTORS.split(',').map(Number);
   if (process.env.HARE_AGENT === 'codex') {
     const { codexSessionOfHook } = require('../lib/terminal/codex-identity.mts');
@@ -114,8 +115,7 @@ function runWorker() {
   } catch { /* 后台进程，任何错误都吞掉 */ }
 }
 
-function hookAncestors(agent) {
-  if (agent === 'codex') return require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',');
+function hookAncestors() {
   const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
   return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',') : '';
 }
@@ -141,7 +141,7 @@ async function main() {
     env: {
       ...process.env,
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
-      HARE_HOOK_ANCESTORS: hookAncestors(agent),
+      HARE_HOOK_ANCESTORS: hookAncestors(),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
