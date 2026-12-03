@@ -56,7 +56,7 @@ test('Claude workspace trust remains pending during manual and boot recovery in 
   for (let attempt = 0; attempt < 2; attempt++) {
     const mark = rig.logMark();
     await rig.startDaemon();
-    assert.match(rig.logSince(mark), /\[HARE_CLAUDE_TRUST_REQUIRED\].*gpubox1/);
+    await until(() => /\[HARE_CLAUDE_TRUST_REQUIRED\].*gpubox1/.test(rig.logSince(mark)), 'daemon reports the pending trust prompt');
     assert.doesNotMatch(rig.logSince(mark), /已建回 gpubox1/);
     assert.deepEqual(workspaceTrustDialog(zmx.screen(bootName)), { directory: rig.home });
     assert.equal(rig.bindings()[bootName]?.cwd, rig.home);
