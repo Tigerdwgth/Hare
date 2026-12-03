@@ -56,6 +56,33 @@ const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => b.te
 const click = (t) => act(() => { byText(t).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
 
 describe('基本构件都在', () => {
+  test('等待权限时从终端显示的编号选项提取原文，点击只发送对应数字', async () => {
+    mount({ permissionPending: true });
+    const text = 'Permission needed\r\n  1. Allow once    2. Always allow    3. No\r\n';
+    await act(async () => {
+      ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({
+        type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64(text),
+      }) }));
+      await new Promise(resolve => setTimeout(resolve, 100));
+    });
+    expect(byText('2. Always allow')).toBeTruthy();
+    click('2. Always allow');
+    expect(inputs().map(m => decode(m.data))).toEqual(['2']);
+    mount({ permissionPending: false });
+    expect(byText('2. Always allow')).toBeUndefined();
+  });
+
+  test('断线停用输入框，重连后恢复原有草稿', () => {
+    mount({ connected: true });
+    const input = host.querySelector('textarea[aria-label="终端输入框"]');
+    input.value = 'later';
+    mount({ connected: false });
+    expect(input.disabled).toBe(true);
+    expect(input.title).toMatch(/连接/);
+    mount({ connected: true });
+    expect(input.disabled).toBe(false);
+    expect(input.value).toBe('later');
+  });
   test('终端 + 输入框 + 工具条 + 相册入口', () => {
     mount();
     expect(host.querySelector('.xterm')).toBeTruthy();
@@ -287,7 +314,7 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
       oldWs.readyState = 3;
       oldWs.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('d.png：连接断开了，没等到开发机的回执');
+    expect(host.textContent).toContain('d.png：连接中断，无法确认上传结果');
     ws = fakeWs();
     mount();
     act(() => {

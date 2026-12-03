@@ -175,12 +175,12 @@ describe('键盘条', () => {
     expect(button('复制命令')).toBeTruthy();
 
     act(() => chooseLocale('en'));
-    expect(button('Newline').title).toBe('New line in the input box (does not send)');
+    expect(button('Newline').title).toBe('Insert a line break in the input box (does not send)');
     for (const label of ['Esc', '⇥', '^C', '⏎', 'Continue', 'Image', 'Copy', 'Copy cmd', 'Paste', 'Direct']) {
       expect(button(label)).toBeTruthy();
     }
     expect(button('↑').title).toBe('Up arrow');
-    expect(button('Direct').title).toMatch(/^Now: input box mode/);
+    expect(button('Direct').title).toMatch(/^Using the input box/);
     expect(button('/clear').title).toBe('Interrupt with Ctrl+C, then send /clear');
     expect(host.textContent).not.toMatch(HAN);
   });

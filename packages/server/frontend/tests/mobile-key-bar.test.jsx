@@ -57,6 +57,20 @@ afterEach(() => {
 });
 
 describe('按键发出的字节', () => {
+  test('等待确认时优先显示单字符回答，离开等待后立即收起', () => {
+    render({ permissionPending: true, options: [] });
+    for (const key of ['1', '2', '3', 'y', 'n']) click(key);
+    expect(calls).toEqual(['1', '2', '3', 'y', 'n'].map(key => ['program', key]));
+    render({ permissionPending: false, options: [] });
+    expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent === '1')).toBe(false);
+  });
+
+  test('六个常用键优先排列，低频操作收在更多里', () => {
+    render();
+    const keys = Array.from(host.querySelectorAll('button')).map(b => b.textContent);
+    expect(keys.slice(0, 6)).toEqual(['Esc', '^C', '⏎', '↑', '↓', '⤓']);
+    expect(button('直连').closest('[popover]')).toBeTruthy();
+  });
   const cases = [
     ['Esc', KEY_SEQUENCES.esc],
     ['⇥', KEY_SEQUENCES.tab],
@@ -149,11 +163,11 @@ describe('手机上的可点性', () => {
 
   test('工具条单行横向滚动，不堆成多行被视口截断', () => {
     render();
-    const bar = host.firstElementChild;
+    const bar = host.querySelector('.mobile-key-scroll');
     expect(bar.style.overflowX).toBe('auto');
     expect(bar.style.flexWrap).not.toBe('wrap');
     // 底部横条（home indicator）不能压住工具条
-    expect(bar.style.paddingBottom).toContain('--safe-bottom');
+    expect(bar.closest('fieldset').style.paddingBottom).toContain('--safe-bottom');
   });
 });
 
