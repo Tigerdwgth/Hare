@@ -319,6 +319,9 @@ export function attachSpec(real: string, { env = process.env, create = null }: A
     // session executes this command, so its receipt proves which create won.
     const argv = create.argv?.length ? create.argv : [env.SHELL || '/bin/sh', '-l'];
     args.push('/bin/sh', '-c', 'zmx set "$ZMX_SESSION" "$1" && shift && exec "$@"', 'hare-zmx', create.labels.join(' '), ...argv);
+  } else {
+    // zmx ignores the command on a live socket. If it disappeared after lookup, leave no login shell.
+    args.push('/bin/sh', '-c', 'exit 0');
   }
   return { file: zx.ZMX_BIN, args, env: zx.attachEnv(env) };
 }

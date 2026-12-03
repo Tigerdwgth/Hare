@@ -180,6 +180,22 @@ test('放不下的名字（中文 / 带斜杠 / 太长）：zmx 名换成短哈�
   assert.deepEqual(zmx.killSession(long), { ok: true });
 });
 
+test('attaching to a session that exits between lookup and attach leaves no replacement shell', { skip }, async () => {
+  iso.start('notes', ['/bin/cat']);
+  const existing = zmx.findByName('notes')!;
+  const spec = zmx.attachSpec(existing.real, { env: { ...process.env, SHELL: '/bin/sh' } });
+  assert.equal(iso.zmx(['kill', 'notes']).status, 0);
+  const client = pty.spawn(spec.file, spec.args, { name: 'xterm', cols: 80, rows: 24, env: spec.env });
+  let exited = false;
+  client.onExit(() => { exited = true; });
+  try {
+    await until(() => exited, 'attach exits when its target has gone');
+    assert.deepEqual(iso.names(), []);
+  } finally {
+    if (!exited) client.kill();
+  }
+});
+
 test('createShellSession：不经网页终端建一个登录 shell 会话（迁移目标机），同名拒绝', { skip }, async () => {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'shell-')));
   assert.deepEqual(zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });

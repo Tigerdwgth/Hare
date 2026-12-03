@@ -82,6 +82,8 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       { type: 'pty_input', sessionId: 'g1' },                                    // 缺 data
       { type: 'pty_open', sessionId: 'g2', cols: 'abc', rows: 24 },              // cols 是字符串
       { type: 'pty_open', sessionId: 'g3', command: 'claude' },                  // command 不是数组
+      { type: 'pty_open', sessionId: 'attach', attachOnly: 'yes', command: ['/bin/cat'] },
+      { type: 'pty_open', sessionId: 'create', create: 'true', command: ['/bin/cat'] },
       { type: 'pty_resize', sessionId: 'g4', cols: -1, rows: 10 },
       { type: 'create_folder', sessionId: 'g5', name: { toString: 1 } },         // String(name) 会抛
       { type: 'rename_session', sessionId: 'g6', newName: 42 },

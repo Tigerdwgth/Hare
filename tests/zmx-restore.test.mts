@@ -115,7 +115,7 @@ async function killDaemonOf(real: string): Promise<void> {
 /** Dashboard 建一个会话，里面的 agent 报一轮 hook，台账记下它。 */
 async function dashboardSession(id: string): Promise<void> {
   fs.mkdirSync(workdir(id), { recursive: true });
-  rig.toRelay({ type: 'open_terminal', sessionId: id, cols: 100, rows: 30, command: ['/bin/sh'], cwd: workdir(id) });
+  rig.toRelay({ type: 'open_terminal', create: true, sessionId: id, cols: 100, rows: 30, command: ['/bin/sh'], cwd: workdir(id) });
   await until(() => rig.sessionOf(id)?.backend === 'zmx', `${id} 建在 zmx 里`);
   const name = `cc-${id}`;
   const input = { session_id: conversation(id), cwd: workdir(id), transcript_path: writeTranscript(id) };
@@ -311,7 +311,7 @@ test('daemon registers during a competing restore and recovers the remaining bin
   assert.deepEqual(resumes(conversation('closedwhilewaiting')), []);
 });
 
-test('daemon registers its build during recovery and includes restored sessions in the first active report', { skip }, async () => {
+test('daemon registers during recovery, attaches live terminals immediately and defers terminal and worker creation', { skip }, async () => {
   await rig.stopDaemon();
   rig.writeConfig({ agentRestore });
   const id = conversation('slow');
@@ -324,11 +324,14 @@ test('daemon registers its build during recovery and includes restored sessions 
   fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: {}, zmxSessions: {
     'cc-slow': entry({ tmuxPane: 'zmx:cc-slow', conversationId: id }),
   } }));
-  zmxIso.start('cc-visible', ['sleep', '300']);
+  zmxIso.start('cc-visible', ['/bin/sh', '-c', 'echo already-attached; exec cat']);
+  const bin = path.join(rig.data, 'worker-bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync('/bin/cat', path.join(bin, 'opencode'));
   const start = rig.browser.msgs.length;
-  await rig.startDaemon({ CLAUDE_CONFIG_DIR: root, LINE_AGENT_ARGV_LOG: argvLog });
+  await rig.startDaemon({ CLAUDE_CONFIG_DIR: root, LINE_AGENT_ARGV_LOG: argvLog, PATH: bin + path.delimiter + process.env.PATH });
   const machine = await until(() => {
-    const m = rig.relay.relay.machines.get(MACHINE) as { daemon?: ReturnType<typeof buildInfo>; sessionsKnown: boolean } | undefined;
+    const m = rig.relay.relay.machines.get(MACHINE) as { daemon?: ReturnType<typeof buildInfo>; sessionsKnown: boolean; ws: import('ws').WebSocket } | undefined;
     return m?.daemon && m;
   }, 'relay processed the build registration');
   assert.equal(machine.daemon!.version, buildInfo().version);
@@ -342,13 +345,33 @@ test('daemon registers its build during recovery and includes restored sessions 
       throw err;
     }
   }, 'recovery opens the transcript');
-  try { fs.writeSync(writer, JSON.stringify({ sessionId: id, cwd: rig.data }) + '\n'); }
+  const replies: { type: string; sessionId: string; data: string; browserId?: number; waiting?: boolean }[] = [];
+  const received = (data: Buffer) => replies.push(JSON.parse(data.toString()));
+  const waitStates = () => replies.filter(m => m.type === 'terminal_launch_wait' && m.sessionId === 'slow')
+    .map(({ browserId, waiting }) => [browserId, waiting]);
+  machine.ws.on('message', received);
+  try {
+    machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'vanished', attachOnly: true, command: ['/bin/cat'] }));
+    machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'slow', create: true, browserId: 1, command: ['/bin/sh'], cwd: rig.data }));
+    machine.ws.send(JSON.stringify({ type: 'launch_worker', sessionId: 'worker-babe', agent: 'opencode', cwd: rig.data }));
+    machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'visible' }));
+    await until(() => replies.some(m => m.type === 'pty_data' && m.sessionId === 'visible' &&
+      Buffer.from(m.data, 'base64').toString().includes('already-attached')), 'existing terminal attaches while recovery is reading');
+    assert.deepEqual(zmxIso.names().filter(n => ['cc-slow', 'cc-worker-babe'].includes(n)), [], 'creation must wait for the original binding');
+    assert.deepEqual(waitStates(), [[1, true]], 'the launch form waits for recovery');
+    fs.writeSync(writer, JSON.stringify({ sessionId: id, cwd: rig.data }) + '\n');
+  }
   finally { fs.closeSync(writer); }
   await until(() => rig.sessionOf('slow'), 'relay reports the recovered session');
   const first = await until(() => rig.browser.msgs.slice(start).find(m => m.type === 'active_sessions' && m.machineId === MACHINE), 'browser received the first active report');
   assert.ok(first.sessions?.some(s => s.sessionId === 'slow'));
   assert.ok(first.sessions?.some(s => s.sessionId === 'visible'));
   await until(() => resumes(id).length === 1, 'agent resumes the conversation');
+  await until(() => replies.some(m => m.type === 'worker_launched' && m.sessionId === 'worker-babe'), 'the queued worker starts');
+  await until(() => replies.some(m => m.type === 'pty_data' && m.sessionId === 'slow' && m.data.length), 'the queued open attaches');
+  assert.equal(zmxHas('cc-vanished'), false, 'an attach-only request must never create a missing terminal');
+  assert.deepEqual(waitStates(), [[1, true], [1, false]], 'resume the launch deadline on dispatch');
+  machine.ws.off('message', received);
 });
 
 test('relay receives the build registration during a batch of missing recovery records', { skip }, async () => {
