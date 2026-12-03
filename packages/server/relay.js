@@ -8,6 +8,7 @@ const pins = require('./session-pins');
 const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
+const { SessionShows } = require('./session-show.mts');
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
 const { WorkerSpawns } = require('./worker-spawns.mts');
@@ -63,6 +64,13 @@ function sessionIdOf(s) {
 //     migrationSession 取出要校验可见性的会话（主人本人的判定在 migrations.js），migrationId 取出要校验归属的迁移
 const BROWSER_POLICY = {
   doc_annotation: { open: true },
+  show_view: { session: m => m.sessionId },
+  show_seen: { session: m => m.sessionId },
+  show_history: { session: m => m.sessionId, composerReply: 'show_result' },
+  show_probe: { session: m => m.sessionId, composerReply: 'show_result' },
+  show_open: { session: m => m.sessionId, composerReply: 'show_result' },
+  show_pin: { session: m => m.sessionId, composerReply: 'show_result' },
+  show_remove: { session: m => m.sessionId, composerReply: 'show_result' },
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   pty_attach:      { session: m => m.sessionId },
   read_session_completion: { session: m => m.sessionId },
@@ -206,6 +214,7 @@ const PROJECTIONS = {
 
 // 出站可见性谓词：这条消息该不该发给这个浏览器（与投影正交）
 const VISIBILITY = {
+  show_state: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
   doc_annotations: (relay, b, msg) => relay.localDocs.watching(b, msg),
   // 事件同时带 claude 侧 sessionId 与 tmuxSession，归属台账两种 key 都可能登记
   hook_event: (relay, b, msg) => relay._canSeeSessionEvent(b, msg.machineId, [msg.sessionId, msg.tmuxSession]),
@@ -342,6 +351,7 @@ class RelayServer {
     this._replyTtlMs = REPLY_TTL_MS;
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
+    this.shows = new SessionShows(this);
     // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
     this._tasks = new AgentTasks(this);
     this._workerSpawns = new WorkerSpawns(this);
@@ -1028,6 +1038,7 @@ class RelayServer {
   }
 
   unregisterMachine(machineId) {
+    this.shows.offline(machineId);
     this._cancelMachineReplies(machineId);
     this.machines.delete(machineId);
     for (const b of this.browsers.values()) {
@@ -1155,7 +1166,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1'];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
@@ -1179,6 +1190,7 @@ class RelayServer {
     this._sendTo(browser, this._tasks.listMessage());
     // 迁移记录全量：前端以「收到过 migrations」作为显示迁移入口的前提
     this._sendTo(browser, this._migrations.listMessage());
+    this.shows.sendInitial(browser);
     return browserId;
   }
 
@@ -1197,6 +1209,7 @@ class RelayServer {
     const browser = this.browsers.get(browserId);
     if (!browser) return;
     this.browsers.delete(browserId);
+    this.shows.disconnect(browser);
     for (const machine of this.machines.values()) {
       for (const [path, [inFlight, ...queued]] of machine.fileReads) {
         // Consume an already-sent read even if its recipient left.
@@ -1320,6 +1333,10 @@ class RelayServer {
     if (this._workerSpawns.machineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
     if (this.localDocs.machine(machineId, msg)) return;
+    if (msg.type === 'show_resolved') {
+      this.shows.resolved(machineId, msg);
+      return;
+    }
     if (this.site.handleMachineMessage(machineId, msg)) return;
     if (msg.type === 'agent_skills') {
       if (typeof msg.sessionId !== 'string' || typeof msg.requestId !== 'string') return;
@@ -1366,6 +1383,7 @@ class RelayServer {
     // 新名由开发机给出（tmux 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      this.shows.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._notifier.rename(machineId, msg.oldSessionId, msg.newSessionId);
@@ -1436,6 +1454,7 @@ class RelayServer {
         this._workerSpawns.sessions(machineId);
         if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
+        this.shows.reconcile(machineId, m.sessions);
         for (const session of m.sessions) {
           const sessionId = session.sessionId || session.id;
           const launch = projectFolders.pendingLaunch(machineId, sessionId);
@@ -1606,6 +1625,10 @@ class RelayServer {
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (!this._authorize(browser, msg)) return;
+    if (msg.type.startsWith('show_')) {
+      this.shows.browser(browser, msg);
+      return;
+    }
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
 

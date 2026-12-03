@@ -431,6 +431,7 @@ class AgentMigrations {
 
   async _finish(m) {
     try {
+      this.relay.shows.move(m.source, m.target, m.plan.sourceCwd, m.plan.targetCwd);
       if (!m.foldersTransferred) {
         for (const username of projectFolders.transferSession(m.source, m.target, m.id)) {
           this.relay._pushSessions(username);

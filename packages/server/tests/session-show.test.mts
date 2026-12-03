@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import helper from './helpers/task-relay.js';
+
+test('session presentations are acknowledged by foreground browsers, scoped, retained and moved', async t => {
+  const h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+  t.after(() => h.stop());
+  const session = { machineId: 'workbox', sessionId: 'board' };
+  const rows = [helper.S('board'), helper.S('notes')];
+  h.owners.claimOwner('workbox', 'board', 'alice');
+  h.owners.claimOwner('workbox', 'notes', 'alice');
+  const machine = await h.machine('workbox', rows, { capabilities: ['show/1'] });
+  const alice = await h.browser('alice'), bob = await h.browser('bob');
+  const item = { kind: 'html', target: '/work/board/index.html', title: 'Board' };
+  const show = () => machine.call('board', 'agent_show', { item });
+  assert.equal((await show()).result.displayed, false);
+  assert.equal((await machine.call('absent', 'agent_show', { item })).error.code, 'not_in_session');
+  assert.equal((await machine.call('board', 'agent_show', { item: { ...item, target: 17 } })).error.code, 'invalid_message_field');
+  const state = await alice.req('show_history', session, ['show_state']);
+  assert.equal(state.entries[0].title, 'Board');
+  const denied = await bob.req('show_history', session, ['show_result']);
+  assert.equal(denied.code, 'session_forbidden');
+  assert.ok(!bob.msgs.some(m => m.type === 'show_state'));
+
+  alice.send(JSON.stringify({ type: 'show_view', ...session, active: true }));
+  await alice.req('show_history', session, ['show_state']);
+  const showing = show();
+  const displayed = await helper.waitFor(() => alice.msgs.find(m => m.type === 'show_state' && m.presentationId !== state.presentationId), 'new presentation');
+  alice.send(JSON.stringify({ type: 'show_seen', ...session, presentationId: displayed.presentationId, displayed: true }));
+  assert.equal((await showing).result.displayed, true);
+  alice.send(JSON.stringify({ type: 'show_view', ...session, active: false }));
+  await alice.req('show_history', session, ['show_state']);
+  await alice.req('show_pin', { ...session, target: item.target, pinned: true }, ['show_result']);
+  for (let i = 0; i < 22; i++) {
+    await machine.call('board', 'agent_show', { item: { ...item, target: '/work/board/' + i + '.html' } });
+  }
+  const retained = await alice.req('show_history', session, ['show_state']);
+  assert.equal(retained.entries.length, 20);
+  assert.ok(retained.entries.find((entry: { pinned: boolean }) => entry.pinned).target === item.target);
+  machine.send(JSON.stringify({ type: 'session_renamed', oldSessionId: 'board', newSessionId: 'renamed' }));
+  await machine.sessions([helper.S('renamed'), helper.S('notes')]);
+  await h.restart();
+  await h.machine('workbox', [helper.S('renamed')], { capabilities: ['show/1'] });
+  const reconnected = await h.browser('alice');
+  const again = await reconnected.req('show_history', { ...session, sessionId: 'renamed' }, ['show_state']);
+  assert.deepEqual(again.entries, retained.entries);
+  assert.equal(again.presentationId, retained.presentationId);
+  const stopped = await h.machine('workbox', []);
+  await stopped.sessions([]);
+  const empty = await reconnected.req('show_history', { ...session, sessionId: 'renamed' }, ['show_state']);
+  assert.deepEqual(empty.entries, []);
+});

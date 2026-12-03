@@ -103,6 +103,7 @@ async function openTaskRelay(dataDir, { users, machines }) {
     h.relay = new RelayServer();
     global.relayServer = h.relay;
     h.relay._notifier.init(dataDir);
+    h.relay.shows.init(dataDir);
     await h.relay.initTasks(dataDir);
     await h.relay.initMigrations(dataDir);
     h.relay.attachToHttpServer(h.server);
