@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { once } = require('node:events');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-relay-security-'));
 // auth.js / relay.js 在模块顶层读这几个变量，必须在 require 之前设好
@@ -129,6 +130,40 @@ after(() => {
 
 // ── 1. open_terminal 认领 ───────────────────────────────────
 
+test('the first inventory attaches restored tabs and forwards only the pending form submission for a missing session', async () => {
+  const machineId = 'workbox';
+  const machine = await openMachine('legacy-token', machineId, null);
+  const viewer = await openBrowser('admin');
+  const creator = await openBrowser('alice');
+  const open = (sessionId, extra) => ({ type: 'open_terminal', machineId, sessionId, command: ['/bin/sh'], cwd: '/tmp', ...extra });
+  send(viewer, open('restored', { cols: 100, rows: 32 }));
+  send(viewer, open('gone', { cols: 100, rows: 32 }));
+  send(creator, open('new-shell', { create: true }));
+  for (const browser of [viewer, creator]) {
+    const pong = once(browser, 'pong');
+    browser.ping();
+    await pong;
+  }
+  assert.equal(machine.msgs.some(m => m.type === 'pty_open'), false);
+  assert.equal(owners.getOwner(machineId, 'new-shell'), null);
+  send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'restored' }] });
+  const attached = await waitFor(machine.msgs, m => m.type === 'pty_open' && m.sessionId === 'restored', 'restored viewer');
+  assert.equal(attached.command, undefined);
+  assert.equal(attached.cwd, undefined);
+  assert.equal(attached.rows, 32);
+  const created = await waitFor(machine.msgs, m => m.type === 'pty_open' && m.sessionId === 'new-shell', 'explicit launch');
+  assert.deepEqual(created.command, ['/bin/sh']);
+  assert.equal(created.cwd, '/tmp');
+  assert.equal(owners.getOwner(machineId, 'new-shell'), 'alice');
+  assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'gone'), false);
+  // A saved tab can finish mounting immediately after the first report as well.
+  send(viewer, open('gone', { cols: 100, rows: 32 }));
+  send(viewer, open('restored', { cols: 101, rows: 32 }));
+  await waitFor(machine.msgs, m => m.type === 'pty_open' && m.cols === 101, 'second live attachment');
+  assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'gone'), false);
+  viewer.close(); creator.close(); machine.close();
+});
+
 test('已有主人的会话：机器离线时别人 open_terminal 被拒绝，归属不变，机器回来后仍是原主', async () => {
   owners.setOwner('off1', 'bob-uuid-1', 'bob');
   const alice = await openBrowser('alice');
@@ -154,7 +189,7 @@ test('机器刚连上、还没报 active_sessions 时不认领：普通用户被
   // 报过列表之后，同一个 id 才按新建会话认领
   send(machine, { type: 'active_sessions', sessions: [] });
   await sleep(50);
-  send(alice, { type: 'open_terminal', machineId: 'fresh1', sessionId: 'new-claude-1', cols: 100, rows: 30 });
+  send(alice, { type: 'open_terminal', create: true, machineId: 'fresh1', sessionId: 'new-claude-1', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'new-claude-1', '新建会话下发');
   assert.equal(owners.getOwner('fresh1', 'new-claude-1'), 'alice');
   alice.close(); machine.close();
@@ -166,7 +201,7 @@ test('会落到别人 zmx 窗口上的新 sessionId（cc- 前缀 / 清洗后会�
   const alice = await openBrowser('alice');
   const aliases = ['cc-bob-uuid-2', 'bob-uuid-2.', 'bob-uuid-2 ', 'bob-uuid-2-', 'x'.repeat(49)];
   for (const sessionId of aliases) {
-    send(alice, { type: 'open_terminal', machineId: 'alias1', sessionId, cols: 100, rows: 30 });
+    send(alice, { type: 'open_terminal', create: true, machineId: 'alias1', sessionId, cols: 100, rows: 30 });
     await waitFor(alice.msgs, (m) => m.type === 'pty_error' && m.sessionId === sessionId, `拒绝 ${sessionId}`);
     assert.equal(owners.getOwner('alias1', sessionId), null);
   }
@@ -178,7 +213,7 @@ test('认领新会话时清掉该 key 上残留的共享名单', async () => {
   owners.addShare('claim1', 'new-codex-9', 'bob');   // 管理员共享过一个后来消失的无主会话
   const machine = await openMachine('legacy-token', 'claim1', []);
   const alice = await openBrowser('alice');
-  send(alice, { type: 'open_terminal', machineId: 'claim1', sessionId: 'new-codex-9', cols: 100, rows: 30 });
+  send(alice, { type: 'open_terminal', create: true, machineId: 'claim1', sessionId: 'new-codex-9', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open', '新建会话下发');
   assert.equal(owners.getOwner('claim1', 'new-codex-9'), 'alice');
   assert.deepEqual(owners.getShares('claim1', 'new-codex-9'), []);
@@ -281,7 +316,7 @@ test('畸形 WS 消息被丢弃：非对象、关键字段非字符串都不会�
   assert.equal(machine.msgs.some((m) => m.type === 'pty_open'), false);
   assert.deepEqual(require('../session-folders.mts').listFolders('alice'), [], '畸形的 create_folder 没有建出文件夹');
 
-  send(alice, { type: 'open_terminal', machineId: 'junk1', sessionId: 'new-claude-2', cols: 100, rows: 30 });
+  send(alice, { type: 'open_terminal', create: true, machineId: 'junk1', sessionId: 'new-claude-2', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open' && m.sessionId === 'new-claude-2', '合法消息照常转发');
   send(alice, { type: 'terminal_input', machineId: 'junk1', sessionId: 'new-claude-2', data: { evil: true } });
   send(alice, { type: 'terminal_input', machineId: 'junk1', sessionId: 'new-claude-2', data: 'aGk=' });
@@ -302,7 +337,7 @@ test('旧全局 token 报已登记机器的名字被拒绝，真机连接不受�
   assert.equal(real.readyState, WebSocket.OPEN);
 
   const admin = await openBrowser('admin');
-  send(admin, { type: 'open_terminal', machineId: 'bound1', sessionId: 'new-claude-3', cols: 100, rows: 30 });
+  send(admin, { type: 'open_terminal', create: true, machineId: 'bound1', sessionId: 'new-claude-3', cols: 100, rows: 30 });
   await waitFor(real.msgs, (m) => m.type === 'pty_open', '真机收到下发');
   admin.close(); real.close();
 });
@@ -329,7 +364,7 @@ test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事�
   const machine = await openMachine('legacy-token', 'workbox', []);
   const alice = await openBrowser('alice');
   const bob = await openBrowser('bob');
-  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'new-claude-100', cols: 100, rows: 30 });
+  send(alice, { type: 'open_terminal', create: true, machineId: 'workbox', sessionId: 'new-claude-100', cols: 100, rows: 30 });
   await waitFor(machine.msgs, (m) => m.type === 'pty_open', '新建会话下发');
   const sessionId = 'aaaa0000-0000-4000-8000-000000000001';
 

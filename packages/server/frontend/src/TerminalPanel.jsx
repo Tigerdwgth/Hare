@@ -108,6 +108,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     if (currentWs?.readyState !== WebSocket.OPEN) return;
     currentWs.send(JSON.stringify({
       type: 'open_terminal',
+      create: false,
       machineId,
       sessionId,
       cols: size.cols,

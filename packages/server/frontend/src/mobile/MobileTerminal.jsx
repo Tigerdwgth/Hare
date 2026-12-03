@@ -162,7 +162,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     const socket = wsRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({
-      type: 'open_terminal', machineId, sessionId,
+      type: 'open_terminal', machineId, sessionId, create: false,
       cols: size.cols, rows: size.rows,
       command: getLaunchCommand(command),
       cwd: cwd || undefined,

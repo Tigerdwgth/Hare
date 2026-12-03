@@ -208,7 +208,7 @@ test('open_terminal 新建会话自动认领给创建者', () => {
   machine.sent.length = 0;
 
   relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'open_terminal', machineId: 'm1', sessionId: 'brand-new', cols: 80, rows: 24,
+    type: 'open_terminal', create: true, machineId: 'm1', sessionId: 'brand-new', cols: 80, rows: 24,
   }));
 
   assert.strictEqual(owners.getOwner('m1', 'brand-new'), 'bob');
@@ -219,7 +219,7 @@ test('owner 本人 open_terminal 已有会话可通过', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const alice = fakeBrowser(relay, ALICE);
   machine.sent.length = 0;
 
@@ -482,13 +482,13 @@ test('open_terminal 回推的 session_list 也过滤（不绕过隔离）', () =
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'alice-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'alice-sess' }] }));
   const bob = fakeBrowser(relay, BOB);
   bob.messages.length = 0;
   machine.sent.length = 0;
 
   relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'open_terminal', machineId: 'm1', sessionId: 'bob-new', cols: 80, rows: 24,
+    type: 'open_terminal', create: true, machineId: 'm1', sessionId: 'bob-new', cols: 80, rows: 24,
   }));
 
   // 内容与上一份相同的列表会被去重跳过，所以断言「发给 bob 的每一份都不含 alice 的会话」
@@ -618,7 +618,7 @@ test('容器没布局好时算出的假尺寸被丢弃，不会把 zmx 窗口压
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const alice = fakeBrowser(relay, ALICE);
   viewSession(relay, alice, { cols: 180, rows: 45 });
   machine.sent.length = 0;
@@ -634,7 +634,7 @@ test('open_terminal 的假尺寸也不参与协商（退回默认，不压小别
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const alice = fakeBrowser(relay, ALICE);
   machine.sent.length = 0;
 
@@ -649,7 +649,7 @@ test('多个观众看同一会话时取最小尺寸，不再谁后发谁生效',
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const phone = fakeBrowser(relay, ALICE);
   const desktop = fakeBrowser(relay, ALICE);
 
@@ -671,7 +671,7 @@ test('小尺寸观众离开后，窗口长回剩下观众的尺寸', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const phone = fakeBrowser(relay, ALICE);
   const desktop = fakeBrowser(relay, ALICE);
   viewSession(relay, phone, { cols: 60, rows: 20 });
@@ -691,7 +691,7 @@ test('切到后台的面板撤销尺寸声明后，窗口长回前台观众的�
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const phone = fakeBrowser(relay, ALICE);
   const desktop = fakeBrowser(relay, ALICE);
   viewSession(relay, phone, { cols: 60, rows: 20 });
@@ -713,7 +713,7 @@ test('release_size 之后前台观众放大能生效（缩小容易放大难的�
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const bg = fakeBrowser(relay, ALICE);
   const fg = fakeBrowser(relay, ALICE);
   viewSession(relay, bg, { cols: 120, rows: 40 });
@@ -734,7 +734,7 @@ test('declare 重新宣告尺寸会穿透去重（切回 tab 一定把窗口拉�
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const alice = fakeBrowser(relay, ALICE);
   viewSession(relay, alice, { cols: 180, rows: 45 });
   machine.sent.length = 0;
@@ -752,7 +752,7 @@ test('open_terminal 不带尺寸（面板还没显示出来）时不参与协商
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const desktop = fakeBrowser(relay, ALICE);
   const unmeasured = fakeBrowser(relay, ALICE);
   viewSession(relay, desktop, { cols: 200, rows: 50 });
@@ -772,7 +772,7 @@ test('最后一个观众关 tab 才断 PTY', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const a = fakeBrowser(relay, ALICE);
   const b = fakeBrowser(relay, ALICE);
   viewSession(relay, a, { cols: 100, rows: 30 });
@@ -790,7 +790,7 @@ test('浏览器断线自动释放观众，不再留下永远挂着的 attach 客
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const alice = fakeBrowser(relay, ALICE);
   viewSession(relay, alice, { cols: 120, rows: 40 });
   machine.sent.length = 0;
@@ -805,7 +805,7 @@ test('管理员切到隐藏时，他人会话的 PTY 也随之释放', () => {
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'alice-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'alice-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'alice-sess' }] }));
   const admin = fakeBrowser(relay, ADMIN);
   viewSession(relay, admin, { cols: 120, rows: 40, sessionId: 'alice-sess' });
   machine.sent.length = 0;
@@ -819,7 +819,7 @@ test('补屏快照定向回请求方，不插进其他观众正在渲染的画�
   const relay = new RelayServer();
   const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  relay.updateSessions('m1', [{ id: 'a-sess' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ id: 'a-sess' }] }));
   const first = fakeBrowser(relay, ALICE);
   const second = fakeBrowser(relay, ALICE);
   viewSession(relay, first, { cols: 120, rows: 40 });

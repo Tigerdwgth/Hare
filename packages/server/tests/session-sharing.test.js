@@ -26,7 +26,7 @@ test('共享 API 保留归属、只授权目标用户，持久化并即时撤销
   global.relayServer = relay;
   const forwarded = [];
   relay.registerMachine('m1', { readyState: 1, send: raw => forwarded.push(JSON.parse(raw)) });
-  relay.updateSessions('m1', [{ sessionId: '示例会话' }, { sessionId: 'private' }]);
+  relay.handleMachineMessage('m1', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: '示例会话' }, { sessionId: 'private' }] }));
   const bobMessages = [];
   const bobId = relay._addBrowser({ readyState: 1, send: raw => bobMessages.push(JSON.parse(raw)) }, { username: 'bob', role: 'user' });
   const server = app.listen(0, '127.0.0.1');

@@ -549,19 +549,48 @@ class RelayServer {
    * 开发机重新连上（daemon 重启 / 断线重连）后的第一份会话列表到了：把还开着这台机器上终端的浏览器重新接回去。
    * daemon 那边的附着随旧进程 / 旧连接没了，relay 这边的观众身份（browser.watching）还在 —— 不补发 pty_open，
    * 浏览器里的终端画面就停在断开那一刻，新的输出到不了，直到用户刷新页面或关掉标签重新点开。
-   * 只接列表里还在的会话，并且不带 command / cwd：绝不借这条路新建会话。
+   * 列表里出现才接回观看者；新建表单则在首报后重新鉴权。
    */
-  _reattachViewers(machineId, sessions) {
+  _reattachViewers(machineId, sessions, firstReport) {
     const alive = new Set(sessions.map(sessionIdOf));
     for (const [browserId, browser] of this.browsers) {
-      for (const k of browser.watching.keys()) {
+      if (firstReport) {
+        for (const k of browser.watching.keys()) {
+          if (owners.parseKey(k).machineId === machineId && !browser.pendingOpens.has(k)) browser.pendingOpens.set(k, null);
+        }
+      }
+      for (const [k, launch] of browser.pendingOpens) {
         const { machineId: watched, id: sessionId } = owners.parseKey(k);
-        if (watched !== machineId || !alive.has(sessionId)) continue;
-        const size = this._negotiateSize(machineId, sessionId) || { cols: 220, rows: 50 };
-        this._sessionSizes.set(k, size);
-        this._toMachine(machineId, { type: 'pty_open', sessionId, browserId, cols: size.cols, rows: size.rows });
+        if (watched !== machineId || (!launch && !alive.has(sessionId))) continue;
+        browser.pendingOpens.delete(k);
+        const request = launch || { type: 'open_terminal', machineId, sessionId, create: false };
+        if (this._authorize(browser, request)) {
+          if (launch) this._sendTo(browser, { type: 'terminal_launch_wait', machineId, sessionId, waiting: false });
+          const viewerSize = launch ? sanitizeSize(launch.cols, launch.rows) : browser.watching.get(k);
+          const open = alive.has(sessionId) ? { machineId, sessionId } : request;
+          this._forwardTerminal(browserId, browser, open, viewerSize);
+        } else browser.watching.delete(k);
       }
     }
+  }
+
+  _forwardTerminal(browserId, browser, msg, viewerSize) {
+    const { machineId, sessionId } = msg;
+    const create = msg.create === true && !this._machineHasSession(machineId, sessionId);
+    if (create && msg.folderId) {
+      try {
+        projectFolders.reserveLaunch(browser.user.username, machineId, sessionId, msg.folderId);
+      } catch (error) {
+        this._folderWriteFailed(browser, msg, error);
+        return;
+      }
+    }
+    const k = owners.key(machineId, sessionId);
+    browser.watching.set(k, viewerSize);
+    const size = this._negotiateSize(machineId, sessionId) || { cols: 220, rows: 50 };
+    this._sessionSizes.set(k, size);
+    this._toMachine(machineId, { type: 'pty_open', sessionId, browserId, ...size,
+      command: msg.command, ...(create ? { create: true, cwd: msg.cwd } : { attachOnly: true }) });
   }
 
   /**
@@ -571,6 +600,7 @@ class RelayServer {
    * （可能是错的）尺寸影响会话的终端布局。
    */
   _releaseViewer(browser, watchKey) {
+    browser.pendingOpens.delete(watchKey);
     browser.watching.delete(watchKey);
     const { machineId, id: sessionId } = owners.parseKey(watchKey);
     if (this._viewerCount(machineId, sessionId) === 0) {
@@ -1175,7 +1205,7 @@ class RelayServer {
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
     const browser = {
-      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), lastListHash: '',
+      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(), lastListHash: '',
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
@@ -1447,6 +1477,14 @@ class RelayServer {
       this._stopResult(machineId, msg);
       return;
     }
+    if (msg.type === 'terminal_launch_wait') {
+      if (typeof msg.waiting !== 'boolean' || typeof msg.sessionId !== 'string' || !Number.isSafeInteger(msg.browserId)) return;
+      const browser = this.browsers.get(msg.browserId);
+      if (browser && browser.watching.has(owners.key(machineId, msg.sessionId)) && this._canAccess(browser, machineId, msg.sessionId)) {
+        this._sendTo(browser, { type: msg.type, machineId, sessionId: msg.sessionId, waiting: msg.waiting });
+      }
+      return;
+    }
     if (msg.type === 'pty_error' && msg.browserId) {
       this._sendTo(this.browsers.get(msg.browserId), { ...msg, machineId });
       return;
@@ -1475,7 +1513,7 @@ class RelayServer {
         m.sessions = msg.sessions;
         m.sessionsKnown = true;
         this._workerSpawns.sessions(machineId);
-        if (firstReport) this._reattachViewers(machineId, m.sessions);
+        this._reattachViewers(machineId, m.sessions, firstReport);
         this._confirmStops(machineId, m);
         for (const session of m.sessions) {
           const sessionId = session.sessionId || session.id;
@@ -1611,7 +1649,12 @@ class RelayServer {
       const sessionId = policy.session(msg);
       if (typeof sessionId !== 'string' || !sessionId) return false;
       if (policy.composerReply && (typeof msg.requestId !== 'string' || !msg.requestId)) return false;
-      if (policy.claimSession && this._isUnclaimedNewSession(msg.machineId, sessionId)) {
+      if (policy.claimSession && msg.create === true && this.machines.get(msg.machineId)?.sessionsKnown === false
+        && !owners.getOwner(msg.machineId, sessionId) && isClaimableSessionId(sessionId)) {
+        // Only queues the form. Recheck folders, identity and inventory before granting a viewer or ownership.
+        return true;
+      }
+      if (policy.claimSession && msg.create === true && this._isUnclaimedNewSession(msg.machineId, sessionId)) {
         // 无主、且机器确认没有这个会话 = 新建，归创建者所有
         if (!isClaimableSessionId(sessionId)) {
           this._denyAccess(browser, msg.type, msg.machineId, sessionId);
@@ -1653,6 +1696,8 @@ class RelayServer {
     }
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
+    if (msg.type === 'open_terminal' && msg.create !== undefined && typeof msg.create !== 'boolean') return;
+    if (msg.type === 'close_terminal') browser.pendingOpens.delete(owners.key(msg.machineId, msg.sessionId));
     if (!this._authorize(browser, msg)) return;
     if (msg.type.startsWith('show_')) {
       this.shows.browser(browser, msg);
@@ -1668,29 +1713,24 @@ class RelayServer {
       if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
       this._flushSessionStatus(browser);
     } else if (msg.type === 'open_terminal') {
-      if (!this.machines.has(msg.machineId)) {
+      const machine = this.machines.get(msg.machineId);
+      if (!machine && msg.create === true) {
         this._sendTo(browser, { type: 'pty_error', machineId: msg.machineId, sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
         return;
       }
-      if (msg.folderId && !this.machines.get(msg.machineId).sessions.some(s => (s.sessionId || s.id) === msg.sessionId)) {
-        try {
-          projectFolders.reserveLaunch(browser.user.username, msg.machineId, msg.sessionId, msg.folderId);
-        } catch (error) {
-          this._folderWriteFailed(browser, msg, error);
-          return;
-        }
+      if (!machine?.sessionsKnown && msg.create === true) {
+        browser.pendingOpens.set(watchKey(), msg);
+        this._sendTo(browser, { type: 'terminal_launch_wait', machineId: msg.machineId, sessionId: msg.sessionId, waiting: true });
+        return;
       }
-      browser.watching.set(watchKey(), sanitizeSize(msg.cols, msg.rows));
-      // 用协商后的尺寸开 PTY：已经有人在看时，不能拿自己的尺寸把对方的排版顶掉
-      const size = this._negotiateSize(msg.machineId, msg.sessionId) || { cols: 220, rows: 50 };
-      this._sessionSizes.set(watchKey(), size);
-      this._toMachine(msg.machineId, {
-        type: 'pty_open', sessionId: msg.sessionId,
-        browserId,                       // 补屏快照要定向回这个浏览器，不能广播
-        cols: size.cols, rows: size.rows,
-        command: msg.command,
-        cwd: msg.cwd,
-      });
+      const viewerSize = sanitizeSize(msg.cols, msg.rows);
+      if (!machine?.sessionsKnown || (msg.create !== true && !this._machineHasSession(msg.machineId, msg.sessionId))) {
+        browser.watching.set(watchKey(), viewerSize);
+        if (!browser.pendingOpens.has(watchKey())) browser.pendingOpens.set(watchKey(), null);
+        return;
+      }
+      browser.pendingOpens.delete(watchKey());
+      this._forwardTerminal(browserId, browser, msg, viewerSize);
       this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     } else if (msg.type === 'terminal_input') {
       this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });

@@ -25,7 +25,8 @@ export function launchSession(ws: WebSocket | null, request: Launch): Promise<vo
   return new Promise((resolve, reject) => {
     const name = shortMachineId(request.machineId);
     const offline = () => new Error(t('dashboard.launchOffline', { name }));
-    const timeout = setTimeout(() => finish(new Error(t('dashboard.launchTimeout', { name }))), 15_000);
+    const startDeadline = () => setTimeout(() => finish(new Error(t('dashboard.launchTimeout', { name }))), 15_000);
+    let timeout = startDeadline();
     function finish(error?: Error, releaseViewer = true) {
       clearTimeout(timeout);
       socket.removeEventListener('message', onMessage);
@@ -40,7 +41,10 @@ export function launchSession(ws: WebSocket | null, request: Launch): Promise<vo
     function onMessage(event: MessageEvent) {
       const msg = parseWsMessage(event);
       if (!msg) return;
-      if (isPendingLaunchError(socket, msg) && key(msg) === id) {
+      if (msg.type === 'terminal_launch_wait' && key(msg) === id && typeof msg.waiting === 'boolean') {
+        clearTimeout(timeout);
+        if (!msg.waiting) timeout = startDeadline();
+      } else if (isPendingLaunchError(socket, msg) && key(msg) === id) {
         finish(msg.code === 'machine_unavailable' ? offline() : new Error(describeServerMessage(msg, t('dashboard.unknownError'))),
           msg.code !== 'session_forbidden' && msg.code !== 'machine_unavailable' && msg.type !== 'folder_error');
       }
@@ -51,6 +55,6 @@ export function launchSession(ws: WebSocket | null, request: Launch): Promise<vo
     }
     socket.addEventListener('message', onMessage);
     socket.addEventListener('close', onClose);
-    socket.send(JSON.stringify({ type: 'open_terminal', ...request }));
+    socket.send(JSON.stringify({ type: 'open_terminal', ...request, create: true }));
   });
 }

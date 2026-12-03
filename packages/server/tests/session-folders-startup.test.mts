@@ -138,7 +138,7 @@ test('生产启动入口：relay 进程重启后恢复项目文件夹、会话�
     const alice = await connect(`ws://127.0.0.1:${relay.port}/ws?token=${encodeURIComponent(token)}`);
     await waitFor(() => lastTree(alice), 'alice 收到文件夹树');
     // 新建会话（认领归属），开发机随后报上来
-    alice.ws.send(JSON.stringify({ type: 'open_terminal', machineId: 'workbox', sessionId: 'new-shell-1', cols: 80, rows: 24 }));
+    alice.ws.send(JSON.stringify({ type: 'open_terminal', create: true, machineId: 'workbox', sessionId: 'new-shell-1', cols: 80, rows: 24 }));
     await waitFor(() => machine.msgs.find(m => m.type === 'pty_open'), '开发机收到 pty_open');
     machine.ws.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'new-shell-1' }] }));
     alice.ws.send(JSON.stringify({ type: 'create_folder', name: '机械臂', parentId: null }));
