@@ -40,15 +40,20 @@ afterEach(() => {
   host.remove();
 });
 
-function mount() {
+function mount(props = {}) {
   act(() => {
-    root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} />);
+    root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} {...props} />);
   });
 }
 
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
 
 describe('桌面版终端的输入链路', () => {
+  test('命令行会话隐藏助手命令，保留剪贴板工具', () => {
+    mount({ harness: 'shell' });
+    expect(host.querySelector('[role="group"][aria-label="剪贴板"]')).toBeTruthy();
+    expect([...host.querySelectorAll('button')].some(b => ['/clear', '/compact'].includes(b.textContent))).toBe(false);
+  });
   test('输入框敲回车 = 整行 + 回车发进 PTY，带对的 machineId / sessionId', () => {
     mount();
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
@@ -514,6 +519,6 @@ describe('往终端里粘贴文件', () => {
       ws.readyState = 3;
       ws.dispatchEvent(new window.Event('close'));
     });
-    expect(host.textContent).toContain('shot.png：连接断开了，没等到开发机的回执');
+    expect(host.textContent).toContain('shot.png：连接中断，无法确认上传结果');
   });
 });

@@ -17,7 +17,8 @@ import {
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand } from './terminal-command-copy';
-import { SLASH_COMMANDS, sendSlashCommand } from './slash-commands';
+import { sendSlashCommand } from './slash-commands';
+import TerminalToolbar from './TerminalToolbar';
 import TerminalComposer from './TerminalComposer';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
@@ -46,7 +47,7 @@ function TerminalTab({ visible = true, ...props }) {
   return visited ? <TerminalPanel {...props} visible={visible} /> : null;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -676,25 +677,31 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     return () => window.removeEventListener(FOCUS_TERMINAL_EVENT, onFocusRequest);
   }, [visible, machineId, sessionId]);
 
-  const btnStyle = {
-    background: T.termPanel, border: `1px solid ${T.termBorder}`,
-    color: T.termMuted, borderRadius: T.radiusSm, cursor: 'pointer',
-    padding: '2px 10px', fontSize: T.fontCaption, fontFamily: T.fontMono,
-    minHeight: T.controlSize, minWidth: T.controlSize, flexShrink: 0,
-  };
+  function copyTerminal() {
+    const term = termRef.current;
+    if (!term.hasSelection()) term.selectAll();
+    const selection = term.getSelection();
+    if (selection) copyTextToClipboard(selection);
+    term.clearSelection();
+  }
 
-  // 手机方向键按钮样式
-  const mBtnStyle = {
-    ...btnStyle, color: T.termText,
-    padding: '0', fontSize: '1.1rem',
-    // 键帽（↑ ↓ ← → ⏎ ⇥ ⤓）保留字符：它们画的就是键盘上那颗键。按文字画，别让系统换成彩色表情
-    fontVariantEmoji: 'text',
-    minHeight: 'max(36px, var(--hare-control-size,28px))', minWidth: 'max(36px, var(--hare-control-size,28px))',
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    userSelect: 'none', WebkitUserSelect: 'none', flexShrink: 0,
-  };
-  // 带文字的按钮（最新 / 换行 / 继续 / 复制 / 复制命令 / 粘贴）：英文比两个汉字宽，留一点内边距、不折行
-  const textBtn = { padding: '0 6px', whiteSpace: 'nowrap' };
+  async function pasteClipboard() {
+    const hint = t('terminal.pasteBlocked');
+    if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
+    let text;
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      notifyUpload(hint, true);
+      return;
+    }
+    if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
+    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+      notifyUpload(t('terminal.pasted'));
+    } else {
+      notifyUpload(t('dashboard.notConnected'), true);
+    }
+  }
 
   return (
     <div style={{
@@ -751,6 +758,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          disabled={!connected}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}
@@ -768,102 +776,11 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         />
       </div>
 
-      {/* 快捷键栏：单行横向滚动，手机上不会被截断 */}
-      <div style={{
-        display: 'flex', gap: '4px', padding: '4px 8px',
-        background: T.termBase, flexShrink: 0,
-        overflowX: 'auto', WebkitOverflowScrolling: 'touch',
-      }}>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[A')} title={t('mobile.keyUp')}>↑</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[B')} title={t('mobile.keyDown')}>↓</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[D')} title={t('mobile.keyLeft')}>←</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b[C')} title={t('mobile.keyRight')}>→</button>
-        {/* 回到最新：滚上去之后 tmux 停在 copy-mode，光按方向键回不来（那是发给程序的按键，
-            不是滚动）。这个按钮走的是 tmux 控制通路，一步退回底部。 */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim, minWidth: '40px', fontSize: '0.75rem' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={scrollToBottom}
-          title={t('terminal.scrollLatestTitle')}
-        >{t('terminal.scrollLatest')}</button>
-        {/* 回车：输入框有内容 = 整行发送（composer），空框 = 发一个回车 */}
-        <button
-          style={{ ...mBtnStyle, color: T.termAccent, borderColor: T.termBorderAccent, background: T.termAccentDim }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={sendLine}
-          title={t('terminal.enterTitle')}
-        >⏎</button>
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.8rem' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => composerRef.current.insertNewline()}
-          title={t('terminal.newlineTitle')}
-        >{t('terminal.newline')}</button>
-        {/* 继续：向终端发送「继续」+ 回车（Claude Code 停在确认点/checkpoint 时一键续跑） */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, color: T.termSuccess, fontSize: T.fontCaption }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
-          title={t('terminal.continueTitle', { text: CONTINUE_PROMPT })}
-        >{t('terminal.continue')}</button>
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button style={{ ...mBtnStyle, color: T.termDanger }} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x03')} title="Ctrl+C">^C</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\t')} title="Tab">⇥</button>
-        <button style={mBtnStyle} onPointerDown={e => e.preventDefault()} onClick={() => sendText('\x1b')} title="Escape">Esc</button>
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        {SLASH_COMMANDS.map(cmd => (
-          <button
-            key={cmd}
-            style={btnStyle}
-            onPointerDown={e => e.preventDefault()}
-            onClick={() => sendSlashCommand(sendText, cmd)}
-            title={t('terminal.slashTitle', { cmd })}
-          >{cmd}</button>
-        ))}
-        <div style={{ width: '1px', background: 'rgba(255,255,255,0.1)', alignSelf: 'stretch', margin: '2px 0', flexShrink: 0 }} />
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => {
-            const term = termRef.current;
-            if (!term) return;
-            const sel = term.getSelection();
-            if (!sel) { term.selectAll(); const all = term.getSelection(); if (all) { copyTextToClipboard(all); term.clearSelection(); } return; }
-            copyTextToClipboard(sel);
-            term.clearSelection();
-          }}
-        >{t('common.copy')}</button>
-        {/* 复制为命令：选中后点它，折成多行的命令（Claude Code 按宽度硬折行并缩进 2 格、
-            tmux 滚历史时丢软换行标记）拼回一行可直接粘贴执行。普通复制不动，见 terminal-command-copy.js */}
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={copyAsCommand}
-          title={t('terminal.copyCommandTitle')}
-        >{t('terminal.copyCommand')}</button>
-        <button
-          style={{ ...mBtnStyle, ...textBtn, fontSize: '0.75rem', minWidth: '40px' }}
-          onPointerDown={e => e.preventDefault()}
-          onClick={() => {
-            // HTTP（非 secure context）下浏览器不给网页读剪贴板，而且**存在也可能当场被拒**。
-            // 两条路都要有出口：原来这里是 alert + 空 catch —— 弹窗阻塞整页，被拒时
-            // 则一点反应没有（手机版 09-22 栽的就是「失败没出口」，见 LESSONS_LEARNED）。
-            const hint = t('terminal.pasteBlocked');
-            if (!navigator.clipboard?.readText) { notifyUpload(hint, true); return; }
-            navigator.clipboard.readText()
-              .then(text => {
-                // 和输入框、xterm 原生粘贴同一套规则：多行按 bracketed paste 发，否则每个换行都是一次回车
-                if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
-                if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
-                  notifyUpload(t('terminal.pasted'));
-                } else {
-                  notifyUpload(t('dashboard.notConnected'), true);
-                }
-              })
-              .catch(() => notifyUpload(hint, true));
-          }}
-        >{t('terminal.paste')}</button>
-      </div>
+      <TerminalToolbar shell={harness === 'shell'} disabled={!connected}
+        sendKey={sendText} sendLine={sendLine} insertNewline={() => composerRef.current.insertNewline()}
+        scrollToBottom={scrollToBottom} resume={() => sendToProgram(`${CONTINUE_PROMPT}\r`)}
+        slash={cmd => sendSlashCommand(sendText, cmd)}
+        copy={copyTerminal} copyCommand={copyAsCommand} paste={pasteClipboard} />
     </div>
   );
 }
