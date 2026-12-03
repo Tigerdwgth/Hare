@@ -1,0 +1,89 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { ShowItem } from './useSessionShow';
+
+// 右侧面板里开着的标签。每个会话一组，跟着会话切换；没有打开会话时另有一组。
+// 主动打开的内容（清单、最近展示、agent 展示、终端里的路径、「目录」里的文件、项目文件夹）各占一个标签，已经开着的就切过去；
+// 在文档里点链接是在本标签内跳转，可以退回。
+// 存在 sessionStorage：刷新页面后标签还在，关掉浏览器标签页就没了（要找回用「最近展示」）。
+
+const STORAGE_KEY = 'hare-doc-tabs';
+/** 没有打开会话时的那一组（从侧栏打开项目文件夹或文件）。 */
+export const NO_SESSION = '-';
+
+export interface Visit { item: ShowItem; presentationId?: string; hash?: string; search?: string }
+export type ShowTab = { id: string; kind: 'show'; visits: Visit[] };
+export type DocTab = ShowTab
+  | { id: string; kind: 'project'; folderId: string }
+  | { id: string; kind: 'file'; machineId: string; path: string; seq: number };
+/** active 为 null = 清单。 */
+export interface TabGroup { tabs: DocTab[]; active: string | null }
+type Groups = Record<string, TabGroup>;
+
+const EMPTY: TabGroup = { tabs: [], active: null };
+let opened = 0;
+const newId = () => `${Date.now().toString(36)}-${++opened}`;
+
+function load(): Groups {
+  return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}');
+}
+
+const same = (a: DocTab, b: DocTab) =>
+  (a.kind === 'show' && b.kind === 'show' && a.visits.at(-1)!.item.target === b.visits.at(-1)!.item.target)
+  || (a.kind === 'project' && b.kind === 'project' && a.folderId === b.folderId)
+  || (a.kind === 'file' && b.kind === 'file' && a.machineId === b.machineId && a.path === b.path);
+
+/** 打开并切过去。已经开着同一份内容时用新的位置（锚点、展示编号）更新那个标签。 */
+function opening(group: TabGroup, tab: DocTab): TabGroup {
+  const existing = group.tabs.find(other => same(other, tab));
+  if (!existing) return { tabs: [...group.tabs, tab], active: tab.id };
+  const updated: DocTab = existing.kind === 'show' && tab.kind === 'show'
+    ? { ...existing, visits: [...existing.visits.slice(0, -1), ...tab.visits] } : { ...tab, id: existing.id };
+  return { tabs: group.tabs.map(other => other === existing ? updated : other), active: existing.id };
+}
+
+function following(tab: ShowTab, visit: Visit): ShowTab {
+  // 还在同一篇（只换了锚点）：替换当前这一步
+  const visits = tab.visits.at(-1)!.item.target === visit.item.target ? tab.visits.slice(0, -1) : tab.visits;
+  return { ...tab, visits: [...visits, visit] };
+}
+
+export function useDocTabs() {
+  const [groups, setGroups] = useState(load);
+  useEffect(() => {
+    // 展示编号只用来回报「看到了」，刷新之后不该再报一次
+    const saved = JSON.stringify(groups, (key, value) => key === 'presentationId' ? undefined : value);
+    sessionStorage.setItem(STORAGE_KEY, saved);
+  }, [groups]);
+  const actions = useMemo(() => {
+    const change = (scope: string, fn: (group: TabGroup) => TabGroup) =>
+      setGroups(groups => ({ ...groups, [scope]: fn(groups[scope] ?? EMPTY) }));
+    const changeShow = (scope: string, id: string, fn: (tab: ShowTab) => ShowTab) => change(scope, group => ({
+      ...group, tabs: group.tabs.map(tab => tab.id === id && tab.kind === 'show' ? fn(tab) : tab),
+    }));
+    /** 把一组标签并进另一组：没有会话时打开的内容跟进第一个打开的会话；会话改名。 */
+    const move = (from: string, to: string) => setGroups(({ [from]: source, ...rest }) => {
+      if (!source) return rest;
+      const merged = source.tabs.reduce(opening, rest[to] ?? EMPTY);
+      const active = source.tabs.find(tab => tab.id === source.active);
+      return { ...rest, [to]: active ? opening(merged, active) : merged };
+    });
+    return {
+      openShow: (scope: string, visit: Visit) => change(scope, group => opening(group, { id: newId(), kind: 'show', visits: [visit] })),
+      openProject: (scope: string, folderId: string) => change(scope, group => opening(group, { id: newId(), kind: 'project', folderId })),
+      // seq：同一个文件再点一次，要从标签里跳走的地方回到它
+      openFile: (scope: string, machineId: string, path: string) =>
+        change(scope, group => opening(group, { id: newId(), kind: 'file', machineId, path, seq: Date.now() })),
+      follow: (scope: string, id: string, visit: Visit) => changeShow(scope, id, tab => following(tab, visit)),
+      back: (scope: string, id: string) => changeShow(scope, id, tab => ({ ...tab, visits: tab.visits.slice(0, -1) })),
+      select: (scope: string, id: string | null) => change(scope, group => ({ ...group, active: id })),
+      close: (scope: string, id: string) => change(scope, group => {
+        const index = group.tabs.findIndex(tab => tab.id === id);
+        const tabs = group.tabs.filter(tab => tab.id !== id);
+        return { tabs, active: group.active === id ? (tabs[index] ?? tabs[index - 1])?.id ?? null : group.active };
+      }),
+      move,
+    };
+  }, []);
+  return useMemo(() => ({ groups, ...actions }), [groups, actions]);
+}
+export type DocTabs = ReturnType<typeof useDocTabs>;

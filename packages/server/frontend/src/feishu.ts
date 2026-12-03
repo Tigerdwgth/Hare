@@ -1,5 +1,5 @@
 import { readSessionToken } from './session-ticket';
-import { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 export const FeishuEnabled = createContext(false);
 export interface Failure { code: string; params: Record<string, string | number>; at?: number }
 export type SyncStatus = 'synced' | 'syncing' | 'conflict' | 'offline' | 'reauthorize' | 'error';
@@ -57,7 +57,10 @@ export function failureOf(error: unknown): Failure {
   if (typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string') return error as Failure;
   return { code: 'sync_failed', params: { detail: error instanceof Error ? error.message : String(error) } };
 }
-export function useFeishu(token = readSessionToken()) {
+/** visible 为假时不再定时刷新，手里的状态留着（清掉会让开着的飞书文档重新加载）。 */
+export function useFeishu(token = readSessionToken(), visible = true) {
+  const shown = useRef(visible);
+  useEffect(() => { shown.current = visible; }, [visible]);
   const enabled = useContext(FeishuEnabled);
   const reads = useMemo(() => ({ active: false, latest: 0 }), [enabled, token]);
   const [state, setState] = useState<FeishuState | null>(null), [error, setError] = useState<Failure | null>(null);
@@ -75,7 +78,7 @@ export function useFeishu(token = readSessionToken()) {
     if (!enabled) return;
     reads.active = true;
     void reload();
-    const interval = setInterval(() => void reload(), 5000);
+    const interval = setInterval(() => { if (shown.current) void reload(); }, 5000);
     return () => { reads.active = false; invalidate(); clearInterval(interval); };
   }, [enabled, reads, reload, invalidate]);
   return { state, error, reload, invalidate };

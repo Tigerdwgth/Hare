@@ -38,12 +38,11 @@ const en: DomainShape<typeof zh> = {
   viewPixel: 'Pixel',
   viewUsage: 'Usage',
   viewTasks: 'Tasks',
-  viewPreview: 'Preview',
   docs: 'Docs',
-  docsClose: 'Close the docs panel',
-  docsOpen: "Open the core docs of this session's project next to the terminal",
+  docsClose: 'Hide side panel',
+  docsOpen: 'Open documents, boards and project folders beside the terminal',
   docsNeedSession: 'Open a session first',
-  docsResize: 'Drag to resize the docs panel',
+  docsResize: 'Drag to resize, double-click for half width',
 
   openSidebar: 'Open sidebar',
 

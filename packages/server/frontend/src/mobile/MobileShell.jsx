@@ -34,7 +34,7 @@ import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
 import { SessionShow, useSessionShow } from '../docs/useSessionShow';
 import { ShowBanner } from '../docs/ShowIndicators';
-import { siteSupport } from '../docs/site-preview';
+import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 
@@ -230,7 +230,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
-  const sessionShow = useSessionShow({ client: docClient, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
+  const docTabs = useDocTabs();
+  const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
     username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
     viewing: docsSession || (readingTerminal ? activeSession : null),
     onOpen: ref => {
@@ -241,7 +242,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
-    onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); setDocsSession({...session,recent:true}); } : undefined,
+    onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
     rebalance,
     selfUsername: username,
@@ -430,10 +431,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               mobile visible recent={docsSession.recent}
               key={sessionKey(docsSession.machineId, docsSession.sessionId)}
               client={docClient}
-              machineId={docsSession.machineId}
+              session={docsSession}
               cwd={docsSession.cwd}
-              sessionId={docsSession.sessionId}
-              sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === docsSession.machineId))}
               onInsertPath={(path) => {
                 const sent = insertPathIntoSession(send, docsSession, path);
                 if (!sent) showActionError(t('mobile.notConnectedRetry'));

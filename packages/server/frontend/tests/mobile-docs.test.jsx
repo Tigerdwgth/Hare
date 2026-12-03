@@ -113,12 +113,12 @@ describe('MobileShell 里打开文档页', () => {
     await boot();
     const req = await openDocs('/work/alpha/pkg/web');
     expect(req).toEqual({ type: 'list_project_docs', machineId: 'workbox', cwd: '/work/alpha', requestId: req.requestId });
-    const shellEl = docsSheet().parentElement;
+    const shellEl = docsSheet().closest('[data-session-show]').parentElement;
     expect(shellEl.style.position).toBe('fixed');
     expect(shellEl.style.inset).toBe('0px');
     expect(docsSheet().textContent).toContain('正在读取文档清单…');
 
-    await click(buttons().find(b => b.getAttribute('aria-label') === '关闭项目文档'));
+    await click(buttons().find(b => b.textContent === '回到终端'));
     expect(docsSheet()).toBeNull();
 
     const second = await openDocs('/work/beta');

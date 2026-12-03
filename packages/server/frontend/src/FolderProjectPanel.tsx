@@ -14,7 +14,7 @@ interface LocalDocument { kind: 'local'; id: string; machineId: string; path: st
 export type FolderDocument = FeishuDocument | LocalDocument;
 interface FeishuDocument { kind?: 'feishu' | 'web'; id: string; url: string; name: string; documentId?: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
-interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
+interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; visible?: boolean; onClose?: () => void; onLaunch: (folderId: string) => void }
 const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
 const input: CSSProperties = { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 12px', border: '1px solid var(--hare-border)', borderRadius: 'var(--hare-radius-sm)', background: 'var(--hare-input)', color: 'inherit', font: 'inherit' };
 function EditText({ value, label, save, disabled }: { value: string; label: string; save: (value: string, expectedText: string) => Promise<boolean>; disabled: boolean }) {
@@ -50,8 +50,8 @@ function DocumentRow({ row, disabled, save, controls, onOpen }: { onOpen: () => 
     </div>
   </div>;
 }
-function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, expanded = false, onToggleExpand, onClose, onLaunch }: Props) {
-  const T = useTheme(), t = useT(), feishu = useFeishu(token);
+function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, folder, token, mobile = false, visible = true, onClose, onLaunch }: Props) {
+  const T = useTheme(), t = useT(), feishu = useFeishu(token, visible);
   const [text, setText] = useState(''), [url, setUrl] = useState(''), [name, setName] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   const [hide, setHide] = useState(() => localStorage.getItem('hare-project-hide-completed') === '1');
@@ -66,10 +66,14 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
   const visit = navigation.visits[navigation.index];
   const row = visit && folder.panel.documents.find(item => item.id === visit.documentId);
   const selected = visit?.url && row ? { id: row.id, url: visit.url, name: '', kind: 'feishu' as const } : row;
+  useEffect(() => { panelHistories?.set(folder.id, navigation); }, [panelHistories, folder.id, navigation]);
+  // 刷新页面回到正在看的文档：只记看得见的那个面板，切走时清掉
   useEffect(() => {
-    panelHistories?.set(folder.id, navigation);
-    history.replaceState({ ...history.state, folderDocument: selected ? { folderId: folder.id, visit } : null }, '');
-  }, [navigation, panelHistories, visit, folder.id, selected?.id]);
+    if (!visible || !selected) return;
+    const remember = (folderDocument: object | null) => history.replaceState({ ...history.state, folderDocument }, '');
+    remember({ folderId: folder.id, visit });
+    return () => remember(null);
+  }, [visible, visit, folder.id, selected?.id]);
   function openRow(documentId: string) {
     setNavigation({ visits: [{ documentId }], index: 0 });
   }
@@ -108,16 +112,12 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
   const connected = feishu.state !== null && feishu.state.connection === 'connected';
   const panel = folder.panel;
   const shownTodos = panel.todos.filter(row => !hide || row.completedAt === null);
-  const panelActions = <>
-    {!mobile && <button onClick={onToggleExpand} aria-label={t(expanded ? 'docs.sideBySide' : 'docs.expand')} title={t(expanded ? 'docs.sideBySide' : 'docs.expand')}><Icon name={expanded ? 'restore' : 'monitor'} /></button>}
-    <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>
-  </>;
+  const panelActions = onClose && <button onClick={onClose} aria-label={t('project.close')} title={t('project.close')}><Icon name="close" /></button>;
   return <section data-folder-project-panel style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0, background: T.bgBase, color: T.textPrimary, fontFamily: T.fontSans, fontSize: 13 }}>
     {!selected && <header style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 12, background: T.bgPanel, borderBottom: `1px solid ${T.border}` }}>
       <strong style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{folder.name}</strong>
-      <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={onLaunch}>{t('sessions.newSession')}</button>
-      {!mobile && <button style={button} onClick={onToggleExpand}>{t(expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
-      <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>
+      <button type="button" style={{ ...button, minHeight: mobile ? 44 : 32, color: T.accent }} onClick={() => onLaunch(folder.id)}>{t('sessions.newSession')}</button>
+      {onClose && <button style={button} onClick={onClose} aria-label={t('project.close')}><Icon name="close" size={14} /></button>}
     </header>}
     {selected?.kind === 'local' ? (
       <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />

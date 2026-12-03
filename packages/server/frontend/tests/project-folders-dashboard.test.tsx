@@ -92,7 +92,7 @@ describe('项目文件夹：整页接线', () => {
     expect(phase()).toBe('done');
     const receipts = () => (ws().sent as { type: string }[]).filter(m => m.type === 'read_session_completion');
     expect(receipts()).toHaveLength(0);
-    await fire($(host, 'button[title="关闭文档面板"]'), 'click');
+    await fire($(host, 'button[title="收起右侧面板"]'), 'click');
     expect(receipts()).toEqual([{ type: 'read_session_completion', machineId: 'workbox', sessionId: 'main', completionId: 'turn' }]);
     expect(phase()).toBe('done');
   });

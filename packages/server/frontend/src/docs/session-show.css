@@ -2,6 +2,40 @@
   display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
 }
 .show-library[hidden] { display: none; }
+/* 收着的标签和别的会话的面板：看不见但保持原尺寸，iframe 不重新布局、不丢滚动位置 */
+.docs-panel, .doc-tab-panel { position: absolute; inset: 0; display: flex; min-width: 0; visibility: hidden; }
+.doc-tab-panel { flex-direction: column; background: var(--hare-bg); }
+.docs-panel[data-active="true"], .docs-panel[data-active="true"] .doc-tab-panel[data-active="true"],
+.session-show[data-mobile="true"] .doc-tab-panel[data-active="true"] { visibility: visible; }
+.doc-tab-panels { position: relative; flex: 1; min-height: 0; }
+.doc-tabs {
+  display: flex; align-items: stretch; flex: none; min-width: 0; height: 36px; padding-right: .3rem; gap: .15rem;
+  background: var(--hare-panel); border-bottom: 1px solid var(--hare-border);
+}
+.doc-tabs-list { position: relative; display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.doc-tabs-list::-webkit-scrollbar { display: none; }
+.doc-tabs button {
+  display: inline-flex; align-items: center; gap: .35rem; min-width: 0; padding: 0 .4rem;
+  border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.doc-tabs > button { align-self: center; flex: none; height: 26px; border-radius: var(--hare-radius-sm); color: var(--hare-muted); white-space: nowrap; }
+.doc-tabs > button:hover { background: var(--hare-hover); color: var(--hare-primary); }
+.doc-tab {
+  position: relative; display: flex; align-items: center; flex: 0 0 auto; max-width: 200px;
+  color: var(--hare-muted); border-right: 1px solid var(--hare-border);
+}
+.doc-tab [role="tab"] { height: 100%; padding: 0 .6rem; }
+.doc-tab [role="tab"]:not(:last-child) { padding-right: 0; }
+.doc-tab [role="tab"] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-tab [role="tab"]:focus-visible { outline: 2px solid var(--hare-accent); outline-offset: -3px; }
+.doc-tab:hover { background: var(--hare-hover); }
+.doc-tab[data-active="true"] { background: var(--hare-bg); color: var(--hare-primary); box-shadow: inset 0 2px var(--hare-accent); }
+.doc-tabs .doc-tab-close { flex: none; justify-content: center; width: 20px; height: 20px; margin: 0 .3rem; padding: 0; border-radius: var(--hare-radius-sm); }
+.doc-tabs .doc-tab-close:hover { background: var(--hare-border); }
+.session-show[data-mobile="true"] { padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.session-show[data-mobile="true"] .doc-tabs, .session-show[data-mobile="true"] .doc-tabs-back { height: 46px; }
+.session-show[data-mobile="true"] .doc-tabs-back { color: var(--hare-accent); border-right: 1px solid var(--hare-border); border-radius: 0; }
+.session-show[data-mobile="true"] .doc-tab-close { width: 36px; height: 100%; margin: 0; }
 .session-show { background: var(--hare-bg); color: var(--hare-primary); font-size: .82rem; }
 .show-open, .show-header, .show-banner, .show-history-row {
   display: flex; align-items: center; gap: .4rem; min-width: 0;

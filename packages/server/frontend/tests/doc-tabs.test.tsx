@@ -1,0 +1,224 @@
+// 右侧面板的标签（src/docs/doc-tabs.ts、SessionDocuments.tsx）在整页里的行为：什么开新标签、什么在标签内跳转、
+// 切会话 / 收起 / 刷新之后还在不在。App 及以下全是真组件；替身只有宿主 API（support/dashboard-harness.js），由用例替 relay 回话。
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import App from '../src/App.jsx';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { $, $$, must } from './support/dom';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+interface Message { type: string; requestId: string; [field: string]: unknown }
+let host: HTMLDivElement, root: Root, restoreHost: () => void;
+let answered: number;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  localStorage.clear();
+  sessionStorage.clear();
+  localStorage.setItem('token', 'tok');
+  restoreHost = installDashboardHost();
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); restoreHost(); });
+
+const ws = () => must(FakeWebSocket.instances.at(-1), 'App 建的 WebSocket');
+const emit = (msg: object) => act(async () => { ws().emit(msg); });
+const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+const key = (el: EventTarget, name: string) => act(async () => { el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+const row = (cwd: string) => must($$(host, '.sess-item').find(e => e.textContent!.includes(cwd)), cwd);
+const button = (text: string) => must($$(host, 'button').find(e => e.textContent!.trim() === text), text);
+
+const FILES: Record<string, string> = {
+  '/proj/a/README.md': '# 说明\n\n[设计](docs/design.md)',
+  '/proj/a/docs/design.md': '# 设计',
+  '/proj/a/plan.md': '# 计划',
+};
+/** 替 relay 和开发机回答页面发来的请求。 */
+async function answer() {
+  for (; answered < ws().sent.length; answered++) {
+    const m = ws().sent[answered] as Message;
+    if (m.type === 'list_project_docs') await emit({ ...m, type: 'project_docs', root: '/proj/a', git: true, capsHit: [], limits: {},
+      docs: ['README.md', 'docs/design.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
+    if (m.type === 'read_file') await emit({ ...m, type: 'file_content', content: FILES[m.path as string], mtime: 1, size: 9 });
+    if (m.type === 'show_open') await emit({ type: 'show_result', requestId: m.requestId, presentationId: null,
+      item: { target: m.target, title: String(m.target).split('/').at(-1), kind: 'md', at: 1, pinned: false } });
+  }
+}
+async function until<T>(fn: () => T, what: string): Promise<NonNullable<T>> {
+  for (const end = Date.now() + 5000; Date.now() < end;) {
+    await answer();
+    const hit = fn();
+    if (hit) return hit;
+    await act(() => new Promise(resolve => setTimeout(resolve, 20)));
+  }
+  throw new Error(`超时：${what}`);
+}
+
+const panel = () => host.querySelector<HTMLElement>('.docs-panel[data-active="true"]');
+const tabs = () => $$(must(panel(), '右侧面板'), '[role="tab"]').map(e => e.textContent);
+const selected = () => panel()?.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+const tab = (title: string) => must($$(panel()!, '[role="tab"]').find(e => e.textContent === title), title);
+const body = () => panel()?.querySelector('.doc-tab-panel[data-active="true"] .md-body');
+const heading = (text: string) => until(() => body()?.querySelector('h1')?.textContent === text, `正在看「${text}」`);
+const openFromList = async (path: string) => {
+  await click(tab('清单'));
+  await click(await until(() => panel()!.querySelector(`[data-doc-path="${path}"]`), path));
+};
+
+async function boot() {
+  answered = 0;
+  await act(async () => { root.render(<App />); });
+  await act(async () => { ws().open(); });
+  await emit({ type: 'whoami', role: 'user', username: 'kai', features: ['show/1'] });
+  await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null }] });
+  await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/proj' }] });
+  await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+    { sessionId: 'alpha', cwd: '/proj/a', tool: 'claude' }, { sessionId: 'beta', cwd: '/proj/b', tool: 'claude' },
+  ] });
+}
+async function openPanel() {
+  await boot();
+  await click(row('/proj/a'));
+  await click(button('文档'));
+  await until(() => panel()?.querySelector('[data-doc-path]'), '清单');
+}
+
+describe('标签', () => {
+  test('清单里点开的各占一个标签，再点一次切过去；文内链接在本标签内跳转并能退回', async () => {
+    await openPanel();
+    expect(tabs()).toEqual(['清单']);
+    await openFromList('README.md');
+    await heading('说明');
+    await openFromList('docs/design.md');
+    await heading('设计');
+    expect(tabs()).toEqual(['清单', 'README.md', 'design.md']);
+    await openFromList('README.md');
+    await heading('说明');
+    expect(tabs()).toEqual(['清单', 'README.md', 'design.md']);
+    expect(panel()!.querySelector('.doc-tab-panel[data-active="true"] [aria-label="回到上一篇"]')).toBeNull();
+
+    await click(body()!.querySelector('a')!);
+    await heading('设计');
+    expect(tabs()).toEqual(['清单', 'design.md', 'design.md']);
+    await click($(panel()!, '.doc-tab-panel[data-active="true"] [aria-label="回到上一篇"]'));
+    await heading('说明');
+    expect(tabs()).toEqual(['清单', 'README.md', 'design.md']);
+  });
+
+  test('agent 展示新内容：开新标签，正在看的那份还在', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    await emit({ type: 'show_state', machineId: 'workbox', sessionId: 'alpha', presentationId: 'p1', presentationTarget: '/proj/a/plan.md', seen: false,
+      entries: [{ target: '/proj/a/plan.md', title: '计划', kind: 'md', at: 2, pinned: false }] });
+    await heading('计划');
+    expect(tabs()).toEqual(['清单', 'README.md', '计划']);
+    await until(() => (ws().sent as Message[]).some(m => m.type === 'show_seen' && m.presentationId === 'p1'), '回报看到了');
+    await click(tab('README.md'));
+    expect(body()!.querySelector('h1')!.textContent).toBe('说明');
+  });
+
+  test('切走、换会话、收起面板再回来：内容是同一个节点，没有重新读', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    const node = body();
+    await click(tab('清单'));
+    await click(tab('README.md'));
+    expect(body()).toBe(node);
+    await click(row('/proj/b'));
+    expect(panel()).toBeNull();          // 每个会话各记各的开关
+    await click(row('/proj/a'));
+    expect(body()).toBe(node);
+    await click($(panel()!, '[aria-label="收起右侧面板"]'));
+    expect(panel()).toBeNull();
+    await click(button('文档'));
+    expect(body()).toBe(node);
+  });
+
+  test('关闭：当前标签关掉后看右边那个，没有就看左边，最后回到清单；中键和 Delete 同样能关', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await openFromList('docs/design.md');
+    await until(() => tabs().length === 3, '两个标签');
+    await click(tab('README.md'));
+    await click($(panel()!, '[aria-label="关闭标签「README.md」"]'));
+    expect([tabs(), selected()]).toEqual([['清单', 'design.md'], 'design.md']);
+    await openFromList('README.md');
+    await until(() => tabs().length === 3, '重新打开');
+    await act(async () => { tab('README.md').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 })); });
+    expect([tabs(), selected()]).toEqual([['清单', 'design.md'], 'design.md']);
+    await key(tab('design.md'), 'Delete');
+    expect([tabs(), selected()]).toEqual([['清单'], '清单']);
+    await key(tab('清单'), 'Delete');
+    expect(tabs()).toEqual(['清单']);
+  });
+
+  test('方向键在标签间走；展开时 Esc 回到并排', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    await until(() => document.activeElement?.matches('.xterm-helper-textarea'), '终端就绪并拿到焦点');
+    await key(tab('README.md'), 'ArrowRight');
+    expect(selected()).toBe('清单');
+    expect(document.activeElement).toBe(tab('清单'));
+    await key(tab('清单'), 'ArrowLeft');
+    expect(selected()).toBe('README.md');
+    await click(button('展开'));
+    expect($(host, '[data-docs-shell]').dataset.docsShell).toBe('expanded');
+    await key(window, 'Escape');
+    expect($(host, '[data-docs-shell]').dataset.docsShell).toBe('side');
+    await key(window, 'Escape');         // 并排时 Esc 不归面板管
+    expect(selected()).toBe('README.md');
+  });
+
+  test('刷新页面：标签都在，只加载正在看的那个，其余点到才读', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await openFromList('docs/design.md');
+    await heading('设计');
+    act(() => root.unmount());
+    root = createRoot(host);
+    await boot();
+    await click(row('/proj/a'));
+    await heading('设计');
+    expect(tabs()).toEqual(['清单', 'README.md', 'design.md']);
+    const reads = () => (ws().sent as Message[]).filter(m => m.type === 'read_file').map(m => m.path);
+    expect(reads()).toEqual(['/proj/a/docs/design.md']);
+    await click(tab('README.md'));
+    await heading('说明');
+    expect(new Set(reads())).toEqual(new Set(['/proj/a/docs/design.md', '/proj/a/README.md']));
+  });
+
+  test('会话改名：标签跟着走', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    await emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'alpha', newSessionId: 'gamma' });
+    await until(() => panel() || host.querySelector('button.view-pill[aria-pressed="false"]'), '改名后的页面');
+    if (!panel()) await click(button('文档'));
+    await heading('说明');
+    expect(tabs()).toEqual(['清单', 'README.md']);
+  });
+});
+
+describe('没有打开会话时从「目录」打开文件', () => {
+  test('右侧只有这个文件的标签；接着打开会话，标签跟进那个会话，终端露在左边', async () => {
+    await boot();
+    await click(must($$(host, 'button.tab-btn').find(b => b.textContent === '目录'), '目录'));
+    await until(() => (ws().sent as Message[]).some(m => m.type === 'list_dir'), '列目录');
+    const request = (ws().sent as Message[]).find(m => m.type === 'list_dir')!;
+    await emit({ ...request, type: 'dir_entries', entries: [{ name: 'plan.md', path: '/proj/a/plan.md', type: 'file' }] });
+    await click(button('plan.md'));
+    await heading('计划');
+    expect(tabs()).toEqual(['plan.md']);
+    await click(must($$(host, 'button.tab-btn').find(b => b.textContent!.startsWith('会话')), '会话'));
+    await click(row('/proj/a'));
+    await until(() => panel() && tabs().length === 2, '标签跟进会话');
+    expect([tabs(), selected()]).toEqual([['清单', 'plan.md'], 'plan.md']);
+    expect($(host, '[data-docs-shell]').dataset.docsShell).toBe('side');
+  });
+});

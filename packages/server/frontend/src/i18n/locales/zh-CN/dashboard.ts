@@ -43,12 +43,11 @@ export default {
   viewPixel: '像素',
   viewUsage: '用量',
   viewTasks: '看板',
-  viewPreview: '预览',
   docs: '文档',
-  docsClose: '关闭文档面板',
-  docsOpen: '在终端旁边打开这个会话所在项目的核心文档',
+  docsClose: '收起右侧面板',
+  docsOpen: '在终端右侧打开文档、看板和项目文件夹',
   docsNeedSession: '先打开一个会话',
-  docsResize: '拖动调整文档面板宽度',
+  docsResize: '拖动调整宽度，双击回到一半',
 
   openSidebar: '打开侧栏',
 

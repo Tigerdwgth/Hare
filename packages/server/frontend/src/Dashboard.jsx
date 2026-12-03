@@ -43,10 +43,10 @@ import { parseWsMessage } from './ws-message';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
-import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
 import { SessionShow, useSessionShow } from './docs/useSessionShow';
+import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
 import { ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
@@ -81,15 +81,14 @@ const pillStyle = (T, active) => ({
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
 const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
 const PixelView = lazyPanel(() => import('./PixelView'));
-const MarkdownPreview = lazyPanel(() => import('./MarkdownPreview'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
 // 会话间消息抽屉：只有点开「消息」才用到
 const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
 // 任务看板（含抽屉、新建表单）：只有切到「看板」才用到
 const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
-// 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
-const ProjectDocsPanel = lazyPanel(() => import('./docs/SessionDocuments'));
+// 终端右边的面板（markdown 解析、代码高亮都在这一块里）：打开文档、看板或项目文件夹时才用到
+const SessionDocuments = lazyPanel(() => import('./docs/SessionDocuments'));
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
@@ -101,8 +100,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const t = useT();
   const sidebar = useResizable({ collapsedWidth: 56 });
   const [sidebarTab, setSidebarTab] = useState('running');
-  // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
-  const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
+  const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
+  const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
@@ -117,7 +116,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
-  const [mdPreview, setMdPreview]           = useState(null); // 「目录」Tab 点开的文档 { machineId, path } or null
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
@@ -146,8 +144,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 提示音开关：按浏览器记忆（见 sound.js），默认静音，想听提醒的那台自己打开
   const [soundOn, setSoundOn]               = useState(isSoundEnabled);
   const [launchFolder, setLaunchFolder] = useState(null);
-  const launchFromProject = useCallback(() => setLaunchFolder(projectId), [projectId]);
-  const closeProject = useCommittedCallback(() => setProjectId(null));
   const [newSession, setNewSession] = useState(null);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   // 个人信息（昵称 / 头像）。走 HTTP 而不是 whoami：昵称改完要立刻生效，
@@ -311,6 +307,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           // 这是建连时的闭包，只能用函数式更新，不读 state。
           const { machineId: mid, oldSessionId, newSessionId } = msg;
           setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
+          docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
           setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
             ? { machineId: mid, sessionId: newSessionId } : cur));
         }
@@ -408,31 +405,34 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 下一轮 active_sessions 又冒出来），更不能把还在握手的连接拿去 send —— 那会抛异常
   const notConnected = () => notify(t('dashboard.notConnected'), 'error');
 
-  // 「目录」Tab 点开一篇 markdown / html：预览层自己去读（读不到就在原位置说明原因）
-  function previewMd(filePath, machineId) {
-    setMdPreview(prev => ({ machineId, path: filePath, seq: prev ? prev.seq + 1 : 1 }));
-    setViewMode('markdown');
-  }
-
-  // ── 项目文档面板 ────────────────────────────────────────────
-  // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
-  // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
-  const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
+  // ── 右侧面板（docs/project-docs.md 第 1 节）─────────────────
+  // 每个会话一组标签，跟着当前会话走；没有打开会话时另有一组。
   const showEnabled = Array.isArray(relayFeatures) && relayFeatures.includes('show/1');
+  const panelScope = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : NO_SESSION;
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
-    showEnabled && activeTerminal ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
-  // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
-  const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
-  const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
+    !activeTerminal ? NO_SESSION : showEnabled ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
+  const docsAvailable = !!activeTerminal || !!docTabs.groups[NO_SESSION]?.tabs.length;
+  // 只在终端视图里显示；窄屏放不下并排，直接铺满
+  const docsShown = docsPanel.open && viewMode === 'terminal' && docsAvailable;
   const docsExpanded = docsPanel.expanded || isMobile;
-  const readingTerminal = viewMode === 'terminal' && !(docsExpanded && (docsShown || project))
+  // 看过的面板一直挂着：切会话、收起面板、去看别的视图再回来，里面的看板和文档都不重新加载
+  const [keptPanels, setKeptPanels] = useState([]);
+  if (docsShown && !keptPanels.includes(panelScope)) setKeptPanels([...keptPanels, panelScope]);
+  const panels = keptPanels.flatMap(scope => {
+    const terminal = openTerminals.find(term => sessionKey(term.machineId, term.sessionId) === scope);
+    return terminal || (scope === NO_SESSION && !activeTerminal) ? [{ scope, terminal }] : [];
+  });
+  /** 会话所在 git 工作区的顶层优先（会话在里面 cd 来 cd 去，清单不跟着重置）；开发机还会按它再算一遍项目根。 */
+  function docsCwdOf(terminal) {
+    const listed = activeSessions.find(s => isSameSession(s, terminal.machineId, terminal.sessionId));
+    return listed?.git?.root || listed?.cwd || terminal.cwd || '';
+  }
+  const readingTerminal = viewMode === 'terminal' && !(docsExpanded && docsShown)
     && !(isMobile && mobileMenuOpen) && !messagesOpen && !migrateTarget && !launchFolder && !newSession
     && !showSettings && !(isAdmin && showMachines) && !showAddUser && !showPasswordModal;
   useReadSessionCompletion(listedSession, readingTerminal && wsReady, sendWs);
 
   function toggleDocsPanel() {
-    setProjectId(null);
-    if (project) { if (!docsPanel.open) docsPanel.toggleOpen(); setViewMode('terminal'); return; }
     // 在别的视图（像素 / 用量 / 看板）里点「文档」：回到终端视图并把面板打开，而不是把看不见的面板关掉
     if (viewMode !== 'terminal') {
       setViewMode('terminal');
@@ -441,6 +441,33 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     }
     docsPanel.toggleOpen();
   }
+
+  /** 侧栏里点开的东西（项目文件夹、「目录」里的文件）：在右侧开一个标签。 */
+  function presentFromSidebar(openTab) {
+    openTab(panelScope);
+    setViewMode('terminal');
+    setMobileMenuOpen(false);
+    docsPanel.present();
+  }
+  const openProject = (folderId) => presentFromSidebar(scope => docTabs.openProject(scope, folderId));
+  const previewMd = (path, machineId) => presentFromSidebar(scope => docTabs.openFile(scope, machineId, path));
+  // 刷新页面、从飞书授权回来：接着看刚才的项目文档
+  const restoreProject = useCommittedCallback(() => { if (projectId) openProject(projectId); });
+  useEffect(() => { restoreProject(); }, [restoreProject]);
+  // 没有会话时打开的标签，跟进接着打开的第一个会话；面板铺满时不盖住刚打开的终端
+  const looseTabsShown = useRef(false);
+  useEffect(() => { if (panelScope === NO_SESSION) looseTabsShown.current = docsShown; }, [panelScope, docsShown]);
+  const adoptTabs = useCommittedCallback(() => {
+    if (panelScope === NO_SESSION || !docTabs.groups[NO_SESSION]) return;
+    docTabs.move(NO_SESSION, panelScope);
+    if (looseTabsShown.current && !docsExpanded) docsPanel.present();
+  });
+  useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope]);
+  const renderProject = (folderId, visible) => {
+    const folder = projectFolders.folders?.find(f => f.id === folderId && f.panel);
+    return folder && <FolderProjectPanel panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder}
+      initialDocumentId={folderId === projectId ? initialDocumentId : undefined} initialUrl={folderId === projectId ? initialUrl : undefined} />;
+  };
 
   // 「把路径给 agent」：路径进当前会话的终端输入（不回车），焦点交回终端，接着就能打字
   function insertDocPath(path) {
@@ -451,12 +478,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const sessionShow = useSessionShow({
     client: docClient,
+    docTabs,
     enabled: showEnabled,
     username,
     sessions: activeSessions,
     current: viewMode === 'terminal' && !messagesOpen && !migrateTarget && !showSettings && !launchFolder && !newSession && !(isMobile && mobileMenuOpen) && !(isAdmin && showMachines) && !showPasswordModal && !showAddUser ? listedSession : null,
     mobile: isMobile,
-    onOpen: () => { setProjectId(null); docsPanel.present(); },
+    onOpen: docsPanel.present,
     onError: (message) => notify(message, 'error'),
   });
 
@@ -563,7 +591,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const viewTitles = {
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
-    tasks: t('dashboard.viewTasks'), markdown: t('dashboard.viewPreview'),
+    tasks: t('dashboard.viewTasks'),
   };
   useDocumentTitle(listedSession, viewTitles[viewMode]);
 
@@ -588,9 +616,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       { key: 'pixel', icon: 'gamepad', name: t('dashboard.viewPixel') },
       { key: 'usage', icon: 'chart', name: t('dashboard.viewUsage') },
       ...(tasks.available ? [{ key: 'tasks', icon: 'board', name: t('dashboard.viewTasks') }] : []),
-      ...(mdPreview ? [{ key: 'markdown', icon: 'file-text', name: t('dashboard.viewPreview') }] : []),
     ],
-    docs: { shown: docsShown, enabled: !!activeTerminal, onToggle: toggleDocsPanel },
+    docs: { shown: docsShown, enabled: docsAvailable, onToggle: toggleDocsPanel },
   };
 
   return (
@@ -768,7 +795,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onDeleteFolder={projectFolders.deleteFolder}
                 onMoveFolder={projectFolders.moveFolder}
                 onPinFolder={projectFolders.pinFolder}
-                onOpenProject={id => { setProjectId(id); setViewMode('terminal'); }}
+                onOpenProject={openProject}
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machines={onlineMachines}
@@ -967,22 +994,24 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               )}
             </div>
 
-            {/* 项目文档面板：并排时是这一行里定宽的一列（终端照常可用）；展开时盖住整行，终端在下面原样不动。
-                外壳定宽，所以分块加载中的「加载中…」不会挤到终端（见下面消息抽屉的说明） */}
-            {(docsShown || (project && viewMode === 'terminal')) && (
+            {/* 右侧面板：并排时是这一行里定宽的一列（终端照常可用）；展开时盖住整行，终端在下面原样不动；收起时不占位置、看不见，
+                但里面开着的标签都还挂着。外壳定宽，所以分块加载中的「加载中…」不会挤到终端（见下面消息抽屉的说明） */}
+            {panels.length > 0 && (
               <div
-                data-docs-shell={docsExpanded ? 'expanded' : 'side'}
-                style={docsExpanded
+                data-docs-shell={docsShown ? (docsExpanded ? 'expanded' : 'side') : undefined}
+                style={docsShown && docsExpanded
                   ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', background: T.bgBase }
                   : {
-                    position: 'relative', flexShrink: 0, display: 'flex',
+                    display: 'flex',
                     width: `min(${docsPanel.width}px, calc(100% - ${MIN_TERMINAL_WIDTH}px))`, minWidth: `${MIN_PANEL_WIDTH}px`,
-                    borderLeft: `1px solid ${T.border}`,
+                    ...(docsShown ? { position: 'relative', flexShrink: 0, borderLeft: `1px solid ${T.border}` }
+                      : { position: 'absolute', top: 0, right: 0, bottom: 0, visibility: 'hidden' }),
                   }}
               >
-                {!docsExpanded && (
+                {docsShown && !docsExpanded && (
                   <div
                     onPointerDown={docsPanel.onResizeStart}
+                    onDoubleClick={docsPanel.halve}
                     title={t('dashboard.docsResize')}
                     style={{
                       position: 'absolute', left: '-4px', top: 0, bottom: 0, zIndex: 2,
@@ -992,20 +1021,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   />
                 )}
                 <LazyPanel>
-                  {project ? <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} onLaunch={launchFromProject} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={closeProject} /> : <ProjectDocsPanel
-                    key={sessionKey(activeTerminal.machineId,activeTerminal.sessionId)}
-                    client={docClient}
-                    machineId={activeTerminal.machineId}
-                    cwd={docsCwd}
-                    visible
-                    wide={docsExpanded || docsPanel.width >= WIDE_PANEL_WIDTH}
-                    expanded={docsExpanded}
-                    onToggleExpand={docsPanel.toggleExpanded}
-                    onClose={docsPanel.close}
-                    onInsertPath={insertDocPath}
-                    sessionId={activeTerminal.sessionId}
-                    sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === activeTerminal.machineId))}
-                  />}
+                  {panels.map(({ scope, terminal }) => {
+                    const shown = docsShown && scope === panelScope;
+                    return <div key={scope} className="docs-panel" data-active={shown}>
+                      <SessionDocuments
+                        session={terminal ?? null} client={docClient} cwd={terminal ? docsCwdOf(terminal) : ''} visible={shown}
+                        expanded={docsExpanded} wide={docsExpanded || docsPanel.width >= WIDE_PANEL_WIDTH}
+                        onToggleExpand={isMobile ? undefined : docsPanel.toggleExpanded} onClose={docsPanel.close}
+                        onInsertPath={insertDocPath} renderProject={renderProject}
+                      />
+                    </div>;
+                  })}
                 </LazyPanel>
               </div>
             )}
@@ -1083,24 +1109,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   onClose={closeMessages}
                 />
               </LazyPanel>
-              </div>
-            )}
-
-            {/* Markdown 预览层 */}
-            {viewMode === 'markdown' && mdPreview && (
-              <div style={{ position: 'absolute', inset: 0, background: T.bgBase, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                <LazyPanel>
-                  <MarkdownPreview
-                    client={docClient}
-                    machineId={mdPreview.machineId}
-                    path={mdPreview.path}
-                    selectionSeq={mdPreview.seq}
-                    visible
-                    onClose={() => { setMdPreview(null); setViewMode('terminal'); }}
-                    onInsertPath={activeTerminal ? insertDocPath : undefined}
-                    sitePreview={siteSupport(relayFeatures, onlineMachines.find(m => m.machineId === mdPreview.machineId))}
-                  />
-                </LazyPanel>
               </div>
             )}
           </div>

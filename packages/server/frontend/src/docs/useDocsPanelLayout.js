@@ -21,7 +21,7 @@ function load() {
 /**
  * @returns {{ open: boolean, expanded: boolean, width: number, dragging: boolean,
  *   attachRow: (el: HTMLElement | null) => void, toggleOpen: () => void, close: () => void,
- *   toggleExpanded: () => void, present: () => void, onResizeStart: (e: PointerEvent) => void }}
+ *   toggleExpanded: () => void, present: () => void, halve: () => void, onResizeStart: (e: PointerEvent) => void }}
  *   attachRow 当作 ref 挂在「终端 + 面板」那一行上：拖动时按它的右边缘和宽度算面板宽度
  */
 export default function useDocsPanelLayout(scope = '') {
@@ -60,6 +60,11 @@ export default function useDocsPanelLayout(scope = '') {
     setLayout(prev => ({ ...prev, width: prev.sized ? prev.width : Math.max(prev.width, half), sized: true }));
   }, [setSessionOpen]);
 
+  const halve = useCallback(() => {
+    const { width } = rowRef.current.getBoundingClientRect();
+    setLayout(prev => ({ ...prev, width: Math.max(MIN_PANEL_WIDTH, Math.round(width / 2)), sized: true }));
+  }, []);
+
   const onResizeStart = useCallback((e) => {
     e.preventDefault();
     setDragging(true);
@@ -84,5 +89,5 @@ export default function useDocsPanelLayout(scope = '') {
     };
   }, [dragging]);
 
-  return { ...layout, open, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present };
+  return { ...layout, open, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present, halve };
 }

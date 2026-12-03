@@ -68,8 +68,8 @@ beforeEach(async () => {
   document.body.appendChild(host);
   root = createRoot(host);
   panelProps = {
-    client, machineId: MACHINE, cwd: path.join(backend.repo, 'src'), visible: true, wide: false, expanded: false,
-    onToggleExpand: () => {}, onClose: () => {},
+    client, machineId: MACHINE, cwd: path.join(backend.repo, 'src'), visible: true, wide: false,
+   
   };
 });
 
@@ -353,18 +353,6 @@ describe('文档驱动的动作', { skip }, () => {
     expect(button('复制路径')).toBeTruthy();
     expect(button('复制路径').getAttribute('title')).toBe(abs('README.md'));
   });
-
-  test('标题栏的「展开 / 并排」「关闭」交给外层处理', async () => {
-    const calls = [];
-    await open({ onToggleExpand: () => calls.push('expand'), onClose: () => calls.push('close') });
-    click(button('展开'));
-    click(host.querySelector('button[aria-label="关闭文档面板"]'));
-    expect(calls).toEqual(['expand', 'close']);
-    root.unmount();
-    root = createRoot(host);
-    mount({ expanded: true, wide: true });
-    await waitFor(() => button('并排'), '展开状态下按钮变成「并排」');
-  });
 });
 
 describe('自动刷新', { skip }, () => {
@@ -453,7 +441,7 @@ describe('自动刷新', { skip }, () => {
 describe('「目录」Tab 的预览（没有会话，只有一个文件路径）', { skip }, () => {
   const mountPreview = (props) => root.render(
     <ThemeContext.Provider value={DARK}>
-      <MarkdownPreview client={client} machineId={MACHINE} visible onClose={() => {}} {...props} />
+      <MarkdownPreview client={client} machineId={MACHINE} visible {...props} />
     </ThemeContext.Provider>,
   );
 
@@ -551,7 +539,7 @@ describe('「目录」Tab 的预览（没有会话，只有一个文件路径）
       service.store.save({ id: 'second', username: 'admin', machineId: MACHINE, root: backend.repo, path: 'second.md',
         documentId: 'second', url: 'https://workbox.feishu.cn/docx/second', status: 'synced', lastSyncAt: null });
       root.render(<FeishuEnabled.Provider value={true}>
-        <MarkdownPreview client={client} machineId={MACHINE} path={alias} visible onClose={() => {}} />
+        <MarkdownPreview client={client} machineId={MACHINE} path={alias} visible />
       </FeishuEnabled.Provider>);
       await waitFor(() => button('飞书同步') && body()?.querySelector('h1'), 'first file without binding');
       fs.unlinkSync(alias);
@@ -597,15 +585,12 @@ describe('「目录」Tab 的预览（没有会话，只有一个文件路径）
     await waitFor(() => viewerPath() === abs('docs/design.md'), '退回');
   });
 
-  test('HTML 文件同样能预览；「关闭」交给外层；没有打开的会话时没有「把路径给 agent」', async () => {
-    const closed = [];
-    mountPreview({ path: abs('docs/report.html'), onClose: () => closed.push(1) });
+  test('HTML 文件同样能预览；没有打开的会话时没有「把路径给 agent」', async () => {
+    mountPreview({ path: abs('docs/report.html') });
     const frame = await waitFor(() => host.querySelector('iframe'), 'iframe 出现');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('srcdoc')).toContain('<h1>周报</h1>');
     expect(button('把路径给 agent')).toBeUndefined();
-    click(button('关闭'));
-    expect(closed).toEqual([1]);
   });
 
   test('在「目录」里又点了另一个文件：预览换过去', async () => {

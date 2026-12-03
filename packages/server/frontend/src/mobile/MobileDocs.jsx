@@ -23,9 +23,9 @@ const topBtn = (T) => ({
  * @param {string} props.machineId
  * @param {string} props.cwd        会话所在目录（项目根由开发机按它现算）；空串表示这个会话没有目录信息
  * @param {(path: string) => boolean} [props.onInsertPath]  把文档路径敲进这个会话的终端
- * @param {(path: string, hash?: string, search?: string) => void} [props.onShowDoc]
+ * @param {(path: string, hash?: string, search?: string) => void} [props.onShowDoc]  点开的文档由外面打开（标签）
  * @param {boolean} [props.visible]
- * @param {() => void} props.onClose
+ * @param {() => void} [props.onClose]
  * @param {import('../docs/site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
  * @param {string} [props.sessionId]  从哪个会话进来的（申请预览凭据时 relay 按它的归属校验）
  */
@@ -42,8 +42,8 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (page === 'doc') setPage('list');
-      else onClose();
+      if (page === 'doc') { e.preventDefault(); setPage('list'); }
+      else onClose?.();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -58,7 +58,6 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
   return (
     <div data-mobile-docs style={{
       flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase,
-      paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     }}>
       <div style={{
         display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px',
@@ -72,7 +71,7 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           }}>{list ? basename(list.root) : cwd}</div>
         </div>
-        <button type="button" onClick={onClose} aria-label={t('mobile.closeDocs')} style={topBtn(T)}>{t('common.close')}</button>
+        {onClose && <button type="button" onClick={onClose} aria-label={t('mobile.closeDocs')} style={topBtn(T)}>{t('common.close')}</button>}
       </div>
 
       {!cwd && <div style={{ padding: '1.2rem', color: T.textMuted, fontSize: '0.88rem' }}>{t('mobile.docsNoCwd')}</div>}

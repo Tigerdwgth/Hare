@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { sessionKey } from '../session-key';
 import { parseWsMessage } from '../ws-message';
 import type { createDocClient } from './doc-client';
+import type { DocTabs, Visit } from './doc-tabs';
 
 export interface ShowSession { machineId: string; sessionId: string }
 export interface ShowItem {
@@ -10,14 +11,13 @@ export interface ShowItem {
 interface ShowState extends ShowSession {
   entries: ShowItem[]; presentationId: string | null; presentationTarget: string | null; seen: boolean;
 }
-export interface Visit { item: ShowItem; presentationId?: string; hash?: string; search?: string }
 function pendingVisit(state: ShowState | undefined) {
   if (!state?.presentationId || state.seen) return null;
   const item = state.entries.find(entry => entry.target === state.presentationTarget)!;
   return { item, presentationId: state.presentationId };
 }
 interface Options {
-  client: ReturnType<typeof createDocClient>; enabled: boolean; username: string;
+  client: ReturnType<typeof createDocClient>; docTabs: DocTabs; enabled: boolean; username: string;
   sessions: ShowSession[]; current: ShowSession | null; viewing?: ShowSession | null; mobile?: boolean;
   onOpen: (ref: ShowSession) => void; onError: (message: string) => void;
 }
@@ -27,10 +27,9 @@ function send(ws: WebSocket | null, payload: object) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
 }
 
-export function useSessionShow({ client, enabled, username, current, viewing = current, sessions, mobile = false, onOpen, onError }: Options) {
+export function useSessionShow({ client, docTabs, enabled, username, current, viewing = current, sessions, mobile = false, onOpen, onError }: Options) {
   const ws: WebSocket | null = client.ws;
   const [states, setStates] = useState<Record<string, ShowState>>({});
-  const [visits, setVisits] = useState<Record<string, Visit[]>>({});
   const [banner, setBanner] = useState<(ShowSession & NonNullable<ReturnType<typeof pendingVisit>>) | null>(null);
   const [foreground, setForeground] = useState(document.visibilityState === 'visible');
   const requested = useRef(new Set<string>());
@@ -42,16 +41,12 @@ export function useSessionShow({ client, enabled, username, current, viewing = c
   const handledLink = useRef(false);
   const callbacks = useRef({ onOpen, onError, currentKey });
   useLayoutEffect(() => { callbacks.current = { onOpen, onError, currentKey }; });
-  const navigate = useCallback((ref: ShowSession, visit: Visit) => {
-    const key = keyOf(ref);
-    setVisits(previous => {
-      const stack = previous[key] ?? [];
-      const prefix = stack.at(-1)?.item.target === visit.item.target ? stack.slice(0, -1) : stack;
-      return { ...previous, [key]: [...prefix, visit] };
-    });
+  const { openShow } = docTabs;
+  const navigate = useCallback((ref: ShowSession, { item, presentationId, hash, search }: Visit) => {
+    openShow(keyOf(ref), { item, presentationId, hash, search });
     setBanner(null);
     callbacks.current.onOpen(ref);
-  }, []);
+  }, [openShow]);
   const offered = useRef('');
   useLayoutEffect(() => {
     offered.current = '';
@@ -98,7 +93,6 @@ export function useSessionShow({ client, enabled, username, current, viewing = c
     if (removed.length) {
       for (const key of removed) requested.current.delete(key);
       setStates(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => visible.has(key))));
-      setVisits(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => visible.has(key))));
       setBanner(previous => previous && visible.has(keyOf(previous)) ? previous : null);
     }
     for (const session of sessions) {
@@ -155,10 +149,7 @@ export function useSessionShow({ client, enabled, username, current, viewing = c
     return () => window.removeEventListener('hare-open-show', handle);
   }, [enabled, open, navigate]);
   return {
-    enabled, foreground, states, visits, banner, setBanner, pending, acknowledge, open, navigate,
-    back(ref: ShowSession) {
-      setVisits(prev => ({ ...prev, [keyOf(ref)]: prev[keyOf(ref)].slice(0, -1) }));
-    },
+    enabled, foreground, states, docTabs, banner, setBanner, pending, acknowledge, open, navigate,
     change(ref: ShowSession, target: string, pinned?: boolean) {
       return client.showRequest({ ...identity(ref), target, ...(pinned === undefined ? { type: 'show_remove' } : { type: 'show_pin', pinned }) });
     },

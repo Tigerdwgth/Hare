@@ -34,6 +34,8 @@ async function until<T>(fn:()=>Promise<T>|T, label:string, ms=15000):Promise<T> 
   throw new Error('Timed out: '+label);
 }
 let diagnostic: (()=>Promise<unknown>)|undefined;
+// Closed panels and unselected tabs stay mounted; only what is on screen counts.
+const content=(kind='')=>"[...document.querySelectorAll('[data-show-content"+(kind&&'='+kind)+"]')].find(e=>getComputedStyle(e).visibility==='visible')";
 try {
   const auth=require('../../../packages/server/auth'),tokens=require('../../../packages/server/machine-tokens'),owners=require('../../../packages/server/session-owners');
   const password=randomBytes(20).toString('hex');
@@ -171,19 +173,30 @@ try {
   assert.equal(fs.readFileSync(path.join(workspace,'input.txt'),'utf8'),'present');
   data(8001); await wait(p,'window.boardReady?.step===8001',10000);
   await p.shot(path.join(out,'desktop-1440-light.png'));
-  const close=()=>p.clickEl('button[aria-label="关闭文档面板"]');
+  const close=()=>p.clickEl('button[aria-label="收起右侧面板"]');
   await close(); await change(p,b); await wait(p,"document.title.includes('evaluation')");
   assert.equal((await show()).displayed,false); await wait(p,"document.querySelector('[data-show-badge]')");
-  assert.equal(await p.evaluate("!!document.querySelector('[data-show-content]')"),false);
-  await change(p,a); await wait(p,"document.querySelector('[data-show-content=html]') && !document.querySelector('[data-show-badge]')");
+  assert.equal(await p.evaluate("!!"+content()),false);
+  await change(p,a); await wait(p,content('html')+" && !document.querySelector('[data-show-badge]')");
   await close(); await change(p,b); await wait(p,"document.title.includes('evaluation')"); await change(p,a); await wait(p,"document.title.includes('training')");
-  assert.equal(await p.evaluate("!!document.querySelector('[data-show-content]')"),false);
+  assert.equal(await p.evaluate("!!"+content()),false);
   await stopChild(relay.child); await startRelay(relay.port);
   await p.goto(base+'/?open=workbox%3A%3Atraining',0);
   await wait(p,"document.title.includes('training') && document.querySelector('.xterm-rows')");
-  await p.clickEl('button','文档'); await p.waitForEl('[data-session-show]'); await p.clickEl('button','最近展示');
+  await p.clickEl('button','文档'); await p.waitForEl('[data-session-show]');
+  // Tabs survive a reload; the list is always the first one.
+  await wait(p,content('html')); await p.clickEl('[data-tab=list]'); await p.clickEl('button','最近展示');
   await wait(p,"document.querySelector('.show-history')?.innerText.includes('训练监控')");
-  await p.clickEl('[aria-label="关闭文档面板"]');
+  await p.clickEl('button','最近展示'); await wait(p,"document.querySelector('[data-doc-path]')");
+  await p.shot(path.join(out,'list-1440-light.png'));
+  await p.clickEl('[data-doc-path="report.md"]'); await wait(p,content('md')+"?.innerText.includes('训练小结')");
+  await p.clickEl('.sidebar-create-actions [aria-label="新建文件夹"]');
+  await p.waitForEl('.folder-row [aria-label="项目面板"]');
+  await p.clickEl('.folder-row [aria-label="项目面板"]');
+  await wait(p,"document.querySelector('[data-tab]:not([data-tab=list])[aria-selected=true] [data-icon=folder]')");
+  await cdp.sleep(300);
+  await p.shot(path.join(out,'project-1440-light.png'));
+  await p.clickEl('[aria-label="收起右侧面板"]');
   console.log('Focus, input bytes, automatic refresh, pending session, close and restart history passed');
   await show(base,'Hare'); await wait(p,"document.querySelector('.show-message[role=alert]')");
   console.log('Hare origin:',await p.evaluate("document.querySelector('.show-message').innerText"));
@@ -205,14 +218,14 @@ try {
   zmx.type(a,'cat links.txt');
   await wait(p,"document.querySelector('.xterm-rows').innerText.includes('missing.md')");
   await clickTerm('report.md:4');
-  await wait(p,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+  await wait(p,content('md')+"?.innerText.includes('训练小结')");
   // Resize in side-by-side mode before printing again. zmx and xterm now have to wrap the pathname.
   const terminalRows=()=>p.evaluate("[...document.querySelectorAll('.xterm-rows>div')].filter(e=>e.getClientRects().length).map(e=>e.textContent)");
   await wait(p,"Array.from(document.querySelectorAll('.xterm-screen')).some(e=>e.getClientRects().length && e.clientWidth>0 && e.clientWidth<innerWidth*.5)");
   zmx.type(a,'cat links.txt');
   await until(async()=>{const rows=await terminalRows(); return rows.some((r:string)=>r.includes('metrics.md'))&&!rows.some((r:string)=>r.includes(longPath));},'wrapped local path');
   await clickTerm('metrics.md');
-  await wait(p,"document.querySelector('[data-show-content=md]')?.innerText.includes('分阶段指标')");
+  await wait(p,content('md')+"?.innerText.includes('分阶段指标')");
   await close();
   await wait(p,nearFull);
   const checked=onceProbe(p,'missing.md');
@@ -235,20 +248,20 @@ try {
   for(const device of [desktop,laptop]) assert.equal(await device.evaluate('document.visibilityState'),'visible');
   await show('report.md','训练小结');
   for(const device of [desktop,laptop]) {
-    await wait(device,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
-    await device.clickEl('[aria-label="关闭文档面板"]');
+    await wait(device,content('md')+"?.innerText.includes('训练小结')");
+    await device.clickEl('[aria-label="收起右侧面板"]');
     await change(device,b);
     await wait(device,"document.title.includes('evaluation')");
   }
   const phone=await page(390,false);
-  assert.equal(await phone.evaluate("!!document.querySelector('[data-show-content],[data-show-banner],[data-show-badge]')"),false);
+  assert.equal(await phone.evaluate("!!("+content()+" || document.querySelector('[data-show-banner],[data-show-badge]'))"),false);
   await change(desktop,a);
   await wait(desktop,"document.title.includes('training')");
   assert.equal((await show('report.md','训练小结')).displayed,true);
   await phone.waitForEl('[data-show-banner]');
-  await wait(desktop,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+  await wait(desktop,content('md')+"?.innerText.includes('训练小结')");
   await phone.clickEl('[data-show-banner] button[aria-label]');
-  await desktop.clickEl('[aria-label="关闭文档面板"]');
+  await desktop.clickEl('[aria-label="收起右侧面板"]');
   await change(desktop,b);
   await wait(desktop,"document.title.includes('evaluation')");
   assert.equal((await show()).displayed,false);
@@ -259,7 +272,7 @@ try {
     await wait(device,"!document.querySelector('[data-show-badge]')");
     await change(device,a);
     await wait(device,"document.title.includes('training')");
-    assert.equal(await device.evaluate("!!document.querySelector('[data-show-content]')"),false);
+    assert.equal(await device.evaluate("!!"+content()),false);
     await device.close();
   }
   zmx.type(a,"clear; printf 'report.md:4\\n'");
@@ -273,10 +286,10 @@ try {
       await phone.s('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[xy]});
       await phone.s('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     }
-    await wait(phone,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+    await wait(phone,content('md')+"?.innerText.includes('训练小结')");
     assert.equal((await pending).displayed,true,action);
-    await phone.clickEl('[aria-label="关闭文档面板"]');
-    await wait(phone,"!document.querySelector('[data-show-content],[data-show-banner]')");
+    await phone.clickEl('.doc-tabs-back');
+    await wait(phone,"!"+content()+" && !document.querySelector('[data-show-banner]')");
   }
   await phone.close();
   console.log('Two foreground desktops opened; fresh mobile session stayed closed; mobile dismissal cleared both desktop badges');
@@ -286,15 +299,15 @@ try {
     await show();
     if(width===390) {
       await wait(screen,"document.querySelector('[data-show-banner]')");
-      assert.equal(await screen.evaluate("!!document.querySelector('[data-show-content]')"),false);
+      assert.equal(await screen.evaluate("!!"+content()),false);
       await screen.shot(path.join(out,'mobile-390-'+(dark?'dark':'light')+'-banner.png'));
       await screen.clickEl('[data-show-banner] button','打开');
     }
     await wait(screen,'window.boardReady?.step===8001');
     await screen.shot(path.join(out,(width===390?'mobile-':'desktop-')+width+'-'+(dark?'dark':'light')+'.png'));
     if(width===390){
-      await screen.clickEl('button[aria-label="返回"]');
-      await wait(screen,"document.querySelector('.xterm-rows') && !document.querySelector('[data-show-content]')");
+      await screen.clickEl('.doc-tabs-back');
+      await wait(screen,"document.querySelector('.xterm-rows') && !"+content());
       if(dark) {
         zmx.type(a,'cat links.txt');
         await wait(screen,"document.querySelector('.xterm-rows')?.innerText.includes('missing.md')");
@@ -302,9 +315,9 @@ try {
           const xy=await terminalPoint(screen,needle);
           await screen.s('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[xy]});
           await screen.s('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-          await wait(screen,'document.querySelector('+JSON.stringify('[data-show-content='+kind+']')+')');
-          await screen.clickEl('button[aria-label="关闭文档面板"]');
-          await wait(screen,"document.querySelector('.xterm-rows') && !document.querySelector('[data-show-content]')");
+          await wait(screen,content(kind));
+          await screen.clickEl('.doc-tabs-back');
+          await wait(screen,"document.querySelector('.xterm-rows') && !"+content());
         }
         console.log('Mobile touch: relative path and Feishu opened fullscreen then returned to terminal');
       }

@@ -172,8 +172,14 @@ describe('「文档」按钮', () => {
     const req = await waitFor(() => sent('list_project_docs').find(m => m.machineId === 'mB'), '按新会话重新要清单');
     expect(req.cwd).toBe('/plain/b');
     // 上一个项目的文档不留在面板里
-    expect(host.querySelector('.md-body')).toBeNull();
-    expect(shell().textContent).toContain('正在读取文档清单…');
+    const panel = () => host.querySelector('.docs-panel[data-active="true"]');
+    expect(panel().querySelector('.md-body')).toBeNull();
+    expect(panel().textContent).toContain('正在读取文档清单…');
+    // 切回来：还是刚才那份，没有重新读
+    const reads = sent('read_file').length;
+    await click(item('/proj/a/src'));
+    expect(panel().querySelector('.md-body h1').textContent).toBe('A 项目');
+    expect(sent('read_file').length).toBe(reads);
   });
 
   test('在别的视图里点「文档」：回到终端视图并把面板打开', async () => {
@@ -215,7 +221,7 @@ describe('面板的摆法', () => {
     await click(await waitFor(() => button('并排'), '「并排」按钮'));
     expect(shell().getAttribute('data-docs-shell')).toBe('side');
     // 页面上有好几个 ✕（关标签、关面板）：按名字找面板自己的那个
-    await click(host.querySelector('button[aria-label="关闭文档面板"]'));
+    await click(host.querySelector('button[aria-label="收起右侧面板"]'));
     expect(shell()).toBeNull();
     expect(stored()).toEqual({ open: false, expanded: false, width: 520 });
   });
@@ -226,7 +232,7 @@ describe('面板的摆法', () => {
     // jsdom 没有布局：给「终端 + 面板」那一行一个 1200 宽、右边缘在 1400 的位置
     const rowEl = shell().parentElement;
     rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
-    const handle = shell().querySelector('[title="拖动调整文档面板宽度"]');
+    const handle = shell().querySelector('[title="拖动调整宽度，双击回到一半"]');
     const pointer = (target, type, clientX) => act(async () => {
       target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
     });

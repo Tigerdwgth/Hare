@@ -123,8 +123,8 @@ function mountPanel(extra: Partial<ComponentProps<typeof ProjectDocsPanelJs>> = 
   root.render(
     <ThemeContext.Provider value={DARK}>
       <ProjectDocsPanel
-        client={client} machineId={MACHINE} cwd={backend.repo} visible wide={false} expanded={false}
-        onToggleExpand={() => {}} onClose={() => {}} sitePreview={SITE} sessionId={undefined} {...extra}
+        client={client} machineId={MACHINE} cwd={backend.repo} visible wide={false}
+        sitePreview={SITE} sessionId={undefined} {...extra}
       />
     </ThemeContext.Provider>,
   );
@@ -262,7 +262,7 @@ describe.skipIf(skip)('面板里直接浏览', () => {
   test('「目录」Tab 的预览（没有会话）同样直接浏览：项目根按文件所在的仓库定', async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MarkdownPreview client={client} machineId={MACHINE} path={abs('board/page2.html')} visible onClose={() => {}} sitePreview={SITE} />
+        <MarkdownPreview client={client} machineId={MACHINE} path={abs('board/page2.html')} visible sitePreview={SITE} />
       </ThemeContext.Provider>,
     );
     const src = await waitFor(() => frame()?.getAttribute('src'), 'iframe');
@@ -286,7 +286,7 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     for (const [rel, reason] of [['board/gone.html', '文件不存在'], ['board/.secret.html', '点文件']]) {
       root.render(
         <ThemeContext.Provider value={DARK}>
-          <MarkdownPreview key={rel} client={client} machineId={MACHINE} path={abs(rel)} visible onClose={() => {}} sitePreview={SITE} />
+          <MarkdownPreview key={rel} client={client} machineId={MACHINE} path={abs(rel)} visible sitePreview={SITE} />
         </ThemeContext.Provider>,
       );
       const alert = await waitFor(() => Array.from(host.querySelectorAll('[role="alert"]'))
