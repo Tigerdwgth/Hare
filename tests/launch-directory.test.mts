@@ -72,7 +72,12 @@ test('zmx rejects invalid launch directories through real relay and leave no ses
         assert.equal(made.isNew, true);
         assert.equal(terminal.hasSession('cc-retry'), true);
         pm.stopSession('retry');
-      } finally { client.disconnect(); pm.destroyAll(); }
+      } finally {
+        client.disconnect();
+        pm.destroyAll();
+        // Version probes may still be writing under the temporary HOME.
+        await client._stats.agentsReady;
+      }
       await until(() => !h.relay.machines.has('workbox'));
     });
   } finally { browser.terminate(); await h.close(); }
