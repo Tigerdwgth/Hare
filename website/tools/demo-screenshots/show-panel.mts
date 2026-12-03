@@ -168,7 +168,7 @@ try {
   await wait(p,"document.querySelector('.show-history')?.innerText.includes('训练监控')");
   await p.clickEl('[aria-label="关闭文档面板"]');
   console.log('Focus, input bytes, automatic refresh, pending session, close and restart history passed');
-  await show(base,'Hare'); await wait(p,"document.querySelector('.show-message[role=alert]')"); 
+  await show(base,'Hare'); await wait(p,"document.querySelector('.show-message[role=alert]')");
   console.log('Hare origin:',await p.evaluate("document.querySelector('.show-message').innerText"));
   if(process.env.FRAME_DENIED_URL) {
     await show(process.env.FRAME_DENIED_URL,'网页');

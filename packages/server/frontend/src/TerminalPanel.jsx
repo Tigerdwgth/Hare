@@ -50,7 +50,7 @@ function TerminalTab({ visible = true, ...props }) {
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
-  const documents = useTerminalDocuments({ machineId, sessionId });
+  const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
   // 终端区永远是深底；强调色（光标、选区、回车键、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
   const containerRef = useRef(null);

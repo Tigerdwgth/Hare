@@ -47,7 +47,7 @@ export default memo(MobileTerminal);
 
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible }) {
   const t = useT();
-  const documents = useTerminalDocuments({ machineId, sessionId });
+  const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
   const T = useTheme();
   const containerRef = useRef(null);

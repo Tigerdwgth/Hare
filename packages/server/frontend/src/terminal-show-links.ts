@@ -37,11 +37,13 @@ function logicalLine(term: Terminal, row: number) {
 }
 
 // URI alternatives consume the entire URL before the filename alternative.
+// i18n-allow: Chinese sentence punctuation delimits paths in terminal output.
 const tokens = /https?:\/\/[^\s<>"'`]+|(["'`])([^\n"'`]+?\.(?:html?|md|markdown))\1(?::\d+)?|[^\s<>()\[\]{}"'\x60,;，。；：（）【】]+?\.(?:html?|markdown|md)(?::\d+)?(?=$|[\s<>()\[\]{}"',;`，。；：（）【】!?]|\.(?:\s|$))/giu;
 
 function lineTargets(term: Terminal, row: number): Candidate[] {
   const { text, starts, ends } = logicalLine(term, row);
   return Array.from(text.matchAll(tokens), m => {
+    // i18n-allow: Exclude trailing sentence punctuation from printed URLs.
     const token = /^https?:/i.test(m[0]) ? m[0].replace(/[),.;，。；）]+$/, '') : m[0];
     return { text: token, target: m[2] ?? token.replace(/:\d+$/, ''), range: {
       start: starts[m.index!], end: ends[m.index! + token.length - 1],
@@ -58,30 +60,46 @@ function isFeishuDocument(uri: string) {
   return /(^|\.)(feishu\.cn|larksuite\.com)$/.test(url.hostname) && /^\/(?:drive\/)?(?:docs?|docx|wiki|sheets?|base|bitable|slides?|mindnotes?|file)\//i.test(url.pathname);
 }
 
-export function useTerminalDocuments(session: Session) {
+export function useTerminalDocuments(session: Session, reportError: (message: string) => void) {
   const docs = useContext(Docs);
   const current = useRef(docs);
   current.current = docs;
+  function supported() {
+    const ctx = current.current;
+    return ctx && Array.isArray(ctx.features) && ctx.features.includes('show/1') &&
+      ctx.machines.find(m => m.machineId === session.machineId)?.capabilities?.includes('show/1');
+  }
   function open(target: string) {
     window.dispatchEvent(new CustomEvent('hare-open-show', { detail: { ...session, target } }));
   }
+  function openDocumentTab(target: string, href: string) {
+    window.open(href, '_blank', 'noopener,noreferrer');
+    void current.current!.client.showRequest({ type: 'show_open', ...session, target })
+      .catch((err: Error) => reportError(err.message));
+  }
   function openWeb(uri: string, event?: MouseEvent) {
-    if (isFeishuDocument(uri) && !event?.ctrlKey && !event?.metaKey) open(uri);
-    else window.open(uri, '_blank', 'noopener,noreferrer');
+    if (supported() && URL.canParse(uri) && isFeishuDocument(uri)) {
+      if (event?.ctrlKey || event?.metaKey) openDocumentTab(uri, uri);
+      else open(uri);
+    } else if (URL.canParse(uri)) window.open(uri, '_blank', 'noopener,noreferrer');
   }
   async function validated(c: Candidate) {
-    const client = current.current?.client;
-    if (!client) return null;
-    // A missing, inaccessible or offline file must remain plain terminal output.
+    if (!supported()) return null;
+    const client = current.current!.client;
     try {
       const { item } = await client.showRequest({ type: 'show_probe', ...session, target: c.target });
       return item.target as string;
-    } catch { return null; }
+    } catch (err) {
+      const failure = err as Error & { code?: string };
+      // Names in terminal output are candidates; a missing file is an expected negative lookup.
+      if (failure.code !== 'file_not_found') reportError(failure.message);
+      return null;
+    }
   }
   function openFile(path: string, event?: MouseEvent) {
     if (event?.ctrlKey || event?.metaKey) {
       const query = new URLSearchParams({ machine: session.machineId, session: session.sessionId, document: path });
-      window.open('/?' + query, '_blank', 'noopener,noreferrer');
+      openDocumentTab(path, '/?' + query);
     } else open(path);
   }
   return {
@@ -89,11 +107,11 @@ export function useTerminalDocuments(session: Session) {
     install(term: Terminal, hover: Hover) {
       return term.registerLinkProvider({
         provideLinks(row, callback) {
-          const links = documentCandidates(term, row).map(async c => {
+          const links = documentCandidates(term, row).map(async (c): Promise<ILink | null> => {
             const path = await validated(c);
-            return path && { text: c.text, range: c.range, ...hover, activate: (event: MouseEvent) => openFile(path, event) };
+            return path === null ? null : { text: c.text, range: c.range, ...hover, activate: event => openFile(path, event) };
           });
-          void Promise.all(links).then(result => callback(result.filter((l): l is NonNullable<typeof l> & object => !!l)));
+          void Promise.all(links).then(result => callback(result.filter(link => link !== null)));
         },
       });
     },
