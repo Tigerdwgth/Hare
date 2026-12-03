@@ -21,7 +21,7 @@ function load() {
 /**
  * @returns {{ open: boolean, expanded: boolean, width: number, dragging: boolean,
  *   attachRow: (el: HTMLElement | null) => void, toggleOpen: () => void, close: () => void,
- *   toggleExpanded: () => void, onResizeStart: (e: PointerEvent) => void }}
+ *   toggleExpanded: () => void, present: () => void, onResizeStart: (e: PointerEvent) => void }}
  *   attachRow 当作 ref 挂在「终端 + 面板」那一行上：拖动时按它的右边缘和宽度算面板宽度
  */
 export default function useDocsPanelLayout(scope = '') {

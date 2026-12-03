@@ -93,7 +93,7 @@ export default function SessionDocuments(props: PanelProps) {
         <div ref={setToolbar} />
         <Tool label={t('common.refresh')} icon="refresh" click={() => setReload(n => n + 1)}/>
         <a href={external!} target="_blank" rel="noopener noreferrer" title={t('docs.newTab')} aria-label={t('docs.newTab')}><Icon name="external" size={16}/></a>
-        <AddToFolder machineId={machineId} path={item!.target} showItem={item}/>
+        <AddToFolder key={item!.target} machineId={machineId} sessionId={sessionId} path={item!.target} showItem={item}/>
       </>}
       {!mobile && <button type="button" onClick={props.onToggleExpand}>{t(props.expanded ? 'docs.sideBySide' : 'docs.expand')}</button>}
       <Tool label={t('docs.closePanel')} icon="close" click={onClose}/>

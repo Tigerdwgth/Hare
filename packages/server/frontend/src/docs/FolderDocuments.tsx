@@ -83,34 +83,34 @@ function LocalForm({ context, folderId }: { context: FolderDocsContext; folderId
     </details>
   );
 }
-export function AddToFolder({ machineId, path, showItem }: { machineId: string; path: string; showItem?: ShowItem }) {
+export function AddToFolder({ machineId, path, showItem, sessionId }: { machineId: string; path: string; showItem?: ShowItem; sessionId?: string }) {
   const ctx = useContext(Docs),
     t = useT();
   const [open, setOpen] = useState(false),
     [error, setError] = useState(''),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false), [saved, setSaved] = useState(false);
   if (!ctx || !ctx.folders || (!showItem && !supportsAnnotations(path))) return null;
+  const sessionFolder = sessionId && ctx.sessions.find(s => s.machineId === machineId && s.sessionId === sessionId)?.folderId;
+  const defaultFolder = ctx.folders.find(f => f.id === sessionFolder);
+  async function save(folder: string) {
+    setBusy(true); setError('');
+    try {
+      await addDocument(ctx!, folder, machineId, path, showItem);
+      setOpen(false); setSaved(true);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  const label = showItem && saved ? t('docs.showFiled') : t('project.addToFolder');
   return (
     <span>
-      <button onClick={() => setOpen(!open)} aria-label={t('project.addToFolder')} title={t('project.addToFolder')}>{showItem ? <Icon name="folder-plus" size={16}/> : t('project.addToFolder')}</button>
+      <button disabled={busy || (!!defaultFolder && saved)} onClick={() => defaultFolder ? void save(defaultFolder.id) : setOpen(!open)}
+        aria-label={label} title={label}>{showItem ? <Icon name={saved ? 'check' : 'folder-plus'} size={16}/> : label}</button>
       {open && (
         <select
           aria-label={t('project.addToFolder')}
           value=""
           disabled={busy}
-          onChange={async (e) => {
-            const folder = e.target.value;
-            setBusy(true);
-            setError('');
-            try {
-              await addDocument(ctx, folder, machineId, path, showItem);
-              setOpen(false);
-            } catch (e) {
-              setError((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
+          onChange={e => void save(e.target.value)}
         >
           <option value="">{t(ctx.folders.length ? 'project.chooseFolder' : 'project.noFolders')}</option>
           {ctx.folders.map((f) => (

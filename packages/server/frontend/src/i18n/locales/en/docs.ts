@@ -7,6 +7,7 @@ const en: DomainShape<typeof zh> = {
   showOpen: "Open",
   showRecent: "Recently shown",
   showEmpty: "Nothing has been shown in this session yet.",
+  showFiled: "Added to project folder",
   showPin: "Pin",
   showUnpin: "Unpin",
   showRemove: "Remove from recently shown",

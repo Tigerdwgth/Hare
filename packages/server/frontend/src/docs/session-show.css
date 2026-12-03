@@ -21,6 +21,19 @@
 .show-header > button:hover, .show-header > a:hover, .show-header > span > button:hover, .show-open button:hover,
 .show-history-row button:hover, .show-banner button:hover { background: var(--hare-hover); }
 .show-header > strong { font-size: .88rem; }
+.show-header { position: relative; z-index: 6; flex: none; }
+.show-header .folder-document-more {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border: 0; border-radius: var(--hare-radius-sm);
+  color: inherit; background: transparent; cursor: pointer;
+}
+.show-header .folder-document-more:hover { background: var(--hare-hover); }
+.show-header .folder-document-options { display: none; }
+.show-header .folder-document-options[data-open="true"] {
+  display: grid; position: absolute; z-index: 1; top: calc(100% - 1px); right: .5rem; gap: .3rem;
+  padding: .4rem; border: 1px solid var(--hare-border); border-radius: var(--hare-radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+}
 .show-history { flex: 1; min-height: 0; overflow-y: auto; }
 .show-history p, .show-message { padding: .75rem 1rem; color: var(--hare-muted); }
 .show-message { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }

@@ -7,6 +7,7 @@ export default {
   showOpen: "打开",
   showRecent: "最近展示",
   showEmpty: "这个会话还没有展示过内容。",
+  showFiled: "已加到项目文件夹",
   showPin: "置顶",
   showUnpin: "取消置顶",
   showRemove: "从最近展示移除",
