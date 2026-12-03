@@ -238,10 +238,8 @@ export class SessionShows {
     this.commit(moved, from);
   }
 
-  reconcile(machineId: string, sessions: { sessionId?: string; id?: string }[]) {
-    const live = new Set(sessions.map(s => s.sessionId || s.id));
-    for (const s of this.states.values()) {
-      if (s.machineId === machineId && !live.has(s.sessionId) && !this.relay._migrations.blockingMigration(machineId, s.sessionId)) this.commit(blank(s));
-    }
+  removeSession(machineId: string, sessionId: string) {
+    const session = { machineId, sessionId };
+    if (this.states.has(key(session))) this.commit(blank(session));
   }
 }

@@ -49,9 +49,19 @@ test('session presentations are acknowledged by foreground browsers, scoped, ret
   const again = await reconnected.req('show_history', { ...session, sessionId: 'renamed' }, ['show_state']);
   assert.deepEqual(again.entries, retained.entries);
   assert.equal(again.presentationId, retained.presentationId);
-  const stopped = await h.machine('workbox', []);
-  await stopped.sessions([]);
-  const empty = await reconnected.req('show_history', { ...session, sessionId: 'renamed' }, ['show_state']);
+  const recovering = await h.machine('workbox', [], { capabilities: ['show/1', 'stop-result/1'] });
+  const renamed = { ...session, sessionId: 'renamed' };
+  const history = () => reconnected.req('show_history', renamed, ['show_state']);
+  assert.deepEqual((await history()).entries, retained.entries);
+  await recovering.sessions([helper.S('renamed')]);
+  reconnected.send(JSON.stringify({ type: 'stop_terminal', ...renamed }));
+  const stop = await helper.waitFor(() => recovering.msgs.find(m => m.type === 'pty_kill'), 'stop request');
+  await recovering.sessions([]);
+  assert.deepEqual((await history()).entries, retained.entries);
+  recovering.send(JSON.stringify({ type: 'pty_killed', sessionId: 'renamed', requestId: stop.requestId }));
+  recovering.send(JSON.stringify({ type: 'active_sessions', sessions: [] }));
+  await helper.waitFor(() => reconnected.msgs.some(m => m.type === 'session_stopped' && m.sessionId === 'renamed'), 'stop confirmation');
+  const empty = await history();
   assert.deepEqual(empty.entries, []);
 });
 

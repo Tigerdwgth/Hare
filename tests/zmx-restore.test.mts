@@ -165,6 +165,11 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   const env = { LINE_AGENT_ARGV_LOG: argvLog };
   await rig.startDaemon(env);
   for (const id of ['keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended']) await dashboardSession(id);
+  const report = path.join(workdir('keep'), 'report.md');
+  fs.writeFileSync(report, '# Report');
+  rig.toRelay({ type: 'show_open', sessionId: 'keep', target: report, requestId: 'remember-report' });
+  const opened = await until(() => rig.browser.msgs.find(m => m.requestId === 'remember-report'), '记录文档');
+  assert.deepEqual(opened.item?.target, report);
   // 改过名的会话：zmx 名还是 cc-keep2，Hare 会话名换成新名
   rig.toRelay({ type: 'rename_session', sessionId: 'keep2', newName: '恢复 测试' });
   await until(() => rig.bindings()['恢复-测试']?.tmuxPane === 'zmx:cc-keep2', '台账跟到新名');
@@ -204,6 +209,9 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
   const keep2 = await until(() => resumes(conversation('keep2'))[0], '改过名的会话里接回 agent 对话', 30000);
   assert.deepEqual([keep2.argv, fs.realpathSync(keep2.cwd)], [['--resume', conversation('keep2')], workdir('keep2')]);
   await until(() => rig.sessionOf('keep')?.backend === 'zmx' && rig.sessionOf('恢复-测试')?.backend === 'zmx', '按原名出现在列表里（改过名的是新名）');
+  rig.toRelay({ type: 'show_history', sessionId: 'keep', requestId: 'recovered-history' });
+  const history = await until(() => rig.browser.msgs.find(m => m.requestId === 'recovered-history'), '恢复后的文档历史');
+  assert.deepEqual(history.entries?.map(entry => entry.target), [report]);
   assert.equal(rig.sessionOf('keep2'), undefined, '改名前的名字不会冒出来');
   const log = rig.logSince(logFrom);
   assert.match(log, /已建回 cc-keep（/);

@@ -882,6 +882,9 @@ class RelayServer {
               filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
               work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
             };
+            // Clear history once at confirmation. Replaying later cleanup must
+            // leave a new session with the same name and its own history alone.
+            this.shows.removeSession(machineId, sessionId);
             m.confirmedStops.set(id, snapshot);
             const key = owners.key(machineId, sessionId);
             for (const viewer of this.browsers.values()) viewer.watching.delete(key);
@@ -1463,7 +1466,6 @@ class RelayServer {
         this._workerSpawns.sessions(machineId);
         if (firstReport) this._reattachViewers(machineId, m.sessions);
         this._confirmStops(machineId, m);
-        this.shows.reconcile(machineId, m.sessions);
         for (const session of m.sessions) {
           const sessionId = session.sessionId || session.id;
           const launch = projectFolders.pendingLaunch(machineId, sessionId);

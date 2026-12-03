@@ -46,6 +46,9 @@ export interface RelaySession {
 /** 浏览器连接收到的下行消息（只列测试断言的字段）。 */
 export interface BrowserMessage {
   type: string;
+  requestId?: string;
+  item?: { target: string };
+  entries?: { target: string }[];
   machineId?: string;
   sessionId?: string;
   /** pty_data：base64 的终端输出。 */
