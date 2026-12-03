@@ -1,8 +1,4 @@
 .group-summary { display: none; }
-/* xterm assigns each row its exact cell-grid dimensions and clips its contents.
-   Keep PTY replacements local to that row and the terminal's compositor layer. */
-.desktop-terminal .xterm-rows > div { contain: strict; }
-.desktop-terminal .xterm-screen { will-change: transform; }
 .workspace-sidebar::before {
   content: '';
   position: absolute;

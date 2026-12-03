@@ -49,7 +49,14 @@ export async function checkDesktopRendering(page: Page, scenario: string) {
       }
       read();
     })`);
-    if (scenario === 'B-sidebar') assert.equal(counts.untouchedFolder, 0, 'Unchanged folder header rendered on a session update');
+    if (scenario === 'B-sidebar') {
+      assert.equal(counts.untouchedFolder, 0, 'Unchanged folder header rendered on a session update');
+      const rows = await page.evaluate(`Array.from(document.querySelectorAll('.xterm-rows > div'),
+        row => getComputedStyle(row).contain)`);
+      assert(rows.length > 0, 'The adjacent terminal must be displaying its rows');
+      assert(!rows.some((contain: string) => /\b(paint|content|strict)\b/.test(contain)),
+        'Per-row paint containment repaints every terminal row during sidebar scrolling');
+    }
     if (scenario === 'E-project') {
       assert.equal(counts.todoInputs, 0, 'Unchanged project checklist rendered on a session update');
       const [top, surface, panel] = await page.evaluate(`(() => {
