@@ -35,7 +35,8 @@ test('编排入口将子任务目标、依赖和 worker 请求交给 relay', () 
 
 test('worker 名保留中文，空白和点转连字符；缺名或无法组成会话地址时报 bad_request', () => {
   assert.equal(P.workerSessionName('  登录页：修复 . 验证  '), '登录页：修复-验证');
-  for (const name of [undefined, true, '', ' -.: ', '！？', 'login/fix', 'login\0fix']) {
+  assert.equal(P.workerSessionName('登录/API'), '登录/API');
+  for (const name of [undefined, true, '', ' -.: ', '！？', 'login\0fix']) {
     assert.throws(() => TASK_BUILDERS.spawn({ taskId: 'T-2', name }),
       e => e.code === 'bad_request' && e.message.includes('name'));
   }
