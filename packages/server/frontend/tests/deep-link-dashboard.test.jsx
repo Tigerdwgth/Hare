@@ -1,12 +1,12 @@
 // 深链接 /?open=<machineId::sessionId> 的端到端：App → Dashboard → SessionTabs / TerminalPanel 全是真组件，
 // 替身只有宿主 API（见 tests/support/dashboard-harness.js）。手机版 /m?open=… 走同一个 useDeepLinkOpen。
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { DEEP_LINK_TIMEOUT_MS } from '../src/deep-link.js';
+import { DEEP_LINK_TIMEOUT_MS, useDeepLinkOpen } from '../src/deep-link.js';
 import { MOBILE_ACTIVE_KEY, MOBILE_ACTIVE_MACHINE_KEY } from '../src/machine-prefs.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
@@ -138,7 +138,7 @@ describe('桌面版深链接', () => {
     await boot('/');
     await feedTwoMachines();
     await act(async () => {
-      window.location.hash = `open=${encodeURIComponent('mA::gone')}`;
+      window.history.replaceState(null, '', `/#open=${encodeURIComponent('mA::gone')}`);
       window.dispatchEvent(new window.HashChangeEvent('hashchange'));
     });
     await act(async () => { vi.advanceTimersByTime(DEEP_LINK_TIMEOUT_MS); });
@@ -157,6 +157,26 @@ describe('桌面版深链接', () => {
 });
 
 describe('手机版深链接', () => {
+  test('新标签首次收到会话列表时 hash 同时变化，只打开最新目标', async () => {
+    const opened = [];
+    function SessionList({ sessions }) {
+      useDeepLinkOpen({ activeSessions: sessions, onlineMachines: [], ready: true,
+        onOpen: s => opened.push(s.sessionId), onFail: message => { throw new Error(message); } });
+      useLayoutEffect(() => {
+        if (!sessions.length) return;
+        window.history.replaceState(null, '', '/m#open=workbox%3A%3Abeta');
+        window.dispatchEvent(new window.HashChangeEvent('hashchange'));
+      }, [sessions]);
+      return null;
+    }
+    await act(async () => { root.render(<SessionList sessions={[]} />); });
+    await act(async () => { root.render(<SessionList sessions={[
+      { machineId: 'workbox', sessionId: 'alpha' }, { machineId: 'workbox', sessionId: 'beta' },
+    ]} />); });
+    expect(opened).toEqual(['beta']);
+    expect(window.location.hash).toBe('');
+  });
+
   test('/m?open=…：会话出现就切到它的终端', async () => {
     window.history.replaceState(null, '', link('workbox', 'cc-two', '/m'));
     await act(async () => {

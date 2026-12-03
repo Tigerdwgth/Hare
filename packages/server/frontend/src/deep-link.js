@@ -76,19 +76,21 @@ export function deepLinkFailureMessage(target, onlineMachines) {
  */
 export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen, onFail, timeoutMs = DEEP_LINK_TIMEOUT_MS }) {
   const [target, setTarget] = useState(() => parseOpenTarget(window.location.search, window.location.hash));
-  const [timedOut, setTimedOut] = useState(false);
-  const doneRef = useRef(!target);
+  const [expiredTarget, setExpiredTarget] = useState(null);
+  const pending = useRef(target);
   const callbacks = useRef({ onOpen, onFail });
   useEffect(() => { callbacks.current = { onOpen, onFail }; });
 
   // 页面开着时菜单栏改 hash：换成新目标，重新等它出现、重新计时
   useEffect(() => {
-    const onHashChange = () => {
-      const next = parseOpenParam(window.location.hash.replace(/^#/, ''));
+    const request = search => {
+      const next = parseOpenParam(search);
       if (!next) return;
-      doneRef.current = false;
-      setTimedOut(false);
+      pending.current = next;
       setTarget(next);
+    };
+    const onHashChange = () => {
+      request(window.location.hash.replace(/^#/, ''));
     };
     window.addEventListener('hashchange', onHashChange);
     // 点了手机 / 浏览器的系统通知、而这个页面已经开着：Service Worker（public/sw.js）把它切到前台并发来
@@ -96,11 +98,7 @@ export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen,
     const sw = navigator.serviceWorker;
     const onSwMessage = (e) => {
       if (e.data?.type !== 'hare-open') return;
-      const next = parseOpenParam(e.data.search);
-      if (!next) return;
-      doneRef.current = false;
-      setTimedOut(false);
-      setTarget(next);
+      request(e.data.search);
     };
     sw?.addEventListener('message', onSwMessage);
     return () => {
@@ -110,18 +108,18 @@ export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen,
   }, []);
 
   useEffect(() => {
-    if (doneRef.current || !ready) return undefined;
-    const timer = setTimeout(() => setTimedOut(true), timeoutMs);
+    if (!target || pending.current !== target || !ready) return undefined;
+    const timer = setTimeout(() => setExpiredTarget(target), timeoutMs);
     return () => clearTimeout(timer);
   }, [ready, timeoutMs, target]);
 
   useEffect(() => {
-    if (doneRef.current) return;
+    if (!target || pending.current !== target) return;
     const found = activeSessions.find(s => isSameSession(s, target.machineId, target.sessionId));
-    if (!found && !timedOut) return;
-    doneRef.current = true;
+    if (!found && expiredTarget !== target) return;
+    pending.current = null;
     window.history.replaceState(window.history.state, '', urlWithoutOpenParam(window.location.href));
     if (found) callbacks.current.onOpen(found);
     else callbacks.current.onFail(deepLinkFailureMessage(target, onlineMachines));
-  }, [activeSessions, onlineMachines, timedOut, target]);
+  }, [activeSessions, onlineMachines, expiredTarget, target]);
 }
