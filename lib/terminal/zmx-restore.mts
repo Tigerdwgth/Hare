@@ -1,4 +1,4 @@
-// daemon 连 relay 之前把丢失的 agent 建到 zmx。恢复命令是新会话的启动命令，
+// daemon 启动时把丢失的 agent 建到 zmx。恢复命令是新会话的启动命令，
 // 因此即使 daemon 在建好 socket 后退出，也不会留下一个等着 daemon 再送命令的空 shell。
 import bindingsModule from '../agent-bindings.js';
 import agentRestore from '../agent-restore.js';
@@ -76,12 +76,11 @@ function recoverySessions(log: Logger) {
   }
 }
 
-export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger, onLockBusy: () => void): Promise<void> {
+export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger): Promise<void> {
   if (!Object.keys(ledger.all()).length) return;
   let release = await agentRestore.acquireRestoreLock();
   if (!release) {
     log('另一个 agents restore 正在运行，daemon 先上线，锁释放后继续恢复 / Agent recovery is waiting for an active restore');
-    onLockBusy();
     release = (await agentRestore.acquireRestoreLock(Infinity))!;
   }
   try {

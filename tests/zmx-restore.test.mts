@@ -188,8 +188,8 @@ test('重启恢复：丢了的 zmx 会话按原名、原目录建回并接回 ag
 
   const file = path.join(rig.hareHome, 'agent-bindings.json');
   const oldLedger = JSON.parse(fs.readFileSync(file, 'utf8'));
-  oldLedger.sessions['cc-keep'].cwd = path.join(rig.data, 'missing-dir');
-  oldLedger.sessions['恢复-测试'].cwd = path.join(rig.home, '.claude', 'projects');
+  oldLedger.zmxSessions['cc-keep'].cwd = path.join(rig.data, 'missing-dir');
+  oldLedger.zmxSessions['恢复-测试'].cwd = path.join(rig.home, '.claude', 'projects');
   fs.writeFileSync(file, JSON.stringify(oldLedger));
 
   const logFrom = rig.logMark();
@@ -251,7 +251,7 @@ test('daemon skips a Codex conversation held by an independent process until it 
   const mark = rig.logMark();
   const env = { LINE_AGENT_ARGV_LOG: argvLog };
   await rig.startDaemon(env);
-  assert.match(rig.logSince(mark), new RegExp(`跳过 ${name}.*进程 ${writer.pid} 打开了它的对话文件`));
+  await until(() => new RegExp(`跳过 ${name}.*进程 ${writer.pid} 打开了它的对话文件`).test(rig.logSince(mark)), 'daemon checked the open rollout');
   assert.equal(zmxHas(name), false);
   assert.deepEqual(resumes(id), []);
 
@@ -264,7 +264,7 @@ test('daemon skips a Codex conversation held by an independent process until it 
   const occupant = rootPid('writer');
   const occupiedMark = rig.logMark();
   await rig.startDaemon(env);
-  assert.match(rig.logSince(occupiedMark), /跳过 cc-writer.*同名会话/);
+  await until(() => /跳过 cc-writer.*同名会话/.test(rig.logSince(occupiedMark)), 'daemon checked the existing session');
   assert.equal(zmxHas(name), false);
   assert.equal(rootPid('writer'), occupant);
   assert.deepEqual(resumes(id), []);
@@ -300,4 +300,34 @@ test('daemon registers during a competing restore and recovers the remaining bin
   await until(() => rig.sessionOf('waiting')?.backend === 'zmx', 'the recovered session is published');
   assert.equal(zmxHas('cc-closedwhilewaiting'), false);
   assert.deepEqual(resumes(conversation('closedwhilewaiting')), []);
+});
+
+test('daemon registers and lists live sessions while its own startup recovery is reading a transcript', { skip }, async () => {
+  await rig.stopDaemon();
+  rig.writeConfig({ agentRestore });
+  const id = conversation('slow');
+  const root = path.join(rig.data, 'slow-claude');
+  const dir = path.join(root, 'projects', 'slow');
+  fs.mkdirSync(dir, { recursive: true });
+  const fifo = path.join(dir, id + '.jsonl');
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  fs.writeFileSync(file, JSON.stringify({ version: 2, sessions: {}, zmxSessions: {
+    'cc-slow': entry({ tmuxPane: 'zmx:cc-slow', conversationId: id }),
+  } }));
+  zmxIso.start('cc-visible', ['sleep', '300']);
+  await rig.startDaemon({ CLAUDE_CONFIG_DIR: root, LINE_AGENT_ARGV_LOG: argvLog });
+  await until(() => rig.sessionOf('visible'), 'relay reports live sessions before recovery completes');
+  assert.equal(zmxHas('cc-slow'), false);
+  const writer = await until(() => {
+    try { return fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); }
+    catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENXIO') return undefined;
+      throw err;
+    }
+  }, 'recovery opens the transcript');
+  try { fs.writeSync(writer, JSON.stringify({ sessionId: id, cwd: rig.data }) + '\n'); }
+  finally { fs.closeSync(writer); }
+  await until(() => rig.sessionOf('slow'), 'relay reports the recovered session');
+  await until(() => resumes(id).length === 1, 'agent resumes the conversation');
 });
