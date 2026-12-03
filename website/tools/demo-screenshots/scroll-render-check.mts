@@ -50,7 +50,17 @@ export async function checkDesktopRendering(page: Page, scenario: string) {
       read();
     })`);
     if (scenario === 'B-sidebar') assert.equal(counts.untouchedFolder, 0, 'Unchanged folder header rendered on a session update');
-    if (scenario === 'E-project') assert.equal(counts.todoInputs, 0, 'Unchanged project checklist rendered on a session update');
+    if (scenario === 'E-project') {
+      assert.equal(counts.todoInputs, 0, 'Unchanged project checklist rendered on a session update');
+      const [top, surface, panel] = await page.evaluate(`(() => {
+        const el = window.scrollBenchmarkTarget;
+        return [el.scrollTop, getComputedStyle(el).backgroundColor,
+          getComputedStyle(el.closest('[data-folder-project-panel]')).backgroundColor];
+      })()`);
+      assert(top > 0, 'Wheel input did not reach the project list');
+      assert.equal(surface, panel, 'The project scroller must paint its own panel background');
+      assert.match(surface, /^rgb\(/, 'The project scroller must be opaque for accelerated scrolling');
+    }
     if (scenario === 'E-document') assert.equal(counts.markdownParses, 0, 'Unchanged document reparsed on a session update');
     console.log('PASS desktop scroll rendering', scenario, counts);
   } finally {

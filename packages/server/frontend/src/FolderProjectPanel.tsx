@@ -120,7 +120,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
       <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : selected ? (
       <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
-    ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
+    ) : <div style={{ padding: 16, overflow: 'auto', flex: 1, backgroundColor: 'inherit' }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><h3>{t('project.todos')}</h3><button style={button} onClick={() => { const next = !hide; setHide(next); try { localStorage.setItem('hare-project-hide-completed', next ? '1' : '0'); } catch (error) { setError(failureOf(error)); } }}>{t(hide ? 'project.showCompleted' : 'project.hideCompleted')}</button></div>
