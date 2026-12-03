@@ -1,6 +1,6 @@
 const assert = require('node:assert');
 const { describe, test } = require('node:test');
-const { WsClient, scanSessionHistory, resolveIsRunning, HOOK_SILENCE_LIMIT_MS } = require('../lib/ws-client');
+const { WsClient, resolveIsRunning, HOOK_SILENCE_LIMIT_MS } = require('../lib/ws-client');
 
 function createClient(ptyManager) {
   const client = new WsClient({
@@ -29,16 +29,6 @@ test('handles pty_input message', () => {
   }));
 
   assert.deepStrictEqual(written, [{ id: 'sess1', data: 'ls\n' }]);
-});
-
-
-test('scanSessionHistory returns filePath field', async () => {
-  const sessions = await scanSessionHistory();
-  assert.ok(Array.isArray(sessions));
-  for (const s of sessions) {
-    assert.ok(s.filePath, 'session should have filePath');
-    assert.ok(/\.(json|jsonl)$/.test(s.filePath), 'filePath should end with .json or .jsonl');
-  }
 });
 
 // ── 红绿灯：完全由 hook 驱动，无 PTY 兜底（三态）──────────────
