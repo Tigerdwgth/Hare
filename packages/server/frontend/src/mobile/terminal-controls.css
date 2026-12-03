@@ -40,6 +40,7 @@
 }
 .terminal-permission-answers.numbered { flex-direction: column; }
 @media (orientation: landscape) {
+  .terminal-permission-answers.numbered { max-height: 42dvh; }
   .mobile-terminal-dock {
     grid-template: "permission permission" auto "composer keys" auto / minmax(8em, 1fr) minmax(0, 1.4fr);
     padding-bottom: var(--safe-bottom);
