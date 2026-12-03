@@ -260,9 +260,9 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 | phase | 判据（已有 hook 事件，`status.js` 补传几个字段） |
 |---|---|
 | `running` | 最近事件是 `UserPromptSubmit` 或工具心跳 |
-| `idle` | 最近事件是 `Stop` / `StopFailure` / `Interrupt`，或 `Notification` 的 `idle_prompt` |
+| `idle` | 最近事件是 `Stop` / `StopFailure` / `Interrupt`，或 `Notification` 的 `idle_prompt`。Claude Code 被 Esc 打断时不触发 hook，daemon 每 2.5 秒看一次还没空闲的 Claude 会话：对话记录的末尾是它写的「Request interrupted by user」时，补一个 `Interrupt`（`lib/claude-interrupt.mts`）。在权限确认框上按 Esc 同理 |
 | `waiting` | 最近事件是 `PermissionRequest`，或 `Notification` 的 `permission_prompt` / `elicitation_dialog` |
-| `unknown` | 从没收到过该会话的 hook 事件（普通 shell、没装 hook 的 agent），或 `running` 被「窗格静默 15s」熄灭（`ws-client.js:598-606`）—— 这种熄灭可能是 Esc 打断，也可能是卡在某个界面，**不当成 idle** |
+| `unknown` | 从没收到过该会话的 hook 事件（普通 shell、没装 hook 的 agent），或 `running` 被「窗格静默 15s」熄灭：进程崩溃、卡在某个界面，或刚发出就按了 Esc（Claude 把原话退回输入框，不写打断记录，投递会和那句话拼在一起）。**不当成 idle** |
 
 `hooks/status.js` 的改动（都在 worker 里，不影响「绝不阻塞 agent」）：
 - 字段 `tmuxPane` 的值为 `zmx:<socket-name>`，改名后也能定位原终端。
@@ -695,7 +695,7 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 | 风险 | 说明 | 应对 |
 |---|---|---|
 | 提示注入顺着消息扩散 | 一个读了恶意网页的 agent 可以给同主人的其他会话发指令，对方当成用户 prompt 执行 | 正文包在 `<hare-message>` 里、注明来源是另一个 agent；agent 按 `ownOnly` 判权，触达面不超过主人自己的会话；hop 上限 6、限流；面板里所有往来对主人可见可查 |
-| 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件（LESSONS_LEARNED「2026-11-04 状态灯不准」），`phase` 可能滞后 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口；第二期用 hook 注入取代大部分粘贴 |
+| 粘贴撞上人的草稿 / 非预期界面 | 门控靠 hook 状态，Claude 按 Esc 不发任何事件，靠对话记录里的打断记录补上（3.2 节），`phase` 最多滞后一轮状态轮询 | 只在明确的 `idle` 事件后投递；静默熄灭的算 `unknown` 不投；人工输入 10 秒窗口；第二期用 hook 注入取代大部分粘贴 |
 | TUI 对多行输入的提交次数有差异 | 客户端可能有不同的粘贴处理 | 用第 7 节的消息标记核对 agent 会话记录中的提交次数与正文 |
 | 共用 Unix 账号可冒充 | 第 4.2 节 | 默认共用账号机器限制为只能触达本机，被拒时提示出路；文档建议一人一账号一 daemon。管理员可对互相信任的机器打开「信任共用账号」去掉这条限制（仍按主人 `ownOnly` 判权），代价是同机用户的 agent 能冒充彼此、触达对方在其他机器上的会话 —— 面板上写明风险、打开前确认，默认关 |
 | 两个 agent 互等 / 互相回复死循环 | A wait B、B wait A；或礼貌性来回 | hop 上限；`wait` 有超时；自动回复不会再触发自动回复（`auto` 回复的 `expectReply` 恒为 false） |

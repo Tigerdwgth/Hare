@@ -24,6 +24,8 @@ export interface HookState {
   /** agent 所在窗格。 */
   pane?: string;
   agent?: string;
+  /** Claude 的对话记录文件；被 Esc 打断只能从这里看出来。 */
+  transcript?: string;
   instance?: string;
 }
 

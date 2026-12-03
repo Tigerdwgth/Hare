@@ -12,6 +12,8 @@
 //   claude   $CLAUDE_CONFIG_DIR|~/.claude/projects/<cwd 非字母数字换 -> /<id>.jsonl（恢复时在所有项目目录里找，找不到就报错退出）
 //   codex    $CODEX_HOME|~/.codex/sessions/YYYY/MM/DD/rollout-<时间>-<id>.jsonl（首行 session_meta）
 //   opencode 历史从真 `opencode export <id>` 读 —— 会话在真 OpenCode 的 SQLite 里
+// LINE_AGENT_TRANSCRIPT=<文件>：像 Claude Code 2.1.335 一样写对话记录。正文带「慢慢做」的那一轮一直跑到 Esc：单独一个 \x1b 写下工具被拒与
+// 打断记录、不触发任何 hook；正文还带「问权限」时先上报 PermissionRequest；带「立刻反悔」时 Esc 不写打断记录（真 Claude 把原话退回输入框）。
 // 问到「暗号是什么」时从历史里找「暗号是 X」作答（Stop 的 last_assistant_message 与 $LINE_AGENT_LOG 里都有）。
 // 恢复命令带的首轮 prompt（claude/codex 的位置参数、opencode 的 --prompt）当成第一次提交处理（迁移说明那一轮）。
 // `--version`、`auth status` / `login status` / `auth list` 像真 CLI 一样立即作答（daemon 探测用；LINE_AGENT_VERSION /
@@ -85,7 +87,7 @@ const SESSION = RESUME.id || (STORE && AS !== 'opencode' ? require('node:crypto'
 if (process.env.LINE_AGENT_ARGV_LOG) {
   fs.appendFileSync(process.env.LINE_AGENT_ARGV_LOG, `${JSON.stringify({ pid: process.pid, argv: ARGV, cwd: process.cwd(), as: process.env.LINE_AGENT_AS || '' })}\n`);
 }
-const TRANSCRIPT = '/tmp/line-agent/.claude/projects/fixture.jsonl';   // 让 status.js 认出 agent=claude
+const TRANSCRIPT = process.env.LINE_AGENT_TRANSCRIPT || '/tmp/line-agent/.claude/projects/fixture.jsonl';   // 让 status.js 认出 agent=claude
 
 // ── 对话存储（LINE_AGENT_STORE=1）──
 const os = require('node:os');
@@ -161,9 +163,33 @@ function record(entry) {
   if (LOG) fs.appendFileSync(LOG, `${JSON.stringify(entry)}\n`);
 }
 
+function transcribe(type, content, extra = {}) {
+  if (!process.env.LINE_AGENT_TRANSCRIPT) return;
+  fs.appendFileSync(TRANSCRIPT, `${JSON.stringify({ type, isSidechain: false, message: { role: type, content }, timestamp: new Date().toISOString(), sessionId: SESSION, ...extra })}\n`);
+}
+
+let working = '';   // 正在「慢慢做」的那条
+function interrupt() {
+  if (!working.includes('立刻反悔')) {
+    transcribe('user', [{ type: 'tool_result', content: "The user doesn't want to proceed with this tool use.", is_error: true, tool_use_id: 'toolu_1' }]);
+    transcribe('user', [{ type: 'text', text: '[Request interrupted by user for tool use]' }], { interruptedMessageId: 'msg_1' });
+    transcribe('system', undefined, { subtype: 'away_summary' });
+  }
+  working = '';
+  process.stdout.write('Interrupted\r\n');
+}
+
 function handle(prompt) {
   record({ prompt });
+  transcribe('user', prompt);
   hook('UserPromptSubmit', { prompt });
+  if (prompt.includes('慢慢做')) {
+    working = prompt;
+    transcribe('assistant', [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }]);
+    hook('PreToolUse', { tool_name: 'Bash' });
+    if (prompt.includes('问权限')) hook('PermissionRequest', { tool_name: 'Bash' });
+    return;
+  }
   process.stdout.write(`收到 ${prompt.length} 字\r\n`);
   const answer = answerFor(prompt);
   remember(prompt, answer);
@@ -197,6 +223,7 @@ const START = '\x1b[200~';
 const END = '\x1b[201~';
 
 function feed(chunk) {
+  if (chunk === '\x1b' && working) return interrupt();
   let s = pending + chunk;
   pending = '';
   while (s.length) {

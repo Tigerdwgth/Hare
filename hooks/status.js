@@ -106,6 +106,8 @@ function runWorker() {
       notificationType: process.env.HARE_NOTIFICATION_TYPE || undefined,
       tmuxPane: terminal.pane,
       agent: process.env.HARE_AGENT || undefined,
+      // Claude 被 Esc 打断时没有 hook，daemon 要从对话记录里认（lib/claude-interrupt.mts）
+      transcriptPath: process.env.HARE_TRANSCRIPT || undefined,
       inboundMessageIds: process.env.HARE_INBOUND_IDS ? process.env.HARE_INBOUND_IDS.split(',') : undefined,
       lastAssistantMessage: process.env.HARE_LAST_MESSAGE || undefined,
       timestamp,
@@ -148,6 +150,7 @@ async function main() {
       HARE_CWD: data.cwd || '',
       HARE_NOTIFICATION_TYPE: notificationTypeFor(hookEvent, data),
       HARE_AGENT: agent,
+      HARE_TRANSCRIPT: agent === 'claude' ? data.transcript_path : '',
       HARE_INBOUND_IDS: hookEvent === 'UserPromptSubmit' ? inboundMessageIds(data.prompt).join(',') : '',
       HARE_LAST_MESSAGE: hookEvent === 'Stop' && typeof data.last_assistant_message === 'string'
         ? data.last_assistant_message.slice(0, LAST_MESSAGE_MAX) : '',
