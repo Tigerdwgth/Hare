@@ -300,6 +300,20 @@ const hasRow = (cwd) => Array.from(host.querySelectorAll('div')).some(
 const createFolderButton = () => host.querySelector('button[aria-label="新建文件夹"]');
 
 describe('项目文件夹', () => {
+  test('相邻文件夹状态变化时，保留未变的待办徽标并刷新当前汇总', () => {
+    let reads = 0;
+    const panel = { get todos() { reads++; return [{ completedAt: null }]; } };
+    const folders = FOLDERS.map(folder => folder.id === 'f-misc' ? { ...folder, panel } : folder);
+    renderWithFolders({ folders });
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    renderWithFolders({ folders, folderSessions: FOLDER_SESSIONS.map(s => ({ ...s, isRunning: false })) });
+    expect(folderRow('工作').querySelector('.folder-status').dataset.phase).toBe('idle');
+    expect(reads).toBe(0);
+    click(folderMenu('工作'));
+    expect(host.querySelector('.hare-sheet-up').textContent).toContain('2 个会话');
+  });
+
   test('按树渲染：子文件夹缩进在父级下；一个文件夹里放着两台开发机的会话，每行标出机器名', () => {
     renderWithFolders();
     expect(folderRow('工作')).toBeTruthy();
