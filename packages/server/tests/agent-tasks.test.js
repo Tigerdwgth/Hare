@@ -99,6 +99,22 @@ test('指派给 bob 共享给 alice 的会话：assignee_not_owner，且不留�
   } finally { h.owners.removeShare('mBob', 'b1', 'alice'); h.closeAll(); }
 });
 
+test('agent_spawn validates the supplied name on the relay and never sends a launch to a spawn/1 daemon', async () => {
+  const machine = await h.machine('mA', A(), { capabilities: ['messaging/1', 'tasks/1', 'spawn/1'] });
+  try {
+    const { result } = await machine.call('a1', 'agent_task_create', { title: 'Check login' });
+    const taskId = result.task.id;
+    for (const name of [undefined, false, ' . : -- ']) {
+      const rejected = await machine.call('a1', 'agent_spawn', { taskId, name });
+      assert.equal(rejected.error.code, 'bad_request');
+      assert.match(rejected.error.message, /name|名字|名称/i);
+    }
+    const valid = await machine.call('a1', 'agent_spawn', { taskId, name: 'Check login' });
+    assert.equal(valid.error.code, 'no_target');
+    assert.ok(!machine.msgs.some(m => m.type === 'launch_worker'));
+  } finally { h.closeAll(); }
+});
+
 test('并发认领：两条 claim 在同一 tick 到达，恰好一个成功，另一个 conflict 且带赢家；version 只加 1', async () => {
   const mA = await h.machine('mA', A());
   try {

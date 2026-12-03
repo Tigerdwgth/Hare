@@ -172,7 +172,7 @@ test('automatic placement starts a zmx worker on the requested machine and dispa
     requirements: { machine: 'zmig-b', cwd: B.work, agent: 'claude' } }));
   await until(() => B.agentLog().some(e => e.prompt?.includes(title) && e.prompt.includes('kind="assign"')), 'zmx worker receives assignment');
   const list = alice.msgs.findLast(m => m.type === 'active_sessions' && m.machineId === 'zmig-b');
-  const worker = list?.sessions?.find(s => s.sessionId.startsWith('worker-'));
+  const worker = list?.sessions?.find(s => s.sessionId === 'check-automatic-placement');
   assert.equal(worker?.backend, 'zmx');
   assert.equal(worker?.agent, 'claude');
 });

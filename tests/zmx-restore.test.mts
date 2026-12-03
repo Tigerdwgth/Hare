@@ -354,11 +354,11 @@ test('daemon registers during recovery, attaches live terminals immediately and 
   try {
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'vanished', attachOnly: true, command: ['/bin/cat'] }));
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'slow', create: true, browserId: 1, command: ['/bin/sh'], cwd: rig.data }));
-    machine.ws.send(JSON.stringify({ type: 'launch_worker', sessionId: 'worker-babe', agent: 'opencode', cwd: rig.data }));
+    machine.ws.send(JSON.stringify({ type: 'launch_worker', sessionId: 'review', launchId: randomUUID(), agent: 'opencode', cwd: rig.data }));
     machine.ws.send(JSON.stringify({ type: 'pty_open', sessionId: 'visible' }));
     await until(() => replies.some(m => m.type === 'pty_data' && m.sessionId === 'visible' &&
       Buffer.from(m.data, 'base64').toString().includes('already-attached')), 'existing terminal attaches while recovery is reading');
-    assert.deepEqual(zmxIso.names().filter(n => ['cc-slow', 'cc-worker-babe'].includes(n)), [], 'creation must wait for the original binding');
+    assert.deepEqual(zmxIso.names().filter(n => ['cc-slow', 'cc-review'].includes(n)), [], 'creation must wait for the original binding');
     assert.deepEqual(waitStates(), [[1, true]], 'the launch form waits for recovery');
     fs.writeSync(writer, JSON.stringify({ sessionId: id, cwd: rig.data }) + '\n');
   }
@@ -368,7 +368,7 @@ test('daemon registers during recovery, attaches live terminals immediately and 
   assert.ok(first.sessions?.some(s => s.sessionId === 'slow'));
   assert.ok(first.sessions?.some(s => s.sessionId === 'visible'));
   await until(() => resumes(id).length === 1, 'agent resumes the conversation');
-  await until(() => replies.some(m => m.type === 'worker_launched' && m.sessionId === 'worker-babe'), 'the queued worker starts');
+  await until(() => replies.some(m => m.type === 'worker_launched' && m.sessionId === 'review'), 'the queued worker starts');
   await until(() => replies.some(m => m.type === 'pty_data' && m.sessionId === 'slow' && m.data.length), 'the queued open attaches');
   assert.equal(zmxHas('cc-vanished'), false, 'an attach-only request must never create a missing terminal');
   assert.deepEqual(waitStates(), [[1, true], [1, false]], 'resume the launch deadline on dispatch');

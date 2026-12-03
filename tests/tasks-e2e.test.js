@@ -145,6 +145,11 @@ const prompts = (name) => (fs.existsSync(logs[name]) ? fs.readFileSync(logs[name
 const taskOf = (id) => relay._tasks.store.get(id);
 const eventKinds = (id) => taskOf(id).events.map((e) => e.kind);
 
+function workerPane(sessionId) {
+  const { parseListLine } = require('../lib/terminal/zmx-backend.mts');
+  return zx.zmx(['list']).stdout.split('\n').map(parseListLine).find(e => e && e.name === 'cc-' + sessionId).real;
+}
+
 async function checkWorkerDirectory(sessionId, agent, cwd) {
   const starts = fs.readFileSync(logs.starts, 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(starts.find(start => start.as === agent).cwd, cwd, 'worker process cwd');
@@ -242,7 +247,7 @@ after(async () => {
 
 const skip = zx ? false : '本机没有 zmx';
 
-test('hare_spawn starts a worker on a private socket, reserves quota before dispatch and keeps it after completion', { skip }, async (t) => {
+test('named worker receives its assignment, rejects missing names, retains its name on reuse and auto-spawns from a 40-code-point title', { skip }, async (t) => {
   const auth = require('../packages/server/auth.js');
   const { maxAutoWorkers, defaultHarness } = auth.orchestrationSettings('alice');
   t.after(() => auth.updateProfile('alice', { maxAutoWorkers, defaultHarness }));
@@ -260,11 +265,18 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     const second = await task('boss', ['new', '-t', 'second worker', '--review', 'none']);
     const firstId = first.json.task.id;
     const secondId = second.json.task.id;
-    const launched = await task('boss', ['spawn', firstId]);
+    for (const args of [[], ['--name', '. : --']]) {
+      const invalid = await task('boss', ['spawn', firstId, ...args]);
+      assert.equal(invalid.code, 1);
+      assert.equal(invalid.json.error.code, 'bad_request');
+      assert.match(invalid.json.error.message, /name|名字|名称/i);
+    }
+    const launched = await task('boss', ['spawn', firstId, '--name', '登录页 修复']);
     assert.equal(launched.code, 0, launched.out + launched.err);
     const { sessionId } = launched.json.worker;
+    assert.equal(sessionId, '登录页-修复');
     assert.equal(launched.json.worker.machineId, MACHINE);
-    const denied = await task('boss', ['spawn', secondId]);
+    const denied = await task('boss', ['spawn', secondId, '--name', '校对']);
     assert.equal(denied.json.error.code, 'worker_limit');
     await until(() => taskOf(firstId).status === 'in_progress', 'worker received task');
     await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${firstId}"`)), 'worker consumed the assigned task');
@@ -275,21 +287,23 @@ test('hare_spawn starts a worker on a private socket, reserves quota before disp
     const pane = `cc-${sessionId}`;
     assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
     await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
-    alice.send(JSON.stringify({ type: 'assign_task', auto: true, requestId: 'auto-worker', taskId: secondId }));
-    await until(() => taskOf(secondId).status === 'in_progress', 'auto worker reused');
+    const reused = await task('boss', ['spawn', secondId, '--name', '校对']);
+    assert.deepEqual(reused.json.worker, launched.json.worker, 'an idle worker keeps its address');
+    await until(() => taskOf(secondId).status === 'in_progress', 'idle worker reused');
     assert.equal(taskOf(secondId).assignee.sessionId, sessionId);
     assert.equal((await cli(pane, ['task', 'done', secondId])).json.task.status, 'done');
     alice.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId }));
     await until(() => !sessionOf(sessionId), 'explicit stop frees the quota');
-    alice.send(JSON.stringify({ type: 'create_task', requestId: 'launch-auto', title: 'automatic worker',
+    const titlePrefix = '核对部署说明中的配置'.repeat(5).slice(0, 38) + '𠮷字';
+    alice.send(JSON.stringify({ type: 'create_task', requestId: 'launch-auto', title: titlePrefix + '应截掉',
       assign: 'auto', reviewer: null, requirements: { machine: MACHINE, agent: 'claude', cwd: DATA } }));
     const automatic = await until(() => alice.msgs.find(m => m.type === 'task_result' && m.requestId === 'launch-auto'), 'create automatic task');
     const active = await until(() => taskOf(automatic.task.id).status === 'in_progress' && taskOf(automatic.task.id), 'automatic launch and dispatch');
-    assert.notEqual(active.assignee.sessionId, sessionId);
+    assert.equal(active.assignee.sessionId, titlePrefix);
     assert.equal(active.assignee.agent, 'claude');
     await until(() => prompts('spawned').some(e => e.prompt.includes(`task="${automatic.task.id}"`)), 'second worker consumed the assigned task');
     await checkWorkerDirectory(active.assignee.sessionId, 'claude', DATA);
-    const automaticPane = `cc-${active.assignee.sessionId}`;
+    const automaticPane = workerPane(active.assignee.sessionId);
     assert.equal((await cli(automaticPane, ['task', 'done', automatic.task.id])).json.task.status, 'done');
     assert.equal(firstWorkerReport(active.assignee.sessionId).cwd, DATA);
     const starts = fs.readFileSync(logs.starts, 'utf8').trim().split('\n').map(JSON.parse);
@@ -520,6 +534,10 @@ test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，编排工具登记；接�
   }));
   try {
     const { tools } = await client.listTools();
+    assert.ok(tools.find(t => t.name === 'hare_spawn').inputSchema.required.includes('name'));
+    const missingName = await client.callTool({ name: 'hare_spawn', arguments: { taskId: 'T-42' } });
+    assert.equal(missingName.isError, true);
+    assert.match(JSON.stringify(missingName.content), /bad_request/);
     assert.deepEqual(tools.map((t) => t.name).sort(), [
       'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
       'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
@@ -625,7 +643,8 @@ test('负载经真 relay 到浏览器：machine_list / machine_stats 的 load �
 });
 
 test('a failed zmx worker launch leaves no session and the same worker can start after its directory is created', { skip }, async t => {
-  const id = 'worker-' + require('node:crypto').randomUUID();
+  const id = 'check-directory';
+  const launchId = require('node:crypto').randomUUID();
   const cwd = path.join(DATA, id);
   const worker = relay.machines.get(MACHINE).ws;
   const replies = [];
@@ -635,7 +654,7 @@ test('a failed zmx worker launch leaves no session and the same worker can start
   };
   worker.on('message', receive);
   t.after(() => worker.off('message', receive));
-  const launch = () => worker.send(JSON.stringify({ type: 'launch_worker', sessionId: id, agent: 'codex', cwd }));
+  const launch = () => worker.send(JSON.stringify({ type: 'launch_worker', sessionId: id, launchId, agent: 'codex', cwd }));
   launch();
   const failed = await until(() => replies.find(m => m.type === 'pty_error'), 'worker launch failure');
   assert.equal(failed.action, 'launch_worker');
@@ -646,4 +665,149 @@ test('a failed zmx worker launch leaves no session and the same worker can start
   await until(() => replies.find(m => m.type === 'worker_launched'), 'same worker starts');
   await until(() => sessionOf(id)?.cwd === cwd, 'worker published with corrected directory');
   assert.equal(zx.zmx(['kill', 'cc-' + id]).status, 0);
+});
+
+function browserSpawn(browser, taskId) {
+  browser.send(JSON.stringify({ type: 'spawn_worker', taskId, requestId: taskId }));
+}
+
+async function spawnedAddress(browser, taskId) {
+  const reply = await until(() => browser.msgs.find(m => m.requestId === taskId
+    && ['task_result', 'task_error'].includes(m.type)), 'browser spawn result for ' + taskId);
+  assert.equal(reply.type, 'task_result', JSON.stringify(reply));
+  assert.equal(reply.worker.machineId, MACHINE);
+  return reply.worker.sessionId;
+}
+
+async function finishWorker(browser, taskId, sessionId) {
+  await until(() => taskOf(taskId).status === 'in_progress', 'assignment delivered to ' + sessionId);
+  assert.equal(taskOf(taskId).assignee.sessionId, sessionId);
+  assert.equal((await cli(workerPane(sessionId), ['task', 'done', taskId])).json.task.status, 'done');
+  browser.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId }));
+  await until(() => !sessionOf(sessionId) && !relay._workerSpawns.marked(MACHINE, sessionId), 'worker stopped');
+}
+
+test('two reservations skip another user’s live and pinned names, then a human wins the race on zmx', { skip }, async t => {
+  const owners = require('../packages/server/session-owners.js');
+  const pins = require('../packages/server/session-pins.js');
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  // bobs is Bob's live session. bobs-2 exists only in his persisted pins.
+  pins.pin('bob', MACHINE, 'bobs-2');
+  t.after(() => pins.unpin('bob', MACHINE, 'bobs-2'));
+  const ids = [];
+  for (let i = 0; i < 2; i++) ids.push((await task('boss', ['new', '-t', 'bobs', '--review', 'none'])).json.task.id);
+  const human = 'bobs-3';
+  logs[human] = path.join(DATA, 'human.jsonl');
+  assert.ok(daemon.kill('SIGSTOP'));
+  try {
+    for (const id of ids) browserSpawn(alice, id);
+    await until(() => ids.every(id => relay._workerSpawns.isPending(id)), 'both names reserved before the daemon processes either request');
+    assert.equal(owners.getOwner(MACHINE, human), null, 'a reservation cannot take ownership');
+    // A person creates the target after both reservations, while the launch frames are in transit.
+    zx.start('cc-' + human, [process.execPath, FIXTURE], { env: childEnv({ LINE_AGENT_LOG: logs[human] }) });
+    owners.setOwner(MACHINE, human, 'bob');
+  } finally { daemon.kill('SIGCONT'); }
+  const actual = await Promise.all(ids.map(id => spawnedAddress(alice, id)));
+  assert.deepEqual(actual, ['bobs-5', 'bobs-4']);
+  for (const [i, id] of ids.entries()) {
+    await until(() => prompts('spawned').some(p => p.prompt.includes('task="' + id + '"')), 'task entered a new worker');
+    await finishWorker(alice, id, actual[i]);
+  }
+  for (const name of ['bobs', human]) {
+    assert.equal(owners.getOwner(MACHINE, name), 'bob');
+    assert.ok(!prompts(name).some(p => ids.some(id => p.prompt.includes('task="' + id + '"'))));
+  }
+  assert.ok(pins.pinnedAt('bob', MACHINE, 'bobs-2'));
+  assert.equal(zx.zmx(['kill', 'cc-' + human]).status, 0);
+});
+
+test('reconnecting after creation but before acknowledgement replays one reservation and starts one zmx process', { skip }, async t => {
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  // Punctuation-only titles fall back to the task number on this browser entry point.
+  const id = (await task('boss', ['new', '-t', '. : --', '--review', 'none'])).json.task.id;
+  const starts = () => fs.existsSync(logs.starts) ? fs.readFileSync(logs.starts, 'utf8').trim().split('\n').length : 0;
+  const before = starts();
+  const old = relay.machines.get(MACHINE).ws;
+  old.pause();  // Leave relay → daemon open, hold every daemon → relay acknowledgement.
+  try {
+    browserSpawn(alice, id);
+    await until(() => starts() > before && zx.zmx(['get', 'cc-' + id]).status === 0, 'first launch reached zmx');
+    assert.equal(taskOf(id).assignee, null);
+  } finally { old.terminate(); }
+  await until(() => relay.machines.get(MACHINE)?.ws !== old && sessionOf(id), 'daemon reconnected with existing worker');
+  assert.equal(await spawnedAddress(alice, id), id);
+  await until(() => prompts('spawned').some(p => p.prompt.includes('task="' + id + '"')), 'assignment delivered after reconnect');
+  assert.equal(prompts('spawned').filter(p => p.prompt.includes('task="' + id + '"')).length, 1);
+  assert.equal(starts() - before, 1);
+  assert.deepEqual(zx.names().filter(name => name === 'cc-' + id || name.startsWith('cc-' + id + '-')), ['cc-' + id]);
+  await finishWorker(alice, id, id);
+});
+
+test('requesting the old name of a renamed session keeps its conversation, messages, owner and pins separate', { skip }, async t => {
+  const owners = require('../packages/server/session-owners.js');
+  const pins = require('../packages/server/session-pins.js');
+  const bob = await openBrowser('bob', 'bob-pass');
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => { bob.close(); alice.close(); });
+  const old = 'draft', renamed = 'archive';
+  logs[old] = path.join(DATA, 'draft.jsonl');
+  panes[old] = 'cc-' + old;
+  owners.setOwner(MACHINE, old, 'bob');
+  pins.pin('bob', MACHINE, old);
+  zx.start(panes[old], [process.execPath, FIXTURE], { env: childEnv({ LINE_AGENT_LOG: logs[old] }) });
+  const previous = await until(() => sessionOf(old)?.conversationId, 'original conversation bound');
+  await hook(old, 'UserPromptSubmit', { prompt: 'Editing', session_id: previous });
+  await until(() => sessionOf(old).phase === 'running', 'block delivery to the old name');
+  const sent = await cli(panes.bobs, ['msg', 'send', MACHINE + '/' + old, '-m', 'Archive this draft']);
+  assert.equal(sent.code, 0, sent.out + sent.err);
+  const messageId = sent.json.messages[0].id;
+  await until(() => relay._agents.store.get(messageId).reason, 'first conversation deferred the message');
+  bob.send(JSON.stringify({ type: 'rename_session', machineId: MACHINE, sessionId: old, newName: renamed }));
+  await until(() => sessionOf(renamed)?.conversationId === previous && !sessionOf(old), 'bound conversation moved');
+  const id = (await task('boss', ['new', '-t', 'Proofread', '--review', 'none'])).json.task.id;
+  const launch = await task('boss', ['spawn', id, '--name', old]);
+  assert.equal(launch.code, 0, launch.out + launch.err);
+  const { sessionId } = launch.json.worker;
+  await until(() => prompts('spawned').some(p => p.prompt.includes('task="' + id + '"')), 'new conversation received assignment');
+  assert.ok(!prompts(old).some(p => p.prompt.includes('task="' + id + '"')));
+  assert.notEqual(await until(() => sessionOf(sessionId)?.conversationId, 'new conversation bound'), previous);
+  assert.equal(owners.getOwner(MACHINE, sessionId), 'alice');
+  assert.equal(owners.getOwner(MACHINE, renamed), 'bob');
+  assert.ok(pins.pinnedAt('bob', MACHINE, renamed));
+  assert.equal(pins.pinnedAt('bob', MACHINE, sessionId), null);
+  assert.equal(relay._agents.store.get(messageId).to.sessionId, renamed);
+  await finishWorker(alice, id, sessionId);
+  assert.equal(zx.zmx(['kill', panes[old]]).status, 0);
+});
+
+test('a persisted UUID worker keeps its address, quota and ability to receive work after a relay upgrade', { skip }, async t => {
+  const auth = require('../packages/server/auth.js');
+  const owners = require('../packages/server/session-owners.js');
+  const { maxAutoWorkers } = auth.orchestrationSettings('alice');
+  await auth.updateProfile('alice', { maxAutoWorkers: 1 });
+  t.after(() => auth.updateProfile('alice', { maxAutoWorkers }));
+  const sessionId = 'worker-' + require('node:crypto').randomUUID();
+  const pane = 'cc-' + sessionId;
+  logs[sessionId] = path.join(DATA, 'uuid-worker.jsonl');
+  zx.start(pane, [process.execPath, FIXTURE], { env: childEnv({ LINE_AGENT_LOG: logs[sessionId] }) });
+  owners.setOwner(MACHINE, sessionId, 'alice');
+  await until(() => sessionOf(sessionId)?.phase === 'idle', 'old worker ready');
+  assert.equal((await cli(pane, ['task', 'worker', 'on'])).code, 0);
+  await stopRelay();
+  fs.writeFileSync(path.join(DATA, 'spawned-workers.json'), JSON.stringify([{
+    owner: 'alice', machineId: MACHINE, sessionId, taskId: null, seen: true, agent: 'claude', cwd: home,
+  }]));
+  await startRelay();
+  await until(() => sessionOf(sessionId)?.phase === 'idle', 'upgraded relay received existing session');
+  const another = (await task('boss', ['new', '-t', 'Codex review', '--agent', 'codex'])).json.task.id;
+  assert.equal((await task('boss', ['spawn', another, '--name', 'Review'])).json.error.code, 'worker_limit');
+  const id = (await task('boss', ['new', '-t', 'Check login', '--review', 'none'])).json.task.id;
+  const got = await task('boss', ['spawn', id, '--name', 'Check login']);
+  assert.deepEqual(got.json.worker, { machineId: MACHINE, sessionId });
+  await until(() => prompts(sessionId).some(p => p.prompt.includes('task="' + id + '"')), 'original pane accepted task');
+  const alice = await openBrowser('alice', 'alice-pass');
+  t.after(() => alice.close());
+  await finishWorker(alice, id, sessionId);
 });
