@@ -28,7 +28,7 @@ import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
-import MobileQuestions from './MobileQuestions';
+import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
 import { siteSupport } from '../docs/site-preview';
 import { insertPathIntoSession } from '../docs/insert-path';
@@ -133,6 +133,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     onSessionRenamed: handleSessionRenamed,
   });
 
+  const questionDock = useQuestionCollapse(messaging.questions);
   useEffect(() => {
     for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
   }, [activeSessions]);
@@ -295,7 +296,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     }}>
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
-      <div style={{
+      <header style={{
         display: 'flex', alignItems: 'center', gap: '4px',
         padding: '2px 4px', borderBottom: `1px solid ${T.border}`,
         background: T.bgPanel, flexShrink: 0,
@@ -325,6 +326,12 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         {activeSession && <SessionHarnessBadge session={activeSession} />}
         <button type="button" onClick={() => { setDrawerOpen(false); setUsageOpen(true); }} aria-label={t('dashboard.viewUsage')} style={TOPBAR_BTN(T)}><Icon name="chart" size={20} /></button>
         {/* 任务看板：relay 没推过 tasks（旧版本）时不出现 */}
+        {messaging.questions.length > 0 && <button type="button"
+          onClick={questionDock.toggle} aria-expanded={!questionDock.collapsed}
+          aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })}
+          style={{ ...TOPBAR_BTN(T), minWidth: 34, color: T.accent, fontSize: T.fontCaption }}>
+          <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{messaging.questions.length}</span>
+        </button>}
         {tasks.available && (
           <button
             type="button"
@@ -340,7 +347,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         {/* 顶栏不放退出按钮（用户 2026-09-22 明确要求去掉）：它紧挨着高频的主题按钮，
             误触一下就要重登一次。token 被撤销时 useRelay 收到 4001 → 续期被拒 → 自动退出登录，
             那条路不受影响。要手动退出去桌面版。 */}
-      </div>
+      </header>
 
       {/* 终端铺满时会话列表收在抽屉里，列表里那条操作错误看不到 —— 终端操作失败（PTY 起不来等）在这里同样露出来 */}
       {actionError && openTerminals.length > 0 && !drawerOpen && (
@@ -354,11 +361,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       )}
 
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {/* agent 的提问：盖在内容区顶上（列表页、终端页都看得到），答完自动消失 */}
-        <MobileQuestions overlay={openTerminals.length > 0}
-          questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-          sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
-        />
+        {!questionDock.collapsed && <section data-question-dock aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })} style={{
+          flex: '0 1 auto', minHeight: 0, maxHeight: '42%', overflowY: 'auto',
+          display: 'grid', gap: 8, padding: 8, borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
+        }}>
+          <QuestionCards size="md" questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.sessionLabel} onOpenSession={ref => { questionDock.collapse(); openSessionFromMessage(ref); }}
+          />
+        </section>}
         {openTerminals.length === 0 ? (
           <MobileSessionList {...sessionListProps} token={token} />
         ) : (

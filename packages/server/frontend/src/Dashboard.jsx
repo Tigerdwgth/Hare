@@ -962,6 +962,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 </button>
               ))}
               {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
+          <QuestionStack
+            questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
+          />
               {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
             </div>
           </div>
@@ -1194,10 +1198,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       )}
       <NoticeStack notices={notices} onDismiss={dismiss} />
-      <QuestionStack
-        questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-        sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
-      />
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}

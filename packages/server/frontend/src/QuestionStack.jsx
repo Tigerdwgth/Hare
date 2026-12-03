@@ -3,36 +3,34 @@ import { useT } from './i18n/react';
 import QuestionCards, { useQuestionCollapse } from './QuestionCards';
 import { Icon } from './icons';
 
-// 桌面版：agent 的提问浮在右上角（NoticeStack 在右下角）。不拦截下面终端的鼠标：容器 pointerEvents:none，
-// 只有卡片本身可点。问题多了可以收起成一行，收起后有新问题进来会自动展开。
-
 export default function QuestionStack({ questions, answering, onAnswer, sessionLabel, onOpenSession }) {
   const T = useTheme();
   const t = useT();
   const { collapsed, toggle } = useQuestionCollapse(questions);
   if (!questions.length) return null;
   return (
-    <div style={{
-      position: 'fixed', right: '14px', top: '56px', zIndex: 61, width: 'min(380px, 60vw)',
-      maxHeight: '70vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px',
-      pointerEvents: 'none',
+    <section data-question-dock aria-label={t('messages.pendingQuestions', { count: questions.length })} style={{
+      maxHeight: '34%', minHeight: 0, overflowY: 'auto', flex: '0 1 auto',
+      padding: '6px 12px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel,
     }}>
       <button
         type="button"
         onClick={toggle}
         aria-expanded={!collapsed}
         style={{
-          pointerEvents: 'auto', alignSelf: 'flex-end', display: 'inline-flex', alignItems: 'center', gap: '6px',
-          padding: '4px 12px', borderRadius: T.radiusPill, border: `1px solid ${T.border}`, background: T.material, backdropFilter: 'blur(12px)',
-          color: T.danger, fontSize: '0.72rem', fontFamily: T.fontSans, cursor: 'pointer',
+          display: 'inline-flex', alignItems: 'center', gap: 6,
+          padding: '4px 10px', borderRadius: T.radiusPill, border: `1px solid ${T.border}`, background: T.bgCard,
+          color: T.accent, fontSize: T.fontCaption, fontFamily: T.fontSans, cursor: 'pointer',
         }}
       >{t('messages.pendingQuestions', { count: questions.length })}<Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={12} /></button>
       {!collapsed && (
-        <QuestionCards
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 310px), 1fr))', gap: 8, marginTop: 6 }}>
+          <QuestionCards
           questions={questions} answering={answering} onAnswer={onAnswer}
           sessionLabel={sessionLabel} onOpenSession={onOpenSession}
-        />
+          />
+        </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -93,6 +93,7 @@ describe('桌面版', () => {
     });
     expect(cards()).toHaveLength(1);
     const card = cards()[0];
+    expect(card.closest('[data-question-dock]')?.nextElementSibling?.querySelector('[data-docs-shell], .xterm, button')).toBeTruthy();
     expect(card.textContent).toContain('先跑哪个实验？');
     expect(card.textContent).toContain('问你');
     expect(Array.from(host.querySelectorAll('button')).some(b => b.textContent.startsWith('1 个问题等你回答'))).toBe(true);
@@ -137,7 +138,7 @@ describe('桌面版', () => {
 });
 
 describe('手机版', () => {
-  test('问题盖在内容区顶上，点选项发回答；会话列表里灯变红', async () => {
+  test('顶栏徽标可收起和展开问题，点选项发回答；会话列表里灯变红', async () => {
     await act(async () => {
       root.render(
         <ThemeContext.Provider value={DARK}>
@@ -152,6 +153,12 @@ describe('手机版', () => {
       ws().emit({ type: 'session_questions', questions: [question()] });
     });
     expect(sent('list_session_questions')).toHaveLength(1);
+    expect(cards()).toHaveLength(1);
+    const badge = host.querySelector('header button[aria-label="1 个问题等你回答"]');
+    expect(badge.textContent).toBe('1');
+    await click(badge);
+    expect(cards()).toHaveLength(0);
+    await click(badge);
     expect(cards()).toHaveLength(1);
     expect(host.querySelector('span[title="等你回答"]')).toBeTruthy();
     await click(buttonIn(cards()[0], 'A：基线'));
