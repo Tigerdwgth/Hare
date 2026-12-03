@@ -794,6 +794,7 @@ class RelayServer {
     projectFolders.assignSession(browser.user.username, msg.machineId, msg.sessionId, msg.folderId || null, msg.position);
     pins.unpin(browser.user.username, msg.machineId, msg.sessionId);
     this._pushSessions(browser.user.username);
+    this._sendTo(browser, { type: 'session_action_succeeded', action: 'move_session' });
   }
 
   /**
@@ -866,6 +867,7 @@ class RelayServer {
             for (const viewer of this.browsers.values()) viewer.watching.delete(key);
             this._sessionSizes.delete(key);
             this._broadcast({ type: 'session_stopped', machineId, sessionId });
+            if (request) this._sendTo(this.browsers.get(request.browserId), { type: 'session_action_succeeded', action: 'stop_terminal' });
           }
           pins.saveStop(id, { ...saved, snapshot });
           m.confirmedStops.delete(id);
@@ -1372,7 +1374,12 @@ class RelayServer {
       this._agents.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       this._tasks.onSessionRenamed(machineId, msg.oldSessionId, msg.newSessionId);
       // 改名成功：等失败回执的登记作废（否则之后同名会话再改名失败，会回给这次的发起者）
-      this._pendingReplies.delete(this._replyKey(machineId, 'rename_error', msg.oldSessionId));
+      const key = this._replyKey(machineId, 'rename_error', msg.oldSessionId);
+      const pending = this._pendingReplies.get(key);
+      if (pending) {
+        this._pendingReplies.delete(key);
+        for (const id of pending.waiting) this._sendTo(this.browsers.get(id), { type: 'session_action_succeeded', action: 'rename_session' });
+      }
       // 也要下发给浏览器：sessionId 就是 tmux 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
@@ -1765,6 +1772,11 @@ class RelayServer {
         });
       } else if (this._toMachine(msg.machineId, msg)) {
         this._expectReply(browserId, msg.machineId, msg);
+      } else {
+        this._sendTo(browser, {
+          type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
+          code: 'machine_offline', params: { machineId: msg.machineId },
+        });
       }
     }
   }

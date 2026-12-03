@@ -94,6 +94,8 @@ test('两个人各建各的跨机器文件夹：互相看不见，管理员也�
   // 同一个人的另一个页面跟着变
   await treeHas(phone, '训练');
   await filedAs(phone, 'gpubox1', { train: sub.id });
+  await waitFor(() => alice.msgs.filter(m => m.type === 'session_action_succeeded').length === 2, 'moving sessions acknowledges each saved move');
+  assert.equal(phone.msgs.some(m => m.type === 'session_action_succeeded'), false);
 
   send(bob, { type: 'create_folder', name: '评测' });
   const bobs = await treeHas(bob, '评测');
