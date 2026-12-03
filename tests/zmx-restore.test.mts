@@ -21,6 +21,7 @@ import { createDaemonRig, sleep, until } from './helpers/daemon-rig.mts';
 import { stopChild } from './helpers/stop-child.mts';
 import type { DaemonRig } from './helpers/daemon-rig.mts';
 import { planRecovery } from '../lib/terminal/zmx-restore.mts';
+import { buildInfo } from '../lib/version-info.mts';
 import type { BindingEntry } from '../lib/terminal/zmx-restore.mts';
 
 const MACHINE = 'zmx-restore';
@@ -127,7 +128,7 @@ before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
     machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso,
-    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'waiting', 'closedwhilewaiting'],
+    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'waiting', 'closedwhilewaiting', 'slow', 'visible'],
   });
   argvLog = path.join(rig.data, 'argv.log');
   rig.writeConfig({ agentRestore });
@@ -302,7 +303,7 @@ test('daemon registers during a competing restore and recovers the remaining bin
   assert.deepEqual(resumes(conversation('closedwhilewaiting')), []);
 });
 
-test('daemon registers and lists live sessions while its own startup recovery is reading a transcript', { skip }, async () => {
+test('daemon registers its build during recovery and includes restored sessions in the first active report', { skip }, async () => {
   await rig.stopDaemon();
   rig.writeConfig({ agentRestore });
   const id = conversation('slow');
@@ -316,8 +317,15 @@ test('daemon registers and lists live sessions while its own startup recovery is
     'cc-slow': entry({ tmuxPane: 'zmx:cc-slow', conversationId: id }),
   } }));
   zmxIso.start('cc-visible', ['sleep', '300']);
+  const start = rig.browser.msgs.length;
   await rig.startDaemon({ CLAUDE_CONFIG_DIR: root, LINE_AGENT_ARGV_LOG: argvLog });
-  await until(() => rig.sessionOf('visible'), 'relay reports live sessions before recovery completes');
+  const machine = await until(() => {
+    const m = rig.relay.relay.machines.get(MACHINE) as { daemon?: ReturnType<typeof buildInfo>; sessionsKnown: boolean } | undefined;
+    return m?.daemon && m;
+  }, 'relay processed the build registration');
+  assert.equal(machine.daemon!.version, buildInfo().version);
+  assert.equal(machine.daemon!.commit, buildInfo().commit);
+  assert.equal(machine.sessionsKnown, false);
   assert.equal(zmxHas('cc-slow'), false);
   const writer = await until(() => {
     try { return fs.openSync(fifo, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK); }
@@ -329,20 +337,32 @@ test('daemon registers and lists live sessions while its own startup recovery is
   try { fs.writeSync(writer, JSON.stringify({ sessionId: id, cwd: rig.data }) + '\n'); }
   finally { fs.closeSync(writer); }
   await until(() => rig.sessionOf('slow'), 'relay reports the recovered session');
+  const first = await until(() => rig.browser.msgs.slice(start).find(m => m.type === 'active_sessions' && m.machineId === MACHINE), 'browser received the first active report');
+  assert.ok(first.sessions?.some(s => s.sessionId === 'slow'));
+  assert.ok(first.sessions?.some(s => s.sessionId === 'visible'));
   await until(() => resumes(id).length === 1, 'agent resumes the conversation');
 });
 
-test('relay handshake runs during a batch of missing recovery records', { skip }, async () => {
+test('relay receives the build registration during a batch of missing recovery records', { skip }, async () => {
   await rig.stopDaemon();
   const zmxSessions = Object.fromEntries(Array.from({ length: 512 }, (_, i) => [
     'cc-missing-' + i, entry({ tmuxPane: 'zmx:cc-missing-' + i, conversationId: 'missing-' + i }),
   ]));
   fs.writeFileSync(path.join(rig.hareHome, 'agent-bindings.json'), JSON.stringify({ version: 2, sessions: {}, zmxSessions }));
   const mark = rig.logMark();
-  let atHandshake: string | undefined;
-  rig.relay.server.once('upgrade', () => { atHandshake = rig.logSince(mark); });
-  await rig.startDaemon();
-  assert.equal(typeof atHandshake, 'string');
-  assert.doesNotMatch(atHandshake!, /HARE_RECOVERY_CWD.*cc-missing-511（/);
+  let atRegistration: string | undefined;
+  const observe = (data: Buffer) => {
+    const msg = JSON.parse(data.toString());
+    if (atRegistration === undefined && msg.type === 'machine_list' &&
+        msg.machines.some((m: { machineId: string; daemon?: { version: string } }) => m.machineId === MACHINE && m.daemon?.version === buildInfo().version)) {
+      atRegistration = rig.logSince(mark);
+    }
+  };
+  rig.browser.on('message', observe);
+  try {
+    await rig.startDaemon();
+    await until(() => atRegistration !== undefined, 'browser sees the registered build');
+    assert.doesNotMatch(atRegistration!, /HARE_RECOVERY_CWD.*cc-missing-511（/);
+  } finally { rig.browser.off('message', observe); }
   await until(() => /HARE_RECOVERY_CWD.*cc-missing-511（/.test(rig.logSince(mark)), 'daemon completes the recovery batch');
 });

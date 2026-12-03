@@ -77,11 +77,12 @@ function recoverySessions(log: Logger) {
   }
 }
 
-export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger): Promise<void> {
+export async function recreateLostSessions(ledger: Ledger, templates: Record<string, string>, log: Logger, onLockBusy: () => void): Promise<void> {
   if (!Object.keys(ledger.all()).length) return;
   let release = await agentRestore.acquireRestoreLock();
   if (!release) {
     log('另一个 agents restore 正在运行，daemon 先上线，锁释放后继续恢复 / Agent recovery is waiting for an active restore');
+    onLockBusy();
     release = (await agentRestore.acquireRestoreLock(Infinity))!;
   }
   try {

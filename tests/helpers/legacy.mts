@@ -40,6 +40,8 @@ export interface BrowserMessage {
 
 export interface BrowserSocket {
   msgs: BrowserMessage[];
+  on(event: 'message', listener: (data: Buffer) => void): void;
+  off(event: 'message', listener: (data: Buffer) => void): void;
   send(data: string): void;
   close(): void;
 }
