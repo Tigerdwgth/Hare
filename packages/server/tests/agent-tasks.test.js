@@ -115,6 +115,19 @@ test('agent_spawn validates the supplied name on the relay and never sends a lau
   } finally { h.closeAll(); }
 });
 
+test('a task creator still in the task ledger reserves its old address', async () => {
+  const name = 'Review-notes';
+  const machine = await h.machine('mOld', [S(name)]);
+  try {
+    h.owners.setOwner('mOld', name, 'alice');
+    const task = await machine.call(name, 'agent_task_create', { title: 'Review the guide' });
+    assert.equal(task.result.task.createdBy.ref.sessionId, name);
+    await machine.sessions([]);
+    h.owners.removeOwner('mOld', name);
+    assert.equal(h.relay._workerSpawns.availableName('mOld', name), name + '-2');
+  } finally { h.closeAll(); }
+});
+
 test('并发认领：两条 claim 在同一 tick 到达，恰好一个成功，另一个 conflict 且带赢家；version 只加 1', async () => {
   const mA = await h.machine('mA', A());
   try {

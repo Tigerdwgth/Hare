@@ -81,6 +81,7 @@ export class WorkerSpawns {
     const tasks = this.relay._tasks;
     const baseName = caller ? workerSessionName(name) : titleName(task);
     if (!baseName) throw error('bad_request', '请给新 worker 起一个说明用途的名字（name）');
+    tasks._requireReady(task);
     if (task.status !== 'todo' || task.assignee) throw error('bad_transition', '只能为未分派的待办任务启动 worker');
     const local = this.localMachine(task, caller);
     const pending = [...this.workers.values()].find(w => w.taskId === task.id);
@@ -123,15 +124,22 @@ export class WorkerSpawns {
       if (!this.workers.has(workerKey(machineId, id)) && !this.relay._machineHasSession(machineId, id)
         && !getOwner(machineId, id) && !getShares(machineId, id).length && !sessionPins(machineId, id).length
         && !sessionFilings(machineId, id).length && !pendingLaunch(machineId, id)
-        && !this.relay._tasks.store.isWorker(machineId, id) && !this.relay._agents.hasSessionMessages(machineId, id)) return id;
+        && !this.relay._tasks.store.isWorker(machineId, id) && !this.relay._tasks.hasSessionRef(machineId, id)
+        && !this.relay._agents.hasSessionMessages(machineId, id)) return id;
     }
   }
 
   reserve(task: Task, choice: { machineId: string, agent: string, cwd: string }, baseName: string) {
     const sessionId = this.availableName(choice.machineId, baseName);
     const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: task.owner, taskId: task.id, seen: false };
-    this.workers.set(workerKey(choice.machineId, sessionId), worker);
-    this.save();
+    const key = workerKey(choice.machineId, sessionId);
+    this.workers.set(key, worker);
+    try { this.save(); }
+    catch (cause) {
+      this.workers.delete(key);
+      const detail = String(cause);
+      throw new AgentError('spawn_failed', detail, undefined, { params: { detail } });
+    }
     this.launch(worker);
     return worker;
   }

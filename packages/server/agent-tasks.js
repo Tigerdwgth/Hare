@@ -256,7 +256,6 @@ class AgentTasks {
   }
 
   spawnTask(task, caller, name) {
-    this._requireReady(task);
     return this.relay._workerSpawns.request(task, caller, name);
   }
 
@@ -889,6 +888,12 @@ class AgentTasks {
     return this.store.isWorker(machineId, sessionId) && this.relay._workerSpawns.matches(machineId, sessionId, entry);
   }
 
+  hasSessionRef(machineId, sessionId) {
+    const ref = { machineId, sessionId };
+    return this.store.all().some(task => [task.createdBy.ref, task.assignee, task.reviewer,
+      task.pendingAssignment?.from, task.dispatch?.from].some(r => sameRef(r, ref)));
+  }
+
   /** canSee(machineId, sessionId, entry) 为真的在线会话。 */
   _sessionInputs(canSee) {
     const out = [];
@@ -928,11 +933,9 @@ class AgentTasks {
   // ── 浏览器请求 ───────────────────────────────────────────────
 
   /** 看板请求（relay._authorize 已按 BROWSER_POLICY 校验过任务归属与会话可见性）。错误一律回 task_error。 */
-  async handleBrowser(browser, msg) {
+  handleBrowser(browser, msg) {
     const who = { human: true, name: browser.user.username, browser };
-    try {
-      await this._browserRequest(browser, who, msg);
-    } catch (e) {
+    const failed = e => {
       if (!(e instanceof AgentError)) throw e;
       const t = str(msg.taskId) ? this.store.get(msg.taskId) : null;
       this.relay._sendTo(browser, {
@@ -941,7 +944,11 @@ class AgentTasks {
         error: { ...(e.extra || {}), code: e.code, message: e.message },
         ...(e.code === 'conflict' && t ? { task: full(t) } : {}),
       });
-    }
+    };
+    try {
+      const result = this._browserRequest(browser, who, msg);
+      if (result instanceof Promise) result.catch(failed);
+    } catch (e) { failed(e); }
   }
 
   _browserRequest(browser, who, msg) {

@@ -741,7 +741,9 @@ class AgentMessaging {
   _inbox(caller, msg) {
     const unread = msg.unread !== false;
     const limit = Number.isInteger(msg.limit) && msg.limit > 0 ? Math.min(msg.limit, 200) : 20;
+    const entry = this._sessionEntry(caller, caller);
     const list = this.store.to(caller.machineId, caller.sessionId)
+      .filter(m => !m.workerLaunchId || m.workerLaunchId === entry.workerLaunchId)
       .filter(m => !unread || m.readAt == null)
       .slice(0, limit);
     const t = this.now();
@@ -957,11 +959,11 @@ class AgentMessaging {
     if (this._waits.size && this._phaseOf(to) !== null) this._checkWaits(to.machineId, to.sessionId);
   }
 
-  /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
   hasSessionMessages(machineId, sessionId) {
     return this.store.forSession(machineId, sessionId).length > 0;
   }
 
+  /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
   sessionInbox(machineId, sessionId) {
     return {
       questions: this.questions.idsForSession(machineId, sessionId),
