@@ -707,6 +707,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
         <div
           ref={containerRef}
+          className="desktop-terminal"
           style={{ width: '100%', height: '100%', padding: '4px' }}
         />
 
