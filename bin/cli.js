@@ -584,6 +584,7 @@ if (args[0] === 'msg') {
   installStatusHooks({ statusScript: path.join(require('../lib/paths').repoRoot(), 'hooks', 'status.js') }).then((result) => {
     console.log('工作状态上报：', result);
     console.log('已开的 Claude Code 会话下次工具调用时自动生效；已开的 Codex、OpenCode 会话需要重开。');
+    rl.close();
   }).catch((error) => {
     console.error('安装失败:', error.message);
     process.exit(1);
