@@ -162,6 +162,17 @@ test('the first inventory attaches restored tabs and forwards only the pending f
   assert.equal(created.create, true);
   assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'cancelled'), false);
   assert.equal(owners.getOwner(machineId, 'new-shell'), 'alice');
+  const isLaunchWait = m => m.type === 'terminal_launch_wait' && m.sessionId === 'new-shell';
+  await waitFor(creator.msgs, m => isLaunchWait(m) && m.waiting === false, 'forwarded launch deadline starts');
+  const waits = creator.msgs.filter(isLaunchWait);
+  assert.deepEqual(waits.map(m => m.waiting), [true, false]);
+  const receipt = { type: 'terminal_launch_wait', sessionId: 'new-shell', browserId: created.browserId };
+  const mark = creator.msgs.length;
+  send(machine, { ...receipt, waiting: 'yes' });
+  send(machine, { ...receipt, waiting: true });
+  await waitFor(creator.msgs, (m, i) => i >= mark && isLaunchWait(m) && m.waiting === true, 'daemon deferred creation');
+  assert.deepEqual(creator.msgs.slice(mark).filter(isLaunchWait).map(m => m.waiting), [true]);
+  assert.equal(viewer.msgs.some(isLaunchWait), false);
   assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'gone'), false);
   // A saved tab can finish mounting immediately after the first report as well.
   send(viewer, open('gone', { cols: 100, rows: 32 }));
