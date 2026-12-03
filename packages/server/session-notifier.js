@@ -49,6 +49,7 @@ class SessionNotifier {
     this.byMachine = new Map();   // machineId → Map<sessionId, { phase, running, cwd }>
     this.lastSent = new Map();    // `${machineId}\0${sessionId}\0${kind}` → 时刻
     this.file = null;
+    this.dirty = false;
     this.online = new Set();
   }
 
@@ -61,15 +62,17 @@ class SessionNotifier {
     }
   }
 
-  _commit(machineId, list) {
-    const machines = new Map(this.byMachine);
-    if (list.size) machines.set(machineId, list);
-    else machines.delete(machineId);
-    if (this.file) {
-      const entries = Array.from(machines, ([id, rows]) => [id, [...rows]]);
-      writeFileAtomic(this.file, JSON.stringify({ version: 1, machines: entries }));
-    }
-    this.byMachine = machines;
+  _update(machineId, list) {
+    if (list.size) this.byMachine.set(machineId, list);
+    else this.byMachine.delete(machineId);
+    this.dirty = true;
+  }
+
+  flush() {
+    if (!this.file || !this.dirty) return;
+    const entries = Array.from(this.byMachine, ([id, rows]) => [id, [...rows]]);
+    writeFileAtomic(this.file, JSON.stringify({ version: 1, machines: entries }));
+    this.dirty = false;
   }
 
   project(machineId, sessionId, username, questionAt) {
@@ -87,7 +90,7 @@ class SessionNotifier {
     const list = this.byMachine.get(machineId);
     const row = list?.get(sessionId);
     if (!row || row.completionId !== completionId || row.readBy.includes(username)) return false;
-    this._commit(machineId, new Map(list).set(sessionId, { ...row, readBy: [...row.readBy, username] }));
+    this._update(machineId, new Map(list).set(sessionId, { ...row, readBy: [...row.readBy, username] }));
     return true;
   }
 
@@ -98,7 +101,7 @@ class SessionNotifier {
     next.delete(newId);
     if (list.has(oldId)) next.set(newId, list.get(oldId));
     next.delete(oldId);
-    this._commit(machineId, next);
+    this._update(machineId, next);
   }
 
   /** 开发机的 active_sessions（每 2.5 秒一轮）：phaseFromRunning + daemon 带的权威 phase。 */
@@ -134,7 +137,7 @@ class SessionNotifier {
       if (current !== prior) changed = true;
       if (p && this.online.has(machineId)) transitions.push([sid, p.phase, phase]);
     }
-    if (changed || prev.size !== next.size) this._commit(machineId, next);
+    if (changed || prev.size !== next.size) this._update(machineId, next);
     this.online.add(machineId);
     for (const [sid, before, after] of transitions) this._transition(machineId, sid, before, after);
     this._prune();
@@ -159,7 +162,7 @@ class SessionNotifier {
     }
     const next = nextState(cur, phase, running, cur.cwd, cur.createdAt, this.now(), hook);
     if (next === cur) return false;
-    this._commit(machineId, new Map(list).set(sid, next));
+    this._update(machineId, new Map(list).set(sid, next));
     this._transition(machineId, sid, cur.phase, phase);
     return true;
   }

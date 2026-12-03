@@ -1186,6 +1186,7 @@ class RelayServer {
     const features = [sitePreview.FEATURE, 'show/1'];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
+    if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
@@ -1413,6 +1414,7 @@ class RelayServer {
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
+      this._flushSessionStatus();
       return;
     }
     if (msg.type === 'hook_event') {
@@ -1420,6 +1422,7 @@ class RelayServer {
       const changed = this._notifier.onHookEvent(machineId, msg);
       this._broadcast({ ...msg, machineId });
       if (changed) this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
+      this._flushSessionStatus();
       return;
     }
     // 目录列表 / 文件内容回执只回给发起请求的浏览器。以前是无差别广播，
@@ -1490,6 +1493,7 @@ class RelayServer {
         this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));
       }
       this._broadcast({ ...msg, machineId });
+      this._flushSessionStatus();
       this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       return;
@@ -1661,12 +1665,8 @@ class RelayServer {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'read_session_completion') {
       const username = browser.user.username;
-      try {
-        if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
-      } catch (error) {
-        this._sendTo(browser, { type: 'session_status_error', machineId: msg.machineId, sessionId: msg.sessionId,
-          code: 'session_status_save_failed', params: { detail: error.code || error.message } });
-      }
+      if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
+      this._flushSessionStatus(browser);
     } else if (msg.type === 'open_terminal') {
       if (!this.machines.has(msg.machineId)) {
         this._sendTo(browser, { type: 'pty_error', machineId: msg.machineId, sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
@@ -1888,6 +1888,22 @@ class RelayServer {
    */
   _safely(label, fn) {
     try { fn(); } catch (e) { console.error(`[relay] ${label} 消息处理失败:`, e); }
+  }
+
+  _flushSessionStatus(requester) {
+    try {
+      this._notifier.flush();
+      this._statusWriteError = null;
+    } catch (error) {
+      const detail = error.code || error.message;
+      const message = { type: 'session_status_error', code: 'session_status_save_failed', params: { detail } };
+      if (this._statusWriteError?.params.detail !== detail) {
+        console.error('[relay] session-status.json:', error);
+        this._broadcast(message, null, b => b.user.role === 'admin');
+        this._statusWriteError = message;
+      }
+      if (requester && requester.user.role !== 'admin') this._sendTo(requester, message);
+    }
   }
 
   attachToHttpServer(server) {
