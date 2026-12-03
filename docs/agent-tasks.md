@@ -262,7 +262,7 @@ Hare 不提供定时器（第 1.4 节）。
 **推（relay 推荐 / 自动指派）**：
 - `hare_task_suggest T-42` / 看板上「推荐」按钮：返回排好序的候选会话与候选机器，每条带理由（「idle 12 分钟、cwd 相同、workbox CPU 18%」）。不改任何状态。
 - `auto: true` 的任务（建任务时选「自动派」，或 `assignTo: "auto"`）：relay 在以下时机尝试派出 —— 任务进入 todo、某会话 phase 变成 idle、机器负载更新；
-  2 秒防抖。候选范围是**标记了「接活」的会话**（下段），没有候选就留在 todo，看板上显示「等空闲 worker」。
+  2 秒防抖。优先从**标记了「接活」的空闲会话**中选择（下段）。没有候选时尝试按配额启动 worker；配额已满或没有合适的机器时，任务留在 todo 等待。
 
 **「接活」标记**：自动指派只派给主人明确标了「接活」的会话。理由：用户的 idle 会话大多是「人刚看完、正要接着打字」，
 往里粘一个任务会撞上人的思路（消息设计第 3.3 节的门控只防正在打字的 10 秒，防不住「人刚走开 30 秒」）。
@@ -279,9 +279,13 @@ Hare 不提供定时器（第 1.4 节）。
 | 公平 | idle 时长每分钟 +1，封顶 +15（久没活的先接） |
 | 同分 | 按 `machineId/sessionId` 字典序，保证结果可复现、测试可断言 |
 
-没有合适的空闲接活会话时，relay 为已就绪的自动任务预约 worker。显式 `hare_spawn` 接受待办任务号并使用同一选择流程。
+没有合适的空闲接活会话时，relay 为已就绪的自动任务预约 worker。显式请求使用同一选择流程，例如
+`hare_spawn { "taskId": "T-42", "name": "登录页修复" }`。请用主人一眼能看懂的几个字说明 worker 做什么，避免编号或随机串。
+`name` 必填，只用于新起的会话。复用空闲 worker 时保留它的名字和地址。
+自动派活和看板上的「新起工作会话」取任务标题的前 40 个 Unicode 码点。名字中的点、冒号和空白会转换为连字符。
+名字清洗后不可用时，显式请求返回 `bad_request`，使用标题的入口改用任务号。名字在所选机器上已占用时，依次加 `-2`、`-3`。以返回的 worker 地址为准。
 任务指定的 harness 优先，其次使用主人设置的默认 harness（初始为 Claude）。在符合要求的机器中优先使用用户默认机器，再按 placement 排序。
-目录取任务的 `requirements.cwd` 或选中机器的默认工作目录。daemon 声明 `spawn/1`，使用本机的 zmx启动。
+目录取任务的 `requirements.cwd` 或选中机器的默认工作目录。只有声明 `spawn/2` 的 daemon 可以接新会话的启动请求，使用本机的 zmx 启动。
 新会话可接活且有侧栏标记，启动后报告对应 harness 的 idle 状态时才收派活消息。
 每个用户的自动会话上限初始为 2，可在设置中调整，0 关闭自动启动。启动中的预约和已存在的自动会话均占名额。
 任务完成保留会话，空闲时可接后续任务。配额不足时，自动任务留在队列，显式申请返回 `worker_limit`。
@@ -320,7 +324,7 @@ Hare 不提供定时器（第 1.4 节）。
 | `hare_task_update` | `task note T-42 -m …` / `task done T-42 -m 结论` / `task review T-42 [--to <ref>]` / `task handoff T-42 --to <ref> -m 备注` / `task release T-42 -m 原因` | `{ id, status?, note?, result?, reviewer?, handoffTo?, ifVersion? }` |
 | `hare_task_review` | `task approve T-42 [-m]` / `task reject T-42 -m 意见` | 只有 reviewer 会话能调 |
 | `hare_task_fanout` | `task fanout --parent T-42 --children JSON`，或用 `-t 标题` 创建父任务 | 原子创建一组子任务。每项有唯一的 `key`、标题，可指定正文、接收会话、reviewer、requirements 及前置任务。目标默认 auto，前置项可引用同批 key 或已有任务号。返回父任务及按输入顺序排列的子任务。 |
-| `hare_spawn` | `task spawn T-42` | 为已有任务请求接活会话，返回任务和 worker 地址 |
+| `hare_spawn { taskId, name }` | `hare task spawn T-42 --name "登录页修复"` | 为已有任务分配 worker，返回任务和实际地址。name 只用于新会话 |
 
 `hare_wait` 接受 `tasks: string[]`。用 `task_changed` 等变化，`task_done` 等任一结束，`tasks_done` 等全部结束（命令行 `task wait T-2 T-3 --until any|all`）。返回各子任务状态与结果。结束包括完成和取消，依赖仅在完成时解锁。
 `task new --parent T-1 --blocked-by T-2,T-3` 可单独建子任务，`task links` 与 `hare_task_update` 可修改关系。
@@ -339,7 +343,7 @@ Hare 不提供定时器（第 1.4 节）。
 | `agent_task_get` | requestId, fromSessionId, id |
 | `agent_task_create` | requestId, fromSessionId, title, body, assignTo?, reviewer?, priority?, requirements?, auto?, parentId?, blockedBy? |
 | `agent_task_fanout` | requestId, fromSessionId, title 或 parentId, children |
-| `agent_spawn` | requestId, fromSessionId, taskId |
+| `agent_spawn` | requestId, fromSessionId, taskId, name |
 | `agent_task_claim` | requestId, fromSessionId, id? \| next+filter, allowMultiple? |
 | `agent_task_update` | requestId, fromSessionId, id, status?, note?, result?, reviewer?, handoffTo?, ifVersion?, parentId?, blockedBy? |
 | `agent_task_review` | requestId, fromSessionId, id, verdict (`approve` \| `changes`), note? |

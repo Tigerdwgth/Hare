@@ -190,7 +190,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 | `hare_task_get` | `hare task show` | 取一个任务及其最近的事件 |
 | `hare_task_create` | `hare task new` | 建任务，可以立即指派 |
 | `hare_task_fanout` | `hare task fanout` | 批量建立子任务，在依赖完成时派发 |
-| `hare_spawn` | `hare task spawn` | 为就绪任务分配 worker，需要时在主人的配额内启动会话 |
+| `hare_spawn { taskId, name }` | `hare task spawn T-42 --name "登录页修复"` | 优先分配空闲 worker，需要时在主人的配额内启动会话。name 必填，用几个字说明用途，只用于新会话。复用的 worker 保留原地址。 |
 | `hare_task_claim` | `hare task claim` | 认领一个 todo 任务（并发认领只有一个成功） |
 | `hare_task_update` | `hare task note` / `done` / `review` / `handoff` / `release` | 记进展、完成、提交 review、交接、放回 |
 | `hare_task_review` | `hare task approve` / `reject` | 作为 reviewer 给结论 |

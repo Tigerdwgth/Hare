@@ -192,7 +192,7 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 | `hare_task_get` | `hare task show` | Returns one task with its recent events |
 | `hare_task_create` | `hare task new` | Creates a task, optionally assigning it immediately |
 | `hare_task_fanout` | `hare task fanout` | Creates a batch of related tasks and dispatches children as their dependencies finish |
-| `hare_spawn` | `hare task spawn` | Allocates a worker to a ready task, launching a session within the owner's quota when needed |
+| `hare_spawn { taskId, name }` | `hare task spawn T-42 --name "Fix login page"` | Assigns an idle worker or launches one within the owner's quota. The required name describes the work in a few words and applies only to a new session. Reused workers keep their address. |
 | `hare_task_claim` | `hare task claim` | Claims a todo task (one winner under concurrent claims) |
 | `hare_task_update` | `hare task note` / `done` / `review` / `handoff` / `release` | Records progress, completes, submits for review, hands over or releases a task |
 | `hare_task_review` | `hare task approve` / `reject` | Gives a reviewer verdict |
