@@ -212,9 +212,30 @@ export class SessionShows {
       const rest = path.posix.relative(sourceCwd, target);
       return rest === '..' || rest.startsWith('../') ? target : path.posix.join(targetCwd, rest);
     };
-    this.commit({ ...old, machineId: to.machineId, sessionId: to.sessionId,
+    const moved = { ...old, machineId: to.machineId, sessionId: to.sessionId,
       presentationTarget: old.presentationTarget && translate(old.presentationTarget),
-      entries: old.entries.map(e => ({ ...e, target: translate(e.target) })) }, from);
+      entries: old.entries.map(e => ({ ...e, target: translate(e.target) })) };
+    // After the target starts, its owner can open or present another document
+    // before migration finishes. Rename instead replaces any stale destination.
+    const destination = sourceCwd && this.states.get(key(to));
+    if (destination) {
+      const byTarget = new Map<string, Entry>();
+      for (const entry of [...destination.entries, ...moved.entries].sort((a, b) => b.at - a.at)) {
+        const newer = byTarget.get(entry.target);
+        if (!newer) byTarget.set(entry.target, { ...entry });
+        else if (entry.pinned) newer.pinned = true;
+      }
+      moved.entries = retain([...byTarget.values()]);
+      if (destination.presentationId) {
+        moved.presentationId = destination.presentationId;
+        moved.presentationTarget = destination.presentationTarget;
+      }
+      if (!moved.entries.some(entry => entry.target === moved.presentationTarget)) {
+        moved.presentationId = null;
+        moved.presentationTarget = null;
+      }
+    }
+    this.commit(moved, from);
   }
 
   reconcile(machineId: string, sessions: { sessionId?: string; id?: string }[]) {

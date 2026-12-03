@@ -1,10 +1,14 @@
-import { test } from 'node:test';
+import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import helper from './helpers/task-relay.js';
 
-test('session presentations are acknowledged by foreground browsers, scoped, retained and moved', async t => {
-  const h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
-  t.after(() => h.stop());
+let h: Awaited<ReturnType<typeof helper.startTaskRelay>>;
+before(async () => {
+  h = await helper.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox', 'laptop-a'] });
+});
+after(() => h.stop());
+
+test('session presentations are acknowledged by foreground browsers, scoped, retained and moved', async () => {
   const session = { machineId: 'workbox', sessionId: 'board' };
   const rows = [helper.S('board'), helper.S('notes')];
   h.owners.claimOwner('workbox', 'board', 'alice');
@@ -49,4 +53,25 @@ test('session presentations are acknowledged by foreground browsers, scoped, ret
   await stopped.sessions([]);
   const empty = await reconnected.req('show_history', { ...session, sessionId: 'renamed' }, ['show_state']);
   assert.deepEqual(empty.entries, []);
+});
+
+test('moving a session merges newer destination visits and rebases files inside its workspace', async () => {
+  const source = { machineId: 'workbox', sessionId: 'notes' };
+  const destination = { machineId: 'laptop-a', sessionId: 'notes' };
+  const machines = await Promise.all([source, destination].map(async s => {
+    h.owners.claimOwner(s.machineId, s.sessionId, 'alice');
+    return h.machine(s.machineId, [helper.S(s.sessionId)]);
+  }));
+  const note = { target: '/work/report.md', kind: 'md', title: 'Report' };
+  await machines[0].call('notes', 'agent_show', { item: note });
+  const browser = await h.browser('alice');
+  await browser.req('show_pin', { ...source, target: note.target, pinned: true }, ['show_result']);
+  const web = { target: 'https://relay.example.com/notes', kind: 'web', title: 'Notes' };
+  await machines[1].call('notes', 'agent_show', { item: web });
+  const current = await browser.req('show_history', destination, ['show_state']);
+  h.relay.shows.move(source, destination, '/work', '/projects');
+  const history = await browser.req('show_history', destination, ['show_state']);
+  assert.deepEqual(history.entries.map((e: any) => [e.target, e.pinned]), [[web.target, false], ['/projects/report.md', true]]);
+  assert.equal(history.presentationId, current.presentationId);
+  assert.deepEqual((await browser.req('show_history', source, ['show_state'])).entries, []);
 });
