@@ -1,7 +1,7 @@
 import type { DesignContext } from './design-driver.mts';
 import assert from 'node:assert/strict';
 
-async function terminalChecks({page, click, wait, shot, setRelayOnline}: DesignContext) {
+async function terminalChecks({page, click, wait, shot, setRelayOnline, before}: DesignContext) {
   // Shift+Insert invokes Chromium's native paste while xterm owns Ctrl+V.
   const { targetInfo } = await page.s('Target.getTargetInfo');
   const webOrigin = await page.evaluate('location.origin');
@@ -9,20 +9,32 @@ async function terminalChecks({page, click, wait, shot, setRelayOnline}: DesignC
     permissions:['clipboardReadWrite', 'clipboardSanitizedWrite']});
   await page.evaluate(`(async()=>{const blob=await (await fetch('/favicon-32.png')).blob();
     await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);})()`);
-  await click('button[title^="当前：输入框模式"]');
+  const toggleDirect = async (direct: boolean) => {
+    if (!before) await click('.mobile-terminal-keys button[popovertarget]');
+    const mode = direct ? '按键直达终端' : '输入框模式';
+    await click('button[title^=' + JSON.stringify((before ? '当前：' : '') + mode) + ']');
+  };
+  await toggleDirect(false);
   await wait("document.activeElement.classList.contains('xterm-helper-textarea')");
   for (const type of ['rawKeyDown','keyUp'])
     await page.s('Input.dispatchKeyEvent', {type,key:'Insert',code:'Insert',modifiers:8,windowsVirtualKeyCode:45});
   await wait("document.body.innerText.includes('已插入')");
   await shot('mobile-image');
-  await click('button[title^="当前：按键直达终端"]');
-  await wait("!!document.querySelector('button[title^=\"当前：输入框模式\"]')");
+  await toggleDirect(true);
+  const composer = "[...document.querySelectorAll('textarea[aria-label=\"终端输入框\"]')].find(el => el.clientWidth)";
+  if (!before) {
+    await page.evaluate(composer + '.focus()');
+    await page.s('Input.insertText', { text: '草稿' });
+    await wait(composer + ".value.includes('草稿')");
+  }
 
   setRelayOnline(false);
   await wait("document.body.innerText.includes('连接中断，正在重连')");
+  if (!before) await wait(composer + '.disabled');
   await shot('mobile-disconnected');
   setRelayOnline(true);
   await wait("!document.body.innerText.includes('连接中断，正在重连')");
+  if (!before) await wait('!' + composer + '.disabled && ' + composer + ".value.includes('草稿')");
 }
 
 /** Run once per fresh design demo: this answers a question and launches a bash session. */
@@ -103,7 +115,11 @@ export default async function mobile(ctx: DesignContext) {
   await tap(label('个人信息'));
   await shotStage('mobile-profile', '#profile-nickname');
   await tap('button', '取消'); await disappears('#profile-nickname');
-  await tap(label('用量'));
+  if (before) await tap(label('用量'));
+  else {
+    await tap('.mobile-header-more');
+    await tap(menu + ' button', '用量');
+  }
   await shotStage('mobile-usage', '.usage-rows');
   await tap(label('关闭')); await disappears('.usage-panel');
   await tap('div[aria-label="文件夹 Project"] button[title="在这里新建会话"]');

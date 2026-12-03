@@ -176,7 +176,7 @@ export default async function workspace(ctx: DesignContext) {
   try { await click(newSession+' .sess-stop'); await wait('!document.querySelector(' + JSON.stringify(newSession) + ')'); }
   finally { endDialog(); }
   ctx.setRelayOnline(false);
-  const offline = '[role=status][title="连接中断，正在重连…"]';
+  const offline = ctx.before ? '[role=status][title="连接中断，正在重连…"]' : '.reconnect-banner';
   try {
     await wait('!!document.querySelector(' + JSON.stringify(offline) + ')');
     await shot('disconnected');

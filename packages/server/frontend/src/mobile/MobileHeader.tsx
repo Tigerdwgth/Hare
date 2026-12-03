@@ -56,7 +56,7 @@ export default function MobileHeader({ title, machineId, session, connected, pro
       </div>
       {questions > 0 && <button className="mobile-question-count" type="button"
         onClick={onQuestions} aria-expanded={!collapsed} aria-label={t('messages.pendingQuestions', { count: questions })}
-        style={{ ...button, minWidth: 34, color: T.accent, fontSize: T.fontCaption }}>
+        style={{ ...button, color: T.accent, fontSize: T.fontCaption }}>
         <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{questions}</span>
       </button>}
       <button className="mobile-header-more" type="button" onClick={() => setMenu(true)} aria-label={t('common.more')} style={button}><Icon name="more" size={20}/></button>
