@@ -285,6 +285,8 @@ test('named worker receives its assignment, rejects missing names, retains its n
       'browser received the automatic worker marker');
     assert.equal(firstWorkerReport(sessionId).cwd, home);
     const pane = `cc-${sessionId}`;
+    // The agent logs a prompt before its hooks report the turn. Until they do, the session still shows its earlier idle phase.
+    await until(() => eventKinds(firstId).includes('report'), 'worker finished its turn');
     assert.equal((await cli(pane, ['task', 'done', firstId])).json.task.status, 'done');
     await until(() => sessionOf(sessionId)?.phase === 'idle', 'reusable worker');
     const reused = await task('boss', ['spawn', secondId, '--name', '校对']);
