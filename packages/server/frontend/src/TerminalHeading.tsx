@@ -43,23 +43,15 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
     borderRadius: T.radiusSm, font: 'inherit', cursor: connected ? 'pointer' : 'default',
   };
   return <header data-terminal-heading style={{
-    display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 4,
+    display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', alignItems: 'center', columnGap: 8, rowGap: 2,
     padding: '6px 10px', borderBottom: `1px solid ${T.border}`, flexShrink: 0, background: T.bgPanel,
   }}>
-    <div style={{ flex: '1 1 145px', minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <strong title={shown.sessionId} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: T.fontBody }}>
           {getRunningSessionTitle(shown)}
         </strong>
         <TerminalStatus session={session} connected={connected} />
       </div>
-      <div style={{ display: 'flex', gap: 5, alignItems: 'center', color: T.textSecondary, fontSize: T.fontCaption }}>
-        <span style={ellipsis} title={terminal.machineId}>{terminal.machineId}</span>
-        {harness && <><span aria-hidden="true">·</span><span>{t(harness.labelKey)}</span></>}
-        {shown.cwd && <><Icon name="folder" size={12} /><span style={{ ...ellipsis, flex: '0 1 auto', minWidth: 0 }} title={shown.cwd}>{shown.cwd}</span></>}
-        {git && <span style={{ ...ellipsis, maxWidth: '32%', flexShrink: 0 }} title={git.title}>{git.ref}</span>}
-      </div>
-    </div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: T.fontCaption, opacity: connected ? 1 : 0.6 }}>
       {harness?.id === 'claude' && ['Opus', 'Fable'].map(label => <button key={label} type="button" className="model-pill"
         disabled={!connected} title={t('dashboard.modelSwitch', { model: label })}
@@ -68,6 +60,12 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
         title={t('migrate.dialogLabel')} aria-label={t('migrate.dialogLabel')} onClick={onMigrate}><Icon name="truck" size={15} /></button>}
       {session && canStopSession(session) && <button type="button" disabled={!connected} style={button}
         title={t('mobile.stopSession')} aria-label={t('mobile.stopSession')} onClick={onStop}><Icon name="stop" size={15} /></button>}
+    </div>
+    <div style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', gap: 6, alignItems: 'center', color: T.textSecondary, fontSize: T.fontCaption }}>
+      <span style={{ ...ellipsis, maxWidth: '30%', flexShrink: 0 }} title={terminal.machineId}>{terminal.machineId}</span>
+      {harness && <><span aria-hidden="true">·</span><span>{t(harness.labelKey)}</span></>}
+      {shown.cwd && <><Icon name="folder" size={12} /><span style={{ ...ellipsis, direction: 'rtl', textAlign: 'left', minWidth: 0 }} title={shown.cwd}><bdi dir="ltr">{shown.cwd}</bdi></span></>}
+      {git && <span style={{ ...ellipsis, maxWidth: '30%', flexShrink: 0 }} title={git.title}>{git.ref}</span>}
     </div>
   </header>;
 }

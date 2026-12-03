@@ -124,7 +124,9 @@ describe('Feishu secure context in Chromium', { skip: !existsSync(chrome) && 'Ch
       assert.deepEqual(await page.evaluate('[window.isSecureContext, typeof crypto.subtle]'), [true, 'object']);
       await logIn(page);
       await page.waitForEl(error);
-      assert.match(await page.evaluate(`document.querySelector('${error}').textContent`), /HARE_FEISHU_APP_ID/);
+      const setupMessage = await page.evaluate(`document.querySelector('${error}').textContent`);
+      assert.match(setupMessage, /飞书未接入，可直接在飞书中打开/);
+      assert.match(setupMessage, /HARE_FEISHU_APP_ID/);
       assert.ok(requests.includes(httpsOrigin + '/api/feishu/embed'));
       assert.equal(await page.evaluate(`document.querySelector('[data-feishu-embed] header a').href`), followedUrl);
       assert.deepEqual(await page.evaluate('history.state.folderDocument'), visit);

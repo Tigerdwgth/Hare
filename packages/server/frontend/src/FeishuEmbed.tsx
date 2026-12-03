@@ -11,7 +11,7 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
   const docs = useContext(Docs);
   const publicHttpsOrigin = docs?.publicHttpsOrigin;
-  const unavailableCode = docs?.features && !docs.features.includes('feishu-doc-sync/1') ? 'embed_not_configured' : embedUnavailableCode(url);
+  const unavailableCode = embedUnavailableCode(url);
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
   const [connecting, setConnecting] = useState(false), [connectError, setConnectError] = useState<Failure | null>(null);
