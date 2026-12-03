@@ -100,6 +100,25 @@ describe('机器选择', () => {
 });
 
 describe('红绿灯', () => {
+  test('一条会话变更只重新计算该行；未变的行仍调用最新的打开操作', () => {
+    let detailReads = 0;
+    const unchanged = {
+      ...SESSIONS[1],
+      get cwd() { detailReads++; return IDLE_ROW; },
+    };
+    render({ sessions: [SESSIONS[0], unchanged] });
+    expect(detailReads).toBeGreaterThan(0);
+    detailReads = 0;
+    render({
+      sessions: [{ ...SESSIONS[0], isRunning: false }, unchanged],
+      onOpen: (...args) => calls.push(['latest', ...args]),
+    });
+    expect(row(RUNNING_ROW).querySelector('span[title="空闲"]')).toBeTruthy();
+    expect(detailReads).toBe(0);
+    click(row(IDLE_ROW));
+    expect(calls).toEqual([['latest', 'workbox', 'my-shell', ['claude', '--resume', 'my-shell'], IDLE_ROW]]);
+  });
+
   test('isRunning=true 是黄灯，false 是绿灯（hook 驱动，与桌面版同一个字段）', () => {
     render();
     const running = row(RUNNING_ROW).querySelector('span[title="工作中"]');

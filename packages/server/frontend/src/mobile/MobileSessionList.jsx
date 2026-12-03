@@ -6,7 +6,8 @@ import { LazyPanel } from '../LazyPanel';
 import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch from '../FolderLaunch';
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
@@ -94,7 +95,7 @@ function FolderRow({ node, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, age, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   return (
@@ -142,7 +143,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
           }}>{getRunningSessionDetail(session)}</div>
         </div>
       </button>
-      <span style={{ color: T.textMuted, fontSize: '0.68rem', flexShrink: 0 }}>{timeAgo(session.mtime)}</span>
+      <span style={{ color: T.textMuted, fontSize: '0.68rem', flexShrink: 0 }}>{age}</span>
       {isOpen && (
         <button
           type="button"
@@ -170,7 +171,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
       ><Icon name="more" size={20} /></button>
     </div>
   );
-}
+});
 
 // Shared ordering actions for the session, folder, and destination menus.
 function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolder, close, t }) {
@@ -294,9 +295,12 @@ export default function MobileSessionList({
   const close = () => setSheet(null);
 
   // ── 会话行的 ⋯ ──
-  function openSessionMenu(session) {
+  const openSessionMenu = useCallback(session => {
     setSheet({ kind: 'session', session });
-  }
+  }, []);
+  const openRow = useCommittedCallback(onOpen);
+  const closeRowTab = useCommittedCallback(onCloseTab);
+  const viewRowMessages = useCommittedCallback(onViewMessages);
 
   function sessionMenuItems(session) {
     const pinned = isPinned(session);
@@ -491,20 +495,22 @@ export default function MobileSessionList({
   }
 
   function renderSession(s, depth, machineLabel) {
+    const key = sessionKey(s.machineId, s.sessionId);
     return (
       <SessionRow
-        key={`${s.machineId}:${s.sessionId}`}
+        key={key}
         session={s}
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
-        isOpen={openSessionKeys.has(sessionKey(s.machineId, s.sessionId))}
-        isActive={activeSessionKey === sessionKey(s.machineId, s.sessionId)}
-        onViewMessages={onViewMessages}
-        msgBadge={messageBadges?.get(sessionKey(s.machineId, s.sessionId))}
-        migrationBadge={migrationBadges?.get(sessionKey(s.machineId, s.sessionId))}
-        onOpen={onOpen}
-        onCloseTab={onCloseTab}
+        age={timeAgo(s.mtime)}
+        isOpen={openSessionKeys.has(key)}
+        isActive={activeSessionKey === key}
+        onViewMessages={viewRowMessages}
+        msgBadge={messageBadges?.get(key)}
+        migrationBadge={migrationBadges?.get(key)}
+        onOpen={openRow}
+        onCloseTab={closeRowTab}
         onMenu={openSessionMenu}
         T={T}
       />
