@@ -23,7 +23,7 @@ async function waitFor(page: Page, expression: string) {
   }
 }
 
-function watchTraffic(page: Page, sessionName: string) {
+export function watchTraffic(page: Page, sessionName: string) {
   const counts = { statusMessages: 0, terminalMessages: 0, terminalBytes: 0 };
   const off = page.on('Network.webSocketFrameReceived', ({response}) => {
     if (response.opcode !== 1) return;
@@ -37,7 +37,7 @@ function watchTraffic(page: Page, sessionName: string) {
   return {counts, off};
 }
 
-async function openScenario(page: Page, fixture: Load, name: Case, out: string) {
+export async function openScenario(page: Page, fixture: Load, name: Case, out: string) {
   await installScrollProbe(page);
   await page.s('Network.setBypassServiceWorker', {bypass: true});
   await page.s('Network.setBlockedURLs', {urls: ['*://fonts.googleapis.com/*']});
@@ -105,7 +105,7 @@ async function openScenario(page: Page, fixture: Load, name: Case, out: string) 
 }
 
 type Point = {x: number; y: number};
-async function touchSwipe(page: Page, center: Point, distance: number) {
+export async function touchSwipe(page: Page, center: Point, distance: number) {
   // Explicit trusted touch points also work in headless Chromium where synthesizeScrollGesture
   // can dispatch just touchstart and touchend. Lifting with velocity lets the native list fling.
   const start = center.y - distance / 2;
@@ -118,7 +118,7 @@ async function touchSwipe(page: Page, center: Point, distance: number) {
   await page.s('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
 }
 
-async function wheel(page: Page, center: Point, distance: number) {
+export async function wheel(page: Page, center: Point, distance: number) {
   const origin = performance.now();
   for (let step = 0; step < 60; step++) {
     await cdp.sleep(Math.max(0, origin + step * 1000 / 60 - performance.now()));
@@ -224,4 +224,4 @@ async function main() {
   } finally { await fixture.stop(); }
 }
 
-await main();
+if (import.meta.main) await main();

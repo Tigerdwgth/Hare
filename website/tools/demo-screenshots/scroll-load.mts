@@ -13,6 +13,7 @@ import harness from '../../../packages/server/tests/helpers/task-relay.js';
 import * as folders from '../../../packages/server/session-folders.mts';
 import { FixtureCleanup } from '../../../tests/helpers/fixture-cleanup.mts';
 import { stopChild } from '../../../tests/helpers/stop-child.mts';
+import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -52,11 +53,18 @@ function machineEnv(dir: string) {
   };
 }
 
-async function setup(cleanup: FixtureCleanup, dist: string) {
+async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux' | 'zmx') {
   fs.accessSync(path.join(dist, 'index.html'));
   const dir = fs.mkdtempSync('/tmp/hare-scroll-');
   cleanup.defer(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = machineEnv(dir);
+  const zmx = targetBackend === 'zmx' ? createIsolatedZmx('hzscroll-') : null;
+  if (targetBackend === 'zmx') {
+    assert(zmx, 'zmx must be installed for the local xterm scrollback benchmark');
+    cleanup.defer(() => zmx.kill());
+    env.ZMX_DIR = env.HARE_ZMX_DIR = zmx.dir;
+    fs.symlinkSync(zmx.real, path.join(env.PATH, 'zmx'));
+  }
   const project = path.join(env.HOME, 'project');
   const h = await harness.startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
   cleanup.defer(() => h.stop());
@@ -84,8 +92,12 @@ async function setup(cleanup: FixtureCleanup, dist: string) {
   const target = '=' + sessionName + ':';
   for (const [i, name] of names.entries()) {
     const program = i < 3 ? [process.execPath, fileURLToPath(new URL('./scroll-output.mts', import.meta.url)), dir, name, path.join(root, 'hooks/status.js')] : ['/bin/sleep', 'infinity'];
+    if (i === 0 && zmx) {
+      zmx.start(name, program, { env, cwd: project, cols: 120, rows: 36, labels: ['hare.tool=claude'] });
+      continue;
+    }
     tmux('new-session', '-d', '-s', name, '-x', '120', '-y', '36', '-c', project, ...program);
-    if (i === 0) {
+    if (i === (zmx ? 1 : 0)) {
       cleanup.defer(() => { tmux('kill-server'); });
       tmux('set-option', '-g', 'status', 'off');
       tmux('set-option', '-g', 'mouse', 'on');
@@ -93,7 +105,7 @@ async function setup(cleanup: FixtureCleanup, dist: string) {
   }
   fs.writeFileSync(path.join(env.HARE_HOME, 'config.json'), JSON.stringify({ machineId: 'workbox',
     centralServer: { enabled: true, url: `ws://127.0.0.1:${h.port}/ws`, machineToken: h.tokens.workbox, machineId: 'workbox' },
-    terminal: { backend: 'tmux' }, defaultWorkDir: project }));
+    terminal: { backend: targetBackend }, defaultWorkDir: project }));
   const fd = fs.openSync(path.join(dir, 'daemon.log'), 'a');
   const daemon = spawn(process.execPath, [path.join(root, 'bin/cli.js'), '--daemon', 'start', '--foreground'], { env, cwd: project, stdio: ['ignore', fd, fd] });
   fs.closeSync(fd);
@@ -147,19 +159,19 @@ async function setup(cleanup: FixtureCleanup, dist: string) {
     if (wasLive) await setOutput(true);
     return before.limit;
   }
-  await fillScrollback();
+  if (!zmx) await fillScrollback();
   return { url: 'http://127.0.0.1:' + h.port, token: h.jwts.alice, sessionName, projectName, documentTitle, setOutput, fillScrollback,
     historyPosition: () => history().position,
     writeTerminal: (text: string) => control({ text }),
     resetHistory() { if (history().inMode) tmux('send-keys', '-t', target, '-X', 'cancel'); },
     stats: () => ({ ...counts, sessions: names.length, folders: leaves.length * 2 + parents.length, pinnedSessions: 4, streamingPanes: 3,
-      targetRows: Number(fs.readFileSync(path.join(dir, 'target-rows')).readBigUInt64LE()), history: history() }),
+      targetRows: Number(fs.readFileSync(path.join(dir, 'target-rows')).readBigUInt64LE()), history: zmx ? null : history() }),
     stop: () => cleanup.close(),
   };
 }
 
-export async function startScrollLoad(dist = path.join(root, 'packages/server/frontend/dist')) {
+export async function startScrollLoad(dist = path.join(root, 'packages/server/frontend/dist'), targetBackend: 'tmux' | 'zmx' = 'tmux') {
   const cleanup = new FixtureCleanup();
-  try { return await setup(cleanup, path.resolve(dist)); }
+  try { return await setup(cleanup, path.resolve(dist), targetBackend); }
   catch (err) { await cleanup.close(); throw err; }
 }
