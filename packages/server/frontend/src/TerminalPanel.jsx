@@ -13,7 +13,7 @@ import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
+  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
 import { selectionAsCommand } from './terminal-command-copy';
@@ -284,7 +284,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
+    openTerminal(term, containerRef.current);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;

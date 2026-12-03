@@ -4,7 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
 import {
-  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
+  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
 import { takeWheelSteps, buildWheelSequence, fingerDeltaToAccum } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
@@ -225,7 +225,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.open(containerRef.current);
+    openTerminal(term, containerRef.current);
     fitAddon.fit();
     termRef.current = term;
     fitRef.current = fitAddon;

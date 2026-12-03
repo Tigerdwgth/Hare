@@ -18,6 +18,22 @@ const ENCODE_CHUNK_BYTES = 0x8000;
 // 页面或终端页签隐藏时写入合批的间隔。浏览器后台的定时器还可能被节流到约 1 秒。
 const HIDDEN_FLUSH_MS = 100;
 
+export function openTerminal(term, host) {
+  term.open(host);
+  // xterm 6.0 requests a selection redraw on every buffer scroll. Its DOM
+  // renderer replaces all rows even when both old and new selections are empty.
+  // Only filter that no-op. A live selection must move with the viewport, and
+  // the first clear must remove its highlights. Normal row refresh is separate.
+  const renderService = term._core._renderService;
+  const updateSelection = renderService.handleSelectionChanged.bind(renderService);
+  let hadEndpoint = false;
+  renderService.handleSelectionChanged = (start, end, columnMode) => {
+    const hasEndpoint = Boolean(start || end);
+    if (hasEndpoint || hadEndpoint) updateSelection(start, end, columnMode);
+    hadEndpoint = hasEndpoint;
+  };
+}
+
 /**
  * 要发给 PTY 的文本 → relay 协议里的 base64。
  * 终端是字节管道，中文必须先按 UTF-8 编码再 base64，直接 btoa 会抛 InvalidCharacterError。
