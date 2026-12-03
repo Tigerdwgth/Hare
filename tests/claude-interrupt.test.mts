@@ -106,6 +106,9 @@ describe('被打断的会话', { skip: zx ? false : '本机没有 zmx' }, () => 
     await until(() => phase('again') === 'idle', '空闲');
     assert.equal(status('again'), 'idle');
     assert.equal([...lastSent.keys()].some((key) => key.includes('again')), false);
+    await rig.stopDaemon();
+    await rig.startDaemon();
+    await until(() => phase('again') === 'idle', 'daemon 重启后仍是空闲');
     await start('again', '慢慢做第二件', 'running');
     await sleep(6000);
     assert.equal(phase('again'), 'running', '上一次的打断不影响新的一轮');
