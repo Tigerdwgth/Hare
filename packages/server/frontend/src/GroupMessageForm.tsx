@@ -45,7 +45,7 @@ export default function GroupMessageForm({ token, folders, sessions, notify }: P
         })).join(', ');
         notify(t('messages.groupPartial', { count: accepted, targets }), 'error');
       } else notify(t('messages.groupSent', { count: accepted }), 'info');
-      if (accepted) setText('');
+      if (accepted) setText(current => current === text ? '' : current);
     } catch (err) {
       notify(err instanceof Error ? err.message : t('messages.sendFailed'), 'error');
     } finally {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { test } from 'node:test';
 import cdp from '../website/tools/demo-screenshots/cdp.js';
 import { createDaemonRig } from './helpers/daemon-rig.mts';
+import { sessionOwners } from './helpers/legacy.mts';
 import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
 import { serveFrontend } from './helpers/serve-frontend.mts';
@@ -73,6 +74,29 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   page.on('Page.javascriptDialogOpening', () => void page.s('Page.handleJavaScriptDialog', { accept: true }));
   await page.clickEl('.sess-stop');
   await t.waitFor(async () => assert.match(String(await notices()), /Session stopped/));
+
+  // An offline, pinned recipient accepts a message into the real relay's delivery queue.
+  sessionOwners().setOwner('laptop-a', 'notes', 'admin');
+  rig.toRelay({ type: 'pin_session', machineId: 'laptop-a', sessionId: 'notes', pinned: true });
+  await page.clickEl('button[aria-label="Messages"]');
+  const editor = 'textarea[aria-label="Message"]';
+  await page.waitForEl(editor);
+  await page.evaluate(`document.querySelector('${editor}').focus()`);
+  await page.s('Input.insertText', { text: 'First message' });
+  let responseId: string | undefined;
+  const unsubscribe = page.on('Fetch.requestPaused', (event: { requestId: string }) => { responseId = event.requestId; });
+  await page.s('Fetch.enable', { patterns: [{ urlPattern: '*/api/messages/send', requestStage: 'Response' }] });
+  await page.clickEl('button[type=submit]', 'Send');
+  await t.waitFor(() => assert.ok(responseId));
+  await page.evaluate(`document.querySelector('${editor}').select()`);
+  await page.s('Input.insertText', { text: 'Next draft' });
+  await page.s('Fetch.continueResponse', { requestId: responseId });
+  await page.s('Fetch.disable');
+  unsubscribe();
+  await t.waitFor(async () => assert.match(String(await notices()), /Queued for 1 recipient/));
+  assert.equal(await page.evaluate(`document.querySelector('${editor}').value`), 'Next draft');
+  await page.clickEl('button[aria-label="Messages"]');
+
   await page.clickEl('button[aria-label="New"]');
   await page.clickEl('[role=dialog] button', 'bash');
   await page.evaluate("document.querySelector('[role=dialog] input').select()");
