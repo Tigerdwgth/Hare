@@ -210,7 +210,7 @@ export function assertUsable(): string {
   const version = installedVersion();
   const probe: ZmxProbe = version ? { bin: ZMX_BIN, version } : { bin: probeZmx().bin, version: null };
   const problem = probeProblem(probe);
-  if (problem) throw new Error(`${problem} (PATH=${process.env.PATH})\n${installHint()}`);
+  if (problem) throw new Error(`Hare 需要安装 zmx ≥ ${MIN_VERSION}。${problem} (PATH=${process.env.PATH})\n${installHint()}`);
   return version as string;
 }
 

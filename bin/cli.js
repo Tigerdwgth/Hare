@@ -9,6 +9,11 @@
     process.exit(1);
   }
 }
+const args = process.argv.slice(2);
+if (args[0] === 'sessions' || args[0] === '--remove-agent-restore') {
+  console.error(`hare ${args[0]} 命令已移除。`);
+  process.exit(1);
+}
 const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -261,9 +266,6 @@ function printTerminalBackend() {
   if (!report.ok) console.log('  （由 launchd / systemd 托管的 daemon 用 `hare service install` 时的 PATH；解决之前 daemon 启动会直接报错退出）');
   return report;
 }
-
-// 处理子命令与各种 --flag
-const args = process.argv.slice(2);
 
 /** `--name value` 与 `--name=value` 两种写法都认。 */
 function flagValue(name, fallback = null) {

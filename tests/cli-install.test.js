@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 
 const {
   CRONTAB_MARKER, buildCrontabLines, stripOurCrontabLines, crontabWithOurLines,
@@ -23,6 +23,38 @@ function sandbox() {
 
 // 向导的 8 个问题：4 个 hook 开关 + 路径修复 + 格式化工具 全部回车默认，Dashboard 与 crontab 选 n
 const WIZARD_ANSWERS = ['', '', '', '', '', '', 'n', 'n'];
+
+test('已移除的 sessions 和 --remove-agent-restore 命令报错退出', (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.root, { recursive: true, force: true }));
+  for (const args of [['sessions'], ['sessions', 'migrate-to-zmx'], ['--remove-agent-restore']]) {
+    const result = spawnSync(process.execPath, [CLI, ...args], {
+      env: { ...process.env, HOME: box.home, HARE_HOME: box.hare }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    assert.strictEqual(result.status, 1);
+    assert.ok(result.stderr.includes(args[0]), result.stderr);
+    assert.match(result.stderr, /已移除/);
+    assert.doesNotMatch(result.stdout, /安装向导/);
+    assert.ok(!fs.existsSync(box.hare));
+  }
+});
+
+test('配置仍选 tmux 且找不到 zmx 时，daemon 启动错误直接给出最低版本', (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.root, { recursive: true, force: true }));
+  fs.mkdirSync(box.hare);
+  fs.writeFileSync(path.join(box.hare, 'config.json'), JSON.stringify({
+    centralServer: { enabled: true, url: 'ws://localhost:0/ws', machineToken: 'test' },
+    terminal: { backend: 'tmux' },
+  }));
+  const result = spawnSync(process.execPath, [CLI, '--daemon', 'start', '--foreground'], {
+    env: { HOME: box.home, PATH: box.home, HARE_HOME: box.hare, HARE_ZMX_DIR: path.join(box.root, 'zmx') },
+    encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.strictEqual(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr.split('\n')[0], /需要安装 zmx ≥ 1\.0\.0/);
+  assert.match(result.stderr, /PATH 里找不到 zmx/);
+});
 
 /**
  * 像人一样答题：每出现一个提示（以 ": " 结尾）才写下一行。
