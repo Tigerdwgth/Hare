@@ -1,11 +1,14 @@
 import dns from 'node:dns';
+import { once } from 'node:events';
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import os from 'node:os';
 import { forbiddenAddress, pinnedLookup } from './outbound-guard.mts';
 
-type Verdict = { allowed: true } | { allowed: false; reason: 'self' | 'mixed_content' | 'private_address' | 'frame_policy' | 'unverified' };
+type Verdict = { allowed: true; notice?: 'private_address' | 'unverified' }
+  | { allowed: false; reason: 'self' | 'mixed_content' | 'frame_policy' | 'invalid_url' };
+const unverified: Verdict = { allowed: true, notice: 'unverified' };
 
 function matchesAncestor(source: string, page: URL, parent: URL): boolean {
   if (source === '*') return true;
@@ -32,49 +35,61 @@ export function frameHeadersPermit(headers: http.IncomingHttpHeaders, page: URL,
     enforced = true;
     if (!ancestors.slice(1).some(s => matchesAncestor(s, page, parent))) return false;
   }
-  const xfo = headers['x-frame-options'];
-  return enforced || !xfo || String(xfo).toUpperCase() === 'SAMEORIGIN' && parent.origin === page.origin;
+  if (enforced || !headers['x-frame-options']) return true;
+  const options = String(headers['x-frame-options']).toUpperCase().split(',').map(value => value.trim());
+  return !options.includes('DENY') && (!options.includes('SAMEORIGIN') || parent.origin === page.origin);
 }
 
 export async function inspectFrame(raw: unknown, origin: unknown): Promise<Verdict> {
-  const unknown: Verdict = { allowed: false, reason: 'unverified' };
-  if (typeof raw !== 'string' || typeof origin !== 'string' || !URL.canParse(raw) || !URL.canParse(origin)) return unknown;
-  const parent = new URL(origin);
-  let page = new URL(raw);
-  const seen = new Set<string>();
-  // One deadline covers redirects and the complete exchange. No response body or caller credentials are sent back.
+  const page = typeof raw === 'string' && URL.parse(raw);
+  const parent = typeof origin === 'string' && URL.parse(origin);
+  if (!page || !parent || !['http:', 'https:'].includes(page.protocol) || !['http:', 'https:'].includes(parent.protocol)) {
+    return { allowed: false, reason: 'invalid_url' };
+  }
   const signal = AbortSignal.timeout(6000);
   try {
-    while (!seen.has(page.href) && seen.size <= 20) {
-      seen.add(page.href);
-      if (!['http:', 'https:'].includes(page.protocol) || page.username || page.password) return unknown;
-      if (page.origin === parent.origin) return { allowed: false, reason: 'self' };
-      if (parent.protocol === 'https:' && page.protocol === 'http:') return { allowed: false, reason: 'mixed_content' };
-      const host = page.hostname.replace(/^\[|\]$/g, '');
-      const family = net.isIP(host);
-      const addresses = family ? [{ address: host, family }] : await dns.promises.lookup(host, { all: true });
-      const local = Object.values(os.networkInterfaces()).flat().map(i => i?.address);
-      if (!addresses.length || addresses.some(a => local.includes(a.address) || forbiddenAddress(a.address, { allowPrivate: false }))) {
-        return { allowed: false, reason: 'private_address' };
-      }
-      const transport = page.protocol === 'https:' ? https : http;
-      const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
-        const req = transport.get(page, { agent: false, signal, lookup: pinnedLookup(host, addresses) as typeof dns.lookup,
-          headers: { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } }, resolve);
-        req.on('error', reject);
-      });
-      response.destroy();
-      const status = response.statusCode!;
-      if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
-        page = new URL(response.headers.location, page);
-        continue;
-      }
-      if (!frameHeadersPermit(response.headers, page, parent)) return { allowed: false, reason: 'frame_policy' };
-      return status >= 200 && status < 300 && status !== 204 && status !== 205 ? { allowed: true } : unknown;
-    }
+    // System DNS lookup itself cannot be aborted. The deadline also bounds time spent waiting for it.
+    return await Promise.race([probe(page, parent, signal), once(signal, 'abort').then(() => unverified)]);
   } catch {
-    // DNS, TLS and HTTP errors are surfaced in the panel as an unverifiable destination.
-    return unknown;
+    // DNS, TLS and transport errors leave embedding to the browser, with an explanation in the panel.
+    return unverified;
   }
-  return unknown;
+}
+
+async function probe(page: URL, parent: URL, signal: AbortSignal): Promise<Verdict> {
+  const seen = new Set<string>();
+  while (!seen.has(page.href) && seen.size <= 20) {
+    seen.add(page.href);
+    if (page.origin === parent.origin) return { allowed: false, reason: 'self' };
+    if (parent.protocol === 'https:' && page.protocol === 'http:') return { allowed: false, reason: 'mixed_content' };
+    if (!['http:', 'https:'].includes(page.protocol) || page.username || page.password) return unverified;
+    const host = page.hostname.replace(/^\[|\]$/g, '');
+    const family = net.isIP(host);
+    const addresses = family ? [{ address: host, family }] : await dns.promises.lookup(host, { all: true });
+    const local = Object.values(os.networkInterfaces()).flat().map(i => i?.address);
+    if (!addresses.length || signal.aborted) return unverified;
+    if (addresses.some(a => local.includes(a.address) || forbiddenAddress(a.address, { allowPrivate: false }))) {
+      return { allowed: true, notice: 'private_address' };
+    }
+    const transport = page.protocol === 'https:' ? https : http;
+    const response = await new Promise<http.IncomingMessage>((resolve, reject) => {
+      const req = transport.get(page, { agent: false, signal, lookup: pinnedLookup(host, addresses) as typeof dns.lookup,
+        headers: { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } }, resolve);
+      req.on('error', reject);
+    });
+    response.destroy();
+    const status = response.statusCode!;
+    if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+      page = new URL(response.headers.location, page);
+      continue;
+    }
+    return responseFramePolicy(status, response.headers, page, parent);
+  }
+  return unverified;
+}
+
+export function responseFramePolicy(status: number, headers: http.IncomingHttpHeaders, page: URL, parent: URL): Verdict {
+  // An anonymous error page may have entirely different headers from the dashboard a signed-in browser gets.
+  if (status < 200 || status >= 300 || status === 204 || status === 205) return unverified;
+  return frameHeadersPermit(headers, page, parent) ? { allowed: true } : { allowed: false, reason: 'frame_policy' };
 }

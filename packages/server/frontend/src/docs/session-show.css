@@ -38,6 +38,20 @@
 .show-history p, .show-message { padding: .75rem 1rem; color: var(--hare-muted); }
 .show-message { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
 .show-message a, .show-badge { color: var(--hare-accent); }
+.show-message .show-external-primary {
+  display: inline-flex; padding: .45rem .75rem; border-radius: var(--hare-radius-sm);
+  background: var(--hare-fill); color: var(--hare-on-fill); font-weight: 600; text-decoration: none;
+}
+.show-frame-notice {
+  display: flex; flex: none; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .2rem .6rem; border-bottom: 1px solid var(--hare-border); color: var(--hare-muted); font-size: .75rem;
+}
+.show-frame-notice a { color: var(--hare-accent); }
+.show-frame-notice button {
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px;
+  border: 0; border-radius: var(--hare-radius-sm); background: transparent; color: inherit; cursor: pointer;
+}
+.show-frame-notice button:hover { background: var(--hare-hover); }
 .show-history-row { padding-block: .55rem; background: transparent; }
 .show-history-row .show-history-title { display: flex; align-items: flex-start; flex-direction: column; }
 .show-history-title strong, .show-history-title small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
