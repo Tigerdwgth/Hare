@@ -19,6 +19,7 @@ export interface HookState {
   phase: string;
   /** 最后一次 hook 事件发生的时刻（ms）。 */
   ts: number;
+  statusHook?: { hookEvent: string; notificationType?: string; timestamp: number };
   /** 会话名（tmux 会话名 / zmx 会话的 Hare 名）；不在终端会话里的 agent 没有。 */
   tmux?: string;
   /** agent 所在窗格。 */

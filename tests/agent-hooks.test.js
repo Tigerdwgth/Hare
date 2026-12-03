@@ -122,6 +122,13 @@ describe('status.js 真实执行', () => {
     assert.strictEqual(evt.notificationType, 'ask_user');
   });
 
+  test('ExitPlanMode requests approval', async () => {
+    await run(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'ExitPlanMode', session_id: 'work', cwd: '/w' }));
+    const evt = await waitForEvent();
+    assert.strictEqual(evt.hookState, 'done');
+    assert.strictEqual(evt.notificationType, 'permission_prompt');
+  });
+
   test('不在 tmux 里的批量任务不上报（否则浏览器每次 Stop 都响提示音）', async () => {
     await run(JSON.stringify({ hook_event_name: 'Stop', session_id: 'exec', cwd: '/w' }), {});
     await new Promise(r => setTimeout(r, 500));

@@ -136,6 +136,10 @@ test('moving an idle agent to a second pane persists its delivery address', { sk
     second.disconnect();
     const third = make();
     assert.equal(third.hookInfo('work').pane, secondPane);
+    assert.deepEqual(third._messagingFields({ sessionId: 'work' }, 3000).statusHook, { hookEvent: 'Stop', timestamp: 3000 });
+    third.updateHookState('conv', 'done', 'work', 4000, { hookEvent: 'PreToolUse', notificationType: 'ask_user', pane: secondPane });
+    assert.deepEqual(third._messagingFields({ sessionId: 'work' }, 4000).statusHook,
+      { hookEvent: 'PreToolUse', notificationType: 'ask_user', timestamp: 4000 });
     third.disconnect();
   } finally {
     tmux.kill();

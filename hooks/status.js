@@ -17,10 +17,9 @@ const DONE_EVENTS = new Set(['Stop', 'StopFailure', 'Interrupt', 'SessionEnd', '
 const WAITING_NOTIFICATIONS = new Set(['permission_prompt', 'idle_prompt', 'elicitation_dialog']);
 // 这几个工具一调用就是停下来问人：Claude 的 AskUserQuestion（提问）、ExitPlanMode（请人批准计划），
 // Codex 的 request_user_input。它们只触发 PreToolUse，不触发 PermissionRequest / Notification，
-// 按心跳处理会一直亮黄灯。现在把这次 PreToolUse 记成「等人」（通知子类型 ask_user），并且照常转发给浏览器；
+// 按心跳处理会一直亮黄灯。PreToolUse 区分提问和批准计划，并且照常转发给浏览器；
 // 人答完之后工具结束的 PostToolUse 心跳会把灯点回黄色。
 const ASK_USER_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode', 'request_user_input']);
-const ASK_USER_NOTIFICATION = 'ask_user';
 
 // 会话间消息（docs/session-messaging.md 3.2 节）要的三个字段：
 //   tmuxPane：agent 所在窗格（%12），投递直接打到这个窗格，分屏后也不会打错；
@@ -51,7 +50,7 @@ function isAskUser(hookEvent, data = {}) {
 
 /** 通知子类型：Notification 用 agent 给的；问人的 PreToolUse 记成 ask_user。 */
 function notificationTypeFor(hookEvent, data = {}) {
-  if (isAskUser(hookEvent, data)) return ASK_USER_NOTIFICATION;
+  if (isAskUser(hookEvent, data)) return data.tool_name === 'ExitPlanMode' ? 'permission_prompt' : 'ask_user';
   return typeof data.notification_type === 'string' ? data.notification_type : '';
 }
 
