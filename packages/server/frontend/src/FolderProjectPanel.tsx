@@ -5,11 +5,13 @@ import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { useFeishu, failureOf, type DocumentVisit, type DocumentNavigation, type Failure } from './feishu';
 import FeishuEmbed from './FeishuEmbed';
+import ExternalPage from './docs/ExternalPage';
+import { FolderDocumentHeader } from './docs/FolderDocumentHeader';
 import { FeishuError, FeishuStatus } from './FeishuSync';
 export interface Todo { id: string; text: string; createdAt: number; completedAt: number | null }
 interface LocalDocument { kind: 'local'; id: string; machineId: string; path: string; name: string }
 export type FolderDocument = FeishuDocument | LocalDocument;
-interface FeishuDocument { kind?: 'feishu'; id: string; url: string; name: string; documentId: string | null }
+interface FeishuDocument { kind?: 'feishu' | 'web'; id: string; url: string; name: string; documentId?: string | null }
 export interface FolderPanelData { todos: Todo[]; documents: (FeishuDocument | LocalDocument)[] }
 interface Props { panelHistories?: Map<string, DocumentNavigation>; initialUrl?: string; initialDocumentId?: string; folder: { id: string; name: string; panel: FolderPanelData }; token: string; mobile?: boolean; expanded?: boolean; onToggleExpand?: () => void; onClose: () => void; onLaunch: () => void }
 const button: CSSProperties = { border: 'none', borderRadius: 'var(--hare-radius-sm)', padding: '4px 8px', background: 'var(--hare-hover)', color: 'inherit', cursor: 'pointer', font: 'inherit', flexShrink: 0 };
@@ -119,7 +121,9 @@ export default function FolderProjectPanel({ panelHistories, initialUrl, initial
     {selected?.kind === 'local' ? (
       <FolderDocumentViewer key={JSON.stringify(visit)} machineId={selected.machineId} initialPath={visit.path ?? selected.path} initialHash={visit.hash} initialSearch={visit.search} onLocalLink={(path, hash, search) => follow({path, hash, search})} folderId={folder.id} mobile={mobile} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : selected ? (
-      <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
+      selected.kind === 'web' && !/(^|\.)(feishu\.cn|larksuite\.com)$/.test(new URL(selected.url).hostname)
+        ? <><FolderDocumentHeader name={selected.name || selected.url} url={selected.url} externalLabel={t('docs.newTab')} onBack={backToList} actions={panelActions}/><ExternalPage key={selected.url} url={selected.url} title={selected.name} token={token}/></>
+        : <FeishuEmbed key={selected.url} project={{ folderId: folder.id, documentId: selected.id, url: visit.url }} connection={feishu.state?.connection} url={selected.url} name={selected.name} token={token} actions={panelActions} historyControls={historyControls} onDocumentLink={followFeishu} onBack={backToList} />
     ) : <div style={{ padding: 16, overflow: 'auto', flex: 1 }}>
       {error && <FeishuError error={error} />}
       <section aria-label={t('project.todos')}>

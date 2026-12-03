@@ -32,6 +32,7 @@ import {
 import { shortMachineId } from './machine-name';
 import { sessionKey, isSameSession } from './session-key';
 import SessionMessageBadge from './SessionMessageBadge';
+import { ShowBadge } from './docs/ShowIndicators';
 import MigrationBadge from './MigrationBadge';
 import SessionGitChip from './SessionGitChip';
 import { canMigrate, isOpenMigration } from './migrations';
@@ -203,6 +204,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
   const badges = (
     <>
       <SessionTaskBadge taskIds={taskIds} onOpenTask={id => actions.current.onOpenTask(id)} T={T} />
+      <ShowBadge session={session} />
       {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.66rem' }}>{t('tasks.autoWorker')}</span>}
       <MigrationBadge badge={migrationBadge} onClick={id => actions.current.onMigrate(machineId, session.sessionId, id)} />
       <SessionMessageBadge badge={msgBadge} onOpen={() => actions.current.onViewMessages(machineId, session.sessionId)} />

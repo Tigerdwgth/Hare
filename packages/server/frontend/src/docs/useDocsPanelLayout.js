@@ -14,6 +14,7 @@ function load() {
     open: saved.open === true,
     expanded: saved.expanded === true,
     width: Number.isFinite(saved.width) ? saved.width : DEFAULT_WIDTH,
+    ...(saved.sized || (saved.width !== undefined && saved.width !== DEFAULT_WIDTH) ? {sized: true} : {}),
   };
 }
 
@@ -23,7 +24,7 @@ function load() {
  *   toggleExpanded: () => void, onResizeStart: (e: PointerEvent) => void }}
  *   attachRow 当作 ref 挂在「终端 + 面板」那一行上：拖动时按它的右边缘和宽度算面板宽度
  */
-export default function useDocsPanelLayout() {
+export default function useDocsPanelLayout(scope = '') {
   const [layout, setLayout] = useState(load);
   const initialLayout = useRef(layout);
   const [dragging, setDragging] = useState(false);
@@ -35,9 +36,29 @@ export default function useDocsPanelLayout() {
     if (!dragging && layout !== initialLayout.current) localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
   }, [layout, dragging]);
 
-  const toggleOpen = useCallback(() => setLayout(prev => ({ ...prev, open: !prev.open })), []);
-  const close = useCallback(() => setLayout(prev => ({ ...prev, open: false })), []);
+  const [sessionOpens, setSessionOpens] = useState(() => JSON.parse(sessionStorage.getItem('hare-show-panels') ?? '{}'));
+  const open = scope && Object.hasOwn(sessionOpens, scope) ? sessionOpens[scope] : layout.open;
+  const setSessionOpen = useCallback(value => {
+    if (!scope) return;
+    setSessionOpens(previous => ({...previous, [scope]: value}));
+  }, [scope]);
+  useEffect(() => {
+    if (Object.keys(sessionOpens).length) sessionStorage.setItem('hare-show-panels', JSON.stringify(sessionOpens));
+  }, [sessionOpens]);
+  const toggleOpen = useCallback(() => {
+    if (scope) setSessionOpen(!open);
+    else setLayout(prev => ({ ...prev, open: !prev.open }));
+  }, [scope, open, setSessionOpen]);
+  const close = useCallback(() => {
+    if (scope) setSessionOpen(false);
+    else setLayout(prev => ({ ...prev, open: false }));
+  }, [scope, setSessionOpen]);
   const toggleExpanded = useCallback(() => setLayout(prev => ({ ...prev, expanded: !prev.expanded })), []);
+  const present = useCallback(() => {
+    const half = Math.ceil(rowRef.current.getBoundingClientRect().width / 2);
+    setSessionOpen(true);
+    setLayout(prev => ({ ...prev, width: prev.sized ? prev.width : Math.max(prev.width, half), sized: true }));
+  }, [setSessionOpen]);
 
   const onResizeStart = useCallback((e) => {
     e.preventDefault();
@@ -50,7 +71,7 @@ export default function useDocsPanelLayout() {
       const rect = rowRef.current.getBoundingClientRect();
       const max = Math.max(MIN_PANEL_WIDTH, rect.width - MIN_TERMINAL_WIDTH);
       const width = Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, rect.right - e.clientX)));
-      setLayout(prev => ({ ...prev, width }));
+      setLayout(prev => ({ ...prev, width, sized: true }));
     };
     const onUp = () => setDragging(false);
     window.addEventListener('pointermove', onMove);
@@ -63,5 +84,5 @@ export default function useDocsPanelLayout() {
     };
   }, [dragging]);
 
-  return { ...layout, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart };
+  return { ...layout, open, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present };
 }

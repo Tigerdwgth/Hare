@@ -3,6 +3,21 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/docs';
 
 const en: DomainShape<typeof zh> = {
+  showPath: "Open… path or URL",
+  showOpen: "Open",
+  showRecent: "Recently shown",
+  showEmpty: "Nothing has been shown in this session yet.",
+  showPin: "Pin",
+  showUnpin: "Unpin",
+  showRemove: "Remove from recently shown",
+  showPending: "Ready to view: {title}",
+  showBanner: "Board: {title}",
+  openExternal: "Open in a new tab",
+  frameSelf: "Hare pages cannot be embedded in this panel.",
+  frameMixed: "This HTTPS panel cannot embed an HTTP page.",
+  framePrivate: "Embedding permissions cannot be checked for a local or private network address.",
+  framePolicy: "This website’s security policy prevents this page from being embedded.",
+  frameUnverified: "The website’s embedding policy could not be verified.",
   gitModified: 'Modified',
   gitNew: 'New',
   gitIgnored: 'Ignored',

@@ -37,8 +37,8 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   function onMessage(event) {
     const msg = parseWsMessage(event);
     if (!msg) return;
-    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content') {
-      settle(msg.requestId, (p) => (msg.error ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
+    if (msg.type === 'project_docs' || msg.type === 'project_asset' || msg.type === 'site_granted' || msg.type === 'file_content' || msg.type === 'show_result' || msg.type === 'show_state') {
+      settle(msg.requestId, (p) => ((msg.error || (msg.type === 'show_result' && msg.code)) ? p.reject(Object.assign(new Error(serverError(msg)), { code: msg.code })) : p.resolve(msg)));
     } else if (msg.type === 'site_changes_result') {
       // 凭据过期 / 作废只带 code、没有 error：照常交回去，由调用方去换一张新的
       settle(msg.requestId, (p) => (msg.error ? p.reject(new Error(serverError(msg))) : p.resolve(msg)));
@@ -74,6 +74,9 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
 
   return {
     ws,
+    showRequest(payload) {
+      return request(payload);
+    },
     /**
      * 项目的核心文档清单。
      * @returns {Promise<{ root: string, git: boolean, docs: object[], capsHit: object[], limits: object, gitError?: string }>}
@@ -87,8 +90,8 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      * @param {string} cwd 用来定项目根的目录（开发机按它现算，根外的文件不给）
      * @returns {Promise<string>}
      */
-    async readAsset(machineId, cwd, path) {
-      const r = await request({ type: 'read_project_asset', machineId, cwd, path });
+    async readAsset(machineId, cwd, path, sessionId = undefined) {
+      const r = await request({ type: 'read_project_asset', machineId, cwd, path, ...(sessionId && { sessionId }) });
       return `data:${r.mime};base64,${r.data}`;
     },
 
@@ -116,9 +119,10 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
      * 读文档正文。带 knownMtime 时，文件没变只回 { unchanged: true }。
      * @returns {Promise<{ content?: string, unchanged?: boolean, mtime?: number, size?: number }>}
      */
-    readFile(machineId, path, { knownMtime, includeProjectRoot = false } = {}) {
+    readFile(machineId, path, { knownMtime, includeProjectRoot = false, sessionId } = {}) {
       return request({
         type: 'read_file', machineId, path,
+        ...(sessionId && { sessionId }),
         ...(includeProjectRoot && { includeProjectRoot: true }),
         ...(typeof knownMtime === 'number' ? { knownMtime } : {}),
       });

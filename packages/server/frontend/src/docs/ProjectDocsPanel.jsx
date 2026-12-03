@@ -34,8 +34,9 @@ const barBtn = (T) => ({
  * @param {(path: string) => boolean} [props.onInsertPath]  把文档路径敲进会话的终端
  * @param {import('./site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
  * @param {string} [props.sessionId]  面板跟着的那个会话（申请预览凭据时 relay 按它的归属校验）
+ * @param {(path: string, hash?: string, search?: string) => void} [props.onShowDoc]
  */
-export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, expanded, onToggleExpand, onClose, onInsertPath, sitePreview, sessionId }) {
+export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, expanded, onToggleExpand, onClose, onInsertPath, sitePreview, sessionId, onShowDoc }) {
   const T = useTheme();
   const t = useT();
   const { list, error } = useProjectDocs(client, machineId, cwd, visible);
@@ -96,7 +97,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
                 : { maxHeight: '38%', borderBottom: `1px solid ${T.border}` }),
               background: T.bgPanel,
             }}>
-              <DocList list={list} filter={filter} onFilter={setFilter} currentPath={current?.path} onOpen={open} />
+              <DocList list={list} filter={filter} onFilter={setFilter} currentPath={current?.path} onOpen={onShowDoc ?? open} />
             </div>
           )}
           {current && (
@@ -110,7 +111,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
               root={list.root}
               assetCwd={list.root}
               visible={visible}
-              onOpenDoc={open}
+              onOpenDoc={onShowDoc ?? open}
               onBack={nav.canGoBack ? nav.back : undefined}
               onInsertPath={onInsertPath}
               sitePreview={sitePreview}

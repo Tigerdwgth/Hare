@@ -7,10 +7,10 @@ import { useTheme } from './theme';
 import { FeishuError, feishuErrorMessage } from './FeishuSync';
 import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type FeishuState, type Failure } from './feishu';
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
-export default function FeishuEmbed({ project, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project: FeishuProject; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
+export default function FeishuEmbed({ project, session, hideHeader, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
   const publicHttpsOrigin = useContext(Docs)?.publicHttpsOrigin;
-  const unavailableCode = embedUnavailableCode(url);
+  const unavailableCode = embedUnavailableCode(url) ?? (feishuDocumentUrl(url) ? null : 'embed_unsupported');
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
   const [connecting, setConnecting] = useState(false), [connectError, setConnectError] = useState<Failure | null>(null);
@@ -77,15 +77,17 @@ export default function FeishuEmbed({ project, connection, url, name, token, onB
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';
   const canReload = setupCode === 'embed_timeout' || setupCode === 'embed_load' || setupCode === 'embed_sdk' || setupCode === 'sync_failed'
     || setupCode === 'sync_api_error' || setupCode === 'sync_connection_changed';
+  const httpsLink = publicHttpsOrigin && (project ? projectHttpsUrl(publicHttpsOrigin, project) :
+    session ? new URL(location.pathname + '?' + new URLSearchParams({open: session.machineId + '::' + session.sessionId, show: url}), publicHttpsOrigin).href : null);
   return <section data-feishu-embed style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}>
-    <FolderDocumentHeader historyControls={historyControls} name={name || documentTitle || t('project.documents')} url={url} externalLabel={t('feishu.embedExternal')} onBack={onBack} actions={actions} />
+    {!hideHeader && <FolderDocumentHeader historyControls={historyControls} name={name || documentTitle || t('project.documents')} url={url} externalLabel={t('feishu.embedExternal')} onBack={onBack} actions={actions} />}
     {error ? <div className="feishu-embed-error" role="alert">
       <Icon name="warning" style={{ flexShrink: 0, color: T.warning }} />
       <span style={{ flex: 1 }}>{needsConnection ? t(reauthorize ? 'feishu.reauthorize' : 'feishu.disconnected')
         : feishuErrorMessage(t.locale, error)}</span>
       {needsConnection && <button disabled={connecting} onClick={connect}>{t(reauthorize ? 'feishu.reconnect' : 'feishu.connect')}</button>}
       {canReload && <button onClick={() => setAttempt(n => n + 1)}>{t('feishu.embedRetry')}</button>}
-      {setupCode === 'embed_insecure_context' && publicHttpsOrigin && <a href={projectHttpsUrl(publicHttpsOrigin, project)}>{t('feishu.embedOpenHttps')}</a>}
+      {setupCode === 'embed_insecure_context' && httpsLink && <a href={httpsLink}>{t('feishu.embedOpenHttps')}</a>}
       <a href={url} target="_blank" rel="noopener noreferrer">{t('feishu.open')}</a>
     </div> : !ready && <small role="status">{t('feishu.embedLoading')}</small>}
     {titleError && <FeishuError error={titleError} />}

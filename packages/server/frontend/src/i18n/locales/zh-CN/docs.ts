@@ -3,6 +3,21 @@
 import type { Domain } from '../../types';
 
 export default {
+  showPath: "打开… 路径或链接",
+  showOpen: "打开",
+  showRecent: "最近展示",
+  showEmpty: "这个会话还没有展示过内容。",
+  showPin: "置顶",
+  showUnpin: "取消置顶",
+  showRemove: "从最近展示移除",
+  showPending: "待查看：{title}",
+  showBanner: "看板：{title}",
+  openExternal: "在新标签页打开",
+  frameSelf: "无法在面板中嵌入 Hare 自身页面。",
+  frameMixed: "HTTPS 面板无法嵌入 HTTP 网页。",
+  framePrivate: "无法核实本地或私有网络地址的嵌入权限。",
+  framePolicy: "该网站的安全策略禁止嵌入此页面。",
+  frameUnverified: "无法核实该网站是否允许嵌入。",
   // ── 清单（doc-paths.js / DocList.jsx） ──
   gitModified: '改过未提交',
   gitNew: '新文件',

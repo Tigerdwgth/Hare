@@ -31,6 +31,8 @@ import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import MobileQuestions from './MobileQuestions';
 import { useDocClient } from '../docs/doc-client';
+import { SessionShow, useSessionShow } from '../docs/useSessionShow';
+import { ShowBanner } from '../docs/ShowIndicators';
 import { siteSupport } from '../docs/site-preview';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
@@ -44,7 +46,7 @@ const UsagePanel = lazyPanel(() => import('../UsagePanel'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
-const MobileDocsSheet = lazyPanel(() => import('./MobileDocs'));
+const MobileDocsSheet = lazyPanel(() => import('../docs/SessionDocuments'));
 const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 
 // 手机版主界面。两种形态：
@@ -226,10 +228,17 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       : messageSession || messagesOpen ? t('dashboard.messages') : undefined;
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
+  const sessionShow = useSessionShow({ client: docClient, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
+    username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
+    onOpen: ref => {
+      const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
+      setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });
+    }, onError: showActionError });
   useDocumentTitle(drawerOpen ? null : activeSession, titleView);
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
+    onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
     rebalance,
     selfUsername: username,
@@ -283,7 +292,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -418,6 +427,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         )}
       </div>
 
+      <ShowBanner current={readingTerminal ? activeSession : null} />
       {messageSession && messaging.available && (
         // 分块加载中的「加载中…」也放在浮层里，不进页面的 flex 布局（否则会把终端挤一下）
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column' }}>
@@ -459,6 +469,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
           <LazyPanel>
             <MobileDocsSheet
+              mobile visible recent={docsSession.recent}
               key={sessionKey(docsSession.machineId, docsSession.sessionId)}
               client={docClient}
               machineId={docsSession.machineId}
@@ -502,7 +513,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         }}>{t('common.reconnecting')}</div>
       )}
     </div>
-    </FolderDocsProvider>
+    </FolderDocsProvider></SessionShow.Provider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );

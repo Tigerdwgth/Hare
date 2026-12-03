@@ -20,6 +20,7 @@ import { sessionKey } from '../session-key';
 import SessionSharing from '../SessionSharing';
 import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
 import SessionMessageBadge from '../SessionMessageBadge';
+import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
@@ -150,6 +151,7 @@ function SessionRow({ session, machineId, machineLabel, depth, isOpen, isActive,
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
         {isOpen && <span style={{ color: isActive ? T.accent : T.textSecondary }}>{t(isActive ? 'sessions.selected' : 'sessions.opened')}</span>}
         {session.sharedBy && <span style={{ color: T.accent }}>{t('mobile.sharedTag')}</span>}
+        <ShowBadge session={session} />
         <SessionMessageBadge badge={msgBadge} size="md" onOpen={() => onViewMessages(machineId, session.sessionId)} />
         <MigrationBadge badge={migrationBadge} size="md" />
         {machineLabel && <span title={t('mobile.machineTitle', { machineId })}>{machineLabel}</span>}
@@ -248,7 +250,7 @@ export default function MobileSessionList({
   // 任务看板（与桌面右键同两项）：{ isWorker, onToggleWorker, onAssignTask }；relay 不支持任务时不给
   taskActions,
   // ⋯ 里的「项目文档」：打开这个会话所在项目的核心文档（docs/project-docs.md）
-  onViewDocs,
+  onViewDocs, onRecentShow,
 }) {
   const T = useTheme();
   const t = useT();
@@ -334,6 +336,8 @@ export default function MobileSessionList({
         onSelect: () => { close(); onViewDocs(session); },
       });
     }
+    if (onRecentShow) items.push({ key: 'recent-show', label: t('docs.showRecent'), icon: 'restore',
+      onSelect: () => { close(); onRecentShow(session); } });
     if (taskActions) {
       const on = taskActions.isWorker(session.machineId, session.sessionId);
       items.push({

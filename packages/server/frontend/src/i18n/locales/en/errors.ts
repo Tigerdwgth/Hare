@@ -3,6 +3,10 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  show_index_missing: "Directory has no index.html",
+  show_upgrade: 'Upgrade the daemon on this machine to open session presentations.',
+  folder_item_not_found: 'This item is no longer in the list.',
+  show_read_failed: "Could not read this item: {detail}",
   session_status_save_failed: 'Could not save the read status: {detail}',
   no_target: "No target machine is available",
   no_binding: "The session has no bound agent conversation",

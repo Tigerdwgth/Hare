@@ -22,15 +22,17 @@ const topBtn = (T) => ({
  * @param {object} props.client     文档客户端（docs/doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.cwd        会话所在目录（项目根由开发机按它现算）；空串表示这个会话没有目录信息
- * @param {(path: string) => boolean} props.onInsertPath  把文档路径敲进这个会话的终端
+ * @param {(path: string) => boolean} [props.onInsertPath]  把文档路径敲进这个会话的终端
+ * @param {(path: string, hash?: string, search?: string) => void} [props.onShowDoc]
+ * @param {boolean} [props.visible]
  * @param {() => void} props.onClose
  * @param {import('../docs/site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
  * @param {string} [props.sessionId]  从哪个会话进来的（申请预览凭据时 relay 按它的归属校验）
  */
-export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, onClose, sitePreview, sessionId }) {
+export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, onClose, sitePreview, sessionId, onShowDoc, visible = true }) {
   const T = useTheme();
   const t = useT();
-  const { list, error } = useProjectDocs(client, machineId, cwd, true);
+  const { list, error } = useProjectDocs(client, machineId, cwd, visible);
   const { current, canGoBack, open, back } = useDocNavigation();
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState('list');   // 'list' 清单页 / 'doc' 文档页
@@ -48,6 +50,7 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
   }, [page, onClose]);
 
   const openDoc = (absPath, hash) => {
+    if (onShowDoc) { onShowDoc(absPath, hash); return; }
     open(absPath, hash);
     setPage('doc');
   };

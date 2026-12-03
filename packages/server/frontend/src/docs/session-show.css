@@ -1,0 +1,40 @@
+.session-show, .show-library, .show-body {
+  display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
+}
+.show-library[hidden] { display: none; }
+.session-show { background: var(--hare-bg); color: var(--hare-primary); font-size: .82rem; }
+.show-open, .show-header, .show-banner, .show-history-row {
+  display: flex; align-items: center; gap: .4rem; min-width: 0;
+  padding: .35rem .6rem; background: var(--hare-panel); border-bottom: 1px solid var(--hare-border);
+}
+.show-open { color: var(--hare-muted); }
+.show-open input, .show-header strong, .show-banner strong, .show-history-title {
+  min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.show-open input { font: inherit; color: var(--hare-primary); border: 0; background: transparent; padding: .3rem; }
+.show-header > button, .show-header > a, .show-header > span > button, .show-open button,
+.show-history-row button, .show-banner button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .3rem;
+  font: inherit; color: inherit; border: 0; border-radius: var(--hare-radius-sm);
+  background: transparent; cursor: pointer; padding: .3rem; min-height: 26px;
+}
+.show-header > button:hover, .show-header > a:hover, .show-header > span > button:hover, .show-open button:hover,
+.show-history-row button:hover, .show-banner button:hover { background: var(--hare-hover); }
+.show-header > strong { font-size: .88rem; }
+.show-history { flex: 1; min-height: 0; overflow-y: auto; }
+.show-history p, .show-message { padding: .75rem 1rem; color: var(--hare-muted); }
+.show-message { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
+.show-message a, .show-badge { color: var(--hare-accent); }
+.show-history-row { padding-block: .55rem; background: transparent; }
+.show-history-row .show-history-title { display: flex; align-items: flex-start; flex-direction: column; }
+.show-history-title strong, .show-history-title small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.show-history-title small, .show-history-row time { color: var(--hare-muted); font-size: .7rem; }
+.show-frame { width: 100%; flex: 1; border: 0; background: white; }
+.show-badge { flex: none; display: inline-flex; }
+.show-banner { flex: none; background: var(--hare-panel); border-top: 2px solid var(--hare-accent); color: var(--hare-primary); }
+.show-banner button { min-height: 40px; color: var(--hare-accent); }
+@media (max-width: 700px) {
+  .show-open button, .show-header > button, .show-header > a, .show-history-row button { min-width: 36px; min-height: 38px; }
+  .show-open, .show-header, .show-history-row { gap: .15rem; padding-inline: .3rem; }
+  .show-header > span > select { max-width: 90px; }
+}

@@ -41,6 +41,8 @@ const headerBtn = (T, touch, active = false) => ({
 /**
  * @param {object} props
  * @param {HTMLElement | null} [props.folderToolbar]
+ * @param {HTMLElement | null} [props.sessionToolbar]
+ * @param {(url: string) => void} [props.onSiteUrl]
  * @param {boolean} [props.annotated]
  * @param {object} props.client      文档客户端（doc-client.js）
  * @param {string} props.machineId
@@ -69,7 +71,7 @@ export default function DocViewer(props) {
 function Document({
   client, machineId, path, annotated = false, hash = '', search = '', seq = 0, root: sessionRoot,
   includeProjectRoot = false, assetCwd, visible,
-  onOpenDoc, onDocumentLink, onBack, onInsertPath, actions, folderToolbar, touch = false,
+  onOpenDoc, onDocumentLink, onBack, onInsertPath, actions, folderToolbar, sessionToolbar, onSiteUrl, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
 }) {
   const T = useTheme();
@@ -80,6 +82,7 @@ function Document({
   const direct = kind === 'html' && sitePreview.mode === 'site';
   const legacyNote = kind === 'html' && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
   const [siteUrl, setSiteUrl] = useState(null);
+  useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
   // { path, content, mtime, version }；version 每换一次内容加一（图片等资源跟着重读）
   const [doc, setDoc] = useState(null);
   const root = sessionRoot ?? doc?.projectRoot;
@@ -136,7 +139,7 @@ function Document({
     let cancelled = false;
     const reloadAssets = reloadSeq !== handledReloadRef.current;
     handledReloadRef.current = reloadSeq;
-    client.readFile(machineId, path, { includeProjectRoot }).then(
+    client.readFile(machineId, path, { includeProjectRoot, ...(sessionId && { sessionId }) }).then(
       (r) => { if (!cancelled) applyRead(r, { reloadAssets }); },
       (err) => {
         if (cancelled) return;
@@ -145,7 +148,7 @@ function Document({
       },
     );
     return () => { cancelled = true; };
-  }, [client, machineId, path, reloadSeq, applyRead, direct, includeProjectRoot]);
+  }, [client, machineId, path, reloadSeq, applyRead, direct, includeProjectRoot, sessionId]);
 
   // 自动刷新：面板看得见、标签页在前台时，隔几秒带着手里的修改时间去问一次，变了才拿回正文
   useEffect(() => {
@@ -155,25 +158,25 @@ function Document({
     const tick = () => {
       if (busy || document.visibilityState !== 'visible') return;
       busy = true;
-      client.readFile(machineId, path, { knownMtime: docRef.current.mtime }).then(
+      client.readFile(machineId, path, { knownMtime: docRef.current.mtime, ...(sessionId && { sessionId }) }).then(
         (r) => { if (!cancelled) applyRead(r); },
         (err) => { if (!cancelled) setRefreshError(err.message); },
       ).finally(() => { busy = false; });
     };
     const timer = setInterval(tick, REFRESH_INTERVAL_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [client, machineId, path, visible, ready, applyRead, direct]);
+  }, [client, machineId, path, visible, ready, applyRead, direct, sessionId]);
 
   // 文档引用的图片 / 样式 / 脚本：同一版正文里同一个文件只读一次；正文一变就重读
   const version = doc?.version;
   const loadAsset = useMemo(() => {
     const cache = new Map();
     return (absPath) => {
-      if (!cache.has(absPath)) cache.set(absPath, client.readAsset(machineId, assetCwd, absPath));
+      if (!cache.has(absPath)) cache.set(absPath, client.readAsset(machineId, assetCwd, absPath, sessionId));
       return cache.get(absPath);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- version / path 不在函数体里用，但它们一变就要换一份缓存
-  }, [client, machineId, assetCwd, path, version]);
+  }, [client, machineId, assetCwd, path, version, sessionId]);
 
   /** 滚到某个标题。标题 id 带前缀（rehype-slug）；脚注这类不是标题的锚点没有前缀，两种都找。 */
   const scrollToAnchor = useCallback((anchor) => {
@@ -241,16 +244,16 @@ function Document({
           >{t('docs.insertPath')}</button>
         )}
         <button type="button" onClick={() => copyPath(path, t('docs.pathCopied'))} title={path} style={headerBtn(T, touch)}>{t('docs.copyPath')}</button>
-        {direct && !annotated && siteUrl && (
+        {direct && !annotated && !sessionToolbar && siteUrl && (
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
-        <button type="button" onClick={() => { setReloadSeq(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>
+        {!sessionToolbar && <button type="button" onClick={() => { setReloadSeq(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>}
         {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
-        {!annotated && <AddToFolder machineId={machineId} path={path} />}
+        {!annotated && !sessionToolbar && <AddToFolder machineId={machineId} path={path} />}
   </>;
   return (
     <div data-doc-viewer={path} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
-      {folderToolbar ? createPortal(<FolderDocumentTools>{tools}</FolderDocumentTools>, folderToolbar) : <div style={{
+      {folderToolbar || sessionToolbar ? createPortal(<FolderDocumentTools>{tools}</FolderDocumentTools>, folderToolbar || sessionToolbar) : <div style={{
         display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
       }}>

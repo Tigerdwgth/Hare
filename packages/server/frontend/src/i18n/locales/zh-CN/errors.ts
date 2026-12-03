@@ -4,6 +4,10 @@
 import type { Domain } from '../../types';
 
 export default {
+  show_index_missing: "目录缺少 index.html",
+  show_upgrade: '请升级这台开发机的 daemon，再打开会话展示。',
+  folder_item_not_found: '此项已从清单中移除。',
+  show_read_failed: "无法读取展示内容：{detail}",
   session_status_save_failed: '无法保存会话已读状态：{detail}',
   no_target: "没有可用的目标开发机",
   no_binding: "会话尚未绑定 Agent 对话",

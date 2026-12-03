@@ -43,6 +43,8 @@ import { useDocClient } from './docs/doc-client';
 import { siteSupport } from './docs/site-preview';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
+import { SessionShow, useSessionShow } from './docs/useSessionShow';
+import { ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
@@ -89,7 +91,7 @@ const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
 const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 项目文档面板（markdown 解析、代码高亮都在这一块里）：只有点开「文档」才用到
-const ProjectDocsPanel = lazyPanel(() => import('./docs/ProjectDocsPanel'));
+const ProjectDocsPanel = lazyPanel(() => import('./docs/SessionDocuments'));
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
@@ -102,7 +104,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const sidebar = useResizable({ collapsedWidth: 56 });
   const [sidebarTab, setSidebarTab] = useState('running');
   // 项目文档面板的摆法（开没开 / 多宽 / 是否铺满），按浏览器记忆
-  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout();
   const { panelHistories, projectId, initialDocumentId, initialUrl, setProjectId } = useFeishuProjectSelection();
   const [sessions, setSessions]             = useState([]);
   const [machineSnapshot, setOnlineMachines] = useState(null);
@@ -441,6 +442,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
   // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
   const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
+  const showEnabled = !!relayFeatures?.includes('show/1');
+  const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
+    showEnabled && activeTerminal ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
   const project = projectFolders.folders && projectFolders.folders.find(f => f.id === projectId && f.panel);
   const docsShown = !project && docsPanel.open && viewMode === 'terminal' && !!activeTerminal;
@@ -468,6 +472,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: activeTerminal.machineId, sessionId: activeTerminal.sessionId } }));
     return true;
   }
+
+  const sessionShow = useSessionShow({
+    client: docClient,
+    enabled: showEnabled,
+    username,
+    sessions: activeSessions,
+    current: viewMode === 'terminal' && !messagesOpen && !migrateTarget && !showSettings && !launchFolder && !newSession && !(isMobile && mobileMenuOpen) && !(isAdmin && showMachines) && !showPasswordModal && !showAddUser ? listedSession : null,
+    mobile: isMobile,
+    onOpen: () => { setProjectId(null); docsPanel.present(); },
+    onError: (message) => notify(message, 'error'),
+  });
 
   function stopSession(machineId, sessionId) {
     // 确认语写清楚是哪台机器的哪个会话、在跑什么（原来固定写「claude 进程」，bash 会话也这么说）
@@ -605,7 +620,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
       {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
@@ -1028,7 +1043,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 )}
                 <LazyPanel>
                   {project ? <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} onLaunch={() => setLaunchFolder(project.id)} expanded={docsExpanded} onToggleExpand={docsPanel.toggleExpanded} onClose={() => setProjectId(null)} /> : <ProjectDocsPanel
-                    key={`${activeTerminal.machineId}\u0000${docsCwd}`}
+                    key={sessionKey(activeTerminal.machineId,activeTerminal.sessionId)}
                     client={docClient}
                     machineId={activeTerminal.machineId}
                     cwd={docsCwd}
@@ -1045,6 +1060,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               </div>
             )}
             {/* 拖动面板宽度时盖一层透明罩子：指针划过终端、HTML 文档的 iframe 时事件不会被它们吞掉 */}
+            {isMobile && <ShowBanner current={activeTerminal} />}
             {docsPanel.dragging && <div style={{ position: 'fixed', inset: 0, zIndex: 2000, cursor: 'col-resize' }} />}
 
             {/* 像素视图层 */}
@@ -1205,7 +1221,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }}
         />
       )}
-    </FolderDocsProvider>
+    </FolderDocsProvider></SessionShow.Provider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );

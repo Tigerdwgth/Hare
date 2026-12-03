@@ -1,4 +1,5 @@
 import { FolderDocumentHeader } from './FolderDocumentHeader';
+import { Icon } from '../icons';
 import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
 import { Docs, type FolderDocsContext } from './FolderDocsProvider';
 import { useT } from '../i18n/react';
@@ -9,19 +10,21 @@ import { useTheme } from '../theme';
 const DocViewer = lazy(() => import('./DocViewer'));
 import { siteSupport } from './site-preview';
 import { AnnotationPanel } from './AnnotationPanel';
+import { feishuDocumentUrl } from '../feishu-embed';
+import type { ShowItem } from './useSessionShow';
 
 const supportsAnnotations = (path: string) => /\.(md|markdown|html|htm)$/i.test(path);
-async function addDocument(context: FolderDocsContext, folder: string, machineId: string, path: string) {
+async function addDocument(context: FolderDocsContext, folder: string, machineId: string, path: string, item?: ShowItem) {
+  const remote = item && (item.kind === 'feishu' || item.kind === 'web');
   const response = await fetch(`/api/project-folders/${encodeURIComponent(folder)}/items`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${context.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       collection: 'documents',
       action: 'add',
-      kind: 'local',
-      machineId,
-      path,
-      name: path.split('/').pop(),
+      ...(remote ? {kind: item.kind === 'feishu' && feishuDocumentUrl(path) ? 'feishu' : 'web', url: path}
+        : {kind: 'local', machineId, path}),
+      name: item ? item.title : path.split('/').pop(),
     }),
   });
   if (!response.ok) throw new Error(describeServerMessage(await response.json(), response.statusText));
@@ -80,16 +83,16 @@ function LocalForm({ context, folderId }: { context: FolderDocsContext; folderId
     </details>
   );
 }
-export function AddToFolder({ machineId, path }: { machineId: string; path: string }) {
+export function AddToFolder({ machineId, path, showItem }: { machineId: string; path: string; showItem?: ShowItem }) {
   const ctx = useContext(Docs),
     t = useT();
   const [open, setOpen] = useState(false),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  if (!ctx || !ctx.folders || !supportsAnnotations(path)) return null;
+  if (!ctx || !ctx.folders || (!showItem && !supportsAnnotations(path))) return null;
   return (
     <span>
-      <button onClick={() => setOpen(!open)}>{t('project.addToFolder')}</button>
+      <button onClick={() => setOpen(!open)} aria-label={t('project.addToFolder')} title={t('project.addToFolder')}>{showItem ? <Icon name="folder-plus" size={16}/> : t('project.addToFolder')}</button>
       {open && (
         <select
           aria-label={t('project.addToFolder')}
@@ -100,7 +103,7 @@ export function AddToFolder({ machineId, path }: { machineId: string; path: stri
             setBusy(true);
             setError('');
             try {
-              await addDocument(ctx, folder, machineId, path);
+              await addDocument(ctx, folder, machineId, path, showItem);
               setOpen(false);
             } catch (e) {
               setError((e as Error).message);
@@ -123,6 +126,7 @@ export function AddToFolder({ machineId, path }: { machineId: string; path: stri
 }
 export function FolderDocumentViewer({
   machineId,
+  sessionId,
   initialPath,
   folderId,
   mobile,
@@ -130,6 +134,7 @@ export function FolderDocumentViewer({
 }: {
   machineId: string;
   initialPath: string;
+  sessionId?: string;
   folderId: string | null;
   mobile: boolean;
   onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string; initialSearch?: string;
@@ -142,6 +147,7 @@ export function FolderDocumentViewer({
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const machine = ctx.machines.find((m) => m.machineId === machineId);
   const params = new URLSearchParams({ machine: machineId, document: location.path });
+  if (sessionId) params.set('session', sessionId);
   if (folderId) params.set('folder', folderId);
   if (location.hash) params.set('hash', location.hash);
   if (location.search) params.set('search', location.search);
@@ -151,6 +157,7 @@ export function FolderDocumentViewer({
       <DocViewer
         client={ctx.client}
         machineId={machineId}
+        sessionId={sessionId}
         path={location.path}
         hash={location.hash}
         search={location.search}

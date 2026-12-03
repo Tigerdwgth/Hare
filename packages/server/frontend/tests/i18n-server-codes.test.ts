@@ -17,7 +17,7 @@ const PROTOCOL_CODES = new Set(['not_found', 'assignee_not_owner', 'bad_request'
 function serverCodes(): Set<string> {
   const codes = new Set<string>();
   for (const m of read('index.js').matchAll(/fail\(res, \d+, '([a-z_]+)'/g)) codes.add(m[1]);
-  for (const file of ['relay.js', 'profile-rules.js', 'usage-store.js']) {
+  for (const file of ['relay.js', 'profile-rules.js', 'usage-store.js', 'session-show.mts']) {
     for (const m of read(file).matchAll(/\bcode: '([a-z_]+)'/g)) codes.add(m[1]);
   }
   for (const file of ['doc-annotations.mts', 'local-docs.mts']) {
