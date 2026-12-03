@@ -35,7 +35,7 @@ const orchestration = [
     children: [{ key: 'a', title: '{title}', assignTo: '@' }, { key: 'b', title: '{title}', assignTo: 'auto', blockedBy: ['a'] }],
   }),
   action('taskLinks', 'task_update', 'task links "{taskId}" --blocked-by "{blockers}"', { id: '{taskId}', blockedBy: ['{blockers}'] }),
-  action('spawn', 'spawn', 'task spawn "{taskId}"', { taskId: '{taskId}' }),
+  action('spawn', 'spawn', 'task spawn "{taskId}" --name "{workerName}"', { taskId: '{taskId}', name: '{workerName}' }),
   action('taskClaim', 'task_claim', 'task claim "{taskId}"', { id: '{taskId}' }),
   action('taskNext', 'task_claim', 'task claim --next', { next: true }),
   action('taskNote', 'task_update', 'task note "{taskId}" -m "{note}"', { id: '{taskId}', note: '{note}' }),

@@ -8,6 +8,7 @@ export default {
   question: '[question]',
   messageId: '[message ID]',
   taskId: '[task ID]',
+  workerName: '[short name describing the work]',
   title: '[task title]',
   result: '[result]',
   note: '[note]',
@@ -113,5 +114,5 @@ export default {
   taskLinks: 'Set task dependencies',
   taskLinksHint: 'Change a task’s parent and prerequisites.',
   spawn: 'Assign or start a worker',
-  spawnHint: 'Find an idle worker for a task, or start a session on the suggested machine.',
+  spawnHint: 'Assign an idle worker or start a new session with the name you give.',
 } as const satisfies DomainShape<typeof zh>;

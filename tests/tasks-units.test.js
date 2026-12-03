@@ -25,11 +25,20 @@ test('编排入口将子任务目标、依赖和 worker 请求交给 relay', () 
   assert.equal(fanout.title, 'Release');
   assert.deepEqual(fanout.children[0].assignTo, ref('workbox', 'alice'));
   assert.deepEqual(fanout.children[1].blockedBy, ['build']);
-  assert.deepEqual(TASK_BUILDERS.spawn({ taskId: 'T-2' }), { type: 'agent_spawn', taskId: 'T-2' });
+  assert.deepEqual(TASK_BUILDERS.spawn({ taskId: 'T-2', name: '登录页 修复' }),
+    { type: 'agent_spawn', taskId: 'T-2', name: '登录页 修复' });
   assert.equal(BUILDERS.wait({ tasks: ['T-2', 'T-3'], until: 'tasks_done' }).until, 'tasks_done');
   const task = TASK_BUILDERS.task_create({ title: 'Draft', parentId: 'T-1', blockedBy: ['T-2'] });
   assert.equal(task.parentId, 'T-1');
   assert.deepEqual(task.blockedBy, ['T-2']);
+});
+
+test('worker 名保留中文，空白和点转连字符；缺名或无法组成会话地址时报 bad_request', () => {
+  assert.equal(P.workerSessionName('  登录页：修复 . 验证  '), '登录页：修复-验证');
+  for (const name of [undefined, true, '', ' -.: ', '！？', 'login/fix', 'login\0fix']) {
+    assert.throws(() => TASK_BUILDERS.spawn({ taskId: 'T-2', name }),
+      e => e.code === 'bad_request' && e.message.includes('name'));
+  }
 });
 
 test('派活消息的投递标记：from 为 null 时写 fromUser，带 task / kind；id 仍是第一个属性，status.js 照样认', () => {
@@ -119,7 +128,7 @@ test('本机 socket 会发的每个任务请求类型都在 relay 的 AGENT_POLI
   const { AGENT_POLICY } = require('../packages/server/agent-messaging.js');
   fs.rmSync(dbDir, { recursive: true, force: true });
   const valid = {
-    task_fanout: { title: 'Release', children: [{ key: 'build', title: 'Build' }] }, spawn: { taskId: 'T-1' },
+    task_fanout: { title: 'Release', children: [{ key: 'build', title: 'Build' }] }, spawn: { taskId: 'T-1', name: 'Build' },
     task_list: {}, task_get: { id: 'T-1' }, task_create: { title: 't' }, task_claim: { id: 'T-1' }, task_update: { id: 'T-1' },
     task_review: { id: 'T-1', verdict: 'approve' }, task_suggest: { id: 'T-1' }, task_worker: { on: true }, suggest_target: {},
   };
@@ -182,7 +191,7 @@ test('relay_hello 只有 messaging/1：task_* 与带 tasks 的 wait 立即回 un
     // session-delta/1 与 doc-sync/2 是 daemon 固有能力，不依赖消息模块或 relay 的任务能力。
     // site/1（直接浏览 HTML，lib/site-files.mts）与消息模块无关：Node 能跑 .mts 才有
     const site = process.features.typescript ? ['site/1'] : [];
-    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'spawn/1', 'stats/1', 'session-delta/1', 'show/1', 'doc-sync/2', 'local-docs/1', 'agent-skills/1', 'file-read-id/1', 'stop-result/1', 'zmx-only/1', ...site], '挂了消息模块就声明任务、展示、推送和启动 worker 的能力');
+    assert.deepEqual(reg.capabilities, ['messaging/1', 'tasks/1', 'msg-push/1', 'spawn/2', 'stats/1', 'session-delta/1', 'show/1', 'doc-sync/2', 'local-docs/1', 'agent-skills/1', 'file-read-id/1', 'stop-result/1', 'zmx-only/1', ...site], '挂了消息模块就声明任务、展示、推送和启动 worker 的能力');
     await new Promise((r) => setTimeout(r, 100));   // relay_hello 到达
     const opts = { socketPath, caller: { pane: 'zmx:cc-s', tmuxSession: 'cc-s' } };
     for (const [method, params] of [['task_list', {}], ['task_create', { title: 'x' }], ['suggest_target', {}], ['wait', { tasks: ['T-1'] }]]) {

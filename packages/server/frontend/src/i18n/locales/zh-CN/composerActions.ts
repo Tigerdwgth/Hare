@@ -7,6 +7,7 @@ export default {
   question: '[问题]',
   messageId: '[消息编号]',
   taskId: '[任务号]',
+  workerName: '[说明用途的简短名字]',
   title: '[任务标题]',
   result: '[结论]',
   note: '[备注]',
@@ -112,5 +113,5 @@ export default {
   taskLinks: '设置任务依赖',
   taskLinksHint: '修改任务的父任务和前置任务。',
   spawn: '分配或新起 worker',
-  spawnHint: '给任务找空闲 worker，没有就按推荐新开会话接活。',
+  spawnHint: '给任务分配空闲 worker，需要新开会话时用你给的名字。',
 } as const satisfies Domain;
