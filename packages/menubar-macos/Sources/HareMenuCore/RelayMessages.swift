@@ -99,7 +99,8 @@ public struct ProjectFolder: Decodable, Equatable, Sendable {
 
 public enum RelayMessage: Equatable, Sendable {
   case projectFolders([ProjectFolder])
-  case whoami(username: String, role: String)
+  /// publicHttpsOrigin：relay 配置的 HTTPS 入口（如 `https://relay.example.com`），没配时为 nil
+  case whoami(username: String, role: String, publicHttpsOrigin: String?)
   /// 在线开发机（machine_list.machines[].machineId）
   case machineList([String])
   case activeSessions(machineId: String, sessions: [ActiveSession])
@@ -120,7 +121,8 @@ public enum RelayMessage: Equatable, Sendable {
       return .projectFolders(snapshot.folders)
     case "whoami":
       guard let username = obj["username"] as? String else { return nil }
-      return .whoami(username: username, role: obj["role"] as? String ?? "user")
+      return .whoami(username: username, role: obj["role"] as? String ?? "user",
+                     publicHttpsOrigin: obj["publicHttpsOrigin"] as? String)
     case "machine_list":
       let machines = (obj["machines"] as? [[String: Any]] ?? []).compactMap { $0["machineId"] as? String }
       return .machineList(machines)

@@ -157,7 +157,7 @@ final class SessionTrackerTests: XCTestCase {
   func testNewAccountGetsCleanRosterAndRole() {
     XCTAssertTrue(tracker.isAdmin)
     list("workbox", [row("one", .question)])
-    tracker.apply(.whoami(username: "alice", role: "user"))
+    tracker.apply(.whoami(username: "alice", role: "user", publicHttpsOrigin: nil))
     XCTAssertFalse(tracker.isAdmin)
     XCTAssertEqual(tracker.light, .empty)
     XCTAssertTrue(tracker.needsYou.isEmpty)

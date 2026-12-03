@@ -282,12 +282,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(item)
   }
 
+  private var browserConfig: MenuBarConfig { config.forBrowser(publicHttpsOrigin: tracker.publicHttpsOrigin) }
+
   /// 点会话：已经开着 Dashboard 的标签页就切过去、改 hash 让它打开那个会话（不刷新）；没开着才用深链接新开一个
   @objc private func openSession(_ sender: NSMenuItem) {
     guard let row = sender.representedObject as? TrackedSession else { return }
     do {
-      let url = try config.openSessionURL(machineId: row.machineId, sessionId: row.sessionId)
-      let fragment = config.openSessionFragment(machineId: row.machineId, sessionId: row.sessionId)
+      let url = try browserConfig.openSessionURL(machineId: row.machineId, sessionId: row.sessionId)
+      let fragment = browserConfig.openSessionFragment(machineId: row.machineId, sessionId: row.sessionId)
       guard openReusingTab(newTabURL: url, fragment: fragment), let receipt = row.receipt, let conn = connection else { return }
       Task {
         do { try await conn.markRead(receipt) }
@@ -300,21 +302,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   @objc private func addMachine() {
     do {
-      var address = URLComponents(url: try config.apiURL("/"), resolvingAgainstBaseURL: false)!
+      var address = URLComponents(url: try browserConfig.apiURL("/"), resolvingAgainstBaseURL: false)!
       address.queryItems = [URLQueryItem(name: "panel", value: "machines")]
       if !NSWorkspace.shared.open(address.url!) { showProblem(MenuText.get("error.open"), server: config.serverURL) }
     } catch { showProblem(error.localizedDescription, server: config.serverURL) }
   }
 
   @objc private func openDashboard() {
-    guard let url = URL(string: config.serverURL) else { return }
+    guard let url = URL(string: browserConfig.serverURL) else { return }
     openReusingTab(newTabURL: url, fragment: nil)
   }
 
   @discardableResult
   private func openReusingTab(newTabURL: URL, fragment: String?) -> Bool {
     do {
-      let prefix = try config.dashboardTabPrefix()
+      let prefix = try browserConfig.dashboardTabPrefix()
       if case .focused(let browser) = BrowserTabs.focusDashboard(prefix: prefix, fragment: fragment, sampleURL: newTabURL, log: log) {
         if let fragment {
           DispatchQueue.main.asyncAfter(deadline: .now() + BrowserTabs.handoffCheckDelay) { [weak self] in

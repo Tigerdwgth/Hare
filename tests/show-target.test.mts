@@ -31,28 +31,17 @@ test('show resolves documents, line numbers, directory indexes and document link
   await assert.rejects(resolveShowTarget({ cwd, target: 'board/index.html' }, { blockedSystemPaths: [board] }), { code: 'access_denied' });
 });
 
-test('terminal probes stay inside the session project and exclude hidden and blocked files', async t => {
+test('terminal candidates follow the open rules, including files outside the session project', async t => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-probe-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const cwd = path.join(tmp, 'workbox');
   fs.mkdirSync(cwd);
   fs.writeFileSync(path.join(cwd, 'notes.md'), 'notes');
-  fs.writeFileSync(path.join(cwd, '.private.md'), 'private');
   fs.writeFileSync(path.join(tmp, 'outside.html'), 'outside');
-  fs.symlinkSync('.private.md', path.join(cwd, 'alias.md'));
-  fs.symlinkSync('notes.md', path.join(cwd, '.alias.md'));
-  fs.symlinkSync('../outside.html', path.join(cwd, 'other.html'));
-  const probe = (target: string, access = {}) => resolveShowTarget({ target, cwd, probe: true }, access);
-  assert.equal((await probe('./notes.md:12')).kind, 'md');
-  for (const target of ['.private.md', 'alias.md', '.alias.md']) {
-    await assert.rejects(probe(target), { code: 'access_denied' });
-  }
-  for (const target of ['../outside.html', 'other.html']) {
-    await assert.rejects(probe(target), { code: 'not_in_project_root' });
-  }
-  await assert.rejects(probe('notes.md', { blockedSystemPaths: [cwd] }), { code: 'access_denied' });
-  await assert.rejects(probe('missing.md'), { code: 'file_not_found' });
+  const resolve = (target: string, access = {}) => resolveShowTarget({ target, cwd }, access);
+  assert.equal((await resolve('./notes.md:12')).kind, 'md');
+  assert.equal((await resolve('../outside.html')).target, fs.realpathSync(path.join(tmp, 'outside.html')));
+  await assert.rejects(resolve('notes.md', { blockedSystemPaths: [cwd] }), { code: 'access_denied' });
   fs.writeFileSync(path.join(cwd, 'large.md'), 'x'.repeat(1025));
-  await assert.rejects(probe('large.md', { maxDocSizeKB: 1 }), { code: 'file_too_large' });
-  assert.equal((await resolveShowTarget({ target: '../outside.html', cwd }, {})).kind, 'html');
+  await assert.rejects(resolve('large.md', { maxDocSizeKB: 1 }), { code: 'file_too_large' });
 });

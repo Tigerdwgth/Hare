@@ -21,7 +21,7 @@ public struct CwdExclusion: Codable, Equatable, Sendable {
 
 /// `~/Library/Application Support/HareMenuBar/config.json`。文件里没写的键取默认值。
 public struct MenuBarConfig: Codable, Equatable, Sendable {
-  /// Dashboard 地址（菜单点击打开的页面；relay 的 /ws 与 /api 也在这个地址上）
+  /// relay 地址（/ws 与 /api 在这个地址上）。relay 没配 HTTPS 入口时，菜单点击也打开它
   public var serverURL: String
   /// 这些用户名下的会话一律不算我的（即使 relay 投影给了我）
   public var excludeOwners: [String]
@@ -63,6 +63,15 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
     comps.queryItems = [URLQueryItem(name: "token", value: token), URLQueryItem(name: "ownOnly", value: "1")]
     guard let url = comps.url else { throw ConfigError.badServerURL(serverURL) }
     return url
+  }
+
+  /// 在浏览器里打开页面用的配置：relay 有 HTTPS 入口就用它（飞书文档等组件只能在安全页面里加载），
+  /// 菜单栏自己的 WebSocket、登录和钥匙串仍用 serverURL
+  public func forBrowser(publicHttpsOrigin: String?) -> MenuBarConfig {
+    guard let publicHttpsOrigin else { return self }
+    var copy = self
+    copy.serverURL = publicHttpsOrigin + "/"
+    return copy
   }
 
   /// 打开 Dashboard 并直达某个会话的终端：`<serverURL>?open=<encodeURIComponent(machineId::sessionId)>`

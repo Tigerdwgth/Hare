@@ -323,14 +323,13 @@ test('show resolution rejects malformed fields and names only a readable local d
   try {
     const file = path.join(root, 'notes.md');
     fs.writeFileSync(file, '# Notes');
-    const resolve = async (requestId, target, probe) => {
-      relay.send({ type: 'show_resolve', requestId, sessionId: 'notes', cwd: root, target, probe });
+    const resolve = async (requestId, target) => {
+      relay.send({ type: 'show_resolve', requestId, sessionId: 'notes', cwd: root, target });
       return relay.waitFor(m => m.type === 'show_resolved' && m.requestId === requestId);
     };
     const invalid = await resolve('bad', []);
     assert.equal(invalid.code, 'invalid_message_field');
     assert.equal(invalid.params.field, 'target');
-    assert.equal((await resolve('bad-probe', 'notes.md', 'yes')).params.field, 'probe');
     assert.equal((await resolve('good', 'notes.md')).item.target, file);
     assert.equal((await resolve('gone', 'missing.md')).code, 'file_not_found');
   } finally { await relay.close(); }
