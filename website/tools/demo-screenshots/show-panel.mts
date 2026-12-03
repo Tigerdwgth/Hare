@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import http from 'node:http';
+import type { ServerOptions } from 'node:https';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
@@ -88,22 +90,38 @@ try {
   const daemon=spawn(process.execPath,[path.join(root,'bin/cli.js'),'--daemon','start','--foreground'],{env:zmx.env(),stdio:['ignore',log,log]});
   cleanup.push(()=>stopChild(daemon));
   const {preview}=createRequire(path.join(root,'packages/server/frontend/package.json'))('vite');
-  const proxy=await preview({configFile:false,root:path.join(root,'packages/server/frontend'),build:{outDir:path.resolve(build)},
+  async function startFrontend(https?: ServerOptions) {
+    const proxy=await preview({configFile:false,root:path.join(root,'packages/server/frontend'),build:{outDir:path.resolve(build)},
     plugins:[{name:'mobile',configurePreviewServer(s:any) { s.middlewares.use((req:any,_res:any,next:any)=>{if(req.url.split('?')[0]==='/m')req.url=req.url.replace('/m','/mobile.html');next()}); }}],
-    preview:{host:'127.0.0.1',port:0,proxy:{'/api':{target:origin,changeOrigin:false},'/preview':{target:origin,changeOrigin:false},'/ws':{target:origin.replace('http','ws'),ws:true}}}});
-  cleanup.push(()=>proxy.close());
-  const base='http://127.0.0.1:'+proxy.httpServer.address().port;
+    preview:{host:'127.0.0.1',port:0,https,proxy:{'/api':{target:origin,changeOrigin:false},'/preview':{target:origin,changeOrigin:false},'/ws':{target:origin.replace('http','ws'),ws:true}}}});
+    cleanup.push(()=>proxy.close());
+    return (https?'https':'http')+'://127.0.0.1:'+proxy.httpServer.address().port;
+  }
+  const base=await startFrontend();
+  const privateBoard=http.createServer((req,res)=>{
+    if(req.url==='/' || req.url==='/data.json') {
+      const json=req.url==='/data.json';
+      res.setHeader('Content-Type',json?'application/json':'text/html; charset=utf-8');
+      res.end(fs.readFileSync(path.join(board,json?'data.json':'index.html')));
+    } else {res.writeHead(404);res.end();}
+  });
+  await once(privateBoard.listen(0,'127.0.0.1'),'listening');
+  cleanup.push(()=>privateBoard[Symbol.asyncDispose]());
+  const privateAddress=privateBoard.address();
+  assert(privateAddress && typeof privateAddress==='object');
+  const privateUrl='http://127.0.0.1:'+privateAddress.port+'/';
   const chrome=await cdp.launch(['--no-sandbox']); cleanup.push(()=>chrome.close());
   const wait=(p:any,expr:string,ms?:number)=>until(()=>p.evaluate('Boolean('+expr+')'),expr,ms);
   const change=(p:any,s:string)=>p.evaluate('location.hash='+JSON.stringify('open='+encodeURIComponent(machineId+'::'+s)));
-  async function page(width:number,dark:boolean) {
+  async function page(width:number,dark:boolean,frontend=base) {
     const mobile=width===390;
     const p=await chrome.newPage({width,height:mobile?844:900,scale:1,dark,mobile,isolated:true});
     await p.s('Network.setBypassServiceWorker',{bypass:true});
+    if(frontend.startsWith('https:')) await p.s('Security.setIgnoreCertificateErrors',{ignore:true});
     await p.s('Page.addScriptToEvaluateOnNewDocument',{source:"window.addEventListener('message',e=>{if(e.data?.trainingStep)window.boardReady={step:e.data.trainingStep,time:Date.now()}})"});
-    await p.goto(base+'/favicon-32.png',0);
+    await p.goto(frontend+'/favicon-32.png',0);
     await p.evaluate('Object.assign(localStorage,'+JSON.stringify({token:jwt,'hare:locale':'zh-CN',theme:dark?'dark':'light',viewMode:'terminal'})+')');
-    await p.goto(base+(mobile?'/m':'/'),0); await change(p,a);
+    await p.goto(frontend+(mobile?'/m':'/')+'?open='+encodeURIComponent(machineId+'::'+a),0);
     diagnostic=async()=>({text:(await p.evaluate('document.body.innerText')).slice(-2300),logs:p.logs.slice(-5).map(l=>l.text.replace(/token=[^&\s]+/g,'token=…'))});
     await wait(p,"document.title.includes('training') && document.querySelector('.xterm-rows')"); return p;
   }
@@ -170,6 +188,13 @@ try {
   console.log('Focus, input bytes, automatic refresh, pending session, close and restart history passed');
   await show(base,'Hare'); await wait(p,"document.querySelector('.show-message[role=alert]')");
   console.log('Hare origin:',await p.evaluate("document.querySelector('.show-message').innerText"));
+  await p.evaluate('delete window.boardReady');
+  await show(privateUrl,'训练监控');
+  await wait(p,"document.querySelector('.show-frame-notice a') && window.boardReady?.step===8001");
+  assert.equal(await p.evaluate("document.querySelector('.show-frame-notice a').href"),privateUrl);
+  await p.shot(path.join(out,'private-board-1440-light.png'));
+  await p.clickEl('.show-frame-notice button');
+  await wait(p,"!document.querySelector('.show-frame-notice') && document.querySelector('.show-frame')");
   if(process.env.FRAME_DENIED_URL) {
     await show(process.env.FRAME_DENIED_URL,'网页');
     await wait(p,"document.querySelector('.show-message[role=alert]')?.innerText.includes('嵌入') && document.querySelector('.show-message a')?.href==="+JSON.stringify(process.env.FRAME_DENIED_URL));
@@ -207,6 +232,55 @@ try {
   await p.s('Target.closeTarget',{targetId:opened.targetId});
   console.log('Desktop pointer: relative, wrapped, missing paths, Ctrl tab, and Feishu link passed');
   await p.close();
+  const desktop=await page(1440,false), laptop=await page(1280,false);
+  for(const device of [desktop,laptop]) assert.equal(await device.evaluate('document.visibilityState'),'visible');
+  await show('report.md','训练小结');
+  for(const device of [desktop,laptop]) {
+    await wait(device,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+    await device.clickEl('[aria-label="关闭文档面板"]');
+    await change(device,b);
+    await wait(device,"document.title.includes('evaluation')");
+  }
+  const phone=await page(390,false);
+  assert.equal(await phone.evaluate("!!document.querySelector('[data-show-content],[data-show-banner],[data-show-badge]')"),false);
+  await change(desktop,a);
+  await wait(desktop,"document.title.includes('training')");
+  assert.equal((await show('report.md','训练小结')).displayed,true);
+  await phone.waitForEl('[data-show-banner]');
+  await wait(desktop,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+  await phone.clickEl('[data-show-banner] button[aria-label]');
+  await desktop.clickEl('[aria-label="关闭文档面板"]');
+  await change(desktop,b);
+  await wait(desktop,"document.title.includes('evaluation')");
+  assert.equal((await show()).displayed,false);
+  await phone.waitForEl('[data-show-banner]');
+  for(const device of [desktop,laptop]) await device.waitForEl('[data-show-badge]');
+  await phone.clickEl('[data-show-banner] button[aria-label]');
+  for(const device of [desktop,laptop]) {
+    await wait(device,"!document.querySelector('[data-show-badge]')");
+    await change(device,a);
+    await wait(device,"document.title.includes('training')");
+    assert.equal(await device.evaluate("!!document.querySelector('[data-show-content]')"),false);
+    await device.close();
+  }
+  zmx.type(a,"clear; printf 'report.md:4\\n'");
+  await wait(phone,"document.querySelector('.xterm-rows')?.innerText.includes('report.md:4')");
+  for(const action of ['banner','terminal']) {
+    const pending=show('report.md','训练小结');
+    await phone.waitForEl('[data-show-banner]');
+    if(action==='banner') await phone.clickEl('[data-show-banner] button','打开');
+    else {
+      const xy=await terminalPoint(phone,'report.md:4');
+      await phone.s('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[xy]});
+      await phone.s('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    }
+    await wait(phone,"document.querySelector('[data-show-content=md]')?.innerText.includes('训练小结')");
+    assert.equal((await pending).displayed,true,action);
+    await phone.clickEl('[aria-label="关闭文档面板"]');
+    await wait(phone,"!document.querySelector('[data-show-content],[data-show-banner]')");
+  }
+  await phone.close();
+  console.log('Two foreground desktops opened; fresh mobile session stayed closed; mobile dismissal cleared both desktop badges');
   zmx.type(a,"clear; printf '训练日志  ·  experiment 024\\n\\n  step     loss     accuracy\\n  4000     0.374    88.1%%\\n  6000     0.218    92.4%%\\n  8000     0.186    93.7%%\\n\\n报告已写入 board/index.html\\n'");
   for(const [width,dark] of [[1440,true],[1280,false],[1280,true],[390,false],[390,true]] as const) {
     const screen=await page(width,dark);
@@ -238,6 +312,18 @@ try {
     }
     await screen.close();
   }
+  const keyFile=path.join(dir,'localhost.key'),certFile=path.join(dir,'localhost.crt');
+  const cert=spawnSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+    '-subj','/CN=localhost','-keyout',keyFile,'-out',certFile],{encoding:'utf8'});
+  assert.equal(cert.status,0,cert.stderr);
+  const secureBase=await startFrontend({key:fs.readFileSync(keyFile),cert:fs.readFileSync(certFile)});
+  const securePage=await page(1280,true,secureBase);
+  await show(privateUrl,'训练监控');
+  await wait(securePage,"document.querySelector('.show-external-primary')");
+  assert.equal(await securePage.evaluate("document.querySelector('.show-external-primary').href"),privateUrl);
+  assert.equal(await securePage.evaluate("!!document.querySelector('.show-frame')"),false);
+  await securePage.shot(path.join(out,'http-board-1280-dark.png'));
+  await securePage.close();
 } catch (err) {
   if(diagnostic) console.error(await diagnostic().catch(String));
   console.error(fs.readFileSync(path.join(dir,'services.log'),'utf8').split('\n').slice(-16).join('\n'));
