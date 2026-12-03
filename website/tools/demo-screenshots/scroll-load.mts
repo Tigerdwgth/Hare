@@ -14,6 +14,7 @@ import * as folders from '../../../packages/server/session-folders.mts';
 import { FixtureCleanup } from '../../../tests/helpers/fixture-cleanup.mts';
 import { stopChild } from '../../../tests/helpers/stop-child.mts';
 import { createIsolatedZmx } from '../../../tests/helpers/isolated-zmx.mts';
+import { delayedLink } from './scroll-link.mts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -53,7 +54,8 @@ function machineEnv(dir: string) {
   };
 }
 
-async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux' | 'zmx') {
+type LinkTimes = { browserRtt: number; machineRtt: number };
+async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux' | 'zmx', links: LinkTimes) {
   fs.accessSync(path.join(dist, 'index.html'));
   const dir = fs.mkdtempSync('/tmp/hare-scroll-');
   cleanup.defer(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -69,6 +71,8 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
   const h = await harness.startTaskRelay({ users: [['alice', randomUUID(), 'admin']], machines: ['workbox'] });
   cleanup.defer(() => h.stop());
   mountBuild(h, dist);
+  const browserPort = await delayedLink(h.port, links.browserRtt, cleanup);
+  const machinePort = await delayedLink(h.port, links.machineRtt, cleanup);
   folders.init(h.dataDir);
   h.relay.localDocs.store.init(h.dataDir);
   const pins = require('../../../packages/server/session-pins.js');
@@ -104,7 +108,7 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
     }
   }
   fs.writeFileSync(path.join(env.HARE_HOME, 'config.json'), JSON.stringify({ machineId: 'workbox',
-    centralServer: { enabled: true, url: `ws://127.0.0.1:${h.port}/ws`, machineToken: h.tokens.workbox, machineId: 'workbox' },
+    centralServer: { enabled: true, url: `ws://127.0.0.1:${machinePort}/ws`, machineToken: h.tokens.workbox, machineId: 'workbox' },
     terminal: { backend: targetBackend }, defaultWorkDir: project }));
   const fd = fs.openSync(path.join(dir, 'daemon.log'), 'a');
   const daemon = spawn(process.execPath, [path.join(root, 'bin/cli.js'), '--daemon', 'start', '--foreground'], { env, cwd: project, stdio: ['ignore', fd, fd] });
@@ -136,13 +140,17 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
     return { size, limit, position, inMode, cursor, height };
   };
   let live = false;
-  async function control(message: object) {
+  async function requestControl(message: object) {
     const socket = net.createConnection(path.join(dir, sessionName + '.sock'));
     await once(socket, 'connect');
     const ack = once(socket, 'data');
     socket.write(JSON.stringify(message) + '\n');
-    assert.equal(String((await ack)[0]), 'ok\n');
+    const reply = String((await ack)[0]);
     socket.end();
+    return reply;
+  }
+  async function control(message: object) {
+    assert.equal(await requestControl(message), 'ok\n');
   }
   async function setOutput(enabled: boolean) {
     await control({ running: enabled });
@@ -160,9 +168,29 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
     return before.limit;
   }
   if (!zmx) await fillScrollback();
-  return { url: 'http://127.0.0.1:' + h.port, token: h.jwts.alice, sessionName, projectName, documentTitle, setOutput, fillScrollback,
+  function watchTerminalRoute() {
+    const records: {event:string; atMs:number}[] = [];
+    const taps = [
+      ...[...h.relay.browsers.values()].map(b => [b.ws,'terminal_input'] as const),
+      [h.relay.machines.get('workbox')!.ws, 'pty_data'] as const,
+    ];
+    const off = taps.map(([socket, type]) => {
+      const onMessage = (data:Buffer) => {
+        const atMs = Number(process.hrtime.bigint()) / 1e6;
+        const m = JSON.parse(data.toString());
+        if (m.type === type && m.sessionId === sessionName) records.push({event:type, atMs});
+      };
+      socket.on('message', onMessage);
+      return () => socket.off('message', onMessage);
+    });
+    return {records, stop: () => off.forEach(remove => remove())};
+  }
+  return { url: 'http://127.0.0.1:' + browserPort, token: h.jwts.alice, sessionName, projectName, documentTitle, setOutput, fillScrollback,
+    watchTerminalRoute, browserPort, machinePort,
     historyPosition: () => history().position,
     writeTerminal: (text: string) => control({ text }),
+    startPager: (mouse = true) => control({ pager: mouse ? 'mouse' : 'arrows' }),
+    paneSize: async () => JSON.parse(await requestControl({size:true})) as [number, number],
     resetHistory() { if (history().inMode) tmux('send-keys', '-t', target, '-X', 'cancel'); },
     stats: () => ({ ...counts, sessions: names.length, folders: leaves.length * 2 + parents.length, pinnedSessions: 4, streamingPanes: 3,
       targetRows: Number(fs.readFileSync(path.join(dir, 'target-rows')).readBigUInt64LE()), history: zmx ? null : history() }),
@@ -170,8 +198,9 @@ async function setup(cleanup: FixtureCleanup, dist: string, targetBackend: 'tmux
   };
 }
 
-export async function startScrollLoad(dist = path.join(root, 'packages/server/frontend/dist'), targetBackend: 'tmux' | 'zmx' = 'tmux') {
+export async function startScrollLoad(dist = path.join(root, 'packages/server/frontend/dist'), targetBackend: 'tmux' | 'zmx' = 'tmux',
+  links: LinkTimes = {browserRtt: 0, machineRtt: 0}) {
   const cleanup = new FixtureCleanup();
-  try { return await setup(cleanup, path.resolve(dist), targetBackend); }
+  try { return await setup(cleanup, path.resolve(dist), targetBackend, links); }
   catch (err) { await cleanup.close(); throw err; }
 }

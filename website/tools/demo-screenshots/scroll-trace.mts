@@ -4,7 +4,7 @@ import { gzipSync } from 'node:zlib';
 import type { launch } from './cdp.js';
 
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launch>>['newPage']>>;
-type TraceEvent = {
+export type TraceEvent = {
   name: string; pid: number; tid: number; ph: string; ts: number; dur?: number;
   id?: string; id2?: { local: string }; args: Record<string, any>;
 };
@@ -136,6 +136,7 @@ function sampledFunctions(events: TraceEvent[], begin: TraceEvent, to: number) {
   const chunks = events.filter(e => e.name === 'ProfileChunk' && e.pid === profile.pid && e.id === profile.id);
   for (const chunk of chunks.sort((a, b) => a.ts - b.ts)) {
     const data = chunk.args.data;
+    if ('endTime' in data && !('cpuProfile' in data)) continue;
     for (const node of data.cpuProfile.nodes ?? []) {
       const frame = node.callFrame;
       // The bundle + source position also identifies minified React callbacks.
@@ -187,7 +188,8 @@ export function analyzeScrollTrace(events: TraceEvent[], reactCommits: number) {
   };
 }
 
-export async function measureScroll(page: Page, tracePath: string, scroll: () => Promise<void>) {
+export async function measureScroll(page: Page, tracePath: string, scroll: () => Promise<void>,
+  inspect?: (events: TraceEvent[]) => void) {
   const events: TraceEvent[] = [];
   const off = page.on('Tracing.dataCollected', ({ value }) => { for (const event of value) events.push(event); });
   let unsubscribeComplete: () => void;
@@ -211,6 +213,7 @@ export async function measureScroll(page: Page, tracePath: string, scroll: () =>
       assert(!(await done).dataLossOccurred, 'Chrome lost events during scroll recording');
     }
     await writeFile(tracePath, gzipSync(JSON.stringify({ traceEvents: events, hareScroll: { reactCommits } })));
+    inspect?.(events);
     return analyzeScrollTrace(events, reactCommits);
   } finally {
     off();

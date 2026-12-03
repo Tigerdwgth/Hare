@@ -48,9 +48,21 @@ async function main() {
   control.on('connection', socket => {
     const lines = readline.createInterface({ input: socket });
     lines.on('line', async command => {
-      const { running, fill, text } = JSON.parse(command);
+      const { running, fill, text, pager, size } = JSON.parse(command);
+      if (size) {
+        socket.end(JSON.stringify(process.stdout.getWindowSize()) + '\n');
+        return;
+      }
       if (typeof running === 'boolean') live = running;
       if (typeof text === 'string') await write(text);
+      if (pager) {
+        const file = path.join(dir, 'review.txt');
+        fs.writeFileSync(file, Array.from({length: 2500}, (_, i) => `Row ${i + 1} | sample | passed`).join('\n'));
+        // less inherits the foreground PTY and handles real user input.
+        const options = pager === 'mouse' ? ['--mouse', '--wheel-lines=5'] : [];
+        const child = spawn('/usr/bin/less', [...options, '+1200g', file], {stdio: 'inherit'});
+        await once(child, 'spawn');
+      }
       // Exactly one terminal row each, including after the phone has resized the pane.
       if (fill) {
         const rows = ['\x1b[1;36m## 批次校验\x1b[0m', '| sample | 结果 |', '|:-------|-----:|',
