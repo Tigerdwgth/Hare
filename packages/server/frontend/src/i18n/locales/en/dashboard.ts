@@ -3,6 +3,9 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/dashboard';
 
 const en: DomainShape<typeof zh> = {
+  launchPending: 'Starting…',
+  launchOffline: 'Dev machine {name} is offline',
+  launchTimeout: 'Dev machine {name} did not respond. The session may not have started. You can try again.',
   expandSidebar: 'Expand sidebar',
   collapseSidebar: 'Collapse sidebar',
   messagesTitle: 'Messages between sessions (what agents send each other, read-only)',

@@ -6,7 +6,7 @@ import { useLaunchMachine, defaultFirst, SetDefaultMachine } from './DefaultMach
 import { shortMachineId } from './machine-name';
 import { loadLastDir } from './machine-prefs';
 
-function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND }: {
+function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND, error, setError }: {
   machine: { machineId: string; defaultWorkDir?: string };
   onCreate: (machineId: string, cwd: string, command: string[]) => void | Promise<void>;
   onCancel: () => void;
@@ -14,6 +14,8 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   T: ReturnType<typeof useTheme>;
   initialCwd?: string;
   initialCommand?: string[];
+  error: string;
+  setError: (message: string) => void;
 }) {
   const t = useT();
   const [cwd, setCwd] = useState(
@@ -21,7 +23,6 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   );
   const [command, setCommand] = useState(initialCommand);
 
-  const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const directoryInput = useRef<HTMLInputElement>(null);
   const canCreate = !!cwd.trim() && !pending;
@@ -77,7 +78,6 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
         spellCheck={false}
         style={inputStyle}
       />
-      {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
       {cwdSuggestions.length > 0 && (
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
           {cwdSuggestions.map(dir => (
@@ -118,7 +118,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
             color: canCreate ? T.onAccent : T.textMuted,
             fontSize: '0.85rem', fontWeight: 600, fontFamily: T.fontSans,
           }}
-        >{t(pending ? 'common.processing' : 'mobile.launchHere')}</button>
+        >{t(pending ? 'dashboard.launchPending' : 'mobile.launchHere')}</button>
       </div>
     </div>
   );
@@ -138,13 +138,15 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
   T: ReturnType<typeof useTheme>;
 }) {
   const t = useT();
+  // A disappearing machine unmounts its fields while its launch is still reporting the failure.
+  const [error, setError] = useState('');
   const { machineId, choose, defaultMachine } = useLaunchMachine(machines);
   const offline = defaultMachine !== null && !machines.some(m => m.machineId === defaultMachine);
   const options = defaultFirst(offline ? [{ machineId: defaultMachine }, ...machines] : machines, defaultMachine);
   const machine = machines.find(m => m.machineId === machineId);
   const cwdSuggestions = [...new Set(sessions.filter(s => s.machineId === machineId).map(s => s.cwd).filter(Boolean))].slice(0, 6);
   return <div>
-    <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => choose(e.target.value)}
+    <select aria-label={t('dashboard.pickMachine')} value={machineId} onChange={e => { setError(''); choose(e.target.value); }}
       style={{ ...makeInputBase(T), width: 'auto', display: 'inline-block', maxWidth: '100%', minHeight: T.controlSize, fontSize: '16px', marginRight: T.space2 }}>
       {!machineId && <option value="" disabled>{t('mobile.noOnlineMachines')}</option>}
       {options.map(m => <option key={m.machineId} value={m.machineId} disabled={offline && m.machineId === defaultMachine}>{shortMachineId(m.machineId)}{m.machineId === defaultMachine ? ` · ${t('settings.machineDefault')}` : ''}</option>)}
@@ -153,7 +155,8 @@ export default function NewSessionPanel({ machines, sessions = [], initialDirect
     {offline && <p style={{ margin: '0 12px 8px', fontSize: '0.75rem', color: T.textMuted }}>{t('settings.defaultMachineOffline', { name: shortMachineId(defaultMachine) })}</p>}
     {machine ? <SessionFields key={machineId} machine={machine} cwdSuggestions={cwdSuggestions}
       initialCwd={initialDirectory ? initialDirectory(machine) : undefined} initialCommand={typeof initialCommand === 'function' ? initialCommand(machine) : initialCommand}
-      T={T} onCreate={onCreate} onCancel={onCancel} />
+      T={T} onCreate={onCreate} onCancel={onCancel} error={error} setError={setError} />
       : <><p>{t('mobile.noOnlineMachines')}</p><button onClick={onCancel}>{t('common.cancel')}</button></>}
+    {error && <p role="alert" style={{ color: T.danger }}>{error}</p>}
   </div>;
 }

@@ -3,6 +3,9 @@
 import type { Domain } from '../../types';
 
 export default {
+  launchPending: '正在启动…',
+  launchOffline: '开发机 {name} 已离线',
+  launchTimeout: '开发机 {name} 没有回应，会话可能没起来。可以重试。',
   // ── 侧栏 ──
   expandSidebar: '展开侧边栏',
   collapseSidebar: '折叠侧边栏',
