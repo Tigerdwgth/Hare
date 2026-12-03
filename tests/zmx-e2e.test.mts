@@ -300,7 +300,7 @@ test('zmx 里的普通 shell：永不粘贴，返回 undeliverable(not_agent)，
 
 test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表，输出、输入与调整尺寸正常', { skip }, async () => {
   const from = browser.msgs.length;
-  toRelay({ type: 'open_terminal', sessionId: 'webby', cols: 110, rows: 32, command: ['/bin/sh'], cwd: DATA });
+  toRelay({ type: 'open_terminal', create: true, sessionId: 'webby', cols: 110, rows: 32, command: ['/bin/sh'], cwd: DATA });
   await until(() => sessionOf('webby'), '新会话进列表');
   assert.equal(sessionOf('webby')?.backend, 'zmx');
   assert.deepEqual(zmxEnv.names().includes('cc-webby'), true, '会话建在 zmx 里');

@@ -56,7 +56,7 @@ test('zmx rejects invalid launch directories through real relay and leave no ses
         await until(() => h.relay.machines.get('workbox')?.sessionsKnown === true);
         for (const [cwd, code] of cases) await t.test(code!, { skip: code === 'launch_directory_denied' && process.getuid!() === 0 ? 'root can enter mode-0600 directories' : false }, async () => {
           const sessionId = `new-zmx-${code}`;
-          browser.send(JSON.stringify({ type: 'open_terminal', machineId: 'workbox', sessionId, cwd, command: ['/bin/sh'] }));
+          browser.send(JSON.stringify({ type: 'open_terminal', create: true, machineId: 'workbox', sessionId, cwd, command: ['/bin/sh'] }));
           await until(() => browser.msgs.some((m: { type: string; sessionId: string }) => m.type === 'pty_error' && m.sessionId === sessionId));
           const error = browser.msgs.find((m: { type: string; sessionId: string }) => m.type === 'pty_error' && m.sessionId === sessionId);
           assert.equal(error.action, 'pty_open');

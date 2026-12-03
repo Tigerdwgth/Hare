@@ -109,7 +109,7 @@ test('从零安装并加入 relay：启动器、current、daemon 连上并报出
 });
 
 test('升级到新版本：daemon 换了进程、报新提交号；升级前建的会话还活着、还能用', { skip }, async () => {
-  rig.toRelay({ type: 'open_terminal', sessionId: 'keep', cols: 100, rows: 30, command: ['/bin/sh'], cwd: rig.data });
+  rig.toRelay({ type: 'open_terminal', create: true, sessionId: 'keep', cols: 100, rows: 30, command: ['/bin/sh'], cwd: rig.data });
   await until(() => rig.sessionOf('keep'), '新会话进列表');
   assert.equal(await ask('keep', 'echo "v[$((6*7))]"', /v\[(\d+)\]/), '42');
   const before = daemonPid();

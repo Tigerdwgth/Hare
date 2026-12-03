@@ -41,7 +41,7 @@ after(async () => {
 });
 
 test('relay 重启（1012 + 停机 1.5 秒）：daemon 在时间窗内连回、停机期间不狂刷；会话照常', { skip }, async () => {
-  rig.toRelay({ type: 'open_terminal', sessionId: 'keep', cols: 100, rows: 30, command: ['/bin/sh'], cwd: rig.data });
+  rig.toRelay({ type: 'open_terminal', create: true, sessionId: 'keep', cols: 100, rows: 30, command: ['/bin/sh'], cwd: rig.data });
   await until(() => rig.sessionOf('keep'), '新会话进列表');
   assert.equal(await ask('keep', 'echo "a[$((6*7))]"', /a\[(\d+)\]/), '42');
 
