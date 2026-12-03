@@ -23,6 +23,9 @@ app.get('/api/doc-annotation-bridge.js', (_req, res) => {
   res.set('Access-Control-Allow-Origin', '*').set('Cross-Origin-Resource-Policy','cross-origin').type('application/javascript').send(require('./annotation-bridge.mts').bridgeJavascript);
 });
 require('./folder-panel-http.mts').registerFolderPanelRoutes(app, authMiddleware, () => global.relayServer);
+app.get('/api/show/frame-policy', authMiddleware, asyncRoute(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json(await require('./show-frame-policy.mts').inspectFrame(req.query.url, req.query.origin));
+}));
 
 function taskRoute(run) {
   return (req, res, next) => {
@@ -766,6 +769,7 @@ function startServer(opts = {}) {
     relay._notifier.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     // 项目文件夹（project-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
     relay.localDocs.store.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
+    relay.shows.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     const folderCounts = projectFolders.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     console.log(`[relay] 项目文件夹已载入 ${folderCounts.folders} 个、归属 ${folderCounts.assignments} 条`);
     // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉
