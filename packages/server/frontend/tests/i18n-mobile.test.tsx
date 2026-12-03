@@ -247,12 +247,12 @@ describe('MobileShell（英文）', () => {
     await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai' }] });
 
     await emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'cc-alpha' });
-    expect(host.textContent).toContain('Rename failed (tap to dismiss)');
+    expect(host.textContent).toContain('Rename failed: unknown error');
 
     await emit({ type: 'folder_error', error: 'Folder not found' });
-    expect(host.textContent).toContain('Folder not found (tap to dismiss)');
+    expect(host.textContent).toContain('Folder action failed: Folder not found');
 
     await emit({ type: 'pty_error', action: 'pty_open', machineId: 'workbox', sessionId: 'cc-alpha' });
-    expect(host.textContent).toContain('Terminal action failed: Unknown error (tap to dismiss)');
+    expect(host.textContent).toContain('Terminal action failed: unknown error');
   });
 });
