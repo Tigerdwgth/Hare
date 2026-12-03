@@ -150,6 +150,7 @@ async function setup(cleanup: FixtureCleanup, dist: string) {
   await fillScrollback();
   return { url: 'http://127.0.0.1:' + h.port, token: h.jwts.alice, sessionName, projectName, documentTitle, setOutput, fillScrollback,
     historyPosition: () => history().position,
+    writeTerminal: (text: string) => control({ text }),
     resetHistory() { if (history().inMode) tmux('send-keys', '-t', target, '-X', 'cancel'); },
     stats: () => ({ ...counts, sessions: names.length, folders: leaves.length * 2 + parents.length, pinnedSessions: 4, streamingPanes: 3,
       targetRows: Number(fs.readFileSync(path.join(dir, 'target-rows')).readBigUInt64LE()), history: history() }),

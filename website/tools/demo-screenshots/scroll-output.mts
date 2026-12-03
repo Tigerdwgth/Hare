@@ -48,8 +48,9 @@ async function main() {
   control.on('connection', socket => {
     const lines = readline.createInterface({ input: socket });
     lines.on('line', async command => {
-      const { running, fill } = JSON.parse(command);
+      const { running, fill, text } = JSON.parse(command);
       if (typeof running === 'boolean') live = running;
+      if (typeof text === 'string') await write(text);
       // Exactly one terminal row each, including after the phone has resized the pane.
       if (fill) {
         const rows = ['\x1b[1;36m## 批次校验\x1b[0m', '| sample | 结果 |', '|:-------|-----:|',
