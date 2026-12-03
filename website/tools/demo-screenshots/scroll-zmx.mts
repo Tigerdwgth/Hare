@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import cdp from './cdp.js';
-import { openScenario, watchTraffic, wheel, touchSwipe } from './scroll-benchmark.mts';
+import { locateTerminal, openScenario, watchTraffic, wheel, touchSwipe } from './scroll-benchmark.mts';
 import { startScrollLoad } from './scroll-load.mts';
 import { measureScroll } from './scroll-trace.mts';
 
@@ -10,24 +10,6 @@ type Page = Awaited<ReturnType<Awaited<ReturnType<typeof cdp.launch>>['newPage']
 type Load = Awaited<ReturnType<typeof startScrollLoad>>;
 type Case = 'A-live' | 'A-idle' | 'D-terminal';
 
-async function locateTerminal(page: Page) {
-  await page.evaluate(`(() => {
-    const screen = document.querySelector('.xterm-screen');
-    for (let el = screen; el; el = el.parentElement) {
-      const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
-      for (let fiber = el[key]; fiber; fiber = fiber.return) {
-        for (let hook = fiber.memoizedState; hook; hook = hook.next) {
-          const term = hook.memoizedState?.current;
-          if (term && typeof term.registerMarker === 'function' && term.element?.contains(screen)) {
-            window.scrollTerminal = term;
-            return;
-          }
-        }
-      }
-    }
-    throw Error('Cannot find the active React-mounted xterm');
-  })()`);
-}
 
 async function prepare(page: Page, load: Load, fence: string) {
   await load.setOutput(false);

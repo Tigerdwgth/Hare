@@ -105,6 +105,25 @@ export async function openScenario(page: Page, fixture: Load, name: Case, out: s
 }
 
 type Point = {x: number; y: number};
+export async function locateTerminal(page: Page) {
+  await page.evaluate(`(() => {
+    const screen = document.querySelector('.xterm-screen');
+    for (let el = screen; el; el = el.parentElement) {
+      const key = Object.keys(el).find(k => k.startsWith('__reactFiber$'));
+      for (let fiber = el[key]; fiber; fiber = fiber.return) {
+        for (let hook = fiber.memoizedState; hook; hook = hook.next) {
+          const term = hook.memoizedState?.current;
+          if (term && typeof term.registerMarker === 'function' && term.element?.contains(screen)) {
+            window.scrollTerminal = term;
+            return;
+          }
+        }
+      }
+    }
+    throw Error('Cannot find the active React-mounted xterm');
+  })()`);
+}
+
 export async function touchSwipe(page: Page, center: Point, distance: number) {
   // Explicit trusted touch points also work in headless Chromium where synthesizeScrollGesture
   // can dispatch just touchstart and touchend. Lifting with velocity lets the native list fling.
