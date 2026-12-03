@@ -359,7 +359,8 @@ class RelayServer {
     this._notifier = new SessionNotifier({
       ownerOf: (machineId, sessionId) => owners.getOwner(machineId, sessionId) || this._defaultOwnerOf(machineId),
       notify: (username, event) => {
-        notifyDelivery.deliver(username, event).catch(e => console.error(`[notify] ${username} 发送出错:`, e));
+        const autoSpawned = this._workerSpawns.marked(event.machineId, event.sessionId);
+        notifyDelivery.deliver(username, { ...event, autoSpawned }).catch(e => console.error(`[notify] ${username} 发送出错:`, e));
       },
     });
   }

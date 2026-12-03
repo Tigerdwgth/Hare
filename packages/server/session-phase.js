@@ -67,7 +67,7 @@ function isAutoSessionId(sessionId) {
 /** 会话的显示名：有意义的 zmx 名原样用，自动起的名字改用 cwd 末段。 */
 function runningSessionTitle(session) {
   const sid = String(session?.sessionId || '');
-  if (sid && !isAutoSessionId(sid)) return sid;
+  if (sid && (session.autoSpawned || !isAutoSessionId(sid))) return sid;
   const cwd = String(session?.cwd || '').trim();
   if (cwd) {
     const parts = cwd.split('/').filter(Boolean);

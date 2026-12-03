@@ -10,6 +10,11 @@ test('会话名、机器短名一致', () => {
   for (const sessionId of ids) for (const cwd of cwds) {
     expect(server.runningSessionTitle({ sessionId, cwd })).toBe(getRunningSessionTitle({ sessionId, cwd }));
   }
+  for (const sessionId of ['cc-parser', 'new-codex-check']) {
+    const worker = { sessionId, cwd: '/workspace', autoSpawned: true };
+    expect(getRunningSessionTitle(worker)).toBe(sessionId);
+    expect(server.runningSessionTitle(worker)).toBe(sessionId);
+  }
   for (const mid of ['', 'local', 'laptop-a.example.ts.net', 'gpu-node-05', '.weird']) {
     expect(server.shortMachineId(mid)).toBe(shortMachineId(mid));
   }

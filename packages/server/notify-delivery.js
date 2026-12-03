@@ -51,7 +51,7 @@ async function userLocale(username) {
  */
 function describe(event, locale = 'zh-CN') {
   if (event.kind === 'test') return { title: notify.t(locale, 'test.title'), body: notify.t(locale, 'test.body') };
-  const name = runningSessionTitle({ sessionId: event.sessionId, cwd: event.cwd });
+  const name = runningSessionTitle(event);
   const machine = shortMachineId(event.machineId);
   const status = statusLabels[locale][PHASE_FOR_KIND[event.kind]];
   return { title: notify.t(locale, 'title.status', { name, status }), body: notify.t(locale, BODY_KEY[event.kind], { machine }) };

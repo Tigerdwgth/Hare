@@ -46,7 +46,7 @@ export function isAutoSessionId(sessionId) {
 export function getRunningSessionTitle(session) {
   const sid = String(session?.sessionId || '');
   // 用户重命名 / 手动创建的会话：sessionId 即用户起的会话名 → 直接显示
-  if (sid && !isAutoSessionId(sid)) return sid;
+  if (sid && (session.autoSpawned || !isAutoSessionId(sid))) return sid;
   // 自动会话：用 cwd 末段
   const cwd = String(session?.cwd || '').trim();
   if (cwd) {
