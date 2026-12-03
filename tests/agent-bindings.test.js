@@ -1,15 +1,26 @@
 // tests/agent-bindings.test.js
 // 对话绑定台账（lib/agent-bindings.js）的规则：只在变化时写盘、0600 原子写、迟到事件不覆盖、SessionEnd 标结束、
 // 一个对话只留在最新的会话里、改名 / 停止 / 删历史 / 同一 server 里被 kill 的会话怎么处理。
-const { test, after } = require('node:test');
+const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { loadBindings: loadBeforeUpgrade } = require('./fixtures/main-live-binding-reader.cjs');
+const { execFileSync } = require('node:child_process');
 const { createBindingLedger, loadBindings, isValidConversationId, ZMX_GONE_CONFIRM_MS } = require('../lib/agent-bindings');
 
 const dirs = [];
+let loadBeforeUpgrade;
+before(() => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-ledger-before-upgrade-'));
+  dirs.push(dir);
+  const preMergeMain = '6ba8dd45202fec836594bcaf82f341218f2729cb';
+  const archive = execFileSync('git', ['archive', preMergeMain, '--', 'lib'], {
+    cwd: path.join(__dirname, '..'), maxBuffer: 64 * 1024 * 1024,
+  });
+  execFileSync('tar', ['-x', '-C', dir], { input: archive });
+  loadBeforeUpgrade = require(path.join(dir, 'lib/agent-bindings.js')).loadBindings;
+});
 after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 
 function tmpFile() {
