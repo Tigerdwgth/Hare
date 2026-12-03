@@ -41,7 +41,7 @@ const click = async (el) => {
 };
 /** 会话行上的迁移标记：{ 行里的会话名: 标记文字 }。 */
 const badges = () => Object.fromEntries(Array.from(host.querySelectorAll('.sess-migration-badge')).map(b => {
-  return [b.closest('button').getAttribute('aria-label'), b.textContent];
+  return [b.closest('.mobile-session-row').querySelector('button[title]').getAttribute('aria-label'), b.textContent];
 }));
 
 function migration(over = {}) {
@@ -109,7 +109,7 @@ describe('新 relay', () => {
 
   test('只读：会话 ⋯ 面板里没有迁移入口，标记点了不打开任何东西', async () => {
     await boot();
-    const row = host.querySelector('.sess-migration-badge').parentElement.parentElement.parentElement;
+    const row = host.querySelector('.sess-migration-badge').closest('.mobile-session-row');
     await click(row.querySelector('button[aria-label="会话操作"]'));
     const sheetText = document.body.textContent;
     expect(sheetText).toContain('重命名');

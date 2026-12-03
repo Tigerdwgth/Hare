@@ -49,7 +49,7 @@ test('共享失败保留界面并显示原因', async () => {
 test('桌面右键菜单连接共享面板', async () => {
   await act(async () => root.render(<SessionTabs token="desktop-token" activeSessions={[session]} openTerminals={[]} />));
   await act(async () => host.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
-  await click([...host.querySelectorAll('div')].find(el => el.textContent === '共享窗口…'));
+  await click([...host.querySelectorAll('div')].find(el => el.textContent === '共享会话…'));
   expect(host.querySelector('[role="dialog"]')).toBeTruthy();
   const [url, options] = fetch.mock.calls.at(-1);
   expect(new URL(url, 'http://localhost').searchParams.get('sessionId')).toBe('示例会话');
@@ -60,12 +60,12 @@ test('手机会话菜单连接共享面板，收件人看不到管理入口', as
   const props = { token: 'mobile-token', machines: [{ machineId: 'workbox' }], openSessionKeys: new Set(), sessions: [session] };
   await act(async () => root.render(<MobileSessionList {...props} />));
   await click(host.querySelector('[aria-label="会话操作"]'));
-  await click(byText('共享窗口…'));
+  await click(byText('共享会话…'));
   expect(host.querySelector('[role="dialog"]')).toBeTruthy();
   expect(fetch.mock.calls.at(-1)[1].headers.Authorization).toBe('Bearer mobile-token');
   await click(host.querySelector('[aria-label="关闭共享设置"]'));
   await act(async () => root.render(<MobileSessionList {...props} sessions={[{ ...session, canShare: false, sharedBy: 'alice' }]} />));
   await click(host.querySelector('[aria-label="会话操作"]'));
-  expect(byText('共享窗口…')).toBeUndefined();
+  expect(byText('共享会话…')).toBeUndefined();
   expect(host.textContent).toContain('共享');
 });

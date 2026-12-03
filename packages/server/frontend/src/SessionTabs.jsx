@@ -5,11 +5,12 @@ import { memo, useCallback, useLayoutEffect, useMemo, useState, useRef, useEffec
 import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
-import { sessionLightStyle, sessionLightTitle } from './session-light';
+import { sessionLightTitle } from './session-light';
+import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionListParts';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
-import { buildProjectTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import { useSessionAgeClock } from './useSessionAgeClock';
@@ -183,13 +184,13 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-const SessionItem = memo(function SessionItem({ compact, session, machineId, index, showMachine = false, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
+const SessionItem = memo(function SessionItem({ compact, session, machineId, index, showMachine = false, attention, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
   const drag = useDraggable({
-    id: `${pinned ? 'pin' : 's'}:${machineId}:${session.sessionId}`,
-    data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: !!pinned },
+    id: `${attention ? 'attention' : (pinned ? 'pin' : 's')}:${machineId}:${session.sessionId}`,
+    data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: isPinned(session) },
     disabled: !filing,
   });
-  const drop = useDroppable({ id: `drop-s:${machineId}:${session.sessionId}`, disabled: !filing || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
+  const drop = useDroppable({ id: `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
   const t = useT();
   // 停止按钮只在指针悬停这一行、或键盘焦点在这一行里时露出来：常驻时它紧挨取消置顶 / 关闭，
   // 鼠标扫过去顺手一点就把进程杀了。别人共享进来的会话不给停止入口。
@@ -221,8 +222,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session, machineId }); }}
       style={{
         ...itemStyle(T, selected),
-        // 已打开但未选中时给一个微亮底色，强调“已打开”状态
-        ...(isOpened && !selected ? { background: T.accentDim } : {}),
+        ...(isOpened && !selected ? { background: T.bgCard } : {}),
         flexDirection: 'column', alignItems: 'stretch', gap: '2px',
         padding: '0.4rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
         opacity: drag.isDragging ? 0.4 : 1,
@@ -230,27 +230,16 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-        {/* 已打开标记：左侧高亮小圆点 */}
-        {isOpened && (
-          <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: T.accentFill, flexShrink: 0 }} />
-        )}
-        <span
-          title={sessionLightTitle(phase, session.askOpen)}
-          style={{
-            width: '7px', height: '7px', borderRadius: '50%', flexShrink: 0,
-            ...sessionLightStyle(T, phase, 4),
-          }}
-        />
-        {!compact && badges}
+        <SessionLight phase={phase} />
         {editing ? (
           <EditableText value={getRunningSessionTitle(session)} onSubmit={v => { actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
         ) : (
           <button type="button" className="sess-name" title={getRunningSessionTitle(session)} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {getRunningSessionTitle(session)}
+            <SessionName name={getRunningSessionTitle(session)} />
           </button>
         )}
-        {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.sharedBadge')}</span>}
         <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{age}</span>
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         {pinned && (
           <button
             onClick={e => { e.stopPropagation(); actions.current.onPinSession(machineId, session.sessionId, false); }}
@@ -277,18 +266,22 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
             title={t('sessions.stopTitle')}
             aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
-              background: 'none', border: 'none', color: T.danger, cursor: 'pointer',
-              minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1, marginLeft: T.space1,
+              position: 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: 'pointer',
+              minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1,
               lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
               opacity: showStop ? 1 : 0, pointerEvents: showStop ? 'auto' : 'none',
               transition: 'opacity 0.12s',
             }}><Icon name="stop" size={12} /></button>
         )}
+        </div>
       </div>
       {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0 }}>
-        {compact && badges}
+      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: '0.72rem' }}>
+        {phase !== 'idle' && <span className="sess-status-text" style={{ color: T.textSecondary }}>{sessionLightTitle(phase)}</span>}
+        {isOpened && <span style={{ color: selected ? T.accent : T.textSecondary }}>{t(selected ? 'sessions.selected' : 'sessions.opened')}</span>}
+        {badges}
+        {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent }}>{t('sessions.sharedBadge')}</span>}
         {showMachine && (
           <span
             className="sess-machine"
@@ -303,11 +296,11 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
           <SessionGitChip session={session} />
         </>}
         <div
-          className="sess-cwd"
+          className="sess-cwd" dir="rtl"
           title={detailTitle}
-          style={{ flex: '1 1 3.5rem', minWidth: 0, color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ flex: '1 1 3.5rem', minWidth: 0, textAlign: 'left', color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
-          {detail}
+          <bdi>{detail}</bdi>
         </div>
       </div>
     </div>
@@ -354,7 +347,7 @@ function GroupToggle({ className, ariaLabel, title, collapsed, onToggle, content
       onClick={onToggle}
       title={title}
       style={{
-        display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0,
+        display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px', flex: 1, minWidth: 0,
         minHeight: '34px', padding: '5px 6px', cursor: 'pointer', textAlign: 'left',
         background: highlighted ? T.accentDim : T.bgCard,
         border: `1px solid ${highlighted ? T.borderAccent : T.border}`,
@@ -376,17 +369,12 @@ const GROUP_NAME_MIN = '7ch';
 // 管理员按人分组的组标题（OwnerGroup）也用它
 function GroupCounts({ sessions, current = false, T }) {
   const t = useT();
-  const runningCount = sessions.filter(s => s.isRunning).length;
   const total = t('sessions.groupSessions', { count: sessions.length });
-  const working = runningCount > 0 && t('sessions.groupWorking', { count: runningCount });
-  const prefix = current ? t('sessions.current') + ' · ' : '';
-  const summary = prefix + (working ? total + ' · ' + working : total);
   return (
     <>
       {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-      <span className="group-detail" title={total} style={{ ...COUNT_TEXT, fontSize: '0.65rem', color: T.textMuted }}>{total}</span>
-      {working && <span className="group-detail" style={{ fontSize: '0.62rem', color: T.working, flexShrink: 0, whiteSpace: 'nowrap' }}>{working}</span>}
-      <span className="group-summary" title={summary} style={{ ...COUNT_TEXT, fontSize: '0.62rem', color: current ? T.accent : T.textMuted }}>{prefix}{working || total}</span>
+      <span title={total} style={{ ...COUNT_TEXT, fontSize: '0.7rem', color: T.textMuted }}>{total}</span>
+      <FolderStatus counts={countSessionPhases(sessions)} />
     </>
   );
 }
@@ -508,7 +496,7 @@ const FolderRow = memo(function FolderRow({ node, depth, collapsed, toggle, edit
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={node.counts} />
-        {total > 0 && <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0 }}>{total}</span>}
+        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.7rem', flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
       </div>
   );
 });
@@ -598,22 +586,22 @@ function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active,
 }
 
 // 未归类列表及其标题都是移出文件夹的放置目标。
-function UnfiledList({ children }) {
+function UnfiledList({ children, sessions }) {
   const T = useTheme();
   const t = useT();
   const drop = useDroppable({ id: 'drop-unfiled', data: { kind: 'unfile' } });
   return <section ref={drop.setNodeRef} className="unfiled-list" aria-label={t('sessions.unfiled')}
     style={{ background: drop.isOver ? T.bgHover : 'transparent', borderRadius: T.radiusSm, minHeight: '40px' }}>
-    <div className="unfiled-title" style={{ padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.unfiled')}</div>
+    <div className="unfiled-title" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, padding: '6px', color: T.textMuted, fontSize: '0.75rem', fontWeight: 600 }}>{t('sessions.unfiled')}<FolderStatus counts={countSessionPhases(sessions)} /></div>
     {children}
   </section>;
 }
 
-function FlatSessionRows({ sessions, active, openSessionKeys, callbacks }) {
+function FlatSessionRows({ sessions, active, openSessionKeys, callbacks, attention = false }) {
   const T = useTheme();
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   return <>
-    <SessionRows sessions={sessions} T={T} rowProps={{ showMachine: true }}
+    <SessionRows sessions={sessions} T={T} rowProps={{ showMachine: true, attention }}
       list={{ active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey }} />
     {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItemsForSession(callbacks, menu.target, setEditingKey)} onClose={() => setMenu(null)} />}
   </>;
@@ -640,7 +628,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         onClick={() => changeCollapsed(!collapsed)}
         title={unowned ? t('sessions.unownedTitle') : t('sessions.ownerSessionsTitle', { owner })}
         style={{
-          display: 'flex', alignItems: 'center', gap: '6px', width: '100%',
+          display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px', width: '100%',
           minHeight: '30px', padding: '4px 6px', marginBottom: '4px',
           cursor: 'pointer', textAlign: 'left',
           background: 'none', border: 'none', borderBottom: `1px solid ${T.border}`,
@@ -664,7 +652,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ query, compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
@@ -691,6 +679,7 @@ function RunningTab({ query, compact, onShare, activeSessions, projectFolders = 
   }, [projectFolders, rest, pinned]);
   const { pinnedFolders } = tree;
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
+  const attention = useMemo(() => needsYouSessions(activeSessions), [activeSessions]);
 
   const dropPlacement = useRef('inside');
   const detectCollision = (args) => {
@@ -749,10 +738,14 @@ function RunningTab({ query, compact, onShare, activeSessions, projectFolders = 
         onDragEnd={handleDragEnd}
         onDragCancel={() => setDragging(null)}
       >
+        <NeedsYou count={attention.length}>
+          <FlatSessionRows attention sessions={attention} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+        </NeedsYou>
+        {activeSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />}
         {(pinned.length > 0 || pinnedFolders.length > 0) && (
           <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
         )}
-        {projectFolders && (
+        {projectFolders && (activeSessions.length > 0 || folders.length > 0) && (
           <ProjectFolders
             tree={tree}
             collapse={collapse}
@@ -761,16 +754,15 @@ function RunningTab({ query, compact, onShare, activeSessions, projectFolders = 
             active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
           />
         )}
-        <UnfiledList>
+        {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled}>
           {ownerGroups ? ownerGroups.map(g => (
             <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
               sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           )) : <FlatSessionRows sessions={tree.unfiled} active={active}
             openSessionKeys={openSessionKeys} callbacks={callbacks} />}
-        </UnfiledList>
+        </UnfiledList>}
       </DndContext>
       {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
-      {activeSessions.length === 0 && <EmptyState text={t('sessions.noRunning')} />}
     </div>
   );
 }
@@ -785,7 +777,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
@@ -837,7 +829,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
 
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
-      {tab === 'running' && <RunningTab query={query} compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} query={query} compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );

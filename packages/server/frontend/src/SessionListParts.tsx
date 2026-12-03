@@ -1,0 +1,55 @@
+import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import MachinesPanel from './MachinesPanel';
+import { Icon } from './icons';
+import { useT } from './i18n/react';
+import type { AgentPhase } from './pixel-office/types';
+import { sessionLightStyle, sessionLightTitle } from './session-light';
+import { useTheme } from './theme';
+
+export function SessionLight({ phase }: { phase: AgentPhase }) {
+  const T = useTheme();
+  const label = sessionLightTitle(phase);
+  return <span role="img" aria-label={label} title={label} style={{
+    width: 12, height: 12, flexShrink: 0, borderRadius: '50%', display: 'inline-grid', placeItems: 'center',
+    color: T.bgPanel, fontSize: 11, fontWeight: 800, lineHeight: 1, ...sessionLightStyle(T, phase, 3),
+  }}>{phase === 'done' && <Icon name="check" size={11} />}</span>;
+}
+
+/** Both fragments fit naturally at full width. Only the middle gets clipped in a narrow row. */
+export function SessionName({ name }: { name: string }) {
+  const chars = Array.from(name);
+  const end = Math.ceil(chars.length * 2 / 3);
+  return <span style={{ display: 'flex', maxWidth: '100%', whiteSpace: 'nowrap' }}>
+    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{chars.slice(0, end).join('')}</span>
+    <span style={{ flexShrink: 0, maxWidth: '43%', overflow: 'hidden', direction: 'rtl', textAlign: 'left' }}>
+      <bdi>{chars.slice(end).join('')}</bdi>
+    </span>
+  </span>;
+}
+
+export function NeedsYou({ count, children }: { count: number; children: ReactNode }) {
+  const T = useTheme();
+  const t = useT();
+  if (!count) return null;
+  const title = t('sessions.needsYou', { count });
+  return <section className="needs-you" aria-label={title} style={{ marginBottom: T.space2 }}>
+    <h3 style={{ font: 'inherit', fontSize: '0.82rem', fontWeight: 700, color: T.textPrimary,
+      borderBottom: `1px solid ${T.border}`, margin: 0, padding: '7px 9px' }}>{title}</h3>
+    {children}
+  </section>;
+}
+
+export function EmptySessions({ hasMachines, isAdmin, token }: { hasMachines: boolean; isAdmin: boolean; token: string }) {
+  const T = useTheme();
+  const t = useT();
+  const [adding, setAdding] = useState(false);
+  return <div className="empty-sessions" style={{ padding: '20px 12px', color: T.textSecondary, fontSize: '0.85rem' }}>
+    <strong style={{ color: T.textPrimary }}>{t(hasMachines ? 'sessions.noRunning' : 'mobile.noOnlineMachines')}</strong>
+    <p>{t(isAdmin ? 'sessions.emptyAdminHint' : 'sessions.emptyInviteHint')}</p>
+    {isAdmin && <button type="button" onClick={() => setAdding(true)} style={{ background: T.accentDim, color: T.accent,
+      font: 'inherit', fontWeight: 600, border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusSm, minHeight: 44,
+      padding: '4px 12px', cursor: 'pointer' }}>{t('machines.addMachine')}</button>}
+    {adding && createPortal(<MachinesPanel token={token} onClose={() => setAdding(false)} />, document.body)}
+  </div>;
+}

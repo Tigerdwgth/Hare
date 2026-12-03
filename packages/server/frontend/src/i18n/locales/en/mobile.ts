@@ -42,8 +42,6 @@ const en: DomainShape<typeof zh> = {
   collapsePinned: 'Collapse Pinned',
   unowned: 'Unowned',
   ownerSelf: '{owner} (me)',
-  ownerSessionCount: { one: '{count} session', other: '{count} sessions' },
-  noSessions: 'No running sessions. Tap "New" at the top right to start one.',
   emptyFolder: 'Empty folder — tap "Session actions" at the end of a session row and choose "Move to folder" to add one',
 
   // ── session ⋯ sheet ──
@@ -51,9 +49,7 @@ const en: DomainShape<typeof zh> = {
   unpin: 'Unpin',
   pinHint: 'Stays on top on every dev machine',
   unpinHint: 'Back to its dev machine\'s list',
-  renameSessionHint: 'Renames the tmux session',
   moveToFolderEllipsis: 'Move to folder…',
-  unfiled: 'Unfiled',
   shareWindow: 'Share window…',
   unreadCount: { other: '{count} unread' },
   messagesHint: 'Messages to and from this session',
@@ -84,7 +80,7 @@ const en: DomainShape<typeof zh> = {
   folderName: 'Folder name',
   createConfirm: 'Create',
   renameSession: 'Rename session',
-  tmuxName: 'tmux name {name}',
+  sessionIdLabel: 'Session ID {name}',
   sessionName: 'Session name',
   renameFolder: 'Rename folder',
 

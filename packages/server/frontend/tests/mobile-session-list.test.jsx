@@ -21,7 +21,7 @@ const MACHINES = [
 ];
 
 const SESSIONS = [
-  { machineId: 'workbox', sessionId: 'cc-abc', cwd: '/Users/kai/Hare', isRunning: true, mtime: new Date().toISOString() },
+  { machineId: 'workbox', sessionId: 'cc-abc', cwd: '/Users/kai/Hare', isRunning: true, statusPhase: 'working', mtime: new Date().toISOString() },
   { machineId: 'workbox', sessionId: 'my-shell', cwd: '/Users/kai/tmp', isRunning: false, mtime: new Date().toISOString() },
 ];
 
@@ -100,7 +100,7 @@ describe('机器选择', () => {
 });
 
 describe('红绿灯', () => {
-  test('isRunning=true 是黄灯，false 是绿灯（hook 驱动，与桌面版同一个字段）', () => {
+  test('relay 的 working 是黄灯，idle 是绿灯', () => {
     render();
     const running = row(RUNNING_ROW).querySelector('span[title="工作中"]');
     const idle = row(IDLE_ROW).querySelector('span[title="空闲"]');
@@ -227,8 +227,8 @@ describe('新建会话', () => {
 describe('空列表', () => {
   test('没有会话时给的是下一步动作，不是一片空白', () => {
     render({ sessions: [], openSessionKeys: new Set(), activeSessionKey: null });
-    expect(host.textContent).toContain('没有运行中的会话');
-    expect(host.textContent).toContain('新建');
+    expect(host.textContent).toContain('暂无会话');
+    expect(host.textContent).toContain('请让管理员发一个邀请码');
   });
 });
 
@@ -303,7 +303,7 @@ describe('项目文件夹', () => {
     expect(text.indexOf('置顶')).toBeLessThan(text.indexOf('工作'));
     expect(text.indexOf('工作')).toBeLessThan(text.indexOf(IDLE_ROW));
     expect(folderRow('工作').textContent).toContain('2');
-    expect(host.querySelector('.machine-section').textContent).toContain('没归类');
+    expect(host.querySelector('.machine-section').textContent).toContain('未归类');
   });
 
 
@@ -341,7 +341,7 @@ describe('项目文件夹', () => {
   test('没归类的会话 ⋯ → 移动到文件夹 → 选目标，带对 machineId/sessionId/folderId', () => {
     renderWithFolders();
     click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
-    expect(sheetItem('移动到文件夹').textContent).toContain('没归类');
+    expect(sheetItem('移动到文件夹').textContent).toContain('未归类');
     click(sheetItem('移动到文件夹'));
     click(sheetItem('杂项'));
     click(sheetItem('放在最后'));
@@ -483,7 +483,7 @@ describe('项目文件夹', () => {
     renderWithFolders({ folders: [], folderSessions: [], sessions: SESSIONS });
     expect(host.querySelector('div[aria-label^="文件夹 "]')).toBeNull();
     expect(host.querySelector('.project-empty').textContent).toContain('还没有文件夹');
-    expect(host.querySelector('.machine-section').textContent).toContain('没归类');
+    expect(host.querySelector('.machine-section').textContent).toContain('未归类');
     expect(hasRow(RUNNING_ROW)).toBe(true);
     expect(hasRow(IDLE_ROW)).toBe(true);
     expect(createFolderButton().title).toBe('新建文件夹');

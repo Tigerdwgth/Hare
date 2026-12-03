@@ -129,7 +129,7 @@ describe('断线重连的握手期间', () => {
     await feedOneMachine();
     await dropAndReconnecting();
 
-    await click(item('/a').querySelector('button[title="停止此 session"]'));
+    await click(item('/a').querySelector('button[title="停止此会话"]'));
     expect(item('/a')).toBeTruthy();                          // 没发出去就别从列表里摘
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });

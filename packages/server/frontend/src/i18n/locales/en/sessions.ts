@@ -11,11 +11,6 @@ const en: DomainShape<typeof zh> = {
   tabSessions: 'Sessions',
   tabFiles: 'Files',
 
-  // Status light states, worded as in README.md
-  lightWorking: 'working',
-  lightIdle: 'idle',
-  lightAsk: 'needs your confirmation',
-
   menuPin: 'Pin',
   menuUnpin: 'Unpin',
   menuViewMessages: 'View messages',
@@ -45,9 +40,12 @@ const en: DomainShape<typeof zh> = {
   machineChipTitle: 'Dev machine {machine}',
 
   groupSessions: { one: '{count} session', other: '{count} sessions' },
-  groupWorking: { other: '{count} working' },
-  groupWaiting: { other: '{count} waiting' },
-  groupDone: { other: '{count} done' },
+  phaseCount: { other: '{count} {status}' },
+  needsYou: { other: 'Needs you ({count})' },
+  selected: 'Selected',
+  opened: 'Open',
+  emptyAdminHint: 'Connect a dev machine with an invite code to see its sessions here.',
+  emptyInviteHint: 'Ask your administrator for an invite code.',
   pinFolder: 'Pin folder',
   unpinFolder: 'Unpin folder',
   unfiled: 'Unfiled',
@@ -76,7 +74,7 @@ const en: DomainShape<typeof zh> = {
   collapseOwner: 'Collapse user {owner}',
   ownerSessionsTitle: 'Sessions of {owner}',
   currentInGroup: 'The current session is in this group',
-  noRunning: 'No running sessions',
+  noRunning: 'No sessions',
   search: 'Search sessions',
   noMatches: 'No matching sessions. Try another keyword.',
 

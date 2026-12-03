@@ -1,4 +1,3 @@
-.group-summary { display: none; }
 .workspace-sidebar::before {
   content: '';
   position: absolute;
@@ -28,7 +27,6 @@
 .sidebar-compact .tab-btn,
 .sidebar-compact .sidebar-create-actions,
 .sidebar-compact .pinned-toggle { white-space: nowrap; }
-.sidebar-compact .group-summary { display: block; max-width: 57%; }
 .sidebar-compact .pinned-toggle > span:first-of-type { min-width: max-content !important; }
 .sidebar-compact .folder-children {
   margin-left: 5px !important;
@@ -42,7 +40,6 @@
 .sidebar-compact .folder-row:focus-within .folder-launch { opacity: 1; pointer-events: auto; }
 .sidebar-compact .sess-item > div:first-child { gap: 3px !important; }
 .sidebar-compact .sess-name { min-width: 0; }
-.sidebar-compact .sess-meta { flex-wrap: nowrap !important; }
 .sidebar-compact .sess-meta .sess-machine { flex: 0 1 auto !important; }
 .sidebar-compact .sess-meta .sess-cwd { flex-basis: 2rem !important; }
 .sidebar-compact .sess-machine {

@@ -1,5 +1,5 @@
 import { compareSessionActivity } from './session-list-utils';
-import { effectiveSessionPhase, phasesByAttention } from './pixel-office/sessionPhase';
+import { effectiveSessionPhase, phasesByAttention, rosterRank } from './pixel-office/sessionPhase';
 
 // folder-tree.js
 // 纯函数：把 relay 下发的平铺 folders + sessions 构建成多级文件夹树，供桌面侧栏、手机列表、像素小镇渲染。
@@ -62,21 +62,33 @@ export function sessionsInFolders(nodes) {
   return nodes.flatMap(node => [...node.sessions, ...sessionsInFolders(node.children)]);
 }
 
+export function needsYouSessions(sessions) {
+  return sessions.filter(s => {
+    const phase = effectiveSessionPhase(s);
+    return phase === 'permission' || phase === 'question' || (phase === 'done' && s.completionUnread);
+  }).sort((a, b) => rosterRank(effectiveSessionPhase(a), false) - rosterRank(effectiveSessionPhase(b), false)
+    || b.statusAt - a.statusAt || a.machineId.localeCompare(b.machineId) || a.sessionId.localeCompare(b.sessionId));
+}
+
+export function countSessionPhases(sessions) {
+  const counts = { permission: 0, question: 0, done: 0, working: 0, idle: 0 };
+  for (const s of sessions) counts[effectiveSessionPhase(s)]++;
+  return counts;
+}
+
 /** Sidebar projection: pinned nodes leave their original display position, not their stored parent. */
 export function splitPinnedFolders(rootFolders, folders, pinnedSessions) {
   const pinnedFolders = [];
   const byId = new Map(folders.map(f => [f.id, f]));
-  const emptyCounts = () => ({ permission: 0, done: 0, working: 0, idle: 0 });
-  const pinnedCounts = new Map();
+  const pinnedMembers = new Map();
   for (const s of pinnedSessions) {
     if (!byId.has(s.folderId)) continue;
-    if (!pinnedCounts.has(s.folderId)) pinnedCounts.set(s.folderId, emptyCounts());
-    pinnedCounts.get(s.folderId)[effectiveSessionPhase(s)]++;
+    if (!pinnedMembers.has(s.folderId)) pinnedMembers.set(s.folderId, []);
+    pinnedMembers.get(s.folderId).push(s);
   }
   const visit = node => {
     const pinnedOrder = byId.get(node.id).pinnedOrder;
-    const counts = pinnedCounts.get(node.id) ?? emptyCounts();
-    for (const s of node.sessions) counts[effectiveSessionPhase(s)]++;
+    const counts = countSessionPhases(node.sessions.concat(pinnedMembers.get(node.id) ?? []));
     const children = node.children.map(visit);
     // Count by stored membership before lifting pinned descendants into the pinned section.
     for (const child of children) {

@@ -89,7 +89,7 @@ describe('停止按钮防误杀', () => {
       { sessionId: 'their-work', cwd: '/w/theirs', tool: 'claude', sharedBy: 'bob' },
     ] });
   }
-  const stopBtn = (row) => row.querySelector('button[title="停止此 session"]');
+  const stopBtn = (row) => row.querySelector('button[title="停止此会话"]');
 
   test('确认语写明「机器名:会话名」和实际在跑的工具，不再一律说 claude', async () => {
     await boot();

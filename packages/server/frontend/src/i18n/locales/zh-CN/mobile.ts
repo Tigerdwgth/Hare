@@ -42,8 +42,6 @@ export default {
   collapsePinned: '收起置顶',
   unowned: '无主',
   ownerSelf: '{owner}（我）',
-  ownerSessionCount: { other: '{count} 会话' },
-  noSessions: '没有运行中的会话，点右上角「新建」开一个',
   emptyFolder: '空文件夹 —— 点会话行尾的「会话操作」，选「移动到文件夹」放东西进来',
 
   // ── 会话 ⋯ 面板 ──
@@ -51,10 +49,8 @@ export default {
   unpin: '取消置顶',
   pinHint: '放到列表最上面，换开发机也看得到',
   unpinHint: '回到所在开发机的列表里',
-  renameSessionHint: '改 tmux 名',
   moveToFolderEllipsis: '移动到文件夹…',
-  unfiled: '没归类',
-  shareWindow: '共享窗口…',
+  shareWindow: '共享会话…',
   unreadCount: { other: '{count} 条未读' },
   messagesHint: '这个会话收发的会话间消息',
   projectDocs: '项目文档',
@@ -65,7 +61,7 @@ export default {
   workerOnHint: '自动指派会派给它',
   workerOffHint: '标上后自动指派才会派给它',
   stopSession: '停止会话',
-  stopSessionHint: '杀掉里面跑的进程',
+  stopSessionHint: '结束会话中运行的进程',
 
   // ── 文件夹 ⋯ 面板、目标选择、输入面板 ──
   newSubfolder: '在里面新建子文件夹',
@@ -84,7 +80,7 @@ export default {
   folderName: '文件夹名',
   createConfirm: '创建',
   renameSession: '重命名会话',
-  tmuxName: 'tmux 名 {name}',
+  sessionIdLabel: '会话标识 {name}',
   sessionName: '会话名',
   renameFolder: '重命名文件夹',
 

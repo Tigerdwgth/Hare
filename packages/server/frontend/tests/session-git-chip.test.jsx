@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import SessionTabs from '../src/SessionTabs.jsx';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { SESSION_IDLE_LABEL } from '../src/session-light.js';
+import { sessionLightTitle } from '../src/session-light.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -142,7 +142,7 @@ describe('桌面侧栏的会话行', () => {
     const [titleLine, detailLine] = row.children;
     expect(titleLine.querySelector('.sess-git-branch, .sess-git-worktree')).toBeNull();
     // 第一行原有的东西都还在：状态灯（带悬停说明的圆点）、停止按钮
-    expect(titleLine.querySelector(`[title="${SESSION_IDLE_LABEL}"]`)).not.toBeNull();
+    expect(titleLine.querySelector(`[title="${sessionLightTitle('idle')}"]`)).not.toBeNull();
     expect(titleLine.querySelector('button.sess-stop')).not.toBeNull();
     // 第二行依次是：机器、harness、分支胶囊、工作树标记、cwd；放不下时后面的换到下一行，而不是被挤没
     expect([...detailLine.children].map(c => c.className)).toEqual(['sess-machine', 'session-harness', 'sess-git-branch', 'sess-git-worktree', 'sess-cwd']);
@@ -214,7 +214,7 @@ function renderMobile(sessions = SESSIONS) {
 }
 /** 手机上的一行 = 带 borderLeft 的那层 div，按它显示的 cwd 整串相等来定位（工作树路径以仓库路径开头，不能用 includes）。 */
 const mobileRow = (cwd) => {
-  const el = [...host.querySelectorAll('div')].find(d => d.style.borderLeft && [...d.querySelectorAll('div')].some(x => x.textContent === cwd));
+  const el = [...host.querySelectorAll('.mobile-session-row')].find(row => row.querySelector('[dir=rtl][title]')?.textContent === cwd);
   if (!el) throw new Error(`找不到 cwd 为「${cwd}」的会话行`);
   return el;
 };

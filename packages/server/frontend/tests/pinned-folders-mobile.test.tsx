@@ -4,7 +4,7 @@ import { test, expect } from 'vitest';
 import MobileSessionList from '../src/mobile/MobileSessionList';
 import { ThemeContext, DARK } from '../src/theme';
 import type { ProjectFolder } from '../src/useProjectFolders';
-type Session = { machineId: string; sessionId: string; folderId?: string; cwd?: string; pinnedAt?: number; isRunning?: boolean; askOpen?: boolean };
+type Session = { machineId: string; sessionId: string; folderId?: string; cwd?: string; pinnedAt?: number; statusPhase?: string };
 type Props = Omit<Partial<ComponentProps<typeof MobileSessionList>>, 'folders' | 'folderSessions' | 'pinnedSessions'> & {
   folders: ProjectFolder[]; folderSessions: Session[]; pinnedSessions: Session[];
 };
@@ -17,15 +17,15 @@ test('mobile folder status includes pinned descendants, prioritizes questions an
   try {
     act(() => root.render(<ThemeContext.Provider value={DARK}><Mobile sessions={[]} machines={[]}
       folders={[{ id: 'root', name: 'Root', parentId: null }, { id: 'child', name: 'Child', parentId: 'root', pinnedOrder: 0 }]}
-      folderSessions={[{ machineId: 'workbox', sessionId: 'main', folderId: 'root', isRunning: true }]}
-      pinnedSessions={[{ machineId: 'laptop-a', sessionId: 'main', folderId: 'child', pinnedAt: 1, isRunning: true, askOpen: true }]}
+      folderSessions={[{ machineId: 'workbox', sessionId: 'main', folderId: 'root', statusPhase: 'working' }]}
+      pinnedSessions={[{ machineId: 'laptop-a', sessionId: 'main', folderId: 'child', pinnedAt: 1, statusPhase: 'question' }]}
       openSessionKeys={new Set()} /></ThemeContext.Provider>));
     const row = host.querySelector<HTMLElement>('div[aria-label="文件夹 Root"]')!;
     const status = () => row.querySelector<HTMLElement>('.folder-status');
-    expect(status()?.dataset.phase).toBe('permission');
-    expect(status()?.textContent).toBe('1 等你 · 1 工作中');
+    expect(status()?.dataset.phase).toBe('question');
+    expect(status()?.textContent).toBe('1 等你回答 · 1 工作中');
     act(() => row.click());
-    expect(status()?.textContent).toBe('1 等你 · 1 工作中');
+    expect(status()?.textContent).toBe('1 等你回答 · 1 工作中');
   } finally { act(() => root.unmount()); }
 });
 

@@ -19,9 +19,9 @@ let calls;
 
 // 三台开发机。workbox 与 gpu 上各有一个叫 main 的会话（手动 tmux new -s main 就会这样）。
 const SESSIONS = [
-  { machineId: 'workbox', sessionId: 'web', cwd: '/mac/web', isRunning: true },
+  { machineId: 'workbox', sessionId: 'web', cwd: '/mac/web', statusPhase: 'working', isRunning: true },
   { machineId: 'workbox', sessionId: 'main', cwd: '/mac/main', isRunning: false, pinnedAt: 3000 },
-  { machineId: 'gpubox1', sessionId: 'train', cwd: '/gpu/train', isRunning: true, pinnedAt: 1000 },
+  { machineId: 'gpubox1', sessionId: 'train', cwd: '/gpu/train', statusPhase: 'working', isRunning: true, pinnedAt: 1000 },
   { machineId: 'gpubox1', sessionId: 'main', cwd: '/gpu/main', isRunning: false, pinnedAt: 2000 },
   { machineId: 'laptop-a', sessionId: 'relay', cwd: '/srv/relay', isRunning: false },
 ];
@@ -303,7 +303,7 @@ describe('手机：置顶组', () => {
 
   test('置顶组可以收起：行真的从列表里消失，里面有在跑的会话时留一个灯', () => {
     renderMobile();
-    expect(mobilePinnedToggle().querySelectorAll('span[style*="border-radius: 50%"]')).toHaveLength(0);
+    expect(mobilePinnedToggle().querySelector('.folder-status').textContent).toBe('1 工作中');
     click(mobilePinnedToggle());
     expect(mobilePinnedToggle().getAttribute('aria-expanded')).toBe('false');
     expect(mobileRows().map(r => r.textContent.match(/\/[a-z]+\/[a-z]+/)[0])).toEqual(['/srv/relay', '/mac/web']);
@@ -317,9 +317,9 @@ describe('手机：置顶组', () => {
 
   test('有置顶会话时不显示空提示；所有列表都空才显示', () => {
     renderMobile();
-    expect(host.textContent).not.toContain('没有运行中的会话');
+    expect(host.textContent).not.toContain('暂无会话');
     renderMobile({ sessions: [], pinnedSessions: [] });
-    expect(host.textContent).toContain('没有运行中的会话');
+    expect(host.textContent).toContain('暂无会话');
   });
 
   test('新建会话的目录快捷选项里，这台机器上被置顶的会话的目录也在', () => {

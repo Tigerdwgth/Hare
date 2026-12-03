@@ -107,14 +107,14 @@ describe('两台机器上的同名会话', () => {
     await feedTwoMachines();
     await click(item('/a'));
     await click(item('/b'));
-    await click(item('/b').querySelector('button[title="停止此 session"]'));
+    await click(item('/b').querySelector('button[title="停止此会话"]'));
 
     expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'mB', sessionId: 'main' }]);
     await act(async () => ws().emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'mB',
       sessionId: 'main', code: 'stop_failed', params: { detail: 'Permission denied' } }));
     expect(host.textContent).toContain('停止失败：Permission denied');
     expect(JSON.parse(localStorage.getItem('openTerminals'))).toHaveLength(2);
-    await click(item('/b').querySelector('button[title="停止此 session"]'));
+    await click(item('/b').querySelector('button[title="停止此会话"]'));
     await act(async () => {
       ws().emit({ type: 'session_stopped', machineId: 'mB', sessionId: 'main' });
       ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [] });
@@ -125,11 +125,11 @@ describe('两台机器上的同名会话', () => {
     expect(() => item('/b')).toThrow();
   });
 
-  test('B 的 hook 事件只点亮 B 的状态灯', async () => {
+  test('B 的状态更新只点亮 B 的状态灯', async () => {
     await boot();
     await feedTwoMachines();
     await act(async () => {
-      ws().emit({ type: 'hook_event', machineId: 'mB', sessionId: 'main', hookEvent: 'UserPromptSubmit', hookState: 'running' });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'main', cwd: '/b', statusPhase: 'working' }] });
     });
     const light = (cwd) => item(cwd).querySelector('span[title]').getAttribute('title');
     expect(light('/b')).toBe(sessionLightTitle('working'));

@@ -1,5 +1,5 @@
 // 「sessions」功能域的简体中文词条（源语言：键与参数以这份为准，见 docs/i18n.md）
-// 侧栏的会话列表：页签、置顶组、项目文件夹、未归类列表、会话行、右键菜单、共享窗口、状态灯。
+// 侧栏的会话列表：页签、置顶组、项目文件夹、未归类列表、会话行、右键菜单、共享会话、状态灯。
 import type { Domain } from '../../types';
 
 export default {
@@ -12,11 +12,6 @@ export default {
   tabSessions: '会话',
   tabFiles: '目录',
 
-  // ── 状态灯三态（桌面与手机共用） ──
-  lightWorking: '工作中',
-  lightIdle: '空闲',
-  lightAsk: '等你回答',
-
   // ── 右键菜单 ──
   menuPin: '置顶',
   menuUnpin: '取消置顶',
@@ -26,7 +21,7 @@ export default {
   menuWorker: '接活',
   menuMigrating: '迁移中…',
   menuMigrateTo: '迁移到…',
-  menuShare: '共享窗口…',
+  menuShare: '共享会话…',
   menuRename: '重命名',
   menuUnfile: '移出文件夹',
   menuNewSubfolder: '新建子文件夹',
@@ -43,16 +38,19 @@ export default {
   unowned: '无主',
   unpinTitle: '取消置顶',
   unpinAria: '取消置顶 {title}',
-  closeTabTitle: '关闭此 Tab（不杀进程）',
-  stopTitle: '停止此 session',
+  closeTabTitle: '关闭此标签页（会话继续运行）',
+  stopTitle: '停止此会话',
   stopAria: '停止 {target}',
   machineChipTitle: '开发机 {machine}',
 
   // ── 分组标题 ──
   groupSessions: { other: '{count} 会话' },
-  groupWorking: { other: '{count} 工作中' },
-  groupWaiting: { other: '{count} 等你' },
-  groupDone: { other: '{count} 完成' },
+  phaseCount: { other: '{count} {status}' },
+  needsYou: { other: '需要你（{count}）' },
+  selected: '已选中',
+  opened: '已打开',
+  emptyAdminHint: '用邀请码连接开发机，即可在这里查看它的会话。',
+  emptyInviteHint: '请让管理员发一个邀请码。',
   pinFolder: '置顶文件夹',
   unpinFolder: '取消置顶文件夹',
   unfiled: '未归类',
@@ -82,7 +80,7 @@ export default {
   collapseOwner: '收起用户 {owner}',
   ownerSessionsTitle: '{owner} 的会话',
   currentInGroup: '当前会话在这组里',
-  noRunning: '无运行中 session',
+  noRunning: '暂无会话',
   search: '搜索会话',
   noMatches: '没有匹配的会话，请更换关键词',
 
@@ -111,10 +109,10 @@ export default {
   badgeReasonSeparator: '；',
   badgeQueuedAria: '有排队中的消息',
 
-  // ── 共享窗口 ──
-  sharingTitle: '共享窗口',
+  // ── 共享会话 ──
+  sharingTitle: '共享会话',
   sharingCloseAria: '关闭共享设置',
-  sharingHint: '共享用户可以查看并操作这个终端。窗口仍归原所有者，共享设置由所有者或管理员管理。',
+  sharingHint: '共享用户可以查看并操作这个终端。会话仍归原所有者，共享设置由所有者或管理员管理。',
   sharingLoading: '正在读取…',
   sharingLoadFailed: '读取共享名单失败',
   sharingUpdateFailed: '更新共享失败',
