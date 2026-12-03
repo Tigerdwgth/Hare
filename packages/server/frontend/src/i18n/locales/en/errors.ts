@@ -18,6 +18,7 @@ const en: DomainShape<typeof zh> = {
   invalid_migration_setting: "Invalid migration setting",
   worker_limit: "Automatic worker limit reached",
   spawn_failed: "Could not start worker",
+  name_conflict: "Session name already in use: {name}",
   dependency_cycle: "The task dependencies form a cycle",
   task_blocked: "Dependencies are still open",
   children_unfinished: "Some subtasks are still open",

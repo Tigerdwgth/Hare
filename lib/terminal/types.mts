@@ -18,6 +18,7 @@ export interface ListedSession {
   activityMs: number;
   createdMs: number;
   backend: BackendId;
+  workerLaunchId?: string;
 }
 
 /** 一个窗格。zmx 会话恰好一个窗格（id 是 `zmx:<zmx 会话名>`）。 */
@@ -84,6 +85,7 @@ export interface ShellSessionOptions {
   tool?: string;
   real?: string;
   recoveryId?: string;
+  workerLaunchId?: string;
 }
 
 export interface SessionTarget {
@@ -92,5 +94,6 @@ export interface SessionTarget {
   name: string;
   /** zmx 自己的会话名（仅 zmx）。 */
   real?: string;
+  workerLaunchId?: string;
   exists: boolean;
 }

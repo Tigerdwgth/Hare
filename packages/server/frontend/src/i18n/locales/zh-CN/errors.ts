@@ -19,6 +19,7 @@ export default {
   invalid_migration_setting: "迁移设置无效",
   worker_limit: "已达到自动工作会话上限",
   spawn_failed: "工作会话启动失败",
+  name_conflict: "会话名已被占用：{name}",
   dependency_cycle: "任务依赖成环",
   task_blocked: "前置任务尚未完成",
   children_unfinished: "子任务尚未全部完成",

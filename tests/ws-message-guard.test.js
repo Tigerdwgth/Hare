@@ -87,7 +87,10 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
       { type: 'pty_resize', sessionId: 'g4', cols: -1, rows: 10 },
       { type: 'create_folder', sessionId: 'g5', name: { toString: 1 } },         // String(name) 会抛
       { type: 'rename_session', sessionId: 'g6', newName: 42 },
-      { type: 'launch_worker', sessionId: 'worker-deadbeef', agent: '/bin/sh', cwd: process.env.HOME },
+      { type: 'launch_worker', sessionId: 'repair', launchId: require('node:crypto').randomUUID(), agent: '/bin/sh', cwd: process.env.HOME },
+      { type: 'launch_worker', sessionId: 'missing-receipt', agent: 'codex', cwd: process.env.HOME },
+      { type: 'launch_worker', sessionId: 'needs cleaning', launchId: require('node:crypto').randomUUID(), agent: 'codex', cwd: process.env.HOME },
+      { type: 'inspect_worker', sessionId: 'bad-receipt', launchId: 42 },
     ];
     for (const msg of bad) {
       relay.send({ ...msg, browserId: 'b1' });
@@ -102,6 +105,38 @@ test('坏字段的消息回 pty_error（带 sessionId），daemon 不退出，�
   } finally {
     await relay.close();
   }
+});
+
+test('launch_worker refuses a real zmx namesake and only replays the labelled reservation', { skip: !hasZmx }, async t => {
+  const { randomUUID } = require('node:crypto');
+  const name = '修复-登录页';
+  const sessionName = 'cc-' + name;
+  const reservation = randomUUID();
+  const other = randomUUID();
+  const relay = await connectRelay();
+  t.after(() => relay.close());
+  const launch = launchId => relay.send({ type: 'launch_worker', sessionId: name, launchId, agent: 'opencode', cwd: root });
+  iso.start(sessionName, ['/bin/cat']);
+  launch(reservation);
+  const conflict = await relay.waitFor(m => m.type === 'pty_error' && m.launchId === reservation);
+  assert.equal(conflict.code, 'name_conflict');
+  assert.doesNotMatch(iso.zmx(['get', sessionName]).stdout, /hare.worker/);
+  assert.equal(iso.zmx(['kill', sessionName]).status, 0);
+  const command = path.join(root, 'opencode');
+  fs.writeFileSync(command, '#!/bin/sh\nexec /bin/cat\n', { mode: 0o700 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = root + path.delimiter + originalPath;
+  t.after(() => { process.env.PATH = originalPath; });
+  launch(reservation);
+  await relay.waitFor(m => m.type === 'active_sessions' && m.sessions.some(s => s.sessionId === name && s.workerLaunchId === reservation));
+  const first = iso.zmx(['list']).stdout.match(/pid=(\d+)/)[1];
+  relay.received.length = 0;
+  launch(reservation);
+  await relay.waitFor(m => m.type === 'worker_launched' && m.launchId === reservation);
+  assert.equal(iso.zmx(['list']).stdout.match(/pid=(\d+)/)[1], first);
+  relay.send({ type: 'inspect_worker', sessionId: name, launchId: other });
+  assert.equal((await relay.waitFor(m => m.type === 'worker_presence' && m.launchId === other)).exists, false);
+  assert.equal(iso.zmx(['kill', sessionName]).status, 0);
 });
 
 test('处理函数里抛出的异常（非字段问题）同样回 pty_error 而不是带走进程', async () => {

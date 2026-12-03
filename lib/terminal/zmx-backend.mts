@@ -41,6 +41,7 @@ export interface ZmxEntry {
   /** 标签 hare.tool：新建时记下的程序名。 */
   tool: string;
   recoveryId?: string;
+  workerLaunchId?: string;
 }
 
 /** 补上进程信息的会话。 */
@@ -111,6 +112,7 @@ export function parseListLine(line: string): ZmxEntry | null {
     cmd,
     tool: labels[TOOL_LABEL] || '',
     ...(labels['hare.recovery'] && { recoveryId: labels['hare.recovery'] }),
+    ...(labels['hare.worker'] && { workerLaunchId: labels['hare.worker'] }),
   };
 }
 
@@ -147,6 +149,10 @@ export function list({ requireAll = false, previousEntry }: ListOptions = {}): Z
 
 export const findByName = (name: string, entries: ZmxEntry[] = list()): ZmxEntry | null => entries.find((e) => e.name === name) || null;
 export const findByReal = (real: string, entries: ZmxEntry[] = list()): ZmxEntry | null => entries.find((e) => e.real === real) || null;
+
+/** Worker reservations use the published address, including its entire name. */
+export const findBySessionId = (sessionId: string, entries = list({ requireAll: true })): ZmxEntry | undefined =>
+  entries.find(e => protocol.tmuxNameToSessionId(e.name) === sessionId);
 
 export function hasSession(name: string): boolean {
   return !!findByName(name);
@@ -189,6 +195,7 @@ export function listSessions(sessions = list()): ListedSession[] {
     activityMs: activity.get(e.name) || e.createdMs,
     createdMs: e.createdMs,
     backend: id,
+    ...(e.workerLaunchId && { workerLaunchId: e.workerLaunchId }),
   }));
 }
 
@@ -294,13 +301,16 @@ function fitsAsRealName(name: string): boolean {
  * 新会话的 zmx 名与标签：名字放不下（中文名很占字节）或含 / 时改用短哈希名；zmx 名与 Hare 会话名不同时，
  * Hare 会话名记在 hare.name。给了 real 就沿用它（重启恢复按台账里原来的 zmx 名建回，窗格 id 不变）。
  */
-export function planNew(name: string, { tool, real }: { tool?: string; real?: string } = {}): NewSessionPlan {
+export function planNew(name: string, { tool, real, entries }: { tool?: string; real?: string; entries?: ZmxEntry[] } = {}): NewSessionPlan {
   const labels: string[] = [];
   let zmxName = real || (fitsAsRealName(name) ? name : `cc-${crypto.createHash('sha256').update(name).digest('hex').slice(0, 12)}`);
   // A renamed session still owns its original socket. attach on that socket
   // would ignore the new command and expose the existing terminal.
-  while (!real && fs.existsSync(path.join(zx.socketDir(), zmxName))) {
-    zmxName = `cc-${crypto.randomBytes(10).toString('hex')}`;
+  // Use the same inventory that ruled out a worker namesake. A socket created
+  // since that scan must compete for the creation receipt on the chosen name.
+  for (let suffix = 2; !real && (entries ? findByReal(zmxName, entries) : fs.existsSync(path.join(zx.socketDir(), zmxName))); suffix++) {
+    zmxName = entries ? `cc-${crypto.createHash('sha256').update(name + ':' + suffix).digest('hex').slice(0, 16)}`
+      : `cc-${crypto.randomBytes(10).toString('hex')}`;
   }
   if (zmxName !== name) labels.push(`${NAME_LABEL}=${encodeNameLabel(name)}`);
   if (isLabelValue(tool)) labels.push(`${TOOL_LABEL}=${tool}`);
@@ -353,11 +363,13 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId }: ShellSessionOptions = {}): Outcome {
-  if (hasSession(name)) return { ok: false, error: `已存在同名会话: ${name}` };
-  if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
-  const { real, labels } = planNew(name, { tool, real: wanted });
+export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId, workerLaunchId }: ShellSessionOptions = {}): Outcome {
+  const entries = list({ requireAll: !!workerLaunchId });
+  if (findByName(name, entries)) return { ok: false, error: `已存在同名会话: ${name}` };
+  if (wanted && (!fitsAsRealName(wanted) || findByReal(wanted, entries))) return { ok: false, error: `zmx 会话名 ${wanted} 已被占用或在现在的 socket 目录下放不下` };
+  const { real, labels } = planNew(name, { tool, real: wanted, entries: workerLaunchId ? entries : undefined });
   if (recoveryId) labels.push(`hare.recovery=${recoveryId}`);
+  if (workerLaunchId) labels.push(`hare.worker=${workerLaunchId}`);
   const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';

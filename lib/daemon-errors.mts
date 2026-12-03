@@ -12,6 +12,8 @@ export const DAEMON_ERROR_CODES = [
   'launch_directory_denied',
   // ── 消息字段校验（lib/ws-client.js 的 assertMessageFields）
   'invalid_message_field',   // 字段 X 类型不合法
+  'name_conflict',
+  'spawn_failed',
   'agent_skills_read_failed',
   // ── 会话改名（lib/pty-manager.js 的 renameSession）
   'rename_empty_name',       // 名称不能为空

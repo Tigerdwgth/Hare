@@ -13,6 +13,7 @@ export interface BindingEntry {
   conversationId?: string;
   cwd?: string;
   tmuxPane?: string;
+  workerLaunchId?: string;
   seenAt?: number;
   endedAt?: number;
   migratedTo?: { machineId: string; migrationId: string };
@@ -147,7 +148,7 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
       }
       const command = agentRestore.buildResumeCommand({ ...item, cwd }, templates);
       const made = await terminal.createShellSession(item.name, {
-        cwd, tool: item.agent, real: item.real, recoveryId: item.conversationId,
+        cwd, tool: item.agent, real: item.real, recoveryId: item.conversationId, workerLaunchId: binding.workerLaunchId,
         argv: [process.env.SHELL || '/bin/sh', '-lic', command + '\nexec "$SHELL" -l'],
       });
       if (!made.ok) {
