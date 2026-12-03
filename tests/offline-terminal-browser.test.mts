@@ -22,8 +22,17 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   const rig = await createDaemonRig({ machine: 'workbox', prefix: 'hare-offline-', zmx, owned: ['notes', 'tasks'] });
   cleanup.defer(() => rig.close());
   rig.writeConfig();
+  const receiver = `
+    const fs = require('node:fs');
+    const session = process.argv[1];
+    process.stdin.setRawMode(true);
+    process.stdin.on('data', bytes => {
+      fs.appendFileSync(session, bytes);
+      if (bytes.includes(13)) process.stdout.write('received ' + session + '\\r\\n');
+    });
+  `;
   for (const name of ['tasks', 'notes']) {
-    zmx.start('cc-' + name, ['/bin/sh', '-c', 'stty raw -echo; printf "ready %s\r\n" "$1"; exec cat > "$1"', 'sh', name], { cwd: rig.data, env: rig.env() });
+    zmx.start('cc-' + name, [process.execPath, '-e', receiver, name], { cwd: rig.data, env: rig.env() });
   }
   await serveFrontend(rig.relay.server, rig.data);
   await rig.startDaemon();
@@ -35,6 +44,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   const login = await rig.relay.request('POST', '/api/login', { body: { username: 'admin', password: 'admin-pass' } });
   assert.equal(login.status, 200);
   assert.equal((await rig.relay.request('PATCH', '/api/profile', { token: login.body.token, body: { language: 'en' } })).status, 200);
+  await desktop.s('Page.bringToFront');
   await desktop.goto(httpBase + '/favicon-32.png', 0);
   await desktop.evaluate(`localStorage.setItem('token', ${JSON.stringify(login.body.token)})`);
   await desktop.evaluate("localStorage.setItem('mobileOpenTerminals', JSON.stringify([{ machineId: 'workbox', sessionId: 'tasks' }]))");
@@ -49,6 +59,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     const frame = JSON.parse(response.payloadData);
     if (frame.type === 'open_terminal' && frame.sessionId === 'tasks') offlineOpen = true;
   });
+  await mobile.s('Page.bringToFront');
   await mobile.goto(httpBase + '/m', 0);
   await t.waitFor(() => assert.ok(offlineOpen));
   for (const page of [desktop, mobile]) {
@@ -60,6 +71,8 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
 
   await rig.startDaemon();
   for (const [page, session, line] of [[desktop, 'notes', 'saved draft'], [mobile, 'tasks', 'mobile input']] as const) {
+    // Chromium can suspend painting the inactive tab's xterm DOM.
+    await page.s('Page.bringToFront');
     await page.waitForEl(editor + ':enabled');
     await page.evaluate(box + '.focus()');
     if (page === mobile) await page.s('Input.insertText', { text: line });
@@ -67,7 +80,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     await page.s('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await page.s('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await t.waitFor(() => assert.equal(fs.readFileSync(path.join(rig.data, session), 'utf8'), line + '\r'));
-    await t.waitFor(async () => assert.ok(await page.evaluate(`document.querySelector('.xterm-rows').textContent.includes(${JSON.stringify('ready ' + session)})`)));
+    await t.waitFor(async () => assert.match(await page.evaluate("document.querySelector('.xterm-rows').textContent"), new RegExp('received ' + session)));
     assert.equal(await page.evaluate(box + '.value'), '');
     assert.equal(await page.evaluate("document.querySelector('.reconnect-banner') === null"), true);
   }
