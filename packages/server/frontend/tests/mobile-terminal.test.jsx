@@ -645,11 +645,13 @@ describe('粘贴', () => {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     ws.readyState = WebSocket.CLOSED;
+    mount({ connected: false });
     click('发送到终端');
     expect(pastePanel()?.value).toBe('meeting notes');
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
     expect(inputs()).toEqual([]);
     ws.readyState = WebSocket.OPEN;
+    mount({ connected: true });
     click('发送到终端');
     expect(inputs().map(m => decode(m.data))).toEqual(['meeting notes']);
     expect(pastePanel()).toBeFalsy();

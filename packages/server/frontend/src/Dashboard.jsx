@@ -11,7 +11,7 @@ import { useDocumentTitle } from './useDocumentTitle';
 import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './feishu';
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { composerSession } from './composer-session';
+import { composerSession, useReportedMachines } from './composer-session';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
@@ -107,6 +107,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
+  const [reportedMachines, recordReport] = useReportedMachines();
   const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
@@ -301,6 +302,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
         }
         if (msg.type === 'active_sessions') {
+          recordReport(msg.machineId);
           // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
           setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
         }
@@ -333,8 +335,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       ws.onclose = (e) => {
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
         setRelayState('disconnected');
-        setOnlineMachines(null);
-        setActiveSessions([]);
+        recordReport(null);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
@@ -932,7 +933,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />}
               <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
-                  {...composerSession(term, activeSessions, machineSnapshot, wsReady)}
+                  {...composerSession(term, activeSessions, machineSnapshot, wsReady, reportedMachines)}
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
                   sessionId={term.sessionId}

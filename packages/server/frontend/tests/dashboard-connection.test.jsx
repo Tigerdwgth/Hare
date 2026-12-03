@@ -220,7 +220,7 @@ test('terminal heading follows all five relay states and a failed read receipt l
   ]);
   await act(async () => ws().emit({ type: 'session_status_error', machineId: 'mA', sessionId: 'main',
     code: 'session_status_save_failed', params: { detail: 'ENOSPC' } }));
-  expect(Array.from(host.querySelectorAll('[role="status"]'), el => el.textContent)).toContain('无法保存会话已读状态：ENOSPC');
+  expect(Array.from(host.querySelectorAll('[role="status"]'), el => el.textContent)).toContain('无法保存会话状态：ENOSPC');
   expect(heading.textContent).toContain('已完成');
 });
 

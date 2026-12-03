@@ -128,7 +128,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
@@ -331,7 +331,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         ) : (
           <LazyPanel>{openTerminals.map(t => (
             <MobileTerminal
-              {...composerSession(t, activeSessions, machineSnapshot, wsReady)}
+              {...composerSession(t, activeSessions, machineSnapshot, wsReady, reportedMachines)}
               key={sessionKey(t.machineId, t.sessionId)}
               machineId={t.machineId}
               sessionId={t.sessionId}

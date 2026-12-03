@@ -368,7 +368,7 @@ describe('关闭会话', () => {
     }));
     expect(terminals()).toHaveLength(1);
     expect([...host.querySelectorAll('[role="status"]')].map(n => n.textContent))
-      .toContain('无法保存会话已读状态：ENOSPC');
+      .toContain('无法保存会话状态：ENOSPC');
   });
 
   test('退出登录清掉手机版的打开列表与当前会话（下一个登录的人不继承），主题等设备偏好保留', async () => {

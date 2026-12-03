@@ -1,6 +1,7 @@
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeActiveSessions, dropOfflineMachines } from '../session-merge';
+import { useReportedMachines } from '../composer-session';
 import { isSameSession } from '../session-key';
 import { applyPin } from '../session-pins';
 import { parseWsMessage } from '../ws-message';
@@ -46,6 +47,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const machines = machineSnapshot ?? EMPTY_MACHINES;
   const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的终端会话
+  const [reportedMachines, recordReport] = useReportedMachines();
   const { notices, notify, dismiss } = useNotices();
   const showActionError = useCallback(message => notify(message, 'error'), [notify]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -115,6 +117,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       } else if (msg.type === 'session_list') {
         setSessions(msg.sessions || []);
       } else if (msg.type === 'active_sessions') {
+        recordReport(msg.machineId);
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
@@ -156,8 +159,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
       socket.onclose = (e) => {
         setRelayState('disconnected');
-        setMachines(null);
-        setActiveSessions([]);
+        recordReport(null);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，调用方会退出登录，组件卸载后 disposed 为真，不再重连。
@@ -230,7 +232,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send, showActionError]);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   };
