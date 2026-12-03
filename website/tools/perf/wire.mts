@@ -9,7 +9,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { machineIds, sessions, activeCount, historyName, historyCount } from './wire-fixture.mts';
+import { machineIds, sessions, activeCount } from './wire-fixture.mts';
 
 const require = createRequire(import.meta.url);
 const WS = require('ws');
@@ -42,23 +42,11 @@ async function machine(url: string, token: string, m: number) {
     const msg = encoder ? encoder.update(rows, canDelta, force) : { type: 'active_sessions', sessions: rows };
     if (msg) send(msg);
   };
-  const history = Array.from({ length: historyCount(m) }, (_, i) => ({
-    sessionId: historyName(m, i), cwd: `/home/alice/demo/${i % 50}`,
-    mtime: 1800000000000 - i * 10000, summary: `Demo run ${i + 1} on ${id}`, tool: 'claude',
-  }));
-  let historyScan: ReturnType<typeof setTimeout> | undefined;
   let opened = false;
   ws.on('message', raw => {
     const msg = JSON.parse(String(raw));
     if (msg.type === 'relay_hello') canDelta = msg.capabilities.includes('session-delta/1');
     if (msg.type === 'scan_active') report(true);
-    // The production daemon coalesces simultaneous history requests for 200 ms.
-    if (msg.type === 'scan_history' && !historyScan) {
-      historyScan = setTimeout(() => {
-        historyScan = undefined;
-        send({ type: 'session_history', sessions: history });
-      }, 200);
-    }
     if (msg.type === 'pty_open') opened = true;
     if (msg.type === 'msg_deliver') send({ type: 'msg_delivered', messageId: msg.messageId });
   });
@@ -100,7 +88,7 @@ async function waitChange(page, selector: string, emit) {
   })()`);
   const start = epoch();
   emit();
-  return (await page.evaluate(`Promise.race([wireChanged, new Promise((_, reject) => setTimeout(() => reject(Error('indicator did not arrive')), 12000))])`)) - start;
+  return (await page.evaluate(`Promise.race([wireChanged, new Promise((_, reject) => setTimeout(() => reject(Error('Missing ' + ${JSON.stringify(selector)})), 12000))])`)) - start;
 }
 
 async function run() {
@@ -125,8 +113,8 @@ async function run() {
     chrome = await launch();
     const page = await chrome.newPage({ width: 1440, height: 900, scale: 1 });
     await page.s('Performance.enable');
-    let handshake = 0, historySync = 0, requestId = '', frames = 0;
-    const history = new Set<string>();
+    let handshake = 0, sessionsSynced = 0, requestId = '', frames = 0;
+    const machinesSynced = new Set<string>();
     const trace = { count: 0, layouts: 0 };
     page.onEvent((method, event) => {
       if (method === 'Tracing.dataCollected') {
@@ -134,29 +122,30 @@ async function run() {
         trace.layouts += event.value.filter(item => item.name === 'Layout').length;
       }
       if (method === 'Network.webSocketCreated' && new URL(event.url).pathname === '/ws') {
-        requestId = event.requestId; history.clear(); historySync = 0;
+        requestId = event.requestId; machinesSynced.clear(); sessionsSynced = 0;
       }
       if (event.requestId !== requestId) return;
       if (method === 'Network.webSocketWillSendHandshakeRequest') handshake = event.timestamp;
       if (method !== 'Network.webSocketFrameReceived' || event.response.opcode !== 1) return;
       frames++;
       const msg = JSON.parse(event.response.payloadData);
-      if (msg.type === 'session_history' || msg.type === 'session_history_current') {
-        history.add(msg.machineId);
-        if (!historySync && history.size === machineIds.length) historySync = event.timestamp;
+      if (msg.type === 'active_sessions') {
+        machinesSynced.add(msg.machineId);
+        if (!sessionsSynced && machinesSynced.size === machineIds.length) sessionsSynced = event.timestamp;
       }
     });
     await page.goto(base + '/favicon-32.png', 0);
     await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(token)}); localStorage.setItem('hare:locale','en'); localStorage.setItem('theme','dark')`);
     await page.goto(base + '/?open=workbox::demo-000', 0);
-    const readyDOM = () => page.evaluate(`document.querySelectorAll('.sess-item').length === 300 && !!document.querySelector('[aria-label="History 2000"]') && !!document.querySelector('.xterm-rows') && document.querySelectorAll('.folder-row').length === 80`);
-    await until(async () => historySync && peers[0].opened() && await readyDOM(), 'desktop with 300 sessions, 80 folders, 2000 history and a terminal');
+    const readyDOM = () => page.evaluate(`document.querySelectorAll('.sess-item').length === 300 && !!document.querySelector('.xterm-rows') && document.querySelectorAll('.folder-row').length === 80`);
+    await until(async () => sessionsSynced && peers[0].opened() && await readyDOM(), 'desktop with 300 sessions, 80 folders and a terminal');
     await page.evaluate('document.fonts.ready.then(() => true)');
     await page.evaluate(observeOutput);
     const light: number[] = [], unread: number[] = [];
     const indicators = async (i: number) => {
       const working = i % 2 === 0;
-      light.push(await waitChange(page, working ? '[title="working"]' : '[title="done · waiting for you"]', () => {
+      const lightSelector = working ? '[title="working"]' : '[title="done · waiting for you" i]';
+      light.push(await waitChange(page, lightSelector, () => {
         peers[0].rows[0].isRunning = working;
         peers[0].send({ type: 'hook_event', hookEvent: working ? 'PreToolUse' : 'Stop', hookState: working ? 'running' : 'done', sessionId: 'demo-000', tmuxSession: 'demo-000' });
       }));
@@ -196,7 +185,7 @@ async function run() {
     }
     const oldRequest = requestId;
     fixture.send('disconnect');
-    await until(() => requestId !== oldRequest && historySync > 0, 'real reconnect and all six history results');
+    await until(() => requestId !== oldRequest && sessionsSynced > 0, 'reconnected browser with six live session snapshots');
     await until(readyDOM, 'synchronized dashboard');
     const reconnected = await sample();
     assert.equal(page.logs.filter(e => e.type === 'exception').length, 0);
@@ -209,7 +198,7 @@ async function run() {
         machineUploadBytesPerMinute: perMinute(after.upstream - before.upstream),
         ptyP50Ms: round(percentile(pty, .5)), ptyP95Ms: round(percentile(pty, .95)),
         statusLightMs: round(percentile(light, .5)), unreadBadgeMs: round(percentile(unread, .5)),
-        reconnectBytes: reconnected.browser, reconnectMs: round((historySync - handshake) * 1000),
+        reconnectBytes: reconnected.browser, reconnectMs: round((sessionsSynced - handshake) * 1000),
         relayCpuPercent: round((after.cpuUs - before.cpuUs) / elapsed / 10),
         relayRssMiB: round(after.rss / 1048576),
       },

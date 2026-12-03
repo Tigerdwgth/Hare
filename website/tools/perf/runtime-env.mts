@@ -35,12 +35,7 @@ async function createPeers(h: Relay) {
   await require('../../../packages/server/notify-store.js').init();
   const sessions = makeSessions();
   const active = sessions.slice(0, 40);
-  const history = Array.from({ length: 2000 }, (_, i) => ({
-    machineId: machines[i % machines.length], sessionId: 'history-' + i, tool: 'claude',
-    cwd: '/home/alice/projects/demo', timestamp: new Date(1_800_000_000_000 - i * 60_000).toISOString(),
-    summary: 'Demo conversation ' + (i + 1),
-  }));
-  h.owners.setOwners([...sessions, ...history].map(s => ({ machineId: s.machineId, id: s.sessionId, owner: username })));
+  h.owners.setOwners(sessions.map(s => ({ machineId: s.machineId, id: s.sessionId, owner: username })));
   const ids: string[] = [];
   for (let i = 0; i < 80; i++) {
     const folder = folders.createFolder(username, 'Project ' + (i + 1), i < 20 ? null : ids[i % 20]);
@@ -60,15 +55,11 @@ async function createPeers(h: Relay) {
   for (const [i, machineId] of machines.entries()) {
     const peer = await h.machine(machineId, lists[i]);
     peers.set(machineId, peer);
-    const archive = history.filter(s => s.machineId === machineId);
     peer.on('message', bytes => {
       const msg = JSON.parse(String(bytes));
       switch (msg.type) {
         case 'scan_active':
           snapshot(i);
-          break;
-        case 'scan_history':
-          peer.send(JSON.stringify({ type: 'session_history', sessions: archive }));
           break;
         case 'pty_open':
           peer.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId, browserId: msg.browserId,
@@ -175,8 +166,7 @@ export async function createRuntimeEnv(dist: string) {
       await page.evaluate(`new Promise((resolve, reject) => {
         const deadline = performance.now() + 30000;
         function ready() {
-          if (document.querySelectorAll('.sess-item').length === 300 && document.querySelectorAll('.folder-row').length === 80
-              && document.querySelector('.tab-btn[aria-label$=" 2000"]')) resolve(true);
+          if (document.querySelectorAll('.sess-item').length === 300 && document.querySelectorAll('.folder-row').length === 80) resolve(true);
           else if (performance.now() >= deadline) reject(new Error('Heavy dashboard did not load: ' + document.body.innerText.slice(0, 350)));
           else requestAnimationFrame(ready);
         }

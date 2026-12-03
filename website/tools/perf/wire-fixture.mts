@@ -5,8 +5,6 @@ import { randomUUID } from 'node:crypto';
 export const machineIds = ['workbox', 'laptop-a', 'gpubox1', 'workbox-2', 'laptop-a-2', 'gpubox1-2'];
 export const activeCount = (machine: number) => machine < 4 ? 7 : 6;
 export const sessionName = (machine: number, row: number) => `demo-${String(machine * 50 + row).padStart(3, '0')}`;
-export const historyName = (machine: number, row: number) => `history-${machine}-${row}`;
-export const historyCount = (machine: number) => machine < 2 ? 334 : 333;
 export function sessions(machine: number) {
   return Array.from({ length: 50 }, (_, i) => ({
     sessionId: sessionName(machine, i), cwd: `/home/alice/demo/${sessionName(machine, i)}`,
@@ -26,10 +24,8 @@ async function serve() {
   const folders = fromRoot('./packages/server/session-folders.mts');
   folders.init(h.dataDir);
   for (let i = 0; i < 80; i++) folders.createFolder('alice', `Demo ${i + 1}`, null);
-  h.owners.setOwners(machineIds.flatMap((machineId, m) => [
-    ...sessions(m).map(s => s.sessionId),
-    ...Array.from({ length: historyCount(m) }, (_, i) => historyName(m, i)),
-  ].map(id => ({ machineId, id, owner: 'alice' }))));
+  h.owners.setOwners(machineIds.flatMap((machineId, m) =>
+    sessions(m).map(s => ({ machineId, id: s.sessionId, owner: 'alice' }))));
 
   process.on('message', async (request: string) => {
     const browsers = [...h.relay.browsers.values()];
