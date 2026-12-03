@@ -6,6 +6,14 @@ The Usage view is available in the desktop view switcher and the chart button in
 
 ## Views / 视图
 
+### Share a report with the session / 在会话里展示报告
+
+Run `hare show board/ --title "Usage report"` inside the session to display a generated HTML report next to its terminal. The directory needs an `index.html`. The preview reloads when a data file it has fetched changes. On mobile, tap the board notification to open the report full screen. Use **Recently shown** to return to it.
+
+在会话里用 `hare show board/ --title '用量报告'` 展示已生成的 HTML 报告。也可告诉 agent「打开用量报告」。手机点终端底部的「打开」查看全屏，以后可从「最近展示」找回。[项目文档面板](project-docs.md#12-从会话直接展示)
+
+### Usage metrics / 用量统计
+
 - Group by machine, user, harness or model. Combine any grouping with machine multiselect and a date range: today, 7 days, 30 days, all time or custom. Presets end on the latest reported machine-local date among the selected machines and users. All machines in that selection share the same inclusive interval. The default is 30 days.
 - The overview shows total cost, total tokens, the most expensive machine and the most expensive harness in the filtered range.
 - Machine rows show short names, live connection status, cost, tokens and percentage of selected spending. Expand a row for harness/model breakdowns and a daily harness trend. Full machine IDs remain in tooltips and filters; short names are never used as storage keys.

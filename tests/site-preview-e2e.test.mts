@@ -697,7 +697,7 @@ test('旧 daemon（没有直接浏览）：不声明 site/1，申请凭据回 ma
   assert.equal(page.status, 503);
   assert.match(page.body.toString(), /不支持直接浏览/);
   // whoami 带着 relay 的功能清单：前端据此决定走新方式
-  assert.deepEqual(admin.msgs.find((m) => m.type === 'whoami')?.features, ['site/1']);
+  assert.deepEqual(admin.msgs.find((m) => m.type === 'whoami')?.features, ['site/1', 'show/1']);
 
   await t.test('closing a tab drops its queued reads on a daemon that only echoes the path', async () => {
     const file = path.join(REPO, 'README.md');

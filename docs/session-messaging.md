@@ -760,6 +760,19 @@ Codex / OpenCode 的 waiting（按约定全权限 / 全放行运行，不弹审�
 
 ## 在会话里处理本地文档批注
 
+### 给当前会话展示看板或文档
+
+用户让 agent 打开看板、报告或文档，或者 agent 刚生成要给用户看的文件时，调用 `hare_show({ target, title? })`。会话里的 shell 工具也能执行同样的操作。
+
+```sh
+hare show reports/ --title '每周报告'
+hare show ./notes.md --json
+```
+
+两种入口均经本机消息 socket，由 daemon 按会话工具相同的规则确认调用方。文件相对于调用进程的当前目录解析；daemon 先核对文件、类型和访问权限。CLI 和 MCP 结果中的 `displayed` 表示有前台浏览器确认展示，未收到展示确认时结果表示已记下。其他有权查看这个会话的浏览器独立处理提示。已有看板随文件变化刷新，无需再次调用。支持的文件和网页见[项目文档面板](project-docs.md#12-从会话直接展示)。
+
+### 回复批注
+
 「交给 agent」通过现有消息队列投递。消息中的命令可直接在该会话的 shell 工具中运行。可以只回复，也可以修改文件后回复变更说明。用 `hare annotations` 处理线程，`--machine` 指文档所在的开发机。调用方身份由本机 daemon 的消息 socket 和当前 tmux / zmx 会话确定，沿用会话归属和共用账号的跨机限制。
 
 ```sh
