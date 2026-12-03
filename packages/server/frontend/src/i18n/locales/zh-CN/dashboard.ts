@@ -56,9 +56,8 @@ export default {
   soundOffTitle: '提示音：关（只影响这台机器的浏览器，点此开启）',
   toLight: '切换到日间模式',
   toDark: '切换到夜间模式',
-  modelNeedsSession: '先打开一个 claude 会话',
-  modelOnlyClaude: '只有 claude 会话能切换模型（当前终端是 {tool}）',
-  modelSwitch: '切换模型为 {model}（向当前终端发送 /model {model}）',
+  awaitingSession: '正在连接会话',
+  modelSwitch: '切换到 {model}',
 
   // ── 空状态 ──
   emptyTitle: '选择 Session 或新建终端',

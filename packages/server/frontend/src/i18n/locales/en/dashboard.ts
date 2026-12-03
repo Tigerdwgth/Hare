@@ -50,9 +50,8 @@ const en: DomainShape<typeof zh> = {
   soundOffTitle: 'Sounds: off (only this browser on this machine). Click to turn on',
   toLight: 'Switch to light mode',
   toDark: 'Switch to dark mode',
-  modelNeedsSession: 'Open a claude session first',
-  modelOnlyClaude: 'Only claude sessions can switch models (this terminal runs {tool})',
-  modelSwitch: 'Switch the model to {model} (sends /model {model} to the current terminal)',
+  awaitingSession: 'Connecting to session',
+  modelSwitch: 'Switch to {model}',
 
   emptyTitle: 'Pick a session or start a new terminal',
   emptyHint: 'Choose one in the left panel, or open the "Files" tab',

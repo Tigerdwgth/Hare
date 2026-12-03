@@ -136,26 +136,26 @@ describe('Opus / Fable 切模型只对 claude 会话', () => {
     await act(async () => { await sleep(80); });
   }
 
-  test('当前终端是 bash：按钮禁用并说明原因，点了也不往终端发东西', async () => {
+  test('当前终端是 bash：标题栏显示会话信息和停止按钮，隐藏模型按钮', async () => {
     await boot();
     await emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
     await emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'sh', cwd: '/w/sh', tool: 'bash' }] });
     await openSession('/w/sh');
 
-    const opus = pill('Opus');
-    expect(opus.disabled).toBe(true);
-    expect(opus.title).toBe('只有 claude 会话能切换模型（当前终端是 bash）');
-    await click(opus);
-    await act(async () => { await sleep(120); });
+    const heading = host.querySelector('[data-terminal-heading]');
+    expect(heading.textContent).toContain('/w/sh');
+    expect(heading.textContent).toContain('mA');
+    expect(heading.querySelector('button[aria-label="停止会话"]')).toBeTruthy();
+    expect(pill('Opus')).toBeUndefined();
     expect(sent('terminal_input').map(m => decode(m.data))).toEqual([]);
   });
 
-  test('当前终端是 codex 同样禁用', async () => {
+  test('当前终端是 Codex 同样隐藏模型按钮', async () => {
     await boot();
     await emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
     await emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'new-codex-1', cwd: '/w/cx', tool: 'codex' }] });
     await openSession('/w/cx');
-    expect(pill('Fable').disabled).toBe(true);
+    expect(pill('Fable')).toBeUndefined();
   });
 
   test('切模型跟随前台程序进出 Claude', async () => {
@@ -165,7 +165,7 @@ describe('Opus / Fable 切模型只对 claude 会话', () => {
       sessions: [{ sessionId: 'main', cwd: '/work', tool, agent }] });
     await report('claude', 'shell');
     await openSession('/work');
-    expect(pill('Opus').disabled).toBe(true);
+    expect(pill('Opus')).toBeUndefined();
     await report('bash', 'claude');
     expect(pill('Opus').disabled).toBe(false);
   });

@@ -178,7 +178,8 @@ const en: DomainShape<typeof zh> = {
   fieldNote: 'Note',
 
   // ── questions ──
-  questionsWaiting: { one: '{count} question needs your answer', other: '{count} questions need your answer' },
+  hideHeader: 'Collapse header',
+  showHeader: 'Expand header',
 
   // ── session messages ──
   readOnly: 'Read-only',

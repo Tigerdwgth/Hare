@@ -178,7 +178,8 @@ export default {
   fieldNote: '备注',
 
   // ── 提问（MobileQuestions） ──
-  questionsWaiting: { other: '{count} 个问题等你回答' },
+  hideHeader: '收起顶栏',
+  showHeader: '展开顶栏',
 
   // ── 会话间消息（MobileMessages） ──
   readOnly: '只读',

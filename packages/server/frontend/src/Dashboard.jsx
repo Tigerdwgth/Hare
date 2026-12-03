@@ -14,6 +14,8 @@ import { composerSession } from './composer-session';
 import AddUser from './AddUser';
 import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
+import { TerminalHeading } from './TerminalHeading';
+import { canMigrate, isOpenMigration } from './migrations';
 import QuestionStack from './QuestionStack';
 import useNotices from './useNotices';
 import useBuildWatch from './useBuildWatch';
@@ -232,6 +234,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, [activeTerminal, activeSessions]);
   const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
   const canSwitchModel = wsReady && isClaude;
+  const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
+  const openMigration = isOpenMigration(currentMigration) ? currentMigration : null;
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
@@ -610,7 +614,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
       {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
@@ -927,49 +931,24 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               >
                 <Icon name={isDark ? 'sun' : 'moon'} />
               </button>
-              {/* 快速切换模型：自动向当前终端发 /model opus|fable，省 token */}
-              {[
-                { model: 'opus', label: 'Opus', fg: isDark ? '#a5b4fc' : '#484698', bg: 'rgba(99,102,241,0.12)', bd: 'rgba(99,102,241,0.3)' },
-                { model: 'fable', label: 'Fable', fg: T.warning, bg: T.bgCard, bd: T.border },
-              ].map(({ model, label, fg, bg, bd }) => (
-                <button
-                  key={model}
-                  className="view-pill model-pill"
-                  onClick={() => sendModelCommand(model)}
-                  disabled={!canSwitchModel}
-                  title={!listedSession
-                    ? t('dashboard.modelNeedsSession')
-                    : !isClaude
-                      ? t('dashboard.modelOnlyClaude', { tool: listedSession.agent || listedSession.tool })
-                      : t('dashboard.modelSwitch', { model })}
-                  style={{
-                    background: bg, border: `1px solid ${bd}`, color: fg,
-                    borderRadius: T.radiusPill,
-                    cursor: canSwitchModel ? 'pointer' : 'not-allowed',
-                    padding: isMobile ? '3px 8px' : '3px 10px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
-                    fontWeight: 600, fontFamily: T.fontSans,
-                    whiteSpace: 'nowrap', flexShrink: 0,
-                    opacity: canSwitchModel ? 1 : 0.45,
-                    transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
               {/* 文档开关 + 视图切换：桌面在侧栏顶部（见上面的侧栏），窄窗口留在这一排 */}
-          <QuestionStack
-            questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
-            sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
-          />
               {isMobile && <ViewSwitcher layout="bar" {...viewSwitcher} />}
             </div>
           </div>
 
+          <QuestionStack
+            questions={messaging.questions} answering={messaging.answering} onAnswer={messaging.answerQuestion}
+            sessionLabel={messaging.sessionLabel} onOpenSession={openSessionFromMessage}
+          />
           {/* 内容区：终端始终挂载，避免切视图时 xterm 实例被销毁 */}
           <div ref={attachDocsRow} style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
             {/* 终端层（始终挂载，仅在非终端视图时隐藏）。minWidth:0：文档面板并排时终端要能让出宽度 */}
-            <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', overflow: 'hidden' }}>
+            <div style={{ flex: 1, minWidth: 0, display: viewMode === 'terminal' ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden' }}>
+              {activeTerminal && <TerminalHeading terminal={activeTerminal} session={listedSession} connected={wsReady}
+                onModel={sendModelCommand} onStop={() => stopSession(activeTerminal.machineId, activeTerminal.sessionId)}
+                onMigrate={migrations.available && (openMigration || canMigrate(listedSession))
+                  ? () => setMigrateTarget({ ...active, migrationId: openMigration?.id }) : undefined}
+              />}
               <LazyPanel>{openTerminals.map(term => (
                 <TerminalPanel
                   {...composerSession(term, activeSessions, onlineMachines)}

@@ -4,7 +4,7 @@ import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
 import { DefaultMachineProvider } from '../DefaultMachine';
-import SessionHarnessBadge from '../SessionHarnessBadge';
+import MobileHeader from './MobileHeader';
 import { useDocumentTitle } from '../useDocumentTitle';
 import { FeishuEnabled, returningProject } from '../feishu';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -21,7 +21,6 @@ import { buildProjectTree } from '../folder-tree';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
-import Avatar from '../Avatar';
 import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
@@ -285,7 +284,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
+    <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -298,58 +297,14 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {disconnected && <ReconnectBanner />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
-      <header style={{
-        display: 'flex', alignItems: 'center', gap: '4px',
-        padding: '2px 4px', borderBottom: `1px solid ${T.border}`,
-        background: T.bgPanel, flexShrink: 0,
-      }}>
-        <button
-          type="button"
-          onClick={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
-          title={t('mobile.sessionList')}
-          aria-label={t('mobile.sessionList')}
-          style={TOPBAR_BTN(T)}
-        ><Icon name="menu" size={20} /></button>
-        {/* 站点图标那一格改成当前用户的头像，点开就是个人信息 ——
-            手机版顶栏只有这么宽，塞不下第二个入口。没设过头像时显示的还是那只兔子。 */}
-        <button
-          type="button"
-          onClick={() => setProfileOpen(true)}
-          title={t('mobile.profile')}
-          aria-label={t('mobile.profile')}
-          style={TOPBAR_BTN(T)}
-        >
-          <Avatar profile={profile || { username }} size={22} radius="50%" />
-        </button>
-        <span style={{
-          flex: 1, minWidth: 0, fontSize: '0.85rem', fontWeight: 600,
-          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        }}>{title}</span>
-        {activeSession && <SessionHarnessBadge session={activeSession} />}
-        <button type="button" onClick={() => { setDrawerOpen(false); setUsageOpen(true); }} aria-label={t('dashboard.viewUsage')} style={TOPBAR_BTN(T)}><Icon name="chart" size={20} /></button>
-        {/* 任务看板：relay 没推过 tasks（旧版本）时不出现 */}
-        {messaging.questions.length > 0 && <button type="button"
-          onClick={questionDock.toggle} aria-expanded={!questionDock.collapsed}
-          aria-label={t('messages.pendingQuestions', { count: messaging.questions.length })}
-          style={{ ...TOPBAR_BTN(T), minWidth: 34, color: T.accent, fontSize: T.fontCaption }}>
-          <span style={{ border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusPill, padding: '2px 8px', background: T.accentDim }}>{messaging.questions.length}</span>
-        </button>}
-        {tasks.available && (
-          <button
-            type="button"
-            onClick={() => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); }}
-            title={t('mobile.taskBoard')}
-            aria-label={t('mobile.boardShort')}
-            style={TOPBAR_BTN(T)}
-          ><Icon name="board" size={20} /></button>
-        )}
-        <button type="button" onClick={onToggleTheme} title={t('mobile.toggleTheme')} aria-label={t('mobile.toggleTheme')} style={TOPBAR_BTN(T)}>
-          <Icon name={isDark ? 'sun' : 'moon'} size={20} />
-        </button>
-        {/* 顶栏不放退出按钮（用户 2026-09-22 明确要求去掉）：它紧挨着高频的主题按钮，
-            误触一下就要重登一次。token 被撤销时 useRelay 收到 4001 → 续期被拒 → 自动退出登录，
-            那条路不受影响。要手动退出去桌面版。 */}
-      </header>
+      <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
+        profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
+        collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}
+        onDrawer={() => { setUsageOpen(false); setDrawerOpen(v => !v); }}
+        onProfile={() => setProfileOpen(true)} onTheme={onToggleTheme}
+        onUsage={() => { setDrawerOpen(false); setUsageOpen(true); }}
+        onBoard={tasks.available ? () => { setUsageOpen(false); setDrawerOpen(false); setTasksOpen(true); } : undefined}
+      />
 
       {/* 终端铺满时会话列表收在抽屉里，列表里那条操作错误看不到 —— 终端操作失败（PTY 起不来等）在这里同样露出来 */}
       {actionError && openTerminals.length > 0 && !drawerOpen && (

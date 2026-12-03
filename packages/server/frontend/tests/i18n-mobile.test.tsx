@@ -230,7 +230,7 @@ describe('MobileShell（英文）', () => {
     expect(host.textContent).not.toContain('Connection lost');
     expect($(host, 'button[aria-label="Sessions"]')).toBeTruthy();
     expect($(host, 'button[aria-label="Profile"]')).toBeTruthy();
-    expect($(host, 'button[aria-label="Toggle theme"]')).toBeTruthy();
+    expect($(host, 'button[aria-label="More"]')).toBeTruthy();
     expect(host.textContent).toContain('No running sessions.');
 
     await act(async () => { $(host, 'button[aria-label="Board"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });

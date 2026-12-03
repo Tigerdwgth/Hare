@@ -21,12 +21,13 @@ interface Folder {
   name: string;
 }
 export interface FolderDocsContext {
+  isAdmin: boolean;
   client: ReturnType<typeof createDocClient>;
   token: string;
   folders: Folder[] | null;
   machines: Machine[];
   sessions: DocSession[];
-  features: string[];
+  features: string[] | null;
   publicHttpsOrigin: string | null;
 }
 export const Docs = createContext<FolderDocsContext | null>(null);

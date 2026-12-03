@@ -269,7 +269,8 @@ describe('抽屉与切换会话', () => {
     act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...filed, isRunning: false }] }));
     const phase = () => host.querySelector('.folder-status').dataset.phase;
     expect(phase()).toBe('done');
-    click(byLabel('用量'));
+    click(byLabel('更多'));
+    click(byText('用量'));
     click(byLabel('会话列表'));
     expect(phase()).toBe('done');
     click(rowByCwd(filed.cwd));
