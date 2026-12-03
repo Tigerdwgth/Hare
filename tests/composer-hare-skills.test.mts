@@ -18,7 +18,7 @@ test('composer templates and the agent protocol cover one another in both direct
     const args = z.object(tool.inputSchema).strict().parse(row.args);
     const route = tool.route?.(args);
     assert.equal(route ? route.method : tool.method, row.method, row.id);
-    assert.match(row.cli, /^hare (msg |task |machines\b|agents migrate |annotations )/, row.id);
+    assert.match(row.cli, /^hare (msg |show |task |machines\b|agents migrate |annotations )/, row.id);
   }
 });
 

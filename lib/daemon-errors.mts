@@ -32,6 +32,8 @@ export const DAEMON_ERROR_CODES = [
   'missing_asset_path',      // 没有给文件路径
   'unsupported_asset_type',  // 不支持的资源类型：X
   'file_not_found',          // 文件不存在
+  'show_index_missing',
+  'show_read_failed',
   'project_docs_git_error',  // 文档的 git 状态读取失败（底层输出在 params.detail）
 ] as const;
 

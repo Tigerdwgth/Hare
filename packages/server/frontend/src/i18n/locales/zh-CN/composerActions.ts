@@ -95,6 +95,8 @@ export default {
   annotationReply: '回复批注',
   annotationReplyHint: '将回复添加到指定文档的批注线程。',
   annotationResolve: '解决批注',
+  show: '展示文档',
+  showHint: '在当前会话旁打开看板、报告或网页。',
   annotationResolveHint: '将指定的批注线程标为已解决。',
   folder: '[机器/文件夹]',
   children: '[子任务 JSON：[{"key":"a","title":"…","assignTo":"auto"}]]',

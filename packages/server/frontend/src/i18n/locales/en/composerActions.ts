@@ -96,6 +96,8 @@ export default {
   annotationReply: 'Reply to an annotation',
   annotationReplyHint: 'Post a comment in a document’s annotation thread.',
   annotationResolve: 'Resolve an annotation',
+  show: 'Show a document',
+  showHint: 'Open a dashboard, report, or URL beside this session.',
   annotationResolveHint: 'Mark a document’s comment thread as resolved.',
   folder: '[machine/folder]',
   children: '[subtasks JSON: [{"key":"a","title":"…","assignTo":"auto"}]]',

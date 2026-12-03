@@ -80,7 +80,7 @@ function etagOf(stat: fs.BigIntStats): string {
 /** 发给 relay 的拒绝原因。code 决定 HTTP 状态码（relay 的 site-preview.mts 里有对照表）。 */
 export type SiteErrorCode = 'bad_path' | 'forbidden' | 'not_found' | 'not_file' | 'too_large' | 'busy' | 'io';
 
-class SiteError extends Error {
+export class SiteError extends Error {
   code: SiteErrorCode;
   constructor(code: SiteErrorCode, message: string) {
     super(message);
@@ -152,6 +152,26 @@ async function resolveServed(realRoot: string, rel: string, access: object): Pro
   return { abs, stat, served: back };
 }
 
+/** Resolve a preview root for both grant issuance and the synchronous-to-the-caller show check. */
+export async function siteEntry(target: string, cwd: unknown, access: object) {
+  if (!path.isAbsolute(target)) throw new SiteError('bad_path', '路径必须是绝对路径');
+  const stat = await fs.promises.stat(target);
+  const realTarget = realPathDeep(target);
+  // Prefer the session's project, including non-git projects. A file outside it uses its own project.
+  let root: string | undefined;
+  if (typeof cwd === 'string' && path.isAbsolute(cwd)) {
+    const fromCwd = (await resolveProjectRoot(cwd)).root;
+    if (isWithin(realTarget, realPathDeep(fromCwd))) root = fromCwd;
+  }
+  if (!root) root = (await resolveProjectRoot(stat.isDirectory() ? target : path.dirname(target))).root;
+  const realRoot = checkRoot(root, access);
+  const rel = path.relative(realRoot, insideRoot(realRoot, realTarget, access)).split(path.sep).join('/');
+  const hidden = rel && privatePathReason(rel);
+  if (hidden) throw new SiteError('forbidden', hidden);
+  const kind = stat.isDirectory() ? 'dir' : 'file';
+  return { root: realRoot, rel: kind === 'dir' && rel ? `${rel}/` : rel, kind };
+}
+
 interface OpenStream {
   handle: fs.promises.FileHandle;
   size: number;
@@ -210,27 +230,12 @@ export function createSiteServer({ send, getAccess }: { send: Send, getAccess: (
   async function onRoot(msg: Record<string, unknown>) {
     const reply = (extra: object) => send({ type: 'site_root_result', requestId: msg.requestId, ...extra });
     try {
-      const access = getAccess();
       const target = msg.path;
-      if (typeof target !== 'string' || !path.isAbsolute(target)) throw new SiteError('bad_path', '路径必须是绝对路径');
-      let stat: fs.Stats;
-      try { stat = fs.statSync(target); } catch { throw new SiteError('not_found', '文件不存在'); }
-      const realTarget = realPathDeep(target);
-      // 会话所在项目优先（不在仓库里的项目，按会话目录算的根比按文件所在目录算的宽）；文件不在那个项目里就按文件自己的目录算
-      let root: string | null = null;
-      if (typeof msg.cwd === 'string' && path.isAbsolute(msg.cwd)) {
-        const fromCwd = (await resolveProjectRoot(msg.cwd)).root;
-        if (isWithin(realTarget, realPathDeep(fromCwd))) root = fromCwd;
-      }
-      if (!root) root = (await resolveProjectRoot(stat.isDirectory() ? target : path.dirname(target))).root;
-      const realRoot = checkRoot(root, access);
-      const rel = path.relative(realRoot, insideRoot(realRoot, realTarget, access)).split(path.sep).join('/');
-      const hidden = rel && privatePathReason(rel);
-      if (hidden) throw new SiteError('forbidden', hidden);
-      const kind = stat.isDirectory() ? 'dir' : 'file';
-      reply({ root: realRoot, rel: kind === 'dir' && rel ? `${rel}/` : rel, kind });
+      if (typeof target !== 'string') throw new SiteError('bad_path', '路径必须是绝对路径');
+      reply(await siteEntry(target, msg.cwd, getAccess()));
     } catch (e) {
-      reply(errorFields(e));
+      const code = (e as NodeJS.ErrnoException).code;
+      reply(errorFields(code === 'ENOENT' || code === 'ENOTDIR' ? new SiteError('not_found', '文件不存在') : e));
     }
   }
 

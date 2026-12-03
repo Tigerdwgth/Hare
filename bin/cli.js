@@ -23,7 +23,7 @@ const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatu
 // `agents` 由 tmux 恢复钩子 / 开机脚本在后台调用，占着 stdin 的 readline 会让进程不退出
 // `zmx` 把终端原样交给 zmx（attach 要独占 stdin）；`doctor` / `setup` / `upgrade` / `server` 由安装脚本在 `curl | sh` 里调用，
 // 那时 stdin 是脚本本身，不能被 readline 读走（要输入密码时各自开不回显的读取）
-const rl = ['msg', 'task', 'machines', 'agents', 'sessions', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
+const rl = ['msg', 'show', 'task', 'machines', 'agents', 'sessions', 'annotations', 'zmx', 'doctor', 'setup', 'join', 'upgrade', 'server'].includes(process.argv[2]) ? null : readline.createInterface({ input: process.stdin, output: process.stdout });
 const ask = (q) => new Promise((r) => rl.question(q, r));
 
 // ---- crontab 自启动管理（行的生成与增删在 lib/crontab.js，带单测）----
@@ -285,6 +285,8 @@ if (args[0] === 'msg') {
   require('../lib/messaging/cli').run(args.slice(1)).then((code) => { process.exitCode = code; });
 } else if (args[0] === 'annotations') {
   require('../lib/messaging/annotations-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
+} else if (args[0] === 'show') {
+  require('../lib/messaging/show-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'sessions') {
   require('../lib/sessions-cli.mts').run(args.slice(1)).then(code => { process.exitCode = code; });
 } else if (args[0] === 'task') {

@@ -321,6 +321,23 @@ test('skill discovery rejects malformed requests without closing the terminal', 
   } finally { await relay.close(); }
 });
 
+test('show resolution rejects malformed fields and names only a readable local document', async () => {
+  const relay = await connectRelay();
+  try {
+    const file = path.join(root, 'notes.md');
+    fs.writeFileSync(file, '# Notes');
+    const resolve = async (requestId, target) => {
+      relay.send({ type: 'show_resolve', requestId, sessionId: 'notes', cwd: root, target });
+      return relay.waitFor(m => m.type === 'show_resolved' && m.requestId === requestId);
+    };
+    const invalid = await resolve('bad', []);
+    assert.equal(invalid.code, 'invalid_message_field');
+    assert.equal(invalid.params.field, 'target');
+    assert.equal((await resolve('good', 'notes.md')).item.target, file);
+    assert.equal((await resolve('gone', 'missing.md')).code, 'file_not_found');
+  } finally { await relay.close(); }
+});
+
 test('session-delta/1 reports one changed row after relay_hello and a full list on explicit scan', { skip: !hasTmux }, async () => {
   const sessions = ['wire-one', 'wire-two'];
   for (const id of sessions) iso.startIdleSession(id, root);
