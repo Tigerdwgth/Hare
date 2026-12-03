@@ -138,6 +138,8 @@ test('the first inventory attaches restored tabs and forwards only the pending f
   const open = (sessionId, extra) => ({ type: 'open_terminal', machineId, sessionId, command: ['/bin/sh'], cwd: '/tmp', ...extra });
   send(viewer, open('restored', { cols: 100, rows: 32 }));
   send(viewer, open('gone', { cols: 100, rows: 32 }));
+  send(creator, open('cancelled', { create: true }));
+  send(creator, { type: 'close_terminal', machineId, sessionId: 'cancelled' });
   send(creator, open('new-shell', { create: true }));
   for (const browser of [viewer, creator]) {
     const pong = once(browser, 'pong');
@@ -146,6 +148,8 @@ test('the first inventory attaches restored tabs and forwards only the pending f
   }
   assert.equal(machine.msgs.some(m => m.type === 'pty_open'), false);
   assert.equal(owners.getOwner(machineId, 'new-shell'), null);
+  await waitFor(creator.msgs, m => m.type === 'terminal_launch_wait' && m.sessionId === 'new-shell' && m.waiting, 'form waits for inventory');
+  assert.equal(creator.msgs.some(m => m.type === 'pty_error' && m.sessionId === 'cancelled'), false);
   send(machine, { type: 'active_sessions', sessions: [{ sessionId: 'restored' }] });
   const attached = await waitFor(machine.msgs, m => m.type === 'pty_open' && m.sessionId === 'restored', 'restored viewer');
   assert.equal(attached.command, undefined);
@@ -154,6 +158,9 @@ test('the first inventory attaches restored tabs and forwards only the pending f
   const created = await waitFor(machine.msgs, m => m.type === 'pty_open' && m.sessionId === 'new-shell', 'explicit launch');
   assert.deepEqual(created.command, ['/bin/sh']);
   assert.equal(created.cwd, '/tmp');
+  assert.equal(attached.attachOnly, true);
+  assert.equal(created.create, true);
+  assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'cancelled'), false);
   assert.equal(owners.getOwner(machineId, 'new-shell'), 'alice');
   assert.equal(machine.msgs.some(m => m.type === 'pty_open' && m.sessionId === 'gone'), false);
   // A saved tab can finish mounting immediately after the first report as well.

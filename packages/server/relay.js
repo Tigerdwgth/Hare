@@ -1697,7 +1697,10 @@ class RelayServer {
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (msg.type === 'open_terminal' && msg.create !== undefined && typeof msg.create !== 'boolean') return;
-    if (msg.type === 'close_terminal') browser.pendingOpens.delete(owners.key(msg.machineId, msg.sessionId));
+    if (msg.type === 'close_terminal') {
+      const key = owners.key(msg.machineId, msg.sessionId);
+      if (browser.pendingOpens.delete(key) && !browser.watching.has(key)) return;
+    }
     if (!this._authorize(browser, msg)) return;
     if (msg.type.startsWith('show_')) {
       this.shows.browser(browser, msg);
