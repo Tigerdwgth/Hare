@@ -28,7 +28,7 @@ afterEach(async () => {
 
 async function browse(path: string, onPreviewMd = vi.fn()) {
   await act(async () => root.render(<FileBrowser ws={socket} machines={[{ machineId: 'workbox', defaultWorkDir: path }]}
-    historySessions={[]} onLaunch={vi.fn()} onPreviewMd={onPreviewMd} />));
+    activeSessions={[]} onLaunch={vi.fn()} onPreviewMd={onPreviewMd} />));
   await act(async () => {
     await vi.waitFor(() => expect(socket.msgs).toContainEqual(expect.objectContaining({ type: 'dir_entries', path })));
   });
@@ -60,4 +60,21 @@ test('document names are focusable native actions that open the selected file', 
   expect(document.activeElement).toBe(file);
   file!.click();
   expect(preview).toHaveBeenCalledWith(demo.md, 'workbox');
+});
+
+test('recent directories use the five newest distinct working directories on the selected machine', async () => {
+  const sessions = Array.from({ length: 7 }, (_, i) => ({
+    machineId: 'workbox', sessionId: `s${i}`, cwd: `${demo.project}/dir${i}`, mtime: i,
+  }));
+  sessions.push({ machineId: 'laptop-a', sessionId: 'other', cwd: '/work/other', mtime: 9 });
+  sessions.push({ machineId: 'workbox', sessionId: 'newest', cwd: demo.project, mtime: 10 });
+  sessions.push({ machineId: 'workbox', sessionId: 'duplicate', cwd: demo.project, mtime: 11 });
+  const launches: unknown[][] = [];
+  await act(async () => root.render(<FileBrowser ws={socket} machines={[{ machineId: 'workbox' }]}
+    activeSessions={sessions} onLaunch={(...args: unknown[]) => launches.push(args)} />));
+  const dirs = [...host.querySelectorAll<HTMLButtonElement>('.recent-tag')];
+  expect(dirs.map(b => b.title)).toEqual([demo.project, ...[6, 5, 4, 3].map(i => `${demo.project}/dir${i}`)]);
+  expect(host.querySelector<HTMLInputElement>('.path-input')!.value).toBe(demo.project);
+  await act(async () => dirs[1].click());
+  expect(launches).toEqual([[`${demo.project}/dir6`, undefined, 'workbox']]);
 });

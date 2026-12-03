@@ -661,29 +661,6 @@ test('停止没发出去（确认框开着时机器下线了）：回一条错�
   assert.equal(store.folderOf('alice', 'workbox', 'main'), folder.id);
 });
 
-test('删掉一段历史记录、而同一个 id 的会话还在跑（从历史页恢复出来的 Claude 会话）：归属、置顶、归类都不清', () => {
-  const relay = new RelayServer();
-  const uuid = '7f7a2c1e-0000-4000-8000-000000000001';
-  owners.setOwner('workbox', uuid, 'alice');
-  const machine = fakeMachine(relay, 'workbox', [{ sessionId: uuid }]);
-  const alice = fakeBrowser(relay, ALICE);
-  alice.send({ type: 'create_folder', name: '机械臂' });
-  const folder = byName(alice, '机械臂');
-  alice.send({ type: 'move_session', machineId: 'workbox', sessionId: uuid, folderId: folder.id });
-  alice.send({ type: 'pin_session', machineId: 'workbox', sessionId: uuid, pinned: true });
-  alice.send({ type: 'delete_session', machineId: 'workbox', sessionId: uuid });
-  assert.equal(machine.sent.at(-1)?.type, 'delete_session');
-  machine.report({ type: 'session_deleted', sessionId: uuid });
-  assert.equal(store.folderOf('alice', 'workbox', uuid), folder.id);
-  assert.equal(owners.getOwner('workbox', uuid), 'alice');
-  assert.ok(pins.pinnedAt('alice', 'workbox', uuid));
-  // 会话真没了之后再删历史：照常清掉
-  machine.report({ type: 'active_sessions', sessions: [] });
-  machine.report({ type: 'session_deleted', sessionId: uuid });
-  assert.equal(store.folderOf('alice', 'workbox', uuid), null);
-  assert.equal(owners.getOwner('workbox', uuid), null);
-});
-
 test('开发机下线再上线：归属留着，会话回来时还在原来的文件夹里；不在线时也能归类', () => {
   const relay = new RelayServer();
   owners.setOwner('gpubox1', 'train', 'alice');

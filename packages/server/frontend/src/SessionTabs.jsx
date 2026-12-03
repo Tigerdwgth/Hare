@@ -9,7 +9,6 @@ import { sessionLightStyle, sessionLightTitle } from './session-light';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
-import { DEFAULT_LAUNCH_COMMAND } from './launch-config';
 import { buildProjectTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
@@ -40,8 +39,6 @@ import { Icon } from './icons';
 // 组件外的菜单项构造函数在调用那一刻取词（调用它们的分组组件都经 useT 订阅了语言）
 import { t as tNow, formatRelativeTime } from './i18n';
 
-// 历史会话行的小按钮：图标 + 文字
-const HIST_BTN_ROW = { display: 'inline-flex', alignItems: 'center', gap: '4px' };
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
 
@@ -251,9 +248,6 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
           <button type="button" className="sess-name" title={getRunningSessionTitle(session)} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {getRunningSessionTitle(session)}
           </button>
-        )}
-        {session._optimistic && (
-          <span style={{ color: T.warning, fontSize: '0.62rem', animation: 'pulse 1.5s infinite', flexShrink: 0 }}>{t('sessions.restoring')}</span>
         )}
         {session.sharedBy && <span title={t('sessions.sharedBy', { user: session.sharedBy })} style={{ color: T.accent, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>{t('sessions.sharedBadge')}</span>}
         <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{age}</span>
@@ -781,151 +775,6 @@ function RunningTab({ query, compact, onShare, activeSessions, projectFolders = 
   );
 }
 
-// ── 历史 Tab ──────────────────────────────────────────────────
-function HistoryTab({ query, historySessions, active, onOpen, onLaunch, onDelete }) {
-  const T = useTheme();
-  const t = useT();
-  const [historyMachine, setHistoryMachine] = useState('');
-
-  const byMachine = historySessions.reduce((acc, s) => {
-    const mid = s.machineId || 'local';
-    (acc[mid] = acc[mid] || []).push(s);
-    return acc;
-  }, {});
-
-  const machineIds = Object.keys(byMachine);
-  const curMachine = byMachine[historyMachine] ? historyMachine : '';
-  const visibleHistory = (curMachine ? byMachine[curMachine] : historySessions).filter(s => matchesSession(s, query));
-
-  const renderSession = (s) => (
-    <div
-      key={sessionKey(s.machineId, s.sessionId)}
-      className="hist-item"
-      style={{
-        ...itemStyle(T, isSameSession(active, s.machineId || 'local', s.sessionId)),
-        flexDirection: 'column', alignItems: 'stretch', gap: '2px',
-        padding: '0.4rem 0.6rem',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-        <span title={s.cwd?.split('/').pop() || '/'} style={{ color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {s.cwd?.split('/').pop() || '/'}
-        </span>
-        {s.gitBranch && (
-          <span style={{
-            background: T.accentDim, color: T.accent,
-            borderRadius: T.radiusPill, padding: '1px 6px',
-            fontSize: '0.62rem', fontWeight: 500, flexShrink: 0,
-          }}>{s.gitBranch}</span>
-        )}
-        <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 5, color: T.textMuted, fontSize: '0.62rem' }}>
-          <SessionHarnessBadge session={s} />
-          <span title={s.machineId}>{shortMachineId(s.machineId)}</span> · {s.timestamp?.slice(0, 10)}
-        </span>
-      </div>
-      {s.summary ? (
-        <div title={s.summary} style={{ color: T.textMuted, fontSize: '0.68rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {s.summary}
-        </div>
-      ) : (
-        <span style={{ background: T.bgHover, color: T.textMuted, borderRadius: T.radiusPill, padding: '1px 6px', fontSize: '0.6rem' }}>{t('sessions.emptySession')}</span>
-      )}
-      <div className="hist-actions" style={{ display: 'flex', gap: '4px', marginTop: '3px' }}>
-        {(!s.tool || s.tool === 'claude') && <>
-          <button
-            className="hist-btn"
-            title={t('sessions.launchCodexTitle')}
-            // 新建 = 一个全新的会话，必须新起 sessionId（走 onLaunch → createSessionId）。
-            // 借用这条历史的 Claude UUID 的话：这个 UUID 已经被恢复过（tmux 里有 cc-<uuid>）时
-            // 开发机会直接 attach 到那个 claude，而不是起 codex；标签也会和「恢复」撞成同一个。
-            onClick={e => { e.stopPropagation(); onLaunch(s.cwd, DEFAULT_LAUNCH_COMMAND, s.machineId || 'local'); }}
-            style={{
-              background: T.bgCard, border: `1px solid ${T.border}`,
-              color: T.success, borderRadius: '4px',
-              cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-              fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
-            }}><Icon name="play" size={11} />{t('sessions.historyNew')}</button>
-          <button
-            className="hist-btn"
-            title={`claude --resume ${s.sessionId}`}
-            onClick={e => { e.stopPropagation(); onOpen(s.machineId || 'local', s.sessionId, ['claude', '--resume', s.sessionId], s.cwd); }}
-            style={{
-              background: T.bgCard, border: `1px solid ${T.border}`,
-              color: T.accent, borderRadius: '4px',
-              cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-              fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
-            }}><Icon name="restore" size={11} />{t('sessions.historyResume')}</button>
-        </>}
-        {onDelete && (
-        <button
-          className="hist-btn"
-          title={t('sessions.historyDeleteTitle')}
-          onClick={e => { e.stopPropagation(); onDelete(s.machineId || 'local', s.sessionId); }}
-          style={{
-            background: T.bgCard, border: `1px solid ${T.border}`,
-            color: T.danger, borderRadius: '4px',
-            cursor: 'pointer', padding: '1px 7px', fontSize: '0.7rem',
-            fontFamily: T.fontSans, transition: 'background 0.12s', ...HIST_BTN_ROW,
-          }}><Icon name="trash" size={11} />{t('sessions.historyDelete')}</button>
-        )}
-      </div>
-    </div>
-  );
-
-  return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <style>{`
-        .hist-item:hover { background: ${T.bgHover} !important; }
-        .hist-actions { opacity: 0; transition: opacity 0.15s; }
-        .hist-item:hover .hist-actions, .hist-item:focus-within .hist-actions { opacity: 1 !important; }
-        .hist-btn:hover { background: ${T.bgBase} !important; }
-        .mach-chip:hover { border-color: ${T.accent} !important; }
-      `}</style>
-      {/* 筛选仅影响历史；默认看全部机器。 */}
-      {machineIds.length > 0 && (
-        <div style={{
-          display: 'flex', gap: '4px', flexWrap: 'wrap',
-          padding: '6px 8px', borderBottom: `1px solid ${T.border}`, flexShrink: 0,
-        }}>
-          {['', ...machineIds].map(mid => {
-            const sel = mid === curMachine;
-            return (
-              <button
-                key={mid}
-                className="mach-chip"
-                onClick={() => setHistoryMachine(mid)}
-                aria-pressed={sel}
-                title={mid}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: '4px',
-                  padding: '3px 9px', borderRadius: T.radiusPill,
-                  background: sel ? T.accentDim : 'transparent',
-                  border: `1px solid ${sel ? T.accent : T.border}`,
-                  color: sel ? T.accent : T.textMuted,
-                  cursor: 'pointer', fontSize: '0.68rem', fontWeight: sel ? 600 : 400,
-                  fontFamily: T.fontSans, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
-                  maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }}
-              >
-                {mid ? shortMachineId(mid) : t('dashboard.allMachines')}
-                <span style={{
-                  background: sel ? T.accentFill : 'rgba(128,128,128,0.18)',
-                  color: sel ? T.onAccent : T.textMuted,
-                  borderRadius: T.radiusPill, padding: '0 5px', fontSize: '0.58rem', fontWeight: 600,
-                }}>{mid ? byMachine[mid].length : historySessions.length}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
-        {visibleHistory.map(renderSession)}
-        {visibleHistory.length === 0 && <EmptyState text={t(query.trim() ? 'sessions.noMatches' : 'sessions.noHistory')} />}
-      </div>
-    </div>
-  );
-}
-
 function EmptyState({ text }) {
   const T = useTheme();
   return (
@@ -936,7 +785,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), historySessions, openTerminals, active, onOpen, onClose, onDelete, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onPinSession, onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
@@ -944,7 +793,6 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
 
   const tabs = [
     { key: 'running', label: t('sessions.tabSessions'), count: activeSessions.length },
-    { key: 'history', label: t('sessions.tabHistory'), count: historySessions.length },
     { key: 'files',   label: t('sessions.tabFiles') },
   ];
 
@@ -990,8 +838,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {tab === 'running' && <RunningTab query={query} compact={compact} onShare={setSharingSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onMoveSession={onMoveSession} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
-      {tab === 'history' && <HistoryTab query={query} historySessions={historySessions} active={active} onOpen={onOpen} onLaunch={onLaunch} onDelete={onDelete} />}
-      {tab === 'files'   && <FileBrowser ws={ws} machines={machines} historySessions={historySessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
+      {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );
 }

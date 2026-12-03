@@ -138,7 +138,7 @@ export function sessionRefLabel(session, ref) {
   return `${shortMachineId(ref.machineId)}/${name}`;
 }
 
-/** mtime is epoch milliseconds from the daemon, or ISO text for a pending restore. */
+/** mtime is epoch milliseconds from the daemon or an ISO timestamp. */
 export function compareSessionActivity(a, b) {
   const time = s => s.mtime == null ? 0 : new Date(s.mtime).getTime();
   return time(b) - time(a)

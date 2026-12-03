@@ -47,7 +47,7 @@ test('共享失败保留界面并显示原因', async () => {
 });
 
 test('桌面右键菜单连接共享面板', async () => {
-  await act(async () => root.render(<SessionTabs token="desktop-token" activeSessions={[session]} historySessions={[]} openTerminals={[]} />));
+  await act(async () => root.render(<SessionTabs token="desktop-token" activeSessions={[session]} openTerminals={[]} />));
   await act(async () => host.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
   await click([...host.querySelectorAll('div')].find(el => el.textContent === '共享窗口…'));
   expect(host.querySelector('[role="dialog"]')).toBeTruthy();

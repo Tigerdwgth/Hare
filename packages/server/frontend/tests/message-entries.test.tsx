@@ -20,7 +20,7 @@ for (const mobile of [false, true]) {
       {mobile ? <Mobile sessions={[session]} machines={[]} openSessionKeys={new Set()}
         messageBadges={new Map([['workbox::main', { unread, awaiting: false, queued: 0, queuedReasons: [] }]])}
         onViewMessages={onViewMessages} onOpen={() => { opened++; }} />
-        : <Tabs activeSessions={[session]} historySessions={[]}
+        : <Tabs activeSessions={[session]}
           messageBadges={new Map([['workbox::main', { unread, awaiting: false, queued: 0, queuedReasons: [] }]])}
           onViewMessages={onViewMessages} onOpen={() => { opened++; }} />}
     </ThemeContext.Provider>));

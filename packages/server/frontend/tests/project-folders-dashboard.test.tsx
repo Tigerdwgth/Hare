@@ -96,11 +96,11 @@ describe('项目文件夹：整页接线', () => {
 
   test('manually collapsing and expanding the sidebar keeps its selected tab', async () => {
     await boot();
-    await fire(must($$(host, '.tab-btn').find(b => b.textContent?.includes('历史')), '历史'), 'click');
+    await fire(must($$(host, '.tab-btn').find(b => b.textContent?.includes('目录')), '目录'), 'click');
     const toggle = () => $(host, 'button[title$="侧边栏"]');
     await fire(toggle(), 'click');
     await fire(toggle(), 'click');
-    expect($$(host, '.tab-btn').find(b => b.style.fontWeight === '600')?.textContent).toContain('历史');
+    expect($$(host, '.tab-btn').find(b => b.style.fontWeight === '600')?.textContent).toContain('目录');
   });
 
   test('dragging the sidebar below its collapse threshold keeps the last expanded width', async () => {

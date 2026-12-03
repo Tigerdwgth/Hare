@@ -38,7 +38,7 @@ function setup({ owner = 'kai', role = 'user' } = {}) {
   const browserWs = fakeWs();
   const browserId = relay._addBrowser(browserWs, { username: 'kai', role });
   owners.setOwner('workbox', 'sess1', owner);
-  machineWs.sent.length = 0;      // 清掉握手时的 scan_active / scan_history
+  machineWs.sent.length = 0;      // 清掉握手时的 scan_active
   browserWs.sent.length = 0;
   return { relay, machineWs, browserWs, browserId };
 }

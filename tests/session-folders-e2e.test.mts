@@ -152,7 +152,6 @@ test('之后的文件夹操作全在 relay 上：新建、归类、拿出来，�
   await filedAs({ api: api.id, loose: site.id, notes: null }, 'notes 从文件夹里拿出来了');
 
   // daemon 再全量扫一轮（浏览器连上时都会触发），旧文件里 notes 仍然写着在「机械臂」里 —— 不能被它塞回去
-  send({ type: 'scan_history', machineId: '_all' });
   client._handleMessage(JSON.stringify({ type: 'scan_active' }));
   await sleep(300);
   assert.deepEqual(filing(), { api: api.id, loose: site.id, notes: null });
@@ -181,7 +180,6 @@ test('daemon 断线重连、relay 重新载入数据：文件夹不多不少，�
   await startDaemon();
   // 重连后 daemon 会把同一份旧文件夹再报一遍
   await until(() => relayEnv.relay.machines.get(MACHINE)?.legacyFoldersClaimed, '重连后的 folders 已处理');
-  send({ type: 'scan_history', machineId: '_all' });
   client._handleMessage(JSON.stringify({ type: 'scan_active' }));
   await sleep(300);
   assert.equal(JSON.stringify(store.listFolders('admin')), treeBefore);

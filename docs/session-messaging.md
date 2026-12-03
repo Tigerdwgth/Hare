@@ -83,7 +83,7 @@ sessionId 会因改名而变（`docs/session-folders.md`「重命名 = 真改 tm
 - `canAccess`（`packages/server/session-owners.js:123-132`、`:230-232`）：管理员见全部；开 `ownOnly` 后退化为「自己的 + 无主的」；
   普通用户只见自己的；被共享的人（`session_shares`）同样可访问。
 - 管理共享只有主人或管理员（`:175-177`；HTTP 接口 `packages/server/index.js:230-274`）。
-- 共享是「一起看、一起敲」：停掉进程（`stop_terminal`）、删掉对话记录（`delete_session`）只有主人或管理员能做（`canControl`，
+- 共享是「一起看、一起敲」：停掉进程（`stop_terminal`）只有主人或管理员能做（`canControl`，
   管理员开着 `ownOnly` 时同样不能停别人的），被共享的人发了也被 relay 拒绝（`relay.js` 的 `ownerOnly`）。
 - 会话改名时归属与共享名单以旧名的完整状态**替换**新名：一个共享过的会话退出后，另一个会话改成它的名字，
   旧收件人不会因此看见新会话（`renameSession`）。

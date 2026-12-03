@@ -107,8 +107,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
-  const [historySessions, setHistorySessions] = useState([]);
-  const historyRevisions = useRef(new Map());
   const [active, setActive]                 = useState(null);
   const [relayState, setRelayState] = useState('connecting');
   const wsReady = relayState === 'open';
@@ -123,19 +121,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
   useEffect(() => {
-    let nextExpiry = Infinity;
     for (const s of activeSessions) {
       launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
-      if (s._optimistic) nextExpiry = Math.min(nextExpiry, Date.parse(s.mtime) + 10_000);
     }
-    if (nextExpiry === Infinity) return;
-    // A relay snapshot replaces the optimistic row and cancels its expiry.
-    // Opening a running session has no placeholder and needs no timer.
-    const expiry = setTimeout(() => {
-      const now = Date.now();
-      setActiveSessions(prev => prev.filter(s => !s._optimistic || Date.parse(s.mtime) + 10_000 > now));
-    }, Math.max(0, nextExpiry - Date.now()));
-    return () => clearTimeout(expiry);
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
@@ -270,15 +258,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     let reconnectDelay = 1000;  // 起始 1s，指数退避
     const MAX_RECONNECT_DELAY = 30_000;
     let disposed = false;
-    let historySocket = null;
-    function syncHistoryVisibility() {
-      if (historySocket && historySocket.readyState === WebSocket.OPEN) {
-        historySocket.send(JSON.stringify({
-          type: 'history_subscription', visible: !document.hidden,
-          known: Object.fromEntries(historyRevisions.current),
-        }));
-      }
-    }
 
     function createWs() {
       if (disposed) return;
@@ -291,7 +270,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       // 日志里只打地址不打查询串：票就在查询串里（浏览器的 WebSocket 设不了请求头），
       // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
       console.log('[dashboard] WebSocket connecting to:', endpoint);
-      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1&capability=history-subscription%2F1`);
+      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -316,10 +295,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             setUsername(msg.username || '');
             setRelayFeatures(msg.features || null);
             setPublicHttpsOrigin(msg.publicHttpsOrigin);
-            if (msg.features?.includes('history-subscription/1')) {
-              historySocket = ws;
-              syncHistoryVisibility();
-            }
           }
           if (msg.type === 'session_list')    setSessions(msg.sessions || []);
           if (msg.type === 'machine_list') {
@@ -346,17 +321,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             // 文件夹操作被拒：文件夹已经在别处删掉了、或到了数量上限
             notifyRef.current(tNow('dashboard.folderFailed', { reason: describeServerMessage(msg, tNow('dashboard.unknownError')) }), 'error');
           }
-          if (msg.type === 'session_history') {
-            const mid = msg.machineId;
-            if (typeof msg.revision === 'string') historyRevisions.current.set(mid, msg.revision);
-            else historyRevisions.current.delete(mid);
-            const incoming = (msg.sessions || []).map(s => ({ ...s, machineId: s.machineId || mid }));
-            setHistorySessions(prev => [...prev.filter(s => s.machineId !== mid), ...incoming]);
-          }
-          if (msg.type === 'session_deleted') {
-            historyRevisions.current.delete(msg.machineId);
-            setHistorySessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
-          }
           if (msg.type === 'session_stopped') {
             setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
             closeTerminal(msg.machineId, msg.sessionId);
@@ -371,8 +335,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               // 消息面板 / 看板 / 迁移的请求被拒（会话不归自己）：不是终端出错，更不能走下面的关 tab。
               // 看板、迁移请求按契约回 task_error / migration_error，这里是防万一（set_task_worker、migrate_* 带着 sessionId）
               console.warn('[dashboard] 会话间消息 / 看板请求被拒:', msg.action, msg.sessionId, msg.error);
-            } else if (msg.action === 'delete_session') {
-              notifyRef.current(describeServerMessage(msg, tNow('dashboard.unknownError')), 'error');
             } else if (msg.action === 'stop_terminal') {
               notifyRef.current(stopErrorText(msg), 'error');
             } else if (msg.action === 'scroll_to_bottom') {
@@ -422,10 +384,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       }, reconnectDelay);
     }
 
-    document.addEventListener('visibilitychange', syncHistoryVisibility);
     createWs();
     return () => {
-      document.removeEventListener('visibilitychange', syncHistoryVisibility);
       disposed = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
@@ -441,10 +401,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     saveHideOthers(next);
     setSessions([]);
     setActiveSessions([]);
-    historyRevisions.current.clear();
-    setHistorySessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
-    if (!relayFeatures?.includes('history-subscription/1')) sendWs({ type: 'scan_history' });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
     messaging.refresh();
@@ -453,20 +410,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
-    const isResume = command?.includes('--resume');
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
       if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
       setOpenTerminals(prev => [...prev, { machineId, sessionId, cwd, command: launchCommand }]);
       // open_terminal 由 TerminalPanel useEffect 在注册 listener 后发送（保证时序）
-      // 乐观更新：恢复的 session 立即出现在运行中 Tab
-      if (isResume) {
-        setActiveSessions(prev => {
-          if (prev.some(s => isSameSession(s, machineId, sessionId))) return prev;
-          return [...prev, { sessionId, machineId, cwd, folderId, mtime: new Date().toISOString(), _optimistic: true }];
-        });
-      }
     }
     setActive({ machineId, sessionId });
     setViewMode('terminal');
@@ -524,11 +473,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (!insertPathIntoSession(sendWs, activeTerminal, path)) { notConnected(); return false; }
     window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId: activeTerminal.machineId, sessionId: activeTerminal.sessionId } }));
     return true;
-  }
-
-  function deleteSession(machineId, sessionId) {
-    if (!confirm(t('dashboard.deleteSessionConfirm'))) return;
-    if (!sendWs({ type: 'delete_session', machineId, sessionId })) { notConnected(); return; }
   }
 
   function stopSession(machineId, sessionId) {
@@ -668,9 +612,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin}}>
-      {/* 窄屏（≤ 768px）规则：
-          · 会话/历史列表里的小图标按钮（✕ 关闭 / ■ 停止 / 新建文件夹）不撑成 44px，否则整行标题被挤到只剩省略号、文字全部看不见；
-          · 手机端没有 hover，历史会话的操作按钮（▶新建/↩恢复/✕删除）常显，否则点了没反应。 */}
+      {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
         ::-webkit-scrollbar { width: 4px; }
@@ -683,8 +625,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
           button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
-          .sess-item button, .hist-item button, .folder-add-btn { min-width: 0; min-height: 0; }
-          .hist-actions { opacity: 1 !important; }
+          .sess-item button, .folder-add-btn { min-width: 0; min-height: 0; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
         }
       `}</style>
@@ -835,12 +776,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 selfUsername={username}
                 activeSessions={activeSessions}
                 projectFolders={projectFolders.folders}
-                historySessions={historySessions}
                 openTerminals={openTerminals}
                 active={active}
                 onOpen={openTerminal}
                 onClose={closeTerminal}
-                onDelete={deleteSession}
                 onStop={stopSession}
                 onRenameSession={renameSession}
                 onPinSession={pinSession}
@@ -865,9 +804,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               />
             </>
           ) : (
-            // 折叠成窄条：三个页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
+            // 折叠成窄条：页签 + 消息，图标带名字；点页签 = 展开侧栏并直接进那个页签
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px', padding: '8px 0', overflowY: 'auto' }}>
-              {[['running', 'sessions', t('sessions.tabSessions')], ['history', 'history', t('sessions.tabHistory')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
+              {[['running', 'sessions', t('sessions.tabSessions')], ['files', 'folder', t('sessions.tabFiles')]].map(([key, icon, name]) => (
                 <RailButton key={key} icon={icon} name={name} title={t('dashboard.railExpandTo', { name })} onClick={() => { setSidebarTab(key); sidebar.toggle(); }} />
               ))}
               {messaging.available && (

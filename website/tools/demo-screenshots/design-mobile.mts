@@ -147,9 +147,6 @@ export default async function mobile(ctx: DesignContext) {
     await key('Escape'); await disappears(menu);
     await tap(label('notes')); await wait(`document.title.includes('notes')`);
     await terminalChecks(ctx);
-    await tap(label('会话列表')); await tap(search); await insert('idempotency');
-    await shotStage('mobile-history', 'section[aria-label="历史"] button');
-    await tap('section[aria-label="历史"] button', '恢复'); await wait(`document.title.includes('shop-api')`);
   } else {
     // Open the menu belonging to notes via its visible session name.
     await tap('div', 'notes');

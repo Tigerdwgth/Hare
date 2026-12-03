@@ -39,7 +39,6 @@ export const ICON_PATHS = {
   'file-text': [PAGE, PAGE_FOLD, 'M8.5 12.5h6', 'M8.5 16h4'],
   file: [PAGE, PAGE_FOLD],
   sessions: ['M7 4.5h12a2 2 0 0 1 2 2V15', rect(3, 8, 15, 12, 2), 'M6.5 12l2 1.75l-2 1.75', 'M10.5 16h3'],
-  history: ['M4.12 8.81A8.5 8.5 0 1 1 3.5 12', 'M2.88 5.01L4.12 8.81L7.65 6.93', 'M12 7.5V12l3 2'],
   folder: [FOLDER],
   'folder-open': ['M3.5 17V7a2 2 0 0 1 2-2h3.7l2 2.2h6.3a2 2 0 0 1 2 2v1.3', 'M3.5 17l2.1-5.3a1.6 1.6 0 0 1 1.5-1h12.7a1 1 0 0 1 .9 1.4l-2.2 5.6a1.6 1.6 0 0 1-1.5 1.3H5.5a2 2 0 0 1-2-2z'],
   'folder-plus': [FOLDER, 'M12 10.5v5.5', 'M9.25 13.25h5.5'],

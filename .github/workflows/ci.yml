@@ -87,7 +87,6 @@ jobs:
         run: |
           export CHROME_PATH="$(command -v google-chrome)"
           node website/tools/perf/wire-pty.mts --check
-          node website/tools/perf/wire-history.mts --check
 
       - name: 首屏构建资源预算
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}

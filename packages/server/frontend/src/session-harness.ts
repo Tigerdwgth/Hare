@@ -17,7 +17,7 @@ function known(value: string | null | undefined): keyof typeof HARNESSES | null 
   }
 }
 
-/** Live hook identity wins, including an explicit return to shell. History only supplies tool. */
+/** Live hook identity wins, including an explicit return to shell. */
 export function sessionHarness(session: HarnessSession) {
   const id = known(session.agent) ?? known(session.tool);
   return id ? { id, ...HARNESSES[id] } : null;

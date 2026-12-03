@@ -18,7 +18,6 @@ const en: DomainShape<typeof zh> = {
   logout: 'Sign out',
   machinePreferenceFailed: 'Could not read or save local preferences. Your selection still works for this visit. (PREFERENCE_STORAGE_FAILED)',
   pickMachine: 'Dev machine',
-  allMachines: 'All dev machines',
 
   railExpandTo: 'Expand the sidebar: {name}',
   railMessages: 'Inbox',
@@ -61,7 +60,6 @@ const en: DomainShape<typeof zh> = {
   folderFailed: 'Folder action failed: {reason}',
   terminalFailed: 'Terminal action failed: {reason}',
   unknownError: 'unknown error',
-  deleteSessionConfirm: 'Delete this session?',
   sessionGone: 'This session no longer exists',
   migratedNotListed: 'The new session is not in the list yet. Try again in a few seconds',
   passwordChanged: 'Password changed. Other devices need to sign in again',

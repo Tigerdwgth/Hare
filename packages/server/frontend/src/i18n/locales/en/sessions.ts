@@ -9,7 +9,6 @@ const en: DomainShape<typeof zh> = {
   harnessGemini: 'Gemini',
   harnessTerminal: 'Terminal',
   tabSessions: 'Sessions',
-  tabHistory: 'History',
   tabFiles: 'Files',
 
   // Status light states, worded as in README.md
@@ -34,7 +33,6 @@ const en: DomainShape<typeof zh> = {
   copyConversationPrompt: 'The browser blocked copying. Copy the conversation ID by hand:',
 
   taskBadgeTitle: 'Working on {tasks} (click to open it on the task board)',
-  restoring: 'Restoring…',
   sharedBy: 'Shared by {user}',
   sharedBadge: 'Shared',
   unownedTitle: 'Unowned session: only admins can see it. Hand it over to the person using it',
@@ -82,13 +80,6 @@ const en: DomainShape<typeof zh> = {
   search: 'Search sessions',
   noMatches: 'No matching sessions. Try another keyword.',
 
-  emptySession: 'Empty session',
-  launchCodexTitle: 'Start codex in this directory',
-  historyNew: 'New',
-  historyResume: 'Resume',
-  historyDeleteTitle: 'Delete this session',
-  historyDelete: 'Delete',
-  noHistory: 'No past sessions',
 
   gitRepo: 'Repository: {name} ({root})',
   gitDetached: 'Detached HEAD: {head}',

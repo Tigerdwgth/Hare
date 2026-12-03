@@ -10,7 +10,6 @@
 //  · 开发机侧的 pty_error（PTY 起不来）被当成「无权」，标签一闪就静默关掉；
 //  · 每条 hook 事件都让 Dashboard 整体重渲染一次（哪怕灯本来就是这个颜色）；
 //  · 像素小镇每次 Dashboard 重渲染都重算一遍楼层、重读一遍座位表；
-//  · 鼠标扫过历史列表，每进出一行都重渲染整个列表（存了一个从没用到的 hovered state）。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, Profiler } from 'react';
@@ -218,26 +217,6 @@ describe('不白白重渲染', () => {
     await hook('main', 'running');                 // 灯本来就亮着（工具调用当心跳，一轮几十条）
     await hook('main', 'running');
     await hook('0a1b2c3d-not-in-list', 'done');    // claude 的 UUID，列表里是 tmux 名，对不上
-    expect(commits).toBe(before);
-  });
-
-  test('鼠标扫过历史列表不触发重渲染（悬停高亮是 CSS :hover 做的，不需要 state）', async () => {
-    await boot();
-    await act(async () => {
-      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
-      ws().emit({ type: 'session_history', machineId: 'mA', sessions: [
-        { sessionId: 'u1', cwd: '/w/one', summary: '一' }, { sessionId: 'u2', cwd: '/w/two', summary: '二' },
-      ] });
-    });
-    await click(tabBtn('历史'));
-    const rows = host.querySelectorAll('.hist-item');
-    expect(rows).toHaveLength(2);
-    const before = commits;
-    await act(async () => {
-      rows[0].dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: null }));
-      rows[1].dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: rows[0] }));
-      rows[1].dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: null }));
-    });
     expect(commits).toBe(before);
   });
 

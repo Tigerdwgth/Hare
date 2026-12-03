@@ -62,7 +62,6 @@ const SESSIONS = [
   { machineId: 'gpubox1', sessionId: 'eval', cwd: '/data/eval', tool: 'bash', isRunning: false, folderId: 'fa', sharedBy: 'bob' },
 ];
 const FOLDERS = [{ id: 'fa', name: 'research', parentId: null }];
-const HISTORY = [{ machineId: 'workbox', sessionId: '6413b165-0000-4000-8000-000000000000', cwd: '/srv/old', timestamp: '2026-11-01T10:00:00Z', summary: '' }];
 
 function renderTabs(extra: Record<string, unknown> = {}) {
   function Sidebar() {
@@ -70,7 +69,7 @@ function renderTabs(extra: Record<string, unknown> = {}) {
     return (
       <ThemeContext.Provider value={DARK}>
         <Tabs
-          tab={tab} onTabChange={setTab} selfUsername="alice" activeSessions={SESSIONS} historySessions={HISTORY} openTerminals={[]}
+          tab={tab} onTabChange={setTab} selfUsername="alice" activeSessions={SESSIONS} openTerminals={[]}
           active={{ machineId: 'workbox', sessionId: 'api' }} projectFolders={FOLDERS}
           onPinSession={() => {}} onCreateFolder={() => {}} onStop={() => {}}
           {...extra}
@@ -90,7 +89,7 @@ describe('sidebar session list in English', () => {
   test('tabs, groups, counts, short times, status lights and badges are English', () => {
     renderTabs();
     const tabs = [...host.querySelectorAll('.tab-btn')].map(b => b.textContent);
-    expect(tabs).toEqual(['Sessions4', 'History1', 'Files']);
+    expect(tabs).toEqual(['Sessions4', 'Files']);
 
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('Pinned');
     expect(host.querySelector('.pinned-toggle')?.textContent).toContain('1 session');
@@ -115,7 +114,7 @@ describe('sidebar session list in English', () => {
     expect(host.textContent).not.toMatch(HAN);
   });
 
-  test('context menus and the history tab are English', async () => {
+  test('context menus are English', async () => {
     renderTabs({ onViewMessages: () => {} });
     await act(async () => {
       row('/srv/api').dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
@@ -130,12 +129,6 @@ describe('sidebar session list in English', () => {
 
     await click(host.querySelector('.folder-row'));
     expect(host.querySelector('.folder-row')?.getAttribute('aria-label')).toBe('Folder research');
-
-    await click([...host.querySelectorAll('.tab-btn')].find(b => b.textContent?.startsWith('History')));
-    expect(host.textContent).toContain('Empty session');
-    expect(buttonWithText('New')).toBeTruthy();
-    expect(buttonWithText('Resume')).toBeTruthy();
-    expect(host.textContent).not.toMatch(HAN);
   });
 
   test('a tree rendered in Chinese switches to English in place', () => {

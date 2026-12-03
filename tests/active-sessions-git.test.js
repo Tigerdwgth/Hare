@@ -20,7 +20,7 @@ const iso = createIsolatedTmux('hare-ag-');
 if (iso) iso.useInProcess();
 
 const WebSocket = require('ws');
-const { WsClient } = require('../lib/ws-client');
+const { WsClient, scanActiveSessionsWithTranscripts } = require('../lib/ws-client');
 const { PtyManager } = require('../lib/pty-manager');
 const { createBindingLedger } = require('../lib/agent-bindings');
 
@@ -62,6 +62,21 @@ const SESSIONS = {
   main: { tmux: 'cc-new-codex-1700000000002', id: 'new-codex-1700000000002', cwd: repo },
   plain: { tmux: 'scratch-shell', id: 'scratch-shell', cwd: plainDir },
 };
+
+test('活动会话扫描跳过未绑定的旧对话，只读取当前会话的记录', { skip: !iso }, () => {
+  const inactive = path.join(projectDir, 'archived.jsonl');
+  fs.writeFileSync(inactive, JSON.stringify({ sessionId: 'archived', cwd: plainDir }) + '\n');
+  fs.utimesSync(inactive, new Date(0), new Date());
+  iso.startIdleSession(SESSIONS.claude.tmux, plainDir);
+  try {
+    const { sessions, transcripts } = scanActiveSessionsWithTranscripts();
+    assert.equal(sessions.find(s => s.sessionId === CLAUDE_ID).cwd, wtClaude);
+    assert.deepEqual([...transcripts.byConversation.keys()], [CLAUDE_ID]);
+    assert.equal(fs.statSync(inactive).atimeMs, 0);
+  } finally {
+    iso.tmux(['kill-session', '-t', '=' + SESSIONS.claude.tmux]);
+  }
+});
 
 /** 本地真 ws 服务端 + 真 WsClient。agentBindings：真的对话台账（不给就和没装 hook 的机器一样）。 */
 async function startRelay({ agentBindings = null } = {}) {

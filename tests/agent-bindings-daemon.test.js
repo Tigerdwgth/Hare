@@ -1,7 +1,7 @@
 // tests/agent-bindings-daemon.test.js
 // 对话绑定台账的端到端：真 relay（tests/helpers/real-relay.js）+ 真 daemon 子进程（bin/cli.js --daemon start --foreground）
 // + 私有 tmux server + 窗格里的 line-agent 经真 hooks/status.js 写真 evt 文件 → daemon 消费、落盘、active_sessions 带 conversationId；
-// 管理员浏览器真发 rename_session / stop_terminal / delete_session，在私有 server 里 kill-session，看台账怎么跟着变。
+// 管理员浏览器真发 rename_session / stop_terminal，在私有 server 里 kill-session，看台账怎么跟着变。
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -164,7 +164,7 @@ test('SessionEnd（人主动退出）：标成结束，列表里不再报这个�
   await until(() => bindings()['cc-beta']?.conversationId === 'conv-new-2' && !bindings()['cc-beta'].endedAt, '新对话覆盖结束标记');
 });
 
-test('浏览器改名 → 条目迁到新名；停止会话 → 条目删除；删对话历史 → 指向它的条目删除', { skip }, async () => {
+test('浏览器改名 → 条目迁到新名；停止会话 → 条目删除', { skip }, async () => {
   browser.send(JSON.stringify({ type: 'rename_session', machineId: MACHINE, sessionId: 'loose', newName: 'renamed' }));
   await until(() => bindings().renamed && !bindings().loose, '改名后台账迁移');
   await until(() => sessionOf('renamed')?.conversationId === bindings().renamed.conversationId, '新名下的列表项带 conversationId');
@@ -172,13 +172,6 @@ test('浏览器改名 → 条目迁到新名；停止会话 → 条目删除；�
   browser.send(JSON.stringify({ type: 'stop_terminal', machineId: MACHINE, sessionId: 'renamed' }));
   await until(() => !bindings().renamed, '停止会话后条目删除');
 
-  const project = path.join(home, '.claude', 'projects', 'sample');
-  const history = path.join(project, 'conv-new-2.jsonl');
-  fs.mkdirSync(project, { recursive: true });
-  fs.writeFileSync(history, JSON.stringify({ sessionId: 'conv-new-2', cwd: DATA }) + '\n');
-  browser.send(JSON.stringify({ type: 'delete_session', machineId: MACHINE, sessionId: 'conv-new-2' }));
-  await until(() => !bindings()['cc-beta'], '删对话历史后条目删除');
-  assert.equal(fs.existsSync(history), false);
 });
 
 test('同一个 tmux server 里会话被 kill：daemon 下一轮扫描把条目删掉', { skip }, async () => {

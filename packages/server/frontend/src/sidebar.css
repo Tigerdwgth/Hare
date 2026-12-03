@@ -11,7 +11,7 @@
   backdrop-filter: blur(16px);
   pointer-events: none;
 }
-.workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.hist-btn,.mach-chip,.sidebar-create-actions button,.sess-item button) {
+.workspace-sidebar :is(.view-pill,.tab-btn,.folder-row button,.sidebar-create-actions button,.sess-item button) {
   min-inline-size: var(--hare-control-size,28px);
   min-block-size: var(--hare-control-size,28px);
 }

@@ -71,7 +71,7 @@ function renderDesktop(sessions = SESSIONS) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
       <SessionTabs
-        selfUsername="kai" activeSessions={sessions} historySessions={[]} openTerminals={[]}
+        selfUsername="kai" activeSessions={sessions} openTerminals={[]}
         active={null} projectFolders={[{ id: 'f1', name: '前端', parentId: null }]}
         onOpen={(...a) => calls.push(['open', ...a])}
         onStop={(...a) => calls.push(['stop', ...a])}

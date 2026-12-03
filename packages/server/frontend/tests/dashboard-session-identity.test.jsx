@@ -7,7 +7,6 @@
 //  · 改名后标签不跟着换，重连时按旧名 open_terminal，开发机会新建一个同名幽灵会话；
 //  · file_content / dir_entries 不核对是不是本页请求的那台机器、那个路径；
 //  · 机器下线后它的会话一直挂在列表里；
-//  · 历史「▶ 新建」借用了历史会话的 UUID，而不是起一个新会话。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
@@ -229,34 +228,6 @@ describe('机器下线', () => {
     });
     expect(item('/a')).toBeTruthy();
     expect(() => item('/b')).toThrow();
-  });
-});
-
-describe('历史会话的「▶ 新建」', () => {
-  test('起一个新的 sessionId，不借用历史会话的 UUID；「↩ 恢复」才用它', async () => {
-    await boot();
-    const uuid = '0a1b2c3d-1111-2222-3333-444455556666';
-    await act(async () => {
-      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }] });
-      ws().emit({ type: 'session_history', machineId: 'mA', sessions: [{ sessionId: uuid, cwd: '/w/proj', summary: '旧对话' }] });
-    });
-    await click(tabBtn('历史'));
-    const btn = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
-    await click(host.querySelector('.hist-btn'));
-    await click(btn('在这里启动'));
-    await act(async () => { await sleep(150); });
-    const [created] = sent('open_terminal');
-    expect(created.machineId).toBe('mA');
-    expect(created.sessionId).toMatch(/^new-codex-\d+$/);
-    expect(created.command).toEqual(['codex']);
-    expect(created.cwd).toBe('/w/proj');
-
-    await click(tabBtn('历史'));
-    await click(btn('恢复'));
-    await act(async () => { await sleep(150); });
-    const resumed = sent('open_terminal').at(-1);
-    expect(resumed.sessionId).toBe(uuid);
-    expect(resumed.command).toEqual(['claude', '--resume', uuid]);
   });
 });
 

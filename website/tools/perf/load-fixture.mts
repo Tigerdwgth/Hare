@@ -14,7 +14,6 @@ const username = 'alice';
 const probe = { sessionId: 'load-probe', sessionName: 'load-probe', machineId: 'workbox' };
 const machineIds = ['workbox', 'laptop-a', 'gpubox1', 'workbox-2', 'laptop-b', 'gpubox2'];
 const sessionCount = 300;
-const historyCount = 2_000;
 const folderCount = 80;
 const outputCount = 40;
 type Options = { repoRoot: string; distDir: string };
@@ -42,17 +41,6 @@ function sessionId(i: number) {
   return i === 0 ? probe.sessionId : `session-${String(i).padStart(3, '0')}`;
 }
 
-function makeHistory(machineIndex: number, now: number) {
-  const history = [];
-  for (let i = machineIndex; i < historyCount; i += machineIds.length) {
-    const id = `history-${String(i).padStart(4, '0')}`;
-    history.push({ sessionId: id, cwd: `/home/alice/project-${i % folderCount}`,
-      timestamp: new Date(now - (i + 1) * 60_000).toISOString(), tool: 'claude',
-      gitBranch: 'main', summary: `Review project changes, run ${i}`, filePath: `/home/alice/history/${id}.jsonl` });
-  }
-  return history;
-}
-
 async function runRelay(options: Options, home: string) {
   const load = createRequire(path.join(serverDirectory(options, home), 'package.json'));
   const { startTaskRelay, S, waitFor }: typeof Harness = load('./tests/helpers/task-relay.js');
@@ -70,7 +58,6 @@ async function runRelay(options: Options, home: string) {
   pins.pin(username, probe.machineId, probe.sessionId);
   const now = Date.now();
   const peers = await Promise.all(machineIds.map(async (id, machineIndex) => {
-    const history = makeHistory(machineIndex, now);
     const sessions = Array.from({ length: sessionCount / machineIds.length }, (_, j) => {
       const i = j * machineIds.length + machineIndex;
       const sid = sessionId(i);
@@ -80,12 +67,11 @@ async function runRelay(options: Options, home: string) {
         tool: i % 2 === 0 ? 'claude' : 'codex', agent: i % 2 === 0 ? 'claude' : 'codex',
         isRunning, phase: isRunning ? 'running' : 'idle' }) as ReturnType<typeof S> & { isRunning: boolean };
     });
-    h.owners.setOwners([...sessions, ...history].map(s => ({ machineId: id, id: s.sessionId, owner: username })));
+    h.owners.setOwners(sessions.map(s => ({ machineId: id, id: s.sessionId, owner: username })));
     const ws = await h.machine(id, sessions, { capabilities: ['messaging/1', 'msg-push/1', 'tasks/1', 'stats/1'] });
     ws.on('message', raw => {
       const msg = JSON.parse(String(raw));
       if (msg.type === 'scan_active') ws.send(JSON.stringify({ type: 'active_sessions', sessions }));
-      if (msg.type === 'scan_history') ws.send(JSON.stringify({ type: 'session_history', sessions: history }));
       if (msg.type === 'pty_open') ws.send(JSON.stringify({ type: 'pty_data', sessionId: msg.sessionId,
         data: Buffer.from(`Hare demo: ${msg.sessionId}\r\n`).toString('base64') }));
       if (msg.type === 'msg_deliver') ws.receipt('msg_delivered', msg.messageId, { sessionId: msg.sessionId, via: 'tmux' });

@@ -117,8 +117,7 @@ export function useDeepLinkOpen({ activeSessions, onlineMachines, ready, onOpen,
 
   useEffect(() => {
     if (doneRef.current) return;
-    // 乐观占位（恢复历史会话时前端自己塞的）不是真会话，不能拿来开终端
-    const found = activeSessions.find(s => !s._optimistic && isSameSession(s, target.machineId, target.sessionId));
+    const found = activeSessions.find(s => isSameSession(s, target.machineId, target.sessionId));
     if (!found && !timedOut) return;
     doneRef.current = true;
     window.history.replaceState(window.history.state, '', urlWithoutOpenParam(window.location.href));

@@ -84,20 +84,6 @@ test('close_terminal forwards pty_close to machine', () => {
   assert.strictEqual(machine.sent[0].sessionId, 's1');
 });
 
-test('delete_session forwards to machine', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 's1', 'admin');
-  const browser = fakeBrowser(relay);
-  machine.sent.length = 0;
-  relay.handleBrowserMessage(browser.id, JSON.stringify({
-    type: 'delete_session', machineId: 'm1', sessionId: 's1'
-  }));
-  assert.strictEqual(machine.sent.length, 1);
-  assert.strictEqual(machine.sent[0].type, 'delete_session');
-  assert.strictEqual(machine.sent[0].sessionId, 's1');
-});
-
 // ── 会话归属隔离 ────────────────────────────────────────────
 
 test('session_list 按归属过滤：各人只看到自己的会话', () => {
@@ -331,18 +317,6 @@ test('改名成功（session_renamed）后，旧名上的失败登记作废，�
   relay.handleMachineMessage('m1', JSON.stringify({ type: 'rename_error', sessionId: 'old', error: '名称已存在' }));
   assert.deepStrictEqual(laptop.messages, []);
   assert.deepStrictEqual(phone.messages.map(m => m.type), ['rename_error']);
-});
-
-test('session_deleted 清理归属台账', () => {
-  const relay = new RelayServer();
-  fakeMachine(relay);
-  owners.setOwner('m1', 's1', 'alice');
-
-  relay.handleMachineMessage('m1', JSON.stringify({
-    type: 'session_deleted', sessionId: 's1',
-  }));
-
-  assert.strictEqual(owners.getOwner('m1', 's1'), null);
 });
 
 test('refreshSessionLists 绕过 diff 缓存强制重推', () => {

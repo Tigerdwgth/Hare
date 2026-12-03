@@ -142,7 +142,7 @@ test('同一个对话被别的会话接过去：旧会话的条目删掉，恢�
   assert.deepEqual(Object.keys(loadBindings(file).sessions), ['other']);
 });
 
-test('改名迁移、停止会话删条目、删对话历史删所有指向它的条目', () => {
+test('改名迁移、停止会话只删对应的条目', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });
   ledger.recordHookEvent(evt());
@@ -153,11 +153,7 @@ test('改名迁移、停止会话删条目、删对话历史删所有指向它�
   assert.deepEqual(Object.keys(loadBindings(file).sessions).sort(), ['cc-b', 'renamed']);
 
   assert.equal(ledger.removeSession('cc-b'), true);
-  const history = path.join(path.dirname(file), 'rollout.jsonl');
-  fs.writeFileSync(history, '{}\n');
-  ledger.deleteHistory('c-1', history);
-  assert.equal(fs.existsSync(history), false);
-  assert.deepEqual(loadBindings(file).sessions, {});
+  assert.deepEqual(Object.keys(loadBindings(file).sessions), ['renamed']);
 });
 
 test('reconcile：同一个 tmux server 里消失的会话删掉；server 换了（崩溃重建）的条目原样保留', () => {
@@ -235,20 +231,21 @@ test('an earlier Stop cannot reopen an ended binding after a daemon restart', ()
   assert.equal(loadBindings(file).sessions.work.seenAt, 3000);
 });
 
-test('history deletion reconciles the ledger on either side of unlink, including a replaced path', () => {
+test('startup resolves an older ledger with a pending history deletion once', () => {
   const file = tmpFile();
   const history = path.join(path.dirname(file), 'rollout.jsonl');
   const held = history + '.held';
   fs.writeFileSync(history, '{}\n');
   fs.linkSync(history, held);
-  const ledger = createBindingLedger({ file });
-  ledger.recordHookEvent(evt());
-  ledger.deleteHistory('c-1', history);
-  const prepared = fs.readFileSync(file);
-  // Restore the original inode to reproduce interruption before unlink.
-  fs.linkSync(held, history);
+  const stat = fs.lstatSync(history, { bigint: true });
+  const prepared = JSON.stringify({ version: 2, sessions: {}, zmxSessions: {}, pendingHistoryDeletion: {
+    filePath: history, identity: `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`,
+    sessions: { work: { conversationId: 'c-1' } }, zmxSessions: {},
+  } });
+  fs.writeFileSync(file, prepared);
   assert.equal(loadBindings(file).sessions.work.conversationId, 'c-1');
   assert.equal(createBindingLedger({ file }).get('work').conversationId, 'c-1');
+  assert.equal('pendingHistoryDeletion' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
   fs.unlinkSync(history);
   fs.writeFileSync(file, prepared);
   assert.equal(createBindingLedger({ file }).get('work'), null);
