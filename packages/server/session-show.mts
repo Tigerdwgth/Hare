@@ -7,13 +7,13 @@ import identity from './agent-identity.js';
 type Session = { machineId: string; sessionId: string };
 type Item = { kind: 'html' | 'md' | 'feishu' | 'web'; target: string; title: string };
 type Entry = Item & { at: number; pinned: boolean };
-type State = Session & { entries: Entry[]; presentationId: string | null; presentationTarget: string | null };
+type State = Session & { entries: Entry[]; presentationId: string | null; presentationTarget: string | null; seenBy: string[] };
 type Browser = { user: { username: string; role: string } };
 type Receipt = { session: Session; viewers: Set<Browser>; finish: (displayed: boolean) => void };
 type Lookup = { session: Session; browser: Browser; requestId: string; remember: boolean; timer: NodeJS.Timeout };
 const key = (s: Session) => JSON.stringify([s.machineId, s.sessionId]);
 const nonempty = (s: unknown): s is string => typeof s === 'string' && s.length > 0;
-const blank = ({ machineId, sessionId }: Session): State => ({ machineId, sessionId, entries: [], presentationId: null, presentationTarget: null });
+const blank = ({ machineId, sessionId }: Session): State => ({ machineId, sessionId, entries: [], presentationId: null, presentationTarget: null, seenBy: [] });
 const validItem = (i: any): i is Item => {
   if (!i || !nonempty(i.target) || !nonempty(i.title)) return false;
   if (i.kind === 'html' || i.kind === 'md') return path.posix.isAbsolute(i.target)
@@ -43,16 +43,27 @@ export class SessionShows {
     this.file = path.join(dir, 'session-shows.json');
     if (!fs.existsSync(this.file)) return;
     const data = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-    if (data.version !== 1 || !Array.isArray(data.sessions)) throw new Error('Invalid session-shows.json');
+    if (![1, 2].includes(data.version) || !Array.isArray(data.sessions)) throw new Error('Invalid session-shows.json');
     for (const s of data.sessions) {
       if (!s || !nonempty(s.machineId) || !nonempty(s.sessionId) || !Array.isArray(s.entries)
+        || (data.version === 2 && (!Array.isArray(s.seenBy) || !s.seenBy.every(nonempty)))
         || !s.entries.every((e: any) => e && Number.isFinite(e.at) && typeof e.pinned === 'boolean' && validItem(e))
         || !(s.presentationId === null && s.presentationTarget === null
           || nonempty(s.presentationId) && s.entries.some((e: Entry) => e.target === s.presentationTarget))) {
         throw new Error('Invalid session presentation in session-shows.json');
       }
-      this.states.set(key(s), s);
+      this.states.set(key(s), data.version === 1 ? { ...s, seenBy: [] } : s);
     }
+    if (data.version === 1) this.save(this.states);
+  }
+
+  save(states: Map<string, State>) {
+    try {
+      if (this.file) atomic.writeFileAtomic(this.file, JSON.stringify({ version: 2, sessions: [...states.values()] }));
+    } catch (error) {
+      throw new identity.AgentError('folder_save_failed', String(error), undefined, { params: { detail: String(error) } });
+    }
+    this.states = states;
   }
 
   commit(next: State, previous?: Session) {
@@ -60,12 +71,7 @@ export class SessionShows {
     if (previous) states.delete(key(previous));
     if (next.entries.length) states.set(key(next), next);
     else states.delete(key(next));
-    try {
-      if (this.file) atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, sessions: [...states.values()] }));
-    } catch (error) {
-      throw new identity.AgentError('folder_save_failed', String(error), undefined, { params: { detail: String(error) } });
-    }
-    this.states = states;
+    this.save(states);
     this.relay._broadcast({ type: 'show_state', ...next });
   }
 
@@ -76,7 +82,8 @@ export class SessionShows {
     const entries = retain([entry, ...old.entries.filter(e => e !== previous)]);
     const retained = entries.some(e => e.target === old.presentationTarget);
     const next = { ...old, entries, presentationId: present ? randomUUID() : retained ? old.presentationId : null,
-      presentationTarget: present ? entry.target : retained ? old.presentationTarget : null };
+      presentationTarget: present ? entry.target : retained ? old.presentationTarget : null,
+      seenBy: present || !retained ? [] : old.seenBy };
     this.commit(next);
     return next;
   }
@@ -126,9 +133,16 @@ export class SessionShows {
     }
     if (msg.type === 'show_seen') {
       if (!nonempty(msg.presentationId) || typeof msg.displayed !== 'boolean') return;
+      const state = this.states.get(k);
+      const username = browser.user.username;
+      if (state && state.presentationId === msg.presentationId && !state.seenBy.includes(username)) {
+        try {
+          this.commit({ ...state, seenBy: [...state.seenBy, username] });
+        } catch (error) { this.replyError(browser, session, msg.requestId, error); return; }
+      }
       const r = this.receipts.get(msg.presentationId);
-      if (!r || key(r.session) !== k || !r.viewers.delete(browser)) return;
-      if (msg.displayed || !r.viewers.size) r.finish(msg.displayed);
+      if (r && key(r.session) === k && r.viewers.delete(browser) && (msg.displayed || !r.viewers.size)) r.finish(msg.displayed);
+      reply({});
       return;
     }
     if (!nonempty(msg.requestId)) return;
@@ -145,7 +159,7 @@ export class SessionShows {
         : state.entries.filter(e => e.target !== msg.target);
       try {
         this.commit(entries.some(e => e.target === state.presentationTarget) ? { ...state, entries }
-          : { ...state, entries, presentationId: null, presentationTarget: null });
+          : { ...state, entries, presentationId: null, presentationTarget: null, seenBy: [] });
         reply({});
       } catch (error) { this.replyError(browser, session, msg.requestId, error); }
       return;
@@ -182,8 +196,10 @@ export class SessionShows {
     if (nonempty(msg.code)) return reply({ code: msg.code, error: msg.error, params: msg.params });
     if (!validItem(msg.item)) return reply({ code: 'invalid_message_field', params: { field: 'item' } });
     try {
-      if (p.remember) this.remember(p.session, msg.item, false);
-      reply({ item: msg.item });
+      const state = p.remember ? this.remember(p.session, msg.item, false) : undefined;
+      const presentationId = state && state.presentationTarget === msg.item.target && !state.seenBy.includes(p.browser.user.username)
+        ? state.presentationId : null;
+      reply({ item: msg.item, ...(presentationId && { presentationId }) });
     } catch (error) { this.replyError(p.browser, p.session, p.requestId, error); }
   }
 
@@ -229,10 +245,12 @@ export class SessionShows {
       if (destination.presentationId) {
         moved.presentationId = destination.presentationId;
         moved.presentationTarget = destination.presentationTarget;
+        moved.seenBy = destination.seenBy;
       }
       if (!moved.entries.some(entry => entry.target === moved.presentationTarget)) {
         moved.presentationId = null;
         moved.presentationTarget = null;
+        moved.seenBy = [];
       }
     }
     this.commit(moved, from);

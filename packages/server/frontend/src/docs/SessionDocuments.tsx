@@ -35,7 +35,7 @@ export default function SessionDocuments(props: PanelProps) {
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
   useLayoutEffect(() => () => { request.current++; }, [machineId, sessionId]);
-  const { open, navigate, acknowledge } = show!;
+  const { open, navigate, acknowledge, foreground } = show!;
   const remember = useCallback((target: string, hash?: string, search?: string, title?: string) => {
     const generation = ++request.current;
     setBusy(true); setError('');
@@ -50,11 +50,11 @@ export default function SessionDocuments(props: PanelProps) {
     if (item) setSiteUrl({target:item.target, url});
   }, [item]);
   useEffect(() => {
-    if (visit?.presentationId) {
+    if (props.visible && foreground && visit?.presentationId) {
       setHistoryOpen(false);
       acknowledge({machineId,sessionId}, visit.presentationId, true);
     }
-  }, [visit?.presentationId, machineId, sessionId, acknowledge]);
+  }, [props.visible, foreground, visit?.presentationId, machineId, sessionId, acknowledge]);
   useEffect(() => { if (!item && !historyOpen) setLibraryMounted(true); }, [item, historyOpen]);
   const back = () => {
     if (historyOpen) { if (mobile && recent && !item) onClose(); else setHistoryOpen(false); }

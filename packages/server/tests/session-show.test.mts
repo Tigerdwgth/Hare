@@ -30,7 +30,7 @@ test('session presentations are acknowledged by foreground browsers, scoped, ret
   await alice.req('show_history', session, ['show_state']);
   const showing = show();
   const displayed = await helper.waitFor(() => alice.msgs.find(m => m.type === 'show_state' && m.presentationId !== state.presentationId), 'new presentation');
-  alice.send(JSON.stringify({ type: 'show_seen', ...session, presentationId: displayed.presentationId, displayed: true }));
+  await alice.req('show_seen', { ...session, presentationId: displayed.presentationId, displayed: true }, ['show_result']);
   assert.equal((await showing).result.displayed, true);
   alice.send(JSON.stringify({ type: 'show_view', ...session, active: false }));
   await alice.req('show_history', session, ['show_state']);

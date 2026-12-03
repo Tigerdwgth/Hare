@@ -230,6 +230,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
   const sessionShow = useSessionShow({ client: docClient, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
     username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
+    viewing: docsSession || (readingTerminal ? activeSession : null),
     onOpen: ref => {
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });

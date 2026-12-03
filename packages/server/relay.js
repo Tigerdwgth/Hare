@@ -65,7 +65,7 @@ function sessionIdOf(s) {
 const BROWSER_POLICY = {
   doc_annotation: { open: true },
   show_view: { session: m => m.sessionId },
-  show_seen: { session: m => m.sessionId },
+  show_seen: { session: m => m.sessionId, composerReply: 'show_result' },
   show_history: { session: m => m.sessionId, composerReply: 'show_result' },
   show_probe: { session: m => m.sessionId, composerReply: 'show_result' },
   show_open: { session: m => m.sessionId, composerReply: 'show_result' },
@@ -189,6 +189,7 @@ const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'fo
 // 「这条消息发给某个身份时该长什么样」。所有下行都走 _sendTo，投影在那里统一施加，
 // 分支各写各的过滤迟早会漏 —— 历史上 open_terminal 的列表回推就是这么漏出去的。
 const PROJECTIONS = {
+  show_state: (_relay, b, { seenBy, ...msg }) => ({ ...msg, seen: seenBy.includes(b.user.username) }),
   session_list:    (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）

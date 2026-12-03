@@ -8,12 +8,17 @@ export interface ShowItem {
   target: string; title: string; kind: 'html' | 'md' | 'web' | 'feishu'; at: number; pinned: boolean;
 }
 interface ShowState extends ShowSession {
-  entries: ShowItem[]; presentationId: string | null; presentationTarget: string | null;
+  entries: ShowItem[]; presentationId: string | null; presentationTarget: string | null; seen: boolean;
 }
 export interface Visit { item: ShowItem; presentationId?: string; hash?: string; search?: string }
+function pendingVisit(state: ShowState | undefined) {
+  if (!state?.presentationId || state.seen) return null;
+  const item = state.entries.find(entry => entry.target === state.presentationTarget)!;
+  return { item, presentationId: state.presentationId };
+}
 interface Options {
   client: ReturnType<typeof createDocClient>; enabled: boolean; username: string;
-  sessions: ShowSession[]; current: ShowSession | null; mobile?: boolean;
+  sessions: ShowSession[]; current: ShowSession | null; viewing?: ShowSession | null; mobile?: boolean;
   onOpen: (ref: ShowSession) => void; onError: (message: string) => void;
 }
 const keyOf = (ref: ShowSession) => sessionKey(ref.machineId, ref.sessionId);
@@ -22,13 +27,12 @@ function send(ws: WebSocket | null, payload: object) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
 }
 
-export function useSessionShow({ client, enabled, username, current, sessions, mobile = false, onOpen, onError }: Options) {
+export function useSessionShow({ client, enabled, username, current, viewing = current, sessions, mobile = false, onOpen, onError }: Options) {
   const ws: WebSocket | null = client.ws;
   const [states, setStates] = useState<Record<string, ShowState>>({});
   const [visits, setVisits] = useState<Record<string, Visit[]>>({});
-  const [banner, setBanner] = useState<(ShowSession & Visit) | null>(null);
+  const [banner, setBanner] = useState<(ShowSession & NonNullable<ReturnType<typeof pendingVisit>>) | null>(null);
   const [foreground, setForeground] = useState(document.visibilityState === 'visible');
-  const [ackVersion, setAckVersion] = useState(0);
   const requested = useRef(new Set<string>());
   const currentKey = current && keyOf(current);
   const [linked] = useState(() => {
@@ -38,7 +42,29 @@ export function useSessionShow({ client, enabled, username, current, sessions, m
   const handledLink = useRef(false);
   const callbacks = useRef({ onOpen, onError, currentKey });
   useLayoutEffect(() => { callbacks.current = { onOpen, onError, currentKey }; });
-  const seenKey = (id: string) => JSON.stringify(['hare-show-seen', username, id]);
+  const navigate = useCallback((ref: ShowSession, visit: Visit) => {
+    const key = keyOf(ref);
+    setVisits(previous => {
+      const stack = previous[key] ?? [];
+      const prefix = stack.at(-1)?.item.target === visit.item.target ? stack.slice(0, -1) : stack;
+      return { ...previous, [key]: [...prefix, visit] };
+    });
+    setBanner(null);
+    callbacks.current.onOpen(ref);
+  }, []);
+  const offered = useRef('');
+  useLayoutEffect(() => {
+    offered.current = '';
+    setBanner(null);
+  }, [currentKey, foreground, ws]);
+  const offer = useCallback((state: ShowState) => {
+    if (keyOf(state) !== callbacks.current.currentKey || document.visibilityState !== 'visible') return;
+    const visit = pendingVisit(state);
+    if (!visit || offered.current === visit.presentationId) return;
+    offered.current = visit.presentationId;
+    if (mobile) setBanner({ ...identity(state), ...visit });
+    else navigate(state, visit);
+  }, [mobile, navigate]);
 
   useEffect(() => {
     const changed = () => setForeground(document.visibilityState === 'visible');
@@ -54,11 +80,16 @@ export function useSessionShow({ client, enabled, username, current, sessions, m
       if (message?.type === 'show_state') {
         const state: ShowState = message;
         setStates(previous => ({ ...previous, [keyOf(state)]: state }));
+        // Consume the ordered delivery here. React may batch it with the next
+        // snapshot acknowledging the same presentation on a faster device.
+        offer(state);
+        setBanner(previous => previous && keyOf(previous) === keyOf(state)
+          && previous.presentationId !== state.presentationId ? null : previous);
       }
     }
     ws.addEventListener('message', receive);
     return () => ws.removeEventListener('message', receive);
-  }, [ws, enabled, username]);
+  }, [ws, enabled, username, offer]);
 
   useEffect(() => {
     if (!enabled || !ws) return;
@@ -81,49 +112,26 @@ export function useSessionShow({ client, enabled, username, current, sessions, m
     }
   }, [client, enabled, sessions, ws]);
 
-  const machineId = current?.machineId, sessionId = current?.sessionId;
+  const machineId = viewing?.machineId, sessionId = viewing?.sessionId;
   useEffect(() => {
     if (!enabled || !ws || !foreground || !machineId || !sessionId) return;
     send(ws, { type: 'show_view', machineId, sessionId, active: true });
     return () => send(ws, { type: 'show_view', machineId, sessionId, active: false });
   }, [enabled, ws, machineId, sessionId, foreground]);
 
-  const navigate = useCallback((ref: ShowSession, visit: Visit) => {
-    const key = keyOf(ref);
-    setVisits(previous => {
-      const stack = previous[key] ?? [];
-      const prefix = stack.at(-1)?.item.target === visit.item.target ? stack.slice(0, -1) : stack;
-      return { ...previous, [key]: [...prefix, visit] };
-    });
-    setBanner(null);
-    callbacks.current.onOpen(ref);
-  }, []);
   const acknowledge = useCallback((ref: ShowSession, id: string, displayed: boolean) => {
     if (document.visibilityState !== 'visible') return;
-    sessionStorage.setItem(JSON.stringify(['hare-show-seen', username, id]), '1');
-    send(ws, { type: 'show_seen', ...identity(ref), presentationId: id, displayed });
-    setAckVersion(v => v + 1);
-  }, [ws, username]);
-  const pending = (ref: ShowSession) => {
-    const state = states[keyOf(ref)];
-    if (!state?.presentationId || sessionStorage.getItem(seenKey(state.presentationId))) return null;
-    const item = state.entries.find(entry => entry.target === state.presentationTarget);
-    return item ? { item, presentationId: state.presentationId } : null;
-  };
-  const incoming = current && pending(current);
-  const incomingId = incoming?.presentationId;
-  // Opening a panel rerenders the shell before its lazy chunk mounts and acknowledges.
-  const offered = useRef('');
+    void client.showRequest({ type: 'show_seen', ...identity(ref), presentationId: id, displayed })
+      .catch((err: Error) => callbacks.current.onError(err.message));
+  }, [client]);
+  const pending = (ref: ShowSession) => pendingVisit(states[keyOf(ref)]);
+  const currentState = currentKey ? states[currentKey] : undefined;
   useEffect(() => {
-    if (!enabled || !foreground || !current || !incoming) { offered.current = ''; return; }
-    if (offered.current === incoming.presentationId) return;
-    offered.current = incoming.presentationId;
-    if (mobile) setBanner({ ...identity(current), ...incoming });
-    else navigate(current, incoming);
-  }, [enabled, foreground, currentKey, incomingId, mobile, navigate]);
+    if (enabled && foreground && currentState) offer(currentState);
+  }, [enabled, foreground, currentState, offer]);
   const open = useCallback(async (ref: ShowSession, target: string, title?: string, hash?: string, search?: string) => {
     const result = await client.showRequest({ type: 'show_open', ...identity(ref), target, title });
-    return { item: result.item as ShowItem, hash, search };
+    return { item: result.item as ShowItem, presentationId: result.presentationId, hash, search };
   }, [client]);
   useEffect(() => {
     if (!enabled || !current || !linked || linked.session !== currentKey || handledLink.current) return;
@@ -147,7 +155,7 @@ export function useSessionShow({ client, enabled, username, current, sessions, m
     return () => window.removeEventListener('hare-open-show', handle);
   }, [enabled, open, navigate]);
   return {
-    enabled, states, visits, banner, setBanner, pending, acknowledge, ackVersion, open, navigate,
+    enabled, foreground, states, visits, banner, setBanner, pending, acknowledge, open, navigate,
     back(ref: ShowSession) {
       setVisits(prev => ({ ...prev, [keyOf(ref)]: prev[keyOf(ref)].slice(0, -1) }));
     },
