@@ -162,7 +162,7 @@ export class SessionShows {
     }, 15000);
     this.lookups.set(id, { browser, session, requestId: msg.requestId, remember: msg.type === 'show_open', timer });
     this.relay._toMachine(session.machineId, { type: 'show_resolve', requestId: id, sessionId: session.sessionId,
-      target: msg.target, cwd: row.cwd || m.defaultWorkDir, title: msg.title });
+      target: msg.target, cwd: row.cwd || m.defaultWorkDir, title: msg.title, probe: msg.type === 'show_probe' });
   }
 
   replyError(browser: Browser, session: Session, requestId: string, error: unknown) {

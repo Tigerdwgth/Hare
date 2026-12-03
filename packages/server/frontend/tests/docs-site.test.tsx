@@ -148,6 +148,15 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     ]);
   });
 
+  test('terminal hover is a negative lookup when the machine or browser connection is offline', async () => {
+    const session = { machineId: 'laptop-a', sessionId: 'notes' };
+    expect(await client.probeShow(session, 'notes.md')).toBeNull();
+    ws.close();
+    await new Promise<void>(done => ws.addEventListener('close', () => done(), { once: true }));
+    expect(await client.probeShow(session, 'notes.md')).toBeNull();
+    await expect(client.showRequest({ type: 'show_open', ...session, target: 'notes.md' })).rejects.toThrow();
+  });
+
   test('看板目录进了清单（board/ 的 html、其它目录下的 index.html）；iframe 指向 relay 上的真实地址，沙箱与 relay 的头一致', async () => {
     mountPanel();
     await waitFor(() => row('board/index.html'), '清单');

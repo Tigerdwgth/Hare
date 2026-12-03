@@ -85,16 +85,7 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   async function validated(c: Candidate) {
     if (!supported()) return null;
-    const client = current.current!.client;
-    try {
-      const { item } = await client.showRequest({ type: 'show_probe', ...session, target: c.target });
-      return item.target as string;
-    } catch (err) {
-      const failure = err as Error & { code?: string };
-      // Names in terminal output are candidates; a missing file is an expected negative lookup.
-      if (failure.code !== 'file_not_found') reportError(failure.message);
-      return null;
-    }
+    return current.current!.client.probeShow(session, c.target) as Promise<string | null>;
   }
   function openFile(path: string, event?: MouseEvent) {
     if (event?.ctrlKey || event?.metaKey) {

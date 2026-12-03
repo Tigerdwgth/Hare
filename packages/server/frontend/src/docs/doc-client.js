@@ -77,6 +77,10 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     showRequest(payload) {
       return request(payload);
     },
+    /** A terminal candidate is clickable only when the connected machine confirms the path. */
+    probeShow(session, target) {
+      return request({ type: 'show_probe', ...session, target }).then(result => result.item.target, () => null);
+    },
     /**
      * 项目的核心文档清单。
      * @returns {Promise<{ root: string, git: boolean, docs: object[], capsHit: object[], limits: object, gitError?: string }>}

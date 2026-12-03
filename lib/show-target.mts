@@ -5,12 +5,13 @@ import { DaemonError } from './daemon-errors.mts';
 import { validateLocalDocument } from './local-document.mts';
 import { SiteError, siteEntry } from './site-files.mts';
 import fileAccess from './file-access.js';
+import projectDocs from './project-docs.js';
 
 export const SHOW_CAPABILITY = 'show/1';
-type ShowRequest = { target: string; cwd: string; title?: string };
+type ShowRequest = { target: string; cwd: string; title?: string; probe?: boolean };
 type Item = { kind: 'html' | 'md' | 'web' | 'feishu'; target: string; title: string };
 
-export async function resolveShowTarget({ target, cwd, title }: ShowRequest, access: object): Promise<Item> {
+export async function resolveShowTarget({ target, cwd, title, probe }: ShowRequest, access: object): Promise<Item> {
   if (!target.trim() || target.includes('\0')) throw new DaemonError('invalid_message_field', 'Invalid target', { field: 'target' });
   const typed = target.replace(/(\.(?:html?|md|markdown)):\d+$/i, '$1');
   const scheme = /^([a-z][a-z\d+.-]*):/i.exec(typed);
@@ -34,6 +35,14 @@ export async function resolveShowTarget({ target, cwd, title }: ShowRequest, acc
       if (directory && error.code === 'ENOENT') throw new DaemonError('show_index_missing', 'Directory has no index.html');
       throw error;
     });
+    if (probe) {
+      const { root } = await projectDocs.resolveProjectRoot(cwd);
+      const realRoot = await fs.promises.realpath(root);
+      if (!fileAccess.isWithin(file, realRoot)) throw new DaemonError('not_in_project_root', 'File is outside the project');
+      if (projectDocs.privatePathReason(path.relative(root, entry)) || projectDocs.privatePathReason(path.relative(realRoot, file))) {
+        throw new DaemonError('access_denied', 'Private project path');
+      }
+    }
     validateLocalDocument(file, access);
     const kind = /\.html?$/i.test(file) ? 'html' : 'md';
     if (kind === 'html' || directory) {
