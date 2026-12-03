@@ -763,6 +763,7 @@ function startServer(opts = {}) {
     console.log(`[relay] 开发机台账已载入 ${machineCount} 台`);
     // 置顶记录也要先载入：晚于握手的话，重连上来的浏览器第一份列表里置顶组是空的
     console.log(`[relay] 会话置顶已载入 ${await pins.init()} 条`);
+    relay._notifier.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     // 项目文件夹（project-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
     relay.localDocs.store.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     const folderCounts = projectFolders.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));

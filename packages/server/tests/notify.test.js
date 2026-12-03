@@ -264,7 +264,7 @@ test('解密后的通知内容：只有会话名 + 状态 + 机器，点开是�
   await waitFor(() => push.requests.length === 1, '推送');
   const { payload } = openPush(push.requests[0], dev);
   assert.deepStrictEqual(payload, {
-    title: 'hare-proj 做完了', body: 'm1 · 点开查看', kind: 'done', tag: 'm1::cc-1712345678',
+    title: 'hare-proj 已完成', body: 'm1 · 点开查看', kind: 'done', tag: 'm1::cc-1712345678',
     url: `${ORIGIN}/m?open=${encodeURIComponent('m1::cc-1712345678')}`,
   });
 });

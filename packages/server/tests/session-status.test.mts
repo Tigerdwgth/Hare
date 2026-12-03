@@ -1,0 +1,95 @@
+import { before, after, afterEach, test } from 'node:test';
+import { once } from 'node:events';
+import assert from 'node:assert/strict';
+import { startTaskRelay, waitFor, S } from './helpers/task-relay.js';
+
+let h: Awaited<ReturnType<typeof startTaskRelay>>;
+before(async () => {
+  h = await startTaskRelay({ users: [['alice', 'demo', 'admin'], ['bob', 'demo']], machines: ['workbox'] });
+});
+afterEach(async () => {
+  h.closeAll();
+  await waitFor(() => h.relay.machines.size === 0, 'machine disconnected');
+});
+after(async () => h.stop());
+
+test('a replacement session ignores a cached Stop from before it was created', async () => {
+  const stopped = { hookEvent: 'Stop', timestamp: 1500 };
+  const machine = await h.machine('workbox', [S('work', { createdAt: 1000, statusHook: stopped })]);
+  const client = await h.browser('alice');
+  const latest = () => client.msgs.filter(m => m.type === 'active_sessions').at(-1).sessions[0];
+  assert.equal(latest().statusPhase, 'done');
+  client.send(JSON.stringify({ type: 'read_session_completion', machineId: 'workbox', sessionId: 'work', completionId: latest().completionId }));
+  await waitFor(() => latest().completionUnread === false, 'old instance read');
+  await machine.sessions([S('work', { createdAt: 2000, statusHook: stopped })]);
+  await waitFor(() => latest().createdAt === 2000, 'replacement instance received');
+  assert.equal(latest().statusPhase, 'idle');
+  assert.equal(latest().completionId, null);
+  assert.equal(latest().completionUnread, false);
+});
+
+test('a delayed Stop cannot replace the working state from a newer prompt', async () => {
+  const machine = await h.machine('workbox', [S('work', { createdAt: 1000, phase: 'running', isRunning: true })]);
+  const hook = (hookEvent: string, hookState: string, timestamp: number) =>
+    machine.send(JSON.stringify({ type: 'hook_event', sessionId: 'work', hookEvent, hookState, timestamp }));
+  hook('UserPromptSubmit', 'running', 3000);
+  hook('Stop', 'done', 2500);
+  // A pong on the same socket confirms the relay consumed both preceding frames.
+  const pong = once(machine, 'pong');
+  machine.ping();
+  await pong;
+  const browser = await h.browser('alice');
+  const row = browser.msgs.filter(m => m.type === 'active_sessions').at(-1).sessions[0];
+  assert.equal(row.statusPhase, 'working');
+  assert.equal(row.completionId, null);
+  assert.equal(row.completionUnread, false);
+});
+
+test('session status separates questions and permissions, synchronizes one completion per reader, and survives restart', async () => {
+  type Browser = Awaited<ReturnType<typeof h.browser>>;
+  const ref = { machineId: 'workbox', sessionId: 'work' };
+  const row = (client: Browser) => client.msgs.filter(m => m.type === 'active_sessions').at(-1)?.sessions[0];
+  const read = (client: Browser, completionId: unknown) => client.send(JSON.stringify({ type: 'read_session_completion', ...ref, completionId }));
+  h.owners.setOwner('workbox', 'work', 'bob');
+  const machine = await h.machine('workbox', [S('work', { phase: 'waiting' })]);
+  const desktop = await h.browser('bob'), mobile = await h.browser('bob'), menu = await h.browser('bob');
+  const admin = await h.browser('alice');
+  assert.equal(row(desktop).statusPhase, 'permission');
+  assert.equal(row(desktop).phase, 'waiting');
+  const hook = (hookEvent: string, hookState: string, notificationType?: string) =>
+    machine.send(JSON.stringify({ type: 'hook_event', tmuxSession: 'cc-work', hookEvent, hookState, notificationType }));
+  hook('PreToolUse', 'done', 'ask_user');
+  await waitFor(() => row(menu).statusPhase === 'question', 'native question');
+  await machine.sessions([S('work', { phase: 'waiting', mtime: 2 })]);
+  assert.equal(row(menu).statusPhase, 'question');
+  hook('Stop', 'done');
+  await waitFor(() => row(mobile).completionUnread, 'fresh completion');
+  const first = row(mobile).completionId;
+  assert.equal(typeof first, 'string');
+  read(mobile, first);
+  for (const client of [desktop, mobile, menu]) {
+    await waitFor(() => row(client).completionUnread === false && row(client).statusPhase === 'done', 'shared read receipt');
+  }
+  assert.equal(row(admin).completionUnread, true);
+  hook('UserPromptSubmit', 'running');
+  hook('Stop', 'done');
+  await waitFor(() => row(menu).completionUnread && row(menu).completionId !== first, 'next completion');
+  const second = row(menu).completionId;
+  read(menu, first);
+  read(menu, {});
+  read(menu, null);
+  const fresh = await h.browser('bob');
+  assert.equal(row(fresh).completionUnread, true);
+  read(menu, second);
+  await waitFor(() => !row(fresh).completionUnread, 'read second completion');
+  await h.restart();
+  const reconnected = await h.machine('workbox', [S('work')]);
+  assert.equal(row(await h.browser('bob')).completionId, second);
+  assert.equal(row(await h.browser('bob')).completionUnread, false);
+  assert.equal(row(await h.browser('alice')).completionUnread, true);
+  const web = await h.browser('bob');
+  await reconnected.call('work', 'agent_ask', { question: 'Continue?' });
+  await waitFor(() => row(web).statusPhase === 'question', 'messaging question');
+  assert.equal(row(web).askOpen, true);
+  assert.ok(row(web).statusAt > 0);
+});

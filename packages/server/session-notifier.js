@@ -2,19 +2,39 @@
 // 会话要你动手时给主人发通知（手机 Web Push / 飞书，docs/notifications.md）。
 //
 // 什么时候发：会话**新进入**下面三种状态之一（与菜单栏状态灯闪烁的判据同源，session-phase.js）——
-//   permission  等你确认（权限框、AskUserQuestion 之类的提问框）
+//   permission  等你确认（权限框、计划批准）
 //   done        做完了（在跑 → 停下，或 Stop hook）
-//   ask         agent 用 hare_ask / msg ask 提了个问题（agent-questions.js）
+//   ask         agent 用原生工具或 hare_ask / msg ask 提了个问题
 // 第一次见到的会话只记下状态、不发（relay 重启 / 机器重连后不会把所有停着的会话都推一遍）；
 // 同一会话同一种通知 COOLDOWN_MS 内只发一次（权限框连着弹几个时不刷屏）。
 //
 // 发给谁：会话的主人（归属台账），无主会话发给这台机器的默认主人；都没有就不发。共享给别人的会话不发给被共享的人。
-// 状态只在内存里：relay 重启后重新从会话列表与 hook 建立。
+// 状态与当前完成事件的读者同存于 users.db 旁的 session-status.json。
 
 const { phaseFromRunning, phaseFromHook, applyDaemonPhase } = require('./session-phase');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { writeFileAtomic } = require('../../lib/atomic-file');
 
 const COOLDOWN_MS = 30_000;
-const NOTIFY_PHASES = new Set(['permission', 'done']);
+const NOTIFY_PHASES = new Set(['permission', 'question', 'done']);
+
+function nextState(prev, phase, running, cwd, createdAt, now, event) {
+  const at = Number.isFinite(event?.timestamp) ? event.timestamp : null;
+  const lastEventAt = at ?? prev?.lastEventAt ?? null;
+  const stop = event?.hookEvent === 'Stop' || event?.hookEvent === 'StopFailure';
+  const stopAt = phase === 'done' ? (stop ? at : prev?.stopAt ?? null) : null;
+  // A second Stop can arrive after an entire turn ran while the relay was offline.
+  const anotherStop = stopAt !== null && prev?.stopAt != null && stopAt > prev.stopAt;
+  if (prev && phase === prev.phase && !anotherStop) {
+    if (running === prev.running && cwd === prev.cwd && createdAt === prev.createdAt
+      && lastEventAt === prev.lastEventAt && stopAt === prev.stopAt) return prev;
+    return { ...prev, running, cwd, createdAt, lastEventAt, stopAt };
+  }
+  return { phase, running, cwd, createdAt, lastEventAt, stopAt, statusAt: at ?? now,
+    completionId: phase === 'done' ? randomUUID() : null, readBy: [] };
+}
 
 class SessionNotifier {
   /**
@@ -28,43 +48,120 @@ class SessionNotifier {
     this.cooldownMs = cooldownMs;
     this.byMachine = new Map();   // machineId → Map<sessionId, { phase, running, cwd }>
     this.lastSent = new Map();    // `${machineId}\0${sessionId}\0${kind}` → 时刻
+    this.file = null;
+    this.online = new Set();
+  }
+
+  init(dataDir) {
+    this.file = path.join(dataDir, 'session-status.json');
+    if (fs.existsSync(this.file)) {
+      const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      if (saved.version !== 1) throw new Error('Unknown session status file version');
+      this.byMachine = new Map(saved.machines.map(([mid, entries]) => [mid, new Map(entries)]));
+    }
+  }
+
+  _commit(machineId, list) {
+    const machines = new Map(this.byMachine);
+    if (list.size) machines.set(machineId, list);
+    else machines.delete(machineId);
+    if (this.file) {
+      const entries = Array.from(machines, ([id, rows]) => [id, [...rows]]);
+      writeFileAtomic(this.file, JSON.stringify({ version: 1, machines: entries }));
+    }
+    this.byMachine = machines;
+  }
+
+  project(machineId, sessionId, username, questionAt) {
+    const row = this.byMachine.get(machineId)?.get(sessionId);
+    const question = questionAt !== null && row?.phase !== 'permission';
+    return {
+      statusPhase: question ? 'question' : row?.phase ?? 'idle',
+      statusAt: question ? questionAt : row?.statusAt ?? 0,
+      completionId: row?.completionId ?? null,
+      completionUnread: !!row?.completionId && !row.readBy.includes(username),
+    };
+  }
+
+  read(machineId, sessionId, completionId, username) {
+    const list = this.byMachine.get(machineId);
+    const row = list?.get(sessionId);
+    if (!row || row.completionId !== completionId || row.readBy.includes(username)) return false;
+    this._commit(machineId, new Map(list).set(sessionId, { ...row, readBy: [...row.readBy, username] }));
+    return true;
+  }
+
+  rename(machineId, oldId, newId) {
+    const list = this.byMachine.get(machineId);
+    if (!list || oldId === newId) return;
+    const next = new Map(list);
+    next.delete(newId);
+    if (list.has(oldId)) next.set(newId, list.get(oldId));
+    next.delete(oldId);
+    this._commit(machineId, next);
   }
 
   /** 开发机的 active_sessions（每 2.5 秒一轮）：phaseFromRunning + daemon 带的权威 phase。 */
   onActiveSessions(machineId, sessions) {
     const prev = this.byMachine.get(machineId) || new Map();
     const next = new Map();
-    for (const s of sessions || []) {
-      const sid = s?.sessionId;
+    const transitions = [];
+    let changed = false;
+    const now = this.now();
+    for (const s of sessions) {
+      const sid = s?.sessionId ?? s?.id;
       if (typeof sid !== 'string' || !sid) continue;
-      const p = prev.get(sid);
-      const running = !!s.isRunning;
-      const phase = applyDaemonPhase(phaseFromRunning(p?.phase, p?.running, running), s.phase, running);
-      next.set(sid, { phase, running, cwd: s.cwd || '' });
-      if (p) this._transition(machineId, sid, p.phase, phase);
+      const prior = prev.get(sid);
+      const createdAt = s.createdAt ?? null;
+      const p = prior && prior.createdAt !== null && createdAt !== null && prior.createdAt !== createdAt ? undefined : prior;
+      let running = s.phase === 'running' || !!s.isRunning;
+      let phase = applyDaemonPhase(phaseFromRunning(p?.phase, p?.running, running), s.phase, running);
+      let event = null;
+      if (s.statusHook && Number.isFinite(s.statusHook.timestamp) && typeof s.statusHook.hookEvent === 'string') {
+        if (s.statusHook.timestamp < createdAt) {
+          running = false;
+          phase = 'idle';
+        } else if (p && s.statusHook.timestamp < p.lastEventAt) {
+          running = p.running;
+          phase = p.phase;
+        } else if (!running) {
+          event = s.statusHook;
+          phase = phaseFromHook(phase, event);
+        }
+      }
+      const current = nextState(p, phase, running, s.cwd || '', createdAt, now, event);
+      next.set(sid, current);
+      if (current !== prior) changed = true;
+      if (p && this.online.has(machineId)) transitions.push([sid, p.phase, phase]);
     }
-    this.byMachine.set(machineId, next);
+    if (changed || prev.size !== next.size) this._commit(machineId, next);
+    this.online.add(machineId);
+    for (const [sid, before, after] of transitions) this._transition(machineId, sid, before, after);
     this._prune();
   }
 
-  /** hook_event：先 phaseFromHook，再按 hookState 乐观改在跑（与菜单栏 SessionTracker.applyHook 同序）。 */
+  /** hook_event 可以先于下一份开发机会话列表。两条路径都用开发机的事件时间去重。 */
   onHookEvent(machineId, hook) {
     const list = this.byMachine.get(machineId);
     if (!list) return;
     const sid = this._resolve(list, hook);
     if (!sid) return;
     const cur = list.get(sid);
+    const at = Number.isFinite(hook.timestamp) ? hook.timestamp : null;
+    if (at !== null && (at < cur.createdAt || at < cur.lastEventAt)) return false;
     let phase = phaseFromHook(cur.phase, hook);
+    let running = cur.running;
     if (hook.hookState) {
-      const running = hook.hookState === 'running';
+      running = hook.hookState === 'running';
       if (cur.running !== running) {
         phase = phaseFromRunning(phase, cur.running, running);
-        cur.running = running;
       }
     }
-    const before = cur.phase;
-    cur.phase = phase;
-    this._transition(machineId, sid, before, phase);
+    const next = nextState(cur, phase, running, cur.cwd, cur.createdAt, this.now(), hook);
+    if (next === cur) return false;
+    this._commit(machineId, new Map(list).set(sid, next));
+    this._transition(machineId, sid, cur.phase, phase);
+    return true;
   }
 
   /** agent 提了个问题（agent-questions.js ask）。 */
@@ -73,7 +170,7 @@ class SessionNotifier {
   }
 
   onMachineClosed(machineId) {
-    this.byMachine.delete(machineId);
+    this.online.delete(machineId);
     this._prune();
   }
 
@@ -87,7 +184,7 @@ class SessionNotifier {
   }
 
   _transition(machineId, sessionId, before, after) {
-    if (after !== before && NOTIFY_PHASES.has(after)) this._send(machineId, sessionId, after);
+    if (after !== before && NOTIFY_PHASES.has(after)) this._send(machineId, sessionId, after === 'question' ? 'ask' : after);
   }
 
   _send(machineId, sessionId, kind) {

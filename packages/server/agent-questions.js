@@ -1,6 +1,6 @@
 // packages/server/agent-questions.js
 // agent 向人提带选项的问题（docs/session-messaging.md 3.7 节）：agent 调 hare_ask / `msg ask` 提问，
-// Dashboard、手机版把它显示成按钮，菜单栏灯变「等你确认」；人点一个选项（或写一句话）后，回答作为一条
+// Dashboard、手机版把它显示成按钮，菜单栏灯变「等你回答」；人点一个选项（或写一句话）后，回答作为一条
 // 人发来的消息（from = null、fromUser = 回答的人、带 questionId）走现成的收件箱 → 门控粘贴，送回提问的会话。
 // 提问时可以挂着等一会儿（timeoutMs），这期间答了就直接拿到，不再粘。
 //
@@ -195,12 +195,17 @@ class AgentQuestions {
     return { ...msg, questions: msg.questions.filter(q => this.relay._canAccess(browser, q.from.machineId, q.from.sessionId)) };
   }
 
-  /** 这台机器上哪些会话有没人答的问题（_filterSessions 据此给会话带 askOpen，状态灯显示「等你确认」）。 */
-  hasOpen(machineId, sessionId) {
+  /** 最近一次仍需要回答的提问。用于排序，同一轮投影也给旧客户端保留 askOpen。 */
+  openSince(machineId, sessionId) {
+    let latest = null;
     for (const q of this.questions.values()) {
-      if (q.status === 'open' && q.from.machineId === machineId && q.from.sessionId === sessionId) return true;
+      if (q.status === 'open' && q.from.machineId === machineId && q.from.sessionId === sessionId) latest = q.createdAt;
     }
-    return false;
+    return latest;
+  }
+
+  hasOpen(machineId, sessionId) {
+    return this.openSince(machineId, sessionId) !== null;
   }
 
   // ── 内部 ────────────────────────────────────────────────────

@@ -3,7 +3,6 @@
 // packages/server/i18n/notify.mts），不 mock 被测对象：
 //   · describe(event, locale) 对每一种通知类型（等你确认 / 做完了 / 在问你 / 测试）在两种语言下各拼出正确的标题与正文；
 //   · deliver(username, event) 从 users.language 读收件人的语言（没设过的用中文），发给飞书的卡片按这个语言拼。
-// 中文文案与改动前逐字一致（现网测试断言的就是这些原文）。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import https from 'node:https';
@@ -33,22 +32,22 @@ after(async () => {
   await h.stop();
 });
 
-test('describe：每种通知类型在两种语言下各拼出正确的标题 / 正文（中文与改动前逐字一致）', () => {
-  const done = { kind: 'done', machineId: 'm1', sessionId: 'hare-proj', cwd: '/home/a/hare-proj' };
+test('describe uses the session status vocabulary for English and Chinese notifications', () => {
+  const done = { kind: 'done', machineId: 'workbox', sessionId: 'work', cwd: '/w' };
   const zh = delivery.describe(done, 'zh-CN');
-  assert.deepStrictEqual(zh, { title: 'hare-proj 做完了', body: 'm1 · 点开查看' });
+  assert.deepStrictEqual(zh, { title: 'work 已完成', body: 'workbox · 点开查看' });
   const en = delivery.describe(done, 'en');
-  assert.deepStrictEqual(en, { title: 'hare-proj finished', body: 'm1 · Tap to view' });
+  assert.deepStrictEqual(en, { title: 'work · Done', body: 'workbox · Tap to view' });
   assert.ok(!CJK.test(en.title) && !CJK.test(en.body));
 
-  const ask = { kind: 'ask', machineId: 'gpu-node-05.x.ts.net', sessionId: 'fix-bug', cwd: '/w' };
-  assert.deepStrictEqual(delivery.describe(ask, 'zh-CN'), { title: 'fix-bug 在问你', body: 'gpu-node-05 · 点开回答' });
+  const ask = { kind: 'ask', machineId: 'laptop-a', sessionId: 'work', cwd: '/w' };
+  assert.deepStrictEqual(delivery.describe(ask, 'zh-CN'), { title: 'work 等你回答', body: 'laptop-a · 点开回答' });
   const askEn = delivery.describe(ask, 'en');
-  assert.deepStrictEqual(askEn, { title: 'fix-bug is asking you', body: 'gpu-node-05 · Tap to reply' });
+  assert.deepStrictEqual(askEn, { title: 'work · Waiting for your answer', body: 'laptop-a · Tap to reply' });
 
   const permission = { kind: 'permission', machineId: 'm1', sessionId: 's', cwd: '' };
   assert.deepStrictEqual(delivery.describe(permission, 'zh-CN'), { title: 's 等你确认', body: 'm1 · 点开查看' });
-  assert.deepStrictEqual(delivery.describe(permission, 'en'), { title: 's needs you', body: 'm1 · Tap to view' });
+  assert.deepStrictEqual(delivery.describe(permission, 'en'), { title: 's · Needs approval', body: 'm1 · Tap to view' });
 
   const testEvt = { kind: 'test' };
   assert.deepStrictEqual(delivery.describe(testEvt, 'zh-CN'), { title: 'Hare 通知测试', body: '收到这条说明通知通了' });
@@ -97,9 +96,9 @@ test('deliver 按收件人语言发：英文用户收英文、中文用户与没
     await delivery.deliver('carol', event, { channel: 'feishu' });
 
     assert.strictEqual(got.length, 3);
-    assert.strictEqual(got[0].card.header.title.content, 'work finished');
-    assert.strictEqual(got[1].card.header.title.content, 'work 做完了');
-    assert.strictEqual(got[2].card.header.title.content, 'work 做完了');
+    assert.strictEqual(got[0].card.header.title.content, 'work · Done');
+    assert.strictEqual(got[1].card.header.title.content, 'work 已完成');
+    assert.strictEqual(got[2].card.header.title.content, 'work 已完成');
     // 英文卡片按钮也跟着换
     const [, phone, desk] = got[0].card.body.elements;
     assert.strictEqual(phone.text.content, 'Open on phone');

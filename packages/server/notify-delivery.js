@@ -12,6 +12,7 @@ const webpush = require('web-push');
 const store = require('./notify-store');
 const { runningSessionTitle, shortMachineId } = require('./session-phase');
 const notify = require('./i18n/notify.mts');
+const statusLabels = require('./i18n/session-status.json');
 const outbound = require('./outbound-guard.mts');
 
 const FEISHU_TEMPLATE = { permission: 'red', done: 'green', ask: 'red', test: 'blue' };
@@ -33,10 +34,8 @@ function topicOf(machineId, sessionId) {
 }
 
 /** 标题 / 正文的键：按通知种类挑。 */
-const TITLE_KEY = { permission: 'title.permission', done: 'title.done', ask: 'title.ask' };
+const PHASE_FOR_KIND = { permission: 'permission', done: 'done', ask: 'question' };
 const BODY_KEY = { permission: 'body.view', done: 'body.view', ask: 'body.ask' };
-// 状态的中文叫法（历史导出，别的模块没再用；留着兼容旧的 import）。
-const KIND_LABEL = { permission: '等你确认', done: '做完了', ask: '在问你' };
 
 /** 空语言偏好使用中文。读取失败交给调用方处理。 */
 async function userLocale(username) {
@@ -54,7 +53,8 @@ function describe(event, locale = 'zh-CN') {
   if (event.kind === 'test') return { title: notify.t(locale, 'test.title'), body: notify.t(locale, 'test.body') };
   const name = runningSessionTitle({ sessionId: event.sessionId, cwd: event.cwd });
   const machine = shortMachineId(event.machineId);
-  return { title: notify.t(locale, TITLE_KEY[event.kind], { name }), body: notify.t(locale, BODY_KEY[event.kind], { machine }) };
+  const status = statusLabels[locale][PHASE_FOR_KIND[event.kind]];
+  return { title: notify.t(locale, 'title.status', { name, status }), body: notify.t(locale, BODY_KEY[event.kind], { machine }) };
 }
 
 async function sendPush(device, event, locale) {
@@ -144,4 +144,4 @@ async function deliver(username, event, { channel, endpoint, now } = {}) {
   return results;
 }
 
-module.exports = { KIND_LABEL, deliver, describe, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };
+module.exports = { deliver, describe, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };

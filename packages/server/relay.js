@@ -65,6 +65,7 @@ const BROWSER_POLICY = {
   doc_annotation: { open: true },
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   pty_attach:      { session: m => m.sessionId },
+  read_session_completion: { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
   release_size:    { session: m => m.sessionId },
@@ -137,7 +138,7 @@ const BROWSER_POLICY = {
 // 它们会被拼进台账 key、绑进 SQL、原样转给开发机：对象/数组混进来轻则错路由，
 // 重则 sql.js 绑定时抛异常。
 const STRING_FIELDS = ['machineId', 'sessionId', 'folderId', 'parentId', 'path', 'data', 'name', 'newName', 'cwd', 'direction', 'text',
-  'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId', 'token'];
+  'title', 'body', 'taskId', 'requestId', 'note', 'result', 'verdict', 'priority', 'purpose', 'migrationId', 'to', 'questionId', 'token', 'completionId'];
 
 /**
  * 新认领的 sessionId 必须是「tmux 名稳定」的：开发机把 sessionId 映射成 tmux 名时会
@@ -689,6 +690,7 @@ class RelayServer {
       const owner = owners.getOwner(mid, sid);
       // 置顶是每个用户自己的：同一个会话，置顶的人收到 pinnedAt，别人收不到这个字段
       const pinnedAt = pins.pinnedAt(browser.user.username, mid, sid);
+      const questionAt = this._agents.questions.openSince(mid, sid);
       out.push({
         ...s,
         // 归类同样是每个人自己的：folderId 是**这个人**把它放进的项目文件夹（没归类为 null）。
@@ -698,8 +700,8 @@ class RelayServer {
         ...(withOwner ? { owner } : {}),
         ...(this._workerSpawns.marked(mid, sid) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
-        // 有没人答的提问：前端与菜单栏把它当「等你确认」（agent-questions.js）
-        ...(this._agents.questions.hasOpen(mid, sid) ? { askOpen: true } : {}),
+        ...(questionAt !== null ? { askOpen: true } : {}),
+        ...this._notifier.project(mid, sid, browser.user.username, questionAt),
         canShare: owners.canManageSharing(browser.user, mid, sid),
         sharedBy: owners.getShares(mid, sid).includes(browser.user.username) && owner !== browser.user.username
           ? (owner || '管理员') : null,
@@ -1366,6 +1368,7 @@ class RelayServer {
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       pins.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
+      this._notifier.rename(machineId, msg.oldSessionId, msg.newSessionId);
       this._safely('项目文件夹 renameSession', () => {
         for (const username of projectFolders.renameSession(machineId, msg.oldSessionId, msg.newSessionId)) this._pushSessions(username);
       });
@@ -1380,8 +1383,9 @@ class RelayServer {
     }
     if (msg.type === 'hook_event') {
       this._inferHookSessionOwner(machineId, msg);
-      this._notifier.onHookEvent(machineId, msg);
+      const changed = this._notifier.onHookEvent(machineId, msg);
       this._broadcast({ ...msg, machineId });
+      if (changed) this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
       return;
     }
     // 目录列表 / 文件内容回执只回给发起请求的浏览器。以前是无差别广播，
@@ -1425,7 +1429,9 @@ class RelayServer {
       const m = this.machines.get(machineId);
       if (m) {
         const firstReport = !m.sessionsKnown;
-        m.sessions = msg.sessions || [];
+        if (!Array.isArray(msg.sessions)) return;
+        this._notifier.onActiveSessions(machineId, msg.sessions);
+        m.sessions = msg.sessions;
         m.sessionsKnown = true;
         this._workerSpawns.sessions(machineId);
         if (firstReport) this._reattachViewers(machineId, m.sessions);
@@ -1448,7 +1454,6 @@ class RelayServer {
       this._broadcast({ ...msg, machineId });
       this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
-      this._notifier.onActiveSessions(machineId, m?.sessions);
       return;
     }
     // 开发机本地的旧文件夹树。界面只认 relay 上的项目文件夹，这条消息不再下发给浏览器，只用来导入。
@@ -1599,12 +1604,21 @@ class RelayServer {
       return;
     }
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
+    if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (!this._authorize(browser, msg)) return;
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
 
     if (msg.type === 'set_visibility_scope') {
       this._setVisibilityScope(browserId, msg.ownOnly);
+    } else if (msg.type === 'read_session_completion') {
+      const username = browser.user.username;
+      try {
+        if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
+      } catch (error) {
+        this._sendTo(browser, { type: 'session_status_error', machineId: msg.machineId, sessionId: msg.sessionId,
+          code: 'session_status_save_failed', params: { detail: error.code || error.message } });
+      }
     } else if (msg.type === 'open_terminal') {
       if (!this.machines.has(msg.machineId)) {
         this._sendTo(browser, { type: 'pty_error', machineId: msg.machineId, sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });

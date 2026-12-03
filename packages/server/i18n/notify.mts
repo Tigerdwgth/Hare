@@ -9,12 +9,7 @@
 // 与前端按 code 渲染是两条路，别 require 进来。
 
 const zh = {
-  'kind.permission': '等你确认',
-  'kind.done': '做完了',
-  'kind.ask': '在问你',
-  'title.permission': '{name} 等你确认',
-  'title.done': '{name} 做完了',
-  'title.ask': '{name} 在问你',
+  'title.status': '{name} {status}',
   'body.ask': '{machine} · 点开回答',
   'body.view': '{machine} · 点开查看',
   'test.title': 'Hare 通知测试',
@@ -38,12 +33,7 @@ type Entry = string | PluralForms;
 type Shape<D> = { readonly [K in keyof D]: D[K] extends string ? string : PluralForms };
 
 const en: Shape<typeof zh> = {
-  'kind.permission': 'needs you',
-  'kind.done': 'finished',
-  'kind.ask': 'is asking you',
-  'title.permission': '{name} needs you',
-  'title.done': '{name} finished',
-  'title.ask': '{name} is asking you',
+  'title.status': '{name} · {status}',
   'body.ask': '{machine} · Tap to reply',
   'body.view': '{machine} · Tap to view',
   'test.title': 'Hare notification test',
