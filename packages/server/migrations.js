@@ -396,7 +396,7 @@ class AgentMigrations {
       let sessionName = desired;
       for (let suffix = 1; ; suffix++) {
         const id = tmuxNameToSessionId(sessionName);
-        if (!occupied.has(id) && !this.relay._machineHasSession(machineId, id)
+        if (!occupied.has(id) && !this.relay._machineHasSession(machineId, id) && !this.relay._workerSpawns.reserved(machineId, id)
           && !owners.getOwner(machineId, id) && !owners.getShares(machineId, id).length) {
           m.target.sessionId = id;
           break;
@@ -405,7 +405,9 @@ class AgentMigrations {
       }
       this._setState(m, 'starting', `代码与对话已落地到 ${machineId}:${applied.targetCwd}，启动 agent`);
       owners.reserveMigrationTarget(machineId, m.target.sessionId, m.owner, m.id);
+      const workerLaunchId = this.relay._workerSpawns.launchId(m.source.machineId, m.source.sessionId);
       const started = await this._step(m, 'target', 'start', {
+        ...(workerLaunchId && { workerLaunchId }),
         sessionName, sourceMachineId: m.source.machineId, sourceCwd: m.plan.sourceCwd,
         targetMachineId: m.target.machineId, launchArgs: m.plan.launchArgs, verifyTimeoutMs: this.verifyTimeoutMs,
       }, { timeoutMs: this.verifyTimeoutMs + 60_000 });

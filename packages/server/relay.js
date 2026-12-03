@@ -743,7 +743,7 @@ class RelayServer {
         folderId: projectFolders.folderOf(browser.user.username, mid, sid),
         folderOrder: projectFolders.orderOf(browser.user.username, mid, sid),
         ...(withOwner ? { owner } : {}),
-        ...(this._workerSpawns.marked(mid, sid) ? { autoSpawned: true } : {}),
+        ...(this._workerSpawns.marked(mid, sid) && this._workerSpawns.matches(mid, sid, s) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
         ...(questionAt !== null ? { askOpen: true } : {}),
         ...this._notifier.project(mid, sid, browser.user.username, questionAt),
@@ -1649,6 +1649,10 @@ class RelayServer {
     if (policy.session) {
       const sessionId = policy.session(msg);
       if (typeof sessionId !== 'string' || !sessionId) return false;
+      if (policy.claimSession && msg.create === true && this._workerSpawns.reserved(msg.machineId, sessionId)) {
+        this._denyAccess(browser, msg.type, msg.machineId, sessionId);
+        return false;
+      }
       if (policy.composerReply && (typeof msg.requestId !== 'string' || !msg.requestId)) return false;
       if (policy.claimSession && msg.create === true && this.machines.get(msg.machineId)?.sessionsKnown === false
         && !owners.getOwner(msg.machineId, sessionId) && isClaimableSessionId(sessionId)) {
@@ -1862,7 +1866,10 @@ class RelayServer {
     } else if (msg.type === 'rename_session') {
       // 会话重命名：透传给目标开发机，由 ws-client 改 zmx 名。保留前缀先在这里拒掉（老 daemon 不用升级）
       const name = sanitizeTmuxName(msg.newName);
-      if (name.startsWith(RESERVED_TMUX_PREFIX)) {
+      if (this._workerSpawns.reserved(msg.machineId, name)) {
+        this._sendTo(browser, { type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
+          code: 'rename_name_taken', params: { name } });
+      } else if (name.startsWith(RESERVED_TMUX_PREFIX)) {
         this._sendTo(browser, {
           type: 'rename_error', machineId: msg.machineId, sessionId: msg.sessionId,
           error: `「${RESERVED_TMUX_PREFIX}」开头的名字留给 Dashboard 新建的会话，换一个名字`,

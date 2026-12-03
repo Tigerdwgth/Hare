@@ -233,7 +233,12 @@ class AgentMessaging {
         }
       }
       const result = this[policy.run](caller, msg, machineId);
-      if (result !== undefined) this._reply(machineId, msg.requestId, { result });
+      if (result instanceof Promise) {
+        result.then(value => this._reply(machineId, msg.requestId, { result: value }), e => {
+          if (!(e instanceof AgentError)) throw e;
+          this._replyError(machineId, msg.requestId, e);
+        });
+      } else if (result !== undefined) this._reply(machineId, msg.requestId, { result });
     } catch (e) {
       if (!(e instanceof AgentError)) throw e;
       this._replyError(machineId, msg.requestId, e);
@@ -511,12 +516,12 @@ class AgentMessaging {
    * 目标是 shell 会话时直接 undeliverable(not_agent)。调用方已经校验过可达、主人、能力。
    * @returns 消息对象（status 为 queued 或 undeliverable）
    */
-  createTaskMessage({ id, from, fromUser, to, principal, text, taskId, taskKind, expectReply = true }) {
+  createTaskMessage({ id, from, fromUser, to, principal, text, taskId, taskKind, expectReply = true, workerLaunchId }) {
     const entry = (this.relay.machines.get(to.machineId)?.sessions || []).find(s => sessionIdOf(s) === to.sessionId);
     const base = {
       id, from: from ? { machineId: from.machineId, sessionId: from.sessionId } : null, fromUser: fromUser || null,
       to: { machineId: to.machineId, sessionId: to.sessionId }, principal, text: text.slice(0, MAX_TEXT), hop: 0,
-      expectReply, taskId, taskKind, collected: true,
+      expectReply, taskId, taskKind, collected: true, workerLaunchId,
     };
     if (entry && entry.agent === 'shell') {
       return this._create({ ...base, status: 'undeliverable', reason: 'not_agent' });
@@ -551,7 +556,8 @@ class AgentMessaging {
   }
 
   _create(fields) {
-    const { message, evicted } = this.store.add(fields);
+    const workerLaunchId = fields.workerLaunchId ?? this.relay._workerSpawns.launchId(fields.to.machineId, fields.to.sessionId);
+    const { message, evicted } = this.store.add({ ...fields, workerLaunchId });
     this._evicted(evicted);
     this._changed(message);
     this._ensureSweep();
@@ -578,6 +584,7 @@ class AgentMessaging {
     const orig = m.replyTo && this.store.get(m.replyTo);
     this.relay._toMachine(m.to.machineId, {
       type: 'msg_deliver', messageId: m.id, sessionId: m.to.sessionId, text: m.text,
+      ...(m.workerLaunchId && { workerLaunchId: m.workerLaunchId }),
       from: m.from ? { ...m.from } : null, threadId: m.threadId, expectReply: m.expectReply, ...taskFields(m),
       // 回信（msg-push/1）：带上回的是哪一条、原文开头，收件 agent 才知道这是对它哪个问题的回答
       ...(m.replyTo ? { replyTo: m.replyTo, auto: m.auto, ...(orig ? { replyToText: orig.text.slice(0, REPLY_QUOTE_CHARS) } : {}) } : {}),
@@ -951,6 +958,10 @@ class AgentMessaging {
   }
 
   /** 会话被停止 / 删除：排队中的消息置 undeliverable(session_gone) 并让目标机撤回。 */
+  hasSessionMessages(machineId, sessionId) {
+    return this.store.forSession(machineId, sessionId).length > 0;
+  }
+
   sessionInbox(machineId, sessionId) {
     return {
       questions: this.questions.idsForSession(machineId, sessionId),

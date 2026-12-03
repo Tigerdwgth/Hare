@@ -2,25 +2,31 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { writeFileAtomic } from '../../lib/atomic-file.js';
+import { workerSessionName } from '../../lib/messaging/protocol.js';
 import { AgentError, effectiveOwner } from './agent-identity.js';
 import { orchestrationSettings } from './auth.js';
 import { rankSessions } from './placement.js';
 import { full, workerKey } from './task-store.js';
-import { setOwner, removeOwner } from './session-owners.js';
+import { claimOwner, getOwner, getShares } from './session-owners.js';
+import { sessionPins } from './session-pins.js';
+import { sessionFilings, pendingLaunch } from './session-folders.mts';
 import type { RelayServer } from './relay.js';
 
 type Ref = { machineId: string, sessionId: string };
-type Task = { id: string, owner: string, auto: boolean, status: string, assignee: Ref | null,
+type Task = { id: string, title: string, owner: string, auto: boolean, status: string, assignee: Ref | null,
   createdBy: { ref?: Ref }, requirements: { machine?: string, cwd?: string, agent?: string } };
-type Worker = Ref & { owner: string, taskId: string | null, agent: string, cwd: string, seen: boolean };
+type Worker = Ref & { owner: string, taskId: string | null, agent: string, cwd: string, seen: boolean,
+  launchId?: string, baseName?: string };
 const system = { name: 'system', human: true, auto: true };
 const error = (code: string, message: string) => new AgentError(code, message, undefined, undefined);
+const titleName = (task: Task) => workerSessionName(Array.from(task.title).slice(0, 40).join('')) || task.id;
 
 export class WorkerSpawns {
   relay: InstanceType<typeof RelayServer>;
   file: string | null = null;
   workers = new Map<string, Worker>();
-  // Only one launch command per reservation per connection. Reconnect replays the same UUID.
+  // Explicit callers share the outcome, including a suffix chosen after a daemon-side collision.
+  waiting = new Map<Worker, PromiseWithResolvers<Ref>>();
   sent = new Map<string, object>();
   inspecting = new Map<string, object>();
 
@@ -39,7 +45,14 @@ export class WorkerSpawns {
   }
 
   isPending(id: string) { return [...this.workers.values()].some(w => w.taskId === id); }
-  marked(machineId: string, sessionId: string) { return this.workers.has(workerKey(machineId, sessionId)); }
+  marked(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.seen === true; }
+  reserved(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.seen === false; }
+
+  launchId(machineId: string, sessionId: string) { return this.workers.get(workerKey(machineId, sessionId))?.launchId; }
+  matches(machineId: string, sessionId: string, entry: {workerLaunchId?: string}) {
+    const w = this.workers.get(workerKey(machineId, sessionId));
+    return !w || (w.seen && (!w.launchId || entry.workerLaunchId === w.launchId));
+  }
 
   localMachine(task: Task, caller?: { machineId: string, shared: boolean }) {
     const origin = this.relay._tasks.autoMachine(task);
@@ -56,7 +69,7 @@ export class WorkerSpawns {
     const mine = (m: string, s: string) => effectiveOwner(m, s)?.owner === task.owner;
     const candidates = this.relay._tasks._rankMachines(task.owner, 'task', { ...task.requirements, agent }, mine, true)
       .filter(c => !c.blockers.length && (!local || c.machineId === local)
-        && this.relay.machines.get(c.machineId).sessionsKnown && this.relay.machines.get(c.machineId).capabilities.includes('spawn/1'));
+        && this.relay.machines.get(c.machineId).sessionsKnown && this.relay.machines.get(c.machineId).capabilities.includes('spawn/2'));
     const selected = candidates.find(c => c.machineId === settings.defaultMachine) ?? candidates[0];
     if (!selected) return { code: 'no_target', message: '没有可启动此 worker 的开发机' };
     const machineId: string = selected.machineId;
@@ -64,17 +77,19 @@ export class WorkerSpawns {
     return { machineId, agent, cwd };
   }
 
-  request(task: Task, caller?: { machineId: string, shared: boolean }) {
+  async request(task: Task, caller?: { machineId: string, shared: boolean }, name?: unknown) {
     const tasks = this.relay._tasks;
+    const baseName = caller ? workerSessionName(name) : titleName(task);
+    if (!baseName) throw error('bad_request', '请给新 worker 起一个说明用途的名字（name）');
     if (task.status !== 'todo' || task.assignee) throw error('bad_transition', '只能为未分派的待办任务启动 worker');
     const local = this.localMachine(task, caller);
     const pending = [...this.workers.values()].find(w => w.taskId === task.id);
     if (pending) {
       if (local && pending.machineId !== local) throw error('denied', '共享账号仅可触达本机');
-      return { task: full(task), worker: { machineId: pending.machineId, sessionId: pending.sessionId } };
+      return { task: full(task), worker: await this.address(pending) };
     }
-    const sessions = tasks._sessionInputs((m: string, s: string) =>
-      (!local || m === local) && tasks.store.isWorker(m, s) && !tasks._failedTargets.get(task.id)?.has(workerKey(m, s)));
+    const sessions = tasks._sessionInputs((m: string, s: string, entry: {workerLaunchId?: string}) =>
+      (!local || m === local) && tasks.acceptsWork(m, s, entry) && !tasks._failedTargets.get(task.id)?.has(workerKey(m, s)));
     const idle = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: tasks.now() }).find(c => !c.blockers.length);
     if (idle) {
       const worker = { machineId: idle.machineId, sessionId: idle.sessionId };
@@ -83,30 +98,67 @@ export class WorkerSpawns {
     const choice = this.choose(task, local);
     if (!choice) throw error('no_owner', '任务主人不存在');
     if ('code' in choice) throw error(choice.code!, choice.message!);
-    return { task: full(task), worker: this.reserve(task, choice) };
+    return { task: full(task), worker: await this.address(this.reserve(task, choice, baseName)) };
   }
 
   tryAuto(task: Task) {
     const local = this.localMachine(task);
     const choice = this.choose(task, local);
-    if (choice && !('code' in choice)) this.reserve(task, choice);
+    if (choice && !('code' in choice)) this.reserve(task, choice, titleName(task));
   }
 
-  reserve(task: Task, choice: { machineId: string, agent: string, cwd: string }) {
-    const sessionId = 'worker-' + randomUUID();
-    const worker: Worker = { ...choice, sessionId, owner: task.owner, taskId: task.id, seen: false };
+  address(w: Worker) {
+    if (w.seen) return { machineId: w.machineId, sessionId: w.sessionId };
+    let result = this.waiting.get(w);
+    if (!result) {
+      result = Promise.withResolvers<Ref>();
+      this.waiting.set(w, result);
+    }
+    return result.promise;
+  }
+
+  availableName(machineId: string, base: string, start = 1) {
+    for (let n = start; ; n++) {
+      const id = n === 1 ? base : `${base}-${n}`;
+      if (!this.workers.has(workerKey(machineId, id)) && !this.relay._machineHasSession(machineId, id)
+        && !getOwner(machineId, id) && !getShares(machineId, id).length && !sessionPins(machineId, id).length
+        && !sessionFilings(machineId, id).length && !pendingLaunch(machineId, id)
+        && !this.relay._tasks.store.isWorker(machineId, id) && !this.relay._agents.hasSessionMessages(machineId, id)) return id;
+    }
+  }
+
+  reserve(task: Task, choice: { machineId: string, agent: string, cwd: string }, baseName: string) {
+    const sessionId = this.availableName(choice.machineId, baseName);
+    const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: task.owner, taskId: task.id, seen: false };
     this.workers.set(workerKey(choice.machineId, sessionId), worker);
     this.save();
     this.launch(worker);
-    return { machineId: choice.machineId, sessionId };
+    return worker;
   }
 
   launch(w: Worker) {
     const key = workerKey(w.machineId, w.sessionId);
-    const connection = this.relay.machines.get(w.machineId).ws;
-    if (this.sent.get(key) === connection) return;
-    setOwner(w.machineId, w.sessionId, w.owner);
-    if (this.relay._toMachine(w.machineId, { type: 'launch_worker', sessionId: w.sessionId, cwd: w.cwd, agent: w.agent })) this.sent.set(key, connection);
+    const machine = this.relay.machines.get(w.machineId);
+    if (!machine.capabilities.includes('spawn/2') || this.sent.get(key) === machine.ws) return;
+    if (!w.launchId) {
+      // A pre-upgrade UUID reservation whose session does not exist yet.
+      w.launchId = randomUUID();
+      this.save();
+    }
+    if (this.relay._toMachine(w.machineId, { type: 'launch_worker', sessionId: w.sessionId, launchId: w.launchId, cwd: w.cwd, agent: w.agent })) this.sent.set(key, machine.ws);
+  }
+
+  confirm(w: Worker) {
+    const owner = getOwner(w.machineId, w.sessionId);
+    if (owner && owner !== w.owner) {
+      this.fail(w, 'Worker session ownership changed');
+      return;
+    }
+    if (!owner) claimOwner(w.machineId, w.sessionId, w.owner);
+    w.seen = true;
+    this.save();
+    this.waiting.get(w)?.resolve({ machineId: w.machineId, sessionId: w.sessionId });
+    this.waiting.delete(w);
   }
 
   fail(w: Worker, detail: string) {
@@ -115,28 +167,43 @@ export class WorkerSpawns {
     if (task && task.status === 'todo' && !task.assignee) tasks._commit(task, { auto: false }, [{
       actor: 'system', kind: 'dispatch_failed', text: detail, code: 'spawn_failed', params: { detail },
     }]);
-    this.workers.delete(workerKey(w.machineId, w.sessionId));
-    this.sent.delete(workerKey(w.machineId, w.sessionId));
-    if (!w.seen) removeOwner(w.machineId, w.sessionId);
-    if (tasks.store.setWorker(w.machineId, w.sessionId, false)) tasks._publishWorkers();
+    const key = workerKey(w.machineId, w.sessionId);
+    this.workers.delete(key);
+    this.sent.delete(key);
+    this.inspecting.delete(key);
+    if (w.seen && tasks.store.setWorker(w.machineId, w.sessionId, false)) tasks._publishWorkers();
     this.save();
+    this.waiting.get(w)?.reject(new AgentError('spawn_failed', detail, undefined, { params: { detail } }));
+    this.waiting.delete(w);
   }
 
-  machineMessage(machineId: string, msg: { type: string, action?: string, sessionId?: string, error?: string, exists?: boolean }) {
+  machineMessage(machineId: string, msg: { type: string, action?: string, sessionId?: string, launchId?: string, error?: string, code?: string, exists?: boolean }) {
     if (msg.type === 'worker_presence') {
       if (typeof msg.sessionId !== 'string' || typeof msg.exists !== 'boolean') return true;
       const key = workerKey(machineId, msg.sessionId);
       const worker = this.workers.get(key);
-      if (this.inspecting.delete(key) && worker && !msg.exists) this.fail(worker, 'Worker session exited');
+      if (worker && msg.launchId === worker.launchId && this.inspecting.delete(key) && !msg.exists) this.fail(worker, 'Worker session exited');
       return true;
     }
     const failed = msg.type === 'pty_error' && msg.action === 'launch_worker';
     if (!failed && msg.type !== 'worker_launched') return false;
     if (typeof msg.sessionId !== 'string' || (failed && typeof msg.error !== 'string')) return true;
-    const worker = this.workers.get(workerKey(machineId, msg.sessionId));
-    if (worker && worker.taskId) {
-      if (failed) this.fail(worker, msg.error!);
-      else { worker.seen = true; this.save(); }
+    const key = workerKey(machineId, msg.sessionId);
+    const w = this.workers.get(key);
+    if (w && !w.seen && w.launchId && msg.launchId === w.launchId) {
+      if (failed && msg.code === 'name_conflict' && w.baseName) {
+        const next = w.sessionId === w.baseName ? 2 : Number(w.sessionId.slice(w.baseName.length + 1)) + 1;
+        this.sent.delete(key);
+        this.workers.delete(key);
+        w.sessionId = this.availableName(machineId, w.baseName, next);
+        this.workers.set(workerKey(machineId, w.sessionId), w);
+        this.save();
+        this.launch(w);
+      } else if (failed) this.fail(w, msg.error!);
+      else {
+        this.confirm(w);
+        this.sessions(machineId);
+      }
     }
     return true;
   }
@@ -146,22 +213,24 @@ export class WorkerSpawns {
     for (const w of this.workers.values()) {
       if (w.machineId !== machineId) continue;
       const entry = tasks._sessionEntry(w);
-      if (!entry) {
-        const task = w.taskId && tasks.store.get(w.taskId);
-        const local = task ? this.localMachine(task) : null;
-        if (!w.seen && task && !task.assignee && task.status === 'todo' && !tasks.isBlocked(task) && (!local || local === machineId)) {
+      const task = w.taskId && tasks.store.get(w.taskId);
+      if (!w.seen) {
+        if (!w.launchId && entry) {
+          this.confirm(w); // Old UUID workers predate launch labels.
+          if (!w.seen) continue;
+        } else if (task && !task.assignee && task.status === 'todo' && !tasks.isBlocked(task)) {
           this.launch(w);
-        } else {
-          // A scan can race creation or omit a live session. Verify on its backend before freeing quota.
-          const key = workerKey(machineId, w.sessionId);
-          const ws = this.relay.machines.get(machineId).ws;
-          if (this.inspecting.get(key) !== ws && this.relay._toMachine(machineId, { type: 'inspect_worker', sessionId: w.sessionId })) this.inspecting.set(key, ws);
+          continue;
         }
+      }
+      if (!entry || !w.seen || (w.launchId && entry.workerLaunchId !== w.launchId)) {
+        // A scan can race creation or omit a live session. Verify on its backend before freeing quota.
+        const key = workerKey(machineId, w.sessionId);
+        const ws = this.relay.machines.get(machineId).ws;
+        if (this.inspecting.get(key) !== ws && this.relay._toMachine(machineId, { type: 'inspect_worker', sessionId: w.sessionId, launchId: w.launchId })) this.inspecting.set(key, ws);
         continue;
       }
-      if (!w.seen) { w.seen = true; this.save(); }
       if (!w.taskId) continue;
-      const task = tasks.store.get(w.taskId);
       if (task && task.status === 'todo' && !task.assignee && !tasks.isBlocked(task)) {
         if (entry.agent !== w.agent || entry.phase !== 'idle') continue;
         const local = this.localMachine(task);
@@ -178,10 +247,12 @@ export class WorkerSpawns {
   move(from: Ref, to: Ref) {
     const old = workerKey(from.machineId, from.sessionId);
     const worker = this.workers.get(old);
-    if (!worker) return;
+    if (!worker || !worker.seen) return;
     this.workers.delete(old);
     this.sent.delete(old);
-    this.workers.set(workerKey(to.machineId, to.sessionId), { ...worker, ...to });
+    this.inspecting.delete(old);
+    Object.assign(worker, to);
+    this.workers.set(workerKey(to.machineId, to.sessionId), worker);
     this.save();
   }
 }

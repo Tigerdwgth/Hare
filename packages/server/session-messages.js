@@ -122,6 +122,7 @@ function createMessageStore({ now = Date.now, maxAgeMs = MAX_AGE_MS, perSessionL
         taskId: fields.taskId || null,      // 任务派活：所属任务号与动作（assign / handoff / review / changes）
         taskKind: fields.taskKind || null,
         questionId: fields.questionId || null,   // 人对 agent 提问（agent-questions.js）的回答
+        ...(fields.workerLaunchId && { workerLaunchId: fields.workerLaunchId }),
       };
       messages.set(id, m);
       index(m);

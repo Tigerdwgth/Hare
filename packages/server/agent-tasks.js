@@ -255,9 +255,9 @@ class AgentTasks {
     if (this.isBlocked(task)) throw new AgentError('task_blocked', '必须先完成依赖任务', undefined, { blockedBy: task.blockedBy });
   }
 
-  spawnTask(task, caller) {
+  spawnTask(task, caller, name) {
     this._requireReady(task);
-    return this.relay._workerSpawns.request(task, caller);
+    return this.relay._workerSpawns.request(task, caller, name);
   }
 
   _parentChanged(id) {
@@ -352,15 +352,16 @@ class AgentTasks {
    * 生成派活消息并记进 task.dispatch。消息当场失败（shell 会话）时按失败处理。
    * from = 发起的 agent 会话（人与自动指派为 null，fromUser 为人 / 任务主人）。
    */
-  _sendDispatch(task, kind, to, { from = null, fromUser = null, note = null, id = undefined } = {}) {
+  _sendDispatch(task, kind, to, { from = null, fromUser = null, note = null, id = undefined,
+    workerLaunchId = this.relay._workerSpawns.launchId(to.machineId, to.sessionId) } = {}) {
     const messageId = id ?? newId('m');
     const text = this._dispatchText(task, kind, note);
     const t = this._commit(task, { pendingAssignment: null, dispatch: { messageId, kind, at: this.now(), delivered: false,
-      ...(from ? { from: normRef(from) } : {}) } },
+      ...(from ? { from: normRef(from) } : {}), ...(workerLaunchId && { workerLaunchId }) } },
       id ? [] : [{ actor: SYSTEM, kind: 'dispatched', text: `${kind} 消息 ${messageId} → ${refText(to)}`, code: 'task_dispatched', params: { kind, messageId, target: refText(to) } }]);
     this.relay._agents.createTaskMessage({
       id: messageId, from, fromUser: from ? null : (fromUser || task.owner), to, principal: task.owner,
-      text, taskId: task.id, taskKind: kind,
+      text, taskId: task.id, taskKind: kind, workerLaunchId,
     });
     return t;
   }
@@ -641,7 +642,7 @@ class AgentTasks {
       case 'agent_task_get': return { task: full(this._agentTask(caller, msg.id), { eventLimit: AGENT_EVENT_LIMIT }) };
       case 'agent_task_create': return { task: full(this._create(who, msg), { eventLimit: AGENT_EVENT_LIMIT }) };
       case 'agent_task_fanout': return this._fanout(who, msg);
-      case 'agent_spawn': return this.spawnTask(this._agentTask(caller, msg.taskId), caller);
+      case 'agent_spawn': return this.spawnTask(this._agentTask(caller, msg.taskId), caller, msg.name);
       case 'agent_task_claim': return this._claim(caller, who, msg);
       case 'agent_task_update': {
         const t = this._agentTask(caller, msg.id);
@@ -884,13 +885,17 @@ class AgentTasks {
     };
   }
 
-  /** canSee(machineId, sessionId) 为真的在线会话。 */
+  acceptsWork(machineId, sessionId, entry) {
+    return this.store.isWorker(machineId, sessionId) && this.relay._workerSpawns.matches(machineId, sessionId, entry);
+  }
+
+  /** canSee(machineId, sessionId, entry) 为真的在线会话。 */
   _sessionInputs(canSee) {
     const out = [];
     for (const [machineId, m] of this.relay.machines) {
       for (const s of m.sessions || []) {
         const sid = sessionIdOf(s);
-        if (sid && canSee(machineId, sid) && !this.relay._migrations.blockingMigration(machineId, sid)) {
+        if (sid && canSee(machineId, sid, s) && !this.relay._migrations.blockingMigration(machineId, sid)) {
           out.push(this._sessionInput(machineId, s));
         }
       }
@@ -923,10 +928,10 @@ class AgentTasks {
   // ── 浏览器请求 ───────────────────────────────────────────────
 
   /** 看板请求（relay._authorize 已按 BROWSER_POLICY 校验过任务归属与会话可见性）。错误一律回 task_error。 */
-  handleBrowser(browser, msg) {
+  async handleBrowser(browser, msg) {
     const who = { human: true, name: browser.user.username, browser };
     try {
-      this._browserRequest(browser, who, msg);
+      await this._browserRequest(browser, who, msg);
     } catch (e) {
       if (!(e instanceof AgentError)) throw e;
       const t = str(msg.taskId) ? this.store.get(msg.taskId) : null;
@@ -962,8 +967,8 @@ class AgentTasks {
       case 'spawn_worker': {
         const t = task();
         if (t.owner !== browser.user.username) throw notFound();
-        this.relay._sendTo(browser, { type: 'task_result', requestId: msg.requestId, ...this.spawnTask(t) });
-        return;
+        return this.spawnTask(t).then(result =>
+          this.relay._sendTo(browser, { type: 'task_result', requestId: msg.requestId, ...result }));
       }
       case 'fanout_tasks': {
         const graph = this._fanout(who, msg);
@@ -1074,8 +1079,8 @@ class AgentTasks {
       if (this.relay._workerSpawns.isPending(task.id)) continue;
       const failed = this._failedTargets.get(task.id);
       const local = this.autoMachine(task);
-      const sessions = this._sessionInputs((m, s) => (!local || local === m)
-        && this.store.isWorker(m, s) && !failed?.has(workerKey(m, s)));
+      const sessions = this._sessionInputs((m, s, entry) => (!local || local === m)
+        && this.acceptsWork(m, s, entry) && !failed?.has(workerKey(m, s)));
       const best = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: this.now() })
         .find(c => !c.blockers.length);
       if (!best) {
@@ -1154,7 +1159,7 @@ class AgentTasks {
       }
       const noteKind = d.kind === 'handoff' ? 'handoff' : d.kind === 'changes' ? 'changes_requested' : null;
       const note = noteKind ? [...t.events].reverse().find(e => e.kind === noteKind)?.text || null : null;
-      this._sendDispatch(t, d.kind, normRef(to), { id: d.messageId, from: d.from, note });
+      this._sendDispatch(t, d.kind, normRef(to), { id: d.messageId, from: d.from, note, workerLaunchId: d.workerLaunchId });
     }
   }
 
