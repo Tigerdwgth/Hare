@@ -1,5 +1,24 @@
 import { test, expect } from 'vitest';
 import { parseWsMessage } from '../src/ws-message.js';
+import { reportSessionAction } from '../src/session-action-feedback';
+import { t } from '../src/i18n';
+
+test('session_action_succeeded accepts only stop, rename and move acknowledgements', () => {
+  const notices = [];
+  const notify = (...args) => notices.push(args);
+  const receive = fields => reportSessionAction(parseWsMessage(new MessageEvent('message', {
+    data: JSON.stringify({ type: 'session_action_succeeded', ...fields }),
+  })), notify);
+  receive({ action: 'stop_terminal' });
+  receive({ action: 'rename_session' });
+  receive({ action: 'move_session' });
+  for (const fields of [{}, { action: 'open_terminal' }, { action: 3 }]) {
+    expect(() => receive(fields)).toThrow(/session_action_succeeded.action/);
+  }
+  expect(notices).toEqual([
+    [t('dashboard.sessionStopped'), 'info'], [t('dashboard.sessionRenamed'), 'info'], [t('dashboard.sessionMoved'), 'info'],
+  ]);
+});
 
 test('同一个事件对象只解析一次，各监听者拿到同一个结果对象', () => {
   const e = new MessageEvent('message', { data: JSON.stringify({ type: 'pty_data', sessionId: 's' }) });

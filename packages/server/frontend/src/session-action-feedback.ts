@@ -14,6 +14,7 @@ export function reportSessionAction(msg: Reply, notify: Notify) {
       case 'stop_terminal': notify(t('dashboard.sessionStopped'), 'info'); break;
       case 'rename_session': notify(t('dashboard.sessionRenamed'), 'info'); break;
       case 'move_session': notify(t('dashboard.sessionMoved'), 'info'); break;
+      default: throw new TypeError('Invalid session_action_succeeded.action');
     }
     return;
   }
