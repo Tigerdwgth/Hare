@@ -19,9 +19,10 @@ public struct ActiveSession: Equatable, Sendable {
   public var sessionId: String
   public var cwd: String
   public var tool: String?
-  public var isRunning: Bool
-  /// daemon 的权威阶段：running / idle / waiting / unknown；旧 daemon 不带
-  public var phase: String?
+  public var statusPhase: SessionPhase
+  public var statusAt: Double
+  public var completionId: String?
+  public var completionUnread: Bool
   public var owner: SessionOwner
   /// 别人共享给我的会话：值是主人名（relay.js _filterSessions）
   public var sharedBy: String?
@@ -29,25 +30,24 @@ public struct ActiveSession: Equatable, Sendable {
   public var pinnedAt: Double?
   /// tmux 会话的创建时刻（毫秒，lib/ws-client.js getTmuxSessions 的 session_created）；旧 daemon 不带
   public var createdAt: Double?
-  /// agent 向人提了问题、还没人答（relay.js _filterSessions 的 askOpen，agent-questions.js）：当「等你确认」
-  public var askOpen: Bool
   public var folderId: String?
   public var folderOrder: Int?
   public var mtime: Double?
 
-  public init(sessionId: String, cwd: String = "", tool: String? = nil, isRunning: Bool = false,
-              phase: String? = nil, owner: SessionOwner = .absent, sharedBy: String? = nil,
-              pinnedAt: Double? = nil, createdAt: Double? = nil, askOpen: Bool = false, mtime: Double? = nil) {
+  public init(sessionId: String, cwd: String = "", tool: String? = nil, statusPhase: SessionPhase = .idle,
+              statusAt: Double = 0, completionId: String? = nil, completionUnread: Bool = false, owner: SessionOwner = .absent, sharedBy: String? = nil,
+              pinnedAt: Double? = nil, createdAt: Double? = nil, mtime: Double? = nil) {
     self.sessionId = sessionId
     self.cwd = cwd
     self.tool = tool
-    self.isRunning = isRunning
-    self.phase = phase
+    self.statusPhase = statusPhase
+    self.statusAt = statusAt
+    self.completionId = completionId
+    self.completionUnread = completionUnread
     self.owner = owner
     self.sharedBy = sharedBy
     self.pinnedAt = pinnedAt
     self.createdAt = createdAt
-    self.askOpen = askOpen
     self.mtime = mtime
   }
 
@@ -57,8 +57,12 @@ public struct ActiveSession: Equatable, Sendable {
     sessionId = sid
     cwd = json["cwd"] as? String ?? ""
     tool = json["tool"] as? String
-    isRunning = json["isRunning"] as? Bool ?? false
-    phase = json["phase"] as? String
+    guard let raw = json["statusPhase"] as? String, let phase = SessionPhase(rawValue: raw),
+          let time = json["statusAt"] as? Double, let unread = json["completionUnread"] as? Bool else { return nil }
+    statusPhase = phase
+    statusAt = time
+    completionUnread = unread
+    completionId = json["completionId"] as? String
     switch json["owner"] {
     case .none: owner = .absent
     case let name as String: owner = .user(name)
@@ -67,7 +71,6 @@ public struct ActiveSession: Equatable, Sendable {
     sharedBy = json["sharedBy"] as? String
     pinnedAt = json["pinnedAt"] as? Double
     createdAt = json["createdAt"] as? Double
-    askOpen = json["askOpen"] as? Bool ?? false
     folderId = json["folderId"] as? String
     folderOrder = json["folderOrder"] as? Int
     if let iso = json["mtime"] as? String {
@@ -79,26 +82,12 @@ public struct ActiveSession: Equatable, Sendable {
   }
 }
 
-/// hook_event（开发机 lib/daemon.js 发出，relay 加上 machineId 广播，按 VISIBILITY.hook_event 过滤）。
-public struct HookEvent: Equatable, Sendable {
-  public var machineId: String
-  public var hookEvent: String?
-  /// running / done（hooks/status.js hookStateFor），与灯无关的事件没有
-  public var hookState: String?
-  /// agent 侧会话 ID（claude 的 UUID），可能与列表里的 tmux 名不同域
-  public var sessionId: String?
-  public var tmuxSession: String?
-  public var notificationType: String?
-
-  public init(machineId: String, hookEvent: String?, hookState: String? = nil, sessionId: String? = nil,
-              tmuxSession: String? = nil, notificationType: String? = nil) {
-    self.machineId = machineId
-    self.hookEvent = hookEvent
-    self.hookState = hookState
-    self.sessionId = sessionId
-    self.tmuxSession = tmuxSession
-    self.notificationType = notificationType
-  }
+/// Sent for the exact completion the user opened, even if a newer snapshot has arrived.
+public struct CompletionReceipt: Encodable, Equatable, Sendable {
+  public let type = "read_session_completion"
+  public let machineId: String
+  public let sessionId: String
+  public let completionId: String
 }
 
 public struct ProjectFolder: Decodable, Equatable, Sendable {
@@ -114,7 +103,6 @@ public enum RelayMessage: Equatable, Sendable {
   /// 在线开发机（machine_list.machines[].machineId）
   case machineList([String])
   case activeSessions(machineId: String, sessions: [ActiveSession])
-  case hookEvent(HookEvent)
 
   /// 解一条 relay 下行文本；不关心的类型返回 nil。
   public static func decode(_ text: String) -> RelayMessage? {
@@ -140,15 +128,6 @@ public enum RelayMessage: Equatable, Sendable {
       guard let machineId = obj["machineId"] as? String else { return nil }
       let sessions = (obj["sessions"] as? [[String: Any]] ?? []).compactMap(ActiveSession.init(json:))
       return .activeSessions(machineId: machineId, sessions: sessions)
-    case "hook_event":
-      guard let machineId = obj["machineId"] as? String else { return nil }
-      return .hookEvent(HookEvent(
-        machineId: machineId,
-        hookEvent: obj["hookEvent"] as? String,
-        hookState: obj["hookState"] as? String,
-        sessionId: obj["sessionId"] as? String,
-        tmuxSession: obj["tmuxSession"] as? String,
-        notificationType: obj["notificationType"] as? String))
     default:
       return nil
     }

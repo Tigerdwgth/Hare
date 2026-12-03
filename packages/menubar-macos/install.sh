@@ -27,6 +27,13 @@ APP_STAGE="$STAGE/HareMenuBar.app"
 mkdir -p "$APP_STAGE/Contents/MacOS" "$APP_STAGE/Contents/Resources"
 cp "$SRC_DIR/Resources/Info.plist" "$APP_STAGE/Contents/Info.plist"
 cp -R "$SRC_DIR"/Resources/*.lproj "$APP_STAGE/Contents/Resources/"
+# Install the dashboard's status vocabulary directly as native string tables.
+STATUS_WORDS="$SRC_DIR/../server/frontend/src/i18n/session-status.json"
+for language in zh-CN en; do
+  localization="$language"
+  if [ "$language" = zh-CN ]; then localization=zh-Hans; fi
+  plutil -extract "$language" binary1 -o "$APP_STAGE/Contents/Resources/$localization.lproj/SessionStatus.strings" "$STATUS_WORDS"
+done
 cp "$BIN" "$APP_STAGE/Contents/MacOS/HareMenuBar"
 
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -111,4 +118,4 @@ else
 fi
 sleep 1
 launchctl print "gui/$(id -u)/$LABEL" | grep -E '^\s*(state|pid) =' || true
-echo "完成。首次运行会弹登录框（用户名默认 admin），登录后菜单栏出现状态灯。"
+echo "完成。首次运行会弹登录框，登录后菜单栏出现状态灯。"

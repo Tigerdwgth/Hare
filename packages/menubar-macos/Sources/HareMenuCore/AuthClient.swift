@@ -11,17 +11,31 @@ public struct AuthSession: Codable, Equatable, Sendable {
   }
 }
 
-public enum AuthError: Error, Equatable, CustomStringConvertible {
-  /// 401：账号密码错 / 票已过期或被撤销（改密码会让 token_version +1）
-  case unauthorized(String)
-  /// 网络或服务端故障：不代表票失效，按退避重试即可
-  case transport(String)
+public enum AuthError: Error, Equatable, LocalizedError {
+  case unauthorized
+  case response(Int)
+  case invalidResponse
 
-  public var description: String {
+  public var errorDescription: String? {
     switch self {
-    case .unauthorized(let m): return m
-    case .transport(let m): return m
+    case .unauthorized: return MenuText.get("error.credentials")
+    case .response(let status): return MenuText.get("error.response", status)
+    case .invalidResponse: return MenuText.get("error.invalidResponse")
     }
+  }
+}
+
+/// URLSession errors sometimes include the WebSocket URL, which contains the login token.
+/// Present the cause without copying that URL into the UI or logs.
+public func connectionProblem(_ error: Error) -> String {
+  guard let error = error as? URLError else { return MenuText.get("error.disconnected") }
+  switch error.code {
+  case .notConnectedToInternet, .dataNotAllowed: return MenuText.get("error.offline")
+  case .timedOut: return MenuText.get("error.timeout")
+  case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost: return MenuText.get("error.unreachable")
+  case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+       .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: return MenuText.get("error.certificate")
+  default: return MenuText.get("error.disconnected")
   }
 }
 
@@ -52,22 +66,11 @@ public struct AuthClient: Sendable {
     req.timeoutInterval = 15
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     if let bearer { req.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization") }
-    let data: Data
-    let response: URLResponse
-    do {
-      (data, response) = try await session.data(for: req)
-    } catch {
-      throw AuthError.transport("连不上 Dashboard：\(error.localizedDescription)")
-    }
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-    // 只有 401 才算登录失效（与前端 session-refresh.js 同一判据）；断网、5xx 都只是「这次没成」
-    if status == 401 {
-      throw AuthError.unauthorized(obj?["error"] as? String ?? "登录已失效")
-    }
-    guard status == 200, let token = obj?["token"] as? String, let username = obj?["username"] as? String else {
-      throw AuthError.transport("Dashboard 返回 \(status)：\(obj?["error"] as? String ?? "无法解析")")
-    }
-    return AuthSession(token: token, username: username)
+    let (data, response) = try await session.data(for: req)
+    guard let http = response as? HTTPURLResponse else { throw AuthError.invalidResponse }
+    if http.statusCode == 401 { throw AuthError.unauthorized }
+    guard http.statusCode == 200 else { throw AuthError.response(http.statusCode) }
+    guard let value = try? JSONDecoder().decode(AuthSession.self, from: data) else { throw AuthError.invalidResponse }
+    return value
   }
 }

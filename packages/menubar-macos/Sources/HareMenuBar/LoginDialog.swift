@@ -1,6 +1,7 @@
 import AppKit
+import HareMenuCore
 
-/// 原生登录框：用户名（默认 admin）+ 密码。密码只在内存里交给 /api/login，换到票后即丢弃，不落盘、不进日志。
+/// 原生登录框：用户名+ 密码。密码只在内存里交给 /api/login，换到票后即丢弃，不落盘、不进日志。
 @MainActor
 enum LoginDialog {
   struct Credentials {
@@ -11,16 +12,16 @@ enum LoginDialog {
   /// 弹框并等用户输入；点「稍后」返回 nil。error 非空时在框里显示上一次失败的原因。
   static func ask(server: String, username: String, error: String?) -> Credentials? {
     let alert = NSAlert()
-    alert.messageText = "登录 Hare"
-    alert.informativeText = "菜单栏状态灯需要登录 Dashboard（\(server)）。\n登录票保存在钥匙串里，不保存密码。"
+    alert.messageText = MenuText.get("login.title")
+    alert.informativeText = MenuText.get("login.explanation", server)
     if let error, !error.isEmpty { alert.informativeText += "\n\n⚠️ \(error)" }
-    alert.addButton(withTitle: "登录")
-    alert.addButton(withTitle: "稍后")
+    alert.addButton(withTitle: MenuText.get("login.submit"))
+    alert.addButton(withTitle: MenuText.get("login.later"))
 
     let user = NSTextField(string: username)
-    user.placeholderString = "用户名"
+    user.placeholderString = MenuText.get("login.username")
     let pass = NSSecureTextField(string: "")
-    pass.placeholderString = "密码"
+    pass.placeholderString = MenuText.get("login.password")
     for f in [user, pass] as [NSTextField] {
       f.translatesAutoresizingMaskIntoConstraints = false
       f.widthAnchor.constraint(equalToConstant: 240).isActive = true

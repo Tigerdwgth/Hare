@@ -14,14 +14,13 @@ public struct TokenStore: Sendable {
     self.account = account
   }
 
-  public enum StoreError: Error, CustomStringConvertible {
+  public enum StoreError: LocalizedError {
     case keychain(OSStatus)
 
-    public var description: String {
+    public var errorDescription: String? {
       switch self {
       case .keychain(let s):
-        let msg = SecCopyErrorMessageString(s, nil) as String? ?? "未知错误"
-        return "钥匙串操作失败（\(s)）：\(msg)"
+        return MenuText.get("error.keychain", Int(s))
       }
     }
   }
@@ -51,7 +50,7 @@ public struct TokenStore: Sendable {
     guard update == errSecItemNotFound else { throw StoreError.keychain(update) }
     var add = baseQuery
     add[kSecValueData as String] = data
-    add[kSecAttrLabel as String] = "Hare 菜单栏登录票"
+    add[kSecAttrLabel as String] = MenuText.get("keychain.label")
     add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
     let status = SecItemAdd(add as CFDictionary, nil)
     guard status == errSecSuccess else { throw StoreError.keychain(status) }

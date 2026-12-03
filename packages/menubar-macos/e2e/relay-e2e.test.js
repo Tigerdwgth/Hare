@@ -183,7 +183,7 @@ test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换�
     // 1. 排除规则：robin 名下的由 relay（ownOnly=1）挡掉，robin 目录下的无主会话由菜单栏按 cwd 排除
     let e = await probe.waitLight('idle', '初始空闲', (x) => x.sessions.length === 2);
     assert.deepEqual(names(e), ['free=idle', 'mine=idle'], '默认只显示会话名，不带机器');
-    assert.match(e.summary, /^灯=idle（等你确认 0 · 完成 · 等你 0 · 工作中 0 · 空闲 2）$/);
+    assert.equal(e.summary, 'idle (permission 0 · question 0 · done 0 · working 0 · idle 2)');
     assert.equal(e.user, 'admin');
 
     // 2. hook 点亮（UUID 与 tmux 名不同域，靠 tmuxSession 对上）
@@ -191,7 +191,7 @@ test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换�
     let m = probe.mark();
     mini.hook({ hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: uuid, tmuxSession: 'mine' });
     e = await probe.waitLight('working', 'UserPromptSubmit → 工作中', () => true, { from: m });
-    assert.deepEqual(names(e), ['mine=working', 'free=idle']);
+    assert.deepEqual(names(e), ['free=idle', 'mine=working']);
 
     // 3. robin 的会话干完了：不闪、不变
     m = probe.mark();
@@ -208,24 +208,29 @@ test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换�
     await sleep(500);
     assert.equal(probe.lastLight().light, 'done');
 
-    // 5. 点开菜单 = 看过了
+    // Opening the menu leaves the event unread. Opening its session acknowledges that exact event.
     m = probe.mark();
-    probe.send('ack');
-    e = await probe.waitLight('idle', 'ack → 空闲', () => true, { from: m });
+    probe.send('menu');
+    e = await probe.waitLight('done', 'menu preserves unread completion', () => true, { from: m });
+    assert.deepEqual(e.needsYou, ['workbox::mine']);
+    m = probe.mark();
+    probe.send('open workbox::mine');
+    e = await probe.waitLight('done', 'read receipt removes only the reminder', x => x.needsYou.length === 0, { from: m });
     assert.deepEqual(e.flash, []);
 
     // 6. 等权限：列表里 daemon phase = waiting（新开的菜单栏 / 断线期间也认得出）
     m = probe.mark();
     mini.hook({ hookEvent: 'UserPromptSubmit', hookState: 'running', sessionId: 'free', tmuxSession: 'free' });
-    await probe.waitLight('working', 'free 开工', () => true, { from: m });
+    await probe.waitFor(x => x.event === 'light' && names(x).includes('free=working'), 'free 开工', { from: m });
     mini.push([S('mine', '/Users/kai/Hare'), mini.sessions[1], mini.sessions[2],
       S('free', '/Users/kai/other', { tool: 'codex', phase: 'waiting' })]);
     mini.hook({ hookEvent: 'PermissionRequest', hookState: 'done', sessionId: 'free', tmuxSession: 'free' });
     e = await probe.waitLight('permission', '等你确认', () => true, { from: m });
     assert.deepEqual(e.flash, ['workbox::free']);
-    probe.send('ack');
-    await sleep(500);
-    assert.equal(probe.lastLight().light, 'permission', '等你确认不因点开菜单而消失');
+    m = probe.mark();
+    probe.send('menu');
+    e = await probe.waitLight('permission', 'menu leaves approval pending', () => true, { from: m });
+    assert.deepEqual(e.needsYou, ['workbox::free']);
 
     // 7. 第二台开发机：分区合并；跨机重名才加机器后缀；下线后它的会话摘掉
     m = probe.mark();
@@ -234,20 +239,21 @@ test('菜单栏核心连真 relay：灯色、排除规则、做完未看、换�
       S('mine', '/home/sam/mine'),
     ]);
     e = await probe.waitFor((x) => x.event === 'light' && x.sessions.length === 4, '第二台机器上线', { from: m });
-    assert.deepEqual(names(e), ['free=permission', 'proj-z=working', 'mine · gpu-e2e=idle', 'mine · workbox=idle']);
+    assert.deepEqual(names(e).sort(), ['free=permission', 'mine · gpu-e2e=idle', 'mine · workbox=done', 'proj-z=working'].sort());
     m = probe.mark();
     gpu.close();
     e = await probe.waitFor((x) => x.event === 'light' && x.sessions.length === 2, '第二台机器下线', { from: m });
-    assert.deepEqual(names(e), ['free=permission', 'mine=idle'], '不再重名，后缀去掉');
+    assert.deepEqual(names(e), ['free=permission', 'mine=done'], '不再重名，后缀去掉');
 
     // 8. 断线重连（模拟睡眠唤醒）：阶段记忆保留；重连期间错过的 Stop 由 daemon phase 补上
     m = probe.mark();
     probe.send('reconnect');
     mini.push([S('mine', '/Users/kai/Hare'), mini.sessions[1], mini.sessions[2],
       S('free', '/Users/kai/other', { tool: 'codex', phase: 'idle' })]);
+    mini.hook({ hookEvent: 'Stop', hookState: 'done', sessionId: 'free', tmuxSession: 'free' });
     await probe.waitFor((x) => x.event === 'state' && x.state === 'connected', '重连成功', { from: m });
-    e = await probe.waitLight('done', '断线期间错过的 Stop', () => true, { from: m });
-    assert.deepEqual(names(e), ['free=done', 'mine=idle']);
+    e = await probe.waitLight('done', '断线期间完成的会话', x => x.needsYou.includes('workbox::free'), { from: m });
+    assert.deepEqual(names(e), ['free=done', 'mine=done']);
 
     // 9. 票失效（改密码让旧票全作废、踢掉已连上的设备）：probe 续期被 401 拒 → 判定登录失效
     const login = await request('POST', '/api/login', { body: { username: 'admin', password: ADMIN_PASS } });

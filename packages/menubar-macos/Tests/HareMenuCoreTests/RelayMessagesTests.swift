@@ -23,10 +23,10 @@ final class RelayMessagesTests: XCTestCase {
     let text = #"""
     {"type":"active_sessions","machineId":"workbox","sessions":[
       {"sessionId":"Hare","cwd":"/Users/kai/Hare","mtime":1764100000000,"tool":"claude","folderId":null,
-       "isRunning":true,"phase":"running","agent":"claude","conversationId":"0b7c…","owner":"admin","canShare":true,"sharedBy":null},
+       "statusPhase":"working","statusAt":12,"completionId":null,"completionUnread":false,"agent":"claude","conversationId":"0b7c…","owner":"admin","canShare":true,"sharedBy":null},
       {"sessionId":"robin-paper","cwd":"/Users/kai/robin/paper","mtime":1,"tool":"codex","folderId":"f1","isRunning":false,
-       "phase":"idle","agent":"codex","owner":null,"canShare":true,"sharedBy":null},
-      {"sessionId":"old","cwd":"/tmp","mtime":1,"tool":"zsh","folderId":null,"isRunning":false,"canShare":false,"sharedBy":"robin"},
+       "statusPhase":"idle","statusAt":14,"completionId":null,"completionUnread":false,"agent":"codex","owner":null,"canShare":true,"sharedBy":null},
+      {"sessionId":"old","cwd":"/tmp","mtime":1,"statusPhase":"question","statusAt":15,"completionId":null,"completionUnread":false,"tool":"zsh","folderId":null,"isRunning":false,"canShare":false,"sharedBy":"robin"},
       {"cwd":"/no/id"}
     ]}
     """#
@@ -34,21 +34,15 @@ final class RelayMessagesTests: XCTestCase {
     XCTAssertEqual(mid, "workbox")
     XCTAssertEqual(sessions.count, 3, "没有 sessionId 的项丢掉")
     XCTAssertEqual(sessions[0], ActiveSession(sessionId: "Hare", cwd: "/Users/kai/Hare", tool: "claude",
-                                              isRunning: true, phase: "running", owner: .user("admin"), mtime: 1764100000000))
+                                              statusPhase: .working, statusAt: 12, owner: .user("admin"), mtime: 1764100000000))
     XCTAssertEqual(sessions[1].owner, .unowned)
     XCTAssertEqual(sessions[2].owner, .absent)
-    XCTAssertNil(sessions[2].phase, "旧 daemon 不带 phase")
+    XCTAssertEqual(sessions[2].statusPhase, .question)
     XCTAssertEqual(sessions[2].sharedBy, "robin")
   }
 
-  func testHookEvent() {
-    let text = #"""
-    {"type":"hook_event","hookEvent":"Stop","hookState":"done","sessionId":"7d1f0c1e-2b8a-4c55-9a3e-0f6f3f0a8b11",
-     "tmuxSession":"cc-7d1f0c1e-2b8a-4c55-9a3e-0f6f3f0a8b11","cwd":"/Users/kai/x","machineId":"workbox"}
-    """#
-    XCTAssertEqual(RelayMessage.decode(text), .hookEvent(HookEvent(
-      machineId: "workbox", hookEvent: "Stop", hookState: "done",
-      sessionId: "7d1f0c1e-2b8a-4c55-9a3e-0f6f3f0a8b11", tmuxSession: "cc-7d1f0c1e-2b8a-4c55-9a3e-0f6f3f0a8b11")))
+  func testRawHookDoesNotOverrideRelayProjection() {
+    XCTAssertNil(RelayMessage.decode(#"{"type":"hook_event","machineId":"workbox","sessionId":"one","hookEvent":"Stop"}"#))
   }
 
   func testIgnoresContentBearingMessages() {

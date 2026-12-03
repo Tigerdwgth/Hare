@@ -55,10 +55,8 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
 
   /// relay 的 WS 地址：`ws(s)://host:port/ws`
   public func relayWebSocketURL(token: String) throws -> URL {
-    guard var comps = URLComponents(string: serverURL), let scheme = comps.scheme else {
-      throw ConfigError.badServerURL(serverURL)
-    }
-    comps.scheme = scheme == "https" ? "wss" : "ws"
+    var comps = try serverComponents()
+    comps.scheme = comps.scheme == "https" ? "wss" : "ws"
     comps.path = "/ws"
     // ownOnly=1：管理员只收自己的 + 无主的会话与 hook 事件（relay.js 握手处、session-owners canAccess），
     // 别人的会话在服务端就不投递，连名字都不会到这台机器上。
@@ -70,9 +68,7 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
   /// 打开 Dashboard 并直达某个会话的终端：`<serverURL>?open=<encodeURIComponent(machineId::sessionId)>`
   /// （格式见前端 packages/server/frontend/src/deep-link.js）
   public func openSessionURL(machineId: String, sessionId: String) throws -> URL {
-    guard var comps = URLComponents(string: serverURL), comps.scheme != nil else {
-      throw ConfigError.badServerURL(serverURL)
-    }
+    var comps = try serverComponents()
     comps.percentEncodedQueryItems = [URLQueryItem(name: "open", value: Self.openValue(machineId, sessionId))]
     guard let url = comps.url else { throw ConfigError.badServerURL(serverURL) }
     return url
@@ -98,10 +94,16 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
     return "\(machineId)::\(sessionId)".addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
   }
 
-  public func apiURL(_ path: String) throws -> URL {
-    guard var comps = URLComponents(string: serverURL), comps.scheme != nil else {
+  private func serverComponents() throws -> URLComponents {
+    guard let components = URLComponents(string: serverURL), let scheme = components.scheme,
+          ["http", "https"].contains(scheme), let host = components.host, !host.isEmpty else {
       throw ConfigError.badServerURL(serverURL)
     }
+    return components
+  }
+
+  public func apiURL(_ path: String) throws -> URL {
+    var comps = try serverComponents()
     comps.path = path
     comps.query = nil
     guard let url = comps.url else { throw ConfigError.badServerURL(serverURL) }
@@ -109,12 +111,12 @@ public struct MenuBarConfig: Codable, Equatable, Sendable {
   }
 }
 
-public enum ConfigError: Error, Equatable, CustomStringConvertible {
+public enum ConfigError: LocalizedError, Equatable {
   case badServerURL(String)
 
-  public var description: String {
+  public var errorDescription: String? {
     switch self {
-    case .badServerURL(let s): return "serverURL 不是合法地址：\(s)"
+    case .badServerURL: return MenuText.get("error.address")
     }
   }
 }

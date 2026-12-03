@@ -4,7 +4,7 @@
 //
 // 用法：
 //   HARE_PROBE_PASSWORD=… hare-menubar-probe --server http://host:port/ --username alice [--config path.json]
-// stdin 命令：`ack` = 模拟点开菜单（「完成 · 等你」算看过），`reconnect` = 模拟睡眠唤醒，`quit` = 退出。
+// stdin: `menu`, `open machineId::sessionId`, `reconnect`, `quit`.
 // 密码只从环境变量读，不进命令行参数（ps 看得到）。
 
 import Foundation
@@ -12,7 +12,7 @@ import HareMenuCore
 
 struct ProbeArgs {
   var server: String?
-  var username = "admin"
+  var username = ""
   var configPath: String?
 
   init(_ argv: [String]) throws {
@@ -71,17 +71,26 @@ final class Probe {
     let sessions = tracker.sessions.map { s -> [String: Any] in
       ["key": s.key, "name": s.menuName, "phase": s.phase.rawValue]
     }
-    let snapshot = "\(tracker.light.rawValue)|\(sessions.map { "\($0["key"]!)=\($0["phase"]!)" })"
+    let needsYou = tracker.needsYou.map(\.key)
+    let snapshot = "\(tracker.light.rawValue)|\(sessions.map { "\($0["key"]!)=\($0["phase"]!)" })|\(needsYou)"
     guard force || snapshot != lastSnapshot else { return }
     lastSnapshot = snapshot
     emit(["event": "light", "light": tracker.light.rawValue, "flash": flash, "sessions": sessions,
-          "user": tracker.selfUsername ?? NSNull(), "summary": tracker.summary])
+          "user": tracker.selfUsername ?? NSNull(), "summary": tracker.summary, "needsYou": needsYou])
   }
 
   func command(_ line: String) {
-    switch line.trimmingCharacters(in: .whitespacesAndNewlines) {
-    case "ack":
-      tracker.acknowledge()
+    let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch command {
+    case let value where value.hasPrefix("open "):
+      let key = String(value.dropFirst(5))
+      if let receipt = tracker.sessions.first(where: { $0.key == key })?.receipt {
+        Task {
+          do { try await connection.markRead(receipt) }
+          catch { emit(["event": "error", "error": connectionProblem(error)]) }
+        }
+      }
+    case "menu":
       report(flash: [], force: true)
     case "reconnect":
       connection.reconnectNow()

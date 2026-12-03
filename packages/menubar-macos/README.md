@@ -1,25 +1,24 @@
 # Hare 菜单栏状态灯（macOS）
 
 菜单栏上一颗灯，实时反映**你自己的**会话（所有开发机，claude / codex / opencode 都算）的状态。
-只显示灯和「机器:会话名」，**不显示任何消息或回答内容**，不弹窗、不出声。
+只显示状态灯和会话名称，**不显示任何消息或回答内容**，不弹窗、不出声。
 
 ## 灯的含义
 
 | 图标 | 含义 |
 |------|------|
-| 红色圆 + `!` | 有会话**等你确认**（权限请求 / 提问框 / agent 用 `hare_ask` 提的问题还没人答） |
-| 绿色圆 + `✓` | 有会话**完成 · 等你**（从工作中变成停下，你还没看过） |
+| 红色圆 + `!` | 有会话**等你确认**（权限请求），或**等你回答**（提问） |
+| 绿色圆 + `✓` | 有会话**已完成** |
 | 黄色圆 | 有会话**工作中**（深色菜单栏 `#facc15`，浅色 `#ca8a04`） |
 | 绿色圆 | 都**空闲** |
 | 灰色小点 | 已连上，但没有属于你的会话 |
 | 灰色空心圈 | 未连上，正在重连 |
 | 灰色空心圈 + 斜杠 | 未登录 |
 
-多个会话时取最要紧的那个：等你确认 → 完成 · 等你 → 工作中 → 空闲（与菜单顺序无关：置顶的空闲会话排在第一，灯照样取别的会话的等你确认）。
-agent 用 `hare_ask` / `msg ask` 提的问题没人答时，relay 给会话带 `askOpen`，这个会话就是「等你确认」，点开菜单不会消掉，
-到 Dashboard 或手机上回答后才恢复（问题本身不在菜单栏显示）。
-有会话**新进入**「完成 · 等你」或「等你确认」时，图标闪 4 秒（`flashSeconds`）。
-**点开菜单 = 看过了**：「完成 · 等你」回到空闲，灯回常态；「等你确认」要你去处理，点开菜单不会消掉。
+灯按等你确认、等你回答、已完成、工作中、空闲的顺序显示。
+「需要你」列在菜单顶部，收录等你确认、等你回答、已完成未读的会话，同状态下最近的排在前面。
+新的提醒会闪灯 4 秒（`flashSeconds`）。打开会话后，本次完成事件的已读状态同步到网页和手机；
+展开菜单或文件夹保留未读。已读会话仍显示「已完成」及勾号。
 
 下拉菜单列出你的会话（色点 + 会话名 + 状态）。Dashboard 中置顶的文件夹和会话排在最上面。项目文件夹显示为子菜单，层级、文件夹顺序及文件夹内的会话顺序随 Dashboard 同步。未归类的会话放在最后，最近活动的排在前面。默认不显示是哪台开发机；只有重名时才加后缀区分
 （跨机重名加机器短名 `main · gpu-node-05`，同一台机器上也重名再加会话 ID 前 8 位）。
@@ -36,21 +35,9 @@ agent 用 `hare_ask` / `msg ask` 提的问题没人答时，relay 给会话带 `
 第一次点时 macOS 会问「HareMenuBar 想要控制 Google Chrome」，点允许；点了不允许就一直新开标签页，
 日志里会写怎么到 系统设置 → 隐私与安全性 → 自动化 里补开。
 
-日志里每次灯色或计数变化记一行，如 `灯=working（等你确认 0 · 完成 · 等你 1 · 工作中 2 · 空闲 3）`，不写会话名与内容。
-
-### 规则出处
-
-与 Dashboard 同一套规则，Swift 版逐条照搬（`Sources/HareMenuCore/SessionPhase.swift`）：
-
-- 阶段状态机：`packages/server/frontend/src/pixel-office/sessionPhase.ts`（`phaseFromRunning` / `phaseFromHook` /
-  `phaseAfterFocus` / `rosterRank`）；
-- 灯色 / 文案：`frontend/src/theme.js`（`T.working` / `T.success` / `T.danger`）、`pixel-components/SessionRoster.jsx`；
-- 列表合并：`frontend/src/session-merge.js`（按机器分区、下线机器摘掉、hook 乐观改 `isRunning`）；
-- 会话名：`frontend/src/session-list-utils.js` `getRunningSessionTitle`、`machine-name.js` `shortMachineId`。
-
-菜单栏常驻、断线期间会错过 hook，所以多用了一个开发机已经在发的字段：`active_sessions` 里的 `phase`
-（`lib/ws-client.js` `phaseForHook`）。列表说 `waiting` → 等你确认；记着等你确认、列表却已不是 `waiting` → 完成 · 等你。
-旧 daemon 不带这个字段时行为与 Dashboard 完全一致。
+菜单栏按开发机合并服务器推送的 `active_sessions`。每行的 `statusPhase`、`statusAt`、`completionId` 和
+`completionUnread` 与网页共用。安装脚本从前端的 `i18n/session-status.json` 生成原生中英状态词表。
+日志只记录灯色和计数。
 
 ## 哪些会话算「我的」
 
@@ -72,7 +59,7 @@ agent 用 `hare_ask` / `msg ask` 提的问题没人答时，relay 给会话带 `
 2. 主人在 `excludeOwners` 里的不算；有主人的只有主人是你才算；
 3. 无主会话：`cwd` 等于或在 `prefix` 之下、且机器是 `machineId`（`*` = 任意机器）的不算，其余算。
 
-改完点菜单里的「重新载入配置」生效。
+改完点菜单里的「高级 → 重新载入配置」生效。
 
 ## 安装 / 卸载
 
@@ -86,8 +73,8 @@ agent 用 `hare_ask` / `msg ask` 提的问题没人答时，relay 给会话带 `
 
 - LaunchAgent：`~/Library/LaunchAgents/com.hare.menubar.plist`（崩溃自动拉起；菜单里「退出」则不拉起）；
   已安装时 `install.sh` 用 `launchctl kickstart -k` 按服务名重启。日志：`~/Library/Logs/HareMenuBar.log`（只记连接状态）。
-- 首次运行弹登录框（用户名默认 `admin`）。换到的登录票存**钥匙串**，不存密码；启动、每 6 小时、睡眠唤醒后自动续期，
-  票失效时再弹登录框。断线按 1s→30s 指数退避重连，睡眠唤醒 / 切换网络后立即重连。
+- 首次运行弹登录框，之后按服务器记住上次填写的用户名。「重新登录…」在新登录成功后才替换旧票。换到的登录票存**钥匙串**，不存密码；启动、每 6 小时、睡眠唤醒后自动续期，
+  票失效时再弹登录框。断线按 1s→30s 指数退避重连，菜单中可查看断线原因并点「立即重连」，睡眠唤醒或切换网络也会重连。
 - 默认 ad-hoc 签名：重装后第一次读钥匙串里的登录票，macOS 会问一次是否允许，点「始终允许」。
   用证书签名（`SIGN_IDENTITY="Apple Development: …" ./install.sh`）则不再问，但要在终端.app 里跑（ssh 会话用不了钥匙串）。
 
@@ -111,8 +98,3 @@ swift build --scratch-path /tmp/vmb-build      # 在 probe 所在机器上
 E2E_PROBE_SSH=kai@192.0.2.20 E2E_RELAY_HOST=<本机 tailnet IP> \
 E2E_PROBE_BIN=/tmp/vmb-build/debug/hare-menubar-probe node --test packages/menubar-macos/e2e/relay-e2e.test.js
 ```
-
-## 待实现
-
-见 [docs/roadmap.md](../../docs/roadmap.md) 的「macOS 菜单栏状态灯」一节：提问框「等你确认」的实机核对、
-「完成 · 等你」的已读状态与 Dashboard 同步（现在各自记：Dashboard 里打开过终端不会让菜单栏的灯消掉）。

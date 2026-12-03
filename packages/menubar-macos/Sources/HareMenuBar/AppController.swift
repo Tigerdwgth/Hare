@@ -32,81 +32,71 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.delegate = self
     menu.autoenablesItems = false
     statusItem.menu = menu
-    loadConfig()
+    look = .loggedOut
     render()
     observeSystem()
 
     do {
-      if let auth = try tokenStore.load() {
-        startConnection(auth)
-        return
+      let loaded = try ConfigStore.loadOrCreate()
+      config = loaded
+      if let auth = try TokenStore(account: loaded.serverURL).load() {
+        startConnection(auth, config: loaded)
+      } else {
+        promptLogin(for: loaded)
       }
     } catch {
-      log("读钥匙串失败：\(error)")
+      showProblem(error.localizedDescription, server: config.serverURL)
     }
-    look = .loggedOut
-    render()
-    promptLogin(error: nil)
-  }
-
-  // MARK: - 配置
-
-  private func loadConfig() {
-    do {
-      config = try ConfigStore.loadOrCreate()
-    } catch {
-      log("配置文件读不了，用默认值：\(error)")
-      config = .defaults
-    }
-    tracker.updateConfig(config)
-    tokenStore = TokenStore(account: config.serverURL)
   }
 
   // MARK: - 登录
 
-  /// 登录框从 run loop 源里弹（不在 GCD 主队列的 block 里）：runModal 的嵌套 run loop 期间主队列照常排空
-  private func promptLogin(error: String?) {
-    RunLoop.main.perform { MainActor.assumeIsolated { self.showLoginDialog(error: error) } }
+  private func promptLogin(for target: MenuBarConfig, error: String? = nil) {
+    RunLoop.main.perform { MainActor.assumeIsolated { self.showLoginDialog(for: target, error: error) } }
   }
 
-  private func showLoginDialog(error: String?) {
+  private func showLoginDialog(for target: MenuBarConfig, error: String?) {
     guard !loginInFlight else { return }
-    guard let creds = LoginDialog.ask(server: config.serverURL, username: "admin", error: error) else {
-      look = .loggedOut
-      render()
-      return
-    }
-    guard !creds.username.isEmpty, !creds.password.isEmpty else {
-      promptLogin(error: "用户名和密码都要填")
-      return
-    }
     loginInFlight = true
-    let client = AuthClient(config: config)
+    let lastNameKey = "lastUsername." + target.serverURL
+    let lastName = UserDefaults.standard.string(forKey: lastNameKey)
+      ?? (target.serverURL == config.serverURL ? connection?.auth.username : nil)
+    guard let creds = LoginDialog.ask(server: target.serverURL, username: lastName ?? "", error: error) else {
+      loginInFlight = false
+      return
+    }
+    UserDefaults.standard.set(creds.username, forKey: lastNameKey)
+    guard !creds.username.isEmpty, !creds.password.isEmpty else {
+      loginInFlight = false
+      promptLogin(for: target, error: MenuText.get("error.credentialsRequired"))
+      return
+    }
+
     Task {
+      defer { loginInFlight = false }
       do {
-        let auth = try await client.login(username: creds.username, password: creds.password)
-        self.loginInFlight = false
-        do { try self.tokenStore.save(auth) } catch { self.log("登录票存钥匙串失败：\(error)") }
-        self.log("已登录：\(auth.username)")
-        self.startConnection(auth)
-      } catch AuthError.unauthorized {
-        self.loginInFlight = false
-        self.promptLogin(error: "用户名或密码不对")
+        let auth = try await AuthClient(config: target).login(username: creds.username, password: creds.password)
+        try TokenStore(account: target.serverURL).save(auth)
+        startConnection(auth, config: target)
       } catch {
-        self.loginInFlight = false
-        self.promptLogin(error: "\(error)")
+        let message = error is URLError ? connectionProblem(error) : error.localizedDescription
+        promptLogin(for: target, error: message)
       }
     }
   }
 
-  private func startConnection(_ auth: AuthSession) {
+  private func startConnection(_ auth: AuthSession, config: MenuBarConfig) {
+    self.config = config
+    tokenStore = TokenStore(account: config.serverURL)
     connection?.stop()
+    tracker.updateConfig(config)
     tracker.reset()
+    stopFlash()
     let conn = RelayConnection(config: config, auth: auth)
     conn.onState = { [weak self] state in self?.connectionChanged(state) }
     conn.onMessage = { [weak self] message in self?.received(message) }
     conn.onAuthRefreshed = { [weak self] fresh in
-      do { try self?.tokenStore.save(fresh) } catch { self?.log("续期票存钥匙串失败：\(error)") }
+      do { try self?.tokenStore.save(fresh) } catch { self?.showProblem(error.localizedDescription, server: config.serverURL) }
     }
     connection = conn
     conn.start()
@@ -121,9 +111,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
       look = .disconnected
     case .unauthorized:
       look = .loggedOut
-      try? tokenStore.delete()
+      do { try tokenStore.delete() } catch { showProblem(error.localizedDescription, server: config.serverURL) }
       tracker.reset()
-      promptLogin(error: "登录已失效，请重新登录")
+      promptLogin(for: config, error: MenuText.get("error.expired"))
     }
     render()
   }
@@ -155,8 +145,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private func render() {
     guard let button = statusItem?.button else { return }
     button.image = StatusIcon.image(look, dark: isDarkMenuBar, dimmed: flashDim)
-    button.toolTip = look.tooltip
-    button.setAccessibilityLabel(look.tooltip)
+    let description = look == .disconnected ? headerTitle : look.tooltip
+    button.toolTip = description
+    button.setAccessibilityLabel(description)
   }
 
   /// 「弹」= 灯闪几下：不弹窗、不出声、不显示内容
@@ -196,32 +187,40 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     if case .light = look {
       let entries = tracker.menuEntries
-      if entries.isEmpty {
-        let none = NSMenuItem(title: "没有你的会话", action: nil, keyEquivalent: "")
-        none.isEnabled = false
-        menu.addItem(none)
+      let needsYou = tracker.needsYou
+      if !needsYou.isEmpty {
+        label(MenuText.get("menu.needsYou", needsYou.count), in: menu)
+        appendEntries(needsYou.map(MenuEntry.session), to: menu, dark: isDarkMenuBar)
+        menu.addItem(.separator())
+      }
+      if tracker.sessions.isEmpty {
+        label(MenuText.get("menu.empty"), in: menu)
+        label(MenuText.get(tracker.isAdmin ? "menu.empty.admin" : "menu.empty.user"), in: menu)
+        if tracker.isAdmin { add("menu.addMachine", #selector(addMachine), to: menu) }
       }
       appendEntries(entries, to: menu, dark: isDarkMenuBar)
       menu.addItem(.separator())
     }
-
-    add("打开 Dashboard", #selector(openDashboard))
-    if case .loggedOut = look {
-      add("登录…", #selector(relogin))
-    } else {
-      add("重新登录…", #selector(relogin))
+    if connection?.disconnectReason != nil {
+      add("menu.reconnect", #selector(reconnect), to: menu)
     }
-    add("编辑排除规则…", #selector(openConfig))
-    add("重新载入配置", #selector(reloadConfig))
+    add("menu.open", #selector(openDashboard), to: menu)
+    add(look == .loggedOut ? "menu.login" : "menu.relogin", #selector(relogin), to: menu)
+    let advanced = NSMenuItem(title: MenuText.get("menu.advanced"), action: nil, keyEquivalent: "")
+    let submenu = NSMenu(title: advanced.title)
+    add("menu.rules", #selector(openConfig), to: submenu)
+    add("menu.reload", #selector(reloadConfig), to: submenu)
+    advanced.submenu = submenu
+    menu.addItem(advanced)
     menu.addItem(.separator())
-    add("退出 HareMenuBar", #selector(quit))
+    add("menu.quit", #selector(quit), to: menu)
   }
 
   private func appendEntries(_ entries: [MenuEntry], to menu: NSMenu, dark: Bool) {
     for entry in entries {
       switch entry {
       case .folder(let folder, let children, let summary):
-        let item = menuItem(named: folder.name, status: summary.countText(), action: nil)
+        let item = menuItem(named: folder.name, status: summary.countText(label: MenuText.status), action: nil)
         item.image = StatusIcon.folder(for: summary.light, dark: dark)
         let submenu = NSMenu(title: folder.name)
         submenu.autoenablesItems = false
@@ -230,10 +229,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.isEnabled = !children.isEmpty
         menu.addItem(item)
       case .session(let s):
-        let status = Bundle.main.localizedString(forKey: s.phase.label, value: nil, table: "SessionStatus")
+        let status = MenuText.status(s.phase)
         let item = menuItem(named: s.menuName, status: status, action: #selector(openSession(_:)))
         item.target = self
-        item.representedObject = [s.machineId, s.sessionId]
+        item.representedObject = s
         item.image = StatusIcon.dot(for: s.phase, dark: dark)
         menu.addItem(item)
       }
@@ -253,39 +252,58 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return item
   }
 
-  /// 点开菜单 = 看过了：「完成 · 等你」回到空闲，灯回到常态（菜单里仍按点开前的状态显示，让人看到是哪个完成了）
   func menuWillOpen(_ menu: NSMenu) {
     stopFlash()
-    if tracker.acknowledge(), case .light = look { look = .light(tracker.light) }
     render()
-    logSummaryIfChanged()
   }
 
   private var headerTitle: String {
     let user = tracker.selfUsername.map { " · \($0)" } ?? ""
     switch look {
-    case .light: return "Hare\(user) · 已连接"
-    case .disconnected: return "Hare · 连接中…"
-    case .loggedOut: return "Hare · 未登录"
+    case .light: return "Hare\(user) · \(MenuText.get("menu.connected"))"
+    case .disconnected:
+      if let reason = connection?.disconnectReason {
+        return MenuText.get("menu.disconnected", config.serverURL, reason)
+      }
+      return MenuText.get("menu.connecting", config.serverURL)
+    case .loggedOut: return "Hare · \(MenuText.get("menu.loggedOut"))"
     }
   }
 
-  private func add(_ title: String, _ action: Selector) {
-    let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+  private func label(_ text: String, in menu: NSMenu) {
+    let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+    item.isEnabled = false
+    menu.addItem(item)
+  }
+
+  private func add(_ key: String, _ action: Selector, to menu: NSMenu) {
+    let item = NSMenuItem(title: MenuText.get(key), action: action, keyEquivalent: "")
     item.target = self
     menu.addItem(item)
   }
 
   /// 点会话：已经开着 Dashboard 的标签页就切过去、改 hash 让它打开那个会话（不刷新）；没开着才用深链接新开一个
   @objc private func openSession(_ sender: NSMenuItem) {
-    guard let ref = sender.representedObject as? [String], ref.count == 2 else { return }
+    guard let row = sender.representedObject as? TrackedSession else { return }
     do {
-      let url = try config.openSessionURL(machineId: ref[0], sessionId: ref[1])
-      let fragment = config.openSessionFragment(machineId: ref[0], sessionId: ref[1])
-      openReusingTab(newTabURL: url, fragment: fragment)
+      let url = try config.openSessionURL(machineId: row.machineId, sessionId: row.sessionId)
+      let fragment = config.openSessionFragment(machineId: row.machineId, sessionId: row.sessionId)
+      guard openReusingTab(newTabURL: url, fragment: fragment), let receipt = row.receipt, let conn = connection else { return }
+      Task {
+        do { try await conn.markRead(receipt) }
+        catch { showProblem(connectionProblem(error), server: config.serverURL) }
+      }
     } catch {
-      log("\(error)")
+      showProblem(error.localizedDescription, server: config.serverURL)
     }
+  }
+
+  @objc private func addMachine() {
+    do {
+      var address = URLComponents(url: try config.apiURL("/"), resolvingAgainstBaseURL: false)!
+      address.queryItems = [URLQueryItem(name: "panel", value: "machines")]
+      if !NSWorkspace.shared.open(address.url!) { showProblem(MenuText.get("error.open"), server: config.serverURL) }
+    } catch { showProblem(error.localizedDescription, server: config.serverURL) }
   }
 
   @objc private func openDashboard() {
@@ -293,7 +311,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     openReusingTab(newTabURL: url, fragment: nil)
   }
 
-  private func openReusingTab(newTabURL: URL, fragment: String?) {
+  @discardableResult
+  private func openReusingTab(newTabURL: URL, fragment: String?) -> Bool {
     do {
       let prefix = try config.dashboardTabPrefix()
       if case .focused(let browser) = BrowserTabs.focusDashboard(prefix: prefix, fragment: fragment, sampleURL: newTabURL, log: log) {
@@ -305,39 +324,46 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
           }
         }
-        return
+        return true
       }
     } catch {
-      log("\(error)")
+      showProblem(error.localizedDescription, server: config.serverURL)
+      return false
     }
-    NSWorkspace.shared.open(newTabURL)
+    if NSWorkspace.shared.open(newTabURL) { return true }
+    showProblem(MenuText.get("error.open"), server: config.serverURL)
+    return false
   }
 
-  @objc private func relogin() {
-    connection?.stop()
-    connection = nil
-    try? tokenStore.delete()
-    tracker.reset()
-    stopFlash()
-    look = .loggedOut
-    render()
-    promptLogin(error: nil)
-  }
+  @objc private func relogin() { promptLogin(for: config) }
+  @objc private func reconnect() { connection?.reconnectNow() }
 
   @objc private func openConfig() {
     NSWorkspace.shared.open(ConfigStore.defaultURL)
   }
 
   @objc private func reloadConfig() {
-    let oldServer = config.serverURL
-    loadConfig()
-    guard let conn = connection else { return }
-    if config.serverURL != oldServer {
-      // 换了服务器：旧票不通用，重新登录
-      relogin()
-    } else {
-      startConnection(conn.auth)   // 排除规则变了：重连一次拿全量列表重新过滤
+    do {
+      let loaded = try ConfigStore.loadOrCreate()
+      if let conn = connection, conn.state != .unauthorized, loaded.serverURL == config.serverURL {
+        startConnection(conn.auth, config: loaded)
+      } else if let ticket = try TokenStore(account: loaded.serverURL).load() {
+        startConnection(ticket, config: loaded)
+      } else {
+        promptLogin(for: loaded)
+      }
+    } catch {
+      showProblem(MenuText.get("error.config", error.localizedDescription), server: config.serverURL)
     }
+  }
+
+  private func showProblem(_ text: String, server: String) {
+    let alert = NSAlert()
+    alert.messageText = MenuText.get("error.title")
+    alert.informativeText = MenuText.get("menu.problem", server, text)
+    alert.addButton(withTitle: MenuText.get("action.ok"))
+    NSApp.activate(ignoringOtherApps: true)
+    alert.runModal()
   }
 
   @objc private func quit() {

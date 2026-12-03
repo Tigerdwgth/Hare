@@ -30,6 +30,7 @@ public final class RelayConnection {
   public private(set) var state: State = .stopped {
     didSet { if state != oldValue { onState?(state) } }
   }
+  public private(set) var disconnectReason: String?
   public private(set) var auth: AuthSession
   public var onState: ((State) -> Void)?
   public var onMessage: ((RelayMessage) -> Void)?
@@ -92,6 +93,13 @@ public final class RelayConnection {
     refresh()
   }
 
+  /// Opening a menu row acknowledges only the event that row displayed.
+  public func markRead(_ receipt: CompletionReceipt) async throws {
+    guard let task, state == .connected else { throw URLError(.notConnectedToInternet) }
+    let data = try JSONEncoder().encode(receipt)
+    try await task.send(.string(String(decoding: data, as: UTF8.self)))
+  }
+
   // MARK: - 连接
 
   private func connect() {
@@ -105,7 +113,7 @@ public final class RelayConnection {
     do {
       url = try config.relayWebSocketURL(token: auth.token)
     } catch {
-      state = .stopped
+      scheduleRetry(reason: error.localizedDescription)
       return
     }
     let t = urlSession.webSocketTask(with: url)
@@ -127,7 +135,7 @@ public final class RelayConnection {
         frame = try await t.receive()
       } catch {
         guard gen == generation else { return }
-        dropped(sawWhoami: sawWhoami)
+        dropped(sawWhoami: sawWhoami, reason: connectionProblem(error))
         return
       }
       guard gen == generation else { return }
@@ -141,6 +149,7 @@ public final class RelayConnection {
       if case .whoami = message {
         sawWhoami = true
         delay = Self.initialReconnectDelay
+        disconnectReason = nil
         state = .connected
       }
       onMessage?(message)
@@ -149,38 +158,42 @@ public final class RelayConnection {
 
   private func ping(_ t: URLSessionWebSocketTask, _ gen: Int) {
     t.sendPing { [weak self] error in
-      guard error != nil else { return }
+      guard let error else { return }
       Task { @MainActor [weak self] in
         guard let self, gen == self.generation else { return }
-        self.dropped(sawWhoami: true)
+        self.dropped(sawWhoami: true, reason: connectionProblem(error))
       }
     }
   }
 
-  private func dropped(sawWhoami: Bool) {
+  private func dropped(sawWhoami: Bool, reason: String) {
     generation += 1   // 这条连接的其余回调（ping 失败、receive 报错）不再处理
     pingTimer?.invalidate()
     pingTimer = nil
     task?.cancel(with: .goingAway, reason: nil)
     task = nil
     if sawWhoami {
-      scheduleRetry()
+      scheduleRetry(reason: reason)
       return
     }
+    let gen = generation
     // 握手阶段就断：先确认票还有没有效
     Task { [weak self] in
       guard let self else { return }
-      switch await self.performRefresh() {
+      let result = await self.performRefresh()
+      guard gen == self.generation else { return }
+      switch result {
       case .revoked: self.becomeUnauthorized()
-      case .ok, .failed: self.scheduleRetry()
+      case .ok, .failed: self.scheduleRetry(reason: reason)
       }
     }
   }
 
-  private func scheduleRetry() {
+  private func scheduleRetry(reason: String) {
     guard state != .stopped && state != .unauthorized else { return }
     let wait = delay
     delay = min(delay * 2, Self.maxReconnectDelay)
+    disconnectReason = reason
     state = .retrying(seconds: wait)
     let gen = generation
     retryTask = Task { [weak self] in
@@ -200,6 +213,7 @@ public final class RelayConnection {
     refreshTimer = nil
     task?.cancel(with: .goingAway, reason: nil)
     task = nil
+    disconnectReason = nil
     state = .unauthorized
   }
 
@@ -222,13 +236,13 @@ public final class RelayConnection {
     do {
       let fresh = try await authClient.refresh(sent)
       // 请求在路上时票被换掉了（重新登录）：这次的结果基于旧票，作废（session-refresh.js 同一规则）
-      guard auth == sent else { return .ok }
+      guard state != .stopped, state != .unauthorized, auth == sent else { return .ok }
       auth = fresh
       lastRefreshOkAt = Date()
       onAuthRefreshed?(fresh)
       return .ok
     } catch AuthError.unauthorized {
-      return auth == sent ? .revoked : .ok
+      return state != .stopped && auth == sent ? .revoked : .ok
     } catch {
       return .failed
     }
