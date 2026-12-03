@@ -327,7 +327,8 @@ test('daemon registers during recovery, attaches live terminals immediately and 
   zmxIso.start('cc-visible', ['/bin/sh', '-c', 'echo already-attached; exec cat']);
   const bin = path.join(rig.data, 'worker-bin');
   fs.mkdirSync(bin);
-  fs.symlinkSync('/bin/cat', path.join(bin, 'opencode'));
+  // uutils 的 cat（Ubuntu 26.04）按调用名分派，软链接成别的名字会立刻退出
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\nexec /bin/cat\n', { mode: 0o755 });
   const start = rig.browser.msgs.length;
   await rig.startDaemon({ CLAUDE_CONFIG_DIR: root, LINE_AGENT_ARGV_LOG: argvLog, PATH: bin + path.delimiter + process.env.PATH });
   const machine = await until(() => {
