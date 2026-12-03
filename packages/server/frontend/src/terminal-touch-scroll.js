@@ -127,8 +127,22 @@ export function attachTerminalTouchScroll(term, host, sendText) {
     lastY = e.clientY;
     if (!dy) return;
     const cell = renderer.dimensions.css.cell;
-    if (term.modes.mouseTrackingMode !== 'none') {
+    const buffer = term.buffer.active;
+    const mode = term.modes;
+    // Only VT200/drag/any-event tracking accept wheel reports. X10 handles clicks.
+    const reportsWheel = mode.mouseTrackingMode !== 'none' && mode.mouseTrackingMode !== 'x10';
+    if (reportsWheel || buffer.type === 'alternate') {
       if (offset) align();
+      if (!reportsWheel) {
+        remainder += dy;
+        const lines = Math.trunc(remainder / cell.height);
+        if (lines) {
+          const prefix = mode.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
+          sendText((prefix + (lines > 0 ? 'A' : 'B')).repeat(Math.abs(lines)));
+          remainder -= lines * cell.height;
+        }
+        return;
+      }
       const taken = takeWheelSteps(remainder + dy, cell.height);
       remainder = taken.accum;
       if (!taken.steps) return;
@@ -138,7 +152,6 @@ export function attachTerminalTouchScroll(term, host, sendText) {
       sendText(buildWheelSequence(taken.steps, col, row));
       return;
     }
-    const buffer = term.buffer.active;
     const pos = Math.max(0, Math.min(buffer.baseY * cell.height, buffer.viewportY * cell.height + offset - dy));
     const top = Math.floor(pos / cell.height);
     const previousOffset = offset;
@@ -162,6 +175,9 @@ export function attachTerminalTouchScroll(term, host, sendText) {
   // touch-action:none selects the terminal at pointerdown. A non-passive
   // touchmove would make Chromium wait for the renderer to acknowledge each move.
   const render = term.onRender(drawEdge);
+  const resetGrid = () => { remainder = 0; if (offset) align(); };
+  const resize = term.onResize(resetGrid);
+  const buffers = term.buffer.onBufferChange(resetGrid);
   host.addEventListener('pointerdown', onDown, {passive:true});
   host.addEventListener('pointermove', onMove, {passive:true});
   host.addEventListener('pointerup', onUp);
@@ -172,6 +188,8 @@ export function attachTerminalTouchScroll(term, host, sendText) {
     host.removeEventListener('pointerup', onUp);
     host.removeEventListener('pointercancel', onUp);
     render.dispose();
+    resize.dispose();
+    buffers.dispose();
     align();
   };
 }

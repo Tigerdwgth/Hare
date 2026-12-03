@@ -259,10 +259,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // navigator.clipboard，复制要回退 document.execCommand，而它**必须在用户手势的
     // 调用栈里**才生效。touchend 是真手势，定时器不是。
     const selectLineAt = (clientY) => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
+      const rect = containerRef.current.querySelector('.xterm-rows').getBoundingClientRect();
       const { h } = cellSize();
-      const viewportRow = Math.max(0, Math.min(term.rows - 1, Math.floor((clientY - rect.top - 4) / h)));
+      const viewportRow = Math.max(0, Math.min(term.buffer.active.length - term.buffer.active.viewportY - 1, Math.floor((clientY - rect.top) / h)));
       const absolute = term.buffer.active.viewportY + viewportRow;
       term.selectLines(absolute, absolute);
     };
