@@ -30,6 +30,13 @@ test('empty selection refresh retains rendered cells, while selecting and cleari
     await painted();
     expect(host.querySelector('.xterm-selection div')).toBeNull();
     expect(row.textContent).toContain('review 已完成');
+    term.resize(41, 6);
+    expect(host.querySelector('.xterm-selection div')).toBeNull();
+    await new Promise<void>(resolve => term.write('\r\n'.repeat(12), resolve));
+    term.scrollToTop();
+    await painted();
+    expect(term.hasSelection()).toBe(false);
+    expect(host.querySelector('.xterm-selection div')).toBeNull();
   } finally {
     term.dispose();
     host.remove();

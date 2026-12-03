@@ -29,7 +29,12 @@ export function openTerminal(term, host) {
   let hadEndpoint = false;
   renderService.handleSelectionChanged = (start, end, columnMode) => {
     const hasEndpoint = Boolean(start || end);
-    if (hasEndpoint || hadEndpoint) updateSelection(start, end, columnMode);
+    if (hasEndpoint || hadEndpoint) {
+      updateSelection(start, end, columnMode);
+      // The DOM renderer removes the overlay on clear, but keeps its old
+      // endpoints for handleResize. Resizing must not resurrect that overlay.
+      if (!start || !end) renderService._renderer.value._selectionRenderModel.clear();
+    }
     hadEndpoint = hasEndpoint;
   };
 }
