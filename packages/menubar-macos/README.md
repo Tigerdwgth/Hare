@@ -25,12 +25,15 @@ agent 用 `hare_ask` / `msg ask` 提的问题没人答时，relay 给会话带 `
 （跨机重名加机器短名 `main · gpu-node-05`，同一台机器上也重名再加会话 ID 前 8 位）。
 点一项打开那个会话的终端（会话不在或无权访问时页面上提示一句）：
 
-- 浏览器里**已经开着** Dashboard（Chrome 或 Safari，地址以 `serverURL` 的 `scheme://host:port/` 开头）：切到那个标签页、
+- 浏览器里**已经开着** Dashboard（Chrome 或 Safari，地址以页面地址的 `scheme://host:port/` 开头）：切到那个标签页、
   窗口提到最前，只把它的 hash 改成 `#open=<machineId::sessionId>`，页面不刷新，已开的终端都在
   （`Sources/HareMenuCore/BrowserTabScript.swift`；默认浏览器先找，没在运行的浏览器不碰）。
   3 秒后回头看一眼：地址里还挂着这个 `#open=…`，说明页面没接住（部署前打开的旧页面不认 hash），
   就把这个标签页带 `?open=…` 重新载入一次，日志记「没接住跳转……已带深链接重新载入」；
-- 没开着：用深链接 `<serverURL>?open=<machineId::sessionId>` 新开一个。
+- 没开着：用深链接 `<页面地址>?open=<machineId::sessionId>` 新开一个。
+
+页面地址：relay 配了 `HARE_PUBLIC_HTTPS_ORIGIN` 就用这个 HTTPS 入口（飞书文档只能在安全页面里显示），没配就用 `serverURL`。
+菜单栏自己的连接和登录始终走 `serverURL`。HTTP 和 HTTPS 页面的登录各记各的，第一次打开 HTTPS 页面要登录一次。
 
 两种都由前端 `packages/server/frontend/src/deep-link.js` 接着处理。「打开 Dashboard」同理，开着就切过去。
 第一次点时 macOS 会问「HareMenuBar 想要控制 Google Chrome」，点允许；点了不允许就一直新开标签页，

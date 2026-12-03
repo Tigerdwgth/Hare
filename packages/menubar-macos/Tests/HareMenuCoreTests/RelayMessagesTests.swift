@@ -5,8 +5,10 @@ import XCTest
 /// PROJECTIONS.active_sessions（_filterSessions）与开发机 lib/daemon.js 发出的 hook_event）
 final class RelayMessagesTests: XCTestCase {
   func testWhoami() {
-    XCTAssertEqual(RelayMessage.decode(#"{"type":"whoami","username":"admin","role":"admin"}"#),
-                   .whoami(username: "admin", role: "admin"))
+    XCTAssertEqual(RelayMessage.decode(#"{"type":"whoami","username":"admin","role":"admin","publicHttpsOrigin":null}"#),
+                   .whoami(username: "admin", role: "admin", publicHttpsOrigin: nil))
+    XCTAssertEqual(RelayMessage.decode(#"{"type":"whoami","username":"admin","role":"admin","publicHttpsOrigin":"https://relay.example.com"}"#),
+                   .whoami(username: "admin", role: "admin", publicHttpsOrigin: "https://relay.example.com"))
   }
 
   func testMachineList() {

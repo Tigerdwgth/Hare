@@ -276,12 +276,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.addItem(item)
   }
 
+  private var browserConfig: MenuBarConfig { config.forBrowser(publicHttpsOrigin: tracker.publicHttpsOrigin) }
+
   /// 点会话：已经开着 Dashboard 的标签页就切过去、改 hash 让它打开那个会话（不刷新）；没开着才用深链接新开一个
   @objc private func openSession(_ sender: NSMenuItem) {
     guard let ref = sender.representedObject as? [String], ref.count == 2 else { return }
     do {
-      let url = try config.openSessionURL(machineId: ref[0], sessionId: ref[1])
-      let fragment = config.openSessionFragment(machineId: ref[0], sessionId: ref[1])
+      let url = try browserConfig.openSessionURL(machineId: ref[0], sessionId: ref[1])
+      let fragment = browserConfig.openSessionFragment(machineId: ref[0], sessionId: ref[1])
       openReusingTab(newTabURL: url, fragment: fragment)
     } catch {
       log("\(error)")
@@ -289,13 +291,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc private func openDashboard() {
-    guard let url = URL(string: config.serverURL) else { return }
+    guard let url = URL(string: browserConfig.serverURL) else { return }
     openReusingTab(newTabURL: url, fragment: nil)
   }
 
   private func openReusingTab(newTabURL: URL, fragment: String?) {
     do {
-      let prefix = try config.dashboardTabPrefix()
+      let prefix = try browserConfig.dashboardTabPrefix()
       if case .focused(let browser) = BrowserTabs.focusDashboard(prefix: prefix, fragment: fragment, sampleURL: newTabURL, log: log) {
         if let fragment {
           DispatchQueue.main.asyncAfter(deadline: .now() + BrowserTabs.handoffCheckDelay) { [weak self] in

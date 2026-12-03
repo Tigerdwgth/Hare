@@ -110,6 +110,8 @@ public struct SessionTracker: Sendable {
   private var folders: [ProjectFolder] = []
   public private(set) var config: MenuBarConfig
   public private(set) var selfUsername: String?
+  /// relay 的 HTTPS 入口，打开页面时用（MenuBarConfig.forBrowser）
+  public private(set) var publicHttpsOrigin: String?
 
   /// machineId → 这台机器上属于我的会话（开发机给的顺序）
   private var sessionsByMachine: [String: [ActiveSession]] = [:]
@@ -130,6 +132,7 @@ public struct SessionTracker: Sendable {
   /// 换账号 / 退出登录：别人的阶段记忆不能带过去
   public mutating func reset() {
     selfUsername = nil
+    publicHttpsOrigin = nil
     folders = []
     sessionsByMachine = [:]
     phaseByKey = [:]
@@ -144,9 +147,10 @@ public struct SessionTracker: Sendable {
     switch message {
     case .projectFolders(let snapshot):
       folders = snapshot
-    case .whoami(let username, _):
+    case .whoami(let username, _, let httpsOrigin):
       if let cur = selfUsername, cur != username { reset() }
       selfUsername = username
+      publicHttpsOrigin = httpsOrigin
     case .machineList(let online):
       let set = Set(online)
       for mid in sessionsByMachine.keys where !set.contains(mid) { sessionsByMachine[mid] = nil }
