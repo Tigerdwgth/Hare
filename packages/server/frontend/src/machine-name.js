@@ -29,6 +29,8 @@ export function machineTitle(mid) {
   return short === mid ? undefined : mid;
 }
 
+const machineOrder = new Intl.Collator('en', { numeric: true });
+
 /**
  * 开发机分组 / 机器标签的排列顺序：按 machineId（数字段按数值比，gpu-2 排在 gpu-10 前面）。
  *
@@ -40,5 +42,5 @@ export function machineTitle(mid) {
  * @param {string} b
  */
 export function compareMachineId(a, b) {
-  return String(a || 'local').localeCompare(String(b || 'local'), 'en', { numeric: true });
+  return a === b ? 0 : machineOrder.compare(String(a || 'local'), String(b || 'local'));
 }

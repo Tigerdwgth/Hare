@@ -5,7 +5,13 @@
 // （laptop-a.tailnet-example.ts.net，daemon 用主机名当 machineId 的结果）。
 
 import { describe, test, expect } from 'vitest';
-import { shortMachineId, machineTitle } from '../src/machine-name.js';
+import { shortMachineId, machineTitle, compareMachineId } from '../src/machine-name.js';
+
+test('开发机按完整名称和数字序号排序，缺省名与 local 相同', () => {
+  expect(['gpubox10', 'gpubox2', 'gpubox1'].sort(compareMachineId)).toEqual(['gpubox1', 'gpubox2', 'gpubox10']);
+  expect(compareMachineId('workbox', 'workbox')).toBe(0);
+  expect(compareMachineId(undefined, 'local')).toBe(0);
+});
 
 describe('短名', () => {
   test('带 DNS 域的主机名只留第一段（线上真实样本）', () => {
