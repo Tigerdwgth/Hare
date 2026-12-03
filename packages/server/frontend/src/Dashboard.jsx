@@ -442,7 +442,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 跟着当前打开的会话走。目录优先用会话所在 git 工作区的顶层（会话在里面 cd 来 cd 去，面板不跟着重置），
   // 开发机还会按它再算一遍项目根，所以不在仓库里时给会话目录就行。
   const docsCwd = listedSession?.git?.root || listedSession?.cwd || activeTerminal?.cwd || '';
-  const showEnabled = !!relayFeatures?.includes('show/1');
+  const showEnabled = Array.isArray(relayFeatures) && relayFeatures.includes('show/1');
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
     showEnabled && activeTerminal ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
   // 只在终端视图里、有打开的会话时显示；窄屏放不下并排，直接铺满
