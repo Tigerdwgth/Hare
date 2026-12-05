@@ -120,6 +120,11 @@ export function attachImeCursorSync(term, container) {
 //      则照常交给 xterm（发出那几个字母 + 一次退格）。
 //
 // 不在组合中的上屏/删除都在 beforeinput 上处理并取消（字不进 textarea），原因见 onBeforeInput。
+// 例外是 xterm 已在 keypress 里发出的字：大写 A–Z（xterm 为 macOS 大写锁定留的 HACK，keydown 放行、
+// 改在 keypress 发）和第三层 Shift（macOS 的 Option、Windows 的 AltGr）。xterm 的 keypress 处理
+// 不取消默认动作，浏览器随后照样派发 beforeinput(insertText)；xterm 自己靠 _keyPressHandled 在 input
+// 上跳过它，这里若再发一次，每个大写字母就进终端两次。所以 keypress 发出的那个字（term.onKey 里
+// domEvent 为 keypress）到达 beforeinput 时只拦不发。
 //
 // ④ 出口把关（11-19）。上面按「事件序列」认第二个 keydown 的做法，用户实机（豆包）仍报多删，
 //    说明豆包走的是另一条序列，例如：时间戳不同的补发按键，或者组合结束后才到的删除。
@@ -193,6 +198,7 @@ export function attachImeCommitInput(term, container, {
   let forcedText = null;        // 强制提交的那段文字，下次按键前到达的同文 insertText 视为重复
   let deleteHandled = false;    // 本次 Backspace 已交给输入法，或已向终端发过 DEL；到下一次按键前的删除通知都不再转发
   const backspacePress = createBackspacePress();   // 这里处理过的那次 Backspace 按键
+  let keypressSent = null;      // 本次按键 xterm 已在 keypress 里发出的字，随后的同文 insertText 不再发
   let waitComposition = false;  // xterm 还没把刚结束的组合发出去
   const queued = [];
   // ④ 出口把关
@@ -240,6 +246,7 @@ export function attachImeCommitInput(term, container, {
       return;
     }
     forcedText = null;
+    keypressSent = null;
     deleteHandled = false;
     backspacePress.clear();
     imeBackspace = false;
@@ -287,7 +294,8 @@ export function attachImeCommitInput(term, container, {
   // 不在组合中的上屏 / 删除由这里发。返回 true 表示已处理（调用方负责拦住事件）
   const handleEdit = (e) => {
     if (e.inputType === 'insertText' && e.data) {
-      if (forcedText !== null && e.data === forcedText) forcedText = null;   // 强制提交后输入法重交的同一段
+      if (keypressSent !== null && e.data === keypressSent) keypressSent = null;   // xterm 已在 keypress 里发过
+      else if (forcedText !== null && e.data === forcedText) forcedText = null;   // 强制提交后输入法重交的同一段
       else send(e.data);
       return true;
     }
@@ -335,9 +343,13 @@ export function attachImeCommitInput(term, container, {
   ];
   listeners.forEach(([name, fn]) => container.addEventListener(name, fn, true));
   container.addEventListener('compositionend', onCompositionFlushed);
+  const keySubscription = term.onKey(({ key, domEvent }) => {
+    if (domEvent.type === 'keypress') keypressSent = key;
+  });
   return {
     filterOutgoing,
     dispose() {
+      keySubscription.dispose();
       listeners.forEach(([name, fn]) => container.removeEventListener(name, fn, true));
       container.removeEventListener('compositionend', onCompositionFlushed);
     },

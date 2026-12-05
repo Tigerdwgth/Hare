@@ -134,6 +134,33 @@ test('普通按键（不经输入法）照旧由 xterm 处理', async () => {
   expect(sent).toEqual(['+']);
 });
 
+// 浏览器的真实顺序（真 Chrome 实测）：keydown → keypress → beforeinput(insertText)。
+// xterm 把大写 A–Z 留到 keypress 才发，且不取消默认动作，所以 beforeinput 照样来。
+function typeViaKeypress(char, code, keyCode, modifiers = {}) {
+  fireKey(textarea(), 'keydown', { key: char, code, keyCode, ...modifiers });
+  fireKey(textarea(), 'keypress', { key: char, code, keyCode: char.charCodeAt(0), charCode: char.charCodeAt(0), ...modifiers });
+  return imeBeforeInput(char);
+}
+
+test('大写字母（xterm 在 keypress 里发）只发一次，随后的 insertText 被拦下', async () => {
+  setup({ withFix: true });
+  const cancelled = typeViaKeypress('A', 'KeyA', 65, { shiftKey: true });
+  await sleep(20);
+  expect(sent).toEqual(['A']);
+  expect(cancelled).toBe(true);
+  expect(textarea().value).toBe('');
+});
+
+test('连续大写字母与其它键混打，每个键各发一次、顺序不乱', async () => {
+  setup({ withFix: true });
+  typeViaKeypress('H', 'KeyH', 72, { shiftKey: true });
+  fireKey(textarea(), 'keydown', { key: 'i', code: 'KeyI', keyCode: 73 });
+  typeViaKeypress('Z', 'KeyZ', 90, { shiftKey: true });
+  typeViaKeypress('Z', 'KeyZ', 90, { shiftKey: true });
+  await imeKey('+', { delayMs: 0 });
+  expect(sent).toEqual(['H', 'i', 'Z', 'Z', '+']);
+});
+
 test('isLetterFreeComposition：只有符号/数字才算；拼音、汉字、假名都有字母', () => {
   expect(['+', '->', '！', '12', '（）'].every(isLetterFreeComposition)).toBe(true);
   expect(['', 'n', 'ni1', '你', 'に', null].some(isLetterFreeComposition)).toBe(false);
