@@ -125,11 +125,20 @@ describe('composer skill menu', () => {
     expect(sent[1]).toBe('workbox');
   });
 
-  test('the target picker consumes Enter and Tab while its relay response is pending', () => {
+  test('the target picker consumes Tab while its relay response is pending; Enter is left to send', () => {
     const ref = listResponse('@', '', null);
-    expect(ref.current.handleKey('Enter')).toBe(true);
+    expect(ref.current.handleKey('Enter')).toBe(false);
     expect(ref.current.handleKey('Tab')).toBe(true);
     expect(sent).toEqual([]);
+  });
+
+  test('Enter sends a typed slash command as is, even when the menu has a match; only Tab picks', () => {
+    const { input } = render({ skillContext: agent });
+    type(input, '/whoami');
+    expect(host.querySelector('[aria-selected=true]')).not.toBeNull();
+    key(input, 'Enter');
+    expect(sent).toEqual(['/whoami', '\r']);
+    expect(input.value).toBe('');
   });
 
   test('agent rows preserve namespaced slash commands and distinguish a native skill with the same name', () => {
@@ -143,7 +152,8 @@ describe('composer skill menu', () => {
     act(() => rows[0].click());
     act(() => rows[1].click());
     const ref = listResponse('/', 'tools:check', { skills });
-    act(() => ref.current.handleKey('Enter'));
+    expect(ref.current.handleKey('Enter')).toBe(false);
+    act(() => ref.current.handleKey('Tab'));
     expect(sent).toEqual(['/review ', '$review ', '/tools:check ']);
   });
 });

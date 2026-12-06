@@ -81,8 +81,9 @@ export function SkillMenuList({ context, token, id, ref, onInsert, onClose, repl
   useImperativeHandle(ref, () => ({
     handleKey(key) {
       if (key === 'Escape') { onClose(); return true; }
-      if (!selected) return !slash && !reply && (key === 'Enter' || key === 'Tab');
-      if (key === 'Enter' || key === 'Tab') { pick(selected); return true; }
+      // Only Tab picks: Enter always sends the draft as typed, so `/model` reaches the agent unchanged
+      if (!selected) return !slash && !reply && key === 'Tab';
+      if (key === 'Tab') { pick(selected); return true; }
       if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
       const next = rows.indexOf(selected) + (key === 'ArrowDown' ? 1 : -1);
       select(rows[(next + rows.length) % rows.length]);
