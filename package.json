@@ -76,6 +76,7 @@
     "packages/server/show-frame-policy.mts",
     "packages/server/traffic-stats.mts",
     "packages/server/usage-store.js",
+    "packages/server/account-quota.mts",
     "packages/server/package.json",
     "packages/server/frontend/dist/",
     "packages/server/frontend/README.md",

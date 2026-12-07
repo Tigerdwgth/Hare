@@ -439,3 +439,16 @@ test('harness identity follows shell hooks, agent-only changes and SessionEnd', 
     await report('shell');
   } finally { await relay.close(); killExact(name); }
 });
+
+test('quota/1 machine sends a full snapshot on connect and after account_quota_refresh', async () => {
+  const relay = await connectRelay();
+  try {
+    const register = await relay.waitFor(m => m.type === 'register');
+    assert.ok(register.capabilities.includes('quota/1'));
+    await relay.waitFor(m => m.type === 'account_quota' && Array.isArray(m.accounts));
+    relay.received.length = 0;
+    relay.send({type:'account_quota_refresh'});
+    const update = await relay.waitFor(m => m.type === 'account_quota');
+    assert.ok(Array.isArray(update.accounts));
+  } finally { await relay.close(); }
+});
