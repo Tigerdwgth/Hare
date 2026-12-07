@@ -65,11 +65,16 @@ export class AccountQuotaStore {
 
   constructor(dataDir: string) {
     this.file = path.join(dataDir, 'account-quota.json');
-    if (fs.existsSync(this.file)) {
-      const saved = fileSchema.parse(JSON.parse(fs.readFileSync(this.file, 'utf8')));
-      for (const row of saved.machines) {
-        this.machines.set(row.machineId, new Map(row.accounts.map(item => [key(item.latest), item])));
-      }
+    let json: string;
+    try {
+      json = fs.readFileSync(this.file, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    const saved = fileSchema.parse(JSON.parse(json));
+    for (const row of saved.machines) {
+      this.machines.set(row.machineId, new Map(row.accounts.map(item => [key(item.latest), item])));
     }
   }
 
@@ -77,7 +82,7 @@ export class AccountQuotaStore {
 
   replace(machineId: string, accounts: QuotaRecord[]) {
     const previous = this.machines.get(machineId);
-    if (!previous && accounts.length === 0) return;
+    if (!previous && accounts.length === 0) return false;
     const next = new Map(this.machines);
     if (accounts.length) {
       next.set(machineId, new Map(accounts.map(row => {
@@ -88,6 +93,7 @@ export class AccountQuotaStore {
     const machines = Array.from(next, ([machineId, rows]) => ({ machineId, accounts: [...rows.values()] }));
     atomic.writeFileAtomic(this.file, JSON.stringify({ version: 1, machines }));
     this.machines = next;
+    return true;
   }
 
   visible(allowedMachines: Set<string> | null) {

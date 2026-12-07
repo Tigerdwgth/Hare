@@ -1195,11 +1195,10 @@ class RelayServer {
   }
 
   _receiveAccountQuota(machineId, accounts) {
-    if (!this.machines.get(machineId).capabilities.includes('quota/1')) return;
     const snapshot = parseQuotaSnapshot(accounts);
     if (!snapshot) return;
     try {
-      this.quotas.replace(machineId, snapshot);
+      if (!this.quotas.replace(machineId, snapshot)) return;
     } catch (error) {
       console.error('[relay] account-quota.json:', error.code);
       this._broadcast({ type: 'account_quota_error', code: 'quota_save_failed', params: { machineId } },

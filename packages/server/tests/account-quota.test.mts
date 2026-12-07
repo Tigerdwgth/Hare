@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import harness from './helpers/task-relay.js';
@@ -46,7 +48,7 @@ test('quota snapshots deduplicate visible machines, preserve the last success th
   const expired = { ...newer, windows: [], fetchedAt: start + 2000, error: { code: 'expired', extra: 'discard-me' } };
   send(laptop, [expired]);
   const combined = { ...newer, machines: ['laptop-a', 'workbox'], errors: [{ machineId: 'laptop-a', code: 'expired', fetchedAt: expired.fetchedAt }] };
-  await harness.waitFor(() => latest(bob)[0]?.errors.length === 1, 'per-machine error');
+  await harness.waitFor(() => latest(bob)[0]?.errors.length === 1 && latest(admin)[0]?.errors.length === 1, 'per-machine error');
   assert.deepEqual(latest(bob), [combined]);
   assert.deepEqual(latest(admin), [combined]);
 
@@ -72,7 +74,8 @@ test('quota snapshots deduplicate visible machines, preserve the last success th
 
   const reconnected = await h.machine('workbox', [], { capabilities });
   send(reconnected, []);
-  await harness.waitFor(() => latest(restoredBob).length === 0, 'signed-out machine');
+  await harness.waitFor(() => latest(restoredBob).length === 0
+    && latest(restoredAdmin)[0]?.machines.length === 1, 'signed-out machine');
   assert.deepEqual(latest(restoredAdmin), [{ ...combined, machines: ['laptop-a'] }]);
 });
 
@@ -81,9 +84,10 @@ test('quota relay validates the whole snapshot and uses authenticated machine id
   const bob = await h.browser('bob');
   const record = { ...claude(20, start), provider: 'codex',
     credits: { hasCredits: true, unlimited: false, balance: '3.25' } };
-  machine.send(JSON.stringify({ type: 'account_quota', machineId: 'laptop-a', accounts: [record] }));
-  await harness.waitFor(() => latest(bob).length === 1, 'Codex credits');
-  const expected = [{ ...record, errors: [], machines: ['workbox'] }];
+  const otherProvider = claude(19, start);
+  machine.send(JSON.stringify({ type: 'account_quota', machineId: 'laptop-a', accounts: [record, otherProvider] }));
+  await harness.waitFor(() => latest(bob).length === 2, 'distinct providers sharing an account key');
+  const expected = [otherProvider, record].map(row => ({ ...row, errors: [], machines: ['workbox'] }));
   assert.deepEqual(latest(bob), expected);
   const file = path.join(h.dataDir, 'account-quota.json');
   const saved = fs.readFileSync(file);
@@ -104,4 +108,64 @@ test('quota relay validates the whole snapshot and uses authenticated machine id
   await harness.waitFor(() => latest(bob)[0]?.accountKey === 'bob', 'error-only account');
   assert.deepEqual(latest(bob)[0].windows, []);
   assert.deepEqual(latest(bob)[0].errors, [{ machineId: 'workbox', ...errorOnly.error, fetchedAt: start }]);
+});
+
+test('failed quota persistence retains the durable view, reports a code and accepts the next report', async () => {
+  const machine = await h.machine('workbox', [], { capabilities });
+  const viewer = await h.browser('bob');
+  const base = claude(77, start + 3000);
+  send(machine, [base]);
+  await harness.waitFor(() => latest(viewer).some((row: typeof base) => row.fetchedAt === base.fetchedAt), 'initial durable quota');
+  const file = path.join(h.dataDir, 'account-quota.json');
+  const original = fs.readFileSync(file);
+  const previous = latest(viewer);
+  const updated = claude(50, start + 4000);
+  fs.renameSync(file, file + '.saved');
+  fs.mkdirSync(file);
+  try {
+    send(machine, [updated]);
+    const err = await harness.waitFor(() => viewer.msgs.find(m => m.type === 'account_quota_error'), 'quota save error');
+    assert.deepEqual(err, { type: 'account_quota_error', code: 'quota_save_failed', params: { machineId: 'workbox' } });
+    const secondViewer = await h.browser('bob');
+    assert.deepEqual(latest(secondViewer), previous);
+  } finally {
+    fs.rmdirSync(file);
+    fs.renameSync(file + '.saved', file);
+  }
+  assert.deepEqual(fs.readFileSync(file), original);
+  send(machine, [updated]);
+  await harness.waitFor(() => latest(viewer).some((row: typeof base) => row.fetchedAt === updated.fetchedAt), 'quota persisted after recovery');
+});
+
+test('production daemon collects an expired local subscription at connect and removes it on browser refresh', async () => {
+  const home = fs.mkdtempSync(path.join(h.dataDir, 'daemon-'));
+  const authDir = path.join(home, '.grok');
+  fs.mkdirSync(authDir);
+  const file = path.join(authDir, 'auth.json');
+  const credential = JSON.stringify({ example: {
+    auth_mode: 'oidc', oidc_issuer: 'https://auth.x.ai', key: 'unusable-fixture', user_id: 'kai', email: 'kai@example.com',
+    create_time: '2020-01-01T00:00:00Z', expires_at: '2020-02-01T00:00:00Z',
+  } });
+  fs.writeFileSync(file, credential);
+  const viewer = await h.browser('alice');
+  const daemon = fork(new URL('./helpers/quota-daemon.mts', import.meta.url), {
+    cwd: home, env: { HOME: home, PATH: path.join(home, 'bin'), ZMX_DIR: path.join(home, 'zmx') },
+  });
+  const exited = once(daemon, 'exit');
+  try {
+    daemon.send({ url: `ws://127.0.0.1:${h.port}/ws`, machineToken: h.tokens.gpubox1, machineId: 'gpubox1' });
+    const visible = () => latest(viewer).find((r: { provider: string }) => r.provider === 'grok');
+    const row = await harness.waitFor(visible, 'registered daemon sends its initial quota', 10000);
+    assert.equal(row.accountLabel, 'kai@example.com');
+    assert.deepEqual(row.machines, ['gpubox1']);
+    assert.deepEqual(row.errors, [{ machineId: 'gpubox1', code: 'expired', fetchedAt: row.fetchedAt }]);
+    assert.equal(fs.readFileSync(file, 'utf8'), credential);
+    fs.unlinkSync(file);
+    viewer.send(JSON.stringify({ type: 'account_quota_refresh' }));
+    await harness.waitFor(() => !visible(), 'daemon receives refresh and reports sign-out');
+    assert.doesNotMatch(fs.readFileSync(path.join(h.dataDir, 'account-quota.json'), 'utf8'), /unusable-fixture/);
+  } finally {
+    daemon.disconnect();
+    await exited;
+  }
 });
