@@ -41,7 +41,18 @@ const storedToken = z.object({
 });
 
 export function parseAgyLogin(raw: string) {
-  const info = storedToken.parse(JSON.parse(raw));
+  // macOS go-keyring stores generic-password bytes as tagged hex or base64.
+  // The file store and Linux Secret Service return the JSON directly.
+  let json = raw;
+  if (raw.startsWith('go-keyring-encoded:')) {
+    const hex = raw.slice('go-keyring-encoded:'.length);
+    if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new QuotaFailure('invalid_data');
+    json = Buffer.from(hex, 'hex').toString('utf8');
+  } else if (raw.startsWith('go-keyring-base64:')) {
+    const b64 = z.base64().parse(raw.slice('go-keyring-base64:'.length).replace(/[\r\n]/g, ''));
+    json = Buffer.from(b64, 'base64').toString('utf8');
+  }
+  const info = storedToken.parse(JSON.parse(json));
   if (!info.token?.access_token || !['consumer', 'gcp'].includes(info.auth_method ?? '') || info.user_tier === 'free-tier') return undefined;
   return {...info, token: info.token};
 }
@@ -82,7 +93,7 @@ async function login(ctx: QuotaContext) {
         throw new QuotaFailure('request_failed');
       }
     }
-    if (stored) return stored.startsWith('go-keyring-base64:') ? Buffer.from(stored.slice('go-keyring-base64:'.length),'base64').toString() : stored;
+    if (stored) return stored;
   }
   return fallback();
 }

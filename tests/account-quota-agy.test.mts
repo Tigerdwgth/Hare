@@ -28,6 +28,18 @@ test('agy strips refresh credentials and omits free tiers and signed-out metadat
   assert.equal(parseAgyLogin(JSON.stringify({...profile, user_tier: 'free-tier'})), undefined);
 });
 
+test('agy reads both Darwin go-keyring encodings and rejects corrupt payloads', () => {
+  // zalando/go-keyring keyring_darwin.go, macOSXKeychain.Get and setCommand.
+  const json = JSON.stringify(profile);
+  const hex = Buffer.from(json).toString('hex');
+  const b64 = Buffer.from(json).toString('base64');
+  const expected = parseAgyLogin(json);
+  assert.deepEqual(parseAgyLogin('go-keyring-encoded:' + hex.toUpperCase()), expected);
+  assert.deepEqual(parseAgyLogin('go-keyring-base64:' + b64), expected);
+  assert.throws(() => parseAgyLogin('go-keyring-encoded:' + hex + 'xx'));
+  assert.throws(() => parseAgyLogin('go-keyring-base64:' + b64 + '?'));
+});
+
 test('agy skips credential storage when the CLI is absent', async t => {
   const home = await mkdtemp(join(tmpdir(), 'hare-agy-test-'));
   t.after(() => rm(home, {recursive: true, force: true}));
