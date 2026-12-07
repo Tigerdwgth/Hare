@@ -19,6 +19,7 @@ import tasks from './tasks';
 import migrate from './migrate';
 import machines from './machines';
 import usage from './usage';
+import quota from './quota';
 import messages from './messages';
 import docs from './docs';
 import notify from './notify';
@@ -45,6 +46,7 @@ const en: CatalogShape<typeof zhCN> = {
   migrate,
   machines,
   usage,
+  quota,
   messages,
   docs,
   notify,

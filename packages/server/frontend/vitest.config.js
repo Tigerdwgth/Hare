@@ -10,6 +10,7 @@ export default defineConfig({
   esbuild: { jsx: 'automatic' },
   test: {
     environment: 'jsdom',
+    css: { include: [/account-quota\.css/] }, // verify the floating bar and panel stay out of terminal layout
     setupFiles: ['./tests/setup-jsdom.js'],
     // 旧用例是 .js / .jsx；新用例一律 TS（.ts / .tsx，约定见 docs/typescript.md），四种后缀都收
     include: ['tests/**/*.test.{js,jsx,ts,tsx}'],

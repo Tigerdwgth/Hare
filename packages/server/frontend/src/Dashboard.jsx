@@ -1,3 +1,5 @@
+import AccountQuotaBar from './AccountQuota';
+import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
@@ -178,6 +180,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, []);
   // 会话间消息（docs/session-messaging.md 6.1）。relay 没回过 session_messages（旧版本）时
   // available 为假：不显示入口、徽标和右键菜单项 —— 新前端配旧后端不能有「点了没反应」的按钮。
+  const { accounts, handleQuotaMessage, refreshQuota } = useAccountQuota(sendWs, notify);
   const messaging = useSessionMessages(sendWs, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;   // 引用稳定，放进连接 effect 的依赖不会重连
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -280,6 +283,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
         const msg = parseWsMessage(e);
         if (!msg || msg.type === 'pty_data' || isPendingLaunchError(ws, msg)) return;
+        if (handleQuotaMessage(msg)) return;
         if (handleSessionMessage(msg)) return;   // session_messages / session_message
         if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
         if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
@@ -362,7 +366,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
+  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表。
@@ -647,6 +651,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         background: T.bgBase, color: T.textPrimary,
         fontFamily: T.fontSans, overflow: 'hidden',
       }}>
+        <AccountQuotaBar accounts={accounts} connected={wsReady} mobile={isMobile} onRefresh={refreshQuota}/>
         {/* 移动端汉堡按钮 */}
         {isMobile && !mobileMenuOpen && (
           <button onClick={() => setMobileMenuOpen(true)}

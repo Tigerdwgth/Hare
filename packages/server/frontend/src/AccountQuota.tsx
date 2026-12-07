@@ -1,0 +1,179 @@
+import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { formatDateTime, formatList, formatRelativeTime } from './i18n';
+import { useT, type TFunction } from './i18n/react';
+import { Icon } from './icons';
+import { useTheme } from './theme';
+import {
+  providers, WEEK, MINUTE, summaryWindow, level, percentText, windowName, errorText,
+  type AccountQuota, type Provider,
+} from './account-quota';
+import './account-quota.css';
+
+type Position = 'left' | 'center' | 'right';
+const POSITION_KEY = 'accountQuotaPosition';
+
+function storedPosition(): Position {
+  const position = localStorage.getItem(POSITION_KEY);
+  return position === 'left' || position === 'right' ? position : 'center';
+}
+
+function Meter({ percent }: { percent: number }) {
+  return <span aria-hidden="true" className="quota-meter"><span style={{ width: percent + '%' }}/></span>;
+}
+
+function Summary({ account }: { account: AccountQuota }) {
+  const t = useT();
+  const w = summaryWindow(account.windows);
+  const name = account.accountLabel, provider = t(`quota.${account.provider}`);
+  const percent = w ? percentText(w.remainingPercent, t) : t('quota.unavailable');
+  const description = w ? t('quota.remaining', { provider, account: name, percent, window: windowName(w, t) })
+    : t('quota.accountUnavailable', { provider, account: name });
+  return <span className="quota-segment" data-level={w && level(w.remainingPercent)} title={description}>
+    <span className="quota-sr">{description}</span>
+    <span className="quota-identity" aria-hidden="true">
+      <Icon name={providers[account.provider]} size={14}/>
+      <span className="quota-short">{name.split('@')[0]}</span>
+    </span>
+    {w && w.minutes !== WEEK && <span className="quota-fallback" aria-hidden="true">{windowName(w, t)}</span>}
+    {w ? <span className="quota-amount" aria-hidden="true">{percent}<Meter percent={w.remainingPercent}/></span>
+      : <span className="quota-fallback" aria-hidden="true">{percent}</span>}
+  </span>;
+}
+
+function resetTime(at: number, now: number, t: TFunction) {
+  const minutes = Math.ceil((at - now) / MINUTE);
+  if (minutes <= 0) return t('quota.resetDue');
+  if (minutes < 60) return t('quota.resetsSoon', { minutes });
+  return t('quota.resets', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+}
+
+function creditsText(credits: NonNullable<AccountQuota['credits']>, t: TFunction) {
+  if (credits.unlimited) return t('quota.unlimited');
+  if (credits.balance !== null) return t('quota.creditBalance', { balance: credits.balance });
+  return t(credits.hasCredits ? 'quota.creditsAvailable' : 'quota.noCredits');
+}
+
+function AccountDetails({ account, now }: { account: AccountQuota; now: number }) {
+  const t = useT();
+  const provider = t(`quota.${account.provider}`);
+  const stale = now - account.fetchedAt > 15 * MINUTE;
+  return <article className="quota-account">
+    <div className="quota-account-heading"><h4>{account.accountLabel}</h4>
+      {account.plan && <span className="quota-plan">{account.plan}</span>}
+    </div>
+    <div className="quota-machines" title={t('quota.machines', { names: formatList(account.machines) })}>
+      <Icon name="monitor" size={13}/><span className="quota-sr">{t('quota.machines', { names: formatList(account.machines) })}</span>
+      <span aria-hidden="true">{account.machines.join(' · ')}</span>
+    </div>
+    <ul className="quota-windows">{account.windows.map(w => <li key={w.id} className="quota-window" data-level={level(w.remainingPercent)}>
+      <span className="quota-window-name">{windowName(w, t)}</span>
+      <strong className="quota-number">{percentText(w.remainingPercent, t)}</strong>
+      <Meter percent={w.remainingPercent}/>
+      {w.resetsAt === null ? <span className="quota-reset">{t(account.provider === 'agy' ? 'quota.notStarted' : 'quota.noReset')}</span>
+        : <time className="quota-reset" dateTime={new Date(w.resetsAt).toISOString()} title={formatDateTime(w.resetsAt)}>{resetTime(w.resetsAt, now, t)}</time>}
+    </li>)}</ul>
+    {account.credits && <div className="quota-credits">{creditsText(account.credits, t)}</div>}
+    <div className="quota-updated">
+      <time title={formatDateTime(account.fetchedAt)} dateTime={new Date(account.fetchedAt).toISOString()}>
+        {t('quota.updated', { time: formatRelativeTime(account.fetchedAt, { now }) })}
+      </time>
+      {stale && <span className="quota-stale"><Icon name="warning" size={12}/>{t('quota.stale')}</span>}
+    </div>
+    {account.errors.map(error => <p className="quota-error" key={error.machineId}>
+      <Icon name="warning" size={14}/><span>{errorText(error, provider, t)}
+        {error.retryAt !== undefined && ' ' + t('quota.retryAt', { time: formatDateTime(error.retryAt) })}</span>
+    </p>)}
+  </article>;
+}
+
+function QuotaPanel({ accounts, onRefresh, connected, id }: Props & { id: string }) {
+  const t = useT();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <section className="quota-panel" aria-label={t('quota.title')} id={id}>
+    <header><h2>{t('quota.title')}</h2>
+      <button type="button" disabled={!connected} onClick={onRefresh}><Icon name="refresh" size={14}/>{t('common.refresh')}</button>
+    </header>
+    <div className="quota-body">{(Object.keys(providers) as Provider[]).map(provider => {
+      const group = accounts.filter(account => account.provider === provider);
+      return group.length > 0 && <section key={provider} className="quota-group">
+        <h3><Icon name={providers[provider]} size={15}/>{t(`quota.${provider}`)}</h3>
+        {group.map(account => <AccountDetails key={account.accountKey} account={account} now={now}/>)}
+      </section>;
+    })}</div>
+  </section>;
+}
+
+interface Props {
+  accounts: AccountQuota[];
+  connected: boolean;
+  onRefresh: () => void;
+  mobile?: boolean;
+}
+
+function FloatingQuota({ accounts, connected, onRefresh, mobile = false }: Props) {
+  const T = useTheme(), t = useT();
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState(storedPosition);
+  const wrapper = useRef<HTMLDivElement>(null), strip = useRef<HTMLButtonElement>(null);
+  const dragStart = useRef<number | null>(null), dragged = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: globalThis.PointerEvent) {
+      if (!wrapper.current!.contains(e.target as Node)) setOpen(false);
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        strip.current!.focus();
+      }
+    }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+
+  function startDrag(e: PointerEvent<HTMLButtonElement>) {
+    dragged.current = false;
+    if (mobile || e.button !== 0 || e.pointerType === 'touch') return;
+    dragStart.current = e.clientX;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function finishDrag(e: PointerEvent<HTMLButtonElement>) {
+    const start = dragStart.current;
+    dragStart.current = null;
+    if (start === null || Math.abs(e.clientX - start) < 6) return;
+    dragged.current = true;
+    const fraction = e.clientX / window.innerWidth;
+    const next = fraction < 1/3 ? 'left' : fraction > 2/3 ? 'right' : 'center';
+    setPosition(next);
+    localStorage.setItem(POSITION_KEY, next);
+  }
+  const colors = {
+    '--quota-normal': T.success, '--quota-warning': T.warning, '--quota-surface': T.material,
+    '--quota-border': T.borderHover, '--quota-shadow': T.shadow,
+  } as CSSProperties;
+  return <div className="account-quota" data-position={mobile ? 'center' : position} data-mobile={mobile} style={colors} ref={wrapper}>
+    <button ref={strip} className="quota-strip" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
+      onPointerDown={startDrag} onPointerUp={finishDrag} onPointerCancel={() => { dragStart.current = null; }}
+      onClick={e => { if (e.detail === 0 || !dragged.current) setOpen(!open); }}>
+      <span className="quota-sr">{t('quota.title')}</span>
+      <span className="quota-scroll">{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>
+      <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
+    </button>
+    {open && <QuotaPanel accounts={accounts} connected={connected} onRefresh={onRefresh} id={panelId}/>}
+  </div>;
+}
+
+export default function AccountQuotaBar(props: Props) {
+  return props.accounts.length > 0 && <FloatingQuota {...props}/>;
+}

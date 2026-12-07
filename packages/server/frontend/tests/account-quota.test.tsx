@@ -1,0 +1,137 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import App from '../src/App';
+import MobileApp from '../src/mobile/MobileApp';
+import { chooseLocale } from '../src/i18n';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness';
+import { $, $$, must } from './support/dom';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLElement, root: Root, restore: () => void;
+const minute = 60_000;
+const data = () => {
+  const now = Date.now();
+  const window = (id: string, minutes: number, remainingPercent: number, label = '', resetsAt: number | null = now + 81 * minute) =>
+    ({ id, label, minutes, remainingPercent, resetsAt });
+  const base = { machines: ['workbox'], fetchedAt: now, errors: [] };
+  return [
+    { ...base, provider: 'claude', accountKey: 'alice', accountLabel: 'alice@example.com', plan: 'Max',
+      machines: ['workbox', 'laptop-a'], fetchedAt: now - 16 * minute, windows: [
+        window('five_hour', 300, 2), window('seven_day', 10080, 89), window('seven_day_sonnet', 10080, 19, 'Sonnet', null),
+      ], errors: [{ machineId: 'laptop-a', code: 'expired', fetchedAt: now }] },
+    { ...base, provider: 'opencode', accountKey: 'bob', accountLabel: 'bob', windows: [
+      window('weekly', 10080, 50), window('monthly', 43200, 90),
+    ] },
+    { ...base, provider: 'opencode', accountKey: 'kai', accountLabel: 'kai', windows: [window('monthly', 43200, 65)] },
+    { ...base, provider: 'agy', accountKey: 'alice', accountLabel: 'alice', windows: [
+      window('gemini-weekly', 10080, 100, 'Gemini Models', null), window('third-weekly', 10080, 55, 'Claude and GPT models'),
+    ] },
+    { ...base, provider: 'codex', accountKey: 'bob', accountLabel: 'bob', windows: [window('primary', 10080, 20)],
+      credits: { hasCredits: true, unlimited: false, balance: '12.75' } },
+  ];
+};
+const socket = () => must(FakeWebSocket.instances.at(-1), 'browser socket');
+const push = (accounts: ReturnType<typeof data>) => act(() => socket().emit({ type: 'account_quota', accounts }));
+async function start(mobile = false) {
+  await act(async () => { root.render(mobile ? <MobileApp/> : <App/>); });
+  act(() => socket().open());
+  act(() => chooseLocale('en'));
+}
+const click = (el: HTMLElement) => act(() => el.click());
+
+beforeEach(() => {
+  localStorage.clear();
+  localStorage.setItem('token', 'alice');
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  restore = installDashboardHost();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  restore();
+  host.remove();
+  chooseLocale('zh-CN');
+});
+
+test.each([['desktop', false], ['mobile', true]] as const)(
+  '%s shows the lowest weekly balance, uses the longest fallback, and hides an empty report', async (_view, mobile) => {
+    await start(mobile);
+    expect(host.querySelector('.quota-strip')).toBeNull();
+    push(data());
+    const segments = $$(host, '.quota-segment');
+    expect(segments).toHaveLength(5);
+    const summary = (label: string) => must(segments.find(el => el.textContent?.includes(label)), label);
+    expect(summary('alice').textContent).toContain('19%');
+    expect(summary('alice').dataset.level).toBe('danger');
+    expect(summary('kai').textContent).toContain('Monthly');
+    expect(summary('kai').dataset.level).toBe('normal');
+    expect(segments.filter(el => el.dataset.level === 'warning')).toHaveLength(2);
+    const strip = $(host, '.quota-strip', HTMLButtonElement);
+    expect(strip.textContent).not.toContain('2%');
+    expect(strip.textContent).not.toContain('90%');
+    expect(strip.tabIndex).toBe(0);
+    expect(strip.getAttribute('aria-expanded')).toBe('false');
+    click(strip);
+    const panel = $(host, '.quota-panel');
+    expect($$(panel, '.quota-window')).toHaveLength(9);
+    expect(panel.textContent).toContain('5 hours');
+    expect(panel.textContent).toContain('Weekly');
+    expect(panel.textContent).toContain('Sonnet');
+    expect(panel.textContent).toContain('Not started');
+    expect(panel.textContent).toContain('Reset time unavailable');
+    expect(panel.textContent).toContain('1h 21m');
+    expect(panel.textContent).toContain('16 minutes ago');
+    expect(panel.textContent).toContain('Out of date');
+    expect(panel.textContent).toContain('alice@example.com');
+    expect(panel.textContent).toContain('Max');
+    expect(panel.textContent).toContain('Open Claude Code on laptop-a');
+    expect(panel.textContent).toContain('12.75');
+    expect($$(panel, 'h3').map(el => el.textContent)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'OpenCode Go']);
+    expect($(panel, '.quota-window time').title).not.toBe('');
+    click($(panel, 'button'));
+    expect(socket().sent).toContainEqual({ type: 'account_quota_refresh' });
+    act(() => socket().emit({ type: 'account_quota_error', code: 'quota_save_failed', params: { machineId: 'workbox' } }));
+    expect(host.textContent).toContain('Could not save account quotas for workbox.');
+    act(() => chooseLocale('zh-CN'));
+    expect(panel.textContent).toContain('5 小时');
+    expect(panel.textContent).toContain('未开始');
+    act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    expect(document.activeElement).toBe(strip);
+    expect(host.querySelector('.quota-panel')).toBeNull();
+    click(strip);
+    act(() => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })));
+    expect(host.querySelector('.quota-panel')).toBeNull();
+    click(strip);
+    click(strip);
+    expect(host.querySelector('.quota-panel')).toBeNull();
+    push([]);
+    expect(host.querySelector('.quota-strip')).toBeNull();
+  }
+);
+
+
+test('opening quota leaves the mounted terminal and its negotiated dimensions intact', async () => {
+  await import('../src/TerminalPanel');
+  await start();
+  act(() => {
+    socket().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/' }] });
+    socket().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'alice', cwd: '/', tool: 'bash' }] });
+  });
+  await act(async () => { $(host, '.sess-item').click(); });
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(socket().sent.some((msg: { type: string }) => msg.type === 'open_terminal')).toBe(true);
+  });
+  const terminal = $(host, '.xterm');
+  const resizeMessages = () => socket().sent.filter((msg: { type: string }) => msg.type === 'terminal_resize' || msg.type === 'open_terminal');
+  const dimensions = resizeMessages();
+  push(data());
+  expect(window.getComputedStyle($(host, '.account-quota')).position).toBe('fixed');
+  click($(host, '.quota-strip'));
+  expect(getComputedStyle($(host, '.quota-panel')).position).toBe('absolute');
+  expect($(host, '.xterm')).toBe(terminal);
+  expect(resizeMessages()).toEqual(dimensions);
+});

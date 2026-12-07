@@ -3,6 +3,7 @@ import type { DomainShape } from '../../types';
 import type zh from '../zh-CN/errors';
 
 const en: DomainShape<typeof zh> = {
+  quota_save_failed: 'Could not save account quotas for {machineId}.',
   show_index_missing: "Directory has no index.html",
   show_upgrade: 'Upgrade the daemon on this machine to open session presentations.',
   folder_item_not_found: 'This item is no longer in the list.',

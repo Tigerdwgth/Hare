@@ -4,6 +4,7 @@
 import type { Domain } from '../../types';
 
 export default {
+  quota_save_failed: '无法保存 {machineId} 的账号额度。',
   show_index_missing: "目录缺少 index.html",
   show_upgrade: '请升级这台开发机的 daemon，再打开会话展示。',
   folder_item_not_found: '此项已从清单中移除。',

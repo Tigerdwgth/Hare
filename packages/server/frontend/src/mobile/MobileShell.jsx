@@ -1,3 +1,4 @@
+import AccountQuotaBar from '../AccountQuota';
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
@@ -129,7 +130,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   const {
     ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
-    projectFolders, notices, dismiss, notify, showActionError,
+    accounts, refreshQuota, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   } = useRelay(token, {
     onAuthFailed,
@@ -307,6 +308,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {disconnected && <ReconnectBanner />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
+      <AccountQuotaBar accounts={accounts} connected={wsReady} mobile onRefresh={refreshQuota}/>
       <MobileHeader title={title} machineId={activeTerminal?.machineId} session={activeSession} connected={wsReady}
         profile={profile || { username }} isDark={isDark} questions={messaging.questions.length}
         collapsed={questionDock.collapsed} onQuestions={questionDock.toggle}

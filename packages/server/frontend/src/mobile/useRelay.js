@@ -1,3 +1,4 @@
+import { useAccountQuota } from '../useAccountQuota';
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeActiveSessions, dropOfflineMachines } from '../session-merge';
@@ -74,6 +75,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   // 会话间消息（与桌面版共用 useSessionMessages）：连上就拉一次列表；relay 不支持时 available 为假，界面不显示入口。
   // handleMessage 引用稳定（useCallback 无依赖），放进连接 effect 的依赖也不会让连接重建。
+  const { accounts, handleQuotaMessage, refreshQuota } = useAccountQuota(send, notify);
   const messaging = useSessionMessages(send, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;
   // 任务看板（与桌面版共用 useTasks）：relay 没推过 tasks 时 available 为假，手机上没有「看板」入口。
@@ -100,6 +102,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
     function handleMessage(msg) {
       if (isPendingLaunchError(wsRef.current, msg)) return;
+      if (handleQuotaMessage(msg)) return;
       if (handleSessionMessage(msg)) return;   // session_messages / session_message
       if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
       if (handleMigrationMessage(msg)) return; // 迁移：migrations / migration / migration_candidates / migration_error
@@ -206,7 +209,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       window.removeEventListener('online', reconnectNow);
       wsRef.current?.close();
     };
-  }, [loggedIn, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
+  }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
 
 
   const stopSession = useCallback((machineId, sessionId) => {
@@ -233,7 +236,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
-    projectFolders, notices, dismiss, notify, showActionError,
+    accounts, refreshQuota, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   };
 }
