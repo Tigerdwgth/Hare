@@ -30,6 +30,7 @@ export default {
   clipboardEmpty: '剪贴板是空的',
   // ── 输入框 ──
   composerLabel: '终端输入框',
+  attachTitle: '添加图片或文件：上传到这台开发机，回车时连同文字一起发出',
   skillsLabel: '技能菜单',
   skillsA2a: 'Hare 互通',
   skillsOrchestration: 'Hare 编排',

@@ -205,6 +205,42 @@ describe('输入框粘贴图片', () => {
   });
 });
 
+describe('回形针按钮（iPad 等触屏上没法拖、粘贴也不顺手）', () => {
+  const button = () => $(host, 'button[aria-label^="添加图片或文件"]', HTMLButtonElement);
+  const picker = () => $(host, 'input[type="file"]', HTMLInputElement);
+
+  test('点按钮打开系统的选文件框；选完挂成附件，回车时路径 + 文字一起发', async () => {
+    let opened = 0;
+    picker().addEventListener('click', () => { opened += 1; });
+    click(button());
+    expect(opened).toBe(1);
+    // 不限类型：iPadOS 上才会同时给出照片图库 / 拍照 / 选取文件
+    expect(picker().hasAttribute('accept')).toBe(false);
+    expect(picker().multiple).toBe(true);
+
+    Object.defineProperty(picker(), 'files', { value: [pngFile('ipad.png')], configurable: true });
+    await act(async () => {
+      picker().dispatchEvent(new window.Event('change', { bubbles: true }));
+      await vi.waitFor(() => expect(uploads().length).toBe(1), { timeout: 2000 });
+    });
+    expect(uploads()[0]).toMatchObject({ machineId: 'workbox', sessionId: 's-1', name: 'ipad.png', data: PNG_B64 });
+    await flush();
+    expect(cards().length).toBe(1);
+    expect(card(0).textContent).toContain('ipad.png');
+
+    uploaded(uploads()[0], { path: '/up/ipad.png' });
+    act(() => { input().value = '看这个'; });
+    pressEnter();
+    expect(inputs()).toEqual([b64('/up/ipad.png 看这个'), b64('\r')]);
+  });
+
+  test('断线时按钮不可点（和输入框一样，Dashboard 传 connected=false）', () => {
+    act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} cwd={undefined} style={undefined} connected={false} />); });
+    expect(button().disabled).toBe(true);
+    expect(input().disabled).toBe(true);
+  });
+});
+
 describe('输入框粘贴 / 拖入文档', () => {
   test('文本文档：卡片显示名字和大小，点开能看到内容', async () => {
     const doc = new File(['# 方案\n\n第一步：先看日志\n'], 'plan.md', { type: 'text/markdown' });

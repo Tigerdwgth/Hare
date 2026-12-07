@@ -27,6 +27,8 @@ import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
 import { createUploadTransport } from './upload-transport';
 import ComposerAttachments from './ComposerAttachments';
+import { Icon } from './icons/Icon';
+import { ICON_BUTTON_BOX } from './icons/icon-button';
 import { useTheme, xtermTheme } from './theme';
 import { t } from './i18n';
 import { useLocale } from './i18n/react';
@@ -84,6 +86,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // composer（输入框 + IME/回车/工具键透传）已抽成共用组件，与手机版同一份实现。
   // 顶栏「⏎」按钮要触发整行发送，所以留一个 ref 调它的 sendLine。
   const composerRef = useRef(null);
+  // 输入框左边回形针按钮背后的文件选择框：iPad / 触屏上没法拖文件进来，粘贴也不顺手，要有个点得到的入口
+  const filePickerRef = useRef(null);
   const sendLine = () => composerRef.current?.sendLine();
 
   // 量一次当前容器能容纳的尺寸（判据与下限见 terminal-io.js）
@@ -675,8 +679,23 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       <div style={{
         display: 'flex', gap: '4px', padding: '4px 8px',
         borderTop: `1px solid ${T.termBorder}`,
-        background: T.termBase, flexShrink: 0,
+        background: T.termBase, flexShrink: 0, alignItems: 'flex-end',
       }}>
+        <button type="button" disabled={!connected}
+          aria-label={t('terminal.attachTitle')} title={t('terminal.attachTitle')}
+          onMouseDown={e => e.preventDefault()}
+          onClick={() => filePickerRef.current?.click()}
+          style={{ ...ICON_BUTTON_BOX, width: '38px', height: '38px', background: 'transparent', border: 0,
+            borderRadius: T.radiusMd, color: T.termMuted, cursor: connected ? 'pointer' : 'default', touchAction: 'manipulation' }}>
+          <Icon name="paperclip" size={18} />
+        </button>
+        {/* 不带 accept：iPadOS / iOS 会同时给出「照片图库 / 拍照 / 选取文件」，桌面上是普通的选文件框 */}
+        <input ref={filePickerRef} type="file" multiple hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = '';   // 清掉，同一个文件能再选一次
+            if (files.length) attachFiles(files);
+          }} />
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}

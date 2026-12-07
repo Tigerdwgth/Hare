@@ -28,6 +28,7 @@ const en: DomainShape<typeof zh> = {
   clipboardEmpty: 'The clipboard is empty',
   // 不能用 'Terminal input'：那是 xterm 给自己隐藏输入框的 aria-label，同名会让读屏与输入诊断分不清两个框
   composerLabel: 'Terminal input box',
+  attachTitle: 'Add images or files: upload them to this dev machine and send them with your message',
   skillsLabel: 'Skill menu',
   skillsA2a: 'Hare A2A',
   skillsOrchestration: 'Orchestration',
