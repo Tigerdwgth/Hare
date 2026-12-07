@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readKeychain } from './keychain.mts';
 import { join } from 'node:path';
+import { userInfo } from 'node:os';
 import { z } from 'zod';
 import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
 import type { QuotaContext, QuotaRecord, QuotaWindow } from './shared.mts';
@@ -49,7 +50,9 @@ export function keychainService(env: NodeJS.ProcessEnv) {
 
 async function credentials(ctx: QuotaContext, dir: string) {
   if (process.platform === 'darwin') {
-    const text = await readKeychain(keychainService(ctx.env));
+    const username = ctx.env.USER || userInfo().username;
+    const account = /^[a-zA-Z0-9._-]+$/.test(username) ? username : 'claude-code-user';
+    const text = await readKeychain(keychainService(ctx.env), account);
     if (text !== undefined) return JSON.parse(text);
   }
   return readJson(join(dir, '.credentials.json'));
