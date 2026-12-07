@@ -24,6 +24,32 @@ Run `hare show board/ --title "Usage report"` inside the session to display a ge
 
 「今天」指当前用户与机器筛选范围内最新的上报自然日，近 7 / 30 天以同一天为终点倒数。不同机器合并时按各自上报的日期归组，离线机器仍可查看最后一次有记录的日期。筛选范围内没有记录时显示空状态。
 
+## Account quota / 账号额度
+
+The floating bar on desktop and `/m` shows one remaining percentage per subscription account. It takes the **lowest weekly allowance** across model groups. An account with no weekly window shows its longest window with its name. Open the bar to see every window, including five-hour limits, reset times, the plan and reporting machines. Values older than 15 minutes are marked stale. On desktop you can drag the bar left, center or right. Tab to the bar and press Enter to expand it, or Esc to close.
+
+桌面和 `/m` 顶部浮条为每个订阅账号显示一个剩余百分比。多个模型各有周额度时取**最低的周额度**。没有周窗口时显示最长窗口，并标出窗口名。点开可查看五小时等全部窗口、重置时间、套餐和上报机器。超过 15 分钟的数据会标记为过期。桌面可拖到顶部左、中、右三个位置。也可用 Tab 选中浮条、Enter 展开、Esc 收起。
+
+| CLI | Quota source / 额度来源 | Account identity / 账号识别 |
+| --- | --- | --- |
+| Claude Code | Subscription OAuth → `GET https://api.anthropic.com/api/oauth/usage` (`five_hour`, `seven_day*`) | `.claude.json` → `oauthAccount.accountUuid`, `emailAddress` |
+| Codex | ChatGPT login / ChatGPT 登录 → local `codex app-server` → `account/rateLimits/read` (windows, plan, credits) | `$CODEX_HOME/auth.json` → ChatGPT account ID / 账号 ID, email |
+| agy (Antigravity CLI) | `agy usage --json` → `command.data.groups[].buckets` | Login email when available, otherwise one account per machine / 登录信息有邮箱时按邮箱，否则每台机器单列 |
+| Grok Build | `https://grok.com/rest/subscriptions` → active plan / 生效套餐<br>`https://cli-chat-proxy.grok.com/v1/billing?format=credits` → billing window / 计费窗口 | Grok Build `auth.json` → `user_id`, email |
+| OpenCode Go | Console OAuth → `https://opencode.ai/console/api/go/status`<br>Go key → `https://opencode.ai/zen/go/v1/usage` (5h, week, month) | Console member and workspace / 成员与工作区<br>Go key fingerprint / Go key 指纹 |
+
+OpenCode reads its credential table in read-only mode where present, or the older `auth.json` format. The Go key endpoint omits the member ID, so identical keys match across machines. Two different keys for the same subscription appear separately. Claude API-key and gateway configurations and Codex API-key or custom-provider configurations are excluded.
+
+OpenCode 从现有凭据表只读获取登录信息，也支持旧版 `auth.json`。Go key 接口不提供成员 ID，因此同一把 key 跨机只显示一次，同一订阅的两把不同 key 会分列。Claude 的 API key 或网关配置，以及 Codex 的 API key 或自定义 provider 配置，不参与订阅额度统计。
+
+The daemon collects when it connects and every five minutes thereafter. **Refresh** asks visible online daemons with `quota/1` to collect immediately, subject to provider rate limits. To check one machine locally, run `hare quota --once` (from a checkout, `node bin/cli.js quota --once`). It prints normalized JSON, including provider errors. Hare reads credentials locally and sends only account and quota data to the relay. For an expired login, open the indicated CLI once on that machine. Hare reads credential files and keychain entries without writing them back or requesting OAuth refresh. The official Codex app-server manages its own login. agy runs in a temporary home with only the access credential it needs.
+
+daemon 连接时采集一次，此后每五分钟采集一次。浮层里的**刷新**会通知可见、在线且声明了 `quota/1` 的开发机立即采集，遇到服务端限流时按退避时间等待。开发机本地核对可运行 `hare quota --once`，从源码运行用 `node bin/cli.js quota --once`。输出为归一化 JSON，包含采集错误。Hare 仅读取本机凭据，只向 relay 上报账号与额度。凭据过期时，在提示的机器上打开一次对应 CLI。Hare 不发起 OAuth 令牌刷新，也不写回凭据。Codex 由官方 app-server 自行处理登录。agy 在临时主目录里运行，只接收查询所需的访问凭据。
+
+Quota uses the same machine catalog as the new-session picker (`GET /api/launch-machines`). Every signed-in user can see registered machines, including offline ones, plus any other online machines. Administrators can also see retained quota for machines that have since left that catalog. Session ownership and the “only me” spending filter apply to their respective views. The relay filters machines first, then groups by provider and account identity. It shows the latest successful reading and the latest error from each reporting machine that encountered one. A machine’s next report removes accounts it has signed out of. The relay atomically saves these readings and their timestamps in `account-quota.json` next to `users.db`, and sends the full visible snapshot to a browser on connection and on updates.
+
+额度沿用新建会话的机器目录（`GET /api/launch-machines`）。所有登录用户都能看到已登记的机器（含离线）和其余在线机器。管理员还能查看已移出目录机器的最近额度。会话归属和花费视图里的「仅我」各自作用于相应视图。relay 先过滤机器，再按服务商与账号标识去重，展示可见机器中最新一次成功的数据，并列出各机器当前遇到的错误。开发机上退出的账号会在该机下次上报时移除。relay 将数据和采集时间原子写入 `users.db` 同目录的 `account-quota.json`。浏览器连上时先收到可见全量，之后通过 WebSocket 收到更新，relay 重启后仍能看到上次的值和时间。
+
 ## Relay API
 
 `POST /api/usage/report` is unchanged: a machine token authenticates cumulative records, upserted by `(username, machineId, agent, date, model)` in `users.db`. Re-reporting the same key replaces the cumulative totals.
@@ -42,10 +68,10 @@ Example: `/api/usage/summary?groupBy=harness&since=2026-11-01&until=2026-11-30&m
 
 SQL performs the aggregation. `since` and `until` return the effective inclusive bounds. Presets use the maximum stored `date` within scope, including offline machines. An upload of an older date leaves this maximum unchanged. A preset with no matching reports returns null bounds and empty groups. An omitted explicit bound also returns null. `groups` contains the selected dimension (`key`) with token/cost sums; `trend` adds `date`. `byMachine` and `byAgent` supply the overview. `machineHarnesses`, `machineModels`, `machineDates` supply expanded machine rows. `availableMachines` follows the user scope and any explicit date bounds. Presets list machines with any reports in the user scope so an older offline machine can be selected. No raw usage records are sent to the browser.
 
-所有聚合均在 relay 的 SQL 中完成；浏览器只展示聚合结果。开发机筛选项受用户权限与显式日期约束。预设区间列出有上报记录的所有可见机器，以便选中较早离线的机器。在线状态来自现有 WebSocket 机器列表；离线机器的历史用量仍可查看。不新增 WebSocket 消息类型，不修改采集器和 `lib/`。
+所有聚合均在 relay 的 SQL 中完成；浏览器只展示聚合结果。开发机筛选项受用户权限与显式日期约束。预设区间列出有上报记录的所有可见机器，以便选中较早离线的机器。在线状态来自现有 WebSocket 机器列表；离线机器的历史用量仍可查看。
 
 ## Limitations / 已知限制
 
-Cost is the collector's reported estimate, not a billing invoice or remaining subscription quota. `date` follows the reporting machine's local calendar; machines in different time zones retain their reported dates. No report on a date cannot distinguish zero usage from missing collection. Machine identity is the stored full ID: renaming a machine creates a separate historical group. No machine-ID migration is required by this change.
+The Usage view reports estimated spending in USD. Provider invoices give billed amounts, and the account quota bar shows remaining subscription allowances. `date` follows the reporting machine's local calendar; machines in different time zones retain their reported dates. No report on a date cannot distinguish zero usage from missing collection. Machine identity is the stored full ID: renaming a machine creates a separate historical group. No machine-ID migration is required by this change.
 
-金额为采集器上报的估算费用，并非账单或套餐剩余额度。跨时区机器沿用各自上报的自然日。无记录的日期不能区分「未使用」与「未采集」。机器按完整 ID 区分，改名后的记录与旧名称分别统计；本次不需要机器 ID 数据迁移。
+用量视图中的金额为采集器估算的美元花费，实际收费以服务商账单为准。套餐剩余额度见顶部浮条。跨时区机器沿用各自上报的自然日。无记录的日期不能区分「未使用」与「未采集」。机器按完整 ID 区分，改名后的记录与旧名称分别统计；本次不需要机器 ID 数据迁移。
