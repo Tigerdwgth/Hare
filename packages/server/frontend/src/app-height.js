@@ -24,6 +24,11 @@ export function installAppHeightSync(win = window) {
     const vv = win.visualViewport;
     const h = vv ? vv.height * vv.scale : win.innerHeight;
     doc.documentElement.style.setProperty('--app-height', `${h}px`);
+    // 页面本来就和可视区一样高，没有可滚的内容；iPad / iPhone 的 Safari 在软键盘（或外接键盘时的快捷栏）
+    // 弹出时仍会把整页往上推一截，让获焦的输入框「露出来」—— 页面已经缩到键盘上沿了，推上去的那截
+    // 下面空着，露出 html 的底色，就是输入时底部冒出来的白条。没缩放时把它推回原位。
+    // 缩放（scale > 1）时不碰：那时的偏移是用户在拖放大镜。
+    if ((!vv || vv.scale <= 1) && (win.scrollY || win.scrollX)) win.scrollTo(0, 0);
   };
   // 旋转屏幕时 resize 先到、尺寸还是旧的，隔一帧再量一次才是转完之后的值
   const onOrientationChange = () => win.setTimeout(sync, 100);
@@ -34,9 +39,11 @@ export function installAppHeightSync(win = window) {
   win.visualViewport?.addEventListener('resize', sync);
   // 软键盘弹出后页面会被上推，visualViewport 只发 scroll 不发 resize
   win.visualViewport?.addEventListener('scroll', sync);
+  win.addEventListener('scroll', sync);
 
   return () => {
     win.removeEventListener('resize', sync);
+    win.removeEventListener('scroll', sync);
     win.removeEventListener('orientationchange', onOrientationChange);
     win.visualViewport?.removeEventListener('resize', sync);
     win.visualViewport?.removeEventListener('scroll', sync);

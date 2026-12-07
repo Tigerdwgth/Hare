@@ -10,6 +10,10 @@ import { installAppHeightSync } from '../src/app-height.js';
 
 const appHeight = () => document.documentElement.style.getPropertyValue('--app-height');
 
+function setScroll(y) {
+  Object.defineProperty(window, 'scrollY', { value: y, configurable: true, writable: true });
+}
+
 function setInnerHeight(h) {
   Object.defineProperty(window, 'innerHeight', { value: h, configurable: true, writable: true });
 }
@@ -32,6 +36,7 @@ let dispose = null;
 beforeEach(() => {
   document.documentElement.style.removeProperty('--app-height');
   setInnerHeight(800);
+  setScroll(0);
 });
 
 afterEach(() => {
@@ -93,6 +98,32 @@ describe('installAppHeightSync', () => {
     expect(appHeight()).toBe('410px');
   });
 
+  test('iPad 键盘弹出时页面被推上去：没缩放就推回顶，底部不留白条', () => {
+    const vv = installVisualViewport(700);
+    const calls = [];
+    window.scrollTo = (x, y) => { calls.push([x, y]); setScroll(0); };
+    dispose = installAppHeightSync();
+    expect(calls).toEqual([]);   // 本来就在顶上，不动
+    vv.height = 420;
+    setScroll(180);              // Safari 为了让输入框露出来把整页上推 180
+    vv.dispatchEvent(new window.Event('resize'));
+    expect(appHeight()).toBe('420px');
+    expect(calls).toEqual([[0, 0]]);
+    setScroll(60);               // 只发了 window scroll 也要推回
+    window.dispatchEvent(new window.Event('scroll'));
+    expect(calls).toEqual([[0, 0], [0, 0]]);
+  });
+
+  test('放大着的时候不动滚动位置 —— 那是用户在拖放大镜', () => {
+    const vv = installVisualViewport(400, 2);
+    const calls = [];
+    window.scrollTo = (x, y) => calls.push([x, y]);
+    setScroll(150);
+    dispose = installAppHeightSync();
+    vv.dispatchEvent(new window.Event('scroll'));
+    expect(calls).toEqual([]);
+  });
+
   test('window resize（地址栏收放）会重新校准', () => {
     removeVisualViewport();
     dispose = installAppHeightSync();
@@ -105,6 +136,11 @@ describe('installAppHeightSync', () => {
     const vv = installVisualViewport(700);
     const stop = installAppHeightSync();
     stop();
+    const calls = [];
+    window.scrollTo = () => calls.push(1);
+    setScroll(90);
+    window.dispatchEvent(new window.Event('scroll'));
+    expect(calls).toEqual([]);
     vv.height = 100;
     vv.dispatchEvent(new window.Event('resize'));
     setInnerHeight(123);
