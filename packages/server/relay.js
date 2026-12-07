@@ -174,6 +174,8 @@ const REPLY_TYPES = Object.fromEntries(Object.entries(REPLY_MATCH).map(([req, m]
 // 等回执的登记最多留这么久。开发机处理失败时回的是 pty_error 而不是对应回执
 // （或旧版 daemon 压根不回），这种登记永远等不到配对，长开的浏览器标签会一直攒着。
 const REPLY_TTL_MS = 5 * 60_000;
+// 额度只在有人看的时候拉（打开页面、切回前台、点开额度条）：同一台开发机这么久内只转一次，点「刷新」不受限
+const QUOTA_REFRESH_INTERVAL_MS = 60_000;
 
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
@@ -353,6 +355,7 @@ class RelayServer {
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
     this.shows = new SessionShows(this);
+    this._quotaForwardedAt = new Map(); // machineId → 上次转发刷新的时间（跨重连保留，重连不算互动）
     this.quotas = new AccountQuotaStore(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
     this._tasks = new AgentTasks(this);
@@ -1194,6 +1197,21 @@ class RelayServer {
     if (this.quotas.has(machineId)) this._broadcast({ type: 'account_quota' }, null, b => b.user.role !== 'admin');
   }
 
+  _requestQuota(browser, force) {
+    const allowed = this._quotaMachines(browser);
+    const now = Date.now();
+    let forwarded = false;
+    for (const [machineId, machine] of this.machines) {
+      if (!machine.capabilities.includes('quota/1') || (allowed && !allowed.has(machineId))) continue;
+      if (!force && now - (this._quotaForwardedAt.get(machineId) ?? -Infinity) < QUOTA_REFRESH_INTERVAL_MS) continue;
+      this._toMachine(machineId, { type: 'account_quota_refresh' });
+      this._quotaForwardedAt.set(machineId, now);
+      forwarded = true;
+    }
+    // 点了「刷新」却没有可问的开发机：回一份现有快照，前端据此结束「正在刷新」
+    if (force && !forwarded) this._sendTo(browser, { type: 'account_quota' });
+  }
+
   _receiveAccountQuota(machineId, accounts) {
     const snapshot = parseQuotaSnapshot(accounts);
     if (!snapshot) return;
@@ -1755,12 +1773,7 @@ class RelayServer {
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
 
     if (msg.type === 'account_quota_refresh') {
-      const allowed = this._quotaMachines(browser);
-      for (const [machineId, machine] of this.machines) {
-        if (machine.capabilities.includes('quota/1') && (!allowed || allowed.has(machineId))) {
-          this._toMachine(machineId, { type: 'account_quota_refresh' });
-        }
-      }
+      this._requestQuota(browser, msg.force === true);
     } else if (msg.type === 'set_visibility_scope') {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'read_session_completion') {

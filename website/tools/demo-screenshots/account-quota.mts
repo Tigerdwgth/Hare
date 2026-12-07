@@ -66,14 +66,31 @@ try {
   daemon.connect();
   const config = { capabilities: ['quota/1'] };
   const laptop = await h.machine('laptop-a', [], config), gpu = await h.machine('gpubox1', [], config);
-  const post = (machine: typeof laptop, accounts: unknown[]) => machine.send(JSON.stringify({ type: 'account_quota', accounts }));
   const claude = account('claude', 'alice', 'Max', [window('five_hour', 300, 84, 77), window('seven_day', 10080, 68, 4092), window('seven_day_sonnet', 10080, 42, 4092, 'Sonnet')]);
-  const showQuotas = () => {
-    const codex = account('codex', 'kai', 'Plus', [window('primary', 300, 75, 133), window('secondary', 10080, 76, 1230)]);
-    post(laptop, [claude, { ...codex, fetchedAt: at - 18 * minute }]);
-    post(gpu, [claude, account('agy', 'bob', 'Pro', [window('gemini-weekly', 10080, 18, 1813, 'Gemini'), window('gemini-5h', 300, 100, null, 'Gemini')]),
+  const codex = account('codex', 'kai', 'Plus', [window('primary', 300, 75, 133), window('secondary', 10080, 76, 1230)]);
+  const samples = new Map([
+    [laptop, [claude, { ...codex, fetchedAt: at - 18 * minute }]],
+    [gpu, [claude, account('agy', 'bob', 'Pro', [window('gemini-weekly', 10080, 18, 1813, 'Gemini'), window('gemini-5h', 300, 100, null, 'Gemini')]),
       account('grok', 'alice', 'SuperGrok', [window('monthly', 43200, 83, 7892)]),
-      account('opencode', 'kai', 'Go', [window('rolling', 300, 67, 111), window('weekly', 10080, 61, 2961), window('monthly', 43200, 74, 7892)])]);
+      account('opencode', 'kai', 'Go', [window('rolling', 300, 67, 111), window('weekly', 10080, 61, 2961), window('monthly', 43200, 74, 7892)])]],
+  ]);
+  let holdReplies = true;
+  const pending = new Set<typeof laptop>();
+  const report = (machine: typeof laptop, accounts: ReturnType<typeof account>[]) => {
+    machine.send(JSON.stringify({ type: 'account_quota', accounts }));
+    pending.delete(machine);
+  };
+  for (const [machine, accounts] of samples) {
+    machine.on('message', raw => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type !== 'account_quota_refresh') return;
+      pending.add(machine);
+      if (!holdReplies) report(machine, accounts);
+    });
+  }
+  const showQuotas = () => {
+    holdReplies = false;
+    for (const [machine, accounts] of samples) report(machine, accounts);
   };
   const origin = 'http://127.0.0.1:' + h.port;
   const server = await preview({ configFile: false, root: path.resolve('packages/server/frontend'), build: { outDir: path.resolve(build) },
@@ -89,10 +106,17 @@ try {
   const chrome = await cdp.launch(['--no-sandbox']); close.push(() => chrome.close());
   fs.mkdirSync(out, { recursive: true });
   for (const mobile of [false, true]) {
-    post(laptop, []); post(gpu, []);
+    holdReplies = true;
+    for (const machine of samples.keys()) report(machine, []);
     const name = mobile ? 'mobile' : 'desktop';
     const p = await chrome.newPage({ width: mobile ? 390 : 1440, height: mobile ? 844 : 900, scale: 1, mobile, dark: !mobile, isolated: true });
     try {
+      const refreshes: object[] = [];
+      p.on('Network.webSocketFrameSent', ({ response }) => {
+        if (response.opcode !== 1) return;
+        const msg = JSON.parse(response.payloadData);
+        if (msg.type === 'account_quota_refresh') refreshes.push(msg);
+      });
       await p.s('Network.setBypassServiceWorker', { bypass: true });
       await p.goto(base + '/favicon-32.png', 0);
       await p.evaluate('Object.assign(localStorage,' + JSON.stringify({ token: h.jwts.alice, 'hare:locale': 'zh-CN', theme: mobile ? 'light' : 'dark' }) + '); true');
@@ -106,6 +130,7 @@ try {
       }
       assert.equal(await p.evaluate("document.querySelector('.quota-strip') === null"), true);
       const before = await geometry(p);
+      await harness.waitFor(() => refreshes.length === 1, 'visible page refreshed after its initial snapshot');
       showQuotas();
       await p.waitForEl('.quota-segment:nth-child(5)');
       assert.deepEqual(await geometry(p), before);
@@ -125,13 +150,18 @@ try {
         await key(p, 'Enter');
       }
       await p.waitForEl('.quota-panel');
+      await p.waitForEl('.quota-panel header button:not([aria-busy=true])');
       assert.deepEqual(await geometry(p), before);
       assert(await p.evaluate("document.querySelector('.quota-panel').innerText.includes('5 小时')"));
       assert(await p.evaluate("document.querySelector('.quota-panel').innerText.includes('数据已过期')"));
       await p.shot(path.join(out, name + '-expanded.png'));
-      const count = laptop.msgs.filter(m => m.type === 'account_quota_refresh').length;
+      holdReplies = true;
       await p.clickEl('.quota-panel header button');
-      await harness.waitFor(() => laptop.msgs.filter(m => m.type === 'account_quota_refresh').length === count + 1, 'refresh reached demo machine');
+      await p.waitForEl('.quota-panel header button[aria-busy=true]');
+      await harness.waitFor(() => pending.size === samples.size, 'forced refresh reached both demo machines');
+      assert.deepEqual(refreshes, [{ type: 'account_quota_refresh' }, { type: 'account_quota_refresh' }, { type: 'account_quota_refresh', force: true }]);
+      showQuotas();
+      await p.waitForEl('.quota-panel header button:not([aria-busy=true])');
       await key(p, 'Escape');
       assert(await p.evaluate("!document.querySelector('.quota-panel') && document.activeElement.matches('.quota-strip')"));
       if (mobile) {

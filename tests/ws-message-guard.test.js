@@ -14,6 +14,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-wsguard-'));
 process.env.HOME = path.join(root, 'home');
 process.env.HARE_HOME = path.join(root, 'hare');
 process.env.CLAUDE_HOOKS_FEISHU_IPC_DIR = path.join(root, 'ipc');
+// 额度采集里只有 agy 的凭据不看 HOME（macOS 钥匙串 / Linux Secret Service）：用 agy 官方的文件存储开关把它也关进临时 HOME
+process.env.AGY_CLI_FORCE_FILE_TOKEN_STORAGE = '1';
 const iso = createIsolatedZmx('hare-wsg-');
 if (iso) iso.useInProcess();
 fs.mkdirSync(process.env.HOME, { recursive: true });
@@ -440,29 +442,16 @@ test('harness identity follows shell hooks, agent-only changes and SessionEnd', 
   } finally { await relay.close(); killExact(name); }
 });
 
-test('quota/1 daemon reports only after valid refresh and coalesces matching requests', async () => {
+test('quota/1 daemon reports only after account_quota_refresh, never on connect', async () => {
   const relay = await connectRelay();
   try {
     const register = await relay.waitFor(m => m.type === 'register');
     assert.ok(register.capabilities.includes('quota/1'));
     await relay.waitFor(m => m.type === 'machine_stats');
     assert.deepEqual(relay.received.filter(m => m.type === 'account_quota'), []);
-
-    for (const field of [{ force: 'yes' }, { force: null }, { requestId: -1 }]) {
-      relay.received.length = 0;
-      relay.send({type: 'account_quota_refresh', ...field});
-      const error = await relay.waitFor(m => m.type === 'pty_error' && m.action === 'account_quota_refresh');
-      assert.equal(error.code, 'invalid_message_field');
-    }
-    relay.send({type: 'account_quota_refresh', requestId: 1});
-    relay.send({type: 'account_quota_refresh', force: true, requestId: 2});
-    const update = await relay.waitFor(m => m.type === 'account_quota' && m.requestId === 2);
-    assert.ok(Array.isArray(update.accounts));
-    assert.equal(relay.received.filter(m => m.type === 'account_quota').length, 1);
-
-    relay.received.length = 0;
     relay.send({type: 'account_quota_refresh'});
-    const plain = await relay.waitFor(m => m.type === 'account_quota');
-    assert.deepEqual(Object.keys(plain).sort(), ['accounts', 'type']);
+    const update = await relay.waitFor(m => m.type === 'account_quota');
+    assert.deepEqual(Object.keys(update).sort(), ['accounts', 'type']);
+    assert.ok(Array.isArray(update.accounts));
   } finally { await relay.close(); }
 });

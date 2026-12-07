@@ -34,6 +34,12 @@ const data = () => {
 };
 const socket = () => must(FakeWebSocket.instances.at(-1), 'browser socket');
 const push = (accounts: ReturnType<typeof data>) => act(() => socket().emit({ type: 'account_quota', accounts }));
+const refresh = { type: 'account_quota_refresh' };
+const refreshes = () => socket().sent.filter((msg: { type: string }) => msg.type === refresh.type);
+function setVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+}
 async function start(mobile = false) {
   await act(async () => { root.render(mobile ? <MobileApp/> : <App/>); });
   act(() => socket().open());
@@ -51,6 +57,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  Reflect.deleteProperty(document, 'visibilityState');
+  vi.useRealTimers();
   restore();
   host.remove();
   chooseLocale('zh-CN');
@@ -92,7 +100,7 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     expect($$(panel, 'h3').map(el => el.textContent)).toEqual(['Claude Code', 'Codex', 'Antigravity', 'OpenCode Go']);
     expect($(panel, '.quota-window time').title).not.toBe('');
     click($(panel, 'button'));
-    expect(socket().sent).toContainEqual({ type: 'account_quota_refresh' });
+    expect(refreshes().at(-1)).toEqual({ ...refresh, force: true });
     act(() => socket().emit({ type: 'account_quota_error', code: 'quota_save_failed', params: { machineId: 'workbox' } }));
     expect(host.textContent).toContain('Could not save account quotas for workbox.');
     act(() => chooseLocale('zh-CN'));
@@ -112,6 +120,71 @@ test.each([['desktop', false], ['mobile', true]] as const)(
   }
 );
 
+test.each([['desktop', false], ['mobile', true]] as const)(
+  '%s pulls quota on page open, return to foreground and expansion; the refresh button forces and shows progress', async (_view, mobile) => {
+    await start(mobile);
+    setVisibility('hidden');
+    setVisibility('visible');
+    expect(refreshes()).toEqual([]);   // 第一份快照之前连接还没就绪
+    push([]);
+    expect(refreshes()).toEqual([refresh]);
+    push(data());
+    expect(refreshes()).toEqual([refresh]);
+
+    setVisibility('hidden');
+    expect(refreshes()).toHaveLength(1);
+    setVisibility('visible');
+    expect(refreshes()).toEqual([refresh, refresh]);
+    const strip = $(host, '.quota-strip');
+    click(strip);
+    expect(refreshes()).toEqual([refresh, refresh, refresh]);
+    click(strip);
+    expect(refreshes()).toHaveLength(3);   // 收起不拉
+    click(strip);
+    expect(refreshes()).toHaveLength(4);
+
+    const button = $(host, '.quota-panel button', HTMLButtonElement);
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    click(button);
+    expect(refreshes().at(-1)).toEqual({ ...refresh, force: true });
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.textContent).toContain('Refreshing');
+    act(() => chooseLocale('zh-CN'));
+    expect(button.textContent).toContain('正在刷新');
+    push(data());
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    expect(button.textContent).toBe('刷新');
+  }
+);
+
+test.each([['desktop', false], ['mobile', true]] as const)(
+  '%s sends nothing while the page stays in the background and never polls', async (_view, mobile) => {
+    vi.useFakeTimers();
+    setVisibility('hidden');
+    await start(mobile);
+    push(data());
+    act(() => { vi.advanceTimersByTime(30 * minute); });
+    expect(refreshes()).toEqual([]);
+    setVisibility('visible');
+    expect(refreshes()).toEqual([refresh]);
+    act(() => { vi.advanceTimersByTime(30 * minute); });
+    expect(refreshes()).toEqual([refresh]);
+  }
+);
+
+test.each([['desktop', false], ['mobile', true]] as const)(
+  '%s does not treat a reconnect as interaction', async (_view, mobile) => {
+    await start(mobile);
+    push(data());
+    expect(refreshes()).toEqual([refresh]);
+    vi.useFakeTimers();
+    act(() => socket().close());
+    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => socket().open());
+    push(data());
+    expect(refreshes()).toEqual([]);
+  }
+);
 
 test('opening quota leaves the mounted terminal and its negotiated dimensions intact', async () => {
   await import('../src/TerminalPanel');

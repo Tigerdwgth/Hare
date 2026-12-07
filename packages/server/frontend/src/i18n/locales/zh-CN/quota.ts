@@ -2,6 +2,7 @@ import type { Domain } from '../../types';
 
 export default {
   title: '账号额度',
+  refreshing: '正在刷新…',
   claude: 'Claude Code',
   codex: 'Codex',
   agy: 'Antigravity',

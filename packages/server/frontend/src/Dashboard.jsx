@@ -180,7 +180,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, []);
   // 会话间消息（docs/session-messaging.md 6.1）。relay 没回过 session_messages（旧版本）时
   // available 为假：不显示入口、徽标和右键菜单项 —— 新前端配旧后端不能有「点了没反应」的按钮。
-  const { accounts, handleQuotaMessage, refreshQuota } = useAccountQuota(sendWs, notify);
+  const { accounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(sendWs, notify);
   const messaging = useSessionMessages(sendWs, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;   // 引用稳定，放进连接 effect 的依赖不会重连
   const [messagesOpen, setMessagesOpen] = useState(false);
@@ -651,7 +651,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         background: T.bgBase, color: T.textPrimary,
         fontFamily: T.fontSans, overflow: 'hidden',
       }}>
-        <AccountQuotaBar accounts={accounts} connected={wsReady} mobile={isMobile} onRefresh={refreshQuota}/>
+        <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile={isMobile} onRefresh={refreshQuota}/>
         {/* 移动端汉堡按钮 */}
         {isMobile && !mobileMenuOpen && (
           <button onClick={() => setMobileMenuOpen(true)}

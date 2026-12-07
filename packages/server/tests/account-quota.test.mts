@@ -147,6 +147,9 @@ test('production daemon waits for browser interaction at connect and reconnect b
     create_time: '2020-01-01T00:00:00Z', expires_at: '2020-02-01T00:00:00Z',
   } });
   fs.writeFileSync(file, credential);
+  // PATH 只有这个空目录，任何 CLI 都找不到；macOS 的负载采集要 vm_stat，没有它就不报负载，下面等不到
+  fs.mkdirSync(path.join(home, 'bin'));
+  if (process.platform === 'darwin') fs.symlinkSync('/usr/bin/vm_stat', path.join(home, 'bin', 'vm_stat'));
   const viewer = await h.browser('alice');
   const daemon = fork(new URL('./helpers/quota-daemon.mts', import.meta.url), {
     cwd: home, env: { HOME: home, PATH: path.join(home, 'bin'), ZMX_DIR: path.join(home, 'zmx') },

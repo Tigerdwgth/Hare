@@ -75,7 +75,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   // 会话间消息（与桌面版共用 useSessionMessages）：连上就拉一次列表；relay 不支持时 available 为假，界面不显示入口。
   // handleMessage 引用稳定（useCallback 无依赖），放进连接 effect 的依赖也不会让连接重建。
-  const { accounts, handleQuotaMessage, refreshQuota } = useAccountQuota(send, notify);
+  const { accounts, handleQuotaMessage, refreshQuota, quotaRefreshing } = useAccountQuota(send, notify);
   const messaging = useSessionMessages(send, wsReady, activeSessions);
   const handleSessionMessage = messaging.handleMessage;
   // 任务看板（与桌面版共用 useTasks）：relay 没推过 tasks 时 available 为假，手机上没有「看板」入口。
@@ -236,7 +236,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
-    accounts, refreshQuota, projectFolders, notices, dismiss, notify, showActionError,
+    accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession,
   };
 }

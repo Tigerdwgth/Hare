@@ -42,11 +42,11 @@ OpenCode reads its credential table in read-only mode where present, or the olde
 
 OpenCode 从现有凭据表只读获取登录信息，也支持旧版 `auth.json`。Go key 接口不提供成员 ID，因此同一把 key 跨机只显示一次，同一订阅的两把不同 key 会分列。Claude 的 API key 或网关配置，以及 Codex 的 API key 或自定义 provider 配置，不参与订阅额度统计。
 
-Opening a visible page shows the relay’s saved snapshot, then requests fresh quota. Returning to the tab or expanding the bar also requests an update. The relay forwards these requests to each visible online daemon with `quota/1` at most once per 60 seconds, shared across viewers. A background tab sends no quota requests. Select **Refresh** to bypass the relay’s 60-second limit. The button shows progress until the request finishes. Provider rate limits still apply, and overlapping requests share the collection already in progress.
+Opening a visible page shows the relay’s saved snapshot, then requests fresh quota. Returning to the tab or expanding the bar also requests an update. The relay forwards these requests to each visible online daemon with `quota/1` at most once per 60 seconds, shared across viewers. A background tab sends no quota requests. Select **Refresh** to bypass the relay’s 60-second limit. The button shows progress until fresh data arrives. Provider rate limits still apply, and overlapping requests share the collection already in progress.
 
 To check one machine locally, run `hare quota --once` (from a checkout, `node bin/cli.js quota --once`). It prints normalized JSON, including provider errors. Hare reads credentials locally and sends only account and quota data to the relay. For an expired login, open the indicated CLI once on that machine. Hare reads credential files and keychain entries without writing them back or requesting OAuth refresh. The official Codex app-server manages its own login. agy runs in a temporary home with only the access credential it needs.
 
-打开页面后先显示 relay 保存的额度快照，再请求更新。切回标签页或展开额度条也会请求更新。relay 向每台可见、在线且声明了 `quota/1` 的开发机转发这类请求，两次转发至少间隔 60 秒，所有查看者共享该间隔。页面在后台时不会请求额度。点浮层里的**刷新**可跳过 relay 的 60 秒限制，按钮会显示刷新进度。开发机会合并同时到达的采集请求，并遵守服务商的限流退避。
+打开页面后先显示 relay 保存的额度快照，再请求更新。切回标签页或展开额度条也会请求更新。relay 向每台可见、在线且声明了 `quota/1` 的开发机转发这类请求，两次转发至少间隔 60 秒，所有查看者共享该间隔。页面在后台时不会请求额度。点浮层里的**刷新**可跳过 relay 的 60 秒限制，按钮显示「正在刷新」，直到新数据到达。开发机会合并同时到达的采集请求，并遵守服务商的限流退避。
 
 开发机本地核对可运行 `hare quota --once`，从源码运行用 `node bin/cli.js quota --once`。输出为归一化 JSON，包含采集错误。Hare 仅读取本机凭据，只向 relay 上报账号与额度。凭据过期时，在提示的机器上打开一次对应 CLI。Hare 不发起 OAuth 令牌刷新，也不写回凭据。Codex 由官方 app-server 自行处理登录。agy 在临时主目录里运行，只接收查询所需的访问凭据。
 

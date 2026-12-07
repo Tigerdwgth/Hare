@@ -86,7 +86,7 @@ function AccountDetails({ account, now }: { account: AccountQuota; now: number }
   </article>;
 }
 
-function QuotaPanel({ accounts, onRefresh, connected, id }: Props & { id: string }) {
+function QuotaPanel({ accounts, onRefresh, connected, refreshing, id }: Props & { id: string }) {
   const t = useT();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -95,7 +95,9 @@ function QuotaPanel({ accounts, onRefresh, connected, id }: Props & { id: string
   }, []);
   return <section className="quota-panel" aria-label={t('quota.title')} id={id}>
     <header><h2>{t('quota.title')}</h2>
-      <button type="button" disabled={!connected} onClick={onRefresh}><Icon name="refresh" size={14}/>{t('common.refresh')}</button>
+      <button type="button" disabled={!connected} aria-busy={refreshing} onClick={() => onRefresh(true)}>
+        <Icon name="refresh" size={14}/>{t(refreshing ? 'quota.refreshing' : 'common.refresh')}
+      </button>
     </header>
     <div className="quota-body">{(Object.keys(providers) as Provider[]).map(provider => {
       const group = accounts.filter(account => account.provider === provider);
@@ -110,11 +112,12 @@ function QuotaPanel({ accounts, onRefresh, connected, id }: Props & { id: string
 interface Props {
   accounts: AccountQuota[];
   connected: boolean;
-  onRefresh: () => void;
+  refreshing: boolean;
+  onRefresh: (force?: boolean) => void;
   mobile?: boolean;
 }
 
-function FloatingQuota({ accounts, connected, onRefresh, mobile = false }: Props) {
+function FloatingQuota({ accounts, connected, refreshing, onRefresh, mobile = false }: Props) {
   const T = useTheme(), t = useT();
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -174,12 +177,16 @@ function FloatingQuota({ accounts, connected, onRefresh, mobile = false }: Props
   return <div className="account-quota" data-position={mobile ? 'center' : position} data-mobile={mobile} style={colors} ref={wrapper}>
     <button ref={strip} className="quota-strip" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
       onPointerDown={startDrag}
-      onClick={e => { if (e.detail === 0 || !dragged.current) setOpen(!open); }}>
+      onClick={e => {
+        if (e.detail !== 0 && dragged.current) return;
+        if (!open) onRefresh();
+        setOpen(!open);
+      }}>
       <span className="quota-sr">{t('quota.title')}</span>
       <span className="quota-scroll">{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>
       <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
     </button>
-    {open && <QuotaPanel accounts={accounts} connected={connected} onRefresh={onRefresh} id={panelId}/>}
+    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId}/>}
   </div>;
 }
 
