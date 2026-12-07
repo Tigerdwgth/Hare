@@ -120,7 +120,8 @@ function FloatingQuota({ accounts, connected, onRefresh, mobile = false }: Props
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState(storedPosition);
   const wrapper = useRef<HTMLDivElement>(null), strip = useRef<HTMLButtonElement>(null);
-  const dragStart = useRef<number | null>(null), dragged = useRef(false);
+  const [dragStart, setDragStart] = useState<number | null>(null);
+  const dragged = useRef(false);
   useEffect(() => {
     if (!open) return;
     function outside(e: globalThis.PointerEvent) {
@@ -145,26 +146,34 @@ function FloatingQuota({ accounts, connected, onRefresh, mobile = false }: Props
   function startDrag(e: PointerEvent<HTMLButtonElement>) {
     dragged.current = false;
     if (mobile || e.button !== 0 || e.pointerType === 'touch') return;
-    dragStart.current = e.clientX;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragStart(e.clientX);
   }
-  function finishDrag(e: PointerEvent<HTMLButtonElement>) {
-    const start = dragStart.current;
-    dragStart.current = null;
-    if (start === null || Math.abs(e.clientX - start) < 6) return;
-    dragged.current = true;
-    const fraction = e.clientX / window.innerWidth;
-    const next = fraction < 1/3 ? 'left' : fraction > 2/3 ? 'right' : 'center';
-    setPosition(next);
-    localStorage.setItem(POSITION_KEY, next);
-  }
+  useEffect(() => {
+    if (dragStart === null) return;
+    const cancel = () => setDragStart(null);
+    const finish = (e: globalThis.PointerEvent) => {
+      cancel();
+      if (Math.abs(e.clientX - dragStart) < 6) return;
+      dragged.current = true;
+      const fraction = e.clientX / window.innerWidth;
+      const next = fraction < 1/3 ? 'left' : fraction > 2/3 ? 'right' : 'center';
+      setPosition(next);
+      localStorage.setItem(POSITION_KEY, next);
+    };
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  }, [dragStart]);
   const colors = {
     '--quota-normal': T.success, '--quota-warning': T.warning, '--quota-surface': T.material,
     '--quota-border': T.borderHover, '--quota-shadow': T.shadow,
   } as CSSProperties;
   return <div className="account-quota" data-position={mobile ? 'center' : position} data-mobile={mobile} style={colors} ref={wrapper}>
     <button ref={strip} className="quota-strip" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
-      onPointerDown={startDrag} onPointerUp={finishDrag} onPointerCancel={() => { dragStart.current = null; }}
+      onPointerDown={startDrag}
       onClick={e => { if (e.detail === 0 || !dragged.current) setOpen(!open); }}>
       <span className="quota-sr">{t('quota.title')}</span>
       <span className="quota-scroll">{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>

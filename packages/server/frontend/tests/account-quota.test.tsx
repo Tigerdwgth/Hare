@@ -135,3 +135,17 @@ test('opening quota leaves the mounted terminal and its negotiated dimensions in
   expect($(host, '.xterm')).toBe(terminal);
   expect(resizeMessages()).toEqual(dimensions);
 });
+
+test('desktop drag ends outside the strip and restores its dock after remount; mobile stays centered', async () => {
+  await start();
+  push(data());
+  const strip = $(host, '.quota-strip');
+  act(() => strip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 })));
+  act(() => document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 15 })));
+  expect($(host, '.account-quota').dataset.position).toBe('left');
+  push([]); push(data());
+  expect($(host, '.account-quota').dataset.position).toBe('left');
+  await start(true);
+  push(data());
+  expect($(host, '.account-quota').dataset.position).toBe('center');
+});
