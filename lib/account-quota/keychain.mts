@@ -2,27 +2,22 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { QuotaFailure } from './shared.mts';
 
-// Block interaction in the Security.framework process itself. A subprocess timeout on
-// 'security find-generic-password' would still allow a password prompt to appear.
-const keychainRead = `ObjC.import('Security');
-function run([service, account]) {
-  if ($.SecKeychainSetUserInteractionAllowed(false) !== 0) return 'locked';
-  const q = $.NSMutableDictionary.dictionary;
-  q.setObjectForKey($.kSecClassGenericPassword, $.kSecClass);
-  q.setObjectForKey($(service), $.kSecAttrService);
-  if (account) q.setObjectForKey($(account), $.kSecAttrAccount);
-  q.setObjectForKey($.kCFBooleanTrue, $.kSecReturnData);
-  q.setObjectForKey($.kSecUseAuthenticationUIFail, $.kSecUseAuthenticationUI);
-  const result = Ref();
-  const status = $.SecItemCopyMatching(q, result);
-  if (status === -25300) return 'absent';
-  if (status !== 0) return 'locked';
-  return ObjC.unwrap($.NSString.alloc.initWithDataEncoding(result[0], $.NSUTF8StringEncoding));
-}`;
+// Claude Code and agy store their logins with /usr/bin/security, so the item's ACL trusts exactly
+// that tool: reading through it never prompts, the same way the CLIs read their own logins.
+// Any other reader (osascript, node) is not on the ACL and is refused once interaction is disabled.
+// security exits with the low byte of the OSStatus.
+const ITEM_NOT_FOUND = 44;         // errSecItemNotFound (-25300)
+const INTERACTION_NOT_ALLOWED = 36; // errSecInteractionNotAllowed (-25308): keychain locked, e.g. an ssh-only session
 
 export async function readKeychain(service: string, account = ''): Promise<string | undefined> {
-  const { stdout } = await promisify(execFile)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', keychainRead, service, account]);
-  const result = stdout.trim();
-  if (result === 'locked') throw new QuotaFailure('keychain_locked');
-  return result === 'absent' ? undefined : result;
+  try {
+    const { stdout } = await promisify(execFile)('/usr/bin/security',
+      ['find-generic-password', '-s', service, ...(account ? ['-a', account] : []), '-w'], { timeout: 10_000 });
+    return stdout.replace(/\n$/, '');
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === ITEM_NOT_FOUND) return undefined;
+    if (code === INTERACTION_NOT_ALLOWED) throw new QuotaFailure('keychain_locked');
+    throw error;
+  }
 }

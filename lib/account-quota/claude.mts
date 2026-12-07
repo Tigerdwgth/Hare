@@ -17,10 +17,10 @@ export function parseClaudeUsage(data: unknown) {
   const { limits, ...fields } = z.record(z.string(), z.unknown()).parse(data);
   const windows = new Map<string, QuotaWindow>();
   for (const [id, entry] of Object.entries(fields)) {
-    if (entry == null || id === 'extra_usage') continue;
+    // 只有带 utilization 的才是额度窗口：seven_day_breakdown（各产品占比）这类同前缀的字段不是
+    if (id === 'extra_usage' || typeof entry !== 'object' || entry === null || !('utilization' in entry)) continue;
     const weekly = id.startsWith('seven_day');
     const session = id.startsWith('five_hour');
-    if (!weekly && !session && !(typeof entry === 'object' && 'utilization' in entry)) continue;
     const { utilization, resets_at } = usageWindow.parse(entry);
     windows.set(id, {
       id, label: id.replace(/^(seven_day|five_hour)_?/, '').replaceAll('_', ' '),

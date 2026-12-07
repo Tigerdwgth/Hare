@@ -37,6 +37,29 @@ test('Claude includes modern session, weekly and per-model limits once when both
   ].sort());
 });
 
+// 2026-12 线上 /api/oauth/usage 的真实形状（数值改过）：一堆为 null 的新字段，seven_day 带精确值与金额字段，
+// 还有同前缀但不是窗口的 seven_day_breakdown（各产品占比）
+test('Claude skips same-prefix fields that are not quota windows in the live response', () => {
+  const at = '2030-01-01T00:00:00.758737+00:00';
+  const { windows } = parseClaudeUsage({
+    five_hour: null, seven_day_opus: null, seven_day_sonnet: null, tangelo: null, pace: null, usage_scopes: null,
+    seven_day: { utilization: 60, utilization_precise: 59.4, resets_at: at, limit_dollars: null, used_dollars: null, remaining_dollars: null, locked_reason: null },
+    extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: null, currency: null },
+    limits: [
+      { kind: 'weekly_all', group: 'weekly', percent: 60, severity: 'normal', resets_at: at, scope: null, is_active: true, percent_precise: 59.4 },
+      { kind: 'weekly_scoped', group: 'weekly', percent: 99, severity: 'critical', resets_at: at,
+        scope: { model: { id: null, display_name: 'Fable' }, surface: null }, is_active: true, percent_precise: 98.8 },
+    ],
+    spend: { used: { amount_minor: 0, currency: 'USD', exponent: 2 }, limit: null, percent: 0 },
+    member_dashboard_available: false,
+    seven_day_breakdown: { as_of: at, window_started_at: at, rows: [{ key: 'claude_code', display_name: 'Claude Code', percent: 100, percent_of_limit: 60 }] },
+    weekly_scoped_shares: [{ limit_index: 1, used_percent_of_weekly: 50, allowance_percent_of_weekly: 50 }],
+  });
+  assert.deepEqual(windows.map(w => [w.id, w.label, w.minutes, w.remainingPercent]), [
+    ['seven_day', '', 10080, 40], ['seven_day_fable', 'Fable', 10080, 1],
+  ]);
+});
+
 test('Claude expired credential bytes stay unchanged and gateway or signed-out accounts are omitted', async t => {
   const home = await mkdtemp(join(tmpdir(),'quota-claude-'));
   t.after(() => rm(home,{recursive:true,force:true}));
