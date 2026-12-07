@@ -217,7 +217,7 @@ app.get('/api/me', authMiddleware, asyncRoute(async (req, res) => {
 // Only expose IDs and availability here, not the administrative machine ledger.
 function launchMachines() {
   const online = global.relayServer ? [...global.relayServer.machines.keys()] : [];
-  const ids = new Set([...machineTokens.listMachines().map(m => m.machineId), ...online]);
+  const ids = machineTokens.launchMachineIds(online);
   return [...ids].map(machineId => ({ machineId, online: online.includes(machineId) }));
 }
 app.get('/api/launch-machines', authMiddleware, (req, res) => res.json(launchMachines()));

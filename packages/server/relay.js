@@ -9,6 +9,8 @@ const projectFolders = require('./session-folders.mts');
 const machineTokens = require('./machine-tokens');
 const { AgentMessaging, projectOne, canSeeMessage } = require('./agent-messaging');
 const { SessionShows } = require('./session-show.mts');
+const path = require('node:path');
+const { AccountQuotaStore, parseQuotaSnapshot } = require('./account-quota.mts');
 const identity = require('./agent-identity');
 const { AgentTasks, BROWSER_TYPES: TASK_BROWSER_TYPES } = require('./agent-tasks');
 const { WorkerSpawns } = require('./worker-spawns.mts');
@@ -63,6 +65,7 @@ function sessionIdOf(s) {
 //   migration: 对话迁移请求（docs/agent-tasks.md 第 5 节）：被拒一律回 migration_error（同样不回 pty_error）；
 //     migrationSession 取出要校验可见性的会话（主人本人的判定在 migrations.js），migrationId 取出要校验归属的迁移
 const BROWSER_POLICY = {
+  account_quota_refresh: { open: true, noMachine: true },
   doc_annotation: { open: true },
   show_view: { session: m => m.sessionId },
   show_seen: { session: m => m.sessionId, composerReply: 'show_result' },
@@ -175,7 +178,7 @@ const REPLY_TTL_MS = 5 * 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'hook_event', 'machine_stats',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'hook_event', 'machine_stats', 'account_quota',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -183,6 +186,9 @@ const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'fo
 // 「这条消息发给某个身份时该长什么样」。所有下行都走 _sendTo，投影在那里统一施加，
 // 分支各写各的过滤迟早会漏 —— 历史上 open_terminal 的列表回推就是这么漏出去的。
 const PROJECTIONS = {
+  account_quota: (relay, browser) => ({
+    type: 'account_quota', accounts: relay.quotas.visible(relay._quotaMachines(browser)),
+  }),
   show_state: (_relay, b, { seenBy, ...msg }) => ({ ...msg, seen: seenBy.includes(b.user.username) }),
   session_list:    (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
@@ -347,6 +353,7 @@ class RelayServer {
     // 会话间消息（agent_* 请求、投递回执、读输出转发、内存收件箱），见 agent-messaging.js
     this._agents = new AgentMessaging(this);
     this.shows = new SessionShows(this);
+    this.quotas = new AccountQuotaStore(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
     // 任务看板（agent_task_*、看板请求、派活、自动指派），见 agent-tasks.js；没 initTasks 时只存内存
     this._tasks = new AgentTasks(this);
     this._workerSpawns = new WorkerSpawns(this);
@@ -1075,6 +1082,7 @@ class RelayServer {
       stopRequests: new Map(),
     });
     this._broadcastMachineList();
+    if (!machineTokens.hasMachine(machineId)) this._refreshQuotaVisibility(machineId);
     this._agents.onMachineConnected(machineId);
   }
 
@@ -1082,6 +1090,7 @@ class RelayServer {
     this.shows.offline(machineId);
     this._cancelMachineReplies(machineId);
     this.machines.delete(machineId);
+    if (!machineTokens.hasMachine(machineId)) this._refreshQuotaVisibility(machineId);
     for (const b of this.browsers.values()) {
       b.sessionSenders?.delete(machineId);
     }
@@ -1130,7 +1139,10 @@ class RelayServer {
    */
   disconnectMachine(machineId, reason = 'machine token revoked') {
     const m = this.machines.get(machineId);
-    if (!m) return false;
+    if (!m) {
+      this._refreshQuotaVisibility(machineId); // join or revoke changed the offline catalog
+      return false;
+    }
     try { m.ws.close(4003, reason); } catch {}
     return true;
   }
@@ -1172,6 +1184,29 @@ class RelayServer {
         daemon: m.daemon || null,
       })),
     };
+  }
+
+  _quotaMachines(browser) {
+    return browser.user.role === 'admin' ? null : machineTokens.launchMachineIds(this.machines.keys());
+  }
+
+  _refreshQuotaVisibility(machineId) {
+    if (this.quotas.has(machineId)) this._broadcast({ type: 'account_quota' }, null, b => b.user.role !== 'admin');
+  }
+
+  _receiveAccountQuota(machineId, accounts) {
+    if (!this.machines.get(machineId).capabilities.includes('quota/1')) return;
+    const snapshot = parseQuotaSnapshot(accounts);
+    if (!snapshot) return;
+    try {
+      this.quotas.replace(machineId, snapshot);
+    } catch (error) {
+      console.error('[relay] account-quota.json:', error.code);
+      this._broadcast({ type: 'account_quota_error', code: 'quota_save_failed', params: { machineId } },
+        null, b => b.user.role === 'admin' || this._quotaMachines(b).has(machineId));
+      return;
+    }
+    this._broadcast({ type: 'account_quota' });
   }
 
   _broadcastMachineList() {
@@ -1223,6 +1258,7 @@ class RelayServer {
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
     this._sendTo(browser, this._machineListMessage());
+    this._sendTo(browser, { type: 'account_quota' });
     // The aggregate session_list contains the same rows as the machine snapshots
     // once every connected daemon has sent its first active report.
     for (const [machineId, m] of this.machines) {
@@ -1364,6 +1400,10 @@ class RelayServer {
       this._agents.onMachineRegistered(machineId);
       if (this.feishu) this.feishu.onMachineRegistered(machineId);
       this._migrations.onMachineRegistered(machineId);   // relay 重启后等它重连来做的回滚
+      return;
+    }
+    if (msg.type === 'account_quota') {
+      this._receiveAccountQuota(machineId, msg.accounts);
       return;
     }
     // 负载上报（docs/agent-tasks.md 4.2 节）：存在机器表里，随连接；旧 daemon 不报，stats 为 null
@@ -1715,7 +1755,14 @@ class RelayServer {
 
     const watchKey = () => owners.key(msg.machineId, msg.sessionId);
 
-    if (msg.type === 'set_visibility_scope') {
+    if (msg.type === 'account_quota_refresh') {
+      const allowed = this._quotaMachines(browser);
+      for (const [machineId, machine] of this.machines) {
+        if (machine.capabilities.includes('quota/1') && (!allowed || allowed.has(machineId))) {
+          this._toMachine(machineId, { type: 'account_quota_refresh' });
+        }
+      }
+    } else if (msg.type === 'set_visibility_scope') {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'read_session_completion') {
       const username = browser.user.username;

@@ -262,6 +262,11 @@ function resolveToken(token) {
   return tokenCache.get(sha256(token))?.machineId || null;
 }
 
+/** Authenticated users can launch on every registered machine, including offline ones, and every online machine. */
+function launchMachineIds(online) {
+  return new Set([...machineCache.keys(), ...online]);
+}
+
 /** 这台机器有没有登记过 token。 */
 function hasMachine(machineId) {
   return machineCache.has(machineId);
@@ -349,7 +354,7 @@ function _resetForTest() {
 
 module.exports = {
   init, createInvite, redeemInvite, pruneInvites, listPendingInvites,
-  resolveToken, hasMachine, touch, listMachines, revokeMachine, ledgerSize, getDefaultOwner, setDefaultOwner,
+  resolveToken, hasMachine, launchMachineIds, touch, listMachines, revokeMachine, ledgerSize, getDefaultOwner, setDefaultOwner,
   getTrustSharedAccount, setTrustSharedAccount,
   DEFAULT_INVITE_TTL_MS, INVITE_PREFIX, TOKEN_PREFIX,
   _resetForTest,
