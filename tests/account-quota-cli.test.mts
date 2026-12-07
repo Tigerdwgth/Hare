@@ -13,9 +13,9 @@ test('hare quota --once prints only normalized data for the local machine', asyn
   t.after(()=>rm(home,{recursive:true,force:true}));
   const dir = join(home,'.claude');
   await mkdir(dir);
-  await writeFile(join(home,'.claude.json'),JSON.stringify({oauthAccount:{accountUuid:'alice',emailAddress:'alice@example.com'}}));
+  await writeFile(join(dir,'.claude.json'),JSON.stringify({oauthAccount:{accountUuid:'alice',emailAddress:'alice@example.com'}}));
   await writeFile(join(dir,'.credentials.json'),JSON.stringify({claudeAiOauth:{accessToken:'never-in-output',expiresAt:1,subscriptionType:'pro'}}));
-  const run = promisify(execFile)(process.execPath,[cli,'quota','--once'],{env:{HOME:home,PATH:'',HARE_MACHINE_ID:'workbox',CLAUDE_CONFIG_DIR:undefined}});
+  const run = promisify(execFile)(process.execPath,[cli,'quota','--once'],{env:{HOME:home,PATH:'',HARE_MACHINE_ID:'workbox',CLAUDE_CONFIG_DIR:dir}});
   run.child.stdin!.end();
   const {stdout,stderr} = await run;
   const rows = JSON.parse(stdout);

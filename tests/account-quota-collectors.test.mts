@@ -23,6 +23,20 @@ test('Claude preserves returned model windows and subtracts used utilization', (
   assert.match(keychainService({CLAUDE_CONFIG_DIR:'/example/claude'}), /^Claude Code-credentials-[a-f0-9]{8}$/);
 });
 
+test('Claude includes modern session, weekly and per-model limits once when both wire formats are present', () => {
+  const time = '2030-01-01T00:00:00Z';
+  const limits = [
+    { kind:'session', group:'session', percent:10, resets_at:time },
+    { kind:'weekly_all', group:'weekly', percent:28, resets_at:time },
+    { kind:'weekly_scoped', group:'weekly', percent:93, resets_at:time, scope:{model:{display_name:'Sonnet'}} },
+    { kind:'weekly_scoped', group:'weekly', percent:48, resets_at:time, scope:{surface:{display_name:'Research'}} },
+  ];
+  const { windows } = parseClaudeUsage({five_hour:{utilization:10,resets_at:time}, seven_day_sonnet:{utilization:93,resets_at:time}, limits});
+  assert.deepEqual(windows.map(w => [w.minutes,w.label,w.remainingPercent]).sort(), [
+    [300,'',90],[10080,'',72],[10080,'Sonnet',7],[10080,'Research',52],
+  ].sort());
+});
+
 test('Claude expired credential bytes stay unchanged and gateway or signed-out accounts are omitted', async t => {
   const home = await mkdtemp(join(tmpdir(),'quota-claude-'));
   t.after(() => rm(home,{recursive:true,force:true}));
@@ -40,6 +54,7 @@ test('Claude expired credential bytes stay unchanged and gateway or signed-out a
   assert.equal(row.accountKey,'account-id');
   assert.equal(row.accountLabel,'alice@example.com');
   assert.equal(await readFile(file,'utf8'),bytes);
+  assert.deepEqual(await collectClaude({...ctx, env:{...env,CLAUDE_CODE_USE_GATEWAY:'1'}}),[]);
   await writeFile(join(dir,'settings.json'),JSON.stringify({env:{ANTHROPIC_BASE_URL:'https://relay.example.com'}}));
   assert.deepEqual(await collectClaude(ctx),[]);
 });

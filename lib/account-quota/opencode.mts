@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import { z } from 'zod';
-import { collectFor, percent, QuotaFailure, quotaGet, readJson, readOptional, resetTime } from './shared.mts';
+import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, readOptional, resetTime } from './shared.mts';
 import type { QuotaContext, QuotaRecord, QuotaWindow } from './shared.mts';
 
 const consoleServer = 'https://opencode.ai/console';
@@ -135,14 +135,16 @@ function identify(login: Login, entry: Entry, ctx: QuotaContext) {
     accountLabel: meta?.orgName ? accountLabel + ' · ' + meta.orgName : accountLabel };
 }
 
-async function query(login: Login) {
+async function query(login: Login, ctx: QuotaContext) {
   if (login.type === 'oauth') {
     if (login.expires && login.expires <= Date.now()) throw new QuotaFailure('expired');
+    checkBackoff(ctx);
     const headers: Record<string, string> = { Authorization: 'Bearer ' + login.access, Accept: 'application/json' };
     if (login.metadata?.orgID) headers['x-org-id'] = login.metadata.orgID;
     const response = await quotaGet(consoleServer + '/api/go/status', headers, status => status === 404);
     return response === null ? [] : parseConsoleUsage(response);
   }
+  checkBackoff(ctx);
   const response = await quotaGet(keyUsage, { Authorization: 'Bearer ' + login.key, Accept: 'application/json' },
     (status, body) => status === 403 && entitlementError.safeParse(body).success);
   return response === null ? [] : parseGoUsage(response);
@@ -164,7 +166,7 @@ export async function collectOpenCode(ctx: QuotaContext): Promise<QuotaRecord[]>
     seen.add(identity.accountKey);
     const record = await collectFor(identity, async () => {
       if (backoff) throw backoff;
-      const windows = await query(login);
+      const windows = await query(login, ctx);
       return { windows, plan: 'OpenCode Go' };
     });
     if (record.error || record.windows.length) records.push(record);

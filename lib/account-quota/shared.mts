@@ -5,7 +5,7 @@ export const PROVIDERS = ['claude', 'codex', 'agy', 'grok', 'opencode'] as const
 export const QUOTA_CODES = ['expired', 'unauthorized', 'request_failed', 'rate_limited', 'invalid_data', 'keychain_locked'] as const;
 export type Provider = typeof PROVIDERS[number];
 export type QuotaCode = typeof QUOTA_CODES[number];
-export type QuotaContext = { home: string; machineId: string; env: NodeJS.ProcessEnv };
+export type QuotaContext = { home: string; machineId: string; env: NodeJS.ProcessEnv; retryAt?: number };
 export type QuotaWindow = { id: string; label: string; minutes: number | null; remainingPercent: number; resetsAt: number | null };
 export type QuotaIdentity = { provider: Provider; accountKey: string; accountLabel: string; plan?: string };
 export type QuotaData = { windows: QuotaWindow[]; plan?: string; credits?: { hasCredits: boolean; unlimited: boolean; balance: string | null } };
@@ -19,6 +19,11 @@ export class QuotaFailure extends Error {
     this.code = code;
     this.retryAt = retryAt;
   }
+}
+
+// Local sign-out, account changes and expiry must still be observed during a remote backoff.
+export function checkBackoff(ctx: QuotaContext) {
+  if (ctx.retryAt !== undefined && ctx.retryAt > Date.now()) throw new QuotaFailure('rate_limited', ctx.retryAt);
 }
 
 export async function readOptional(path: string) {

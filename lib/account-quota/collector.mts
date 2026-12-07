@@ -13,6 +13,7 @@ export const QUOTA_INTERVAL = 5 * 60_000;
 export class AccountQuotaCollector {
   private ctx: QuotaContext;
   private previous = new Map<Provider, QuotaRecord[]>();
+  private retryAt = new Map<Provider, number>();
   private pending?: Promise<QuotaRecord[]>;
 
   constructor(machineId: string) {
@@ -21,15 +22,18 @@ export class AccountQuotaCollector {
 
   private async read(provider: Provider) {
     const previous = this.previous.get(provider);
-    if (previous?.some(row => row.error?.retryAt !== undefined && row.error.retryAt > Date.now())) return previous;
+    const ctx = { ...this.ctx, retryAt: this.retryAt.get(provider) };
     let accounts: QuotaRecord[];
     try {
-      accounts = await collectors[provider](this.ctx);
+      accounts = await collectors[provider](ctx);
     } catch (error) {
       // Discovery can fail before the collector knows an account ID (e.g. broken JSON).
       // Preserve previously known identities so the relay keeps their last successful windows.
       const identities: QuotaIdentity[] = previous?.length ? previous : [{ provider, accountKey: 'machine:'+this.ctx.machineId, accountLabel:this.ctx.machineId }];
       accounts = identities.map(({provider, accountKey, accountLabel, plan}) => failureRecord({provider, accountKey, accountLabel, plan}, error));
+    }
+    for (const account of accounts) {
+      if (account.error?.retryAt !== undefined) this.retryAt.set(provider, account.error.retryAt);
     }
     this.previous.set(provider, accounts);
     return accounts;

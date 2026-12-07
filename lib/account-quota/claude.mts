@@ -2,22 +2,44 @@ import { createHash } from 'node:crypto';
 import { readKeychain } from './keychain.mts';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
+import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
 import type { QuotaContext, QuotaRecord, QuotaWindow } from './shared.mts';
 
 const usageWindow = z.object({ utilization: percent, resets_at: z.string().nullable() });
+const scopeName = z.object({ display_name: z.string() }).nullish();
+const meters = z.array(z.object({
+  kind: z.string(), group: z.string(), percent, resets_at: z.string().nullable(),
+  scope: z.object({ model: scopeName, surface: scopeName }).nullish(),
+}));
+
 export function parseClaudeUsage(data: unknown) {
-  const windows: QuotaWindow[] = [];
-  for (const [id, entry] of Object.entries(z.record(z.string(), z.unknown()).parse(data))) {
+  const { limits, ...fields } = z.record(z.string(), z.unknown()).parse(data);
+  const windows = new Map<string, QuotaWindow>();
+  for (const [id, entry] of Object.entries(fields)) {
     if (entry == null || id === 'extra_usage') continue;
-    if (!/^five_hour|^seven_day/.test(id) && !(typeof entry === 'object' && 'utilization' in entry)) continue;
-    const { utilization, resets_at } = usageWindow.parse(entry);
     const weekly = id.startsWith('seven_day');
-    const label = id.replace(/^(seven_day|five_hour)_?/, '').replaceAll('_', ' ');
-    windows.push({ id, label, minutes: weekly ? 10080 : id.startsWith('five_hour') ? 300 : null,
-      remainingPercent: 100 - utilization, resetsAt: resetTime(resets_at) });
+    const session = id.startsWith('five_hour');
+    if (!weekly && !session && !(typeof entry === 'object' && 'utilization' in entry)) continue;
+    const { utilization, resets_at } = usageWindow.parse(entry);
+    windows.set(id, {
+      id, label: id.replace(/^(seven_day|five_hour)_?/, '').replaceAll('_', ' '),
+      minutes: weekly ? 10080 : session ? 300 : null,
+      remainingPercent: 100 - utilization, resetsAt: resetTime(resets_at),
+    });
   }
-  return { windows };
+  if (limits != null) {
+    for (const row of meters.parse(limits)) {
+      const names = [row.scope?.model?.display_name, row.scope?.surface?.display_name].filter(Boolean);
+      const label = names.join(' · ');
+      const weekly = row.group === 'weekly';
+      const session = row.group === 'session';
+      const prefix = weekly ? 'seven_day' : session ? 'five_hour' : row.kind;
+      const id = label ? prefix + '_' + label.toLowerCase().replaceAll(' ', '_') : prefix;
+      windows.set(id, { id, label: label || (weekly || session ? '' : row.kind), minutes: weekly ? 10080 : session ? 300 : null,
+        remainingPercent: 100 - row.percent, resetsAt: resetTime(row.resets_at) });
+    }
+  }
+  return { windows: [...windows.values()] };
 }
 
 export function keychainService(env: NodeJS.ProcessEnv) {
@@ -39,7 +61,8 @@ const auth = z.object({ claudeAiOauth: z.object({
   scopes: z.array(z.string()).optional(),
 }).nullish() });
 const otherAuth = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK',
-  'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_CUSTOM_OAUTH_URL'];
+  'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_GATEWAY', 'CLAUDE_CODE_USE_MANTLE',
+  'CLAUDE_CODE_USE_ANTHROPIC_AWS', 'CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD', 'CLAUDE_CODE_CUSTOM_OAUTH_URL'];
 
 export async function collectClaude(ctx: QuotaContext): Promise<QuotaRecord[]> {
   const dir = ctx.env.CLAUDE_CONFIG_DIR || join(ctx.home, '.claude');
@@ -57,6 +80,7 @@ export async function collectClaude(ctx: QuotaContext): Promise<QuotaRecord[]> {
     const oauth = auth.optional().parse(raw)?.claudeAiOauth;
     if (!oauth || (!oauth.subscriptionType && !oauth.scopes?.includes('user:inference'))) return { windows: [] };
     if (oauth.expiresAt != null && oauth.expiresAt <= Date.now()) throw new QuotaFailure('expired');
+    checkBackoff(ctx);
     const response = await quotaGet('https://api.anthropic.com/api/oauth/usage', {
       Authorization: 'Bearer ' + oauth.accessToken, 'anthropic-beta': 'oauth-2025-04-20',
     });

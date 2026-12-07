@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
+import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
 import type { QuotaContext, QuotaRecord, QuotaWindow } from './shared.mts';
 
 const subscriptionsUrl = 'https://grok.com/rest/subscriptions';
@@ -82,6 +82,7 @@ export async function collectGrok(ctx: QuotaContext): Promise<QuotaRecord[]> {
       const expiry = login.expires_at ? Date.parse(login.expires_at) : Date.parse(login.create_time) + 30 * 86400000;
       if (expiry <= Date.now()) throw new QuotaFailure('expired');
       if (backoff) throw backoff;
+      checkBackoff(ctx);
       const headers = { Authorization: 'Bearer ' + login.key, Accept: 'application/json', 'User-Agent': 'Hare',
         'x-grok-client-surface': 'grok-build', 'x-grok-client-version': '1.0.0' };
       const plan = grokSubscription(await quotaGet(subscriptionsUrl, headers));
