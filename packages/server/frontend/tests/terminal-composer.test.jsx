@@ -141,6 +141,18 @@ describe('composer skill menu', () => {
     expect(input.value).toBe('');
   });
 
+  test('with the menu open, Enter during IME composition sends the committed line like it does without a menu', () => {
+    const { input } = render({ skillContext: agent });
+    type(input, '/');
+    expect(host.querySelector('[role=listbox]')).not.toBeNull();
+    composition(input, 'compositionstart');
+    input.value = '/会话';
+    key(input, 'Enter', { isComposing: true });
+    composition(input, 'compositionend', '会话');
+    key(input, 'Enter');                   // 输入法补发的那一下回车不能再发一行
+    expect(sent).toEqual(['/会话', '\r']);
+  });
+
   test('agent rows preserve namespaced slash commands and distinguish a native skill with the same name', () => {
     const skills = [
       { name: 'review', description: 'Review changes' },

@@ -261,15 +261,11 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     }
     if (isBackspace && composing) backspacePress.begin(e.nativeEvent);
     else backspacePress.clear();
-    if (menuRef.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      // Enter confirms the IME candidate before it may choose a menu item.
-      if (composing && e.key === 'Enter') { ignoreEnterUntilRef.current = Date.now() + IME_ENTER_ECHO_MS; return; }
-      if (!composing && e.key === 'Enter' && Date.now() < ignoreEnterUntilRef.current) {
-        ignoreEnterUntilRef.current = 0;
-        e.preventDefault();
-        return;
-      }
-      if (!composing && menuRef.current.handleKey(e.key)) { e.preventDefault(); return; }
+    // 菜单只接管 Tab / 方向键 / Esc；回车不归菜单，照常走下面的整行发送
+    if (menuRef.current && !composing && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+        && menuRef.current.handleKey(e.key)) {
+      e.preventDefault();
+      return;
     }
     if (e.key === 'Enter') {
       if (e.shiftKey) return;   // 换行走浏览器默认，组合中的 Shift+Enter 也归输入法处理
