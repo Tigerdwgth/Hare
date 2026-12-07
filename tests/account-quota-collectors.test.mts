@@ -1,0 +1,98 @@
+// Claude Code /api/oauth/usage response; openai/codex rust-v0.144.3
+// app-server-protocol/src/protocol/v2/account.rs (camelCase on the wire).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { quotaGet } from '../lib/account-quota/shared.mts';
+import { collectClaude, parseClaudeUsage, keychainService } from '../lib/account-quota/claude.mts';
+import { collectCodex, parseCodexUsage } from '../lib/account-quota/codex.mts';
+import { parseAgyUsage } from '../lib/account-quota/agy.mts';
+
+test('Claude preserves returned model windows and subtracts used utilization', () => {
+  const w = { utilization: 23.5, resets_at: '2026-12-13T12:00:00Z' };
+  const {windows} = parseClaudeUsage({ seven_day: w, seven_day_opus: w, five_hour: w, seven_day_sonnet: null, extra_usage: { is_enabled: false } });
+  assert.deepEqual(windows.map(x => [x.id, x.minutes, x.remainingPercent, x.resetsAt]), [
+    ['seven_day',10080,76.5,Date.parse(w.resets_at)], ['seven_day_opus',10080,76.5,Date.parse(w.resets_at)], ['five_hour',300,76.5,Date.parse(w.resets_at)],
+  ]);
+  assert.equal(keychainService({}), 'Claude Code-credentials');
+  assert.match(keychainService({CLAUDE_CONFIG_DIR:'/example/claude'}), /^Claude Code-credentials-[a-f0-9]{8}$/);
+});
+
+test('Claude expired credential bytes stay unchanged and gateway or signed-out accounts are omitted', async t => {
+  const home = await mkdtemp(join(tmpdir(),'quota-claude-'));
+  t.after(() => rm(home,{recursive:true,force:true}));
+  const dir = join(home,'profile');
+  await mkdir(dir);
+  const env = {CLAUDE_CONFIG_DIR:dir};
+  const ctx = {home,machineId:'workbox',env};
+  await writeFile(join(dir,'.claude.json'),JSON.stringify({oauthAccount:{accountUuid:'account-id',emailAddress:'alice@example.com'}}));
+  assert.deepEqual(await collectClaude(ctx),[]);
+  const file = join(dir,'.credentials.json');
+  const bytes = JSON.stringify({claudeAiOauth:{accessToken:'sample',refreshToken:'unused',expiresAt:1,subscriptionType:'pro',scopes:['user:profile','user:inference']}},null,2);
+  await writeFile(file,bytes);
+  const [row] = await collectClaude(ctx);
+  assert.equal(row.error?.code,'expired');
+  assert.equal(row.accountKey,'account-id');
+  assert.equal(row.accountLabel,'alice@example.com');
+  assert.equal(await readFile(file,'utf8'),bytes);
+  await writeFile(join(dir,'settings.json'),JSON.stringify({env:{ANTHROPIC_BASE_URL:'https://relay.example.com'}}));
+  assert.deepEqual(await collectClaude(ctx),[]);
+});
+
+test('Codex reads primary, secondary and additional named limits without duplicating the main bucket', () => {
+  const snap = { limitId:'codex', limitName:null, primary:{usedPercent:44,windowDurationMins:300,resetsAt:600},secondary:{usedPercent:68,windowDurationMins:10080,resetsAt:700},planType:'plus',credits:{hasCredits:true,unlimited:false,balance:'123.45'} };
+  const result = parseCodexUsage({rateLimits:snap,rateLimitsByLimitId:{codex:snap,spark:{...snap,limitId:'spark',limitName:'Spark',primary:null}}});
+  assert.equal(result.plan,'plus');
+  assert.deepEqual(result.credits,snap.credits);
+  assert.deepEqual(result.windows.map(w=>[w.minutes,w.remainingPercent,w.resetsAt]),[[300,56,600000],[10080,32,700000],[10080,32,700000]]);
+});
+
+test('Codex omits API key and custom providers before starting the client', async t => {
+  const home = await mkdtemp(join(tmpdir(),'quota-codex-'));
+  t.after(()=>rm(home,{recursive:true,force:true}));
+  const ctx = {home,machineId:'workbox',env:{CODEX_HOME:home,PATH:''}};
+  const auth = join(home,'auth.json');
+  await writeFile(auth,JSON.stringify({auth_mode:'apikey',OPENAI_API_KEY:'unused'}));
+  assert.deepEqual(await collectCodex(ctx),[]);
+  await writeFile(join(home,'config.toml'),'profile="example"\n[profiles.example]\nmodel_provider="example"\n');
+  await writeFile(auth,JSON.stringify({auth_mode:'chatgpt',tokens:{account_id:'account-id',id_token:'unused'}}));
+  const before = await readFile(auth);
+  assert.deepEqual(await collectCodex(ctx),[]);
+  assert.deepEqual(await readFile(auth),before);
+});
+
+test('agy parses the supplied CLI usage response, preserving model groups and unstarted windows', async () => {
+  const usage = JSON.parse(await readFile(new URL('./fixtures/account-quota/agy-usage.json',import.meta.url),'utf8'));
+  const {windows} = parseAgyUsage(usage);
+  assert.deepEqual(windows.map(w=>[w.id,w.minutes,w.resetsAt]), [
+    ['gemini-weekly',10080,Date.parse('2026-12-13T05:38:00Z')],['gemini-5h',300,Date.parse('2026-12-07T13:17:44Z')],['3p-weekly',10080,null],['3p-5h',300,null],
+  ]);
+  assert.equal(Math.round(windows[0].remainingPercent),98);
+  assert.equal(windows[2].label,'Claude and GPT models');
+});
+
+test('quota HTTP only issues GET, never follows redirects or refreshes after rejection, and honors Retry-After', async t => {
+  const requests:string[] = [];
+  const server = createServer((req,res)=>{
+    requests.push(req.method+' '+req.url);
+    if(req.url==='/limited') res.writeHead(429,{'Retry-After':'120'});
+    else if(req.url==='/redirect') res.writeHead(307,{Location:'/other'});
+    else res.writeHead(401);
+    res.end('private upstream error');
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>server[Symbol.asyncDispose]());
+  const base = 'http://127.0.0.1:'+(server.address() as AddressInfo).port;
+  const headers = {Authorization:'Bearer sample'};
+  await assert.rejects(quotaGet(base+'/usage',headers),{code:'unauthorized'});
+  const now = Date.now();
+  await assert.rejects(quotaGet(base+'/limited',headers),(e:any)=>e.code==='rate_limited' && e.retryAt>=now+120000);
+  await assert.rejects(quotaGet(base+'/redirect',headers),{code:'request_failed'});
+  assert.deepEqual(requests,['GET /usage','GET /limited','GET /redirect']);
+});
