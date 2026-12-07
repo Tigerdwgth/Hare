@@ -8,7 +8,6 @@ import { failureRecord, PROVIDERS } from './shared.mts';
 import type { Provider, QuotaContext, QuotaIdentity, QuotaRecord } from './shared.mts';
 
 const collectors = { claude: collectClaude, codex: collectCodex, agy: collectAgy, grok: collectGrok, opencode: collectOpenCode };
-export const QUOTA_INTERVAL = 5 * 60_000;
 
 export class AccountQuotaCollector {
   private ctx: QuotaContext;

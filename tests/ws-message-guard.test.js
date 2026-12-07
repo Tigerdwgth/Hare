@@ -440,15 +440,29 @@ test('harness identity follows shell hooks, agent-only changes and SessionEnd', 
   } finally { await relay.close(); killExact(name); }
 });
 
-test('quota/1 machine sends a full snapshot on connect and after account_quota_refresh', async () => {
+test('quota/1 daemon reports only after valid refresh and coalesces matching requests', async () => {
   const relay = await connectRelay();
   try {
     const register = await relay.waitFor(m => m.type === 'register');
     assert.ok(register.capabilities.includes('quota/1'));
-    await relay.waitFor(m => m.type === 'account_quota' && Array.isArray(m.accounts));
-    relay.received.length = 0;
-    relay.send({type:'account_quota_refresh'});
-    const update = await relay.waitFor(m => m.type === 'account_quota');
+    await relay.waitFor(m => m.type === 'machine_stats');
+    assert.deepEqual(relay.received.filter(m => m.type === 'account_quota'), []);
+
+    for (const field of [{ force: 'yes' }, { force: null }, { requestId: -1 }]) {
+      relay.received.length = 0;
+      relay.send({type: 'account_quota_refresh', ...field});
+      const error = await relay.waitFor(m => m.type === 'pty_error' && m.action === 'account_quota_refresh');
+      assert.equal(error.code, 'invalid_message_field');
+    }
+    relay.send({type: 'account_quota_refresh', requestId: 1});
+    relay.send({type: 'account_quota_refresh', force: true, requestId: 2});
+    const update = await relay.waitFor(m => m.type === 'account_quota' && m.requestId === 2);
     assert.ok(Array.isArray(update.accounts));
+    assert.equal(relay.received.filter(m => m.type === 'account_quota').length, 1);
+
+    relay.received.length = 0;
+    relay.send({type: 'account_quota_refresh'});
+    const plain = await relay.waitFor(m => m.type === 'account_quota');
+    assert.deepEqual(Object.keys(plain).sort(), ['accounts', 'type']);
   } finally { await relay.close(); }
 });

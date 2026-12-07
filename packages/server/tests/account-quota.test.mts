@@ -137,7 +137,7 @@ test('failed quota persistence retains the durable view, reports a code and acce
   await harness.waitFor(() => latest(viewer).some((row: typeof base) => row.fetchedAt === updated.fetchedAt), 'quota persisted after recovery');
 });
 
-test('production daemon collects an expired local subscription at connect and removes it on browser refresh', async () => {
+test('production daemon waits for browser interaction at connect and reconnect before reading local subscriptions', async () => {
   const home = fs.mkdtempSync(path.join(h.dataDir, 'daemon-'));
   const authDir = path.join(home, '.grok');
   fs.mkdirSync(authDir);
@@ -155,14 +155,26 @@ test('production daemon collects an expired local subscription at connect and re
   try {
     daemon.send({ url: `ws://127.0.0.1:${h.port}/ws`, machineToken: h.tokens.gpubox1, machineId: 'gpubox1' });
     const visible = () => latest(viewer).find((r: { provider: string }) => r.provider === 'grok');
-    const row = await harness.waitFor(visible, 'registered daemon sends its initial quota', 10000);
+    const connection = await harness.waitFor(() => {
+      const machine = h.relay.machines.get('gpubox1');
+      return machine?.capabilities.includes('quota/1') && machine.stats && machine.ws;
+    }, 'production daemon registers and reports stats', 10000);
+    assert.equal(visible(), undefined);
+    viewer.send(JSON.stringify({ type: 'account_quota_refresh' }));
+    const row = await harness.waitFor(visible, 'first interaction collects local quota', 10000);
     assert.equal(row.accountLabel, 'kai@example.com');
     assert.deepEqual(row.machines, ['gpubox1']);
     assert.deepEqual(row.errors, [{ machineId: 'gpubox1', code: 'expired', fetchedAt: row.fetchedAt }]);
     assert.equal(fs.readFileSync(file, 'utf8'), credential);
     fs.unlinkSync(file);
-    viewer.send(JSON.stringify({ type: 'account_quota_refresh' }));
-    await harness.waitFor(() => !visible(), 'daemon receives refresh and reports sign-out');
+    connection.close(1012, 'restart');
+    await harness.waitFor(() => {
+      const machine = h.relay.machines.get('gpubox1');
+      return machine && machine.ws !== connection && machine.capabilities.includes('quota/1') && machine.stats;
+    }, 'production daemon reconnects and reports stats', 20000);
+    assert.deepEqual(visible(), row);
+    viewer.send(JSON.stringify({ type: 'account_quota_refresh', force: true }));
+    await harness.waitFor(() => !visible(), 'next interaction collects sign-out');
     assert.doesNotMatch(fs.readFileSync(path.join(h.dataDir, 'account-quota.json'), 'utf8'), /unusable-fixture/);
   } finally {
     daemon.disconnect();
