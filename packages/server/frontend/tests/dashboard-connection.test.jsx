@@ -96,10 +96,9 @@ describe('断线重连的握手期间', () => {
     await boot();
     await feedOneMachine();
     await click(item('/a'));
-    await vi.waitFor(async () => {
-      await act(async () => {});
-      expect(sent('open_terminal')).toHaveLength(1);
-    });
+    // The first session click loads TerminalPanel. Its mount sends open_terminal.
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(sent('open_terminal')).toHaveLength(1);
     await click(host.querySelector('.view-switcher button[aria-label="用量"]'));
     await dropAndReconnecting();
     await act(async () => { ws().open(); await sleep(160); });
