@@ -47,6 +47,7 @@
 .quota-identity { font-weight: 600; font-size: 12px; }
 .quota-short { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; }
 .quota-identity svg, .quota-chevron, .quota-fallback { color: var(--hare-muted); }
+.quota-logo, .quota-identity .quota-logo, .quota-group h3 .quota-logo { flex: none; display: block; color: var(--hare-primary); }
 .quota-chevron { display: grid; place-items: center; padding: 0 1px 0 3px; }
 .quota-amount { display: grid; justify-items: stretch; min-width: 3ch; gap: 1px; font-size: 11px; font-weight: 700; line-height: 1.1; }
 .quota-fallback { font-size: 11px; }

@@ -88,7 +88,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 |---|---|
 | 崩溃恢复 | daemon 启动时在 **zmx** 里建回台账中丢失的 agent 会话。面板名称、归属和工作目录沿用原值，agent 按登记的对话 ID 接回。装成服务后开机自动恢复。[恢复与迁移步骤](docs/terminal-backends.md#8-开机恢复-agent-会话) |
 | 用量统计 | Dashboard 的「用量」视图（桌面版在侧栏顶部的视图切换里）汇总三家 agent 的花费（见下文[用量统计](#用量统计)） |
-| 账号额度 | 顶部浮条显示 Claude Code、Codex、agy、Grok Build 和 OpenCode Go 各账号的周剩余额度，点开可看五小时等全部窗口及重置时间。[账号额度](docs/usage.md#account-quota--账号额度) |
+| 账号额度 | 顶部浮条显示 Claude Code、Codex、agy、Grok Build、Grok Bot 和 OpenCode Go 各账号的周剩余额度，点开可看五小时等全部窗口及重置时间。[账号额度](docs/usage.md#account-quota--账号额度) |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
 | 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏的「设置」面板里（齿轮图标）；手机版点顶栏的头像。新开发机用一次性邀请码接入 |

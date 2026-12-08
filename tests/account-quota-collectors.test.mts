@@ -12,6 +12,7 @@ import { quotaGet } from '../lib/account-quota/shared.mts';
 import { collectClaude, parseClaudeUsage, keychainService } from '../lib/account-quota/claude.mts';
 import { collectCodex, parseCodexUsage } from '../lib/account-quota/codex.mts';
 import { parseAgyUsage } from '../lib/account-quota/agy.mts';
+import { collectGrokBot } from '../lib/account-quota/grok.mts';
 
 test('Claude preserves returned model windows and subtracts used utilization', () => {
   const w = { utilization: 23.5, resets_at: '2026-12-13T12:00:00Z' };
@@ -112,6 +113,33 @@ test('agy parses the supplied CLI usage response, preserving model groups and un
   ]);
   assert.equal(Math.round(windows[0].remainingPercent),98);
   assert.equal(windows[2].label,'Claude and GPT models');
+});
+
+test('Grok Bot reads the active account weekly usage cache without touching encrypted secrets', async t => {
+  const home = await mkdtemp(join(tmpdir(),'quota-grokbot-'));
+  t.after(() => rm(home,{recursive:true,force:true}));
+  const ctx = {home,machineId:'laptop-a',env:{}};
+  assert.deepEqual(await collectGrokBot(ctx),[]);
+  const dir = join(home,'Library','Application Support','Grok Bot','sand-client-persistence');
+  await mkdir(dir,{recursive:true});
+  // base32(lowercase, unpadded) of the slice keys "sand.client.slice.client-meta.account-slot"
+  // and "sand.client.slice.account.google-oauth2%7Cuser_alice.weekly-usage.cache".
+  const slotFile = join(dir,'onqw4zbomnwgszlooqxhg3djmnss4y3mnfsw45bnnvsxiyjomfrwg33vnz2c243mn52a.blob');
+  const usageFile = join(dir,'onqw4zbomnwgszlooqxhg3djmnss4yldmnxxk3tufztw633hnrss233bov2gqmrfg5bxk43fojpwc3djmnss453fmvvwy6jnovzwcz3ffzrwcy3imu.blob');
+  await writeFile(join(dir,'..','sand-secrets.json'),'{"cursor-accounts":"not json"}');
+  await writeFile(slotFile,JSON.stringify({schemaVersion:1,value:'google-oauth2|user_alice'}));
+  assert.deepEqual(await collectGrokBot(ctx),[]);
+  await writeFile(usageFile,JSON.stringify({schemaVersion:3,value:{kind:'present',selectedTeamId:null,reading:{usage:{
+    percentUsed:3.5,nextResetMs:1797227437873,isSandTrial:false,hasNonZeroIncludedLimit:true,grokPlanLabel:'Grok Bot Plan',unifiedPlanName:'Premium',
+  },readAtMs:1796732500870},expiresAtMs:1796818902457}}));
+  assert.deepEqual(await collectGrokBot(ctx),[{
+    provider:'grok',accountKey:'grok-bot:google-oauth2|user_alice',accountLabel:'Grok Bot',plan:'Premium',
+    windows:[{id:'weekly',label:'',minutes:10080,remainingPercent:96.5,resetsAt:1797227437873}],fetchedAt:1796732500870,
+  }]);
+  await writeFile(usageFile,JSON.stringify({schemaVersion:3,value:{kind:'absent'}}));
+  assert.deepEqual(await collectGrokBot(ctx),[]);
+  await writeFile(usageFile,JSON.stringify({schemaVersion:3,value:{kind:'present',reading:{usage:{}}}}));
+  await assert.rejects(collectGrokBot(ctx));
 });
 
 test('quota HTTP only issues GET, never follows redirects or refreshes after rejection, and honors Retry-After', async t => {

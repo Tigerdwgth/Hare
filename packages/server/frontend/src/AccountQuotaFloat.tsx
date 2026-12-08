@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEve
 import { formatDateTime, formatList, formatRelativeTime } from './i18n';
 import { useT, type TFunction } from './i18n/react';
 import { Icon } from './icons';
+import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
 import {
   providers, WEEK, MINUTE, summaryWindow, level, percentText, windowName, errorText,
@@ -31,7 +32,7 @@ function Summary({ account }: { account: AccountQuota }) {
   return <span className="quota-segment" data-level={w && level(w.remainingPercent)} title={description}>
     <span className="quota-sr">{description}</span>
     <span className="quota-identity" aria-hidden="true">
-      <Icon name={providers[account.provider]} size={14}/>
+      <ProviderLogo provider={account.provider} size={14}/>
       <span className="quota-short">{name.split('@')[0]}</span>
     </span>
     {w && w.minutes !== WEEK && <span className="quota-fallback" aria-hidden="true">{windowName(w, t)}</span>}
@@ -99,10 +100,10 @@ function QuotaPanel({ accounts, onRefresh, connected, refreshing, id }: Props & 
         <Icon name="refresh" size={14}/>{t(refreshing ? 'quota.refreshing' : 'common.refresh')}
       </button>
     </header>
-    <div className="quota-body">{(Object.keys(providers) as Provider[]).map(provider => {
+    <div className="quota-body">{providers.map(provider => {
       const group = accounts.filter(account => account.provider === provider);
       return group.length > 0 && <section key={provider} className="quota-group">
-        <h3><Icon name={providers[provider]} size={15}/>{t(`quota.${provider}`)}</h3>
+        <h3><ProviderLogo provider={provider} size={15}/>{t(`quota.${provider}`)}</h3>
         {group.map(account => <AccountDetails key={account.accountKey} account={account} now={now}/>)}
       </section>;
     })}</div>

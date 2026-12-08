@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, resetTime } from './shared.mts';
+import { checkBackoff, collectFor, percent, QuotaFailure, quotaGet, readJson, readOptional, resetTime } from './shared.mts';
 import type { QuotaContext, QuotaRecord, QuotaWindow } from './shared.mts';
 
 const subscriptionsUrl = 'https://grok.com/rest/subscriptions';
@@ -61,7 +61,53 @@ export function grokSubscription(payload: unknown) {
   }
 }
 
+// Grok Bot desktop keeps its last usage reading as a plaintext client slice; its tokens are safeStorage-encrypted.
+// Slice files are named base32(lowercase, unpadded) of `sand.client.slice.account.<encodeURIComponent(slot), "." as %2E>.<slice>`.
+const sliceRoot = 'sand.client.slice.';
+const accountSlot = z.object({ value: z.string().min(1) });
+const weeklyUsage = z.object({ value: z.union([
+  z.object({ kind: z.literal('present'), reading: z.object({ readAtMs: z.number().positive(), usage: z.object({
+    percentUsed: z.number().nonnegative(), nextResetMs: z.number().nullable(),
+    grokPlanLabel: z.string().optional(), unifiedPlanName: z.string().optional(),
+  }) }) }),
+  z.object({ kind: z.string().refine(kind => kind !== 'present') }),
+]) });
+
+function sliceFile(dir: string, key: string) {
+  let bits = 0, value = 0, name = '';
+  for (const byte of Buffer.from(sliceRoot + key)) {
+    value = (value << 8) | byte; bits += 8;
+    while (bits >= 5) { name += 'abcdefghijklmnopqrstuvwxyz234567'[(value >>> (bits - 5)) & 31]; bits -= 5; }
+  }
+  if (bits > 0) name += 'abcdefghijklmnopqrstuvwxyz234567'[(value << (5 - bits)) & 31];
+  return join(dir, name + '.blob');
+}
+
+export async function collectGrokBot(ctx: QuotaContext): Promise<QuotaRecord[]> {
+  const dir = join(ctx.home, 'Library', 'Application Support', 'Grok Bot', 'sand-client-persistence');
+  const slotFile = await readOptional(sliceFile(dir, 'client-meta.account-slot'));
+  if (slotFile === undefined) return [];
+  const slot = accountSlot.parse(JSON.parse(slotFile)).value;
+  const usageFile = await readOptional(sliceFile(dir, `account.${encodeURIComponent(slot).replaceAll('.', '%2E')}.weekly-usage.cache`));
+  if (usageFile === undefined) return [];
+  const cache = weeklyUsage.parse(JSON.parse(usageFile)).value;
+  if (!('reading' in cache)) return [];
+  const { readAtMs, usage } = cache.reading;
+  return [{
+    provider: 'grok', accountKey: 'grok-bot:' + slot, accountLabel: 'Grok Bot',
+    plan: usage.unifiedPlanName || usage.grokPlanLabel,
+    windows: [{ id: 'weekly', label: '', minutes: 10080, remainingPercent: Math.max(0, 100 - usage.percentUsed),
+      resetsAt: usage.nextResetMs && usage.nextResetMs > 0 ? usage.nextResetMs : null }],
+    fetchedAt: readAtMs,
+  }];
+}
+
 export async function collectGrok(ctx: QuotaContext): Promise<QuotaRecord[]> {
+  const [build, bot] = await Promise.all([collectGrokBuild(ctx), collectGrokBot(ctx)]);
+  return [...build, ...bot];
+}
+
+async function collectGrokBuild(ctx: QuotaContext): Promise<QuotaRecord[]> {
   // Grok Build storage.rs / model.rs: the file maps login scopes to GrokAuth.
   const file = ctx.env.GROK_AUTH_PATH || join(ctx.env.GROK_HOME || join(ctx.home, '.grok'), 'auth.json');
   const raw = await readJson(file);

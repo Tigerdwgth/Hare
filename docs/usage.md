@@ -36,6 +36,7 @@ The floating bar on desktop and `/m` shows one remaining percentage per subscrip
 | Codex | ChatGPT login / ChatGPT 登录 → local `codex app-server` → `account/rateLimits/read` (windows, plan, credits) | `$CODEX_HOME/auth.json` → ChatGPT account ID / 账号 ID, email |
 | agy (Antigravity CLI) | `agy usage --json` → `command.data.groups[].buckets` | Login email when available, otherwise one account per machine / 登录信息有邮箱时按邮箱，否则每台机器单列 |
 | Grok Build | `https://grok.com/rest/subscriptions` → active plan / 生效套餐<br>`https://cli-chat-proxy.grok.com/v1/billing?format=credits` → billing window / 计费窗口 | Grok Build `auth.json` → `user_id`, email |
+| Grok Bot (macOS app / 桌面应用) | The app’s own last weekly-usage reading in `~/Library/Application Support/Grok Bot/sand-client-persistence` (no network, no token) / 应用自己缓存的最近一次周用量（不联网、不读令牌）. Updated whenever Grok Bot refreshes it / Grok Bot 刷新后才更新 | Signed-in account slot / 当前登录账号；shown as “Grok Bot” / 显示为「Grok Bot」 |
 | OpenCode Go | Console OAuth → `https://opencode.ai/console/api/go/status`<br>Go key → `https://opencode.ai/zen/go/v1/usage` (5h, week, month) | Console member and workspace / 成员与工作区<br>Go key fingerprint / Go key 指纹 |
 
 OpenCode reads its credential table in read-only mode where present, or the older `auth.json` format. The Go key endpoint omits the member ID, so identical keys match across machines. Two different keys for the same subscription appear separately. Claude API-key and gateway configurations and Codex API-key or custom-provider configurations are excluded.

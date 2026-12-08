@@ -7,7 +7,7 @@ const en: DomainShape<typeof zh> = {
   claude: 'Claude Code',
   codex: 'Codex',
   agy: 'Antigravity',
-  grok: 'Grok Build',
+  grok: 'Grok',
   opencode: 'OpenCode Go',
   weekly: 'Weekly',
   period: 'Billing period',

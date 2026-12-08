@@ -6,7 +6,7 @@ export default {
   claude: 'Claude Code',
   codex: 'Codex',
   agy: 'Antigravity',
-  grok: 'Grok Build',
+  grok: 'Grok',
   opencode: 'OpenCode Go',
   weekly: '周额度',
   period: '账期',

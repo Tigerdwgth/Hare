@@ -1,12 +1,9 @@
 import { formatNumber } from './i18n';
 import type { TFunction } from './i18n/react';
-import type { IconName } from './icons';
 
-export const providers = {
-  claude: 'sun', codex: 'terminal', agy: 'arrow-up', grok: 'star', opencode: 'book',
-} as const satisfies Record<string, IconName>;
+export const providers = ['claude', 'codex', 'agy', 'grok', 'opencode'] as const;
 
-export type Provider = keyof typeof providers;
+export type Provider = typeof providers[number];
 export interface QuotaWindow {
   id: string;
   label: string;
