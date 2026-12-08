@@ -225,3 +225,25 @@ test('desktop drag ends outside the strip and restores its dock after remount; m
   await push(data());
   expect($(host, '.account-quota').dataset.position).toBe('center');
 });
+
+test('an overflowing strip hides its scrollbar, fades the clipped edge and scrolls sideways on a vertical wheel', async () => {
+  await start();
+  await push(data());
+  const scroll = $(host, '.quota-scroll') as HTMLElement;
+  expect(scroll.dataset.moreBefore).toBe('false');
+  expect(scroll.dataset.moreAfter).toBe('false');
+  Object.defineProperty(scroll, 'clientWidth', { configurable: true, value: 300 });
+  Object.defineProperty(scroll, 'scrollWidth', { configurable: true, value: 500 });
+  act(() => { scroll.dispatchEvent(new Event('scroll')); });
+  expect(scroll.dataset.moreAfter).toBe('true');
+  const wheel = new WheelEvent('wheel', { deltaY: 120, cancelable: true });
+  act(() => { scroll.dispatchEvent(wheel); });
+  expect(wheel.defaultPrevented).toBe(true);
+  expect(scroll.scrollLeft).toBe(120);
+  act(() => { scroll.dispatchEvent(new Event('scroll')); });
+  expect(scroll.dataset.moreBefore).toBe('true');
+  expect(scroll.dataset.moreAfter).toBe('true');
+  scroll.scrollLeft = 200;
+  act(() => { scroll.dispatchEvent(new Event('scroll')); });
+  expect(scroll.dataset.moreAfter).toBe('false');
+});

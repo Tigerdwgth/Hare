@@ -171,6 +171,27 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
       window.removeEventListener('pointercancel', cancel);
     };
   }, [dragStart]);
+  const scroller = useRef<HTMLSpanElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  function measure() {
+    const el = scroller.current!;
+    const before = el.scrollLeft > 1, after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore(m => m.before === before && m.after === after ? m : { before, after });
+  }
+  useEffect(() => {
+    const el = scroller.current!;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    // The scrollbar is hidden, so a vertical wheel scrolls the strip sideways.
+    const wheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => { observer.disconnect(); el.removeEventListener('wheel', wheel); };
+  }, [accounts.length]);
   const colors = {
     '--quota-normal': T.success, '--quota-warning': T.warning, '--quota-surface': T.material,
     '--quota-border': T.borderHover, '--quota-shadow': T.shadow,
@@ -184,7 +205,7 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
         setOpen(!open);
       }}>
       <span className="quota-sr">{t('quota.title')}</span>
-      <span className="quota-scroll">{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>
+      <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>
       <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
     </button>
     {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId}/>}
