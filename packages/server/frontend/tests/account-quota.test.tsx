@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import App from '../src/App';
 import MobileApp from '../src/mobile/MobileApp';
 import { chooseLocale } from '../src/i18n';
@@ -33,7 +33,8 @@ const data = () => {
   ];
 };
 const socket = () => must(FakeWebSocket.instances.at(-1), 'browser socket');
-const push = (accounts: ReturnType<typeof data>) => act(() => socket().emit({ type: 'account_quota', accounts }));
+// 浮条本体是按需加载的分块：等 act 把 lazy 解析和随后的渲染都冲刷完
+const push = async (accounts: ReturnType<typeof data>) => { await act(async () => { socket().emit({ type: 'account_quota', accounts }); }); };
 const refresh = { type: 'account_quota_refresh' };
 const refreshes = () => socket().sent.filter((msg: { type: string }) => msg.type === refresh.type);
 function setVisibility(state: DocumentVisibilityState) {
@@ -47,6 +48,8 @@ async function start(mobile = false) {
 }
 const click = (el: HTMLElement) => act(() => el.click());
 
+// 先把按需加载的浮条分块载入，之后每个用例里 lazy 都能在一次 act 里解析完
+beforeAll(async () => { await import('../src/AccountQuotaFloat'); });
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem('token', 'alice');
@@ -68,7 +71,7 @@ test.each([['desktop', false], ['mobile', true]] as const)(
   '%s shows the lowest weekly balance, uses the longest fallback, and hides an empty report', async (_view, mobile) => {
     await start(mobile);
     expect(host.querySelector('.quota-strip')).toBeNull();
-    push(data());
+    await push(data());
     const segments = $$(host, '.quota-segment');
     expect(segments).toHaveLength(5);
     const summary = (label: string) => must(segments.find(el => el.textContent?.includes(label)), label);
@@ -115,7 +118,7 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     click(strip);
     click(strip);
     expect(host.querySelector('.quota-panel')).toBeNull();
-    push([]);
+    await push([]);
     expect(host.querySelector('.quota-strip')).toBeNull();
   }
 );
@@ -126,9 +129,9 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     setVisibility('hidden');
     setVisibility('visible');
     expect(refreshes()).toEqual([]);   // 第一份快照之前连接还没就绪
-    push([]);
+    await push([]);
     expect(refreshes()).toEqual([refresh]);
-    push(data());
+    await push(data());
     expect(refreshes()).toEqual([refresh]);
 
     setVisibility('hidden');
@@ -151,7 +154,7 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     expect(button.textContent).toContain('Refreshing');
     act(() => chooseLocale('zh-CN'));
     expect(button.textContent).toContain('正在刷新');
-    push(data());
+    await push(data());
     expect(button.getAttribute('aria-busy')).toBe('false');
     expect(button.textContent).toBe('刷新');
   }
@@ -162,7 +165,7 @@ test.each([['desktop', false], ['mobile', true]] as const)(
     vi.useFakeTimers();
     setVisibility('hidden');
     await start(mobile);
-    push(data());
+    await push(data());
     act(() => { vi.advanceTimersByTime(30 * minute); });
     expect(refreshes()).toEqual([]);
     setVisibility('visible');
@@ -175,13 +178,13 @@ test.each([['desktop', false], ['mobile', true]] as const)(
 test.each([['desktop', false], ['mobile', true]] as const)(
   '%s does not treat a reconnect as interaction', async (_view, mobile) => {
     await start(mobile);
-    push(data());
+    await push(data());
     expect(refreshes()).toEqual([refresh]);
     vi.useFakeTimers();
     act(() => socket().close());
     act(() => { vi.advanceTimersByTime(1000); });
     act(() => socket().open());
-    push(data());
+    await push(data());
     expect(refreshes()).toEqual([]);
   }
 );
@@ -201,7 +204,7 @@ test('opening quota leaves the mounted terminal and its negotiated dimensions in
   const terminal = $(host, '.xterm');
   const resizeMessages = () => socket().sent.filter((msg: { type: string }) => msg.type === 'terminal_resize' || msg.type === 'open_terminal');
   const dimensions = resizeMessages();
-  push(data());
+  await push(data());
   expect(window.getComputedStyle($(host, '.account-quota')).position).toBe('fixed');
   click($(host, '.quota-strip'));
   expect(getComputedStyle($(host, '.quota-panel')).position).toBe('absolute');
@@ -211,14 +214,14 @@ test('opening quota leaves the mounted terminal and its negotiated dimensions in
 
 test('desktop drag ends outside the strip and restores its dock after remount; mobile stays centered', async () => {
   await start();
-  push(data());
+  await push(data());
   const strip = $(host, '.quota-strip');
   act(() => strip.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 500 })));
   act(() => document.body.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 15 })));
   expect($(host, '.account-quota').dataset.position).toBe('left');
-  push([]); push(data());
+  await push([]); await push(data());
   expect($(host, '.account-quota').dataset.position).toBe('left');
   await start(true);
-  push(data());
+  await push(data());
   expect($(host, '.account-quota').dataset.position).toBe('center');
 });

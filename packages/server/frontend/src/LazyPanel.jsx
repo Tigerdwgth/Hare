@@ -37,7 +37,7 @@ function ReloadPrompt({ onReload }) {
   );
 }
 
-class ChunkErrorBoundary extends Component {
+export class ChunkErrorBoundary extends Component {
   constructor(props) {
     super(props);
     this.state = { error: null };
