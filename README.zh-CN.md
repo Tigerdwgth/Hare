@@ -78,7 +78,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 |---|---|
 | 会话间消息 | agent 可以给别的机器上的会话发消息、等回复，有两种方式：<br>• MCP 工具 `hare_send` / `hare_wait` / `hare_inbox` / `hare_reply` / `hare_read_output` / `hare_list_sessions`<br>• 命令行 `hare msg`<br>对方空闲时才投递；对方正在跑或停在确认框时，消息先排队。回信会主动粘回发送方，不用挂着 `hare_wait` 轮询。消息只存在 relay 的内存里，不落盘（[docs/session-messaging.md](docs/session-messaging.md)） 在桌面 SESSIONS / 手机会话列表标题行点信封图标（带未读数）查看全部消息；点会话消息角标或会话菜单里的消息项查看该会话记录。 |
 | 向人提问 | agent 用 `hare_ask` 或 `hare msg ask` 提一个带选项的问题。Dashboard 和手机上显示成按钮，状态灯变红；点选项或写一句话后，回答粘回提问的会话（[docs/session-messaging.md](docs/session-messaging.md) 3.7 节） |
-| 任务看板 | 跨机器、跨 agent 的工作项，能建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，还会按负载推荐派给哪个会话、哪台机器（MCP 工具 `hare_task_*`，命令行 `hare task`，[docs/agent-tasks.md](docs/agent-tasks.md)） |
+| 任务看板 | 跨机器、跨 agent 的工作项，能建任务、认领、交接、review。会话可以标成「接活」，自动指派只派给标了接活的空闲会话，agent 派的活只留在发起会话所在的项目文件夹里，还会按负载推荐派给哪个会话、哪台机器（MCP 工具 `hare_task_*`，命令行 `hare task`，[docs/agent-tasks.md](docs/agent-tasks.md)） |
 | 跨机迁移 | 把一个 agent 对话迁到另一台机器继续跑。还没提交、没推送的改动一起带走，在目标机新开一个 worktree（分支 `hare/migrate/<id>`）还原。源机的会话关掉，对话归档 30 天（MCP 工具 `hare_migrate`，命令行 `hare agents migrate`，Dashboard 右键菜单「迁移到…」） |
 | 负载感知 | 每台开发机上报 CPU、内存和 GPU 显存。`hare machines --suggest new\|task\|migrate` 按负载推荐机器 |
 

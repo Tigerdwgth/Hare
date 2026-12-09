@@ -33,7 +33,7 @@ const workerKey = (machineId, sessionId) => `${machineId}\0${sessionId}`;
 
 /** 摘要：去掉 events，保留 lastEvent。 */
 function summary(task) {
-  const { events, pendingAssignment, summaryDelivery, localOnlyMachine, ...rest } = task;
+  const { events, pendingAssignment, summaryDelivery, localOnlyMachine, projectScope, ...rest } = task;
   return { ...rest, lastEvent: events.length ? { ...events[events.length - 1] } : null };
 }
 
@@ -166,7 +166,7 @@ function createTaskStore({
       createdBy: fields.createdBy, assignee: fields.assignee ?? null, reviewer: fields.reviewer ?? null,
       requirements: fields.requirements || {}, auto: !!fields.auto, dispatch: null, result: null,
       parentId: fields.parentId ?? null, blockedBy: fields.blockedBy ?? [],
-      localOnlyMachine: fields.localOnlyMachine ?? null,
+      localOnlyMachine: fields.localOnlyMachine ?? null, projectScope: fields.projectScope ?? null,
       pendingAssignment: fields.pendingAssignment ?? null, latestReport: null,
       version: 1, createdAt: t, updatedAt: t, claimedAt: fields.status === 'in_progress' ? t : null, doneAt: null, statusSince: t,
       events: [{ at: t, ...event }],

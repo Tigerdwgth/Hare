@@ -20,7 +20,8 @@ const { newId } = require('./session-messages');
 const {
   createTaskStore, summary, full, workerKey, TERMINAL, PRIORITIES, STATUSES, MAX_TITLE, MAX_TEXT,
 } = require('./task-store');
-const { rankSessions, rankMachines, AGENT_KINDS, PURPOSES } = require('./placement');
+const { rankSessions, rankMachines, pathRelation, AGENT_KINDS, PURPOSES } = require('./placement');
+const projectFolders = require('./session-folders.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
 const MESSAGING_CAPABILITY = 'messaging/1';
@@ -658,10 +659,9 @@ class AgentTasks {
         return { task: full(this._runPlan(t, plan, who), { eventLimit: AGENT_EVENT_LIMIT }) };
       }
       case 'agent_task_suggest': {
-        let req;
-        if (msg.id != null) req = this._agentTask(caller, msg.id).requirements;
-        else req = cleanRequirements(msg.requirements);
-        return this._suggest(caller.principal, req, (m, s) => canReach(caller, m, s), true);
+        const t = msg.id != null ? this._agentTask(caller, msg.id) : null;
+        const req = t ? t.requirements : cleanRequirements(msg.requirements);
+        return this._suggest(caller.principal, req, (m, s) => canReach(caller, m, s), true, t);
       }
       case 'agent_task_worker': {
         if (typeof msg.on !== 'boolean') throw bad('on 必须是 true / false');
@@ -719,6 +719,7 @@ class AgentTasks {
       reviewer: isRef(reviewer) ? normRef(reviewer) : reviewer, requirements,
       auto: assign === 'auto' || msg.auto === true,
       localOnlyMachine: !who.human && who.caller.shared ? who.caller.machineId : null,
+      projectScope: who.human ? null : this._projectScope(owner, who.caller),
       parentId: msg.parentId ?? null, blockedBy: msg.blockedBy === undefined ? [] : dependencyIds(msg.blockedBy),
       assignee: entry ? this._assigneeOf(assign, entry) : null,
       pendingAssignment: entry ? { kind: 'assign', ...this._dispatchFrom(who) } : null,
@@ -923,11 +924,15 @@ class AgentTasks {
     return rankMachines({ machines, purpose, requirements, mineOnly });
   }
 
-  _suggest(principal, requirements, canSee, mineOnly) {
-    return {
-      sessions: rankSessions({ sessions: this._sessionInputs(canSee), requirements, principal, now: this.now() }),
-      machines: this._rankMachines(principal, 'task', requirements, canSee, mineOnly),
-    };
+  _suggest(principal, requirements, canSee, mineOnly, task = null) {
+    const dirs = task && this.projectDirectories(task);
+    const sessions = this._sessionInputs((m, s, entry) => canSee(m, s, entry) && (!task || this.inProject(task, m, s, entry)));
+    const machines = this._rankMachines(principal, 'task', requirements, canSee, mineOnly);
+    if (dirs) {
+      for (const c of machines) if (!dirs.has(c.machineId)) c.blockers.push('不在这个任务的项目里');
+      machines.sort((x, y) => Number(x.blockers.length > 0) - Number(y.blockers.length > 0));
+    }
+    return { sessions: rankSessions({ sessions, requirements, principal, now: this.now() }), machines };
   }
 
   // ── 浏览器请求 ───────────────────────────────────────────────
@@ -1010,7 +1015,7 @@ class AgentTasks {
       }
       case 'suggest_task': {
         const t = task();
-        const r = this._suggest(t.owner, t.requirements, (m, s) => this.relay._canAccess(browser, m, s), false);
+        const r = this._suggest(t.owner, t.requirements, (m, s) => this.relay._canAccess(browser, m, s), false, t);
         this.relay._sendTo(browser, { type: 'task_suggestions', requestId: msg.requestId, taskId: t.id, ...r });
         return;
       }
@@ -1072,6 +1077,40 @@ class AgentTasks {
     this._autoTimer.unref?.();
   }
 
+  /**
+   * agent 派的活只留在它自己的项目里：发起会话归在哪个侧栏文件夹，就只派给这个文件夹里的会话、只在这个文件夹的项目目录开新会话；
+   * 没归档就只在发起会话的机器和目录里。人从看板建的任务不受限。
+   */
+  _projectScope(owner, caller) {
+    const folderId = projectFolders.folderOf(owner, caller.machineId, caller.sessionId);
+    if (folderId) return { folderId };
+    const cwd = this._sessionEntry(caller)?.cwd;
+    return cwd ? { machineId: caller.machineId, cwd } : null;
+  }
+
+  inProject(task, machineId, sessionId, entry) {
+    const scope = task.projectScope;
+    if (!scope) return true;
+    if (scope.folderId) return projectFolders.folderOf(task.owner, machineId, sessionId) === scope.folderId;
+    return machineId === scope.machineId && ['same', 'sub'].includes(pathRelation(entry?.cwd, scope.cwd));
+  }
+
+  /** 项目在每台在线机器上的目录：文件夹里那台机器上最近活动的会话的目录（同网页「在文件夹里新建会话」）。不受限返回 null。 */
+  projectDirectories(task) {
+    const scope = task.projectScope;
+    if (!scope) return null;
+    if (!scope.folderId) return new Map([[scope.machineId, scope.cwd]]);
+    const dirs = new Map(), latest = new Map();
+    for (const [machineId, m] of this.relay.machines) {
+      for (const s of m.sessions || []) {
+        const sessionId = sessionIdOf(s);
+        if (!s.cwd || projectFolders.folderOf(task.owner, machineId, sessionId) !== scope.folderId) continue;
+        if ((s.mtime || 0) >= (latest.get(machineId) ?? -1)) { dirs.set(machineId, s.cwd); latest.set(machineId, s.mtime || 0); }
+      }
+    }
+    return dirs;
+  }
+
   autoMachine(task) {
     if (task.localOnlyMachine) return task.localOnlyMachine;
     const creator = task.createdBy.ref;
@@ -1087,7 +1126,7 @@ class AgentTasks {
       const failed = this._failedTargets.get(task.id);
       const local = this.autoMachine(task);
       const sessions = this._sessionInputs((m, s, entry) => (!local || local === m)
-        && this.acceptsWork(m, s, entry) && !failed?.has(workerKey(m, s)));
+        && this.acceptsWork(m, s, entry) && this.inProject(task, m, s, entry) && !failed?.has(workerKey(m, s)));
       const best = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: this.now() })
         .find(c => !c.blockers.length);
       if (!best) {

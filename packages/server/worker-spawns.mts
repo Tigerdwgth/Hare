@@ -5,18 +5,19 @@ import { writeFileAtomic } from '../../lib/atomic-file.js';
 import { workerSessionName } from '../../lib/messaging/protocol.js';
 import { AgentError, effectiveOwner } from './agent-identity.js';
 import { orchestrationSettings } from './auth.js';
-import { rankSessions } from './placement.js';
+import { pathRelation, rankSessions } from './placement.js';
 import { full, workerKey } from './task-store.js';
 import { claimOwner, getOwner, getShares } from './session-owners.js';
 import { sessionPins } from './session-pins.js';
-import { sessionFilings, pendingLaunch } from './session-folders.mts';
+import { sessionFilings, pendingLaunch, reserveLaunch, cancelLaunch } from './session-folders.mts';
 import type { RelayServer } from './relay.js';
 
 type Ref = { machineId: string, sessionId: string };
 type Task = { id: string, title: string, owner: string, auto: boolean, status: string, assignee: Ref | null,
-  createdBy: { ref?: Ref }, requirements: { machine?: string, cwd?: string, agent?: string } };
+  createdBy: { ref?: Ref }, requirements: { machine?: string, cwd?: string, agent?: string },
+  projectScope?: { folderId: string } | { machineId: string, cwd: string } | null };
 type Worker = Ref & { owner: string, taskId: string | null, agent: string, cwd: string, seen: boolean,
-  launchId?: string, baseName?: string };
+  launchId?: string, baseName?: string, folderId?: string };
 const system = { name: 'system', human: true, auto: true };
 const error = (code: string, message: string) => new AgentError(code, message, undefined, undefined);
 const titleName = (task: Task) => workerSessionName(Array.from(task.title).slice(0, 40).join('')) || task.id;
@@ -67,13 +68,21 @@ export class WorkerSpawns {
     if (running.length >= settings.maxAutoWorkers) return { code: 'worker_limit', message: '自动 worker 已达到用户上限' };
     const agent: string = task.requirements.agent ?? settings.defaultHarness;
     const mine = (m: string, s: string) => effectiveOwner(m, s)?.owner === task.owner;
+    // 受限任务只在项目所在的机器上开，目录就是项目目录；明确要求的目录也必须在项目里
+    const dirs: Map<string, string> | null = this.relay._tasks.projectDirectories(task);
+    const wanted = task.requirements.cwd;
+    const inside = (machineId: string) => !dirs || (dirs.has(machineId)
+      && (!wanted || ['same', 'sub'].includes(pathRelation(wanted, dirs.get(machineId)) ?? '')));
     const candidates = this.relay._tasks._rankMachines(task.owner, 'task', { ...task.requirements, agent }, mine, true)
-      .filter(c => !c.blockers.length && (!local || c.machineId === local)
+      .filter(c => !c.blockers.length && (!local || c.machineId === local) && inside(c.machineId)
         && this.relay.machines.get(c.machineId).sessionsKnown && this.relay.machines.get(c.machineId).capabilities.includes('spawn/2'));
     const selected = candidates.find(c => c.machineId === settings.defaultMachine) ?? candidates[0];
-    if (!selected) return { code: 'no_target', message: '没有可启动此 worker 的开发机' };
+    if (!selected) {
+      if (dirs && !dirs.size) return { code: 'no_target', message: '这个项目在在线的开发机上还没有会话，不知道该在哪个目录开 worker' };
+      return { code: 'no_target', message: dirs ? '项目所在的开发机都不能启动此 worker' : '没有可启动此 worker 的开发机' };
+    }
     const machineId: string = selected.machineId;
-    const cwd: string = task.requirements.cwd ?? this.relay.machines.get(machineId).defaultWorkDir;
+    const cwd: string = wanted ?? dirs?.get(machineId) ?? this.relay.machines.get(machineId).defaultWorkDir;
     return { machineId, agent, cwd };
   }
 
@@ -90,7 +99,8 @@ export class WorkerSpawns {
       return { task: full(task), worker: await this.address(pending) };
     }
     const sessions = tasks._sessionInputs((m: string, s: string, entry: {workerLaunchId?: string}) =>
-      (!local || m === local) && tasks.acceptsWork(m, s, entry) && !tasks._failedTargets.get(task.id)?.has(workerKey(m, s)));
+      (!local || m === local) && tasks.acceptsWork(m, s, entry) && tasks.inProject(task, m, s, entry)
+      && !tasks._failedTargets.get(task.id)?.has(workerKey(m, s)));
     const idle = rankSessions({ sessions, requirements: task.requirements, principal: task.owner, now: tasks.now() }).find(c => !c.blockers.length);
     if (idle) {
       const worker = { machineId: idle.machineId, sessionId: idle.sessionId };
@@ -131,12 +141,18 @@ export class WorkerSpawns {
 
   reserve(task: Task, choice: { machineId: string, agent: string, cwd: string }, baseName: string) {
     const sessionId = this.availableName(choice.machineId, baseName);
-    const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: task.owner, taskId: task.id, seen: false };
+    const folderId = task.projectScope && 'folderId' in task.projectScope ? task.projectScope.folderId : undefined;
+    const worker: Worker = { ...choice, sessionId, baseName, launchId: randomUUID(), owner: task.owner, taskId: task.id, seen: false,
+      ...(folderId && { folderId }) };
     const key = workerKey(choice.machineId, sessionId);
     this.workers.set(key, worker);
-    try { this.save(); }
-    catch (cause) {
+    try {
+      this.save();
+      // 新会话一出现在 active_sessions 就归进项目文件夹（relay 的 confirmLaunch）
+      if (folderId) reserveLaunch(task.owner, choice.machineId, sessionId, folderId);
+    } catch (cause) {
       this.workers.delete(key);
+      cancelLaunch(choice.machineId, sessionId);
       const detail = String(cause);
       throw new AgentError('spawn_failed', detail, undefined, { params: { detail } });
     }
@@ -179,6 +195,7 @@ export class WorkerSpawns {
     this.workers.delete(key);
     this.sent.delete(key);
     this.inspecting.delete(key);
+    if (!w.seen) cancelLaunch(w.machineId, w.sessionId);
     if (w.seen && tasks.store.setWorker(w.machineId, w.sessionId, false)) tasks._publishWorkers();
     this.save();
     this.waiting.get(w)?.reject(new AgentError('spawn_failed', detail, undefined, { params: { detail } }));
@@ -203,9 +220,11 @@ export class WorkerSpawns {
         const next = w.sessionId === w.baseName ? 2 : Number(w.sessionId.slice(w.baseName.length + 1)) + 1;
         this.sent.delete(key);
         this.workers.delete(key);
+        cancelLaunch(machineId, w.sessionId);
         w.sessionId = this.availableName(machineId, w.baseName, next);
         this.workers.set(workerKey(machineId, w.sessionId), w);
         this.save();
+        if (w.folderId) reserveLaunch(w.owner, machineId, w.sessionId, w.folderId);
         this.launch(w);
       } else if (failed) this.fail(w, msg.error!);
       else {

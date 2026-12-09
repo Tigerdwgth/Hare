@@ -76,7 +76,9 @@ function freshTasks(opts) {
 
 test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内派出；同分按字典序；没有候选就留在 todo', async () => {
   const f = freshTasks({ debounceMs: 40 });
-  const mW = await h.machine('mW', [S('w2'), S('w1'), S('n1'), S('boss', { phase: 'running' })]);
+  // 同一个项目目录：没归档的发起者只把活派给自己目录里的会话
+  const P = (id, extra = {}) => S(id, { cwd: '/w/proj', ...extra });
+  const mW = await h.machine('mW', [P('w2'), P('w1'), P('n1'), P('boss', { phase: 'running' })]);
   const alice = await h.browser('alice');
   try {
     // 会话里的 agent 自己标接活；人在页面上给另一个标
@@ -104,11 +106,54 @@ test('自动指派：只派给标了「接活」的 idle 会话，2 秒防抖内
     mW.receipt('msg_delivered', d1.messageId, { sessionId: 'w1', via: 'zmx' });
     await waitFor(() => f.tasks.store.get(t1.id).status === 'in_progress', 'w1 进行中');
     await mW.call('w1', 'agent_task_update', { id: t1.id, status: 'done', result: 'ok' });
-    await mW.sessions([S('w2', { phase: 'running' }), S('w1', { phase: 'running' }), S('n1'), S('boss', { phase: 'running' })]);
-    await mW.sessions([S('w2', { phase: 'running' }), S('w1'), S('n1'), S('boss', { phase: 'running' })]);
+    await mW.sessions([P('w2', { phase: 'running' }), P('w1', { phase: 'running' }), P('n1'), P('boss', { phase: 'running' })]);
+    await mW.sessions([P('w2', { phase: 'running' }), P('w1'), P('n1'), P('boss', { phase: 'running' })]);
     const d3 = await mW.deliver((m) => m.taskId === t3.id, 'w1 空闲后派第三个');
     assert.equal(d3.sessionId, 'w1');
     assert.ok(!alice.msgs.some((m) => m.type === 'pty_error'));
+  } finally { h.closeAll(); f.restore(); }
+});
+
+test('派活只留在发起会话的项目文件夹里：别处的接活会话不派，新 worker 开在文件夹的项目目录并归进这个文件夹', async () => {
+  const folders = require('../session-folders.mts');
+  const f = freshTasks({ debounceMs: 40 });
+  const project = folders.createFolder('alice', '项目甲');
+  const other = folders.createFolder('alice', '项目乙');
+  const mW = await h.machine('mW', [S('boss', { cwd: '/a', phase: 'running' }), S('w1', { cwd: '/a' }), S('w2', { cwd: '/z' })]);
+  try {
+    folders.assignSession('alice', 'mW', 'boss', project.id);
+    folders.assignSession('alice', 'mW', 'w2', project.id);
+    for (const id of ['w1', 'w2']) await mW.call(id, 'agent_task_worker', { on: true });
+    const t1 = (await mW.call('boss', 'agent_task_create', { title: '项目内', assignTo: 'auto' })).result.task;
+    const d1 = await mW.deliver((m) => m.taskId === t1.id, '派给项目文件夹里的接活会话');
+    assert.equal(d1.sessionId, 'w2', 'w1 目录相同、字典序在前，但不在这个项目文件夹里');
+    const suggest = (await mW.call('boss', 'agent_task_suggest', { id: t1.id })).result;
+    assert.ok(!suggest.sessions.some((c) => c.sessionId === 'w1'), '建议也只列项目里的会话');
+  } finally { h.closeAll(); }
+
+  // 新开 worker：发起者在 mY（旧 daemon，不能开），项目在 mX 上的目录是文件夹里最近活动的那个会话的目录
+  const spawn = ['messaging/1', 'tasks/1', 'stats/1', 'spawn/2'];
+  const mY = await h.machine('mY', [S('y2', { cwd: '/y/proj', phase: 'running' })]);
+  const mX = await h.machine('mX', [S('x1', { cwd: '/repo/app', mtime: 5 }), S('x2', { cwd: '/elsewhere', mtime: 9 })], { capabilities: spawn });
+  try {
+    folders.assignSession('alice', 'mY', 'y2', project.id);
+    folders.assignSession('alice', 'mX', 'x1', project.id);
+    folders.assignSession('alice', 'mX', 'x2', other.id);
+    const task = (await mY.call('y2', 'agent_task_create', { title: 'Build docs' })).result.task;
+    const pending = mY.call('y2', 'agent_spawn', { taskId: task.id, name: 'Build docs' });
+    const launch = await waitFor(() => mX.msgs.find((m) => m.type === 'launch_worker'), 'launch_worker');
+    assert.equal(launch.cwd, '/repo/app', '项目目录，不是默认目录，也不是别的项目');
+    mX.send(JSON.stringify({ type: 'worker_launched', sessionId: launch.sessionId, launchId: launch.launchId }));
+    await mX.sessions([S('x1', { cwd: '/repo/app', mtime: 5 }), S('x2', { cwd: '/elsewhere', mtime: 9 }),
+      S(launch.sessionId, { cwd: '/repo/app', workerLaunchId: launch.launchId })]);
+    assert.deepEqual((await pending).result.worker, { machineId: 'mX', sessionId: launch.sessionId });
+    await waitFor(() => folders.folderOf('alice', 'mX', launch.sessionId) === project.id, '新 worker 归进项目文件夹');
+
+    // 要求的目录不在项目里：不在项目外开
+    const outside = (await mY.call('y2', 'agent_task_create', { title: 'Outside', requirements: { cwd: '/elsewhere' } })).result.task;
+    const refused = await mY.call('y2', 'agent_spawn', { taskId: outside.id, name: 'Outside' });
+    assert.equal(refused.error.code, 'no_target');
+    assert.equal(mX.msgs.filter((m) => m.type === 'launch_worker').length, 1);
   } finally { h.closeAll(); f.restore(); }
 });
 

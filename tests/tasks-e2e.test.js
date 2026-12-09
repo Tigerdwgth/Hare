@@ -210,7 +210,8 @@ before(async () => {
       `#!/bin/sh\nLINE_AGENT_AS=${harness} LINE_AGENT_LOG=${q(logs.spawned)} LINE_AGENT_ARGV_LOG=${q(logs.starts)} exec ${q(process.execPath)} ${q(FIXTURE)} "$@"\n`, { mode: 0o755 });
   }
   const create = (name, argv, extraEnv = {}) => {
-    zx.start(name, argv, { env: childEnv(extraEnv), cols: 160, rows: 40 });
+    // 会话都在同一个项目目录里：agent 建的任务只在发起会话的目录里开 worker
+    zx.start(name, argv, { cwd: home, env: childEnv(extraEnv), cols: 160, rows: 40 });
     panes[name] = name;
   };
   const lineAgent = [process.execPath, FIXTURE];
@@ -793,7 +794,7 @@ test('a persisted UUID worker keeps its address, quota and ability to receive wo
   const sessionId = 'worker-' + require('node:crypto').randomUUID();
   const pane = 'cc-' + sessionId;
   logs[sessionId] = path.join(DATA, 'uuid-worker.jsonl');
-  zx.start(pane, [process.execPath, FIXTURE], { env: childEnv({ LINE_AGENT_LOG: logs[sessionId] }) });
+  zx.start(pane, [process.execPath, FIXTURE], { cwd: home, env: childEnv({ LINE_AGENT_LOG: logs[sessionId] }) });
   owners.setOwner(MACHINE, sessionId, 'alice');
   await until(() => sessionOf(sessionId)?.phase === 'idle', 'old worker ready');
   assert.equal((await cli(pane, ['task', 'worker', 'on'])).code, 0);
