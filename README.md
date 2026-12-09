@@ -330,6 +330,7 @@ A dev machine's configuration is `~/.hare/config.json` (`HARE_HOME` moves the di
 |---|---|---|
 | `machineId` | hostname | The machine's name on the Dashboard |
 | `defaultWorkDir` | home directory | Where the file browser starts |
+| `launchOptions` | `[]` | Extra launch choices for this machine in the new-session form and the file browser, each `{ "label": "…", "command": ["claude", "--settings", "/abs/path/settings.json"] }`. The command is an argv list run without a shell, so use absolute paths. A typical use is Claude Code with another model: put that model's `env` (endpoint, key, model names) in its own settings file, which stays on the machine. Read each time the daemon connects to the relay |
 | `centralServer.enabled` / `url` / `machineToken` | off | Which relay the daemon connects to. `url` looks like `ws://<relay-host>:3000/ws` |
 | `centralServer.socks5Proxy` | none | Connect to the relay through a SOCKS5 proxy (for containers without a Tailscale interface) |
 | `centralServer.caFile` | none | An extra CA certificate (PEM) to trust for a `wss://` relay with a self-signed or internal-CA certificate (for a self-signed certificate, the certificate itself). The system CAs stay trusted; a relative path is relative to `~/.hare`. `hare join --ca-file <file>` writes it |

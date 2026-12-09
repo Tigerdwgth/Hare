@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { parseWsMessage } from './ws-message';
 import { useTheme } from './theme';
-import { CLI_CMDS } from './launch-config';
+import { launchChoices } from './launch-config';
 import { loadLastDir, saveLastDir } from './machine-prefs';
 import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
@@ -26,7 +26,7 @@ const iconBtn = (T, fontSize = '0.7rem') => ({
 // 启动菜单（播放图标按钮）。原来是按钮旁的 absolute 定位、right:0 横排一行，选项一多（codex/claude/gemini/
 // opencode/bash/zsh）就向左伸出侧栏，被侧栏的 overflow 裁掉，codex 那一头完全看不到。
 // 现在竖排、挂到 body 上用 fixed 定位，按实测尺寸夹进视口：不受侧栏宽度、滚动容器、父级 transform 影响。
-function LaunchMenu({ path, onLaunch, T }) {
+function LaunchMenu({ path, choices, onLaunch, T }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState(null);   // null = 还没量过尺寸，先隐身渲染一帧
@@ -105,10 +105,11 @@ function LaunchMenu({ path, onLaunch, T }) {
             padding: '4px',
             boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
           }}>
-          {CLI_CMDS.map(({ label, cmd }) => (
+          {choices.map(({ label, cmd }) => (
             <button
               key={label}
               role="menuitem"
+              title={cmd.join(' ')}
               onClick={e => { e.stopPropagation(); onLaunch(path, cmd); setOpen(false); }}
               style={{
                 background: 'none', border: `1px solid ${T.borderAccent}`,
@@ -125,7 +126,7 @@ function LaunchMenu({ path, onLaunch, T }) {
   );
 }
 
-function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate }) {
+function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNavigate }) {
   const T = useTheme();
   const t = useT();
   const [listing, setListing] = useState(null);
@@ -189,7 +190,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
                   <Icon name={expanded[entry.path] ? 'folder-open' : 'folder'} size={14} style={{ color: T.textMuted, flexShrink: 0 }} />
                   <span className="dir-name">{entry.name}</span>
                 </button>
-                <LaunchMenu path={entry.path} onLaunch={onLaunch} T={T} />
+                <LaunchMenu path={entry.path} choices={choices} onLaunch={onLaunch} T={T} />
               </>
             ) : (
               <>
@@ -212,7 +213,7 @@ function DirTree({ ws, machineId, rootPath, onLaunch, onPreviewMd, onNavigate })
           </div>
           {entry.type === 'dir' && expanded[entry.path] && (
             <div style={{ paddingLeft: '14px' }}>
-              <DirTree ws={ws} machineId={machineId} rootPath={entry.path} onLaunch={onLaunch} onPreviewMd={onPreviewMd} onNavigate={onNavigate} />
+              <DirTree ws={ws} machineId={machineId} rootPath={entry.path} choices={choices} onLaunch={onLaunch} onPreviewMd={onPreviewMd} onNavigate={onNavigate} />
             </div>
           )}
         </div>
@@ -242,7 +243,9 @@ export default function FileBrowser(props) {
 function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPreviewMd, onSelectMachine, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
-  const homeDir = machines.find(m => m.machineId === machineId).defaultWorkDir;
+  const machine = machines.find(m => m.machineId === machineId);
+  const homeDir = machine.defaultWorkDir;
+  const choices = launchChoices(machine);
   const recentDirs = useMemo(() => {
     const sessions = activeSessions.filter(s => s.machineId === machineId && s.cwd).sort(compareSessionActivity);
     return [...new Set(sessions.map(s => s.cwd))].slice(0, 5);
@@ -378,13 +381,14 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
               fontFamily: T.fontMono, transition: 'border-color 0.15s',
             }}
           />
-          <LaunchMenu path={pathValue.trim()} onLaunch={launchWithMachine} T={T} />
+          <LaunchMenu path={pathValue.trim()} choices={choices} onLaunch={launchWithMachine} T={T} />
         </div>
         <DirTree
           key={treeRoot}
           ws={ws}
           machineId={machineId}
           rootPath={treeRoot}
+          choices={choices}
           onLaunch={launchWithMachine}
           onPreviewMd={path => onPreviewMd(path, machineId)}
           onNavigate={goTo}

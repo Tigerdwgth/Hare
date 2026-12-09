@@ -23,6 +23,7 @@ const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
 const sitePreview = require('./site-preview.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
+const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
@@ -1193,7 +1194,7 @@ class RelayServer {
       // stats 随连接（断线即没）；load 在 PROJECTIONS.machine_list 里按看的人现算
       machines: Array.from(this.machines.entries()).map(([machineId, m]) => ({
         machineId, defaultWorkDir: m.defaultWorkDir || '', stats: m.stats || null, capabilities: [...(m.capabilities || [])],
-        daemon: m.daemon || null,
+        daemon: m.daemon || null, launchOptions: m.launchOptions || [],
       })),
     };
   }
@@ -1418,6 +1419,7 @@ class RelayServer {
       if (msg.defaultWorkDir) m.defaultWorkDir = msg.defaultWorkDir;
       m.capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter(c => typeof c === 'string') : [];
       m.daemon = sanitizeDaemonInfo(msg.daemon);
+      m.launchOptions = parseLaunchOptions(msg.launchOptions).options;
       const relayBuild = versionInfo.buildInfo();
       if (m.daemon && !versionInfo.sameBuild(m.daemon, relayBuild)) {
         console.log(`[relay] machine ${machineId} 的代码版本 ${versionInfo.describe(m.daemon)} 与 relay ${versionInfo.describe(relayBuild)} 不同`);

@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { makeInputBase, useTheme } from './theme';
 import { useT } from './i18n/react';
-import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from './launch-config';
+import { DEFAULT_LAUNCH_COMMAND, launchChoices, sameCommand } from './launch-config';
 import { useLaunchMachine, defaultFirst, SetDefaultMachine } from './DefaultMachine';
 import { shortMachineId } from './machine-name';
 import { loadLastDir } from './machine-prefs';
 
 function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND, error, setError }: {
-  machine: { machineId: string; defaultWorkDir?: string };
+  machine: Machine;
   onCreate: (machineId: string, cwd: string, command: string[]) => void | Promise<void>;
   onCancel: () => void;
   cwdSuggestions: string[];
@@ -22,6 +22,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
     () => initialCwd ?? (loadLastDir(machine.machineId) || machine.defaultWorkDir || '')
   );
   const [command, setCommand] = useState(initialCommand);
+  const choices = launchChoices(machine);
 
   const [pending, setPending] = useState(false);
   const directoryInput = useRef<HTMLInputElement>(null);
@@ -45,24 +46,26 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
 
   return (
     <div style={{ padding: '12px 0 0' }}>
-      {!CLI_CMDS.some(c => c.cmd[0] === command[0]) && <div>{command.join(' ')}</div>}
+      {!choices.some(c => sameCommand(c.cmd, command)) && <div>{command.join(' ')}</div>}
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
-        {CLI_CMDS.map(({ label, cmd }) => (
-          <button
+        {choices.map(({ label, cmd }) => {
+          const chosen = sameCommand(command, cmd);
+          return <button
             key={label}
             type="button"
-            aria-pressed={command[0] === cmd[0]}
+            aria-pressed={chosen}
+            title={cmd.join(' ')}
             onClick={() => setCommand(cmd)}
             style={{
               minHeight: T.controlSize, padding: '6px 12px', borderRadius: T.radiusSm,
-              background: command[0] === label ? T.accentDim : 'transparent',
-              border: `1px solid ${command[0] === label ? T.borderAccent : T.border}`,
-              color: command[0] === label ? T.accent : T.textSecondary,
+              background: chosen ? T.accentDim : 'transparent',
+              border: `1px solid ${chosen ? T.borderAccent : T.border}`,
+              color: chosen ? T.accent : T.textSecondary,
               fontSize: '0.8rem', fontFamily: T.fontMono,
             }}
-          >{label}</button>
-        ))}
+          >{label}</button>;
+        })}
       </div>
 
       <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
@@ -125,7 +128,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
 }
 
 
-type Machine = { machineId: string; defaultWorkDir?: string };
+type Machine = { machineId: string; defaultWorkDir?: string; launchOptions?: { label: string; command: string[] }[] };
 type Session = { machineId: string; cwd: string };
 
 export default function NewSessionPanel({ machines, sessions = [], initialDirectory, initialCommand, onCreate, onCancel, T }: {

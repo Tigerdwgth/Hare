@@ -333,6 +333,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 |---|---|---|
 | `machineId` | 主机名 | 这台机器在 Dashboard 上的名字 |
 | `defaultWorkDir` | 用户主目录 | 文件浏览器的起始目录 |
+| `launchOptions` | `[]` | 新建会话表单和文件浏览器里这台机器专有的启动选项，每项 `{ "label": "…", "command": ["claude", "--settings", "/绝对路径/settings.json"] }`。命令是不经过 shell 的参数列表，路径要写绝对路径。典型用法是让 Claude Code 用别的模型：把那个模型的 `env`（地址、密钥、模型名）写进单独的 settings 文件，文件只留在开发机上。daemon 每次连上 relay 时读取 |
 | `centralServer.enabled` / `url` / `machineToken` | 关 | daemon 连哪个 relay。`url` 形如 `ws://<relay 地址>:3000/ws` |
 | `centralServer.socks5Proxy` | 无 | 经 SOCKS5 代理连 relay（没有 Tailscale 网卡的容器里用） |
 | `centralServer.caFile` | 无 | `wss://` 的 relay 用自签 / 内网 CA 证书时，额外信任的 CA 证书（PEM；自签就是证书本身）。系统 CA 照样信任；相对路径按 `~/.hare` 算。`hare join --ca-file <文件>` 会写入 |

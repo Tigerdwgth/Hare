@@ -10,6 +10,21 @@ export const CLI_CMDS = [
   { label: 'zsh', cmd: ['zsh'] },
 ];
 
+/**
+ * 某台开发机上能选的启动命令：内置的几项，加上这台机器在配置里自己加的（machine_list 的 launchOptions，
+ * 见 lib/launch-options.mts，例如同一个 agent 换一套模型配置）。
+ * @param {{ launchOptions?: { label: string, command: string[] }[] } | undefined} machine
+ * @returns {{ label: string, cmd: string[] }[]}
+ */
+export function launchChoices(machine) {
+  return [...CLI_CMDS, ...(machine?.launchOptions ?? []).map(o => ({ label: o.label, cmd: o.command }))];
+}
+
+/** 两条启动命令是否完全相同（同一个程序带不同参数是不同的选项）。 */
+export function sameCommand(a, b) {
+  return a.length === b.length && a.every((arg, i) => arg === b[i]);
+}
+
 export function getLaunchCommand(command) {
   return (command && command.length > 0) ? command : DEFAULT_LAUNCH_COMMAND;
 }
