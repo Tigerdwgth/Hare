@@ -70,6 +70,11 @@
 .quota-meter { display: block; height: 4px; overflow: hidden; background: var(--quota-border); border-radius: 99px; }
 .quota-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--quota-color); }
 .quota-amount .quota-meter { height: 2px; }
+.quota-ring { flex: none; display: block; width: 20px; height: 20px; overflow: visible; }
+.quota-ring circle { fill: none; stroke-width: 2.5; }
+.quota-ring-track { stroke: var(--quota-border); }
+.quota-ring-arc { stroke: var(--quota-color); }
+.quota-ring text { fill: currentColor; font-size: 9.5px; font-weight: 700; }
 
 .quota-panel {
   position: absolute;

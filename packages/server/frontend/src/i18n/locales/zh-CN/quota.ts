@@ -21,6 +21,8 @@ export default {
   accountUnavailable: '{provider}，{account}，暂无额度',
   machines: '所在开发机：{names}',
   resets: '{hours} 小时 {minutes} 分后重置',
+  resetsDays: '{days} 天 {hours} 小时后重置',
+  withReset: '{text}，{reset}',
   resetsSoon: '{minutes} 分钟后重置',
   resetDue: '已到重置时间',
   noReset: '未提供重置时间',

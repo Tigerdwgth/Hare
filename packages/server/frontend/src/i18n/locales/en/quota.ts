@@ -22,6 +22,8 @@ const en: DomainShape<typeof zh> = {
   accountUnavailable: '{provider}, {account}, quota unavailable',
   machines: 'Machines: {names}',
   resets: 'Resets in {hours}h {minutes}m',
+  resetsDays: 'Resets in {days}d {hours}h',
+  withReset: '{text}, {reset}',
   resetsSoon: 'Resets in {minutes}m',
   resetDue: 'Reset due',
   noReset: 'Reset time unavailable',

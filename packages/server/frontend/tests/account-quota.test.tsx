@@ -247,3 +247,56 @@ test('an overflowing strip hides its scrollbar, fades the clipped edge and scrol
   act(() => { scroll.dispatchEvent(new Event('scroll')); });
   expect(scroll.dataset.moreAfter).toBe('false');
 });
+
+const RING = 2 * Math.PI * 7.75;
+const ring = (segment: HTMLElement) => {
+  const svg = segment.querySelector('.quota-ring');
+  if (!svg) return null;
+  const dash = must(svg.querySelector('.quota-ring-arc'), 'ring arc').getAttribute('stroke-dasharray')!.split(' ').map(Number);
+  return { days: svg.textContent, arc: dash[0] / RING, gap: dash[1] };
+};
+const resetAccount = (accountKey: string, resetsAt: number | null) => ({
+  provider: 'claude', accountKey, accountLabel: accountKey, machines: ['workbox'], fetchedAt: Date.now(), errors: [],
+  windows: [{ id: 'seven_day', label: '', minutes: 10080, remainingPercent: 70, resetsAt }],
+});
+
+test('the strip ring shows whole days to the reset in its centre and the leftover hours as the coloured arc', async () => {
+  vi.useFakeTimers({ now: new Date('2026-12-09T08:00:00Z'), toFake: ['Date', 'setInterval', 'clearInterval'] });
+  await start();
+  const now = Date.now();
+  await push([
+    resetAccount('alice', now + (5 * 24 + 10) * 60 * minute),
+    resetAccount('bob', now + 10 * 60 * minute),
+    resetAccount('kai', now - minute),
+    resetAccount('lee', null),
+    resetAccount('mia', now + (24 * 60 + 30) * minute),
+  ] as unknown as ReturnType<typeof data>);
+  const segment = (name: string) => must($$(host, '.quota-segment').find(el => el.textContent?.includes(name)), name);
+  const alice = must(ring(segment('alice')), 'alice ring');
+  expect(alice.days).toBe('5');
+  expect(alice.arc).toBeCloseTo(10 / 24, 6);
+  expect(alice.gap).toBeCloseTo(RING, 6);
+  expect(segment('alice').querySelector('.quota-sr')!.textContent).toBe('Claude Code, alice, Weekly, 70% remaining, Resets in 5d 10h');
+  expect(ring(segment('bob'))).toMatchObject({ days: '0' });
+  expect(ring(segment('bob'))!.arc).toBeCloseTo(10 / 24, 6);
+  expect(segment('bob').querySelector('.quota-sr')!.textContent).toContain('Resets in 10h 0m');
+  expect(ring(segment('kai'))).toEqual({ days: '0', arc: 0, gap: RING });
+  expect(segment('kai').querySelector('.quota-sr')!.textContent).toContain('Reset due');
+  expect(ring(segment('lee'))).toBeNull();
+  expect(segment('lee').querySelector('.quota-sr')!.textContent).toBe('Claude Code, lee, Weekly, 70% remaining');
+  expect(ring(segment('mia'))).toMatchObject({ days: '1' });
+  expect(ring(segment('mia'))!.arc).toBeCloseTo(30 / (24 * 60), 6);
+
+  act(() => { vi.advanceTimersByTime(31 * minute); });
+  expect(ring(segment('mia'))).toMatchObject({ days: '0' });
+  expect(ring(segment('mia'))!.arc).toBeCloseTo(1439 / (24 * 60), 6);
+  expect(ring(segment('alice'))!.arc).toBeCloseTo((9 * 60 + 29) / (24 * 60), 6);
+
+  click(must($(host, '.quota-strip'), 'quota strip'));
+  const rows = $$(host, '.quota-window');
+  const resetOf = (name: string) => must(rows.find(row => row.closest('.quota-account')!.textContent!.includes(name)), name)
+    .querySelector('.quota-reset')!.textContent;
+  expect(resetOf('alice')).toBe('Resets in 5d 9h');
+  expect(resetOf('mia')).toBe('Resets in 23h 59m');
+  expect(must(host.querySelector('.quota-panel'), 'panel').querySelector('.quota-ring')).toBeNull();
+});

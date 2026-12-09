@@ -5,7 +5,7 @@ import { Icon } from './icons';
 import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
 import {
-  providers, WEEK, MINUTE, summaryWindow, level, percentText, windowName, errorText,
+  providers, WEEK, MINUTE, DAY_MINUTES, untilReset, summaryWindow, level, percentText, windowName, errorText,
   type AccountQuota, type Provider,
 } from './account-quota';
 import './account-quota.css';
@@ -22,13 +22,30 @@ function Meter({ percent }: { percent: number }) {
   return <span aria-hidden="true" className="quota-meter"><span style={{ width: percent + '%' }}/></span>;
 }
 
-function Summary({ account }: { account: AccountQuota }) {
+const RING_RADIUS = 7.75;
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
+
+// 一圈是一天：着色的弧是不满一天的零头，中间是还剩的整天数。
+function ResetRing({ resetsAt, now }: { resetsAt: number; now: number }) {
+  const { days, rest } = untilReset(resetsAt, now);
+  return <svg className="quota-ring" viewBox="0 0 20 20" aria-hidden="true">
+    <circle className="quota-ring-track" cx="10" cy="10" r={RING_RADIUS}/>
+    <circle className="quota-ring-arc" cx="10" cy="10" r={RING_RADIUS} transform="rotate(-90 10 10)"
+      strokeDasharray={`${RING_LENGTH * rest / DAY_MINUTES} ${RING_LENGTH}`}/>
+    <text x="10" y="10.5" textAnchor="middle" dominantBaseline="middle">{days}</text>
+  </svg>;
+}
+
+function Summary({ account, now }: { account: AccountQuota; now: number }) {
   const t = useT();
   const w = summaryWindow(account.windows);
   const name = account.accountLabel, provider = t(`quota.${account.provider}`);
   const percent = w ? percentText(w.remainingPercent, t) : t('quota.unavailable');
-  const description = w ? t('quota.remaining', { provider, account: name, percent, window: windowName(w, t) })
-    : t('quota.accountUnavailable', { provider, account: name });
+  let description = t('quota.accountUnavailable', { provider, account: name });
+  if (w) {
+    description = t('quota.remaining', { provider, account: name, percent, window: windowName(w, t) });
+    if (w.resetsAt !== null) description = t('quota.withReset', { text: description, reset: resetTime(w.resetsAt, now, t) });
+  }
   return <span className="quota-segment" data-level={w && level(w.remainingPercent)} title={description}>
     <span className="quota-sr">{description}</span>
     <span className="quota-identity" aria-hidden="true">
@@ -38,14 +55,16 @@ function Summary({ account }: { account: AccountQuota }) {
     {w && w.minutes !== WEEK && <span className="quota-fallback" aria-hidden="true">{windowName(w, t)}</span>}
     {w ? <span className="quota-amount" aria-hidden="true">{percent}<Meter percent={w.remainingPercent}/></span>
       : <span className="quota-fallback" aria-hidden="true">{percent}</span>}
+    {w && w.resetsAt !== null && <ResetRing resetsAt={w.resetsAt} now={now}/>}
   </span>;
 }
 
 function resetTime(at: number, now: number, t: TFunction) {
-  const minutes = Math.ceil((at - now) / MINUTE);
-  if (minutes <= 0) return t('quota.resetDue');
+  const { minutes, days, rest } = untilReset(at, now);
+  if (minutes === 0) return t('quota.resetDue');
   if (minutes < 60) return t('quota.resetsSoon', { minutes });
-  return t('quota.resets', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  if (days === 0) return t('quota.resets', { hours: Math.floor(minutes / 60), minutes: minutes % 60 });
+  return t('quota.resetsDays', { days, hours: Math.floor(rest / 60) });
 }
 
 function creditsText(credits: NonNullable<AccountQuota['credits']>, t: TFunction) {
@@ -87,13 +106,8 @@ function AccountDetails({ account, now }: { account: AccountQuota; now: number }
   </article>;
 }
 
-function QuotaPanel({ accounts, onRefresh, connected, refreshing, id }: Props & { id: string }) {
+function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now }: Props & { id: string; now: number }) {
   const t = useT();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), MINUTE);
-    return () => window.clearInterval(timer);
-  }, []);
   return <section className="quota-panel" aria-label={t('quota.title')} id={id}>
     <header><h2>{t('quota.title')}</h2>
       <button type="button" disabled={!connected} aria-busy={refreshing} onClick={() => onRefresh(true)}>
@@ -122,6 +136,11 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
   const T = useTheme(), t = useT();
   const panelId = useId();
   const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), MINUTE);
+    return () => window.clearInterval(timer);
+  }, []);
   const [position, setPosition] = useState(storedPosition);
   const wrapper = useRef<HTMLDivElement>(null), strip = useRef<HTMLButtonElement>(null);
   const [dragStart, setDragStart] = useState<number | null>(null);
@@ -205,9 +224,9 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
         setOpen(!open);
       }}>
       <span className="quota-sr">{t('quota.title')}</span>
-      <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a}/>)}</span>
+      <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a} now={now}/>)}</span>
       <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
     </button>
-    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId}/>}
+    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId} now={now}/>}
   </div>;
 }

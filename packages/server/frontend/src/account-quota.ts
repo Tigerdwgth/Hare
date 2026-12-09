@@ -31,6 +31,13 @@ export interface AccountQuota {
 
 export const WEEK = 7 * 24 * 60;
 export const MINUTE = 60_000;
+export const DAY_MINUTES = 24 * 60;
+
+/** 距重置还剩多久，按分钟向上取整：整天数和不满一天的零头分钟。 */
+export function untilReset(resetsAt: number, now: number) {
+  const minutes = Math.max(0, Math.ceil((resetsAt - now) / MINUTE));
+  return { minutes, days: Math.floor(minutes / DAY_MINUTES), rest: minutes % DAY_MINUTES };
+}
 
 export function summaryWindow(windows: QuotaWindow[]) {
   const weekly = windows.filter(w => w.minutes === WEEK);
