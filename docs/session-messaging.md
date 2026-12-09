@@ -763,5 +763,5 @@ hare annotations resolve --machine workbox --path /home/alice/project/README.md 
 
 - **Hare 互通与编排**包括会话间消息、提问、任务、调度、迁移和文档批注。选择后会在光标处插入含 MCP 工具和等价 CLI 的指令。选好目标并填写方括号里的参数，按回车交给当前 agent 执行。
 - **选择目标**时，`@` 列出当前账号可见且发起方 agent 能触达的在线会话，按开发机和会话共同寻址。机器占位 `#` 列出可选开发机。共用账号机器的跨机范围沿用 agent 协议规则。
-- **当前 agent** 的命令来自该会话的 harness，开发机在菜单打开时读取用户目录和会话项目目录，再合并对应的内置命令。原生斜杠命令按 `/名字 ` 插入，Codex 文件技能按 `$名字 ` 插入，Gemini 文件技能插入调用 `activate_skill` 的指令。可继续补参数，回车原样发送。工具条的 `/clear` 和 `/compact` 保留先打断再发送的行为。
+- **当前 agent** 的命令来自该会话的 harness，开发机在菜单打开时读取用户目录和会话项目目录，再合并对应的内置命令。原生斜杠命令按 `/名字 ` 插入，Codex 文件技能按 `$名字 ` 插入，agy（Antigravity CLI）的技能也按 `/名字 ` 插入。可继续补参数，回车原样发送。工具条的 `/clear` 和 `/compact` 保留先打断再发送的行为。
 - **Shell 会话**中的 Hare 操作显示为禁用，并隐藏 agent 命令组。旧 daemon 缺少 `agent-skills/1` 时，在 agent 命令组显示升级提示，Hare 互通和编排仍可使用。

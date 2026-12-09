@@ -5,13 +5,13 @@ import { describeServerMessage } from './i18n/server-errors';
 const SESSION_PREFIXES = [
   'new-claude-',
   'new-codex-',
-  'new-gemini-',
+  'new-agy-',
   'new-opencode-',
   'new-bash-',
   'new-zsh-',
   'new-vim-',
   'codex-',
-  'gemini-',
+  'agy-',
   'bash-',
   'zsh-',
   'cc-',
@@ -38,7 +38,7 @@ export function stripSessionPrefix(sessionId) {
 export function isAutoSessionId(sessionId) {
   const sid = String(sessionId || '');
   if (!sid) return true;
-  if (/^(cc-|new-(claude|codex|gemini|opencode|bash|zsh|vim)-)/.test(sid)) return true;
+  if (/^(cc-|new-(claude|codex|agy|opencode|bash|zsh|vim)-)/.test(sid)) return true;
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sid)) return true;
   return false;
 }

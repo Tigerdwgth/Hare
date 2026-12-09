@@ -1450,7 +1450,7 @@ class RelayServer {
       const { sessionId, requestId, type } = msg;
       const validSkills = Array.isArray(msg.skills) && msg.skills.every(skill => skill && typeof skill.name === 'string'
         && typeof skill.description === 'string' && (skill.descriptionZh === undefined || typeof skill.descriptionZh === 'string')
-        && (skill.invocation === undefined || ['codex-skill', 'gemini-skill'].includes(skill.invocation)));
+        && (skill.invocation === undefined || skill.invocation === 'codex-skill'));
       if (typeof msg.code === 'string') {
         this._deliverReply(machineId, { type, sessionId, requestId, code: msg.code, params: msg.params });
       } else if (validSkills) {

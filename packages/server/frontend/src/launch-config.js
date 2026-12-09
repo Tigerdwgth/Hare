@@ -3,7 +3,7 @@ export const DEFAULT_LAUNCH_COMMAND = ['codex'];
 export const CLI_CMDS = [
   { label: 'codex', cmd: ['codex'] },
   { label: 'claude', cmd: ['claude'] },
-  { label: 'gemini', cmd: ['gemini'] },
+  { label: 'agy', cmd: ['agy'] },
   // OpenCode 官方文档（opencode.ai/docs/cli）：在项目目录里不带参数运行 `opencode` 即进入全屏 TUI
   { label: 'opencode', cmd: ['opencode'] },
   { label: 'bash', cmd: ['bash'] },

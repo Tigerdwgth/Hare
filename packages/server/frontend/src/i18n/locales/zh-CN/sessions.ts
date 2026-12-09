@@ -7,7 +7,7 @@ export default {
   harnessClaude: 'Claude',
   harnessCodex: 'Codex',
   harnessOpenCode: 'OpenCode',
-  harnessGemini: 'Gemini',
+  harnessAgy: 'agy',
   harnessTerminal: '终端',
   tabSessions: '会话',
   tabFiles: '目录',

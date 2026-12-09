@@ -84,13 +84,16 @@ test('OpenCode reads user and project Markdown commands and configured JSONC com
   assert.ok(!JSON.stringify(rows).includes('Secret template'));
 });
 
-test('Gemini discovers namespaced TOML commands and workspace skill activations', async t => {
+test('agy lists its built-in slash commands and skills from the user, ~/.gemini and workspace roots as /name', async t => {
   const { home, project, file, list } = await fixture(t);
-  await file(home, '.gemini/commands/team/check.toml', 'description = "User"\nprompt = "Run checks"');
-  await file(project, '.gemini/commands/team/check.toml', 'description = "Project"\nprompt = """Run\nchecks"""');
-  await file(project, '.gemini/skills/explain/SKILL.md', skill('explain', 'Describe the code'));
-  const rows = await list('gemini');
-  assert.deepEqual(rows.filter(r => r.name === 'team:check'), [{ name: 'team:check', description: 'Project' }]);
-  assert.ok(rows.some(r => r.name === 'explain' && r.invocation === 'gemini-skill'));
-  assert.ok(rows.some(r => r.name === 'compress'));
+  await file(home, '.agents/skills/shared/SKILL.md', skill('shared', 'Cross-tool'));
+  await file(home, '.agents/skills/review/SKILL.md', skill('review', 'From .agents'));
+  await file(home, '.gemini/config/skills/review/SKILL.md', skill('review', 'From .gemini'));
+  await file(project, '_agents/skills/legacy/SKILL.md', skill('legacy', 'Legacy folder'));
+  await file(project, '.agents/skills/explain/SKILL.md', skill('explain', 'Describe the code'));
+  const rows = await list('agy');
+  for (const name of ['shared', 'legacy', 'explain']) assert.ok(rows.some(r => r.name === name && r.invocation === undefined), name);
+  assert.deepEqual(rows.filter(r => r.name === 'review').map(r => r.description), ['From .gemini']);
+  for (const name of ['codesearch', 'goal', 'compact', 'usage']) assert.ok(rows.some(r => r.name === name), name);
+  assert.ok(!rows.some(r => r.name === 'compress'));
 });

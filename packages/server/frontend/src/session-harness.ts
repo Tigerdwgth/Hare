@@ -5,13 +5,13 @@ const HARNESSES = {
   claude: { labelKey: 'sessions.harnessClaude', icon: 'sun', color: 'warning' },
   codex: { labelKey: 'sessions.harnessCodex', icon: 'terminal', color: 'success' },
   opencode: { labelKey: 'sessions.harnessOpenCode', icon: 'book', color: 'accent' },
-  gemini: { labelKey: 'sessions.harnessGemini', icon: 'chart', color: 'danger' },
+  agy: { labelKey: 'sessions.harnessAgy', icon: 'arrow-up', color: 'danger' },
   shell: { labelKey: 'sessions.harnessTerminal', icon: 'keyboard', color: 'textSecondary' },
 } as const satisfies Record<string, { labelKey: string; icon: IconName; color: string }>;
 
 function known(value: string | null | undefined): keyof typeof HARNESSES | null {
   switch (value) {
-    case 'claude': case 'codex': case 'opencode': case 'gemini': case 'shell': return value;
+    case 'claude': case 'codex': case 'opencode': case 'agy': case 'shell': return value;
     case 'sh': case 'bash': case 'zsh': case 'fish': case 'dash': case 'ksh': return 'shell';
     default: return null;
   }

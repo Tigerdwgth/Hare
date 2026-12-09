@@ -11,7 +11,7 @@ export type SkillContext = {
   supportsSkills: boolean;
 };
 export type AgentSkill = {
-  name: string; description: string; descriptionZh?: string; invocation?: 'codex-skill' | 'gemini-skill';
+  name: string; description: string; descriptionZh?: string; invocation?: 'codex-skill';
 };
 export type Targets = { sessions: { machineId: string; sessionId: string }[]; machines: string[] };
 type Reply = { skills: AgentSkill[] } | Targets | { error: string };

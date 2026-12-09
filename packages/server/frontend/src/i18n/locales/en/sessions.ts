@@ -6,7 +6,7 @@ const en: DomainShape<typeof zh> = {
   harnessClaude: 'Claude',
   harnessCodex: 'Codex',
   harnessOpenCode: 'OpenCode',
-  harnessGemini: 'Gemini',
+  harnessAgy: 'agy',
   harnessTerminal: 'Terminal',
   tabSessions: 'Sessions',
   tabFiles: 'Files',

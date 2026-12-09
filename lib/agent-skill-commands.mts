@@ -1,10 +1,10 @@
 // Built-in commands documented in Claude Code's command reference, Codex's SlashCommand,
-// OpenCode's TUI guide and Gemini CLI's command reference. Descriptions are Hare translations.
+// OpenCode's TUI guide and Antigravity CLI (agy)'s slash menu. Descriptions are Hare translations.
 export interface AgentSkill {
   name: string;
   description: string;
   descriptionZh?: string;
-  invocation?: 'codex-skill' | 'gemini-skill';
+  invocation?: 'codex-skill';
 }
 
 interface Commands {
@@ -96,7 +96,7 @@ const groups: Commands[] = [
     ["workflow-authoring", "Author a workflow", "编写工作流"],
     ["workflows", "View workflow progress", "查看工作流进度"],
   ] },
-  { harnesses: ["claude","codex","opencode","gemini"], commands: [
+  { harnesses: ["claude","codex","opencode"], commands: [
     ["agents", "Manage agents", "管理代理"],
     ["clear", "Clear the conversation", "清除会话上下文"],
     ["exit", "Exit this session", "退出当前会话"],
@@ -108,7 +108,7 @@ const groups: Commands[] = [
     ["export", "Export the conversation", "导出对话"],
     ["review", "Review code changes", "审查代码改动"],
   ] },
-  { harnesses: ["claude","gemini"], commands: [
+  { harnesses: ["claude"], commands: [
     ["bug", "Report an issue", "报告问题"],
     ["memory", "Manage agent memory", "管理代理记忆"],
     ["rewind", "Rewind the conversation", "回退会话"],
@@ -134,7 +134,7 @@ const groups: Commands[] = [
     ["usage", "View account usage", "查看账号用量"],
     ["voice", "Manage voice input", "管理语音输入"],
   ] },
-  { harnesses: ["claude","codex","gemini"], commands: [
+  { harnesses: ["claude","codex"], commands: [
     ["copy", "Copy a response", "复制回复"],
     ["hooks", "Manage lifecycle hooks", "管理钩子"],
     ["ide", "Manage IDE integration", "管理编辑器集成"],
@@ -146,7 +146,7 @@ const groups: Commands[] = [
     ["skills", "Browse skills", "浏览技能"],
     ["theme", "Choose a theme", "选择主题"],
   ] },
-  { harnesses: ["claude","opencode","gemini"], commands: [
+  { harnesses: ["claude","opencode"], commands: [
     ["help", "Show available commands", "查看可用命令"],
   ] },
   { harnesses: ["codex"], commands: [
@@ -176,13 +176,13 @@ const groups: Commands[] = [
     ["ps", "List background terminals", "列出后台终端"],
     ["subagents", "Switch between subagents", "切换子代理"],
   ] },
-  { harnesses: ["codex","gemini"], commands: [
+  { harnesses: ["codex"], commands: [
     ["vim", "Configure Vim editing", "配置 Vim 编辑模式"],
   ] },
   { harnesses: ["codex","opencode"], commands: [
     ["new", "Start a new conversation", "创建会话"],
   ] },
-  { harnesses: ["codex","opencode","gemini"], commands: [
+  { harnesses: ["codex","opencode"], commands: [
     ["quit", "Quit the session", "退出会话"],
   ] },
   { harnesses: ["opencode"], commands: [
@@ -200,28 +200,57 @@ const groups: Commands[] = [
     ["unshare", "Unshare the conversation", "取消会话分享"],
     ["highlights", "Show release highlights", "查看版本亮点"],
   ] },
-  { harnesses: ["opencode","gemini"], commands: [
+  { harnesses: ["opencode"], commands: [
     ["editor", "Open an external editor", "打开外部编辑器"],
   ] },
-  { harnesses: ["gemini"], commands: [
-    ["about", "Show version information", "查看版本信息"],
-    ["auth", "Manage authentication", "管理身份认证"],
-    ["chat", "Manage saved conversations", "管理已保存对话"],
-    ["commands", "Manage custom commands", "管理自定义命令"],
-    ["compress", "Compress the conversation", "压缩会话上下文"],
-    ["directory", "Manage workspace directories", "管理工作区目录"],
-    ["dir", "Manage workspace directories", "管理工作区目录"],
-    ["docs", "Open documentation", "打开文档"],
-    ["extensions", "Manage extensions", "管理扩展"],
-    ["?", "Show help", "查看帮助"],
-    ["policies", "Show policies", "查看策略"],
-    ["privacy", "View privacy information", "查看隐私信息"],
-    ["restore", "Restore a checkpoint", "恢复检查点"],
-    ["settings", "Open settings", "打开设置"],
-    ["shells", "List background shells", "列出后台 shell"],
-    ["bashes", "List background shells", "列出后台 shell"],
-    ["setup-github", "Configure GitHub Actions", "配置 GitHub Actions"],
-    ["tools", "List available tools", "列出可用工具"],
+  { harnesses: ["agy"], commands: [
+    ["add-dir", "Add a working directory", "添加工作目录"],
+    ["agents", "List custom agents", "列出自定义代理"],
+    ["artifact", "Review artifacts", "查看并审阅制品"],
+    ["btw", "Ask a side question", "发起旁支提问"],
+    ["changelog", "Show release notes", "查看更新说明"],
+    ["clear", "Start a new conversation", "清空并开始新对话"],
+    ["codesearch", "Search code in the workspace", "在工作区搜索代码"],
+    ["config", "Open settings", "打开设置"],
+    ["context", "Show context usage", "查看上下文用量"],
+    ["copy", "Copy a response", "复制回复"],
+    ["credits", "Show remaining credits", "查看剩余点数"],
+    ["diff", "Inspect changes", "查看差异"],
+    ["effort", "Set reasoning effort", "设置推理强度"],
+    ["exit", "Exit this session", "退出当前会话"],
+    ["feedback", "Send product feedback", "发送产品反馈"],
+    ["fork", "Branch the conversation", "从这里分叉对话"],
+    ["help", "Show available commands", "查看可用命令"],
+    ["hooks", "Manage lifecycle hooks", "管理钩子"],
+    ["keybindings", "Set custom key bindings", "自定义快捷键"],
+    ["logout", "Log out", "退出登录"],
+    ["mcp", "Manage MCP connections", "管理 MCP 连接"],
+    ["model", "Select a model", "选择模型"],
+    ["open", "Open a file", "打开文件"],
+    ["permissions", "Manage tool permissions", "管理工具权限"],
+    ["plugin", "Manage plugins", "管理插件"],
+    ["projects", "Manage projects", "管理项目"],
+    ["record", "Dictate a prompt", "语音输入提示"],
+    ["remote-control", "Toggle remote control", "开关远程控制"],
+    ["rename", "Rename the conversation", "重命名对话"],
+    ["resume", "Resume a conversation", "继续历史会话"],
+    ["rewind", "Rewind the conversation", "回退会话"],
+    ["skills", "Browse skills", "浏览技能"],
+    ["statusline", "Toggle the status line", "开关状态栏"],
+    ["tasks", "View background tasks", "查看后台任务"],
+    ["theme", "Choose a theme", "选择主题"],
+    ["thinking", "Toggle streamed thinking", "开关思考过程显示"],
+    ["title", "Toggle the window title", "开关自定义窗口标题"],
+    ["usage", "Show quota usage", "查看额度用量"],
+    ["voice", "Talk to the agent", "语音对话"],
+    ["goal", "Run until a goal is done", "持续执行直到目标完成"],
+    ["compact", "Compact the conversation", "压缩对话上下文"],
+    ["schedule", "Run on a schedule", "定时或周期执行"],
+    ["browser", "Use a browser agent", "调用浏览器代理"],
+    ["plan", "Plan before executing", "先规划再执行"],
+    ["teamwork", "Run a team of agents", "调用多代理团队"],
+    ["learn", "Capture reusable skills", "总结可复用的技能"],
+    ["boost", "Run the Boost orchestrator", "调用 Boost 多代理编排"],
   ] },
 ];
 

@@ -15,11 +15,11 @@ export type MenuKeys = { handleKey: (key: string) => boolean };
 
 function agentRow(skill: AgentSkill, t: TFunction): Row {
   const { name, description, invocation } = skill;
-  const label = invocation === 'codex-skill' ? '$' + name : invocation === 'gemini-skill' ? name : '/' + name;
+  const label = invocation === 'codex-skill' ? '$' + name : '/' + name;
   return {
     id: 'agent:' + (invocation ?? 'slash') + ':' + name, group: 'agent', name: label,
     description: t.locale === 'zh-CN' && skill.descriptionZh ? skill.descriptionZh : description,
-    template: (invocation === 'gemini-skill' ? t('terminal.skillsActivate', { name }) : label) + ' ',
+    template: label + ' ',
     search: [name, description, skill.descriptionZh].join(' '),
   };
 }

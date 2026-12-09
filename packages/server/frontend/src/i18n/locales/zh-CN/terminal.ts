@@ -41,7 +41,6 @@ export default {
   skillsShell: '当前会话使用命令行。Hare 工具指令需要由助手执行。',
   skillsLoading: '正在读取…',
   skillsNoMatches: '没有匹配项',
-  skillsActivate: '请用 activate_skill 调用 {name}。',
   composerPlaceholder: '输入内容，回车发送',
   inputDisconnected: '连接中断，重连后可继续输入',
   permissionAnswers: '权限确认',

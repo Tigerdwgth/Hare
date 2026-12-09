@@ -225,25 +225,12 @@ async function opencode(items: Items, home: string, projects: string[], env: Nod
   for (const item of commandItems.values()) add(items, item);
 }
 
-const geminiSettings = z.object({ skills: z.object({ disabled: z.array(z.string()).optional() }).optional() });
-const geminiCommand = z.object({ prompt: z.string(), description: z.string().optional() });
-async function gemini(items: Items, home: string, projects: string[]) {
-  const dirs = [home, projects[0]];
-  const disabled = new Set<string>();
-  for (const dir of dirs) {
-    const settings = await config(join(dir, '.gemini/settings.json'), geminiSettings);
-    for (const name of settings?.skills?.disabled ?? []) disabled.add(name);
-  }
-  for (const dir of dirs) {
-    const root = join(dir, '.gemini/commands');
-    for await (const file of files(root, '.toml')) {
-      const command = geminiCommand.parse(parseToml(await readFile(file, 'utf8')));
-      add(items, { name: relative(root, file).slice(0, -5).split(sep).join(':'), description: command.description ?? '' });
-    }
-    for (const source of ['.gemini', '.agents']) {
-      await skillDirs(items, join(dir, source, 'skills'), { invocation: 'gemini-skill', disabled });
-    }
-  }
+// agy (Antigravity CLI) lists skills in its slash menu as `/name`: user-global ~/.agents/skills, then
+// ~/.gemini/config/skills (wins on name collisions), then the workspace's _agents/skills and .agents/skills.
+async function agy(items: Items, home: string, projects: string[]) {
+  const roots = [join(home, '.agents/skills'), join(home, '.gemini/config/skills')];
+  if (projects[0]) roots.push(join(projects[0], '_agents/skills'), join(projects[0], '.agents/skills'));
+  for (const root of roots) await skillDirs(items, root, {});
 }
 
 /** Only call with session metadata obtained on this machine. No paths or prompt bodies are returned. */
@@ -256,7 +243,7 @@ export async function listAgentSkills(harness: string, cwd: string, env: NodeJS.
     case 'claude': await claude(items, home, projects, env); break;
     case 'codex': await codex(items, home, projects, env); break;
     case 'opencode': await opencode(items, home, projects, env); break;
-    case 'gemini': await gemini(items, home, projects); break;
+    case 'agy': await agy(items, home, projects); break;
   }
   return [...items.values()].sort((a, b) => a.name.localeCompare(b.name));
 }

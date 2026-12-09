@@ -2,14 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { sessionHarness } from '../src/session-harness';
 
 describe('session harness identity', () => {
-  for (const agent of ['claude', 'codex', 'opencode', 'gemini', 'shell']) {
-    for (const tool of ['claude', 'codex', 'opencode', 'gemini', 'bash', 'zsh', 'unknown', undefined]) {
+  for (const agent of ['claude', 'codex', 'opencode', 'agy', 'shell']) {
+    for (const tool of ['claude', 'codex', 'opencode', 'agy', 'bash', 'zsh', 'unknown', undefined]) {
       it(`${agent} hook takes precedence over ${tool}`, () => {
         expect(sessionHarness({ agent, tool })?.id).toBe(agent);
       });
     }
   }
-  for (const tool of ['claude', 'codex', 'opencode', 'gemini']) {
+  for (const tool of ['claude', 'codex', 'opencode', 'agy']) {
     it(`unknown or absent hook falls back to ${tool}`, () => {
       expect(sessionHarness({ agent: 'unknown', tool })?.id).toBe(tool);
       expect(sessionHarness({ tool })?.id).toBe(tool);
