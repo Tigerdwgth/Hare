@@ -35,6 +35,8 @@ interface FolderRecord {
   parentId: string | null;
   createdAt: number;
   pinnedOrder?: number;
+  /** 文件夹内置顶的会话（每个文件夹至多一个），一定是这个文件夹主人归在这里的会话 */
+  pinnedSession?: { machineId: string; sessionId: string };
 }
 
 /** 发给界面的文件夹：包含可选的置顶顺序（`project_folders` 消息里的一项）。 */
@@ -190,7 +192,12 @@ function touch(): void {
 function commit(): void {
   const before = undo;
   undo = null;
-  if (!before || !_file) return;
+  if (!before) return;
+  // 会话离开文件夹（挪走、拿出、停掉、文件夹被删时提到上一层）的同一次改动里，它在原文件夹的置顶一起取消
+  for (const f of folders.values()) {
+    if (f.pinnedSession && folderOf(f.owner, f.pinnedSession.machineId, f.pinnedSession.sessionId) !== f.id) delete f.pinnedSession;
+  }
+  if (!_file) return;
   try {
     writeFileAtomic(_file, JSON.stringify(snapshot(), null, 2));
   } catch (e) {
@@ -308,8 +315,11 @@ function parseState(file: string, raw: string): State {
     if (Number(data.version) >= 4) {
       try { validatePanel(f.panel, data.version === 4 || data.version === 5); } catch (error) { throw corrupt(file, String(error)); }
     }
+    if (f.pinnedSession !== undefined && (data.version !== FORMAT_VERSION || !isRecord(f.pinnedSession)
+      || !isText(f.pinnedSession.machineId) || !isText(f.pinnedSession.sessionId))) throw corrupt(file, '文件夹内置顶的会话无效');
     state.folders.set(f.id, { panel: Number(data.version) >= 4 ? f.panel as FolderPanel : emptyPanel(), id: f.id, owner: f.owner, name: f.name, parentId: f.parentId, createdAt: f.createdAt,
-      ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}) });
+      ...(Number(data.version) >= 3 && f.pinnedOrder !== undefined ? { pinnedOrder: Number(f.pinnedOrder) } : {}),
+      ...(isRecord(f.pinnedSession) ? { pinnedSession: { machineId: String(f.pinnedSession.machineId), sessionId: String(f.pinnedSession.sessionId) } } : {}) });
   }
   for (const f of state.folders.values()) {
     const seen = new Set<string>([f.id]);
@@ -340,6 +350,11 @@ function parseState(file: string, raw: string): State {
     const k = key(row.machineId, row.sessionId);
     if (state.launches.has(k)) throw corrupt(file, '启动归属重复');
     state.launches.set(k, { owner: row.owner, machineId: row.machineId, sessionId: row.sessionId, folderId: row.folderId });
+  }
+  for (const f of state.folders.values()) {
+    if (f.pinnedSession && state.assignments.get(f.owner)?.get(key(f.pinnedSession.machineId, f.pinnedSession.sessionId)) !== f.id) {
+      throw corrupt(file, `文件夹 ${f.id} 置顶的会话不在这个文件夹里`);
+    }
   }
   for (const o of arrayAt(file, data.organized, 'organized')) {
     if (!isRecord(o) || !isText(o.owner) || !isText(o.machineId) || !isText(o.sessionId)) {
@@ -455,6 +470,12 @@ export function listFolders(username: string): FolderView[] {
 /** 这个人把某个会话放在了哪个文件夹；没归类返回 null。 */
 export function folderOf(username: string, machineId: string, sessionId: string): string | null {
   return assignments.get(username)?.get(key(machineId, sessionId)) ?? null;
+}
+
+/** 这个会话是不是它所在文件夹里置顶的那一个（按这个人的归属）。 */
+export function pinnedInFolder(username: string, machineId: string, sessionId: string): boolean {
+  const pinned = ownedFolder(username, folderOf(username, machineId, sessionId))?.pinnedSession;
+  return pinned?.machineId === machineId && pinned.sessionId === sessionId;
 }
 
 export function folderSessions(username: string, machineId: string, folderId: string) {
@@ -621,6 +642,20 @@ export function assignSession(username: string, machineId: string, sessionId: st
   return true;
 }
 
+/**
+ * 在会话所在的文件夹里置顶 / 取消置顶。每个文件夹只置顶一个：置顶另一个会话就换成它。
+ * 没归类的会话没有文件夹可置顶。@returns 是否真的变了
+ */
+export function pinInFolder(username: string, machineId: string, sessionId: string, pinned: boolean): boolean {
+  const folder = ownedFolder(username, folderOf(username, machineId, sessionId));
+  if (!folder || pinnedInFolder(username, machineId, sessionId) === pinned) return false;
+  touch();
+  if (pinned) folder.pinnedSession = { machineId, sessionId };
+  else delete folder.pinnedSession;
+  commit();
+  return true;
+}
+
 /** Persist the launch destination before sending pty_open. */
 export function reserveLaunch(owner: string, machineId: string, sessionId: string, folderId: string): void {
   touch();
@@ -659,6 +694,13 @@ function moveEntry<V>(map: Map<string, V>, from: string, to: string): void {
   for (const [k, value] of entries) map.set(k, value);
 }
 
+/** 会话换了地址（改名、迁移）：文件夹内置顶跟着走。 */
+function movePins(fromMachine: string, fromId: string, toMachine: string, toId: string): void {
+  for (const f of folders.values()) {
+    if (f.pinnedSession?.machineId === fromMachine && f.pinnedSession.sessionId === fromId) f.pinnedSession = { machineId: toMachine, sessionId: toId };
+  }
+}
+
 function moveMember(set: Set<string>, from: string, to: string): void {
   if (set.delete(from)) set.add(to);
   else set.delete(to);
@@ -683,6 +725,7 @@ export function renameSession(machineId: string, oldId: string, newId: string): 
   for (const mine of assignments.values()) moveEntry(mine, from, to);
   for (const keys of organized.values()) moveEntry(keys, from, to);
   moveMember(importedSessions, from, to);
+  movePins(machineId, oldId, machineId, newId);
   commit();
   return affected;
 }
@@ -699,6 +742,7 @@ export function transferSession(source: { machineId: string; sessionId: string }
     organizedOf(owner).set(to, randomUUID());
   }
   if (affected.length) importedSessions.add(to);
+  movePins(source.machineId, source.sessionId, target.machineId, target.sessionId);
   transferReceipts.add(migrationId);
   commit();
   return affected;

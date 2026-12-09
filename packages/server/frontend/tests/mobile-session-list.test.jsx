@@ -391,6 +391,28 @@ describe('项目文件夹', () => {
     expect(calls).toEqual([['moveSession', 'gpubox1', 'train', 'f-misc']]);
   });
 
+  test('文件夹内置顶：归了类的会话 ⋯ 里能置顶，置顶的排在文件夹最前并带标记；没归类的没有这一项', () => {
+    const order = () => Array.from(host.querySelectorAll('.mobile-session-row')).map(r => r.textContent.includes(GPU_ROW) ? 'train' : r.textContent.includes(RUNNING_ROW) ? 'cc-abc' : 'other');
+    renderWithFolders({ onPinInFolder: (...a) => calls.push(['pinInFolder', ...a]) });
+    click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(sheetButtons().some(b => b.textContent.includes('在文件夹内置顶'))).toBe(false);
+    click(row(GPU_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('在文件夹内置顶'));
+    expect(calls).toEqual([['pinInFolder', 'gpubox1', 'train', true]]);
+
+    calls = [];
+    renderWithFolders({
+      onPinInFolder: (...a) => calls.push(['pinInFolder', ...a]),
+      folderSessions: FOLDER_SESSIONS.map(s => s.sessionId === 'train' ? { ...s, folderPinned: true } : s),
+    });
+    expect(order().slice(0, 2)).toEqual(['train', 'cc-abc']);
+    expect(row(GPU_ROW).querySelector('[data-folder-pinned]')).not.toBeNull();
+    expect(row(RUNNING_ROW).querySelector('[data-folder-pinned]')).toBeNull();
+    click(row(GPU_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('取消文件夹内置顶'));
+    expect(calls).toEqual([['pinInFolder', 'gpubox1', 'train', false]]);
+  });
+
   test('从文件夹里拿出来传 null，不是空串（relay 按 null 判「没归类」）', () => {
     renderWithFolders();
     click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));

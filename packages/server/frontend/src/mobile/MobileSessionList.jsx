@@ -96,7 +96,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, age, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, inFolder = false, age, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const name = getRunningSessionTitle(session);
@@ -117,6 +117,10 @@ const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, 
       }}>
         <SessionLight phase={phase} />
         <span className="sess-name" style={{ minWidth: 0 }}><SessionName name={name} /></span>
+        {session.folderPinned && inFolder && (
+          <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
+            style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex' }}><Icon name="pin" size={12} /></span>
+        )}
       </button>
       <div style={{ display: 'flex' }}>
       {isOpen && (
@@ -239,7 +243,7 @@ export default function MobileSessionList({
   // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
   folders = null, folderSessions = [],
-  onMoveSession, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
+  onMoveSession, onPinInFolder, onCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
   // 会话间消息：relay 不支持时都不给（没有徽标、⋯ 里没有「消息」）
   messageBadges, onViewMessages, onViewAllMessages, unreadMessages = 0,
   // 跨机迁移状态（只读）：relay 不支持时不给
@@ -299,7 +303,13 @@ export default function MobileSessionList({
       icon: pinned ? 'pin-off' : 'pin',
       hint: pinned ? t('mobile.unpinHint') : t('mobile.pinHint'),
       onSelect: () => { close(); onPinSession(session.machineId, session.sessionId, !pinned); },
-    }, {
+    }, ...(foldersAvailable && folders.some(f => f.id === session.folderId) ? [{
+      // 文件夹内置顶：每个文件夹一个，置顶这个会把原来的换下来
+      key: 'pin-in-folder',
+      label: t(session.folderPinned ? 'sessions.menuUnpinInFolder' : 'sessions.menuPinInFolder'),
+      icon: session.folderPinned ? 'pin-off' : 'pin',
+      onSelect: () => { close(); onPinInFolder(session.machineId, session.sessionId, !session.folderPinned); },
+    }] : []), {
       key: 'rename',
       label: t('common.rename'),
       icon: 'pencil',
@@ -471,7 +481,7 @@ export default function MobileSessionList({
     ];
     if (collapsed) return rows;
     for (const child of node.children) rows.push(...renderFolder(child, depth + 1));
-    for (const s of node.sessions) rows.push(renderSession(s, depth + 1, shortMachineId(s.machineId)));
+    for (const s of node.sessions) rows.push(renderSession(s, depth + 1, shortMachineId(s.machineId), true));
     if (node.children.length === 0 && node.sessions.length === 0) {
       rows.push(
         <div key={`e:${node.id}`} style={{
@@ -484,7 +494,7 @@ export default function MobileSessionList({
     return rows;
   }
 
-  function renderSession(s, depth, machineLabel) {
+  function renderSession(s, depth, machineLabel, inFolder = false) {
     const key = sessionKey(s.machineId, s.sessionId);
     return (
       <SessionRow
@@ -493,6 +503,7 @@ export default function MobileSessionList({
         machineId={s.machineId}
         machineLabel={machineLabel}
         depth={depth}
+        inFolder={inFolder}
         age={timeAgo(s.mtime)}
         isOpen={openSessionKeys.has(key)}
         isActive={activeSessionKey === key}

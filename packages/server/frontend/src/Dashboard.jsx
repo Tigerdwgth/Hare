@@ -795,6 +795,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onRenameSession={renameSession}
                 onPinSession={pinSession}
                 onMoveSession={projectFolders.moveSession}
+                onPinInFolder={projectFolders.pinInFolder}
                 onCreateFolder={projectFolders.createFolder}
                 onRenameFolder={projectFolders.renameFolder}
                 onDeleteFolder={projectFolders.deleteFolder}

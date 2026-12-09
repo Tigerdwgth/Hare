@@ -15,6 +15,9 @@ export default {
   // ── 右键菜单 ──
   menuPin: '置顶',
   menuUnpin: '取消置顶',
+  menuPinInFolder: '在文件夹内置顶',
+  menuUnpinInFolder: '取消文件夹内置顶',
+  pinnedInFolder: '文件夹内置顶',
   menuViewMessages: '查看消息',
   menuAssignTask: '派任务给它…',
   /** 开关项：开着时菜单行尾一个勾 */

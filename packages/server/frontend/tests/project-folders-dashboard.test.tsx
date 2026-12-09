@@ -151,6 +151,39 @@ describe('项目文件夹：整页接线', () => {
     expect(cwds(unfiled())).toEqual(['/w/sim']);
   });
 
+  test('文件夹内置顶：归在文件夹里的会话右键可置顶，排到这个文件夹最前并带标记；同一个文件夹换一个就顶掉原来的', async () => {
+    await boot();
+    await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
+    expect(menuItemOrUndefined('在文件夹内置顶'), '没归类的会话没有这一项').toBeUndefined();
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+
+    const marked = () => $$(projectContent(), '.sess-item').filter(r => r.querySelector('[data-folder-pinned]')).map(r => $(r, '.sess-cwd').textContent);
+    await fire(rowByCwd('/w/sim'), 'contextmenu');
+    await fire(menuItem('在文件夹内置顶'), 'click');
+    expect(sent('pin_in_folder')).toEqual([{ type: 'pin_in_folder', machineId: 'workbox', sessionId: 'sim', pinned: true }]);
+    expect(cwds(projectContent())).toEqual(['/w/sim', '/gpu/train', '/w/web']);
+    expect(marked()).toEqual(['/w/sim']);
+
+    await fire(rowByCwd('/gpu/train'), 'contextmenu');
+    await fire(menuItem('在文件夹内置顶'), 'click');
+    expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
+    expect(marked()).toEqual(['/gpu/train']);
+
+    // relay 回推为准：另一个页面上换了置顶，这里跟着变
+    await emit({ type: 'active_sessions', machineId: 'gpubox1', sessions: [
+      { sessionId: 'train', cwd: '/gpu/train', folderId: 'arm', folderOrder: 0 }, { sessionId: 'scratch', cwd: '/gpu/scratch', folderId: null },
+    ] });
+    await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+      { sessionId: 'sim', cwd: '/w/sim', folderId: 'arm', folderOrder: 1, folderPinned: true }, { sessionId: 'web', cwd: '/w/web', folderId: 'site', folderOrder: 2 },
+    ] });
+    expect(cwds(projectContent())).toEqual(['/w/sim', '/gpu/train', '/w/web']);
+    await fire(rowByCwd('/w/sim'), 'contextmenu');
+    await fire(menuItem('取消文件夹内置顶'), 'click');
+    expect(sent('pin_in_folder').at(-1)).toEqual({ type: 'pin_in_folder', machineId: 'workbox', sessionId: 'sim', pinned: false });
+    expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
+    expect(marked()).toEqual([]);
+  });
+
   test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
     await boot();
     await fire($(host, '[aria-label="新建文件夹"]'), 'click');

@@ -93,6 +93,8 @@ const BROWSER_POLICY = {
   move_session:    { session: m => m.sessionId, folders: m => [m.folderId] },
   // 置顶 / 取消置顶：只能置顶自己看得见的会话（否则置顶记录可以用来探测别人的会话名）
   pin_session:     { session: m => m.sessionId },
+  // 文件夹内置顶：只对自己看得见、且归在自己文件夹里的会话（是不是归在自己文件夹里由 session-folders 判）
+  pin_in_folder:   { session: m => m.sessionId },
   // 文件夹树不挂在任何一台开发机下面，所以不带 machineId。带了 machineId 的是项目文件夹上线前的旧页面
   // （它只认按机器下发的旧树，看不到这里建出来的东西），回一条它能显示的「请刷新」，不替它建（见 _authorize）
   create_folder:   { noMachine: true, folders: m => [m.parentId] },
@@ -753,6 +755,7 @@ class RelayServer {
         // 开发机报上来的 folderId 是它本地的旧文件夹，只供导入用，不下发（见 _importLegacyFolders）
         folderId: projectFolders.folderOf(browser.user.username, mid, sid),
         folderOrder: projectFolders.orderOf(browser.user.username, mid, sid),
+        ...(projectFolders.pinnedInFolder(browser.user.username, mid, sid) ? { folderPinned: true } : {}),
         ...(withOwner ? { owner } : {}),
         ...(this._workerSpawns.marked(mid, sid) && this._workerSpawns.matches(mid, sid, s) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
@@ -853,6 +856,12 @@ class RelayServer {
     pins.unpin(browser.user.username, msg.machineId, msg.sessionId);
     this._pushSessions(browser.user.username);
     this._sendTo(browser, { type: 'session_action_succeeded', action: 'move_session' });
+  }
+
+  /** 文件夹内置顶：每个文件夹一个，换一个就顶掉原来的；这个人的所有页面立刻跟上。 */
+  _pinInFolder(browser, msg) {
+    if (projectFolders.pinInFolder(browser.user.username, msg.machineId, msg.sessionId, msg.pinned)) this._pushSessions(browser.user.username);
+    this._sendTo(browser, { type: 'session_action_succeeded', action: 'pin_in_folder' });
   }
 
   /**
@@ -1758,6 +1767,7 @@ class RelayServer {
       return;
     }
     if (msg.type === 'pin_folder' && (typeof msg.folderId !== 'string' || !msg.folderId || typeof msg.pinned !== 'boolean')) return;
+    if (msg.type === 'pin_in_folder' && typeof msg.pinned !== 'boolean') return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (msg.type === 'open_terminal' && msg.create !== undefined && typeof msg.create !== 'boolean') return;
     if (msg.type === 'close_terminal') {
@@ -1916,9 +1926,10 @@ class RelayServer {
           if (b.user.username === browser.user.username) this._sendTo(b, list);
         }
       }
-    } else if (msg.type === 'move_session' || FOLDER_TREE_TYPES.has(msg.type)) {
+    } else if (msg.type === 'move_session' || msg.type === 'pin_in_folder' || FOLDER_TREE_TYPES.has(msg.type)) {
       try {
         if (msg.type === 'move_session') this._moveSession(browser, msg);
+        else if (msg.type === 'pin_in_folder') this._pinInFolder(browser, msg);
         else this._editFolderTree(browser, msg);
       } catch (e) {
         this._folderWriteFailed(browser, msg, e);

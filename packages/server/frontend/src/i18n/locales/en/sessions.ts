@@ -13,6 +13,9 @@ const en: DomainShape<typeof zh> = {
 
   menuPin: 'Pin',
   menuUnpin: 'Unpin',
+  menuPinInFolder: 'Pin in folder',
+  menuUnpinInFolder: 'Unpin from folder',
+  pinnedInFolder: 'Pinned in folder',
   menuViewMessages: 'View messages',
   menuAssignTask: 'Assign a task…',
   menuWorker: 'Act as worker',

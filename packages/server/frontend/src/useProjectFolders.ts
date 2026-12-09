@@ -36,9 +36,10 @@ export interface ProjectFoldersMessage {
   folders: ProjectFolder[];
 }
 
-/** 浏览器 → relay：这个 hook 会发出的五种请求。parentId / folderId 为 null = 根级 / 不归类。 */
+/** 浏览器 → relay：这个 hook 会发出的请求。parentId / folderId 为 null = 根级 / 不归类。 */
 export type ProjectFolderRequest =
   | { type: 'move_session'; machineId: string; sessionId: string; folderId: string | null; position?: number }
+  | { type: 'pin_in_folder'; machineId: string; sessionId: string; pinned: boolean }
   | { type: 'create_folder'; name: string; parentId: string | null }
   | { type: 'rename_folder'; folderId: string; newName: string }
   | { type: 'delete_folder'; folderId: string }
@@ -50,6 +51,8 @@ export interface FiledSession {
   machineId: string;
   sessionId: string;
   folderId?: string | null;
+  /** 它是所在文件夹里置顶的那一个（每个文件夹至多一个） */
+  folderPinned?: boolean;
 }
 
 /** relay 推来的消息五花八门，只认 project_folders。 */
@@ -94,7 +97,22 @@ export default function useProjectFolders<S extends FiledSession>(
       notify(t('dashboard.notConnected'), 'error');
       return;
     }
-    setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderId: fid, pinnedAt: undefined } : s)));
+    // 离开原文件夹时文件夹内置顶跟着取消（relay 同样处理）；在同一个文件夹里换位置不影响
+    setActiveSessions(prev => prev.map(s => (isSameSession(s, machineId, sessionId)
+      ? { ...s, folderId: fid, pinnedAt: undefined, ...(s.folderId === fid ? {} : { folderPinned: undefined }) } : s)));
+  }, [send, setActiveSessions, notify]);
+
+  /** 在会话所在的文件夹里置顶 / 取消置顶；每个文件夹只置顶一个，置顶别的会话就把原来的换下来。 */
+  const pinInFolder = useCallback((machineId: string, sessionId: string, pinned: boolean) => {
+    if (!send({ type: 'pin_in_folder', machineId, sessionId, pinned })) {
+      notify(t('dashboard.notConnected'), 'error');
+      return;
+    }
+    setActiveSessions(prev => {
+      const folderId = prev.find(s => isSameSession(s, machineId, sessionId))?.folderId;
+      return prev.map(s => (isSameSession(s, machineId, sessionId) ? { ...s, folderPinned: pinned || undefined }
+        : pinned && s.folderPinned && s.folderId === folderId ? { ...s, folderPinned: undefined } : s));
+    });
   }, [send, setActiveSessions, notify]);
 
   const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
@@ -124,6 +142,6 @@ export default function useProjectFolders<S extends FiledSession>(
 
   return {
     available: folders !== null, folders,
-    handleMessage, moveSession, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
+    handleMessage, moveSession, pinInFolder, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
   };
 }

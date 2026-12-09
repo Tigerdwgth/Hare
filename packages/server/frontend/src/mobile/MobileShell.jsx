@@ -263,6 +263,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     folders: projectFolders.folders,
     folderSessions: projectTree.shown,
     onMoveSession: projectFolders.moveSession,
+    onPinInFolder: projectFolders.pinInFolder,
     onCreateFolder: projectFolders.createFolder,
     onRenameFolder: projectFolders.renameFolder,
     onDeleteFolder: projectFolders.deleteFolder,

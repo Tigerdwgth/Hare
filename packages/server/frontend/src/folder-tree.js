@@ -52,8 +52,8 @@ export function buildSessionTree(folders, sessions) {
     else rootSessions.push(s); // folderId 指向已删/不存在的文件夹 → 降级到根，不丢失
   }
 
-  // Folder array order and folderOrder are authoritative relay ordering.
-  for (const node of byId.values()) node.sessions.sort((a, b) => a.folderOrder - b.folderOrder);
+  // Folder array order and folderOrder are authoritative relay ordering; the folder's pinned session leads.
+  for (const node of byId.values()) node.sessions.sort((a, b) => Number(Boolean(b.folderPinned)) - Number(Boolean(a.folderPinned)) || a.folderOrder - b.folderOrder);
 
   return { rootFolders, rootSessions };
 }

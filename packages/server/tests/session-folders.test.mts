@@ -228,6 +228,84 @@ test('会话没了：所有人对它的归属一起清掉，别的会话不动',
   assert.equal(store.folderOf('bob', 'm1', 'kept'), fb.id);
 });
 
+test('文件夹内置顶：每个文件夹一个，置顶另一个就换掉；没归类的不能置顶；改名、迁移跟着走，离开文件夹、停掉、删文件夹时取消', () => {
+  const project = createFolder('alice', '机械臂');
+  const other = createFolder('alice', '别的');
+  store.assignSession('alice', 'laptop-a', 'web', project.id);
+  store.assignSession('alice', 'gpubox1', 'train', project.id);
+  store.assignSession('alice', 'laptop-a', 'notes', other.id);
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'loose', true), false, '没归类的会话没有文件夹可置顶');
+  assert.equal(store.pinInFolder('bob', 'laptop-a', 'web', true), false, '别人眼里它没归类');
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'web', true), true);
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'web', true), false, '已经置顶');
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'notes', true), true, '别的文件夹各有各的');
+  assert.equal(store.pinInFolder('alice', 'gpubox1', 'train', true), true);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'web'), false, '同一个文件夹只置顶一个');
+  assert.equal(store.pinnedInFolder('alice', 'gpubox1', 'train'), true);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'notes'), true);
+
+  store.assignSession('alice', 'gpubox1', 'train', project.id, 1);
+  assert.equal(store.pinnedInFolder('alice', 'gpubox1', 'train'), true, '在同一个文件夹里换位置不取消');
+  store.renameSession('gpubox1', 'train', 'train-2');
+  assert.equal(store.pinnedInFolder('alice', 'gpubox1', 'train-2'), true, '改名后还是它');
+  store.transferSession({ machineId: 'gpubox1', sessionId: 'train-2' }, { machineId: 'workbox', sessionId: 'train-2' }, 'mg-pin0000001');
+  assert.equal(store.pinnedInFolder('alice', 'workbox', 'train-2'), true, '迁到别的机器后还是它');
+  store.assignSession('alice', 'workbox', 'train-2', other.id);
+  assert.equal(store.pinnedInFolder('alice', 'workbox', 'train-2'), false, '挪去别的文件夹不带置顶');
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'notes'), true, '也不顶掉那个文件夹原来的置顶');
+  store.assignSession('alice', 'workbox', 'train-2', project.id);
+  assert.equal(store.pinnedInFolder('alice', 'workbox', 'train-2'), false, '挪回来也不会恢复');
+
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'web', true), true);
+  store.removeSession('laptop-a', 'web');
+  store.assignSession('alice', 'laptop-a', 'web', project.id);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'web'), false, '停掉后再出现的同名会话不是置顶的');
+  assert.equal(store.pinInFolder('alice', 'laptop-a', 'notes', false), true);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'notes'), false);
+
+  const parent = createFolder('alice', '上层');
+  const child = createFolder('alice', '下层', parent.id);
+  store.assignSession('alice', 'laptop-a', 'deep', child.id);
+  store.pinInFolder('alice', 'laptop-a', 'deep', true);
+  store.deleteFolder('alice', child.id);
+  assert.equal(store.folderOf('alice', 'laptop-a', 'deep'), parent.id);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'deep'), false, '提到上一层的会话不带走置顶');
+});
+
+test('文件夹内置顶经 relay：列表里带 folderPinned，同一个人的页面都跟上，别人看不到；没归类的置顶请求不生效', () => {
+  const relay = new RelayServer();
+  owners.setOwner('laptop-a', 'web', 'alice');
+  owners.setOwner('laptop-a', 'notes', 'alice');
+  fakeMachine(relay, 'laptop-a', [{ sessionId: 'web' }, { sessionId: 'notes' }]);
+  const alice = fakeBrowser(relay, ALICE);
+  const phone = fakeBrowser(relay, ALICE);
+  const admin = fakeBrowser(relay, ADMIN);
+  const project = createFolder('alice', '机械臂');
+  alice.send({ type: 'move_session', machineId: 'laptop-a', sessionId: 'web', folderId: project.id });
+  alice.send({ type: 'move_session', machineId: 'laptop-a', sessionId: 'notes', folderId: project.id });
+  const pinned = (browser: Browser) => Object.fromEntries((browser.messages.filter(m => m.type === 'active_sessions' && m.machineId === 'laptop-a').at(-1)?.sessions ?? [])
+    .map(s => [s.sessionId, Boolean((s as SessionRow & { folderPinned?: boolean }).folderPinned)]));
+
+  alice.send({ type: 'pin_in_folder', machineId: 'laptop-a', sessionId: 'notes', pinned: true });
+  assert.deepEqual(pinned(alice), { web: false, notes: true });
+  assert.deepEqual(pinned(phone), { web: false, notes: true }, '手机版同时收到');
+  assert.equal(alice.messages.at(-1)?.type, 'session_action_succeeded');
+  const before = admin.messages.length;
+  relay.handleMachineMessage('laptop-a', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'web' }, { sessionId: 'notes' }, { sessionId: 'tmp' }] }));
+  assert.ok(admin.messages.slice(before).some(m => m.type === 'active_sessions'), '开发机重报后管理员也收到新列表');
+  assert.deepEqual(pinned(admin), { web: false, notes: false, tmp: false }, '置顶是 alice 自己的整理');
+  assert.equal(pinned(alice).notes, true);
+
+  alice.send({ type: 'pin_in_folder', machineId: 'laptop-a', sessionId: 'web', pinned: true });
+  assert.deepEqual(pinned(alice), { web: true, notes: false }, '换成另一个');
+  alice.send({ type: 'pin_in_folder', machineId: 'laptop-a', sessionId: 'web', pinned: 'yes' });
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'web'), true, 'pinned 不是布尔值的请求丢掉');
+  alice.send({ type: 'move_session', machineId: 'laptop-a', sessionId: 'web', folderId: null });
+  assert.deepEqual(pinned(alice), { web: false, notes: false }, '拿出文件夹就不再置顶');
+  alice.send({ type: 'pin_in_folder', machineId: 'laptop-a', sessionId: 'web', pinned: true });
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'web'), false);
+});
+
 // ── 存储：旧文件夹导入 ──────────────────────────────────────
 
 const LEGACY_WORKBOX = [
@@ -805,6 +883,11 @@ test('写进 users.db 同目录的 project-folders.json：重新载入后树、�
   assert.deepEqual(store.importLegacyAssignments('workbox', [{ sessionId: 'old-s', folderId: 'w1' }]), []);
   assert.equal(store.folderOf('alice', 'workbox', 'old-s'), null);
 
+  store.pinInFolder('alice', 'laptop-a', 'web', true);
+  store._resetForTest();
+  store.init(tempDir);
+  assert.equal(store.pinnedInFolder('alice', 'laptop-a', 'web'), true, '文件夹内置顶也落盘');
+
   store.renameSession('laptop-a', 'web', 'site');
   store.removeSession('gpubox1', 'train');
   store.deleteFolder('alice', sub.id);
@@ -848,6 +931,12 @@ test('能解析、但内容坏了的数据文件同样拒绝载入：版本不�
     ['父级是别人的', { folders: [folderRow('f1', 'alice'), folderRow('f2', 'bob', 'f1')] }, /不是同一个人的/],
     ['成环', { folders: [folderRow('f1', 'alice', 'f2'), folderRow('f2', 'alice', 'f1')] }, /成环/],
     ['缺 organized', { organized: undefined }, /organized 不是数组/],
+    ['旧版本带文件夹内置顶', { folders: [{ ...folderRow('f1', 'alice'), pinnedSession: { machineId: 'workbox', sessionId: 'main' } }] }, /文件夹内置顶的会话无效/],
+    ['置顶的会话不在文件夹里', {
+      version: 6, launches: [], transferReceipts: [],
+      folders: [{ ...folderRow('f1', 'alice'), order: 0, panel: { todos: [], documents: [] }, pinnedSession: { machineId: 'workbox', sessionId: 'main' } }],
+      assignments: [{ owner: 'alice', machineId: 'workbox', sessionId: 'other', folderId: 'f1', order: 0 }],
+    }, /置顶的会话不在这个文件夹里/],
   ];
   for (const [what, data, error] of cases) {
     const dir = fs.mkdtempSync(path.join(tempDir, 'invalid-'));
