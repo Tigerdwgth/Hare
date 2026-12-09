@@ -157,6 +157,27 @@ describe('标签', () => {
     expect(tabs()).toEqual(['清单']);
   });
 
+  test('打开的文档头部自带关闭按钮，关掉的就是这个标签', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await openFromList('docs/design.md');
+    await until(() => tabs().length === 3, '两个标签');
+    await click(tab('README.md'));
+    const header = must(panel()!.querySelector('.doc-tab-panel[data-active="true"] .show-header'), '文档头部');
+    await click(must($$(header, 'button').find(b => b.getAttribute('aria-label') === '关闭标签'), '头部的关闭按钮'));
+    expect([tabs(), selected()]).toEqual([['清单', 'design.md'], 'design.md']);
+  });
+
+  test('项目文件夹标签：面板头部的关闭按钮关掉这个标签', async () => {
+    await openPanel();
+    await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null, panel: { todos: [], documents: [] } }] });
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await until(() => tabs().includes('机械臂'), '项目标签');
+    const close = await until(() => panel()!.querySelector('[data-folder-project-panel] header button[aria-label="关闭项目面板"]'), '项目面板的关闭按钮');
+    await click(close);
+    expect(tabs()).toEqual(['清单']);
+  });
+
   test('方向键在标签间走；展开时 Esc 回到并排', async () => {
     await openPanel();
     await openFromList('README.md');

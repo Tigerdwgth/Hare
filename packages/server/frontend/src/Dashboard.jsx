@@ -467,9 +467,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     if (looseTabsShown.current && !docsExpanded) docsPanel.present();
   });
   useEffect(() => { adoptTabs(); }, [adoptTabs, panelScope]);
-  const renderProject = (folderId, visible) => {
+  const renderProject = (folderId, visible, onClose) => {
     const folder = projectFolders.folders?.find(f => f.id === folderId && f.panel);
-    return folder && <FolderProjectPanel panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder}
+    return folder && <FolderProjectPanel panelHistories={panelHistories} visible={visible} folder={folder} token={token} onLaunch={setLaunchFolder} onClose={onClose}
       initialDocumentId={folderId === projectId ? initialDocumentId : undefined} initialUrl={folderId === projectId ? initialUrl : undefined} />;
   };
 

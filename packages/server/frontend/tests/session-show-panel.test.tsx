@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import ExternalPage from '../src/docs/ExternalPage';
@@ -38,6 +38,18 @@ test('Lark and unsupported Feishu document types keep their original links', () 
     expect(alert.querySelector('a')?.href).toBe(url);
     expect(document.querySelector('script[src*="docComponentSdk"]')).toBeNull();
   }
+});
+
+test('a Feishu document follows its hidden panel instead of staying painted over the terminal', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+  try {
+    await act(async () => root.render(<div style={{visibility: 'hidden'}}>
+      <FeishuEmbed hideHeader url="https://workbox.feishu.cn/docx/Report" token="" name="Report" onBack={() => {}}/>
+    </div>));
+    const mount = host.querySelector('[data-feishu-embed] > div:last-child') as HTMLElement;
+    expect(mount.style.visibility).not.toBe('visible');
+    expect(getComputedStyle(mount).visibility).toBe('hidden');
+  } finally { fetch.mockRestore(); }
 });
 
 test('a presentation in another session cannot reopen a dismissed panel, including after remount', () => {

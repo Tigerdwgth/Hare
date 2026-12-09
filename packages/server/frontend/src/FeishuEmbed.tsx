@@ -94,6 +94,6 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
     </div> : !ready && <small role="status">{t('feishu.embedLoading')}</small>}
     {titleError && <FeishuError error={titleError} />}
     {connectError && <FeishuError error={connectError} />}
-    <div style={{ position: 'relative', flex: 1, minHeight: 0, visibility: error && error.code !== 'embed_timeout' ? 'hidden' : 'visible' }}><div ref={mount} style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }} /></div>
+    <div style={{ position: 'relative', flex: 1, minHeight: 0, visibility: error && error.code !== 'embed_timeout' ? 'hidden' : 'inherit' }}><div ref={mount} style={{ position: 'absolute', inset: 0, height: '100%', width: '100%' }} /></div>
   </section>;
 }

@@ -40,7 +40,7 @@ interface Props {
   onToggleExpand?: () => void;
   onClose: () => void;
   onInsertPath?: (path: string) => boolean;
-  renderProject?: (folderId: string, visible: boolean) => ReactNode;
+  renderProject?: (folderId: string, visible: boolean, onClose: () => void) => ReactNode;
 }
 
 function Tool({ label, icon, click }: { label: string; icon: IconName; click: () => void }) {
@@ -108,7 +108,7 @@ export default function SessionDocuments(props: Props) {
     </header>
     <div className="doc-tab-panels">
       {session && panel(null, <DocumentList {...props} session={session} scope={scope} visible={visible && active === null} />)}
-      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? renderProject!(tab.folderId, visible && tab.id === active)
+      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? renderProject!(tab.folderId, visible && tab.id === active, () => docTabs.close(scope, tab.id))
         : tab.kind === 'file' ? <MarkdownPreview client={props.client} machineId={tab.machineId} path={tab.path} selectionSeq={tab.seq}
           visible={visible && tab.id === active} onInsertPath={session ? props.onInsertPath : undefined}
           sitePreview={siteSupport(ctx.features, ctx.machines.find(m => m.machineId === tab.machineId))} />
@@ -223,6 +223,7 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
       <Tool label={t('common.refresh')} icon="refresh" click={() => setReload(n => n + 1)} />
       <a href={external} target="_blank" rel="noopener noreferrer" title={t('docs.newTab')} aria-label={t('docs.newTab')}><Icon name="external" size={16} /></a>
       <AddToFolder key={item.target} machineId={machineId} sessionId={sessionId} path={item.target} showItem={item} />
+      <Tool label={t('docs.closeTab')} icon="close" click={() => docTabs.close(scope, tabId)} />
     </header>
     {error && <div role="alert" className="show-message">{error}</div>}
     <div className="show-body" key={JSON.stringify([item.target, reload])} data-show-content={item.kind}>
