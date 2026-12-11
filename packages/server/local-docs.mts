@@ -165,6 +165,10 @@ export class LocalDocs {
     }
   }
   agent(caller: any, msg: any, machineId: string) {
+    const callerAgent =
+      this.relay.machines
+        .get(machineId)
+        ?.sessions.find((s: any) => (s.sessionId || s.id) === caller.sessionId)?.agent || 'unknown';
     void (async () => {
       const fileMachine = msg.documentMachine;
       documentRef(fileMachine, msg.path);
@@ -179,14 +183,14 @@ export class LocalDocs {
       } else {
         const s = this.relay.machines
           .get(machineId)
-          .sessions.find((s: any) => (s.sessionId || s.id) === caller.sessionId);
+          ?.sessions.find((s: any) => (s.sessionId || s.id) === caller.sessionId);
         const author: Author = {
           kind: 'agent',
           username: caller.principal,
           name: caller.sessionId,
           machineId,
           sessionId: caller.sessionId,
-          agent: s.agent || 'unknown',
+          agent: s?.agent || callerAgent,
         };
         threads = this.store.change(fileMachine, file, author, { ...msg, resolved: true });
         this.push(fileMachine, file);

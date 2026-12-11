@@ -151,6 +151,66 @@ describe('输入诊断（输入法问题的事件留痕，见 src/ime-trace.js�
     expect(inputs().length).toBe(before);   // 自动存的诊断不把路径敲进终端
     expect(host.textContent).toContain('已拦下一次多余的退格');
   });
+
+  test('触发多余退格后 300ms 内卸载：取消诊断定时器，不再发 upload_file', async () => {
+    vi.useFakeTimers();
+    try {
+      mount();
+      const ta = host.querySelector('.xterm-helper-textarea');
+      const key = (type, stamp, init) => {
+        const ev = new window.KeyboardEvent(type, { bubbles: true, cancelable: true, code: 'Backspace', ...init });
+        Object.defineProperty(ev, 'timeStamp', { value: stamp });
+        ta.dispatchEvent(ev);
+      };
+      const composition = (type, data = '') => ta.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, data }));
+      act(() => {
+        key('keydown', 100, { key: 'Process', code: 'KeyN', keyCode: 229 });
+        composition('compositionstart');
+        composition('compositionupdate', 'n');
+        key('keydown', 200, { key: 'Process', keyCode: 229, isComposing: true });
+        composition('compositionupdate', '');
+        composition('compositionend', '');
+        key('keyup', 200, { key: 'Backspace', keyCode: 8 });
+        key('keydown', 203, { key: 'Backspace', keyCode: 8 });
+      });
+      act(() => root.unmount());
+      root = createRoot(host);
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(ws.sent.some(m => m.type === 'upload_file')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('异步读取剪贴板期间卸载终端：readText 返回后不抛空指针且不再发输入', async () => {
+    const origClipboard = navigator.clipboard;
+    let resolveRead;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: () => new Promise(resolve => { resolveRead = resolve; }) },
+    });
+    const rejections = [];
+    const onRejection = (reason) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      mount();
+      const pasteBtn = Array.from(host.querySelectorAll('button')).find(b => b.textContent === '粘贴');
+      expect(pasteBtn).toBeTruthy();
+      act(() => { pasteBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+      act(() => root.unmount());
+      root = createRoot(host);
+      await act(async () => {
+        resolveRead('pasted after unmount');
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(rejections).toEqual([]);
+      expect(inputs()).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: origClipboard });
+    }
+  });
 });
 
 describe('往上滚过之后发文字', () => {

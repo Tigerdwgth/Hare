@@ -199,6 +199,9 @@ test('Feishu: real relay, daemon files, state decisions, CAS, restart and token 
   store.connect('bob', { access: 'expired-access', refresh: 'expired-refresh', expiresAt: 1, refreshExpiresAt: 1 });
   await assert.rejects(sync.accessToken('bob'), (e: unknown) => e instanceof SyncError && e.code === 'sync_reauthorize');
   const rotated = new FeishuStore(await auth.getDb(), randomBytes(32));
+  assert.doesNotThrow(() => rotated.expireIfCurrent('alice', 'any-access'));
+  assert.equal(sync.connectionStatus('alice'), 'reauthorize');
+  store.connect('alice', { access: 'restored-access', refresh: 'restored-refresh', expiresAt: Date.now() + 60_000, refreshExpiresAt: Date.now() + 60_000 });
   assert.throws(() => rotated.connection('alice'), (e: unknown) => e instanceof SyncError && e.code === 'sync_reauthorize');
   assert.equal(sync.connectionStatus('alice'), 'reauthorize');
   machine.close(); await waitFor(() => !sync.online('workbox'), 'machine disconnected');

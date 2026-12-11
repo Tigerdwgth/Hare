@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, expect, test } from 'vitest';
-import { act } from 'react';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnnotationPanel } from '../src/docs/AnnotationPanel';
 import { locateQuote, quoteRange } from '../../annotation-dom.mts';
@@ -113,4 +113,64 @@ test('a surviving prefix anchors repeated text when the paragraph moves and its 
   expect(locateQuote(text, { exact: 'Friday', prefix: 'Release on ', suffix: '.', start: 11 })).toBe(
     text.lastIndexOf('Friday'),
   );
+});
+
+test('AnnotationPanel mounts listeners once, skips redundant missing re-renders, and guards detached ranges', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  let renders = 0;
+  const winAdd = vi.spyOn(window, 'addEventListener');
+  const docAdd = vi.spyOn(document, 'addEventListener');
+  try {
+    await act(async () =>
+      root.render(
+        <Profiler id="ann" onRender={() => { renders++; }}>
+          <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={demo.folder.id} sessions={[]}>
+            <div className="md-body"><p>Release on Friday.</p></div>
+          </AnnotationPanel>
+        </Profiler>,
+      ),
+    );
+    await until(() => host.querySelectorAll('[data-thread]').length > 0);
+    const msgAddsBefore = winAdd.mock.calls.filter(([type]) => type === 'message').length;
+    const selAddsBefore = docAdd.mock.calls.filter(([type]) => type === 'selectionchange').length;
+    expect(msgAddsBefore).toBe(1);
+    expect(selAddsBefore).toBe(1);
+
+    // 真实回复触发 threads 更新，不应反复重新注册 window/document 监听
+    const currentThreads = demo.h.relay.localDocs.store.list('workbox', demo.md);
+    const beforeComments = host.querySelectorAll('.annotation-comment').length;
+    await ws.req(
+      'doc_annotation',
+      { machineId: 'workbox', path: demo.md, action: 'reply', threadId: currentThreads[0].id, text: 'listener check' },
+      ['doc_annotation_result'],
+    );
+    await until(() => host.querySelectorAll('.annotation-comment').length === beforeComments + 1);
+    expect(winAdd.mock.calls.filter(([type]) => type === 'message').length).toBe(1);
+    expect(docAdd.mock.calls.filter(([type]) => type === 'selectionchange').length).toBe(1);
+
+    // 无关 DOM 变动（如 Mermaid 异步插节点）且 missing 未变化时不触发额外重渲染
+    const rendersBeforeMutation = renders;
+    await act(async () => {
+      const extra = document.createElement('div');
+      extra.textContent = 'diagram rendered';
+      host.querySelector('.md-body')!.appendChild(extra);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(renders).toBe(rendersBeforeMutation);
+
+    // 定位批注时若缓存的文本节点已脱离 DOM，不能抛 TypeError
+    const quoteBtn = host.querySelector<HTMLButtonElement>('.quote-link');
+    expect(quoteBtn).toBeTruthy();
+    host.querySelector('.md-body p')!.remove();
+    expect(() => quoteBtn!.click()).not.toThrow();
+  } finally {
+    winAdd.mockRestore();
+    docAdd.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
 });

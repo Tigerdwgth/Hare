@@ -56,6 +56,35 @@ test('同一个 zmx 会话的两个 sessionId 共用一条 PTY', { skip }, () =>
   }
 });
 
+test('多别名共用 PTY：先销毁首个别名后底层退出只通知剩余别名，两者都在时都会收到 onExit', { skip }, async () => {
+  const base1 = `hare-exit1-${process.pid}`;
+  const alias1 = `cc-${base1}`;
+  const base2 = `hare-exit2-${process.pid}`;
+  const alias2 = `cc-${base2}`;
+  const mgr = new PtyManager();
+  try {
+    let exitedBase1 = 0;
+    let exitedAlias1 = 0;
+    mgr.create(base1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase1++; } });
+    mgr.create(alias1, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias1++; } });
+    mgr.destroy(base1);
+    iso.zmx(['kill', alias1]);
+    assert.ok(await waitFor(() => exitedAlias1 === 1, 5000), '剩余别名应收到 onExit');
+    assert.strictEqual(exitedBase1, 0, '已销毁的别名不应再收到 onExit');
+
+    let exitedBase2 = 0;
+    let exitedAlias2 = 0;
+    mgr.create(base2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedBase2++; } });
+    mgr.create(alias2, { cols: 100, rows: 30, command: ['sleep', '600'], onData: () => {}, onExit: () => { exitedAlias2++; } });
+    iso.zmx(['kill', alias2]);
+    assert.ok(await waitFor(() => exitedBase2 === 1 && exitedAlias2 === 1, 5000), '两个活跃别名都应收到 onExit');
+  } finally {
+    mgr.destroyAll();
+    iso.zmx(['kill', alias1]);
+    iso.zmx(['kill', alias2]);
+  }
+});
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function waitFor(fn, ms = 3000) {
   const t0 = Date.now();

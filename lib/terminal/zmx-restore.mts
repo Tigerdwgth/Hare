@@ -99,7 +99,11 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
       const entry = ledger.get(target.name);
       if (target.recoveryId && entry?.agent === 'claude' && !entry.endedAt && !entry.migratedTo &&
           entry.conversationId === target.recoveryId && entry.tmuxPane === terminal.zmx.paneIdOf(target.real)) {
-        await reportClaudeRecovery(target, target.recoveryId, log, true);
+        try {
+          await reportClaudeRecovery(target, target.recoveryId, log, true);
+        } catch (error) {
+          log(`zmx 会话的重启恢复：检查 ${target.name} 失败：${(error as Error).message}`);
+        }
       }
     }
     const bindings: Record<string, BindingEntry> = ledger.all();
@@ -146,20 +150,27 @@ export async function recreateLostSessions(ledger: Ledger, templates: Record<str
         log(`zmx 会话的重启恢复：跳过 ${item.name}：已经有同名会话`);
         continue;
       }
-      const command = agentRestore.buildResumeCommand({ ...item, cwd }, templates);
-      const made = await terminal.createShellSession(item.name, {
-        cwd, tool: item.agent, real: item.real, recoveryId: item.conversationId, workerLaunchId: binding.workerLaunchId,
-        argv: [process.env.SHELL || '/bin/sh', '-lic', command + '\nexec "$SHELL" -l'],
-      });
-      if (!made.ok) {
-        log(`zmx 会话的重启恢复：建 ${item.name} 失败：${made.error}`);
-        continue;
+      try {
+        const command = agentRestore.buildResumeCommand({ ...item, cwd }, templates);
+        const made = await terminal.createShellSession(item.name, {
+          cwd, tool: item.agent, real: item.real, recoveryId: item.conversationId, workerLaunchId: binding.workerLaunchId,
+          argv: [process.env.SHELL || '/bin/sh', '-lic', command + '\nexec "$SHELL" -l'],
+        });
+        if (!made.ok) {
+          log(`zmx 会话的重启恢复：建 ${item.name} 失败：${made.error}`);
+          continue;
+        }
+        const created = terminal.zmx.findByName(item.name);
+        if (created?.recoveryId !== item.conversationId) {
+          log(`zmx 会话的重启恢复：建 ${item.name} 后校验失败：Lost recovery receipt for ${item.name}`);
+          continue;
+        }
+        restored.add(item.conversationId);
+        if (item.agent === 'claude' && !await reportClaudeRecovery(created, item.conversationId, log)) continue;
+        log(`zmx 会话的重启恢复：已建回 ${item.name}（${cwd}），启动 ${item.agent} 恢复对话 ${item.conversationId}`);
+      } catch (error) {
+        log(`zmx 会话的重启恢复：恢复 ${item.name} 失败：${(error as Error).message}`);
       }
-      const created = terminal.zmx.findByName(item.name);
-      if (created?.recoveryId !== item.conversationId) throw new Error(`Lost recovery receipt for ${item.name}`);
-      restored.add(item.conversationId);
-      if (item.agent === 'claude' && !await reportClaudeRecovery(created, item.conversationId, log)) continue;
-      log(`zmx 会话的重启恢复：已建回 ${item.name}（${cwd}），启动 ${item.agent} 恢复对话 ${item.conversationId}`);
     }
   } finally {
     release();

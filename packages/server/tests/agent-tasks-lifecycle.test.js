@@ -454,3 +454,70 @@ test('旧 relay 兼容面：没有 tasks 的 relay 不发 tasks/1；旧 daemon �
     assert.equal(moved.task.status, 'in_progress');
   } finally { h.closeAll(); }
 });
+
+test('未确认的 worker 在任务失效后仍存活：active_sessions 命中 launchId 或 worker_presence(exists=true) 时确认，不陷入 inspect_worker 死循环', async () => {
+  const auth = require('../auth');
+  const prevLimit = auth.orchestrationSettings('alice').maxAutoWorkers;
+  await auth.updateProfile('alice', { maxAutoWorkers: 5 });
+  const f = freshTasks({});
+  const spawnCaps = ['messaging/1', 'tasks/1', 'stats/1', 'spawn/2'];
+  const mX = await h.machine('mX', [S('x1', { cwd: '/repo/app' })], { capabilities: spawnCaps });
+  const alice = await h.browser('alice');
+  try {
+    // 场景 A：任务在 worker_launched 到达前被取消，但会话带着匹配的 workerLaunchId 已经在 active_sessions 里上线
+    const t1 = (await alice.req('create_task', { title: 'Cancel race', requirements: { machine: 'mX', cwd: '/repo/app' } })).task;
+    const spawnReq = alice.req('spawn_worker', { taskId: t1.id });
+    const launch1 = await waitFor(() => mX.msgs.find((m) => m.type === 'launch_worker'), 'launch1');
+    const cancelled1 = await alice.req('update_task', { taskId: t1.id, ifVersion: t1.version, status: 'canceled' });
+    assert.equal(cancelled1.task.status, 'canceled');
+
+    await mX.sessions([S('x1', { cwd: '/repo/app' }), S(launch1.sessionId, { cwd: '/repo/app', workerLaunchId: launch1.launchId })]);
+    const settled = await spawnReq;
+    assert.deepEqual(settled.worker, { machineId: 'mX', sessionId: launch1.sessionId });
+    assert.equal(h.relay._workerSpawns.marked('mX', launch1.sessionId), true);
+    assert.equal(f.tasks.store.isWorker('mX', launch1.sessionId), true);
+    // 后续多次 active_sessions 不再发 inspect_worker
+    await mX.sessions([S('x1', { cwd: '/repo/app' }), S(launch1.sessionId, { cwd: '/repo/app', phase: 'running', workerLaunchId: launch1.launchId })]);
+    await sleep(30);
+    assert.equal(mX.msgs.filter((m) => m.type === 'inspect_worker' && m.sessionId === launch1.sessionId).length, 0);
+
+    // 场景 B：active_sessions 暂时没报出新会话，触发 inspect_worker；starting=true 不误确认，exists=true（已落地）确认并终止轮询
+    const t2 = (await alice.req('create_task', { title: 'Inspect race', requirements: { machine: 'mX', cwd: '/repo/app' } })).task;
+    const spawn2 = alice.req('spawn_worker', { taskId: t2.id });
+    const launch2 = await waitFor(() => mX.msgs.find((m) => m.type === 'launch_worker' && m.sessionId !== launch1.sessionId), 'launch2');
+    const cancelled2 = await alice.req('update_task', { taskId: t2.id, ifVersion: t2.version, status: 'canceled' });
+    assert.equal(cancelled2.task.status, 'canceled');
+
+    await mX.sessions([S('x1', { cwd: '/repo/app' }), S(launch1.sessionId, { cwd: '/repo/app', phase: 'running', workerLaunchId: launch1.launchId })]);
+    const inspect1 = await waitFor(() => mX.msgs.find((m) => m.type === 'inspect_worker' && m.sessionId === launch2.sessionId), 'inspect1');
+    mX.send(JSON.stringify({ type: 'worker_presence', sessionId: inspect1.sessionId, launchId: inspect1.launchId, exists: true, starting: true }));
+    await sleep(30);
+    assert.equal(h.relay._workerSpawns.marked('mX', launch2.sessionId), false, 'starting=true 时不能提前确认');
+
+    await mX.sessions([S('x1', { cwd: '/repo/app' }), S(launch1.sessionId, { cwd: '/repo/app', phase: 'running', workerLaunchId: launch1.launchId })]);
+    const inspect2 = await waitFor(() => mX.msgs.filter((m) => m.type === 'inspect_worker' && m.sessionId === launch2.sessionId)[1], 'inspect2');
+    mX.send(JSON.stringify({ type: 'worker_presence', sessionId: inspect2.sessionId, launchId: inspect2.launchId, exists: true }));
+    const settled2 = await spawn2;
+    assert.deepEqual(settled2.worker, { machineId: 'mX', sessionId: launch2.sessionId });
+    assert.equal(h.relay._workerSpawns.marked('mX', launch2.sessionId), true);
+
+    const inspectCount = mX.msgs.filter((m) => m.type === 'inspect_worker' && m.sessionId === launch2.sessionId).length;
+    await mX.sessions([
+      S('x1', { cwd: '/repo/app' }),
+      S(launch1.sessionId, { cwd: '/repo/app', phase: 'running', workerLaunchId: launch1.launchId }),
+      S(launch2.sessionId, { cwd: '/repo/app', workerLaunchId: launch2.launchId }),
+    ]);
+    await mX.sessions([
+      S('x1', { cwd: '/repo/app' }),
+      S(launch1.sessionId, { cwd: '/repo/app', phase: 'running', workerLaunchId: launch1.launchId }),
+      S(launch2.sessionId, { cwd: '/repo/app', workerLaunchId: launch2.launchId }),
+    ]);
+    await sleep(30);
+    assert.equal(mX.msgs.filter((m) => m.type === 'inspect_worker' && m.sessionId === launch2.sessionId).length, inspectCount);
+    assert.equal(f.tasks.store.isWorker('mX', launch2.sessionId), true);
+  } finally {
+    await auth.updateProfile('alice', { maxAutoWorkers: prevLimit });
+    h.closeAll();
+    f.restore();
+  }
+});

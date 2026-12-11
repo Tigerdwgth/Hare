@@ -2,8 +2,8 @@
 // 与其它 Dashboard 用例同一做法（support/dashboard-harness.js）：App / Dashboard / 面板全是真组件、事件真派发，
 // 只有宿主的 WebSocket 构造器是替身，用来看 Dashboard 发了什么、并替 relay 回话。
 // 面板本身对着真 relay + 真 daemon + 真文件的端到端在 docs-panel.test.jsx。
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
@@ -291,5 +291,33 @@ describe('把路径给 agent', () => {
     expect(FakeWebSocket.instances.flatMap(s => s.sent).filter(m => m.type === 'terminal_input').length).toBe(inputsBefore);
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
     expect(host.textContent).not.toContain('路径已放进终端输入');
+  });
+});
+
+describe('StrictMode 下 keptPanels 生命周期', () => {
+  test('不在 render 期间更新状态，且关闭终端后清理对应的面板挂载', async () => {
+    const errors = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args) => { errors.push(args.map(String).join(' ')); });
+    try {
+      await act(async () => { root.render(<StrictMode><App /></StrictMode>); });
+      await act(async () => { ws().open(); });
+      await act(async () => {
+        ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA', defaultWorkDir: '/w' }, { machineId: 'mB', defaultWorkDir: '/w' }] });
+        ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'alpha', cwd: '/proj/a/src', tool: 'claude' }] });
+        ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'beta', cwd: '/plain/b', tool: 'bash' }] });
+      });
+      await click(item('/proj/a/src'));
+      await click(docsButton());
+      await waitFor(() => host.querySelectorAll('.docs-panel').length === 1, 'alpha 面板挂起');
+      await click(item('/plain/b'));
+      await waitFor(() => host.querySelectorAll('.docs-panel').length === 2, 'beta 面板挂起');
+
+      // 停掉 alpha 后其已缓存的面板必须被卸载清理
+      await act(async () => { ws().emit({ type: 'session_stopped', machineId: 'mA', sessionId: 'alpha' }); });
+      await waitFor(() => host.querySelectorAll('.docs-panel').length === 1, 'alpha 面板随会话关闭卸载');
+      expect(errors.filter(e => /Cannot update a component|while rendering/i.test(e))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

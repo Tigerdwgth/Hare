@@ -57,6 +57,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 换了强调色：已经建好的 xterm 换光标与选区色
   useEffect(() => { if (termRef.current) termRef.current.options.theme = xtermTheme(T); }, [T]);
   const fitRef = useRef(null);
+  const outputRef = useRef(null);
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
@@ -125,16 +126,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     if (!navigator.clipboard?.readText) { setPasteFallback(''); return; }
     navigator.clipboard.readText()
       .then((text) => {
+        if (!termRef.current) return;
         if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
         sendPasted(text);
       })
-      .catch(() => setPasteFallback(''));
+      .catch(() => { if (termRef.current) setPasteFallback(''); });
   }
 
   // 粘贴进来的一段文字和输入框同一套规则：多行按 bracketed paste 发（见 terminal-io.js 的
   // formatTextBlock），否则每个换行都等于按一次回车，Claude Code 会先把第一行提交出去。
   function sendPasted(text) {
-    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+    const term = termRef.current;
+    if (!term) return;
+    if (sendToProgram(formatTextBlock(text, term.modes.bracketedPasteMode))) {
       setPasteFallback(null);
       notify(tNow('mobile.pastedToTerminal'));
     } else {
@@ -406,6 +410,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   useEffect(() => {
     if (!ws) return undefined;
     const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
+    outputRef.current = output;
 
     openedRef.current = false;
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
@@ -419,9 +424,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
     return () => {
       output.dispose();
+      outputRef.current = null;
       ws.removeEventListener('open', tryOpen);
     };
   }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    outputRef.current?.setPanelVisible(visible);
+  }, [machineId, sessionId, ws, visible]);
 
   // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）
   useEffect(() => {

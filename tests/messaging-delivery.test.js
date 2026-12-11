@@ -218,3 +218,61 @@ test('回信推送（msg-push/1）：relay 下发的回信粘进发送会话，�
   assert.deepEqual(h.d.turnMessageIds('t2'), ['m_rep']);
   h.d.stop();
 });
+
+test('onHumanInput 连续按键去重定时器，rename 迁移且 onDisconnected / stop 全部清理', { skip }, () => {
+  let nowMs = 100_000;
+  let nextId = 1;
+  const activeTimers = new Map();
+  let createdHumanTimers = 0;
+  let clearedHumanTimers = 0;
+  const state = { hooks: new Map([['t3', { phase: 'idle', pane: panes['cc-t3'] }]]), human: new Map([['t3', nowMs]]) };
+  const sent = [];
+  const d = createDelivery({
+    send: (m) => { sent.push(m); return true; },
+    connected: () => true,
+    hookOf: (id) => state.hooks.get(id) || null,
+    humanInputAt: (id) => state.human.get(id) || 0,
+    now: () => nowMs,
+    setTimer: (fn, ms) => {
+      const id = nextId++;
+      const handle = { id, fn, ms, unref() {} };
+      activeTimers.set(id, handle);
+      if (ms >= 10_000) createdHumanTimers++;
+      return handle;
+    },
+    clearTimer: (handle) => {
+      if (handle && activeTimers.delete(handle.id) && handle.ms >= 10_000) clearedHumanTimers++;
+    },
+  });
+  const humanActive = () => [...activeTimers.values()].filter((t) => t.ms >= 10_000);
+
+  d.enqueue(msg('m_key_1', 't3', 'hello'));
+  assert.equal(sent.at(-1).reason, 'human_typing');
+  // 连续敲 5 次键：前 4 个定时器必须被取消，场上始终只有 1 个 10s 定时器
+  for (let i = 0; i < 5; i++) {
+    nowMs += 100;
+    state.human.set('t3', nowMs);
+    d.onHumanInput('t3');
+  }
+  assert.equal(createdHumanTimers, 5);
+  assert.equal(clearedHumanTimers, 4);
+  assert.equal(humanActive().length, 1);
+
+  // rename 后旧会话定时器取消并迁移到新会话
+  state.human.set('t3-new', state.human.get('t3'));
+  state.human.delete('t3');
+  d.rename('t3', 't3-new');
+  assert.equal(humanActive().length, 1);
+
+  // onDisconnected 清理所有待触发的人工输入定时器
+  d.onDisconnected();
+  assert.equal(humanActive().length, 0);
+
+  // 重新入队 + onHumanInput，再 stop() 必须清理干净
+  state.human.set('t3', nowMs);
+  d.enqueue(msg('m_key_2', 't3', 'world'));
+  d.onHumanInput('t3');
+  assert.equal(humanActive().length, 1);
+  d.stop();
+  assert.equal(activeTimers.size, 0);
+});

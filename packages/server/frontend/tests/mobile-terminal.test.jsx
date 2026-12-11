@@ -674,6 +674,61 @@ describe('粘贴', () => {
     expect(inputs()).toEqual([]);
     expect(host.textContent).toContain('剪贴板是空的');
   });
+
+  test('剪贴板异步读取期间卸载终端：返回后不抛异常且不再发输入', async () => {
+    let resolveRead;
+    stubClipboard({ readText: () => new Promise(resolve => { resolveRead = resolve; }) });
+    const rejections = [];
+    const onRejection = (reason) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      mount();
+      click('粘贴');
+      act(() => root.unmount());
+      root = createRoot(host);
+      await act(async () => {
+        resolveRead('after unmount');
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(rejections).toEqual([]);
+      expect(inputs()).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+});
+
+describe('隐藏标签可见性同步', () => {
+  test('visible=false 时后台 pty_data 不触发 requestAnimationFrame，切回可见时立刻刷写', () => {
+    const origRaf = globalThis.requestAnimationFrame;
+    const origCancelRaf = globalThis.cancelAnimationFrame;
+    let rafCalls = 0;
+    globalThis.requestAnimationFrame = () => ++rafCalls;
+    globalThis.cancelAnimationFrame = () => {};
+    try {
+      mount({ visible: false });
+      rafCalls = 0;
+      act(() => {
+        ws.dispatchEvent(new MessageEvent('message', {
+          data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('bg-output\r\n') }),
+        }));
+      });
+      expect(rafCalls).toBe(0);
+
+      // 切回可见后再收到输出，应恢复按帧调度
+      mount({ visible: true });
+      act(() => {
+        ws.dispatchEvent(new MessageEvent('message', {
+          data: JSON.stringify({ type: 'pty_data', machineId: 'workbox', sessionId: 's-1', data: b64('fg-output\r\n') }),
+        }));
+      });
+      expect(rafCalls).toBeGreaterThan(0);
+    } finally {
+      globalThis.requestAnimationFrame = origRaf;
+      globalThis.cancelAnimationFrame = origCancelRaf;
+    }
+  });
 });
 
 describe('斜杠命令', () => {

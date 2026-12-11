@@ -198,12 +198,12 @@ test('attaching to a session that exits between lookup and attach leaves no repl
 
 test('createShellSession：不经网页终端建一个登录 shell 会话（迁移目标机），同名拒绝', { skip }, async () => {
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'shell-')));
-  assert.deepEqual(zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });
+  assert.deepEqual(await zmx.createShellSession('mig-target', { cwd, env: { ...process.env, SHELL: '/bin/sh' } }), { ok: true });
   const pane = zmx.listPanes('mig-target')[0] as zmx.ZmxPane;
   assert.equal(pane.cwd, cwd);
   assert.equal(pane.command, 'sh');
   await until(() => zmx.findByName('mig-target')?.clients === 0, '建会话的客户端断开');
-  assert.deepEqual(zmx.createShellSession('mig-target', { cwd }), { ok: false, error: '已存在同名会话: mig-target' });
+  assert.deepEqual(await zmx.createShellSession('mig-target', { cwd }), { ok: false, error: '已存在同名会话: mig-target' });
 
   // sendLine：往空闲 shell 送一行命令并回车；cursorLine：光标所在行（提示符画出来了没有）
   const marker = path.join(cwd, 'ran.txt');
@@ -216,6 +216,22 @@ test('createShellSession：不经网页终端建一个登录 shell 会话（迁�
   zmx.sendEnter(pane.id);
   await until(() => prompts() === before + 1, '回车后多一行提示符');
   assert.deepEqual(zmx.killSession('mig-target'), { ok: true });
+});
+
+test('createShellSession：建会话失败时捕获 PTY 真实报错输出，而不是退化成空输出兜底文案', { skip }, async () => {
+  const cwd = fs.realpathSync(fs.mkdtempSync(path.join(work, 'shell-fail-')));
+  const fakeBin = path.join(cwd, 'bin');
+  fs.mkdirSync(fakeBin);
+  // 替身 zmx：attach 时打印真实报错并退出，get 返回失败，list 走真 zmx
+  fs.writeFileSync(
+    path.join(fakeBin, 'zmx'),
+    '#!/bin/sh\nif [ "$1" = "attach" ]; then\n  printf "simulated zmx attach failure\\n"\n  exit 1\nfi\nexit 1\n',
+    { mode: 0o755 },
+  );
+  const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
+  const result = await zmx.createShellSession('fail-capture', { cwd, env });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'simulated zmx attach failure');
 });
 
 test('paste：程序开了括号粘贴就包标记 + 回车一次送达，多行正文一字不差；没开就原文 + 回车', { skip }, async () => {

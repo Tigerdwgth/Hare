@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
 import protocol from '../messaging/protocol.js';
 import * as zx from './zmx-exec.mts';
 import * as proc from './proc.mts';
@@ -361,11 +362,38 @@ export function waitForSession(real: string, { labels = [], timeoutMs = CREATE_W
   }
 }
 
+async function labelsAppliedAsync(real: string, labels: readonly string[]): Promise<boolean> {
+  const r = await zx.execZmx(['get', real]);
+  if (!r.ok) return false;
+  const have = new Set(r.stdout.split(/\s+/));
+  return labels.every((kv) => have.has(kv));
+}
+
+async function waitForSessionAsync(
+  real: string,
+  { labels = [], timeoutMs = CREATE_WAIT_MS, isExited }: {
+    labels?: readonly string[];
+    timeoutMs?: number;
+    isExited?: () => boolean;
+  } = {},
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    if (await labelsAppliedAsync(real, labels)) return true;
+    if (isExited?.()) {
+      await delay(20);
+      return labelsAppliedAsync(real, labels);
+    }
+    if (Date.now() >= deadline) return false;
+    await delay(20);
+  }
+}
+
 /**
  * 不经网页终端新建一个只有登录 shell 的会话（迁移的目标机、重启恢复用）。zmx 建会话必须有个带终端的客户端，
  * 这里用 node-pty 起一个，会话出现后就断开（会话照常活着）。
  */
-export function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId, workerLaunchId }: ShellSessionOptions = {}): Outcome {
+export async function createShellSession(name: string, { cwd, env = process.env, tool, real: wanted, argv, recoveryId, workerLaunchId }: ShellSessionOptions = {}): Promise<Outcome> {
   const entries = list({ requireAll: !!workerLaunchId });
   const namesake = workerLaunchId ? findBySessionId(protocol.tmuxNameToSessionId(name), entries) : findByName(name, entries);
   if (namesake) return { ok: false, error: `已存在同名会话: ${name}` };
@@ -376,11 +404,19 @@ export function createShellSession(name: string, { cwd, env = process.env, tool,
   const spec = attachSpec(real, { env, create: { labels, argv } });
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';
+  let exited = false;
   const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
   client.onData((d: string) => { output += d; });
-  const ok = waitForSession(real, { labels });
+  client.onExit(() => { exited = true; });
+  const ok = await waitForSessionAsync(real, { labels, isExited: () => exited });
   try { client.kill(); } catch { /* 已退出 */ }
-  if (!ok) return { ok: false, error: (output.trim().split('\n').pop() || 'zmx 会话没有建起来').trim() };
+  if (!ok) {
+    // 给 PTY 尾部输出一次事件循环派发机会，避免刚写进来的报错信息丢失
+    await delay(20);
+    // eslint-disable-next-line no-control-regex -- 剥离终端控制序列，提取可读的末行报错
+    const clean = output.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\r/g, '').trim();
+    return { ok: false, error: clean.split('\n').map((l) => l.trim()).filter(Boolean).pop() || 'zmx 会话没有建起来' };
+  }
   if (workerLaunchId) {
     // A native zmx client can claim the plain name while our cc- socket is being created.
     // Both spellings have one public address. Withdraw only the socket bearing our receipt.

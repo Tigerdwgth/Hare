@@ -239,6 +239,43 @@ test('read_file 黑名单：软链接、大小写变体都挡住，普通文件�
     }
     assert.strictEqual((await read(path.join(home, 'proj', 'notes.txt'))).content, 'hello');
     assert.strictEqual((await read(path.join(home, '.sshx'))).content, 'not-ssh');
+
+    // 新增黑名单覆盖：HARE_HOME/config.json（机器令牌）、agent 凭据、任意层级 .env* / .git/config / 私钥
+    fs.mkdirSync(process.env.HARE_HOME, { recursive: true });
+    fs.writeFileSync(path.join(process.env.HARE_HOME, 'config.json'), '{"token":"custom-secret"}');
+    fs.mkdirSync(path.join(home, '.claude', 'commands'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{"oauth":"secret"}');
+    fs.writeFileSync(path.join(home, '.claude', 'commands', 'ship.md'), '# ship');
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{"key":"secret"}');
+    fs.mkdirSync(path.join(home, 'proj', '.git'), { recursive: true });
+    fs.mkdirSync(path.join(home, 'proj', 'certs'), { recursive: true });
+    fs.writeFileSync(path.join(home, 'proj', '.env'), 'API_KEY=secret');
+    fs.writeFileSync(path.join(home, 'proj', '.env.local'), 'API_KEY=local');
+    fs.writeFileSync(path.join(home, 'proj', '.env.example'), 'API_KEY=example');
+    fs.writeFileSync(path.join(home, 'proj', '.env.local.example'), 'API_KEY=local-example');
+    fs.writeFileSync(path.join(home, 'proj', '.git', 'config'), '[remote "origin"]');
+    fs.writeFileSync(path.join(home, 'proj', 'certs', 'server.pem'), 'PRIVATE');
+    fs.writeFileSync(path.join(home, 'proj', 'certs', 'tls.key'), 'PRIVATE');
+    fs.writeFileSync(path.join(home, 'proj', 'certs', 'id_ed25519'), 'PRIVATE');
+    for (const p of [
+      path.join(process.env.HARE_HOME, 'config.json'),
+      path.join(home, '.claude', '.credentials.json'),
+      path.join(home, '.codex', 'auth.json'),
+      path.join(home, 'proj', '.env'),
+      path.join(home, 'proj', '.env.local'),
+      path.join(home, 'proj', '.git', 'config'),
+      path.join(home, 'proj', 'certs', 'server.pem'),
+      path.join(home, 'proj', 'certs', 'tls.key'),
+      path.join(home, 'proj', 'certs', 'id_ed25519'),
+    ]) {
+      const r = await read(p);
+      assert.strictEqual(r.content, undefined, `${p} 不该被读出来`);
+      assert.strictEqual(r.error, 'Access denied', `${p} 应返回 Access denied`);
+    }
+    assert.strictEqual((await read(path.join(home, 'proj', '.env.example'))).content, 'API_KEY=example');
+    assert.strictEqual((await read(path.join(home, 'proj', '.env.local.example'))).content, 'API_KEY=local-example');
+    assert.strictEqual((await read(path.join(home, '.claude', 'commands', 'ship.md'))).content, '# ship');
   } finally {
     await relay.close();
   }

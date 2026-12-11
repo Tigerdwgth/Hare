@@ -480,13 +480,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 输入法开着时的符号与退格（直接上屏 / 符号挂成待定文字 / 输入法接管的 Backspace），见 terminal-ime.js
     // 拦下多余退格时留痕；本页第一次拦下时自动存一份诊断到开发机，用来确认输入法实际走的是哪条序列
     let strayDiagSaved = false;
+    let strayDiagTimer = null;
     const imeCommitHandle = attachImeCommitInput(term, containerRef.current, {
       onStrayDelete: () => {
         imeTrace.note(t('terminal.traceStrayDelete'));
         if (strayDiagSaved) return;
         strayDiagSaved = true;
         // 等这次按键的事件都到齐（含 keyup）再导出
-        setTimeout(saveDiagnostics, 300);
+        strayDiagTimer = setTimeout(saveDiagnostics, 300);
       },
     });
 
@@ -507,6 +508,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
     return () => {
       clearTimeout(_resizeTimer);
+      clearTimeout(strayDiagTimer);
       ro.disconnect();
       disposeFontRefit();
       disposeTouchScroll();
@@ -617,11 +619,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     try {
       text = await navigator.clipboard.readText();
     } catch {
-      notifyUpload(hint, true);
+      if (termRef.current) notifyUpload(hint, true);
       return;
     }
+    const term = termRef.current;
+    if (!term) return;
     if (!text) { notifyUpload(t('terminal.clipboardEmpty')); return; }
-    if (sendToProgram(formatTextBlock(text, termRef.current.modes.bracketedPasteMode))) {
+    if (sendToProgram(formatTextBlock(text, term.modes.bracketedPasteMode))) {
       notifyUpload(t('terminal.pasted'));
     } else {
       notifyUpload(t('dashboard.notConnected'), true);

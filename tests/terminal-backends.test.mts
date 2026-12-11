@@ -304,12 +304,12 @@ test('already running zmx session hooks identify the pane with their inherited b
   }
 });
 
-test('creating a session under a released display name allocates a separate zmx pane', { skip }, () => {
+test('creating a session under a released display name allocates a separate zmx pane', { skip }, async () => {
   zmxIso.start('cc-reused', ['sleep', '600']);
   assert.equal(terminal.zmx.renameSession('cc-reused', 'renamed-work').ok, true);
   const replacement = terminal.zmx.planNew('cc-reused');
   assert.notEqual(replacement.real, 'cc-reused');
-  assert.equal(terminal.zmx.createShellSession('cc-reused', { cwd: work }).ok, true);
+  assert.equal((await terminal.zmx.createShellSession('cc-reused', { cwd: work })).ok, true);
   assert.notEqual(zmxPane('cc-reused').id, zmxPane('renamed-work').id);
   terminal.zmx.killSession('cc-reused');
   terminal.zmx.killSession('renamed-work');

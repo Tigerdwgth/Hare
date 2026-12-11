@@ -450,7 +450,7 @@ class RelayServer {
     if (!pending) return;
     this._pendingReplies.delete(k);
     const response = { ...msg, machineId };
-    if (['file_content', 'dir_entries', 'project_asset'].includes(msg.type)) response.requestId = pending.browserRequestId ?? undefined;
+    if (['file_content', 'dir_entries', 'project_docs', 'project_asset'].includes(msg.type)) response.requestId = pending.browserRequestId ?? undefined;
     for (const browserId of pending.waiting) {
       const browser = this.browsers.get(browserId);
       if (pending.documentSession && !this._canReadSessionDocument(browser, machineId, pending.documentSession)) {
@@ -1888,8 +1888,8 @@ class RelayServer {
     } else if (sitePreview.BROWSER_TYPES.has(msg.type)) {
       this.site.handleBrowser(browser, msg);
     } else if (msg.type === 'list_project_docs') {
-      const sent = this._toMachine(msg.machineId, { type: 'list_project_docs', cwd: msg.cwd, requestId: msg.requestId });
-      if (sent) this._expectReply(browserId, msg.machineId, msg);
+      const read = { type: 'list_project_docs', cwd: msg.cwd, requestId: randomUUID() };
+      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
     } else if (msg.type === 'read_project_asset') {
       const read = { type: msg.type, cwd: msg.cwd, path: msg.path, sessionId: msg.sessionId, requestId: randomUUID() };
       if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);

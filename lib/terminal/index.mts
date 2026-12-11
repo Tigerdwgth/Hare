@@ -45,5 +45,5 @@ export async function createShellSession(name: string, opts: ShellSessionOptions
     if (error instanceof DaemonError) return { backend: 'zmx', ok: false, error: error.message };
     throw error;
   }
-  return { backend: 'zmx', ...zmx.createShellSession(name, { ...opts, cwd, env: opts.env ?? require('../pty-manager.js').getCleanEnv() }) };
+  return { backend: 'zmx', ...(await zmx.createShellSession(name, { ...opts, cwd, env: opts.env ?? require('../pty-manager.js').getCleanEnv() })) };
 }

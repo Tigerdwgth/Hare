@@ -202,12 +202,19 @@ export class WorkerSpawns {
     this.waiting.delete(w);
   }
 
-  machineMessage(machineId: string, msg: { type: string, action?: string, sessionId?: string, launchId?: string, error?: string, code?: string, exists?: boolean }) {
+  machineMessage(machineId: string, msg: { type: string, action?: string, sessionId?: string, launchId?: string, error?: string, code?: string, exists?: boolean, starting?: boolean }) {
     if (msg.type === 'worker_presence') {
       if (typeof msg.sessionId !== 'string' || typeof msg.exists !== 'boolean') return true;
       const key = workerKey(machineId, msg.sessionId);
       const worker = this.workers.get(key);
-      if (worker && msg.launchId === worker.launchId && this.inspecting.delete(key) && !msg.exists) this.fail(worker, 'Worker session exited');
+      if (worker && msg.launchId === worker.launchId && this.inspecting.delete(key)) {
+        if (!msg.exists) this.fail(worker, 'Worker session exited');
+        else if (!worker.seen && !msg.starting) {
+          this.confirm(worker);
+          const entry = this.relay._tasks._sessionEntry(worker);
+          if (worker.seen && entry && (!worker.launchId || entry.workerLaunchId === worker.launchId)) this.sessions(machineId);
+        }
+      }
       return true;
     }
     const failed = msg.type === 'pty_error' && msg.action === 'launch_worker';
@@ -242,8 +249,8 @@ export class WorkerSpawns {
       const entry = tasks._sessionEntry(w);
       const task = w.taskId && tasks.store.get(w.taskId);
       if (!w.seen) {
-        if (!w.launchId && entry) {
-          this.confirm(w); // Old UUID workers predate launch labels.
+        if (entry && (!w.launchId || entry.workerLaunchId === w.launchId)) {
+          this.confirm(w);
           if (!w.seen) continue;
         } else if (task && !task.assignee && task.status === 'todo' && !tasks.isBlocked(task)) {
           this.launch(w);

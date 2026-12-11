@@ -189,4 +189,40 @@ describe.each([
     await act(async () => finish(Response.json({ token: 'obsolete' })));
     expect(readSessionToken()).toBe('current');
   });
+
+  test('含 + / = 特殊字符的 token 在 WS URL 中正确编码', async () => {
+    const special = 'tok+a/b=c';
+    localStorage.setItem('token', special);
+    installFetch([special]);
+    await mount();
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(FakeWebSocket.instances[0].url).toContain('token=tok%2Ba%2Fb%3Dc');
+    expect(tokenOf(FakeWebSocket.instances[0])).toBe(special);
+  });
+
+  test('退避等待期间触发 online / visibilitychange 立即取消退避并重连', async () => {
+    installFetch(['tok1']);
+    await mount();
+    // 连续断线推高退避延迟（1s → 2s → 4s）
+    act(() => { FakeWebSocket.instances[0].onclose({ code: 1006, reason: '' }); });
+    await advance(1000);
+    act(() => { FakeWebSocket.instances[1].onclose({ code: 1006, reason: '' }); });
+    await advance(2000);
+    act(() => { FakeWebSocket.instances[2].onclose({ code: 1006, reason: '' }); });
+    expect(FakeWebSocket.instances).toHaveLength(3);
+
+    // 还没到 4s：触发 online 应立刻重连并重置退避
+    await advance(100);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(FakeWebSocket.instances).toHaveLength(4);
+
+    // 再次断开：切回前台（visibilitychange）同样立即重连
+    act(() => { FakeWebSocket.instances[3].onclose({ code: 1006, reason: '' }); });
+    await advance(100);
+    expect(FakeWebSocket.instances).toHaveLength(4);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(FakeWebSocket.instances).toHaveLength(5);
+  });
 });

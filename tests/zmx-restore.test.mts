@@ -128,7 +128,7 @@ before(async () => {
   if (skip) return;
   rig = await createDaemonRig({
     machine: MACHINE, prefix: 'vzr-data-', zmx: zmxIso,
-    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'waiting', 'closedwhilewaiting', 'slow', 'visible'],
+    owned: ['rebuilt', 'keep', 'keep2', 'closed', 'closedlate', 'stopped', 'ended', '恢复-测试', 'waiting', 'closedwhilewaiting', 'slow', 'visible', 'good', 'after-bad'],
   });
   argvLog = path.join(rig.data, 'argv.log');
   rig.writeConfig({ agentRestore });
@@ -397,4 +397,39 @@ test('relay receives the build registration during a batch of missing recovery r
     assert.doesNotMatch(atRegistration!, /HARE_RECOVERY_CWD.*cc-missing-511（/);
   } finally { rig.browser.off('message', observe); }
   await until(() => /HARE_RECOVERY_CWD.*cc-missing-511（/.test(rig.logSince(mark)), 'daemon completes the recovery batch');
+});
+
+test('单条恢复异常不中断循环、不卡死启动门控且不拖垮 daemon', { skip }, async () => {
+  await rig.stopDaemon();
+  const goodId = conversation('keep-good');
+  const badId = randomUUID();
+  fs.mkdirSync(workdir('keep-good'), { recursive: true });
+  fs.mkdirSync(workdir('bad-entry'), { recursive: true });
+  writeTranscript('keep-good');
+  const codexRecords = path.join(rig.home, '.codex', 'sessions', '2026', '01', '02');
+  fs.mkdirSync(codexRecords, { recursive: true });
+  fs.writeFileSync(
+    path.join(codexRecords, `rollout-2026-01-02T00-00-00-${badId}.jsonl`),
+    JSON.stringify({ type: 'session_meta', payload: { id: badId, cwd: workdir('bad-entry') } }) + '\n',
+  );
+  const file = path.join(rig.hareHome, 'agent-bindings.json');
+  fs.writeFileSync(file, JSON.stringify({
+    version: 3,
+    sessions: {
+      'cc-bad': entry({ agent: 'codex', tmuxPane: 'zmx:cc-bad', cwd: workdir('bad-entry'), conversationId: badId, seenAt: 20 }),
+      'cc-good': entry({ agent: 'claude', tmuxPane: 'zmx:cc-good', cwd: workdir('keep-good'), conversationId: goodId, seenAt: 10 }),
+    },
+  }));
+  // 给 codex 配一个缺 {id} 的非法模板使 buildResumeCommand 直接抛错，验证异常被单条隔离
+  rig.writeConfig({ agentRestore: { commands: { ...agentRestore.commands, codex: 'echo broken-template-without-placeholder' } } });
+  const mark = rig.logMark();
+  await rig.startDaemon({ LINE_AGENT_ARGV_LOG: argvLog });
+  await until(() => zmxHas('cc-good'), '后续合法会话仍被恢复');
+  await until(() => resumes(goodId).length === 1, '后续合法对话成功接回', 15000);
+  assert.match(rig.logSince(mark), /恢复 cc-bad 失败/);
+  // 启动恢复门控已结束：前端正常新建会话不会卡住
+  rig.toRelay({ type: 'open_terminal', create: true, sessionId: 'after-bad', cols: 100, rows: 30, command: ['/bin/sh'], cwd: workdir('keep-good') });
+  await until(() => zmxHas('cc-after-bad'), '恢复完成后新建终端不被阻塞');
+  assert.equal(zmxIso.zmx(['kill', 'cc-after-bad']).status, 0);
+  assert.equal(zmxIso.zmx(['kill', 'cc-good']).status, 0);
 });

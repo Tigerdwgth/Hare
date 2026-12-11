@@ -144,3 +144,69 @@ test(
     }
   },
 );
+
+test('localDocs.agent reply/resolve survives caller session exit or caller machine disconnect while checking document', async (t) => {
+  const h = await helper.startTaskRelay({ users: [['alice2', 'demo-password']], machines: ['workbox', 'laptop-a'] });
+  t.after(() => h.stop());
+  h.relay.localDocs.store.init(h.dataDir);
+  const docPath = '/workspace/notes.md';
+  h.owners.setOwner('laptop-a', 'review', 'alice2');
+  const caps = { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] };
+  const docMachine = await h.machine('workbox', [], caps);
+  const callerMachine = await h.machine('laptop-a', [helper.S('review', { agent: 'codex' })], caps);
+  const alice = await h.browser('alice2');
+
+  // 先创建一条批注并让 alice 订阅
+  const autoRespond = (raw: Buffer) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === 'local_doc_check') docMachine.send(JSON.stringify({ type: 'local_doc_checked', requestId: m.requestId, path: m.path }));
+  };
+  docMachine.on('message', autoRespond);
+  const sub = await alice.req('doc_annotation', { machineId: 'workbox', path: docPath, action: 'subscribe' }, ['doc_annotation_result']);
+  assert.deepEqual(sub.threads, []);
+  const created = await alice.req('doc_annotation', {
+    machineId: 'workbox', path: docPath, action: 'create',
+    quote: { exact: 'checklist', prefix: 'the ', suffix: ' now', start: 4 }, text: 'Please check',
+  }, ['doc_annotation_result']);
+  assert.equal(created.ok, true);
+  const threadId = h.relay.localDocs.store.list('workbox', docPath)[0].id;
+  docMachine.off('message', autoRespond);
+
+  // 场景 1：等待目标机 local_doc_checked 期间，调用方会话从 sessions 中退出
+  const checksBefore1 = docMachine.msgs.filter((m: any) => m.type === 'local_doc_check').length;
+  const replyPromise = callerMachine.call('review', 'agent_annotation', {
+    documentMachine: 'workbox', path: docPath, action: 'reply', threadId, text: 'reply while exiting',
+  });
+  const check1 = await helper.waitFor(
+    () => docMachine.msgs.filter((m: any) => m.type === 'local_doc_check')[checksBefore1],
+    'first local_doc_check',
+  );
+  await callerMachine.sessions([]);
+  docMachine.send(JSON.stringify({ type: 'local_doc_checked', requestId: check1.requestId, path: docPath }));
+  const replyRes = await replyPromise;
+  assert.equal(replyRes.error, undefined);
+  assert.equal(replyRes.result.threads[0].comments.at(-1).text, 'reply while exiting');
+  assert.equal(replyRes.result.threads[0].comments.at(-1).author.agent, 'codex');
+
+  // 场景 2：local_doc_checked 刚放行、await 续体尚未执行前，调用方机器刚好断线离场
+  await callerMachine.sessions([helper.S('review', { agent: 'codex' })]);
+  const checksBefore2 = docMachine.msgs.filter((m: any) => m.type === 'local_doc_check').length;
+  const pushCount = alice.msgs.filter((m: any) => m.type === 'doc_annotations').length;
+  callerMachine.send(JSON.stringify({
+    type: 'agent_annotation', requestId: 'resolve-during-drop', fromSessionId: 'review',
+    documentMachine: 'workbox', path: docPath, action: 'resolve', threadId,
+  }));
+  const check2 = await helper.waitFor(
+    () => docMachine.msgs.filter((m: any) => m.type === 'local_doc_check')[checksBefore2],
+    'second local_doc_check',
+  );
+  // 同一个事件循环 tick 内：目标机回执先 resolve，紧接着调用方机器条目被移除，续体恢复时 machines.get(machineId) 为 undefined
+  h.relay.localDocs.machine('workbox', { type: 'local_doc_checked', requestId: check2.requestId, path: docPath });
+  h.relay.machines.delete('laptop-a');
+  h.relay.localDocs.closed('laptop-a');
+  const pushed = await helper.waitFor(
+    () => alice.msgs.filter((m: any) => m.type === 'doc_annotations')[pushCount],
+    'resolve update pushed to browser',
+  );
+  assert.equal(pushed.threads[0].resolved, true);
+});

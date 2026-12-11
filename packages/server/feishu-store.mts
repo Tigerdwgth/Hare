@@ -49,7 +49,12 @@ export class FeishuStore {
     const s = this.db.prepare('SELECT encrypted FROM feishu_connections WHERE username=?');
     let encrypted: string | undefined;
     try { s.bind([username]); if (s.step()) encrypted = s.get()[0] as string; } finally { s.free(); }
-    if (encrypted && openTokens(encrypted, this.key, username).access === access) this.expire(username);
+    if (!encrypted) return;
+    try {
+      if (openTokens(encrypted, this.key, username).access === access) this.expire(username);
+    } catch {
+      this.expire(username);
+    }
   }
   disconnect(username: string): void {
     this.db.run('DELETE FROM feishu_connections WHERE username=?', [username]);

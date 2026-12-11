@@ -57,11 +57,11 @@ const SESSIONS = [
 
 function ws() { return FakeWebSocket.instances[0]; }
 
-function mount() {
+function mount(token = 'tok') {
   act(() => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MobileShell token="tok" onAuthFailed={async () => { authFailed += 1; return freshToken; }} isDark onToggleTheme={() => {}} />
+        <MobileShell token={token} onAuthFailed={async () => { authFailed += 1; return freshToken; }} isDark onToggleTheme={() => {}} />
       </ThemeContext.Provider>
     );
   });
@@ -122,6 +122,13 @@ describe('连接', () => {
     expect(ws()).toBeTruthy();
     expect(ws().url).toContain('/ws?token=tok');
     expect(ws().url).toMatch(/ownOnly=[01]/);
+  });
+
+  test('token 含 + / = & 特殊字符时在 /ws URL 中正确编码', () => {
+    const special = 'tok+a/b=c&d';
+    mount(special);
+    expect(ws().url).toContain('token=tok%2Ba%2Fb%3Dc%26d');
+    expect(new URL(ws().url).searchParams.get('token')).toBe(special);
   });
 
   test('relay 判 token 失效（4001）→ 交给续期逻辑，不立刻重连', () => {

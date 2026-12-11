@@ -7,7 +7,7 @@ import { PtyManager } from '../../../lib/pty-manager.js';
 import helper from './helpers/task-relay.js';
 
 test('file requests through the relay and daemon', async t => {
-  const h = await helper.startTaskRelay({ users: [['alice', 'password', 'user']], machines: ['workbox'] });
+  const h = await helper.startTaskRelay({ users: [['alice', 'password', 'user'], ['bob', 'password', 'user']], machines: ['workbox'] });
   t.after(() => h.stop());
   const machine = await h.machine('workbox', [], { capabilities: ['file-read-id/1'] });
   const daemon = new WsClient({ url: machine.url, machineToken: h.tokens.workbox, machineId: 'workbox', ptyManager: new PtyManager() });
@@ -32,6 +32,51 @@ test('file requests through the relay and daemon', async t => {
     const checked = await helper.waitFor(() => cached.msgs.find(m => m.type === 'file_content'), 'cache validation');
     assert.equal(checked.unchanged, true);
     assert.equal(checked.requestId, request.requestId);
+  });
+
+  await t.test('list_project_docs isolates concurrent callers with colliding or omitted requestId', async () => {
+    const alice = await h.browser('alice');
+    const bob = await h.browser('bob');
+    const dirA = path.join(h.dataDir, 'proj-a');
+    const dirB = path.join(h.dataDir, 'proj-b');
+    fs.mkdirSync(dirA, { recursive: true });
+    fs.mkdirSync(dirB, { recursive: true });
+    fs.writeFileSync(path.join(dirA, 'README.md'), '# A\n');
+    fs.writeFileSync(path.join(dirB, 'README.md'), '# B\n');
+
+    // 同一 requestId 碰撞
+    const start = machine.msgs.length;
+    alice.send(JSON.stringify({ type: 'list_project_docs', requestId: 'same-id', machineId: 'workbox', cwd: dirA }));
+    bob.send(JSON.stringify({ type: 'list_project_docs', requestId: 'same-id', machineId: 'workbox', cwd: dirB }));
+    await helper.waitFor(() => machine.msgs.slice(start).filter(m => m.type === 'list_project_docs').length === 2, 'both list_project_docs');
+    const forwarded = machine.msgs.slice(start).filter(m => m.type === 'list_project_docs');
+    assert.notEqual(forwarded[0].requestId, forwarded[1].requestId, 'relay 必须为每个请求生成唯一 requestId');
+    assert.notEqual(forwarded[0].requestId, 'same-id');
+    for (const req of forwarded) await daemon._handleMessage(JSON.stringify(req));
+    const aliceDocs = await helper.waitFor(() => alice.msgs.find(m => m.type === 'project_docs'), 'alice docs');
+    const bobDocs = await helper.waitFor(() => bob.msgs.find(m => m.type === 'project_docs'), 'bob docs');
+    assert.equal(aliceDocs.root, dirA);
+    assert.equal(aliceDocs.requestId, 'same-id');
+    assert.equal(bobDocs.root, dirB);
+    assert.equal(bobDocs.requestId, 'same-id');
+    assert.equal(alice.msgs.filter(m => m.type === 'project_docs').length, 1);
+    assert.equal(bob.msgs.filter(m => m.type === 'project_docs').length, 1);
+
+    // 均省略 requestId 时同样互相隔离
+    const start2 = machine.msgs.length;
+    alice.send(JSON.stringify({ type: 'list_project_docs', machineId: 'workbox', cwd: dirA }));
+    bob.send(JSON.stringify({ type: 'list_project_docs', machineId: 'workbox', cwd: dirB }));
+    await helper.waitFor(() => machine.msgs.slice(start2).filter(m => m.type === 'list_project_docs').length === 2, 'omitted requestId list_project_docs');
+    for (const req of machine.msgs.slice(start2).filter(m => m.type === 'list_project_docs')) {
+      assert.equal(typeof req.requestId, 'string');
+      await daemon._handleMessage(JSON.stringify(req));
+    }
+    const aliceDocs2 = await helper.waitFor(() => alice.msgs.filter(m => m.type === 'project_docs')[1], 'alice docs without id');
+    const bobDocs2 = await helper.waitFor(() => bob.msgs.filter(m => m.type === 'project_docs')[1], 'bob docs without id');
+    assert.equal(aliceDocs2.root, dirA);
+    assert.equal(aliceDocs2.requestId, undefined);
+    assert.equal(bobDocs2.root, dirB);
+    assert.equal(bobDocs2.requestId, undefined);
   });
 
   await t.test('session document and image replies recheck sharing after a read was requested', async () => {

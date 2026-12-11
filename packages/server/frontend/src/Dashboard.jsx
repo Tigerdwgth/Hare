@@ -254,7 +254,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   useEffect(() => {
     let reconnectTimer = null;
-    let reconnectDelay = 1000;  // 起始 1s，指数退避
+    const INITIAL_RECONNECT_DELAY = 1000;
+    let reconnectDelay = INITIAL_RECONNECT_DELAY;  // 起始 1s，指数退避
     const MAX_RECONNECT_DELAY = 30_000;
     let disposed = false;
 
@@ -276,7 +277,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
-        reconnectDelay = 1000;  // 连接成功，重置退避
+        reconnectDelay = INITIAL_RECONNECT_DELAY;  // 连接成功，重置退避
       };
 
       ws.onmessage = (e) => {
@@ -355,15 +356,31 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       if (disposed) return;
       console.log(`[dashboard] ${reconnectDelay / 1000}s 后自动重连...`);
       reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
         reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
         createWs();
       }, reconnectDelay);
     }
 
+    // 切回前台 / 网络恢复时（例如笔记本休眠唤醒），取消剩余退避立刻重连；
+    // 只接管「已断开、定时器在等」的状态，避免打扰连接中或 4001 续期中的流程。
+    function reconnectNow() {
+      if (disposed || !reconnectTimer) return;
+      if (document.visibilityState === 'hidden') return;
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+      reconnectDelay = INITIAL_RECONNECT_DELAY;
+      createWs();
+    }
+    document.addEventListener('visibilitychange', reconnectNow);
+    window.addEventListener('online', reconnectNow);
+
     createWs();
     return () => {
       disposed = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      document.removeEventListener('visibilitychange', reconnectNow);
+      window.removeEventListener('online', reconnectNow);
       if (wsRef.current) wsRef.current.close();
     };
   }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
@@ -421,8 +438,16 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const docsExpanded = docsPanel.expanded || isMobile;
   // 看过的面板一直挂着：切会话、收起面板、去看别的视图再回来，里面的看板和文档都不重新加载
   const [keptPanels, setKeptPanels] = useState([]);
-  if (docsShown && !keptPanels.includes(panelScope)) setKeptPanels([...keptPanels, panelScope]);
-  const panels = keptPanels.flatMap(scope => {
+  useEffect(() => {
+    setKeptPanels(prev => {
+      const live = new Set(openTerminals.map(term => sessionKey(term.machineId, term.sessionId)));
+      const next = prev.filter(scope => live.has(scope) || (scope === NO_SESSION && !activeTerminal));
+      if (docsShown && !next.includes(panelScope)) next.push(panelScope);
+      return next.length === prev.length && next.every((scope, i) => scope === prev[i]) ? prev : next;
+    });
+  }, [docsShown, panelScope, openTerminals, activeTerminal]);
+  const activeScopes = docsShown && !keptPanels.includes(panelScope) ? [...keptPanels, panelScope] : keptPanels;
+  const panels = activeScopes.flatMap(scope => {
     const terminal = openTerminals.find(term => sessionKey(term.machineId, term.sessionId) === scope);
     return terminal || (scope === NO_SESSION && !activeTerminal) ? [{ scope, terminal }] : [];
   });

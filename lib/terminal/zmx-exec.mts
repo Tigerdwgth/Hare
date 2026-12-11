@@ -15,7 +15,7 @@
 // 没给时 zmx 后端视为不存在（socketDirOrNull 返回 null），硬要调就抛错 —— 测试绝不会碰到真实的 ~/.hare/zmx。
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import paths from '../paths.js';
 import versionCompare from '../version-compare.js';
@@ -112,6 +112,16 @@ export function spawnZmxSync(args: readonly string[], opts: ZmxSpawnOptions = {}
   // Previously migrated sessions retain their installed zmx path even when their hook's PATH lacks zmx.
   const env = zmxEnv(opts.env);
   return spawnSync(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, args, { timeout: TIMEOUT_MS, ...opts, encoding: 'utf8', env });
+}
+
+/** 异步版 spawnZmxSync，用于等新会话就绪时不阻塞事件循环（让 node-pty 正常派发输出与退出事件）。 */
+export function execZmx(args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeout?: number } = {}): Promise<{ ok: boolean; stdout: string }> {
+  const env = zmxEnv(opts.env);
+  return new Promise((resolve) => {
+    execFile(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, [...args], { timeout: opts.timeout ?? TIMEOUT_MS, encoding: 'utf8', env }, (err, stdout) => {
+      resolve({ ok: !err, stdout: stdout || '' });
+    });
+  });
 }
 
 /**

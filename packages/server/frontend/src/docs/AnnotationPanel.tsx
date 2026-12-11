@@ -247,7 +247,7 @@ export function AnnotationPanel({
     };
   }, [ws, request, machineId, path, subscribeAttempt]);
   function focusThread(id: string) {
-    const card = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-thread]')).find(
+    const card = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-thread]') ?? []).find(
       (n) => n.dataset.thread === id,
     );
     if (card) {
@@ -255,35 +255,36 @@ export function AnnotationPanel({
       card.scrollIntoView({ block: 'nearest' });
     }
   }
-  useEffect(
-    () => () => {
-      framePort.current?.close();
-    },
-    [],
-  );
   const framePort = useRef<MessagePort | null>(null);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
   const postFrame = (fields: object) => framePort.current?.postMessage(fields);
-  useEffect(() => {
-    const container = view.current!;
-    function paint() {
-      const body = container.querySelector('.md-body');
-      if (!body) return;
-      const found = new Map<string, Range>(),
-        absent: string[] = [];
-      for (const thread of threads) {
-        const r = quoteRange(body, thread.quote);
-        if (r) found.set(thread.id, r);
-        else absent.push(thread.id);
-      }
-      ranges.current = found;
-      setMissing(absent);
-      if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
+  const updateMissing = useCallback((next: string[]) => {
+    setMissing((prev) => (prev.length === next.length && prev.every((id, i) => id === next[i]) ? prev : next));
+  }, []);
+  const paint = useCallback(() => {
+    const body = view.current?.querySelector('.md-body');
+    if (!body) return;
+    const found = new Map<string, Range>(),
+      absent: string[] = [];
+    for (const thread of threadsRef.current) {
+      const r = quoteRange(body, thread.quote);
+      if (r) found.set(thread.id, r);
+      else absent.push(thread.id);
     }
+    ranges.current = found;
+    updateMissing(absent);
+    if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
+  }, [updateMissing]);
+  const sendAnchors = useCallback(() => {
+    postFrame({ type: 'threads', threads: threadsRef.current.map(({ id, quote }) => ({ id, quote })) });
+  }, []);
+  useEffect(() => {
+    const node = view.current;
+    if (!node) return;
+    const container: HTMLDivElement = node;
     const observer = new MutationObserver(paint);
     observer.observe(container, { childList: true, subtree: true, characterData: true });
-    paint();
-    const anchors = threads.map(({ id, quote }) => ({ id, quote }));
-    const send = () => postFrame({ type: 'threads', threads: anchors });
     function frame(e: MessageEvent) {
       const iframe = container.querySelector('iframe');
       if (
@@ -302,7 +303,7 @@ export function AnnotationPanel({
       port.onmessage = ({ data: d }) => {
         if (!d || typeof d !== 'object') return;
         if (d.type === 'located' && Array.isArray(d.missing))
-          setMissing(d.missing.filter((id: unknown) => typeof id === 'string'));
+          updateMissing(d.missing.filter((id: unknown): id is string => typeof id === 'string'));
         if (d.type === 'focus' && typeof d.id === 'string') focusThread(d.id);
         if (d.type === 'selection') {
           const q = d.quote;
@@ -318,7 +319,7 @@ export function AnnotationPanel({
             setQuote(q);
         }
       };
-      send();
+      sendAnchors();
     }
     function selection() {
       const body = container.querySelector('.md-body');
@@ -338,15 +339,20 @@ export function AnnotationPanel({
     document.addEventListener('selectionchange', selection);
     container.addEventListener('click', click);
     window.addEventListener('message', frame);
-    send();
     return () => {
       observer.disconnect();
       document.removeEventListener('selectionchange', selection);
       container.removeEventListener('click', click);
       window.removeEventListener('message', frame);
+      framePort.current?.close();
+      framePort.current = null;
       globalThis.CSS?.highlights?.delete('hare-annotations');
     };
-  }, [threads]);
+  }, [paint, sendAnchors, updateMissing]);
+  useEffect(() => {
+    paint();
+    sendAnchors();
+  }, [threads, paint, sendAnchors]);
   const agents = sessions
     .filter((s) => ['claude', 'codex', 'opencode'].includes(String(s.agent)))
     .sort(
@@ -432,7 +438,7 @@ export function AnnotationPanel({
             request={request}
             locate={() => {
               const r = ranges.current.get(thread.id);
-              if (r) r.startContainer.parentElement!.scrollIntoView({ block: 'center' });
+              if (r && !r.collapsed && r.startContainer.isConnected) r.startContainer.parentElement?.scrollIntoView({ block: 'center' });
               else postFrame({ type: 'focus', id: thread.id });
             }}
           />
