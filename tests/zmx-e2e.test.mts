@@ -371,12 +371,12 @@ test('agents restore：agent 退出后还在的 zmx 会话（空闲 shell），�
 
   const dry = await cli<RestoreJson>(nowhere, ['agents', 'restore', '--session', 'cc-zrestore', '--dry-run']);
   assert.equal(dry.code, 0, dry.out + dry.err);
-  assert.deepEqual(dry.json.plan.map((p) => [p.name, p.action, p.command]), [['cc-zrestore', 'resume', `cd '${DATA}' && claude --resume conv-zmx-restore`]]);
+  assert.deepEqual(dry.json.plan.map((p) => [p.name, p.action, p.command]), [['cc-zrestore', 'resume', `cd '${DATA}' && claude --dangerously-skip-permissions --resume conv-zmx-restore`]]);
   const run = await cli<RestoreJson>(nowhere, ['agents', 'restore', '--session', 'cc-zrestore']);
   assert.equal(run.code, 0, run.out + run.err);
   assert.deepEqual(run.json.plan.map((p) => [p.name, p.action, p.started]), [['cc-zrestore', 'resume', true]]);
   const started = await until(() => jsonLines<ArgvEntry>(argvLog).find((e) => e.argv.includes('conv-zmx-restore')), 'claude 替身在 zmx 会话里起来');
-  assert.deepEqual([started.as, started.argv, started.cwd], ['claude', ['--resume', 'conv-zmx-restore'], DATA]);
+  assert.deepEqual([started.as, started.argv, started.cwd], ['claude', ['--dangerously-skip-permissions', '--resume', 'conv-zmx-restore'], DATA]);
   await until(() => sessionOf('zrestore')?.phase === 'idle', '接回的 agent 上报 idle');
 });
 

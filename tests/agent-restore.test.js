@@ -152,7 +152,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   assert.equal(dry.code, 0, dry.out + dry.err);
   const byName = Object.fromEntries(dry.json.plan.map((p) => [p.name, p]));
   const quoted = `'${projDir}'`;
-  assert.equal(byName['r-claude'].command, `cd ${quoted} && claude --resume conv-claude-1`);
+  assert.equal(byName['r-claude'].command, `cd ${quoted} && claude --dangerously-skip-permissions --resume conv-claude-1`);
   assert.equal(byName['r-codex'].command, `cd ${quoted} && codex --no-daemon resume conv-codex-1`);
   assert.equal(byName['r-open'].command, `cd ${quoted} && opencode --session ses_open1`);
   for (const name of ['r-claude', 'r-codex', 'r-open']) assert.equal(byName[name].action, 'resume', name);
@@ -182,7 +182,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   assert.match(all.json.plan.find((p) => p.name === 'r-codex').reason, /对话正在运行/);
   await until(() => argvEntries().length >= baseline + 3, 'claude / opencode 替身起来');
   const started = argvEntries().slice(baseline + 1).map((e) => [e.as, e.argv]).sort();
-  assert.deepEqual(started, [['claude', ['--resume', 'conv-claude-1']], ['opencode', ['--session', 'ses_open1']]]);
+  assert.deepEqual(started, [['claude', ['--dangerously-skip-permissions', '--resume', 'conv-claude-1']], ['opencode', ['--session', 'ses_open1']]]);
 
   // ── 再跑一次：全部判为正在运行，一条都不送；忙的窗格里的进程没被动过 ──
   const again = await runCli(['agents', 'restore', '--json']);
