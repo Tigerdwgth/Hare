@@ -165,9 +165,11 @@ export async function siteEntry(target: string, cwd: unknown, access: object) {
   }
   if (!root) root = (await resolveProjectRoot(stat.isDirectory() ? target : path.dirname(target))).root;
   const realRoot = checkRoot(root, access);
-  const rel = path.relative(realRoot, insideRoot(realRoot, realTarget, access)).split(path.sep).join('/');
-  const hidden = rel && privatePathReason(rel);
+  // 点文件 / 私钥的具体原因先于黑名单的笼统 Access denied 给出（.env 两边都拦）
+  const asked = path.relative(realRoot, realTarget).split(path.sep).join('/');
+  const hidden = isWithin(realTarget, realRoot) && asked && privatePathReason(asked);
   if (hidden) throw new SiteError('forbidden', hidden);
+  const rel = path.relative(realRoot, insideRoot(realRoot, realTarget, access)).split(path.sep).join('/');
   const kind = stat.isDirectory() ? 'dir' : 'file';
   return { root: realRoot, rel: kind === 'dir' && rel ? `${rel}/` : rel, kind };
 }
