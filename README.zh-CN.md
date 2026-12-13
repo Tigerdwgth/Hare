@@ -134,7 +134,7 @@ hare invite --server http://relay.example.com:3000 --user alice    # 在任何�
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <邀请码>   # 在新开发机上执行
 ```
 
-第二行装好之后接着做 `hare join`：用邀请码加入 relay → 自检终端后端 → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode 装状态 hook 和 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
+第二行装好之后接着做 `hare join`：用邀请码加入 relay → 自检终端后端 → 把 daemon 交给 launchd / systemd 托管 → 给本机装了的 Claude Code / Codex / OpenCode / agy 装状态 hook、给 Claude Code / Codex / OpenCode 装 MCP 工具 → 确认 relay 上看得到这台机器在线。每一步都能重跑，做过的会跳过（同一个邀请码不会被用掉第二次）；用不了用户级 systemd 的容器里改为直接在后台起 daemon，并说明原因。`--no-service`、`--no-hooks`、`--no-messaging` 跳过对应的一步。
 
 邀请码也可以在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
 
@@ -173,7 +173,7 @@ hare --daemon start|stop|status      # 手动起停 daemon（start 默认脱离�
 hare service install|uninstall|status   # daemon 交给 launchd（macOS）/ systemd 用户级服务（Linux）托管
 
 # agent 集成
-hare --install-status-hooks
+hare --install-status-hooks  # Claude Code / Codex / OpenCode / agy 的状态；被另一个 agent 起的 agent 不改所在会话
 hare --install-messaging      # --remove-messaging 卸载
 
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）

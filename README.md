@@ -135,7 +135,7 @@ hare invite --server http://relay.example.com:3000 --user alice    # on any mach
 curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | sh -s -- --ref main --server http://relay.example.com:3000 --code <code>   # on the new dev machine
 ```
 
-After installing, the second line runs `hare join`: it joins the relay with the invite code → checks the terminal backend → hands the daemon to launchd / systemd → installs the status hooks and MCP tools for whichever of Claude Code / Codex / OpenCode the machine has → confirms that the relay sees the machine online. Every step can be re-run and steps already done are skipped (the same invite code is never spent twice). In a container without a usable systemd user instance it starts the daemon in the background instead and says why. `--no-service`, `--no-hooks` and `--no-messaging` skip a step.
+After installing, the second line runs `hare join`: it joins the relay with the invite code → checks the terminal backend → hands the daemon to launchd / systemd → installs the status hooks for whichever of Claude Code / Codex / OpenCode / agy the machine has, and the MCP tools for Claude Code / Codex / OpenCode → confirms that the relay sees the machine online. Every step can be re-run and steps already done are skipped (the same invite code is never spent twice). In a container without a usable systemd user instance it starts the daemon in the background instead and says why. `--no-service`, `--no-hooks` and `--no-messaging` skip a step.
 
 An administrator can also issue invite codes from the "开发机" (Dev machines) panel in the Dashboard sidebar (monitor icon) ("＋ 添加开发机", Add dev machine); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools. A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file).
 
@@ -174,7 +174,7 @@ hare --daemon start|stop|status      # start / stop the daemon by hand (start de
 hare service install|uninstall|status   # manage the daemon with launchd (macOS) / a systemd user service (Linux)
 
 # agent integration
-hare --install-status-hooks
+hare --install-status-hooks  # status for Claude Code / Codex / OpenCode / agy; an agent started by another agent does not change its session
 hare --install-messaging      # --remove-messaging to uninstall
 
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)

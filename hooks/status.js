@@ -2,7 +2,8 @@
 // hooks/status.js —— 上报会话工作状态（黄灯 = 正在工作，绿灯 = 空闲）
 //
 // Claude Code 和 Codex 的 hook 直接调用本脚本，OpenCode 由插件 opencode-status.mjs 转调。
-// 三家的 stdin 都带 hook_event_name / session_id / cwd。
+// 这三家的 stdin 都带 hook_event_name / session_id / cwd。agy（Antigravity CLI）带 --agy 调用，
+// 它的 stdin 是 camelCase：hookEventName / conversationId / cwd，且要求 stdout 是一个 JSON 对象。
 //
 // 【绝不阻塞 agent】读完 stdin 后把「查 zmx 名 + 写 evt」fork 到 detached 后台进程，父进程立即退出。
 // stdout 必须保持干净：部分事件的 stdout 会被当作 JSON 解析或注入上下文。所有错误吞掉。
@@ -30,12 +31,50 @@ const LAST_MESSAGE_MAX = 8000;
 // 投递标记的格式只在 protocol.js 定义一次（它是个没有依赖的小模块，不拖慢 hook）
 const { extractMessageIds: inboundMessageIds } = require('../lib/messaging/protocol');
 
+// agy 的事件（~/.gemini/config/hooks.json，见 lib/agent-hooks.js）：PreInvocation 在每次调用模型前触发，
+// 第 0 次是一轮的开始（相当于 UserPromptSubmit），之后的当心跳；Stop 是一轮结束；SessionStart 时在等输入。
+const AGY_STATES = { SessionStart: 'done', PreInvocation: 'running', Stop: 'done' };
+
+/** agy 的 camelCase 事件换成本脚本其余部分用的字段名；不是要上报的事件返回 null。 */
+function fromAgy(data = {}) {
+  const hookEvent = String(data.hookEventName || '');
+  if (!AGY_STATES[hookEvent]) return null;
+  const turnStart = hookEvent === 'PreInvocation' && !data.invocationNum;
+  return {
+    hook_event_name: hookEvent === 'PreInvocation' ? (turnStart ? 'UserPromptSubmit' : 'PreToolUse') : hookEvent,
+    session_id: typeof data.conversationId === 'string' ? data.conversationId : '',
+    cwd: typeof data.cwd === 'string' ? data.cwd : '',
+    ...(turnStart && typeof data.lastUserInput === 'string' && { prompt: data.lastUserInput }),
+    hare_state: AGY_STATES[hookEvent],
+  };
+}
+
+const AGENT_PROCESS_NAMES = new Set(['claude', 'codex', 'opencode', 'agy']);
+
+/**
+ * 祖先链（从近到远）里有没有两段 agent：有就说明上报的 agent 是被另一个 agent 起的（agy 里跑 codex exec、
+ * Claude 的 Bash 里跑 claude -p），它与窗格里的主 agent 共用终端，事件不能改窗格的状态与身份。
+ * 相邻的同名进程（启动器 → 本体）算一段。
+ * @param {string[]} names 祖先链各进程的命令名
+ */
+function isNestedAgent(names) {
+  let runs = 0;
+  let previous = '';
+  for (const name of names) {
+    const agent = AGENT_PROCESS_NAMES.has(name) ? name : '';
+    if (agent && agent !== previous) runs += 1;
+    previous = agent;
+  }
+  return runs >= 2;
+}
+
 /**
  * 哪家 agent 调的本脚本。OpenCode 插件显式带 hare_agent；Claude Code 给 hook 进程设 CLAUDECODE=1，
  * transcript 在 ~/.claude/ 下；Codex 的 transcript 是 ~/.codex/sessions/…/rollout-*.jsonl。认不出时留空，
  * daemon 退回按会话的启动命令推断。
  */
-function agentFor(data = {}, env = {}) {
+function agentFor(data = {}, env = {}, argv = []) {
+  if (argv.includes('--agy')) return 'agy';
   if (typeof data.hare_agent === 'string' && data.hare_agent) return data.hare_agent;
   const transcript = String(data.transcript_path || '');
   if (/[/\\]\.codex[/\\]|[/\\]rollout-[^/\\]*\.jsonl$/.test(transcript)) return 'codex';
@@ -118,7 +157,15 @@ function runWorker() {
 
 function hookAncestors() {
   const dir = require('../lib/terminal/zmx-exec.mts').socketDirOrNull();
-  return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid).join(',') : '';
+  return dir && require('node:fs').existsSync(dir) ? require('../lib/terminal/proc.mts').ancestorsOf(process.pid) : [];
+}
+
+/** 祖先链在会话以内（zmx 会话进程以下）是不是嵌套的 agent。要在 hook 退出前查：父进程（sh -c）随后就退出。 */
+function inNestedAgent(ancestors) {
+  const names = require('../lib/terminal/proc.mts').commandOf(ancestors);
+  const chain = ancestors.map(pid => names.get(pid) || '');
+  const root = chain.indexOf('zmx');
+  return isNestedAgent(root < 0 ? chain : chain.slice(0, root));
 }
 
 async function main() {
@@ -127,22 +174,31 @@ async function main() {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
 
+  const agy = process.argv.includes('--agy');
+  // agy 严格按 JSON 解析 hook 的 stdout，空输出会记一条错误；其余几家的 stdout 必须保持干净
+  if (agy) process.stdout.write('{}');
   let data = {};
   try { data = JSON.parse(input); } catch { return; }
+  if (agy) {
+    data = fromAgy(data);
+    if (!data) return;
+  }
 
   const hookEvent = data.hook_event_name || '';
-  const hookState = hookStateFor(hookEvent, data);
+  const hookState = data.hare_state || hookStateFor(hookEvent, data);
   // SessionStart（含 --resume）在第一轮输入前登记对话。它没有工作状态，子代理也不登记。
   if (!hookState && (hookEvent !== 'SessionStart' || data.agent_id)) return;
 
-  const agent = process.argv.includes('--codex') ? 'codex' : agentFor(data, process.env);
+  const agent = process.argv.includes('--codex') ? 'codex' : agentFor(data, process.env, process.argv);
+  const ancestors = hookAncestors();
+  if (ancestors.length && inNestedAgent(ancestors)) return;
   const child = spawn(process.execPath, [__filename, '--worker'], {
     detached: true,
     stdio: 'ignore',
     env: {
       ...process.env,
       // Codex can filter terminal environment variables. Capture ancestry before detaching.
-      HARE_HOOK_ANCESTORS: hookAncestors(),
+      HARE_HOOK_ANCESTORS: ancestors.join(','),
       HARE_HOOK_EVENT: hookEvent,
       HARE_HOOK_STATE: hookState || '',
       HARE_HOOK_TS: String(firedAt),
@@ -159,7 +215,7 @@ async function main() {
   child.unref();
 }
 
-module.exports = { hookStateFor, notificationTypeFor, inboundMessageIds, agentFor };
+module.exports = { hookStateFor, notificationTypeFor, inboundMessageIds, agentFor, fromAgy, isNestedAgent };
 
 if (require.main === module) {
   if (process.argv.includes('--worker')) runWorker();

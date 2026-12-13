@@ -4,11 +4,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { describe, test, beforeEach, afterEach } = require('node:test');
 const { spawn, spawnSync } = require('node:child_process');
-const { hookStateFor } = require('../hooks/status');
+const { hookStateFor, fromAgy, isNestedAgent } = require('../hooks/status');
 const { createIsolatedZmx, zmxSkipReason } = require('./helpers/isolated-zmx.mts');
 const {
-  CLAUDE_STATUS_EVENTS, CODEX_STATUS_EVENTS, installClaude, installCodexHooksFile,
-  installOpencodePlugin, removeStatusHooks, trustCodexStatusHooks,
+  AGY_HOOK_NAME, AGY_STATUS_EVENTS, CLAUDE_STATUS_EVENTS, CODEX_STATUS_EVENTS, installAgyHooks, installClaude,
+  installCodexHooksFile, installOpencodePlugin, removeStatusHooks, trustCodexStatusHooks,
 } = require('../lib/agent-hooks');
 
 const STATUS_SCRIPT = path.join(__dirname, '..', 'hooks', 'status.js');
@@ -45,6 +45,27 @@ describe('hook 事件 → 灯的状态', () => {
   }
 });
 
+describe('agy 事件 → 本脚本的字段', () => {
+  test('一轮的第一次 PreInvocation 是开始（带上用户输入），之后的是心跳，Stop 结束，SessionStart 在等输入', () => {
+    const common = { conversationId: 'conv-1', cwd: '/w' };
+    assert.deepStrictEqual(fromAgy({ ...common, hookEventName: 'PreInvocation', invocationNum: 0, lastUserInput: 'go' }),
+      { hook_event_name: 'UserPromptSubmit', session_id: 'conv-1', cwd: '/w', prompt: 'go', hare_state: 'running' });
+    assert.deepStrictEqual(fromAgy({ ...common, hookEventName: 'PreInvocation', invocationNum: 3, lastUserInput: 'go' }),
+      { hook_event_name: 'PreToolUse', session_id: 'conv-1', cwd: '/w', hare_state: 'running' });
+    assert.strictEqual(fromAgy({ ...common, hookEventName: 'Stop' }).hare_state, 'done');
+    assert.strictEqual(fromAgy({ ...common, hookEventName: 'SessionStart' }).hare_state, 'done');
+    assert.strictEqual(fromAgy({ ...common, hookEventName: 'PostToolUse' }), null);
+  });
+
+  test('祖先链里有两段 agent 才算嵌套；启动器与本体同名相邻只算一段', () => {
+    assert.strictEqual(isNestedAgent(['sh', 'codex', 'zsh', 'agy', 'bash']), true);
+    assert.strictEqual(isNestedAgent(['sh', 'claude', 'zsh', 'claude', 'bash']), true);
+    assert.strictEqual(isNestedAgent(['sh', 'agy', 'bash']), false);
+    assert.strictEqual(isNestedAgent(['codex', 'codex', 'bash']), false);
+    assert.strictEqual(isNestedAgent(['node', 'bash']), false);
+  });
+});
+
 describe('status.js 真实执行', { skip: zmxSkipReason() }, () => {
   let iso, ipc, envInSession;
   beforeEach(() => {
@@ -58,8 +79,8 @@ describe('status.js 真实执行', { skip: zmxSkipReason() }, () => {
     fs.rmSync(ipc, { recursive: true, force: true });
   });
 
-  function run(payload, env = envInSession) {
-    const child = spawn(process.execPath, [STATUS_SCRIPT], {
+  function run(payload, env = envInSession, args = []) {
+    const child = spawn(process.execPath, [STATUS_SCRIPT, ...args], {
       env: { ...process.env, CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, ZMX_DIR: '', ZMX_SESSION: '', HARE_ZMX_DIR: iso.dir, ...env },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -125,6 +146,40 @@ describe('status.js 真实执行', { skip: zmxSkipReason() }, () => {
     await run(JSON.stringify({ hook_event_name: 'Stop', session_id: 'exec', cwd: '/w' }), {});
     await new Promise(r => setTimeout(r, 500));
     assert.deepStrictEqual(fs.readdirSync(ipc), []);
+  });
+
+  // 在隔离的 zmx 会话里按真实的进程链跑：agent 用指向 /bin/sh 的同名软链冒充（祖先链按命令名认 agent）
+  function runInSession(name, chain, payload, args = []) {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'va-agents-'));
+    const input = path.join(bin, 'payload.json');
+    fs.writeFileSync(input, payload);
+    let command = `${JSON.stringify(process.execPath)} ${JSON.stringify(STATUS_SCRIPT)} ${args.join(' ')} < ${JSON.stringify(input)}; true`;
+    for (const agent of [...chain].reverse()) {
+      fs.symlinkSync('/bin/sh', path.join(bin, agent));
+      command = `${JSON.stringify(path.join(bin, agent))} -c ${JSON.stringify(command)}; true`;
+    }
+    iso.start(name, ['/bin/sh', '-c', `${command}; sleep 60`], { env: { CLAUDE_HOOKS_FEISHU_IPC_DIR: ipc, HARE_ZMX_DIR: iso.dir } });
+    return bin;
+  }
+
+  test('agy：camelCase 事件按 agy 上报，stdout 给出 JSON 对象', async () => {
+    const output = await run(JSON.stringify({ hookEventName: 'PreInvocation', invocationNum: 0, conversationId: 'conv-agy', cwd: '/w' }),
+      envInSession, ['--agy']);
+    const evt = await waitForEvent();
+    assert.strictEqual(output, '{}');
+    assert.deepStrictEqual([evt.agent, evt.hookEvent, evt.hookState, evt.sessionId, evt.cwd],
+      ['agy', 'UserPromptSubmit', 'running', 'conv-agy', '/w']);
+  });
+
+  test('agy 里起的 codex 是嵌套 agent：它的事件不改会话；agy 自己的照常上报', async () => {
+    const stop = JSON.stringify({ hook_event_name: 'SessionEnd', session_id: 'conv-codex', cwd: '/w' });
+    const nested = runInSession('nested', ['agy', 'codex'], stop, ['--codex']);
+    await new Promise(r => setTimeout(r, 1500));
+    assert.deepStrictEqual(fs.readdirSync(ipc), []);
+    const own = runInSession('own', ['agy'], JSON.stringify({ hookEventName: 'Stop', conversationId: 'conv-agy', cwd: '/w' }), ['--agy']);
+    const evt = await waitForEvent();
+    assert.deepStrictEqual([evt.agent, evt.hookState, evt.tmuxSession], ['agy', 'done', 'own']);
+    for (const dir of [nested, own]) fs.rmSync(dir, { recursive: true, force: true });
   });
 
   test('stdin 不是 JSON 时静默退出', async () => {
@@ -252,6 +307,23 @@ describe('安装器', () => {
     writeLegacy();
     removeStatusHooks({ home, statusScript });
     assert.deepStrictEqual(fs.readdirSync(pluginsDir), ['someone-elses.js'], '别人的插件不动');
+  });
+
+  test('agy：全局 hooks.json 里写一条具名 hook，保留用户的；内容不变时不重写，卸载只摘我们的', () => {
+    const file = path.join(home, '.gemini', 'config', 'hooks.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ 'user-lint': { PostToolUse: [{ matcher: '*', hooks: [{ command: './lint.sh' }] }] } }));
+    assert.strictEqual(installAgyHooks({ home, statusScript }).changed, true);
+    const config = readJson('.gemini', 'config', 'hooks.json');
+    assert.deepStrictEqual(Object.keys(config), ['user-lint', AGY_HOOK_NAME]);
+    assert.deepStrictEqual(Object.keys(config[AGY_HOOK_NAME]), AGY_STATUS_EVENTS);
+    for (const event of AGY_STATUS_EVENTS) {
+      assert.deepStrictEqual(config[AGY_HOOK_NAME][event].map(h => h.command),
+        [`${JSON.stringify(process.execPath)} "/repo dir/hooks/status.js" --agy`]);
+    }
+    assert.strictEqual(installAgyHooks({ home, statusScript }).changed, false);
+    removeStatusHooks({ home, statusScript });
+    assert.deepStrictEqual(Object.keys(readJson('.gemini', 'config', 'hooks.json')), ['user-lint']);
   });
 
   test('卸载只摘本项目的 hook，用户的 hook 保留', () => {
