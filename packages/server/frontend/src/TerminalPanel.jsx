@@ -26,6 +26,7 @@ import TerminalComposer from './TerminalComposer';
 import { imeTrace, buildDiagnosticReport } from './ime-trace';
 import { attachUploadHandlers, inferFileName, quotePath } from './terminal-upload';
 import { createUploadTransport } from './upload-transport';
+import { createTerminalTransport } from './terminal-transport';
 import ComposerAttachments from './ComposerAttachments';
 import { Icon } from './icons/Icon';
 import { ICON_BUTTON_BOX } from './icons/icon-button';
@@ -52,7 +53,7 @@ function TerminalTab({ visible = true, ...props }) {
   return visited ? <TerminalPanel {...props} visible={visible} /> : null;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -68,6 +69,17 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   useEffect(() => { wsRef.current = ws; }, [ws]);
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
+  // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
+  const directUrlsRef = useRef(directUrls);
+  useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
+  const directLostRef = useRef(() => {});
+  const [transport] = useState(() => createTerminalTransport({
+    machineId, sessionId,
+    getRelayWs: () => wsRef.current,
+    getTerm: () => termRef.current,
+    getDirectUrls: () => directUrlsRef.current,
+    onDirectLost: () => directLostRef.current(),
+  }));
 
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
   const [uploadNotice, setUploadNotice] = useState(null);
@@ -106,24 +118,37 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   }
 
   // Open the PTY after the terminal has measured its grid.
+  // 开发机开了直连就先建直连订阅（几毫秒；不成就退回 relay，最多多等两三秒），再带着订阅号经 relay 打开。
   const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size) {
-    const currentWs = wsRef.current;
-    if (currentWs?.readyState !== WebSocket.OPEN) return;
-    currentWs.send(JSON.stringify({
-      type: 'open_terminal',
-      create: false,
-      machineId,
-      sessionId,
-      cols: size.cols,
-      rows: size.rows,
-      command: getLaunchCommand(command),
-      cwd: cwd || undefined,
-      ...(launchFolderRef.current ? { folderId: launchFolderRef.current } : {}),
-    }));
+  function sendOpenTerminal(size, { relayOnly = false } = {}) {
+    const folder = launchFolderRef.current;
+    const started = transport.open(extra => {
+      wsRef.current.send(JSON.stringify({
+        type: 'open_terminal',
+        create: false,
+        machineId,
+        sessionId,
+        cols: size.cols,
+        rows: size.rows,
+        command: getLaunchCommand(command),
+        cwd: cwd || undefined,
+        ...(folder ? { folderId: folder } : {}),
+        ...extra,
+      }));
+    }, { relayOnly });
+    if (!started) return;
     launchFolderRef.current = undefined;
     openedRef.current = true;
   }
+  // 直连断了：经 relay 再开一次；量不到尺寸（后台标签）就等下次显示时再开
+  useEffect(() => {
+    directLostRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { relayOnly: true });
+      else openedRef.current = false;
+    };
+  });
 
   // 切到后台：撤销本连接对该会话的尺寸声明（不等于关闭，观众身份保留）。
   // 权威尺寸 = 所有观众的最小值，隐藏面板留着的旧尺寸会变成一个降不下来的天花板：
@@ -143,17 +168,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     currentWs.send(JSON.stringify({ type: 'close_terminal', machineId, sessionId }));
   }
 
+  // 键盘输入（base64）：有直连就走直连，没有或刚断就走 relay
+  const sendInputData = (data) => transport.sendInput(data);
+
   const sendText = useCommittedCallback((text, source = t('terminal.traceSourceComposer')) => {
-    const currentWs = wsRef.current;
-    if (!connected || currentWs?.readyState !== WebSocket.OPEN) return false;
+    if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     imeTrace.recordSend(source, text);
-    currentWs.send(JSON.stringify({
-      type: 'terminal_input',
-      machineId,
-      sessionId,
-      data: encodeInput(text),
-    }));
-    return true;
+    return sendInputData(encodeInput(text));
   });
 
   // 发送文字前将浏览器终端滚动到底部。
@@ -348,13 +369,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           dim?.width || 0, dim?.height || 0,
           term.cols, term.rows
         );
-        const currentWs = wsRef.current;
-        if (currentWs?.readyState === WebSocket.OPEN) {
-          currentWs.send(JSON.stringify({
-            type: 'terminal_input', machineId, sessionId,
-            data: encodeInput(buildClickSequence(col, row))
-          }));
-        }
+        sendInputData(encodeInput(buildClickSequence(col, row)));
         // 手机端不 focus —— 避免弹出输入法
         return;
       }
@@ -380,14 +395,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (diff === 0) return;
       const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
       const count = Math.min(Math.abs(diff), 200);
-      const currentWs = wsRef.current;
-      if (currentWs?.readyState === WebSocket.OPEN) {
-        currentWs.send(JSON.stringify({
-          type: 'terminal_input',
-          machineId, sessionId,
-          data: encodeInput(arrow.repeat(count))
-        }));
-      }
+      sendInputData(encodeInput(arrow.repeat(count)));
     };
 
     // resize：display:none / 尚未布局的容器 fit 出来的尺寸一律不发（见 measureSize）
@@ -452,13 +460,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       if (diff === 0) return;
       const arrow = diff > 0 ? '\x1b[C' : '\x1b[D';
       const count = Math.min(Math.abs(diff), 200);
-      const cws = wsRef.current;
-      if (cws?.readyState === WebSocket.OPEN) {
-        cws.send(JSON.stringify({
-          type: 'terminal_input', machineId, sessionId,
-          data: encodeInput(arrow.repeat(count))
-        }));
-      }
+      sendInputData(encodeInput(arrow.repeat(count)));
     };
 
     // ── 应用内点击、拖选复制与可点链接 ──
@@ -556,11 +558,13 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       output.dispose();
       outputRef.current = null;
       ws.removeEventListener('open', tryOpen);
+      transport.reset();   // 还在等直连的那次打开作废，直连订阅退掉
     };
   }, [machineId, sessionId, ws]);
 
   useEffect(() => {
     outputRef.current?.setPanelVisible(visible);
+    transport.setVisible(visible);
   }, [machineId, sessionId, ws, visible]);
 
   // visible 变化时 fit + 发 resize + focus

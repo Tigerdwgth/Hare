@@ -65,6 +65,7 @@ import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
 import { useT } from './i18n/react';
 import { Icon, ICON_BUTTON_BOX } from './icons';
+import { DIRECT_FEATURE, directUrlsOf } from './direct-terminal';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({
@@ -429,6 +430,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // ── 右侧面板（docs/project-docs.md 第 1 节）─────────────────
   // 每个会话一组标签，跟着当前会话走；没有打开会话时另有一组。
   const showEnabled = Array.isArray(relayFeatures) && relayFeatures.includes('show/1');
+  // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
+  const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
   const panelScope = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : NO_SESSION;
   const { attachRow: attachDocsRow, ...docsPanel } = useDocsPanelLayout(
     !activeTerminal ? NO_SESSION : showEnabled ? JSON.stringify([username,activeTerminal.machineId,activeTerminal.sessionId]) : '');
@@ -998,6 +1001,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   command={term.command}
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}
+                  directUrls={directEnabled ? directUrlsOf(machineSnapshot, term.machineId) : undefined}
                   ws={openWs}
                   visible={viewMode === 'terminal' && isSameSession(active, term.machineId, term.sessionId)}
                 />

@@ -1,0 +1,231 @@
+// lib/direct-terminal.mts
+// 终端直连（docs/direct-terminal.md）在开发机这一端：daemon 在本机的 tailnet 地址上开一个 WebSocket 端口，
+// 浏览器凭 relay 签的票（lib/direct-ticket.mts）订阅某个会话，终端输出直接推给它、它敲的键直接写进会话。
+//
+// 只有「输出」和「键盘输入」这两条热路径走这里。开终端、关终端、尺寸协商、权限判断仍然全在 relay：
+// 浏览器照旧经 relay 发 open_terminal（带上订阅编号），relay 照旧给 daemon 发 pty_open、只是不再把这个浏览器的 pty_data 转给它；
+// 观众走了 / 权限没了，relay 发 direct_close 让这里断开那条订阅。所以这里不需要知道用户是谁。
+//
+// 协议（JSON 文本帧）：
+//   浏览器 → 这里  subscribe {subId, ticket} · unsubscribe {subId} · terminal_input {subId, data(base64)} · ping
+//   这里 → 浏览器  subscribed {subId, sessionId} · subscribe_error {subId, code} · direct_closed {subId, code} · pong
+//                  （浏览器发不了协议层 ping，换 Wi-Fi 后的死连接要靠这对应用层心跳尽快认出来，见 direct-terminal.ts）
+//                  pty_data {machineId, sessionId, data(base64)}（与 relay 转发的同形，前端同一套代码接收）
+
+import http from 'node:http';
+import https from 'node:https';
+import fs from 'node:fs';
+import os from 'node:os';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer, WebSocket } from 'ws';
+import { verifyTicket, isDirectUrl } from './direct-ticket.mts';
+
+export interface DirectTerminalConfig {
+  /** false = 不开直连端口。默认开（只在本机有 tailnet 地址时） */
+  enabled?: boolean;
+  /** 监听地址。默认本机的 tailnet IPv4（100.64.0.0/10）；没有就不开 */
+  host?: string;
+  /** 端口。默认 0 = 系统分配（同一台物理机上跑两个 daemon 时不会撞） */
+  port?: number;
+  /** 报给 relay、让浏览器去连的地址。默认按监听地址与实际端口拼出来 */
+  advertise?: string[];
+  /** 页面是 https 时浏览器只能连 wss://：给了证书就用 TLS，地址用 hostname（证书上的名字） */
+  tls?: { cert: string; key: string; hostname: string };
+}
+
+/** 单条浏览器消息的上限：一次粘贴几十 KB 的文本很常见，1 MB 足够，又不至于被一帧撑爆内存。 */
+const MAX_PAYLOAD = 1024 * 1024;
+/** 心跳：这么久没回 pong 的连接直接断掉（浏览器睡眠、断网后不会自己说再见）。 */
+const HEARTBEAT_MS = 20_000;
+
+/** 本机的 tailnet IPv4（Tailscale 的 100.64.0.0/10 地址）。 */
+export function tailnetAddress(ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): string | null {
+  for (const list of Object.values(ifaces)) {
+    for (const addr of list || []) {
+      if (addr.family !== 'IPv4' || addr.internal) continue;
+      const [a, b] = addr.address.split('.').map(Number) as [number, number];
+      if (a === 100 && b >= 64 && b <= 127) return addr.address;
+    }
+  }
+  return null;
+}
+
+interface Subscription {
+  subId: string;
+  sessionId: string;
+  socket: WebSocket;
+}
+
+interface ServerOptions {
+  machineId: string;
+  /** 把浏览器敲的字节写进会话（base64 原样给）；会话这边没开着就什么也不做 */
+  write: (sessionId: string, base64: string) => void;
+  now?: () => number;
+}
+
+interface IncomingMessage {
+  type?: unknown;
+  subId?: unknown;
+  ticket?: unknown;
+  data?: unknown;
+}
+
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 256;
+
+export class DirectTerminalServer {
+  readonly #machineId: string;
+  readonly #write: (sessionId: string, base64: string) => void;
+  readonly #now: () => number;
+  /** 当前与上一把签名密钥：daemon 重连 relay 时换钥匙，换的那一瞬间刚签出去的票仍然认 */
+  #keys: string[] = [];
+  /** relay 进程的编号：变了说明 relay 重启过，它记着的订阅全没了，这里的也一并作废 */
+  #relayInstance: string | null = null;
+  readonly #subs = new Map<string, Subscription>();
+  readonly #bySession = new Map<string, Set<Subscription>>();
+  #server: http.Server | https.Server | null = null;
+  #wss: WebSocketServer | null = null;
+  #heartbeat: NodeJS.Timeout | null = null;
+  readonly #alive = new WeakSet<WebSocket>();
+  urls: string[] = [];
+
+  constructor({ machineId, write, now = Date.now }: ServerOptions) {
+    this.#machineId = machineId;
+    this.#write = write;
+    this.#now = now;
+  }
+
+  /** 开始监听；返回报给 relay 的地址。没有可监听的地址（本机不在 tailnet 里）返回空数组、什么也不开。 */
+  async listen(cfg: DirectTerminalConfig = {}): Promise<string[]> {
+    const host = cfg.host || tailnetAddress();
+    if (!host) return [];
+    const server = cfg.tls
+      ? https.createServer({ cert: fs.readFileSync(cfg.tls.cert), key: fs.readFileSync(cfg.tls.key) })
+      : http.createServer();
+    server.on('request', (_req, res) => { res.writeHead(426, { 'content-type': 'text/plain' }).end('websocket only'); });
+    const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
+    wss.on('connection', socket => this.#accept(socket));
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(cfg.port ?? 0, host, () => { server.off('error', reject); resolve(); });
+    });
+    this.#server = server;
+    this.#wss = wss;
+    const { port } = server.address() as AddressInfo;
+    const urlHost = cfg.tls ? cfg.tls.hostname : (host.includes(':') ? `[${host}]` : host);
+    const urls = cfg.advertise?.length ? cfg.advertise : [`${cfg.tls ? 'wss' : 'ws'}://${urlHost}:${port}/`];
+    this.urls = urls.filter(isDirectUrl);
+    this.#heartbeat = setInterval(() => this.#beat(), HEARTBEAT_MS);
+    this.#heartbeat.unref();
+    return this.urls;
+  }
+
+  /** relay 下发的签名密钥。relay 换了进程（instance 变了）：之前的订阅一律断开，浏览器会重新要票。 */
+  setKey(key: string, instance: string): void {
+    if (this.#relayInstance !== null && instance !== this.#relayInstance) this.#closeAll('relay_restarted');
+    this.#relayInstance = instance;
+    this.#keys = [key, ...this.#keys.filter(k => k !== key)].slice(0, 2);
+  }
+
+  /** 会话的一段输出（base64，已经过 pty-output-batcher 合批），推给订阅了它的浏览器。 */
+  output(sessionId: string, base64: string): void {
+    const subs = this.#bySession.get(sessionId);
+    if (!subs?.size || !base64) return;
+    const payload = JSON.stringify({ type: 'pty_data', machineId: this.#machineId, sessionId, data: base64 });
+    for (const sub of subs) if (sub.socket.readyState === WebSocket.OPEN) sub.socket.send(payload);
+  }
+
+  /** relay 收回一条订阅（观众关了标签、断线、权限没了）。 */
+  close(subId: string, code = 'closed'): void {
+    const sub = this.#subs.get(subId);
+    if (!sub) return;
+    this.#drop(sub);
+    this.#reply(sub.socket, { type: 'direct_closed', subId, code });
+  }
+
+  /** 这个会话现在有几条直连订阅（测试与诊断用）。 */
+  subscriberCount(sessionId: string): number {
+    return this.#bySession.get(sessionId)?.size ?? 0;
+  }
+
+  async stop(): Promise<void> {
+    if (this.#heartbeat) clearInterval(this.#heartbeat);
+    this.#heartbeat = null;
+    for (const client of this.#wss?.clients ?? []) client.terminate();
+    this.#subs.clear();
+    this.#bySession.clear();
+    await new Promise<void>(resolve => { this.#wss ? this.#wss.close(() => resolve()) : resolve(); });
+    await new Promise<void>(resolve => { this.#server ? this.#server.close(() => resolve()) : resolve(); });
+    this.#wss = null;
+    this.#server = null;
+  }
+
+  #accept(socket: WebSocket): void {
+    this.#alive.add(socket);
+    socket.on('pong', () => this.#alive.add(socket));
+    socket.on('message', (raw, isBinary) => {
+      if (isBinary) return;
+      let msg: IncomingMessage | null = null;
+      try { msg = JSON.parse(raw.toString()) as IncomingMessage; } catch { return; }
+      if (msg && typeof msg === 'object') this.#handle(socket, msg);
+    });
+    socket.on('close', () => {
+      for (const sub of [...this.#subs.values()]) if (sub.socket === socket) this.#drop(sub);
+    });
+    socket.on('error', () => {});
+  }
+
+  #handle(socket: WebSocket, msg: IncomingMessage): void {
+    if (msg.type === 'ping') {
+      this.#alive.add(socket);
+      this.#reply(socket, { type: 'pong' });
+      return;
+    }
+    if (!isId(msg.subId)) return;
+    const subId = msg.subId;
+    if (msg.type === 'subscribe') {
+      const ticket = this.#keys.map(key => verifyTicket(key, msg.ticket, this.#now())).find(Boolean);
+      const taken = this.#subs.get(subId);
+      if (!ticket || ticket.machineId !== this.#machineId || ticket.subId !== subId || (taken && taken.socket !== socket)) {
+        this.#reply(socket, { type: 'subscribe_error', subId, code: 'ticket_invalid' });
+        return;
+      }
+      if (taken) this.#drop(taken);
+      const sub: Subscription = { subId, sessionId: ticket.sessionId, socket };
+      this.#subs.set(subId, sub);
+      let set = this.#bySession.get(sub.sessionId);
+      if (!set) this.#bySession.set(sub.sessionId, set = new Set());
+      set.add(sub);
+      this.#reply(socket, { type: 'subscribed', subId, sessionId: sub.sessionId });
+    } else if (msg.type === 'unsubscribe') {
+      const sub = this.#subs.get(subId);
+      if (sub?.socket === socket) this.#drop(sub);
+    } else if (msg.type === 'terminal_input') {
+      const sub = this.#subs.get(subId);
+      if (sub?.socket !== socket || typeof msg.data !== 'string' || !msg.data) return;
+      this.#write(sub.sessionId, msg.data);
+    }
+  }
+
+  #drop(sub: Subscription): void {
+    if (this.#subs.get(sub.subId) === sub) this.#subs.delete(sub.subId);
+    const set = this.#bySession.get(sub.sessionId);
+    set?.delete(sub);
+    if (set && !set.size) this.#bySession.delete(sub.sessionId);
+  }
+
+  #closeAll(code: string): void {
+    for (const sub of [...this.#subs.values()]) this.close(sub.subId, code);
+  }
+
+  #reply(socket: WebSocket, msg: object): void {
+    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+  }
+
+  #beat(): void {
+    for (const client of this.#wss?.clients ?? []) {
+      if (!this.#alive.has(client)) { client.terminate(); continue; }
+      this.#alive.delete(client);
+      client.ping();
+    }
+  }
+}

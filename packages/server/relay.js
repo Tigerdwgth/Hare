@@ -22,6 +22,7 @@ const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
 const sitePreview = require('./site-preview.mts');
+const { DirectTerminals, DIRECT_FEATURE } = require('./direct-terminal.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
@@ -76,6 +77,8 @@ const BROWSER_POLICY = {
   show_pin: { session: m => m.sessionId, composerReply: 'show_result' },
   show_remove: { session: m => m.sessionId, composerReply: 'show_result' },
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
+  // 终端直连的入场票（docs/direct-terminal.md）：与打开这个会话同一条权限规则，被拒回 direct_ticket 带 code
+  direct_ticket:   { session: m => m.sessionId, composerReply: 'direct_ticket' },
   pty_attach:      { session: m => m.sessionId },
   read_session_completion: { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
@@ -232,8 +235,10 @@ const VISIBILITY = {
   rename_error: (relay, b, msg) => relay._canAccess(b, msg.machineId, msg.sessionId),
   // watching 是「订阅意向」，可见性才是权威：归属转交或管理员切了隐藏之后，
   // 残留的订阅不能继续把他人终端的内容送出去。
+  // 已经切到直连的观众由开发机直推，relay 不再转（否则每段输出都收两份）
   pty_data: (relay, b, msg) =>
     b.watching.has(owners.key(msg.machineId, msg.sessionId)) &&
+    !relay.direct.isDirect(b, owners.key(msg.machineId, msg.sessionId)) &&
     relay._canAccess(b, msg.machineId, msg.sessionId),
   // 消息的发送会话或接收会话任一可见即可见（与 session_messages 的逐条过滤同一个判据）
   session_message: (relay, b, msg) => canSeeMessage(relay, b, msg.message),
@@ -367,6 +372,8 @@ class RelayServer {
     this._migrations = new AgentMigrations(this);
     // 直接浏览 HTML 看板：预览凭据、/preview/ 的 HTTP 请求转成开发机上的分块读取（site-preview.mts）
     this.site = new sitePreview.SitePreview(this, preview ?? config.preview);
+    // 终端直连：给开发机发签名密钥、给浏览器签票、观众走了收回订阅（direct-terminal.mts）
+    this.direct = new DirectTerminals((machineId, msg) => this._toMachine(machineId, msg));
     this.localDocs = new LocalDocs(this);
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
@@ -615,6 +622,7 @@ class RelayServer {
    * （可能是错的）尺寸影响会话的终端布局。
    */
   _releaseViewer(browser, watchKey) {
+    this.direct.release(browser, watchKey);
     browser.pendingOpens.delete(watchKey);
     browser.watching.delete(watchKey);
     const { machineId, id: sessionId } = owners.parseKey(watchKey);
@@ -1101,6 +1109,7 @@ class RelayServer {
 
   unregisterMachine(machineId) {
     this.shows.offline(machineId);
+    this.direct.unregister(machineId);
     this._cancelMachineReplies(machineId);
     this.machines.delete(machineId);
     if (!machineTokens.hasMachine(machineId)) this._refreshQuotaVisibility(machineId);
@@ -1195,6 +1204,7 @@ class RelayServer {
       machines: Array.from(this.machines.entries()).map(([machineId, m]) => ({
         machineId, defaultWorkDir: m.defaultWorkDir || '', stats: m.stats || null, capabilities: [...(m.capabilities || [])],
         daemon: m.daemon || null, launchOptions: m.launchOptions || [],
+        ...(this.direct.urls(machineId) ? { direct: { urls: this.direct.urls(machineId) } } : {}),
       })),
     };
   }
@@ -1277,7 +1287,7 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1'];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
     this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
     if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
@@ -1333,6 +1343,7 @@ class RelayServer {
       if (waiting.delete(browserId) && !waiting.size) this._pendingReplies.delete(k);
     }
     for (const watchKey of [...browser.watching.keys()]) this._releaseViewer(browser, watchKey);
+    this.direct.releaseAll(browser);   // 签了票还没打开的也收回
   }
 
   /**
@@ -1420,6 +1431,7 @@ class RelayServer {
       m.capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter(c => typeof c === 'string') : [];
       m.daemon = sanitizeDaemonInfo(msg.daemon);
       m.launchOptions = parseLaunchOptions(msg.launchOptions).options;
+      this.direct.register(machineId, m.capabilities, msg.direct);
       const relayBuild = versionInfo.buildInfo();
       if (m.daemon && !versionInfo.sameBuild(m.daemon, relayBuild)) {
         console.log(`[relay] machine ${machineId} 的代码版本 ${versionInfo.describe(m.daemon)} 与 relay ${versionInfo.describe(relayBuild)} 不同`);
@@ -1772,6 +1784,7 @@ class RelayServer {
     if (msg.type === 'pin_in_folder' && typeof msg.pinned !== 'boolean') return;
     if (msg.type === 'read_session_completion' && (typeof msg.completionId !== 'string' || !msg.completionId)) return;
     if (msg.type === 'open_terminal' && msg.create !== undefined && typeof msg.create !== 'boolean') return;
+    if (msg.type === 'open_terminal' && msg.direct !== undefined && typeof msg.direct !== 'string') return;
     if (msg.type === 'close_terminal') {
       const key = owners.key(msg.machineId, msg.sessionId);
       if (browser.pendingOpens.delete(key) && !browser.watching.has(key)) return;
@@ -1793,6 +1806,8 @@ class RelayServer {
       if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
       this._flushSessionStatus(browser);
     } else if (msg.type === 'open_terminal') {
+      // 带着刚签的订阅号 = 这个会话的输出改由开发机直推；没带 = 走 relay（直连断了退回来时，旧订阅在这里收回）
+      this.direct.open(browser, watchKey(), msg.direct);
       const machine = this.machines.get(msg.machineId);
       if (!machine && msg.create === true) {
         this._sendTo(browser, { type: 'pty_error', machineId: msg.machineId, sessionId: msg.sessionId, code: 'machine_unavailable', error: 'Machine unavailable' });
@@ -1854,6 +1869,11 @@ class RelayServer {
       else if (!machine.capabilities.includes('agent-skills/1')) this._sendTo(browser, { ...reply, code: 'agent_skills_upgrade' });
       else if (this._toMachine(machineId, { type: msg.type, sessionId, requestId })) this._expectReply(browserId, machineId, msg);
       else this._sendTo(browser, { ...reply, code: 'machine_unavailable' });
+    } else if (msg.type === 'direct_ticket') {
+      const reply = { type: 'direct_ticket', machineId: msg.machineId, sessionId: msg.sessionId, requestId: msg.requestId };
+      const issued = this._machineHasSession(msg.machineId, msg.sessionId)
+        ? this.direct.issue(browser, msg.machineId, msg.sessionId, watchKey()) : null;
+      this._sendTo(browser, issued ? { ...reply, ...issued } : { ...reply, code: 'direct_unavailable' });
     } else if (msg.type === 'list_composer_targets') {
       this._listComposerTargets(browser, msg);
     } else if (msg.type === 'pty_attach') {

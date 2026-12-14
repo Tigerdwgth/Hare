@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import WebSocket from 'ws';
 import { stopChild } from './helpers/stop-child.mts';
 import type { ChildProcess } from 'node:child_process';
 import { createIsolatedZmx, zmxSkipReason } from './helpers/isolated-zmx.mts';
@@ -187,6 +188,8 @@ before(async () => {
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({
     machineId: MACHINE, defaultWorkDir: DATA,
     centralServer: { enabled: true, url: relayEnv.wsUrl, machineToken: relayEnv.machineToken, machineId: MACHINE },
+    // 终端直连：测试机不一定在 tailnet 里，监听回环地址
+    directTerminal: { host: '127.0.0.1' },
   }), { mode: 0o600 });
   const log = fs.openSync(daemonLog, 'a');
   daemon = spawn(process.execPath, [CLI, '--daemon', 'start', '--foreground'], { env: childEnv(), stdio: ['ignore', log, log] });
@@ -317,6 +320,36 @@ test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表，输
   await until(async () => (await ask('stty size', /(\d+) (\d+)/))[0] === '28 96', '调尺寸生效');
 
   assert.equal((await ask('echo still-$((20+3))', /still-(\d+)/))[1], '23', '调整尺寸后输入照常');
+});
+
+test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay；关标签后 relay 收回订阅', { skip }, async () => {
+  const url = relayEnv.relay.direct.urls(MACHINE)?.[0];
+  assert.match(url || '', /^ws:\/\/127\.0\.0\.1:\d+\/$/, 'daemon 报了直连地址');
+  toRelay({ type: 'direct_ticket', sessionId: 'zshell', requestId: 'dt-1' });
+  const granted = await until(() => browser.msgs.find((m) => m.type === 'direct_ticket' && m.requestId === 'dt-1'), '票') as unknown as { subId: string; ticket: string };
+  assert.ok(granted.ticket);
+
+  const direct = new WebSocket(url as string);
+  const got: { type: string; subId?: string; sessionId?: string; data?: string }[] = [];
+  direct.on('message', (raw) => got.push(JSON.parse(raw.toString())));
+  await new Promise((resolve, reject) => { direct.once('open', resolve); direct.once('error', reject); });
+  try {
+    direct.send(JSON.stringify({ type: 'subscribe', subId: granted.subId, ticket: granted.ticket }));
+    await until(() => got.find((m) => m.type === 'subscribed'), '订阅成功');
+    const relayAt = browser.msgs.length;
+    toRelay({ type: 'open_terminal', sessionId: 'zshell', cols: 100, rows: 30, direct: granted.subId });
+    const directText = () => got.filter((m) => m.type === 'pty_data' && m.sessionId === 'zshell')
+      .map((m) => Buffer.from(m.data || '', 'base64').toString()).join('');
+    await until(() => directText().length > 0, '直连收到整屏重放');
+    direct.send(JSON.stringify({ type: 'terminal_input', subId: granted.subId, data: Buffer.from('echo direct-$((40+2))\r').toString('base64') }));
+    await until(() => /direct-42/.test(directText().replace('direct-$((40+2))', '')), '直连敲的命令、直连收到结果');
+    assert.equal(ptyText('zshell', relayAt), '', 'relay 没有再把这个会话的输出转给这个浏览器');
+
+    toRelay({ type: 'close_terminal', sessionId: 'zshell' });
+    await until(() => got.find((m) => m.type === 'direct_closed' && m.subId === granted.subId), 'relay 收回订阅');
+  } finally {
+    direct.close();
+  }
 });
 
 test('改名与停止：zmx 会话改名后列表、归属、台账都跟到新名；停止后会话与条目都没了', { skip }, async () => {

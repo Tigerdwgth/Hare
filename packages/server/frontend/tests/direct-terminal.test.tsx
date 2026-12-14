@@ -1,0 +1,262 @@
+// 终端直连在浏览器这一端：direct-terminal.ts（要票、连、订阅）、terminal-transport.ts（选通道、断了退回），
+// 以及挂真 TerminalPanel 的接线（开终端带订阅号、敲键走直连、直连断了经 relay 重开）。
+// relay 与开发机各用一个真 EventTarget 扮演，按协议自动回话；消息走真 MessageEvent。
+
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import TerminalPanel from '../src/TerminalPanel.jsx';
+import { openDirectSession, usableDirectUrls, directUrlsOf, resetDirectLinks } from '../src/direct-terminal';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// jsdom 没有布局，量不出终端格子：给一个固定尺寸，面板才会真的去打开
+vi.mock('../src/terminal-io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/terminal-io')>()),
+  measureTerminalSize: () => ({ cols: 100, rows: 30 }),
+}));
+
+type Sent = Record<string, unknown> & { type: string };
+
+class FakeSocket extends EventTarget {
+  static OPEN = 1;
+  readyState = 0;
+  sent: Sent[] = [];
+  url: string;
+  constructor(url = 'relay') { super(); this.url = url; }
+  send(raw: string) { this.sent.push(JSON.parse(raw)); this.onSend?.(JSON.parse(raw)); }
+  onSend?: (m: Sent) => void;
+  open() { this.readyState = 1; this.dispatchEvent(new Event('open')); }
+  receive(m: object) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(m) })); }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.dispatchEvent(new Event('close'));
+  }
+}
+
+const URL_A = 'ws://100.64.0.7:41234/';
+const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
+const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+/** relay：签票（或拒）。 */
+function fakeRelay({ grant = true } = {}) {
+  const relay = new FakeSocket('relay');
+  relay.readyState = 1;
+  relay.onSend = m => {
+    if (m.type !== 'direct_ticket') return;
+    queueMicrotask(() => relay.receive(grant
+      ? { type: 'direct_ticket', requestId: m.requestId, machineId: m.machineId, sessionId: m.sessionId, subId: 'sub-1', ticket: 'T' }
+      : { type: 'direct_ticket', requestId: m.requestId, code: 'session_forbidden' }));
+  };
+  return relay;
+}
+
+/** 开发机：连上就 open，收到 subscribe 就回 subscribed（或不回话）。 */
+function fakeDaemon({ accept = true, reachable = true } = {}) {
+  const sockets: FakeSocket[] = [];
+  const createSocket = (url: string) => {
+    const s = new FakeSocket(url);
+    sockets.push(s);
+    if (reachable) queueMicrotask(() => s.open());
+    else queueMicrotask(() => s.close());
+    s.onSend = m => {
+      if (m.type === 'subscribe' && accept) queueMicrotask(() => s.receive({ type: 'subscribed', subId: m.subId, sessionId: 'build' }));
+      if (m.type === 'subscribe' && !accept) queueMicrotask(() => s.receive({ type: 'subscribe_error', subId: m.subId, code: 'ticket_invalid' }));
+    };
+    return s as unknown as WebSocket;
+  };
+  return { sockets, createSocket };
+}
+
+beforeEach(() => resetDirectLinks());
+
+describe('direct-terminal.ts', () => {
+  test('地址筛选：https 页面只用 wss；machine_list 里没有 direct 就是 undefined', () => {
+    expect(usableDirectUrls([URL_A, 'wss://box.ts.net/'], 'https:')).toEqual(['wss://box.ts.net/']);
+    expect(usableDirectUrls([URL_A], 'http:')).toEqual([URL_A]);
+    expect(directUrlsOf([{ machineId: 'workbox', direct: { urls: [URL_A] } }, { machineId: 'gpubox1' }], 'workbox')).toEqual([URL_A]);
+    expect(directUrlsOf([{ machineId: 'gpubox1' }], 'gpubox1')).toBeUndefined();
+    expect(directUrlsOf(null, 'workbox')).toBeUndefined();
+  });
+
+  test('要票 → 连 → 订阅：拿到订阅；输入走直连；同一台机器的第二个终端复用同一条连接', async () => {
+    const relay = fakeRelay();
+    const daemon = fakeDaemon();
+    const opts = { relayWs: relay as unknown as WebSocket, machineId: 'workbox', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket };
+    const s1 = await openDirectSession({ ...opts, sessionId: 'build' });
+    expect(s1?.subId).toBe('sub-1');
+    expect(relay.sent[0]).toMatchObject({ type: 'direct_ticket', machineId: 'workbox', sessionId: 'build' });
+    expect(daemon.sockets[0].sent[0]).toEqual({ type: 'subscribe', subId: 'sub-1', ticket: 'T' });
+    expect(s1!.send('AAA')).toBe(true);
+    expect(daemon.sockets[0].sent.at(-1)).toEqual({ type: 'terminal_input', subId: 'sub-1', data: 'AAA' });
+    await openDirectSession({ ...opts, sessionId: 'other' });
+    expect(daemon.sockets).toHaveLength(1);
+  });
+
+  test('票被拒 / 开发机不认票：返回 null（调用方走 relay）', async () => {
+    const daemon = fakeDaemon();
+    const base = { machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket };
+    expect(await openDirectSession({ ...base, relayWs: fakeRelay({ grant: false }) as unknown as WebSocket })).toBeNull();
+    const rejecting = fakeDaemon({ accept: false });
+    expect(await openDirectSession({ ...base, relayWs: fakeRelay() as unknown as WebSocket, createSocket: rejecting.createSocket })).toBeNull();
+  });
+
+  test('连不上的地址记一分钟：这期间不再要票、直接走 relay', async () => {
+    let now = 1_000;
+    const relay = fakeRelay();
+    const daemon = fakeDaemon({ reachable: false });
+    const opts = { relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket, now: () => now };
+    expect(await openDirectSession(opts)).toBeNull();
+    const asked = relay.sent.length;
+    expect(await openDirectSession(opts)).toBeNull();
+    expect(relay.sent.length).toBe(asked);
+    now += 61_000;
+    await openDirectSession(opts);
+    expect(relay.sent.length).toBe(asked + 1);
+  });
+
+  test('开发机收回订阅（direct_closed）或连接断了：onClosed 各触发一次；主动 close 不触发、发 unsubscribe', async () => {
+    const relay = fakeRelay();
+    const daemon = fakeDaemon();
+    const opts = { relayWs: relay as unknown as WebSocket, machineId: 'workbox', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket };
+    const s = (await openDirectSession({ ...opts, sessionId: 'build' }))!;
+    const lost = vi.fn();
+    s.onClosed(lost);
+    daemon.sockets[0].receive({ type: 'direct_closed', subId: 'other-sub' });
+    expect(lost).not.toHaveBeenCalled();
+    daemon.sockets[0].receive({ type: 'direct_closed', subId: 'sub-1' });
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(s.send('x')).toBe(false);
+
+    const s2 = (await openDirectSession({ ...opts, sessionId: 'build' }))!;
+    const lost2 = vi.fn();
+    s2.onClosed(lost2);
+    s2.close();
+    expect(daemon.sockets[0].sent.at(-1)).toEqual({ type: 'unsubscribe', subId: 'sub-1' });
+    daemon.sockets[0].close();
+    expect(lost2).not.toHaveBeenCalled();
+  });
+});
+
+describe('换网络：死连接要尽快认出来', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  test('连着时每 3 秒发 ping；收不到任何回话超过 7 秒就认定断了，订阅退回（不等 TCP 自己报断）', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    const daemon = fakeDaemon();
+    const s = (await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket }))!;
+    const lost = vi.fn();
+    s.onClosed(lost);
+    const sock = daemon.sockets[0];
+    vi.advanceTimersByTime(3000);
+    expect(sock.sent.at(-1)).toEqual({ type: 'ping' });
+    sock.receive({ type: 'pong' });
+    vi.advanceTimersByTime(6000);
+    expect(lost).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(6000);   // 换了 Wi-Fi：再也没有回话
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(s.send('x')).toBe(false);
+    expect(sock.readyState).toBe(3);
+  });
+
+  test('浏览器报离线：所有直连立刻作废', async () => {
+    const relay = fakeRelay();
+    const daemon = fakeDaemon();
+    const s = (await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket }))!;
+    const lost = vi.fn();
+    s.onClosed(lost);
+    window.dispatchEvent(new Event('offline'));
+    expect(lost).toHaveBeenCalledTimes(1);
+    // 恢复联网后下一次打开重新建连（离线不记成地址失败）
+    const again = await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket });
+    expect(again?.subId).toBe('sub-1');
+    expect(daemon.sockets).toHaveLength(2);
+  });
+});
+
+// ── 挂真 TerminalPanel ───────────────────────────────────
+
+let host: HTMLDivElement;
+let root: Root;
+let daemon: ReturnType<typeof fakeDaemon>;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  daemon = fakeDaemon();
+    // 面板里直连用的是全局 WebSocket（要能 new）：换成开发机替身
+  function DaemonSocket(url: string) { return daemon.createSocket(url); }
+  vi.stubGlobal('WebSocket', Object.assign(DaemonSocket, { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 }));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+async function mount(relay: FakeSocket, directUrls: string[] | undefined) {
+  await act(async () => {
+    root.render(<TerminalPanel machineId="workbox" sessionId="build" ws={relay} command={['claude']} directUrls={directUrls} />);
+  });
+  await act(flush);
+  await act(flush);
+}
+
+const opens = (relay: FakeSocket) => relay.sent.filter(m => m.type === 'open_terminal');
+
+describe('TerminalPanel 的直连接线', () => {
+  test('开发机开了直连：先要票、订阅，再带着订阅号经 relay 打开；终端里敲的键走直连，relay 一条 terminal_input 也没有', async () => {
+    const relay = fakeRelay();
+    await mount(relay, [URL_A]);
+    const [open] = opens(relay);
+    expect(open).toMatchObject({ type: 'open_terminal', machineId: 'workbox', sessionId: 'build', direct: 'sub-1' });
+
+    const input = host.querySelector('textarea[aria-label="终端输入框"]') as HTMLTextAreaElement;
+    input.value = 'ls';
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    expect(daemon.sockets[0].sent.filter(m => m.type === 'terminal_input').map(m => m.data)).toEqual([b64('ls'), b64('\r')]);
+    expect(relay.sent.some(m => m.type === 'terminal_input')).toBe(false);
+  });
+
+  test('直连断了：经 relay 再开一次（不带订阅号），之后敲的键走 relay', async () => {
+    const relay = fakeRelay();
+    await mount(relay, [URL_A]);
+    expect(opens(relay)).toHaveLength(1);
+    await act(async () => { daemon.sockets[0].close(); });
+    const reopened = opens(relay);
+    expect(reopened).toHaveLength(2);
+    expect(reopened[1].direct).toBeUndefined();
+
+    const input = host.querySelector('textarea[aria-label="终端输入框"]') as HTMLTextAreaElement;
+    input.value = 'pwd';
+    act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    expect(relay.sent.filter(m => m.type === 'terminal_input').map(m => m.data)).toEqual([b64('pwd'), b64('\r')]);
+  });
+
+  test('票被拒：照常经 relay 打开（不带订阅号），不连开发机', async () => {
+    const relay = fakeRelay({ grant: false });
+    await mount(relay, [URL_A]);
+    expect(opens(relay)).toHaveLength(1);
+    expect(opens(relay)[0].direct).toBeUndefined();
+    expect(daemon.sockets).toHaveLength(0);
+  });
+
+  test('开发机没开直连：直接经 relay 打开，不要票', async () => {
+    const relay = fakeRelay();
+    await mount(relay, undefined);
+    expect(relay.sent.some(m => m.type === 'direct_ticket')).toBe(false);
+    expect(opens(relay)).toHaveLength(1);
+  });
+
+  test('卸载：退掉直连订阅', async () => {
+    const relay = fakeRelay();
+    await mount(relay, [URL_A]);
+    act(() => root.unmount());
+    expect(daemon.sockets[0].sent.at(-1)).toEqual({ type: 'unsubscribe', subId: 'sub-1' });
+    root = createRoot(host);
+  });
+});

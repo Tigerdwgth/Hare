@@ -22,6 +22,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 - **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。扫描本机 zmx 会话（包括手动创建的会话），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
 - **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。
 - **终端后端**：托管会话的程序。zmx 为每个会话启动一个独立的守护进程。详见 docs/terminal-backends.md。
+- **终端直连**：浏览器和开发机在同一个 Tailscale 网络里时，终端输出和按键直接在两者之间走；登录和权限仍经 relay，由它给每个终端签短时有效的票。直连连不上或断了（比如换了 Wi-Fi）自动退回经 relay。配置键 `directTerminal`。详见 docs/direct-terminal.md。
 - **状态 hook**：agent 在提交 prompt、调用工具、一轮结束、请求权限时触发的回调。Claude Code 和 Codex 用 hook，OpenCode 用插件，统一由 `hare --install-status-hooks` 安装。
 - **会话地址**：`机器名/会话名`，例如 `gpubox1/train-rover`。
 

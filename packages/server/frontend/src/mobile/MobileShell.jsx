@@ -38,6 +38,7 @@ import { ShowBanner } from '../docs/ShowIndicators';
 import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
+import { DIRECT_FEATURE, directUrlsOf } from '../direct-terminal';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
 const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
@@ -232,6 +233,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const readingTerminal = !drawerOpen && !titleView && !migrateTarget && !profileOpen;
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
   const docTabs = useDocTabs();
+  // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
+  const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
   const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
     username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
     viewing: docsSession || (readingTerminal ? activeSession : null),
@@ -342,6 +345,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               command={t.command}
               folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}
+              directUrls={directEnabled ? directUrlsOf(machineSnapshot, t.machineId) : undefined}
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
             />

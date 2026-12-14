@@ -53,6 +53,7 @@ export interface RealRelay {
   relay: {
     machines: Map<string, { sessions?: RelaySession[]; ws: { send(data: string): void } }>;
     _notifier: { byMachine: Map<string, Map<string, { phase: string }>>; lastSent: Map<string, number> };
+    direct: { urls(machineId: string): string[] | undefined };
     _agents: { store: { get(id: string): { via?: string | null; status?: string } | null } };
   };
   server: import('node:http').Server;

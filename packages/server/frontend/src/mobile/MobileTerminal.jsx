@@ -17,6 +17,7 @@ import { selectionAsCommand } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
 import { createUploadTransport } from '../upload-transport';
+import { createTerminalTransport } from '../terminal-transport';
 import TerminalComposer from '../TerminalComposer';
 import MobileKeyBar from './MobileKeyBar';
 import { readPermissionOptions } from './permission-options';
@@ -47,7 +48,7 @@ const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
 export default memo(MobileTerminal);
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false }) {
   const t = useT();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -60,6 +61,17 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const outputRef = useRef(null);
   const wsRef = useRef(ws);
   useEffect(() => { wsRef.current = ws; }, [ws]);
+  // 字节通道（terminal-transport.ts，与桌面版同一份）：开发机开了直连就走直连，否则走 relay
+  const directUrlsRef = useRef(directUrls);
+  useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
+  const directLostRef = useRef(() => {});
+  const [transport] = useState(() => createTerminalTransport({
+    machineId, sessionId,
+    getRelayWs: () => wsRef.current,
+    getTerm: () => termRef.current,
+    getDirectUrls: () => directUrlsRef.current,
+    onDirectLost: () => directLostRef.current(),
+  }));
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
   const composerRef = useRef(null);
@@ -83,10 +95,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [permissionOptions, setPermissionOptions] = useState([]);
 
   const sendText = useCommittedCallback(text => {
-    const socket = wsRef.current;
-    if (!connected || socket?.readyState !== WebSocket.OPEN) return false;
-    socket.send(JSON.stringify({ type: 'terminal_input', machineId, sessionId, data: encodeInput(text) }));
-    return true;
+    if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
+    return transport.sendInput(encodeInput(text));
   });
 
   // 发送文字前将浏览器终端滚动到底部。
@@ -162,19 +172,31 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
   // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size) {
-    const socket = wsRef.current;
-    if (socket?.readyState !== WebSocket.OPEN) return;
-    socket.send(JSON.stringify({
-      type: 'open_terminal', machineId, sessionId, create: false,
-      cols: size.cols, rows: size.rows,
-      command: getLaunchCommand(command),
-      cwd: cwd || undefined,
-      ...(launchFolderRef.current ? { folderId: launchFolderRef.current } : {}),
-    }));
+  function sendOpenTerminal(size, { relayOnly = false } = {}) {
+    const folder = launchFolderRef.current;
+    const started = transport.open(extra => {
+      wsRef.current.send(JSON.stringify({
+        type: 'open_terminal', machineId, sessionId, create: false,
+        cols: size.cols, rows: size.rows,
+        command: getLaunchCommand(command),
+        cwd: cwd || undefined,
+        ...(folder ? { folderId: folder } : {}),
+        ...extra,
+      }));
+    }, { relayOnly });
+    if (!started) return;
     launchFolderRef.current = undefined;
     openedRef.current = true;
   }
+  // 直连断了：经 relay 再开一次；量不到尺寸（隐藏的面板）就等下次显示时再开
+  useEffect(() => {
+    directLostRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { relayOnly: true });
+      else openedRef.current = false;
+    };
+  });
 
   // 切走时撤销本连接的尺寸声明：权威尺寸取所有观众的最小值，
   // 隐藏面板留着的旧尺寸会变成一个降不下来的天花板。
@@ -426,12 +448,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       output.dispose();
       outputRef.current = null;
       ws.removeEventListener('open', tryOpen);
+      transport.reset();   // 还在等直连的那次打开作废，直连订阅退掉
     };
   }, [machineId, sessionId, ws]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     outputRef.current?.setPanelVisible(visible);
-  }, [machineId, sessionId, ws, visible]);
+    transport.setVisible(visible);
+  }, [machineId, sessionId, ws, visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 显示出来时把尺寸重新宣告一遍（declare 绕过 relay 的「尺寸没变就不下发」去重）
   useEffect(() => {

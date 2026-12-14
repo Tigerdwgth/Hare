@@ -56,6 +56,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 |---|---|
 | 多机会话列表 | 所有在线开发机的会话都汇在一个列表里，包括手动建的会话。会话可以归进**跨开发机的项目文件夹**：一个文件夹里可以放任意几台机器上的会话，文件夹可以多级嵌套；文件夹树存在 relay 上，每个用户各有一棵，桌面版和手机版看到的是同一份。没归进文件夹的会话在桌面和手机均按最近活动时间平铺，逐行标出开发机；管理员仍可按人分组。重命名会真的改会话名（zmx 会话的 socket 名不变，新名字记在标签里）（[docs/session-folders.md](docs/session-folders.md)、[docs/terminal-backends.md](docs/terminal-backends.md)）。新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数，每个文件夹还能把一个会话置顶在文件夹最前面；顶部「新建」旁的文件夹图标用于新建文件夹。 |
 | 完整终端 | 浏览器里直接 attach 到 zmx 里的会话。往终端里粘贴截图或拖入文件时，文件会传到这个会话所在的开发机，并把路径敲进终端。桌面版往终端底部的输入框里粘贴 / 拖入图片或文档，会先挂成附件卡片（图片有缩略图，图片和文本类文档可以点开预览），回车时路径才和文字一起发出（有卡片还没传完时回车不发；因为连接断开没传上的卡片可以点「重试」）。「⤓ 最新」回到最新输出（zmx 会话的回滚历史回放在浏览器终端里，直接在那里滚回底部）。支持中文输入法 |
+| 终端直连 | 浏览器和开发机在同一个 Tailscale 网络里时，终端输出和按键直接在两者之间走，不再绕 relay；登录、权限和会话列表仍经 relay，由它给每个终端签一张短时有效的票。连不上或连接断了（换 Wi-Fi 约 7 秒内会发现），终端自动改经 relay 重新打开。https 页面要 `wss://` 地址（[docs/direct-terminal.md](docs/direct-terminal.md)） |
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 任意层级的文件夹和不同机器上的会话都可以置顶到列表最上面。文件夹带完整子树，排在置顶会话前面，可调整置顶顺序。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
@@ -339,6 +340,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | `centralServer.socks5Proxy` | 无 | 经 SOCKS5 代理连 relay（没有 Tailscale 网卡的容器里用） |
 | `centralServer.caFile` | 无 | `wss://` 的 relay 用自签 / 内网 CA 证书时，额外信任的 CA 证书（PEM；自签就是证书本身）。系统 CA 照样信任；相对路径按 `~/.hare` 算。`hare join --ca-file <文件>` 会写入 |
 | `centralServer.insecureSkipTlsVerify` | `false` | **不校验** relay 的证书。能篡改网络的人可以冒充 relay、拿走机器令牌并在这台机器上执行命令；`hare doctor` 会标红。`hare join --insecure-skip-tls-verify` 会写入 |
+| `directTerminal` / `.host` / `.port` / `.advertise` / `.tls` | 开 / 本机的 Tailscale IPv4 / `0`（随便一个空闲端口）/ 自动 / 无 | 终端直连。写 `false` 关掉；没有 Tailscale 地址时不开，终端照常经 relay。`tls`（`cert`、`key`、`hostname`）用 `wss://` 监听，用 https 打开 Dashboard 时必须这样（[docs/direct-terminal.md](docs/direct-terminal.md)） |
 | `hooks.*` | 全开 | 向导装哪些 Claude Code hook |
 | `pythonFormatter` | `black` | Python 格式化工具的命令名 |
 | `dangerousPatterns` | 见下节 | 危险命令的匹配串 |
@@ -379,6 +381,7 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 | [docs/rename-to-hare.md](docs/rename-to-hare.md) | 从旧名字 VibeAnything 升级时的对照表与迁移步骤 |
 | [packages/menubar-macos/README.md](packages/menubar-macos/README.md) | macOS 菜单栏状态灯的安装与用法 |
 | [packages/server/frontend/src/mobile/README.md](packages/server/frontend/src/mobile/README.md) | 手机版 `/m` 的功能与设计取舍 |
+| [docs/direct-terminal.md](docs/direct-terminal.md) | 浏览器与开发机之间的终端直连：票、退回 relay、换网络、配置 |
 | [docs/terminal-backends.md](docs/terminal-backends.md) | zmx 会话、开机恢复与升级步骤 |
 | [docs/appearance.md](docs/appearance.md) | 外观：主题与强调色的预设、从一个颜色推出整套配色的规则、存在哪里 |
 | [docs/i18n.md](docs/i18n.md) | 界面多语言（简体中文 / 英文）：语言怎么选、存在哪，怎么加词条或加一种语言，relay 错误的 code 约定，覆盖率检查 |
