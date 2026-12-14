@@ -174,7 +174,8 @@ describe('桌面侧栏的会话行', () => {
     expect(rows()).toHaveLength(5);
     const filed = rowByCwd(`${WT_CODEX}/src`);
     expect(filed.closest('.folder-node')).not.toBeNull();
-    expect(filed.querySelector('.session-harness').textContent).toBe('Codex');
+    expect(filed.querySelector('.session-harness').getAttribute('aria-label')).toBe('Codex');
+    expect(filed.querySelector('.session-harness').textContent).toBe('');
     // 和顶部额度条一样用品牌标志，不是通用线性图标
     expect(filed.querySelector('.session-harness img.session-harness-logo')).not.toBeNull();
     expect(filed.querySelector('.sess-machine').textContent).toBe('workbox');

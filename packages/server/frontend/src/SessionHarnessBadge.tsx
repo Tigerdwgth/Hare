@@ -16,9 +16,9 @@ export default function SessionHarnessBadge({ session }: { session: HarnessSessi
     mode: T.mode, surfaces: [T.bgBase, T.bgPanel, T.bgCard, T.bgHover],
   }).accent, [base, T]);
   if (!harness) return null;
-  return <span className="session-harness" data-harness={harness.id} style={{
-    display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0,
-    color, fontSize: '0.64rem', lineHeight: 1.5, fontFamily: T.fontSans, whiteSpace: 'nowrap',
-  }}>{'logo' in harness ? <ProviderLogo provider={harness.logo} size={12} className="session-harness-logo" /> : <Icon name={harness.icon} size={12} />}
-    {t(harness.labelKey)}</span>;
+  // 只显示图标，名字放在悬停提示和读屏标签里
+  const name = t(harness.labelKey);
+  return <span className="session-harness" data-harness={harness.id} role="img" title={name} aria-label={name} style={{
+    display: 'inline-flex', alignItems: 'center', flexShrink: 0, color, lineHeight: 1.5,
+  }}>{'logo' in harness ? <ProviderLogo provider={harness.logo} size={12} className="session-harness-logo" /> : <Icon name={harness.icon} size={12} />}</span>;
 }
