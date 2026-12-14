@@ -311,6 +311,30 @@ test('改名：改的是 hare.name 标签，zmx 名与窗格 id 不变；改回�
   assert.deepEqual(zmx.killSession('cc-origin'), { ok: true });
 });
 
+test('命令里带换行的会话：zmx list 把一条记录折成几行，改的名字和工具标签照样读得回来', { skip }, () => {
+  // 恢复会话时拼的启动命令就是这样：`codex …⏎exec "$SHELL" -l`，标签落在续行上
+  iso.start('草稿', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600'], { labels: ['hare.tool=codex'] });
+  assert.match(iso.zmx(['list']).stdout, /\nexec sleep 600'?\t/, 'zmx list 确实把这条记录折成两行');
+  assert.equal(zmx.findByName('草稿')?.tool, 'codex');
+
+  assert.deepEqual(zmx.renameSession('草稿', 'release'), { ok: true });
+  const entry = zmx.findByName('release');
+  assert.equal(entry?.real, '草稿');
+  assert.equal(entry?.cmd.includes('\nexec sleep 600'), true);
+  assert.equal(zmx.hasSession('草稿'), false, '旧名不能还挂在列表上');
+  assert.deepEqual(zmx.listNames(), ['release']);
+  assert.deepEqual([...(zmx.aliveRealNames() || [])], ['草稿']);
+  assert.deepEqual(terminal.locate('release'), { backend: 'zmx', name: 'release', real: '草稿', exists: true });
+  assert.deepEqual(zmx.killSession('release'), { ok: true });
+});
+
+test('list 记录切分：续行接回上一条，记录开头只认「→ 」或两个空格', () => {
+  assert.deepEqual(zmx.listRecords('  name=a\tpid=1\n  name=b\tpid=2\tcmd=x\n\ny\tk=v\n→ name=c\tpid=3\tk=v\n'), [
+    '  name=a\tpid=1', '  name=b\tpid=2\tcmd=x\n\ny\tk=v', '→ name=c\tpid=3\tk=v',
+  ], '命令里的空行留在记录里，输出结尾的换行不算进最后一条');
+  assert.equal(zmx.parseListLine('  name=b\tpid=2\tclients=0\tcreated=5\tcmd=x\ny\thare.name=release')?.name, 'release');
+});
+
 test('codex 续跑：错误行号按整份回滚算，重看多少遍都是同一个值，新错误才更大；continue + 回车送进会话', { skip }, async () => {
   const log = path.join(work, 'whip.log');
   const error = 'stream error: model at capacity, please retry';

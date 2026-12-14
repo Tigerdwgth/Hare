@@ -84,8 +84,27 @@ function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** `zmx list` 里一条会话记录的开头：当前会话前面是「→ 」，其余是两个空格。 */
+const RECORD_START = /^(?:→ | {2})name=/;
+
 /**
- * `zmx list` 的一行（制表符分隔，字段顺序固定，见 zmx src/util.zig writeSessionLine）：
+ * `zmx list` 的输出切成一条条会话记录。zmx 把 cmd 原样写出来，命令里带换行（恢复会话时拼的
+ * `codex …⏎exec "$SHELL" -l`）就把一条记录折成几行，cmd 之后的标签（hare.name 等）落在续行上。
+ * 只按行切的话续行被丢掉：改过的名字读不回来，daemon 照旧按 zmx 名上报，relay 的归属却已经迁到新名，
+ * 新名连不上、旧名对普通用户直接从列表里消失（2026-12-14 复现）。不以记录开头起头的行接回上一条。
+ */
+export function listRecords(stdout: string): string[] {
+  const records: string[] = [];
+  // 结尾的换行是输出本身的，不属于最后一条记录（命令里的空行照样保留）
+  for (const line of stdout.replace(/\n$/, '').split('\n')) {
+    if (RECORD_START.test(line) || !records.length) records.push(line);
+    else records[records.length - 1] += `\n${line}`;
+  }
+  return records;
+}
+
+/**
+ * `zmx list` 的一条记录（制表符分隔，字段顺序固定，见 zmx src/util.zig writeSessionLine）：
  *   [→ |两个空格]name=<名>  pid=<n>  clients=<n>  created=<秒>  [cwd=…]  [cmd=…]  [ended=… exit_code=…]  [标签 k=v …]
  * 探测失败的会话是 `name=… err=… status=…`，没有 pid，跳过。
  */
@@ -129,7 +148,7 @@ export function list({ requireAll = false, previousEntry }: ListOptions = {}): Z
     throw new Error(`Cannot list zmx sessions: ${r.error?.message || r.stderr.trim() || r.signal || r.status}`);
   }
   const byName = new Map<string, ZmxEntry>();
-  for (const line of r.stdout.split('\n')) {
+  for (const line of listRecords(r.stdout)) {
     let entry = parseListLine(line);
     if (!entry) {
       if (!/^\s*(?:→ )?name=/.test(line) || line.endsWith('\tstatus=cleaning up')) continue;
@@ -241,7 +260,7 @@ export function aliveRealNames(): Set<string> | null {
   const r = zx.spawnZmxSync(['list']);
   if (r.status !== 0) return null;
   const alive = new Set<string>();
-  for (const line of (r.stdout || '').split('\n')) {
+  for (const line of listRecords(r.stdout || '')) {
     const fields = line.replace(/^(?:→ | {2})/, '').split('\t');
     const head = fields[0] as string;
     if (!head.startsWith('name=')) continue;
