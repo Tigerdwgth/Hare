@@ -12,10 +12,10 @@ const paths: Partial<Record<Provider, string>> = {
   opencode: 'M16 6H8v12h8V6zm4 16H4V2h16v20z',
 };
 
-export default function ProviderLogo({ provider, size }: { provider: Provider; size: number }) {
+export default function ProviderLogo({ provider, size, className = 'quota-logo' }: { provider: Provider; size: number; className?: string }) {
   const image = images[provider];
-  if (image) return <img className="quota-logo" src={image} width={size} height={size} alt="" aria-hidden="true" draggable={false}/>;
-  return <svg className="quota-logo" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+  if (image) return <img className={className} src={image} width={size} height={size} alt="" aria-hidden="true" draggable={false}/>;
+  return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
     <path d={paths[provider]}/>
   </svg>;
 }

@@ -1,13 +1,15 @@
 import type { IconName } from './icons';
+import type { Provider } from './account-quota';
 
 export interface HarnessSession { agent?: string | null; tool?: string | null }
+// agent 用和顶部额度条同一套品牌标志（ProviderLogo）；普通终端没有品牌，用键盘图标。
 const HARNESSES = {
-  claude: { labelKey: 'sessions.harnessClaude', icon: 'sun', color: 'warning' },
-  codex: { labelKey: 'sessions.harnessCodex', icon: 'terminal', color: 'success' },
-  opencode: { labelKey: 'sessions.harnessOpenCode', icon: 'book', color: 'accent' },
-  agy: { labelKey: 'sessions.harnessAgy', icon: 'arrow-up', color: 'danger' },
+  claude: { labelKey: 'sessions.harnessClaude', logo: 'claude', color: 'warning' },
+  codex: { labelKey: 'sessions.harnessCodex', logo: 'codex', color: 'success' },
+  opencode: { labelKey: 'sessions.harnessOpenCode', logo: 'opencode', color: 'accent' },
+  agy: { labelKey: 'sessions.harnessAgy', logo: 'agy', color: 'danger' },
   shell: { labelKey: 'sessions.harnessTerminal', icon: 'keyboard', color: 'textSecondary' },
-} as const satisfies Record<string, { labelKey: string; icon: IconName; color: string }>;
+} as const satisfies Record<string, { labelKey: string; color: string } & ({ logo: Provider } | { icon: IconName })>;
 
 function known(value: string | null | undefined): keyof typeof HARNESSES | null {
   switch (value) {

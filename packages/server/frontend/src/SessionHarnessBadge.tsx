@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Icon } from './icons';
+import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { deriveAccent } from './accent/derive';
@@ -18,5 +19,6 @@ export default function SessionHarnessBadge({ session }: { session: HarnessSessi
   return <span className="session-harness" data-harness={harness.id} style={{
     display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0,
     color, fontSize: '0.64rem', lineHeight: 1.5, fontFamily: T.fontSans, whiteSpace: 'nowrap',
-  }}><Icon name={harness.icon} size={12} />{t(harness.labelKey)}</span>;
+  }}>{'logo' in harness ? <ProviderLogo provider={harness.logo} size={12} className="session-harness-logo" /> : <Icon name={harness.icon} size={12} />}
+    {t(harness.labelKey)}</span>;
 }
