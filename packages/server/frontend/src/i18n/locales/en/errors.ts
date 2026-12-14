@@ -88,6 +88,7 @@ const en: DomainShape<typeof zh> = {
   usage_write_failed: 'Could not save usage',
   usage_query_failed: 'Could not load usage',
   session_forbidden: 'You do not have access to this session',
+  direct_unavailable: 'This dev machine cannot be reached directly right now; using the relay instead',
   composer_session_no_owner: 'Assign an owner to this session to select a target',
   agent_skills_upgrade: 'The Hare version on this machine is too old',
   agent_skills_read_failed: 'Could not read skills and commands on this machine',

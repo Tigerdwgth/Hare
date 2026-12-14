@@ -90,6 +90,7 @@ export default {
   usage_query_failed: '查询失败',
   // ── WebSocket 回执（packages/server/relay.js）
   session_forbidden: '无权访问该会话',
+  direct_unavailable: '这台开发机暂时不能直连，已改经 relay',
   composer_session_no_owner: '请先为当前会话设置主人，再选择目标',
   agent_skills_upgrade: '该开发机的 Hare 版本过旧',
   agent_skills_read_failed: '无法读取该开发机的技能和命令',
