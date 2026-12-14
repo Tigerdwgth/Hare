@@ -65,7 +65,7 @@ import ViewSwitcher from './ViewSwitcher';
 import RailButton from './RailButton';
 import { useT } from './i18n/react';
 import { Icon, ICON_BUTTON_BOX } from './icons';
-import { DIRECT_FEATURE, directUrlsOf } from './direct-terminal';
+import { DIRECT_FEATURE, directUrlsOf } from './direct-urls';
 
 // 顶栏胶囊按钮（隐藏他人会话等）同款，只有选中态不同
 const pillStyle = (T, active) => ({

@@ -6,7 +6,8 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
-import { openDirectSession, usableDirectUrls, directUrlsOf, resetDirectLinks } from '../src/direct-terminal';
+import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
+import { directUrlsOf } from '../src/direct-urls';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

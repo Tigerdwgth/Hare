@@ -38,7 +38,7 @@ import { ShowBanner } from '../docs/ShowIndicators';
 import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
-import { DIRECT_FEATURE, directUrlsOf } from '../direct-terminal';
+import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
 const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));

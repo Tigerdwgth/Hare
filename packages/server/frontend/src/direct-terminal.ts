@@ -16,8 +16,6 @@
 
 import { parseWsMessage } from './ws-message';
 
-export const DIRECT_FEATURE = 'direct-terminal/1';
-
 const TICKET_TIMEOUT_MS = 2000;
 const CONNECT_TIMEOUT_MS = 1500;
 const SUBSCRIBE_TIMEOUT_MS = 1500;
@@ -27,7 +25,6 @@ const HEARTBEAT_MS = 3000;
 const DEAD_AFTER_MS = 7000;
 const OPEN = 1;
 
-type MachineInfo = { machineId: string; direct?: { urls?: unknown } };
 type Msg = { type?: string; requestId?: string; subId?: string; code?: string; ticket?: string; sessionId?: string };
 
 export interface DirectSession {
@@ -67,12 +64,6 @@ interface Link {
 
 const links = new Map<string, Link>();
 const failedUntil = new Map<string, number>();
-
-/** machine_list 里这台机器的直连地址（relay 只给开了直连的机器带这个字段）。 */
-export function directUrlsOf(machines: readonly MachineInfo[] | null | undefined, machineId: string): string[] | undefined {
-  const urls = machines?.find(m => m.machineId === machineId)?.direct?.urls;
-  return Array.isArray(urls) && urls.every(u => typeof u === 'string') && urls.length ? urls as string[] : undefined;
-}
 
 /** 这个页面能连的那些地址：https 页面只能连 wss://。 */
 export function usableDirectUrls(urls: readonly string[], pageProtocol = globalThis.location?.protocol): string[] {
