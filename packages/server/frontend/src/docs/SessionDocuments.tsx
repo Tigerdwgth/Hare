@@ -148,6 +148,7 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
   const { session: { machineId, sessionId }, mobile, recent, wide, visible, client, cwd, onInsertPath } = props;
   const t = useT(), show = useShow()!, ctx = useContext(Docs)!;
   const entries = show.states[props.scope]?.entries;
+  const attached = entries?.filter(row => row.pinned), recentRows = entries?.filter(row => !row.pinned);
   const [draft, setDraft] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(!!recent);
   const { open, navigate } = show;
@@ -173,20 +174,32 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
       <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(v => !v)}><Icon name="restore" size={14} />{t('docs.showRecent')}</button>
     </form>}
     {error && <div role="alert" className="show-message">{error}</div>}
+    {/* 挂在会话上的文档（置顶项）常驻清单顶部；最近展示只列没挂上的 */}
+    {!!attached?.length && <section className="show-history show-attached" aria-label={t('docs.attached')}>
+      <h3>{t('docs.attached')}</h3>
+      {attached.map(row => <Row key={row.target} row={row} present={present} change={change} />)}
+    </section>}
     {historyOpen && <div className="show-history">
-      {!entries ? <p>{t('common.loading')}</p> : !entries.length ? <p>{t('docs.showEmpty')}</p> :
-        entries.toSorted((left, right) => Number(right.pinned) - Number(left.pinned)).map(row => <div className="show-history-row" key={row.target}>
-          <Icon name={icons[row.kind]} size={18} />
-          <button className="show-history-title" title={row.target} onClick={() => present(row.target, undefined, undefined, row.title)}>
-            <strong>{row.title}</strong><small>{row.target}</small>
-          </button>
-          <time dateTime={new Date(row.at).toISOString()}>{new Intl.DateTimeFormat(t.locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(row.at)}</time>
-          <Tool label={t(row.pinned ? 'docs.showUnpin' : 'docs.showPin')} icon={row.pinned ? 'pin-off' : 'pin'} click={() => change(row, !row.pinned)} />
-          <Tool label={t('docs.showRemove')} icon="trash" click={() => change(row)} />
-        </div>)}
+      {!entries ? <p>{t('common.loading')}</p> : !recentRows!.length ? <p>{t('docs.showEmpty')}</p> :
+        recentRows!.map(row => <Row key={row.target} row={row} present={present} change={change} />)}
     </div>}
     <div className="show-library" hidden={historyOpen}>{mobile ? <MobileDocs {...library} /> : <ProjectDocsPanel {...library} wide={wide} />}</div>
   </>;
+}
+
+function Row({ row, present, change }: {
+  row: ShowItem; present: (target: string, hash?: string, search?: string, title?: string) => void; change: (row: ShowItem, pinned?: boolean) => void;
+}) {
+  const t = useT();
+  return <div className="show-history-row">
+    <Icon name={icons[row.kind]} size={18} />
+    <button className="show-history-title" title={row.target} onClick={() => present(row.target, undefined, undefined, row.title)}>
+      <strong>{row.title}</strong><small>{row.target}</small>
+    </button>
+    <time dateTime={new Date(row.at).toISOString()}>{new Intl.DateTimeFormat(t.locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(row.at)}</time>
+    <Tool label={t(row.pinned ? 'docs.showUnpin' : 'docs.showPin')} icon={row.pinned ? 'pin-off' : 'pin'} click={() => change(row, !row.pinned)} />
+    {!row.pinned && <Tool label={t('docs.showRemove')} icon="trash" click={() => change(row)} />}
+  </div>;
 }
 
 /** 一份开着的文档、看板或网页。 */

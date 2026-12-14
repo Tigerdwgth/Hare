@@ -63,9 +63,9 @@ function childEnv(extra = {}) {
 }
 
 /** 以某个窗格的身份跑真 CLI：`hare msg …`（异步：relay 就在本进程里，不能 spawnSync 卡住它）。json: false = 人读格式。 */
-function msg(pane, args, { input, json = true } = {}) {
+function msg(pane, args, { input, json = true, command = 'msg' } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, 'msg', ...args, ...(json ? ['--json'] : [])], {
+    const child = spawn(process.execPath, [CLI, command, ...args, ...(json ? ['--json'] : [])], {
       env: childEnv({ ZMX_DIR: zx.dir, ZMX_SESSION: pane }), stdio: ['pipe', 'pipe', 'pipe'],
     });
     let out = '';
@@ -416,7 +416,7 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
-      'hare_annotation', 'hare_ask', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
+      'hare_annotation', 'hare_ask', 'hare_docs', 'hare_inbox', 'hare_list_sessions', 'hare_migrate', 'hare_read_output', 'hare_reply', 'hare_send', 'hare_show', 'hare_spawn', 'hare_suggest_target',
       'hare_task_claim', 'hare_task_create', 'hare_task_fanout', 'hare_task_get', 'hare_task_list', 'hare_task_review', 'hare_task_update',
       'hare_task_worker', 'hare_wait', 'hare_whoami',
     ]);
@@ -430,6 +430,21 @@ test('MCP：官方 SDK 调用 hare_show、hare_send + hare_wait、hare_ask', { s
     const missing = await client.callTool({ name: 'hare_show', arguments: { target: 'missing.md' } });
     assert.equal(missing.isError, true);
     assert.equal(missing.structuredContent.error.code, 'file_not_found');
+
+    // 会话文档：MCP 挂上 → CLI 列出 → 文件删了照样能按原路径取下
+    fs.writeFileSync(path.join(home, 'plan.md'), '# Plan\n');
+    const attached = await client.callTool({ name: 'hare_docs', arguments: { action: 'attach', target: 'plan.md', title: 'Plan' } });
+    assert.equal(attached.isError, undefined, JSON.stringify(attached.structuredContent));
+    assert.deepEqual(attached.structuredContent.documents.map(d => [d.title, d.target]), [['Plan', path.join(home, 'plan.md')]]);
+    const listed = await msg(panes['cc-alpha'], [], { command: 'docs' });
+    assert.equal(listed.code, 0, listed.out + listed.err);
+    assert.deepEqual(listed.json.documents.map(d => d.target), [path.join(home, 'plan.md')]);
+    fs.rmSync(path.join(home, 'plan.md'));
+    const detached = await msg(panes['cc-alpha'], ['detach', path.join(home, 'plan.md')], { command: 'docs' });
+    assert.equal(detached.code, 0, detached.out + detached.err);
+    assert.deepEqual(detached.json.documents, []);
+    const notAttached = await client.callTool({ name: 'hare_docs', arguments: { action: 'detach', target: 'report.html' } });
+    assert.equal(notAttached.structuredContent.error.code, 'folder_item_not_found');
 
     await until(() => phaseOf('beta') === 'idle', 'beta 回到 idle');
     const sent = await client.callTool({ name: 'hare_send', arguments: { to: [`${MACHINE}/beta`], text: '请显式回复：来自 MCP' } });

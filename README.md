@@ -60,7 +60,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Ownership and sharing | Every session belongs to one user. A regular user sees only their own sessions and sessions shared with them. Each machine can have a default owner, and a session can be shared with specific users. People a session is shared with can watch and type, but only the owner (or an admin) can stop it or delete its conversation history |
 | Pins | Folders at any depth and sessions on different machines can be pinned to the top of the list. Pinned folders carry their subtrees and appear before pinned sessions; their order is adjustable. Pins are stored per user on the relay, so desktop and mobile show the same set |
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
-| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "Docs" button (book icon) at the top of the sidebar; on mobile it is in the session's ⋯ menu ([docs/project-docs.md](docs/project-docs.md)) |
+| Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "Docs" button (book icon) at the top of the sidebar; on mobile it is in the session's ⋯ menu. Each session also keeps a list of session documents at the top of the panel; agents attach and detach them with `hare_docs` / `hare docs` ([docs/project-docs.md](docs/project-docs.md)) |
 | HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
 | Mobile `/m` | A separate interface built for phones. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
 
@@ -180,6 +180,7 @@ hare --install-messaging      # --remove-messaging to uninstall
 # collaboration (inside an agent session or a terminal; add --json for machine-readable output)
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # session messaging; ask puts a question to the human
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
+hare docs [ls] | attach <target> [--title <title>] | detach <target>   # documents attached to this session: list, attach (no popup), detach
 hare machines [--suggest new|task|migrate]      # machine load and recommendations
 hare agents restore [--dry-run] [--session <session name>]   # manually resume in an existing idle pane
 hare agents migrate …                           # cross-machine migration (see --help)

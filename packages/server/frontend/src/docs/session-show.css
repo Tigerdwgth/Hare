@@ -69,6 +69,9 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
 }
 .show-history { flex: 1; min-height: 0; overflow-y: auto; }
+/* 会话文档常驻清单顶部，不抢下面项目文档 / 最近展示的高度 */
+.show-attached { flex: none; max-height: 40%; border-bottom: 1px solid var(--hare-border); }
+.show-attached h3 { margin: 0; padding: .6rem 1rem .2rem; color: var(--hare-muted); font-size: .75rem; font-weight: 600; }
 .show-history p, .show-message { padding: .75rem 1rem; color: var(--hare-muted); }
 .show-message { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; overflow-wrap: anywhere; }
 .show-message a, .show-badge { color: var(--hare-accent); }

@@ -75,10 +75,10 @@ export class SessionShows {
     this.relay._broadcast({ type: 'show_state', ...next });
   }
 
-  remember(session: Session, item: Item, present: boolean): State {
+  remember(session: Session, item: Item, present: boolean, attach = false): State {
     const old = this.states.get(key(session)) ?? blank(session);
     const previous = old.entries.find(e => e.target === item.target);
-    const entry = { kind: item.kind, target: item.target, title: item.title, at: Date.now(), pinned: previous?.pinned === true };
+    const entry = { kind: item.kind, target: item.target, title: item.title, at: Date.now(), pinned: attach || previous?.pinned === true };
     const entries = retain([entry, ...old.entries.filter(e => e !== previous)]);
     const retained = entries.some(e => e.target === old.presentationTarget);
     const next = { ...old, entries, presentationId: present ? randomUUID() : retained ? old.presentationId : null,
@@ -104,6 +104,30 @@ export class SessionShows {
       this.relay._agents._reply(caller.machineId, msg.requestId, { result: { displayed, item: msg.item } });
     };
     this.receipts.set(id, { session: caller, viewers, finish });
+  }
+
+  // 挂在会话上的文档就是置顶项：不会被最近展示挤掉，跟着会话改名、迁移（docs/project-docs.md 第 12 节）。
+  // agent 挂上或取下都不弹出展示；取下只是取消置顶，记录仍留在最近展示里。
+  documents(caller: Session, msg: any) {
+    const listed = (state?: State) => ({
+      documents: (state?.entries ?? []).filter(e => e.pinned).map(({ kind, target, title, at }) => ({ kind, target, title, at })),
+    });
+    if (msg.action === 'list') return listed(this.states.get(key(caller)));
+    if (msg.action === 'attach') {
+      if (!validItem(msg.item)) throw new identity.AgentError('invalid_message_field', 'Invalid document', undefined, { params: { field: 'item' } });
+      return { attached: msg.item, ...listed(this.remember(caller, msg.item, false, true)) };
+    }
+    if (msg.action !== 'detach' || !nonempty(msg.target)) {
+      throw new identity.AgentError('invalid_message_field', 'Expected list, attach or detach', undefined, { params: { field: 'action' } });
+    }
+    const state = this.states.get(key(caller));
+    if (!state?.entries.some(e => e.pinned && e.target === msg.target)) {
+      throw new identity.AgentError('folder_item_not_found', `Not attached to this session: ${msg.target}`);
+    }
+    const next = { ...state, entries: retain(state.entries.map(e => e.target === msg.target ? { ...e, pinned: false } : e)) };
+    this.commit(next.entries.some(e => e.target === state.presentationTarget) ? next
+      : { ...next, presentationId: null, presentationTarget: null, seenBy: [] });
+    return { detached: msg.target, ...listed(next) };
   }
 
   leave(browser: Browser) {

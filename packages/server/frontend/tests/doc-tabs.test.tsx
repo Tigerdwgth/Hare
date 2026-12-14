@@ -121,6 +121,24 @@ describe('标签', () => {
     expect(body()!.querySelector('h1')!.textContent).toBe('说明');
   });
 
+  test('会话文档：挂上的项常驻清单顶部，不弹出；点开进新标签，取下后退回最近展示', async () => {
+    await openPanel();
+    await emit({ type: 'show_state', machineId: 'workbox', sessionId: 'alpha', presentationId: null, presentationTarget: null, seen: false,
+      entries: [{ target: '/proj/a/plan.md', title: '计划', kind: 'md', at: 2, pinned: true },
+        { target: '/proj/a/README.md', title: '说明', kind: 'md', at: 1, pinned: false }] });
+    const attached = await until(() => panel()!.querySelector('.show-attached'), '会话文档');
+    expect(attached.querySelector('h3')!.textContent).toBe('会话文档');
+    expect($$(attached, '.show-history-title strong').map(e => e.textContent)).toEqual(['计划']);
+    expect(tabs()).toEqual(['清单']);
+    await click(button('最近展示'));
+    expect($$(panel()!, '.show-history:not(.show-attached) .show-history-title strong').map(e => e.textContent)).toEqual(['说明']);
+    await click($(attached, '[aria-label="从会话取下"]'));
+    expect((ws().sent as Message[]).find(m => m.type === 'show_pin')).toMatchObject({ target: '/proj/a/plan.md', pinned: false });
+    await click($(attached, '.show-history-title'));
+    await heading('计划');
+    expect(tabs()).toEqual(['清单', 'plan.md']);
+  });
+
   test('切走、换会话、收起面板再回来：内容是同一个节点，没有重新读', async () => {
     await openPanel();
     await openFromList('README.md');

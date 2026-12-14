@@ -10,6 +10,9 @@ function action<Id extends string>(
 
 const a2a = [
   action('show', 'show', 'show "{path}"', { target: '{path}' }),
+  action('docsAttach', 'docs', 'docs attach "{path}"', { action: 'attach', target: '{path}' }),
+  action('docsList', 'docs', 'docs ls', { action: 'list' }),
+  action('docsDetach', 'docs', 'docs detach "{path}"', { action: 'detach', target: '{path}' }),
   action('whoami', 'whoami', 'msg whoami'),
   action('sessions', 'list_sessions', 'msg ls'),
   action('send', 'send', 'msg send @ -m "{message}"', { to: ['@'], text: '{message}' }),

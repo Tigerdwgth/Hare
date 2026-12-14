@@ -59,7 +59,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 归属与共享 | 每个会话都属于一个用户。普通用户只看得到自己的会话和别人共享给自己的会话。每台机器可以设一个默认主人，窗口可以共享给指定用户。被共享的人能一起看、一起敲，停止会话、删除对话记录只有主人（或管理员）能做 |
 | 置顶 | 任意层级的文件夹和不同机器上的会话都可以置顶到列表最上面。文件夹带完整子树，排在置顶会话前面，可调整置顶顺序。置顶按用户记在 relay 上，所以桌面版和手机版看到的是同一份 |
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
-| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」（书本图标），手机版在会话的 ⋯ 里（[docs/project-docs.md](docs/project-docs.md)） |
+| 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」（书本图标），手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)） |
 | HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
 | 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
 
@@ -179,6 +179,7 @@ hare --install-messaging      # --remove-messaging 卸载
 # 协作（在 agent 会话里或终端里用；加 --json 输出机器可读结果）
 hare msg whoami|ls|send|read|wait|inbox|reply|ask   # 会话间消息；ask 向人提问
 hare task ls|show|new|claim|note|done|review|handoff|release|cancel|approve|reject|suggest|worker|wait
+hare docs [ls] | attach <target> [--title <title>] | detach <target>   # 本会话的会话文档：列出、挂上（不弹出）、取下
 hare machines [--suggest new|task|migrate]      # 机器负载与推荐
 hare agents restore [--dry-run] [--session <会话名>]   # 手动在已有的空闲窗格里接回对话
 hare agents migrate …                           # 跨机迁移（--help 看参数）

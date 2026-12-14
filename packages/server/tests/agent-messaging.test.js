@@ -158,6 +158,7 @@ test('源码约束：浏览器出口仍只有 _sendTo；daemon 会发的每个 a
   const { BUILDERS } = require('../../../lib/messaging/daemon-endpoint.js');
   const sent = new Set(await Promise.all(Object.entries(BUILDERS).map(async ([method, b]) => {
     if (method === 'show') return (await b({ target: 'https://relay.example.com/report', cwd: TMP })).type;
+    if (method === 'docs') return (await b({ action: 'list' })).type;
     if (method === 'annotation') return b({ action:'list', machine:'workbox', path:'/notes.md' }).type;
     // action：migrate 必须带动作（plan 用得上 session），其余 builder 忽略它
     try { return b({ to: ['m/s'], text: 'x', id: 'm_x', target: 'm/s', session: 'm/s', action: 'plan', question: 'x' }).type; } catch { return null; }

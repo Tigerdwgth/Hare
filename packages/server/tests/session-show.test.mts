@@ -65,6 +65,41 @@ test('session presentations are acknowledged by foreground browsers, scoped, ret
   assert.deepEqual(empty.entries, []);
 });
 
+test('agents attach documents to their own session without presenting them', async () => {
+  const session = { machineId: 'workbox', sessionId: 'docs' };
+  h.owners.claimOwner('workbox', 'docs', 'alice');
+  const machine = await h.machine('workbox', [helper.S('docs')], { capabilities: ['show/1'] });
+  assert.ok(machine.msgs.some(m => m.type === 'relay_hello' && m.capabilities.includes('session-docs/1')));
+  const alice = await h.browser('alice');
+  const docs = (body: object) => machine.call('docs', 'agent_docs', body);
+  const plan = { kind: 'md', target: '/work/docs/plan.md', title: 'Plan' };
+  const board = { kind: 'html', target: '/work/docs/board/index.html', title: 'Board' };
+  assert.deepEqual((await docs({ action: 'list' })).result, { documents: [] });
+
+  await machine.call('docs', 'agent_show', { item: board });
+  const attached = (await docs({ action: 'attach', item: plan })).result;
+  assert.deepEqual(attached.attached, plan);
+  assert.deepEqual(attached.documents.map((d: { target: string }) => d.target), [plan.target]);
+  const state = await alice.req('show_history', session, ['show_state']);
+  assert.equal(state.presentationTarget, board.target, 'attaching does not present');
+  assert.deepEqual(state.entries.map((e: { target: string; pinned: boolean }) => [e.target, e.pinned]),
+    [[plan.target, true], [board.target, false]]);
+
+  // 用户在最近展示里挂上的，agent 也能列出来
+  await alice.req('show_pin', { ...session, target: board.target, pinned: true }, ['show_result']);
+  assert.deepEqual((await docs({ action: 'list' })).result.documents.map((d: { target: string }) => d.target), [plan.target, board.target]);
+  for (let i = 0; i < 22; i++) await machine.call('docs', 'agent_show', { item: { ...board, target: `/work/docs/${i}.html` } });
+  assert.equal((await docs({ action: 'list' })).result.documents.length, 2, 'attached documents outlive recent shows');
+
+  const detached = (await docs({ action: 'detach', target: plan.target })).result;
+  assert.deepEqual(detached.documents.map((d: { target: string }) => d.target), [board.target]);
+  assert.equal((await docs({ action: 'detach', target: plan.target })).error.code, 'folder_item_not_found');
+  assert.equal((await docs({ action: 'attach', item: { ...plan, target: 'plan.md' } })).error.code, 'invalid_message_field');
+  assert.equal((await docs({ action: 'rename' })).error.code, 'invalid_message_field');
+  const shared = await h.browser('bob');
+  assert.equal((await shared.req('show_history', session, ['show_result'])).code, 'session_forbidden');
+});
+
 test('moving a session merges newer destination visits and rebases files inside its workspace', async () => {
   const source = { machineId: 'workbox', sessionId: 'notes' };
   const destination = { machineId: 'laptop-a', sessionId: 'notes' };

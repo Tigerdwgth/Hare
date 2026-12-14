@@ -11,6 +11,7 @@
 // _sendTo，可见性与投影在 relay.js 的 VISIBILITY / PROJECTIONS 表里统一施加）。
 const { randomUUID } = require('node:crypto');
 const { SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
+const { SESSION_DOCS_CAPABILITY } = require('../../lib/show-target.mts');
 const owners = require('./session-owners');
 const { pinnedSessions } = require('./session-pins');
 const { folderSessions } = require('./session-folders.mts');
@@ -58,6 +59,7 @@ const BROWSER_LIST_MAX = 500;
 const AGENT_POLICY = {
   agent_annotation: { run: '_annotation' },
   agent_show: { run: '_show' },
+  agent_docs: { run: '_docs' },
   agent_whoami:        { run: '_whoami' },
   agent_list_sessions: { run: '_listSessions' },
   agent_send:          { run: '_send' },
@@ -250,6 +252,7 @@ class AgentMessaging {
   /** agent_task_* / agent_suggest_target：身份已认定，交给任务模块（它同步返回结果或抛 AgentError）。 */
   _annotation(caller, msg, machineId) { this.relay.localDocs.agent(caller, msg, machineId); }
   _show(caller, msg) { return this.relay.shows.present(caller, msg); }
+  _docs(caller, msg) { return this.relay.shows.documents(caller, msg); }
 
   _task(caller, msg, machineId) {
     if (!this.relay._tasks) throw new AgentError('unsupported', '这个 relay 没有启用任务看板');
@@ -880,7 +883,7 @@ class AgentMessaging {
   /** 机器连上：告诉它这边支持什么（旧 daemon 不认识 relay_hello，静默忽略）。 */
   onMachineConnected(machineId) {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
-    const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', 'show/1', SESSION_DELTA_CAPABILITY,
+    const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', 'show/1', SESSION_DOCS_CAPABILITY, SESSION_DELTA_CAPABILITY,
       ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
     this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
   }

@@ -7,6 +7,8 @@ import { SiteError, siteEntry } from './site-files.mts';
 import fileAccess from './file-access.js';
 
 export const SHOW_CAPABILITY = 'show/1';
+/** relay 认 agent_docs：把文档挂到会话上（docs/project-docs.md 第 12 节）。 */
+export const SESSION_DOCS_CAPABILITY = 'session-docs/1';
 type ShowRequest = { target: string; cwd: string; title?: string };
 type Item = { kind: 'html' | 'md' | 'web' | 'feishu'; target: string; title: string };
 
