@@ -59,6 +59,10 @@ export class Cluster {
   #promoting = false;
   #ready = false;
   #lastSync = 0;
+  /** 上一轮的错误：同样的错误连续出现只记一次，恢复时记一行。 */
+  #lastError: string | null = null;
+  /** 跟上这台主之后是否已经同步过一轮：第一轮记下同步了哪些文件，之后的日常变化不记。 */
+  #syncedOnce = false;
 
   constructor(opts: ClusterOptions) {
     this.cfg = opts.cfg;
@@ -108,8 +112,12 @@ export class Cluster {
       await this.#pollPeers();
       await this.#apply();
       if (this.#role === 'follower' && this.#leader && this.#leaderReachable()) await this.#syncFrom(this.#leader);
+      if (this.#lastError) this.#log('恢复正常');
+      this.#lastError = null;
     } catch (error) {
-      this.#log(`本轮出错：${(error as Error).message}`);
+      const message = (error as Error).message;
+      if (message !== this.#lastError) this.#log(`出错（恢复前不再重复记）：${message}`);
+      this.#lastError = message;
     } finally {
       this.#ticking = false;
     }
@@ -173,8 +181,11 @@ export class Cluster {
     const d = decide(this.cfg, self, this.#peers, now);
     if (d.action === 'stay') { this.#leaderSeenAt = now; return; }
     if (d.action === 'follow') {
-      if (this.#leader !== d.leader) this.#log(`跟随 ${d.leader}`);
-      if (this.#leader !== d.leader) this.#dropProxied();
+      if (this.#leader !== d.leader) {
+        this.#log(`跟随 ${d.leader}`);
+        this.#dropProxied();
+        this.#syncedOnce = false;
+      }
       this.#role = 'follower';
       this.#leader = d.leader;
       this.#leaderSeenAt = now;
@@ -262,7 +273,8 @@ export class Cluster {
     });
     if (manifest.term > this.#term) this.#saveTerm(manifest.term);
     this.#lastSync = this.#now();
-    if (changed.length) this.#log(`已从 ${leaderId} 同步：${changed.join(', ')}`);
+    if (!this.#syncedOnce) this.#log(`已从 ${leaderId} 同步${changed.length ? `：${changed.join(', ')}` : '（本地已是最新）'}`);
+    this.#syncedOnce = true;
   }
 
   #get(node: ClusterNode, pathWithQuery: string, timeoutMs: number): Promise<Response> {
