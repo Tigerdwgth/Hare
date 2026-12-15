@@ -427,7 +427,7 @@ async function updateProfile(username, patch = {}) {
 }
 
 module.exports = {
-  createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret, deriveHkdfSecret,
+  createUser, verifyPassword, generateToken, verifyToken, authMiddleware, tokenVersionOf, deriveSecret, deriveHkdfSecret, jwtSecret,
   listUsers, updatePassword, getDb, saveDb, isAdmin, getRole,
   getProfile, updateProfile, orchestrationSettings,
 };

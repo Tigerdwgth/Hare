@@ -885,7 +885,9 @@ class AgentMessaging {
     // msg-push/1：这个 relay 会把回信 / 任务进展 / 提问的回答粘回会话，也认 agent_ask
     const caps = [CAPABILITY, PUSH_CAPABILITY, 'local-docs/1', 'show/1', SESSION_DOCS_CAPABILITY, SESSION_DELTA_CAPABILITY,
       ...(this.relay._tasks ? [TASKS_CAPABILITY] : []), ...(this.relay._migrations ? [MIGRATE_CAPABILITY] : [])];
-    this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps });
+    // 多入口 relay（docs/multi-relay.md）：顺带告诉 daemon 集群里有哪几台，这台连不上时换下一台
+    const cluster = this.relay.cluster ? { cluster: this.relay.cluster.daemonHint() } : {};
+    this.relay._toMachine(machineId, { type: 'relay_hello', capabilities: caps, ...cluster });
   }
 
   /**

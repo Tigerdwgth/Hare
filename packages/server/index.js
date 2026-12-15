@@ -733,75 +733,112 @@ function startServer(opts = {}) {
   const port = opts.port || process.env.PORT || 3000;
   const host = opts.host || process.env.HOST || '0.0.0.0';
   const fs = require('node:fs');
-  const { RelayServer, addMachineTokens } = require('./relay');
+  const { addMachineTokens } = require('./relay');
   if (opts.machineTokens?.length) addMachineTokens(opts.machineTokens);
-  const relay = new RelayServer({ preview: opts.preview });
-  global.relayServer = relay;
+  const dataDir = path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db'));
 
   // 检查是否启用 HTTPS
   const certPath = process.env.SSL_CERT || path.join(__dirname, '../../certs/cert.pem');
   const keyPath = process.env.SSL_KEY || path.join(__dirname, '../../certs/key.pem');
   const useHttps = opts.useHttps !== false && fs.existsSync(certPath) && fs.existsSync(keyPath);
+  const scheme = useHttps ? 'https' : 'http';
 
-  let server;
-  if (useHttps) {
-    const https = require('node:https');
-    const options = {
-      cert: fs.readFileSync(certPath),
-      key: fs.readFileSync(keyPath)
-    };
-    server = https.createServer(options, app);
-  } else {
-    const http = require('node:http');
-    server = http.createServer(app);
-  }
-  // 先载入归属台账再开始监听：台账为空时所有会话都会被判为无主，
-  // 普通用户会在这个窗口内看到空列表。（同一次 getDb 也把 token_version 载入内存，
-  // verifyToken 在此之前一律拒绝，所以握手必须排在它后面。）
-  owners.init().then(async (count) => {
-    console.log(`[relay] 会话归属台账已载入 ${count} 条，文件夹 ${owners.folderLedgerSize()} 条`);
-    // 机器台账同样要在开始接受握手之前载入：空台账会让所有装过机的机器退回旧名单判定，
-    // 那条路不绑 machineId。
-    const machineCount = await machineTokens.init();
-    console.log(`[relay] 开发机台账已载入 ${machineCount} 台`);
-    // 置顶记录也要先载入：晚于握手的话，重连上来的浏览器第一份列表里置顶组是空的
-    console.log(`[relay] 会话置顶已载入 ${await pins.init()} 条`);
-    relay._notifier.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    // 项目文件夹（project-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
-    relay.localDocs.store.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    relay.shows.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    const folderCounts = projectFolders.init(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    console.log(`[relay] 项目文件夹已载入 ${folderCounts.folders} 个、归属 ${folderCounts.assignments} 条`);
-    // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉
-    console.log(`[relay] 通知设置已载入 ${await notifyStore.init()} 个用户`);
-    // 任务看板台账（tasks.jsonl，与 users.db 同目录）：晚于握手的话，浏览器连上时收到的看板是空的，
-    // agent 的认领 / 更新也会落到空台账上
-    const tasks = await relay.initTasks(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    console.log(`[relay] 任务看板已载入 ${tasks.tasks} 个任务、${tasks.workers} 个接活会话`
-      + `${tasks.truncatedBytes ? `（丢弃了不完整的末行 ${tasks.truncatedBytes} 字节）` : ''}${tasks.compacted ? '（已压实）' : ''}`);
-    // 对话迁移记录与租约（migrations.jsonl，同目录）：中途重启的迁移在这里转回滚，等相关机器重连后执行
-    const migrations = await relay.initMigrations(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    console.log(`[relay] 迁移记录已载入 ${migrations.migrations} 条`);
-    // 流量统计（traffic.jsonl，同目录）：每个整点追加一行上一小时的汇总
-    const traffic = relay.initTraffic(path.dirname(process.env.DB_PATH || path.join(__dirname, 'users.db')));
-    console.log(`[relay] 流量统计已载入 ${traffic.records} 小时${traffic.truncatedBytes ? `（丢弃了不完整的末行 ${traffic.truncatedBytes} 字节）` : ''}`);
-    relay.attachToHttpServer(server);
-    const scheme = useHttps ? 'https' : 'http';
-    await relay.initFeishu();
-    server.listen(port, host, () => console.log(`Server running on ${scheme}://${host}:${port}`));
+  // 多入口 relay（docs/multi-relay.md）：数据目录里有 cluster.json 时，先由集群决定本节点当主还是跟随；
+  // 只有当主时才起完整的 relay，跟随时把请求转给主。没有 cluster.json 就是单机，直接起。
+  const { loadClusterConfig } = require('./cluster-config.mts');
+  const clusterCfg = loadClusterConfig(dataDir);
+  let cluster = null;
+  let relay = null;
+  const upgrades = new (require('node:events').EventEmitter)();
+  const handler = (req, res) => {
+    if (cluster && cluster.handleRequest(req, res)) return;
+    app(req, res);
+  };
+  const server = useHttps
+    ? require('node:https').createServer({ cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) }, handler)
+    : require('node:http').createServer(handler);
+  server.on('upgrade', (req, socket, head) => {
+    if (cluster && cluster.handleUpgrade(req, socket, head)) return;
+    if (upgrades.listenerCount('upgrade')) upgrades.emit('upgrade', req, socket, head);
+    else socket.destroy();
   });
+
+  const startRelay = async () => {
+    const { RelayServer } = require('./relay');
+    relay = new RelayServer({ preview: opts.preview });
+    relay.cluster = cluster;
+    global.relayServer = relay;
+    await loadLedgers(relay, dataDir);
+    relay.attachToHttpServer(upgrades);
+    await relay.initFeishu();
+  };
+
+  if (clusterCfg) {
+    const { Cluster } = require('./cluster.mts');
+    cluster = new Cluster({
+      cfg: clusterCfg, dataDir, jwtSecret: require('./auth').jwtSecret,
+      onPromote: startRelay,
+      onDemote: () => {
+        // 带着本机内存里的台账继续跑会和新主分叉：退出，由 systemd / launchd 拉起后以跟随者身份加入
+        relay?.closeAll(1012, 'relay switching');
+        setTimeout(() => process.exit(75), 500);
+      },
+    });
+    server.listen(port, host, () => {
+      console.log(`Server running on ${scheme}://${host}:${port}（集群节点 ${clusterCfg.self}）`);
+      cluster.start();
+    });
+  } else {
+    startRelay().then(() => server.listen(port, host, () => console.log(`Server running on ${scheme}://${host}:${port}`)));
+  }
   // 被 systemd / launchd 停掉或重启时：先告诉所有连接「服务重启」（1012），开发机据此带抖动地很快重连，
   // 不会当成网络故障按长间隔退避；给关闭帧半秒发出去再退出
   const shutdown = (signal) => {
     console.log(`[relay] 收到 ${signal}，以 1012 关闭全部连接后退出`);
-    relay.closeAll(1012, 'service restart');
-    relay.traffic.flush();   // 这一小时没满的部分也写下去（重启后同一小时会再有一行，接口按小时合并）
+    cluster?.stop();
+    relay?.closeAll(1012, 'service restart');
+    relay?.traffic.flush();   // 这一小时没满的部分也写下去（重启后同一小时会再有一行，接口按小时合并）
     server.close();
     setTimeout(() => process.exit(0), 500);
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   process.once('SIGINT', () => shutdown('SIGINT'));
   return server;
+}
+
+/**
+ * 开始接受连接之前把各台账载入内存。
+ * 先载入归属台账再开始监听：台账为空时所有会话都会被判为无主，普通用户会在这个窗口内看到空列表。
+ * （同一次 getDb 也把 token_version 载入内存，verifyToken 在此之前一律拒绝，所以握手必须排在它后面。）
+ */
+async function loadLedgers(relay, dataDir) {
+  const count = await owners.init();
+  console.log(`[relay] 会话归属台账已载入 ${count} 条，文件夹 ${owners.folderLedgerSize()} 条`);
+  // 机器台账同样要在开始接受握手之前载入：空台账会让所有装过机的机器退回旧名单判定，
+  // 那条路不绑 machineId。
+  const machineCount = await machineTokens.init();
+  console.log(`[relay] 开发机台账已载入 ${machineCount} 台`);
+  // 置顶记录也要先载入：晚于握手的话，重连上来的浏览器第一份列表里置顶组是空的
+  console.log(`[relay] 会话置顶已载入 ${await pins.init()} 条`);
+  relay._notifier.init(dataDir);
+  // 项目文件夹（project-folders.json，与 users.db 同目录）同理：晚于握手的话，第一份列表里会话全是没归类的
+  relay.localDocs.store.init(dataDir);
+  relay.shows.init(dataDir);
+  const folderCounts = projectFolders.init(dataDir);
+  console.log(`[relay] 项目文件夹已载入 ${folderCounts.folders} 个、归属 ${folderCounts.assignments} 条`);
+  // 通知设置与 VAPID 密钥（第一次启动时生成）：晚于握手的话，最早几条通知会按「没配置」丢掉
+  console.log(`[relay] 通知设置已载入 ${await notifyStore.init()} 个用户`);
+  // 任务看板台账（tasks.jsonl，与 users.db 同目录）：晚于握手的话，浏览器连上时收到的看板是空的，
+  // agent 的认领 / 更新也会落到空台账上
+  const tasks = await relay.initTasks(dataDir);
+  console.log(`[relay] 任务看板已载入 ${tasks.tasks} 个任务、${tasks.workers} 个接活会话`
+    + `${tasks.truncatedBytes ? `（丢弃了不完整的末行 ${tasks.truncatedBytes} 字节）` : ''}${tasks.compacted ? '（已压实）' : ''}`);
+  // 对话迁移记录与租约（migrations.jsonl，同目录）：中途重启的迁移在这里转回滚，等相关机器重连后执行
+  const migrations = await relay.initMigrations(dataDir);
+  console.log(`[relay] 迁移记录已载入 ${migrations.migrations} 条`);
+  // 流量统计（traffic.jsonl，同目录）：每个整点追加一行上一小时的汇总
+  const traffic = relay.initTraffic(dataDir);
+  console.log(`[relay] 流量统计已载入 ${traffic.records} 小时${traffic.truncatedBytes ? `（丢弃了不完整的末行 ${traffic.truncatedBytes} 字节）` : ''}`);
 }
 
 // 仅直接运行时执行 main()，被 require 时跳过
