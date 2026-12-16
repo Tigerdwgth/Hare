@@ -101,12 +101,13 @@ daemon 换成 WebSocket 地址（沿用 `centralServer.url` 的路径，比如 `
 
 ## 7. 每台开发机都是入口
 
-不跑 relay 的开发机，daemon 也会在本机 tailnet 地址的 3000 端口开一个 Dashboard 入口：浏览器打开 `http://<这台开发机>:3000`
+不跑 relay 的开发机，daemon 也会在本机 tailnet 地址的 7383 端口开一个 Dashboard 入口：浏览器打开 `http://<这台开发机>:7383`
 就是完整的 Dashboard。入口把页面、接口、WebSocket 原样转给 daemon 此刻连着的那台 relay（连着的不是主时，那台再转给主）；
 daemon 换到别的 relay，入口跟着换。入口不存任何数据、不需要集群密钥，登录和权限都在 relay；和别的入口一样，各自要登录一次。
 
 - daemon 第一次连上 relay、知道集群里有哪几台之后才决定开不开。本机自己就跑着 relay（集群里某台的地址就在本机网卡上）不开：那台 relay 本来就是入口。
 - 本机不在 tailnet 里（没有 100.64.0.0/10 的地址）不开；端口被占只是不开，daemon 照常工作。日志里有「Dashboard 入口 …」或「Dashboard 入口没开：…」。
+- 不用 3000：Linux 上一个进程占着「tailnet IP:3000」，别的程序就绑不上 `0.0.0.0:3000`，agent 在这台机器上起的开发服务器会起不来。
 - 配置（`~/.hare/config.json`）：`"relayEntry": false` 关掉；`"relayEntry": { "port": 3100, "host": "100.64.0.9" }` 换端口或监听地址。
 - 入口转去的是 daemon 连着的那台，所以所有 relay 都挂了时入口也打不开（回 502，等 relay 回来自己恢复）。
 

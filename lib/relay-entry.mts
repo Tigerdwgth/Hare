@@ -1,6 +1,6 @@
 // lib/relay-entry.mts
 // 开发机自带的 Dashboard 入口（docs/multi-relay.md 第 7 节）：daemon 在本机的 tailnet 地址上开一个 HTTP 端口
-// （默认 3000），浏览器打开 http://<这台机器>:3000 就是完整的 Dashboard —— 页面、接口、WebSocket 全部原样转给
+// （默认 7383），浏览器打开 http://<这台机器>:7383 就是完整的 Dashboard —— 页面、接口、WebSocket 全部原样转给
 // daemon 此刻连着的那台 relay（集群里任意一台都行：不是主的会再转给主）。
 //
 // 入口不存任何数据、不需要集群密钥：登录、权限全在 relay。它只是「哪台开发机能连上 relay，哪台就能当入口」。
@@ -18,11 +18,11 @@ export interface RelayEntryConfig {
   enabled?: boolean;
   /** 监听地址。默认本机的 tailnet IPv4；没有就不开 */
   host?: string;
-  /** 端口。默认 3000（和 relay 一样，哪台机器的地址都是 http://<机器>:3000） */
+  /** 端口。默认 7383：不用 3000 —— Linux 上占着「tailnet IP:3000」会让开发服务器绑不上 0.0.0.0:3000 */
   port?: number;
 }
 
-export const DEFAULT_ENTRY_PORT = 3000;
+export const DEFAULT_ENTRY_PORT = 7383;
 
 /** ws(s)://主机:端口/路径 → http(s)://主机:端口；不合法返回 null。 */
 export function httpOrigin(wsUrl: string | null | undefined): string | null {

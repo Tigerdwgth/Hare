@@ -47,7 +47,7 @@ Send the six-line prompt in the [English README](https://github.com/Tigerdwgth/H
 - [Session folders](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/session-folders.md): renaming sessions, cross-machine project folders, pins (Chinese)
 - [Terminal backends](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/terminal-backends.md): zmx session management and reboot recovery (Chinese)
 - [Direct terminal](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/direct-terminal.md): terminal bytes go straight between browser and dev machine over Tailscale, with automatic fallback to the relay (Chinese)
-- [Several relays](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/multi-relay.md): run relays on several machines as one cluster; any of them works as an entry and another takes over when the leader goes away; every dev machine's daemon also serves the Dashboard on port 3000 (Chinese)
+- [Several relays](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/docs/multi-relay.md): run relays on several machines as one cluster; any of them works as an entry and another takes over when the leader goes away; every dev machine's daemon also serves the Dashboard on port 7383 (Chinese)
 - [macOS menu bar light](https://raw.githubusercontent.com/Tigerdwgth/Hare/main/packages/menubar-macos/README.md): meaning of each light, install (Chinese)
 
 ## Source
