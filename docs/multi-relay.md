@@ -75,7 +75,7 @@
 
 主数据目录里的这些文件整份同步：`users.db`（账号、开发机令牌、会话归属与共享、置顶、通知设置）、
 `tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`session-shows.json`、`doc-annotations.json`、
-`spawned-workers.json`、`account-quota.json`、`session-status.json`，以及主当前用的 JWT 密钥（写成入口的 `jwt-secret`）。
+`spawned-workers.json`、`account-quota.json`、`session-status.json`、`cluster-members.json`（可接任的开发机名单，第 8 节），以及主当前用的 JWT 密钥（写成入口的 `jwt-secret`）。
 JWT 密钥一致，所以接任后已经登录的浏览器不用重新登录。
 
 不同步的：`cluster.json`、`cluster-state.json`、`traffic.jsonl`（每台自己的流量统计）。
@@ -109,9 +109,38 @@ daemon 换到别的 relay，入口跟着换。入口不存任何数据、不需�
 - 本机不在 tailnet 里（没有 100.64.0.0/10 的地址）不开；端口被占只是不开，daemon 照常工作。日志里有「Dashboard 入口 …」或「Dashboard 入口没开：…」。
 - 不用 3000：Linux 上一个进程占着「tailnet IP:3000」，别的程序就绑不上 `0.0.0.0:3000`，agent 在这台机器上起的开发服务器会起不来。
 - 配置（`~/.hare/config.json`）：`"relayEntry": false` 关掉；`"relayEntry": { "port": 3100, "host": "100.64.0.9" }` 换端口或监听地址。
-- 入口转去的是 daemon 连着的那台，所以所有 relay 都挂了时入口也打不开（回 502，等 relay 回来自己恢复）。
+- 入口转去的是 daemon 连着的那台，所以所有 relay 都挂了时入口也打不开（回 502，等 relay 回来自己恢复）；想让开发机在这种时候顶上，见第 8 节。
 
-## 8. 节点之间的接口
+## 8. 可接任的开发机
+
+自己的开发机可以标成「可接任」：它在本机跑一个 relay 节点、同步一份完整数据，所有固定节点都挂了时由它当主。
+管理员在「开发机」面板勾「可接任」（只有 relay 组成了集群时才有这个开关），或者调 `PUT /api/machines/<机器>/relay-standby`，
+body `{ "enabled": true }`。不用手改任何一台的 `cluster.json`。
+
+**只给自己的机器打开**：节点上有账号库和 JWT 密钥，拿到这台机器的人能以任何账号登录。没标的开发机只当入口（第 7 节），什么数据都不存。
+
+加入过程（主和 daemon 之间走开发机连接，协议在 `packages/server/cluster-join.mts`）：
+
+1. 标记后（或标过的机器上线时），主让它的 daemon 自检：系统有没有 launchd / systemd --user、daemon 用的 Node ≥ 22.18、
+   `packages/server` 的依赖（`npm install --omit=dev`）和前端构建产物在不在、本机有没有 tailnet 地址、入口端口能不能用、本机是不是已经装了别的 relay 服务。
+   缺什么面板上写出来（「跑不了 relay 节点：…」），补齐后取消再勾一次。
+2. 自检通过，主把它写进成员名单 `cluster-members.json`（随第 4 节的同步发到每台），再把加入配置（含集群密钥）发给**这一台**。没标的机器自己报「能跑」也拿不到。
+3. daemon 把配置写进 `~/.hare/relay-node/`（`cluster.json` 与名单都是 0600），关掉本机入口让出端口，
+   装上 relay 服务（和 `hare server init` 同一套：launchd `com.hare.relay` / systemd --user `hare-relay.service`），节点监听原来入口的地址和端口。
+   节点不是 daemon 的子进程，daemon 重启不影响它。节点本身就是完整入口，浏览器还是打开 `http://<这台开发机>:7383`。
+4. 节点照第 3 节的规则选主：成员排在所有固定节点后面，彼此按加入先后。固定节点有一台活着就轮不到它。
+   名单里的成员各台都认它的签名；被移出名单的节点只跟随、永远不接任。
+
+取消标记或撤销这台机器：主把它移出名单（各台随即不再认它的签名），让 daemon 停掉节点服务、删掉 `~/.hare/relay-node/`、重新打开入口。
+取消时它不在线，下次上线报「我在跑节点」时主再让它退出。重新发码换装（换 token）会把「可接任」清掉，要再标一次。
+成员加入或移出后，主把新的地址表重发给在线的开发机，它们在固定节点全挂时才知道能换到哪台。
+
+**移出名单切不断它已经拿到的东西**：集群密钥是所有节点共用的，前成员手里的密钥仍能冒充固定节点的身份拉数据。
+机器丢了或不再可信时，换一个集群密钥：改每台固定节点 `cluster.json` 的 `secret` 并重启，再把还要的开发机取消后重新标一次。
+
+笔记本建议最后再标：成员排在固定节点后面，只有固定节点全挂时才接任；但笔记本在需要网页登录的 Wi-Fi 上和别的节点隔开时可能自己当了主，连通后会按第 3 节让位并备份。
+
+## 9. 节点之间的接口
 
 都要带 `x-hare-cluster: <节点 id>.<毫秒时间戳>.<HMAC>` 头，HMAC 覆盖节点 id、时间、方法和路径，60 秒内有效。
 
@@ -121,7 +150,7 @@ daemon 换到别的 relay，入口跟着换。入口不存任何数据、不需�
 | `GET /api/cluster/manifest` | 主 | `{ term, files: [{ name, size, sha256 }] }` |
 | `GET /api/cluster/file?name=` | 主 | 文件内容（gzip），`x-sha256` 头是原文的哈希 |
 
-## 9. 代码位置
+## 10. 代码位置
 
 | 位置 | 作用 |
 |---|---|
@@ -134,7 +163,11 @@ daemon 换到别的 relay，入口跟着换。入口不存任何数据、不需�
 | `packages/server/index.js` | 有 `cluster.json` 时先由集群决定角色，当主才起完整的 relay |
 | `lib/relay-list.mts`、`lib/ws-client.js` | daemon 记住各台 relay、连不上换下一台 |
 | `lib/relay-entry.mts`、`lib/daemon.js` | 开发机自带的 Dashboard 入口 |
+| `packages/server/cluster-members.mts` | 可接任开发机的名单，并进节点表 |
+| `packages/server/cluster-join.mts` | 主上的加入流程：标记、自检、发配置、退出 |
+| `lib/relay-node.mts` | daemon 这一端：自检、写配置、装 / 卸 relay 服务、和入口交接端口 |
 
 测试：`packages/server/tests/cluster.test.mts`（各部件）、`packages/server/tests/cluster-e2e.test.mts`（两个真 relay 进程：
 经入口用、主被杀后接任、旧主回来不抢主，全程另挂一个开发机入口）、`tests/relay-list.test.mts`（真 daemon 连接换台）、
-`tests/relay-entry.test.mts`（开发机入口：开不开、没有目标 / 目标连不上时怎么回）。
+`tests/relay-entry.test.mts`（开发机入口：开不开、没有目标 / 目标连不上时怎么回）；可接任：`cluster-e2e.test.mts` 第四个用例
+（标了的开发机拿到配置、起第三个真 relay 进程、两台都认它、同步到数据、固定节点全挂后它接任；没标的拿不到密钥）、`tests/relay-node.test.mts`（自检、配置落盘）。

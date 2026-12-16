@@ -13,6 +13,8 @@ export interface ClusterNode { id: string; url: string }
 
 export interface ClusterConfig {
   self: string;
+  /** 本节点是加入集群的开发机（docs/multi-relay.md 第 8 节）：self 不在 nodes（固定节点）里，在同步来的成员名单里 */
+  member: boolean;
   secret: string;
   nodes: ClusterNode[];
   /** 问一轮其他节点状态、跟一轮数据的间隔。 */
@@ -60,10 +62,14 @@ export function parseClusterConfig(raw: unknown): ClusterConfig {
     seen.add(node.id);
     return { id: node.id, url: nodeUrl(node.url, `nodes[${i}]`) };
   });
-  if (typeof r.self !== 'string' || !seen.has(r.self)) throw new Error('cluster.json 的 self 必须是 nodes 里的一个 id');
+  const member = r.member === true;
+  const self = typeof r.self === 'string' ? r.self : '';
+  if (member ? !ID_RE.test(self) || seen.has(self) : !seen.has(self)) {
+    throw new Error(member ? 'cluster.json 的 self（加入的开发机）不能和 nodes 里的固定节点同名' : 'cluster.json 的 self 必须是 nodes 里的一个 id');
+  }
   const pollMs = positive(r.pollMs, 1000, 'pollMs');
   return {
-    self: r.self, secret: r.secret, nodes, pollMs,
+    self, member, secret: r.secret, nodes, pollMs,
     failoverMs: positive(r.failoverMs, 8000, 'failoverMs'),
     startupMs: positive(r.startupMs, 3000, 'startupMs'),
   };
@@ -86,7 +92,7 @@ export function signRequest(cfg: ClusterConfig, method: string, pathWithQuery: s
   return `${base}.${mac(cfg.secret, `${base}.${method.toUpperCase()} ${pathWithQuery}`)}`;
 }
 
-/** 验签：通过返回发请求的节点 id，否则 null。只认 nodes 里的节点、时间窗内的签名。 */
+/** 验签：通过返回发请求的节点 id，否则 null。只认 nodes 里的节点（含已并进来的成员）、时间窗内的签名。 */
 export function verifyRequest(cfg: ClusterConfig, header: unknown, method: string, pathWithQuery: string, now = Date.now()): string | null {
   if (typeof header !== 'string') return null;
   const parts = header.split('.');

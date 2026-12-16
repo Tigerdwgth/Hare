@@ -43,6 +43,19 @@ export default {
   trustToggleAria: '信任 {machineId} 的共用账号',
   sharedTrusted: '这台开发机现在被判为共用账号（上面有多个用户的会话）；已信任，它发起的 agent 请求可以触达其他开发机。',
   sharedUntrusted: '这台开发机现在被判为共用账号（上面有多个用户的会话）：它发起的 agent 请求只能触达本机会话，发不到其他开发机。',
+  // —— 可接任（docs/multi-relay.md 第 8 节）
+  standbyToggle: '可接任',
+  standbyToggleAria: '让 {machineId} 可接任',
+  standbyHint: '这台开发机跑一个 relay 节点、存一份账号库，所有 relay 都挂了时它当主。只给自己的机器打开。',
+  standbyConfirm: '让 {machineId} 可接任？\n它会存一份完整的账号库和登录密钥，拿到这台机器的人能登录任何账号。',
+  standbyFailed: '设置失败',
+  standbyChecking: '正在自检…',
+  standbyJoining: '正在加入…',
+  standbyRunning: '已加入集群，节点 {url}',
+  standbyUnavailable: '跑不了 relay 节点：{error}',
+  standbyFailedState: '加入失败：{error}',
+  standbyLeaving: '正在退出…',
+  standbyOffline: '已标记，等它上线后加入',
 
   // —— 负载小条（MachineLoad / machine-load）
   countsTitle: '可见会话：在跑 / 空闲 / 等确认',

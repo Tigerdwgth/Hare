@@ -68,10 +68,10 @@ function writeMachine(machineId, m) {
   } else {
     _db.run(
       `INSERT OR REPLACE INTO machine_tokens
-       (machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account, relay_standby)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [machineId, m.tokenHash, m.label || null, m.createdBy || null, m.createdAt, m.lastSeen || null, m.defaultOwner || null,
-        m.trustSharedAccount ? 1 : 0]
+        m.trustSharedAccount ? 1 : 0, m.relayStandby ? 1 : 0]
     );
   }
 }
@@ -118,12 +118,13 @@ function load() {
   machineCache.clear();
   inviteCache.clear();
   const machines = _db.exec(
-    'SELECT machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account FROM machine_tokens'
+    'SELECT machine_id, token_hash, label, created_by, created_at, last_seen, default_owner, trust_shared_account, relay_standby FROM machine_tokens'
   );
   if (machines.length) {
-    for (const [machineId, tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner, trust] of machines[0].values) {
+    for (const [machineId, tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner, trust, standby] of machines[0].values) {
       machineCache.set(machineId, {
         tokenHash, label, createdBy, createdAt, lastSeen, defaultOwner: defaultOwner || null, trustSharedAccount: trust === 1,
+        relayStandby: standby === 1,
       });
       tokenCache.set(tokenHash, { machineId });
     }
@@ -206,6 +207,8 @@ function redeemInvite(code, { machineId = null, label = null, now = Date.now() }
     lastSeen: null,
     defaultOwner: prev?.defaultOwner || null,   // 换 token 不改默认主人
     trustSharedAccount: !!prev?.trustSharedAccount,   // 也不改「信任共用账号」：同一台机器，信任关系没变
+    // 「可接任」要重新标：重新入网的可能已经是另一台物理机器，不能让它一上来就拿到集群密钥和账号库
+    relayStandby: false,
   };
   const usedInvite = { ...invite, usedAt: now, usedMachineId: target };
   if (_db) {
@@ -289,6 +292,7 @@ function listMachines() {
     machineId, label: m.label || null, createdBy: m.createdBy || null,
     createdAt: m.createdAt, lastSeen: m.lastSeen || null, defaultOwner: m.defaultOwner || null,
     trustSharedAccount: !!m.trustSharedAccount,
+    relayStandby: !!m.relayStandby,
   }));
 }
 
@@ -330,6 +334,21 @@ function setTrustSharedAccount(machineId, trusted) {
   return true;
 }
 
+/** 管理员是否把这台标为「可接任」（docs/multi-relay.md 第 8 节）。未登记的机器恒为 false。 */
+function getRelayStandby(machineId) {
+  return !!machineCache.get(machineId)?.relayStandby;
+}
+
+/** 打开 / 关闭「可接任」。机器未登记返回 false。值没变不落盘。 */
+function setRelayStandby(machineId, enabled) {
+  const m = machineCache.get(machineId);
+  if (!m) return false;
+  if (!!m.relayStandby === enabled) return true;
+  m.relayStandby = enabled;
+  persistMachine(machineId);
+  return true;
+}
+
 /** 撤销一台机器：token 当场失效。返回是否真的删掉了一条。 */
 function revokeMachine(machineId) {
   const m = machineCache.get(machineId);
@@ -355,7 +374,7 @@ function _resetForTest() {
 module.exports = {
   init, createInvite, redeemInvite, pruneInvites, listPendingInvites,
   resolveToken, hasMachine, launchMachineIds, touch, listMachines, revokeMachine, ledgerSize, getDefaultOwner, setDefaultOwner,
-  getTrustSharedAccount, setTrustSharedAccount,
+  getTrustSharedAccount, setTrustSharedAccount, getRelayStandby, setRelayStandby,
   DEFAULT_INVITE_TTL_MS, INVITE_PREFIX, TOKEN_PREFIX,
   _resetForTest,
 };

@@ -335,3 +335,88 @@ describe('信任共用账号', () => {
     expect(host.textContent).toContain('需要管理员权限');
   });
 });
+
+describe('可接任（relay 集群）', () => {
+  const machine = (over) => ({ label: null, createdBy: 'admin', createdAt: 1, lastSeen: Date.now(), online: true, trustSharedAccount: false, sharedAccount: false, relayStandby: false, relayNode: { member: false, status: null }, ...over });
+  const LEDGER = {
+    cluster: true,
+    machines: [
+      machine({ machineId: 'workbox' }),
+      machine({ machineId: 'laptop-a', relayStandby: true, relayNode: { member: true, status: { state: 'running', url: 'http://100.64.0.3:7383' } } }),
+      machine({ machineId: 'laptop-b', relayStandby: true, relayNode: { member: false, status: { state: 'unavailable', error: '缺 relay 依赖 express' } } }),
+      machine({ machineId: 'gpubox1', online: false, relayStandby: true }),
+    ],
+    legacyMachines: [],
+    pendingInvites: [],
+  };
+  const row = (id) => host.querySelector(`[data-machine="${id}"]`);
+  const standby = (id) => row(id).querySelector('input[aria-label*="可接任"]');
+  const status = (id) => [...row(id).querySelectorAll('[role="status"]')].map(n => n.textContent).join('\n');
+
+  test('relay 不是集群：不出现开关', async () => {
+    installFetch({ 'GET /api/machines': { body: { ...LEDGER, cluster: false } } });
+    render();
+    await flush();
+    expect(standby('workbox')).toBeNull();
+  });
+
+  test('集群：每台一个开关，勾选跟台账一致；节点状态写出来（已加入带地址、跑不了带原因、离线等上线）', async () => {
+    installFetch({ 'GET /api/machines': { body: LEDGER } });
+    render();
+    await flush();
+    expect(standby('workbox').checked).toBe(false);
+    expect(standby('laptop-a').checked).toBe(true);
+    expect(standby('workbox').getAttribute('aria-label')).toBe('让 workbox 可接任');
+    expect(status('workbox')).toBe('');
+    expect(status('laptop-a')).toContain('已加入集群，节点 http://100.64.0.3:7383');
+    expect(status('laptop-b')).toContain('跑不了 relay 节点：缺 relay 依赖 express');
+    expect(status('gpubox1')).toContain('等它上线后加入');
+  });
+
+  test('打开先确认（写明会复制账号库）；取消什么都不发，确认后 PUT { enabled: true }', async () => {
+    installFetch({
+      'GET /api/machines': { body: LEDGER },
+      'PUT /api/machines/workbox/relay-standby': { body: { ok: true, machineId: 'workbox', relayStandby: true, status: { state: 'checking' } } },
+    });
+    const real = window.confirm;
+    let answer = false;
+    let asked = '';
+    try {
+      window.confirm = (text) => { asked = text; return answer; };
+      render();
+      await flush();
+      click(standby('workbox'));
+      await flush();
+      expect(asked).toContain('账号库');
+      expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
+      answer = true;
+      click(standby('workbox'));
+      await flush();
+      const put = calls.find(c => c.method === 'PUT');
+      expect(put.url).toBe('/api/machines/workbox/relay-standby');
+      expect(put.body).toEqual({ enabled: true });
+      expect(put.headers.Authorization).toBe('Bearer jwt-admin');
+    } finally {
+      window.confirm = real;
+    }
+  });
+
+  test('关闭不弹确认，直接 PUT { enabled: false }；接口拒绝时显示错误', async () => {
+    installFetch({
+      'GET /api/machines': { body: LEDGER },
+      'PUT /api/machines/laptop-a/relay-standby': { status: 409, body: { error: '这个 relay 没有组成集群' } },
+    });
+    const real = window.confirm;
+    try {
+      window.confirm = () => { throw new Error('关闭不该弹确认'); };
+      render();
+      await flush();
+      click(standby('laptop-a'));
+      await flush();
+      expect(calls.find(c => c.method === 'PUT').body).toEqual({ enabled: false });
+      expect(host.textContent).toContain('这个 relay 没有组成集群');
+    } finally {
+      window.confirm = real;
+    }
+  });
+});

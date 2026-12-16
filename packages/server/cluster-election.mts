@@ -58,6 +58,13 @@ export function decide(cfg: ClusterConfig, self: SelfState, peers: Map<string, P
   const alive = reachablePeers(cfg, peers, now);
   const leaders = alive.filter((p) => p.role === 'leader').sort(byRank(cfg));
   const myRank = rankOf(cfg, cfg.self);
+  // 不在节点表里（加入的开发机被移出名单，或还没同步到名单）：只跟随，永远不当主
+  if (myRank < 0) {
+    if (self.role === 'leader') return leaders[0] ? { action: 'demote', leader: leaders[0].id } : { action: 'stay' };
+    const lead = leaders[0];
+    if (!lead) return { action: 'wait' };
+    return self.role === 'follower' && self.leader === lead.id ? { action: 'stay' } : { action: 'follow', leader: lead.id };
+  }
 
   if (self.role === 'leader') {
     const better = leaders.find((p) => rankOf(cfg, p.id) < myRank);

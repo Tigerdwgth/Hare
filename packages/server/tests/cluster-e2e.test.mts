@@ -3,6 +3,8 @@
 //   1. a 有数据先当主，b 跟随：经 b 登录、调接口、开 WebSocket 都到了 a；a 写的数据同步到 b；a 的数据目录里没有漏同步的文件；
 //   2. a 被杀：b 接任，旧登录照样有效（JWT 密钥同步过来了），a 上建的账号在 b 上能登录；
 //   3. a 重新起来：不抢主，跟随 b，经 a 照样能用。
+//   4. 可接任的开发机（docs/multi-relay.md 第 8 节）：管理员标了 laptop-c → 主让它自检 → 它报能跑 → 主把它写进成员名单、发加入配置
+//      （带密钥）；没标的 laptop-x 报能跑也拿不到。c 用这份配置起 relay 节点：两台固定节点都认它、它同步到数据；固定节点全挂了它接任。
 // 全程还挂着一个开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节），转给「daemon 此刻连着的那台」
 // （这里用 entryTarget 代替 daemon 的连接）：连着跟随者也好、主也好，经入口登录、开页面、开 WebSocket 都通。
 import { test, before, after } from 'node:test';
@@ -19,15 +21,16 @@ import WebSocket from 'ws';
 import { parseClusterConfig, signRequest } from '../cluster-config.mts';
 import { LOCAL_FILES, SYNCED_FILES } from '../cluster-sync.mts';
 import { RelayEntry } from '../../../lib/relay-entry.mts';
+import { writeNodeFiles } from '../../../lib/relay-node.mts';
 
 const SERVER_DIR = path.resolve(import.meta.dirname, '..');
 const SECRET = crypto.randomBytes(24).toString('hex');
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-cluster-e2e-'));
-const dirs = { a: path.join(ROOT, 'a'), b: path.join(ROOT, 'b') };
-const ports = { a: 0, b: 0 };
-const procs: Record<string, ChildProcess | null> = { a: null, b: null };
-const logs: Record<string, string> = { a: '', b: '' };
-type Node = 'a' | 'b';
+const dirs = { a: path.join(ROOT, 'a'), b: path.join(ROOT, 'b'), c: path.join(ROOT, 'c') };
+const ports = { a: 0, b: 0, c: 0 };
+const procs: Record<string, ChildProcess | null> = { a: null, b: null, c: null };
+const logs: Record<string, string> = { a: '', b: '', c: '' };
+type Node = 'a' | 'b' | 'c';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,7 +52,7 @@ async function until<T>(fn: () => Promise<T | undefined | null | false> | T | un
     } catch (e) { last = e; }
     await sleep(100);
   }
-  throw new Error(`超时：${what}${last ? `（${(last as Error).message}）` : ''}\n--- a ---\n${logs.a.slice(-3000)}\n--- b ---\n${logs.b.slice(-3000)}`);
+  throw new Error(`超时：${what}${last ? `（${(last as Error).message}）` : ''}\n--- a ---\n${logs.a.slice(-3000)}\n--- b ---\n${logs.b.slice(-3000)}\n--- c ---\n${logs.c.slice(-3000)}`);
 }
 
 function clusterJson(self: Node): string {
@@ -132,6 +135,7 @@ const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync
 before(async () => {
   ports.a = await freePort();
   ports.b = await freePort();
+  ports.c = await freePort();
   for (const n of ['a', 'b'] as Node[]) {
     fs.mkdirSync(dirs[n]);
     fs.writeFileSync(path.join(dirs[n], 'cluster.json'), clusterJson(n));
@@ -151,6 +155,7 @@ after(async () => {
   entry.close();
   await kill('a');
   await kill('b');
+  await kill('c');
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
@@ -220,4 +225,79 @@ test('a 重新起来：不抢主，跟随 b，经 a 照样能用', async () => {
   entryTarget = 'a';
   const entryToken = await until(() => viaEntry('alice', 'secret-alice'), '经入口（连着 a）登录');
   assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
+});
+
+// ── 4. 可接任的开发机 ─────────────────────────────────────────────────
+
+const api = (node: Node, method: string, p: string, token: string, body?: unknown) => fetch(`http://127.0.0.1:${ports[node]}${p}`, {
+  method, headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+/** 用邀请码给一台开发机签出机器令牌（hare join 走的同一对接口） */
+async function enroll(token: string, machineId: string): Promise<string> {
+  const invite = await (await api('a', 'POST', '/api/machines/invite', token, { machineId })).json();
+  const joined = await fetch(`http://127.0.0.1:${ports.a}/api/machines/join`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: invite.code }),
+  });
+  assert.equal(joined.status, 200);
+  return (await joined.json()).machineToken;
+}
+
+/** 以开发机身份连上来（经跟随者 a，到主 b），声明能跑 relay 节点；收到的消息都记下 */
+async function machine(machineId: string, machineToken: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${ports.a}/ws`, { headers: { 'x-machine-token': machineToken, 'x-machine-id': machineId } });
+  const got: Array<Record<string, unknown>> = [];
+  ws.on('message', (m) => got.push(JSON.parse(String(m))));
+  await once(ws, 'open');
+  ws.send(JSON.stringify({ type: 'register', machineId, defaultWorkDir: '/tmp', capabilities: ['relay-node/1'] }));
+  return { ws, got, of: (type: string) => got.filter((m) => m.type === type) };
+}
+
+test('可接任的开发机：标了才拿到加入配置；加入后两台都认它、它同步到数据；固定节点全挂了它接任', async () => {
+  const admin = await until(() => login('a', 'alice', 'secret-alice'), '管理员经 a 登录');
+  const c = await machine('laptop-c', await enroll(admin, 'laptop-c'));
+  const x = await machine('laptop-x', await enroll(admin, 'laptop-x'));
+  await until(async () => (await (await api('a', 'GET', '/api/machines', admin)).json()).machines.filter((m: { online: boolean }) => m.online).length === 2, '两台开发机在线');
+
+  // 没标的机器自己说能跑：拿不到加入配置
+  x.ws.send(JSON.stringify({ type: 'relay_node_status', state: 'ready', url: 'http://127.0.0.1:1' }));
+  // 标 laptop-c：主让它自检
+  const flagged = await api('a', 'PUT', '/api/machines/laptop-c/relay-standby', admin, { enabled: true });
+  assert.equal(flagged.status, 200);
+  await until(() => c.of('relay_node_prepare').length === 1, 'laptop-c 收到自检');
+  c.ws.send(JSON.stringify({ type: 'relay_node_status', state: 'ready', url: `http://127.0.0.1:${ports.c}` }));
+  const join = await until(() => c.of('relay_node_join')[0], 'laptop-c 收到加入配置');
+  const config = join.config as { self: string; secret: string; members: Array<{ machineId: string }> };
+  assert.equal(config.self, 'm-laptop-c');
+  assert.equal(config.secret, SECRET);
+  assert.deepEqual(config.members.map((m) => m.machineId), ['laptop-c']);
+  assert.equal(x.of('relay_node_join').length, 0, '没标的机器拿不到密钥');
+  // 加入前就连着的开发机重新拿到地址表（里面有 c），固定节点全挂了它才知道能换到 c
+  await until(() => x.of('relay_hello').some((h) => (h.cluster as { nodes: Array<{ id: string }> } | undefined)?.nodes.some((n) => n.id === 'm-laptop-c')), 'laptop-x 收到带 c 的地址表');
+  assert.equal(x.of('relay_node_prepare').length, 0);
+
+  // daemon 写节点文件（lib/relay-node.mts 同一个函数），起 relay 节点
+  writeNodeFiles(dirs.c, config);
+  assert.equal(fs.statSync(path.join(dirs.c, 'cluster.json')).mode & 0o777, 0o600);
+  start('c');
+  await until(async () => { const s = await status('c'); return s.role === 'follower' && s.leader === 'b'; }, 'c 跟随 b');
+  // 成员名单同步到了固定节点 a：a 认 c 的签名
+  await until(() => fs.existsSync(path.join(dirs.a, 'cluster-members.json')), '成员名单同步到 a');
+  const cCfg = parseClusterConfig(JSON.parse(fs.readFileSync(path.join(dirs.c, 'cluster.json'), 'utf8')));
+  const asC = await fetch(`http://127.0.0.1:${ports.a}/api/cluster/status`, { headers: { 'x-hare-cluster': signRequest(cCfg, 'GET', '/api/cluster/status') } });
+  assert.equal(asC.status, 200, 'a 认 c 的签名');
+  await until(() => fs.existsSync(path.join(dirs.c, 'users.db')) && sha(path.join(dirs.c, 'users.db')) === sha(path.join(dirs.b, 'users.db')), 'users.db 同步到 c');
+  const listed = (await (await api('a', 'GET', '/api/machines', admin)).json()).machines.find((m: { machineId: string }) => m.machineId === 'laptop-c');
+  assert.equal(listed.relayStandby, true);
+  assert.equal(listed.relayNode.member, true);
+  c.ws.send(JSON.stringify({ type: 'relay_node_status', state: 'running', url: `http://127.0.0.1:${ports.c}` }));
+  c.ws.close();
+  x.ws.close();
+
+  // 两台固定节点都挂了：c 接任，账号都在
+  await kill('a');
+  await kill('b');
+  await until(async () => (await status('c')).role === 'leader', 'c 接任');
+  const token = await until(() => login('c', 'bob', 'secret-bob'), 'bob 在 c 上登录');
+  assert.equal((await me('c', token)).username, 'bob');
 });

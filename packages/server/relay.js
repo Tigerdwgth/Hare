@@ -1440,6 +1440,7 @@ class RelayServer {
       this._agents.onMachineRegistered(machineId);
       if (this.feishu) this.feishu.onMachineRegistered(machineId);
       this._migrations.onMachineRegistered(machineId);   // relay 重启后等它重连来做的回滚
+      this.clusterJoin?.onMachineRegistered(machineId);   // 可接任的开发机：让它自检、加入集群（docs/multi-relay.md 第 8 节）
       return;
     }
     if (msg.type === 'account_quota') {
@@ -1460,6 +1461,7 @@ class RelayServer {
     if (this.feishu && this.feishu.handleMachineMessage(machineId, msg)) return;
     // 对话迁移：步骤回执、文件块转发、进度
     if (this._migrations.handleMachineMessage(machineId, msg)) return;
+    if (this.clusterJoin?.handle(machineId, msg)) return;
     if (this._workerSpawns.machineMessage(machineId, msg)) return;
     // 直接浏览：文件元信息、数据块、项目根、刷新检测的 stat 结果
     if (this.localDocs.machine(machineId, msg)) return;

@@ -61,6 +61,8 @@
     "packages/server/cluster-election.mts",
     "packages/server/cluster-proxy.mts",
     "packages/server/cluster-sync.mts",
+    "packages/server/cluster-members.mts",
+    "packages/server/cluster-join.mts",
     "packages/server/folder-panel.mts",
     "packages/server/annotation-bridge.mts",
     "packages/server/annotation-dom.mts",

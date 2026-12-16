@@ -570,10 +570,15 @@ app.get('/api/machines', authMiddleware, adminMiddleware, (req, res) => {
     ...m, online: online.has(m.machineId), sharedAccount: relay ? isSharedAccount(relay, m.machineId) : false,
     // 在线机器的 daemon 自报的代码版本 / Node / 终端后端（旧 daemon 不报，为 null）
     daemon: relay?.machines.get(m.machineId)?.daemon || null,
+    // 「可接任」（docs/multi-relay.md 第 8 节）：在不在集群名单里、daemon 最近报的节点状态
+    relayNode: relay?.clusterJoin ? {
+      member: relay.cluster.members().some(x => x.machineId === m.machineId),
+      status: relay.clusterJoin.status(m.machineId),
+    } : null,
   }));
   // 还在用旧全局 token 的机器不在台账里，但它们确实在线 —— 列出来才知道还剩几台没换装
   const legacy = [...online].filter(id => !machineTokens.hasMachine(id)).map(machineId => ({ machineId }));
-  res.json({ machines, legacyMachines: legacy, pendingInvites: machineTokens.listPendingInvites() });
+  res.json({ machines, legacyMachines: legacy, pendingInvites: machineTokens.listPendingInvites(), cluster: !!relay?.cluster });
 });
 
 // 撤销一台机器：token 立刻失效，并把它已经建立的连接踢掉
@@ -582,6 +587,8 @@ app.delete('/api/machines/:machineId', authMiddleware, adminMiddleware, (req, re
   const { machineId } = req.params;
   const revoked = machineTokens.revokeMachine(machineId);
   if (!revoked) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
+  // 可接任的机器（docs/multi-relay.md 第 8 节）：移出成员名单，在线就先让它停节点、删数据，再断开
+  global.relayServer?.clusterJoin?.setStandby(machineId, false);
   const disconnected = global.relayServer?.disconnectMachine(machineId) || false;
   res.json({ ok: true, machineId, disconnected });
 });
@@ -613,6 +620,22 @@ app.put('/api/machines/:machineId/trust-shared-account', authMiddleware, adminMi
   res.json({
     ok: true, machineId, trustSharedAccount: trusted, sharedAccount: relay ? isSharedAccount(relay, machineId) : false,
   });
+});
+
+// 打开 / 关闭一台机器的「可接任」（docs/multi-relay.md 第 8 节）。body: { enabled: true | false }。
+// 打开：它的 daemon 自检能跑 relay 后在本机起一个 relay 节点加入集群，同步一份账号库，所有 relay 都挂了时能当主。
+// 关闭：移出集群名单，daemon 停掉节点、删掉本机的集群数据。只在集群模式下有（单机 relay 没有可接任一说）。
+app.put('/api/machines/:machineId/relay-standby', authMiddleware, adminMiddleware, (req, res) => {
+  const { machineId } = req.params;
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'enabled 必须是 true 或 false' });
+  const relay = global.relayServer;
+  if (!relay?.clusterJoin) return fail(res, 409, 'not_cluster', '这个 relay 没有组成集群（docs/multi-relay.md），没有「可接任」');
+  if (!machineTokens.hasMachine(machineId)) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
+  machineTokens.setRelayStandby(machineId, enabled);
+  relay.clusterJoin.setStandby(machineId, enabled);
+  console.log(`[machines] ${req.user.username} 把 ${machineId} 的「可接任」${enabled ? '打开' : '关闭'}`);
+  res.json({ ok: true, machineId, relayStandby: enabled, status: relay.clusterJoin.status(machineId) });
 });
 
 // ── 用量台账（Claude Code / Codex）────────────────────────────
@@ -767,6 +790,18 @@ function startServer(opts = {}) {
     const { RelayServer } = require('./relay');
     relay = new RelayServer({ preview: opts.preview });
     relay.cluster = cluster;
+    if (cluster) {
+      // 管理员标为「可接任」的开发机加入集群（docs/multi-relay.md 第 8 节）
+      const { ClusterJoin, RELAY_NODE_CAPABILITY } = require('./cluster-join.mts');
+      relay.clusterJoin = new ClusterJoin({
+        cluster,
+        send: (machineId, msg) => relay._toMachine(machineId, msg),
+        isStandby: (machineId) => machineTokens.getRelayStandby(machineId),
+        canRunNode: (machineId) => !!relay.machines.get(machineId)?.capabilities.includes(RELAY_NODE_CAPABILITY),
+      });
+      // 成员变了：在线的开发机重新拿一次地址表，所有固定节点都挂了时才知道能换到哪台开发机节点
+      cluster.onNodesChanged(() => { for (const machineId of relay.machines.keys()) relay._agents.onMachineConnected(machineId); });
+    }
     global.relayServer = relay;
     await loadLedgers(relay, dataDir);
     relay.attachToHttpServer(upgrades);

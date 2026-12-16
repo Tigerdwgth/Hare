@@ -111,6 +111,29 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
     }
   }
 
+  /**
+   * 打开 / 关闭「可接任」（docs/multi-relay.md 第 8 节）。打开会把账号库和登录密钥复制到那台机器上，先确认；关闭直接发。
+   * 加入是异步的（daemon 自检 → 起节点），稍后再拉一次台账看状态。
+   */
+  async function setStandby(machineId, enabled) {
+    if (enabled && !window.confirm(t('machines.standbyConfirm', { machineId }))) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/machines/${encodeURIComponent(machineId)}/relay-standby`, {
+        method: 'PUT', headers: authHeaders, body: JSON.stringify({ enabled }),
+      });
+      const body = await res.json();
+      if (!res.ok) { setError(describeServerMessage(body, t('machines.standbyFailed'))); return; }
+      load();
+      setTimeout(load, 4000);
+    } catch {
+      setError(t('machines.connectFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function copy(text, tag) {
     // HTTP 页面上 navigator.clipboard 整个不存在 —— clipboard.js 里有 execCommand 兜底，
     // 必须同步在用户手势栈里调（见 LESSONS_LEARNED 2026-07-13）。
@@ -246,6 +269,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                     style={btn({ color: T.danger, borderColor: T.danger })}>{t('machines.revoke')}</button>
                 </div>
                 <TrustSharedAccount m={m} busy={busy} onChange={trusted => setTrust(m.machineId, trusted)} T={T} />
+                {data.cluster && <RelayStandby m={m} busy={busy} onChange={enabled => setStandby(m.machineId, enabled)} T={T} />}
               </div>
             ))}
 
@@ -294,6 +318,34 @@ function TrustSharedAccount({ m, busy, onChange, T }) {
             : t('machines.sharedUntrusted')}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 「可接任」开关 + 节点状态（只在 relay 组成了集群时出现）。 */
+function RelayStandby({ m, busy, onChange, T }) {
+  const t = useT();
+  const on = !!m.relayStandby;
+  const status = m.relayNode?.status;
+  const line = !on ? null
+    : !m.online && !m.relayNode?.member ? t('machines.standbyOffline')
+      : status?.state === 'checking' ? t('machines.standbyChecking')
+        : status?.state === 'joining' ? t('machines.standbyJoining')
+          : status?.state === 'unavailable' ? t('machines.standbyUnavailable', { error: status.error || '' })
+            : status?.state === 'failed' ? t('machines.standbyFailedState', { error: status.error || '' })
+              : status?.state === 'leaving' ? t('machines.standbyLeaving')
+                : m.relayNode?.member ? t('machines.standbyRunning', { url: status?.url || '' })
+                  : null;
+  const bad = status?.state === 'unavailable' || status?.state === 'failed';
+  return (
+    <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
+        <input type="checkbox" checked={on} disabled={busy} aria-label={t('machines.standbyToggleAria', { machineId: m.machineId })}
+          onChange={e => onChange(e.target.checked)} />
+        {t('machines.standbyToggle')}
+      </label>
+      <span style={{ marginLeft: '8px' }}>{t('machines.standbyHint')}</span>
+      {line && <div role="status" style={{ marginTop: '4px', color: bad ? (T.warning || T.textSecondary) : T.textSecondary }}>{line}</div>}
     </div>
   );
 }

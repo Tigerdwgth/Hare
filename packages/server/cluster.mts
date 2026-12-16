@@ -16,6 +16,8 @@ import { decide } from './cluster-election.mts';
 import type { Manifest } from './cluster-sync.mts';
 import { backupDataFiles, FollowerFiles, LeaderFiles } from './cluster-sync.mts';
 import { isForwarded, proxyHttp, proxyUpgrade, rejectUpgrade, unavailable } from './cluster-proxy.mts';
+import type { Member } from './cluster-members.mts';
+import { MEMBERS_FILE, memberId, mergeNodes, readMembers, writeMembers } from './cluster-members.mts';
 
 const STATE_FILE = 'cluster-state.json';
 const REQUEST_TIMEOUT_MS = 2000;
@@ -37,6 +39,13 @@ export interface ClusterOptions {
 /** 发给开发机的集群地址表（relay_hello 的 cluster 字段）：主排第一，daemon 按顺序连，连不上换下一个。 */
 export interface DaemonHint { leader: string; nodes: ClusterNode[] }
 
+/** 开发机加入集群时写进它 cluster.json 的内容（docs/multi-relay.md 第 8 节）；members 写成它的 cluster-members.json。 */
+export interface JoinConfig {
+  self: string; member: true; secret: string; nodes: ClusterNode[];
+  pollMs: number; failoverMs: number; startupMs: number;
+  members: Member[];
+}
+
 interface Response { status: number; body: Buffer; headers: http.IncomingHttpHeaders }
 
 export class Cluster {
@@ -46,9 +55,13 @@ export class Cluster {
   readonly #now: () => number;
   readonly #log: (line: string) => void;
   readonly #peers = new Map<string, PeerView>();
+  readonly #nodesListeners: Array<() => void> = [];
   readonly #proxied = new Set<Duplex>();
   readonly #leaderFiles: LeaderFiles;
   readonly #followerFiles: FollowerFiles;
+  /** cluster.json 里写死的节点；cfg.nodes = 它们 + 成员名单（每轮重新并） */
+  readonly #fixedNodes: ClusterNode[];
+  #membersStamp = '';
   #role: Role = 'candidate';
   #leader: string | null = null;
   #term: number;
@@ -72,6 +85,8 @@ export class Cluster {
     this.#log = opts.log || ((line) => console.log(`[cluster] ${line}`));
     this.#leaderFiles = new LeaderFiles(this.#dir, opts.jwtSecret);
     this.#followerFiles = new FollowerFiles(this.#dir);
+    this.#fixedNodes = opts.cfg.nodes.map((n) => ({ ...n }));
+    this.#refreshMembers();
     this.#term = this.#loadTerm();
     this.#bootAt = this.#now();
     this.#leaderSeenAt = this.#bootAt;
@@ -109,6 +124,7 @@ export class Cluster {
     if (this.#ticking || this.#promoting) return;
     this.#ticking = true;
     try {
+      this.#refreshMembers();
       await this.#pollPeers();
       await this.#apply();
       if (this.#role === 'follower' && this.#leader && this.#leaderReachable()) await this.#syncFrom(this.#leader);
@@ -121,6 +137,61 @@ export class Cluster {
     } finally {
       this.#ticking = false;
     }
+  }
+
+  // ── 加入集群的开发机（docs/multi-relay.md 第 8 节；只在主上调，主才写名单） ──────────
+
+  members(): Member[] {
+    return readMembers(this.#dir);
+  }
+
+  /** 加入 / 更新一台成员（地址变了就改地址，加入时间不变）。返回它的节点 id。 */
+  addMember(machineId: string, url: string): string {
+    const id = memberId(machineId);
+    const origin = new URL(url).origin + '/';
+    const list = readMembers(this.#dir);
+    const at = list.findIndex((m) => m.id === id);
+    if (at >= 0 && list[at]!.url === origin) return id;
+    if (at >= 0) list[at] = { ...list[at]!, url: origin };
+    else list.push({ id, machineId, url: origin, joinedAt: this.#now() });
+    writeMembers(this.#dir, list);
+    this.#refreshMembers();
+    this.#log(`${machineId} ${at >= 0 ? '换了地址' : '加入集群'}：${id} ${origin}`);
+    return id;
+  }
+
+  /** 移出一台成员；本来就不在返回 false。 */
+  removeMember(machineId: string): boolean {
+    const list = readMembers(this.#dir);
+    const next = list.filter((m) => m.machineId !== machineId);
+    if (next.length === list.length) return false;
+    writeMembers(this.#dir, next);
+    this.#refreshMembers();
+    this.#log(`${machineId} 移出集群`);
+    return true;
+  }
+
+  /** 发给加入的开发机的配置：固定节点、密钥、时间参数，外加当前的成员名单（里面已经有它自己）。 */
+  joinConfig(machineId: string): JoinConfig {
+    const { secret, pollMs, failoverMs, startupMs } = this.cfg;
+    return { self: memberId(machineId), member: true, secret, nodes: this.#fixedNodes.map((n) => ({ ...n })), pollMs, failoverMs, startupMs, members: readMembers(this.#dir) };
+  }
+
+  /** 名单文件变了才重新并（按修改时间和大小）；不在表里的节点的旧状态一并丢掉。 */
+  #refreshMembers(): void {
+    let stamp = '';
+    try { const st = fs.statSync(path.join(this.#dir, MEMBERS_FILE)); stamp = `${st.mtimeMs}:${st.size}`; } catch { /* 没有名单 */ }
+    if (stamp === this.#membersStamp) return;
+    this.#membersStamp = stamp;
+    const before = this.cfg.nodes.map((n) => `${n.id} ${n.url}`).join('\n');
+    this.cfg.nodes = mergeNodes(this.#fixedNodes, readMembers(this.#dir));
+    for (const id of this.#peers.keys()) if (!this.cfg.nodes.some((n) => n.id === id)) this.#peers.delete(id);
+    if (this.cfg.nodes.map((n) => `${n.id} ${n.url}`).join('\n') !== before) for (const cb of this.#nodesListeners) cb();
+  }
+
+  /** 节点表变了（成员加入 / 移出 / 换地址）时调：主据此把新的地址表重发给在线的开发机（relay_hello）。 */
+  onNodesChanged(cb: () => void): void {
+    this.#nodesListeners.push(cb);
   }
 
   // ── 请求分流（index.js 的 http server 先交给这里） ─────────────────────────

@@ -57,12 +57,14 @@ test('存量库：补出 trust_shared_account 列，已登记的机器默认不�
   const cols = (await onDisk('PRAGMA table_info(machine_tokens)')).map((r) => r[1]);
   assert.ok(cols.includes('trust_shared_account'));
   assert.ok(cols.includes('default_owner'));
+  assert.ok(cols.includes('relay_standby'));
   assert.deepEqual(await onDisk(`SELECT machine_id, label, trust_shared_account FROM machine_tokens`), [['workbox', '老机器', 0]]);
   assert.equal(ledger.getTrustSharedAccount('workbox'), false);
   assert.deepEqual(ledger.listMachines(), [{
     machineId: 'workbox', label: '老机器', createdBy: 'admin', createdAt: 1700000000000, lastSeen: 1700000000001,
-    defaultOwner: null, trustSharedAccount: false,
+    defaultOwner: null, trustSharedAccount: false, relayStandby: false,
   }]);
+  assert.equal(ledger.getRelayStandby('workbox'), false);
 });
 
 test('迁移可重复执行：再开一次同一个库不会因 ADD COLUMN 重复而炸', async () => {
@@ -159,4 +161,22 @@ test('a redeemed invite keeps its used status only through its original lifetime
   ledger.pruneInvites({ now: expiresAt });
   assert.equal(ledger.redeemInvite(code).code, 'invalid_code');
   assert.deepEqual(await onDisk("SELECT machine_id FROM machine_invites WHERE machine_id = 'gpubox1'"), []);
+});
+
+// 「可接任」（docs/multi-relay.md 第 8 节）：和信任开关同一套落盘，但换 token 要清掉 ——
+// 重新入网的可能已经是另一台物理机器，不能一上来就拿到集群密钥和账号库
+test('可接任：落盘重启还在；未登记的机器设不了；换 token 后要重新标', async () => {
+  let ledger = await restart();
+  assert.equal(ledger.setRelayStandby('ghost', true), false);
+  assert.equal(ledger.getRelayStandby('ghost'), false);
+  assert.equal(ledger.setRelayStandby('workbox', true), true);
+  assert.deepEqual(await onDisk(`SELECT relay_standby FROM machine_tokens WHERE machine_id = 'workbox'`), [[1]]);
+  ledger = await restart();
+  assert.equal(ledger.getRelayStandby('workbox'), true);
+  assert.equal(ledger.listMachines().find((m: { machineId: string }) => m.machineId === 'workbox').relayStandby, true);
+
+  ledger.redeemInvite(ledger.createInvite({ machineId: 'workbox' }).code);
+  assert.equal(ledger.getRelayStandby('workbox'), false);
+  ledger = await restart();
+  assert.equal(ledger.getRelayStandby('workbox'), false);
 });

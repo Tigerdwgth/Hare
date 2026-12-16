@@ -16,6 +16,9 @@ import { decide } from '../cluster-election.mts';
 import type { NodeStatus, PeerView, Role, SelfState } from '../cluster-election.mts';
 import { backupDataFiles, FollowerFiles, LeaderFiles, SYNCED_FILES } from '../cluster-sync.mts';
 import { proxyHttp, proxyUpgrade, VIA_HEADER } from '../cluster-proxy.mts';
+import { mergeNodes, memberId, readMembers, writeMembers } from '../cluster-members.mts';
+import { Cluster } from '../cluster.mts';
+import { ClusterJoin } from '../cluster-join.mts';
 
 const SECRET = 's'.repeat(40);
 const cfgFor = (self: string, extra: Record<string, unknown> = {}): ClusterConfig => parseClusterConfig({
@@ -185,4 +188,88 @@ test('转发：HTTP 请求和 WebSocket 原样到主（带 via 头），主的�
     wss.close();
     for (const s of [leader, entry, dead]) { s.closeAllConnections(); s.close(); }
   }
+});
+
+// ── 可接任的开发机（docs/multi-relay.md 第 8 节） ───────────────────────────
+
+test('成员名单：固定节点在前、成员按加入先后；和固定节点同名的不要；坏条目跳过', () => {
+  const dir = tmpDir('hare-members-');
+  assert.equal(memberId('laptop a/1'), 'm-laptop-a-1');
+  writeMembers(dir, [
+    { id: 'm-late', machineId: 'late', url: 'http://100.64.0.9:7383/', joinedAt: 20 },
+    { id: 'm-early', machineId: 'early', url: 'http://100.64.0.8:7383/', joinedAt: 10 },
+  ]);
+  assert.equal(fs.statSync(path.join(dir, 'cluster-members.json')).mode & 0o777, 0o600);
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, 'cluster-members.json'), 'utf8'));
+  raw.members.push({ id: 'm-bad', machineId: 'other', url: 'http://x/', joinedAt: 1 });
+  fs.writeFileSync(path.join(dir, 'cluster-members.json'), JSON.stringify(raw));
+  assert.deepEqual(readMembers(dir).map((m) => m.id), ['m-late', 'm-early']);
+  const fixed = cfgFor('a').nodes;
+  assert.deepEqual(mergeNodes(fixed, readMembers(dir)).map((n) => n.id), [...fixed.map((n) => n.id), 'm-early', 'm-late']);
+});
+
+test('选主：不在节点表里的节点（被移出的开发机）只跟随，永远不接任；当着主就让位', () => {
+  const cfg = parseClusterConfig({ self: 'm-gone', member: true, secret: SECRET, nodes: [{ id: 'a', url: 'http://127.0.0.1:1' }, { id: 'b', url: 'http://127.0.0.1:2' }] });
+  const now = 100_000;
+  assert.deepEqual(decide(cfg, me({ role: 'follower', leader: 'a', leaderSeenAt: 0 }), new Map(), now), { action: 'wait' });
+  assert.deepEqual(decide(cfg, me(), new Map([peer('b', 'leader', now)]), now), { action: 'follow', leader: 'b' });
+  assert.deepEqual(decide(cfg, me({ role: 'leader', leader: 'm-gone' }), new Map([peer('a', 'leader', now)]), now), { action: 'demote', leader: 'a' });
+  assert.throws(() => parseClusterConfig({ self: 'a', member: true, secret: SECRET, nodes: cfg.nodes }), /不能和 nodes 里的固定节点同名/);
+});
+
+test('加入流程（主上的 ClusterJoin）：只给标了的机器发配置；没标却在跑的、取消标记的都让它退出并移出名单', () => {
+  const dir = tmpDir('hare-join-');
+  const cluster = new Cluster({ cfg: cfgFor('a'), dataDir: dir, jwtSecret: () => 'j'.repeat(40), onPromote: async () => {}, onDemote: () => {}, log: () => {} });
+  const standby = new Set<string>();
+  const sent: Array<[string, Record<string, unknown>]> = [];
+  const join = new ClusterJoin({
+    cluster, send: (id, msg) => sent.push([id, msg]), isStandby: (id) => standby.has(id), canRunNode: () => true, log: () => {},
+  });
+  const types = (id: string) => sent.filter(([to]) => to === id).map(([, m]) => m.type);
+  let nodesChanged = 0;
+  cluster.onNodesChanged(() => { nodesChanged++; });
+
+  // 没标：上线不自检，自己说能跑也不给配置
+  join.onMachineRegistered('x');
+  join.handle('x', { type: 'relay_node_status', state: 'ready', url: 'http://100.64.0.5:7383' });
+  assert.deepEqual(types('x'), []);
+  assert.deepEqual(cluster.members(), []);
+
+  // 标了：自检 → 能跑 → 进名单（节点表里排在固定节点后面）→ 配置里有密钥和名单
+  standby.add('c');
+  join.setStandby('c', true);
+  join.handle('c', { type: 'relay_node_status', state: 'ready', url: 'http://100.64.0.6:7383' });
+  assert.deepEqual(types('c'), ['relay_node_prepare', 'relay_node_join']);
+  const config = sent.find(([, m]) => m.type === 'relay_node_join')![1].config as { secret: string; self: string; members: unknown[] };
+  assert.equal(config.secret, SECRET);
+  assert.equal(config.self, 'm-c');
+  assert.equal(config.members.length, 1);
+  assert.deepEqual(cluster.cfg.nodes.map((n) => n.id).slice(-1), ['m-c']);
+  assert.equal(join.status('c')?.state, 'joining');
+  assert.equal(nodesChanged, 1, '节点表变了要通知（主据此给开发机重发地址表）');
+  // 名单里的成员签名各台都认
+  const memberCfg = parseClusterConfig({ self: 'm-c', member: true, secret: SECRET, nodes: cfgFor('a').nodes });
+  assert.equal(verifyRequest(cluster.cfg, signRequest(memberCfg, 'GET', '/api/cluster/manifest'), 'GET', '/api/cluster/manifest'), 'm-c');
+
+  // 自检没过：记下原因，不进名单
+  standby.add('d');
+  join.setStandby('d', true);
+  join.handle('d', { type: 'relay_node_status', state: 'unavailable', error: '缺 relay 依赖 express' });
+  assert.equal(join.status('d')?.error, '缺 relay 依赖 express');
+  assert.deepEqual(cluster.members().map((m) => m.machineId), ['c']);
+
+  // 没标的机器上还跑着节点（取消标记时它不在线）：让它退出
+  join.handle('x', { type: 'relay_node_status', state: 'running', url: 'http://100.64.0.5:7383' });
+  assert.deepEqual(types('x'), ['relay_node_leave']);
+
+  // 取消标记：移出名单、让它退出；它退干净后报 left
+  standby.delete('c');
+  join.setStandby('c', false);
+  assert.deepEqual(cluster.members(), []);
+  assert.equal(types('c').at(-1), 'relay_node_leave');
+  join.handle('c', { type: 'relay_node_status', state: 'left' });
+  assert.equal(join.status('c')?.state, 'left');
+  assert.ok(!cluster.cfg.nodes.some((n) => n.id === 'm-c'), '节点表里也没有了');
+  assert.equal(verifyRequest(cluster.cfg, signRequest(memberCfg, 'GET', '/api/cluster/manifest'), 'GET', '/api/cluster/manifest'), null, '移出后不再认它的签名');
+  assert.equal(nodesChanged, 2);
 });

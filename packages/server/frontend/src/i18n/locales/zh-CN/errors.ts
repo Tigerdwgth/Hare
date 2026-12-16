@@ -71,6 +71,7 @@ export default {
   stop_interrupted: '开发机重连后会话仍在运行，可以重试',
   stop_cleanup_failed: '会话已停止，但清理会话绑定失败：{detail}',
   machine_not_registered: '开发机未登记: {machineId}',
+  not_cluster: '这个 relay 没有组成集群，没有「可接任」',
   push_not_subscribed: '这台设备还没订阅推送',
   feishu_not_configured: '还没配飞书机器人',
   push_endpoint_not_allowed: '推送订阅地址被拒（{host}）：只收已知推送服务的 https 地址',

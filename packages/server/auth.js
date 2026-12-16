@@ -108,7 +108,8 @@ async function getDb() {
     created_by TEXT,
     created_at INTEGER NOT NULL,
     last_seen INTEGER,
-    trust_shared_account INTEGER NOT NULL DEFAULT 0
+    trust_shared_account INTEGER NOT NULL DEFAULT 0,
+    relay_standby INTEGER NOT NULL DEFAULT 0
   )`);
   // 一次性邀请码。同样只存 sha256；machine_id 可空（空 = 装机时由客户端提出自己的名字）。
   _db.run(`CREATE TABLE IF NOT EXISTS machine_invites (
@@ -130,6 +131,7 @@ async function getDb() {
   }
   migrateMachineDefaultOwnerColumn(_db);
   migrateMachineTrustSharedAccountColumn(_db);
+  migrateMachineRelayStandbyColumn(_db);
   _tokenVersions = loadTokenVersions(_db);
   _roles = loadRoles(_db);
   return _db;
@@ -190,6 +192,14 @@ function migrateMachineDefaultOwnerColumn(db) {
 function migrateMachineTrustSharedAccountColumn(db) {
   if (tableColumns(db, 'machine_tokens').includes('trust_shared_account')) return;
   db.run('ALTER TABLE machine_tokens ADD COLUMN trust_shared_account INTEGER NOT NULL DEFAULT 0');
+  saveDb(db);
+}
+
+// machine_tokens.relay_standby 迁移：0 = 只当入口（默认），1 = 管理员标为「可接任」—— 它的 daemon 在本机跑一个 relay 节点、
+// 存一份账号库，所有 relay 都挂了时能当主（docs/multi-relay.md 第 8 节）。
+function migrateMachineRelayStandbyColumn(db) {
+  if (tableColumns(db, 'machine_tokens').includes('relay_standby')) return;
+  db.run('ALTER TABLE machine_tokens ADD COLUMN relay_standby INTEGER NOT NULL DEFAULT 0');
   saveDb(db);
 }
 

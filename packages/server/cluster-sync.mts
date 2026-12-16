@@ -16,6 +16,8 @@ import zlib from 'node:zlib';
 export const SYNCED_FILES: readonly string[] = [
   'users.db', 'jwt-secret', 'tasks.jsonl', 'migrations.jsonl', 'project-folders.json', 'session-shows.json',
   'doc-annotations.json', 'spawned-workers.json', 'account-quota.json', 'session-status.json',
+  // 加入集群的开发机名单（cluster-members.mts）：每台并进自己的节点表
+  'cluster-members.json',
 ];
 /** 数据目录里每台 relay 各自的文件：不同步。 */
 export const LOCAL_FILES: readonly string[] = ['cluster.json', 'cluster-state.json', 'traffic.jsonl'];
