@@ -101,10 +101,15 @@ test('真 WsClient：配置里那台连不上就换地址表里的下一台；�
       await new Promise((r) => setTimeout(r, 20));
     }
   };
+  // 开发机入口（lib/relay-entry.mts）靠这两样：每次 relay_hello 都回调；relayUrl 是此刻连着的那台
+  const hellos: string[] = [];
+  client.onRelayHello(() => hellos.push(client.relayUrl));
   try {
     client.connect();
     await until(() => registers.length === 1, '换到第二台并 register');
     assert.equal(conns[0]?.url, '/ws');
+    await until(() => hellos.length === 1, '收到 relay_hello');
+    assert.deepEqual(hellos, [`ws://127.0.0.1:${live}/ws`]);
     await until(() => JSON.parse(fs.readFileSync(file, 'utf8')).urls[0] === `ws://127.0.0.1:${live}/ws`, '新地址表落盘、主在最前');
     // 主重启：断开后第一次就连主（不再先去试挂掉的那台）
     conns[0]?.ws.close(1012, 'service restart');

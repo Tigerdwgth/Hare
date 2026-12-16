@@ -3,6 +3,8 @@
 //   1. a 有数据先当主，b 跟随：经 b 登录、调接口、开 WebSocket 都到了 a；a 写的数据同步到 b；a 的数据目录里没有漏同步的文件；
 //   2. a 被杀：b 接任，旧登录照样有效（JWT 密钥同步过来了），a 上建的账号在 b 上能登录；
 //   3. a 重新起来：不抢主，跟随 b，经 a 照样能用。
+// 全程还挂着一个开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节），转给「daemon 此刻连着的那台」
+// （这里用 entryTarget 代替 daemon 的连接）：连着跟随者也好、主也好，经入口登录、开页面、开 WebSocket 都通。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
@@ -16,6 +18,7 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { parseClusterConfig, signRequest } from '../cluster-config.mts';
 import { LOCAL_FILES, SYNCED_FILES } from '../cluster-sync.mts';
+import { RelayEntry } from '../../../lib/relay-entry.mts';
 
 const SERVER_DIR = path.resolve(import.meta.dirname, '..');
 const SECRET = crypto.randomBytes(24).toString('hex');
@@ -96,6 +99,34 @@ async function me(node: Node, token: string): Promise<{ username: string; role: 
   return r.json();
 }
 
+// 开发机入口：转给 entryTarget 那台
+let entryTarget: Node = 'b';
+const entry = new RelayEntry({ target: () => `http://127.0.0.1:${ports[entryTarget]}` });
+let entryUrl = '';
+
+async function viaEntry(username: string, password: string): Promise<string> {
+  const r = await fetch(`${entryUrl}api/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }),
+  });
+  if (r.status !== 200) throw new Error(`经入口登录 ${r.status}`);
+  const token = (await r.json()).token as string;
+  const profile = await fetch(`${entryUrl}api/me`, { headers: { authorization: `Bearer ${token}` } });
+  if (profile.status !== 200) throw new Error(`经入口 /api/me ${profile.status}`);
+  assert.equal((await profile.json()).username, username);
+  return token;
+}
+
+/** 经入口开浏览器的 WebSocket，收到 relay 发来的第一条消息 */
+async function entryWebSocket(token: string): Promise<{ type: string }> {
+  const ws = new WebSocket(`${entryUrl.replace(/^http/, 'ws')}ws?token=${encodeURIComponent(token)}`);
+  try {
+    return JSON.parse(await new Promise<string>((resolve, reject) => {
+      ws.once('message', (m) => resolve(String(m)));
+      ws.once('error', reject);
+    }));
+  } finally { ws.close(); }
+}
+
 const sha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 before(async () => {
@@ -111,9 +142,13 @@ before(async () => {
   });
   start('a');
   start('b');
+  entryUrl = must(await entry.listen({ host: '127.0.0.1', port: 0 }));
 });
 
+function must<T>(v: T | null): T { if (v === null) throw new Error('入口没开'); return v; }
+
 after(async () => {
+  entry.close();
   await kill('a');
   await kill('b');
   fs.rmSync(ROOT, { recursive: true, force: true });
@@ -143,6 +178,14 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   assert.equal(typeof msg.type, 'string');
   ws.close();
 
+  // 开发机入口连着跟随者 b：页面、登录、WebSocket 都经 b 到 a（入口不带 via 头，跟随者照常转给主）
+  entryTarget = 'b';
+  const page = await fetch(entryUrl);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /<html/i);
+  const entryToken = await until(() => viaEntry('alice', 'secret-alice'), '经入口（连着 b）登录');
+  assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
+
   // a 的数据（含刚建的 bob）同步到 b
   await until(() => fs.existsSync(path.join(dirs.b, 'users.db')) && sha(path.join(dirs.b, 'users.db')) === sha(path.join(dirs.a, 'users.db')), 'users.db 同步到 b');
   assert.ok(fs.existsSync(path.join(dirs.b, 'jwt-secret')));
@@ -161,6 +204,9 @@ test('a 被杀：b 接任，旧登录照样有效，a 上建的账号能在 b �
   const bobToken = await until(() => login('b', 'bob', 'secret-bob'), 'bob 在 b 上登录');
   assert.equal((await me('b', bobToken)).username, 'bob');
   assert.match(logs.b, /a 失联，本节点接任/);
+  // 入口连着的 b 现在是主：照样能用
+  const entryToken = await until(() => viaEntry('bob', 'secret-bob'), '经入口（连着新主 b）登录');
+  assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
 });
 
 test('a 重新起来：不抢主，跟随 b，经 a 照样能用', async () => {
@@ -170,4 +216,8 @@ test('a 重新起来：不抢主，跟随 b，经 a 照样能用', async () => {
   const token = await until(() => login('a', 'bob', 'secret-bob'), '经 a 登录（转给 b）');
   assert.equal((await me('a', token)).username, 'bob');
   assert.equal((await status('a')).term, (await status('b')).term, '跟随者记下的届数和主一致');
+  // daemon 换连到 a（跟随者）：入口跟着转给 a，经 a 再到主 b
+  entryTarget = 'a';
+  const entryToken = await until(() => viaEntry('alice', 'secret-alice'), '经入口（连着 a）登录');
+  assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');
 });

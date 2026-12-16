@@ -99,7 +99,18 @@ daemon 换成 WebSocket 地址（沿用 `centralServer.url` 的路径，比如 `
 之后每次重连按这个顺序试，这一台没连上就换下一台；配置里的 `centralServer.url` 一直在名单里。连到入口时由入口转给主。
 `centralServer.url` 改了，`relays.json` 里的旧名单作废。
 
-## 7. 节点之间的接口
+## 7. 每台开发机都是入口
+
+不跑 relay 的开发机，daemon 也会在本机 tailnet 地址的 3000 端口开一个 Dashboard 入口：浏览器打开 `http://<这台开发机>:3000`
+就是完整的 Dashboard。入口把页面、接口、WebSocket 原样转给 daemon 此刻连着的那台 relay（连着的不是主时，那台再转给主）；
+daemon 换到别的 relay，入口跟着换。入口不存任何数据、不需要集群密钥，登录和权限都在 relay；和别的入口一样，各自要登录一次。
+
+- daemon 第一次连上 relay、知道集群里有哪几台之后才决定开不开。本机自己就跑着 relay（集群里某台的地址就在本机网卡上）不开：那台 relay 本来就是入口。
+- 本机不在 tailnet 里（没有 100.64.0.0/10 的地址）不开；端口被占只是不开，daemon 照常工作。日志里有「Dashboard 入口 …」或「Dashboard 入口没开：…」。
+- 配置（`~/.hare/config.json`）：`"relayEntry": false` 关掉；`"relayEntry": { "port": 3100, "host": "100.64.0.9" }` 换端口或监听地址。
+- 入口转去的是 daemon 连着的那台，所以所有 relay 都挂了时入口也打不开（回 502，等 relay 回来自己恢复）。
+
+## 8. 节点之间的接口
 
 都要带 `x-hare-cluster: <节点 id>.<毫秒时间戳>.<HMAC>` 头，HMAC 覆盖节点 id、时间、方法和路径，60 秒内有效。
 
@@ -109,17 +120,20 @@ daemon 换成 WebSocket 地址（沿用 `centralServer.url` 的路径，比如 `
 | `GET /api/cluster/manifest` | 主 | `{ term, files: [{ name, size, sha256 }] }` |
 | `GET /api/cluster/file?name=` | 主 | 文件内容（gzip），`x-sha256` 头是原文的哈希 |
 
-## 8. 代码位置
+## 9. 代码位置
 
 | 位置 | 作用 |
 |---|---|
 | `packages/server/cluster-config.mts` | `cluster.json` 校验、节点之间的签名 |
 | `packages/server/cluster-election.mts` | 谁当主（纯函数） |
 | `packages/server/cluster-sync.mts` | 同步哪些文件、清单、跟随者落盘、让位前备份 |
-| `packages/server/cluster-proxy.mts` | 入口转发 HTTP 与 WebSocket |
+| `lib/http-proxy.mts` | 转发 HTTP 与 WebSocket（relay 节点和开发机入口共用） |
+| `packages/server/cluster-proxy.mts` | relay 节点转给主时加上 `x-hare-cluster-via` |
 | `packages/server/cluster.mts` | 把上面几块串起来：轮询、角色切换、请求分流 |
 | `packages/server/index.js` | 有 `cluster.json` 时先由集群决定角色，当主才起完整的 relay |
 | `lib/relay-list.mts`、`lib/ws-client.js` | daemon 记住各台 relay、连不上换下一台 |
+| `lib/relay-entry.mts`、`lib/daemon.js` | 开发机自带的 Dashboard 入口 |
 
 测试：`packages/server/tests/cluster.test.mts`（各部件）、`packages/server/tests/cluster-e2e.test.mts`（两个真 relay 进程：
-经入口用、主被杀后接任、旧主回来不抢主）、`tests/relay-list.test.mts`（真 daemon 连接换台）。
+经入口用、主被杀后接任、旧主回来不抢主，全程另挂一个开发机入口）、`tests/relay-list.test.mts`（真 daemon 连接换台）、
+`tests/relay-entry.test.mts`（开发机入口：开不开、没有目标 / 目标连不上时怎么回）。

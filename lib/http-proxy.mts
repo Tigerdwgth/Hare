@@ -1,0 +1,95 @@
+// lib/http-proxy.mts
+// 把一个 HTTP 请求 / WebSocket 升级原样转给另一台 relay。两处在用：
+//   - relay 集群里不是主的节点转给主（packages/server/cluster-proxy.mts，加上 x-hare-cluster-via）；
+//   - 开发机 daemon 自带的 Dashboard 入口转给 relay（lib/relay-entry.mts，docs/multi-relay.md 第 7 节）。
+//
+// HTTP 逐个请求转发；WebSocket 在升级请求到达时直接和目标建一条 TCP（或 TLS）连接，把升级请求原样写过去，
+// 之后两边字节对拷 —— 握手、鉴权、心跳、关闭帧都由目标和对端自己处理，这里不解析任何一帧。
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import tls from 'node:tls';
+import type { Duplex } from 'node:stream';
+
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
+
+export interface ProxyOptions {
+  /** 目标：http(s)://主机:端口 */
+  url: string;
+  /** 额外设置的请求头（同名的原请求头被替换）。键用小写。 */
+  setHeaders?: Record<string, string>;
+  /** https 目标的证书选项（自签 / 内网 CA，见 lib/relay-http.mts 的 relayTlsOptions） */
+  tls?: tls.ConnectionOptions;
+}
+
+function forwardHeaders(req: http.IncomingMessage, setHeaders: Record<string, string>): http.OutgoingHttpHeaders {
+  const out: http.OutgoingHttpHeaders = {};
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (!HOP_BY_HOP.has(k) && v !== undefined) out[k] = v;
+  }
+  return { ...out, ...setHeaders };
+}
+
+/** 转发途中没有可用的 relay（正在选主 / 目标连不上）：502 / 503，前端和 daemon 都会自己重试。 */
+export function unavailable(res: http.ServerResponse, status = 503): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '2' });
+  res.end(JSON.stringify({ code: 'relay_switching', error: '正在切换 relay，稍等几秒会自动连上' }));
+}
+
+export function rejectUpgrade(socket: Duplex, status = 503): void {
+  socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nRetry-After: 2\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+/** 把一个 HTTP 请求转给目标，目标的响应原样回给浏览器。目标连不上回 502。 */
+export function proxyHttp(target: ProxyOptions, req: http.IncomingMessage, res: http.ServerResponse): void {
+  const base = new URL(target.url);
+  const secure = base.protocol === 'https:';
+  const upstream = (secure ? https : http).request({
+    protocol: base.protocol, hostname: base.hostname, port: base.port, method: req.method, path: req.url,
+    headers: forwardHeaders(req, target.setHeaders || {}),
+    ...(secure ? target.tls || {} : {}),
+  }, (up) => {
+    const headers: http.OutgoingHttpHeaders = {};
+    for (const [k, v] of Object.entries(up.headers)) if (!HOP_BY_HOP.has(k) && v !== undefined) headers[k] = v;
+    res.writeHead(up.statusCode || 502, headers);
+    up.pipe(res);
+    up.on('error', () => res.destroy());
+  });
+  upstream.on('error', () => {
+    if (!res.headersSent) unavailable(res, 502);
+    else res.destroy();
+  });
+  res.on('close', () => upstream.destroy());
+  req.pipe(upstream);
+}
+
+/** WebSocket 升级：连目标、把升级请求（按 setHeaders 改过头）写过去，然后双向对拷。 */
+export function proxyUpgrade(target: ProxyOptions, req: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+  const base = new URL(target.url);
+  const secure = base.protocol === 'https:';
+  const port = Number(base.port) || (secure ? 443 : 80);
+  const upstream: net.Socket = secure
+    ? tls.connect({ host: base.hostname, port, servername: net.isIP(base.hostname) ? undefined : base.hostname, ...target.tls })
+    : net.connect({ host: base.hostname, port });
+  const set = target.setHeaders || {};
+  const lines = [`${req.method} ${req.url} HTTP/1.1`];
+  const raw = req.rawHeaders;
+  for (let i = 0; i < raw.length; i += 2) {
+    if (!((raw[i] as string).toLowerCase() in set)) lines.push(`${raw[i]}: ${raw[i + 1]}`);
+  }
+  for (const [k, v] of Object.entries(set)) lines.push(`${k}: ${v}`);
+  const fail = () => { upstream.destroy(); socket.destroy(); };
+  upstream.once(secure ? 'secureConnect' : 'connect', () => {
+    upstream.write(lines.join('\r\n') + '\r\n\r\n');
+    if (head.length) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on('error', () => {
+    if (socket.writable && upstream.bytesRead === 0) rejectUpgrade(socket, 502);
+    else socket.destroy();
+  });
+  socket.on('error', fail);
+  upstream.on('close', () => socket.destroy());
+  socket.on('close', () => upstream.destroy());
+}

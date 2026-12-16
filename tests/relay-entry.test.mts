@@ -1,0 +1,84 @@
+// 开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节）。
+// 经入口到真 relay 集群的整条链路在 packages/server/tests/cluster-e2e.test.mts；这里测入口自己的判断：
+// 地址换算、本机是不是 relay 节点、没有目标 / 目标连不上时怎么回。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import { once } from 'node:events';
+import WebSocket, { WebSocketServer } from 'ws';
+import { RelayEntry, httpOrigin, localAddresses, runsRelayLocally } from '../lib/relay-entry.mts';
+
+test('httpOrigin：daemon 连的 ws(s) 地址换成入口要转去的 http(s) 地址', () => {
+  assert.equal(httpOrigin('ws://100.64.0.1:3000/ws'), 'http://100.64.0.1:3000');
+  assert.equal(httpOrigin('wss://relay.example.com/ws?x=1'), 'https://relay.example.com');
+  assert.equal(httpOrigin('http://100.64.0.1:3000'), null);
+  assert.equal(httpOrigin('不是地址'), null);
+  assert.equal(httpOrigin(null), null);
+});
+
+test('runsRelayLocally：集群里有一台就在本机（任一网卡地址或 localhost）就不开入口', () => {
+  const local = localAddresses({
+    lo0: [{ address: '127.0.0.1', family: 'IPv4' } as never],
+    utun4: [{ address: '100.64.0.7', family: 'IPv4' } as never, { address: 'fd7a:115c:a1e0::7', family: 'IPv6' } as never],
+  });
+  assert.equal(runsRelayLocally(['ws://100.64.0.1:3000/ws', 'ws://100.64.0.7:3000/ws'], local), true);
+  assert.equal(runsRelayLocally(['ws://[fd7a:115c:a1e0::7]:3000/ws'], local), true);
+  assert.equal(runsRelayLocally(['ws://localhost:3000/ws'], local), true);
+  assert.equal(runsRelayLocally(['ws://100.64.0.1:3000/ws', 'wss://relay.example.com/ws'], local), false);
+});
+
+async function freePort(): Promise<number> {
+  const s = net.createServer().listen(0, '127.0.0.1');
+  await once(s, 'listening');
+  const port = (s.address() as net.AddressInfo).port;
+  s.close();
+  return port;
+}
+
+test('还不知道转给谁：接口回 503 relay_switching，WebSocket 升级回 503', async () => {
+  const entry = new RelayEntry({ target: () => null });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const r = await fetch(`${url}api/me`);
+    assert.equal(r.status, 503);
+    assert.equal((await r.json()).code, 'relay_switching');
+    const ws = new WebSocket(`${url!.replace(/^http/, 'ws')}ws`);
+    const [err] = await once(ws, 'error') as [Error];
+    assert.match(err.message, /503/);
+  } finally { entry.close(); }
+});
+
+test('转给的 relay 连不上：接口回 502；换到活着的那台后接口和 WebSocket 原样转过去（请求头不加料）', async () => {
+  const dead = `http://127.0.0.1:${await freePort()}`;
+  const seen: http.IncomingHttpHeaders[] = [];
+  const relay = http.createServer((req, res) => {
+    seen.push(req.headers);
+    res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ path: req.url }));
+  });
+  const wss = new WebSocketServer({ server: relay });
+  wss.on('connection', (socket, req) => socket.send(JSON.stringify({ type: 'hello', path: req.url })));
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const live = `http://127.0.0.1:${(relay.address() as net.AddressInfo).port}`;
+
+  let target = dead;
+  const entry = new RelayEntry({ target: () => target });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    assert.equal((await fetch(`${url}api/me`)).status, 502);
+    target = live;
+    const r = await fetch(`${url}api/me?x=1`, { headers: { authorization: 'Bearer t' } });
+    assert.deepEqual(await r.json(), { path: '/api/me?x=1' });
+    assert.equal(seen.at(-1)?.authorization, 'Bearer t');
+    assert.equal(seen.at(-1)?.['x-hare-cluster-via'], undefined, '入口不是集群节点，不带 via 头');
+    const ws = new WebSocket(`${url!.replace(/^http/, 'ws')}ws?token=t`);
+    const [first] = await once(ws, 'message') as [Buffer];
+    assert.deepEqual(JSON.parse(String(first)), { type: 'hello', path: '/ws?token=t' });
+    ws.close();
+  } finally {
+    entry.close();
+    wss.close();
+    relay.close();
+  }
+});
