@@ -208,3 +208,24 @@ test('exact session names keep stop, create and rename isolated from prefix matc
   assert.ok(terminal.hasSession('cc-api-server'));
   pm.stopSession('cc-api-s');
 });
+
+test('getCleanEnv drops the launching terminal\'s color and terminal variables', () => {
+  const { getCleanEnv } = require('../lib/pty-manager');
+  const keys = ['NO_COLOR', 'FORCE_COLOR', 'TERM', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'COLORTERM'];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  Object.assign(process.env, {
+    NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'tmux-256color', TERM_PROGRAM: 'tmux',
+    TMUX: '/tmp/tmux-1/default,1,0', TMUX_PANE: '%3', COLORTERM: '',
+  });
+  try {
+    const env = getCleanEnv();
+    for (const k of ['NO_COLOR', 'FORCE_COLOR', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE']) assert.equal(env[k], undefined, k);
+    assert.equal(env.TERM, 'xterm-256color');
+    assert.equal(env.COLORTERM, 'truecolor');
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});
