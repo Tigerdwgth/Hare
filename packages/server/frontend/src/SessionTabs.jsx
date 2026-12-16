@@ -120,7 +120,7 @@ function activateRow(e) {
 // ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 未归类列表；重命名 + 拖拽 ──
 
 // inline 文本编辑（重命名会话/文件夹共用）
-function EditableText({ value, onSubmit, onCancel, ariaLabel = undefined, T }) {
+function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel = undefined, T }) {
   const ref = useRef(null);
   useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
   return (
@@ -135,7 +135,7 @@ function EditableText({ value, onSubmit, onCancel, ariaLabel = undefined, T }) {
         if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}
-      onBlur={e => onSubmit(e.currentTarget.value)}
+      onBlur={e => (onBlur || onSubmit)(e.currentTarget.value)}
       style={{
         flex: 1, minWidth: 0, fontSize: '0.78rem',
         background: T.bgBase, color: T.textPrimary,
@@ -515,12 +515,15 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
   );
 });
 
-// 新建文件夹的命名行：回车（或点别处）才真的建，名字留空就用默认名；Esc 取消。
+// 新建文件夹的命名行：回车才建（名字留空就用默认名），Esc 取消。
+// 点到别处：起了名字就按这个名字建，没动过（还是默认名或空）就当取消 —— 连点「新建」时
+// 按钮先抢走焦点，不这样的话每点一下都会用默认名建一个。
 // 输入框被卸载时浏览器可能再补发一次 blur，done 保证一行最多建一个、取消后不会再建。
 function DraftFolderRow({ parentId, depth, callbacks, T }) {
   const t = useT();
   const done = useRef(false);
   const finish = (fn) => { if (done.current) return; done.current = true; fn(); };
+  const defaultName = t('sessions.newFolderName');
   return (
     <div className="folder-row folder-draft" style={{
       display: 'flex', alignItems: 'center', columnGap: '4px',
@@ -529,9 +532,11 @@ function DraftFolderRow({ parentId, depth, callbacks, T }) {
       <span style={{ width: 12, flexShrink: 0 }} />
       <Icon name="folder" size={14} />
       <EditableText
-        value={t('sessions.newFolderName')}
+        value={defaultName}
         ariaLabel={t('sessions.newFolderNameAria')}
         onSubmit={(v) => finish(() => callbacks.onCreateFolder(v, parentId))}
+        onBlur={(v) => finish(() => (v.trim() && v.trim() !== defaultName
+          ? callbacks.onCreateFolder(v, parentId) : callbacks.onCancelCreateFolder()))}
         onCancel={() => finish(() => callbacks.onCancelCreateFolder())}
         T={T}
       />
@@ -615,7 +620,7 @@ function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active,
       {tree.rootFolders.length === 0 && tree.pinnedFolders.length === 0 && !callbacks.folderDraft && (
         <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
           {t('sessions.projectsEmpty')}
-          <button type="button" onClick={() => callbacks.onStartCreateFolder(null)}
+          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => callbacks.onStartCreateFolder(null)}
             style={{ marginLeft: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '4px 6px', cursor: 'pointer' }}>
             {t('sessions.newFolder')}
           </button>

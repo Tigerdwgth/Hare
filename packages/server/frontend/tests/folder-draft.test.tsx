@@ -34,7 +34,7 @@ function Harness({ folders }: { folders: ProjectFolder[] }) {
   useEffect(() => { handleMessage({ type: 'project_folders', folders } as { type: string }); }, [handleMessage, folders]);
   return (
     <ThemeContext.Provider value={DARK}>
-      {/* 和 Dashboard 侧栏顶上的「新建文件夹」按钮一样：只调 startCreateFolder(null) */}
+      {/* 只调 startCreateFolder(null)、会抢焦点的按钮：验证命名框失焦时的处理（Dashboard 那个按钮不抢焦点，见 project-folders-dashboard） */}
       <button type="button" className="toolbar-new-folder" onClick={() => startCreateFolder(null)} />
       <Tabs selfUsername="kai" activeSessions={sessions} projectFolders={pf.folders} openTerminals={[]} active={null}
         onCreateFolder={pf.createFolder} folderDraft={pf.draft}
@@ -64,7 +64,14 @@ const rightClick = (el: Element) => act(() => { el.dispatchEvent(new window.Mous
 const press = (el: Element, key: string) => act(() => { el.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
 // React 的 onBlur 听的是会冒泡的 focusout
 const blur = (el: Element) => act(() => { el.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true })); });
-const startFromToolbar = () => click($(host, '.toolbar-new-folder'));
+// 照浏览器的顺序点：mousedown（没被拦就把焦点挪到按钮上，命名框随之失焦）→ click。jsdom 的 click 事件本身不挪焦点。
+const realClick = (el: HTMLElement) => act(() => {
+  const down = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+  el.dispatchEvent(down);
+  if (!down.defaultPrevented) el.focus();
+  el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+});
+const startFromToolbar = () => realClick($(host, '.toolbar-new-folder'));
 const drafts = () => $$(host, '.folder-draft');
 const draftInput = () => $(must(drafts()[0], '命名行'), 'input', HTMLInputElement);
 const folderRow = (name: string) => $(host, `.folder-row[aria-label="文件夹 ${name}"]`);
@@ -82,7 +89,7 @@ describe('新建文件夹：先起名再建', () => {
     expect(sent).toEqual([]);
   });
 
-  test('连点几次新建，还是只有一行命名框', () => {
+  test('连点几次新建（每次按钮都抢走焦点），还是只有一行命名框，一个都不建', () => {
     render();
     startFromToolbar(); startFromToolbar(); startFromToolbar();
     expect(drafts()).toHaveLength(1);
@@ -119,7 +126,15 @@ describe('新建文件夹：先起名再建', () => {
     expect(drafts()).toHaveLength(0);
   });
 
-  test('点到别处（blur）= 用当前名字建好', () => {
+  test('没起名就点到别处 = 取消，不建', () => {
+    render();
+    startFromToolbar();
+    blur(draftInput());
+    expect(sent).toEqual([]);
+    expect(drafts()).toHaveLength(0);
+  });
+
+  test('起了名再点到别处 = 按这个名字建，只建一个', () => {
     render();
     startFromToolbar();
     const input = draftInput();

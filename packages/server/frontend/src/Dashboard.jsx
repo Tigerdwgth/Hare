@@ -804,6 +804,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
+                  // 不抢焦点：命名框开着时再点一下不会先让它失焦（失焦 = 取消或按已起的名字建）
+                  onMouseDown={e => e.preventDefault()}
                   onClick={() => { setSidebarTab('running'); projectFolders.startCreateFolder(null); }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
                   <Icon name="folder-plus" size={14} />

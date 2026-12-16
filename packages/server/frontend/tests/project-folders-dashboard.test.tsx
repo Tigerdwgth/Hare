@@ -187,8 +187,16 @@ describe('项目文件夹：整页接线', () => {
   test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
     await boot();
     // 连点两下也只出一行命名框，起名回车才发给 relay
-    await fire($(host, '[aria-label="新建文件夹"]'), 'click');
-    await fire($(host, '[aria-label="新建文件夹"]'), 'click');
+    // 照浏览器的顺序点：mousedown 没被拦就把焦点挪到按钮上（命名框随之失焦），再 click
+    const realClick = (el: HTMLElement) => act(async () => {
+      const down = new window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
+      el.dispatchEvent(down);
+      if (!down.defaultPrevented) el.focus();
+      el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    });
+    await realClick($(host, '[aria-label="新建文件夹"]'));
+    await realClick($(host, '[aria-label="新建文件夹"]'));
+    await realClick($(host, '[aria-label="新建文件夹"]'));
     expect(sent('create_folder')).toEqual([]);
     expect($$(host, '.folder-draft')).toHaveLength(1);
     const input = $(host, '.folder-draft input', HTMLInputElement);
