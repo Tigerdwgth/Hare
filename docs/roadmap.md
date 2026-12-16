@@ -14,10 +14,9 @@
 
 会话的归属由 relay 登记并强制鉴权，无主会话只有管理员看得到。
 
-### 归属转交的 UI 入口
+### 归属的 UI 入口
 
-当前只有 HTTP 接口（`GET/POST /api/session-owners`、`POST /api/session-owners/claim-all`），管理员要用 curl 转交归属。
-侧边栏未归类会话的组标题已显示归属，但右键菜单里还没有「转交给…」的操作项。
+单个会话已能在右键菜单（手机是会话操作）里「转交给…」；**批量认领**（`POST /api/session-owners/claim-all`）还只有 HTTP 接口。
 
 **开发机上判不出归属的旧文件夹没有认领入口**：`GET /api/session-owners` 返回的 `folderLedger` 是各开发机本地旧文件夹的归属
 （只在导入项目文件夹时用），没有对应的写接口。判不出归属的旧文件夹（根级空文件夹、里面全是无主会话的）不会导进任何人的项目文件夹，

@@ -38,6 +38,7 @@ import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
+const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
 
@@ -329,6 +330,8 @@ export default function MobileSessionList({
     if (session.canShare) {
       items.unshift({ key: 'share', label: t('mobile.shareWindow'), icon: 'share', onSelect: () => setSheet({ kind: 'share', session }) });
     }
+    // 改会话主人：只有管理员有
+    if (isAdmin) items.push({ key: 'transfer', label: t('sessions.menuTransfer'), icon: 'user', onSelect: () => setSheet({ kind: 'transfer', session }) });
     if (onViewMessages) {
       const unread = messageBadges?.get(sessionKey(session.machineId, session.sessionId))?.unread || 0;
       items.unshift({
@@ -662,6 +665,7 @@ export default function MobileSessionList({
       </div>
 
       {sheet?.kind === 'share' && <SessionSharing token={token} session={sheet.session} onClose={close} />}
+      {sheet?.kind === 'transfer' && <LazyPanel><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>}
       {sheet?.kind === 'session' && (
         <MobileActionSheet
           title={getRunningSessionTitle(sheet.session)}

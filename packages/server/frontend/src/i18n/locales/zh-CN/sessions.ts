@@ -126,4 +126,12 @@ export default {
   sharingShareWith: '共享给',
   sharingPickUser: '选择用户',
   sharingShare: '共享',
+  menuTransfer: '转交给…',
+  transferTitle: '转交会话',
+  transferCurrentOwner: '当前主人：{owner}',
+  transferHint: '转交后会话归新主人，迁移、共享等由新主人管理；原来的共享名单不变。',
+  transferTo: '转交给',
+  transferSubmit: '转交',
+  transferLoadFailed: '读取用户名单失败',
+  transferFailed: '转交失败',
 } as const satisfies Domain;

@@ -115,6 +115,14 @@ const en: DomainShape<typeof zh> = {
   sharingShareWith: 'Share with',
   sharingPickUser: 'Choose a user',
   sharingShare: 'Share',
+  menuTransfer: 'Transfer to…',
+  transferTitle: 'Transfer session',
+  transferCurrentOwner: 'Current owner: {owner}',
+  transferHint: 'After the transfer the session belongs to the new owner, who then manages migration and sharing. Existing shares stay as they are.',
+  transferTo: 'Transfer to',
+  transferSubmit: 'Transfer',
+  transferLoadFailed: 'Could not load the user list',
+  transferFailed: 'Could not transfer the session',
 };
 
 export default en;
