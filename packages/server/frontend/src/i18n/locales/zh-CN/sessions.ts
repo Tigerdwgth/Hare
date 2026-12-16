@@ -74,6 +74,7 @@ export default {
   newFolder: '新建文件夹',
   /** 新建文件夹时的默认名字（会存到 relay 上，就是这个文件夹的名字） */
   newFolderName: '新文件夹',
+  newFolderNameAria: '给新文件夹起名（回车建好，Esc 取消）',
   folderAria: '文件夹 {name}',
   projectsEmpty: '还没有文件夹，可以新建一个来整理会话。',
   dropToRoot: '拖到这里移到最外层',

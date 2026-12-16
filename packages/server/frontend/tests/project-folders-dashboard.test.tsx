@@ -186,10 +186,21 @@ describe('项目文件夹：整页接线', () => {
 
   test('「新建文件夹」按钮 / 右键文件夹：发给 relay 的请求不带机器名；relay 推回新树后列表跟着变', async () => {
     await boot();
+    // 连点两下也只出一行命名框，起名回车才发给 relay
     await fire($(host, '[aria-label="新建文件夹"]'), 'click');
-    expect(sent('create_folder')).toEqual([{ type: 'create_folder', name: '新文件夹', parentId: null }]);
-    await emit({ type: 'project_folders', folders: [...TREE, { id: 'new', name: '新文件夹', parentId: null }] });
-    expect(folderRowOrNull('新文件夹')).not.toBeNull();
+    await fire($(host, '[aria-label="新建文件夹"]'), 'click');
+    expect(sent('create_folder')).toEqual([]);
+    expect($$(host, '.folder-draft')).toHaveLength(1);
+    const input = $(host, '.folder-draft input', HTMLInputElement);
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      input.value = '数据合成';
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(sent('create_folder')).toEqual([{ type: 'create_folder', name: '数据合成', parentId: null }]);
+    expect($$(host, '.folder-draft')).toHaveLength(0);
+    await emit({ type: 'project_folders', folders: [...TREE, { id: 'new', name: '数据合成', parentId: null }] });
+    expect(folderRowOrNull('数据合成')).not.toBeNull();
 
     const realConfirm = window.confirm;
     window.confirm = () => true;
@@ -204,7 +215,7 @@ describe('项目文件夹：整页接线', () => {
     await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
       { sessionId: 'sim', cwd: '/w/sim', folderId: 'arm' }, { sessionId: 'web', cwd: '/w/web', folderId: null },
     ] });
-    await emit({ type: 'project_folders', folders: [TREE[0], { id: 'new', name: '新文件夹', parentId: null }] });
+    await emit({ type: 'project_folders', folders: [TREE[0], { id: 'new', name: '数据合成', parentId: null }] });
     expect(folderRowOrNull('官网')).toBeNull();
     expect(cwds(unfiled())).toEqual(['/gpu/scratch', '/w/web']);
   });

@@ -67,6 +67,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
         onRenameSession={(...a: unknown[]) => calls.push(['rename', ...a])}
         onMoveSession={(...a: unknown[]) => calls.push(['move-session', ...a])}
         onCreateFolder={(...a: unknown[]) => calls.push(['create-folder', ...a])}
+        onStartCreateFolder={(...a: unknown[]) => calls.push(['start-create', ...a])}
         onRenameFolder={(...a: unknown[]) => calls.push(['rename-folder', ...a])}
         onDeleteFolder={(...a: unknown[]) => calls.push(['delete-folder', ...a])}
         onMoveFolder={(...a: unknown[]) => calls.push(['move-folder', ...a])}
@@ -262,10 +263,10 @@ describe('桌面：折叠', () => {
     expect(JSON.parse(must(localStorage.getItem('folderCollapsed:@projects'), '折叠状态'))).toEqual({ train: true });
   });
 
-  test('空状态按钮新建根级文件夹', () => {
-    render({ projectFolders: [] });
+  test('空状态按钮先出命名框，不直接建', () => {
+    render({ projectFolders: [], onStartCreateFolder: (...a: unknown[]) => calls.push(['start-create', ...a]) });
     click($(host, '.project-empty button'));
-    expect(calls).toEqual([['create-folder', '新文件夹', null]]);
+    expect(calls).toEqual([['start-create', null]]);
   });
 });
 
@@ -332,7 +333,7 @@ describe('桌面：右键菜单', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(calls).toEqual([
       ['rename-folder', 'arm', '机械臂二期'],
-      ['create-folder', '新文件夹', 'arm'],
+      ['start-create', 'arm'],
       ['delete-folder', 'arm'],
     ]);
   });

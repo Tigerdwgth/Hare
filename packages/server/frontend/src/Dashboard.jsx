@@ -804,7 +804,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   <Icon name="plus" size={14} /> {t('mobile.newSessionButton')}
                 </button>
                 {projectFolders.available && <button type="button" aria-label={t('sessions.newFolder')} title={t('sessions.newFolder')}
-                  onClick={() => projectFolders.createFolder(t('sessions.newFolderName'), null)}
+                  onClick={() => { setSidebarTab('running'); projectFolders.startCreateFolder(null); }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm }}>
                   <Icon name="folder-plus" size={14} />
                 </button>}
@@ -825,6 +825,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onMoveSession={projectFolders.moveSession}
                 onPinInFolder={projectFolders.pinInFolder}
                 onCreateFolder={projectFolders.createFolder}
+                folderDraft={projectFolders.draft}
+                onStartCreateFolder={projectFolders.startCreateFolder}
+                onCancelCreateFolder={projectFolders.cancelCreateFolder}
                 onRenameFolder={projectFolders.renameFolder}
                 onDeleteFolder={projectFolders.deleteFolder}
                 onMoveFolder={projectFolders.moveFolder}

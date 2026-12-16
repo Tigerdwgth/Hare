@@ -68,6 +68,7 @@ const en: DomainShape<typeof zh> = {
   choosePosition: 'Choose position',
   newFolder: 'New folder',
   newFolderName: 'New folder',
+  newFolderNameAria: 'Name the new folder (Enter to create, Esc to cancel)',
   folderAria: 'Folder {name}',
   projectsEmpty: 'No folders yet. Create one to organize sessions.',
   dropToRoot: 'Drop here to move to the top level',

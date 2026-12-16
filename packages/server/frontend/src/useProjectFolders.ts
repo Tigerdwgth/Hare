@@ -31,6 +31,9 @@ export interface ProjectFolder {
 }
 
 /** relay → 浏览器：这个人的整棵树（全量，只有自己的）。 */
+/** 正在命名的新文件夹：建在哪个文件夹下面（null = 最外层）。 */
+export interface FolderDraft { parentId: string | null }
+
 export interface ProjectFoldersMessage {
   type: 'project_folders';
   folders: ProjectFolder[];
@@ -115,7 +118,13 @@ export default function useProjectFolders<S extends FiledSession>(
     });
   }, [send, setActiveSessions, notify]);
 
+  // 正在命名、还没建出来的文件夹（侧栏里的一行输入框）：先起名再建，连点「新建」也只有这一行，不会一下建出一堆
+  const [draft, setDraft] = useState<FolderDraft | null>(null);
+  const startCreateFolder = useCallback((parentId: string | null | undefined) => setDraft({ parentId: parentId || null }), []);
+  const cancelCreateFolder = useCallback(() => setDraft(null), []);
+
   const createFolder = useCallback((name: string | null | undefined, parentId: string | null | undefined) => {
+    setDraft(null);
     send({ type: 'create_folder', name: String(name || '').trim() || t('sessions.newFolderName'), parentId: parentId || null });
   }, [send]);
 
@@ -141,7 +150,7 @@ export default function useProjectFolders<S extends FiledSession>(
   }, [send]);
 
   return {
-    available: folders !== null, folders,
-    handleMessage, moveSession, pinInFolder, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
+    available: folders !== null, folders, draft,
+    handleMessage, moveSession, pinInFolder, startCreateFolder, cancelCreateFolder, createFolder, renameFolder, deleteFolder, moveFolder, pinFolder,
   };
 }
