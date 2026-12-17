@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- 站点基址：https://tigerdwgth.github.io/Hare/ 。换域名时用 website/tools/set-base-url.sh 一次替换全部出现处（见 website/README.md）。 -->
 <title>Hare（狡兔）— 多机 Claude Code / Codex / OpenCode 会话控制台</title>
-<meta name="description" content="Hare（狡兔）是自托管的开源 ADE：把多台开发机上的 Claude Code、Codex、OpenCode 会话（zmx）汇到一个网页控制台，看状态灯、开终端、让 agent 互发消息和派任务，手机与飞书提醒。">
+<meta name="description" content="把多台开发机上的 Claude Code、Codex 和 OpenCode 会话放在一起。收到飞书或手机提醒后，打开对应终端继续工作。支持团队交接和重启后恢复对话。">
 <link rel="canonical" href="https://tigerdwgth.github.io/Hare/">
 <link rel="alternate" hreflang="zh-CN" href="https://tigerdwgth.github.io/Hare/">
 <link rel="alternate" hreflang="en" href="https://tigerdwgth.github.io/Hare/en/">
@@ -13,7 +13,7 @@
 <link rel="alternate" type="text/markdown" href="https://tigerdwgth.github.io/Hare/llms-full.zh.txt" title="本页的 Markdown 版">
 <link rel="describedby" type="text/plain" href="https://tigerdwgth.github.io/Hare/llms.txt">
 <meta name="robots" content="index, follow, max-image-preview:large">
-<meta name="author" content="Hare contributors">
+<meta name="author" content="yijunliu">
 <meta name="theme-color" content="#f4f0e4" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#13140f" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
@@ -21,7 +21,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
 <meta property="og:title" content="Hare（狡兔）— 下一代 ADE：多机 Claude Code / Codex / OpenCode 会话控制台">
-<meta property="og:description" content="把多台开发机上的 Claude Code、Codex、OpenCode 会话汇到一处：状态灯、完整终端、agent 互发消息、任务看板、手机与飞书提醒。自托管，MIT 协议。">
+<meta property="og:description" content="把多台开发机上的 Claude Code、Codex 和 OpenCode 会话放在一起。收到飞书或手机提醒后，打开对应终端继续工作。支持团队交接和重启后恢复对话。">
 <meta property="og:url" content="https://tigerdwgth.github.io/Hare/">
 <meta property="og:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
 <meta property="og:image:width" content="1200">
@@ -29,7 +29,7 @@
 <meta property="og:image:alt" content="Hare 的「三窟」标志（土丘开三个洞口，中间的洞口是一只兔子）与一句话介绍：一个控制台管理每台开发机上的 Claude Code、Codex、OpenCode 会话">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Hare（狡兔）— 下一代 ADE：多机 Claude Code / Codex / OpenCode 会话控制台">
-<meta name="twitter:description" content="把多台开发机上的 agent 会话汇到一处：状态灯、完整终端、agent 互发消息、任务看板、手机与飞书提醒。自托管，MIT 协议。">
+<meta name="twitter:description" content="把多台开发机上的 Claude Code、Codex 和 OpenCode 会话放在一起。收到飞书或手机提醒后，打开对应终端继续工作。支持团队交接和重启后恢复对话。">
 <meta name="twitter:image" content="https://tigerdwgth.github.io/Hare/assets/img/og-image.png">
 <meta name="twitter:image:alt" content="Hare 的「三窟」标志与一句话介绍">
 <link rel="icon" href="favicon.ico" sizes="32x32">
@@ -42,14 +42,20 @@
   "@context": "https://schema.org",
   "@graph": [
     {
+      "@type": "Person",
+      "@id": "https://tigerdwgth.github.io/Hare/#author",
+      "name": "yijunliu"
+    },
+    {
       "@type": "Organization",
       "@id": "https://tigerdwgth.github.io/Hare/#org",
-      "name": "Hare contributors",
+      "name": "Hare",
       "url": "https://github.com/Tigerdwgth/Hare",
       "logo": "https://tigerdwgth.github.io/Hare/assets/img/icon-512.png"
     },
     {
       "@type": "WebSite",
+      "author": { "@id": "https://tigerdwgth.github.io/Hare/#author" },
       "@id": "https://tigerdwgth.github.io/Hare/#website",
       "name": "Hare",
       "alternateName": "狡兔",
@@ -60,6 +66,7 @@
     },
     {
       "@type": "WebPage",
+      "author": { "@id": "https://tigerdwgth.github.io/Hare/#author" },
       "@id": "https://tigerdwgth.github.io/Hare/#webpage",
       "url": "https://tigerdwgth.github.io/Hare/",
       "name": "Hare（狡兔）— 多机 Claude Code / Codex / OpenCode 会话控制台",
@@ -67,7 +74,7 @@
       "isPartOf": { "@id": "https://tigerdwgth.github.io/Hare/#website" },
       "about": { "@id": "https://tigerdwgth.github.io/Hare/#software" },
       "primaryImageOfPage": "https://tigerdwgth.github.io/Hare/assets/img/og-image.png",
-      "dateModified": "2026-12-02"
+      "dateModified": "2026-12-16"
     },
     {
       "@type": "SoftwareApplication",
@@ -148,12 +155,12 @@
         {
           "@type": "Question",
           "name": "数据放在哪里？会经过第三方吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "都在你自己部署的机器上。relay 保存账号、会话归属与共享、置顶和通知设置（users.db），以及任务看板（tasks.jsonl）和迁移记录（migrations.jsonl）；agent 之间的消息只放在 relay 的内存里，不落盘。开发机的配置在 ~/.hare/config.json（权限 0600）。只有开启通知时才会访问外部服务：系统通知经浏览器厂商的推送服务，飞书通知发到你填的群机器人 webhook；通知里只有会话名、状态和机器名。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "账号、会话归属和任务看板存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。" }
         },
         {
           "@type": "Question",
           "name": "需要把服务暴露到公网吗？",
-          "acceptedAnswer": { "@type": "Answer", "text": "不需要。relay 只要放在所有开发机和你的浏览器都连得上的一台机器上。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，把 HOST 绑到 Tailscale IP，不向公网开端口。开发机上的 daemon 是主动连出到 relay 的，本身不监听网络端口。" }
+          "acceptedAnswer": { "@type": "Answer", "text": "无需开放公网端口。开发机主动连接 relay。在 Tailscale 网络中，开发机可通过 7383 端口提供看板入口，也可以为终端直连监听专用端口。" }
         },
         {
           "@type": "Question",
@@ -191,13 +198,13 @@
 
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="./" aria-label="Hare 首页">
+    <a class="brand" href="index.html" aria-label="Hare 首页">
       <img class="logo-light" src="assets/img/logo.svg" width="30" height="30" alt="">
       <img class="logo-dark" src="assets/img/logo-dark.svg" width="30" height="30" alt="">
       Hare <small>狡兔</small>
     </a>
     <nav class="nav" aria-label="页内导航">
-      <a href="#what">是什么</a>
+      <a href="#what">交接</a>
       <a href="#features">功能</a>
       <a href="#architecture">架构</a>
       <a href="#quickstart">快速开始</a>
@@ -205,7 +212,7 @@
       <a href="#faq">FAQ</a>
     </nav>
     <div class="tools">
-      <a class="chip" href="en/" lang="en" hreflang="en" aria-label="English version">EN</a>
+      <a class="chip" href="en/index.html" lang="en" hreflang="en" aria-label="English version">EN</a>
       <button class="chip theme-toggle" type="button" aria-pressed="false" aria-label="切换到深色">
         <svg class="sun" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM5 5h6v6H5zM2 2h2v2H2zM12 2h2v2h-2zM2 12h2v2H2zM12 12h2v2h-2z"/></svg>
         <svg class="moon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M6 1h4v2H8v2H6v6h2v2h6v-2h1v3h-2v2H5v-2H3v-2H1V5h2V3h3z"/></svg>
@@ -222,9 +229,9 @@
     <div>
       <p class="kicker"><span class="lamp run" aria-hidden="true"></span> 开源 · 自托管 · MIT 协议 · v4.3.0</p>
       <h1 id="hero-title">Hare<span>狡兔</span></h1>
-      <p class="tagline">下一代 ADE<em>Agentic Development Environment，面向 agent 的开发环境</em></p>
+      <p class="tagline">多台开发机，一个工作台</p>
       <blockquote class="motto"><p>「狡兔有三窟。」<span lang="en">A cunning hare has three burrows.</span></p><cite>《战国策·齐策四》</cite></blockquote>
-      <p class="lede">你的 Claude Code、Codex、OpenCode 会话分散在多台开发机上。Hare 把它们汇到一个网页控制台：谁在跑、谁做完了、谁在等你确认，一眼看清；点开就是完整终端，离开电脑时手机和飞书会提醒你。</p>
+      <p class="lede">用 Hare 同时管理 Claude Code、Codex 和 OpenCode。哪台机器跑完了测试，哪个任务正在等你确认，打开看板就能看到。点进会话，回到原来的终端继续工作。</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/Tigerdwgth/Hare" rel="noopener">
           <svg viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><path fill="currentColor" d="M2 2h9v2H6v2h2v2h2v2h2V5h2v9H5v-2h5v-2H8V8H6V6H4v5H2z"/></svg>
@@ -232,7 +239,7 @@
         </a>
         <a class="btn" href="#quickstart">快速开始</a>
       </div>
-      <p class="meta">需要 Node.js ≥ 22.18 与 zmx · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
+      <p class="meta">网站作者 yijunliu<br>需要 Node.js ≥ 22.18 与 zmx · 桌面浏览器与手机 PWA · macOS 菜单栏状态灯</p>
     </div>
     <figure class="shot">
       <div class="frame">
@@ -258,12 +265,13 @@
 <section id="what" class="alt" aria-labelledby="what-title">
   <div class="wrap">
     <div class="sec-head">
-      <span class="sec-no">01 / 是什么</span>
-      <h2 id="what-title">一段话说清楚 Hare</h2>
+      <span class="sec-no">01 / 交接</span>
+      <h2 id="what-title">换人、换机，怎么接着做？</h2>
     </div>
     <div class="define">
-      <p><strong>Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。</strong>它把分散在多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一处：左栏列出所有机器上的会话，每个会话一盏状态灯，点开就是完整终端；agent 之间可以互发消息、互相提问、按任务看板派活和交接；会话等你确认、做完了、或者在问你时，通过手机系统通知（Web Push）和飞书群机器人提醒你。</p>
-      <p>架构是三层：浏览器 ↔ relay（Node.js + WebSocket 的中央服务器）↔ 每台开发机上的 daemon。全部跑在你自己的机器上，MIT 协议，源码在 <a href="https://github.com/Tigerdwgth/Hare" rel="noopener">github.com/Tigerdwgth/Hare</a>。</p>
+      <p><strong>先找到要处理的会话。</strong> 同一个项目可以包含多台开发机上的任务。手机或飞书收到提醒后，打开项目查看状态和终端输出。</p>
+      <p><strong>再把工作交给同事。</strong> 共享会话后，两个人可以操作同一个终端。需要变更负责人时，管理员可以在会话菜单中选择「转交给…」。</p>
+      <p><strong>开发机重启后，找回原对话。</strong> 启动时，Hare 会尝试按记录恢复会话。核对工作目录和上次输出，再决定下一步。训练等后台进程需要单独检查。</p>
     </div>
     <h3 class="sr-only">术语</h3>
     <dl class="terms">
@@ -377,6 +385,15 @@
         </div>
         <figcaption><b>界面截图 · 演示环境。</b>手机版 <code>/m</code>：会话列表、agent 的提问、终端。顶栏的应用图标换成了本站的像素兔标志（应用现用的图标不是项目自有素材）。</figcaption>
       </figure>
+    </div>
+
+    <div class="group">
+      <h3><span class="lamp run" aria-hidden="true"></span>跨设备工作</h3>
+      <div class="cards">
+        <article class="card"><h4>新电脑接入</h4><p>在已连接的开发机运行 <code>hare pair host</code>，保持窗口打开。在新电脑运行 <code>hare pair connect</code>，输入临时配对码，用原账号登录。下次用 <code>hare pair open</code> 重连。</p><p class="src"><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/tailcat.md">docs/tailcat.md</a></p></article>
+        <article class="card"><h4>一次性传文件</h4><p>发送方运行 <code>hare pair send report.pdf</code>，接收方运行 <code>hare pair recv ~/Downloads</code> 并在五分钟内输入一次性接收码。只把接收码发给收件人。</p><p class="src"><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/tailcat.md">docs/tailcat.md</a></p></article>
+        <article class="card"><h4>备用入口</h4><p>部署多个 relay 后，浏览器和开发机可以在主节点离线后重新连接。管理员可以将自己的开发机标为「可接任」，这台机器会保存完整的服务数据副本。</p><p class="src"><a href="https://github.com/Tigerdwgth/Hare/blob/main/docs/multi-relay.md">docs/multi-relay.md</a></p></article>
+      </div>
     </div>
 
     <div class="group">
@@ -683,11 +700,11 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
       </details>
       <details>
         <summary>数据放在哪里？会经过第三方吗？</summary>
-        <div class="a"><p>都在你自己部署的机器上。relay 保存账号、会话归属与共享、置顶和通知设置（users.db），以及任务看板（tasks.jsonl）和迁移记录（migrations.jsonl）；agent 之间的消息只放在 relay 的内存里，不落盘。开发机的配置在 ~/.hare/config.json（权限 0600）。只有开启通知时才会访问外部服务：系统通知经浏览器厂商的推送服务，飞书通知发到你填的群机器人 webhook；通知里只有会话名、状态和机器名。</p></div>
+        <div class="a"><p>账号、会话归属和任务看板存放在自托管的 relay 上。手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。</p></div>
       </details>
       <details>
         <summary>需要把服务暴露到公网吗？</summary>
-        <div class="a"><p>不需要。relay 只要放在所有开发机和你的浏览器都连得上的一台机器上。README 推荐把 relay 和开发机放进同一个 Tailscale 网络，把 HOST 绑到 Tailscale IP，不向公网开端口。开发机上的 daemon 是主动连出到 relay 的，本身不监听网络端口。</p></div>
+        <div class="a"><p>无需开放公网端口。开发机主动连接 relay。在 Tailscale 网络中，开发机可通过 7383 端口提供看板入口，也可以为终端直连监听专用端口。</p></div>
       </details>
       <details>
         <summary>手机上怎么收通知？</summary>
@@ -718,9 +735,10 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="sec-head">
       <span class="sec-no">08 / 最近更新</span>
       <h2 id="log-title">最近更新</h2>
-      <p>当前版本 4.3.0（<code>package.json</code>）。日期取自仓库 <code>docs/</code> 下各文档的记录。本页最后更新：<time datetime="2026-12-02">2026-12-02</time>。</p>
+      <p>当前版本 4.3.0（<code>package.json</code>）。本页最后更新：<time datetime="2026-12-16">2026-12-16</time>。</p>
     </div>
     <ol class="log">
+      <li><time datetime="2026-12-16">2026-12-16</time><p>新电脑可配对访问现有看板。支持一次性收发文件、管理员转交会话及多入口故障切换。</p></li>
       <li><time datetime="2026-12-02">2026-12-02</time><p>Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。</p></li>
       <li><time datetime="2026-12-01">2026-12-01</time><p>会话行显示当前 harness 的图标和短名；归属显示在分组标题中。会话消息总览移至列表工具栏。演示截图已更新。</p></li>
       <li><time datetime="2026-11-30">2026-11-30</time><p>文件夹直接显示在置顶区之后、未归类列表之前，各自可折叠并显示计数；顶部「新建」旁的文件夹图标用于新建文件夹。</p></li>
@@ -753,7 +771,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
     <div class="foot">
       <div>
         <p><strong>Hare（狡兔）</strong> — 下一代 ADE（Agentic Development Environment）。把多台开发机上的 Claude Code、Codex、OpenCode 会话汇到一处。</p>
-        <p>MIT 协议 · Hare contributors</p>
+        <p>MIT 协议 · 网站作者 yijunliu</p>
       </div>
       <div>
         <h2>项目</h2>
@@ -761,7 +779,7 @@ hare upgrade --ref main  <span class="c"># 换新版本、重启 daemon（会话
           <li><a href="https://github.com/Tigerdwgth/Hare" rel="noopener">GitHub 仓库</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/blob/main/LICENSE" rel="noopener">MIT 协议</a></li>
           <li><a href="https://github.com/Tigerdwgth/Hare/issues" rel="noopener">问题反馈</a></li>
-          <li><a href="en/" lang="en" hreflang="en">English</a></li>
+          <li><a href="en/index.html" lang="en" hreflang="en">English</a></li>
         </ul>
       </div>
       <div>

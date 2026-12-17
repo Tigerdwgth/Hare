@@ -1,5 +1,13 @@
 # Hare（狡兔）—— 全文说明
 
+网站作者 yijunliu · 2026-12-16
+
+新电脑接入 — 在已连接的开发机运行 hare pair host，保持窗口打开。在新电脑运行 hare pair connect，输入临时配对码，用原账号登录。下次用 hare pair open 重连。
+
+一次性传文件 — 发送方运行 hare pair send report.pdf，接收方运行 hare pair recv ~/Downloads 并在五分钟内输入一次性接收码。只把接收码发给收件人。
+
+备用入口 — 部署多个 relay 后，浏览器和开发机可以在主节点离线后重新连接。管理员可以将自己的开发机标为「可接任」，这台机器会保存完整的服务数据副本。
+
 > Hare（中文名：狡兔）是一个自托管的开源网页控制台，定位是 ADE（Agentic Development Environment，面向 agent 的开发环境）。它把多台开发机上的 Claude Code、Codex、OpenCode 会话（跑在 zmx 里）汇到一处。MIT 协议。源码：https://github.com/Tigerdwgth/Hare
 > 名字取自「狡兔有三窟」（《战国策·齐策四》，英文 A cunning hare has three burrows）：agent 住在很多个窝里（多台开发机上的会话），Hare 是通向它们的同一个入口。
 > 项目历史：2026 年 2 月开始开发（GitHub 仓库创建于 2026-02-26）；原名 VibeAnything，2026-11-29 改名为 Hare，公开的 git 历史在改名时重新开始。
@@ -19,7 +27,7 @@ agent 会话是分散的：笔记本上几个、工作站上几个、GPU 服务�
 ## 术语
 
 - **relay**：中央服务器，一个 Node.js 进程（`packages/server/`）。负责账号登录、会话归属与共享、置顶、消息收件箱、任务看板、迁移编排和通知下发，并在浏览器与开发机之间转发数据。转发给浏览器的数据都先按用户过滤。
-- **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。扫描本机 zmx 会话（包括手动创建的会话），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay，本身不监听网络端口。
+- **daemon**：跑在每台开发机上的后台进程（`lib/`、`hooks/`、`bin/`）。扫描本机 zmx 会话（包括手动创建的会话），给浏览器开 PTY 终端，读 agent 的 hook 事件算出会话状态，上报 CPU、内存、GPU 负载，通过本机 unix socket 给 agent 提供 MCP 工具和命令行。它通过 WebSocket 主动连到 relay。
 - **会话**：一个终端会话，里面通常跑着一个 agent 或普通 shell。会话托管在 zmx 里、不在 daemon 里，daemon 重启不影响会话。
 - **终端后端**：托管会话的程序。zmx 为每个会话启动一个独立的守护进程。详见 docs/terminal-backends.md。
 - **终端直连**：浏览器和开发机在同一个 Tailscale 网络里时，终端输出和按键直接在两者之间走；登录和权限仍经 relay，由它给每个终端签短时有效的票。直连连不上或断了（比如换了 Wi-Fi）自动退回经 relay。配置键 `directTerminal`。详见 docs/direct-terminal.md。
@@ -204,7 +212,8 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 - 全部跑在用户自己部署的机器上，没有官方托管服务。
 - relay 的存储：`users.db`（账号、归属与共享、置顶、通知设置和推送密钥）、`tasks.jsonl`、`migrations.jsonl`。agent 之间的消息只放在内存里。
 - 开发机的配置：`~/.hare/config.json`，权限 0600（`HARE_HOME` 可以换目录）。
-- 只有开启通知时才访问外部服务：Web Push 经浏览器厂商的推送服务，飞书通知发到用户填的 webhook。
+- 手机推送经浏览器厂商的服务，飞书通知发到配置的机器人。Tailcat 配对和文件传输使用公共 DERP 服务建立连接，无法直连时通过它中继加密流量。
+- 无需开放公网端口。开发机主动连接 relay。在 Tailscale 网络中，开发机可通过 7383 端口提供看板入口，也可以为终端直连监听专用端口。
 - agent 读别的会话输出时，带识别前缀的凭据会在目标机上脱敏后才离开那台机器；脱敏是尽力而为。
 
 ## 已知限制（截至 2026-11-30）
@@ -261,6 +270,7 @@ hare --crontab install            # Linux：每小时上报，同时装 daemon �
 
 ## 最近更新
 
+- 2026-12-16：新电脑可配对访问现有看板。支持一次性收发文件、管理员转交会话及多入口故障切换。
 - 2026-12-02：Hare 统一使用 zmx 托管会话。开机时，daemon 会从台账接回原对话。
 - 2026-11-30: 新建会话时在表单里选择开发机并记住上次选择；目录页单独选择并记忆开发机。
 - 2026-11-30：复制提示词，让 agent 完成单机或多机安装，并在 Dashboard 验证接入结果。

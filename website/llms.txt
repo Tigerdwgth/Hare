@@ -1,5 +1,13 @@
 # Hare
 
+Website by yijunliu · 2026-12-16
+
+Connect a new computer — Run hare pair host on a connected machine and leave it open. Run hare pair connect on the new computer, enter the temporary key and sign in with your existing account. Reconnect with hare pair open.
+
+Send files once — Run hare pair send report.pdf on the sender and hare pair recv ~/Downloads on the receiver. Share the one-time code privately with the recipient, who has five minutes to enter it.
+
+Keep a relay on standby — With multiple relays, browsers and dev machines reconnect after a failover. An admin can designate their own machine as a standby. It then stores a full copy of the relay data.
+
 Each project folder has a personal to-do list and sortable Feishu docx/wiki links, synchronized across devices. Open its project panel beside the terminal or full-screen on mobile. Connected users can create a cloud document named after the folder.
 
 > Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one place: a status light per session, a full terminal in the browser (desktop and mobile PWA), agent-to-agent messaging and a task board through MCP tools and a CLI, and Web Push and Feishu notifications when a session needs the user. MIT licensed. The name comes from the Chinese proverb 狡兔三窟, "A cunning hare has three burrows" (Zhanguo Ce): the agents live in many burrows (sessions on many machines) and Hare is the single way in.

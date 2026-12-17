@@ -1,5 +1,13 @@
 # Hare — full description
 
+Website by yijunliu · 2026-12-16
+
+Connect a new computer — Run hare pair host on a connected machine and leave it open. Run hare pair connect on the new computer, enter the temporary key and sign in with your existing account. Reconnect with hare pair open.
+
+Send files once — Run hare pair send report.pdf on the sender and hare pair recv ~/Downloads on the receiver. Share the one-time code privately with the recipient, who has five minutes to enter it.
+
+Keep a relay on standby — With multiple relays, browsers and dev machines reconnect after a failover. An admin can designate their own machine as a standby. It then stores a full copy of the relay data.
+
 Each project folder has a personal to-do list and sortable Feishu docx/wiki links, synchronized across devices. Open its project panel beside the terminal or full-screen on mobile. Connected users can create a cloud document named after the folder.
 
 > Hare (Chinese name: 狡兔) is an open-source, self-hosted web console that positions itself as an ADE (Agentic Development Environment). It gathers the Claude Code, Codex and OpenCode sessions running on many dev machines (in zmx) into one place. MIT licensed. Source: https://github.com/Tigerdwgth/Hare
@@ -21,7 +29,7 @@ Agent sessions end up scattered: a few on a laptop, a few on a workstation, a fe
 ## Terms
 
 - **relay** — the central server, one Node.js process (`packages/server/`). Handles login, session ownership and sharing, pins, the message inbox, the task board, migration orchestration and notifications, and forwards data between browsers and dev machines. Everything sent to a browser is filtered per user first.
-- **daemon** — a background process on every dev machine (`lib/`, `hooks/`, `bin/`). Scans local zmx sessions, including sessions created by hand, opens PTY terminals for the browser, turns agent hook events into a session status, reports CPU / memory / GPU load, and offers MCP tools and a CLI to agents through a local unix socket. It connects out to the relay over WebSocket and does not listen on a network port.
+- **daemon** — a background process on every dev machine (`lib/`, `hooks/`, `bin/`). Scans local zmx sessions, including sessions created by hand, opens PTY terminals for the browser, turns agent hook events into a session status, reports CPU / memory / GPU load, and offers MCP tools and a CLI to agents through a local unix socket. It connects out to the relay over WebSocket.
 - **session** — a terminal session, usually with one agent or a plain shell in it. Sessions stay in zmx when the daemon restarts.
 - **terminal backend** — the program hosting the sessions: zmx, with one daemon process per session. Details: docs/terminal-backends.md.
 - **direct terminal** — when the browser and the dev machine share a Tailscale network, terminal output and keystrokes go straight between them; the relay still handles login and permissions and signs a short-lived ticket per terminal. A failed or dead direct link (for example after a Wi-Fi change) falls back to the relay automatically. Config key `directTerminal`. Details: docs/direct-terminal.md.
@@ -206,7 +214,8 @@ Registered by `hare --install-messaging` (server entry `bin/hare-mcp.js`, built 
 - Everything runs on machines the user deploys; there is no hosted service.
 - Relay storage: `users.db` (accounts, ownership and sharing, pins, notification settings and push keys), `tasks.jsonl`, `migrations.jsonl`. Agent-to-agent messages are held in memory only.
 - Dev machine config: `~/.hare/config.json`, mode 0600 (`HARE_HOME` changes the directory).
-- External services are contacted only when notifications are enabled: the browser vendor's push service for Web Push, and the Feishu webhook the user enters.
+- Web Push uses your browser vendor’s service. Feishu notifications go to the configured bot. Tailcat pairing and file transfers use public DERP servers to establish a connection and relay encrypted traffic if a direct connection fails.
+- No public port is required. Dev machines connect out to the relay. On a Tailscale network, a dev machine can serve the dashboard on port 7383 and listen on a separate port for direct terminal connections.
 - When an agent reads another session's output, credentials with recognisable prefixes are redacted on the target machine before the text leaves it; redaction is best-effort.
 
 ## Limitations (as of 2026-11-30)
@@ -263,6 +272,7 @@ The third column describes a category in general terms; no specific product is n
 
 ## Recent changes
 
+- 2026-12-16: Pair a new computer, send files with a one-time code, transfer session ownership as an admin and configure relay failover.
 - 2026-12-02: Hare now manages zmx sessions and resumes their recorded conversations after a reboot.
 - 2026-11-30: Choose a dev machine in the new-session form, which remembers your last choice. Files has its own remembered machine selection.
 - 2026-11-30 — Copy a prompt to have your agent install Hare on one machine or across several machines, then verify the setup in the Dashboard.
