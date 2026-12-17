@@ -1,10 +1,11 @@
-// Tailcat 只接入本机的 Hare HTTP / WebSocket 入口。Key、地址和私钥只走 stdin / 私有文件。
+// Tailcat 为 Dashboard 和临时文件传输建立独立的隧道。密钥通过 stdin 交给子进程。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import paths from './paths.js';
+import { buildInfo } from './version-info.mts';
 import atomic from './atomic-file.js';
 import { RelayEntry, httpOrigin } from './relay-entry.mts';
 import type { RelayTlsOptions } from './relay-http.mts';
@@ -15,8 +16,14 @@ const file = (name: string) => path.join(paths.getBaseDir(), 'pair', name);
 
 // Release 自带可执行文件；源码安装只在显式使用 pair 时编译。
 export function ensureBinary(): void {
-  if (fs.existsSync(binary)) return;
-  console.error('首次使用，正在编译 Tailcat …');
+  if (fs.existsSync(binary)) {
+    // git pull 后不能沿用还不认识新命令的本地构建。整包里的程序已经随版本编译好。
+    if (buildInfo().source === 'release') return;
+    const built = fs.statSync(binary).mtimeMs;
+    const sources = fs.readdirSync(dir).filter((f) => f === 'go.mod' || (f.endsWith('.go') && !f.endsWith('_test.go')));
+    if (sources.every((f) => fs.statSync(path.join(dir, f)).mtimeMs <= built)) return;
+  }
+  console.error('正在编译 Tailcat …');
   try {
     execFileSync('go', ['build', '-ldflags=-s -w', '-o', binary, '.'], { cwd: dir, stdio: 'inherit' });
   } catch {
@@ -41,7 +48,11 @@ export function startTailcat(mode: string, options: object, log: (s: string) => 
     });
   });
   const ready = new Promise<string>((resolve, reject) => {
-    createInterface({ input: child.stdout }).once('line', resolve);
+    const output = createInterface({ input: child.stdout });
+    output.once('line', (first) => {
+      resolve(first);
+      if (mode === 'send' || mode === 'recv') output.on('line', (line) => log('[tailcat] ' + line));
+    });
     done.then(() => reject(new Error('Tailcat 没有返回启动结果')), reject);
   });
   return { ready, done, stop: () => child.kill() };

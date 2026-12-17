@@ -146,6 +146,10 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 也可以在任一端用 `hare pair key` 离线生成 Key，两端输入同一串。要把新电脑也登记成开发机，用管理员签发的邀请码执行 `hare pair join`。详见 [Tailcat 配对](docs/tailcat.md)。
 
+### 通过 Tailcat 传文件
+
+发送方执行 `hare pair send "报告.pdf" data.bin`，接收方执行 `hare pair recv ~/Downloads`，五分钟内粘贴一次性接收码。两端装好 Hare 就能用，无需登录、启动 daemon 或提前配对。重名文件会自动改名，详见[一次性收发文件](docs/tailcat.md#一次性收发文件)。
+
 ### 自检与升级
 
 ```bash

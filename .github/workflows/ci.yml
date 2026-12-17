@@ -26,6 +26,19 @@ env:
   NODE_VERSION: '22.18.0'
 
 jobs:
+  tailcat:
+    name: Tailcat 文件传输
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: lib/tailcat/go.mod
+          cache-dependency-path: lib/tailcat/go.sum
+      - run: go test ./...
+        working-directory: lib/tailcat
+
   frontend:
     name: 前端测试与构建
     runs-on: ubuntu-latest

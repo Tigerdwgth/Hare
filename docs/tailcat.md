@@ -2,6 +2,28 @@
 
 已有任意一台开发机能连到 Hare relay，就可以从新电脑访问同一个 Dashboard。账号、机器、会话、文件夹和权限仍由原来的 relay 管理。新电脑无需登录 Tailscale，也无需预先知道 relay 地址。
 
+## 一次性收发文件
+
+两边装好带文件传输命令的 Hare 就能收发，无需启动 daemon、登录账号或登记开发机。任一端都可以发起。传文件时使用独立的临时隧道，原有的 Dashboard 配对记录保持不变。
+
+发送方在终端选择一个或多个文件，保持命令运行，私下把显示的 `harefile_` 接收码发给对方。
+
+```sh
+hare pair send "实验 数据.bin" notes.txt
+```
+
+接收方执行下面的命令，按提示粘贴接收码。省略目录时保存到当前目录，指定的目录不存在时会自动创建。
+
+```sh
+hare pair recv ~/Downloads
+```
+
+接收码只能使用一次。五分钟内开始接收即可，已开始的传输可以超过五分钟。文件在同一条加密连接中逐个传送，接收方保存后才会向发送方确认。重名时保留原文件，新文件自动加上 `-1`、`-2` 等后缀。
+
+### 文件传输限制
+
+支持普通文件，目录请先打包。目标目录所在的文件系统需要支持硬链接。传输中断时已经保存的文件保留，未完成的文件需要重新发送。接收码持有者可领取这一批文件，请只发给收件人。
+
 ## 第一次访问
 
 两端使用带 `hare pair` 的 Hare。旧机的 daemon 也要更新并重启。Release 整包自带 macOS 和 Linux 的 arm64、x86_64 程序。源码安装在第一次配对时用 Go 编译，工具链版本见 [go.mod](../lib/tailcat/go.mod)。只在新机浏览 Dashboard 时，安装脚本可加 `--no-zmx`。
@@ -26,10 +48,12 @@
 
 ## 网络与限制
 
-[官方 Tailcat 库](https://github.com/tailscale/tailcat)在用户态建立 WireGuard 隧道。双方通过公共 DERP 会合（当前使用 SFO 区域 302），自动尝试 UDP 打洞。终端或 daemon 日志显示实际路径。网络不允许直连时，数据经限速的 DERP 中继。双方需要能访问 Tailcat 的 DERP 服务。旧机 daemon 必须保持在线，并能访问原 relay。
+[官方 Tailcat 库](https://github.com/tailscale/tailcat)在用户态建立 WireGuard 隧道。双方通过公共 DERP 会合（当前使用 SFO 区域 302），自动尝试 UDP 打洞。终端或 daemon 日志显示实际路径。网络不允许直连时，数据经限速的 DERP 中继。双方需要能访问 Tailcat 的 DERP 服务。访问 Dashboard 时，旧机 daemon 必须保持在线，并能访问原 relay。
 
-隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听本机回环地址。旧机到 relay 沿用原来的连接和证书配置。服务器端不增加公网监听端口，不改变系统路由。
+Dashboard 隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听本机回环地址。旧机到 relay 沿用原来的连接和证书配置。服务器端不增加公网监听端口，不改变系统路由。
 
 ## 测试
 
 `node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、机器登记、重启重连和停用入口。后者需要 zmx 和网络。
+
+在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。

@@ -147,6 +147,10 @@ Install Hare on the new computer. On a dev machine already connected to the rela
 
 Either computer can generate a Key offline with `hare pair key`. Enter it at both prompts. To register the new computer as a dev machine too, use `hare pair join` with an administrator’s invite. See [Tailcat pairing](docs/tailcat.md) for installation, first use, and revocation.
 
+### Send files over Tailcat
+
+Run `hare pair send "report.pdf" data.bin` on the sender. On the other computer, run `hare pair recv ~/Downloads` and paste the one-time code within five minutes. Both machines need Hare. No account, daemon or previous pairing is required. Existing files are preserved. See [Tailcat file transfers](docs/tailcat.md#一次性收发文件).
+
 ### Check and upgrade
 
 ```bash

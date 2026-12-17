@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import daemon from './daemon.js';
@@ -40,7 +41,27 @@ async function host() {
   console.log('已交付入口地址。旧机 daemon 会保持入口在线。');
 }
 
-const help = `hare pair key        在任一端离线生成配对 Key
+async function transfer(action: 'send' | 'recv', args: string[]): Promise<void> {
+  if (action === 'send' && !args.length) throw new Error('用法: hare pair send <文件> [更多文件 …]');
+  if (action === 'recv' && args.length > 1) throw new Error('用法: hare pair recv [保存目录]');
+  const code = action === 'send' ? 'harefile_' + randomBytes(16).toString('base64url') : await promptHidden('文件接收码: ');
+  if (!/^harefile_[A-Za-z0-9_-]{22}$/.test(code)) throw new Error('请粘贴发送方 hare pair send 显示的文件接收码');
+  ensureBinary();
+  const job = startTailcat(action, action === 'send' ? { code, files: args } : { code, dir: path.resolve(args[0] ?? '.') });
+  await job.ready;
+  if (action === 'send') {
+    console.log('文件接收码: ' + code);
+    console.log('请在对方电脑运行 hare pair recv [保存目录] 并粘贴此码。五分钟内有效，仅供一次接收。');
+  } else {
+    console.log('正在通过 Tailcat 连接发送方 …');
+  }
+  await job.done;
+  console.log(action === 'send' ? '对方已确认保存全部文件。' : '接收完成。');
+}
+
+const help = `hare pair send <文件> [更多文件 …]  发送文件，生成一次性接收码
+hare pair recv [保存目录]            输入接收码，默认保存到当前目录
+hare pair key        在任一端离线生成配对 Key
 hare pair host       已接入的机器开启一次配对，回车生成 Key 或输入同一 Key
 hare pair connect    新电脑输入 Key，打开本地 Dashboard（--port 7383）
 hare pair open       用保存的地址重连，无需再次配对（--port 7383）
@@ -48,12 +69,16 @@ hare pair join       把本机注册为开发机，输入 Hare 邀请码（可�
 hare pair off        关闭旧机入口，所有经此入口配对的客户端失效`;
 
 export async function runPair(args: string[]): Promise<number> {
-  if (args.includes('--help')) { console.log(help); return 0; }
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    port: { type: 'string' }, 'machine-id': { type: 'string' },
+    help: { type: 'boolean' }, port: { type: 'string' }, 'machine-id': { type: 'string' },
     'no-service': { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, 'no-messaging': { type: 'boolean' },
   } });
+  if (values.help) { console.log(help); return 0; }
   const action = positionals[0];
+  if (action === 'send' || action === 'recv') {
+    await transfer(action, positionals.slice(1));
+    return 0;
+  }
   if (action === 'key') { console.log(newKey()); return 0; }
   if (action === 'off') {
     disableHost();

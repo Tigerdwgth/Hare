@@ -32,6 +32,8 @@ type request struct {
 	Address  tailcat.Addr
 	Identity *tailcat.PrivateKey
 	Port     int
+	Files    []string
+	Dir      string
 }
 
 // 两端只约定一次性 Key 和会合区。长期入口的私钥和 PSK 独立随机生成。
@@ -102,6 +104,22 @@ func offer(r request) error {
 	}
 }
 
+func dialMeeting(ctx context.Context, cl *tailcat.Client) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		conn, err := cl.DialTCPPort(ctx, port)
+		if err == nil {
+			return conn, nil
+		}
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+		}
+	}
+	return nil, fmt.Errorf("找不到配对端，请确认两端的 Key 和 DERP 连通性 (%w)", ctx.Err())
+}
+
 func receive(code string) error {
 	k, err := meeting(code)
 	if err != nil {
@@ -109,18 +127,9 @@ func receive(code string) error {
 	}
 	cl := client(k.Public.Addr())
 	defer cl.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-	defer cancel()
-	var conn net.Conn
-	for ctx.Err() == nil {
-		conn, err = cl.DialTCPPort(ctx, port)
-		if err == nil {
-			break
-		}
-		time.Sleep(time.Second)
-	}
+	conn, err := dialMeeting(context.Background(), cl)
 	if err != nil {
-		return fmt.Errorf("找不到配对端，请确认两端的 Key 和 DERP 连通性 (%w)", err)
+		return err
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
@@ -160,7 +169,7 @@ func serve(r request) error {
 	select {}
 }
 
-func reportPath(cl *tailcat.Client) {
+func reportPath(cl *tailcat.Client, out io.Writer) {
 	last := ""
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -181,13 +190,13 @@ func reportPath(cl *tailcat.Client) {
 			}
 		}
 		if last != path {
-			fmt.Fprintln(os.Stderr, path)
+			fmt.Fprintln(out, path)
 			last = path
 		}
 		if err != nil {
 			cl.Ping(context.Background())
 		}
-		if path == "UDP 直连" {
+		if err == nil && result.Endpoint != "" {
 			time.Sleep(30 * time.Second)
 		} else {
 			time.Sleep(3 * time.Second)
@@ -204,7 +213,7 @@ func forward(r request) error {
 	cl := client(r.Address)
 	defer cl.Close()
 	fmt.Println(ln.Addr().(*net.TCPAddr).Port)
-	go reportPath(cl)
+	go reportPath(cl, os.Stderr)
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -226,6 +235,8 @@ func forward(r request) error {
 
 func run(mode string, r request) error {
 	switch mode {
+	case "send":
+		return sendFiles(r)
 	case "init":
 		k := tailcat.NewPrivateKey()
 		k.Public.RegionID = region
@@ -249,6 +260,12 @@ func main() {
 	line, err := in.ReadBytes('\n')
 	if len(os.Args) != 2 || err != nil || json.Unmarshal(line, &r) != nil {
 		log.Fatal("invalid request")
+	}
+	if os.Args[1] == "recv" {
+		if err := receiveFiles(r, in); err != nil {
+			log.Fatal(err)
+		}
+		return
 	}
 	go func() { io.Copy(io.Discard, in); os.Exit(0) }()
 	if err := run(os.Args[1], r); err != nil {
