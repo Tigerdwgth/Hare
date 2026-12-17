@@ -7,7 +7,7 @@ import atomic from './atomic-file.js';
 import service from './service.js';
 
 const settings = () => path.join(paths.getBaseDir(), 'pair', 'share.json');
-export type ShareSettings = { address: string; name: string; dir: string; cwd: string; launcher?: string; trusted?: boolean };
+export type ShareSettings = { address: string; name: string; dir: string; cwd: string; launcher?: string; trusted?: boolean; sshToken?: string };
 
 // 固定安装时选中的配对入口，后续 connect 到另一台机器时不转移授权。
 export function installShare(options: ShareSettings) {

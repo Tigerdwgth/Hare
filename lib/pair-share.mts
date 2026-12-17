@@ -2,8 +2,9 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { WebSocket } from 'ws';
+import { rememberHostSsh } from './pair-ssh.mts';
 import { desktopApprove, type ShareSettings } from './pair-desktop.mts';
-import { forward, hostStatus, startTailcat } from './tailcat.mts';
+import { forward, hostStatus, sshEndpoint, startTailcat } from './tailcat.mts';
 import { maxPayload, pingInterval, sharePath, type Command, type Offer, type PeerInfo } from './pair-hub.mts';
 
 export async function dispatch(command: Command, signal?: AbortSignal): Promise<PeerInfo[]> {
@@ -90,6 +91,7 @@ export async function share(options: ShareSettings, desktop = false) {
   validateShare(options);
   const { address, name, dir, launcher, cwd } = options;
   if (!desktop && (!process.stdin.isTTY || !process.stdout.isTTY)) throw new Error('请在交互终端运行 share，逐次确认请求');
+  const ssh = options.sshToken ? await sshEndpoint() : undefined;
   const tunnel = forward(address, 0);
   try {
     const ws = new WebSocket('ws://127.0.0.1:' + await tunnel.ready + sharePath, { maxPayload, handshakeTimeout: 20000 });
@@ -111,12 +113,13 @@ export async function share(options: ShareSettings, desktop = false) {
     process.on('SIGTERM', quit);
     try {
       await new Promise<void>((resolve, reject) => {
+        ssh?.done.then(() => ws.terminate(), reject);
         ws.on('error', reject);
         ws.once('close', () => {
           if (quitting) resolve();
           else reject(new Error(registered ? '共享已断开' : '无法开启共享，请确认旧机已更新并重启 daemon'));
         });
-        ws.once('open', () => ws.send(JSON.stringify({ name, tasks: !!launcher })));
+        ws.once('open', () => ws.send(JSON.stringify({ name, tasks: !!launcher, ssh: ssh?.address, sshToken: options.sshToken })));
         ws.on('message', data => {
           if (quitting) return;
           let message;
@@ -124,12 +127,14 @@ export async function share(options: ShareSettings, desktop = false) {
           if (!registered) {
             if (!/^[a-f0-9]{10}$/.test(message?.id)) return ws.terminate();
             registered = true;
+            if (ssh) rememberHostSsh(message.hostSsh);
             console.log('共享 ID %s  名称 %s  收件目录 %s', message.id, name, dir);
             if (desktop) return;
             if (launcher) console.log('允许请求 %s 任务，工作目录 %s。仅回传成功或失败。', launcher, cwd);
             console.log('每次请求均需手动确认。Ctrl+C 结束共享。');
             return;
           }
+          if (ssh && message?.type === 'ssh-host') { rememberHostSsh(message.hostSsh); return; }
           if (message?.type === 'cancel') { active?.abort(); return; }
           if (active) return ws.terminate();
           const controller = active = new AbortController();
@@ -150,6 +155,7 @@ export async function share(options: ShareSettings, desktop = false) {
       ws.terminate();
     }
   } finally {
+    if (ssh) { ssh.stop(); rememberHostSsh(); }
     tunnel.stop();
     await tunnel.done;
   }

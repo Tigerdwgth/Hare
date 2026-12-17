@@ -9,7 +9,7 @@ export const pingInterval = 15000;
 export const maxPayload = 64 * 1024;
 export type Offer = { type: 'task'; prompt: string } |
   { type: 'files'; code: string; files: { name: string; size: number }[] };
-export type PeerInfo = { id: string; name: string; tasks: boolean };
+export type PeerInfo = { id: string; name: string; tasks: boolean; ssh?: string; sshToken?: string };
 export type Command = { type: 'list' } | { type: 'request'; id: string; offer: Offer };
 type Peer = { info: PeerInfo; socket: WebSocket; caller?: WebSocket };
 
@@ -19,6 +19,8 @@ function reply(socket: WebSocket, value: object) {
 
 export function pairHub() {
   const server = new WebSocketServer({ noServer: true, maxPayload });
+  let hostSsh: string | undefined;
+  let allowedPeer: string | undefined;
   const peers = new Map<string, Peer>();
   const token = randomBytes(24).toString('base64url');
 
@@ -38,7 +40,9 @@ export function pairHub() {
   function register(socket: WebSocket, hello: PeerInfo) {
     if (typeof hello.name !== 'string' || !/^[\w.-]{1,64}$/.test(hello.name)) return socket.close();
     const id = randomBytes(5).toString('hex');
-    const peer: Peer = { info: { id, name: hello.name, tasks: hello.tasks === true }, socket };
+    const ssh = typeof hello.ssh === 'string' ? hello.ssh : undefined;
+    const sshToken = ssh && typeof hello.sshToken === 'string' ? hello.sshToken : undefined;
+    const peer: Peer = { info: { id, name: hello.name, tasks: hello.tasks === true, ssh, sshToken }, socket };
     peers.set(id, peer);
     // 笔记本休眠或 Tailcat 进程消失时，另一端的 TCP 不一定会收到 FIN。
     let alive = true;
@@ -66,7 +70,7 @@ export function pairHub() {
         { error: result === 'declined' ? '对方已拒绝' : '对方处理失败，请查看共享端终端' });
       peer.caller = undefined;
     });
-    socket.send(JSON.stringify({ id }));
+    socket.send(JSON.stringify({ id, hostSsh: sshToken && sshToken === allowedPeer ? hostSsh : undefined }));
   }
 
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -87,5 +91,16 @@ export function pairHub() {
     });
     return true;
   }
-  return { token, upgrade, close() { for (const ws of server.clients) ws.terminate(); server.close(); } };
+  function setHostSsh(address?: string, token?: string) {
+    allowedPeer = token;
+    hostSsh = address;
+    for (const { socket, info } of peers.values()) {
+      if (info.ssh) socket.send(JSON.stringify({ type: 'ssh-host', hostSsh: info.sshToken === allowedPeer ? hostSsh : undefined }));
+    }
+  }
+  function activeSshPeer(token?: string) {
+    if (token) for (const { info } of peers.values()) if (info.sshToken === token) return token;
+    return undefined;
+  }
+  return { token, upgrade, setHostSsh, activeSshPeer, close() { for (const ws of server.clients) ws.terminate(); server.close(); } };
 }

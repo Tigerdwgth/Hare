@@ -152,6 +152,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 新机在项目目录运行一次 `hare pair share laptop-a --always --codex codex`，以后登录桌面自动共享。入口机直接执行 `hare pair send --to laptop-a test.txt` 或 `hare pair task laptop-a "运行测试"`。新机逐次弹窗确认。只收文件可省略 `--codex codex`。运行 `hare pair unshare` 关闭常驻共享。 对于信任的入口机，可把 `--always` 换成 `--trust` 自动收件并执行任务。首次配对也能直接用 `hare pair connect laptop-a --trust --codex codex`。
 
+共享时加 `--ssh`，入口机用 `hare pair ssh-on laptop-a` 授权反向连接。按[双向 SSH](docs/tailcat.md#双向-ssh) 配置 OpenSSH 后，双方可以直接使用 `ssh laptop-a.hare` 和 `ssh host.hare`。
+
 ### 自检与升级
 
 ```bash

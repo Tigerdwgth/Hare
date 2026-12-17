@@ -83,6 +83,33 @@ hare pair task laptop-a "运行这个项目的测试，查看失败原因"
 
 临时共享时，新机按 Ctrl+C 结束共享，重新运行会得到新的 ID。入口机也可以在等待确认时按 Ctrl+C 撤回请求。已经执行的操作和保存的文件会保留。
 
+## 双向 SSH
+
+两端更新 Hare，重启入口机的 Hare daemon。两台机器都要有可用的系统 SSH 服务，监听本机回环地址的 22 端口。Hare 提供加密传输，登录账号、主机密钥和用户密钥由 OpenSSH 验证。无需登录 Tailscale 或在路由器上做端口转发。
+
+在已配对的新机执行以下命令。已有共享时，把 `--ssh` 加到原来的共享命令，保留原有的名称、目录和授权选项。需要常驻时使用 `--always` 或 `--trust`。前台共享退出后 SSH 通道也会关闭。
+
+```sh
+hare pair share laptop-a --ssh
+```
+
+在入口机执行 `hare pair peers`，看到 `laptop-a` 有 SSH 标记后即可连入。若要允许这台新机反向连接入口机，再在入口机执行一次以下命令。
+
+```sh
+hare pair ssh-on laptop-a
+```
+
+在两端的 `~/.ssh/config` 各添加一次以下配置。若 SSH 找不到 hare，将命令换成 `command -v hare` 输出的绝对路径。
+
+```sshconfig
+Host *.hare
+    ProxyCommand hare pair ssh-proxy %h
+```
+
+入口机用 `ssh alice@laptop-a.hare` 连新机，新机用 `ssh bob@host.hare` 连入口机。请换成对端的系统用户名。也可以给已有别名单独设置 `ProxyCommand hare pair ssh-proxy laptop-a` 或 `ProxyCommand hare pair ssh-proxy host`，继续使用原来的用户名和密钥设置。SCP 和 SFTP 可以复用这套配置。
+
+入口机一次只允许一个共享端反向连接。授权与共享配置一起保存，自动重连时保留，重新设置共享后需重新授权。入口机用 `hare pair ssh-off` 关闭反向连接。新机用 `hare pair unshare` 关闭常驻共享，或者重新设置共享并去掉 `--ssh`。两种操作都不会修改系统 SSH 服务。
+
 ## 同时把新电脑登记为开发机
 
 仅浏览和操作已有机器时跳过这一步。新机要运行自己的会话时需安装 zmx。先在现有 Dashboard 的「开发机」里签发邀请码，在已配对的新机运行 `hare pair join --machine-id laptop-a`，按提示输入邀请码。它会沿用保存的入口，完成标准的注册、托管、hook 和 MCP 安装。可用 `--no-service`、`--no-hooks`、`--no-messaging` 跳过相应步骤。
@@ -106,3 +133,5 @@ Dashboard 隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听
 `node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、共享授权与撤回、定向收件、任务派发、机器登记、重启重连和停用入口。任务测试用本地程序记录参数与标准输入。后者需要 zmx 和网络。
 
 在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。
+
+在本机已开启 OpenSSH 且有 `/etc/ssh/ssh_host_ed25519_key.pub` 的环境中，运行 `node --test tests/pair-ssh-network.mts` 可用两个独立 HOME 验证双向 SSH 的主机密钥和反向授权撤销。

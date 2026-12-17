@@ -64,6 +64,24 @@ export function forward(address: string, port: number, log?: (s: string) => void
   return startTailcat('forward', { address, port }, log);
 }
 
+function allowedSshPeer(): string | undefined {
+  return fs.existsSync(file('ssh-enabled')) ? fs.readFileSync(file('ssh-enabled'), 'utf8') : undefined;
+}
+export function enableSsh(peer?: string) {
+  if (peer) atomic.writeFileAtomic(file('ssh-enabled'), peer);
+  else fs.rmSync(file('ssh-enabled'), { force: true });
+}
+
+// 每次共享新建独立地址，不复用 Dashboard 入口；关闭共享即销毁。
+export async function sshEndpoint() {
+  const init = startTailcat('init', {});
+  const identity = JSON.parse(await init.ready);
+  await init.done;
+  const job = startTailcat('serve', { identity, port: 22 });
+  const address = await job.ready;
+  return { address, stop: job.stop, done: job.done };
+}
+
 const identity = () => file('host.json');
 export const hostStatus = () => file('ready.json');
 export const savedAddress = () => file('address');
@@ -96,9 +114,29 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
   let active: ReturnType<typeof startTailcat> | undefined;
   let retryAt = 0;
   let ready = false;
+  let hub: ReturnType<typeof pairHub> | undefined;
+  let ssh: Awaited<ReturnType<typeof sshEndpoint>> | undefined;
+  let sshPeer: string | undefined;
+  async function updateSsh(current: ReturnType<typeof pairHub>, token: string) {
+    sshPeer = token;
+    try {
+      const endpoint = await sshEndpoint();
+      if (current !== hub || allowedSshPeer() !== token) { endpoint.stop(); return; }
+      ssh = endpoint;
+      current.setHostSsh(endpoint.address, token);
+      log('配对 SSH 入口已启动');
+      await endpoint.done;
+    } catch (err) {
+      log('配对 SSH 启动失败：' + (err as Error).message);
+    } finally {
+      current.setHostSsh();
+      ssh = undefined;
+      sshPeer = undefined;
+    }
+  }
   async function serve() {
     running = true;
-    const hub = pairHub();
+    hub = pairHub();
     const entry = new RelayEntry({ upgrade: hub.upgrade, target: () => httpOrigin(relay()), tls });
     try {
       const key = JSON.parse(fs.readFileSync(identity(), 'utf8'));
@@ -114,7 +152,9 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
       log('Tailcat 入口启动失败：' + (e as Error).message);
       retryAt = Date.now() + 10000;
     } finally {
+      ssh?.stop();
       hub.close();
+      hub = undefined;
       entry.close();
       fs.rmSync(hostStatus(), { force: true });
       active = undefined;
@@ -126,6 +166,13 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
     poll() {
       if (!fs.existsSync(identity()) || (ready && !fs.existsSync(hostStatus()))) active?.stop();
       else if (!running && Date.now() >= retryAt) void serve();
+      if (ready && hub) {
+        const token = hub.activeSshPeer(allowedSshPeer());
+        if (token !== sshPeer) {
+          if (sshPeer) ssh?.stop();
+          else if (token) void updateSsh(hub, token);
+        }
+      }
     },
     stop() {
       active?.stop();

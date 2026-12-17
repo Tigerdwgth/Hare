@@ -153,6 +153,8 @@ Run `hare pair send "report.pdf" data.bin` on the sender. On the other computer,
 
 On a paired desktop, run `hare pair share laptop-a --always --codex codex` once in your project. Sharing reconnects at desktop login. The host can use `hare pair send --to laptop-a test.txt` or `hare pair task laptop-a "Run the tests"`. Approve each request on the desktop. Omit `--codex codex` for files only. Stop with `hare pair unshare`. To automatically accept files and run tasks from a trusted host, replace `--always` with `--trust`. You can also opt in during pairing with `hare pair connect laptop-a --trust --codex codex`.
 
+Add `--ssh` when sharing and use `hare pair ssh-on laptop-a` on the host to allow the reverse connection. After [configuring OpenSSH](docs/tailcat.md#双向-ssh), use `ssh laptop-a.hare` and `ssh host.hare` in the two directions.
+
 ### Check and upgrade
 
 ```bash
