@@ -38,7 +38,15 @@ hare pair recv ~/Downloads
 
 两端更新 Hare，入口机重启 daemon。原有配对地址继续有效。新机不需要启动 daemon、安装 zmx 或登录 Tailscale。普通的 `connect` 和 `open` 只提供 Dashboard，入口机看不到对方的终端。
 
-新机运行下面的命令，保持窗口打开。省略 `--dir` 时保存到当前目录。
+在新机的项目目录执行一次下面的命令，就可以关闭终端。新机登录桌面后自动共享，断网后自动重连。文件默认保存到 `~/Downloads`，任务在运行这条命令时的项目目录里执行。
+
+```sh
+hare pair share laptop-a --always --codex codex
+```
+
+省略名称时使用本机主机名。只收文件时去掉 `--codex codex`。macOS 通过 LaunchAgent 显示系统确认框，Linux 需要 systemd 用户服务和 zenity。每次请求都要点「允许一次」。重新运行可以更改设置。`hare pair unshare` 关闭常驻共享，保留配对。常驻共享固定连接设置时的入口，换入口后要重新设置。
+
+临时共享时用下面的命令，保持窗口打开。省略 `--dir` 时保存到当前目录。
 
 ```sh
 hare pair share laptop-a --dir ~/Downloads
@@ -50,17 +58,16 @@ hare pair share laptop-a --dir ~/Downloads
 hare pair share laptop-a --dir ~/Downloads --codex codex
 ```
 
-在入口机运行 `hare pair peers`，与新机核对本次共享 ID。名称由新机填写，可以重名。把示例 ID 换成实际值。
+在入口机可以直接按名称发送。若同时有多台同名机器，运行 `hare pair peers`，与对方核对本次共享 ID，再以 ID 代替名称。
 
 ```sh
-hare pair peers
-hare pair send --to 0123456789 test.txt
-hare pair task 0123456789 "运行这个项目的测试，查看失败原因"
+hare pair send --to laptop-a test.txt
+hare pair task laptop-a "运行这个项目的测试，查看失败原因"
 ```
 
-新机逐次显示文件清单或完整任务，输入 `y` 确认，直接回车拒绝。文件接收码通过配对连接自动交换，五分钟内确认即可。任务在新机启动一次新的 Codex 执行，使用本机启动器的权限，任务文本通过标准输入交给它。入口机只收到执行状态，输出留在新机终端。
+新机逐次显示文件清单或完整任务。使用终端时，输入 `y` 确认，直接回车拒绝。文件接收码通过配对连接自动交换，五分钟内确认即可。任务在新机启动一次新的 Codex 执行，使用本机启动器的权限，任务文本通过标准输入交给它。入口机只收到执行状态，输出留在新机终端。
 
-新机按 Ctrl+C 结束共享，重新运行会得到新的 ID。入口机也可以在等待确认时按 Ctrl+C 撤回请求。已经执行的操作和保存的文件会保留。
+临时共享时，新机按 Ctrl+C 结束共享，重新运行会得到新的 ID。入口机也可以在等待确认时按 Ctrl+C 撤回请求。已经执行的操作和保存的文件会保留。
 
 ## 同时把新电脑登记为开发机
 

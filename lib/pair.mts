@@ -1,3 +1,4 @@
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -6,7 +7,9 @@ import daemon from './daemon.js';
 import atomic from './atomic-file.js';
 import config from './config.js';
 import join from './join.js';
-import { dispatch, share } from './pair-share.mts';
+import type { PeerInfo } from './pair-hub.mts';
+import { installShare, readShare, removeShare } from './pair-desktop.mts';
+import { dispatch, share, validateShare } from './pair-share.mts';
 import { promptHidden } from './prompt.mts';
 import { runSetup } from './setup.mts';
 import { disableHost, enableHost, ensureBinary, forward, savedAddress, startTailcat } from './tailcat.mts';
@@ -42,20 +45,28 @@ async function host() {
   console.log('已交付入口地址。旧机 daemon 会保持入口在线。');
 }
 
+export function peerId(target: string, peers: PeerInfo[]): string {
+  const matches = peers.filter(peer => peer.name === target || peer.id === target);
+  if (!matches.length) throw new Error('共享名称或 ID 已离线，请用 hare pair peers 查看');
+  if (matches.length > 1) throw new Error('有多台同名机器，请用 hare pair peers 查看共享 ID 后指定');
+  return matches[0].id;
+}
+
 async function transfer(action: 'send' | 'recv', args: string[], to?: string): Promise<void> {
   if (action === 'send' && !args.length) throw new Error('用法: hare pair send <文件> [更多文件 …]');
   if (action === 'recv' && args.length > 1) throw new Error('用法: hare pair recv [保存目录]');
+  const id = to && peerId(to, await dispatch({ type: 'list' }));
   const code = action === 'send' ? 'harefile_' + randomBytes(16).toString('base64url') : await promptHidden('文件接收码: ');
   if (!/^harefile_[A-Za-z0-9_-]{22}$/.test(code)) throw new Error('请粘贴发送方 hare pair send 显示的文件接收码');
   ensureBinary();
   const job = startTailcat(action, action === 'send' ? { code, files: args } : { code, dir: path.resolve(args[0] ?? '.') });
   await job.ready;
-  if (to) {
+  if (id) {
     const cancel = new AbortController();
     try {
       const files = args.map(file => ({ name: path.basename(file), size: fs.statSync(file).size }));
       console.log('正在等待对方确认收件 …');
-      await Promise.all([job.done, dispatch({ type: 'request', id: to, offer: { type: 'files', files, code } }, cancel.signal)]);
+      await Promise.all([job.done, dispatch({ type: 'request', id, offer: { type: 'files', files, code } }, cancel.signal)]);
       console.log('对方已确认保存全部文件。');
     } finally {
       cancel.abort();
@@ -73,10 +84,11 @@ async function transfer(action: 'send' | 'recv', args: string[], to?: string): P
   console.log(action === 'send' ? '对方已确认保存全部文件。' : '接收完成。');
 }
 
-const help = `hare pair share <名称> [--dir 目录] [--codex 启动器]  前台共享，逐次确认，默认仅收文件
+const help = `hare pair share [名称] [--always] [--dir 目录] [--codex 启动器]  默认前台收件，--always 登录后自动共享
+hare pair unshare                     关闭常驻共享，保留配对
 hare pair peers                       入口机列出正在共享的电脑
-hare pair task <共享ID> "任务内容"     请求对方在当前目录启动 Codex
-hare pair send --to <共享ID> <文件> …  直接请求对方收件
+hare pair task <名称或ID> "任务内容"     请求对方在当前目录启动 Codex
+hare pair send --to <名称或ID> <文件> …  直接请求对方收件
 hare pair send <文件> [更多文件 …]  发送文件，生成一次性接收码
 hare pair recv [保存目录]            输入接收码，默认保存到当前目录
 hare pair key        在任一端离线生成配对 Key
@@ -88,14 +100,20 @@ hare pair off        关闭旧机入口，所有经此入口配对的客户端�
 
 export async function runPair(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    to: { type: 'string' }, dir: { type: 'string' }, codex: { type: 'string' },
+    always: { type: 'boolean' }, to: { type: 'string' }, dir: { type: 'string' }, codex: { type: 'string' },
     help: { type: 'boolean' }, port: { type: 'string' }, 'machine-id': { type: 'string' },
     'no-service': { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, 'no-messaging': { type: 'boolean' },
   } });
   if (values.help) { console.log(help); return 0; }
   const action = positionals[0];
-  if (values.to !== undefined && (action !== 'send' || !values.to)) throw new Error('用法: hare pair send --to <共享ID> <文件>');
-  if (action !== 'share' && (values.codex !== undefined || values.dir !== undefined)) throw new Error('--dir 和 --codex 仅用于 hare pair share');
+  if (values.to !== undefined && (action !== 'send' || !values.to)) throw new Error('用法: hare pair send --to <名称或ID> <文件>');
+  if (action !== 'share' && (values.always || values.codex !== undefined || values.dir !== undefined)) throw new Error('--always、--dir 和 --codex 仅用于 hare pair share');
+  if (action === 'unshare') { removeShare(); return 0; }
+  if (action === '_share') {
+    ensureBinary();
+    await share(readShare(), true);
+    return 0;
+  }
   if (action === 'peers') {
     const peers = await dispatch({ type: 'list' });
     if (!peers.length) console.log('暂无共享，请在配对端运行 hare pair share <名称>');
@@ -103,8 +121,9 @@ export async function runPair(args: string[]): Promise<number> {
     return 0;
   }
   if (action === 'task') {
-    const [, id, prompt] = positionals;
-    if (positionals.length !== 3 || !prompt.trim()) throw new Error('用法: hare pair task <共享ID> "任务内容"');
+    const [, target, prompt] = positionals;
+    if (positionals.length !== 3 || !prompt.trim()) throw new Error('用法: hare pair task <名称或ID> "任务内容"');
+    const id = peerId(target, await dispatch({ type: 'list' }));
     console.log('正在等待对方确认并执行 …');
     await dispatch({ type: 'request', id, offer: { type: 'task', prompt } });
     console.log('对方的 Codex 已成功退出。');
@@ -130,8 +149,17 @@ export async function runPair(args: string[]): Promise<number> {
   if (action === 'host') { await host(); return 0; }
   const saved = fs.existsSync(savedAddress()) ? fs.readFileSync(savedAddress(), 'utf8') : '';
   if (action === 'share') {
-    if (positionals.length !== 2) throw new Error('用法: hare pair share <名称> [--dir 目录] [--codex 启动器]');
-    await share(saved || config.readRawConfig().centralServer?.tailcatAddress || '', positionals[1], path.resolve(values.dir ?? '.'), values.codex);
+    if (positionals.length > 2) throw new Error('用法: hare pair share [名称] [--always] [--dir 目录] [--codex 启动器]');
+    const options = {
+      address: saved || config.readRawConfig().centralServer?.tailcatAddress || '',
+      name: positionals[1] ?? os.hostname().replace(/\.local$/i, ''),
+      dir: path.resolve(values.dir ?? (values.always ? path.join(os.homedir(), 'Downloads') : '.')),
+      launcher: values.codex, cwd: process.cwd(),
+    };
+    if (values.always) {
+      validateShare(options);
+      installShare(options);
+    } else await share(options);
     return 0;
   }
   if (action === 'join') {

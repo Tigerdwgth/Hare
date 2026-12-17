@@ -111,7 +111,7 @@ test('全新 HOME 配对、登录、WebSocket、重连、注册与入口重启',
   assert.equal(fs.existsSync(task), false);
   output = '';
   const prompt = 'read "test.txt"\n$(echo hello) --help';
-  const run = pair(['task', id, prompt], '', true);
+  const run = pair(['task', 'laptop-a', prompt], '', true);
   await wait(/y\/N/);
   shared.write('y\r');
   assert.equal(await run.done, 0, run.log() + output);
@@ -119,7 +119,7 @@ test('全新 HOME 配对、登录、WebSocket、重连、注册与入口重启',
   output = '';
   const file = path.join(rig.data, 'test.txt');
   fs.writeFileSync(file, 'Hare Tailcat transfer test\n');
-  const send = pair(['send', '--to', id, file], '', true);
+  const send = pair(['send', '--to', 'laptop-a', file], '', true);
   await wait(/y\/N/);
   assert.match(output, /test\.txt/);
   assert.equal(fs.existsSync(received), false);

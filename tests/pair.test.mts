@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { once } from 'node:events';
-import { normalizeKey } from '../lib/pair.mts';
+import { normalizeKey, peerId } from '../lib/pair.mts';
 import { socksProxy } from '../lib/relay-http.mts';
 
 test('Tailcat 配对 Key 区分大小写，邀请码与 relay 一样忽略大小写', () => {
@@ -53,4 +53,13 @@ test('配对共享只接受本机凭据派发，默认拒绝 Codex，断开通�
   assert.match((await request('files')).error, /另一个请求/);
   peer.close();
   assert.match((await pending).error, /已断开/);
+});
+
+test('共享名称唯一时直接投递，同名时必须指定 ID，离线后不回退到其他机器', () => {
+  const first = { id: '1234567890', name: 'laptop-a', tasks: true };
+  const second = { ...first, id: 'abcde01234' };
+  assert.equal(peerId('laptop-a', [first]), first.id);
+  assert.throws(() => peerId('laptop-a', [first, second]), /同名/);
+  assert.equal(peerId(second.id, [first, second]), second.id);
+  assert.throws(() => peerId('laptop-b', [first]), /离线/);
 });

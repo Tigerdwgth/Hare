@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { WebSocket } from 'ws';
+import { desktopApprove, type ShareSettings } from './pair-desktop.mts';
 import { forward, hostStatus, startTailcat } from './tailcat.mts';
 import { maxPayload, pingInterval, sharePath, type Command, type Offer, type PeerInfo } from './pair-hub.mts';
 
@@ -47,12 +48,17 @@ async function approve(signal: AbortSignal, quit: () => void) {
   }
 }
 
-async function handle(offer: Offer, dir: string, launcher: string | undefined, signal: AbortSignal, quit: () => void) {
+async function handle(offer: Offer, options: ShareSettings, desktop: boolean, signal: AbortSignal, quit: () => void) {
+  const { dir, launcher, cwd } = options;
+  const confirm = (message: string) => {
+    if (desktop) return desktopApprove(message, signal);
+    console.log('\n' + message);
+    return approve(signal, quit);
+  };
   if (offer.type === 'task' && launcher && typeof offer.prompt === 'string' && offer.prompt.trim()) {
-    console.log('\n请求在 %s 运行 %s exec -，使用本机该启动器的权限。任务内容如下', process.cwd(), launcher);
-    console.log(JSON.stringify(offer.prompt));
-    if (!await approve(signal, quit)) return 'declined';
-    const child = spawn(launcher, ['exec', '-'], { stdio: ['pipe', 'inherit', 'inherit'], signal });
+    const text = `请求在 ${cwd} 运行 ${launcher} exec -，使用本机该启动器的权限。任务内容如下\n${JSON.stringify(offer.prompt)}`;
+    if (!await confirm(text)) return 'declined';
+    const child = spawn(launcher, ['exec', '-'], { cwd, stdio: desktop ? ['pipe', 'ignore', 'ignore'] : ['pipe', 'inherit', 'inherit'], signal });
     child.stdin.on('error', () => {});
     child.stdin.end(offer.prompt);
     const code = await new Promise<number | null>((resolve, reject) => {
@@ -61,9 +67,8 @@ async function handle(offer: Offer, dir: string, launcher: string | undefined, s
     });
     if (code !== 0) throw new Error('Codex 退出码 ' + code);
   } else if (offer.type === 'files' && /^harefile_[\w-]{22}$/.test(offer.code) && offer.files.length) {
-    console.log('\n请求保存到 %s', dir);
-    for (const file of offer.files) console.log('%s (%d 字节)', JSON.stringify(file.name), file.size);
-    if (!await approve(signal, quit)) return 'declined';
+    const files = offer.files.map(file => JSON.stringify(file.name) + ' (' + file.size + ' 字节)');
+    if (!await confirm(['请求保存到 ' + dir, ...files].join('\n'))) return 'declined';
     const job = startTailcat('recv', { code: offer.code, dir, expected: offer.files });
     signal.addEventListener('abort', job.stop, { once: true });
     await job.ready;
@@ -74,11 +79,16 @@ async function handle(offer: Offer, dir: string, launcher: string | undefined, s
   return 'ok';
 }
 
-export async function share(address: string, name: string, dir: string, launcher?: string) {
+export function validateShare({ address, name, launcher }: ShareSettings) {
   if (!address) throw new Error('请先用 hare pair connect 完成配对');
   if (!/^[\w.-]{1,64}$/.test(name)) throw new Error('共享名称请使用 1 到 64 位英文、数字、点、横线或下划线');
   if (launcher !== undefined && !launcher.trim()) throw new Error('--codex 请指定本机 Codex 启动器');
-  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('请在交互终端运行 share，逐次确认请求');
+}
+
+export async function share(options: ShareSettings, desktop = false) {
+  validateShare(options);
+  const { address, name, dir, launcher, cwd } = options;
+  if (!desktop && (!process.stdin.isTTY || !process.stdout.isTTY)) throw new Error('请在交互终端运行 share，逐次确认请求');
   const tunnel = forward(address, 0);
   try {
     const ws = new WebSocket('ws://127.0.0.1:' + await tunnel.ready + sharePath, { maxPayload, handshakeTimeout: 20000 });
@@ -97,12 +107,13 @@ export async function share(address: string, name: string, dir: string, launcher
       setTimeout(() => ws.terminate(), 2000).unref();
     };
     process.on('SIGINT', quit);
+    process.on('SIGTERM', quit);
     try {
       await new Promise<void>((resolve, reject) => {
         ws.on('error', reject);
         ws.once('close', () => {
           if (quitting) resolve();
-          else reject(new Error(registered ? '共享已断开，请重新运行 share' : '无法开启共享，请确认旧机已更新并重启 daemon'));
+          else reject(new Error(registered ? '共享已断开' : '无法开启共享，请确认旧机已更新并重启 daemon'));
         });
         ws.once('open', () => ws.send(JSON.stringify({ name, tasks: !!launcher })));
         ws.on('message', data => {
@@ -113,14 +124,15 @@ export async function share(address: string, name: string, dir: string, launcher
             if (!/^[a-f0-9]{10}$/.test(message?.id)) return ws.terminate();
             registered = true;
             console.log('共享 ID %s  名称 %s  收件目录 %s', message.id, name, dir);
-            if (launcher) console.log('允许请求 %s 任务，工作目录 %s。仅回传成功或失败。', launcher, process.cwd());
+            if (desktop) return;
+            if (launcher) console.log('允许请求 %s 任务，工作目录 %s。仅回传成功或失败。', launcher, cwd);
             console.log('每次请求均需手动确认。Ctrl+C 结束共享。');
             return;
           }
           if (message?.type === 'cancel') { active?.abort(); return; }
           if (active) return ws.terminate();
           const controller = active = new AbortController();
-          handle(message, dir, launcher, controller.signal, quit).catch(err => {
+          handle(message, options, desktop, controller.signal, quit).catch(err => {
             console.error(controller.signal.aborted ? '请求已取消' : err.message);
             return 'failed';
           }).then(result => {
@@ -132,6 +144,7 @@ export async function share(address: string, name: string, dir: string, launcher
     } finally {
       clearTimeout(timeout);
       process.off('SIGINT', quit);
+      process.off('SIGTERM', quit);
       active?.abort();
       ws.terminate();
     }

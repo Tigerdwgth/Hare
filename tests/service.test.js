@@ -132,3 +132,19 @@ test('Linux 重装服务：重读 unit 后显式重启 —— 已经在跑的 da
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('配对桌面共享独立托管，登录时自动运行，配置从 HARE_HOME 读取', () => {
+  const spec = svc.shareSpec();
+  assert.ok(spec.launchd.includes('<string>com.hare.share</string>'));
+  assert.ok(spec.launchd.includes('<string>_share</string>'));
+  assert.ok(spec.launchd.includes('<key>KeepAlive</key><true/>'));
+  assert.ok(spec.launchd.includes('<key>RunAtLoad</key><true/>'));
+  assert.match(spec.systemd, /ExecStart=.* pair _share/);
+  assert.match(spec.systemd, /Restart=always/);
+  assert.match(spec.systemd, /WantedBy=default.target/);
+  assert.ok(svc.serviceFilePath('systemd-user', 'share').endsWith('/hare-share.service'));
+  for (const specText of Object.values(spec)) {
+    assert.ok(specText.includes('HARE_HOME'));
+    assert.ok(!specText.includes('--daemon'));
+  }
+});
