@@ -97,6 +97,7 @@ const BROWSER_POLICY = {
   move_session:    { session: m => m.sessionId, folders: m => [m.folderId] },
   // 置顶 / 取消置顶：只能置顶自己看得见的会话（否则置顶记录可以用来探测别人的会话名）
   pin_session:     { session: m => m.sessionId },
+  set_needs_you_hidden: { session: m => m.sessionId },
   // 文件夹内置顶：只对自己看得见、且归在自己文件夹里的会话（是不是归在自己文件夹里由 session-folders 判）
   pin_in_folder:   { session: m => m.sessionId },
   // 文件夹树不挂在任何一台开发机下面，所以不带 machineId。带了 machineId 的是项目文件夹上线前的旧页面
@@ -768,6 +769,7 @@ class RelayServer {
         ...(withOwner ? { owner } : {}),
         ...(this._workerSpawns.marked(mid, sid) && this._workerSpawns.matches(mid, sid, s) ? { autoSpawned: true } : {}),
         ...(pinnedAt ? { pinnedAt } : {}),
+        ...(pins.hiddenFromNeedsYou(browser.user.username, mid, sid) ? { hideFromNeedsYou: true } : {}),
         ...(questionAt !== null ? { askOpen: true } : {}),
         ...this._notifier.project(mid, sid, browser.user.username, questionAt),
         canShare: owners.canManageSharing(browser.user, mid, sid),
@@ -936,6 +938,7 @@ class RelayServer {
             }
             snapshot = {
               filings: projectFolders.sessionFilings(machineId, sessionId), pins: pins.sessionPins(machineId, sessionId),
+              hidden: pins.hiddenSnapshot(machineId, sessionId),
               work: this._tasks.sessionWork(machineId, sessionId), inbox: this._agents.sessionInbox(machineId, sessionId),
             };
             // Clear history once at confirmation. Replaying later cleanup must
@@ -954,6 +957,7 @@ class RelayServer {
         this._tasks.onSessionGone(machineId, sessionId, actor, snapshot.work);
         this._agents.onSessionGone(machineId, sessionId, snapshot.inbox);
         pins.removeSession(machineId, sessionId, snapshot.pins);
+        pins.clearHidden(machineId, sessionId, snapshot.hidden || []);
         for (const username of projectFolders.removeSession(machineId, sessionId, snapshot.filings)) this._pushSessions(username);
         pins.saveStop(id, null);
         m.stopRequests.delete(id);
@@ -1929,6 +1933,9 @@ class RelayServer {
           name: msg.name, error: 'Machine unavailable', code: 'machine_unavailable',
         });
       }
+    } else if (msg.type === 'set_needs_you_hidden') {
+      const { username } = browser.user;
+      if (pins.setNeedsYouHidden(username, msg.machineId, msg.sessionId, msg.hidden)) this._pushSessions(username, msg.machineId);
     } else if (msg.type === 'pin_session') {
       this._setPinned(browser, msg.machineId, msg.sessionId, msg.pinned);
     } else if (msg.type === 'list_session_messages') {

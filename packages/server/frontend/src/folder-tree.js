@@ -64,6 +64,7 @@ export function sessionsInFolders(nodes) {
 
 export function needsYouSessions(sessions) {
   return sessions.filter(s => {
+    if (s.hideFromNeedsYou) return false;
     const phase = effectiveSessionPhase(s);
     return phase === 'permission' || phase === 'question' || (phase === 'done' && s.completionUnread);
   }).sort((a, b) => rosterRank(effectiveSessionPhase(a), false) - rosterRank(effectiveSessionPhase(b), false)

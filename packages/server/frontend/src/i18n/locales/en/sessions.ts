@@ -11,6 +11,8 @@ const en: DomainShape<typeof zh> = {
   tabSessions: 'Sessions',
   tabFiles: 'Files',
 
+  menuHideNeedsYou: 'Hide from Needs you',
+  menuShowNeedsYou: 'Show in Needs you',
   menuPin: 'Pin',
   menuUnpin: 'Unpin',
   menuPinInFolder: 'Pin in folder',

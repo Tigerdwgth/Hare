@@ -710,6 +710,20 @@ describe('置顶', () => {
     expect(saved.map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mB:b1']);
   });
 
+  test('会话 ⋯ 切换不上浮，完成未读保留在原位置', () => {
+    mount();
+    feedTwo([{ sessionId: 'a1', cwd: '/a', statusPhase: 'done', completionUnread: true, completionId: 'turn' }], []);
+    expect(host.querySelector('.needs-you')).toBeTruthy();
+    click(rowByCwd('/a').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('不上浮')));
+    expect(host.querySelector('.needs-you')).toBeNull();
+    expect(rowByCwd('/a').querySelector('[role=img]')).toBeTruthy();
+    expect(ws().sent.filter(m => m.type === 'read_session_completion')).toHaveLength(0);
+    click(rowByCwd('/a').querySelector('button[aria-label="会话操作"]'));
+    click(buttons().find(b => b.textContent.startsWith('恢复上浮')));
+    expect(host.querySelector('.needs-you')).toBeTruthy();
+  });
+
   test('会话 ⋯ →「置顶」：发 pin_session，这一行立刻进置顶组', () => {
     localStorage.setItem('preferredMachine', 'mA');
     mount();

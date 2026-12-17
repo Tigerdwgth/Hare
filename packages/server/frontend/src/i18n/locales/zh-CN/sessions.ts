@@ -13,6 +13,8 @@ export default {
   tabFiles: '目录',
 
   // ── 右键菜单 ──
+  menuHideNeedsYou: '不上浮到「需要你」',
+  menuShowNeedsYou: '恢复上浮到「需要你」',
   menuPin: '置顶',
   menuUnpin: '取消置顶',
   menuPinInFolder: '在文件夹内置顶',

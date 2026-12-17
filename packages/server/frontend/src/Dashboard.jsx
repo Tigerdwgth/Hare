@@ -40,7 +40,7 @@ import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './s
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
-import { applyPin } from './session-pins';
+import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
@@ -595,6 +595,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     // 真改会话名 → sessionId 会变，不做乐观改名，等服务器回推刷新
     if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) notConnected();
   }
+  function setNeedsYouHidden(machineId, sessionId, hidden) {
+    if (!sendWs({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) { notConnected(); return; }
+    setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
+  }
+
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
     if (!sendWs({ type: 'pin_session', machineId, sessionId, pinned })) { notConnected(); return; }
@@ -824,6 +829,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onStop={stopSession}
                 onRenameSession={renameSession}
                 onPinSession={pinSession}
+                onNeedsYouHidden={setNeedsYouHidden}
                 onMoveSession={projectFolders.moveSession}
                 onPinInFolder={projectFolders.pinInFolder}
                 onCreateFolder={projectFolders.createFolder}

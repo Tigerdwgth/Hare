@@ -239,7 +239,7 @@ export default function MobileSessionList({
   machines, machineLoad,
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
-  pinnedSessions = [], onPinSession,
+  pinnedSessions = [], onPinSession, onNeedsYouHidden,
   onOpen, onCloseTab, onStop, onCreate, onRenameSession,
   // 项目文件夹：folders 是登录用户自己的整棵树（null = relay 不支持，没有文件夹这一段）；
   // folderSessions 是归进了文件夹的会话，来自所有开发机；sessions 里不含它们
@@ -304,6 +304,11 @@ export default function MobileSessionList({
       icon: pinned ? 'pin-off' : 'pin',
       hint: pinned ? t('mobile.unpinHint') : t('mobile.pinHint'),
       onSelect: () => { close(); onPinSession(session.machineId, session.sessionId, !pinned); },
+    }, {
+      key: 'needs-you',
+      label: t(session.hideFromNeedsYou ? 'sessions.menuShowNeedsYou' : 'sessions.menuHideNeedsYou'),
+      icon: session.hideFromNeedsYou ? 'arrow-up' : 'arrow-down',
+      onSelect: () => { close(); onNeedsYouHidden(session.machineId, session.sessionId, !session.hideFromNeedsYou); },
     }, ...(foldersAvailable && folders.some(f => f.id === session.folderId) ? [{
       // 文件夹内置顶：每个文件夹一个，置顶这个会把原来的换下来
       key: 'pin-in-folder',

@@ -258,3 +258,37 @@ test('置顶记录写进 users.db：重启（重新 init）后还在；改名、
   pins.removeSession('mac', 'site');
   assert.deepEqual(rowsOnDisk(), []);
 });
+
+test('不上浮只影响自己的需要你，跨端同步、持久化、改名后保留、停止后清理', async () => {
+  await pins.init();
+  const relay = new RelayServer();
+  owners.setOwner('workbox', 'web', 'alice');
+  owners.setOwner('workbox', 'private', 'bob');
+  fakeMachine(relay, 'workbox', [{ sessionId: 'web' }, { sessionId: 'private' }]);
+  const desktop = fakeBrowser(relay, ALICE);
+  const phone = fakeBrowser(relay, ALICE);
+  const admin = fakeBrowser(relay, ADMIN);
+  const message = { type: 'set_needs_you_hidden', machineId: 'workbox', sessionId: 'web', hidden: true };
+  desktop.send({ ...message, sessionId: 'private' });
+  assert.equal(pins.hiddenFromNeedsYou('alice', 'workbox', 'private'), false);
+  desktop.send({ ...message, type: 'pin_session', pinned: true });
+  desktop.send(message);
+  const web = browser => lastActive(browser, 'workbox').sessions.find(s => s.sessionId === 'web');
+  assert.equal(web(phone).hideFromNeedsYou, true);
+  assert.ok(web(phone).pinnedAt);
+  assert.ok(!web(admin).hideFromNeedsYou);
+  phone.send({ ...message, hidden: false });
+  assert.ok(!web(desktop).hideFromNeedsYou);
+  desktop.send(message);
+  pins._resetForTest();
+  await pins.init();
+  assert.ok(pins.hiddenFromNeedsYou('alice', 'workbox', 'web'));
+  relay.handleMachineMessage('workbox', JSON.stringify({ type: 'session_renamed', oldSessionId: 'web', newSessionId: 'app' }));
+  relay.handleMachineMessage('workbox', JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'app' }] }));
+  assert.ok(pins.hiddenFromNeedsYou('alice', 'workbox', 'app'));
+  desktop.send({ type: 'stop_terminal', machineId: 'workbox', sessionId: 'app' });
+  relay.handleMachineMessage('workbox', JSON.stringify({ type: 'active_sessions', sessions: [] }));
+  await pins.init();
+  assert.ok(!pins.hiddenFromNeedsYou('alice', 'workbox', 'app'));
+  assert.ok(!pins.hiddenFromNeedsYou('alice', 'workbox', 'web'));
+});

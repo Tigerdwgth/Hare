@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { mergeActiveSessions, dropOfflineMachines } from '../session-merge';
 import { useReportedMachines } from '../composer-session';
 import { isSameSession } from '../session-key';
-import { applyPin } from '../session-pins';
+import { applyPin, applyNeedsYouHidden } from '../session-pins';
 import { parseWsMessage } from '../ws-message';
 import { loadHideOthers } from '../machine-prefs';
 import { playSound } from '../sound';
@@ -224,6 +224,14 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) showActionError(t('mobile.notConnectedRetry'));
   }, [send, showActionError]);
 
+  const setNeedsYouHidden = useCallback((machineId, sessionId, hidden) => {
+    if (!send({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
+      showActionError(t('mobile.notConnectedRetry'));
+      return;
+    }
+    setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
+  }, [send, showActionError]);
+
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
@@ -237,6 +245,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
-    renameSession, pinSession,
+    renameSession, pinSession, setNeedsYouHidden,
   };
 }

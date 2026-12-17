@@ -17,6 +17,8 @@ let _saveDb = null;
 
 // username → Map<key(machineId, sessionId), pinnedAt>
 const pinsByUser = new Map();
+// 「不上浮」只影响此用户的「需要你」，与置顶、已读、通知独立。会话 → 用户 → 设置时间。
+const hiddenBySession = new Map();
 // 已经确认停止但文件夹清理还没有落盘。放在 SQLite 里，project-folders.json 写不动时也能记住。
 const stops = new Map();
 
@@ -36,6 +38,17 @@ async function init() {
   _db = await getDb();
   _db.run('CREATE TABLE IF NOT EXISTS session_stops (id TEXT PRIMARY KEY, record TEXT NOT NULL)');
   stops.clear();
+  hiddenBySession.clear();
+  _db.run(`CREATE TABLE IF NOT EXISTS session_attention_hidden (
+    machine_id TEXT NOT NULL, session_id TEXT NOT NULL, username TEXT NOT NULL, hidden_at INTEGER NOT NULL,
+    PRIMARY KEY (machine_id, session_id, username)
+  )`);
+  const hidden = _db.exec('SELECT machine_id, session_id, username, hidden_at FROM session_attention_hidden');
+  for (const [machineId, sessionId, username, at] of hidden[0]?.values || []) {
+    const k = key(machineId, sessionId);
+    if (!hiddenBySession.has(k)) hiddenBySession.set(k, new Map());
+    hiddenBySession.get(k).set(username, at);
+  }
   const rowsToFinish = _db.exec('SELECT id, record FROM session_stops');
   for (const [id, record] of rowsToFinish[0]?.values || []) stops.set(id, JSON.parse(record));
   pinsByUser.clear();
@@ -47,6 +60,42 @@ async function init() {
     count++;
   }
   return count;
+}
+
+function hiddenFromNeedsYou(username, machineId, sessionId) {
+  return hiddenBySession.get(key(machineId, sessionId))?.has(username) || false;
+}
+
+function setNeedsYouHidden(username, machineId, sessionId, hidden) {
+  if (typeof hidden !== 'boolean' || !username || !machineId || !sessionId) return false;
+  const k = key(machineId, sessionId);
+  const users = hiddenBySession.get(k) || new Map();
+  if (users.has(username) === hidden) return false;
+  const at = Date.now();
+  if (_db) {
+    const args = [machineId, sessionId, username];
+    if (hidden) _db.run('INSERT OR REPLACE INTO session_attention_hidden VALUES (?, ?, ?, ?)', [...args, at]);
+    else _db.run('DELETE FROM session_attention_hidden WHERE machine_id = ? AND session_id = ? AND username = ?', args);
+    save();
+  }
+  if (hidden) users.set(username, at);
+  else users.delete(username);
+  if (users.size) hiddenBySession.set(k, users);
+  else hiddenBySession.delete(k);
+  return true;
+}
+
+function hiddenSnapshot(machineId, sessionId) {
+  return Array.from(hiddenBySession.get(key(machineId, sessionId)) || []);
+}
+
+// 停止清理可能在下次启动时重放。只移除确认停止时的设置，保留同名新会话的偏好。
+function clearHidden(machineId, sessionId, snapshot) {
+  const users = hiddenBySession.get(key(machineId, sessionId));
+  if (!users) return;
+  for (const [username, at] of snapshot) {
+    if (users.get(username) === at) setNeedsYouHidden(username, machineId, sessionId, false);
+  }
 }
 
 /** 置顶时间（毫秒）；没置顶返回 null。 */
@@ -103,6 +152,18 @@ function unpin(username, machineId, sessionId) {
  */
 function renameSession(machineId, oldId, newId) {
   if (!oldId || !newId || oldId === newId) return [];
+  const before = key(machineId, oldId);
+  const after = key(machineId, newId);
+  if (hiddenBySession.has(before) || hiddenBySession.has(after)) {
+    if (_db) {
+      _db.run('DELETE FROM session_attention_hidden WHERE machine_id = ? AND session_id = ?', [machineId, newId]);
+      _db.run('UPDATE session_attention_hidden SET session_id = ? WHERE machine_id = ? AND session_id = ?', [newId, machineId, oldId]);
+      save();
+    }
+    hiddenBySession.delete(after);
+    if (hiddenBySession.has(before)) hiddenBySession.set(after, hiddenBySession.get(before));
+    hiddenBySession.delete(before);
+  }
   const affected = [];
   for (const [username, mine] of pinsByUser) {
     // 以旧名的状态替换新名：旧名没置顶时，新名上残留的置顶（以前一个同名会话留下的）同样要清掉
@@ -171,8 +232,9 @@ function pendingStops(machineId) {
 function _resetForTest() {
   pinsByUser.clear();
   stops.clear();
+  hiddenBySession.clear();
   _db = null;
   _saveDb = null;
 }
 
-module.exports = { init, pinnedAt, pinnedSessions, pin, unpin, renameSession, removeSession, sessionPins, saveStop, pendingStops, _resetForTest };
+module.exports = { init, hiddenFromNeedsYou, setNeedsYouHidden, hiddenSnapshot, clearHidden, pinnedAt, pinnedSessions, pin, unpin, renameSession, removeSession, sessionPins, saveStop, pendingStops, _resetForTest };

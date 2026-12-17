@@ -244,6 +244,27 @@ describe('置顶', () => {
   };
   const menuItem = (text) => Array.from(document.querySelectorAll('.hare-pop > div')).find(d => d.textContent.includes(text));
 
+  test('不上浮保留原行和状态灯，恢复后重新出现，其他机器同名会话不变', async () => {
+    await boot();
+    await feedTwoMachines();
+    await act(async () => {
+      for (const [machineId, cwd] of [['mA', '/a'], ['mB', '/b']]) {
+        ws().emit({ type: 'active_sessions', machineId, sessions: [{ sessionId: 'main', cwd, statusPhase: 'permission' }] });
+      }
+    });
+    const attention = () => host.querySelectorAll('.needs-you .sess-item');
+    expect(attention()).toHaveLength(2);
+    await rightClick(item('/b'));
+    await click(menuItem('不上浮'));
+    expect(sent('set_needs_you_hidden')).toEqual([{ type: 'set_needs_you_hidden', machineId: 'mB', sessionId: 'main', hidden: true }]);
+    expect(attention()).toHaveLength(1);
+    expect(attention()[0].textContent).toContain('/a');
+    expect(item('/b').querySelector('[role=img]')).toBeTruthy();
+    await rightClick(item('/b'));
+    await click(menuItem('恢复上浮'));
+    expect(attention()).toHaveLength(2);
+  });
+
   test('右键 →「置顶」：发 pin_session，这一行立刻进置顶组（不等 relay 回推）', async () => {
     await boot();
     await feedTwoMachines();

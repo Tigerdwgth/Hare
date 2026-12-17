@@ -132,7 +132,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const {
     ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
-    renameSession, pinSession,
+    renameSession, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
     onAuthFailed,
     onCloseSession: closeTab,
@@ -255,6 +255,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     sessions: projectTree.unfiled,
     pinnedSessions,
     onPinSession: pinSession,
+    onNeedsYouHidden: setNeedsYouHidden,
     openSessionKeys,
     activeSessionKey: visibleKey,
     onOpen: openTerminal,

@@ -45,3 +45,8 @@ export function applyPin(sessions, machineId, sessionId, pinned, now = Date.now(
     return unpinned;
   });
 }
+
+export function applyNeedsYouHidden(sessions, machineId, sessionId, hidden) {
+  return sessions.map(s => s.machineId === machineId && s.sessionId === sessionId
+    ? { ...s, hideFromNeedsYou: hidden } : s);
+}
