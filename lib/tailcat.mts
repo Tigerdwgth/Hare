@@ -1,0 +1,119 @@
+// Tailcat 只接入本机的 Hare HTTP / WebSocket 入口。Key、地址和私钥只走 stdin / 私有文件。
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
+import paths from './paths.js';
+import atomic from './atomic-file.js';
+import { RelayEntry, httpOrigin } from './relay-entry.mts';
+import type { RelayTlsOptions } from './relay-http.mts';
+
+const dir = path.join(import.meta.dirname, 'tailcat');
+const binary = path.join(dir, 'bin', process.platform + '-' + process.arch);
+const file = (name: string) => path.join(paths.getBaseDir(), 'pair', name);
+
+// Release 自带可执行文件；源码安装只在显式使用 pair 时编译。
+export function ensureBinary(): void {
+  if (fs.existsSync(binary)) return;
+  console.error('首次使用，正在编译 Tailcat …');
+  try {
+    execFileSync('go', ['build', '-ldflags=-s -w', '-o', binary, '.'], { cwd: dir, stdio: 'inherit' });
+  } catch {
+    throw new Error('编译 Tailcat 失败。源码版需要 Go 工具链和模块下载权限，也可以安装带预编译程序的 Hare 整包。');
+  }
+}
+
+export function startTailcat(mode: string, options: object, log: (s: string) => void = console.error) {
+  const child = spawn(binary, [mode], { stdio: 'pipe' });
+  child.stdin.on('error', () => {}); // 启动失败由下面的 error / close 报告
+  child.stdin.write(JSON.stringify(options) + '\n');
+  let detail = '';
+  createInterface({ input: child.stderr }).on('line', (line) => {
+    detail = line;
+    if (mode === 'forward') log('[tailcat] ' + line);
+  });
+  const done = new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code) => {
+      if (code === 0 || child.killed) resolve();
+      else reject(new Error(detail || 'Tailcat 提前退出'));
+    });
+  });
+  const ready = new Promise<string>((resolve, reject) => {
+    createInterface({ input: child.stdout }).once('line', resolve);
+    done.then(() => reject(new Error('Tailcat 没有返回启动结果')), reject);
+  });
+  return { ready, done, stop: () => child.kill() };
+}
+
+export function forward(address: string, port: number, log?: (s: string) => void) {
+  return startTailcat('forward', { address, port }, log);
+}
+
+const identity = () => file('host.json');
+const status = () => file('ready.json');
+export const savedAddress = () => file('address');
+
+export function disableHost(): void {
+  fs.rmSync(identity(), { force: true });
+  fs.rmSync(status(), { force: true });
+}
+
+export async function enableHost(pid: number): Promise<string> {
+  if (!fs.existsSync(identity())) {
+    const init = startTailcat('init', {});
+    const key = await init.ready;
+    await init.done;
+    atomic.writeFileAtomic(identity(), key);
+  }
+  for (let i = 0; i < 100; i++) {
+    if (fs.existsSync(status())) {
+      const state = JSON.parse(fs.readFileSync(status(), 'utf8'));
+      if (state.pid === pid) return state.address;
+    }
+    await sleep(200);
+  }
+  throw new Error('旧机 daemon 没有开启 Tailcat。确认 daemon 已升级并重启，检查 daemon.log 和到 DERP 的网络。');
+}
+
+// 随 daemon 的事件轮询启停，入口始终跟随 daemon 当前选中的 relay。
+export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line: string) => void) {
+  let running = false;
+  let active: ReturnType<typeof startTailcat> | undefined;
+  let retryAt = 0;
+  let ready = false;
+  async function serve() {
+    running = true;
+    const entry = new RelayEntry({ target: () => httpOrigin(relay()), tls });
+    try {
+      const key = JSON.parse(fs.readFileSync(identity(), 'utf8'));
+      const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+      active = startTailcat('serve', { identity: key, port: Number(new URL(url!).port) });
+      const address = await active.ready;
+      atomic.writeFileAtomic(status(), JSON.stringify({ pid: process.pid, address }));
+      ready = true;
+      log('Tailcat 入口已启动');
+      await active.done;
+    } catch (e) {
+      log('Tailcat 入口启动失败：' + (e as Error).message);
+      retryAt = Date.now() + 10000;
+    } finally {
+      entry.close();
+      fs.rmSync(status(), { force: true });
+      active = undefined;
+      ready = false;
+      running = false;
+    }
+  }
+  return {
+    poll() {
+      if (!fs.existsSync(identity()) || (ready && !fs.existsSync(status()))) active?.stop();
+      else if (!running && Date.now() >= retryAt) void serve();
+    },
+    stop() {
+      active?.stop();
+      if (running) fs.rmSync(status(), { force: true });
+    },
+  };
+}

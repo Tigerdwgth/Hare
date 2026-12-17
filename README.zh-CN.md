@@ -140,6 +140,12 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 邀请码也可以在 Dashboard 侧栏的「开发机」面板里（显示器图标）点「＋ 添加开发机」签发；给已有机器换 token、撤销某台机器也在这个面板里。已经开着的 agent 会话要重开一次，才能看到新注册的 MCP 工具。没有 Tailscale 网卡的容器可以经 SOCKS5 代理连 relay，见[配置文件](#配置文件)的 `centralServer.socks5Proxy`。
 
+### 新电脑不登录 Tailscale 访问原来的 Dashboard
+
+新电脑装好 Hare 即可。已连上 relay 的旧开发机运行 `hare pair host`，回车生成 Key，私下传给新电脑。新电脑在五分钟内运行 `hare pair connect`，粘贴 Key，打开 <http://127.0.0.1:7383>，用原来的 Hare 账号登录。原有开发机、会话和权限都保留。以后用 `hare pair open` 重连。
+
+也可以在任一端用 `hare pair key` 离线生成 Key，两端输入同一串。要把新电脑也登记成开发机，用管理员签发的邀请码执行 `hare pair join`。详见 [Tailcat 配对](docs/tailcat.md)。
+
 ### 自检与升级
 
 ```bash

@@ -195,9 +195,10 @@ function checkConfig(): Check[] {
 }
 
 /** 连 relay 的这条路本身安不安全：明文、关了证书校验、CA 文件读不出来（docs/install.md「relay 证书校验」）。 */
-export function checkRelayTransport(cs: RelayTlsSettings & { url?: string }): Check[] {
+export function checkRelayTransport(cs: RelayTlsSettings & { url?: string; tailcatAddress?: string }): Check[] {
   const g = 'relay';
   if (!cs.url) return [];
+  if (cs.tailcatAddress) return [ok(g, 'relay.tailcat', '本机通过 Tailcat 连接配对的 Hare 入口，入口到 relay 沿用旧机的网络')];
   if (/^(ws|http):/i.test(cs.url)) {
     return [bad('warn', g, 'relay.plaintext', `relay 地址是明文的 ${cs.url}：终端内容和机器令牌在路上都不加密`,
       '只走 Tailscale / WireGuard 这类本身加密的私有网络、或 relay 就在这台机器上时可以不管；\n'

@@ -141,6 +141,12 @@ After installing, the second line runs `hare join`: it joins the relay with the 
 
 An administrator can also issue invite codes from the "开发机" (Dev machines) panel in the Dashboard sidebar (monitor icon) ("＋ 添加开发机", Add dev machine); the same panel rotates the token of an existing machine and revokes machines. Agent sessions that are already open must be restarted before they see the newly registered MCP tools. A container without a Tailscale interface can reach the relay through a SOCKS5 proxy: see `centralServer.socks5Proxy` in [Configuration file](#configuration-file).
 
+### Open your existing Dashboard without a Tailscale login
+
+Install Hare on the new computer. On a dev machine already connected to the relay, run `hare pair host` and press Enter. Within five minutes, run `hare pair connect` on the new computer and paste the Key privately. Open <http://127.0.0.1:7383> and sign in with your existing Hare account. Your existing machines and permissions stay in place. Use `hare pair open` to reconnect.
+
+Either computer can generate a Key offline with `hare pair key`. Enter it at both prompts. To register the new computer as a dev machine too, use `hare pair join` with an administrator’s invite. See [Tailcat pairing](docs/tailcat.md) for installation, first use, and revocation.
+
 ### Check and upgrade
 
 ```bash

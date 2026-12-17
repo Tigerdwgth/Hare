@@ -16,7 +16,10 @@ export function promptHidden(question: string): Promise<string> {
     let value = '';
     const onData = (chunk: Buffer): void => {
       const ch = chunk.toString('utf8');
-      if (ch === '\r' || ch === '\n' || ch === '\u0004') {
+      // 一次粘贴可能把 Key 和末尾的换行合在同一个输入块里。
+      const end = ch.search(/[\r\n\u0004]/);
+      if (end !== -1) {
+        value += ch.slice(0, end);
         process.stdin.setRawMode(false);
         process.stdin.pause();
         process.stdin.removeListener('data', onData);

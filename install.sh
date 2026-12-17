@@ -47,7 +47,7 @@ usage() {
   --ref <分支|tag|提交>             装 GitHub 上某个 ref 的源码（本机 npm ci，需要能连 npm registry）
   --prefix <目录>                   安装目录（默认 ~/.local/share/hare，也可用 HARE_PREFIX）
   --private-node                    不用 PATH 里的 node，总是装一份私有 Node
-  --no-zmx                          不装 zmx（只运行 relay）
+  --no-zmx                          不装 zmx（只运行 relay 或通过配对访问 Dashboard）
   -h, --help                        显示本说明
 EOF
 }
@@ -217,7 +217,7 @@ ensure_node() {
 ensure_zmx() {
   step "zmx（需要 ≥ ${ZMX_MIN}，Hare 实测 ${ZMX_VERSION}）"
   if [ "${NO_ZMX}" = 1 ]; then
-    say '按 --no-zmx 跳过（这台机器只运行 relay）'
+    say '按 --no-zmx 跳过（这台机器只运行 relay 或通过配对访问 Dashboard）'
     return
   fi
   _ours="${PREFIX}/bin/zmx"
@@ -412,6 +412,7 @@ main() {
     "${PREFIX}/bin/hare" join --server "${SERVER}" --code "${CODE}" ${JOIN_ARGS} </dev/null
   else
     step '装好了'
+    say "配对访问：旧机执行 hare pair host，新机执行 ${HARE_CMD} pair connect，输入同一 Key"
     say "开发机：${HARE_CMD} join --server <relay 地址> --code <邀请码>   # 加入 relay、装托管 / 状态 hook / MCP，并确认连上"
     say "relay：${HARE_CMD} server init --admin <管理员用户名>           # 数据目录、管理员、托管，打印访问地址"
     say "自检：${HARE_CMD} doctor"

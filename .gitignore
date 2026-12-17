@@ -18,3 +18,4 @@ dist-release/
 CLAUDE.md
 DEPLOYMENT.md
 LESSONS_LEARNED.md
+/lib/tailcat/bin/

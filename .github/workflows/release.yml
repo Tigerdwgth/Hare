@@ -44,12 +44,21 @@ jobs:
       - name: files 白名单装得下 CLI 与 relay
         run: node --test tests/package-files.test.mts
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: lib/tailcat/go.mod
+          cache-dependency-path: lib/tailcat/go.sum
+
+      - name: 编译 macOS 和 Linux 的 Tailcat
+        run: sh scripts/build-tailcat.sh
+
       - name: 打包
         run: node scripts/pack-release.mts --out dist-release
 
       - name: 解开整包冒烟：CLI、relay 与 node-pty 都能加载
         run: |
           mkdir smoke && tar -xzf dist-release/hare.tar.gz -C smoke
+          test -x smoke/hare/lib/tailcat/bin/linux-x64
           HOME="$PWD/smoke/home" node smoke/hare/bin/cli.js --daemon status < /dev/null
           (cd smoke/hare && DB_PATH="$PWD/../users.db" node -e "require('./packages/server/index.js'); require('node-pty')")
 

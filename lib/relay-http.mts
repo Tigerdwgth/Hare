@@ -55,7 +55,8 @@ export function relayTlsOptions(cs: RelayTlsSettings = configLib.loadConfig().ce
 }
 
 /** daemon 连 relay 用的 SOCKS5 代理（与 lib/daemon.js 同一个判据：环境变量优先，其次配置）。 */
-export function socksProxy(cfg: { centralServer?: { socks5Proxy?: string } } = configLib.loadConfig()): string | null {
+export function socksProxy(cfg: { centralServer?: { socks5Proxy?: string; tailcatAddress?: string } } = configLib.loadConfig()): string | null {
+  if (cfg.centralServer?.tailcatAddress) return null;
   const env = process.env.TAILSCALE_SOCKS5;
   if (env && env !== 'disabled') return env;
   return cfg.centralServer?.socks5Proxy || null;

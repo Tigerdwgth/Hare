@@ -1,0 +1,35 @@
+# 用 Tailcat 配对两台电脑
+
+已有任意一台开发机能连到 Hare relay，就可以从新电脑访问同一个 Dashboard。账号、机器、会话、文件夹和权限仍由原来的 relay 管理。新电脑无需登录 Tailscale，也无需预先知道 relay 地址。
+
+## 第一次访问
+
+两端使用带 `hare pair` 的 Hare。旧机的 daemon 也要更新并重启。Release 整包自带 macOS 和 Linux 的 arm64、x86_64 程序。源码安装在第一次配对时用 Go 编译，工具链版本见 [go.mod](../lib/tailcat/go.mod)。只在新机浏览 Dashboard 时，安装脚本可加 `--no-zmx`。
+
+1. 在旧机运行 `hare pair host`，直接回车生成临时 Key，私下发给新机。保持这个窗口开着，直到提示已经交付地址。
+2. 在新机运行 `hare pair connect`，输入 Key。打开 <http://127.0.0.1:7383/>，用原来的 Hare 账号登录。
+3. 新机按 Ctrl+C 断开。以后在新机运行 `hare pair open` 即可重连。端口被占时给 connect 或 open 加 `--port 17383`。
+
+如果需要从新机发起，在任一端运行 `hare pair key` 就能离线生成 Key。在旧机的 host 和新机的 connect 提示下粘贴同一串。旧机等候五分钟，新机查找九十秒。超时后重新配对。
+
+## 同时把新电脑登记为开发机
+
+仅浏览和操作已有机器时跳过这一步。新机要运行自己的会话时需安装 zmx。先在现有 Dashboard 的「开发机」里签发邀请码，在已配对的新机运行 `hare pair join --machine-id laptop-a`，按提示输入邀请码。它会沿用保存的入口，完成标准的注册、托管、hook 和 MCP 安装。可用 `--no-service`、`--no-hooks`、`--no-messaging` 跳过相应步骤。
+
+如果事先已经拿到邀请码，新机还没有配对记录，旧机执行 `hare pair host`，新机执行 `hare pair join`，两端都输入这张邀请码即可。只有新机向原 relay 兑换机器令牌。注册后 daemon 自动重建隧道，忽略集群广播的内网地址。用 `hare doctor` 查看在线状态。
+
+## 关闭与重新配对
+
+- `hare pair off` 在旧机停用整个入口，所有通过它保存的地址一起失效。重新开启会产生新地址。要撤销某台机器的 Hare 令牌，仍在 Dashboard 的「开发机」面板操作。
+- 新机的 `hare pair connect` 会替换本地最近一次保存的浏览入口。浏览入口和注册时写入的 daemon 地址各自独立。
+- 临时 Key 用于交换地址，成功后本次交换即结束。请为下一次生成新的 Key。长期入口密钥和地址保存在两端各自的 `~/.hare/pair/`，已登记的开发机还在 `~/.hare/config.json` 保存入口地址和机器令牌。不要公开这些文件。
+
+## 网络与限制
+
+[官方 Tailcat 库](https://github.com/tailscale/tailcat)在用户态建立 WireGuard 隧道。双方通过公共 DERP 会合（当前使用 SFO 区域 302），自动尝试 UDP 打洞。终端或 daemon 日志显示实际路径。网络不允许直连时，数据经限速的 DERP 中继。双方需要能访问 Tailcat 的 DERP 服务。旧机 daemon 必须保持在线，并能访问原 relay。
+
+隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听本机回环地址。旧机到 relay 沿用原来的连接和证书配置。服务器端不增加公网监听端口，不改变系统路由。
+
+## 测试
+
+`node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、机器登记、重启重连和停用入口。后者需要 zmx 和网络。
