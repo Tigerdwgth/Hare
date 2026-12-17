@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { once } from 'node:events';
 import { normalizeKey } from '../lib/pair.mts';
 import { socksProxy } from '../lib/relay-http.mts';
 
@@ -20,4 +21,36 @@ test('文件收发参数错误时在配对前退出', async () => {
   await assert.rejects(runPair(['send']), /hare pair send/);
   await assert.rejects(runPair(['recv', 'a', 'b']), /hare pair recv/);
   assert.throws(() => normalizeKey('harefile_AbcDefGhjKmnPQRstu2-_3'));
+});
+
+test('配对共享只接受本机凭据派发，默认拒绝 Codex，断开通知发送方', async (t) => {
+  const { WebSocket } = await import('ws');
+  const { RelayEntry } = await import('../lib/relay-entry.mts');
+  const { pairHub, sharePath } = await import('../lib/pair-hub.mts');
+  const hub = pairHub();
+  const entry = new RelayEntry({ target: () => null, upgrade: hub.upgrade });
+  t.after(() => { hub.close(); entry.close(); });
+  const url = (await entry.listen({ host: '127.0.0.1', port: 0 }))!.replace('http:', 'ws:').slice(0, -1) + sharePath;
+  for (const headers of [{ Origin: 'http://localhost' }, { Authorization: 'Bearer wrong' }]) {
+    const socket = new WebSocket(url, { headers });
+    await assert.rejects(once(socket, 'open'));
+  }
+  const peer = new WebSocket(url);
+  await once(peer, 'open');
+  peer.send(JSON.stringify({ name: 'client', type: 'list' }));
+  const hello = JSON.parse(String((await once(peer, 'message'))[0]));
+  assert.ok(hello.id);
+  assert.equal(hello.peers, undefined);
+  async function request(type: string) {
+    const caller = new WebSocket(url, { headers: { Authorization: 'Bearer ' + hub.token } });
+    await once(caller, 'open');
+    caller.send(JSON.stringify({ type: 'request', id: hello.id, offer: { type } }));
+    return JSON.parse(String((await once(caller, 'message'))[0]));
+  }
+  assert.match((await request('task')).error, /只开启了收件/);
+  const pending = request('files');
+  await once(peer, 'message');
+  assert.match((await request('files')).error, /另一个请求/);
+  peer.close();
+  assert.match((await pending).error, /已断开/);
 });

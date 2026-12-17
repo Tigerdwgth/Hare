@@ -34,6 +34,34 @@ hare pair recv ~/Downloads
 
 如果需要从新机发起，在任一端运行 `hare pair key` 就能离线生成 Key。在旧机的 host 和新机的 connect 提示下粘贴同一串。旧机等候五分钟，新机查找九十秒。超时后重新配对。
 
+## 向已配对的新机发送文件或 Codex 任务
+
+两端更新 Hare，入口机重启 daemon。原有配对地址继续有效。新机不需要启动 daemon、安装 zmx 或登录 Tailscale。普通的 `connect` 和 `open` 只提供 Dashboard，入口机看不到对方的终端。
+
+新机运行下面的命令，保持窗口打开。省略 `--dir` 时保存到当前目录。
+
+```sh
+hare pair share laptop-a --dir ~/Downloads
+```
+
+要同时接收 Codex 任务，在希望 Codex 工作的项目目录中改用以下命令。`--codex` 后面是新机上的 Codex 命令或启动器路径，需要支持 `exec -`。请先在新机配置好 Codex 账号和项目权限。
+
+```sh
+hare pair share laptop-a --dir ~/Downloads --codex codex
+```
+
+在入口机运行 `hare pair peers`，与新机核对本次共享 ID。名称由新机填写，可以重名。把示例 ID 换成实际值。
+
+```sh
+hare pair peers
+hare pair send --to 0123456789 test.txt
+hare pair task 0123456789 "运行这个项目的测试，查看失败原因"
+```
+
+新机逐次显示文件清单或完整任务，输入 `y` 确认，直接回车拒绝。文件接收码通过配对连接自动交换，五分钟内确认即可。任务在新机启动一次新的 Codex 执行，使用本机启动器的权限，任务文本通过标准输入交给它。入口机只收到执行状态，输出留在新机终端。
+
+新机按 Ctrl+C 结束共享，重新运行会得到新的 ID。入口机也可以在等待确认时按 Ctrl+C 撤回请求。已经执行的操作和保存的文件会保留。
+
 ## 同时把新电脑登记为开发机
 
 仅浏览和操作已有机器时跳过这一步。新机要运行自己的会话时需安装 zmx。先在现有 Dashboard 的「开发机」里签发邀请码，在已配对的新机运行 `hare pair join --machine-id laptop-a`，按提示输入邀请码。它会沿用保存的入口，完成标准的注册、托管、hook 和 MCP 安装。可用 `--no-service`、`--no-hooks`、`--no-messaging` 跳过相应步骤。
@@ -54,6 +82,6 @@ Dashboard 隧道只转发 Hare 的 HTTP 和 WebSocket，浏览器入口只监听
 
 ## 测试
 
-`node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、机器登记、重启重连和停用入口。后者需要 zmx 和网络。
+`node --test tests/pair.test.mts` 检查 Key 和代理选择。`node --test tests/pair-network.mts` 使用临时 HOME、真实 relay、两台独立的 daemon 和公共 DERP，覆盖登录、WebSocket、共享授权与撤回、定向收件、任务派发、机器登记、重启重连和停用入口。任务测试用本地程序记录参数与标准输入。后者需要 zmx 和网络。
 
 在 `lib/tailcat` 下运行 `go test ./...` 覆盖文件收发、重名、截断和确认。仓库根目录的 `node --test tests/pair-files-network.mts` 通过公共 DERP 会合，使用真实 CLI 传输二进制文件与空文件。

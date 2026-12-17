@@ -117,10 +117,10 @@ func receiveFiles(r request, parent io.Reader) error {
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
 	go reportPath(cl, os.Stdout)
-	return readFiles(c, r.Dir)
+	return readFiles(c, r.Dir, r.Expected)
 }
 
-func readFiles(c net.Conn, dir string) error {
+func readFiles(c net.Conn, dir string, expected []fileHeader) error {
 	in := bufio.NewReader(c)
 	for {
 		line, err := in.ReadBytes('\n')
@@ -130,6 +130,13 @@ func readFiles(c net.Conn, dir string) error {
 		var h fileHeader
 		if err := json.Unmarshal(line, &h); err != nil {
 			return err
+		}
+		// 定向收件只保存终端确认过的文件，普通接收码不带清单。
+		if expected != nil {
+			if len(expected) == 0 || h.Name != expected[0].Name || h.Size != expected[0].Size || h.Last != (len(expected) == 1) {
+				return errors.New("文件与已确认的清单不符，请重新发送")
+			}
+			expected = expected[1:]
 		}
 		path, err := saveFile(dir, h, in)
 		if err != nil {

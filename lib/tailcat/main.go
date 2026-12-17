@@ -34,6 +34,7 @@ type request struct {
 	Port     int
 	Files    []string
 	Dir      string
+	Expected []fileHeader
 }
 
 // 两端只约定一次性 Key 和会合区。长期入口的私钥和 PSK 独立随机生成。

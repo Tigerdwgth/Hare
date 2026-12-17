@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import paths from './paths.js';
 import { buildInfo } from './version-info.mts';
 import atomic from './atomic-file.js';
+import { pairHub } from './pair-hub.mts';
 import { RelayEntry, httpOrigin } from './relay-entry.mts';
 import type { RelayTlsOptions } from './relay-http.mts';
 
@@ -32,7 +33,8 @@ export function ensureBinary(): void {
 }
 
 export function startTailcat(mode: string, options: object, log: (s: string) => void = console.error) {
-  const child = spawn(binary, [mode], { stdio: 'pipe' });
+  // Ctrl+C 会发给前台进程组。转发进程要等 CLI 发完注销消息再停，父进程退出时 stdin EOF 仍会收尾。
+  const child = spawn(binary, [mode], { stdio: 'pipe', detached: mode === 'forward' });
   child.stdin.on('error', () => {}); // 启动失败由下面的 error / close 报告
   child.stdin.write(JSON.stringify(options) + '\n');
   let detail = '';
@@ -63,12 +65,12 @@ export function forward(address: string, port: number, log?: (s: string) => void
 }
 
 const identity = () => file('host.json');
-const status = () => file('ready.json');
+export const hostStatus = () => file('ready.json');
 export const savedAddress = () => file('address');
 
 export function disableHost(): void {
   fs.rmSync(identity(), { force: true });
-  fs.rmSync(status(), { force: true });
+  fs.rmSync(hostStatus(), { force: true });
 }
 
 export async function enableHost(pid: number): Promise<string> {
@@ -79,8 +81,8 @@ export async function enableHost(pid: number): Promise<string> {
     atomic.writeFileAtomic(identity(), key);
   }
   for (let i = 0; i < 100; i++) {
-    if (fs.existsSync(status())) {
-      const state = JSON.parse(fs.readFileSync(status(), 'utf8'));
+    if (fs.existsSync(hostStatus())) {
+      const state = JSON.parse(fs.readFileSync(hostStatus(), 'utf8'));
       if (state.pid === pid) return state.address;
     }
     await sleep(200);
@@ -96,13 +98,15 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
   let ready = false;
   async function serve() {
     running = true;
-    const entry = new RelayEntry({ target: () => httpOrigin(relay()), tls });
+    const hub = pairHub();
+    const entry = new RelayEntry({ upgrade: hub.upgrade, target: () => httpOrigin(relay()), tls });
     try {
       const key = JSON.parse(fs.readFileSync(identity(), 'utf8'));
       const url = await entry.listen({ host: '127.0.0.1', port: 0 });
-      active = startTailcat('serve', { identity: key, port: Number(new URL(url!).port) });
+      const port = Number(new URL(url!).port);
+      active = startTailcat('serve', { identity: key, port });
       const address = await active.ready;
-      atomic.writeFileAtomic(status(), JSON.stringify({ pid: process.pid, address }));
+      atomic.writeFileAtomic(hostStatus(), JSON.stringify({ pid: process.pid, address, port, token: hub.token }));
       ready = true;
       log('Tailcat 入口已启动');
       await active.done;
@@ -110,8 +114,9 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
       log('Tailcat 入口启动失败：' + (e as Error).message);
       retryAt = Date.now() + 10000;
     } finally {
+      hub.close();
       entry.close();
-      fs.rmSync(status(), { force: true });
+      fs.rmSync(hostStatus(), { force: true });
       active = undefined;
       ready = false;
       running = false;
@@ -119,12 +124,12 @@ export function hostTunnel(relay: () => string, tls: RelayTlsOptions, log: (line
   }
   return {
     poll() {
-      if (!fs.existsSync(identity()) || (ready && !fs.existsSync(status()))) active?.stop();
+      if (!fs.existsSync(identity()) || (ready && !fs.existsSync(hostStatus()))) active?.stop();
       else if (!running && Date.now() >= retryAt) void serve();
     },
     stop() {
       active?.stop();
-      if (running) fs.rmSync(status(), { force: true });
+      if (running) fs.rmSync(hostStatus(), { force: true });
     },
   };
 }

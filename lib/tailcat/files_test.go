@@ -33,7 +33,7 @@ func TestFileBatch(t *testing.T) {
 		defer tx.Close()
 		sent <- writeFiles(tx, []string{file, empty, file})
 	}()
-	if err := readFiles(rx, dir); err != nil {
+	if err := readFiles(rx, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-sent; err != nil {
@@ -80,5 +80,22 @@ func TestMissingReceipt(t *testing.T) {
 	}()
 	if err := writeFiles(tx, []string{file}); err == nil || !strings.Contains(err.Error(), "确认") {
 		t.Fatalf("missing receipt: %v", err)
+	}
+}
+
+func TestUnapprovedFile(t *testing.T) {
+	dir := t.TempDir()
+	tx, rx := net.Pipe()
+	defer rx.Close()
+	go func() {
+		defer tx.Close()
+		tx.Write([]byte(`{"name":"other","size":0,"last":true}` + "\n"))
+	}()
+	err := readFiles(rx, dir, []fileHeader{{Name: "approved"}})
+	if err == nil || !strings.Contains(err.Error(), "清单") {
+		t.Fatalf("unexpected result: %v", err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatalf("saved an unapproved file: %v", files)
 	}
 }

@@ -150,6 +150,8 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 
 发送方执行 `hare pair send "报告.pdf" data.bin`，接收方执行 `hare pair recv ~/Downloads`，五分钟内粘贴一次性接收码。两端装好 Hare 就能用，无需登录、启动 daemon 或提前配对。重名文件会自动改名，详见[一次性收发文件](docs/tailcat.md#一次性收发文件)。
 
+已配对的新机运行 `hare pair share laptop-a --dir ~/Downloads` 可以直接收件。在项目目录加上 `--codex codex` 可接收 Codex 任务。入口机用 `hare pair peers` 查看共享 ID，再执行 `hare pair send --to <ID> test.txt` 或 `hare pair task <ID> "运行测试"`。新机逐次确认，Ctrl+C 结束共享。
+
 ### 自检与升级
 
 ```bash

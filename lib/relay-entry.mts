@@ -51,6 +51,8 @@ export function runsRelayLocally(relayUrls: readonly string[], local: Set<string
 }
 
 export interface RelayEntryOptions {
+  /** Tailcat 入口在转发前接管自己的共享连接。 */
+  upgrade?: (req: http.IncomingMessage, socket: Duplex, head: Buffer) => boolean;
   /** 现在该转给哪台 relay（http(s)://主机:端口）；null = 还没有（请求回 503，浏览器自己重试） */
   target: () => string | null;
   /** https relay 的证书选项（与 daemon 连 relay 用同一份，lib/relay-http.mts） */
@@ -78,6 +80,7 @@ export class RelayEntry {
       else unavailable(res);
     });
     server.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+      if (this.#opts.upgrade?.(req, socket, head)) return;
       const url = this.#target();
       if (!url) { rejectUpgrade(socket); return; }
       this.#sockets.add(socket);

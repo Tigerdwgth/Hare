@@ -151,6 +151,8 @@ Either computer can generate a Key offline with `hare pair key`. Enter it at bot
 
 Run `hare pair send "report.pdf" data.bin` on the sender. On the other computer, run `hare pair recv ~/Downloads` and paste the one-time code within five minutes. Both machines need Hare. No account, daemon or previous pairing is required. Existing files are preserved. See [Tailcat file transfers](docs/tailcat.md#一次性收发文件).
 
+On a paired computer, run `hare pair share laptop-a --dir ~/Downloads` to accept files. Add `--codex codex` in a project directory to allow Codex requests. On the host, use `hare pair peers`, then `hare pair send --to <id> test.txt` or `hare pair task <id> "Run the tests"`. The receiving user approves each request. Ctrl+C ends sharing.
+
 ### Check and upgrade
 
 ```bash
