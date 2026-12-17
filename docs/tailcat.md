@@ -38,13 +38,27 @@ hare pair recv ~/Downloads
 
 两端更新 Hare，入口机重启 daemon。原有配对地址继续有效。新机不需要启动 daemon、安装 zmx 或登录 Tailscale。普通的 `connect` 和 `open` 只提供 Dashboard，入口机看不到对方的终端。
 
-在新机的项目目录执行一次下面的命令，就可以关闭终端。新机登录桌面后自动共享，断网后自动重连。文件默认保存到 `~/Downloads`，任务在运行这条命令时的项目目录里执行。
+### 一次授权，自动收件和执行任务
+
+只对你信任的入口机开启。新机在项目目录运行以下命令，输入配对 Key 后，入口机就能直接发文件、启动本机 Codex。Hare 不再逐次询问。入口机上的本地用户可以使用这些权限，Codex 仍遵循新机的账号、项目和系统权限。
 
 ```sh
-hare pair share laptop-a --always --codex codex
+hare pair connect laptop-a --trust --codex codex
 ```
 
-省略名称时使用本机主机名。只收文件时去掉 `--codex codex`。macOS 通过 LaunchAgent 显示系统确认框，Linux 需要 systemd 用户服务和 zenity。每次请求都要点「允许一次」。重新运行可以更改设置。`hare pair unshare` 关闭常驻共享，保留配对。常驻共享固定连接设置时的入口，换入口后要重新设置。
+**已经配对**的电脑在项目目录执行下面这一条即可，无需新 Key。
+
+```sh
+hare pair share laptop-a --trust --codex codex
+```
+
+省略名称时使用本机主机名。只收文件时去掉 `--codex codex`。文件默认保存到 `~/Downloads`，可用 `--dir` 更改。macOS 使用 LaunchAgent，Linux 使用 systemd 用户服务。登录后自动共享，断网后自动重连。关闭 Dashboard 窗口或按 Ctrl+C 不会结束常驻共享。
+
+授权固定给设置时的配对入口。后来用普通 `connect` 切换浏览入口不会转移授权。用 `hare pair unshare` 撤销常驻共享，保留浏览配对。重新运行 `share` 带 `--trust` 或 `--always` 会替换常驻设置。
+
+### 逐次确认
+
+常驻共享时用 `hare pair share laptop-a --always --codex codex`，每次请求都要点击「允许一次」。Linux 桌面需要 zenity。
 
 临时共享时用下面的命令，保持窗口打开。省略 `--dir` 时保存到当前目录。
 
@@ -65,7 +79,7 @@ hare pair send --to laptop-a test.txt
 hare pair task laptop-a "运行这个项目的测试，查看失败原因"
 ```
 
-新机逐次显示文件清单或完整任务。使用终端时，输入 `y` 确认，直接回车拒绝。文件接收码通过配对连接自动交换，五分钟内确认即可。任务在新机启动一次新的 Codex 执行，使用本机启动器的权限，任务文本通过标准输入交给它。入口机只收到执行状态，输出留在新机终端。
+需要逐次确认时，新机显示文件清单或完整任务。使用终端时，输入 `y` 确认，直接回车拒绝。文件接收码通过配对连接自动交换，五分钟内确认即可。任务在新机启动一次新的 Codex 执行，使用本机启动器的权限，任务文本通过标准输入交给它。入口机只收到执行状态。临时共享时，输出显示在新机终端。
 
 临时共享时，新机按 Ctrl+C 结束共享，重新运行会得到新的 ID。入口机也可以在等待确认时按 Ctrl+C 撤回请求。已经执行的操作和保存的文件会保留。
 

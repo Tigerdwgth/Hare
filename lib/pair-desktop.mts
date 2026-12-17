@@ -7,16 +7,18 @@ import atomic from './atomic-file.js';
 import service from './service.js';
 
 const settings = () => path.join(paths.getBaseDir(), 'pair', 'share.json');
-export type ShareSettings = { address: string; name: string; dir: string; cwd: string; launcher?: string };
+export type ShareSettings = { address: string; name: string; dir: string; cwd: string; launcher?: string; trusted?: boolean };
 
 // 固定安装时选中的配对入口，后续 connect 到另一台机器时不转移授权。
 export function installShare(options: ShareSettings) {
-  if (process.platform === 'linux' && spawnSync('zenity', ['--version']).status !== 0) {
+  if (!options.trusted && process.platform === 'linux' && spawnSync('zenity', ['--version']).status !== 0) {
     throw new Error('Linux 桌面常驻共享需要 zenity 显示确认框。也可以去掉 --always 在终端确认。');
   }
   atomic.writeFileAtomic(settings(), JSON.stringify(options));
   service.installShareService();
-  console.log('已为 %s 开启常驻共享。登录桌面后自动连接，收到请求时弹窗确认。运行 hare pair unshare 关闭。', options.name);
+  console.log('已为 %s 开启常驻共享。登录桌面后自动连接。运行 hare pair unshare 关闭。', options.name);
+  console.log(options.trusted ? '当前配对入口发来的文件将自动保存到 ' + options.dir : '收到文件时弹窗确认。');
+  if (options.launcher) console.log(options.trusted ? '信任当前入口，可在 ' + options.cwd + ' 直接启动 ' + options.launcher + ' 任务。' : 'Codex 任务逐次弹窗确认。');
 }
 
 export function removeShare() {

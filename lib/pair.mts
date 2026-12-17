@@ -65,7 +65,7 @@ async function transfer(action: 'send' | 'recv', args: string[], to?: string): P
     const cancel = new AbortController();
     try {
       const files = args.map(file => ({ name: path.basename(file), size: fs.statSync(file).size }));
-      console.log('正在等待对方确认收件 …');
+      console.log('正在等待对方保存文件 …');
       await Promise.all([job.done, dispatch({ type: 'request', id, offer: { type: 'files', files, code } }, cancel.signal)]);
       console.log('对方已确认保存全部文件。');
     } finally {
@@ -84,7 +84,8 @@ async function transfer(action: 'send' | 'recv', args: string[], to?: string): P
   console.log(action === 'send' ? '对方已确认保存全部文件。' : '接收完成。');
 }
 
-const help = `hare pair share [名称] [--always] [--dir 目录] [--codex 启动器]  默认前台收件，--always 登录后自动共享
+const help = `hare pair share [名称] [--always | --trust] [--dir 目录] [--codex 启动器]  默认前台收件，--always 登录后自动共享
+  --trust                            信任本次入口，常驻自动收件。加 --codex 后也自动执行任务
 hare pair unshare                     关闭常驻共享，保留配对
 hare pair peers                       入口机列出正在共享的电脑
 hare pair task <名称或ID> "任务内容"     请求对方在当前目录启动 Codex
@@ -93,21 +94,25 @@ hare pair send <文件> [更多文件 …]  发送文件，生成一次性接收
 hare pair recv [保存目录]            输入接收码，默认保存到当前目录
 hare pair key        在任一端离线生成配对 Key
 hare pair host       已接入的机器开启一次配对，回车生成 Key 或输入同一 Key
-hare pair connect    新电脑输入 Key，打开本地 Dashboard（--port 7383）
+hare pair connect [名称] [--trust] [--codex 启动器]  新电脑输入 Key，打开本地 Dashboard（--port 7383）
 hare pair open       用保存的地址重连，无需再次配对（--port 7383）
 hare pair join       把本机注册为开发机，输入 Hare 邀请码（可加 --machine-id 名称）
 hare pair off        关闭旧机入口，所有经此入口配对的客户端失效`;
 
 export async function runPair(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, options: {
-    always: { type: 'boolean' }, to: { type: 'string' }, dir: { type: 'string' }, codex: { type: 'string' },
+    trust: { type: 'boolean' }, always: { type: 'boolean' }, to: { type: 'string' }, dir: { type: 'string' }, codex: { type: 'string' },
     help: { type: 'boolean' }, port: { type: 'string' }, 'machine-id': { type: 'string' },
     'no-service': { type: 'boolean' }, 'no-hooks': { type: 'boolean' }, 'no-messaging': { type: 'boolean' },
   } });
   if (values.help) { console.log(help); return 0; }
   const action = positionals[0];
   if (values.to !== undefined && (action !== 'send' || !values.to)) throw new Error('用法: hare pair send --to <名称或ID> <文件>');
-  if (action !== 'share' && (values.always || values.codex !== undefined || values.dir !== undefined)) throw new Error('--always、--dir 和 --codex 仅用于 hare pair share');
+  const pairingWithTrust = action === 'connect' && values.trust;
+  if (action !== 'share' && !pairingWithTrust && (values.trust || values.codex !== undefined || values.dir !== undefined)) {
+    throw new Error('共享选项仅用于 hare pair share 或 hare pair connect --trust');
+  }
+  if (action !== 'share' && values.always) throw new Error('--always 仅用于 hare pair share');
   if (action === 'unshare') { removeShare(); return 0; }
   if (action === '_share') {
     ensureBinary();
@@ -124,7 +129,7 @@ export async function runPair(args: string[]): Promise<number> {
     const [, target, prompt] = positionals;
     if (positionals.length !== 3 || !prompt.trim()) throw new Error('用法: hare pair task <名称或ID> "任务内容"');
     const id = peerId(target, await dispatch({ type: 'list' }));
-    console.log('正在等待对方确认并执行 …');
+    console.log('正在等待对方执行任务 …');
     await dispatch({ type: 'request', id, offer: { type: 'task', prompt } });
     console.log('对方的 Codex 已成功退出。');
     return 0;
@@ -148,19 +153,26 @@ export async function runPair(args: string[]): Promise<number> {
   ensureBinary();
   if (action === 'host') { await host(); return 0; }
   const saved = fs.existsSync(savedAddress()) ? fs.readFileSync(savedAddress(), 'utf8') : '';
-  if (action === 'share') {
-    if (positionals.length > 2) throw new Error('用法: hare pair share [名称] [--always] [--dir 目录] [--codex 启动器]');
+  if ((action === 'share' || pairingWithTrust) && positionals.length > 2) {
+    throw new Error('用法: hare pair share [名称] [--always | --trust] [--dir 目录] [--codex 启动器]');
+  }
+  if (pairingWithTrust) {
+    console.log('将信任这次配对的入口，登录后自动收件。' + (values.codex ? '入口可直接请求 ' + values.codex + ' 在 ' + process.cwd() + ' 执行任务。' : ''));
+  }
+  const address = action === 'connect' ? await receive(normalizeKey(await promptHidden('配对 Key: '))) : saved;
+  if (action === 'share' || pairingWithTrust) {
+    const persistent = values.always || values.trust;
     const options = {
-      address: saved || config.readRawConfig().centralServer?.tailcatAddress || '',
+      address: address || config.readRawConfig().centralServer?.tailcatAddress || '',
       name: positionals[1] ?? os.hostname().replace(/\.local$/i, ''),
-      dir: path.resolve(values.dir ?? (values.always ? path.join(os.homedir(), 'Downloads') : '.')),
-      launcher: values.codex, cwd: process.cwd(),
+      dir: path.resolve(values.dir ?? (persistent ? path.join(os.homedir(), 'Downloads') : '.')),
+      launcher: values.codex, cwd: process.cwd(), trusted: values.trust,
     };
-    if (values.always) {
+    if (persistent) {
       validateShare(options);
       installShare(options);
     } else await share(options);
-    return 0;
+    if (action === 'share') return 0;
   }
   if (action === 'join') {
     if (daemon.isRunning() || config.readRawConfig().centralServer?.machineToken) {
@@ -180,10 +192,9 @@ export async function runPair(args: string[]): Promise<number> {
     const result = await runSetup({ service: !values['no-service'], hooks: !values['no-hooks'], messaging: !values['no-messaging'] });
     return result.ok ? 0 : 1;
   }
-  const address = action === 'open' ? saved : await receive(normalizeKey(await promptHidden('配对 Key: ')));
   if (!address) throw new Error('尚未配对，先用 hare pair connect');
   const tunnel = forward(address, port);
-  console.log('请打开 http://127.0.0.1:' + await tunnel.ready + '/ 用原账号登录。Ctrl+C 断开，hare pair open 重连。');
+  console.log('请打开 http://127.0.0.1:' + await tunnel.ready + '/ 用原账号登录。Ctrl+C 断开 Dashboard，hare pair open 重连。');
   await tunnel.done;
   return 0;
 }

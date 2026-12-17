@@ -133,6 +133,30 @@ test('全新 HOME 配对、登录、WebSocket、重连、注册与入口重启',
   const offline = pair(['task', id, 'offline'], '', true);
   assert.equal(await offline.done, 1, offline.log());
   assert.match(offline.log(), /离线/);
+  // 无终端的常驻服务只有明确选择自动收件才跳过弹窗，仍然保护同名文件。
+  const settings = path.join(home, 'pair', 'share.json');
+  fs.writeFileSync(settings, JSON.stringify({
+    address: fs.readFileSync(path.join(home, 'pair', 'address'), 'utf8'),
+    name: 'laptop-a', dir: received, cwd: home, trusted: true,
+  }));
+  const desktop = pair(['_share']);
+  await desktop.wait(/共享 ID/);
+  const noTasks = pair(['task', 'laptop-a', 'must not run'], '', true);
+  assert.equal(await noTasks.done, 1, noTasks.log());
+  assert.match(noTasks.log(), /只开启了收件/);
+  const autoSend = pair(['send', '--to', 'laptop-a', file], '', true);
+  assert.equal(await autoSend.done, 0, autoSend.log() + desktop.log());
+  assert.equal(fs.readFileSync(path.join(received, 'test-1.txt'), 'utf8'), fs.readFileSync(file, 'utf8'));
+  await stopChild(desktop.proc);
+  const trusted = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  fs.writeFileSync(settings, JSON.stringify({ ...trusted, launcher: path.join(home, 'test-codex') }));
+  const withTasks = pair(['_share']);
+  await withTasks.wait(/共享 ID/);
+  const automatic = pair(['task', 'laptop-a', 'trusted request'], '', true);
+  assert.equal(await automatic.done, 0, automatic.log() + withTasks.log());
+  assert.equal(fs.readFileSync(task, 'utf8'), 'trusted request');
+  await stopChild(withTasks.proc);
+  fs.unlinkSync(settings);
   // 新机没有浏览记录时，也能直接用同一个邀请码找到旧机并注册。
   fs.unlinkSync(path.join(home, 'pair', 'address'));
   const invite = pair(['host'], code, true);

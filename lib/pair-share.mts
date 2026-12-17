@@ -51,6 +51,7 @@ async function approve(signal: AbortSignal, quit: () => void) {
 async function handle(offer: Offer, options: ShareSettings, desktop: boolean, signal: AbortSignal, quit: () => void) {
   const { dir, launcher, cwd } = options;
   const confirm = (message: string) => {
+    if (desktop && options.trusted) return !signal.aborted;
     if (desktop) return desktopApprove(message, signal);
     console.log('\n' + message);
     return approve(signal, quit);
