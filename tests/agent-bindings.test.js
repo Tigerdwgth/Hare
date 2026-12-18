@@ -132,6 +132,16 @@ test('不认识的 agent、不合法的对话 ID、不在 zmx 里的事件都不
   assert.equal(isValidConversationId('--resume'), false);
 });
 
+test('agy 的对话也登记（显示对话 ID、任务跟随），换成别的 agent 时被新对话覆盖', () => {
+  const file = tmpFile();
+  const ledger = createBindingLedger({ file });
+  assert.equal(ledger.recordHookEvent(evt({ agent: 'agy', hookEvent: 'SessionStart', sessionId: '9f1c2d3e-0000-4000-8000-000000000001' })), true);
+  assert.equal(ledger.forActiveSession('work')?.conversationId, '9f1c2d3e-0000-4000-8000-000000000001');
+  assert.equal(loadBindings(file).sessions.work.agent, 'agy');
+  assert.equal(ledger.recordHookEvent(evt({ agent: 'codex', sessionId: 'codex-2', timestamp: 2000 })), true);
+  assert.deepEqual([ledger.get('work').agent, ledger.get('work').conversationId], ['codex', 'codex-2']);
+});
+
 test('SessionEnd：只标记当前绑定的那个对话为结束；之后同一会话起新对话会覆盖掉结束标记', () => {
   const file = tmpFile();
   const ledger = createBindingLedger({ file });

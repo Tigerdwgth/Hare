@@ -38,7 +38,7 @@ interface RecoveryInput {
 }
 
 const ALIVE = '会话还在';
-const { AGENTS, ZMX_PANE_PREFIX, isValidConversationId, isZmxEntry } = bindingsModule;
+const { AGENTS, RESTORABLE_AGENTS, NOT_RESTORABLE_REASON, ZMX_PANE_PREFIX, isValidConversationId, isZmxEntry } = bindingsModule;
 
 export function planRecovery({ bindings, alive, bootId, sessionExists }: RecoveryInput): RecoveryItem[] {
   const plan: RecoveryItem[] = [];
@@ -49,6 +49,7 @@ export function planRecovery({ bindings, alive, bootId, sessionExists }: Recover
     plan.push(item);
     if (real && alive.has(real)) item.reason = ALIVE;
     else if (!AGENTS.has(item.agent) || !isValidConversationId(item.conversationId)) item.reason = '台账条目不完整';
+    else if (!RESTORABLE_AGENTS.has(item.agent)) item.reason = NOT_RESTORABLE_REASON;
     else if (entry.endedAt) item.reason = 'agent 已被人主动退出（SessionEnd），不恢复';
     else if (entry.migratedTo) item.reason = `对话已迁移到 ${entry.migratedTo.machineId}，不恢复`;
     else if (entry.zmxGoneAt && entry.zmxGoneBoot === bootId) item.reason = '会话是这次开机里结束的（daemon 看着它没了：用户关掉的），不恢复';

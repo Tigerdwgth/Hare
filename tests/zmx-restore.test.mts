@@ -49,6 +49,7 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
       'cc-moved': entry({ tmuxPane: 'zmx:cc-moved', conversationId: 'conv-m', migratedTo: { machineId: 'b', migrationId: 'm1' } }),
       'cc-taken': entry({ tmuxPane: 'zmx:cc-taken', conversationId: 'conv-t' }),
       'cc-bad': entry({ tmuxPane: 'zmx:cc-bad', conversationId: 'has space' }),
+      'cc-agy': entry({ tmuxPane: 'zmx:cc-agy', conversationId: 'conv-agy', agent: 'agy' }),
       '改过名': entry({ tmuxPane: 'zmx:cc-orig', conversationId: 'conv-r' }),
     },
     alive: new Set(['cc-alive']),
@@ -65,6 +66,7 @@ test('planRecovery：会话没了、没被看着结束、上一次开机时标�
   assert.match(by['cc-moved']?.reason || '', /已迁移到 b/);
   assert.match(by['cc-taken']?.reason || '', /同名会话/);
   assert.match(by['cc-bad']?.reason || '', /不完整/);
+  assert.match(by['cc-agy']?.reason || '', /agy 没有会话结束事件/);
 });
 
 // ── 端到端 ────────────────────────────────────────────────

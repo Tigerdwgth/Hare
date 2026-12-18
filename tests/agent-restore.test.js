@@ -144,6 +144,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'sessions', `${registryHolder.pid}.json`), JSON.stringify({ pid: registryHolder.pid, sessionId: 'conv-reg' }));
   bind('r-gone', 'codex', 'conv-gone', 'zmx:r-gone');   // zmx 里没有这个会话
+  bind('r-agy', 'agy', 'conv-agy-1', await newShell('r-agy'));   // agy 只登记，不恢复（没有会话结束事件）
   await sleep(300);
 
   // ── dry-run：只出计划，窗格一个字没动 ──
@@ -162,6 +163,8 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   assert.match(byName['r-live'].reason, /命令行带着它/);
   assert.match(byName['r-registry'].reason, /claude 进程 \d+ 正在跑它/);
   assert.match(byName['r-gone'].reason, /zmx 里没有这个会话/);
+  assert.equal(byName['r-agy'].action, 'skip');
+  assert.match(byName['r-agy'].reason, /agy 没有会话结束事件/);
   await sleep(500);
   assert.deepEqual(argvEntries().filter((e) => e.argv.includes('conv-claude-1')), []);
   assert.equal(zmx.screen('r-claude'), screenBefore, 'dry-run 不往窗格送任何按键');

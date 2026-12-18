@@ -183,6 +183,24 @@ describe('打开 / 关闭 / 停止', () => {
   });
 });
 
+describe('复制对话 ID', () => {
+  // jsdom 没有 document.execCommand（宿主 API）：装一个记录调用的实现，替的是宿主，不是被测对象
+  afterEach(() => { delete document.execCommand; });
+
+  test('有对话 ID 的会话在 ⋯ 面板里能复制完整 ID，没有的不出现这一项', () => {
+    const copied = [];
+    document.execCommand = (cmd) => { copied.push({ cmd, text: document.querySelector('textarea')?.value }); return true; };
+    const uuid = '6413b165-4754-4028-8af3-23e0cd88ce4d';
+    render({ sessions: [{ ...SESSIONS[0], agent: 'agy', conversationId: uuid }, SESSIONS[1]] });
+    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
+    click(sheetItem('复制对话 ID（6413b165）'));
+    expect(copied).toEqual([{ cmd: 'copy', text: uuid }]);
+    expect(host.querySelector('.hare-sheet-up')).toBeNull();   // 复制后面板收起
+    click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(sheetButtons().some(b => b.textContent.includes('复制对话 ID'))).toBe(false);
+  });
+});
+
 describe('新建会话', () => {
   test('默认收起，点「＋ 新建」才展开', () => {
     render();
