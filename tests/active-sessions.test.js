@@ -51,6 +51,23 @@ test('mergeActiveSessionMetadata keeps the terminal cwd and infers codex tool wi
   }]);
 });
 
+test('mergeActiveSessionMetadata passes the zmx session name through as the window ID', () => {
+  const sessions = [{
+    tmuxName: 'eval',
+    sessionIdPrefix: 'eval',
+    zmxName: 'cc-3f2a9c0d1e7b',
+    cwd: '/workspace/eval',
+    startCommand: 'codex',
+    activityMs: 1710000000000,
+    createdMs: 1709990000000,
+  }];
+
+  const [listed] = mergeActiveSessionMetadata(sessions, new Map());
+
+  assert.equal(listed.sessionId, 'eval');
+  assert.equal(listed.zmxName, 'cc-3f2a9c0d1e7b');
+});
+
 test('mergeActiveSessionMetadata prefers claude jsonl metadata when available', () => {
   const sessions = [{
     tmuxName: 'cc-sess-123',

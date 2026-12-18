@@ -34,6 +34,8 @@ const en: DomainShape<typeof zh> = {
   deleteFolderConfirm: 'Delete this folder? Its sessions and subfolders move up one level.',
   copyConversationId: 'Copy conversation ID ({id})',
   copyConversationPrompt: 'The browser blocked copying. Copy the conversation ID by hand:',
+  copyWindowId: 'Copy window ID ({id})',
+  copyWindowPrompt: 'The browser blocked copying. Copy the window ID by hand:',
 
   taskBadgeTitle: 'Working on {tasks} (click to open it on the task board)',
   sharedBy: 'Shared by {user}',

@@ -334,7 +334,7 @@ export default function MobileSessionList({
       icon: 'pencil',
       onSelect: () => setSheet({ kind: 'rename-session', session }),
     }, ...conversationMenuItems(session).map(item => ({
-      // 与桌面右键菜单同一项：复制 agent 的对话 ID（手动 resume 用）
+      // 与桌面右键菜单同一项：复制 agent 的对话 ID（手动 resume 用），对不上对话 ID 时是窗口编号
       key: 'copy-conversation-id', label: item.label, icon: item.icon, onSelect: () => { item.onClick(); close(); },
     }))];
     // 文件夹是自己的、不分机器：哪台开发机上的会话、在不在置顶组里，都能直接挪

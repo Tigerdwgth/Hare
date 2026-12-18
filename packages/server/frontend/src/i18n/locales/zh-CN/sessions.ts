@@ -37,6 +37,8 @@ export default {
   deleteFolderConfirm: '删除该文件夹？里面的会话和子文件夹会移到上一级',
   copyConversationId: '复制对话 ID（{id}）',
   copyConversationPrompt: '浏览器拒绝了复制，请手动复制对话 ID：',
+  copyWindowId: '复制窗口编号（{id}）',
+  copyWindowPrompt: '浏览器拒绝了复制，请手动复制窗口编号：',
 
   // ── 会话行 ──
   taskBadgeTitle: '正在做 {tasks}（点击在看板上打开）',

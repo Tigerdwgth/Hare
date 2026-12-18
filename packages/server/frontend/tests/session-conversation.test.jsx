@@ -18,6 +18,10 @@ const SESSIONS = [
   { machineId: 'workbox', sessionId: 'web', cwd: '/mac/web', isRunning: false, agent: 'claude', conversationId: UUID },
   { machineId: 'workbox', sessionId: 'shell', cwd: '/mac/shell', isRunning: false, agent: 'shell' },
   { machineId: 'gpu', sessionId: 'train', cwd: '/gpu/train', isRunning: true, agent: 'opencode', conversationId: 'ses_3f2a9c0d1e7bXYZabc', pinnedAt: 1000 },
+  // 对不上对话 ID 的 codex（恢复后还没发话），改过名：窗口编号是 zmx 自己的会话名，与列表里的名字不同
+  { machineId: 'gpu', sessionId: 'eval', cwd: '/gpu/eval', isRunning: false, agent: 'codex', zmxName: 'new-codex-1734501234567' },
+  // 既有对话 ID 又有窗口编号：只给对话 ID
+  { machineId: 'gpu', sessionId: 'sweep', cwd: '/gpu/sweep', isRunning: false, agent: 'claude', conversationId: UUID, zmxName: 'cc-3f2a9c0d1e7b' },
 ];
 
 let host;
@@ -90,11 +94,36 @@ describe('复制对话 ID', () => {
     expect(copied.map(c => c.text)).toEqual(['ses_3f2a9c0d1e7bXYZabc']);
   });
 
-  test('没有 conversationId 的会话（旧开发机 / shell）菜单里没有这一项', () => {
+  test('对话 ID 和窗口编号都没有的会话（旧开发机）菜单里没有这一项', () => {
     render();
     rightClick(rowByCwd('/mac/shell'));
     expect(menuItem('重命名')).toBeTruthy();
     expect(menuItem('复制对话 ID')).toBeUndefined();
+  });
+
+  test('对不上对话 ID 的会话给「复制窗口编号」：复制 zmx 会话名（改过名也是建好时那个）', () => {
+    render();
+    rightClick(rowByCwd('/gpu/eval'));
+    expect(menuItem('复制对话 ID')).toBeUndefined();
+    const item = menuItem('复制窗口编号');
+    expect(item.textContent).toBe('复制窗口编号（new-codex-17345…）');
+    click(item);
+    expect(copied.map(c => c.text)).toEqual(['new-codex-1734501234567']);
+  });
+
+  test('有对话 ID 时只给对话 ID，不再多一项窗口编号', () => {
+    render();
+    rightClick(rowByCwd('/gpu/sweep'));
+    expect(menuItem('复制对话 ID')).toBeTruthy();
+    expect(menuItem('复制窗口编号')).toBeUndefined();
+  });
+
+  test('窗口编号复制被拒时同样弹出可手动复制的输入框', () => {
+    copyResult = false;
+    render();
+    rightClick(rowByCwd('/gpu/eval'));
+    click(menuItem('复制窗口编号'));
+    expect(prompted).toEqual([{ message: '浏览器拒绝了复制，请手动复制窗口编号：', value: 'new-codex-1734501234567' }]);
   });
 
   test('浏览器拒绝复制时弹出可手动复制的输入框，不能点了没反应', () => {

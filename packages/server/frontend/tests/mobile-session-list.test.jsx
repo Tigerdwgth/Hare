@@ -199,6 +199,16 @@ describe('复制对话 ID', () => {
     click(row(IDLE_ROW).querySelector('button[aria-label="会话操作"]'));
     expect(sheetButtons().some(b => b.textContent.includes('复制对话 ID'))).toBe(false);
   });
+
+  test('对不上对话 ID 的会话在 ⋯ 面板里给窗口编号（zmx 会话名）', () => {
+    const copied = [];
+    document.execCommand = (cmd) => { copied.push({ cmd, text: document.querySelector('textarea')?.value }); return true; };
+    render({ sessions: [{ ...SESSIONS[0], agent: 'codex', zmxName: 'cc-3f2a9c0d1e7b' }, SESSIONS[1]] });
+    click(row(RUNNING_ROW).querySelector('button[aria-label="会话操作"]'));
+    expect(sheetButtons().some(b => b.textContent.includes('复制对话 ID'))).toBe(false);
+    click(sheetItem('复制窗口编号（cc-3f2a9c0d1e7b）'));
+    expect(copied).toEqual([{ cmd: 'copy', text: 'cc-3f2a9c0d1e7b' }]);
+  });
 });
 
 describe('新建会话', () => {

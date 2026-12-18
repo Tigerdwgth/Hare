@@ -25,6 +25,9 @@ hare zmx attach workbox
 
 agy 的对话也会登记到台账（右键菜单可复制对话 ID，任务随对话迁移），但不自动恢复：agy 的 hook 没有会话结束事件，无法区分对话是否已被人退出。
 
+对不上对话 ID 的会话，右键菜单（手机是 ⋯ 面板）改为「复制窗口编号」，复制的是 zmx 自己的会话名。这类会话包括：恢复后还没发过话的 codex、不带 `--no-daemon` 的 codex、shell。
+这个名字就是 socket 文件名，建好后不变，会话改名也不变，`zmx attach <编号>` 可以直接接上这个窗口。daemon 在 `active_sessions` 的每个会话里用 `zmxName` 字段上报它。
+
 如果原名已被 zmx 会话占用，或本机进程仍持有对话，daemon 会跳过恢复。OpenCode 服务可能同时打开同库的多个对话，只能确认数据库被占用时也会跳过。Claude 恢复时如要求信任目录，请在该会话中查看提示并作出选择。
 
 更新开发机后，用 daemon 所用的 Node（≥ 22.18）执行 `node bin/cli.js --install-status-hooks`。Claude 在 `SessionStart` 就能登记。Hare 启动的交互式 Codex 使用 `--no-daemon`，hook 能通过进程找到原窗格。在终端里手动启动新 Codex 对话时也可用 `codex --no-daemon`。

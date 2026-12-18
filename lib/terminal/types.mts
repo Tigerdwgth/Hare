@@ -11,6 +11,8 @@ export interface ListedSession {
   tmuxName: string;
   /** 去掉 `cc-` 前缀后的 sessionId。 */
   sessionIdPrefix: string;
+  /** zmx 自己的会话名（socket 文件名，建好就不变，改名也不变）：窗口编号，`zmx attach` 用的就是它。 */
+  zmxName: string;
   cwd: string;
   /** 会话启动时跑的命令（认 agent 类型用）。 */
   startCommand: string;
