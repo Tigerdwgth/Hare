@@ -122,7 +122,7 @@ test('groupRunningByOwner：按人平铺，同一个人跨机器聚在一组', (
 });
 
 // ── 跨开发机的项目文件夹 ──────────────────────────────────────
-import { buildProjectTree, resolveDrop, foldersByMachine } from '../src/folder-tree.js';
+import { buildProjectTree, resolveDrop, foldersByMachine, placementAt, dropHint } from '../src/folder-tree.js';
 
 const PROJECT_FOLDERS = [
   { id: 'arm', name: '机械臂', parentId: null },
@@ -221,4 +221,28 @@ test('跨机同名会话排序用完整身份与全局位置，跳过隐藏记�
   });
   assert.equal(resolveDrop(drag, drop, PROJECT_FOLDERS, 'after').position, 8);
   assert.equal(resolveDrop({ ...drag, index: 10 }, drop, PROJECT_FOLDERS, 'before').position, 8);
+});
+
+test('placementAt：文件夹上下各 25% 是排到前 / 后、中间是放进去；会话行上下各半', () => {
+  const rect = { top: 100, height: 40 };
+  assert.deepEqual([101, 109, 111, 129, 131, 139].map(y => placementAt('folder', y, rect)),
+    ['before', 'before', 'inside', 'inside', 'after', 'after']);
+  assert.deepEqual([101, 119, 121, 139].map(y => placementAt('session', y, rect)), ['before', 'before', 'after', 'after']);
+});
+
+test('dropHint：画出来的就是松手会做的 —— 会话行画插入线；会话拖到文件夹上不论哪一段都是放进去；拖到自己身上、拖进自己子树什么都不画', () => {
+  const session = { kind: 'session', machineId: 'workbox', id: 'eval', folderId: 'train', index: 1 };
+  const row = { kind: 'session', machineId: 'gpubox1', id: 'sweep', folderId: 'train', index: 0 };
+  assert.equal(dropHint(session, row, PROJECT_FOLDERS, 'before'), 'before');
+  assert.equal(dropHint(session, row, PROJECT_FOLDERS, 'after'), 'after');
+  assert.equal(dropHint(session, { ...row, machineId: 'workbox', id: 'eval' }, PROJECT_FOLDERS, 'after'), null);
+  for (const placement of ['before', 'inside', 'after']) {
+    assert.equal(dropHint(session, { kind: 'folder', folderId: 'site' }, PROJECT_FOLDERS, placement), 'inside');
+  }
+  assert.equal(dropHint(session, { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS, 'inside'), null, '已经在这个文件夹里');
+  const folder = { kind: 'folder', id: 'site' };
+  assert.equal(dropHint(folder, { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS, 'before'), 'before');
+  assert.equal(dropHint(folder, { kind: 'folder', folderId: 'arm' }, PROJECT_FOLDERS, 'inside'), 'inside');
+  assert.equal(dropHint({ kind: 'folder', id: 'arm' }, { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS, 'inside'), null, '不能进自己的子树');
+  assert.equal(dropHint(session, null, PROJECT_FOLDERS, 'inside'), null);
 });

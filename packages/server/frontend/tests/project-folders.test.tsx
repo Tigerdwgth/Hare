@@ -460,6 +460,37 @@ describe('桌面：拖放归类', () => {
     });
   }
 
+  test('拖动途中标出落点：会话行上下半画插入线；会话拖到文件夹上整块高亮；松手后提示消失', () => {
+    render({ activeSessions: SESSIONS.map((s, folderOrder) => ({ ...s, folderOrder })) });
+    const from = rowByCwd('/work/eval');
+    place(from, 100); place(rowByCwd('/gpu/sweep'), 150, 40); place(folderRow('官网'), 300, 40);
+    mouse(from, 'mousedown', 110); mouse(document, 'mousemove', 120);
+    mouse(document, 'mousemove', 155);
+    expect(rowByCwd('/gpu/sweep').dataset.dropHint).toBe('before');
+    expect(rowByCwd('/gpu/sweep').style.boxShadow).toMatch(/^inset 0(px)? 2px 0(px)? /);
+    mouse(document, 'mousemove', 185);
+    expect(rowByCwd('/gpu/sweep').dataset.dropHint).toBe('after');
+    mouse(document, 'mousemove', 302);
+    expect(rowByCwd('/gpu/sweep').dataset.dropHint).toBeUndefined();
+    expect(folderNode('官网').dataset.dropHint).toBe('inside');
+    mouse(document, 'mouseup', 302);
+    expect(calls).toEqual([['move-session', 'workbox', 'eval', 'site']]);
+    expect(host.querySelector('[data-drop-hint]')).toBeNull();
+  });
+
+  test('拖文件夹到别的文件夹上沿：只画插入线，不把整个文件夹染成「放进去」', () => {
+    render();
+    place(folderRow('官网'), 100); place(folderRow('空着的'), 300, 40);
+    mouse(folderRow('官网'), 'mousedown', 110); mouse(document, 'mousemove', 120);
+    mouse(document, 'mousemove', 302);
+    expect(folderNode('空着的').dataset.dropHint).toBe('before');
+    expect(folderNode('空着的').style.background).toBe('transparent');
+    mouse(document, 'mousemove', 320);
+    expect(folderNode('空着的').dataset.dropHint).toBe('inside');
+    mouse(document, 'mouseup', 320);
+    expect(calls).toEqual([['move-folder', 'site', 'empty']]);
+  });
+
   test('置顶父文件夹内未置顶的子文件夹会话也能移出', () => {
     render({ projectFolders: FOLDERS.map(f => f.id === 'arm' ? { ...f, pinnedOrder: 0 } : f) });
     place(folderRow('机械臂'), 100); place(folderRow('训练'), 130);

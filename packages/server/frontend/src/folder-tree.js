@@ -167,6 +167,29 @@ export function projectCollision({ pointerCoordinates, droppableContainers, drop
 }
 
 /**
+ * 指针落在放置目标的哪一段：文件夹上 25% / 下 25% 是排到它前 / 后，中间是放进去；会话行上下各半是排到它前 / 后。
+ * @param {'folder'|'session'|string} kind 放置目标的种类
+ * @param {number} pointerY 指针纵坐标
+ * @param {{ top: number, height: number }} rect 放置目标在屏幕上的位置
+ * @returns {'before'|'after'|'inside'}
+ */
+export function placementAt(kind, pointerY, rect) {
+  const fraction = (pointerY - rect.top) / rect.height;
+  if (kind === 'folder') return fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'inside';
+  return fraction < 0.5 ? 'before' : 'after';
+}
+
+/**
+ * 拖动途中放置目标上该画什么：'before' / 'after' 是一条插入线，'inside' 是整块高亮，null 是松手什么都不会发生、什么都不画。
+ * 跟 resolveDrop 同一套判定 —— 画出来的就是松手后会做的。会话拖到文件夹上不管落在哪一段都是放进去。
+ */
+export function dropHint(drag, drop, folders, placement) {
+  if (!resolveDrop(drag, drop, folders, placement)) return null;
+  if (drop.kind === 'session' || (drop.kind === 'folder' && drag.kind === 'folder' && placement !== 'inside')) return placement;
+  return 'inside';
+}
+
+/**
  * 一次拖放该做什么（SessionTabs 的 onDragEnd 调它）。
  *
  * 拖的东西 drag：会话 `{ kind:'session', machineId, id, folderId }` 或文件夹 `{ kind:'folder', id }`。

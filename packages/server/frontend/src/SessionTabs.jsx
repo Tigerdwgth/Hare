@@ -1,7 +1,7 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
 import SessionSearch, { matchesSession } from './SessionSearch';
 import { TodoBadge } from './TodoBadge';
-import { memo, useCallback, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
+import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
 import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
@@ -10,7 +10,7 @@ import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionLis
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
-import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import { useSessionAgeClock } from './useSessionAgeClock';
@@ -187,6 +187,17 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
   return folderItems.length ? [...items, null, ...folderItems] : items;
 }
 
+// 拖动途中的落点提示：{ id: 放置目标的 droppable id, placement: 'before'|'after'|'inside' }，没在拖或松手不会有动作时为 null。
+// 由 RunningTab 在 onDragMove 里算好往下发，会话行画插入线、文件夹整块高亮或画插入线（见 folder-tree.js 的 dropHint）。
+const DropHintContext = createContext(null);
+
+/** 插入线：排到前面画在上沿，排到后面画在下沿。 */
+function insertionLine(placement, T) {
+  if (placement === 'before') return { boxShadow: `inset 0 2px 0 ${T.accent}` };
+  if (placement === 'after') return { boxShadow: `inset 0 -2px 0 ${T.accent}` };
+  return {};
+}
+
 // 单个运行中会话项（可拖拽、右键菜单、inline 重命名），复用原两行 DOM 结构
 // isOpened：该会话是否已在浏览器中打开（machineId + sessionId 在 openTerminals 里）
 // onClose：关闭已打开的 Tab（只关 tab 不杀进程），仅对已打开会话显示关闭按钮
@@ -203,7 +214,10 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: isPinned(session) },
     disabled: !filing,
   });
-  const drop = useDroppable({ id: `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
+  const dropId = `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`;
+  const hint = useContext(DropHintContext);
+  const hinted = hint?.id === dropId ? hint.placement : null;
+  const drop = useDroppable({ id: dropId, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
   const setRowRef = useCallback(el => {
     drag.setNodeRef(el);
     drop.setNodeRef(el);
@@ -235,6 +249,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       className="sess-item"
+      data-drop-hint={hinted || undefined}
       onKeyDown={activateRow}
       onClick={() => { if (!editing) actions.current.onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd); }}
       onContextMenu={(e) => { e.preventDefault(); openMenu(e, { type: 'session', session, machineId }); }}
@@ -245,6 +260,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
         padding: '0.4rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
         opacity: drag.isDragging ? 0.4 : 1,
         touchAction: DRAGGABLE_TOUCH_ACTION,
+        ...insertionLine(hinted, T),
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
@@ -555,13 +571,17 @@ function DraftFolderRow({ parentId, depth, callbacks, T }) {
 }
 
 function FolderNode({ node, depth, collapse, list, T }) {
-  const drop = useDroppable({ id: `drop-f:${node.id}`, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
+  const dropId = `drop-f:${node.id}`;
+  const drop = useDroppable({ id: dropId, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
+  const hint = useContext(DropHintContext);
+  const hinted = hint?.id === dropId ? hint.placement : null;
   const collapsed = collapse.isCollapsed(node.id);
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   // 正在这个文件夹里新建子文件夹：折着也展开，命名框排在子文件夹最前面
   const drafting = callbacks.folderDraft?.parentId === node.id;
   return (
-    <div className="folder-node" style={{ background: drop.isOver ? T.accentDim : 'transparent', borderRadius: T.radiusSm }}>
+    // 放进去才整块高亮；排到前后只画插入线（插入线画在整个文件夹块的上下沿：排到后面是排在它整棵子树后面）
+    <div className="folder-node" data-drop-hint={hinted || undefined} style={{ background: hinted === 'inside' ? T.accentDim : 'transparent', borderRadius: T.radiusSm, ...insertionLine(hinted, T) }}>
       <FolderRow node={node.folder} total={node.total} {...node.counts}
         depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
@@ -740,6 +760,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
   const attention = useMemo(() => needsYouSessions(activeSessions), [activeSessions]);
 
   const dropPlacement = useRef('inside');
+  const [hint, setHint] = useState(null);
   const detectCollision = (args) => {
     // Mounting the move-out strip shifts the list without resizing it. Measure the
     // live nodes so hit testing and before/after placement use the visible layout.
@@ -750,15 +771,19 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
     if (hits.length) {
       const hit = args.droppableContainers.find(c => c.id === hits[0].id);
       const rect = droppableRects.get(hit.id);
-      const fraction = (args.pointerCoordinates.y - rect.top) / rect.height;
-      dropPlacement.current = hit.data.current.kind === 'folder'
-        ? (fraction < 0.25 ? 'before' : fraction > 0.75 ? 'after' : 'inside')
-        : (fraction < 0.5 ? 'before' : 'after');
+      dropPlacement.current = placementAt(hit.data.current.kind, args.pointerCoordinates.y, rect);
     }
     return hits;
   };
+  // 碰撞检测里不能 setState（它在 dnd-kit 的渲染流程里跑）：移动之后再按它记下的落点更新提示，没变就不重渲染
+  const updateHint = (event) => {
+    const placement = event.over && dropHint(event.active.data.current, event.over.data.current, folders, dropPlacement.current);
+    const next = placement ? { id: event.over.id, placement } : null;
+    setHint(prev => (prev?.id === next?.id && prev?.placement === next?.placement ? prev : next));
+  };
   const handleDragEnd = (event) => {
     setDragging(null);
+    setHint(null);
     const action = resolveDrop(event.active.data.current, event.over?.data.current, folders, dropPlacement.current);
     if (action?.type === 'move_session') onMoveSession(action.machineId, action.sessionId, action.folderId, ...(action.position === undefined ? [] : [action.position]));
     else if (action?.type === 'pin_folder') onPinFolder(action.folderId, true, action.position);
@@ -794,32 +819,36 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
         sensors={sensors}
         collisionDetection={detectCollision}
         onDragStart={(event) => setDragging(event.active.data.current)}
+        onDragMove={updateHint}
+        onDragOver={updateHint}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => setDragging(null)}
+        onDragCancel={() => { setDragging(null); setHint(null); }}
       >
-        <NeedsYou count={attention.length}>
-          <FlatSessionRows attention sessions={attention} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
-        </NeedsYou>
-        {activeSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />}
-        {(pinned.length > 0 || pinnedFolders.length > 0) && (
-          <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
-        )}
-        {projectFolders && (activeSessions.length > 0 || folders.length > 0 || folderDraft) && (
-          <ProjectFolders
-            tree={tree}
-            collapse={collapse}
-            draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
-            draggingNested={dragging?.kind === 'folder' && folders.some(f => f.id === dragging.id && f.parentId != null)}
-            active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
-          />
-        )}
-        {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled}>
-          {ownerGroups ? ownerGroups.map(g => (
-            <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
-              sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
-          )) : <FlatSessionRows sessions={tree.unfiled} active={active}
-            openSessionKeys={openSessionKeys} callbacks={callbacks} />}
-        </UnfiledList>}
+        <DropHintContext.Provider value={hint}>
+          <NeedsYou count={attention.length}>
+            <FlatSessionRows attention sessions={attention} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+          </NeedsYou>
+          {activeSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />}
+          {(pinned.length > 0 || pinnedFolders.length > 0) && (
+            <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+          )}
+          {projectFolders && (activeSessions.length > 0 || folders.length > 0 || folderDraft) && (
+            <ProjectFolders
+              tree={tree}
+              collapse={collapse}
+              draggingFiled={dragging?.kind === 'session' && dragging.folderId != null}
+              draggingNested={dragging?.kind === 'folder' && folders.some(f => f.id === dragging.id && f.parentId != null)}
+              active={active} openSessionKeys={openSessionKeys} callbacks={callbacks}
+            />
+          )}
+          {activeSessions.length > 0 && <UnfiledList sessions={tree.unfiled}>
+            {ownerGroups ? ownerGroups.map(g => (
+              <OwnerGroup key={g.owner} owner={g.owner} isSelf={g.owner === selfUsername}
+                sessions={g.sessions} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+            )) : <FlatSessionRows sessions={tree.unfiled} active={active}
+              openSessionKeys={openSessionKeys} callbacks={callbacks} />}
+          </UnfiledList>}
+        </DropHintContext.Provider>
       </DndContext>
       {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
     </div>
