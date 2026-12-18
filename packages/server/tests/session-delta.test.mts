@@ -11,7 +11,9 @@ test('session-delta/1 sends scoped snapshots on connect and patches only the vis
     const rows = ['one', 'two', 'three'].map(id => S(id));
     for (const id of ['one', 'three']) h.owners.setOwner('workbox', id, 'bob');
     const machine = await h.machine('workbox', rows, { capabilities: [cap] });
-    assert.ok(machine.msgs.find(m => m.type === 'relay_hello').capabilities.includes(cap));
+    // h.machine() waits on the relay's own state; relay_hello may still be in flight to the machine socket.
+    const hello = await waitFor(() => machine.msgs.find(m => m.type === 'relay_hello'), 'relay_hello');
+    assert.ok(hello.capabilities.includes(cap));
     const bob = await h.browser('bob', { capabilities: [cap] });
     const first = await waitFor(() => bob.msgs.find(m => m.type === 'active_sessions'), 'initial snapshot');
     assert.deepEqual(first.sessions.map((s: { sessionId: string }) => s.sessionId), ['one', 'three']);

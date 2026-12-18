@@ -38,6 +38,7 @@ if (DATA) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** what 可以是函数：超时时才求值，用来把当时的状态写进报错。 */
 async function until(pred, what, ms = 15000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -45,7 +46,7 @@ async function until(pred, what, ms = 15000) {
     if (v) return v;
     await sleep(100);
   }
-  throw new Error(`超时：${what}`);
+  throw new Error(`超时：${typeof what === 'function' ? what() : what}`);
 }
 
 let relay, server, port, app, RelayServer, daemon;
@@ -143,6 +144,21 @@ const sessionOf = (id) => sessionsOf().find((s) => s.sessionId === id);
 const prompts = (name) => (fs.existsSync(logs[name]) ? fs.readFileSync(logs[name], 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [])
   .filter((e) => e.prompt);
 const taskOf = (id) => relay._tasks.store.get(id);
+
+/** 任务没送进 worker 时的现场：任务、worker 记录、会话行、有效主人。CI 上偶发卡住时据此判断卡在哪一步。 */
+function dispatchState(taskId, sessionId) {
+  const { effectiveOwner } = require('../packages/server/agent-identity.js');
+  const task = taskOf(taskId);
+  const worker = relay._workerSpawns.workers.get(`${MACHINE}\u0000${sessionId}`)
+    || [...relay._workerSpawns.workers.values()].find(w => w.sessionId === sessionId);
+  const entry = relay.machines.get(MACHINE)?.sessions?.find(s => (s.sessionId || s.id) === sessionId);
+  return JSON.stringify({
+    task: task && { status: task.status, owner: task.owner, assignee: task.assignee, dispatch: task.dispatch, events: task.events.map(e => e.kind) },
+    worker: worker && { seen: worker.seen, taskId: worker.taskId, launchId: worker.launchId, owner: worker.owner, agent: worker.agent },
+    entry: entry && { phase: entry.phase, agent: entry.agent, workerLaunchId: entry.workerLaunchId },
+    owner: effectiveOwner(MACHINE, sessionId)?.owner ?? null,
+  });
+}
 const eventKinds = (id) => taskOf(id).events.map((e) => e.kind);
 
 function workerPane(sessionId) {
@@ -714,7 +730,8 @@ test('two reservations skip another user’s live and pinned names, then a human
   const actual = await Promise.all(ids.map(id => spawnedAddress(alice, id)));
   assert.deepEqual(actual, ['bobs-5', 'bobs-4']);
   for (const [i, id] of ids.entries()) {
-    await until(() => prompts('spawned').some(p => p.prompt.includes('task="' + id + '"')), 'task entered a new worker');
+    await until(() => prompts('spawned').some(p => p.prompt.includes('task="' + id + '"')),
+      () => `task entered a new worker ${dispatchState(id, actual[i])}`);
     await finishWorker(alice, id, actual[i]);
   }
   for (const name of ['bobs', human]) {
