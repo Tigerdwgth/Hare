@@ -235,6 +235,27 @@ describe('新建会话', () => {
     expect(host.textContent).not.toContain('工作目录');
   });
 
+  test('当前会话在文件夹里：新建面板默认归入那个文件夹（可取消），创建时带上它', async () => {
+    const folders = [{ id: 'arm', name: '机械臂', parentId: null }, { id: 'train', name: '训练', parentId: 'arm' }];
+    const filed = { machineId: 'workbox', sessionId: 'eval', cwd: '/Users/kai/eval', folderId: 'train', folderOrder: 0, mtime: new Date().toISOString() };
+    render({ folders, folderSessions: [filed], activeSessionKey: sessionKey('workbox', 'eval') });
+    click(byText('新建'));
+    expect(host.querySelector('.launch-default-folder').textContent).toBe('归入文件夹：机械臂 / 训练');
+    click(byText('bash'));
+    await act(async () => byText('在这里启动').click());
+    click(byText('新建'));
+    act(() => host.querySelector('.launch-default-folder input').click());
+    click(byText('bash'));
+    await act(async () => byText('在这里启动').click());
+    expect(calls).toEqual([['create', 'workbox', '/Users/kai', ['bash'], 'train'], ['create', 'workbox', '/Users/kai', ['bash']]]);
+  });
+
+  test('当前会话没归类：新建面板没有归入文件夹的选项', () => {
+    render({ folders: [{ id: 'arm', name: '机械臂', parentId: null }] });
+    click(byText('新建'));
+    expect(host.querySelector('.launch-default-folder')).toBeNull();
+  });
+
   // 面板开着时切表单机器：预填的是上一台机器的目录，不换掉就会把会话开到
   // 新机器上一个不存在的路径里（macOS 的 /Users/... 拿去 Linux 开发机上）
   test('面板开着时切到另一台机器：目录换成那台机器的默认目录，创建也落在那台', () => {

@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
+import { Icon } from './icons';
 import NewSessionPanel from './NewSessionPanel';
 import { useDialogFocus } from './useDialogFocus';
 
 type Machine = { machineId: string; defaultWorkDir?: string };
 type Session = { machineId: string; folderId?: string | null; cwd: string; mtime?: number };
+export type DefaultFolder = { id: string; label: string };
 
 export function folderLaunchDirectory(folderId: string, machine: Machine, sessions: Session[]): string {
   const recent = sessions.filter(s => s.folderId === folderId && s.machineId === machine.machineId && s.cwd)
@@ -12,24 +15,45 @@ export function folderLaunchDirectory(folderId: string, machine: Machine, sessio
   return recent ? recent.cwd : machine.defaultWorkDir || '';
 }
 
-export default function FolderLaunch({ folderId, machines, sessions, sourceDirectory, initialCommand, onLaunch, onClose }: {
-  folderId?: string; sourceDirectory?: { machineId: string; cwd: string }; initialCommand?: string[]; machines: Machine[]; sessions: Session[];
+/**
+ * 新建会话默认归入的文件夹（当前选中会话所在的那个，见 folder-tree.js 的 launchDefaultFolder）：默认勾上，可以取消。
+ * 只决定新会话归到哪个文件夹，不改它的工作目录。
+ */
+export function DefaultFolderOption({ folder, checked, onChange }: { folder: DefaultFolder; checked: boolean; onChange: (checked: boolean) => void }) {
+  const T = useTheme();
+  const t = useT();
+  return <label className="launch-default-folder" style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 0 10px', minWidth: 0,
+    fontSize: '0.8rem', color: T.textSecondary, cursor: 'pointer' }}>
+    <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} />
+    <Icon name="folder" size={14} />
+    <span title={folder.label} style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      {t('sessions.fileIntoFolder', { path: folder.label })}
+    </span>
+  </label>;
+}
+
+export default function FolderLaunch({ folderId, defaultFolder, machines, sessions, sourceDirectory, initialCommand, onLaunch, onClose }: {
+  folderId?: string; defaultFolder?: DefaultFolder | null; sourceDirectory?: { machineId: string; cwd: string }; initialCommand?: string[]; machines: Machine[]; sessions: Session[];
   onLaunch: (machineId: string, cwd: string, command: string[], folderId?: string) => void | Promise<void>;
   onClose: () => void;
 }) {
   const T = useTheme();
   const t = useT();
   const ref = useDialogFocus(onClose);
+  const [fileInto, setFileInto] = useState(true);
   const title = folderId ? t('sessions.launchInFolder') : t('mobile.newSessionButton');
+  // 从文件夹的 + 起的会话一定归到那个文件夹；一般的新建会话按勾选归到默认文件夹
+  const target = folderId ?? (defaultFolder && fileInto ? defaultFolder.id : undefined);
   return <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: T.scrim, display: 'grid', placeItems: 'center' }}>
     <div className="hare-pop" style={{ width: 'min(460px, calc(100% - 32px))', maxHeight: '90dvh', overflowY: 'auto',
       background: T.material, backdropFilter: 'blur(16px)', color: T.textPrimary,
       padding: T.space4, borderRadius: T.radiusLg, border: `1px solid ${T.border}`, boxShadow: T.shadow }}>
       <h3 style={{ fontSize: T.fontTitle, margin: '0 0 12px 0' }}>{title}</h3>
+      {!folderId && defaultFolder && <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />}
       <NewSessionPanel machines={machines} sessions={sessions} T={T} initialCommand={machine => initialCommand && initialCommand[0] === 'vim' && sourceDirectory && sourceDirectory.machineId !== machine.machineId ? undefined : initialCommand}
         initialDirectory={machine => folderId ? folderLaunchDirectory(folderId, machine, sessions)
           : sourceDirectory && sourceDirectory.machineId === machine.machineId ? sourceDirectory.cwd : undefined}
-        onCancel={onClose} onCreate={(mid, cwd, command) => onLaunch(mid, cwd, command, folderId)} />
+        onCancel={onClose} onCreate={(mid, cwd, command) => onLaunch(mid, cwd, command, target)} />
     </div>
   </div>;
 }

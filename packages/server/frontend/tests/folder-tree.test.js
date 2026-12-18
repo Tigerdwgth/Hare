@@ -246,3 +246,12 @@ test('dropHint：画出来的就是松手会做的 —— 会话行画插入线�
   assert.equal(dropHint({ kind: 'folder', id: 'arm' }, { kind: 'folder', folderId: 'train' }, PROJECT_FOLDERS, 'inside'), null, '不能进自己的子树');
   assert.equal(dropHint(session, null, PROJECT_FOLDERS, 'inside'), null);
 });
+
+test('launchDefaultFolder：选中会话所在的文件夹（带完整路径）；没选中、没归类、文件夹已删、relay 不支持文件夹时为 null', async () => {
+  const { launchDefaultFolder } = await import('../src/folder-tree.js');
+  assert.deepEqual(launchDefaultFolder(PROJECT_FOLDERS, { machineId: 'workbox', sessionId: 'eval', folderId: 'train' }), { id: 'train', label: '机械臂 / 训练' });
+  assert.equal(launchDefaultFolder(PROJECT_FOLDERS, undefined), null);
+  assert.equal(launchDefaultFolder(PROJECT_FOLDERS, { machineId: 'gpubox1', sessionId: 'main', folderId: null }), null);
+  assert.equal(launchDefaultFolder(PROJECT_FOLDERS, { machineId: 'workbox', sessionId: 'stale', folderId: 'deleted-folder' }), null);
+  assert.equal(launchDefaultFolder(null, { machineId: 'workbox', sessionId: 'eval', folderId: 'train' }), null);
+});

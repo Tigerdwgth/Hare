@@ -98,3 +98,44 @@ test('directory failure stays in the form, focuses the directory and permits a c
     expect(host.querySelector('[role=alert]')).toBeNull();
   } finally { act(() => root.unmount()); host.remove(); }
 });
+
+test('一般的新建会话默认归入当前会话所在的文件夹：勾着就带上它的 id，取消就不带；目录照旧用来源目录、不换成文件夹最近的目录', async () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const calls: unknown[][] = [];
+  const machines = [{ machineId: 'workbox', defaultWorkDir: '/home/alice' }];
+  const sessions = [{ machineId: 'workbox', folderId: 'train', cwd: '/home/alice/train', mtime: 9 }];
+  const render = (key: string) => act(() => root.render(<ThemeContext.Provider value={DARK}>
+    <FolderLaunch key={key} machines={machines} sessions={sessions} sourceDirectory={{ machineId: 'workbox', cwd: '/home/alice/notes' }}
+      defaultFolder={{ id: 'train', label: '机械臂 / 训练' }}
+      onLaunch={(...args) => { calls.push(args); }} onClose={() => calls.push(['close'])} /></ThemeContext.Provider>));
+  const launch = () => [...host.querySelectorAll('button')].find(b => b.textContent === '在这里启动')!;
+  try {
+    render('a');
+    const option = host.querySelector<HTMLLabelElement>('.launch-default-folder')!;
+    expect(option.textContent).toBe('归入文件夹：机械臂 / 训练');
+    const box = option.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    expect(box.checked).toBe(true);
+    expect(host.querySelector<HTMLInputElement>('input:not([type=checkbox])')!.value).toBe('/home/alice/notes');
+    await act(async () => launch().click());
+    render('b');
+    act(() => host.querySelector<HTMLInputElement>('.launch-default-folder input')!.click());
+    expect(host.querySelector<HTMLInputElement>('.launch-default-folder input')!.checked).toBe(false);
+    await act(async () => launch().click());
+    // 启动命令用的是表单默认的，这里只看机器、目录和归入的文件夹
+    expect(calls.map(c => c.length === 1 ? c : [c[0], c[1], c[3]])).toEqual([
+      ['workbox', '/home/alice/notes', 'train'], ['close'],
+      ['workbox', '/home/alice/notes', undefined], ['close'],
+    ]);
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
+test('从文件夹的 + 起会话不出现默认文件夹选项（一定归到那个文件夹）', () => {
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch folderId="site" defaultFolder={{ id: 'train', label: '训练' }}
+      machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} sessions={[]} onLaunch={() => {}} onClose={() => {}} /></ThemeContext.Provider>));
+    expect(host.querySelector('.launch-default-folder')).toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); }
+});

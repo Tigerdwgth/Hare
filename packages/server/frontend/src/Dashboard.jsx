@@ -38,7 +38,7 @@ import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-pr
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
-import { foldersByMachine } from './folder-tree';
+import { foldersByMachine, launchDefaultFolder } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -1166,8 +1166,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {/* 强调色同理：账号里有就用账号的，本机选过就回填（docs/appearance.md） */}
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
       {launchFolder && <FolderLaunch folderId={launchFolder} machines={onlineMachines} sessions={activeSessions} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
+      {/* 一般的新建会话（新会话按钮、空列表、文件浏览器）默认归到当前选中会话所在的文件夹，对话框里可以取消 */}
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
-        onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command) => launchInDir(cwd, command, mid)} />}
+        defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
+        onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
       {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
       {isAdmin && showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
       {showSettings && (

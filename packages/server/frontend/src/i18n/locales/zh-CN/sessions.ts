@@ -83,6 +83,7 @@ export default {
   folderAria: '文件夹 {name}',
   expandFolder: '展开文件夹',
   collapseFolder: '收起文件夹',
+  fileIntoFolder: '归入文件夹：{path}',
   projectsEmpty: '还没有文件夹，可以新建一个来整理会话。',
   dropToRoot: '拖到这里移到最外层',
   dropToUnfile: '拖到这里移出文件夹',

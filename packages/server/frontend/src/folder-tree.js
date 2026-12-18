@@ -127,6 +127,17 @@ export function flattenFolderPaths(folders) {
   return out;
 }
 
+/**
+ * 新建会话默认归入的文件夹：当前选中的会话在哪个文件夹里就归到哪个（对话框里可以取消）。
+ * 没有选中会话、它没归类、它的文件夹已经删了、或 relay 不支持项目文件夹（folders 为 null）时返回 null。
+ * @returns {{ id: string, label: string } | null} label 是带层级的完整路径
+ */
+export function launchDefaultFolder(folders, session) {
+  if (!folders || !session?.folderId) return null;
+  const path = flattenFolderPaths(folders).find(f => f.id === session.folderId);
+  return path ? { id: path.id, label: path.label } : null;
+}
+
 // childId 是否是 ancestorId 的后代（拖拽防环：禁止把文件夹拖进自己的子树）
 export function isDescendant(folders, childId, ancestorId) {
   if (!childId || !ancestorId || childId === ancestorId) return false;

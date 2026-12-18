@@ -5,13 +5,13 @@ import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
-import FolderLaunch from '../FolderLaunch';
+import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
-  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY,
+  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
@@ -233,6 +233,18 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
   }
 
   return { sessionOrderItems, folderOrderItems, positionItems };
+}
+
+// 新建会话面板：默认归到当前选中会话所在的文件夹（可以取消勾选），与桌面的新建会话对话框一致。只决定归类、不改目录。
+function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
+  const [fileInto, setFileInto] = useState(true);
+  return <>
+    {defaultFolder && <div style={{ padding: '8px 12px 0' }}>
+      <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />
+    </div>}
+    <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (defaultFolder && fileInto
+      ? onCreate(mid, cwd, command, defaultFolder.id) : onCreate(mid, cwd, command))} />
+  </>;
 }
 
 export default function MobileSessionList({
@@ -594,9 +606,10 @@ export default function MobileSessionList({
         {machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={machineLoad.byMachine[m.machineId]} />)}
       </div>}
       {creating && (
-        <NewSessionPanel
+        <NewSessionWithFolder
           machines={machines}
           sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
+          defaultFolder={launchDefaultFolder(folders, [...sessions, ...pinnedSessions, ...folderSessions].find(s => sessionKey(s.machineId, s.sessionId) === activeSessionKey))}
           onCancel={() => setCreating(false)}
           onCreate={onCreate}
           T={T}

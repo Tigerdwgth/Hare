@@ -282,4 +282,14 @@ describe('项目文件夹：整页接线', () => {
     expect(document.querySelector('.hare-pop [data-icon="folder"]')).toBeNull();
     expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();
   });
+
+  test('选中文件夹里的会话再点「新建」：对话框默认归入那个文件夹，启动请求带上它', async () => {
+    await boot();
+    await fire(rowByCwd('/w/sim'), 'click');
+    await fire($(host, '.sidebar-create-actions [aria-label="新建"]'), 'click');
+    expect($(document, '.launch-default-folder').textContent).toBe('归入文件夹：机械臂');
+    await fire(must([...document.querySelectorAll('button')].find(b => b.textContent === '在这里启动'), '启动按钮'), 'click');
+    const opens = (ws().sent as { type: string; create?: boolean; folderId?: string }[]).filter(m => m.type === 'open_terminal' && m.create);
+    expect(opens.map(m => m.folderId)).toEqual(['arm']);
+  });
 });

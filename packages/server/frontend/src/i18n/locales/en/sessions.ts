@@ -77,6 +77,7 @@ const en: DomainShape<typeof zh> = {
   folderAria: 'Folder {name}',
   expandFolder: 'Expand folder',
   collapseFolder: 'Collapse folder',
+  fileIntoFolder: 'Add to folder: {path}',
   projectsEmpty: 'No folders yet. Create one to organize sessions.',
   dropToRoot: 'Drop here to move to the top level',
   dropToUnfile: 'Drop here to remove from the folder',
