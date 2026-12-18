@@ -39,3 +39,20 @@ export function placeContextMenu(point, menu, viewport) {
     top: Math.max(VIEWPORT_MARGIN, Math.min(point.y, maxTop)),
   };
 }
+
+/**
+ * 子菜单放哪儿：默认贴在父菜单那一项的右边、顶边对齐；右边放不下就翻到那一项的左边；
+ * 下边放不下就往上推，推到顶也不越过视口上边缘。
+ * @param {{left:number, right:number, top:number}} anchor 父菜单里展开子菜单的那一项的视口坐标
+ * @param {{width:number, height:number}} menu 子菜单自身尺寸（已经被它的 max-height 截过）
+ * @param {{width:number, height:number}} viewport 视口尺寸
+ * @returns {{left:number, top:number}}
+ */
+export function placeSubmenu(anchor, menu, viewport) {
+  const right = anchor.right + MENU_GAP;
+  const left = right + menu.width <= viewport.width - VIEWPORT_MARGIN ? right : anchor.left - MENU_GAP - menu.width;
+  return {
+    left: Math.max(VIEWPORT_MARGIN, left),
+    top: Math.max(VIEWPORT_MARGIN, Math.min(anchor.top - 4, viewport.height - menu.height - VIEWPORT_MARGIN)),
+  };
+}

@@ -139,6 +139,7 @@ describe('项目文件夹：整页接线', () => {
   test('右键任意开发机上的会话 → 放进文件夹：发 move_session（带它自己的机器），这一行立刻进文件夹', async () => {
     await boot();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
+    await fire(menuItem('移动到文件夹'), 'click');
     await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([{ type: 'move_session', machineId: 'gpubox1', sessionId: 'scratch', folderId: 'site' }]);
     // 文件夹使用 relay 给的顺序，移动的会话仍保留各自身份。
@@ -238,6 +239,7 @@ describe('项目文件夹：整页接线', () => {
     await boot();
     await dropAndReconnecting();
     await fire(rowByCwd('/gpu/scratch'), 'contextmenu');
+    await fire(menuItem('移动到文件夹'), 'click');
     await fire(menuItem('官网'), 'click');
     expect(sent('move_session')).toEqual([]);
     expect(cwds(unfiled())).toEqual(['/gpu/scratch']);

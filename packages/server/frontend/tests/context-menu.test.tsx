@@ -14,7 +14,7 @@ import type { Root } from 'react-dom/client';
 import { describe, beforeEach, afterEach, test, expect } from 'vitest';
 import SessionTabs from '../src/SessionTabs.jsx';
 import ContextMenu from '../src/ContextMenu.jsx';
-import { placeContextMenu } from '../src/menu-placement.js';
+import { placeContextMenu, placeSubmenu } from '../src/menu-placement.js';
 import { ThemeContext, DARK } from '../src/theme.js';
 import type { ProjectFolder } from '../src/useProjectFolders';
 import { $, $$, must } from './support/dom';
@@ -94,18 +94,24 @@ function renderTabs() {
 }
 
 describe('会话右键菜单：50 个项目文件夹、800px 高的窗口', () => {
-  test('在窗口底部附近右键：整个菜单都在视口里（顶边 ≥ 0、底边 ≤ 窗口高），多出来的在菜单里滚', () => {
+  test('在窗口底部附近右键：主菜单和「移动到文件夹」子菜单都在视口里（顶边 ≥ 0、底边 ≤ 窗口高），50 个文件夹在子菜单里滚', () => {
     renderTabs();
     const row = must($$(host, '.sess-item').find(r => r.textContent?.includes('eval')), '会话 eval 的行');
     rightClickAt(row, 300, 780);
     const el = must(menu(), '右键菜单');
-    expect($$(el, ':scope > div').filter(d => d.querySelector('[data-icon="folder"]')).length).toBe(50);
-    const r = el.getBoundingClientRect();
-    expect(r.top).toBeGreaterThanOrEqual(0);
-    expect(r.bottom).toBeLessThanOrEqual(VIEWPORT.height);
-    expect(r.left).toBeGreaterThanOrEqual(0);
-    expect(r.right).toBeLessThanOrEqual(VIEWPORT.width);
-    expect(el.style.overflowY).toBe('auto');
+    const inViewport = (r: DOMRect) => {
+      expect(r.top).toBeGreaterThanOrEqual(0);
+      expect(r.bottom).toBeLessThanOrEqual(VIEWPORT.height);
+      expect(r.left).toBeGreaterThanOrEqual(0);
+      expect(r.right).toBeLessThanOrEqual(VIEWPORT.width);
+    };
+    inViewport(el.getBoundingClientRect());
+    const parent = must($$(el, ':scope > div').find(d => d.textContent === '移动到文件夹'), '「移动到文件夹」');
+    act(() => { parent.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    const sub = must(document.querySelector<HTMLElement>('.hare-submenu'), '子菜单');
+    expect($$(sub, ':scope > div').filter(d => d.querySelector('[data-icon="folder"]')).length).toBe(50);
+    inViewport(sub.getBoundingClientRect());
+    expect(sub.style.overflowY).toBe('auto');
   });
 
   test('在窗口顶部右键：菜单从点击处往下展开，不被往上推', () => {
@@ -115,15 +121,22 @@ describe('会话右键菜单：50 个项目文件夹、800px 高的窗口', () =
     expect(must(menu(), '右键菜单').getBoundingClientRect().top).toBe(40);
   });
 
-  test('在菜单里滚动找文件夹不会把菜单关掉；菜单外面的滚动照旧关掉它', () => {
+  test('在子菜单里滚动找文件夹不会把菜单关掉；菜单外面的滚动照旧关掉它', () => {
     renderTabs();
     const row = must($$(host, '.sess-item').find(r => r.textContent?.includes('eval')), '会话 eval 的行');
     rightClickAt(row, 300, 780);
     const el = must(menu(), '右键菜单');
     act(() => { el.dispatchEvent(new window.Event('scroll')); });   // 元素自身的滚动不冒泡，捕获阶段照样能收到
     expect(menu()).toBe(el);
+    const parent = must($$(el, ':scope > div').find(d => d.textContent === '移动到文件夹'), '「移动到文件夹」');
+    act(() => { parent.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    const sub = must(document.querySelector<HTMLElement>('.hare-submenu'), '子菜单');
+    act(() => { sub.dispatchEvent(new window.Event('scroll')); });
+    expect(menu()).toBe(el);
+    expect(document.querySelector('.hare-submenu')).toBe(sub);
     act(() => { host.dispatchEvent(new window.Event('scroll')); });
     expect(menu()).toBeNull();
+    expect(document.querySelector('.hare-submenu')).toBeNull();
   });
 });
 
@@ -147,5 +160,17 @@ describe('ContextMenu 本身', () => {
     expect(placeContextMenu({ x: 100, y: 100 }, { width: 200, height: 300 }, vp)).toEqual({ left: 100, top: 100 });
     expect(placeContextMenu({ x: 950, y: 700 }, { width: 200, height: 300 }, vp)).toEqual({ left: 792, top: 492 });
     expect(placeContextMenu({ x: 100, y: 700 }, { width: 200, height: 2000 }, vp)).toEqual({ left: 100, top: 8 });
+  });
+});
+
+describe('placeSubmenu', () => {
+  const viewport = { width: 1000, height: 800 };
+  const menu = { width: 220, height: 300 };
+  test('默认贴在那一项右边、顶边对齐（往上让 4px 与菜单内边距对齐）', () => {
+    expect(placeSubmenu({ left: 100, right: 300, top: 200 }, menu, viewport)).toEqual({ left: 304, top: 196 });
+  });
+  test('右边放不下就翻到左边；下面放不下往上推，推到顶为止', () => {
+    expect(placeSubmenu({ left: 700, right: 900, top: 700 }, menu, viewport)).toEqual({ left: 476, top: 492 });
+    expect(placeSubmenu({ left: 100, right: 300, top: 50 }, { width: 220, height: 900 }, viewport)).toEqual({ left: 304, top: 8 });
   });
 });

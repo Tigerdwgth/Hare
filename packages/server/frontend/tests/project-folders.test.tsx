@@ -99,6 +99,20 @@ const menuItemOrUndefined = (text: string) => menuEntries().find(d => (d.textCon
 const menuItem = (text: string) => must(menuItemOrUndefined(text), `菜单项「${text}」`);
 /** 菜单里带某个图标的项的文字（文件夹项是文件夹图标，当前所在的文件夹换成勾） */
 const menuItemsWithIcon = (icon: string) => menuEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
+/** 「移动到文件夹」子菜单里的项（不含搜索框那一行） */
+const subEntries = () => $$(document, '.hare-submenu > [role^=menuitem]');
+const subItems = () => subEntries().map(d => d.textContent);
+const subItemsWithIcon = (icon: string) => subEntries().filter(d => d.querySelector(`[data-icon="${icon}"]`)).map(d => d.textContent);
+const subItem = (text: string) => must(subEntries().find(d => d.textContent === text), `子菜单项「${text}」`);
+const openFolderMenu = () => click(menuItem('移动到文件夹'));
+/** 受控输入框要用原生 setter 赋值再派发 input 事件（React 盖掉了实例上的 value setter） */
+function typeInto(input: HTMLInputElement, value: string) {
+  const setter = must(Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set, 'value setter');
+  act(() => { setter.call(input, value); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
+}
+const key = (target: EventTarget, k: string) => act(() => {
+  target.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+});
 
 describe('桌面：顶层文件夹', () => {
   test('folder status counts the stored subtree across pinned rows and stays visible on collapse', () => {
@@ -271,31 +285,88 @@ describe('桌面：折叠', () => {
 });
 
 describe('桌面：右键菜单', () => {
-  test('任意开发机上没归类的会话 → 列出整棵树（带层级路径），选一个就放进去', () => {
+  test('任意开发机上没归类的会话 → 「移动到文件夹」子菜单按层级列出整棵树，选一个就放进去', () => {
     render();
     rightClick(rowByCwd('/gpu/main'));
-    expect(menuItemsWithIcon('folder')).toEqual(['官网', '机械臂', '机械臂 / 训练', '空着的']);
-    expect(menuItemsWithIcon('check')).toEqual([]);
+    // 主菜单里不再平铺文件夹，只有一项展开子菜单
+    expect(menuItemOrUndefined('官网')).toBeUndefined();
     expect(menuItemOrUndefined('移出文件夹')).toBeUndefined();
-    click(menuItem('机械臂 / 训练'));
+    expect(menuItem('移动到文件夹').getAttribute('aria-haspopup')).toBe('menu');
+    openFolderMenu();
+    expect(subItemsWithIcon('folder')).toEqual(['官网', '机械臂', '训练', '空着的']);
+    expect(subEntries().map(d => d.style.paddingLeft)).toEqual(['10px', '10px', '24px', '10px']);   // 子文件夹缩进一层
+    expect(subItemsWithIcon('check')).toEqual([]);
+    click(subItem('训练'));
     expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'train']]);
+    expect(document.querySelector('.hare-pop')).toBeNull();
+  });
+
+  test('子菜单能搜索：按完整路径匹配、显示完整路径，回车选第一个；搜不到给提示', () => {
+    render();
+    rightClick(rowByCwd('/gpu/main'));
+    openFolderMenu();
+    const input = $(document, '.hare-submenu input', HTMLInputElement);
+    expect(document.activeElement).toBe(input);   // 点开就能直接打字
+    typeInto(input, '训练');
+    expect(subItems()).toEqual(['机械臂 / 训练']);
+    typeInto(input, '臂');
+    expect(subItems()).toEqual(['机械臂', '机械臂 / 训练']);
+    expect(subEntries().map(d => d.style.paddingLeft)).toEqual(['10px', '10px']);
+    typeInto(input, '没有这个');
+    expect(subItems()).toEqual([]);
+    expect($(document, '.hare-submenu [role=status]').textContent).toBe('没有匹配的文件夹');
+    typeInto(input, '官');
+    key(input, 'Enter');
+    expect(calls).toEqual([['move-session', 'gpubox1', 'main', 'site']]);
+  });
+
+  test('子菜单键盘：→ 展开、↓ 从搜索框进列表、Esc 只收起子菜单回到那一项，再按 Esc 才关菜单', () => {
+    render();
+    rightClick(rowByCwd('/gpu/main'));
+    const parent = menuItem('移动到文件夹');
+    act(() => parent.focus());
+    key(parent, 'ArrowRight');
+    const input = $(document, '.hare-submenu input', HTMLInputElement);
+    expect(document.activeElement).toBe(input);
+    key(input, 'ArrowDown');
+    expect(document.activeElement).toBe(subItem('官网'));
+    key(window, 'Escape');
+    expect(document.querySelector('.hare-submenu')).toBeNull();
+    expect(document.activeElement).toBe(menuItem('移动到文件夹'));
+    key(window, 'Escape');
+    expect(document.querySelector('.hare-pop')).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test('指针移到「移动到文件夹」就展开子菜单（不抢焦点），移到别的项就收起', () => {
+    render();
+    rightClick(rowByCwd('/gpu/main'));
+    const hover = (el: Element) => act(() => { el.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })); });
+    hover(menuItem('移动到文件夹'));
+    expect(subItems()).toEqual(['官网', '机械臂', '训练', '空着的']);
+    expect(document.activeElement?.closest('.hare-submenu')).toBeNull();
+    hover(menuItem('重命名'));
+    expect(document.querySelector('.hare-submenu')).toBeNull();
   });
 
   test('文件夹里的会话 → 当前所在的文件夹打 ✓，可以「移出文件夹」或换一个文件夹', () => {
     render();
     rightClick(ownRow('机械臂', 0));
-    expect(menuItemsWithIcon('check')).toEqual(['机械臂']);
+    openFolderMenu();
+    expect(subItemsWithIcon('check')).toEqual(['机械臂']);
     click(menuItem('移出文件夹'));
     rightClick(ownRow('机械臂', 0));
-    click(menuItem('官网'));
+    openFolderMenu();
+    click(subItem('官网'));
     expect(calls).toEqual([['move-session', LAPTOP, 'main', null], ['move-session', LAPTOP, 'main', 'site']]);
   });
 
   test('置顶组里的会话也能直接挪文件夹（文件夹不分机器，不用先取消置顶）', () => {
     render();
     rightClick(rowByCwd('/work/top'));
-    expect(menuItemsWithIcon('check')).toEqual(['官网']);
-    click(menuItem('空着的'));
+    openFolderMenu();
+    expect(subItemsWithIcon('check')).toEqual(['官网']);
+    click(subItem('空着的'));
     expect(calls).toEqual([['move-session', 'workbox', 'top', 'empty']]);
   });
 
@@ -365,7 +436,8 @@ describe('桌面：管理员看全部会话（按人分组）', () => {
   test('别人的、无主的会话同样能右键放进自己的文件夹', () => {
     render({ selfUsername: 'admin', activeSessions: OWNED });
     rightClick(rowByCwd('/nobody'));
-    click(menuItem('官网'));
+    openFolderMenu();
+    click(subItem('官网'));
     expect(calls).toEqual([['move-session', 'gpubox1', 'orphan', 'site']]);
   });
 });

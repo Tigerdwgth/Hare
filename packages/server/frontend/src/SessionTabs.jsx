@@ -175,14 +175,19 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
     ...conversationMenuItems(session),
   ];
   if (!callbacks.folderPaths) return items;
+  // 「移动到文件夹」是一层子菜单：按树的层级缩进、能搜索（搜出来显示完整路径）。文件夹一多，平铺在主菜单末尾就找不到了
   const folderItems = [
     ...(filed ? [{ label: tNow('sessions.menuUnfile'), icon: 'folder-out', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
-    // 当前所在的文件夹用勾代替文件夹图标
-    ...callbacks.folderPaths.map(f => ({
-      label: f.label,
-      icon: f.id === session.folderId ? 'check' : 'folder',
-      onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
-    })),
+    ...(callbacks.folderPaths.length ? [{ label: tNow('sessions.menuMoveToFolder'), icon: 'folder', submenu: {
+      searchPlaceholder: tNow('sessions.searchFolders'),
+      emptyText: tNow('sessions.noFolderMatches'),
+      // 当前所在的文件夹用勾代替文件夹图标
+      items: callbacks.folderPaths.map(f => ({
+        label: f.name, searchText: f.label, indent: f.depth,
+        icon: f.id === session.folderId ? 'check' : 'folder',
+        onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
+      })),
+    } }] : []),
   ];
   return folderItems.length ? [...items, null, ...folderItems] : items;
 }
