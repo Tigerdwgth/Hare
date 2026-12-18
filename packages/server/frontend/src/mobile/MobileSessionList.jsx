@@ -6,12 +6,14 @@ import { LazyPanel } from '../LazyPanel';
 import SessionSearch, { matchesSession } from '../SessionSearch';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
-import { memo, useCallback, useMemo, useState } from 'react';
+import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
+import { RevealContext, useFolderReveal } from '../folder-reveal';
+import { memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
-  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder,
+  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder, folderPathMap, searchFolders,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
@@ -55,15 +57,19 @@ const ROOT_FOLDER_KEY = '__root__';
 
 const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, onToggle, onMenu, onLaunch, T }) {
   const t = useT();
+  // 搜索里点了这个文件夹：定位过来后亮一下
+  const revealed = useContext(RevealContext) === node.id;
   return (
     <div
       onClick={() => onToggle(node.id)}
       aria-label={t('mobile.folderAria', { name: node.name })}
+      data-folder-id={node.id}
+      data-revealed={revealed || undefined}
       style={{
         display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: '8px',
         minHeight: 52, padding: `4px 4px 4px ${12 + depth * INDENT_PX}px`,
         borderBottom: `1px solid ${T.border}`,
-        background: T.bgCard,
+        background: revealed ? T.accentDim : T.bgCard, transition: 'background 0.4s',
       }}
     >
       {/* 折叠箭头。整行都能点，箭头只是指示 —— 手机上别做只有 20px 宽的点击目标 */}
@@ -281,8 +287,14 @@ export default function MobileSessionList({
   const [launchFolder, setLaunchFolder] = useState(null);
   // 一个底部面板一次只开一个：{ kind, ... }
   const [sheet, setSheet] = useState(null);
-  const { isCollapsed, toggle, storageFailed } = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const { isCollapsed, toggle, storageFailed } = collapse;
   const [pinnedCollapsed, setPinnedCollapsed, pinStorageFailed] = useStoredCollapse('pinnedCollapsed');
+  const scrollerRef = useRef(null);
+  // 搜索结果里点文件夹：回到树、展开它和上级（在置顶区就展开置顶区）、滚过去亮一下（与桌面侧栏同一套）
+  const { revealed, reveal } = useFolderReveal({
+    folders, collapse, showPinned: () => setPinnedCollapsed(false), clearSearch: () => setQuery(''), searching, scrollerRef,
+  });
   const foldersAvailable = folders !== null;
 
   // 项目文件夹的树：所有开发机上归了类的会话都在里面
@@ -552,7 +564,10 @@ export default function MobileSessionList({
     ...extra,
   });
 
-  const matches = searching ? allSessions.filter(s => matchesSession(s, query)) : null;
+  // 文件夹按名字（或带「/」的完整路径）匹配；会话除了自己的字段，也按所在文件夹的路径匹配
+  const folderHits = searching ? searchFolders(folders, allSessions, query) : [];
+  const pathOf = searching ? folderPathMap(folders) : null;
+  const matches = searching ? allSessions.filter(s => matchesSession(s, query, pathOf.get(s.folderId))) : null;
   return (
     <div className="mobile-session-list" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
 
@@ -599,7 +614,8 @@ export default function MobileSessionList({
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
         <SessionSearch query={query} onChange={setQuery} />
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <RevealContext.Provider value={revealed}>
 
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
         {rebalance}
@@ -617,8 +633,10 @@ export default function MobileSessionList({
       )}
 
       {matches ? <>
+        {folderHits.length > 0 && <FolderSearchResults hits={folderHits} onReveal={reveal} touch />}
+        {folderHits.length > 0 && matches.length > 0 && <SearchHeading>{t('sessions.searchSessionResults')}</SearchHeading>}
         {matches.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
-        {matches.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
+        {matches.length === 0 && folderHits.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t('sessions.noMatches')}</p>}
       </> : <>
         <NeedsYou count={attention.length}>
           {attention.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
@@ -684,6 +702,7 @@ export default function MobileSessionList({
           ...sec.sessions.map(s => renderSession(s, 0, shortMachineId(s.machineId))),
         ]) : sortedSessions.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
       </>}
+      </RevealContext.Provider>
       </div>
 
       {sheet?.kind === 'share' && <SessionSharing token={token} session={sheet.session} onClose={close} />}

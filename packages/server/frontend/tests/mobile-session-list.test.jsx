@@ -630,3 +630,30 @@ describe('文件夹排序菜单与启动', () => {
     expect([...dialog.querySelectorAll('button')].some(b => b.textContent === 'codex')).toBe(true);
   });
 });
+
+describe('搜索也搜文件夹（手机）', () => {
+  let scrolled;
+  beforeEach(() => {
+    scrolled = [];
+    // jsdom 没有 scrollIntoView（宿主 API）：装一个记录调用的实现，替的是宿主，不是被测对象
+    window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this); };
+  });
+  afterEach(() => { delete window.HTMLElement.prototype.scrollIntoView; });
+  const search = () => host.querySelector('input[type=search]');
+  const hits = () => Array.from(host.querySelectorAll('.folder-search-hit')).map(b => b.textContent);
+  const folderRowOrNull = (name) => host.querySelector(`div[aria-label="文件夹 ${name}"]`);
+
+  test('搜文件夹名：命中的文件夹列在最前，里面的会话也列出来；点文件夹结果回到树，展开上级并定位', () => {
+    renderWithFolders();
+    click(folderRow('工作'));   // 先把上级折起来
+    expect(folderRowOrNull('子项目')).toBeNull();
+    type(search(), '子项目');
+    expect(hits()).toEqual(['工作 / 子项目2']);
+    expect(hasRow(GPU_ROW)).toBe(true);
+    click(host.querySelector('.folder-search-hit'));
+    expect(search().value).toBe('');
+    expect(folderRow('子项目').dataset.revealed).toBe('true');
+    expect(scrolled).toEqual([folderRow('子项目')]);
+    expect(hasRow(GPU_ROW)).toBe(true);
+  });
+});

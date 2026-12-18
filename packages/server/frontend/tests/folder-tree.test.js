@@ -255,3 +255,22 @@ test('launchDefaultFolder：选中会话所在的文件夹（带完整路径）�
   assert.equal(launchDefaultFolder(PROJECT_FOLDERS, { machineId: 'workbox', sessionId: 'stale', folderId: 'deleted-folder' }), null);
   assert.equal(launchDefaultFolder(null, { machineId: 'workbox', sessionId: 'eval', folderId: 'train' }), null);
 });
+
+test('searchFolders：按名字命中、按树的顺序，count 是整棵子树的会话数；关键词带「/」按完整路径匹配', async () => {
+  const { searchFolders } = await import('../src/folder-tree.js');
+  // 「机械臂」只命中它自己，不连带名字里没有「机械臂」的子文件夹；子树里 sweep、eval（训练）+ laptop-a/main = 3
+  assert.deepEqual(searchFolders(PROJECT_FOLDERS, PROJECT_SESSIONS, ' 机械臂 '), [{ id: 'arm', name: '机械臂', label: '机械臂', count: 3 }]);
+  assert.deepEqual(searchFolders(PROJECT_FOLDERS, PROJECT_SESSIONS, '机械臂 / 训'), [{ id: 'train', name: '训练', label: '机械臂 / 训练', count: 2 }]);
+  assert.deepEqual(searchFolders(PROJECT_FOLDERS, PROJECT_SESSIONS, '空着'), [{ id: 'empty', name: '空着的', label: '空着的', count: 0 }]);
+  assert.deepEqual(searchFolders(PROJECT_FOLDERS, PROJECT_SESSIONS, 'sweep'), []);
+  assert.deepEqual(searchFolders(null, PROJECT_SESSIONS, '机械臂'), []);
+});
+
+test('folderAncestry 给从根到自己的 id 链；folderPathMap 给每个文件夹的完整路径', async () => {
+  const { folderAncestry, folderPathMap } = await import('../src/folder-tree.js');
+  assert.deepEqual(folderAncestry(PROJECT_FOLDERS, 'train'), ['arm', 'train']);
+  assert.deepEqual(folderAncestry(PROJECT_FOLDERS, 'site'), ['site']);
+  assert.deepEqual(folderAncestry(PROJECT_FOLDERS, 'deleted-folder'), []);
+  assert.equal(folderPathMap(PROJECT_FOLDERS).get('train'), '机械臂 / 训练');
+  assert.equal(folderPathMap(null).size, 0);
+});

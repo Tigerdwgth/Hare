@@ -29,6 +29,9 @@ const en: DomainShape<typeof zh> = {
   menuMoveToFolder: 'Move to folder',
   searchFolders: 'Search folders',
   noFolderMatches: 'No matching folders',
+  searchFolderResults: 'Folders',
+  searchSessionResults: 'Sessions',
+  revealFolder: 'Show {path} in the list',
   menuNewSubfolder: 'New subfolder',
   menuDeleteFolder: 'Delete folder',
   deleteFolderConfirm: 'Delete this folder? Its sessions and subfolders move up one level.',
@@ -89,8 +92,8 @@ const en: DomainShape<typeof zh> = {
   ownerSessionsTitle: 'Sessions of {owner}',
   currentInGroup: 'The current session is in this group',
   noRunning: 'No sessions',
-  search: 'Search sessions',
-  noMatches: 'No matching sessions. Try another keyword.',
+  search: 'Search sessions or folders',
+  noMatches: 'No matching sessions or folders. Try another keyword.',
 
 
   gitRepo: 'Repository: {name} ({root})',

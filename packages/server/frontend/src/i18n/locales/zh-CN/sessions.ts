@@ -32,6 +32,9 @@ export default {
   menuMoveToFolder: '移动到文件夹',
   searchFolders: '搜索文件夹',
   noFolderMatches: '没有匹配的文件夹',
+  searchFolderResults: '文件夹',
+  searchSessionResults: '会话',
+  revealFolder: '在列表里定位到 {path}',
   menuNewSubfolder: '新建子文件夹',
   menuDeleteFolder: '删除文件夹',
   deleteFolderConfirm: '删除该文件夹？里面的会话和子文件夹会移到上一级',
@@ -95,8 +98,8 @@ export default {
   ownerSessionsTitle: '{owner} 的会话',
   currentInGroup: '当前会话在这组里',
   noRunning: '暂无会话',
-  search: '搜索会话',
-  noMatches: '没有匹配的会话，请更换关键词',
+  search: '搜索会话或文件夹',
+  noMatches: '没有匹配的会话或文件夹，请更换关键词',
 
 
   // ── git 标记的悬停提示 ──

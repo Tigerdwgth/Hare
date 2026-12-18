@@ -25,5 +25,12 @@ export default function useFolderCollapse(scope) {
     else next[folderId] = true;
     save(next);
   });
-  return { isCollapsed: folderId => !!map[folderId], toggle, storageFailed };
+  // 一次展开一串（搜索里点文件夹结果：它和它的上级都要打开）；本来都开着就不写存储
+  const expand = useCommittedCallback(folderIds => {
+    if (!folderIds.some(id => map[id])) return;
+    const next = { ...map };
+    for (const id of folderIds) delete next[id];
+    save(next);
+  });
+  return { isCollapsed: folderId => !!map[folderId], toggle, expand, storageFailed };
 }

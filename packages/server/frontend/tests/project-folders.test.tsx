@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { describe, beforeEach, afterEach, test, expect, vi } from 'vitest';
 import SessionTabs from '../src/SessionTabs.jsx';
+import { REVEAL_FLASH_MS } from '../src/folder-reveal';
 import { ThemeContext, DARK } from '../src/theme.js';
 import type { ProjectFolder } from '../src/useProjectFolders';
 import { $, $$, controlledBy, must } from './support/dom';
@@ -861,4 +862,66 @@ for (const pinned of [false, true]) test(`folder plus launches root and nested f
     expect(ownRows('训练')).toHaveLength(2);
     expect(folderRowOrNull('训练')).not.toBeNull();
   }
+});
+
+describe('桌面：搜索也搜文件夹', () => {
+  const search = () => must(host.querySelector<HTMLInputElement>('input[type=search]'), '搜索框');
+  const hits = () => $$(host, '.folder-search-hit').map(b => [$(b, '.folder-search-path').textContent, $(b, '.folder-search-count').textContent]);
+  const hit = (path: string) => must($$(host, '.folder-search-hit').find(b => $(b, '.folder-search-path').textContent === path), `文件夹结果 ${path}`);
+  const headings = () => $$(host, '[role=heading]').map(h => h.textContent);
+  let scrolled: Element[];
+  beforeEach(() => {
+    scrolled = [];
+    // jsdom 没有 scrollIntoView（宿主 API）：装一个记录调用的实现，替的是宿主，不是被测对象
+    window.HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) { scrolled.push(this); };
+  });
+  afterEach(() => { delete (window.HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView; vi.useRealTimers(); });
+
+  test('按名字命中的文件夹排在最前（完整路径 + 子树会话数），文件夹里的会话也算命中', () => {
+    render();
+    expect(search().placeholder).toBe('搜索会话或文件夹');
+    typeInto(search(), '机械臂');
+    expect(hits()).toEqual([['机械臂', '3']]);
+    expect(headings()).toEqual(['文件夹', '会话']);
+    expect(rowsIn(host).map(cwdOf).sort()).toEqual(['/gpu/sweep', '/laptop/arm', '/work/eval']);
+    expect(hit('机械臂').title).toBe('在列表里定位到 机械臂');
+  });
+
+  test('关键词带「/」按完整路径找子文件夹；只命中会话时不出分组标题；都不命中给提示', () => {
+    render();
+    typeInto(search(), '机械臂 / 训练');
+    expect(hits()).toEqual([['机械臂 / 训练', '2']]);
+    typeInto(search(), 'notes');
+    expect(hits()).toEqual([]);
+    expect(headings()).toEqual([]);
+    expect(rowsIn(host).map(cwdOf)).toEqual(['/work/notes']);
+    typeInto(search(), '没有这个');
+    expect(host.textContent).toContain('没有匹配的会话或文件夹，请更换关键词');
+  });
+
+  test('点文件夹结果：退出搜索，展开它和折着的上级，滚到它并亮一下，过一会儿灭', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    render();
+    click(must(folderRow('机械臂').querySelector('button.folder-toggle'), '机械臂的箭头'));
+    expect(folderRowOrNull('训练')).toBeNull();
+    typeInto(search(), '训练');
+    click(hit('机械臂 / 训练'));
+    expect(search().value).toBe('');
+    expect(ownRows('训练').map(cwdOf).sort()).toEqual(['/gpu/sweep', '/work/eval']);
+    expect(folderRow('训练').dataset.revealed).toBe('true');
+    expect(scrolled).toEqual([folderRow('训练')]);
+    act(() => { vi.advanceTimersByTime(REVEAL_FLASH_MS); });
+    expect(folderRow('训练').dataset.revealed).toBeUndefined();
+  });
+
+  test('文件夹在折着的置顶区里：定位时把置顶区也展开', () => {
+    render({ projectFolders: FOLDERS.map(f => f.id === 'train' ? { ...f, pinnedOrder: 0 } : f) });
+    click(must(host.querySelector('[aria-label="收起置顶"]'), '收起置顶'));
+    expect(folderRowOrNull('训练')).toBeNull();
+    typeInto(search(), '训练');
+    click(hit('机械臂 / 训练'));
+    expect(host.querySelector('[aria-label="收起置顶"]')).not.toBeNull();
+    expect(folderRow('训练').dataset.revealed).toBe('true');
+    expect(scrolled).toEqual([folderRow('训练')]);
+  });
 });

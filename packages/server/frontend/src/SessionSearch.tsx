@@ -8,9 +8,10 @@ type SearchableSession = {
   tool?: string;
 };
 
-export function matchesSession(session: SearchableSession, query: string) {
+/** folderPath：会话所在文件夹的完整路径（见 folder-tree.js 的 folderPathMap），搜文件夹名也能找到里面的会话。 */
+export function matchesSession(session: SearchableSession, query: string, folderPath?: string) {
   const term = query.trim().toLowerCase();
-  return [session.sessionId, session.machineId, session.cwd, session.tool]
+  return [session.sessionId, session.machineId, session.cwd, session.tool, folderPath]
     .some(field => field?.toLowerCase().includes(term));
 }
 

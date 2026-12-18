@@ -127,6 +127,41 @@ export function flattenFolderPaths(folders) {
   return out;
 }
 
+/** 文件夹 id → 完整路径（「父 / 子」）。会话搜索要按所在文件夹的路径匹配。 */
+export function folderPathMap(folders) {
+  return new Map(flattenFolderPaths(folders || []).map(f => [f.id, f.label]));
+}
+
+/** 从根到这个文件夹的 id 链（含它自己）。在树里定位一个文件夹时，这一串都要展开。 */
+export function folderAncestry(folders, id) {
+  const byId = new Map((folders || []).map(f => [f.id, f]));
+  const chain = [];
+  const seen = new Set();
+  for (let cur = byId.get(id); cur && !seen.has(cur.id); cur = byId.get(cur.parentId)) {
+    seen.add(cur.id);
+    chain.unshift(cur.id);
+  }
+  return chain;
+}
+
+/**
+ * 侧栏搜索里的文件夹结果：名字包含关键词的文件夹（关键词里带「/」时按完整路径匹配，可以搜「机械臂 / 训练」），
+ * 按树的顺序；count 是它整棵子树里的会话数。
+ * @returns {{ id: string, name: string, label: string, count: number }[]}
+ */
+export function searchFolders(folders, sessions, query) {
+  const term = query.trim().toLowerCase();
+  if (!folders || !term) return [];
+  const byPath = term.includes('/');
+  const hits = flattenFolderPaths(folders).filter(f => (byPath ? f.label : f.name).toLowerCase().includes(term));
+  if (!hits.length) return [];
+  const counts = new Map();
+  for (const s of sessions) {
+    for (const id of s.folderId ? folderAncestry(folders, s.folderId) : []) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return hits.map(f => ({ id: f.id, name: f.name, label: f.label, count: counts.get(f.id) || 0 }));
+}
+
 /**
  * 新建会话默认归入的文件夹：当前选中的会话在哪个文件夹里就归到哪个（对话框里可以取消）。
  * 没有选中会话、它没归类、它的文件夹已经删了、或 relay 不支持项目文件夹（folders 为 null）时返回 null。

@@ -10,9 +10,11 @@ import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionLis
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
-import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, folderPathMap, searchFolders, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
+import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
+import { RevealContext, useFolderReveal } from './folder-reveal';
 import { useSessionAgeClock } from './useSessionAgeClock';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
@@ -456,11 +458,11 @@ function folderGroupMenu(menu, callbacks, setEditingKey, t) {
 }
 
 // 置顶组：文件夹子树在前，单独置顶的会话在后；没有置顶内容时不渲染。
-function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, callbacks }) {
+function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, openSessionKeys, callbacks }) {
   const T = useTheme();
   const t = useT();
   const contentId = useId();
-  const [collapsed, changeCollapsed, storageFailed] = useStoredCollapse('pinnedCollapsed');
+  const [collapsed, changeCollapsed, storageFailed] = pinnedCollapse;
   const { menu, setMenu, openMenu, editingKey, setEditingKey } = useGroupMenu();
   const list = { active, openSessionKeys, callbacks, openMenu, editingKey, setEditingKey };
   const allSessions = [...sessionsInFolders(folders), ...sessions];
@@ -504,12 +506,16 @@ function PinnedGroup({ sessions, folders, collapse, active, openSessionKeys, cal
 const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
+  // 搜索里点了这个文件夹：定位过来后亮一下
+  const revealed = useContext(RevealContext) === node.id;
 
   return (
       <div
         ref={el => { drag.setNodeRef(el); setDropRef(el); }}
         {...drag.listeners}
         className="folder-row"
+        data-folder-id={node.id}
+        data-revealed={revealed || undefined}
         onKeyDown={activateRow}
         aria-label={t('sessions.folderAria', { name: node.name })}
         onClick={() => { if (!editing) toggle(node.id); }}
@@ -519,6 +525,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
           padding: '0.3rem 0.6rem', paddingLeft: `${0.6 + depth * 0.85}rem`,
           cursor: 'pointer', fontSize: '0.76rem', color: T.textSecondary,
           opacity: drag.isDragging ? 0.4 : 1,
+          background: revealed ? T.accentDim : 'transparent', borderRadius: T.radiusSm, transition: 'background 0.4s',
           touchAction: DRAGGABLE_TOUCH_ACTION,
         }}
       >
@@ -743,12 +750,19 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ token, isAdmin, hasMachines, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
   const collapse = useFolderCollapse(PROJECT_FOLDERS_SCOPE);
+  const pinnedCollapse = useStoredCollapse('pinnedCollapsed');
+  const scrollerRef = useRef(null);
+  // 搜索结果里点文件夹：回到树、展开它和上级（在置顶区就展开置顶区）、滚过去亮一下
+  const { revealed, reveal } = useFolderReveal({
+    folders: projectFolders, collapse, showPinned: () => pinnedCollapse[1](false), clearSearch: onClearSearch,
+    searching: Boolean(query.trim()), scrollerRef,
+  });
   // 触屏：长按 250ms 才开拖，之前划动超过 5px 取消拖拽还给
   // 浏览器滚动 —— 否则手机上整个会话列表都滑不动（见 dnd-activation.js）。
   const sensors = useSensors(
@@ -817,16 +831,23 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
   };
 
   if (query.trim()) {
-    const matches = activeSessions.filter(s => matchesSession(s, query)).sort(compareSessionActivity);
-    return <div style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
+    // 文件夹按名字（或带「/」的完整路径）匹配；会话除了自己的字段，也按所在文件夹的路径匹配
+    const folderHits = searchFolders(projectFolders, activeSessions, query);
+    const pathOf = folderPathMap(projectFolders);
+    const matches = activeSessions.filter(s => matchesSession(s, query, pathOf.get(s.folderId))).sort(compareSessionActivity);
+    return <div ref={scrollerRef} style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
       {folderDraft && <DraftFolderRow parentId={folderDraft.parentId} depth={0} callbacks={callbacks} T={T} />}
-      {matches.length ? <FlatSessionRows sessions={matches} active={active}
-        openSessionKeys={openSessionKeys} callbacks={callbacks} /> : <EmptyState text={t('sessions.noMatches')} />}
+      {folderHits.length > 0 && <FolderSearchResults hits={folderHits} onReveal={reveal} />}
+      {matches.length > 0 && <>
+        {folderHits.length > 0 && <SearchHeading>{t('sessions.searchSessionResults')}</SearchHeading>}
+        <FlatSessionRows sessions={matches} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+      </>}
+      {!folderHits.length && !matches.length && <EmptyState text={t('sessions.noMatches')} />}
     </div>;
   }
 
   return (
-    <div className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', background: T.bgPanel }}>
+    <div ref={scrollerRef} className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem', background: T.bgPanel }}>
       <style>{`.folder-launch { opacity: 0; pointer-events: none; } .folder-row:hover .folder-launch, .folder-launch:focus-visible { opacity: 1; pointer-events: auto; } .folder-launch:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; } .owner-toggle:hover { color: ${T.accent} !important; } .owner-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .pinned-toggle:hover { border-color: ${T.accent} !important; } .pinned-toggle:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 2px; } .sess-item:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }`}</style>
       <DndContext
         sensors={sensors}
@@ -837,13 +858,13 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
         onDragEnd={handleDragEnd}
         onDragCancel={() => { setDragging(null); setHint(null); }}
       >
-        <DropHintContext.Provider value={hint}>
+        <RevealContext.Provider value={revealed}><DropHintContext.Provider value={hint}>
           <NeedsYou count={attention.length}>
             <FlatSessionRows attention sessions={attention} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           </NeedsYou>
           {activeSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />}
           {(pinned.length > 0 || pinnedFolders.length > 0) && (
-            <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
+            <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} pinnedCollapse={pinnedCollapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           )}
           {projectFolders && (activeSessions.length > 0 || folders.length > 0 || folderDraft) && (
             <ProjectFolders
@@ -861,7 +882,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, compact, onShare, onTr
             )) : <FlatSessionRows sessions={tree.unfiled} active={active}
               openSessionKeys={openSessionKeys} callbacks={callbacks} />}
           </UnfiledList>}
-        </DropHintContext.Provider>
+        </DropHintContext.Provider></RevealContext.Provider>
       </DndContext>
       {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
     </div>
@@ -932,7 +953,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {transferSession && <LazyPanel><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>}
-      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} query={query} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );
