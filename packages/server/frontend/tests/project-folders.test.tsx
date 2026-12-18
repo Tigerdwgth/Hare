@@ -571,6 +571,22 @@ describe('桌面：拖放归类', () => {
     expect(host.querySelector('[data-drop-hint]')).toBeNull();
   });
 
+  test('按住文件夹名或箭头拖去排序：松手那一下的 click 不打开项目面板、不折叠', () => {
+    const panel = { todos: [], documents: [] };
+    render({ projectFolders: FOLDERS.map(f => ({ ...f, panel })), onOpenProject: (...a: unknown[]) => calls.push(['open-project', ...a]) });
+    for (const handle of ['button.folder-name', 'button.folder-toggle']) {
+      calls.length = 0;
+      place(folderRow('官网'), 100); place(folderRow('空着的'), 300, 40);
+      const grip = must(folderRow('官网').querySelector(handle), handle);
+      mouse(grip, 'mousedown', 110); mouse(document, 'mousemove', 120);
+      mouse(document, 'mousemove', 320);
+      mouse(document, 'mouseup', 320);
+      click(grip);   // 浏览器在 mouseup 后紧接着派发到同一元素上的 click
+      expect(calls).toEqual([['move-folder', 'site', 'empty']]);
+      expect(must(folderRow('官网').querySelector('button.folder-toggle'), '箭头').getAttribute('aria-expanded')).toBe('true');
+    }
+  });
+
   test('拖文件夹到别的文件夹上沿：只画插入线，不把整个文件夹染成「放进去」', () => {
     render();
     place(folderRow('官网'), 100); place(folderRow('空着的'), 300, 40);
