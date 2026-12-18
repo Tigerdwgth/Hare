@@ -152,9 +152,9 @@ describe('桌面：顶层文件夹', () => {
 
   test('folder and session names are keyboard buttons separate from their action buttons', () => {
     render();
-    const expand = folderRow('训练').querySelector<HTMLButtonElement>('button.folder-name')!;
-    expect(expand).not.toBeNull();
+    const expand = must(folderRow('训练').querySelector<HTMLButtonElement>('button.folder-toggle'), '训练的折叠箭头');
     expect(expand.getAttribute('aria-expanded')).toBe('true');
+    expect(expand.getAttribute('aria-label')).toBe('收起文件夹');
     const open = ownRow('训练', 0).querySelector<HTMLButtonElement>('button.sess-name')!;
     open.focus();
     expect(document.activeElement).toBe(open);
@@ -162,6 +162,27 @@ describe('桌面：顶层文件夹', () => {
     expect(calls[0].slice(0, 3)).toEqual(['open', 'gpubox1', 'sweep']);
     click(expand);
     expect(expand.getAttribute('aria-expanded')).toBe('false');
+    expect(expand.getAttribute('aria-label')).toBe('展开文件夹');
+    // 旧 relay 下发的文件夹没有项目面板：点名字照旧折叠 / 展开
+    click(must(folderRow('训练').querySelector('button.folder-name'), '训练的名字'));
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  test('点文件夹名打开它的项目面板、不折叠；点箭头和行上其余地方才折叠', () => {
+    const panel = { todos: [], documents: [] };
+    render({
+      projectFolders: FOLDERS.map(f => ({ ...f, panel })),
+      onOpenProject: (...a: unknown[]) => calls.push(['open-project', ...a]),
+    });
+    const name = must(folderRow('机械臂').querySelector('button.folder-name'), '机械臂的名字');
+    click(name);
+    expect(calls).toEqual([['open-project', 'arm']]);
+    expect(ownRows('机械臂')).toHaveLength(1);   // 没折起来
+    click(must(folderRow('机械臂').querySelector('button.folder-toggle'), '机械臂的折叠箭头'));
+    expect(ownRows('机械臂')).toHaveLength(0);
+    click(folderRow('机械臂'));
+    expect(ownRows('机械臂')).toHaveLength(1);
+    expect(calls).toEqual([['open-project', 'arm']]);
   });
 
   test('collapsing pinned and ordinary folders preserves both choices after remount', () => {

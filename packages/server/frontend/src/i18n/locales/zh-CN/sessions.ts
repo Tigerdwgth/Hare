@@ -81,6 +81,8 @@ export default {
   newFolderName: '新文件夹',
   newFolderNameAria: '给新文件夹起名（回车建好，Esc 取消）',
   folderAria: '文件夹 {name}',
+  expandFolder: '展开文件夹',
+  collapseFolder: '收起文件夹',
   projectsEmpty: '还没有文件夹，可以新建一个来整理会话。',
   dropToRoot: '拖到这里移到最外层',
   dropToUnfile: '拖到这里移出文件夹',

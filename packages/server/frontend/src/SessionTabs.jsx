@@ -522,7 +522,13 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
           touchAction: DRAGGABLE_TOUCH_ACTION,
         }}
       >
-        <span style={{ width: 12, flexShrink: 0, color: T.textMuted, display: 'inline-flex' }}><Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={12} /></span>
+        {/* 箭头折叠 / 展开；点名字打开项目面板（行上其余地方照旧折叠 / 展开） */}
+        <button type="button" className="folder-toggle" aria-expanded={!collapsed}
+          aria-label={t(collapsed ? 'sessions.expandFolder' : 'sessions.collapseFolder')} title={t(collapsed ? 'sessions.expandFolder' : 'sessions.collapseFolder')}
+          onClick={e => { e.stopPropagation(); toggle(node.id); }}
+          style={{ width: 16, flexShrink: 0, padding: 0, background: 'none', border: 0, cursor: 'pointer', color: T.textMuted, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+          <Icon name={collapsed ? 'chevron-right' : 'chevron-down'} size={12} />
+        </button>
         <Icon name={collapsed ? 'folder' : 'folder-open'} size={14} />
         {editing ? (
           <EditableText
@@ -532,7 +538,9 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
             T={T}
           />
         ) : (
-          <button type="button" className="folder-name" aria-expanded={!collapsed} title={node.name} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
+          // 旧 relay 下发的文件夹没有项目面板，点名字照旧折叠 / 展开
+          <button type="button" className="folder-name" title={node.name}
+            onClick={e => { e.stopPropagation(); if (node.panel) onOpenProject(node.id); else toggle(node.id); }} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 }}>{node.name}</button>
         )}
         <TodoBadge panel={node.panel} />
         <button type="button" className="folder-launch" aria-label={t('sessions.launchInFolderButton')} title={t('sessions.launchInFolderButton')}
