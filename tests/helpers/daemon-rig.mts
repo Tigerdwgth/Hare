@@ -171,7 +171,10 @@ export async function createDaemonRig({ machine, prefix, zmx, extraEnv = {}, own
         await stopDaemon();
       } finally {
         await relay.close();
-        fs.rmSync(data, { recursive: true, force: true });
+        // 会话的工作目录、agent 的对话与日志都在 data 里：先结束会话再删，否则边删边写会 ENOTEMPTY。
+        // 会话结束后它里面的进程退出还要一点时间，rmSync 遇到 ENOTEMPTY 按 Node 自带的退避重试。
+        zmx?.endSessions();
+        fs.rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     },
   };

@@ -54,6 +54,8 @@ export interface IsolatedZmx {
   /** 像人一样往会话里敲一行并回车。 */
   type(name: string, text: string): void;
   send(name: string, bytes: string): void;
+  /** 只结束本目录里的全部会话（逐个按名字 `zmx kill`，等它们都从列表里消失），目录和环境不动。 */
+  endSessions(): void;
   /** 结束本目录里的全部会话（逐个按名字 `zmx kill`），删目录，还原环境。 */
   kill(): void;
 }
@@ -111,6 +113,12 @@ export function createIsolatedZmx(prefix: string = 'hzx-'): IsolatedZmx | null {
   }
 
   const names = (): string[] => (zmx(['list', '--short']).stdout || '').split('\n').filter(Boolean);
+  function endSessions(): void {
+    for (const name of names()) zmx(['kill', name], { stdio: 'ignore' });
+    for (const deadline = Date.now() + 5000; names().length && Date.now() < deadline;) {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
 
   /**
    * 像用户在自己终端里敲 `zmx attach <name> <命令…>` 那样建一个会话：起一个带终端的客户端，会话出现后断开客户端
@@ -158,9 +166,10 @@ export function createIsolatedZmx(prefix: string = 'hzx-'): IsolatedZmx | null {
       if (result.status !== 0) throw new Error(result.stderr);
     },
     type: (name: string, text: string): void => { zmx(['send', name], { input: `${text}\r` }); },
+    endSessions,
     /** 结束本目录里的全部会话（逐个按名字 `zmx kill`），删目录，还原环境。 */
     kill(): void {
-      for (const name of names()) zmx(['kill', name], { stdio: 'ignore' });
+      endSessions();
       fs.rmSync(dir, { recursive: true, force: true });
       if (saved) {
         for (const [k, v] of Object.entries(saved)) {
