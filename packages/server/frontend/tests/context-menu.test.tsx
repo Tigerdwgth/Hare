@@ -121,7 +121,7 @@ describe('会话右键菜单：50 个项目文件夹、800px 高的窗口', () =
     expect(must(menu(), '右键菜单').getBoundingClientRect().top).toBe(40);
   });
 
-  test('在子菜单里滚动找文件夹不会把菜单关掉；菜单外面的滚动照旧关掉它', () => {
+  test('在子菜单里滚动找文件夹不会把菜单关掉；主菜单滚动只收起子菜单；菜单外面的滚动照旧关掉它', () => {
     renderTabs();
     const row = must($$(host, '.sess-item').find(r => r.textContent?.includes('eval')), '会话 eval 的行');
     rightClickAt(row, 300, 780);
@@ -134,6 +134,12 @@ describe('会话右键菜单：50 个项目文件夹、800px 高的窗口', () =
     act(() => { sub.dispatchEvent(new window.Event('scroll')); });
     expect(menu()).toBe(el);
     expect(document.querySelector('.hare-submenu')).toBe(sub);
+    // 主菜单自己滚了：子菜单对着的那一项已经挪走，子菜单收起，主菜单留着
+    act(() => { el.dispatchEvent(new window.Event('scroll')); });
+    expect(menu()).toBe(el);
+    expect(document.querySelector('.hare-submenu')).toBeNull();
+    act(() => { parent.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+    expect(document.querySelector('.hare-submenu')).not.toBeNull();
     act(() => { host.dispatchEvent(new window.Event('scroll')); });
     expect(menu()).toBeNull();
     expect(document.querySelector('.hare-submenu')).toBeNull();

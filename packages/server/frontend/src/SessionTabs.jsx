@@ -1,5 +1,6 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
-import SessionSearch, { matchesSession } from './SessionSearch';
+import SessionSearch from './SessionSearch';
+import { searchSessionsAndFolders } from './session-search';
 import { TodoBadge } from './TodoBadge';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
 import { useCommittedCallback } from './useCommittedCallback';
@@ -10,7 +11,7 @@ import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionLis
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
-import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, folderPathMap, searchFolders, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
@@ -197,6 +198,11 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
 // 拖动途中的落点提示：{ id: 放置目标的 droppable id, placement: 'before'|'after'|'inside' }，没在拖或松手不会有动作时为 null。
 // 由 RunningTab 在 onDragMove 里算好往下发，会话行画插入线、文件夹整块高亮或画插入线（见 folder-tree.js 的 dropHint）。
 const DropHintContext = createContext(null);
+/** 这一行此刻是不是拖动的落点：是就返回落点方位（前 / 后 / 放进去），不是返回 null。 */
+function useDropHint(dropId) {
+  const hint = useContext(DropHintContext);
+  return hint?.id === dropId ? hint.placement : null;
+}
 
 /** 插入线：排到前面画在上沿，排到后面画在下沿。 */
 function insertionLine(placement, T) {
@@ -222,8 +228,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
     disabled: !filing,
   });
   const dropId = `drop-${attention ? 'attention' : 's'}:${machineId}:${session.sessionId}`;
-  const hint = useContext(DropHintContext);
-  const hinted = hint?.id === dropId ? hint.placement : null;
+  const hinted = useDropHint(dropId);
   const drop = useDroppable({ id: dropId, disabled: !filing || attention || !!pinned || !session.folderId, data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId, index } });
   const setRowRef = useCallback(el => {
     drag.setNodeRef(el);
@@ -593,8 +598,7 @@ function DraftFolderRow({ parentId, depth, callbacks, T }) {
 function FolderNode({ node, depth, collapse, list, T }) {
   const dropId = `drop-f:${node.id}`;
   const drop = useDroppable({ id: dropId, data: { kind: 'folder', folderId: node.id, pinned: node.pinnedOrder !== undefined } });
-  const hint = useContext(DropHintContext);
-  const hinted = hint?.id === dropId ? hint.placement : null;
+  const hinted = useDropHint(dropId);
   const collapsed = collapse.isCollapsed(node.id);
   const { callbacks, openMenu, editingKey, setEditingKey } = list;
   // 正在这个文件夹里新建子文件夹：折着也展开，命名框排在子文件夹最前面
@@ -831,10 +835,9 @@ function RunningTab({ token, isAdmin, hasMachines, query, onClearSearch, compact
   };
 
   if (query.trim()) {
-    // 文件夹按名字（或带「/」的完整路径）匹配；会话除了自己的字段，也按所在文件夹的路径匹配
-    const folderHits = searchFolders(projectFolders, activeSessions, query);
-    const pathOf = folderPathMap(projectFolders);
-    const matches = activeSessions.filter(s => matchesSession(s, query, pathOf.get(s.folderId))).sort(compareSessionActivity);
+    const found = searchSessionsAndFolders(projectFolders, activeSessions, query);
+    const folderHits = found.folderHits;
+    const matches = found.sessions.sort(compareSessionActivity);
     return <div ref={scrollerRef} style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
       {folderDraft && <DraftFolderRow parentId={folderDraft.parentId} depth={0} callbacks={callbacks} T={T} />}
       {folderHits.length > 0 && <FolderSearchResults hits={folderHits} onReveal={reveal} />}

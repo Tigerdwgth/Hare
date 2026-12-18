@@ -891,6 +891,10 @@ describe('桌面：搜索也搜文件夹', () => {
     render();
     typeInto(search(), '机械臂 / 训练');
     expect(hits()).toEqual([['机械臂 / 训练', '2']]);
+    // 路径里的「/」两边不打空格也行，文件夹和里面的会话都找得到
+    typeInto(search(), '机械臂/训练');
+    expect(hits()).toEqual([['机械臂 / 训练', '2']]);
+    expect(rowsIn(host).map(cwdOf).sort()).toEqual(['/gpu/sweep', '/work/eval']);
     typeInto(search(), 'notes');
     expect(hits()).toEqual([]);
     expect(headings()).toEqual([]);
@@ -912,6 +916,19 @@ describe('桌面：搜索也搜文件夹', () => {
     expect(scrolled).toEqual([folderRow('训练')]);
     act(() => { vi.advanceTimersByTime(REVEAL_FLASH_MS); });
     expect(folderRow('训练').dataset.revealed).toBeUndefined();
+  });
+
+  test('定位后高亮还没灭就又搜索：高亮照样按时灭，清空搜索回到树时不再滚过去', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    render();
+    typeInto(search(), '训练');
+    click(hit('机械臂 / 训练'));
+    expect(scrolled).toEqual([folderRow('训练')]);
+    typeInto(search(), 'notes');
+    act(() => { vi.advanceTimersByTime(REVEAL_FLASH_MS); });
+    typeInto(search(), '');
+    expect(folderRow('训练').dataset.revealed).toBeUndefined();
+    expect(scrolled).toHaveLength(1);
   });
 
   test('文件夹在折着的置顶区里：定位时把置顶区也展开', () => {

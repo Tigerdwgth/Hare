@@ -3,9 +3,11 @@ import SessionHarnessBadge from '../SessionHarnessBadge';
 import { TodoBadge } from '../TodoBadge';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
-import SessionSearch, { matchesSession } from '../SessionSearch';
+import SessionSearch from '../SessionSearch';
+import { searchSessionsAndFolders } from '../session-search';
 import NewSessionPanel from '../NewSessionPanel';
 import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
+import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
 import { memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
   buildSessionTree, splitPinnedFolders, sessionsInFolders, flattenFolderPaths, isDescendant,
-  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder, folderPathMap, searchFolders,
+  countSessionPhases, needsYouSessions, groupRunningByOwner, UNOWNED_OWNER_KEY, launchDefaultFolder,
 } from '../folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from '../useFolderCollapse';
 import useStoredCollapse from '../useStoredCollapse';
@@ -243,13 +245,12 @@ function orderMenus({ folders, sessions, onMoveSession, onMoveFolder, onPinFolde
 
 // 新建会话面板：默认归到当前选中会话所在的文件夹（可以取消勾选），与桌面的新建会话对话框一致。只决定归类、不改目录。
 function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
-  const [fileInto, setFileInto] = useState(true);
+  const { fileInto, setFileInto, target } = useDefaultFolderChoice(defaultFolder);
   return <>
     {defaultFolder && <div style={{ padding: '8px 12px 0' }}>
       <DefaultFolderOption folder={defaultFolder} checked={fileInto} onChange={setFileInto} />
     </div>}
-    <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (defaultFolder && fileInto
-      ? onCreate(mid, cwd, command, defaultFolder.id) : onCreate(mid, cwd, command))} />
+    <NewSessionPanel {...panel} onCreate={(mid, cwd, command) => (target ? onCreate(mid, cwd, command, target) : onCreate(mid, cwd, command))} />
   </>;
 }
 
@@ -564,10 +565,9 @@ export default function MobileSessionList({
     ...extra,
   });
 
-  // 文件夹按名字（或带「/」的完整路径）匹配；会话除了自己的字段，也按所在文件夹的路径匹配
-  const folderHits = searching ? searchFolders(folders, allSessions, query) : [];
-  const pathOf = searching ? folderPathMap(folders) : null;
-  const matches = searching ? allSessions.filter(s => matchesSession(s, query, pathOf.get(s.folderId))) : null;
+  const found = searching ? searchSessionsAndFolders(folders, allSessions, query) : null;
+  const folderHits = found ? found.folderHits : [];
+  const matches = found ? found.sessions : null;
   return (
     <div className="mobile-session-list" style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, background: T.bgPanel }}>
 
@@ -625,7 +625,7 @@ export default function MobileSessionList({
         <NewSessionWithFolder
           machines={machines}
           sessions={[...sessions, ...pinnedSessions, ...folderSessions]}
-          defaultFolder={launchDefaultFolder(folders, [...sessions, ...pinnedSessions, ...folderSessions].find(s => sessionKey(s.machineId, s.sessionId) === activeSessionKey))}
+          defaultFolder={launchDefaultFolder(folders, allSessions.find(s => sessionKey(s.machineId, s.sessionId) === activeSessionKey))}
           onCancel={() => setCreating(false)}
           onCreate={onCreate}
           T={T}

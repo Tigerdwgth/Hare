@@ -132,9 +132,17 @@ export function folderPathMap(folders) {
   return new Map(flattenFolderPaths(folders || []).map(f => [f.id, f.label]));
 }
 
+/** 搜索时比较用的形式：小写，「/」两边的空白去掉。完整路径拼成「父 / 子」，用户常打成「父/子」。 */
+export function searchKey(text) {
+  return text.toLowerCase().replace(/\s*\/\s*/g, '/');
+}
+
 /** 从根到这个文件夹的 id 链（含它自己）。在树里定位一个文件夹时，这一串都要展开。 */
 export function folderAncestry(folders, id) {
-  const byId = new Map((folders || []).map(f => [f.id, f]));
+  return ancestry(new Map((folders || []).map(f => [f.id, f])), id);
+}
+
+function ancestry(byId, id) {
   const chain = [];
   const seen = new Set();
   for (let cur = byId.get(id); cur && !seen.has(cur.id); cur = byId.get(cur.parentId)) {
@@ -145,21 +153,22 @@ export function folderAncestry(folders, id) {
 }
 
 /**
- * 侧栏搜索里的文件夹结果：名字包含关键词的文件夹（关键词里带「/」时按完整路径匹配，可以搜「机械臂 / 训练」），
+ * 侧栏搜索里的文件夹结果：名字包含关键词的文件夹（关键词里带「/」时按完整路径匹配，「机械臂/训练」与「机械臂 / 训练」都行），
  * 按树的顺序；count 是它整棵子树里的会话数。
- * @returns {{ id: string, name: string, label: string, count: number }[]}
+ * @returns {{ id: string, label: string, count: number }[]}
  */
 export function searchFolders(folders, sessions, query) {
-  const term = query.trim().toLowerCase();
+  const term = searchKey(query.trim());
   if (!folders || !term) return [];
   const byPath = term.includes('/');
-  const hits = flattenFolderPaths(folders).filter(f => (byPath ? f.label : f.name).toLowerCase().includes(term));
+  const hits = flattenFolderPaths(folders).filter(f => searchKey(byPath ? f.label : f.name).includes(term));
   if (!hits.length) return [];
+  const byId = new Map(folders.map(f => [f.id, f]));
   const counts = new Map();
   for (const s of sessions) {
-    for (const id of s.folderId ? folderAncestry(folders, s.folderId) : []) counts.set(id, (counts.get(id) || 0) + 1);
+    for (const id of s.folderId ? ancestry(byId, s.folderId) : []) counts.set(id, (counts.get(id) || 0) + 1);
   }
-  return hits.map(f => ({ id: f.id, name: f.name, label: f.label, count: counts.get(f.id) || 0 }));
+  return hits.map(f => ({ id: f.id, label: f.label, count: counts.get(f.id) || 0 }));
 }
 
 /**

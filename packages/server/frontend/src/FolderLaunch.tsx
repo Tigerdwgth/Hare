@@ -1,13 +1,13 @@
-import { useState } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import NewSessionPanel from './NewSessionPanel';
 import { useDialogFocus } from './useDialogFocus';
+import { useDefaultFolderChoice } from './useDefaultFolderChoice';
 
 type Machine = { machineId: string; defaultWorkDir?: string };
 type Session = { machineId: string; folderId?: string | null; cwd: string; mtime?: number };
-export type DefaultFolder = { id: string; label: string };
+type DefaultFolder = { id: string; label: string };
 
 export function folderLaunchDirectory(folderId: string, machine: Machine, sessions: Session[]): string {
   const recent = sessions.filter(s => s.folderId === folderId && s.machineId === machine.machineId && s.cwd)
@@ -40,10 +40,10 @@ export default function FolderLaunch({ folderId, defaultFolder, machines, sessio
   const T = useTheme();
   const t = useT();
   const ref = useDialogFocus(onClose);
-  const [fileInto, setFileInto] = useState(true);
+  const { fileInto, setFileInto, target: defaultTarget } = useDefaultFolderChoice(defaultFolder);
   const title = folderId ? t('sessions.launchInFolder') : t('mobile.newSessionButton');
   // 从文件夹的 + 起的会话一定归到那个文件夹；一般的新建会话按勾选归到默认文件夹
-  const target = folderId ?? (defaultFolder && fileInto ? defaultFolder.id : undefined);
+  const target = folderId ?? defaultTarget;
   return <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: T.scrim, display: 'grid', placeItems: 'center' }}>
     <div className="hare-pop" style={{ width: 'min(460px, calc(100% - 32px))', maxHeight: '90dvh', overflowY: 'auto',
       background: T.material, backdropFilter: 'blur(16px)', color: T.textPrimary,

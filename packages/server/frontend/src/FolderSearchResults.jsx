@@ -5,7 +5,7 @@ import { Icon } from './icons';
 // 侧栏搜索结果里的分组标题（「文件夹」「会话」）。
 export function SearchHeading({ children }) {
   const T = useTheme();
-  return <div role="heading" aria-level={3} className="search-heading" style={{
+  return <div role="heading" aria-level={3} style={{
     padding: '6px 10px 2px', fontSize: '0.7rem', fontWeight: 600, color: T.textMuted,
     textTransform: 'uppercase', letterSpacing: '0.04em',
   }}>{children}</div>;

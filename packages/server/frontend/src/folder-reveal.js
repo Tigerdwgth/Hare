@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from 'react';
+import { createContext, useEffect, useRef, useState } from 'react';
 import { folderAncestry } from './folder-tree.js';
 
 // 侧栏搜索里点了某个文件夹结果：退出搜索，在树里把它（连同上级、所在的置顶区）展开，滚到它并短暂高亮。
@@ -21,6 +21,10 @@ export const REVEAL_FLASH_MS = 1600;
  */
 export function useFolderReveal({ folders, collapse, showPinned, clearSearch, searching, scrollerRef }) {
   const [revealed, setRevealed] = useState(null);
+  // 高亮从点下去那一刻起算：放在下面的 effect 里的话，定位后马上又搜索，effect 收尾清掉计时器，
+  // 高亮就一直挂着，清空搜索回到树时还会再滚一次
+  const flash = useRef(null);
+  useEffect(() => () => clearTimeout(flash.current), []);
 
   function reveal(folderId) {
     const chain = folderAncestry(folders, folderId);
@@ -29,16 +33,16 @@ export function useFolderReveal({ folders, collapse, showPinned, clearSearch, se
     const byId = new Map(folders.map(f => [f.id, f]));
     if (chain.some(id => byId.get(id).pinnedOrder !== undefined)) showPinned();
     setRevealed(folderId);
+    clearTimeout(flash.current);
+    flash.current = setTimeout(() => setRevealed(null), REVEAL_FLASH_MS);
     clearSearch();
   }
 
   useEffect(() => {
-    if (!revealed || searching) return undefined;
+    if (!revealed || searching) return;
     const row = [...scrollerRef.current.querySelectorAll('[data-folder-id]')].find(el => el.dataset.folderId === revealed);
     // 定位前这个文件夹被删了（别的窗口里删的）就没有行可滚，只是不高亮
     if (row) row.scrollIntoView({ block: 'center' });
-    const timer = setTimeout(() => setRevealed(null), REVEAL_FLASH_MS);
-    return () => clearTimeout(timer);
   }, [revealed, searching, scrollerRef]);
 
   return { revealed, reveal };

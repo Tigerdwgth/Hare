@@ -49,10 +49,9 @@ function focusMenuRow(menu, items, index) {
 }
 
 /** 菜单里的一行（主菜单和子菜单共用）。 */
-function MenuRow({ it, withIcons, T, indent = 0, onActivate, onHover, rowRef, ...aria }) {
+function MenuRow({ it, withIcons, T, indent = 0, onActivate, onHover, ...aria }) {
   return (
     <div
-      ref={rowRef}
       tabIndex={-1}
       role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
       aria-checked={it.checked === undefined ? undefined : it.checked}
@@ -211,7 +210,9 @@ export default function ContextMenu({ x, y, items, onClose }) {
   const subItem = sub && items[sub.index];
   return <>
     {createPortal(
-      <div ref={ref} role="menu" className="hare-pop" onKeyDown={navigate} onMouseDown={e => e.stopPropagation()} style={popStyle(T, pos)}>
+      <div ref={ref} role="menu" className="hare-pop" onKeyDown={navigate} onMouseDown={e => e.stopPropagation()}
+        // 子菜单按展开时那一项的位置摆；主菜单自己滚了，那一项挪走了，子菜单收起
+        onScroll={() => setSub(null)} style={popStyle(T, pos)}>
         {items.map((it, i) => it === null ? (
           <div key={`sep-${i}`} role="separator" style={{ height: 1, background: T.border, margin: '4px 2px' }} />
         ) : it.submenu ? (

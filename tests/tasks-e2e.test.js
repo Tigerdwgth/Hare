@@ -148,9 +148,9 @@ const taskOf = (id) => relay._tasks.store.get(id);
 /** 任务没送进 worker 时的现场：任务、worker 记录、会话行、有效主人。CI 上偶发卡住时据此判断卡在哪一步。 */
 function dispatchState(taskId, sessionId) {
   const { effectiveOwner } = require('../packages/server/agent-identity.js');
+  const { workerKey } = require('../packages/server/task-store.js');
   const task = taskOf(taskId);
-  const worker = relay._workerSpawns.workers.get(`${MACHINE}\u0000${sessionId}`)
-    || [...relay._workerSpawns.workers.values()].find(w => w.sessionId === sessionId);
+  const worker = relay._workerSpawns.workers.get(workerKey(MACHINE, sessionId));
   const entry = relay.machines.get(MACHINE)?.sessions?.find(s => (s.sessionId || s.id) === sessionId);
   return JSON.stringify({
     task: task && { status: task.status, owner: task.owner, assignee: task.assignee, dispatch: task.dispatch, events: task.events.map(e => e.kind) },
