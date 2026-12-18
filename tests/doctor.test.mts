@@ -102,13 +102,15 @@ test('装好、连上：没有 ❌；relay 看得到本机在线，上报的版�
   assert.equal(byId(result, 'node-pty').level, 'ok');
   assert.equal(byId(result, 'backend').level, 'ok');
   assert.equal(byId(result, 'service.running').level, 'ok');
+  assert.ok(!result.checks.some((c) => c.id === 'service.processtype' || c.id === 'service.killmode'), '刚生成的单元不缺项');
   // PATH 里没有任何 agent：不报 agent 接入
   assert.ok(!result.checks.some((c) => c.id.startsWith('hooks.') || c.id.startsWith('mcp.')));
 });
 
 test('托管单元坏了：指向不存在的 node、缺 KillMode=process、服务没在跑，逐项报出并给修法', { skip }, async () => {
   writeServiceShims(false);
-  const platform = writeUnit((t) => t.split(process.execPath).join('/nonexistent/bin/node').replace(/^KillMode=process\n/m, ''));
+  const platform = writeUnit((t) => t.split(process.execPath).join('/nonexistent/bin/node').replace(/^KillMode=process\n/m, '')
+    .replace(/^ *<key>ProcessType<\/key>.*\n/m, ''));
   const { code, result } = await doctor();
   assert.equal(code, 1);
   assert.match(byId(result, 'service.file').title, /\/nonexistent\/bin\/node/);
@@ -118,6 +120,11 @@ test('托管单元坏了：指向不存在的 node、缺 KillMode=process、服�
     const km = byId(result, 'service.killmode');
     assert.equal(km.level, 'fail');
     assert.match(km.fix || '', /hare service install/);
+  } else {
+    // macOS：旧版本装的 LaunchAgent 没有 ProcessType=Interactive，会被系统限速
+    const pt = byId(result, 'service.processtype');
+    assert.equal(pt.level, 'warn');
+    assert.match(pt.fix || '', /hare service install/);
   }
   // 终端后端按托管单元里的 PATH 查（单元里的 PATH 有 zmx）
   assert.match(byId(result, 'backend').title, /托管单元的 PATH/);

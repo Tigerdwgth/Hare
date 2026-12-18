@@ -71,6 +71,8 @@ export interface InstalledUnit {
   env: Record<string, string>;
   /** systemd 单元有没有 KillMode=process（launchd 不适用，为 true）。 */
   killModeProcess: boolean;
+  /** LaunchAgent 有没有 ProcessType=Interactive（systemd 不适用，为 true）。 */
+  interactive: boolean;
 }
 
 function unescapeXml(s: string): string {
@@ -91,7 +93,7 @@ export function readInstalledUnit(platform: InstalledUnit['platform'] | null = s
     const command = [...args.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((m) => unescapeXml(m[1] as string));
     const envXml = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(text)?.[1] || '';
     const env = Object.fromEntries([...envXml.matchAll(/<key>([\s\S]*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g)].map((m) => [unescapeXml(m[1] as string), unescapeXml(m[2] as string)]));
-    return { platform, file, command, env, killModeProcess: true };
+    return { platform, file, command, env, killModeProcess: true, interactive: service.launchdInteractive(text) };
   }
   const exec = /^ExecStart=(.*)$/m.exec(text)?.[1] || '';
   const env: Record<string, string> = {};
@@ -100,7 +102,7 @@ export function readInstalledUnit(platform: InstalledUnit['platform'] | null = s
     const i = pair.indexOf('=');
     if (i > 0) env[pair.slice(0, i)] = pair.slice(i + 1);
   }
-  return { platform, file, command: systemdTokens(exec), env, killModeProcess: /^KillMode=process$/m.test(text) };
+  return { platform, file, command: systemdTokens(exec), env, killModeProcess: /^KillMode=process$/m.test(text), interactive: true };
 }
 
 /** 托管单元里的 daemon 用哪个 node：启动器（安装目录结构）就看它旁边的 bin/node。 */
@@ -264,6 +266,10 @@ function checkDaemonAndService(unit: InstalledUnit | null): Check[] {
     : ok(g, 'service.file', `托管单元 ${unit.file}`));
   if (!unit.killModeProcess) {
     out.push(bad('fail', g, 'service.killmode', '托管单元缺 KillMode=process：重启服务会把所有 zmx 会话一起杀掉', '重跑 hare service install（会写入 KillMode=process）'));
+  }
+  if (!unit.interactive) {
+    out.push(bad('warn', g, 'service.processtype', '托管单元缺 ProcessType=Interactive：macOS 会给 daemon 和它起的会话限速，机器忙时回不了心跳、终端掉线',
+      '重跑 hare service install（会写入 ProcessType=Interactive）'));
   }
   const active = service.serviceRunning({ platform });
   out.push(active ? ok(g, 'service.running', '托管的 daemon 在运行')

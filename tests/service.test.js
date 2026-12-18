@@ -48,6 +48,64 @@ test('launchd plist：前台模式 + 绝对路径 + 显式 HOME + 崩了拉起 +
   assert.ok(plist.startsWith('<?xml'), 'launchctl 只认 plist 格式');
 });
 
+test('launchd plist 一律声明 ProcessType=Interactive —— 不写会被系统限速，机器忙时 daemon / relay 回不了心跳', () => {
+  const daemon = svc.buildLaunchdPlist({ node: '/usr/local/bin/node', cli: '/repo/bin/cli.js', home: '/home/u/.hare' });
+  const relay = svc.relaySpec({ dbPath: '/home/u/.hare/relay/users.db', port: 3000, host: '192.0.2.10' }).launchd;
+  for (const plist of [daemon, relay, svc.shareSpec().launchd]) {
+    assert.ok(plist.includes('<key>ProcessType</key><string>Interactive</string>'));
+    assert.strictEqual(svc.launchdInteractive(plist), true);
+  }
+});
+
+test('旧 plist 原地补 ProcessType：没有就加、不是 Interactive 就改，其余内容一个字节不动', () => {
+  const current = svc.buildLaunchdPlist({ node: '/usr/local/bin/node', cli: '/repo/bin/cli.js', home: '/home/u/.hare', env: { PATH: '/opt/tools/bin:/usr/bin' } });
+  const line = '  <key>ProcessType</key><string>Interactive</string>\n';
+  // 旧版本生成的：没有这一行，另有人手工加的键
+  const legacy = current.replace(line, '').replace('  <key>RunAtLoad</key><true/>\n', '  <key>RunAtLoad</key><true/>\n  <key>ThrottleInterval</key><integer>3</integer>\n');
+  assert.strictEqual(svc.launchdInteractive(legacy), false);
+  const patched = svc.withInteractiveProcessType(legacy);
+  assert.strictEqual(svc.launchdInteractive(patched), true);
+  assert.strictEqual(patched.replace(line, ''), legacy, '只多出 ProcessType 这一行');
+  assert.ok(patched.trimEnd().endsWith(`${line}</dict>\n</plist>`), '加在顶层 dict 里，而不是 EnvironmentVariables 那个 dict 里');
+
+  const background = legacy.replace('</dict>\n</plist>', '  <key>ProcessType</key>\n  <string>Background</string>\n</dict>\n</plist>');
+  const fixed = svc.withInteractiveProcessType(background);
+  assert.strictEqual(svc.launchdInteractive(fixed), true);
+  assert.strictEqual(fixed.match(/<key>ProcessType<\/key>/g).length, 1);
+  assert.strictEqual(svc.withInteractiveProcessType(patched), patched, '已经是 Interactive 时不变');
+  assert.throws(() => svc.withInteractiveProcessType('not a plist'), /不是 launchd plist/);
+});
+
+test('升级遇到旧 plist：补上 ProcessType 后 bootout + bootstrap 重新加载（kickstart 不重读 plist）；已经补过就不动', () => {
+  // 不碰本机的 launchd：子进程把 HOME 指到临时目录，PATH 最前面放一个记录参数的 launchctl 替身
+  //（print 以非零退出 = label 已卸下，bootstrap 才会继续）。
+  const fs = require('node:fs');
+  const { execFileSync } = require('node:child_process');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-service-'));
+  try {
+    const bin = path.join(tmp, 'bin');
+    const calls = path.join(tmp, 'launchctl-calls.log');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'launchctl'), `#!/bin/sh\necho "$1" >> "${calls}"\n[ "$1" = print ] && exit 1\nexit 0\n`, { mode: 0o755 });
+    const file = path.join(tmp, 'Library', 'LaunchAgents', 'com.hare.relay.plist');
+    const legacy = svc.relaySpec({ dbPath: '/home/u/.hare/relay/users.db', port: 3000, host: '192.0.2.10' }).launchd
+      .replace('  <key>ProcessType</key><string>Interactive</string>\n', '');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, legacy);
+    const ensure = () => execFileSync(process.execPath, ['-e',
+      `process.stdout.write(String(require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'service.js'))}).ensureLaunchdInteractive('relay')))`,
+    ], { env: { HOME: tmp, HARE_HOME: path.join(tmp, '.hare'), PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' });
+
+    assert.strictEqual(ensure(), 'true');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), svc.withInteractiveProcessType(legacy));
+    assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), ['bootout', 'print', 'bootstrap']);
+    assert.strictEqual(ensure(), 'false');
+    assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'), ['bootout', 'print', 'bootstrap'], '第二次什么都不做');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('plist 里的路径要转义 —— 带 & 或引号的目录名会让 plist 整个解析失败', () => {
   const plist = svc.buildLaunchdPlist({ home: '/Users/a&b/"x"' });
   assert.ok(plist.includes('/Users/a&amp;b/&quot;x&quot;'));

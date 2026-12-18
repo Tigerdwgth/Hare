@@ -17,6 +17,7 @@
 | launchd / systemd 托管的 daemon 找不到 zmx | daemon 被反复拉起、反复报错退出 | 托管单元的 PATH 是 `hare service install` 那一刻抓的，zmx 装在 `~/.local/bin`，那个 shell 里正好没有 |
 | 先更新代码、后装 zmx | 同上 | 顺序靠人记 |
 | systemd 单元缺 `KillMode=process` | 重启服务把所有 zmx 会话一起杀掉 | 早期的单元是手写的 |
+| macOS 的 LaunchAgent 没写 `ProcessType` | 机器被别的活占满 CPU 时（跑一轮测试就够）daemon 和 relay 十秒内回不了心跳，被 relay 踢下线，这台机器的终端全断 | launchd 给没声明类型的 job 限速（调度优先级 20，终端里起的进程是 31），daemon 起的会话和 agent 一并继承 |
 | 没有 ssh 的容器 | 只能经网页终端分块传文件、手写一份「切换 + 60 秒内没连上就恢复」的脚本 | 没有内建的升级与回滚 |
 | relay 机上系统 Node 太旧 | 要手写 systemd drop-in 覆盖 ExecStart | 同第一条 |
 | 国内网络下 GitHub / zmx.sh / nodejs.org 慢或不通 | 下载半截、卡住不动 | 下载地址写死，没有镜像入口，失败时也不提示 |
@@ -102,7 +103,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | relay | 用机器令牌请求 `GET /api/machines/self`（经 `TAILSCALE_SOCKS5` 时走同一个 SOCKS5 代理）：连不上 / 令牌无效或已撤销 / relay 太旧（404）/ 这台机器此刻在不在线 / relay 与本机代码版本是否一致 |
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
-| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、是否在运行 |
+| 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行 |
 | hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在 |
 | 磁盘 | `HARE_HOME` 与安装目录所在分区的剩余空间（< 1 GB 警告，< 200 MB 报错） |
 
@@ -134,7 +135,7 @@ git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前
 1. 取包：默认最新 Release；`--version`、`--ref`、`--bundle-url` 同安装脚本；核对 sha256，解到 `versions/` 下的临时目录。已经是这个版本时什么都不做（`--force` 例外）。
 2. **兼容性检查（不通过就不切换）**：新版本 `engines.node` 与 `bin/node` 的版本；新版本要求的 zmx 最低版本与装着的 zmx（**升级从不动 zmx**：换 zmx 可能结束所有会话）。
 3. 切换：原子地把 `current` 换到新目录，记下旧目录。
-4. 重启：先 relay（本机装了 `hare-relay` 托管时），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元）；
+4. 重启：先 relay（本机装了 `hare-relay` 托管时），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元；LaunchAgent 缺 `ProcessType=Interactive` 时原地补上这一项再 `bootout` + `bootstrap` 重新加载，relay 的 LaunchAgent 同样处理）；
    没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
 5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本。
 6. 失败就回滚：`current` 换回旧目录、再重启一次、等旧版本连上，退出码 1，并打印 daemon 日志最后几行。成功后只保留当前与上一个版本。

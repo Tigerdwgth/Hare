@@ -328,7 +328,7 @@ Install with the commands in [Add a dev machine](#add-a-dev-machine). Once the s
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`. The Linux unit carries `KillMode=process`: restarting the daemon does not end the sessions in zmx.
+On a Linux server also run `sudo loginctl enable-linger <user>` once, so the daemon keeps running when nobody is logged in. The log is `~/.hare/daemon.log`. The Linux unit carries `KillMode=process`: restarting the daemon does not end the sessions in zmx. The macOS LaunchAgent declares `ProcessType=Interactive`: launchd throttles jobs that leave it out, and on a busy machine the daemon would then miss the relay's heartbeat and drop its terminals. An agent installed by an older version gets the key added on the next `hare upgrade`, or when you rerun `hare service install`.
 
 Upgrade with `hare upgrade` (see [Check and upgrade](#check-and-upgrade)): sessions are not affected, and it rolls back when the new version does not reach the relay. On a git checkout, `git pull` and restart the daemon.
 

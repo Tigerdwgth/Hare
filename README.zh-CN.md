@@ -331,7 +331,7 @@ location / {
 | macOS | `~/Library/LaunchAgents/com.hare.daemon.plist` | `launchctl kickstart -k gui/$(id -u)/com.hare.daemon` |
 | Linux | `~/.config/systemd/user/hare-daemon.service` | `systemctl --user restart hare-daemon` |
 
-Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。Linux 的单元带 `KillMode=process`：重启 daemon 不会结束 zmx 里的会话。
+Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，没人登录时 daemon 也能跑。日志在 `~/.hare/daemon.log`。Linux 的单元带 `KillMode=process`：重启 daemon 不会结束 zmx 里的会话。macOS 的 LaunchAgent 声明了 `ProcessType=Interactive`：不写的话 launchd 会给它限速，机器忙的时候 daemon 回不了 relay 的心跳，终端会掉线。旧版本装的 LaunchAgent 在下次 `hare upgrade` 时自动补上，也可以重跑 `hare service install`。
 
 升级用 `hare upgrade`（见[自检与升级](#自检与升级)）：会话不受影响，没连上 relay 就自动回滚。git 检出的机器 `git pull` 后重启 daemon。
 

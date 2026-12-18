@@ -160,6 +160,16 @@ async function waitRelayUp(port: number, timeoutMs: number): Promise<boolean> {
 }
 
 /**
+ * 重启一个托管单元。macOS 上旧版本装的 LaunchAgent 没有 ProcessType=Interactive（系统会给它限速，机器忙时
+ * daemon / relay 回不了心跳）：先原地补上并重新加载，这一步本身就是重启，返回 true。其余情况照常重启，返回 false。
+ */
+function restartManaged(platform: string | null, kind: 'daemon' | 'relay'): boolean {
+  if (platform === 'launchd' && service.ensureLaunchdInteractive(kind)) return true;
+  service.restartService({ platform, kind });
+  return false;
+}
+
+/**
  * 按正确顺序重启：relay（本机装了 relay 托管时）→ daemon。返回 daemon 这一侧做了什么（null = daemon 没在跑也没有托管，没动它）。
  * startIfStopped：没有托管、daemon 也没在跑时把它起来（回滚用：新版本的 daemon 可能已经崩了退出）。
  */
@@ -167,7 +177,7 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   const platform = service.detectPlatform();
   const port = relayPort(platform);
   if (port) {
-    service.restartService({ platform, kind: 'relay' });
+    restartManaged(platform, 'relay');
     log(`  已重启 relay（${service.serviceFilePath(platform, 'relay')}）`);
     if (!await waitRelayUp(port, timeoutMs)) throw new UpgradeError(`relay 在 ${timeoutMs / 1000} 秒内没有在端口 ${port} 上起来`);
   }
@@ -179,8 +189,9 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
       service.installService({ platform });
       return '托管单元缺 KillMode=process，重写单元并重启了 daemon';
     }
-    service.restartService({ platform });
-    return `已重启托管的 daemon（${platform}）`;
+    return restartManaged(platform, 'daemon')
+      ? '托管单元缺 ProcessType=Interactive，补上并重新加载了 daemon'
+      : `已重启托管的 daemon（${platform}）`;
   }
   const daemon = (await import('./daemon.js')).default;
   let stopped = '';
