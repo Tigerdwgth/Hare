@@ -183,6 +183,22 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   assert.equal(typeof msg.type, 'string');
   ws.close();
 
+  // 页面资源：带哈希的 /assets/* 本机 dist 里有就由 b 自己出（不经 a）；没有的、入口页仍转给 a
+  const asset = fs.readdirSync(path.join(import.meta.dirname, '..', 'frontend', 'dist', 'assets')).find((f) => f.endsWith('.js'));
+  assert.ok(asset, 'dist 里有构建产物');
+  const local = await fetch(`http://127.0.0.1:${ports.b}/assets/${asset}`, { headers: { 'accept-encoding': 'br' } });
+  assert.equal(local.status, 200);
+  assert.equal(local.headers.get('x-hare-asset-node'), 'b', '由 b 本机出');
+  assert.equal(local.headers.get('content-encoding'), 'br', '预压缩协商照旧');
+  await local.arrayBuffer();
+  const missing = await fetch(`http://127.0.0.1:${ports.b}/assets/not-built-here-0000.js`);
+  assert.equal(missing.headers.get('x-hare-asset-node'), null, 'b 没有的转给 a');
+  await missing.arrayBuffer();
+  const entry = await fetch(`http://127.0.0.1:${ports.b}/`);
+  assert.equal(entry.status, 200);
+  assert.equal(entry.headers.get('x-hare-asset-node'), null, '入口页仍由主出');
+  await entry.text();
+
   // 开发机入口连着跟随者 b：页面、登录、WebSocket 都经 b 到 a（入口不带 via 头，跟随者照常转给主）
   entryTarget = 'b';
   const page = await fetch(entryUrl);

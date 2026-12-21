@@ -111,6 +111,9 @@ function serveEntry(file) {
   };
 }
 const desktopEntry = serveEntry('/index.html');
+/** 跟随者本机出的静态资源带上这个头（值是本节点 id），排查时能分清页面资源是哪台出的 */
+const LOCAL_ASSET_HEADER = 'x-hare-asset-node';
+const isAssetRequest = (req) => (req.method === 'GET' || req.method === 'HEAD') && (req.url || '').startsWith('/assets/');
 app.get('/', desktopEntry);
 app.use(serveFrontend);
 
@@ -773,7 +776,18 @@ function startServer(opts = {}) {
   let cluster = null;
   let relay = null;
   const upgrades = new (require('node:events').EventEmitter)();
+  // 跟随者（入口）上，带内容哈希的 /assets/* 本机 dist 里有就本机出，没有才转给主：同名即同内容，
+  // 和主出的入口页对得上；页面的大头（JS / CSS）不必每次从主那边拉。入口页、/api/build 仍由主答，版本以主为准。
+  const localAssets = express();
+  localAssets.disable('x-powered-by');
+  localAssets.use((req, res, next) => { res.setHeader(LOCAL_ASSET_HEADER, cluster.cfg.self); next(); });
+  localAssets.use(serveFrontend);
+  localAssets.use((req, res) => {
+    res.removeHeader(LOCAL_ASSET_HEADER);
+    if (!cluster.handleRequest(req, res)) app(req, res);
+  });
   const handler = (req, res) => {
+    if (cluster && !cluster.serving && isAssetRequest(req)) return localAssets(req, res);
     if (cluster && cluster.handleRequest(req, res)) return;
     app(req, res);
   };
