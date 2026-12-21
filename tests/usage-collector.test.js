@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   normalizeClaudeDaily, normalizeCodexDaily, normalizeOpenCodeDaily,
-  reportUrlFrom, sinceDaysAgo,
+  reportUrlFrom, sinceDaysAgo, splitUnpriced,
 } = require('../lib/usage-collector');
 
 const WHO = { username: 'kai', machineId: 'workbox' };
@@ -185,4 +185,17 @@ test('sinceDaysAgo 输出 YYYYMMDD 且跨月正确', () => {
   assert.strictEqual(sinceDaysAgo(7, new Date(2026, 7, 16)), '20260809');
   assert.strictEqual(sinceDaysAgo(20, new Date(2026, 7, 16)), '20260727');
   assert.match(sinceDaysAgo(1), /^\d{8}$/);
+});
+
+test('splitUnpriced: Claude / Codex 有 token 却是 0 元的模型挑出来不报，OpenCode 的免费模型照报', () => {
+  const unpricedClaude = normalizeClaudeDaily({ daily: [{ date: '2026-11-01', modelBreakdowns: [
+    { modelName: 'claude-opus-5-5', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
+    { modelName: 'claude-fable-5', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0.5 },
+  ] }] }, WHO);
+  const freeOpenCode = normalizeOpenCodeDaily({ daily: [{ date: '2026-11-01', modelBreakdowns: [
+    { modelName: 'big-pickle', inputTokens: 100, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
+  ] }] }, WHO);
+  const { priced, unpricedModels } = splitUnpriced([...unpricedClaude, ...freeOpenCode]);
+  assert.deepStrictEqual(unpricedModels, ['claude-opus-5-5']);
+  assert.deepStrictEqual(priced.map(r => r.model), ['claude-fable-5', 'big-pickle']);
 });

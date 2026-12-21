@@ -6,7 +6,7 @@
 // 现在 ccusage 是 Hare 自己的依赖，daemon 起来就报，不用另外装任何东西。
 //
 // 第一次上报不带 --since，把本机全部历史补上（relay 按五元组 upsert，重复报只覆盖不累加）；
-// 补成功后在状态文件里记下「这台机器在这个 relay 已补过」，之后每次只回溯 usage.lookbackDays（默认 7）天。
+// 每一路都补成功后在状态文件里记下「这台机器在这个 relay 已补过」，之后每次只回溯 usage.lookbackDays（默认 7）天。
 // 机器改名或换了 relay 会再补一次。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -91,7 +91,8 @@ export class UsageReporter {
       const result = await collector.collectAndReport(config, { lookbackDays, relayUrl: this.opts.relayUrl() });
       log(`用量上报（${scope}）：${result.written}/${result.collected} 条 → ${result.url}`);
       for (const e of result.errors) log(`用量采集 ${e.agent} 失败（其余照报）：${e.message}`);
-      if (backfill) this.markBackfilled(key);
+      // 某一路（如 codex）这次没采到：它的旧历史还没报过，下次接着补全部
+      if (backfill && result.errors.length === 0) this.markBackfilled(key);
     } catch (error) {
       log(`用量上报（${scope}）失败，下个小时再试：${(error as Error).message}`);
     }
