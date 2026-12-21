@@ -30,7 +30,7 @@ agy 的对话也会登记到台账（右键菜单可复制对话 ID，任务随�
 
 如果原名已被 zmx 会话占用，或本机进程仍持有对话，daemon 会跳过恢复。OpenCode 服务可能同时打开同库的多个对话，只能确认数据库被占用时也会跳过。Claude 恢复时如要求信任目录，请在该会话中查看提示并作出选择。
 
-更新开发机后，用 daemon 所用的 Node（≥ 22.18）执行 `node bin/cli.js --install-status-hooks`。Claude 在 `SessionStart` 就能登记。Hare 启动的交互式 Codex 使用 `--no-daemon`，hook 能通过进程找到原窗格。在终端里手动启动新 Codex 对话时也可用 `codex --no-daemon`。
+更新开发机后，用 daemon 所用的 Node（≥ 22.18）执行 `node bin/cli.js --install-status-hooks`。Claude 在 `SessionStart` 就能登记。Hare 启动的交互式 Codex 使用 `--no-daemon`，hook 能通过进程找到原窗格。新版 Codex（0.179 已是这样）在终端里直接敲 `codex` 会连到它共享的后台服务，hook 在后台进程里跑，找不到是哪个窗格，状态灯和「需要你」都收不到。所以这条命令在机器装了 Codex 时还会往 `~/.zshrc`、`~/.bashrc`（已有的，加上登录 shell 自己的那个）写一段 `# >>> hare codex >>>` 包起来的 `codex` 函数：只在 Hare 的 zmx 会话里、而且这次是打开 Codex 界面（不是 `codex exec` 这类子命令、也没自己带 `--no-daemon` / `--remote`）时加上 `--no-daemon`，其余情况原样执行。判断由 `bin/hare-codex-args.mts` 做，用的是安装时那份 Node。新开的 shell 才会加载这个函数，已经在跑的 Codex 要退出后重开。`node bin/cli.js --remove` 会把这一段摘掉。
 
 ## 从旧版升级
 
