@@ -215,9 +215,9 @@ hare server init --admin <user> [--port 3000] [--host 0.0.0.0] [--data-dir <dir>
 hare --server start|stop|status          # run the relay in the foreground; port and bind address come from the server section of config.json
 sudo hare --deploy dashboard             # write the relay as the systemd service claude-dashboard
 
-# usage reports (the data behind the "Usage" view)
+# usage reports (the data behind the "Usage" view; the daemon already reports hourly)
 hare --usage-report               # collect and report once, right now
-hare --usage-schedule install     # macOS: hourly report through launchd; status / remove to inspect or uninstall
+hare --usage-schedule install     # macOS: hourly report through launchd, for a machine that runs no daemon; status / remove to inspect or uninstall
 hare --crontab install            # Linux: hourly report, plus daemon autostart and a 5-minute watchdog; status / remove to inspect or uninstall
 ```
 
@@ -225,20 +225,15 @@ hare --crontab install            # Linux: hourly report, plus daemon autostart 
 
 ## Usage statistics
 
-The "Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by machine, user, harness or model, with daily stacked trends. Desktop and `/m` share machine multiselect, today / 7-day / 30-day / custom ranges, and expandable machine details. Totals use USD and billion tokens. See [Usage views and API](docs/usage.md). The data is reported by a collector on each dev machine: it calls [ccusage](https://ccusage.com) to read the local session logs, normalises the result and POSTs it to `/api/usage/report`.
-
-Prerequisite:
-
-```bash
-npm install -g ccusage          # 20.x or later; Codex / OpenCode support starts with that version
-```
+The "Usage" view of the Dashboard adds up what Claude Code, Codex and OpenCode cost on each dev machine, broken down by machine, user, harness or model, with daily stacked trends. Desktop and `/m` share machine multiselect, today / 7-day / 30-day / custom ranges, and expandable machine details. Totals use USD and billion tokens. See [Usage views and API](docs/usage.md). The daemon on each dev machine reports the data: two minutes after it starts and then every hour, it runs [ccusage](https://ccusage.com) at low priority to read the local session logs, normalises the result and POSTs it to `/api/usage/report` through the relay it is connected to. ccusage is one of Hare's own dependencies, so nothing else needs to be installed. The first report after joining sends the machine's whole history. Later reports look back `lookbackDays` days. A machine reports its full history again after it is renamed or moves to another relay.
 
 The collector reads the `usage` section of `~/.hare/config.json` (every key is optional):
 
 | Key | Default | Description |
 |---|---|---|
-| `username` | `centralServer.machineId` | The Dashboard user the usage is attributed to. **Must be an existing user on the platform** |
-| `ccusageCmd` | `ccusage` | Path of the ccusage executable; an absolute path is recommended under a scheduled job |
+| `autoReport` | `true` | `false` stops the daemon's hourly report |
+| `username` | the machine ID | The Dashboard user the usage is attributed to. **Must be an existing user on the platform** |
+| `ccusageCmd` | the ccusage bundled with Hare | Path of another ccusage executable (20.x or later) |
 | `lookbackDays` | `7` | How many days each report looks back, to fill in missed reports |
 | `codexHome` | `~/.codex` | Codex log directory; separate several with commas |
 

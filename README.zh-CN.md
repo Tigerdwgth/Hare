@@ -214,9 +214,9 @@ hare server init --admin <用户名> [--port 3000] [--host 0.0.0.0] [--data-dir 
 hare --server start|stop|status          # 前台起 relay，端口和绑定地址读 config.json 的 server 段
 sudo hare --deploy dashboard             # 把 relay 写成 systemd 服务 claude-dashboard
 
-# 用量上报（「用量」视图的数据来源）
+# 用量上报（「用量」视图的数据来源；daemon 已经每小时自动上报）
 hare --usage-report               # 立刻采集并上报一次
-hare --usage-schedule install     # macOS：launchd 每小时上报一次；status / remove 查看、卸载
+hare --usage-schedule install     # macOS：没跑 daemon 的机器用 launchd 每小时上报一次；status / remove 查看、卸载
 hare --crontab install            # Linux：每小时上报一次，同时装 daemon 的开机自启和每 5 分钟的看门狗；status / remove 查看、卸载
 ```
 
@@ -224,21 +224,17 @@ hare --crontab install            # Linux：每小时上报一次，同时装 da
 
 ## 用量统计
 
-Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，支持按开发机、用户、harness、模型切换，并显示每日堆叠趋势。桌面与 `/m` 均可多选开发机，选择今天、近 7 天、近 30 天或自定义范围，展开机器查看 harness、模型与每日明细。金额用 USD，token 用 billion。详见[用量视图与接口](docs/usage.md)。数据由每台开发机上的采集器上报：调 [ccusage](https://ccusage.com)
-读本地会话日志，归一化后 POST 到 `/api/usage/report`。
-
-前置条件：
-
-```bash
-npm install -g ccusage          # 需要 20.x 及以上，Codex / OpenCode 支持从这一版开始
-```
+Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 OpenCode 花费，支持按开发机、用户、harness、模型切换，并显示每日堆叠趋势。桌面与 `/m` 均可多选开发机，选择今天、近 7 天、近 30 天或自定义范围，展开机器查看 harness、模型与每日明细。金额用 USD，token 用 billion。详见[用量视图与接口](docs/usage.md)。数据由每台开发机的 daemon 上报：daemon 启动 2 分钟后报第一次，之后每小时一次，以低优先级调 [ccusage](https://ccusage.com)
+读本地会话日志，归一化后经当前连着的 relay POST 到 `/api/usage/report`。ccusage 是 Hare 自带的依赖，不用另装。
+加入后第一次上报会把本机全部历史一起报上去，之后每次回溯 `lookbackDays` 天；机器改名或换了 relay 会再报一次全部历史。
 
 采集器读 `~/.hare/config.json` 的 `usage` 段（都可省略）：
 
 | 字段 | 默认 | 说明 |
 |---|---|---|
-| `username` | `centralServer.machineId` | 用量归到哪个 Dashboard 用户名下，**必须是平台已有用户** |
-| `ccusageCmd` | `ccusage` | ccusage 可执行文件路径，定时任务下建议写绝对路径 |
+| `autoReport` | `true` | 写 `false` 关掉 daemon 的每小时上报 |
+| `username` | 机器名 | 用量归到哪个 Dashboard 用户名下，**必须是平台已有用户** |
+| `ccusageCmd` | Hare 自带的 ccusage | 改用别的 ccusage 可执行文件（需 20.x 及以上）时填它的路径 |
 | `lookbackDays` | `7` | 每次回溯上报的天数，用于补齐漏报 |
 | `codexHome` | `~/.codex` | Codex 日志目录，多份用逗号分隔 |
 

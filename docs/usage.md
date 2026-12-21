@@ -57,6 +57,10 @@ Quota uses the same machine catalog as the new-session picker (`GET /api/launch-
 
 ## Relay API
 
+Each daemon reports two minutes after it starts and then hourly (`lib/usage-reporter.mts`), using the ccusage bundled with Hare. The first report from a machine to a relay carries its whole history; later ones look back `usage.lookbackDays` days (default 7). Reports larger than 2,000 records are split into several requests.
+
+每台开发机的 daemon 启动 2 分钟后上报一次，之后每小时一次，用 Hare 自带的 ccusage。一台机器第一次向某个 relay 上报时带全部历史，之后只回溯 `usage.lookbackDays` 天（默认 7）。超过 2000 条分几次发。
+
 `POST /api/usage/report` is unchanged: a machine token authenticates cumulative records, upserted by `(username, machineId, agent, date, model)` in `users.db`. Re-reporting the same key replaces the cumulative totals.
 
 `GET /api/usage/summary` requires a user JWT:
