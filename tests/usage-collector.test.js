@@ -187,15 +187,19 @@ test('sinceDaysAgo 输出 YYYYMMDD 且跨月正确', () => {
   assert.match(sinceDaysAgo(1), /^\d{8}$/);
 });
 
-test('splitUnpriced: Claude / Codex 有 token 却是 0 元的模型挑出来不报，OpenCode 的免费模型照报', () => {
+test('splitUnpriced: 官方模型有 token 却是 0 元的挑出来不报，自部署模型和 OpenCode 的免费模型照报', () => {
   const unpricedClaude = normalizeClaudeDaily({ daily: [{ date: '2026-11-01', modelBreakdowns: [
     { modelName: 'claude-opus-5-5', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
     { modelName: 'claude-fable-5', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0.5 },
+    { modelName: 'qwen4-35b-a3b', inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
   ] }] }, WHO);
+  const unpricedCodex = normalizeCodexDaily({ daily: [{ date: '2026-11-01', costUSD: 0, models: {
+    'gpt-6.2-astra': { inputTokens: 10, outputTokens: 5, cacheCreationTokens: 0, cacheReadTokens: 0, totalTokens: 15 },
+  } }] }, WHO);
   const freeOpenCode = normalizeOpenCodeDaily({ daily: [{ date: '2026-11-01', modelBreakdowns: [
     { modelName: 'big-pickle', inputTokens: 100, outputTokens: 1, cacheCreationTokens: 0, cacheReadTokens: 0, cost: 0 },
   ] }] }, WHO);
-  const { priced, unpricedModels } = splitUnpriced([...unpricedClaude, ...freeOpenCode]);
-  assert.deepStrictEqual(unpricedModels, ['claude-opus-5-5']);
-  assert.deepStrictEqual(priced.map(r => r.model), ['claude-fable-5', 'big-pickle']);
+  const { priced, unpricedModels } = splitUnpriced([...unpricedClaude, ...unpricedCodex, ...freeOpenCode]);
+  assert.deepStrictEqual(unpricedModels, ['claude-opus-5-5', 'gpt-6.2-astra']);
+  assert.deepStrictEqual(priced.map(r => r.model), ['claude-fable-5', 'qwen4-35b-a3b', 'big-pickle']);
 });

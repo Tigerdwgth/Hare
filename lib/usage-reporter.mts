@@ -20,7 +20,7 @@ export const FIRST_REPORT_DELAY_MS = 2 * 60_000;
 interface HareConfig {
   machineId?: string;
   centralServer?: { url?: string; machineId?: string; machineToken?: string };
-  usage?: { lookbackDays?: number; autoReport?: boolean; username?: string; ccusageCmd?: string; codexHome?: string; reportUrl?: string };
+  usage?: { lookbackDays?: number; autoReport?: boolean; username?: string; ccusageCmd?: string; codexHome?: string; reportUrl?: string; proxy?: string };
 }
 
 interface ReporterOptions {

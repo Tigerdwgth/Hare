@@ -236,6 +236,7 @@ The collector reads the `usage` section of `~/.hare/config.json` (every key is o
 | `ccusageCmd` | the ccusage bundled with Hare | Path of another ccusage executable (20.x or later) |
 | `lookbackDays` | `7` | How many days each report looks back, to fill in missed reports |
 | `codexHome` | `~/.codex` | Codex log directory; separate several with commas |
+| `proxy` | none | HTTP proxy ccusage uses to download its price table, e.g. `http://127.0.0.1:7890`. Without the table, new Claude / Codex models price at zero and those rows are held back |
 
 The report endpoint authenticates with `centralServer.machineToken` (the same list as the WebSocket handshake), so no extra credential is needed. Records are stored idempotently by `(user, machine, agent, date, model)`: reporting the same data again overwrites it and never adds it up twice.
 

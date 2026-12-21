@@ -237,6 +237,7 @@ Dashboard 的「用量」视图汇总各开发机的 Claude Code、Codex 与 Ope
 | `ccusageCmd` | Hare 自带的 ccusage | 改用别的 ccusage 可执行文件（需 20.x 及以上）时填它的路径 |
 | `lookbackDays` | `7` | 每次回溯上报的天数，用于补齐漏报 |
 | `codexHome` | `~/.codex` | Codex 日志目录，多份用逗号分隔 |
+| `proxy` | 无 | ccusage 联网拉价格表用的 HTTP 代理，如 `http://127.0.0.1:7890`。拉不到价格表时新的 Claude / Codex 模型算出来是 0 元，这些记录先不报 |
 
 上报口用 `centralServer.machineToken` 鉴权（和 WS 握手同一份名单），因此不需要
 额外配置凭证。按 `(用户, 机器, agent, 日期, 模型)` 幂等落库，重复上报只覆盖不累加。
