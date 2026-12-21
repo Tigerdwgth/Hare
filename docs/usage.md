@@ -39,6 +39,22 @@ The floating bar on desktop and `/m` shows one remaining percentage per subscrip
 | Grok Bot (macOS app / 桌面应用) | The app’s own last weekly-usage reading in `~/Library/Application Support/Grok Bot/sand-client-persistence` (no network, no token) / 应用自己缓存的最近一次周用量（不联网、不读令牌）. Updated whenever Grok Bot refreshes it / Grok Bot 刷新后才更新 | Signed-in account slot / 当前登录账号；shown as “Grok Bot” / 显示为「Grok Bot」 |
 | OpenCode Go | Console OAuth → `https://opencode.ai/console/api/go/status`<br>Go key → `https://opencode.ai/zen/go/v1/usage` (5h, week, month) | Console member and workspace / 成员与工作区<br>Go key fingerprint / Go key 指纹 |
 
+### Codex accounts on a self-hosted relay / 自建中转上的 Codex 账号
+
+Machines that reach Codex through a self-hosted [claude-relay-service](https://github.com/Wei-Shaw/claude-relay-service) (CRS) use an API key, so they have no local ChatGPT login to read. List the relay under `accountQuota.crs` in the `~/.hare/config.json` of one machine that can reach it. That machine's daemon signs in to the CRS admin API and reads `GET /admin/openai-accounts`. The admin password stays in that config file.
+
+```json
+{
+  "accountQuota": {
+    "crs": [{ "name": "team-relay", "url": "http://192.0.2.20:3000", "username": "admin", "password": "<CRS admin password>" }]
+  }
+}
+```
+
+CRS saves the `x-codex-*` allowance headers from the last request each account served. The bar shows those values with the time CRS saved them, so an idle account is marked stale. Accounts that are disabled, on the free plan, or have not served a request yet are skipped. The label carries the relay name, e.g. `alice@example.com（team-relay）`, and the machine list names the machine that read it. If an account is also signed in on a machine, the live local reading takes precedence once it is newer.
+
+走自建 CRS 中转用 Codex 的机器用的是中转发的 API key，本机没有 ChatGPT 登录可读。在一台能连到中转的机器的 `~/.hare/config.json` 里写上 `accountQuota.crs`（格式见上），该机 daemon 用管理员账号登录 CRS 管理接口，读 `GET /admin/openai-accounts`。管理员密码只存在这份配置里。CRS 每转发一次请求就记下该号的 `x-codex-*` 额度头；浮条显示这份记录和 CRS 记下它的时间，没流量的号会标成过期。停用的号、free 号、还没转发过请求的号不显示。账号名后面带中转名（如 `alice@example.com（team-relay）`），「所在开发机」是读取它的那台。同一个号在某台机器上也登录着时，本机现查的那份更新就用本机的。
+
 OpenCode reads its credential table in read-only mode where present, or the older `auth.json` format. The Go key endpoint omits the member ID, so identical keys match across machines. Two different keys for the same subscription appear separately. Claude API-key and gateway configurations and Codex API-key or custom-provider configurations are excluded.
 
 OpenCode 从现有凭据表只读获取登录信息，也支持旧版 `auth.json`。Go key 接口不提供成员 ID，因此同一把 key 跨机只显示一次，同一订阅的两把不同 key 会分列。Claude 的 API key 或网关配置，以及 Codex 的 API key 或自定义 provider 配置，不参与订阅额度统计。

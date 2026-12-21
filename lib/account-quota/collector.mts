@@ -4,6 +4,8 @@ import { collectClaude } from './claude.mts';
 import { collectCodex } from './codex.mts';
 import { collectGrok } from './grok.mts';
 import { collectOpenCode } from './opencode.mts';
+import { CrsQuotaSource } from './crs.mts';
+import type { CrsSource } from './crs.mts';
 import { failureRecord, PROVIDERS } from './shared.mts';
 import type { Provider, QuotaContext, QuotaIdentity, QuotaRecord } from './shared.mts';
 
@@ -14,9 +16,12 @@ export class AccountQuotaCollector {
   private previous = new Map<Provider, QuotaRecord[]>();
   private retryAt = new Map<Provider, number>();
   private pending?: Promise<QuotaRecord[]>;
+  private crs: CrsQuotaSource[];
 
-  constructor(machineId: string) {
+  /** crs：config.json 的 accountQuota.crs，自建中转上挂的 Codex 号（lib/account-quota/crs.mts） */
+  constructor(machineId: string, crs: CrsSource[] = []) {
     this.ctx = { machineId, env: process.env, home: homedir() };
+    this.crs = crs.map(source => new CrsQuotaSource(source));
   }
 
   private async read(provider: Provider) {
@@ -39,8 +44,22 @@ export class AccountQuotaCollector {
   }
 
   collect(): Promise<QuotaRecord[]> {
-    if (!this.pending) this.pending = Promise.all(PROVIDERS.map(provider => this.read(provider)))
-      .then(rows => rows.flat()).finally(() => { this.pending = undefined; });
+    if (!this.pending) this.pending = Promise.all([...PROVIDERS.map(provider => this.read(provider)), ...this.crs.map(source => source.collect())])
+      .then(rows => dedupe(rows.flat())).finally(() => { this.pending = undefined; });
     return this.pending;
   }
+}
+
+/**
+ * 同一个号本机登录着、中转上也挂着时会出现两条。relay 要求一台机器报上来的号不重复（重复就整份不收），
+ * 这里留一条：读成功的优先，都成功取更新的那份。
+ */
+export function dedupe(rows: QuotaRecord[]): QuotaRecord[] {
+  const kept = new Map<string, QuotaRecord>();
+  for (const row of rows) {
+    const key = row.provider + '\0' + row.accountKey;
+    const other = kept.get(key);
+    if (!other || (other.error && !row.error) || (!!other.error === !!row.error && row.fetchedAt > other.fetchedAt)) kept.set(key, row);
+  }
+  return [...kept.values()];
 }
