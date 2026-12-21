@@ -788,7 +788,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, onClearSearch, compact
   }, [projectFolders, rest, pinned]);
   const { pinnedFolders } = tree;
   const ownerGroups = groupRunningByOwner(tree.unfiled, selfUsername);
-  const attention = useMemo(() => needsYouSessions(activeSessions), [activeSessions]);
+  const attention = useMemo(() => needsYouSessions(activeSessions, selfUsername), [activeSessions, selfUsername]);
 
   const dropPlacement = useRef('inside');
   const [hint, setHint] = useState(null);

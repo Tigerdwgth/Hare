@@ -1,6 +1,6 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { buildSessionTree, flattenFolderPaths, isDescendant } from '../src/folder-tree.js';
+import { buildSessionTree, flattenFolderPaths, isDescendant, needsYouSessions } from '../src/folder-tree.js';
 
 test('空 folders：会话全进 rootSessions', () => {
   const { rootFolders, rootSessions } = buildSessionTree([], [{ sessionId: 's1', folderId: null }]);
@@ -275,4 +275,27 @@ test('folderAncestry 给从根到自己的 id 链；folderPathMap 给每个文�
   assert.deepEqual(folderAncestry(PROJECT_FOLDERS, 'deleted-folder'), []);
   assert.equal(folderPathMap(PROJECT_FOLDERS).get('train'), '机械臂 / 训练');
   assert.equal(folderPathMap(null).size, 0);
+});
+
+test('需要你处理：管理员视图只放自己名下、共享给自己和无主的会话', () => {
+  const row = (sessionId, extra) => ({ machineId: 'workbox', sessionId, statusPhase: 'done', completionUnread: true, statusAt: 1, ...extra });
+  const sessions = [
+    row('mine', { owner: 'alice' }),
+    row('bobs', { owner: 'bob' }),
+    row('shared-to-me', { owner: 'bob', sharedBy: 'bob' }),
+    row('unowned', {}),
+    row('bob-waiting', { owner: 'bob', statusPhase: 'permission', completionUnread: false }),
+    row('mine-hidden', { owner: 'alice', hideFromNeedsYou: true }),
+    row('mine-read', { owner: 'alice', completionUnread: false }),
+  ];
+  assert.deepEqual(needsYouSessions(sessions, 'alice').map(s => s.sessionId).sort(), ['mine', 'shared-to-me', 'unowned']);
+});
+
+test('需要你处理：普通用户的会话行没有 owner 字段，全部照常判断', () => {
+  const sessions = [
+    { machineId: 'workbox', sessionId: 'a', statusPhase: 'question', statusAt: 2 },
+    { machineId: 'workbox', sessionId: 'b', statusPhase: 'done', completionUnread: true, statusAt: 1 },
+    { machineId: 'workbox', sessionId: 'c', statusPhase: 'working', statusAt: 3 },
+  ];
+  assert.deepEqual(needsYouSessions(sessions, 'kai').map(s => s.sessionId), ['a', 'b']);
 });

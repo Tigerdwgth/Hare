@@ -62,9 +62,17 @@ export function sessionsInFolders(nodes) {
   return nodes.flatMap(node => [...node.sessions, ...sessionsInFolders(node.children)]);
 }
 
-export function needsYouSessions(sessions) {
+/**
+ * 「需要你处理」只放自己的会话：管理员视图里每行带 owner，别人名下的不进来；共享给我的、无主的照放。
+ * 普通用户收不到 owner 字段，relay 下发的本来就只有自己的和共享给自己的。
+ */
+function isMine(session, selfUsername) {
+  return !session.owner || session.owner === selfUsername || Boolean(session.sharedBy);
+}
+
+export function needsYouSessions(sessions, selfUsername) {
   return sessions.filter(s => {
-    if (s.hideFromNeedsYou) return false;
+    if (s.hideFromNeedsYou || !isMine(s, selfUsername)) return false;
     const phase = effectiveSessionPhase(s);
     return phase === 'permission' || phase === 'question' || (phase === 'done' && s.completionUnread);
   }).sort((a, b) => rosterRank(effectiveSessionPhase(a), false) - rosterRank(effectiveSessionPhase(b), false)

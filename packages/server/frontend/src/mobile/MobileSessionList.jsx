@@ -304,7 +304,7 @@ export default function MobileSessionList({
     [folders, folderSessions, pinnedSessions]
   );
 
-  const attention = useMemo(() => needsYouSessions(allSessions), [allSessions]);
+  const attention = useMemo(() => needsYouSessions(allSessions, selfUsername), [allSessions, selfUsername]);
   const pinnedContents = [...sessionsInFolders(pinnedFolders), ...pinnedSessions];
   const folderPaths = useMemo(() => flattenFolderPaths(folders || []), [folders]);
 
