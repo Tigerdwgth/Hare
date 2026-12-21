@@ -65,12 +65,14 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const directUrlsRef = useRef(directUrls);
   useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
   const directLostRef = useRef(() => {});
+  const retryDirectRef = useRef(() => {});
   const [transport] = useState(() => createTerminalTransport({
     machineId, sessionId,
     getRelayWs: () => wsRef.current,
     getTerm: () => termRef.current,
     getDirectUrls: () => directUrlsRef.current,
     onDirectLost: () => directLostRef.current(),
+    retryDirect: () => retryDirectRef.current(),
   }));
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
@@ -172,7 +174,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
   // Open the PTY after the terminal has measured its grid.
   const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size, { relayOnly = false } = {}) {
+  function sendOpenTerminal(size, { relayOnly = false, upgradeOnly = false } = {}) {
     const folder = launchFolderRef.current;
     const started = transport.open(extra => {
       wsRef.current.send(JSON.stringify({
@@ -183,7 +185,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         ...(folder ? { folderId: folder } : {}),
         ...extra,
       }));
-    }, { relayOnly });
+    }, { relayOnly, upgradeOnly });
     if (!started) return;
     launchFolderRef.current = undefined;
     openedRef.current = true;
@@ -197,6 +199,18 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       else openedRef.current = false;
     };
   });
+  // 走着 relay、开发机有直连地址：隔一阵升回直连（试不成什么也不发）；量不到尺寸（隐藏）就等下一轮
+  useEffect(() => {
+    retryDirectRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { upgradeOnly: true });
+    };
+  });
+  // 开发机换了直连地址（daemon 重启后端口会变）：走着 relay 的终端马上再试
+  // （按内容比：machine_list 每推一次都是新数组，按引用比会每次渲染都重试）
+  const directUrlsKey = directUrls?.join(' ') ?? '';
+  useEffect(() => { transport.kick(); }, [directUrlsKey, transport]);
 
   // 切走时撤销本连接的尺寸声明：权威尺寸取所有观众的最小值，
   // 隐藏面板留着的旧尺寸会变成一个降不下来的天花板。

@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
 import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
 import { directUrlsOf } from '../src/direct-urls';
+import { createTerminalTransport, RETRY_DELAYS_MS } from '../src/terminal-transport';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -53,8 +54,8 @@ function fakeRelay({ grant = true } = {}) {
   return relay;
 }
 
-/** 开发机：连上就 open，收到 subscribe 就回 subscribed（或不回话）。 */
-function fakeDaemon({ accept = true, reachable = true } = {}) {
+/** 开发机：连上就 open，收到 subscribe 就回 subscribed（或不回话）；pong = 回应用层 ping。 */
+function fakeDaemon({ accept = true, reachable = true, pong = false } = {}) {
   const sockets: FakeSocket[] = [];
   const createSocket = (url: string) => {
     const s = new FakeSocket(url);
@@ -64,6 +65,7 @@ function fakeDaemon({ accept = true, reachable = true } = {}) {
     s.onSend = m => {
       if (m.type === 'subscribe' && accept) queueMicrotask(() => s.receive({ type: 'subscribed', subId: m.subId, sessionId: 'build' }));
       if (m.type === 'subscribe' && !accept) queueMicrotask(() => s.receive({ type: 'subscribe_error', subId: m.subId, code: 'ticket_invalid' }));
+      if (m.type === 'ping' && pong) queueMicrotask(() => s.receive({ type: 'pong' }));
     };
     return s as unknown as WebSocket;
   };
@@ -162,6 +164,31 @@ describe('换网络：死连接要尽快认出来', () => {
     expect(sock.readyState).toBe(3);
   });
 
+  test('后台标签页的定时器被拖到一分钟一次：两次 tick 之间没收到东西不算断，只按发出的 ping 多久没回来判', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    const daemon = fakeDaemon();
+    const s = (await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket }))!;
+    const lost = vi.fn();
+    s.onClosed(lost);
+    const sock = daemon.sockets[0];
+    const pings = () => sock.sent.filter(m => m.type === 'ping').length;
+    // 标签页藏起来一分钟，这期间 tick 一次也没跑（浏览器节流），连接上也没有输出
+    vi.setSystemTime(Date.now() + 57_000);
+    vi.advanceTimersByTime(3000);
+    expect(lost).not.toHaveBeenCalled();
+    expect(pings()).toBe(1);
+    sock.receive({ type: 'pong' });
+    vi.setSystemTime(Date.now() + 57_000);
+    vi.advanceTimersByTime(3000);
+    expect(lost).not.toHaveBeenCalled();
+    expect(pings()).toBe(2);
+    // 这次 ping 发出去再也没回：下一个（被拖了一分钟的）tick 认定断了
+    vi.setSystemTime(Date.now() + 57_000);
+    vi.advanceTimersByTime(3000);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+
   test('浏览器报离线：所有直连立刻作废', async () => {
     const relay = fakeRelay();
     const daemon = fakeDaemon();
@@ -174,6 +201,101 @@ describe('换网络：死连接要尽快认出来', () => {
     const again = await openDirectSession({ relayWs: relay as unknown as WebSocket, machineId: 'workbox', sessionId: 'build', urls: [URL_A], pageProtocol: 'http:', createSocket: daemon.createSocket });
     expect(again?.subId).toBe('sub-1');
     expect(daemon.sockets).toHaveLength(2);
+  });
+});
+
+describe('terminal-transport.ts：掉回 relay 之后自己升回直连', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  function transportOn(relay: FakeSocket, d: ReturnType<typeof fakeDaemon>, urls: () => string[] | undefined) {
+    function DaemonSocket(url: string) { return d.createSocket(url); }
+    vi.stubGlobal('WebSocket', Object.assign(DaemonSocket, { OPEN: 1, CONNECTING: 0, CLOSING: 2, CLOSED: 3 }));
+    const sent: { direct?: string }[] = [];
+    const send = (extra: { direct?: string }) => { sent.push(extra); };
+    const t = createTerminalTransport({
+      machineId: 'workbox', sessionId: 'build',
+      getRelayWs: () => relay as unknown as WebSocket,
+      getTerm: () => null,
+      getDirectUrls: urls,
+      onDirectLost: () => { t.open(send, { relayOnly: true }); },
+      retryDirect: () => { t.open(send, { upgradeOnly: true }); },
+    });
+    return { t, sent, send };
+  }
+
+  test('直连断了经 relay 重开；10 秒后再试，成了就带订阅号重新打开、按键改走直连', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    const d = fakeDaemon({ pong: true });
+    const { t, sent, send } = transportOn(relay, d, () => [URL_A]);
+    t.open(send);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([{ direct: 'sub-1' }]);
+    d.sockets[0].close();                       // daemon 重启
+    expect(sent).toEqual([{ direct: 'sub-1' }, {}]);
+    expect(t.isDirect()).toBe(false);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0] - 1);
+    expect(sent).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toEqual([{ direct: 'sub-1' }, {}, { direct: 'sub-1' }]);
+    expect(t.isDirect()).toBe(true);
+    t.sendInput('eA==');
+    expect(d.sockets[1].sent.at(-1)).toEqual({ type: 'terminal_input', subId: 'sub-1', data: 'eA==' });
+    // 直连上了就不再试
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS.at(-1)! * 2);
+    expect(sent).toHaveLength(3);
+    vi.unstubAllGlobals();
+  });
+
+  test('试不成什么也不发（不多一次经 relay 的重开），间隔翻倍；reset 之后不再试', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    const d = fakeDaemon({ accept: false });
+    const { t, sent, send } = transportOn(relay, d, () => [URL_A]);
+    t.open(send);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([{}]);
+    const tickets = () => relay.sent.filter(m => m.type === 'direct_ticket').length;
+    expect(tickets()).toBe(1);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
+    expect(tickets()).toBe(2);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1] - 1);
+    expect(tickets()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(tickets()).toBe(3);
+    expect(sent).toEqual([{}]);
+    t.reset();
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS.at(-1)! * 2);
+    expect(tickets()).toBe(3);
+    vi.unstubAllGlobals();
+  });
+
+  test('开发机没报直连地址就不试；kick（地址变了 / 面板重新可见）立刻试一次', async () => {
+    vi.useFakeTimers();
+    const relay = fakeRelay();
+    const d = fakeDaemon();
+    let urls: string[] | undefined;
+    const { t, sent, send } = transportOn(relay, d, () => urls);
+    t.open(send);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS.at(-1)! * 2);
+    expect(sent).toEqual([{}]);
+    expect(relay.sent.some(m => m.type === 'direct_ticket')).toBe(false);
+    urls = [URL_A];
+    t.kick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual([{}, { direct: 'sub-1' }]);
+    vi.unstubAllGlobals();
+  });
+
+  test('还有一次打开在路上时不升级（不然会作废那次打开，终端没人开）', async () => {
+    const relay = fakeRelay();
+    const d = fakeDaemon();
+    const { t, sent, send } = transportOn(relay, d, () => [URL_A]);
+    expect(t.open(send)).toBe(true);           // 正在要票
+    expect(t.open(send, { upgradeOnly: true })).toBe(false);
+    await act(flush);
+    expect(sent).toEqual([{ direct: 'sub-1' }]);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -236,6 +358,23 @@ describe('TerminalPanel 的直连接线', () => {
     input.value = 'pwd';
     act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     expect(relay.sent.filter(m => m.type === 'terminal_input').map(m => m.data)).toEqual([b64('pwd'), b64('\r')]);
+  });
+
+  test('开发机重启换了直连端口：经 relay 开着的终端收到新地址马上升回直连', async () => {
+    const relay = fakeRelay();
+    await mount(relay, [URL_A]);
+    await act(async () => { daemon.sockets[0].close(); });
+    expect(opens(relay)).toHaveLength(2);
+    expect(opens(relay)[1].direct).toBeUndefined();
+    const URL_B = 'ws://100.64.0.7:52000/';
+    await mount(relay, [URL_B]);
+    await act(() => new Promise(resolve => setTimeout(resolve, 0)));   // kick 排的是 0 毫秒的定时器
+    await act(flush);
+    await act(flush);
+    const all = opens(relay);
+    expect(all).toHaveLength(3);
+    expect(all[2]).toMatchObject({ type: 'open_terminal', direct: 'sub-1', cols: 100, rows: 30 });
+    expect(daemon.sockets.at(-1)!.url).toBe(URL_B);
   });
 
   test('票被拒：照常经 relay 打开（不带订阅号），不连开发机', async () => {

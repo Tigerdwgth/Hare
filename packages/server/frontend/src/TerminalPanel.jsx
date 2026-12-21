@@ -73,12 +73,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const directUrlsRef = useRef(directUrls);
   useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
   const directLostRef = useRef(() => {});
+  const retryDirectRef = useRef(() => {});
   const [transport] = useState(() => createTerminalTransport({
     machineId, sessionId,
     getRelayWs: () => wsRef.current,
     getTerm: () => termRef.current,
     getDirectUrls: () => directUrlsRef.current,
     onDirectLost: () => directLostRef.current(),
+    retryDirect: () => retryDirectRef.current(),
   }));
 
   // 终端操作共用一条提示，拖入文件时另外高亮落点。
@@ -120,7 +122,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // Open the PTY after the terminal has measured its grid.
   // 开发机开了直连就先建直连订阅（几毫秒；不成就退回 relay，最多多等两三秒），再带着订阅号经 relay 打开。
   const launchFolderRef = useRef(folderId);
-  function sendOpenTerminal(size, { relayOnly = false } = {}) {
+  function sendOpenTerminal(size, { relayOnly = false, upgradeOnly = false } = {}) {
     const folder = launchFolderRef.current;
     const started = transport.open(extra => {
       wsRef.current.send(JSON.stringify({
@@ -135,7 +137,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         ...(folder ? { folderId: folder } : {}),
         ...extra,
       }));
-    }, { relayOnly });
+    }, { relayOnly, upgradeOnly });
     if (!started) return;
     launchFolderRef.current = undefined;
     openedRef.current = true;
@@ -149,6 +151,18 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       else openedRef.current = false;
     };
   });
+  // 走着 relay、开发机有直连地址：隔一阵升回直连（试不成什么也不发）；量不到尺寸（隐藏）就等下一轮
+  useEffect(() => {
+    retryDirectRef.current = () => {
+      if (!openedRef.current) return;
+      const size = measureSize();
+      if (size) sendOpenTerminal(size, { upgradeOnly: true });
+    };
+  });
+  // 开发机换了直连地址（daemon 重启后端口会变）：走着 relay 的终端马上再试
+  // （按内容比：machine_list 每推一次都是新数组，按引用比会每次渲染都重试）
+  const directUrlsKey = directUrls?.join(' ') ?? '';
+  useEffect(() => { transport.kick(); }, [directUrlsKey, transport]);
 
   // 切到后台：撤销本连接对该会话的尺寸声明（不等于关闭，观众身份保留）。
   // 权威尺寸 = 所有观众的最小值，隐藏面板留着的旧尺寸会变成一个降不下来的天花板：

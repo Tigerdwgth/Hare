@@ -10,9 +10,9 @@
 // 连不上的地址记一分钟，这期间直接走 relay，不让每个终端都等一遍超时。
 //
 // 换 Wi-Fi / 合上盖子再打开时，旧的 TCP 连接往往不会马上报断，按键会发进一条死连接里。
-// 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），7 秒收不到任何回话就认定断了，
+// 所以连着的时候每 3 秒发一次应用层 ping（浏览器发不了协议层 ping），发出的 ping 7 秒没有任何回话就认定断了，
 // 立刻让订阅它的终端退回 relay，不等浏览器自己发现；浏览器报离线（offline 事件）时也一样。
-// 直连只用 tailnet 地址，换了网络 Tailscale 重新连上后地址不变，下次打开终端又能直连。
+// 直连只用 tailnet 地址，换了网络 Tailscale 重新连上后地址不变，terminal-transport.ts 会隔一阵自己升回直连。
 
 import { parseWsMessage } from './ws-message';
 
@@ -56,7 +56,8 @@ interface Link {
   users: number;
   idleTimer: ReturnType<typeof setTimeout> | null;
   heartbeat: ReturnType<typeof setInterval> | null;
-  lastHeard: number;
+  /** 还没等到回话的那个 ping 是什么时候发的；收到任何东西就清掉 */
+  pingSentAt: number | null;
   /** 认定断了（心跳超时、离线、连接关闭）：之后不再复用，订阅它的终端各自退回 relay */
   dead: boolean;
   onDead: Set<() => void>;
@@ -123,23 +124,28 @@ function acquire(url: string, createSocket: (url: string) => WebSocket): Link {
   watchOffline();
   const socket = createSocket(url);
   const created: Link = {
-    url, socket, ready: Promise.resolve(false), users: 1, idleTimer: null, heartbeat: null, lastHeard: Date.now(), dead: false, onDead: new Set(),
+    url, socket, ready: Promise.resolve(false), users: 1, idleTimer: null, heartbeat: null, pingSentAt: null, dead: false, onDead: new Set(),
   };
   created.ready = new Promise<boolean>(resolve => {
     const timer = setTimeout(() => { resolve(false); kill(created); }, CONNECT_TIMEOUT_MS);
     socket.addEventListener('open', () => {
       clearTimeout(timer);
-      created.lastHeard = Date.now();
       created.heartbeat = setInterval(() => {
-        if (Date.now() - created.lastHeard > DEAD_AFTER_MS) kill(created);
-        else if (socket.readyState === OPEN) socket.send(JSON.stringify({ type: 'ping' }));
+        // 只按「发出去的 ping 多久没回」判死，不按「多久没收到东西」：后台标签页的定时器会被浏览器
+        // 拖到一分钟一次，两次 tick 之间本来就收不到 pong，按后者算会把好好的连接判死、终端掉回 relay
+        if (created.pingSentAt !== null) {
+          if (Date.now() - created.pingSentAt > DEAD_AFTER_MS) kill(created);
+        } else if (socket.readyState === OPEN) {
+          created.pingSentAt = Date.now();
+          socket.send(JSON.stringify({ type: 'ping' }));
+        }
       }, HEARTBEAT_MS);
       resolve(true);
     }, { once: true });
     socket.addEventListener('close', () => { clearTimeout(timer); resolve(false); }, { once: true });
   });
   // 收到任何东西都说明连接活着（输出、回执、pong）
-  socket.addEventListener('message', () => { created.lastHeard = Date.now(); });
+  socket.addEventListener('message', () => { created.pingSentAt = null; });
   socket.addEventListener('close', () => kill(created), { once: true });
   links.set(url, created);
   return created;
