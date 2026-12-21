@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import {
-  BLOCK_BEGIN, BLOCK_END, installCodexShell, paneNeedsNoDaemon, rcFiles, removeCodexShell, shellBlock,
+  BLOCK_BEGIN, BLOCK_END, helpOffersNoDaemon, installCodexShell, paneNeedsNoDaemon, rcFiles, removeCodexShell, shellBlock,
 } from '../lib/terminal/codex-shell.mts';
 
 const HELPER = path.join(import.meta.dirname, '..', 'bin', 'hare-codex-args.mts');
@@ -118,5 +118,14 @@ describe('真实 bash 加载 rc 之后', () => {
     const text = body.join('\n');
     assert.ok(text.includes(process.execPath) && text.includes(HELPER), text);
     assert.ok(text.includes('command codex --no-daemon "$@"') && text.includes('command codex "$@"'), text);
+  });
+});
+
+describe('这版 Codex 认不认 --no-daemon', () => {
+  test('帮助里列了 --no-daemon 才算', () => {
+    assert.equal(helpOffersNoDaemon('Options:\n      --no-alt-screen\n      --no-daemon\n          Run without the shared background server\n'), true);
+    assert.equal(helpOffersNoDaemon('Options:\n      --no-alt-screen\n          Disable alternate screen mode\n'), false);
+    assert.equal(helpOffersNoDaemon('error: unexpected argument \'--no-daemons\' found'), false);
+    assert.equal(helpOffersNoDaemon(''), false);
   });
 });

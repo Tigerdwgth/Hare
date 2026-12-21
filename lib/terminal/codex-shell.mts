@@ -2,6 +2,7 @@
 // 它的 hook 在后台进程里跑，查不到是哪个 Hare 会话，状态灯和「需要你处理」都收不到。
 // Hare 自己起的 Codex 带 --no-daemon（codex-launch.mts）。这里给用户手敲的那种也补上：往 shell 的 rc 文件
 // 写一个 codex 函数，只在 Hare 的终端会话里给 Codex 界面加 --no-daemon，其余情况原样执行。
+// 老版 Codex（如 0.144）没有共享后台，也不认 --no-daemon（加了直接报错退出），这种机器不写这一段。
 import fs from 'node:fs';
 import path from 'node:path';
 import { paneLocalCommand } from './codex-launch.mts';
@@ -9,6 +10,11 @@ import { socketDirOrNull } from './zmx-exec.mts';
 
 export const BLOCK_BEGIN = '# >>> hare codex >>>';
 export const BLOCK_END = '# <<< hare codex <<<';
+
+/** `codex --help` 的输出里有没有 --no-daemon：有才说明这版 Codex 有共享后台、也认这个参数。 */
+export function helpOffersNoDaemon(help: string): boolean {
+  return /(^|\s)--no-daemon\b/m.test(help);
+}
 
 /** 单引号包起来给 sh / bash / zsh 用。 */
 function shellQuote(value: string): string {
