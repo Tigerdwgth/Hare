@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { DIRECT_CAPABILITY, TICKET_TTL_MS, newTicketKey, signTicket, isDirectUrl } from '../../lib/direct-ticket.mts';
 
 export const DIRECT_FEATURE = DIRECT_CAPABILITY;
+export { RELAY_FEED_CAPABILITY } from '../../lib/direct-ticket.mts';
 
 interface DirectEntry {
   subId: string;

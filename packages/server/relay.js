@@ -22,7 +22,7 @@ const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
 const sitePreview = require('./site-preview.mts');
-const { DirectTerminals, DIRECT_FEATURE } = require('./direct-terminal.mts');
+const { DirectTerminals, DIRECT_FEATURE, RELAY_FEED_CAPABILITY } = require('./direct-terminal.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
 const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
@@ -612,6 +612,8 @@ class RelayServer {
     browser.watching.set(k, viewerSize);
     const size = this._negotiateSize(machineId, sessionId) || { cols: 220, rows: 50 };
     this._sessionSizes.set(k, size);
+    // 经 relay 看的观众来了：先让 daemon 恢复发输出，再附着（附着时的整屏重放就能经 relay 到他）
+    if (!this.direct.isDirect(browser, k)) this._resumeFeed(machineId, sessionId);
     this._toMachine(machineId, { type: 'pty_open', sessionId, browserId, ...size,
       command: msg.command, ...(create ? { create: true, cwd: msg.cwd } : { attachOnly: true }) });
   }
@@ -690,13 +692,40 @@ class RelayServer {
     return true;
   }
 
-  /** @param only 可选的收件人筛选（发起者未知的回执只给看得见对应会话的人） */
+  /**
+   * @param only 可选的收件人筛选（发起者未知的回执只给看得见对应会话的人）
+   * @returns 实际发出去几份
+   */
   _broadcast(msg, raw = null, only = null) {
     const projected = PROJECTIONS[msg.type] ? new Map() : null;
+    let sent = 0;
     for (const browser of this.browsers.values()) {
       if (only && !only(browser)) continue;
-      this._sendTo(browser, msg, raw, projected);
+      if (this._sendTo(browser, msg, raw, projected)) sent += 1;
     }
+    return sent;
+  }
+
+  /**
+   * 这个会话的输出一份也没经 relay 送出去、而有观众在走直连：让 daemon 先停发（relay_feed off）。
+   * 一个观众也没有时不管（最后一个观众走时 relay 本来就发 pty_close）。
+   * 只对声明了 relay-feed/1 的 daemon 发，同一会话只发一次；有人经 relay 打开时 _resumeFeed 恢复。
+   */
+  _pauseFeed(machineId, sessionId) {
+    const m = this.machines.get(machineId);
+    if (!m || m.feedOff.has(sessionId) || !m.capabilities.includes(RELAY_FEED_CAPABILITY)) return;
+    const key = owners.key(machineId, sessionId);
+    let direct = false;
+    for (const b of this.browsers.values()) if (this.direct.isDirect(b, key)) { direct = true; break; }
+    if (!direct) return;
+    m.feedOff.add(sessionId);
+    this._toMachine(machineId, { type: 'relay_feed', sessionId, on: false });
+  }
+
+  _resumeFeed(machineId, sessionId) {
+    const m = this.machines.get(machineId);
+    if (!m?.feedOff.delete(sessionId)) return;
+    this._toMachine(machineId, { type: 'relay_feed', sessionId, on: true });
   }
 
   /** 发给某台开发机；机器不在线则静默丢弃（浏览器侧会因为拿不到数据自然表现为不可用）。 */
@@ -1101,6 +1130,7 @@ class RelayServer {
     this.machines.set(machineId, {
       ws, sessions: [], sessionsKnown: false, defaultWorkDir, legacyFoldersClaimed: false, lastLogged: new Map(),
       capabilities: [], fileReads: new Map(), renameRequests: new Map(),
+      feedOff: new Set(),   // 让 daemon 停发了 pty_data 的会话（relay_feed off）
       daemon: null,
       // 名单已确认退出、但 SQLite 尚未写下快照的停止操作。
       confirmedStops: new Map(),
@@ -1433,6 +1463,7 @@ class RelayServer {
       if (!m) return;
       if (msg.defaultWorkDir) m.defaultWorkDir = msg.defaultWorkDir;
       m.capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter(c => typeof c === 'string') : [];
+      m.feedOff.clear();   // daemon 每次连上都从照发开始
       m.daemon = sanitizeDaemonInfo(msg.daemon);
       m.launchOptions = parseLaunchOptions(msg.launchOptions).options;
       this.direct.register(machineId, m.capabilities, msg.direct);
@@ -1510,14 +1541,16 @@ class RelayServer {
       const payload = JSON.stringify(routed);
       if (msg.browserId) {
         this._sendTo(this.browsers.get(msg.browserId), routed, payload);
-      } else {
-        this._broadcast(routed, payload);
+      } else if (this._broadcast(routed, payload) === 0) {
+        // 一个经 relay 的观众也没有（都走直连了）：让 daemon 别再发，省下开发机到 relay 这一段
+        this._pauseFeed(machineId, msg.sessionId);
       }
       return;
     }
     // 会话改名后同步归属台账，否则改名会把会话变成无主（普通用户从列表里丢失）。
     // 新名由开发机给出（zmx 侧真实结果），relay 不自行推算。
     if (msg.type === 'session_renamed') {
+      this._resumeFeed(machineId, msg.oldSessionId);   // 停发的账按会话名记，改名后从照发重新开始
       owners.renameSession(machineId, msg.oldSessionId, msg.newSessionId);
       this.shows.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });
       this._workerSpawns.move({ machineId, sessionId: msg.oldSessionId }, { machineId, sessionId: msg.newSessionId });

@@ -33,7 +33,7 @@ beforeEach(() => {
 });
 
 /** 扮演开发机：register 带不带直连由参数定。 */
-async function machine(machineId: string, { direct = true } = {}): Promise<Tracked> {
+async function machine(machineId: string, { direct = true, feed = false } = {}): Promise<Tracked> {
   const ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws`, {
     headers: { 'x-machine-token': h.tokens[machineId], 'x-machine-id': machineId },
   }) as Tracked;
@@ -44,7 +44,7 @@ async function machine(machineId: string, { direct = true } = {}): Promise<Track
   await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('close', reject); });
   ws.send(JSON.stringify({
     type: 'register', machineId,
-    capabilities: ['stats/1', ...(direct ? ['direct-terminal/1'] : [])],
+    capabilities: ['stats/1', ...(direct ? ['direct-terminal/1'] : []), ...(feed ? ['relay-feed/1'] : [])],
     ...(direct ? { direct: { urls: [URL_A, 'http://evil.example/'] } } : {}),
   }));
   ws.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'build' }, { sessionId: 'other' }] }));
@@ -165,4 +165,67 @@ test('同一会话再要一张票：上一张（没用上的）收回，一个�
   const first = await ticket(alice, 'workbox', 'build');
   await ticket(alice, 'workbox', 'build');
   assert.equal((await waitFor(() => closes(m)[0], 'direct_close') as Msg).subId, first.subId);
+});
+
+// ── relay_feed：没人经 relay 看的会话，daemon 不再往 relay 发输出 ──────────────
+
+const feeds = (m: Tracked) => m.msgs.filter(x => x.type === 'relay_feed');
+const out = (m: Tracked, text: string) => send(m, { type: 'pty_data', sessionId: 'build', data: Buffer.from(text).toString('base64') });
+
+test('观众都走直连：一帧输出一份也没经 relay 送出，relay 让 daemon 停发（只说一次）；经 relay 重开时先恢复再附着；没人看的会话不管', async () => {
+  const m = await machine('workbox', { feed: true });
+  await waitFor(() => m.msgs.find(x => x.type === 'direct_key'), 'direct_key');
+  const alice = await h.browser('alice') as Tracked;
+  const granted = await ticket(alice, 'workbox', 'build');
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'build', cols: 100, rows: 30, direct: granted.subId });
+  await waitFor(() => m.msgs.find(x => x.type === 'pty_open'), 'pty_open');
+  assert.equal(feeds(m).length, 0, '打开时不停发');
+
+  out(m, 'a');
+  assert.deepEqual(await waitFor(() => feeds(m)[0], 'relay_feed off'), { type: 'relay_feed', sessionId: 'build', on: false });
+  out(m, 'b');
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(feeds(m).length, 1, '已经停了就不再重复说');
+
+  // 直连断了退回 relay：relay_feed on 排在 pty_open 前面，附着时的整屏重放才能经 relay 到他
+  const opensBefore = m.msgs.filter(x => x.type === 'pty_open').length;
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'build', cols: 100, rows: 30 });
+  await waitFor(() => m.msgs.filter(x => x.type === 'pty_open').length > opensBefore, '再次 pty_open');
+  const on = m.msgs.findIndex(x => x.type === 'relay_feed' && x.on === true);
+  const reopen = m.msgs.findLastIndex(x => x.type === 'pty_open');
+  assert.ok(on >= 0 && on < reopen, 'relay_feed on 在 pty_open 之前');
+  out(m, 'c');
+  await waitFor(() => ptyFor(alice, 'build').length === 1, '恢复后经 relay 收到输出');
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(feeds(m).length, 2, '有人经 relay 收着就不再停');
+
+  // 一个观众也没有的会话（other）：不发 relay_feed，交给 pty_close
+  send(m, { type: 'pty_data', sessionId: 'other', data: Buffer.from('z').toString('base64') });
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(feeds(m).filter(x => x.sessionId === 'other').length, 0);
+});
+
+test('还有观众经 relay 看：照发；daemon 没声明 relay-feed/1：从不让它停', async () => {
+  const m = await machine('workbox', { feed: true });
+  await waitFor(() => m.msgs.find(x => x.type === 'direct_key'), 'direct_key');
+  const alice = await h.browser('alice') as Tracked;
+  await h.login('admin', 'admin-pass');
+  const admin = await h.browser('admin') as Tracked;
+  const granted = await ticket(alice, 'workbox', 'build');
+  send(alice, { type: 'open_terminal', machineId: 'workbox', sessionId: 'build', cols: 100, rows: 30, direct: granted.subId });
+  send(admin, { type: 'open_terminal', machineId: 'workbox', sessionId: 'build', cols: 100, rows: 30 });
+  await waitFor(() => m.msgs.filter(x => x.type === 'pty_open').length >= 2, '两次 pty_open');
+  out(m, 'x');
+  await waitFor(() => ptyFor(admin, 'build').length === 1, 'admin 经 relay 收到');
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(feeds(m).length, 0);
+
+  const old = await machine('laptop-a', { feed: false });
+  await waitFor(() => old.msgs.find(x => x.type === 'direct_key'), 'direct_key');
+  const g2 = await ticket(alice, 'laptop-a', 'build');
+  send(alice, { type: 'open_terminal', machineId: 'laptop-a', sessionId: 'build', cols: 100, rows: 30, direct: g2.subId });
+  await waitFor(() => old.msgs.find(x => x.type === 'pty_open'), 'pty_open');
+  out(old, 'y');
+  await new Promise(r => setTimeout(r, 80));
+  assert.equal(feeds(old).length, 0, '旧 daemon 不认 relay_feed，不发');
 });

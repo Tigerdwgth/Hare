@@ -12,6 +12,12 @@ import crypto from 'node:crypto';
 
 /** 开发机声明自己开了直连端口（register 的 capabilities 里）。 */
 export const DIRECT_CAPABILITY = 'direct-terminal/1';
+/**
+ * daemon 认得 relay_feed {sessionId, on}：某个会话的观众都走直连、没有人经 relay 看时，
+ * relay 让 daemon 别再往 relay 发这个会话的 pty_data，等有人经 relay 打开（pty_open 之前）再让它恢复。
+ * 没收到过 off 就照发；每次连上 relay 都从「照发」开始。
+ */
+export const RELAY_FEED_CAPABILITY = 'relay-feed/1';
 /** 票从签发到被用掉的最长时间：只管「入场」这一下，入场之后的订阅由 relay 用 direct_close 收回。 */
 export const TICKET_TTL_MS = 30_000;
 

@@ -322,7 +322,7 @@ test('网页终端经 relay：新建会话落在 zmx 里并立刻进列表，输
   assert.equal((await ask('echo still-$((20+3))', /still-(\d+)/))[1], '23', '调整尺寸后输入照常');
 });
 
-test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay；关标签后 relay 收回订阅', { skip }, async () => {
+test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay、daemon 停发；退回 relay 时收回订阅、恢复发送', { skip }, async () => {
   const url = relayEnv.relay.direct.urls(MACHINE)?.[0];
   assert.match(url || '', /^ws:\/\/127\.0\.0\.1:\d+\/$/, 'daemon 报了直连地址');
   toRelay({ type: 'direct_ticket', sessionId: 'zshell', requestId: 'dt-1' });
@@ -341,12 +341,27 @@ test('终端直连：凭 relay 签的票直连 daemon，输入输出不经 relay
     const directText = () => got.filter((m) => m.type === 'pty_data' && m.sessionId === 'zshell')
       .map((m) => Buffer.from(m.data || '', 'base64').toString()).join('');
     await until(() => directText().length > 0, '直连收到整屏重放');
+    // 唯一的观众走直连：重放那一帧一份也没经 relay 送出，relay 让 daemon 停发，之后的输出不再上 relay
+    await until(() => relayEnv.relay.machines.get(MACHINE)?.feedOff?.has('zshell'), 'relay 让 daemon 停发');
+    let reachedRelay = 0;
+    const count = (raw: Buffer) => { const m = JSON.parse(raw.toString()); if (m.type === 'pty_data' && m.sessionId === 'zshell') reachedRelay += 1; };
+    const machineWs = relayEnv.relay.machines.get(MACHINE)!.ws;
+    await sleep(200);   // 停发的消息在路上时 daemon 可能还发出了一两帧
+    machineWs.on('message', count);
     direct.send(JSON.stringify({ type: 'terminal_input', subId: granted.subId, data: Buffer.from('echo direct-$((40+2))\r').toString('base64') }));
     await until(() => /direct-42/.test(directText().replace('direct-$((40+2))', '')), '直连敲的命令、直连收到结果');
+    await sleep(300);
+    machineWs.off('message', count);
+    assert.equal(reachedRelay, 0, '停发后这个会话的输出没再发到 relay');
     assert.equal(ptyText('zshell', relayAt), '', 'relay 没有再把这个会话的输出转给这个浏览器');
 
-    toRelay({ type: 'close_terminal', sessionId: 'zshell' });
-    await until(() => got.find((m) => m.type === 'direct_closed' && m.subId === granted.subId), 'relay 收回订阅');
+    // 直连断了退回 relay：恢复发送，整屏重放经 relay 到浏览器
+    const backAt = browser.msgs.length;
+    toRelay({ type: 'open_terminal', sessionId: 'zshell', cols: 100, rows: 30 });
+    await until(() => ptyText('zshell', backAt).includes('direct-42'), '退回 relay 后经 relay 收到重放');
+    assert.equal(relayEnv.relay.machines.get(MACHINE)?.feedOff?.has('zshell'), false);
+
+    await until(() => got.find((m) => m.type === 'direct_closed' && m.subId === granted.subId), '退回 relay 时收回订阅');
   } finally {
     direct.close();
   }

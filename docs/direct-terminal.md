@@ -74,6 +74,18 @@ relay 在远处（比如另一个城市的云主机）而你和开发机在同�
 
 daemon 启动时日志里有一行「终端直连监听 ws://…」。
 
+## 3.2 没人经 relay 看就不往 relay 发
+
+直连的观众由开发机直推，relay 不转给他；可开发机原来照样把每一段输出发给 relay 一份，relay 收下就丢。
+relay 在云上、按流量计费时，这一份是白花的。现在：
+
+- 某个会话的一段输出 relay 一份也没送出去、而这个会话有观众在走直连，relay 给开发机发 `relay_feed {sessionId, on: false}`，
+  开发机之后不再把这个会话的 `pty_data` 发给 relay，直连订阅照推。同一会话只说一次。一个观众也没有的会话不在此列（最后一个观众离开时 relay 本来就发 `pty_close`）。
+- 有观众经 relay 打开这个会话（直连断了退回、或这个浏览器连不上直连），relay 先发 `relay_feed {sessionId, on: true}` 再发 `pty_open`，
+  附着时的整屏重放就经 relay 到他，画面不缺。
+- 开发机每次连上 relay 都从「照发」开始，relay 那边的账随 register 清空；会话改名后也从照发开始。
+- 只对在 register 里声明了 `relay-feed/1` 的开发机发；旧开发机照旧全发，旧 relay 不发这条消息，开发机就一直照发。
+
 ## 5. 代码位置
 
 | 位置 | 作用 |
@@ -82,6 +94,7 @@ daemon 启动时日志里有一行「终端直连监听 ws://…」。
 | `lib/direct-terminal.mts` | 开发机上的直连服务：验票、按订阅推输出、收输入、心跳 |
 | `lib/ws-client.js`、`lib/daemon.js` | 启动直连服务、register 时报地址、收 `direct_key` / `direct_close` |
 | `packages/server/direct-terminal.mts` | relay 的账：钥匙、签票、哪些观众在走直连、收回 |
+| `packages/server/relay.js` 的 `_pauseFeed` / `_resumeFeed` | 没人经 relay 看时让开发机停发、有人经 relay 打开时恢复（3.2 节） |
 | `packages/server/frontend/src/direct-terminal.ts` | 浏览器：要票、连、订阅、共用连接、心跳与离线、失败冷却 |
 | `packages/server/frontend/src/terminal-transport.ts` | 桌面与手机终端共用：选直连还是 relay、断了退回 |
 
