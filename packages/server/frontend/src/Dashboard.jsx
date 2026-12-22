@@ -3,6 +3,7 @@ import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
+import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { preload } from 'react-dom';
@@ -253,15 +254,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
   }
 
+  // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 reconnectRef.current.now()
+  const [retryAt, setRetryAt] = useState(null);
+  const reconnectRef = useRef(null);
   useEffect(() => {
-    let reconnectTimer = null;
-    const INITIAL_RECONNECT_DELAY = 1000;
-    let reconnectDelay = INITIAL_RECONNECT_DELAY;  // 起始 1s，指数退避
-    const MAX_RECONNECT_DELAY = 30_000;
-    let disposed = false;
+    // 退避节奏、切回前台 / 网络恢复时立刻重连，与手机版共用（relay-reconnect.ts）
+    const reconnect = createReconnector(createWs, setRetryAt);
+    reconnectRef.current = reconnect;
 
     function createWs() {
-      if (disposed) return;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = location.pathname.replace(/\/+$/, '');
       // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好而不是读
@@ -278,7 +279,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
-        reconnectDelay = INITIAL_RECONNECT_DELAY;  // 连接成功，重置退避
+        reconnect.connected();  // 连接成功，重置退避
       };
 
       ws.onmessage = (e) => {
@@ -341,60 +342,32 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         recordReport(null);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
+          // 真被撤销时续期被拒，App 会退出登录，本组件卸载时重连器已停，不再重连。
           Promise.resolve(authCallbacksRef.current.onAuthFailed()).then((fresh) => {
             if (fresh) tokenRef.current = fresh;
-            scheduleReconnect();
+            reconnect.schedule();
           });
           return;
         }
         // 其他关闭 → 自动重连（指数退避）
-        scheduleReconnect();
+        reconnect.schedule();
       };
     }
 
-    function scheduleReconnect() {
-      if (disposed) return;
-      console.log(`[dashboard] ${reconnectDelay / 1000}s 后自动重连...`);
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-        createWs();
-      }, reconnectDelay);
-    }
-
-    // 切回前台 / 网络恢复时（例如笔记本休眠唤醒），取消剩余退避立刻重连；
-    // 只接管「已断开、定时器在等」的状态，避免打扰连接中或 4001 续期中的流程。
-    function reconnectNow() {
-      if (disposed || !reconnectTimer) return;
-      if (document.visibilityState === 'hidden') return;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      reconnectDelay = INITIAL_RECONNECT_DELAY;
-      createWs();
-    }
-    document.addEventListener('visibilitychange', reconnectNow);
-    window.addEventListener('online', reconnectNow);
-
     createWs();
     return () => {
-      disposed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      document.removeEventListener('visibilitychange', reconnectNow);
-      window.removeEventListener('online', reconnectNow);
+      reconnect.dispose();
       if (wsRef.current) wsRef.current.close();
     };
   }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
-  // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表。
-  // 本地先清空列表只为即时反馈，紧接着就会被服务端下发的数据覆盖。
+  // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
+  // 本地不先清空：清空后侧栏会闪一下「没有会话」的空态，而行没变的机器 relay 不会再推一遍，清掉就回不来了。
   function toggleHideOthers() {
     const next = !hideOthers;
     setHideOthers(next);
     saveHideOthers(next);
-    setSessions([]);
-    setActiveSessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
@@ -844,6 +817,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machines={onlineMachines}
+                loading={machineSnapshot === null}
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
                 messageBadges={messaging.available ? messaging.badges : undefined}
@@ -895,7 +869,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {relayState === 'disconnected' && <ReconnectBanner />}
+          {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => reconnectRef.current?.now()} />}
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}

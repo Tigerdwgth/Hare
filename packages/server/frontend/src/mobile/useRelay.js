@@ -16,6 +16,7 @@ import { reportSessionAction } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { t } from '../i18n';
+import { createReconnector } from '../relay-reconnect';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
 // 桌面版 Dashboard 把连接和界面揉在一个组件里，手机版把连接独立成 hook，
@@ -24,8 +25,6 @@ import { t } from '../i18n';
 // 协议与桌面版完全一致（同一个 relay、同一份 BROWSER_POLICY），差别只在
 // 手机版用不到的消息（文件浏览、用量）不订阅也不处理。
 
-const MAX_RECONNECT_DELAY = 30_000;
-const INITIAL_RECONNECT_DELAY = 1000;
 const EMPTY_MACHINES = [];
 
 /**
@@ -56,6 +55,10 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const [relayFeatures, setRelayFeatures] = useState(null);   // whoami 的 features：relay 支持的功能（旧 relay 不带，为 null）
   const [publicHttpsOrigin, setPublicHttpsOrigin] = useState(null);
   const wsRef = useRef(null);
+  // 断线后下一次自动重连的时刻（横幅倒计时）；reconnectNow 给横幅的「立即重连」
+  const [retryAt, setRetryAt] = useState(null);
+  const reconnectRef = useRef(null);
+  const reconnectNow = useCallback(() => reconnectRef.current?.now(), []);
   // 重连要用最新的票：续期会换票，而连接的 effect 只在登录态变化时重建，闭包里的 token 会过时
   const tokenRef = useRef(token);
   useEffect(() => { tokenRef.current = token; }, [token]);
@@ -96,9 +99,10 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const loggedIn = Boolean(token);
   useEffect(() => {
     if (!loggedIn) return undefined;
-    let reconnectTimer = null;
-    let reconnectDelay = INITIAL_RECONNECT_DELAY;
-    let disposed = false;
+    // 退避节奏、切回前台 / 网络恢复时立刻重连，与桌面版共用（relay-reconnect.ts）。
+    // 手机锁屏、切后台期间网络常常是断的，连续失败会把退避推到 30s 上限；解锁回来不能让横幅挂半分钟。
+    const reconnect = createReconnector(createWs, setRetryAt);
+    reconnectRef.current = reconnect;
 
     function handleMessage(msg) {
       if (isPendingLaunchError(wsRef.current, msg)) return;
@@ -141,7 +145,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
     }
 
     function createWs() {
-      if (disposed) return;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
       // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
@@ -152,7 +155,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
 
       socket.onopen = () => {
         setRelayState('open');
-        reconnectDelay = INITIAL_RECONNECT_DELAY;
+        reconnect.connected();
       };
       socket.onmessage = (e) => {
         const msg = parseWsMessage(e);
@@ -165,48 +168,20 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         recordReport(null);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，调用方会退出登录，组件卸载后 disposed 为真，不再重连。
+          // 真被撤销时续期被拒，调用方会退出登录，组件卸载时重连器已停，不再重连。
           Promise.resolve(handlersRef.current.onAuthFailed()).then((fresh) => {
             if (fresh) tokenRef.current = fresh;
-            scheduleReconnect();
+            reconnect.schedule();
           });
           return;
         }
-        scheduleReconnect();
+        reconnect.schedule();
       };
     }
 
-    function scheduleReconnect() {
-      if (disposed) return;
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-        createWs();
-      }, reconnectDelay);
-    }
-
-    // 切回前台 / 网络恢复时，正在退避等待的重连立刻做，不再等完剩下的延迟。
-    // 手机锁屏、切后台期间网络常常是断的，连续失败会把退避推到 30s 上限；
-    // 用户解锁回来，看到的就是「连接中断」横幅挂半分钟、终端一动不动。
-    // 只接管「已断开、定时器在等」这一种状态：连接中 / 已连上的不碰，
-    // 4001 续期还在路上时也没有定时器，不会和续期抢着拿旧票重连。
-    function reconnectNow() {
-      if (disposed || !reconnectTimer) return;
-      if (document.visibilityState === 'hidden') return;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      reconnectDelay = INITIAL_RECONNECT_DELAY;
-      createWs();
-    }
-    document.addEventListener('visibilitychange', reconnectNow);
-    window.addEventListener('online', reconnectNow);
-
     createWs();
     return () => {
-      disposed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      document.removeEventListener('visibilitychange', reconnectNow);
-      window.removeEventListener('online', reconnectNow);
+      reconnect.dispose();
       wsRef.current?.close();
     };
   }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
@@ -243,7 +218,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send, showActionError]);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   };

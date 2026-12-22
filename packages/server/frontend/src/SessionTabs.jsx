@@ -7,7 +7,7 @@ import { useCommittedCallback } from './useCommittedCallback';
 import { DndContext, useDraggable, useDroppable, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core';
 import { useTheme } from './theme';
 import { sessionLightTitle } from './session-light';
-import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionListParts';
+import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from './SessionListParts';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import FileBrowser from './FileBrowser';
@@ -754,7 +754,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
-function RunningTab({ token, isAdmin, hasMachines, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
@@ -865,7 +865,7 @@ function RunningTab({ token, isAdmin, hasMachines, query, onClearSearch, compact
           <NeedsYou count={attention.length}>
             <FlatSessionRows attention sessions={attention} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           </NeedsYou>
-          {activeSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />}
+          {activeSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={hasMachines} />)}
           {(pinned.length > 0 || pinnedFolders.length > 0) && (
             <PinnedGroup folders={pinnedFolders} sessions={pinned} collapse={collapse} pinnedCollapse={pinnedCollapse} active={active} openSessionKeys={openSessionKeys} callbacks={callbacks} />
           )}
@@ -902,7 +902,7 @@ function EmptyState({ text }) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────
-export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
+export default function SessionTabs({ compact = false, tab = 'running', onTabChange, token, isAdmin, selfUsername, activeSessions, projectFolders = /** @type {import('./useProjectFolders').ProjectFolder[] | null} */ (null), openTerminals, active, onOpen, onClose, onStop, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, ws, machines, loading = false, onLaunch, onPreviewMd, messageBadges, onViewMessages, taskActions, migrationActions, machineSuggestion, onRequestMachineSuggestion }) {
   const T = useTheme();
   const t = useT();
   const [sharingSession, setSharingSession] = useState(null);
@@ -956,7 +956,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {transferSession && <LazyPanel><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>}
-      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
+      {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
     </div>
   );

@@ -30,7 +30,7 @@ import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
-import { SessionLight, SessionName, NeedsYou, EmptySessions } from '../SessionListParts';
+import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
@@ -257,6 +257,8 @@ function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
   machines, machineLoad,
+  // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
+  loading = false,
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession, onNeedsYouHidden,
@@ -641,7 +643,7 @@ export default function MobileSessionList({
         <NeedsYou count={attention.length}>
           {attention.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
         </NeedsYou>
-        {allSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />}
+        {allSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />)}
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
           <>
             <button

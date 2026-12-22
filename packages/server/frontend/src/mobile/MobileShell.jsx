@@ -130,7 +130,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, retryAt, reconnectNow, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -251,6 +251,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     rebalance,
     selfUsername: username,
     machines: onlineMachines,
+    loading: machineSnapshot === null,
     machineLoad,
     sessions: projectTree.unfiled,
     pinnedSessions,
@@ -310,7 +311,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      {disconnected && <ReconnectBanner />}
+      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>

@@ -1,14 +1,39 @@
+import { useEffect, useState } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 
-export default function ReconnectBanner({ machineId }: { machineId?: string }) {
+/** 「N 秒后重试」：换了重连时刻就按 key 重新挂载，起点取挂载这一刻，之后每秒走一次（只重渲染它自己）。 */
+function RetryCountdown({ at }: { at: number }) {
   const t = useT();
   const T = useTheme();
-  return <div role="status" className="reconnect-banner" style={{
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <span style={{ color: T.textMuted }}>{t('common.retryIn', { seconds: Math.max(0, Math.ceil((at - now) / 1000)) })}</span>;
+}
+
+/**
+ * 连接中断的横幅。
+ * - 不带 machineId：页面和 relay 断了。retryAt 是下一次自动重连的时刻，有就显示倒计时和「立即重连」；
+ *   正在连（或续期中）时 retryAt 为 null，只显示「正在重连」。
+ * - 带 machineId：这个终端所在的开发机不在线（没有倒计时，等开发机自己连回来）。
+ * 倒计时不放进 role=status，读屏不会每秒念一遍。
+ */
+export default function ReconnectBanner({ machineId, retryAt = null, onRetry }: { machineId?: string; retryAt?: number | null; onRetry?: () => void }) {
+  const t = useT();
+  const T = useTheme();
+  return <div className="reconnect-banner" style={{
     flexShrink: 0, background: T.bgCard, color: T.textPrimary, borderBottom: `1px solid ${T.border}`,
-    display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', fontSize: T.fontCaption,
+    display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '7px 12px', fontSize: T.fontCaption,
   }}>
     <span aria-hidden="true" style={{ background: T.textMuted, width: 8, height: 8, borderRadius: '50%' }} />
-    {machineId === undefined ? t('common.reconnecting') : t('errors.machine_offline', { machineId })}
+    <span role="status">{machineId === undefined ? t('common.reconnecting') : t('errors.machine_offline', { machineId })}</span>
+    {retryAt !== null && <RetryCountdown key={retryAt} at={retryAt} />}
+    {retryAt !== null && onRetry && <button type="button" onClick={onRetry} style={{
+      marginLeft: 'auto', background: T.accentDim, color: T.accent, border: `1px solid ${T.borderAccent}`,
+      borderRadius: T.radiusSm, padding: '2px 10px', font: 'inherit', fontWeight: 600, cursor: 'pointer',
+    }}>{t('common.reconnectNow')}</button>}
   </div>;
 }

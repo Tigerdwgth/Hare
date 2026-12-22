@@ -40,6 +40,17 @@ export function NeedsYou({ count, children }: { count: number; children: ReactNo
   </section>;
 }
 
+/** 还没收到第一份开发机列表（首屏握手中）：先说「连接中」，不能当成没有开发机、没有会话。 */
+export function SessionsLoading() {
+  const T = useTheme();
+  const t = useT();
+  const bar = (width: string) => <span aria-hidden="true" style={{ display: 'block', height: 10, width, borderRadius: T.radiusSm, background: T.bgHover }} />;
+  return <div className="sessions-loading" style={{ padding: '14px 12px', display: 'grid', gap: 10, color: T.textMuted, fontSize: '0.8rem' }}>
+    <span role="status">{t('common.connecting')}</span>
+    {bar('80%')}{bar('62%')}{bar('70%')}
+  </div>;
+}
+
 export function EmptySessions({ hasMachines, isAdmin, token }: { hasMachines: boolean; isAdmin: boolean; token: string }) {
   const T = useTheme();
   const t = useT();
