@@ -124,6 +124,8 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
       button.addEventListener('pointermove', () => { window.overLaunch = true; }, { once: true });
       button.addEventListener('pointerdown', () => { window.pressedLaunch = true; }, { once: true });
     })()`);
+    // 上方的内容晚到、把这一行往下挤：菜单跟着走，不会盖住按钮
+    await page.evaluate(`document.querySelector('.path-input').parentElement.before(Object.assign(document.createElement('div'), { style: 'height:30px;flex:none' }))`);
     // 页面刚打开、第一帧还没画出来时 Chrome 会丢掉鼠标事件：先移过去，按钮收到了再点
     let x = 0, y = 0;
     for (const deadline = Date.now() + 15000; !(await page.evaluate('window.overLaunch'));) {

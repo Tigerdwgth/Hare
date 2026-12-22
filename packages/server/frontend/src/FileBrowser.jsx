@@ -39,20 +39,28 @@ function LaunchMenu({ path, choices, onLaunch, T }) {
     setOpen(v => !v);
   }
 
-  // 打开后量一次按钮与菜单的真实尺寸再定位（绘制前完成，不会闪一下）
+  // 打开后量按钮与菜单的真实尺寸再定位（绘制前完成，不会闪一下）。上方的内容晚到会把按钮挤走，
+  // 菜单要跟着走：停在原处会盖住按钮，想再点一次关掉它就成了启动第一项
   useLayoutEffect(() => {
-    if (!open || !anchorRef.current || !menuRef.current) return;
-    const menu = menuRef.current.getBoundingClientRect();
-    setPos(placeLaunchMenu(
-      anchorRef.current.getBoundingClientRect(),
-      { width: menu.width, height: menu.height },
-      { width: window.innerWidth, height: window.innerHeight },
-    ));
+    if (!open) return undefined;
+    let frame = 0, last = null;
+    const follow = () => {
+      const anchor = anchorRef.current.getBoundingClientRect();
+      if (anchor.top !== last?.top || anchor.left !== last.left) {
+        last = anchor;
+        const menu = menuRef.current.getBoundingClientRect();
+        setPos(placeLaunchMenu(anchor, { width: menu.width, height: menu.height }, { width: window.innerWidth, height: window.innerHeight }));
+      }
+      frame = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(frame);
   }, [open]);
 
+  const placed = pos !== null;
   useLayoutEffect(() => {
-    if (pos) menuRef.current.querySelector('[role="menuitem"]').focus({ preventScroll: true });
-  }, [pos]);
+    if (placed) menuRef.current.querySelector('[role="menuitem"]').focus({ preventScroll: true });
+  }, [placed]);
 
   // 点击外部关闭；fixed 定位的菜单不跟着滚动 / 缩放走，发生这两件事也直接收起
   useEffect(() => {
