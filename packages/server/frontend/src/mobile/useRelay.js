@@ -46,7 +46,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const wsReady = relayState === 'open';
   const [machineSnapshot, setMachines] = useState(null);
   const machines = machineSnapshot ?? EMPTY_MACHINES;
-  const [sessions, setSessions] = useState([]);          // session_list：hook 上报的会话
   const [activeSessions, setActiveSessions] = useState([]); // active_sessions：机器上真实存在的终端会话
   const [reportedMachines, recordReport] = useReportedMachines();
   const { notices, notify, dismiss } = useNotices();
@@ -117,8 +116,6 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         setMachines(msg.machines);
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
-      } else if (msg.type === 'session_list') {
-        setSessions(msg.sessions || []);
       } else if (msg.type === 'active_sessions') {
         recordReport(msg.machineId);
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
@@ -243,7 +240,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send, showActionError]);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', machineSnapshot, machines, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   };

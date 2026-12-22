@@ -105,7 +105,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
-  const [sessions, setSessions]             = useState([]);
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
@@ -206,17 +205,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
-  const machines = useMemo(() => {
-    // 优先用服务器推送的在线机器列表；session 里的机器作为补充
-    const map = new Map();
-    onlineMachines.forEach(m => map.set(m.machineId, { machineId: m.machineId, sessionCount: 0, defaultWorkDir: m.defaultWorkDir || '' }));
-    sessions.forEach(s => {
-      if (!map.has(s.machineId)) map.set(s.machineId, { machineId: s.machineId, sessionCount: 0 });
-      map.get(s.machineId).sessionCount++;
-    });
+  // relay 的 session_list 只含在线机器的会话（getAllSessions 遍历的就是在线机器），机器表只看 machine_list
+  const machines = useMemo(() => onlineMachines
+    .map(m => ({ machineId: m.machineId, defaultWorkDir: m.defaultWorkDir || '' }))
     // 与会话分组同一顺序（machineId），不随 machine_list 的连接先后变（见 machine-name.js）
-    return Array.from(map.values()).sort((a, b) => compareMachineId(a.machineId, b.machineId));
-  }, [onlineMachines, sessions]);
+    .sort((a, b) => compareMachineId(a.machineId, b.machineId)), [onlineMachines]);
 
   const activeTerminal = useMemo(() => {
     if (!active) return null;
@@ -297,7 +290,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           setRelayFeatures(msg.features || null);
           setPublicHttpsOrigin(msg.publicHttpsOrigin);
         }
-        if (msg.type === 'session_list') setSessions(msg.sessions);
         if (msg.type === 'machine_list') {
           setOnlineMachines(msg.machines);
           // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
@@ -393,7 +385,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const next = !hideOthers;
     setHideOthers(next);
     saveHideOthers(next);
-    setSessions([]);
     setActiveSessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份

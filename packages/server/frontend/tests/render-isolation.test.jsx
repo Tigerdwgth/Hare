@@ -97,4 +97,12 @@ describe('高频消息不连带终端与会话行重渲染', () => {
     expect(host.querySelectorAll('[data-show-badge]')).toHaveLength(1);
   });
 
+  test('20 条内容相同的 session_list：一次提交都没有', async () => {
+    await bootWithTerminals();
+    const list = { type: 'session_list', sessions: sessions.map(s => ({ sessionId: s.sessionId, machineId: 'workbox' })) };
+    await emit(list);
+    resetCounts();
+    for (let k = 0; k < 20; k++) await emit(list);
+    expect(commits).toBe(0);
+  });
 });

@@ -5,7 +5,7 @@
 // MobileTerminal 全是真组件，事件也都是真派发。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
@@ -891,6 +891,23 @@ describe('高频消息不连带终端与会话行重渲染', () => {
     }
     expect(renders.keyBar).toBe(0);
     expect(renders.badge).toBe(0);
+  });
+
+  test('20 条内容相同的 session_list：一次提交都没有', () => {
+    let commits = 0;
+    act(() => {
+      root.render(
+        <Profiler id="shell" onRender={() => { commits++; }}>
+          <ThemeContext.Provider value={DARK}><MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} /></ThemeContext.Provider>
+        </Profiler>
+      );
+    });
+    feedSessions();
+    const list = { type: 'session_list', sessions: SESSIONS.map(s => ({ sessionId: s.sessionId, machineId: 'workbox' })) };
+    act(() => ws().emit(list));
+    commits = 0;
+    for (let k = 0; k < 20; k++) act(() => ws().emit(list));
+    expect(commits).toBe(0);
   });
 
   test('某个会话有新展示：只有它那一行的徽标重渲染', async () => {
