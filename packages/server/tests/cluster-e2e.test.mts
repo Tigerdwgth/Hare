@@ -182,6 +182,17 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   const msg = JSON.parse(await first);
   assert.equal(typeof msg.type, 'string');
   ws.close();
+  // 票不对：a 在升级前回 HTTP 401，经 b 原样转到客户端（不是 101 之后再 4001）
+  const bad = new WebSocket(`ws://127.0.0.1:${ports.b}/ws?token=not-a-jwt`);
+  const refused = await new Promise<string>((resolve) => {
+    bad.once('open', () => resolve('opened'));
+    bad.once('error', (e) => resolve(e.message));
+  });
+  assert.match(refused, /Unexpected server response: 401/);
+  // 页面与 /assets 的安全头：b 本机出的资源同样带
+  const hdr = await fetch(`http://127.0.0.1:${ports.b}/api/build`);
+  assert.equal(hdr.headers.get('x-frame-options'), 'SAMEORIGIN');
+  await hdr.arrayBuffer();
 
   // 页面资源：带哈希的 /assets/* 本机 dist 里有就由 b 自己出（不经 a）；没有的、入口页仍转给 a
   const asset = fs.readdirSync(path.join(import.meta.dirname, '..', 'frontend', 'dist', 'assets')).find((f) => f.endsWith('.js'));
@@ -190,6 +201,7 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   assert.equal(local.status, 200);
   assert.equal(local.headers.get('x-hare-asset-node'), 'b', '由 b 本机出');
   assert.equal(local.headers.get('content-encoding'), 'br', '预压缩协商照旧');
+  assert.equal(local.headers.get('x-content-type-options'), 'nosniff', 'b 本机出的资源也带安全头');
   await local.arrayBuffer();
   const missing = await fetch(`http://127.0.0.1:${ports.b}/assets/not-built-here-0000.js`);
   assert.equal(missing.headers.get('x-hare-asset-node'), null, 'b 没有的转给 a');

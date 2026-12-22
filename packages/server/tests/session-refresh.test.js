@@ -92,8 +92,12 @@ function openWs(token) {
   sockets.push(socket);
   const opened = new Promise((resolve) => socket.once('message', () => resolve(true)));
   const closed = new Promise((resolve) => socket.once('close', (code) => resolve(code)));
-  socket.on('error', () => {});
-  return { socket, opened, closed };
+  // 握手就被拒（relay 在升级前验票，回 HTTP 401）：ws 报 Unexpected server response: 401
+  const rejected = new Promise((resolve) => socket.on('error', (e) => {
+    const m = /Unexpected server response: (\d+)/.exec(e.message);
+    if (m) resolve(Number(m[1]));
+  }));
+  return { socket, opened, closed, rejected };
 }
 
 const withTimeout = (p, ms, what) => Promise.race([
@@ -230,7 +234,7 @@ test('改密码：旧票全部失效（HTTP 与 WS 握手），返回的新票�
   // 旧票：包括改密码的那一张自己、以及另一台设备的
   assert.strictEqual((await request('POST', '/api/session/refresh', { token: oldA })).status, 401);
   assert.strictEqual((await request('GET', '/api/me', { token: oldA2 })).status, 401);
-  assert.strictEqual(await withTimeout(openWs(oldA2).closed, 3000, '旧票握手'), 4001);
+  assert.strictEqual(await withTimeout(openWs(oldA2).rejected, 3000, '旧票握手'), 401);
 
   // 新票：HTTP、续期、WS 都通；续期后的票沿用新版本
   assert.strictEqual((await request('GET', '/api/me', { token: newA })).status, 200);
@@ -290,12 +294,12 @@ test('版本变化后已建立的 WS 连接被以 4001 断开，其他用户的�
   assert.strictEqual(await withTimeout(again.opened, 3000, '新票重连'), true);
 });
 
-test('握手：无效 / 乱码 / 缺失的 token 都以 4001 关闭', async () => {
-  assert.strictEqual(await withTimeout(openWs('not-a-jwt').closed, 3000, '乱码'), 4001);
-  assert.strictEqual(await withTimeout(openWs('').closed, 3000, '缺失'), 4001);
+test('握手：无效 / 乱码 / 缺失的 token 在升级前就回 HTTP 401，不建 WebSocket', async () => {
+  assert.strictEqual(await withTimeout(openWs('not-a-jwt').rejected, 3000, '乱码'), 401);
+  assert.strictEqual(await withTimeout(openWs('').rejected, 3000, '缺失'), 401);
   const expired = jwt.sign(
     { id: 1, username: 'laoyonghu', role: 'admin', tv: 1, iat: nowSec() - 40 * DAY, exp: nowSec() - 10 * DAY },
     process.env.JWT_SECRET,
   );
-  assert.strictEqual(await withTimeout(openWs(expired).closed, 3000, '过期'), 4001);
+  assert.strictEqual(await withTimeout(openWs(expired).rejected, 3000, '过期'), 401);
 });

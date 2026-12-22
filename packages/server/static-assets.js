@@ -65,6 +65,28 @@ function resolveInRoot(root, urlPath) {
 }
 
 /**
+ * Dashboard 页面、静态资源与 /api 应答一律带的头（/preview 有自己的一套，见 site-preview-http.mts，不经这里）。
+ *   - nosniff：资源只按声明的类型用，上传 / 读出来的文本不会被浏览器当脚本跑；
+ *   - 只许同源嵌入（XFO 给老浏览器，frame-ancestors 给新的）：防点击劫持。Dashboard 自己嵌别人（飞书组件、外部页面）不受影响；
+ *   - Referrer-Policy 用 strict-origin-when-cross-origin（现代浏览器的默认值，这里钉死给老浏览器）：
+ *     跨源只带源、不带地址（地址里有 ?open=机器::会话）。不用 no-referrer：它会让同源 POST 的 Origin 变成 "null"，
+ *     /api/feishu/connect、/api/feishu/embed 靠 Origin 认页面的源，会被拒。
+ * 不给完整的 default-src CSP：直连终端要连 ws://<任意 tailnet 地址>:<随机端口>，飞书组件从它的 CDN 加载脚本与 iframe，
+ * 能放行这些的策略挡不住什么，写窄了又会悄悄打坏功能。
+ */
+const PAGE_SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Content-Security-Policy': "frame-ancestors 'self'",
+});
+
+/** @param {import('node:http').ServerResponse} res */
+function applyPageSecurityHeaders(res) {
+  for (const [k, v] of Object.entries(PAGE_SECURITY_HEADERS)) res.setHeader(k, v);
+}
+
+/**
  * @param {string} distDir 前端构建产物目录
  * @returns {import('express').RequestHandler}
  */
@@ -80,6 +102,8 @@ function createStaticHandler(distDir) {
 
   return function staticAssets(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    // 跟随者本机出 /assets/* 时不经过 index.js 的全局中间件，头在这里也要带上
+    applyPageSecurityHeaders(res);
     const ext = path.extname(req.path);
     if (!COMPRESSIBLE_EXTS.has(ext)) return serve(req, res, next);
 
@@ -116,4 +140,4 @@ function createStaticHandler(distDir) {
   };
 }
 
-module.exports = { createStaticHandler, acceptedEncodings, IMMUTABLE, NO_CACHE };
+module.exports = { createStaticHandler, acceptedEncodings, applyPageSecurityHeaders, PAGE_SECURITY_HEADERS, IMMUTABLE, NO_CACHE };

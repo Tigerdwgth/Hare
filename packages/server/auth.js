@@ -1,5 +1,6 @@
 // packages/server/auth.js
 const bcrypt = require('bcryptjs');
+const { bcryptGate } = require('./login-guard.mts');
 const jwt = require('jsonwebtoken');
 const initSqlJs = require('sql.js');
 const fs = require('node:fs');
@@ -269,7 +270,7 @@ async function createUser(username, password, role = null, { onlyIfEmpty = false
   const db = await getDb();
   // 注册关闭后不再为公开请求计算哈希；最终决定仍由插入语句作出。
   if (onlyIfEmpty && _roles.size) return null;
-  const hash = await bcrypt.hash(password, 12);
+  const hash = await bcryptGate.run(() => bcrypt.hash(password, 12));
   const inserted = db.exec(`INSERT INTO users (username, password_hash, created_at, role)
     SELECT ?, ?, ?, COALESCE(?, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'user' ELSE 'admin' END)
     ${onlyIfEmpty ? 'WHERE NOT EXISTS (SELECT 1 FROM users)' : ''}
@@ -281,13 +282,26 @@ async function createUser(username, password, role = null, { onlyIfEmpty = false
   return { id, username, role: finalRole };
 }
 
-async function verifyPassword(username, password) {
+// 用户不存在时也比对一次（对这把 cost 12 的固定哈希）：否则「不存在」立刻返回、「密码错」要等两三百毫秒，按耗时就能枚举用户名
+const ABSENT_USER_HASH = '$2a$12$dmHtZE3AtaLPlo1gdrF.0.Sad7mkJTNtZgsW6911uOocwwqhTPgv2';
+
+/**
+ * @param {() => void} [beforeCompare] 拿到 bcrypt 名额、比对之前调用（/api/login 在这里占失败名额，抛错则不比对）
+ */
+async function verifyPassword(username, password, beforeCompare) {
   const db = await getDb();
   const rows = db.exec('SELECT id, username, password_hash, role, token_version FROM users WHERE username = ?', [username]);
-  if (!rows.length || !rows[0].values.length) return null;
-  const [id, uname, hash, role, tv] = rows[0].values[0];
-  const ok = await bcrypt.compare(password, hash);
-  return ok && tv === currentTokenVersion(uname) ? { id, username: uname, role, tv } : null;
+  const row = rows.length && rows[0].values.length ? rows[0].values[0] : null;
+  return bcryptGate.run(async () => {
+    beforeCompare?.();
+    if (!row) {
+      await bcrypt.compare(password, ABSENT_USER_HASH);
+      return null;
+    }
+    const [id, uname, hash, role, tv] = row;
+    const ok = await bcrypt.compare(password, hash);
+    return ok && tv === currentTokenVersion(uname) ? { id, username: uname, role, tv } : null;
+  });
 }
 
 // 登录、续期、改密沿用已验证的版本；新建账户尚无旧凭据。
@@ -361,11 +375,11 @@ async function updatePassword(username, oldPassword, newPassword) {
   const [hash] = rows[0].values[0];
 
   // 验证旧密码
-  const valid = await bcrypt.compare(oldPassword, hash);
+  const valid = await bcryptGate.run(() => bcrypt.compare(oldPassword, hash));
   if (!valid) throw new Error('Invalid old password');
 
   // 更新密码，同一条语句里 token_version +1：其他设备手里的票立即作废
-  const newHash = await bcrypt.hash(newPassword, 12);
+  const newHash = await bcryptGate.run(() => bcrypt.hash(newPassword, 12));
   const updated = db.exec(`UPDATE users SET password_hash = ?, token_version = token_version + 1
     WHERE username = ? AND password_hash = ? RETURNING id, role, token_version`, [newHash, username, hash]);
   if (!updated.length) throw new Error('Invalid old password');

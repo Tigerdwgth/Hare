@@ -65,7 +65,9 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
   用的是同一个判定函数（`lib/project-docs.js` 的 `privatePathReason`），直接浏览拒绝提供的也是这些（第 11.5 节）。
 - 清单之外的 HTML（放在别的目录里的看板）在「目录」Tab 里点开即可，同样直接浏览。
 - 指向文件的软链接照常列出（按真实位置过黑名单）；指向目录的软链接不跟进去。
-- `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。
+- `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。另有几处不受这项配置影响、一律拦下：`<HARE_HOME>/config.json`，
+  relay 的数据目录（`<HARE_HOME>/relay`、`relay-node`、`relay-cluster`，以及 `~/.hare` 下同名目录），
+  和没配 `DB_PATH` 的 relay 放在代码旁 `packages/server/` 的 `users.db`、`jwt-secret`、`cluster.json`、`cluster-members.json`。
 
 清单有上限，**到了上限会在清单底部写明**，不会悄悄少：
 
@@ -313,7 +315,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 - **地址**：`/preview/<凭据>/<路径>`。凭据放在**路径段**里，页面里的相对引用（`app.mjs`、`../shared/x.css`、`data.json?t=1`）
   由浏览器按这个前缀解，自然带上它；不靠 Cookie，也不靠请求头。
 - **格式**：`p1.<载荷>.<签名>`。载荷是 base64url 的 JSON：`u` 用户名、`tv` 签发时的 `token_version`、`m` 开发机、`r` 项目根（开发机上的绝对路径，开发机定的）、
-  `exp` 到期时刻、`n` 随机串。签名是 HMAC-SHA256，密钥由登录票的签名密钥派生（`auth.deriveSecret('site-preview')`，
+  `exp` 到期时刻、`n` 随机串，从会话打开时还有 `s` 会话 id。签名是 HMAC-SHA256，密钥由登录票的签名密钥派生（`auth.deriveSecret('site-preview')`，
   不同用途不同密钥）：预览凭据冒充不了登录票，登录票也当不了预览凭据；改任何一个字段（比如换成别的项目根、别的机器）签名就对不上。
 - **怎么申请**：已登录的前端经 WebSocket 发 `site_grant{machineId, path, cwd?, sessionId?, requestId}`。
   relay 校验：机器在线且声明了 `site/1`；带了 `sessionId`（文档面板、手机版从会话打开）时按**会话归属与共享规则**（`session-owners.canAccess`，
@@ -321,6 +323,8 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
   然后让开发机定项目根（`site_root`）：`cwd` 所在的项目（git 工作区顶层，不在仓库里就是 `cwd` 本身）包含这个文件就用它，
   否则按文件所在目录定（在仓库里同样取工作区顶层）。点文件、根外的、黑名单里的在这一步就被拒。
 - **用的时候每次都校验**：签名、到期、`tv` 与该用户**当前**的 `token_version` 相等、用户还在。凭据只认这一台机器、这一个项目根。
+  带 `s` 的（从会话打开的）还要按签发人**当前**的角色重新判一次会话权限：取消共享、转交之后，旧链接的每个请求都回 403，
+  面板的变化检测（`site_changes`）回 `forbidden`、换凭据时被 `site_grant` 拒掉。不带 `s` 的照旧。
 - **有效期**：默认 60 分钟（`server.preview.tokenTtlMinutes`）。面板里的预览在剩不到 60 秒时自动换一张新的并重新载入 iframe 里当前那一页；
   凭据被作废（改了密码、重新登录过）时同样换新。新标签页里整页打开的那份没人替它续：过期后再请求得到一页 410「预览链接已过期」，回到面板重新打开即可。
 - **撤销登录**：改密码会让 `token_version` +1，此前签发的所有预览凭据下一次请求就回 401「登录已失效」（有测试）。
@@ -375,7 +379,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
    relay 又不用 Cookie，所以每个要登录的接口都是 401；而且 `/api/*` 不回 CORS 头，连不需要登录的接口的响应它都读不到（`fetch` 直接失败）。
    带 JSON 请求体的写接口还要先过预检，`/api/*` 不认预检，请求根本发不出去。
 3. **连不上 relay 的 WebSocket**：WebSocket 不受同源策略约束，但 relay 握手只认地址里的登录票（浏览器）或 `x-machine-token` 请求头（开发机，浏览器设不了），
-   没有票就以 4001 关闭。
+   没有票在升级前就回 HTTP 401，连接根本建不起来。
 4. **带不走 Dashboard**：没有 `allow-top-navigation`，面板里的页面导航不了最外层的 Dashboard；没有 `allow-modals`，不能弹 `alert` 卡住面板。
 5. **读不到项目根之外、读不到点文件和私钥**：凭据只认签发时的那台机器、那个项目根；路径规则见 11.5。
 6. **不能借预览路由做别的**：`/preview/` 只接 `GET` / `HEAD` / `OPTIONS`。
@@ -399,7 +403,7 @@ Dashboard 打开新标签页用的是 `noopener`，已经没有可切断的引�
 **浏览器实证**（`tests/site-preview-browser.test.mts`，无头 Chrome + 真 relay + 真 daemon）：Dashboard 源的 `localStorage` 里先存好真登录票、
 写一个 Cookie，再分别整页打开、嵌进带同一组 `sandbox` 的 iframe 打开一份看板（模块脚本 → 相对 `import` → `fetch('data.json')` → 画 SVG 柱子）。
 两种方式下：图都画出来了，CSS 里的背景图和字体都去取了；`self.origin === 'null'`，`localStorage` 与 `document.cookie` 抛 `SecurityError`，
-`fetch('/api/me')`（带不带 `credentials`）都以 `TypeError` 失败，`new WebSocket('/ws')` 以 4001 关闭，嵌在 iframe 里时 `parent.document` 抛 `SecurityError`、
+`fetch('/api/me')`（带不带 `credentials`）都以 `TypeError` 失败，`new WebSocket('/ws')` 没连上就以 1006 关闭（升级被 401 拒绝），嵌在 iframe 里时 `parent.document` 抛 `SecurityError`、
 父页面的 `iframe.contentDocument` 是 `null`，而 Dashboard 源里的登录票原样还在；点页面里的相对链接跳到第二页、带着 `#top`，第二页同样是不透明源。
 
 ### 11.4 消息
@@ -499,7 +503,7 @@ relay 的这组在 relay 机器的 `~/.hare/config.json` 里：`node bin/cli.js 
 | 304 / 206 / 416 | 条件请求命中 / 部分内容 / 范围不可满足 |
 | 400 | 路径不合法（`..`、编码绕过、空段……） |
 | 401 | 凭据签发后改过密码（撤销登录） |
-| 403 | 根外、黑名单、点文件、私钥 / 证书 |
+| 403 | 根外、黑名单、点文件、私钥 / 证书；从会话打开的凭据，签发人已看不到那个会话 |
 | 404 | 凭据无效（签名不对、格式不对），或文件 / 入口页不存在 |
 | 405 | 不是 GET / HEAD / OPTIONS |
 | 410 | 凭据过期 |
@@ -572,6 +576,6 @@ relay 声明 `session-docs/1`。daemon 发现 relay 没有声明它时，直接�
 
 浏览器可以回复、编辑或删除自己的留言，解决或重新打开线程。删除最后一条留言时线程消失。「交给 agent」默认选文件夹内最近活跃的 agent，会话收到引文、文件路径和回复命令。agent 的回复带会话名和工具标签。
 
-批注按开发机和绝对路径存在 relay 的 `doc-annotations.json`。访问沿用目录预览：登录后可读取开发机允许访问的文件；每次订阅、修改和 CLI 读取都经 daemon 检查文件。文件夹是个人的，能读同一文件的用户共享其批注。移除文件夹关联保留文档和讨论。开发机离线时页面提示离线。
+批注按开发机和绝对路径存在 relay 的 `doc-annotations.json`。每次订阅、修改和 CLI 读取都经 daemon 检查文件（受文件访问策略限制）。网页上的订阅、新建、回复、解决、编辑、删除和派给会话还要求能访问这份文档：管理员；或自己的项目文件夹里挂着它（含同目录及子目录下从它点进去的文档）；或这台开发机上有自己能看到的会话（自己的、共享给自己的），工作目录或所在 git 仓库包含它。都不满足时回 `annotation_forbidden`，也拿不到线程；订阅之后失去访问权（如被取消共享）就不再推送更新。文件夹是个人的，能访问同一文件的用户共享其批注。移除文件夹关联保留文档和讨论。开发机离线时页面提示离线。
 
 HTML 仍在不透明源沙箱中运行。带批注的预览通过页面脚本读取选区、绘制高亮，父页面校验窗口与文档后通过该页专属的 MessagePort 交换引文和定位事件。

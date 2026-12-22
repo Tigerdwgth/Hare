@@ -467,6 +467,16 @@ export function listFolders(username: string): FolderView[] {
   return out;
 }
 
+/** 这个人的文件夹里挂着的、这台机器上的本地文档（开发机解析过的绝对路径）。文档批注据此判权限（local-docs.mts）。 */
+export function localDocumentPaths(username: string, machineId: string): string[] {
+  const out: string[] = [];
+  for (const f of folders.values()) {
+    if (f.owner !== username) continue;
+    for (const d of f.panel.documents) if (d.kind === 'local' && d.machineId === machineId) out.push(d.path);
+  }
+  return out;
+}
+
 /** 这个人把某个会话放在了哪个文件夹；没归类返回 null。 */
 export function folderOf(username: string, machineId: string, sessionId: string): string | null {
   return assignments.get(username)?.get(key(machineId, sessionId)) ?? null;

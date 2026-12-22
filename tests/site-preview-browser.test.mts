@@ -4,7 +4,7 @@
 // 沙箱 iframe 里，验证：
 //   (a) 模块脚本、相对 import、fetch 同目录的数据都能跑，图表画得出来；CSS 里的背景图、字体也去取了；
 //   (b) 页面运行在不透明源里：读 localStorage / document.cookie 抛 SecurityError，碰不到父页面；
-//       请求 Dashboard 的 /api/me 拿不到东西，连 /ws 被 4001 关掉 —— 即使 Dashboard 源里此刻就存着登录票。
+//       请求 Dashboard 的 /api/me 拿不到东西，连 /ws 在握手时就被拒（没连上就 1006） —— 即使 Dashboard 源里此刻就存着登录票。
 // 本机没有 Chrome（CI 的 Linux 机器）时整份跳过。本文件改了 HOME / HARE_HOME，单独成文件。
 import { test, before, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,8 +65,9 @@ probes.api = await fetch('/api/me').then((r) => r.text().then((t) => 'status ' +
 probes.apiWithCreds = await fetch('/api/me', { credentials: 'include' }).then((r) => 'status ' + r.status, (e) => 'blocked ' + e.name);
 probes.ws = await new Promise((resolve) => {
   const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
-  ws.onopen = () => {};
-  ws.onclose = (e) => resolve('closed ' + e.code);
+  let opened = false;
+  ws.onopen = () => { opened = true; };
+  ws.onclose = (e) => resolve((opened ? 'closed ' : 'refused ') + e.code);
   setTimeout(() => resolve('timeout'), 4000);
 });
 const data = await fetch('data.json').then((r) => r.json());
@@ -171,7 +172,7 @@ function assertIsolated(r: Record<string, any>, framed: boolean) {
   // /api/me 没有 CORS 头：不透明源发过去的请求，响应对页面不可见（fetch 直接失败）；何况请求里本来就没有登录票
   assert.equal(r.api, 'blocked TypeError');
   assert.equal(r.apiWithCreds, 'blocked TypeError');
-  assert.equal(r.ws, 'closed 4001', '不带登录票连不上 relay 的 WebSocket');
+  assert.equal(r.ws, 'refused 1006', '不带登录票连不上 relay 的 WebSocket（升级前就回 HTTP 401，页面只看到没连上就 1006）');
   assert.deepEqual(r.bars, [30, 10, 40, 10, 50], '模块脚本 + 相对 import + fetch 数据画出了图');
   assert.match(r.bg, /img\/bg\.png/);
 }

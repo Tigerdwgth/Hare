@@ -33,7 +33,7 @@ const EMPTY_MACHINES = [];
  *        续期换票不会让连接重建。
  * @param {object} handlers
  * @param {() => Promise<string|null>} handlers.onAuthFailed
- *        relay 回 4001（token 失效）→ 去续期：resolve 新票就用它重连；
+ *        relay 回 4001（token 失效）或握手就被拒（没连上就断）→ 去续期：resolve 新票就用它重连；
  *        续期被拒时调用方已退出登录（组件卸载），其余情况（断网等）resolve null，按退避重连
  * @param {(machineId: string, sessionId: string) => void} [handlers.onCloseSession]
  *        会话归属鉴权被拒：把这个会话的终端关掉，否则它会每次重连都重试
@@ -150,7 +150,9 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       wsRef.current = socket;
       setWs(socket);
 
+      let opened = false;
       socket.onopen = () => {
+        opened = true;
         setRelayState('open');
         reconnectDelay = INITIAL_RECONNECT_DELAY;
       };
@@ -163,7 +165,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       socket.onclose = (e) => {
         setRelayState('disconnected');
         recordReport(null);
-        if (e.code === 4001) {
+        // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，同样先续期（见 Dashboard.jsx）
+        if (e.code === 4001 || !opened) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，调用方会退出登录，组件卸载后 disposed 为真，不再重连。
           Promise.resolve(handlersRef.current.onAuthFailed()).then((fresh) => {

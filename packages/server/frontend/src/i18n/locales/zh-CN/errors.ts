@@ -48,6 +48,8 @@ export default {
   register_failed: '注册失败',
   create_user_failed: '创建失败',
   invalid_credentials: '用户名或密码错误',
+  login_locked: '登录失败次数过多，请 {retryAfter} 秒后再试',
+  auth_busy: '服务器正忙，请 {retryAfter} 秒后再试',
   user_gone: '用户已不存在，请重新登录',
   nickname_not_string: '昵称必须是字符串',
   nickname_control_chars: '昵称不能包含换行或控制字符',

@@ -44,11 +44,19 @@ function closedWithin(ws, what, ms = 2000) {
   return Promise.race([ws.closed, sleep(ms).then(() => { throw new Error(`超时：${what}`); })]);
 }
 
+function rejectedWithin(ws, what, ms = 2000) {
+  return Promise.race([ws.rejected, sleep(ms).then(() => { throw new Error(`超时：${what}`); })]);
+}
+
 function track(ws) {
   ws.msgs = [];
   ws.closed = new Promise((resolve) => ws.once('close', (code) => resolve(code)));
+  // 握手就被拒（relay 在升级前验凭据，回 HTTP 401）：ws 报 Unexpected server response: 401
+  ws.rejected = new Promise((resolve) => ws.on('error', (e) => {
+    const m = /Unexpected server response: (\d+)/.exec(e.message);
+    if (m) resolve(Number(m[1]));
+  }));
   ws.on('message', (d) => ws.msgs.push(JSON.parse(d)));
-  ws.on('error', () => {});
   sockets.push(ws);
   return ws;
 }
@@ -350,7 +358,7 @@ test('旧全局 token 报已登记机器的名字被拒绝，真机连接不受�
   const fake = track(new WebSocket(`ws://127.0.0.1:${port}/ws`, {
     headers: { 'x-machine-token': 'legacy-token', 'x-machine-id': 'bound1' },
   }));
-  assert.equal(await closedWithin(fake, '冒充连接被拒'), 4001);
+  assert.equal(await rejectedWithin(fake, '冒充连接被拒'), 401);
   assert.equal(relay.getMachine('bound1')?.ws.readyState, 1);
   assert.equal(real.readyState, WebSocket.OPEN);
 
@@ -370,7 +378,7 @@ test('用邀请码给已登记机器换 token：旧凭据建立的连接被踢�
   assert.equal(await closedWithin(old, '旧连接被踢'), 4003);
 
   const retry = track(new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { 'x-machine-token': boundToken } }));
-  assert.equal(await closedWithin(retry, '旧 token 被拒'), 4001);
+  assert.equal(await rejectedWithin(retry, '旧 token 被拒'), 401);
   const fresh = await openMachine(joined.body.machineToken, 'bound1', []);
   assert.equal(relay.getMachine('bound1')?.ws.readyState, 1);
   fresh.close();

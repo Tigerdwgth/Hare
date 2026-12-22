@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, WebSocket } from 'ws';
-import { verifyTicket, isDirectUrl } from './direct-ticket.mts';
+import { verifyTicket, isDirectUrl, TICKET_TTL_MS } from './direct-ticket.mts';
 
 export interface DirectTerminalConfig {
   /** false = 不开直连端口。默认开（只在本机有 tailnet 地址时） */
@@ -37,6 +37,11 @@ export interface DirectTerminalConfig {
 const MAX_PAYLOAD = 1024 * 1024;
 /** 心跳：这么久没回 pong 的连接直接断掉（浏览器睡眠、断网后不会自己说再见）。 */
 const HEARTBEAT_MS = 20_000;
+/**
+ * 用过 / 被收回的订阅号记多久：票自签发起 TICKET_TTL_MS 内有效，收回总在签发之后，
+ * 从收回时起再记两倍时长，两端时钟差几十秒也不会让旧票重新进场。
+ */
+const SPENT_TTL_MS = 2 * TICKET_TTL_MS;
 
 /** 本机的 tailnet IPv4（Tailscale 的 100.64.0.0/10 地址）。 */
 export function tailnetAddress(ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): string | null {
@@ -82,6 +87,11 @@ export class DirectTerminalServer {
   #relayInstance: string | null = null;
   readonly #subs = new Map<string, Subscription>();
   readonly #bySession = new Map<string, Set<Subscription>>();
+  /**
+   * 票是一次性的：订阅号第一次订阅成功后记下是哪条连接，别的连接再拿这张票一律不认；
+   * relay 收回（direct_close，可能比 subscribe 先到）的记成 null，谁来都不认。到期由心跳清掉。
+   */
+  readonly #spent = new Map<string, { socket: WebSocket | null; until: number }>();
   #server: http.Server | https.Server | null = null;
   #wss: WebSocketServer | null = null;
   #heartbeat: NodeJS.Timeout | null = null;
@@ -136,6 +146,7 @@ export class DirectTerminalServer {
 
   /** relay 收回一条订阅（观众关了标签、断线、权限没了）。 */
   close(subId: string, code = 'closed'): void {
+    this.#spent.set(subId, { socket: null, until: this.#now() + SPENT_TTL_MS });
     const sub = this.#subs.get(subId);
     if (!sub) return;
     this.#drop(sub);
@@ -153,6 +164,7 @@ export class DirectTerminalServer {
     for (const client of this.#wss?.clients ?? []) client.terminate();
     this.#subs.clear();
     this.#bySession.clear();
+    this.#spent.clear();
     await new Promise<void>(resolve => { this.#wss ? this.#wss.close(() => resolve()) : resolve(); });
     await new Promise<void>(resolve => { this.#server ? this.#server.close(() => resolve()) : resolve(); });
     this.#wss = null;
@@ -184,12 +196,15 @@ export class DirectTerminalServer {
     const subId = msg.subId;
     if (msg.type === 'subscribe') {
       const ticket = this.#keys.map(key => verifyTicket(key, msg.ticket, this.#now())).find(Boolean);
+      const spent = this.#spent.get(subId);
       const taken = this.#subs.get(subId);
-      if (!ticket || ticket.machineId !== this.#machineId || ticket.subId !== subId || (taken && taken.socket !== socket)) {
+      if (!ticket || ticket.machineId !== this.#machineId || ticket.subId !== subId
+        || (spent && spent.socket !== socket) || (taken && taken.socket !== socket)) {
         this.#reply(socket, { type: 'subscribe_error', subId, code: 'ticket_invalid' });
         return;
       }
       if (taken) this.#drop(taken);
+      this.#spent.set(subId, { socket, until: this.#now() + SPENT_TTL_MS });
       const sub: Subscription = { subId, sessionId: ticket.sessionId, socket };
       this.#subs.set(subId, sub);
       let set = this.#bySession.get(sub.sessionId);
@@ -222,6 +237,8 @@ export class DirectTerminalServer {
   }
 
   #beat(): void {
+    const now = this.#now();
+    for (const [subId, { until }] of this.#spent) if (until < now) this.#spent.delete(subId);
     for (const client of this.#wss?.clients ?? []) {
       if (!this.#alive.has(client)) { client.terminate(); continue; }
       this.#alive.delete(client);

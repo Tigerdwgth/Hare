@@ -334,6 +334,8 @@ Open `http://<relay-host>:3000` in a browser (mobile: `/m`) and log in with the 
 
 - **Private network**: the recommended setup puts the relay and the dev machines in one Tailscale network, binds `HOST` to the Tailscale IP and opens no port to the public internet.
 - **HTTPS**: system notifications (Web Push) and clipboard reading require an https page. Give the relay a certificate (`SSL_CERT` / `SSL_KEY`) or put a TLS reverse proxy such as `tailscale serve` in front of it.
+- **Sign-in limits**: after 5 failed sign-ins in a row for one username (existing or not), that username is locked for 30 seconds, doubling with each further failure up to 15 minutes; the sign-in page says how long to wait, and a successful sign-in resets the count. Anyone can therefore lock an account for a while by mistyping its password on purpose.
+- **Embedding**: Dashboard pages and `/api` only allow being framed by pages of the same origin (`X-Frame-Options: SAMEORIGIN`, CSP `frame-ancestors 'self'`).
 
 ## Configuration file
 

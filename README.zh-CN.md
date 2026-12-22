@@ -338,6 +338,8 @@ Linux 服务器上再执行一次 `sudo loginctl enable-linger <用户名>`，�
 
 - **内网访问**：推荐把 relay 和开发机都放进同一个 Tailscale 网络，`HOST` 绑 Tailscale IP，不向公网开端口。
 - **HTTPS**：系统通知（Web Push）和读剪贴板要求页面是 https。可以给 relay 配证书（`SSL_CERT` / `SSL_KEY`），也可以在前面放一层带证书的反向代理（比如 `tailscale serve`）。
+- **登录限速**：同一个用户名（不论存不存在）连续输错 5 次就锁 30 秒，之后每再错一次翻倍，最长 15 分钟；登录页会提示要等几秒，登录成功一次就清零。因此别人故意输错也能把某个账号锁上一阵。
+- **页面嵌入**：Dashboard 的页面和 `/api` 只许同源页面用 iframe 嵌入（`X-Frame-Options: SAMEORIGIN`、CSP `frame-ancestors 'self'`）。
 
 ## 配置文件
 

@@ -117,6 +117,8 @@ afterEach(() => {
 });
 
 describe('连接', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   test('带着 token 连 /ws，并按偏好带上 ownOnly', () => {
     mount();
     expect(ws()).toBeTruthy();
@@ -133,9 +135,30 @@ describe('连接', () => {
 
   test('relay 判 token 失效（4001）→ 交给续期逻辑，不立刻重连', () => {
     mount();
+    act(() => { ws().onopen?.(); });
     act(() => { ws().onclose?.({ code: 4001, reason: 'Unauthorized' }); });
     expect(authFailed).toBe(1);
     expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  // 换到的新票用在重连上，由 session-refresh-wiring.test.jsx 经真 App 验（这里的 token 属性不随续期变）
+  test('握手就被拒（新 relay 回 HTTP 401，浏览器只看到没连上就 1006）→ 同样先交给续期，续期回来再重连', async () => {
+    vi.useFakeTimers();
+    mount();
+    await act(async () => { ws().onclose?.({ code: 1006, reason: '' }); });
+    expect(authFailed).toBe(1);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  test('连上过再断（1006）：不续期，直接按退避重连', () => {
+    vi.useFakeTimers();
+    mount();
+    act(() => { ws().onopen?.(); });
+    act(() => { ws().onclose?.({ code: 1006, reason: '' }); });
+    expect(authFailed).toBe(0);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(FakeWebSocket.instances).toHaveLength(2);
   });
 });
 
@@ -143,22 +166,23 @@ describe('连接', () => {
 // 不能再干等剩下的延迟 —— 「连接中断」横幅挂半分钟，看起来就是终端卡死了。
 describe('切回前台 / 网络恢复', () => {
   const latest = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
-  const dropLatest = () => act(() => { latest().readyState = FakeWebSocket.CLOSED; latest().onclose?.({ code: 1006, reason: '' }); });
+  // 断线期间的重连都是没连上就断：每次先续期（这里的 onAuthFailed 立即回 null）再排重连，异步 act 让续期的 Promise 落地
+  const dropLatest = () => act(async () => { latest().readyState = FakeWebSocket.CLOSED; latest().onclose?.({ code: 1006, reason: '' }); });
   const fire = (target, type) => act(() => { target.dispatchEvent(new window.Event(type)); });
 
   afterEach(() => { vi.useRealTimers(); });
 
-  test('断线后在退避等待中切回前台：立刻重连，原来那个定时器不再多连一条', () => {
+  test('断线后在退避等待中切回前台：立刻重连，原来那个定时器不再多连一条', async () => {
     vi.useFakeTimers();
     mount();
     // 连续失败几次，退避涨到 8s
-    dropLatest();
+    await dropLatest();
     act(() => { vi.advanceTimersByTime(1000); });
-    dropLatest();
+    await dropLatest();
     act(() => { vi.advanceTimersByTime(2000); });
-    dropLatest();
+    await dropLatest();
     act(() => { vi.advanceTimersByTime(4000); });
-    dropLatest();
+    await dropLatest();
     expect(FakeWebSocket.instances).toHaveLength(4);
 
     expect(document.visibilityState).toBe('visible');
@@ -171,15 +195,15 @@ describe('切回前台 / 网络恢复', () => {
     expect(FakeWebSocket.instances).toHaveLength(5);
 
     // 退避也回到起点：这条再断，1s 就重连
-    dropLatest();
+    await dropLatest();
     act(() => { vi.advanceTimersByTime(1000); });
     expect(FakeWebSocket.instances).toHaveLength(6);
   });
 
-  test('网络恢复（online）同样立刻重连', () => {
+  test('网络恢复（online）同样立刻重连', async () => {
     vi.useFakeTimers();
     mount();
-    dropLatest();
+    await dropLatest();
     fire(window, 'online');
     expect(FakeWebSocket.instances).toHaveLength(2);
   });
@@ -199,10 +223,10 @@ describe('切回前台 / 网络恢复', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
-  test('卸载后不再响应前后台切换', () => {
+  test('卸载后不再响应前后台切换', async () => {
     vi.useFakeTimers();
     mount();
-    dropLatest();
+    await dropLatest();
     act(() => root.unmount());
     fire(document, 'visibilitychange');
     fire(window, 'online');

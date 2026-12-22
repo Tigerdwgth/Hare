@@ -274,7 +274,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
       wsRef.current = ws;
 
+      let opened = false;
       ws.onopen = () => {
+        opened = true;
         console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
@@ -339,7 +341,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
         setRelayState('disconnected');
         recordReport(null);
-        if (e.code === 4001) {
+        // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，
+        // 分不清是票的问题还是网络 / relay 没起来，一样先续期：续期 401 才登出，断网 / relay 不在时续期失败、原票照用。
+        if (e.code === 4001 || !opened) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
           Promise.resolve(authCallbacksRef.current.onAuthFailed()).then((fresh) => {
