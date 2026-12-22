@@ -5,7 +5,7 @@
 // （code 的收集与核对在 i18n-server-codes.test.ts，这里只钉住强调色这一条）。
 import { test, expect } from 'vitest';
 import { ACCENT_PRESET_IDS, isAccentChoice } from '../src/accent/presets';
-import { CATALOGS } from '../src/i18n/catalog';
+import { CATALOGS } from './support/catalogs';
 import { requireServer } from './support/server-source.js';
 
 const rules = requireServer('profile-rules.js');

@@ -155,7 +155,8 @@ describe('「文档」按钮', () => {
     // 并排：面板定宽、不是盖在上面的浮层；终端的输入框照常可见
     expect(shell().style.position).toBe('relative');
     expect(sideWidth()).toBe(520);
-    expect(visibleComposer()).toBeTruthy();
+    // 终端在懒加载分块里，测试机忙时可能比文档面板晚到：等它出来
+    expect(await waitFor(() => visibleComposer(), '终端输入框')).toBeTruthy();
     expect(host.querySelector('.md-body h1').textContent).toBe('A 项目');
     // 清单上的标记
     expect(host.querySelector('[data-doc-path="docs/my plan.md"] [data-doc-git]').textContent).toBe('新文件');

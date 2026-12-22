@@ -14,8 +14,6 @@ import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './fe
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useReportedMachines } from './composer-session';
-import AddUser from './AddUser';
-import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
@@ -28,7 +26,6 @@ import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
-import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
@@ -87,6 +84,10 @@ const TerminalPanel = lazyPanel(loadTerminalPanel);
 // 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
 prefetchChunk(loadTerminalPanel, hasSavedTabs(OPEN_TERMINALS_KEY));
 const PixelView = lazyPanel(() => import('./PixelView'));
+// 管理员才用、偶尔才开的弹窗
+const AddUser = lazyPanel(() => import('./AddUser'));
+const MachinesPanel = lazyPanel(() => import('./MachinesPanel'));
+const ChangePasswordModal = lazyPanel(() => import('./ChangePasswordModal'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
 // 会话间消息抽屉：只有点开「消息」才用到
 const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
@@ -1166,8 +1167,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-      {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
-      {isAdmin && showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
+      {isAdmin && showAddUser && <LazyPanel overlayZIndex={100}><AddUser token={token} onClose={() => setShowAddUser(false)} /></LazyPanel>}
+      {isAdmin && showMachines && <LazyPanel overlayZIndex={80}><MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} /></LazyPanel>}
       {showSettings && (
         <LazyPanel overlayZIndex={80}>
           <SettingsModal
@@ -1209,7 +1210,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       )}
       <NoticeStack notices={notices} onDismiss={dismiss} />
       {showPasswordModal && (
-        <ChangePasswordModal
+        <LazyPanel overlayZIndex={1000}><ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}
           onSuccess={(renewedToken) => {
             setShowPasswordModal(false);
@@ -1217,7 +1218,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             onTokenRenewed(renewedToken);
             notify(t('dashboard.passwordChanged'));
           }}
-        />
+        /></LazyPanel>
       )}
     </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>

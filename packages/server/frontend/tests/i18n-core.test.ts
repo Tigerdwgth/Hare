@@ -7,7 +7,8 @@ import {
   markLocalePushed, bootLocale, subscribeLocale, formatRelativeTime, formatDuration, formatBytes, formatList,
   formatDateTime, formatClock, formatNumber,
 } from '../src/i18n';
-import { CATALOGS, placeholdersOf, lookup, type MessageKey } from '../src/i18n/catalog';
+import { placeholdersOf, lookup, type MessageKey } from '../src/i18n/catalog';
+import { CATALOGS } from './support/catalogs';
 import { describeServerMessage, knowsServerCode } from '../src/i18n/server-errors';
 import { resolveAccountLocale } from '../src/i18n/account';
 import type { Entry } from '../src/i18n/types';

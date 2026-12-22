@@ -28,9 +28,13 @@ export default defineConfig({
         // 两个入口共用的那块（React / xterm / src 下的公共模块）会被拆成一个
         // 独立 chunk，rollup 默认拿它里面第一个模块的名字命名 —— 排查线上产物时
         // 会看到「app-height-xxx.js 有 540KB」这种误导性文件名，显式叫 shared。
-        chunkFileNames: (chunk) => (chunk.name.startsWith('vendor-')
-          ? 'assets/[name]-[hash].js'
-          : 'assets/shared-[hash].js'),
+        // 两种语言的词条块叫 locale-<语言>：入口在首次渲染前就要加载当前语言那块，
+        // website/tools/perf/load-assets.mts 靠这个名字把它算进首屏。
+        chunkFileNames: (chunk) => {
+          if (chunk.name.startsWith('vendor-')) return 'assets/[name]-[hash].js';
+          const locale = /\/src\/i18n\/locales\/([^/]+)\/index\.ts$/.exec(chunk.facadeModuleId || '');
+          return locale ? `assets/locale-${locale[1]}-[hash].js` : 'assets/shared-[hash].js';
+        },
         // 两个入口共用的第三方库（首屏 React、打开终端时的 xterm）单独成块。它们只在升级依赖时才变，
         // 而本项目部署很勤（rsync 一份新 dist 就上线）：和 src 下的共用模块混在一个块里时，
         // 改一行业务代码就换一个 hash，所有开着的页面刷新时都要把 500 多 KB 重新下一遍。

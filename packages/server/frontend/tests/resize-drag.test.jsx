@@ -96,14 +96,20 @@ describe('文档面板', () => {
     const docs = Array.from(host.querySelectorAll('button.view-pill')).find(b => b.textContent.includes('文档'));
     await act(async () => { docs.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     let request;
-    for (let i = 0; i < 100 && !(request = ws().sent.find(m => m.type === 'list_project_docs')); i++) {
+    for (let i = 0; i < 250 && !(request = ws().sent.find(m => m.type === 'list_project_docs')); i++) {
       await act(async () => { await sleep(20); });
     }
     await act(async () => {
       ws().emit({ ...request, type: 'project_docs', root: '/proj/a', git: false, capsHit: [], limits: {},
         docs: [{ path: 'README.md', kind: 'md', group: 'core', pinned: true, size: 9, mtime: 1, git: 'clean' }] });
     });
-    for (let i = 0; i < 100 && !host.querySelector('[data-docs-shell="side"] [data-doc-path]'); i++) {
+    // 面板会接着读第一篇：也替开发机回了，等它渲染完，拖动期间不再有别的更新
+    let read;
+    for (let i = 0; i < 250 && !(read = ws().sent.find(m => m.type === 'read_file')); i++) {
+      await act(async () => { await sleep(20); });
+    }
+    await act(async () => { ws().emit({ ...read, type: 'file_content', content: '# A\n', mtime: 1, size: 4 }); });
+    for (let i = 0; i < 250 && !host.querySelector('[data-docs-shell="side"] .md-body h1'); i++) {
       await act(async () => { await sleep(20); });
     }
     const shell = host.querySelector('[data-docs-shell="side"]');

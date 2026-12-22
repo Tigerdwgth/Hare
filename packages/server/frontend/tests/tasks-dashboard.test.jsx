@@ -4,7 +4,7 @@
 // App → Dashboard → SessionTabs / TaskBoard / TaskDrawer 全是真组件，事件真派发；
 // 替身只有宿主 API（见 tests/support/dashboard-harness.js）。消息形状照三方契约（任务对象全字段、候选、stats）。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -58,6 +58,8 @@ const fire = async (el, type, init = {}) => {
   return ev;
 };
 const click = (el) => fire(el, 'click');
+// 文件页签、改密码弹窗是懒加载分块：点开后等分块到了再看
+const openLazy = async (el) => { await click(el); await act(() => vi.dynamicImportSettled()); };
 const contextMenu = (el) => fire(el, 'contextmenu');
 /** 原生 HTML5 拖放（jsdom 没有 DragEvent 构造器，用普通 Event；看板不依赖 dataTransfer）。 */
 const drag = async (el, type) => {
@@ -258,7 +260,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(settings.textContent).toContain('没有负载数据');
     // 「修改密码」= 设置关掉、改密码弹窗打开
     await click(settingsTab('账号'));
-    await click(buttons(settings).find(b => b.textContent === '修改密码'));
+    await openLazy(buttons(settings).find(b => b.textContent === '修改密码'));
     expect(host.querySelector('[role="dialog"][aria-label="设置"]')).toBeNull();
     expect(host.querySelector('input[type="password"]')).toBeTruthy();
     await click(buttons().find(b => b.textContent === '取消'));
@@ -270,7 +272,7 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     expect(menuItem('派任务给它…')).toBeUndefined();
     expect(menuItem('接活')).toBeUndefined();
     await fire(document.body, 'mousedown');
-    await click(byText('目录'));
+    await openLazy(byText('目录'));
     expect(sent('suggest_machines')).toHaveLength(0);
     expect(host.querySelector('.machine-suggestion')).toBeNull();
   });
@@ -589,7 +591,7 @@ describe('机器负载', () => {
 
   test('目录页推荐仅作提示，不改默认选择', async () => {
     await boot();
-    await click(byText('目录'));
+    await openLazy(byText('目录'));
     const [req] = sent('suggest_machines');
     expect(req).toEqual({ type: 'suggest_machines', requestId: expect.any(String), purpose: 'new_session' });
     await act(async () => {
@@ -609,7 +611,7 @@ describe('机器负载', () => {
   test('已明确选过机器：推荐不改选择，点「改用它」才换', async () => {
     localStorage.setItem('preferredMachine', 'mA');
     await boot();
-    await click(byText('目录'));
+    await openLazy(byText('目录'));
     const [req] = sent('suggest_machines');
     await act(async () => {
       ws().emit({ type: 'machine_suggestions', requestId: req.requestId, purpose: 'new_session', machines: [{ machineId: 'mB', score: 80, reasons: ['CPU 空闲 81%'], blockers: [] }] });
@@ -621,7 +623,7 @@ describe('机器负载', () => {
 
   test('没收到回复（或候选全被挡住）就维持原来的默认机器', async () => {
     await boot();
-    await click(byText('目录'));
+    await openLazy(byText('目录'));
     expect(Array.from(host.querySelectorAll('select')).map(s => s.value)).toEqual(['mA']);
     const [req] = sent('suggest_machines');
     await act(async () => {

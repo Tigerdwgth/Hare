@@ -10,7 +10,6 @@ import { sessionLightTitle } from './session-light';
 import { SessionLight, SessionName, NeedsYou, EmptySessions } from './SessionListParts';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
-import FileBrowser from './FileBrowser';
 import { createOffscreenTracker } from './offscreen-tracker';
 import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
@@ -418,6 +417,8 @@ const GROUP_NAME_MIN = '7ch';
 
 // 管理员才用得到的转交对话框，按需加载，不占首屏
 const SessionTransfer = lazyPanel(() => import('./SessionTransfer'));
+// 「文件」页签点开才用到
+const FileBrowser = lazyPanel(() => import('./FileBrowser'));
 
 // 分组标题右侧的计数：「N 会话」+ 有在跑的时「M 工作中」
 // 管理员按人分组的组标题（OwnerGroup）也用它
@@ -972,7 +973,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {transferSession && <LazyPanel><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>}
       {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
-      {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
+      {tab === 'files'   && <LazyPanel><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}
     </div>
   );
 }

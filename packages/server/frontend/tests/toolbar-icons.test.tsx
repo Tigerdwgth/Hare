@@ -32,6 +32,8 @@ afterEach(() => {
 
 const ws = () => must(FakeWebSocket.instances.at(-1), 'WebSocket');
 const click = (el: Element) => act(async () => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true })); });
+// 改密码、添加用户、开发机都是懒加载的弹窗：点开后等分块到了再看
+const openLazy = async (el: Element) => { await click(el); await act(() => vi.dynamicImportSettled()); };
 const byLabel = (label: string) => $(host, `button[aria-label="${label}"]`);
 const byTitle = (title: string) => $(host, `button[title="${title}"]`);
 /** 按钮里画的图标名；同时断言它是 SVG、没有残留的表情文字 */
@@ -77,7 +79,7 @@ describe('桌面侧栏工具条', () => {
 
   test('每个入口点了照常打开各自的面板', async () => {
     await bootDashboard('admin');
-    await click(byLabel('修改密码'));
+    await openLazy(byLabel('修改密码'));
     expect(must([...host.querySelectorAll('h3')].find(h => h.textContent?.includes('修改密码')), '修改密码弹窗')).toBeTruthy();
     await click(must([...host.querySelectorAll('button')].find(b => b.textContent === '取消'), '取消'));
 
@@ -89,12 +91,12 @@ describe('桌面侧栏工具条', () => {
   test('「添加用户」「开发机」点了打开对应的面板', async () => {
     await bootDashboard('admin');
     expect(host.textContent).not.toContain('添加用户');
-    await click(byLabel('添加用户'));
+    await openLazy(byLabel('添加用户'));
     expect(host.textContent).toContain('添加用户');
     await act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
 
     expect([...host.querySelectorAll('strong')].some(el => el.textContent === '开发机')).toBe(false);
-    await click(byLabel('开发机'));
+    await openLazy(byLabel('开发机'));
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
     expect([...host.querySelectorAll('strong')].some(el => el.textContent === '开发机')).toBe(true);
   });

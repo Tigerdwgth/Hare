@@ -96,7 +96,8 @@ describe('入口', () => {
       const { token: _token, ...signedOut } = UNPREFIXED;
       seed({ ...OLD_STATE, ...signedOut });
       document.body.innerHTML = '<div id="root"></div>';
-      await act(async () => { await import(entry); });
+      // 入口先等当前语言的词条分块加载完才渲染（src/i18n/catalog.ts）
+      await act(async () => { await import(entry); await vi.dynamicImportSettled(); });
 
       expect(document.getElementById('root').textContent).toContain('Hare');
       const after = dump();

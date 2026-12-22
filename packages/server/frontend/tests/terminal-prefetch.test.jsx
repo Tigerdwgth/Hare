@@ -16,7 +16,8 @@ beforeEach(() => {
     vi.doMock(path, async (load) => { loaded.push(name); return load(); });
   }
 });
-afterEach(() => {
+afterEach(async () => {
+  await vi.dynamicImportSettled();
   delete window.requestIdleCallback;
   vi.doUnmock('../src/TerminalPanel.jsx');
   vi.doUnmock('../src/mobile/MobileTerminal.jsx');
@@ -31,8 +32,7 @@ describe.each([
   test('上次有开着的终端：模块一加载就拉终端分块，不等渲染', async () => {
     localStorage.setItem(key, tab);
     await import(/* @vite-ignore */ entry);
-    await vi.dynamicImportSettled();
-    expect(loaded).toEqual([name]);
+    await vi.waitFor(() => expect(loaded).toEqual([name]));
     expect(idle).toEqual([]);
   });
 
@@ -42,7 +42,6 @@ describe.each([
     expect(loaded).toEqual([]);
     expect(idle).toHaveLength(1);
     idle[0]();
-    await vi.dynamicImportSettled();
-    expect(loaded).toEqual([name]);
+    await vi.waitFor(() => expect(loaded).toEqual([name]));
   });
 });
