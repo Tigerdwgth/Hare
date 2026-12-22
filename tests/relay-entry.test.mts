@@ -1,6 +1,7 @@
 // 开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节）。
 // 经入口到真 relay 集群的整条链路在 packages/server/tests/cluster-e2e.test.mts；这里测入口自己的判断：
 // 地址换算、本机是不是 relay 节点、没有目标 / 目标连不上时怎么回。
+import { httpsEntry } from '../lib/https-entry.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -47,6 +48,41 @@ test('还不知道转给谁：接口回 503 relay_switching，WebSocket 升级�
     const [err] = await once(ws, 'error') as [Error];
     assert.match(err.message, /503/);
   } finally { entry.close(); }
+});
+
+test('配了 https 地址：http 打开页面跳过去，经 https 转进来的页面、接口、WebSocket 照常', async () => {
+  const relay = http.createServer((req, res) => { res.end(req.url); });
+  const wss = new WebSocketServer({ server: relay });
+  wss.on('connection', (socket) => socket.send('hello'));
+  relay.listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const entry = new RelayEntry({
+    target: () => `http://127.0.0.1:${(relay.address() as net.AddressInfo).port}`, httpsPage: 'https://workbox.example.com:3443',
+  });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const open = (to: string, headers = {}) => fetch(url + to, { redirect: 'manual', headers: { accept: 'text/html', ...headers } });
+    const jump = await open('?open=a%3A%3Ab');
+    assert.equal(jump.status, 302);
+    assert.equal(jump.headers.get('location'), 'https://workbox.example.com:3443/?open=a%3A%3Ab');
+    assert.equal(await (await open('m', { 'x-forwarded-proto': 'https' })).text(), '/m');
+    assert.equal(await (await open('api/me')).text(), '/api/me');
+    const ws = new WebSocket(`${url!.replace(/^http/, 'ws')}ws`);
+    assert.equal(String((await once(ws, 'message') as [Buffer])[0]), 'hello');
+    ws.close();
+  } finally {
+    entry.close();
+    wss.close();
+    relay.close();
+  }
+});
+
+test('https 地址配错：直接报错', () => {
+  for (const bad of ['http://workbox.example.com', 'https://workbox.example.com/path', 'workbox', 443]) {
+    assert.throws(() => httpsEntry({ httpsEntry: bad }), /must be an HTTPS origin/);
+  }
+  assert.equal(httpsEntry({ httpsEntry: '' }), null);
+  assert.equal(httpsEntry({ httpsEntry: 'https://workbox.example.com:3443' }), 'https://workbox.example.com:3443');
 });
 
 test('转给的 relay 连不上：接口回 502；换到活着的那台后接口和 WebSocket 原样转过去（请求头不加料）', async () => {

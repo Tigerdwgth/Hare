@@ -64,6 +64,7 @@ function clusterJson(self: Node): string {
 
 function start(node: Node): void {
   const env: NodeJS.ProcessEnv = { ...process.env, DB_PATH: path.join(dirs[node], 'users.db'), PORT: String(ports[node]), HOST: '127.0.0.1' };
+  env.HARE_HTTPS_ENTRY = `https://${node}.example.com:3443`;
   delete env.JWT_SECRET;
   delete env.MACHINE_TOKENS;
   const child = spawn(process.execPath, ['index.js'], { cwd: SERVER_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -210,6 +211,21 @@ test('a 当主、b 跟随：经 b 登录、调接口、开 WebSocket 都到 a；
   assert.equal(entry.status, 200);
   assert.equal(entry.headers.get('x-hare-asset-node'), null, '入口页仍由主出');
   await entry.text();
+
+  // 强制 https：http 打开页面跳到「自己这台入口」的 https 地址，路径和查询串带着；经 https 转进来的、接口、命令行照常
+  const open = (node: Node, url: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${ports[node]}${url}`, {
+    redirect: 'manual', headers: { accept: 'text/html,application/xhtml+xml', ...headers },
+  });
+  for (const node of ['a', 'b'] as Node[]) {
+    const jump = await open(node, '/m?open=workbox%3A%3Anotes');
+    assert.equal(jump.status, 302);
+    assert.equal(jump.headers.get('location'), `https://${node}.example.com:3443/m?open=workbox%3A%3Anotes`);
+    const secure = await open(node, '/', { 'x-forwarded-proto': 'https' });
+    assert.equal(secure.status, 200, `经 ${node} 的 https 打开：不再跳，跟随者转给主也不会被主跳走`);
+    assert.match(await secure.text(), /<html/i);
+    assert.equal((await open(node, '/api/build')).status, 200);
+    assert.equal((await fetch(`http://127.0.0.1:${ports[node]}/`)).status, 200, '不是浏览器打开页面（没有 text/html）');
+  }
 
   // 开发机入口连着跟随者 b：页面、登录、WebSocket 都经 b 到 a（入口不带 via 头，跟随者照常转给主）
   entryTarget = 'b';

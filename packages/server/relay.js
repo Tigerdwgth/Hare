@@ -21,6 +21,7 @@ const notifyDelivery = require('./notify-delivery');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
+const { httpsOrigin } = require('../../lib/https-entry.mts');
 const sitePreview = require('./site-preview.mts');
 const { DirectTerminals, DIRECT_FEATURE, RELAY_FEED_CAPABILITY } = require('./direct-terminal.mts');
 const { SessionListSender, applySessionDelta, SESSION_DELTA_CAPABILITY } = require('../../lib/session-delta.mts');
@@ -337,15 +338,6 @@ function authenticateMachine(token, requestedMachineId) {
 const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
 const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
 
-function publicHttpsOrigin(value) {
-  if (value === '') return null;
-  const url = typeof value === 'string' ? URL.parse(value) : null;
-  if (!url || url.protocol !== 'https:' || url.href !== url.origin + '/') {
-    throw new Error('HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin must be an HTTPS origin, e.g. https://relay.example.com');
-  }
-  return url.origin;
-}
-
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
@@ -353,7 +345,7 @@ class RelayServer {
    */
   constructor({ preview, traffic } = {}) {
     const config = loadConfig().server;
-    this.publicHttpsOrigin = publicHttpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin);
+    this.publicHttpsOrigin = httpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin, 'HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin');
     /** @type {import('./feishu-sync.mts').FeishuSync | null} */
     this.feishu = null;
     // 没 initTraffic 时只在内存里计数（单测）

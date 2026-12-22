@@ -816,7 +816,12 @@ function startServer(opts = {}) {
     res.removeHeader(LOCAL_ASSET_HEADER);
     if (!cluster.handleRequest(req, res)) app(req, res);
   });
+  const { httpsEntry, redirectToHttps } = require('../../lib/https-entry.mts');
+  const { isForwarded } = require('./cluster-proxy.mts');
+  const httpsPage = httpsEntry(require('../../lib/config').loadConfig().server);
   const handler = (req, res) => {
+    // 跟随者转来的请求由那台入口自己决定跳不跳：跳到这台的地址会把人带离他选的入口
+    if (!isForwarded(req) && redirectToHttps(httpsPage, req, res)) return;
     if (cluster && !cluster.serving && isAssetRequest(req)) return localAssets(req, res);
     if (cluster && cluster.handleRequest(req, res)) return;
     app(req, res);

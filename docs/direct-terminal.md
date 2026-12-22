@@ -75,6 +75,16 @@ relay 在远处（比如另一个城市的云主机）而你和开发机在同�
 | `directTerminal.advertise` | `["ws(s)://<host>:<port>/"]` | 报给 relay 的地址列表（最多 4 个，按顺序试；反向代理 / 端口映射时用） |
 | `directTerminal.tls` | 无 | `{ "cert": "…", "key": "…", "hostname": "…" }`：用 wss 监听，报 `wss://<hostname>:<port>/`。Dashboard 用 https 打开时只能连 wss，证书可以用 `tailscale cert` 签 |
 
+用 https 打开 Dashboard 时推荐让 `tailscale serve` 提供 wss，证书自动续期，端口也固定下来（daemon 重启后地址不变）：
+
+```sh
+tailscale serve --bg --https=7443 http://127.0.0.1:7384
+```
+
+```json
+{ "directTerminal": { "host": "127.0.0.1", "port": 7384, "advertise": ["wss://workbox.example.ts.net:7443/"] } }
+```
+
 daemon 启动时日志里有一行「终端直连监听 ws://…」。
 
 ## 3.2 没人经 relay 看就不往 relay 发

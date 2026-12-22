@@ -11,6 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type tls from 'node:tls';
 import { tailnetAddress } from './direct-terminal.mts';
+import { redirectToHttps } from './https-entry.mts';
 import { proxyHttp, proxyUpgrade, rejectUpgrade, unavailable } from './http-proxy.mts';
 
 export interface RelayEntryConfig {
@@ -57,6 +58,8 @@ export interface RelayEntryOptions {
   target: () => string | null;
   /** https relay 的证书选项（与 daemon 连 relay 用同一份，lib/relay-http.mts） */
   tls?: tls.ConnectionOptions;
+  /** 配了就把 http 打开的页面跳到这个 https 来源（lib/https-entry.mts） */
+  httpsPage?: string | null;
 }
 
 export class RelayEntry {
@@ -75,6 +78,7 @@ export class RelayEntry {
     const host = cfg.host || tailnetAddress();
     if (!host) return null;
     const server = http.createServer((req, res) => {
+      if (redirectToHttps(this.#opts.httpsPage ?? null, req, res)) return;
       const url = this.#target();
       if (url) proxyHttp({ url, tls: this.#opts.tls }, req, res);
       else unavailable(res);

@@ -99,6 +99,19 @@ relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYN
 每个入口是不同的网址，浏览器的登录按网址分开记，第一次打开某个入口要登录一次。
 主切换时页面会断开几秒再自己连上；切换期间入口对请求回 503（`relay_switching`）。
 
+**强制 https。** 每个入口在自己的 `~/.hare/config.json` 里配 `"server": { "httpsEntry": "https://workbox.example.ts.net:3443" }`（或环境变量
+`HARE_HTTPS_ENTRY`），浏览器用 http 打开页面就会跳到这个地址，路径和查询串照带（`lib/https-entry.mts`）。https 用 Tailscale 自带的
+`tailscale serve` 提供，证书自动续期：
+
+```sh
+tailscale serve --bg --https=3443 http://127.0.0.1:3000          # 跑着 relay 的机器
+tailscale serve --bg --https=3443 http://192.0.2.10:7383          # 只有开发机入口的机器：换成它的 tailnet 地址
+```
+
+Linux 上要 root，或先 `sudo tailscale set --operator=$USER`。只跳浏览器打开的页面：开发机、`hare` 命令行和集群同步仍用 http 地址。
+https 页面只能连 wss，要让终端继续直连，每台开发机的直连端口也要配上（docs/direct-terminal.md 第 4 节）。
+配之前确认用户的浏览器能打开这个 https 地址，否则会跳到打不开的页面；去掉配置重启就恢复。
+
 只在主上配置的东西跟着主走：`HARE_PUBLIC_HTTPS_ORIGIN`、飞书应用（`HARE_FEISHU_*`）、HTTPS 证书。
 希望换主后这些照常，就在每台 relay 上配同样的环境变量。
 
