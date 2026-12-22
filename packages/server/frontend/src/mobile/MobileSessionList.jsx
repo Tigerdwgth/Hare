@@ -41,6 +41,7 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
+import './session-list.css';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
