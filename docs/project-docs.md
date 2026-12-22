@@ -65,7 +65,9 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
   用的是同一个判定函数（`lib/project-docs.js` 的 `privatePathReason`），直接浏览拒绝提供的也是这些（第 11.5 节）。
 - 清单之外的 HTML（放在别的目录里的看板）在「目录」Tab 里点开即可，同样直接浏览。
 - 指向文件的软链接照常列出（按真实位置过黑名单）；指向目录的软链接不跟进去。
-- `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。
+- `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。另有几处不受这项配置影响、一律拦下：`<HARE_HOME>/config.json`，
+  relay 的数据目录（`<HARE_HOME>/relay`、`relay-node`、`relay-cluster`，以及 `~/.hare` 下同名目录），
+  和没配 `DB_PATH` 的 relay 放在代码旁 `packages/server/` 的 `users.db`、`jwt-secret`、`cluster.json`、`cluster-members.json`。
 
 清单有上限，**到了上限会在清单底部写明**，不会悄悄少：
 
