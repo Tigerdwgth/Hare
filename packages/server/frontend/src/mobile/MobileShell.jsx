@@ -30,7 +30,7 @@ import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
-import { lazyPanel, prefetchChunk } from '../lazy-chunk';
+import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
@@ -54,7 +54,7 @@ const UsagePanel = lazyPanel(() => import('../UsagePanel'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
-const MobileDocsSheet = lazyPanel(() => import('../docs/SessionDocuments'));
+const MobileDocsSheet = lazyPanel(loadSessionDocuments);
 const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 
 // 手机版主界面。两种形态：

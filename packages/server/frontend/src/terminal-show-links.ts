@@ -141,7 +141,7 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   function openDocumentTab(target: string, href: string) {
     window.open(href, '_blank', 'noopener,noreferrer');
-    void docs()!.client.showRequest({ type: 'show_open', ...session, target })
+    void docs()!.client.request({ type: 'show_open', ...session, target })
       .catch((err: Error) => reportError(err.message));
   }
   function openWeb(uri: string, event?: MouseEvent) {

@@ -1,10 +1,16 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTheme } from '../theme';
 import { groupDocs, docLabel, docAbsPath, formatRelativeTime, formatSize, describeCaps, GIT_MARKS } from './doc-paths';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
+import { prefetchDoc } from './doc-store';
+import './folder-document.css';
 
 // 项目文档清单：按「核心 / docs/ / 其它目录」分组，每篇带 git 状态标记与修改时间，可按路径过滤。
+
+// 指针停在一行上这么久才先读（划过一整列不会每篇都读）；大文件不预读
+const HOVER_MS = 60;
+const PREFETCH_LIMIT = 512 * 1024;
 
 const toneColor = (T, tone) => ({ warning: T.warning, success: T.success, muted: T.textMuted }[tone]);
 
@@ -22,9 +28,13 @@ function gitErrorText(gitError, t) {
  * @param {(text: string) => void} props.onFilter
  * @param {string} [props.currentPath]  正在看的那篇（绝对路径），在清单里高亮
  * @param {(absPath: string) => void} props.onOpen
+ * @param {import('./doc-store').DocClient} props.client
+ * @param {string} props.machineId
+ * @param {string} [props.sessionId]
+ * @param {string | null} [props.pendingPath]  点了、还没打开的那篇（绝对路径）
  * @param {boolean} [props.touch]       手机上行高放大，手指好点
  */
-export default function DocList({ list, filter, onFilter, currentPath, onOpen, touch = false }) {
+export default function DocList({ list, filter, onFilter, currentPath, onOpen, client, machineId, sessionId, pendingPath, touch = false }) {
   const T = useTheme();
   const t = useT();
   // 组名（「核心」）与上限说明在取词那一刻定了语言：t 跟着语言变，切换语言时重算
@@ -32,11 +42,31 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
   const groups = useMemo(() => groupDocs(list.docs, filter), [list.docs, filter, t]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 同上
   const notes = useMemo(() => describeCaps(list.capsHit), [list.capsHit, t]);
+  const hover = useRef(0);
+  useEffect(() => () => clearTimeout(hover.current), []);
+  const prefetch = (doc, wait = 0) => {
+    clearTimeout(hover.current);
+    if (doc.kind !== 'md' || doc.size > PREFETCH_LIMIT) return;
+    hover.current = setTimeout(() => prefetchDoc(client, machineId, docAbsPath(list.root, doc.path), { sessionId, includeProjectRoot: true }), wait);
+  };
+  // 上下键在清单里走，过滤框里按下键进清单、回车打开第一篇
+  const boxRef = useRef(null);
+  const onKeyDown = (e) => {
+    const rows = [...boxRef.current.querySelectorAll('[data-doc-path]')];
+    const at = rows.indexOf(e.target.closest('[data-doc-path]'));
+    if (at < 0 && (e.nativeEvent.isComposing || !(e.key === 'ArrowDown' || (e.key === 'Enter' && filter)))) return;
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1, Enter: at < 0 ? 0 : undefined }[e.key];
+    if (next === undefined || !rows.length) return;
+    e.preventDefault();
+    if (e.key === 'Enter') rows[0].click();
+    else if (next < 0) boxRef.current.querySelector('input').focus();
+    else rows[Math.min(next, rows.length - 1)].focus();
+  };
   const rowPad = touch ? '10px 14px' : '4px 10px';
   const rowFont = touch ? '0.85rem' : '0.76rem';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+    <div ref={boxRef} onKeyDown={onKeyDown} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
       <div style={{ padding: touch ? '8px 12px' : '6px 8px', flexShrink: 0 }}>
         <input
           type="search"
@@ -75,6 +105,12 @@ export default function DocList({ list, filter, onFilter, currentPath, onOpen, t
                 <button
                   key={doc.path}
                   type="button"
+                  className="doc-opening"
+                  aria-busy={abs === pendingPath || undefined}
+                  onPointerEnter={() => prefetch(doc, HOVER_MS)}
+                  onPointerLeave={() => clearTimeout(hover.current)}
+                  onPointerDown={() => prefetch(doc)}
+                  onFocus={() => prefetch(doc, HOVER_MS)}
                   data-doc-path={doc.path}
                   aria-current={active ? 'true' : undefined}
                   onClick={() => onOpen(abs)}

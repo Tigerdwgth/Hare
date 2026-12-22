@@ -12,19 +12,21 @@ function connectFrame(anchors: ReturnType<typeof createTextAnchors>) {
   function paint() {
     const missing: string[] = [];
     ranges.clear();
-    for (const thread of threads) {
-      const range = anchors.quoteRange(document.body, thread.quote);
-      if (range) ranges.set(thread.id, range);
-      else missing.push(thread.id);
-    }
+    anchors.quoteRanges(document.body, threads.map((thread) => thread.quote)).forEach((range, i) => {
+      if (range) ranges.set(threads[i]!.id, range);
+      else missing.push(threads[i]!.id);
+    });
     CSS.highlights.set('hare-annotations', new Highlight(...ranges.values()));
     port.postMessage({ type: 'located', missing });
   }
   const style = document.createElement('style');
   style.textContent = '::highlight(hare-annotations){background:#ffd86b99;color:inherit}';
   document.head.appendChild(style);
+  // 拖着选字时一帧里会来好几次，只报最后的样子
+  let reporting = 0;
   document.addEventListener('selectionchange', () => {
-    port.postMessage({ type: 'selection', quote: anchors.quoteSelection(document.body) });
+    cancelAnimationFrame(reporting);
+    reporting = requestAnimationFrame(() => port.postMessage({ type: 'selection', quote: anchors.quoteSelection(document.body) }));
   });
   document.addEventListener('click', (e) => {
     for (const [id, range] of ranges) {

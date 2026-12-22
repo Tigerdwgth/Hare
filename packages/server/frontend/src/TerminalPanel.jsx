@@ -15,6 +15,7 @@ import { attachTerminalPointer } from './terminal-pointer';
 import { useTerminalDocuments } from './terminal-show-links';
 import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
+import { loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
   openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
@@ -44,6 +45,9 @@ import {
 // 「继续」按钮发给终端里 agent 的那句话
 // i18n-allow: 发给 agent 的提示词（Claude Code 停在确认点时续跑），不随界面语言变
 const CONTINUE_PROMPT = '继续';
+
+// 开着终端的人多半会点右侧的「文档」：空闲时先把那块代码拉回来，点的时候只等清单。手机上不拉，省流量
+if (!isTouchOnlyDevice()) prefetchChunk(loadSessionDocuments);
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍

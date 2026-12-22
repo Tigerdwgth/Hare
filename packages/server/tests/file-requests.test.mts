@@ -136,6 +136,36 @@ test('file requests through the relay and daemon', async t => {
     }
   });
 
+  await t.test('list_project_docs and read_project_asset for an offline machine are answered at once, not after the page times out', async () => {
+    const tab = await h.browser('alice');
+    for (const [type, reply] of [['list_project_docs', 'project_docs'], ['read_project_asset', 'project_asset']]) {
+      const answer = await tab.req(type, { machineId: 'gpubox1', cwd: '/srv/app', path: '/srv/app/a.png' }, [reply]);
+      assert.deepEqual([answer.code, typeof answer.error, answer.machineId], ['machine_unavailable', 'string', 'gpubox1']);
+    }
+  });
+
+  await t.test('an asset the page already holds comes back as unchanged, without its bytes', async () => {
+    const tab = await h.browser('alice');
+    const png = path.join(h.dataDir, 'chart.png');
+    fs.writeFileSync(png, 'first');
+    const load = async (extra: object) => {
+      const begin = machine.msgs.length;
+      const reply = tab.req('read_project_asset', { machineId: 'workbox', cwd: h.dataDir, path: png, ...extra }, ['project_asset']);
+      const forwarded = await helper.waitFor(() => machine.msgs.slice(begin).find(m => m.type === 'read_project_asset'), 'forwarded asset read');
+      await daemon._handleMessage(JSON.stringify(forwarded));
+      return reply;
+    };
+    const first = await load({});
+    assert.equal(Buffer.from(first.data, 'base64').toString(), 'first');
+    const same = await load({ knownMtime: first.mtime });
+    assert.deepEqual([same.unchanged, same.data, same.mtime], [true, undefined, first.mtime]);
+    fs.writeFileSync(png, 'second');
+    fs.utimesSync(png, new Date(), new Date(first.mtime + 5000));
+    const changed = await load({ knownMtime: first.mtime });
+    assert.deepEqual([changed.unchanged, Buffer.from(changed.data, 'base64').toString()], [undefined, 'second']);
+    assert.equal((await load({ knownMtime: 'x' })).unchanged, undefined);
+  });
+
   await t.test('directory HTTP caller receives its own directory entries', async () => {
     machine.on('message', raw => {
       if (JSON.parse(raw.toString()).type === 'list_dir') daemon._handleMessage(raw.toString());

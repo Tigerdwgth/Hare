@@ -1,30 +1,16 @@
 import { feishuDocumentUrl } from '../feishu-embed';
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeSlug from 'rehype-slug';
-import rehypeHighlight from 'rehype-highlight';
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import { resolveDocHref } from './doc-paths';
 import { splitFrontmatter } from './frontmatter';
 import MermaidBlock from './MermaidBlock';
+import { HeadingIds, hastText, useMarkdownBlocks } from './markdown-blocks';
 import { useT } from '../i18n/react';
 
 // markdown 文档的正文渲染（文档面板、「目录」Tab 的预览、手机版共用这一份）：
-//   代码高亮（rehype-highlight）、标题锚点（rehype-slug）、mermaid 图、frontmatter 元数据块、
+//   分段解析、代码高亮、标题锚点（markdown-blocks.ts）、mermaid 图、frontmatter 元数据块、
 //   文档间的相对链接在面板里打开、相对路径的图片经开发机读回来、宽表格 / 长代码横向滚动。
 // 不开 rehype-raw：文档来自开发机，里面的原始 HTML 一律按文字显示，不能借它往 Dashboard 页面里注入脚本。
-
-// 标题 id 的前缀。不加的话，文档里一个叫「root」的标题就和页面自己的 #root 撞了
-export const HEADING_ID_PREFIX = 'doc-';
-const TOC_SELECTOR = 'h1[id], h2[id], h3[id], h4[id]';
-
-const REHYPE_PLUGINS = [
-  [rehypeSlug, { prefix: HEADING_ID_PREFIX }],
-  // mermaid 块留给 MermaidBlock 画；text / plain 明说了不要高亮
-  [rehypeHighlight, { plainText: ['mermaid', 'text', 'txt', 'plain', 'plaintext'] }],
-];
-const REMARK_PLUGINS = [remarkGfm];
 
 // 当前文档的上下文：链接、图片组件靠它知道自己在哪篇文档里、点了之后交给谁
 const DocContext = createContext(null);
@@ -99,12 +85,6 @@ function domProps(props) {
   return rest;
 }
 
-/** hast 节点里的全部文字。 */
-function hastText(node) {
-  if (node.type === 'text') return node.value;
-  return (node.children || []).map(hastText).join('');
-}
-
 /** 链接：站外的开新标签页；其余（文档内锚点、别的文档、别的文件）交给面板处理，绝不让浏览器按 Dashboard 自己的地址去跳。 */
 function DocLink(props) {
   const { href, children, ...rest } = domProps(props);
@@ -118,9 +98,12 @@ function DocLink(props) {
       ctx.onDocumentLink(document.href);
     } : undefined} target="_blank" rel="noopener noreferrer">{children}</a>;
   }
+  const prefetch = target.type === 'file' ? () => ctx.onPrefetch?.(target) : undefined;
   return (
     <a
       {...rest}
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
       href={href}
       data-doc-link={target.type === 'file' ? target.path : undefined}
       onClick={(e) => { e.preventDefault(); ctx.onNavigate(target); }}
@@ -186,6 +169,15 @@ function Frontmatter({ entries }) {
   );
 }
 
+/** 一段正文。key 与 item 都按原文认：文档刷新时没改的段不重新画。 */
+const MarkdownBlock = memo(function MarkdownBlock({ block, ids }) {
+  return (
+    <HeadingIds.Provider value={ids}>
+      <div className="md-block" style={{ containIntrinsicBlockSize: `auto ${block.height}px` }}>{block.element}</div>
+    </HeadingIds.Provider>
+  );
+});
+
 /**
  * @param {object} props
  * @param {string} props.content  markdown 原文
@@ -194,36 +186,28 @@ function Frontmatter({ entries }) {
  * @param {(url: string) => void} [props.onDocumentLink]
  * @param {(target: object) => void} props.onNavigate  点了文档内锚点 / 别的文档 / 别的文件（resolveDocHref 的结果）
  * @param {(absPath: string) => Promise<string>} props.loadAsset  读开发机上的图片，给回 data: URL
- * @param {(toc: Array<{ id: string, text: string, level: number }>) => void} [props.onToc]  正文里的标题目录
+ * @param {(toc: Array<{ id: string, text: string, level: number }>) => void} [props.onToc]  正文里的标题目录（整篇都画出来之后给）
+ * @param {(target: object) => void} [props.onPrefetch]  指针移到（或焦点落到）指向文件的链接上
+ * @param {() => void} [props.onGrow]  又画出来一截（长文第一次打开时分批画）；每次正文变化后也会叫一次
  */
-function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink }) {
+function MarkdownDoc({ content, docPath, root, onNavigate, loadAsset, onToc, onDocumentLink, onGrow, onPrefetch }) {
   const T = useTheme();
-  const bodyRef = useRef(null);
   const { entries, body } = useMemo(() => splitFrontmatter(content), [content]);
-  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink }), [docPath, root, onNavigate, loadAsset, onDocumentLink]);
+  const ctx = useMemo(() => ({ docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch }), [docPath, root, onNavigate, loadAsset, onDocumentLink, onPrefetch]);
   const css = useMemo(() => markdownCss(T), [T]);
   // Parsing and highlighting depend on the source. Links and images still read
   // current navigation and asset handlers through DocContext.
-  const markdown = useMemo(() => (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
-      {body}
-    </ReactMarkdown>
-  ), [body]);
-
-  // 目录从渲染出来的标题里取（id 是 rehype-slug 给的，重名标题它已经加了序号）
-  useEffect(() => {
-    if (!onToc) return;
-    const headings = Array.from(bodyRef.current.querySelectorAll(TOC_SELECTOR));
-    onToc(headings.map(h => ({ id: h.id, text: h.textContent, level: Number(h.tagName[1]) })));
-  }, [body, onToc]);
+  const { items, toc } = useMarkdownBlocks(body, COMPONENTS);
+  useLayoutEffect(() => { onGrow?.(); }, [items, onGrow]);
+  useEffect(() => { if (toc) onToc?.(toc); }, [toc, onToc]);
 
   return (
     <>
       <style>{css}</style>
-      <div className="md-body" ref={bodyRef}>
+      <div className="md-body">
         {entries.length > 0 && <Frontmatter entries={entries} />}
         <DocContext.Provider value={ctx}>
-          {markdown}
+          {items.map(({ key, block, ids }) => <MarkdownBlock key={key} block={block} ids={ids} />)}
         </DocContext.Provider>
       </div>
     </>

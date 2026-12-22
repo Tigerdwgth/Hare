@@ -120,7 +120,7 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
       const key = keyOf(session);
       if (!requested.current.has(key)) {
         requested.current.add(key);
-        void client.showRequest({ type: 'show_history', ...identity(session) }).catch((err: Error) => {
+        void client.request({ type: 'show_history', ...identity(session) }).catch((err: Error) => {
           if (ws.readyState === WebSocket.OPEN) callbacks.current.onError(err.message);
         });
       }
@@ -136,7 +136,7 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
 
   const acknowledge = useCallback((ref: ShowSession, id: string, displayed: boolean) => {
     if (document.visibilityState !== 'visible') return;
-    void client.showRequest({ type: 'show_seen', ...identity(ref), presentationId: id, displayed })
+    void client.request({ type: 'show_seen', ...identity(ref), presentationId: id, displayed })
       .catch((err: Error) => callbacks.current.onError(err.message));
   }, [client]);
   const pending = useCallback((ref: ShowSession) => pendingVisit(states[keyOf(ref)]), [states]);
@@ -145,7 +145,7 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
     if (enabled && foreground && currentState) offer(currentState);
   }, [enabled, foreground, currentState, offer]);
   const open = useCallback(async (ref: ShowSession, target: string, title?: string, hash?: string, search?: string) => {
-    const result = await client.showRequest({ type: 'show_open', ...identity(ref), target, title });
+    const result = await client.request({ type: 'show_open', ...identity(ref), target, title });
     return { item: result.item as ShowItem, presentationId: result.presentationId, hash, search };
   }, [client]);
   useEffect(() => {
@@ -170,7 +170,7 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
     return () => window.removeEventListener('hare-open-show', handle);
   }, [enabled, open, navigate]);
   const change = useCallback((ref: ShowSession, target: string, pinned?: boolean) =>
-    client.showRequest({ ...identity(ref), target, ...(pinned === undefined ? { type: 'show_remove' } : { type: 'show_pin', pinned }) }), [client]);
+    client.request({ ...identity(ref), target, ...(pinned === undefined ? { type: 'show_remove' } : { type: 'show_pin', pinned }) }), [client]);
   return useMemo(() => ({
     enabled, foreground, states, docTabs, banner, setBanner, pending, acknowledge, open, navigate, change, store,
   }), [enabled, foreground, states, docTabs, banner, pending, acknowledge, open, navigate, change, store]);

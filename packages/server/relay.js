@@ -430,6 +430,13 @@ class RelayServer {
     this._pendingReplies.set(k, pending);
   }
 
+  /** 把清单 / 资源请求转给开发机。不在线时当场回一条，面板不用干等到超时。 */
+  _requestDocs(browser, browserId, msg, read) {
+    if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
+    else this._sendTo(browser, { type: REPLY_MATCH[msg.type].reply, machineId: msg.machineId, cwd: msg.cwd, path: msg.path,
+      requestId: msg.requestId, code: 'machine_unavailable', error: 'Machine unavailable' });
+  }
+
   /** 为 HTTP 调用保留目录回执，连接结束或等待到期时撤销登记。 */
   async listDirectory(machineId, path, signal) {
     const requestId = randomUUID();
@@ -1968,10 +1975,12 @@ class RelayServer {
       // knownHash：浏览器上次拿到的清单哈希，开发机清单没变就只回 unchanged（旧 daemon 不认，照回整份）
       const read = { type: 'list_project_docs', cwd: msg.cwd, requestId: randomUUID(),
         ...(typeof msg.knownHash === 'string' && msg.knownHash.length <= 128 && { knownHash: msg.knownHash }) };
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
+      this._requestDocs(browser, browserId, msg, read);
     } else if (msg.type === 'read_project_asset') {
-      const read = { type: msg.type, cwd: msg.cwd, path: msg.path, sessionId: msg.sessionId, requestId: randomUUID() };
-      if (this._toMachine(msg.machineId, read)) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
+      // knownMtime：浏览器手里那份的修改时间，文件没变就只回 unchanged（旧 daemon 不认，照回内容）
+      const read = { type: msg.type, cwd: msg.cwd, path: msg.path, sessionId: msg.sessionId, requestId: randomUUID(),
+        ...(typeof msg.knownMtime === 'number' && { knownMtime: msg.knownMtime }) };
+      this._requestDocs(browser, browserId, msg, read);
     } else if (msg.type === 'upload_file') {
       // 粘贴/拖入的文件：relay 只做转发，不落盘 —— 文件必须躺在跑 claude 的那台机器上
       const sent = this._toMachine(msg.machineId, {

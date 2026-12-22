@@ -23,6 +23,8 @@ agent 生成的 HTML 看板 / 报告（入口页 + 同目录的脚本、样式�
 - 文档里的链接在本标签内跳转，「←」退回。
 - 切标签、换会话、收起面板再回来，看板和文档都是原来的样子，不重新加载。刷新页面后标签还在（`sessionStorage` 的 `hare-doc-tabs`），点到才加载。
 - 没有打开会话时也能从侧栏打开文件和项目文件夹，这些标签会并进接着打开的会话。
+- 点清单里的一篇，那一行立刻显示正在打开；还没打开就去看别的，不会再被拽回来。看过的先显示手里那份，同时去核对（第 5 节）。
+- 清单可以只用键盘：过滤框里按 ↓ 进清单，↑ ↓ Home End 移动，回车打开，打开后焦点在正文上，直接用方向键和空格滚动。
 - 点 × 或中键关标签；焦点在标签上时，方向键、Home、End 切换，Delete 关闭。关掉的可以从「最近展示」找回。
 - 拖面板左边缘调宽度（最窄 320px，也始终给终端留 320px），双击回到一半。「展开」铺满整宽盖住终端，「并排」或 Esc 回来；最右边的按钮收起面板。
 - 开关按会话记在当前浏览器标签页里；展开、宽度、文内目录是否展开按浏览器记住（`localStorage` 的 `hare-docs-panel` / `hare-docs-toc-open`）。
@@ -103,6 +105,9 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 - 相对路径的图片经开发机读回来显示（png / jpg / gif / webp / svg）；读不到的原地写明「图片未加载：路径（原因）」。
 - ```` ```mermaid ```` 代码块画成图。mermaid 很大，只在文档里真有图时才动态加载；画失败时显示错误和原文。
 - 宽表格、长代码行各自横向滚动，不撑破面板。浅色 / 深色主题各一套配色。
+- 长文按标题分段解析、分段画（`markdown-split.ts` `markdown-blocks.ts`）：先画出开头，其余分批补上；文件变了只重画改过的段，
+  没改的段还是原来的节点，选中的文字、代码块的横向滚动位置、画好的图都在。分段的结果与整篇一起解析相同，拿不准能不能分的地方不分。
+- 屏幕外的段不排版（`content-visibility`），切标签、拖面板宽度时只排看得见的部分。没有滚动锚定的浏览器（Safari）不启用。
 - **不解析文档里的原始 HTML**（没有启用 rehype-raw）：`<script>`、`<img onerror>` 之类原样显示成文字。
 
 ### html
@@ -139,14 +144,21 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 |---|---|---|
 | 正在看的那篇 | 3 秒 | `read_file` 带上已知的 `knownMtime`；没变只回一句 `unchanged`，不传正文 |
 | 文档清单 | 10 秒 | 重新 `list_project_docs`，带上次回执里的 `knownHash`；清单（新文档、git 标记、修改时间）没变只回一句 `unchanged`，不传清单 |
-
 | 直接浏览的 HTML | 3 秒 | `site_changes`：relay 让开发机重新 stat **这张预览凭据取过的所有文件**（入口页、样式、脚本、页面脚本 `fetch` 的数据文件……），报出变了的（第 11.8 节） |
 
 开发机按项目根把算好的清单留 5 秒：几个人、几个标签页同时看同一个项目时只扫一次目录、只起一次 `git status`，代价是文档的变化最多晚 5 秒出现在清单上。
 
-内容真的变了才换，换的时候保持滚动位置，并显示几秒「已更新」。面板收起、切到别的视图、标签页切到后台，轮询全停；
+内容真的变了才换，换的时候正在看的地方不动，并显示几秒「已更新」。
+「不动」靠浏览器的滚动锚定：Safari 没有这个功能，上方插入或删掉内容时，正在看的地方会跟着移位。面板收起、切到别的视图、标签页切到后台，轮询全停；
 面板重新露出来时清单立刻重读，正文在下一个 3 秒到点时检查。
-刷新失败时旧内容留着，上方写「刷新失败：原因」。
+刷新失败时旧内容留着，上方写「刷新失败：原因」。清单、正文、预览打不开时，原因旁边有「重试」。
+
+读过的正文、图片和清单留在当前网页的内存里（`doc-store.ts`，正文约 800 万字符、图片约 2400 万字符，超了先丢最久没用的；关掉网页或退出登录就没了）：
+
+- 再次打开、退回上一篇时先显示手里那份，同时带 `knownMtime` 去核对，变了再换。退回时回到上次看的地方。
+- 核对时开发机或 relay 明确拒绝（没有权限、文件没了），旧内容撤下，写明原因；只是断线或机器不在线，旧内容留着。
+- 鼠标在清单的一行上停 60 毫秒就先读回来；点下去时 `show_open` 与 `read_file`（HTML 是 `site_grant`）一起发，不排队等。
+- 断线重连后，看板的 iframe 和预览凭据继续用，不重新加载。
 
 markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / 图片变了**不会**自动发现（只盯正文的修改时间），点「刷新」重读。
 直接浏览的 HTML 没有这个限制，但重新载入是整页重来：页面里的滚动位置、筛选状态不保留（iframe 与 Dashboard 不同源，父页面读不到它滚到了哪里）。
@@ -191,8 +203,10 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
 
 ```js
 { type: 'read_project_asset', machineId, cwd, path, requestId }
+// 可以再带 knownMtime：手里那份的修改时间
 // ←
 { type: 'project_asset', requestId, cwd, path, mime: 'image/png', size: 5120, mtime: 1795999999000, data: '<base64>' }
+{ type: 'project_asset', requestId, cwd, path, mime: 'image/png', size: 5120, mtime: 1795999999000, unchanged: true }   // 带了 knownMtime 且文件没变
 { type: 'project_asset', requestId, cwd, path, error: '不在项目目录内' }
 ```
 
@@ -217,6 +231,8 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 项目文件夹查看器初读正文或手动刷新时发送 `includeProjectRoot: true`。开发机按文件所在目录确定 `projectRoot`：在 Git 工作树里取工作树根，其余取所在目录。旧版 daemon 的回执没有这个字段。
 
 旧版 daemon 不认识 `knownMtime`，每次都回全文，面板照常工作（只是多传了正文）。
+`read_project_asset` 的 `knownMtime` 同样如此：旧版 relay 不转、旧版 daemon 不认，都照回整份。
+开发机不在线时，relay 对 `list_project_docs`、`read_project_asset`、`read_file` 立即回 `code: 'machine_unavailable'`；旧版 relay 对前两个不回，面板等到超时。
 旧版 daemon 不认识两个新消息，面板 15 秒后提示「开发机没有回应（可能不在线，或那台机器的 daemon 还没升级…）」。
 
 直接浏览用的 `site_grant` / `site_changes`（浏览器 ↔ relay）与 `site_root` / `site_open` / `site_pull` / `site_close` / `site_stat`
@@ -251,14 +267,24 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 | relay：放行、转发、回复定向 | `packages/server/relay.js`（`BROWSER_POLICY`、`REPLY_MATCH`） |
 | relay：预览凭据、`/preview/` 路由、流控与并发、刷新检测 | `packages/server/site-preview.mts`；HTTP 细节（地址拆解、Range、条件请求、隔离头、出错页）在 `site-preview-http.mts` |
 | 前端：请求与回复配对 | `packages/server/frontend/src/docs/doc-client.js` |
+| 前端：读过的正文 / 图片 / 清单、预读、预览凭据 | `src/docs/doc-store.ts` |
+| 前端：打开一篇、正文的读取与刷新、滚动位置 | `src/docs/useOpenDocument.ts` `useDocContent.ts` `doc-scroll.ts` |
+| 前端：进度条、出错与重试 | `src/docs/DocFeedback.tsx` |
 | 前端：右侧面板与标签 | `src/docs/SessionDocuments.tsx` `doc-tabs.ts` |
 | 前端：清单、文档、布局 | `src/docs/ProjectDocsPanel.jsx` `DocList.jsx` `DocViewer.jsx` `useDocsPanelLayout.js`；定时重读清单（带 `knownHash`）在 `useProjectDocs.js` |
-| 前端：markdown / mermaid 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx` |
+| 前端：markdown / mermaid 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx`；切段在 `markdown-split.ts`，分批解析与沿用节点在 `markdown-blocks.ts` |
 | 前端：HTML 直接浏览 | `src/docs/SiteFrame.tsx`、`site-preview.ts`（走哪条路、地址、iframe 消息） |
 | 前端：HTML 单文件方式（新旧版本混用时） | `src/docs/HtmlDoc.jsx` `html-inline.js` |
 | 前端：手机版文档页 | `src/mobile/MobileDocs.jsx` |
 
-文档面板、markdown 渲染器、mermaid 各自是懒加载的分块，不进首屏。
+文档面板、markdown 渲染器、mermaid 各自是懒加载的分块，不进首屏。桌面版打开终端后，空闲时预取文档面板的分块。
+
+测试：`frontend/tests/doc-open.test.tsx`（打开、缓存、重试、键盘）、`markdown-split.test.ts`（分段与整篇解析结果一致）、
+`markdown-blocks.test.tsx`（刷新时沿用节点）、`tests/docs-reading-browser.test.mts`（真浏览器里的锚点、退回、选区、全选复制）。
+
+量流畅度：`node website/tools/perf/docs.mts --rtt 200 --cpu 4 --output <文件>`。它起一套真 relay + 真 daemon + 无头 Chrome，
+在示例项目里走一遍打开、切换、刷新、拖宽、批注、重连，报告每一步的耗时、长任务、空白时间和跳动；`--rtt` 是模拟的网络往返毫秒数，
+`--cpu` 是 CPU 降速倍数，`--only openPanel,openLong` 只跑其中几步。
 
 ## 10. 新旧版本混用与部署顺序
 
@@ -475,10 +501,11 @@ relay 按凭据记下这张凭据**取过的每个文件**和它当时的 ETag�
 以及 iframe 里最近一次打开的页面（`Sec-Fetch-Dest: iframe` 的 HTML 请求）。前端每 3 秒发一次 `site_changes`，relay 让开发机重新 stat 这些文件：
 
 - 有变化（内容变了、被删了）：前端重新载入 **iframe 里当前那一页**（跳到第二页之后不会被拽回入口页），显示「已更新」；同一次变化只报一次。
+  新的一页在旧的下面加载，加载好（最多等 5 秒）才换上，中间不闪白。
 - 凭据过期 / 被作废：换一张新凭据再载入。
 
 做不到的（写进了 [roadmap.md](roadmap.md)）：重新载入会丢掉页面里的滚动位置和交互状态；页面用 `history.pushState` 换的「页」relay 看不到，重新载入回到最后一次真正导航到的那一页；
-relay 重启后记的文件清单是空的，要等页面再取一次文件才重新开始检测；整页打开的新标签页没有自动刷新。
+relay 重启后记的文件清单是空的，面板发现后重新载入一次页面，接着检测；整页打开的新标签页没有自动刷新。
 
 ### 11.9 上限与配置
 

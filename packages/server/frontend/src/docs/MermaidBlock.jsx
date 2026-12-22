@@ -18,6 +18,9 @@ function loadMermaid() {
 }
 
 let nextId = 0;
+// 画好的图按主题和源码留着：关掉文档再打开、文档刷新时直接用，不重画
+const drawn = new Map();
+const DRAWN_LIMIT = 60;
 
 /**
  * @param {{ code: string }} props mermaid 图的定义
@@ -25,9 +28,12 @@ let nextId = 0;
 export default function MermaidBlock({ code }) {
   const T = useTheme();
   const t = useT();
-  const [state, setState] = useState({ status: 'loading' });
+  const key = `${T.mode}\0${code}`;
+  // html 存成现成的对象：每次渲染都新建一个的话，React 会把同一张图重新塞一遍
+  const [state, setState] = useState(() => (drawn.has(key) ? { status: 'ok', html: drawn.get(key) } : { status: 'loading' }));
 
   useEffect(() => {
+    if (drawn.has(key)) { setState({ status: 'ok', html: drawn.get(key) }); return undefined; }
     let cancelled = false;
     const id = `hare-mermaid-${++nextId}`;
     loadMermaid().then(async (mermaid) => {
@@ -39,15 +45,18 @@ export default function MermaidBlock({ code }) {
         suppressErrorRendering: true,
       });
       const { svg } = await mermaid.render(id, code);
-      if (!cancelled) setState({ status: 'ok', svg });
+      const html = { __html: svg };
+      drawn.set(key, html);
+      if (drawn.size > DRAWN_LIMIT) drawn.delete(drawn.keys().next().value);
+      if (!cancelled) setState({ status: 'ok', html });
     }).catch((err) => {
       if (!cancelled) setState({ status: 'error', error: err?.message || String(err) });
     });
     return () => { cancelled = true; };
-  }, [code, T.mode]);
+  }, [key, code, T.mode]);
 
   if (state.status === 'ok') {
-    return <div className="md-mermaid" data-mermaid="ok" dangerouslySetInnerHTML={{ __html: state.svg }} />;
+    return <div className="md-mermaid" data-mermaid="ok" dangerouslySetInnerHTML={state.html} />;
   }
   // 还在加载 / 画不出来（多半是图的语法写错了）：把源码原样给出来，画不出来时说明原因
   return (
