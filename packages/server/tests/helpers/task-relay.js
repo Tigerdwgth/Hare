@@ -188,6 +188,7 @@ async function openTaskRelay(dataDir, { users, machines }) {
 
   async function closeServer() {
     h.closeAll();
+    h.relay.flushSessionStatus();   // 与 relay 退出时（index.js shutdown → closeAll）一样补写攒着的会话状态
     h.relay._agents.stop();
     h.relay._tasks.stop();
     h.relay._tasks.store.close();

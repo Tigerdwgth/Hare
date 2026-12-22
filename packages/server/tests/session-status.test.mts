@@ -1,7 +1,7 @@
 import { before, after, afterEach, test } from 'node:test';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
-import { mkdirSync, renameSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { startTaskRelay, waitFor, S } from './helpers/task-relay.js';
 
@@ -21,6 +21,7 @@ test('lists and hooks reach viewers during a status write failure and the next s
   const admin = await h.browser('alice'), viewer = await h.browser('bob');
   const row = (id: string) => admin.msgs.filter(m => m.type === 'active_sessions').at(-1).sessions.find((s: { sessionId: string }) => s.sessionId === id);
   const file = join(h.dataDir, 'session-status.json');
+  await waitFor(() => existsSync(file), 'first status snapshot written (batched, within a second)');
   renameSync(file, file + '.saved');
   mkdirSync(file);
   const list = [S('build', { phase: 'running', isRunning: true }), S('docs', { phase: 'waiting' })];
@@ -127,4 +128,34 @@ test('session status separates questions and permissions, synchronizes one compl
   await waitFor(() => row(web).statusPhase === 'question', 'messaging question');
   assert.equal(row(web).askOpen, true);
   assert.ok(row(web).statusAt > 0);
+});
+
+test('a burst of status changes is written to session-status.json once, about a second later', async () => {
+  const machine = await h.machine('workbox', [S('burst', { phase: 'idle' })]);
+  const notifier = h.relay._notifier;
+  await waitFor(() => !notifier.dirty, 'snapshot of the new machine written');
+  // Count real writes: the relay's own flush still runs, this only notes whether it had anything to write.
+  let writes = 0;
+  const flush = notifier.flush.bind(notifier);
+  notifier.flush = () => { if (notifier.dirty) writes += 1; flush(); };
+  const file = join(h.dataDir, 'session-status.json');
+  const onDisk = () => JSON.parse(readFileSync(file, 'utf8')).machines.find(([id]: [string]) => id === 'workbox')[1]
+    .find(([sid]: [string]) => sid === 'burst')[1].phase;
+  try {
+    const hook = (hookEvent: string, hookState: string) =>
+      machine.send(JSON.stringify({ type: 'hook_event', sessionId: 'burst', hookEvent, hookState }));
+    for (let i = 0; i < 10; i += 1) { hook('UserPromptSubmit', 'running'); hook('Stop', 'done'); }
+    await machine.sessions([S('burst', { phase: 'waiting' })]);
+    const pong = once(machine, 'pong');
+    machine.ping();
+    await pong;
+    assert.equal(writes, 0, '20 hook changes and a list change are still pending');
+    assert.equal(onDisk(), 'idle');
+    await waitFor(() => writes === 1, 'one batched write');
+    assert.equal(onDisk(), 'permission');
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.equal(writes, 1, 'nothing more to write');
+  } finally {
+    notifier.flush = flush;
+  }
 });

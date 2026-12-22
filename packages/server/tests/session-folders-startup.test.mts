@@ -175,6 +175,26 @@ test('生产启动入口：relay 进程重启后恢复项目文件夹、会话�
   assert.equal(fs.readFileSync(daemonFile, 'utf8'), daemonData, '开发机格式的旧文件一个字节都没变');
 });
 
+test('生产启动入口：会话状态攒着一秒一写，SIGTERM 退出时把还没写的补上', async () => {
+  const file = path.join(dataDir, 'session-status.json');
+  const relay = await startRelay();
+  try {
+    const machine = await connect(`ws://127.0.0.1:${relay.port}/ws`, { 'x-machine-token': MACHINE_TOKEN, 'x-machine-id': 'workbox' });
+    machine.ws.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'sigterm-1', phase: 'waiting' }] }));
+    // 同一条连接上的 ping / pong：relay 处理完了前面那条消息
+    const pong = new Promise(resolve => machine.ws.once('pong', resolve));
+    machine.ws.ping();
+    await pong;
+    const saved = () => fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).machines.some(([id, rows]: [string, [string][]]) => id === 'workbox' && rows.some(([sid]) => sid === 'sigterm-1'));
+    assert.equal(saved(), false, '还在攒，没写');
+    await stopRelay(relay);
+    assert.equal(saved(), true, '退出前补写了');
+    machine.ws.terminate();
+  } finally {
+    await stopRelay(relay);
+  }
+});
+
 test('数据文件坏了：relay 启动失败并说明是哪个文件，不当成空的继续跑', async () => {
   const file = path.join(dataDir, 'project-folders.json');
   const folder = (owner: string) => ({ id: 'f1', owner, name: owner, parentId: null, createdAt: 1 });

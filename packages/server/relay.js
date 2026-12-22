@@ -181,6 +181,8 @@ const REPLY_TYPES = Object.fromEntries(Object.entries(REPLY_MATCH).map(([req, m]
 // 等回执的登记最多留这么久。开发机处理失败时回的是 pty_error 而不是对应回执
 // （或旧版 daemon 压根不回），这种登记永远等不到配对，长开的浏览器标签会一直攒着。
 const REPLY_TTL_MS = 5 * 60_000;
+// session-status.json：开发机每条 active_sessions / hook_event 都可能改它，最多攒这么久写一次（同步写 + fsync + rename）
+const STATUS_FLUSH_MS = 1000;
 // 额度只在有人看的时候拉（打开页面、切回前台、点开额度条）：同一台开发机这么久内只转一次，点「刷新」不受限
 const QUOTA_REFRESH_INTERVAL_MS = 60_000;
 
@@ -376,6 +378,7 @@ class RelayServer {
     // 终端直连：给开发机发签名密钥、给浏览器签票、观众走了收回订阅（direct-terminal.mts）
     this.direct = new DirectTerminals((machineId, msg) => this._toMachine(machineId, msg));
     this.localDocs = new LocalDocs(this);
+    this._statusFlushTimer = null;   // session-status.json 攒着待写（_scheduleSessionStatusFlush）
     // 会话要你动手时给主人发手机 / 飞书通知（session-notifier.js 判状态，notify-delivery.js 发）
     this._notifier = new SessionNotifier({
       ownerOf: (machineId, sessionId) => owners.getOwner(machineId, sessionId) || this._defaultOwnerOf(machineId),
@@ -1208,6 +1211,7 @@ class RelayServer {
    * （lib/reconnect-backoff.mts），而不是当成网络故障；不发这个码的话它们只看得到 1006。
    */
   closeAll(code = 1012, reason = 'service restart') {
+    this._flushSessionStatus();
     if (this.feishu) this.feishu.close();
     for (const m of this.machines.values()) { try { m.ws.close(code, reason); } catch {} }
     for (const b of this.browsers.values()) { try { b.ws.close(code, reason); } catch {} }
@@ -1565,7 +1569,7 @@ class RelayServer {
       // 也要下发给浏览器：sessionId 就是 zmx 名，改完之后开着的那个标签还指着旧名，
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
-      this._flushSessionStatus();
+      this._scheduleSessionStatusFlush();
       return;
     }
     if (msg.type === 'hook_event') {
@@ -1573,7 +1577,7 @@ class RelayServer {
       const changed = this._notifier.onHookEvent(machineId, msg);
       this._broadcast({ ...msg, machineId });
       if (changed) this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
-      this._flushSessionStatus();
+      this._scheduleSessionStatusFlush();
       return;
     }
     // 目录列表 / 文件内容回执只回给发起请求的浏览器。以前是无差别广播，
@@ -1652,7 +1656,7 @@ class RelayServer {
         this._safely('项目文件夹 importLegacyAssignments', () => projectFolders.importLegacyAssignments(machineId, m.sessions));
       }
       this._broadcast({ ...msg, machineId });
-      this._flushSessionStatus();
+      this._scheduleSessionStatusFlush();
       this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       return;
@@ -2078,7 +2082,24 @@ class RelayServer {
     try { fn(); } catch (e) { console.error(`[relay] ${label} 消息处理失败:`, e); }
   }
 
+  /**
+   * 开发机的状态消息改了 session-status.json 的内容时调：攒 STATUS_FLUSH_MS 再写一次（固定窗口，不是每来一条就往后推，
+   * 状态一直在变也保证每秒落一次盘）。写失败时内容还是脏的，下一条消息再排一次。退出前 flushSessionStatus 补写。
+   */
+  _scheduleSessionStatusFlush() {
+    if (this._statusFlushTimer || !this._notifier.dirty) return;
+    this._statusFlushTimer = setTimeout(() => this._flushSessionStatus(), STATUS_FLUSH_MS);
+    this._statusFlushTimer.unref();
+  }
+
+  /** 把攒着的会话状态立刻写下去（relay 退出前调）。 */
+  flushSessionStatus() {
+    this._flushSessionStatus();
+  }
+
   _flushSessionStatus(requester) {
+    clearTimeout(this._statusFlushTimer);
+    this._statusFlushTimer = null;
     try {
       this._notifier.flush();
       this._statusWriteError = null;

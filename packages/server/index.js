@@ -830,7 +830,7 @@ function startServer(opts = {}) {
       onDemote: () => {
         // 带着本机内存里的台账继续跑会和新主分叉：退出，由 systemd / launchd 拉起后以跟随者身份加入
         relay?.closeAll(1012, 'relay switching');
-        setTimeout(() => process.exit(75), 500);
+        setTimeout(() => { relay?.flushSessionStatus(); process.exit(75); }, 500);
       },
     });
     server.listen(port, host, () => {
@@ -848,7 +848,8 @@ function startServer(opts = {}) {
     relay?.closeAll(1012, 'service restart');
     relay?.traffic.flush();   // 这一小时没满的部分也写下去（重启后同一小时会再有一行，接口按小时合并）
     server.close();
-    setTimeout(() => process.exit(0), 500);
+    // closeAll 已经把攒着的会话状态写了；关闭帧发出去的这半秒里还可能收到开发机的状态消息，退出前再补写一次
+    setTimeout(() => { relay?.flushSessionStatus(); process.exit(0); }, 500);
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   process.once('SIGINT', () => shutdown('SIGINT'));
