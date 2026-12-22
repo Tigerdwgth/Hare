@@ -9,6 +9,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { once } from 'node:events';
+import WebSocket from 'ws';
 import path from 'node:path';
 import taskRelay from './helpers/task-relay.js';
 import { createTrafficMeter, mergeRecords, TRAFFIC_FILE, OTHER_TYPE, INVALID_TYPE } from '../traffic-stats.mts';
@@ -131,6 +133,22 @@ test('线上字节（wire）：开着压缩的真连接连发重复的 JSON，�
   await sleep(50);
   assert.deepEqual(meter.recent(1).current.wire, closed);
   assert.ok(closed.machines.m1!.out >= cur.wire!.machines.m1!.out);
+});
+
+test('线上字节（wire）从鉴权通过那一刻记起：连上就收到的首批消息也算在内', async () => {
+  const base = meter.recent(1).current.wire?.users.bob?.out ?? 0;
+  // 不协商压缩：线上字节 = 每条消息的负载 + 帧头，所以 wire.out 至少是收到的负载之和
+  const ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws?token=${encodeURIComponent(h.jwts.bob!)}`, { perMessageDeflate: false });
+  let received = 0;
+  let count = 0;
+  ws.on('message', (d: Buffer) => { received += d.length; count += 1; });
+  await waitFor(() => count > 0, 'bob 收到首批消息');
+  await sleep(100);
+  ws.close();
+  await once(ws, 'close');
+  await sleep(50);
+  const out = (meter.recent(1).current.wire?.users.bob?.out ?? 0) - base;
+  assert.ok(out >= received, `wire.out ${out} 字节，收到的负载 ${received} 字节（${count} 条）`);
 });
 
 test('mergeRecords：旧版 relay 写的行没有 wire，和新行照样合并', () => {

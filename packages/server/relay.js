@@ -2155,8 +2155,9 @@ class RelayServer {
         } else {
           console.warn(`[relay] machine ${machineId} 用的是未绑定机器的旧 token，建议用邀请码重装（hare join）`);
         }
+        // 线上字节（压缩后），docs/traffic-stats.md。要在 registerMachine 之前：它会同步发首批消息
+        this.traffic.track(req.socket, 'machines', machineId);
         this.registerMachine(machineId, ws);
-        this.traffic.track(req.socket, 'machines', machineId);   // 线上字节（压缩后），docs/traffic-stats.md
         this._startHeartbeat(ws, `machine(${machineId})`);
         ws.on('message', (data) => {
           // A replaced socket may still deliver buffered frames before its close event.
@@ -2173,11 +2174,11 @@ class RelayServer {
       if (!payload) { ws.close(4001, 'Unauthorized'); return; }
       // 「隐藏他人会话」随 URL 一起带上：连上后再发消息切换的话，第一份全量列表
       // 已经推出去了，管理员每次刷新都会闪一下别人的会话。
+      this.traffic.track(req.socket, 'users', payload.username);   // 在 _addBrowser 之前：它会同步发首批消息
       const browserId = this._addBrowser(ws, {
         username: payload.username,
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
       }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'));
-      this.traffic.track(req.socket, 'users', payload.username);
       this._startHeartbeat(ws, `browser(#${browserId})`);
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
