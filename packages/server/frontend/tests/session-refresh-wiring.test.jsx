@@ -135,6 +135,36 @@ describe.each([
     expect(FakeWebSocket.instances).toHaveLength(1);
   });
 
+  test('握手被拒（新 relay 回 HTTP 401，浏览器只看到没连上就 1006）：续期换到新票 → 用新票重连', async () => {
+    installFetch(['tok1', 'tok2']);
+    await mount();
+    act(() => { FakeWebSocket.instances[0].onclose({ code: 1006, reason: '' }); });
+    await advance(1000);
+    expect(urls()).toEqual(['tok0', 'tok2']);
+    expect(loginFormShown()).toBe(false);
+  });
+
+  test('握手被拒、续期也被 401（票已被撤销）→ 退出登录，不再重连', async () => {
+    installFetch(['tok1', '401']);
+    await mount();
+    act(() => { FakeWebSocket.instances[0].onclose({ code: 1006, reason: '' }); });
+    await advance(0);
+    await advance(60_000);
+    expect(readSessionToken()).toBeNull();
+    expect(loginFormShown()).toBe(true);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  test('连上过再断（1006）：不去续期，直接重连', async () => {
+    const auths = installFetch(['tok1']);
+    await mount();
+    act(() => { FakeWebSocket.instances[0].onopen?.(); });
+    act(() => { FakeWebSocket.instances[0].onclose({ code: 1006, reason: '' }); });
+    await advance(1000);
+    expect(auths).toHaveLength(1);              // 只有启动那一次续期
+    expect(urls()).toEqual(['tok0', 'tok1']);
+  });
+
   test('4001：续期时断网 → 不登出，按退避重连，票原样保留', async () => {
     installFetch(['tok1', 'offline']);
     await mount();

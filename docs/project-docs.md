@@ -364,7 +364,7 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
    relay 又不用 Cookie，所以每个要登录的接口都是 401；而且 `/api/*` 不回 CORS 头，连不需要登录的接口的响应它都读不到（`fetch` 直接失败）。
    带 JSON 请求体的写接口还要先过预检，`/api/*` 不认预检，请求根本发不出去。
 3. **连不上 relay 的 WebSocket**：WebSocket 不受同源策略约束，但 relay 握手只认地址里的登录票（浏览器）或 `x-machine-token` 请求头（开发机，浏览器设不了），
-   没有票就以 4001 关闭。
+   没有票在升级前就回 HTTP 401，连接根本建不起来。
 4. **带不走 Dashboard**：没有 `allow-top-navigation`，面板里的页面导航不了最外层的 Dashboard；没有 `allow-modals`，不能弹 `alert` 卡住面板。
 5. **读不到项目根之外、读不到点文件和私钥**：凭据只认签发时的那台机器、那个项目根；路径规则见 11.5。
 6. **不能借预览路由做别的**：`/preview/` 只接 `GET` / `HEAD` / `OPTIONS`。
@@ -388,7 +388,7 @@ Dashboard 打开新标签页用的是 `noopener`，已经没有可切断的引�
 **浏览器实证**（`tests/site-preview-browser.test.mts`，无头 Chrome + 真 relay + 真 daemon）：Dashboard 源的 `localStorage` 里先存好真登录票、
 写一个 Cookie，再分别整页打开、嵌进带同一组 `sandbox` 的 iframe 打开一份看板（模块脚本 → 相对 `import` → `fetch('data.json')` → 画 SVG 柱子）。
 两种方式下：图都画出来了，CSS 里的背景图和字体都去取了；`self.origin === 'null'`，`localStorage` 与 `document.cookie` 抛 `SecurityError`，
-`fetch('/api/me')`（带不带 `credentials`）都以 `TypeError` 失败，`new WebSocket('/ws')` 以 4001 关闭，嵌在 iframe 里时 `parent.document` 抛 `SecurityError`、
+`fetch('/api/me')`（带不带 `credentials`）都以 `TypeError` 失败，`new WebSocket('/ws')` 没连上就以 1006 关闭（升级被 401 拒绝），嵌在 iframe 里时 `parent.document` 抛 `SecurityError`、
 父页面的 `iframe.contentDocument` 是 `null`，而 Dashboard 源里的登录票原样还在；点页面里的相对链接跳到第二页、带着 `#top`，第二页同样是不透明源。
 
 ### 11.4 消息

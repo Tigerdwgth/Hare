@@ -28,6 +28,17 @@ const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
+const { STATUS_CODES } = require('node:http');
+
+/** WebSocket 单帧上限（attachToHttpServer 里说明怎么定的）。 */
+const MAX_WS_PAYLOAD = 32 * 1024 * 1024;
+
+/** 升级被拒：回一个空的 HTTP 应答，发完就关。裸 socket 没有 error 监听时，对端提前断开会让进程崩溃。 */
+function refuseUpgrade(socket, status) {
+  socket.on('error', () => {});
+  socket.once('finish', () => socket.destroy());
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
 
@@ -2100,34 +2111,53 @@ class RelayServer {
     }
   }
 
+  /**
+   * 升级之前就鉴权：开发机凭 x-machine-token（台账 / 旧式 token），浏览器凭查询串里的登录票；都不过回 HTTP 401、不建 WebSocket。
+   * 机器 token 不对时照旧再试登录票（与以前 connection 里的顺序一致）。
+   * @returns {{ machine: object } | { browser: object } | null}
+   */
+  _authenticateUpgrade(req, url) {
+    const machineToken = req.headers['x-machine-token'];
+    const machine = machineToken ? authenticateMachine(machineToken, req.headers['x-machine-id']) : null;
+    if (machine) return { machine };
+    const payload = verifyToken(url.searchParams.get('token'));
+    return payload ? { browser: payload } : null;
+  }
+
   attachToHttpServer(server) {
     // 不限制 path，让代理转发的各种路径都能连接（如 /proxy/3000/ws）
-    const wss = new WebSocketServer({ noServer: true, perMessageDeflate: true });
+    // maxPayload：ws 默认 100 MiB，没鉴权的连接也能一帧撑爆内存。最大的正常帧是浏览器上传 20 MB 文件（base64 后约 27 MiB，
+    // 见 frontend/src/terminal-upload 的 DEFAULT_MAX_UPLOAD_MB）；开发机回的文档 / 资源按默认上限都在 11 MiB 以内
+    // （lib/project-docs.js 的 DEFAULT_MAX_*_KB）。超了 ws 以 1009 关掉这条连接。压缩帧按解压后的大小算。
+    const wss = new WebSocketServer({ noServer: true, perMessageDeflate: true, maxPayload: MAX_WS_PAYLOAD });
     server.on('upgrade', (req, socket, head) => {
       // 只要路径以 /ws 结尾就接受。请求行是外部输入：`GET http://[ HTTP/1.1` 这种
       // 解析不了的 URL 会让 new URL 抛错，冒出 upgrade 回调就是整个进程退出（不需要任何凭据）。
-      let pathname = '';
-      try { pathname = new URL(req.url, 'http://localhost').pathname; } catch { /* 当作路径不匹配 */ }
-      if (pathname.endsWith('/ws')) {
-        wss.handleUpgrade(req, socket, head, (ws) => {
-          wss.emit('connection', ws, req);
-        });
-      } else {
+      let url = null;
+      try { url = new URL(req.url, 'http://localhost'); } catch { /* 当作路径不匹配 */ }
+      if (!url || !url.pathname.endsWith('/ws')) {
         socket.destroy();
+        return;
       }
+      const auth = this._authenticateUpgrade(req, url);
+      if (!auth) {
+        // 浏览器看不到这个 401（只看到没连上就 1006），前端据此去续期（Dashboard.jsx / mobile/useRelay.js）；
+        // daemon 认 HTTP 401（lib/reconnect-backoff.mts 的 rejected）
+        refuseUpgrade(socket, 401);
+        return;
+      }
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        wss.emit('connection', ws, req, auth, url);
+      });
     });
-    wss.on('connection', (ws, req) => {
+    wss.on('connection', (ws, req, auth, url) => {
       // 必须第一个挂上：对端发来非法帧（保留 opcode、坏 UTF-8、超长）时 ws 会 emit 'error'，
-      // 没有监听者的 'error' 事件直接抛成未捕获异常，进程退出 —— 鉴权失败、正在被 4001
-      // 关闭的连接同样会收帧，所以任何人都能一个包打挂 relay。ws 随后自己关连接，
-      // close 回调照常走清理流程，这里只记一行。
+      // 没有监听者的 'error' 事件直接抛成未捕获异常，进程退出 —— 任何连上来的人都能一个包打挂 relay。
+      // ws 随后自己关连接，close 回调照常走清理流程，这里只记一行。
       ws.on('error', (e) => console.warn(`[relay] WebSocket 连接异常已断开: ${e.code || e.message}`));
-      const url = new URL(req.url, 'http://localhost');
-      const token = url.searchParams.get('token');
-      const machineToken = req.headers['x-machine-token'];
 
       // 开发机连接
-      const machineAuth = machineToken ? authenticateMachine(machineToken, req.headers['x-machine-id']) : null;
+      const machineAuth = auth.machine;
       if (machineAuth) {
         const { machineId } = machineAuth;
         if (machineAuth.bound) {
@@ -2152,9 +2182,8 @@ class RelayServer {
         return;
       }
 
-      // 浏览器连接（JWT）：payload 里的身份决定这条连接能看到/操作哪些会话
-      const payload = verifyToken(token);
-      if (!payload) { ws.close(4001, 'Unauthorized'); return; }
+      // 浏览器连接（JWT，升级前已验过）：payload 里的身份决定这条连接能看到/操作哪些会话
+      const payload = auth.browser;
       // 「隐藏他人会话」随 URL 一起带上：连上后再发消息切换的话，第一份全量列表
       // 已经推出去了，管理员每次刷新都会闪一下别人的会话。
       const browserId = this._addBrowser(ws, {

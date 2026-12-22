@@ -65,8 +65,9 @@ probes.api = await fetch('/api/me').then((r) => r.text().then((t) => 'status ' +
 probes.apiWithCreds = await fetch('/api/me', { credentials: 'include' }).then((r) => 'status ' + r.status, (e) => 'blocked ' + e.name);
 probes.ws = await new Promise((resolve) => {
   const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
-  ws.onopen = () => {};
-  ws.onclose = (e) => resolve('closed ' + e.code);
+  let opened = false;
+  ws.onopen = () => { opened = true; };
+  ws.onclose = (e) => resolve((opened ? 'closed ' : 'refused ') + e.code);
   setTimeout(() => resolve('timeout'), 4000);
 });
 const data = await fetch('data.json').then((r) => r.json());
@@ -171,7 +172,7 @@ function assertIsolated(r: Record<string, any>, framed: boolean) {
   // /api/me 没有 CORS 头：不透明源发过去的请求，响应对页面不可见（fetch 直接失败）；何况请求里本来就没有登录票
   assert.equal(r.api, 'blocked TypeError');
   assert.equal(r.apiWithCreds, 'blocked TypeError');
-  assert.equal(r.ws, 'closed 4001', '不带登录票连不上 relay 的 WebSocket');
+  assert.equal(r.ws, 'refused 1006', '不带登录票连不上 relay 的 WebSocket（升级前就回 HTTP 401，页面只看到没连上就 1006）');
   assert.deepEqual(r.bars, [30, 10, 40, 10, 50], '模块脚本 + 相对 import + fetch 数据画出了图');
   assert.match(r.bg, /img\/bg\.png/);
 }
