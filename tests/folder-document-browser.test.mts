@@ -119,6 +119,8 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await page.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'nearest' })`);
     await page.clickEl(selector);
     await until(page, `document.querySelector('${selector}[aria-expanded=true]')`);
+    // 目录内容回来会把按钮挤动：等它停住再按坐标点
+    await until(page, `(() => { const { x, y } = document.querySelector('${selector}').getBoundingClientRect(); const was = window.launchAt; window.launchAt = x + ',' + y; return was === window.launchAt; })()`);
     const { x, y } = await page.evaluate(`(() => {
       const button = document.querySelector('${selector}');
       button.addEventListener('pointerdown', () => { window.pressedLaunch = true; }, { once: true });

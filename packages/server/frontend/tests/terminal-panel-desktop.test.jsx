@@ -49,6 +49,25 @@ function mount(props = {}) {
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
 
 describe('桌面版终端的输入链路', () => {
+  test('刚显示出来时终端拿焦点；等待期间用户自己点去了别处就不抢', async () => {
+    const other = document.createElement('input');
+    document.body.appendChild(other);
+    const settled = () => act(() => new Promise(resolve => setTimeout(resolve, 600)));
+    try {
+      mount();
+      other.focus();                 // 程序移的焦点（对话框关掉还给按钮之类），用户没动
+      await settled();
+      expect(document.activeElement.className).toContain('xterm-helper-textarea');
+
+      act(() => root.unmount());
+      root = createRoot(host);
+      mount();
+      other.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+      other.focus();
+      await settled();
+      expect(document.activeElement).toBe(other);
+    } finally { other.remove(); }
+  });
   test('命令行会话隐藏助手命令，保留剪贴板工具', () => {
     mount({ harness: 'shell' });
     expect(host.querySelector('[role="group"][aria-label="剪贴板"]')).toBeTruthy();

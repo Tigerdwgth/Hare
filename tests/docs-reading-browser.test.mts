@@ -26,7 +26,7 @@ async function until(page: Page, condition: string) {
   }
 }
 const active = (sel: string) => `document.querySelector('.docs-panel[data-active=true] .doc-tab-panel[data-active=true] ${sel}')`;
-const heading = (text: string) => `[...${active('.md-body')}.querySelectorAll('h2')].find(h => h.textContent === ${JSON.stringify(text)})`;
+const heading = (text: string) => `[...(${active('.md-body')}?.querySelectorAll('h2') ?? [])].find(h => h.textContent === ${JSON.stringify(text)})`;
 /** 标题离滚动框顶端多远。 */
 const offset = (page: Page, text: string) => page.evaluate(
   `${heading(text)}.getBoundingClientRect().top - ${active('[data-doc-scroll]')}.getBoundingClientRect().top`) as Promise<number>;
@@ -106,7 +106,7 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     const before = await offset(page, 'Part 80');
     try {
       fs.writeFileSync(file, long.replace('## Part 5\n', 'Inserted by the agent.\n\n'.repeat(20) + '## Part 5\n'));
-      await until(page, `${active('.md-body')}.textContent.includes('Inserted by the agent.')`);
+      await until(page, `${active('.md-body')}?.textContent.includes('Inserted by the agent.')`);
       await cdp.sleep(300);
       assert.ok(Math.abs(await offset(page, 'Part 80') - before) < 2, `moved from ${before} to ${await offset(page, 'Part 80')}`);
       assert.deepEqual(await page.evaluate(`[getSelection().toString(), window.kept === ${heading('Part 80')}]`), ['Part 80', true]);

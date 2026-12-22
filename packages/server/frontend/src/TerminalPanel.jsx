@@ -609,6 +609,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     if (!visible || !fitRef.current) return;
     let attempts = 0;
     let timer = 0;
+    // 等着的这段时间里用户自己动过（点了搜索框、文档清单……）而且焦点换了地方：不抢回来。
+    // 只看焦点变没变不够：新建会话的对话框关掉时焦点会自动回到「新建」按钮，那时终端仍要拿焦点。
+    const focusedAt = document.activeElement;
+    let acted = false;
+    const onAct = () => { acted = true; };
+    window.addEventListener('pointerdown', onAct, true);
+    window.addEventListener('keydown', onAct, true);
+    const movedOn = () => acted && document.activeElement !== focusedAt && document.activeElement !== document.body;
     // 100ms 让 DOM 稳定（手机渲染较慢）；这一刻还量不到就再等两轮，
     // 绝不退而求其次发一个假尺寸出去。
     const settle = () => {
@@ -623,12 +631,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         return;
       }
       // 手机端不自动 focus —— 防止弹出输入法
-      if (!isTouchOnlyDevice()) termRef.current?.focus();
+      if (!isTouchOnlyDevice() && !movedOn()) termRef.current?.focus();
     };
     timer = setTimeout(settle, 100);
     // 切走（或卸载）时撤销尺寸声明：隐藏的面板量不到尺寸，留着旧值只会当天花板。
     return () => {
       clearTimeout(timer);
+      window.removeEventListener('pointerdown', onAct, true);
+      window.removeEventListener('keydown', onAct, true);
       releaseSize();
     };
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
