@@ -351,7 +351,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     term.attachCustomKeyEventHandler((e) => {
       // 输入法接管的按键交给 attachImeCommitInput（见 terminal-ime.js），不走 xterm 的定时比对
       if (isImeProcessKeydown(e)) return false;
-      // 会话快捷键（⌘K、Alt+↑/↓、Alt+J）归页面，不编码进终端（session-shortcuts.ts）
+      // 会话快捷键（⌘K、Alt+Shift+↑/↓、Alt+J）归页面，不编码进终端（session-shortcuts.ts）
       if (matchSessionShortcut(e)) return false;
       const action = clipboardKeyAction(e, { isMac, hasSelection: term.hasSelection() });
       if (action === 'copy') {

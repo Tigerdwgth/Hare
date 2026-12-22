@@ -412,16 +412,16 @@ describe('快捷键与焦点', () => {
     await feedTwo();
     const keys = rowKeys();
     expect(keys).toHaveLength(2);
-    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true, shiftKey: true });
     await act(async () => { await vi.dynamicImportSettled(); });
     expect(opened()).toEqual([keys[0]]);
     const xterm = host.querySelector('.xterm-helper-textarea');
     act(() => xterm.focus());
-    press(xterm, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    press(xterm, { key: 'ArrowDown', code: 'ArrowDown', altKey: true, shiftKey: true });
     await act(async () => { await vi.dynamicImportSettled(); });
     expect(opened()).toEqual([keys[0], keys[1]]);
     expect(sent('terminal_input')).toEqual([]);
-    press(document.body, { key: 'ArrowUp', code: 'ArrowUp', altKey: true });
+    press(document.body, { key: 'ArrowUp', code: 'ArrowUp', altKey: true, shiftKey: true });
     expect(host.querySelector('[data-terminal-heading] strong').textContent).toBe(keys[0].split('::')[1]);
   });
 
@@ -439,7 +439,7 @@ describe('快捷键与焦点', () => {
     await feedTwo();
     await act(async () => { item('/w/alpha').querySelector('button.sess-stop').click(); });
     expect(confirmDialog()).not.toBeNull();
-    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true, shiftKey: true });
     expect(opened()).toEqual([]);
   });
 });

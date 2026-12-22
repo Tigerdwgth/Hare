@@ -36,26 +36,28 @@ describe('matchSessionShortcut', () => {
 
   test('Alt+↑/↓ / Alt+J：多按了 Shift / Ctrl / ⌘ 都不算；输入法组字中不算', () => {
     const body = document.body;
-    expect(matchSessionShortcut(key(body, { key: 'ArrowUp', altKey: true }), false)).toBe('previous');
-    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true }), false)).toBe('next');
+    expect(matchSessionShortcut(key(body, { key: 'ArrowUp', altKey: true, shiftKey: true }), false)).toBe('previous');
+    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, shiftKey: true }), false)).toBe('next');
     expect(matchSessionShortcut(key(body, { key: '∆', code: 'KeyJ', altKey: true }), true)).toBe('next-waiting');
-    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, shiftKey: true }), false)).toBeNull();
-    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, ctrlKey: true }), false)).toBeNull();
-    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, isComposing: true }), false)).toBeNull();
-    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, keyCode: 229 }), false)).toBeNull();
+    // Alt+↑/↓ 留给终端里的程序（Codex 用它编辑排队中的消息）
+    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true }), false)).toBeNull();
+    expect(matchSessionShortcut(key(body, { key: 'ArrowUp', altKey: true }), false)).toBeNull();
+    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, shiftKey: true, ctrlKey: true }), false)).toBeNull();
+    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, shiftKey: true, isComposing: true }), false)).toBeNull();
+    expect(matchSessionShortcut(key(body, { key: 'ArrowDown', altKey: true, shiftKey: true, keyCode: 229 }), false)).toBeNull();
     expect(matchSessionShortcut(key(body, { key: 'ArrowDown' }), false)).toBeNull();
   });
 
   test('Alt 组合键在别的输入框里让给挪光标；终端、终端输入框、会话搜索框照常', () => {
     const rename = on('input');
-    expect(matchSessionShortcut(key(rename, { key: 'ArrowDown', altKey: true }), true)).toBeNull();
+    expect(matchSessionShortcut(key(rename, { key: 'ArrowDown', altKey: true, shiftKey: true }), true)).toBeNull();
     const editor = on('textarea');
-    expect(matchSessionShortcut(key(editor, { key: 'ArrowUp', altKey: true }), true)).toBeNull();
+    expect(matchSessionShortcut(key(editor, { key: 'ArrowUp', altKey: true, shiftKey: true }), true)).toBeNull();
     const searchBox = on('input', el => el.setAttribute(SESSION_SEARCH_ATTR, ''));
-    expect(matchSessionShortcut(key(searchBox, { key: 'ArrowDown', altKey: true }), true)).toBe('next');
+    expect(matchSessionShortcut(key(searchBox, { key: 'ArrowDown', altKey: true, shiftKey: true }), true)).toBe('next');
     const composer = on('textarea', el => el.setAttribute('data-terminal-composer', ''));
-    expect(matchSessionShortcut(key(composer, { key: 'ArrowDown', altKey: true }), true)).toBe('next');
+    expect(matchSessionShortcut(key(composer, { key: 'ArrowDown', altKey: true, shiftKey: true }), true)).toBe('next');
     const checkbox = on('input', el => { (el as HTMLInputElement).type = 'checkbox'; });
-    expect(matchSessionShortcut(key(checkbox, { key: 'ArrowDown', altKey: true }), true)).toBe('next');
+    expect(matchSessionShortcut(key(checkbox, { key: 'ArrowDown', altKey: true, shiftKey: true }), true)).toBe('next');
   });
 });

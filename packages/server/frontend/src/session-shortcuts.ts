@@ -2,12 +2,13 @@
 //
 //   ⌘K（Mac）/ Ctrl+K（其他系统）  聚焦会话搜索。Ctrl+K 在终端里是「删到行尾」：焦点在终端或输入框里时让给终端，
 //                                  Mac 上 ⌘ 不进终端，任何地方都生效。
-//   Alt+↑ / Alt+↓                  按侧栏的显示顺序切到上一个 / 下一个会话（「需要你处理」那一组不算，它是重复的）。
+//   Alt+Shift+↑ / Alt+Shift+↓      按侧栏的显示顺序切到上一个 / 下一个会话（「需要你处理」那一组不算，它是重复的）。
+//                                  不用 Alt+↑/↓：Codex 默认拿它们编辑排队中的消息、在提示栈里往回走。
 //   Alt+J                          跳到下一个「需要你处理」的会话。用 e.code 判定：Mac 上 Option+J 打出来的是 ∆，
 //                                  key 不是 j。没用 Alt+N：Mac 上 Option+N 是输入波浪符的死键，readline 也占着 M-n。
 //
 // 不碰的情况：输入法组字中（isComposing / 229）；开着模态框或菜单；Alt 组合键的焦点在别的可编辑框里
-// （改名、文档编辑、任务表单）—— 那里 Option+↑/↓ 是挪光标。终端、终端输入框、会话搜索框照常生效。
+// （改名、文档编辑、任务表单）—— 那里 Option+Shift+↑/↓ 是选中文字。终端、终端输入框、会话搜索框照常生效。
 // 判定是纯函数，window 捕获阶段的监听和 xterm 的 attachCustomKeyEventHandler 用同一个。
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
@@ -35,10 +36,10 @@ export function matchSessionShortcut(e: KeyboardEvent, isMac = isMacPlatform(nav
     if (isMac) return e.metaKey && !e.ctrlKey ? 'search' : null;
     return e.ctrlKey && !e.metaKey && !isTerminalTarget(e.target) ? 'search' : null;
   }
-  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isOtherEditable(e.target)) return null;
-  if (e.key === 'ArrowUp') return 'previous';
-  if (e.key === 'ArrowDown') return 'next';
-  if (e.code === 'KeyJ') return 'next-waiting';
+  if (!e.altKey || e.ctrlKey || e.metaKey || isOtherEditable(e.target)) return null;
+  if (e.shiftKey && e.key === 'ArrowUp') return 'previous';
+  if (e.shiftKey && e.key === 'ArrowDown') return 'next';
+  if (!e.shiftKey && e.code === 'KeyJ') return 'next-waiting';
   return null;
 }
 

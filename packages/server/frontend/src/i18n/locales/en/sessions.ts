@@ -95,7 +95,7 @@ const en: DomainShape<typeof zh> = {
   currentInGroup: 'The current session is in this group',
   noRunning: 'No sessions',
   search: 'Search sessions or folders',
-  searchShortcutTitle: 'Search sessions ({searchKey}). Enter opens the first result, Up/Down moves between results; Alt+Up/Down switches to the previous / next session, Alt+J jumps to the next session that needs you',
+  searchShortcutTitle: 'Search sessions ({searchKey}). Enter opens the first result, Up/Down moves between results; Alt+Shift+Up/Down switches to the previous / next session, Alt+J jumps to the next session that needs you',
   noMatches: 'No matching sessions or folders. Try another keyword.',
 
 
