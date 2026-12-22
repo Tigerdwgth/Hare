@@ -1,11 +1,15 @@
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
-import { useShow, type ShowSession } from './useSessionShow';
+import type { ReactNode } from 'react';
+import { SessionShow, ShowStoreContext, usePendingShow, useShow, type ShowSession, type useSessionShow } from './useSessionShow';
 import './session-show.css';
 
+export function SessionShowProvider({ value, children }: { value: ReturnType<typeof useSessionShow>; children: ReactNode }) {
+  return <SessionShow.Provider value={value}><ShowStoreContext.Provider value={value.store}>{children}</ShowStoreContext.Provider></SessionShow.Provider>;
+}
 export function ShowBadge({ session }: {session: ShowSession}) {
-  const show = useShow(), t = useT();
-  const item = show?.pending(session)?.item;
+  const t = useT();
+  const item = usePendingShow(session)?.item;
   return item && <span className="show-badge" data-show-badge title={t('docs.showPending', {title:item.title})}
     aria-label={t('docs.showPending', {title:item.title})}><Icon name="board" size={14} /></span>;
 }

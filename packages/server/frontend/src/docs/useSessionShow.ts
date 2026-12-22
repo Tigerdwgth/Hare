@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { sessionKey } from '../session-key';
 import { parseWsMessage } from '../ws-message';
 import type { createDocClient } from './doc-client';
@@ -22,6 +22,25 @@ interface Options {
   onOpen: (ref: ShowSession) => void; onError: (message: string) => void;
 }
 const keyOf = (ref: ShowSession) => sessionKey(ref.machineId, ref.sessionId);
+
+// Each session row subscribes to its own entry. A show_state for one session, or any
+// unrelated page update, must not re-render the badge on every other row.
+function createShowStore() {
+  let states: Record<string, ShowState> = {};
+  const listeners = new Set<() => void>();
+  return {
+    publish(next: Record<string, ShowState>) {
+      states = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    get: (key: string): ShowState | undefined => states[key],
+  };
+}
+type ShowStore = ReturnType<typeof createShowStore>;
 const identity = ({ machineId, sessionId }: ShowSession) => ({ machineId, sessionId });
 function send(ws: WebSocket | null, payload: object) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
@@ -30,6 +49,8 @@ function send(ws: WebSocket | null, payload: object) {
 export function useSessionShow({ client, docTabs, enabled, username, current, viewing = current, sessions, mobile = false, onOpen, onError }: Options) {
   const ws: WebSocket | null = client.ws;
   const [states, setStates] = useState<Record<string, ShowState>>({});
+  const [store] = useState(createShowStore);
+  useLayoutEffect(() => store.publish(states), [store, states]);
   const [banner, setBanner] = useState<(ShowSession & NonNullable<ReturnType<typeof pendingVisit>>) | null>(null);
   const [foreground, setForeground] = useState(document.visibilityState === 'visible');
   const requested = useRef(new Set<string>());
@@ -118,7 +139,7 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
     void client.showRequest({ type: 'show_seen', ...identity(ref), presentationId: id, displayed })
       .catch((err: Error) => callbacks.current.onError(err.message));
   }, [client]);
-  const pending = (ref: ShowSession) => pendingVisit(states[keyOf(ref)]);
+  const pending = useCallback((ref: ShowSession) => pendingVisit(states[keyOf(ref)]), [states]);
   const currentState = currentKey ? states[currentKey] : undefined;
   useEffect(() => {
     if (enabled && foreground && currentState) offer(currentState);
@@ -148,12 +169,20 @@ export function useSessionShow({ client, docTabs, enabled, username, current, vi
     window.addEventListener('hare-open-show', handle);
     return () => window.removeEventListener('hare-open-show', handle);
   }, [enabled, open, navigate]);
-  return {
-    enabled, foreground, states, docTabs, banner, setBanner, pending, acknowledge, open, navigate,
-    change(ref: ShowSession, target: string, pinned?: boolean) {
-      return client.showRequest({ ...identity(ref), target, ...(pinned === undefined ? { type: 'show_remove' } : { type: 'show_pin', pinned }) });
-    },
-  };
+  const change = useCallback((ref: ShowSession, target: string, pinned?: boolean) =>
+    client.showRequest({ ...identity(ref), target, ...(pinned === undefined ? { type: 'show_remove' } : { type: 'show_pin', pinned }) }), [client]);
+  return useMemo(() => ({
+    enabled, foreground, states, docTabs, banner, setBanner, pending, acknowledge, open, navigate, change, store,
+  }), [enabled, foreground, states, docTabs, banner, pending, acknowledge, open, navigate, change, store]);
 }
 export const SessionShow = createContext<ReturnType<typeof useSessionShow> | null>(null);
 export const useShow = () => useContext(SessionShow);
+export const ShowStoreContext = createContext<ShowStore | null>(null);
+const NO_STORE = { subscribe: () => () => {}, get: () => undefined };
+/** The pending presentation of one session, re-rendering only when that session's state changes. */
+export function usePendingShow(ref: ShowSession) {
+  const store = useContext(ShowStoreContext) ?? NO_STORE;
+  const key = keyOf(ref);
+  const state = useSyncExternalStore(store.subscribe, () => store.get(key));
+  return pendingVisit(state);
+}

@@ -10,6 +10,17 @@ import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 
+// 渲染计数：给两个真组件套一层计数，照原样调用真实现（「高频消息不连带终端与会话行重渲染」用）
+const renders = vi.hoisted(() => ({ keyBar: 0, badge: 0 }));
+vi.mock('../src/mobile/MobileKeyBar.jsx', async (load) => {
+  const real = await load();
+  return { ...real, default: (props) => { renders.keyBar++; return real.default(props); } };
+});
+vi.mock('../src/docs/ShowIndicators.tsx', async (load) => {
+  const real = await load();
+  return { ...real, ShowBadge: (props) => { renders.badge++; return real.ShowBadge(props); } };
+});
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 /** 按 WebSocket 的契约造一个可驱动的替身：既支持 onX 赋值，也支持 addEventListener。 */
@@ -849,5 +860,45 @@ describe('走查回归', () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+});
+
+describe('高频消息不连带终端与会话行重渲染', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ sessionId: `cc-${i}`, cwd: `/work/p${i}/`, mtime: 1000 + i }));
+
+  async function openTwoAndDrawer() {
+    mount();
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'] });
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: many });
+    });
+    click(rowByCwd('/work/p0/'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/p1/'));
+    await act(() => vi.dynamicImportSettled());
+    click(byLabel('会话列表'));
+    expect(host.textContent).toContain('/work/p119/');
+    renders.keyBar = 0;
+    renders.badge = 0;
+  }
+
+  test('20 条负载上报：终端与展示徽标一次都不渲染', async () => {
+    await openTwoAndDrawer();
+    for (let k = 0; k < 20; k++) {
+      act(() => ws().emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: { usage: k, cores: 8 }, memory: { total: 100, used: k } } }));
+    }
+    expect(renders.keyBar).toBe(0);
+    expect(renders.badge).toBe(0);
+  });
+
+  test('某个会话有新展示：只有它那一行的徽标重渲染', async () => {
+    await openTwoAndDrawer();
+    act(() => ws().emit({ type: 'show_state', machineId: 'workbox', sessionId: 'cc-7', presentationId: 'p1', presentationTarget: '/work/p7/plan.md', seen: false,
+      entries: [{ target: '/work/p7/plan.md', title: '计划', kind: 'md', at: 2, pinned: false }] }));
+    expect(renders.keyBar).toBe(0);
+    expect(renders.badge).toBeLessThanOrEqual(2);
+    expect(host.querySelectorAll('[data-show-badge]')).toHaveLength(1);
   });
 });

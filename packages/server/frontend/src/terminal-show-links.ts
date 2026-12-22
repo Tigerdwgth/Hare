@@ -1,6 +1,6 @@
-import { useContext, useRef } from 'react';
+import { useContext } from 'react';
 import type { IBufferRange, ILink, Terminal } from '@xterm/xterm';
-import { Docs } from './docs/FolderDocsProvider';
+import { LatestDocs } from './docs/latest-docs';
 
 interface Candidate { text: string; target: string; range: IBufferRange; otherPart?: IBufferRange; singleTargets?: string[] }
 interface Cell { x: number; y: number }
@@ -130,11 +130,9 @@ function isFeishuDocument(uri: string) {
 }
 
 export function useTerminalDocuments(session: Session, reportError: (message: string) => void) {
-  const docs = useContext(Docs);
-  const current = useRef(docs);
-  current.current = docs;
+  const docs = useContext(LatestDocs);
   function supported() {
-    const ctx = current.current;
+    const ctx = docs();
     return ctx && Array.isArray(ctx.features) && ctx.features.includes('show/1') &&
       ctx.machines.find(m => m.machineId === session.machineId)?.capabilities?.includes('show/1');
   }
@@ -143,7 +141,7 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   function openDocumentTab(target: string, href: string) {
     window.open(href, '_blank', 'noopener,noreferrer');
-    void current.current!.client.showRequest({ type: 'show_open', ...session, target })
+    void docs()!.client.showRequest({ type: 'show_open', ...session, target })
       .catch((err: Error) => reportError(err.message));
   }
   function openWeb(uri: string, event?: MouseEvent) {
@@ -154,7 +152,7 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   async function probe(target: string) {
     if (!supported()) return null;
-    return current.current!.client.probeShow(session, target) as Promise<string | null>;
+    return docs()!.client.probeShow(session, target) as Promise<string | null>;
   }
   function openFile(path: string, event?: MouseEvent) {
     if (event?.ctrlKey || event?.metaKey) {

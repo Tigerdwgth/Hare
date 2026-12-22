@@ -1,0 +1,100 @@
+// 整页渲染隔离：relay 推来的高频消息（负载上报、会话快照、重复的会话清单）不能把开着的终端、
+// 每一行的展示徽标拖着一起重渲染。会话一多（几百个）、终端一多，这就是打字和滚动卡顿的来源。
+//
+// App 及以下全是真组件，替身只有宿主 API（support/dashboard-harness.js）。
+// vi.mock 只给两个真组件套一层计数（照原样调用真实现），用来数它们被渲染了几次。
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, Profiler } from 'react';
+import { createRoot } from 'react-dom/client';
+import App from '../src/App.jsx';
+import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+
+const counts = vi.hoisted(() => ({ toolbar: 0, badge: 0 }));
+vi.mock('../src/TerminalToolbar.tsx', async (load) => {
+  const real = await load();
+  return { ...real, default: (props) => { counts.toolbar++; return real.default(props); } };
+});
+vi.mock('../src/docs/ShowIndicators.tsx', async (load) => {
+  const real = await load();
+  return { ...real, ShowBadge: (props) => { counts.badge++; return real.ShowBadge(props); } };
+});
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+const SESSION_COUNT = 200;
+const sessions = Array.from({ length: SESSION_COUNT }, (_, i) => ({ sessionId: `s${i}`, cwd: `/p/${i}/`, tool: 'bash', mtime: 1000 + i }));
+
+let host, root, restoreHost, commits;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  localStorage.clear();
+  sessionStorage.clear();
+  localStorage.setItem('token', 'tok-alice');
+  restoreHost = installDashboardHost();
+  commits = 0;
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  restoreHost();
+});
+
+const ws = () => FakeWebSocket.instances.at(-1);
+const emit = (msg) => act(async () => { ws().emit(msg); });
+const row = (cwd) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
+const resetCounts = () => { counts.toolbar = 0; counts.badge = 0; commits = 0; };
+
+async function bootWithTerminals() {
+  await act(async () => {
+    root.render(<Profiler id="app" onRender={() => { commits++; }}><App /></Profiler>);
+  });
+  await act(async () => { ws().open(); });
+  await emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'] });
+  await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/p' }] });
+  await emit({ type: 'active_sessions', machineId: 'workbox', sessions });
+  expect(host.querySelectorAll('.sess-item')).toHaveLength(SESSION_COUNT);
+  for (const cwd of ['/p/0/', '/p/1/']) {
+    await act(async () => { row(cwd).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+  }
+  expect(host.querySelectorAll('.xterm')).toHaveLength(2);
+  expect(counts.toolbar).toBeGreaterThan(0);
+  expect(counts.badge).toBeGreaterThanOrEqual(SESSION_COUNT);
+}
+
+describe('高频消息不连带终端与会话行重渲染', () => {
+  test('20 条负载上报：终端工具栏、展示徽标一次都不渲染', async () => {
+    await bootWithTerminals();
+    resetCounts();
+    for (let k = 0; k < 20; k++) {
+      await emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: { usage: k, cores: 8 }, memory: { total: 100, used: k } } });
+    }
+    expect(counts.toolbar).toBe(0);
+    expect(counts.badge).toBe(0);
+  });
+
+  test('20 条只改了一个无关会话的快照：终端不渲染，徽标只跟着那一行渲染（不随会话数增长）', async () => {
+    await bootWithTerminals();
+    resetCounts();
+    for (let k = 0; k < 20; k++) {
+      await emit({ type: 'active_sessions', machineId: 'workbox',
+        sessions: sessions.map((s, i) => (i === SESSION_COUNT - 1 ? { ...s, mtime: 9000 + k } : s)) });
+    }
+    expect(counts.toolbar).toBe(0);
+    expect(counts.badge).toBeLessThanOrEqual(20);
+  });
+
+  test('某个会话有新展示：只有它那一行的徽标重渲染，徽标照样出现', async () => {
+    await bootWithTerminals();
+    resetCounts();
+    await emit({ type: 'show_state', machineId: 'workbox', sessionId: 's7', presentationId: 'p1', presentationTarget: '/p/7/plan.md', seen: false,
+      entries: [{ target: '/p/7/plan.md', title: '计划', kind: 'md', at: 2, pinned: false }] });
+    expect(counts.toolbar).toBe(0);
+    expect(counts.badge).toBeLessThanOrEqual(2);
+    expect(row('/p/7/').querySelector('[data-show-badge]')?.getAttribute('aria-label')).toContain('计划');
+    expect(host.querySelectorAll('[data-show-badge]')).toHaveLength(1);
+  });
+
+});

@@ -47,9 +47,9 @@ import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
-import { SessionShow, useSessionShow } from './docs/useSessionShow';
+import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
-import { ShowBanner } from './docs/ShowIndicators';
+import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
@@ -660,7 +660,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
+    <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
       {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
@@ -1223,7 +1223,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           }}
         />
       )}
-    </FolderDocsProvider></SessionShow.Provider>
+    </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );
