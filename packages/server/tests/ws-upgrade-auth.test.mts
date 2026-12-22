@@ -18,7 +18,7 @@ const url = (query = '') => `ws://127.0.0.1:${h.port}/ws${query}`;
 
 /** 连一次：'open'，或握手被拒时的 HTTP 状态码。 */
 function attempt(target: string, headers: Record<string, string> = {}): Promise<{ ws: WebSocket; outcome: 'open' | number }> {
-  const ws = new WebSocket(target, { headers });
+  const ws = Object.assign(new WebSocket(target, { headers }), { msgs: [] as unknown[] });
   h.sockets.push(ws);
   return new Promise((resolve, reject) => {
     ws.once('open', () => resolve({ ws, outcome: 'open' }));
