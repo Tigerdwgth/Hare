@@ -667,8 +667,32 @@ describe('两台机器上的同名会话', () => {
     localStorage.setItem('mobileActiveSession', 'cc-two');
     mount();
     await act(() => vi.dynamicImportSettled());
-    expect(terminalPanels().map(el => el.style.display)).toEqual(['none', 'flex']);
+    // 只有当前那个露面、建了终端（没露过面的标签不挂载，见「保存的标签按需建终端」）
+    expect(terminalPanels().map(el => el.style.display)).toEqual(['flex']);
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-two');
     expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
+  });
+});
+
+describe('保存的标签按需建终端', () => {
+  test('启动时 6 个保存的标签只给当前那个建 xterm；切到另一个再建一个，切回去不重建', async () => {
+    const tabs = Array.from({ length: 6 }, (_, i) => ({ machineId: 'workbox', sessionId: `cc-${i}`, cwd: `/work/t${i}/`, command: ['claude'] }));
+    localStorage.setItem('mobileOpenTerminals', JSON.stringify(tabs));
+    localStorage.setItem('mobileActiveSession', 'cc-3');
+    localStorage.setItem('mobileActiveMachine', 'workbox');
+    mount();
+    feedSessions(tabs.map(({ sessionId, cwd }) => ({ sessionId, cwd })));
+    await act(() => vi.dynamicImportSettled());
+    expect(terminals()).toHaveLength(1);
+    const first = terminals()[0];
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/t5/'));
+    await act(() => vi.dynamicImportSettled());
+    expect(terminals()).toHaveLength(2);
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/t3/'));
+    expect(terminals()).toHaveLength(2);
+    expect(terminals()).toContain(first);
   });
 });
 

@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import ReconnectBanner from './ReconnectBanner';
 import { useCommittedCallback } from './useCommittedCallback';
+import MountWhenShown from './MountWhenShown';
 
 // 尺寸停止变化多久之后才 fit + 通知 PTY（侧边栏宽度动画是 200ms，这里等它走完）
 const RESIZE_SETTLE_MS = 90;
@@ -46,11 +47,7 @@ const CONTINUE_PROMPT = '继续';
 export default memo(TerminalTab);
 
 function TerminalTab({ visible = true, ...props }) {
-  // Saved tabs have no PTY subscription until first shown. Keep the terminal mounted
-  // after that point so switching away preserves output, selection and the composer.
-  const [visited, setVisited] = useState(visible);
-  if (visible && !visited) setVisited(true);
-  return visited ? <TerminalPanel {...props} visible={visible} /> : null;
+  return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
 function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {

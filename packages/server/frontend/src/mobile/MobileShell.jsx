@@ -55,7 +55,8 @@ const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
 //  · 有终端 → 终端铺满，会话列表变成从左侧划出的抽屉
-// 已打开的终端全部保持挂载（只有当前那个 display:flex），切回来时 xterm 的内容还在；
+// 打开过的终端露过面之后一直挂载（只有当前那个 display:flex），切回来时 xterm 的内容还在；
+// 刷新后恢复的标签在第一次露面前不挂载（MountWhenShown），启动时只建当前那一个 xterm；
 // 隐藏的面板量不到尺寸，所以它们既不会开 PTY 也不会参与尺寸协商（见 MobileTerminal）。
 
 // 手机版自己的打开列表。不与桌面版共用 'openTerminals' —— 同一个浏览器里两个页面
