@@ -28,7 +28,8 @@ export function readCells(term: Terminal, y: number) {
 
 // i18n-allow: 中文标点不属于网址
 const URLS = /https?:\/\/[^\s<>"'`│┃║，。；：、！？（）【】「」《》“”]+/giu;
-const URL_TAIL = /https?:\/\/[^\s<>"'`│┃║，。；：、！？（）【】「」《》“”]*$/iu;
+/** 到行尾还没结束的网址。 */
+const URL_TAIL = new RegExp(`${URLS.source}$`, 'iu');
 const URL_PART = /^\s*[\w\-./?=&%#~+:@$,;*!]+/;
 /** 网址最多跨这么多行。 */
 const MAX_ROWS = 20;
