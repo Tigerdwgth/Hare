@@ -71,9 +71,12 @@ async function connect(url: string): Promise<Client> {
   return {
     ws, msgs,
     send: m => ws.send(JSON.stringify(m)),
-    next: type => new Promise(resolve => {
+    // 等不到就报错，别让测试一直挂着（node --test 默认不限时）
+    next: type => new Promise((resolve, reject) => {
       const seen = msgs.find(m => m.type === type && !taken.has(m));
-      if (seen) { taken.add(seen); resolve(seen); } else waiters.push([type, resolve]);
+      if (seen) { taken.add(seen); resolve(seen); return; }
+      const timer = setTimeout(() => reject(new Error(`等不到 ${type}`)), 3_000);
+      waiters.push([type, m => { clearTimeout(timer); resolve(m); }]);
     }),
   };
 }
@@ -159,6 +162,40 @@ test('relay 收回订阅（direct_close）：浏览器收到 direct_closed，之
   server!.output('build', Buffer.from('late').toString('base64'));
   await settle();
   assert.equal(a.msgs.some(m => m.type === 'pty_data'), false);
+  assert.equal(server!.subscriberCount('build'), 0);
+});
+
+test('收回之后同一张票（30 秒内仍未过期）再订阅不认；direct_close 先于 subscribe 到也不认', async () => {
+  const { url, ticket } = await start();
+  const a = await connect(url);
+  const t = ticket('build', 'sa');
+  a.send({ type: 'subscribe', subId: 'sa', ticket: t });
+  await a.next('subscribed');
+  server!.close('sa', 'revoked');
+  await a.next('direct_closed');
+  a.send({ type: 'subscribe', subId: 'sa', ticket: t });
+  assert.deepEqual(await a.next('subscribe_error'), { type: 'subscribe_error', subId: 'sa', code: 'ticket_invalid' });
+
+  server!.close('sb', 'revoked');   // 票签了还没用就被收回
+  a.send({ type: 'subscribe', subId: 'sb', ticket: ticket('build', 'sb') });
+  assert.equal((await a.next('subscribe_error')).code, 'ticket_invalid');
+  assert.equal(server!.subscriberCount('build'), 0);
+});
+
+test('票一次性：订阅过的连接走了，别的连接拿同一张票也进不来；原连接退订后重订可以', async () => {
+  const { url, ticket } = await start();
+  const a = await connect(url);
+  const t = ticket('build', 'sa');
+  a.send({ type: 'subscribe', subId: 'sa', ticket: t });
+  await a.next('subscribed');
+  a.send({ type: 'unsubscribe', subId: 'sa' });
+  a.send({ type: 'subscribe', subId: 'sa', ticket: t });
+  await a.next('subscribed');
+  a.ws.close();
+  for (let i = 0; i < 40 && server!.subscriberCount('build'); i++) await settle();
+  const b = await connect(url);
+  b.send({ type: 'subscribe', subId: 'sa', ticket: t });
+  assert.equal((await b.next('subscribe_error')).code, 'ticket_invalid');
   assert.equal(server!.subscriberCount('build'), 0);
 });
 

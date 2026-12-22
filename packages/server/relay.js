@@ -1302,6 +1302,11 @@ class RelayServer {
         this._releaseViewer(b, watchKey);
         this._denyAccess(b, 'sharing', machineId, id);
       }
+      // 只拿了直连票、没经 relay 打开的订阅不在 watching 里，也要收回（否则开发机上照推不误）
+      for (const watchKey of [...(b.direct?.keys() ?? [])]) {
+        const { machineId, id } = owners.parseKey(watchKey);
+        if (!this._canAccess(b, machineId, id)) this.direct.release(b, watchKey, 'revoked');
+      }
     }
     this._broadcastSessionList();
     for (const [machineId, m] of this.machines) {
@@ -1357,7 +1362,10 @@ class RelayServer {
    */
   disconnectUser(username) {
     for (const browser of this.browsers.values()) {
-      if (browser.user.username === username) browser.ws.close(4001, 'Unauthorized');
+      if (browser.user.username !== username) continue;
+      // 关闭握手要等对端回应；直连订阅不等它，当场收回
+      this.direct.releaseAll(browser, 'revoked');
+      browser.ws.close(4001, 'Unauthorized');
     }
   }
 

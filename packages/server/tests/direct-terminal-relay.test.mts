@@ -167,6 +167,33 @@ test('同一会话再要一张票：上一张（没用上的）收回，一个�
   assert.equal((await waitFor(() => closes(m)[0], 'direct_close') as Msg).subId, first.subId);
 });
 
+test('取消共享：只拿了票、没经 relay 打开的直连订阅也收回（code=revoked）', async () => {
+  const m = await machine('workbox');
+  await waitFor(() => m.msgs.find(x => x.type === 'direct_key'), 'direct_key');
+  const target = { machineId: 'workbox', sessionId: 'build' };
+  const shared = await h.request('POST', '/api/session-shares', { token: h.jwts.alice, body: { ...target, username: 'bob' } });
+  assert.equal(shared.status, 200);
+  const bob = await h.browser('bob') as Tracked;
+  const granted = await ticket(bob, 'workbox', 'build');
+  assert.equal(typeof granted.subId, 'string', '共享后 bob 拿得到票');
+  const unshared = await h.request('DELETE', '/api/session-shares', { token: h.jwts.alice, body: { ...target, username: 'bob' } });
+  assert.equal(unshared.status, 200);
+  const closed = await waitFor(() => closes(m).find(x => x.subId === granted.subId), 'bob 的 direct_close') as Msg;
+  assert.equal(closed.code, 'revoked');
+  assert.equal(bob.readyState, WebSocket.OPEN, '只收回订阅，不踢连接');
+});
+
+test('改密码踢人：不等关闭握手，直连订阅当场收回', async () => {
+  const m = await machine('workbox');
+  await waitFor(() => m.msgs.find(x => x.type === 'direct_key'), 'direct_key');
+  const alice = await h.browser('alice') as Tracked;
+  const granted = await ticket(alice, 'workbox', 'build');
+  h.relay.disconnectUser('alice');
+  // 等连接真断开再收回的话 code 是 browser_left
+  const closed = await waitFor(() => closes(m).find(x => x.subId === granted.subId), 'direct_close') as Msg;
+  assert.equal(closed.code, 'revoked');
+});
+
 // ── relay_feed：没人经 relay 看的会话，daemon 不再往 relay 发输出 ──────────────
 
 const feeds = (m: Tracked) => m.msgs.filter(x => x.type === 'relay_feed');

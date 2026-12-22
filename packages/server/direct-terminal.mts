@@ -106,8 +106,8 @@ export class DirectTerminals {
     this.#send(entry.machineId, { type: 'direct_close', subId: entry.subId, code });
   }
 
-  /** 浏览器断线：它名下的订阅（含签了还没用的）全部收回。 */
-  releaseAll(browser: DirectBrowser): void {
-    for (const watchKey of [...(browser.direct?.keys() ?? [])]) this.release(browser, watchKey, 'browser_left');
+  /** 浏览器断线 / 被踢（改密码）：它名下的订阅（含签了还没用的）全部收回。 */
+  releaseAll(browser: DirectBrowser, code = 'browser_left'): void {
+    for (const watchKey of [...(browser.direct?.keys() ?? [])]) this.release(browser, watchKey, code);
   }
 }
