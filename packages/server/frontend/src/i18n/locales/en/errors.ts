@@ -47,6 +47,8 @@ const en: DomainShape<typeof zh> = {
   register_failed: 'Sign-up failed',
   create_user_failed: 'Could not create the user',
   invalid_credentials: 'Wrong username or password',
+  login_locked: 'Too many failed sign-in attempts. Try again in {retryAfter} seconds',
+  auth_busy: 'The server is busy. Try again in {retryAfter} seconds',
   user_gone: 'This user no longer exists. Please sign in again',
   nickname_not_string: 'The nickname must be text',
   nickname_control_chars: 'The nickname cannot contain line breaks or control characters',

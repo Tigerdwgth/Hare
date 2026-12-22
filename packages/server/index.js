@@ -12,6 +12,7 @@ const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay')
 const versionInfo = require('../../lib/version-info.mts');
 const usage = require('./usage-store');
 const { createStaticHandler, applyPageSecurityHeaders } = require('./static-assets');
+const { loginThrottle, LoginLockedError, AuthBusyError } = require('./login-guard.mts');
 const notifyStore = require('./notify-store');
 const notifyDelivery = require('./notify-delivery');
 
@@ -73,8 +74,19 @@ function adminMiddleware(req, res, next) {
  * async 路由的统一出口。Express 4 不接 async 处理器抛出的异常：Promise 被拒绝后无人处理，
  * Node 直接退出进程 —— 一个类型不对的登录请求就能让整个 relay 挂掉。这里兜成 500。
  */
+/** 429：带 Retry-After 头（秒），params.retryAfter 给前端拼提示。 */
+function tooMany(res, retryAfterMs, send) {
+  const retryAfter = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  res.set('Retry-After', String(retryAfter));
+  return send(retryAfter);
+}
+
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch((e) => {
+    // bcrypt 排队超时（login-guard.mts）：登录、注册、改密码、建用户都可能遇到
+    if (e instanceof AuthBusyError && !res.headersSent) {
+      return tooMany(res, e.retryAfterMs, retryAfter => fail(res, 429, 'auth_busy', '服务器正忙，请稍后再试', { retryAfter }));
+    }
     console.error(`[http] ${req.method} ${req.path} 处理失败:`, e);
     if (!res.headersSent) fail(res, 500, 'server_internal', '服务器内部错误');
   });
@@ -157,6 +169,7 @@ app.post('/api/register', asyncRoute(async (req, res) => {
     const token = generateToken(user);
     res.json({ token, username: user.username });
   } catch (e) {
+    if (e instanceof AuthBusyError) throw e;
     if (e.message?.includes('UNIQUE')) return fail(res, 409, 'username_taken', '用户名已存在');
     fail(res, 500, 'register_failed', '注册失败');
   }
@@ -172,6 +185,7 @@ app.post('/api/admin/users', authMiddleware, adminMiddleware, asyncRoute(async (
     const user = await createUser(username, password);
     res.json({ id: user.id, username: user.username });
   } catch (e) {
+    if (e instanceof AuthBusyError) throw e;
     if (e.message?.includes('UNIQUE')) return fail(res, 409, 'username_taken', '用户名已存在');
     fail(res, 500, 'create_user_failed', '创建失败');
   }
@@ -182,8 +196,18 @@ app.post('/api/login', asyncRoute(async (req, res) => {
   const { username, password } = req.body || {};
   if (!requireStrings(req.body || {}, ['username', 'password'], res)) return;
   if (!username || !password) return fail(res, 400, 'credentials_required', 'Missing fields');
-  const user = await verifyPassword(username, password);
+  // 按用户名的失败计数与锁定（login-guard.mts）：失败名额在比对密码之前就占上，成功再清零
+  const locked = (ms) => tooMany(res, ms, retryAfter => fail(res, 429, 'login_locked', '失败次数过多，请稍后再试', { retryAfter }));
+  if (loginThrottle.lockedFor(username)) return locked(loginThrottle.lockedFor(username));
+  let user;
+  try {
+    user = await verifyPassword(username, password, () => loginThrottle.reserve(username));
+  } catch (e) {
+    if (e instanceof LoginLockedError) return locked(e.retryAfterMs);
+    throw e;
+  }
   if (!user) return fail(res, 401, 'invalid_credentials', 'Invalid credentials');
+  loginThrottle.succeed(username);
   notifyStore.transferEnrolledDevice(user.username, req.body.subscription);
   const token = generateToken(user);
   res.json({ token, username: user.username });
@@ -476,6 +500,7 @@ app.post('/api/change-password', authMiddleware, asyncRoute(async (req, res) => 
     res.on('finish', () => global.relayServer?.disconnectUser(updated.username));
     res.json({ success: true, message: '密码修改成功', token: generateToken(updated) });
   } catch (e) {
+    if (e instanceof AuthBusyError) throw e;
     if (e.message.includes('Invalid old password')) {
       return fail(res, 401, 'wrong_old_password', '旧密码错误');
     }
