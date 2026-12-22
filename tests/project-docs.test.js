@@ -409,3 +409,53 @@ test('读资源：根外的（.. / 绝对路径 / 指向外面的软链接）、
   fs.writeFileSync(path.join(process.env.HOME, '.ssh', 'key.png'), 'K');
   assert.throws(() => docs.readProjectAsset({ root: process.env.HOME, path: '.ssh/key.png' }), /Access denied/);
 });
+
+test('清单哈希与合并扫描（project-docs-list.mts）：同一项目根第二次带 hash 只回 unchanged；缓存期内共用一次扫描；改文件或 git 状态后整份', { skip: skipGit }, async () => {
+  const { ProjectDocsLister, LIST_CACHE_MS } = require('../lib/project-docs-list.mts');
+  const root = project('hashed');
+  git(root, 'init', '-q', '-b', 'main');
+  write(root, 'README.md');
+  write(root, 'docs/plan.md');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'init');
+  let now = 1_000_000;
+  const lister = new ProjectDocsLister({ now: () => now });
+  const req = (knownHash) => lister.list({ root, git: true, access: {}, knownHash });
+
+  // 两个观众同时问：共用一次扫描（同一份清单对象），都拿到整份和同一个 hash
+  const [a, b] = await Promise.all([req(), req()]);
+  assert.match(a.hash, /^[0-9a-f]{64}$/);
+  assert.equal(b.hash, a.hash);
+  assert.equal(a.docs, b.docs, '同一次扫描的结果');
+  assert.deepEqual(paths(a.docs), ['README.md', 'docs/plan.md']);
+  assert.equal(a.requestId, undefined);
+  // 带着 hash 再问：没变只回 unchanged
+  assert.deepEqual(await req(a.hash), { unchanged: true, hash: a.hash });
+  // 过了缓存期重新扫描，没变还是同一个 hash
+  now += LIST_CACHE_MS;
+  const rescanned = await req(a.hash);
+  assert.deepEqual(rescanned, { unchanged: true, hash: a.hash });
+  // 不带 hash（FeishuSync 只为取项目根）：总是整份
+  assert.deepEqual(paths((await req()).docs), ['README.md', 'docs/plan.md']);
+
+  // 改了文件：缓存期内仍是那份（合并扫描的代价，最多晚 5 秒），过期后整份、hash 变了
+  fs.appendFileSync(path.join(root, 'docs/plan.md'), '\n多一行\n');
+  assert.deepEqual(await req(a.hash), { unchanged: true, hash: a.hash });
+  now += LIST_CACHE_MS;
+  const edited = await req(a.hash);
+  assert.notEqual(edited.hash, a.hash);
+  assert.equal(edited.docs.find((d) => d.path === 'docs/plan.md').git, 'modified');
+
+  // 只有 git 状态变了（提交，文件内容与修改时间不动）：整份
+  git(root, 'commit', '-q', '-am', 'edit');
+  now += LIST_CACHE_MS;
+  const committed = await req(edited.hash);
+  assert.notEqual(committed.hash, edited.hash);
+  assert.equal(committed.docs.find((d) => d.path === 'docs/plan.md').git, 'clean');
+
+  // 扫描失败不留缓存：目录建好后同一时刻再问就能列出来
+  const later = path.join(TMP, 'not-yet');
+  await assert.rejects(lister.list({ root: later, git: false, access: {} }));
+  write(later, 'README.md');
+  assert.deepEqual(paths((await lister.list({ root: later, git: false, access: {} })).docs), ['README.md']);
+});

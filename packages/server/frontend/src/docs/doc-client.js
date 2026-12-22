@@ -82,11 +82,13 @@ export function createDocClient(ws, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
       return request({ type: 'show_probe', ...session, target }).then(result => result.item.target, () => null);
     },
     /**
-     * 项目的核心文档清单。
-     * @returns {Promise<{ root: string, git: boolean, docs: object[], capsHit: object[], limits: object, gitError?: string }>}
+     * 项目的核心文档清单。带 knownHash（上次回执里的 hash）时，开发机清单没变只回 { unchanged: true, hash }。
+     * 旧版 relay / daemon 不认 knownHash，照回整份（没有 hash 字段）。
+     * @returns {Promise<{ root: string, git: boolean, docs: object[], capsHit: object[], limits: object, gitError?: string, hash?: string }
+     *   | { unchanged: true, hash: string }>}
      */
-    listDocs(machineId, cwd) {
-      return request({ type: 'list_project_docs', machineId, cwd });
+    listDocs(machineId, cwd, { knownHash } = {}) {
+      return request({ type: 'list_project_docs', machineId, cwd, ...(typeof knownHash === 'string' && { knownHash }) });
     },
 
     /**

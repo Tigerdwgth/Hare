@@ -79,6 +79,31 @@ test('file requests through the relay and daemon', async t => {
     assert.equal(bobDocs2.requestId, undefined);
   });
 
+  await t.test('list_project_docs passes knownHash through to the daemon and returns its unchanged reply to the requester', async () => {
+    const alice = await h.browser('alice');
+    const dir = path.join(h.dataDir, 'proj-hash');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'README.md'), '# hash\n');
+    const list = async (extra: Record<string, unknown>) => {
+      const begin = machine.msgs.length;
+      const reply = alice.req('list_project_docs', { machineId: 'workbox', cwd: dir, ...extra }, ['project_docs']);
+      const forwarded = await helper.waitFor(() => machine.msgs.slice(begin).find(m => m.type === 'list_project_docs'), 'forwarded list');
+      await daemon._handleMessage(JSON.stringify(forwarded));
+      return { forwarded, reply: await reply };
+    };
+    const full = await list({});
+    assert.equal('knownHash' in full.forwarded, false);
+    assert.match(full.reply.hash, /^[0-9a-f]{64}$/);
+    assert.equal(full.reply.docs.length, 1);
+    const same = await list({ knownHash: full.reply.hash });
+    assert.equal(same.forwarded.knownHash, full.reply.hash, 'relay 原样转给开发机');
+    assert.deepEqual({ unchanged: same.reply.unchanged, hash: same.reply.hash, docs: same.reply.docs }, { unchanged: true, hash: full.reply.hash, docs: undefined });
+    assert.match(same.reply.requestId, /^alice-/, '回执配回发起的请求');
+    // 不是字符串 / 过长的不转
+    assert.equal('knownHash' in (await list({ knownHash: 42 })).forwarded, false);
+    assert.equal('knownHash' in (await list({ knownHash: 'x'.repeat(129) })).forwarded, false);
+  });
+
   await t.test('session document and image replies recheck sharing after a read was requested', async () => {
     h.owners.claimOwner('workbox', 'notes', 'kai');
     await machine.sessions([helper.S('notes')]);

@@ -139,6 +139,31 @@ test('list_project_docs：同一个目录连着问两次（自动刷新），两
   assert.equal(b.docs.length, 5);
 });
 
+test('list_project_docs 带 knownHash：relay 原样转给开发机，清单没变只回 unchanged；新写了文档后回整份和新的 hash', { skip }, async () => {
+  const { LIST_CACHE_MS } = require('../lib/project-docs-list.mts');
+  const first = await ask(browser, { type: 'list_project_docs', cwd: REPO }, 'project_docs');
+  assert.match(first.hash, /^[0-9a-f]{64}$/);
+  const same = await ask(browser, { type: 'list_project_docs', cwd: path.join(REPO, 'src'), knownHash: first.hash }, 'project_docs');
+  assert.equal(same.unchanged, true);
+  assert.equal(same.hash, first.hash);
+  assert.equal(same.docs, undefined, '没变不传清单');
+  assert.equal(same.machineId, MACHINE);
+  // 不带 knownHash 的请求照旧整份（飞书同步只为取项目根）
+  assert.equal((await ask(browser, { type: 'list_project_docs', cwd: REPO }, 'project_docs')).docs.length, first.docs.length);
+
+  const file = write('docs/knownhash.md', '# 新写的\n');
+  try {
+    await sleep(LIST_CACHE_MS + 100);   // 开发机按项目根把清单留 5 秒（几个观众合并扫描）
+    const changed = await ask(browser, { type: 'list_project_docs', cwd: REPO, knownHash: first.hash }, 'project_docs');
+    assert.equal(changed.unchanged, undefined);
+    assert.notEqual(changed.hash, first.hash);
+    assert.equal(changed.docs.find((d) => d.path === 'docs/knownhash.md')?.git, 'untracked');
+  } finally {
+    fs.rmSync(file);
+  }
+  await sleep(LIST_CACHE_MS + 100);   // 别的用例按原来的清单断言
+});
+
 test('list_project_docs：目录不存在 / 不是绝对路径 / 在黑名单里，回执带 error', { skip }, async () => {
   assert.match((await ask(browser, { type: 'list_project_docs', cwd: path.join(TMP, 'nope') }, 'project_docs')).error, /ENOENT/);
   assert.match((await ask(browser, { type: 'list_project_docs', cwd: 'relative' }, 'project_docs')).error, /绝对路径/);

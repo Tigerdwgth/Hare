@@ -136,9 +136,11 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 | 对象 | 间隔 | 做法 |
 |---|---|---|
 | 正在看的那篇 | 3 秒 | `read_file` 带上已知的 `knownMtime`；没变只回一句 `unchanged`，不传正文 |
-| 文档清单 | 10 秒 | 重新 `list_project_docs`（新文档、git 标记、修改时间跟着变） |
+| 文档清单 | 10 秒 | 重新 `list_project_docs`，带上次回执里的 `knownHash`；清单（新文档、git 标记、修改时间）没变只回一句 `unchanged`，不传清单 |
 
 | 直接浏览的 HTML | 3 秒 | `site_changes`：relay 让开发机重新 stat **这张预览凭据取过的所有文件**（入口页、样式、脚本、页面脚本 `fetch` 的数据文件……），报出变了的（第 11.8 节） |
+
+开发机按项目根把算好的清单留 5 秒：几个人、几个标签页同时看同一个项目时只扫一次目录、只起一次 `git status`，代价是文档的变化最多晚 5 秒出现在清单上。
 
 内容真的变了才换，换的时候保持滚动位置，并显示几秒「已更新」。面板收起、切到别的视图、标签页切到后台，轮询全停；
 面板重新露出来时清单立刻重读，正文在下一个 3 秒到点时检查。
@@ -155,10 +157,11 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
 
 ```js
 // 浏览器 →
-{ type: 'list_project_docs', machineId, cwd, requestId }
+{ type: 'list_project_docs', machineId, cwd, requestId, knownHash? }
 // ← 开发机
 {
   type: 'project_docs', requestId, cwd,
+  hash: '…',                        // 下面这份清单（不含 requestId、cwd）的 sha256，下次请求带回来当 knownHash
   root: '/Users/kai/work/shop',     // 项目根
   git: true,                        // 是不是在 git 工作区里
   docs: [
@@ -169,9 +172,14 @@ markdown 引用的图片、单文件方式下 html 引用的样式 / 脚本 / �
   limits: { maxDocs: 400, maxDepth: 6, maxEntries: 20000 },
   gitError: '…',                    // 只在 git status 失败时有
 }
+// 带了 knownHash 且清单没变
+{ type: 'project_docs', requestId, cwd, unchanged: true, hash: '…' }
 // 失败（cwd 不是绝对路径、目录不存在、被黑名单挡住……）
 { type: 'project_docs', requestId, cwd, error: '原因' }
 ```
+
+旧版 relay 不转 `knownHash`、旧版 daemon 不认它，都照回整份（旧版 daemon 的回执没有 `hash`，面板之后也就不带 `knownHash`）。
+飞书同步只为取项目根时不带 `knownHash`，总是拿整份。
 
 `path` 是相对项目根的 posix 路径；`group` 是 `core` 或顶层目录名；不在仓库里时每篇没有 `git` 字段。
 
