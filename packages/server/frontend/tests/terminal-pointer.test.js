@@ -367,3 +367,25 @@ function findFirstLink() {
     provider.provideLinks(1, (links) => resolve(links && links[0]));
   });
 }
+
+describe('点在链接上：xterm 同时生成的鼠标上报不发给程序', () => {
+  it('上一次点击的定时器拖到下一次按下之后，第二次的松键也不漏；链接外的点击照常', async () => {
+    await setup();
+    const report = '\x1b[<0;11;2m';
+    const link = (await new Promise((r) => linkProviders[0].provideLinks(1, r)))[0];
+    vi.useFakeTimers();
+    try {
+      link.hover(new window.MouseEvent('mousemove'), link.text, link.range);
+      fireMouse(screenEl(), 'mousedown', { x: 150, y: 5 });
+      fireMouse(document, 'mouseup', { x: 150, y: 5 });
+      fireMouse(screenEl(), 'mousedown', { x: 150, y: 5 });
+      vi.runAllTimers();                       // 机器忙：第一次的定时器这时才跑
+      expect(attached.filterOutgoing(report)).toBe('');
+      expect(attached.filterOutgoing('ls')).toBe('ls');
+      fireMouse(document, 'mouseup', { x: 150, y: 5 });
+      expect(attached.filterOutgoing(report)).toBe('');
+      vi.runAllTimers();
+      expect(attached.filterOutgoing(report)).toBe(report);
+    } finally { vi.useRealTimers(); }
+  });
+});

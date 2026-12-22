@@ -88,6 +88,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   // hover/leave 维护「指针是否停在链接上」，避免去摸 Linkifier 私有字段。
   let overLink = false;
   let pressed = null;   // 最近一次左键按下的位置
+  let linkRelease = 0;   // 放开 linkPress 的定时器
   let linkPress = false;   // 这次按下落在链接上：点击归链接，xterm 同时生成的鼠标上报不发给程序
   const open = (event, uri) => {
     // 在网址上拖着选字、双击选词的第二下，都不是要打开它
@@ -122,6 +123,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   const onMouseDownCapture = (ev) => {
     if (ev.button !== 0) return;
     pressed = { x: ev.clientX, y: ev.clientY };
+    clearTimeout(linkRelease);   // 上一次点击的定时器可能拖到这次按下之后才跑，会把这次的松键漏给程序
     linkPress = false;
     // 没开上报：xterm 原生选中/链接一切正常，我们不插手
     if (!mouseActive()) return;
@@ -151,7 +153,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
 
   const onMouseUpDoc = (ev) => {
     // xterm 的松键上报晚于这里，等它生成完再放开
-    if (linkPress) setTimeout(() => { linkPress = false; }, 0);
+    if (linkPress) linkRelease = setTimeout(() => { linkPress = false; }, 0);
     const action = pointer.up(ev.button);
     downEvent = null;
     if (action === 'click') {
