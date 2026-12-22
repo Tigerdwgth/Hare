@@ -2133,6 +2133,7 @@ class RelayServer {
           console.warn(`[relay] machine ${machineId} 用的是未绑定机器的旧 token，建议用邀请码重装（hare join）`);
         }
         this.registerMachine(machineId, ws);
+        this.traffic.track(req.socket, 'machines', machineId);   // 线上字节（压缩后），docs/traffic-stats.md
         this._startHeartbeat(ws, `machine(${machineId})`);
         ws.on('message', (data) => {
           // A replaced socket may still deliver buffered frames before its close event.
@@ -2153,6 +2154,7 @@ class RelayServer {
         username: payload.username,
         role: payload.role || 'user',   // 存量 JWT（24h 有效期）里没有 role
       }, url.searchParams.get('ownOnly') === '1', url.searchParams.getAll('capability'));
+      this.traffic.track(req.socket, 'users', payload.username);
       this._startHeartbeat(ws, `browser(#${browserId})`);
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {

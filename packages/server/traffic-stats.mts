@@ -6,7 +6,11 @@
 //
 // 热路径（每一帧终端输入输出都会走）只做 Map 查找与加法：不取时间（整点由定时器切）、不拼字符串、不分配对象（第一次见到某个类型时除外）。
 // 类型是对端发来的字符串，不能让它撑爆内存：超过 64 个字符的、以及每个方向第 maxTypes 个以后新出现的类型，都记在 `_other` 下。
+//
+// 上面这些字节数是消息负载（压缩前）。relay 的 WebSocket 开着 permessage-deflate，线上实际收发的少得多：
+// 另按连接记 socket 的 bytesRead / bytesWritten 增量（wire），整点按机器、按用户汇总，按流量计费的主机看这个。
 import path from 'node:path';
+import type { Socket } from 'node:net';
 import appendLogLib from './append-log.js';
 
 const { createAppendLog } = appendLogLib;
@@ -22,12 +26,18 @@ export interface Counter { frames: number; bytes: number }
 type ByType = Map<string, Counter>;
 type ByDirection = Record<Direction, ByType>;
 
+/** 一条 WebSocket 连接在 TCP 上实际收发的字节（压缩后、含帧头与心跳）：in = relay 收到的，out = relay 发出去的。 */
+export interface WireCounter { in: number; out: number }
+export type WireOwner = 'machines' | 'users';
+interface WireMaps { machines: Map<string, WireCounter>; users: Map<string, WireCounter> }
+
 interface Bucket {
   hour: number;
   names: Record<Direction, Set<string>>;
   total: ByDirection;
   machines: Map<string, ByDirection>;
   users: Map<string, ByDirection>;
+  wire: WireMaps;
 }
 
 /** 写进 traffic.jsonl、也是接口返回的那一行。 */
@@ -37,6 +47,8 @@ export interface HourRecord {
   total: Record<Direction, Record<string, Counter>>;
   machines: Record<string, Record<Direction, Record<string, Counter>>>;
   users: Record<string, Record<Direction, Record<string, Counter>>>;
+  /** 线上字节（docs/traffic-stats.md 第 1 节）。旧版 relay 写的行里没有。 */
+  wire?: { total: WireCounter; machines: Record<string, WireCounter>; users: Record<string, WireCounter> };
 }
 
 const HOUR_MS = 3_600_000;
@@ -47,7 +59,14 @@ export const INVALID_TYPE = '_invalid';
 const emptyDirections = (): ByDirection => ({ b2m: new Map(), m2b: new Map(), http: new Map() });
 const newBucket = (hour: number): Bucket => ({
   hour, names: { b2m: new Set(), m2b: new Set(), http: new Set() }, total: emptyDirections(), machines: new Map(), users: new Map(),
+  wire: { machines: new Map(), users: new Map() },
 });
+
+function addWire(map: Map<string, WireCounter>, key: string, bytesIn: number, bytesOut: number): void {
+  if (!bytesIn && !bytesOut) return;
+  const c = map.get(key);
+  if (c) { c.in += bytesIn; c.out += bytesOut; } else map.set(key, { in: bytesIn, out: bytesOut });
+}
 
 function add(byType: ByType, type: string, bytes: number, frames = 1): void {
   const c = byType.get(type);
@@ -77,15 +96,21 @@ const plain = (d: ByDirection): Record<Direction, Record<string, Counter>> => ({
 });
 
 function toRecord(b: Bucket): HourRecord {
+  const total = { in: 0, out: 0 };
+  for (const map of [b.wire.machines, b.wire.users]) for (const c of map.values()) { total.in += c.in; total.out += c.out; }
+  const wireOf = (map: Map<string, WireCounter>) => Object.fromEntries([...map].map(([k, c]) => [k, { ...c }]));
   return {
     hour: new Date(b.hour * HOUR_MS).toISOString(),
     total: plain(b.total),
     machines: Object.fromEntries([...b.machines].map(([k, d]) => [k, plain(d)])),
     users: Object.fromEntries([...b.users].map(([k, d]) => [k, plain(d)])),
+    wire: { total, machines: wireOf(b.wire.machines), users: wireOf(b.wire.users) },
   };
 }
 
-const isEmpty = (b: Bucket): boolean => DIRECTIONS.every((d) => b.total[d].size === 0) && b.users.size === 0;
+// 心跳也走线上：只有心跳的小时 wire 不为空，照样写一行
+const isEmpty = (b: Bucket): boolean => DIRECTIONS.every((d) => b.total[d].size === 0) && b.users.size === 0
+  && b.wire.machines.size === 0 && b.wire.users.size === 0;
 
 /** 同一小时的几行（relay 在这一小时里重启过）加成一行。 */
 function addRecord(bucket: Bucket, record: HourRecord, maxTypes: number): void {
@@ -99,6 +124,9 @@ function addRecord(bucket: Bucket, record: HourRecord, maxTypes: number): void {
   addAll(bucket.total, record.total);
   for (const [key, dirs] of Object.entries(record.machines)) addAll(directionsOf(bucket.machines, key), dirs);
   for (const [key, dirs] of Object.entries(record.users)) addAll(directionsOf(bucket.users, key), dirs);
+  for (const owner of ['machines', 'users'] as const) {
+    for (const [key, c] of Object.entries(record.wire?.[owner] ?? {})) addWire(bucket.wire[owner], key, c.in, c.out);
+  }
 }
 
 export function mergeRecords(records: HourRecord[], maxTypes = Infinity): HourRecord[] {
@@ -125,6 +153,11 @@ export interface TrafficMeter {
   ingress(dir: Direction, type: unknown, bytes: number, user: string | null, machine: string | null): void;
   /** relay 发给某个用户浏览器的一帧：只进这个用户的 m2b。 */
   delivered(type: unknown, bytes: number, user: string): void;
+  /**
+   * 一条鉴权通过的 WebSocket 连接（connection 回调里的 req.socket）：从现在起它在 TCP 上收发的字节记到这台机器 / 这个用户的 wire 下。
+   * 整点、取统计时按当时的计数结算，连接关掉时结算最后一段。
+   */
+  track(socket: Socket, owner: WireOwner, key: string): void;
   /** 到了新的一小时就把上一小时写一行；返回写下的那行（没写返回 null）。定时器在整点调它，测试注入时钟后直接调。 */
   tick(): HourRecord | null;
   /** 把当前这一小时（还没满）也写下去：relay 退出前调。 */
@@ -143,8 +176,20 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
   let file: ReturnType<typeof createAppendLog> | null = null;
   let history: HourRecord[] = [];
   let timer: NodeJS.Timeout | null = null;
+  const live = new Set<{ socket: Socket; owner: WireOwner; key: string; read: number; written: number }>();
+
+  function sampleWire(): void {
+    for (const c of live) {
+      const read = c.socket.bytesRead;
+      const written = c.socket.bytesWritten;
+      addWire(bucket.wire[c.owner], c.key, read - c.read, written - c.written);
+      c.read = read;
+      c.written = written;
+    }
+  }
 
   function checkpoint(hour: number): HourRecord | null {
+    sampleWire();
     const done = bucket;
     const record = isEmpty(done) ? null : toRecord(done);
     if (record && file) file.append(record);
@@ -175,6 +220,14 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
     delivered(type, bytes, user) {
       add(directionsOf(bucket.users, user).m2b, typeKey(bucket.names.m2b, type, maxTypes), bytes);
     },
+    track(socket, owner, key) {
+      const c = { socket, owner, key, read: socket.bytesRead, written: socket.bytesWritten };
+      live.add(c);
+      socket.once('close', () => {
+        live.delete(c);
+        addWire(bucket.wire[owner], key, socket.bytesRead - c.read, socket.bytesWritten - c.written);
+      });
+    },
     tick() {
       const hour = Math.floor(now() / HOUR_MS);
       return hour === bucket.hour ? null : checkpoint(hour);
@@ -184,6 +237,7 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
     },
     recent(hours) {
       const since = (Math.floor(now() / HOUR_MS) - hours) * HOUR_MS;
+      sampleWire();
       const current = toRecord(bucket);
       const records = mergeRecords([...history.filter(r => Date.parse(r.hour) >= since), current], maxTypes);
       return { hours: records.filter(r => r.hour !== current.hour), current: records.find(r => r.hour === current.hour)! };

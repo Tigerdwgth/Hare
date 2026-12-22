@@ -97,6 +97,52 @@ test('真消息：浏览器 → 机器、机器 → 浏览器，按类型、按�
   m1.close();
 });
 
+test('线上字节（wire）：开着压缩的真连接连发重复的 JSON，按机器 / 用户记的 wire 远小于负载字节；连接关掉后最后一段也结算', async () => {
+  h.owners.setOwner('m1', 's1', 'alice');
+  const m1 = await h.machine('m1', [S('s1')]);
+  const alice = await h.browser('alice');
+  assert.ok(String((m1 as unknown as { extensions: string }).extensions).includes('permessage-deflate'), '开发机连接协商了压缩');
+  assert.ok(String((alice as unknown as { extensions: string }).extensions).includes('permessage-deflate'), '浏览器连接协商了压缩');
+  alice.send(JSON.stringify({ type: 'open_terminal', machineId: 'm1', sessionId: 's1', cols: 80, rows: 24 }));
+  await waitFor(() => m1.msgs.find((m) => m.type === 'pty_open'), 'pty_open 转到开发机');
+  const base = meter.recent(1).current;
+  let got = 0;
+  alice.on('message', (d: Buffer) => { if (JSON.parse(String(d)).type === 'pty_data') got += 1; });
+  // 同一屏内容反复重绘（终端输出的常态）：每帧 ~8KB，超过 ws 的压缩阈值（1KB）
+  const frame = JSON.stringify({ type: 'pty_data', sessionId: 's1', data: Buffer.from('$ npm test\n'.repeat(560)).toString('base64') });
+  for (let i = 0; i < 40; i++) m1.send(frame);
+  await waitFor(() => got === 40, 'alice 收到 40 帧', 10000);
+  const cur = meter.recent(1).current;
+  const payloadIn = cur.machines.m1!.m2b.pty_data!.bytes - (base.machines.m1?.m2b.pty_data?.bytes ?? 0);
+  const payloadOut = cur.users.alice!.m2b.pty_data!.bytes - (base.users.alice?.m2b.pty_data?.bytes ?? 0);
+  const wireIn = cur.wire!.machines.m1!.in - (base.wire?.machines.m1?.in ?? 0);
+  const wireOut = cur.wire!.users.alice!.out - (base.wire?.users.alice?.out ?? 0);
+  assert.equal(payloadIn, 40 * Buffer.byteLength(frame), '老字段照旧记压缩前的负载');
+  assert.ok(wireIn > 0 && wireIn * 20 < payloadIn, `开发机上行：线上 ${wireIn} 字节，负载 ${payloadIn} 字节`);
+  assert.ok(wireOut > 0 && wireOut * 20 < payloadOut, `发给 alice：线上 ${wireOut} 字节，负载 ${payloadOut} 字节`);
+  assert.equal(cur.wire!.total.in, Object.values(cur.wire!.machines).concat(Object.values(cur.wire!.users)).reduce((n, c) => n + c.in, 0), 'total 是机器与用户之和');
+
+  // 断开：关闭帧那几个字节在 close 时结算，之后不再变
+  m1.close();
+  alice.close();
+  await waitFor(() => h.relay.machines.size === 0, '开发机断开');
+  await sleep(50);
+  const closed = meter.recent(1).current.wire!;
+  await sleep(50);
+  assert.deepEqual(meter.recent(1).current.wire, closed);
+  assert.ok(closed.machines.m1!.out >= cur.wire!.machines.m1!.out);
+});
+
+test('mergeRecords：旧版 relay 写的行没有 wire，和新行照样合并', () => {
+  const hour = '2026-11-30T07:00:00.000Z';
+  const old: HourRecord = { hour, total: { b2m: {}, m2b: { x: { frames: 1, bytes: 9 } }, http: {} }, machines: {}, users: {} };
+  const fresh: HourRecord = { ...old, wire: { total: { in: 3, out: 4 }, machines: { m1: { in: 3, out: 0 } }, users: { alice: { in: 0, out: 4 } } } };
+  const [merged] = mergeRecords([old, fresh, old]);
+  assert.deepEqual(merged?.total.m2b.x, { frames: 3, bytes: 27 });
+  assert.deepEqual(merged?.wire, fresh.wire);
+  assert.deepEqual(mergeRecords([old])[0]?.wire, { total: { in: 0, out: 0 }, machines: {}, users: {} });
+});
+
 test('整点滚动：到了新的一小时写一行，接口取得到；同一小时 relay 重启后的两行按小时合并', async () => {
   assert.equal(meter.tick(), null, '同一小时不写');
   const beforeTotal = meter.recent(1).current.total;

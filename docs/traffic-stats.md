@@ -16,6 +16,12 @@
 
 - **字节数**是 WebSocket 消息负载的长度（`ws` 收到的 Buffer 长度；发出去的按序列化后字符串的 UTF-8 长度），不含 WebSocket 帧头、TLS 与 TCP 开销；
   `http` 是实际写出去的文件内容字节（Range 请求按那一段算，中途断开按断开前写出去的算），不含响应头；HEAD、304、跳转与错误页不计。
+- **线上字节（`wire`）**：上面的字节数都是压缩前的负载。relay 的 WebSocket 开着 permessage-deflate（超过 1 KB 的消息压缩后再发），
+  终端重绘、会话列表这类重复内容在线上往往只剩几十分之一，按流量计费要看 `wire`：每条鉴权通过的 WebSocket 连接（开发机、浏览器）
+  按它 TCP socket 的 `bytesRead` / `bytesWritten` 增量记，`in` 是 relay 收到的、`out` 是 relay 发出去的，含 WebSocket 帧头、心跳与关闭帧，
+  不含连接建立时的 HTTP 握手、TCP/IP 与 WireGuard 头；relay 直接用 https 监听时是 TLS 之下的明文字节。开发机连接记到 `wire.machines.<机器>`，
+  浏览器连接记到 `wire.users.<用户>`（一个用户的几个标签页合在一起），`wire.total` 是两者之和。整点、取统计时按当时的计数结算，连接断开时结算最后一段。
+  HTTP（页面资源、接口、`/preview/`）、多入口 relay 之间的同步（docs/multi-relay.md）都不在 `wire` 里。
 - 所以 `total.m2b` / `machines.*.m2b` 是开发机上行，`users.*.m2b` 是用户下行；两者之差是广播的放大（一帧终端输出发给几个在看的人）与 relay 自己生成的消息。
 - **上传 / 下载**：Hare 现在的上传（往开发机传文件、贴图）与下载（文件浏览、迁移的文件块）都走同一条 WebSocket，按各自的消息类型记
   （上传是浏览器发的 `upload_file`，文件浏览的内容是开发机回的 `file_content`，迁移的文件块是 `migrate_chunk`），不另开类别；`/preview/` 是唯一不走 WebSocket 的大流量，所以单列成 `http`。
@@ -26,7 +32,7 @@
 
 relay 数据目录（与 `users.db` 同目录）下的 `traffic.jsonl`，用的是任务看板同一个追加日志模块 `append-log.js`：
 
-- 每个整点追加一行上一小时的汇总；这一小时一帧都没有就不写。relay 正常退出（SIGTERM / SIGINT）时把没满的这一小时也写下去，
+- 每个整点追加一行上一小时的汇总；这一小时一帧都没有、线上也没有任何字节（连心跳都没有）就不写。relay 正常退出（SIGTERM / SIGINT）时把没满的这一小时也写下去，
   所以同一小时可能有两行（重启前后各一行），读的时候按小时相加。被 `kill -9` 时丢掉这一小时还没写的部分。
 - 保留最近 720 个有流量的小时。行数超过上限的两倍时按小时合并并原子替换日志，启动时多于上限也压实。末行写了一半（断电）丢弃末行，读不出来的行跳过并记一行日志。
 - 文件在 `packages/server/.gitignore` 里。
@@ -38,7 +44,8 @@ relay 数据目录（与 `users.db` 同目录）下的 `traffic.jsonl`，用的�
   "hour": "2026-11-30T05:00:00.000Z",
   "total":    { "b2m": { "terminal_input": { "frames": 812, "bytes": 96410 } }, "m2b": { "pty_data": { "frames": 20311, "bytes": 18734002 } }, "http": { "preview": { "frames": 14, "bytes": 3480211 } } },
   "machines": { "workbox": { "b2m": { "terminal_input": { "frames": 812, "bytes": 96410 } }, "m2b": { "pty_data": { "frames": 20311, "bytes": 18734002 } }, "http": { "preview": { "frames": 14, "bytes": 3480211 } } } },
-  "users":    { "alice":   { "b2m": { "terminal_input": { "frames": 812, "bytes": 96410 } }, "m2b": { "pty_data": { "frames": 40622, "bytes": 37900310 } }, "http": { "preview": { "frames": 14, "bytes": 3480211 } } } }
+  "users":    { "alice":   { "b2m": { "terminal_input": { "frames": 812, "bytes": 96410 } }, "m2b": { "pty_data": { "frames": 40622, "bytes": 37900310 } }, "http": { "preview": { "frames": 14, "bytes": 3480211 } } } },
+  "wire":     { "total": { "in": 2210431, "out": 4187220 }, "machines": { "workbox": { "in": 2150020, "out": 61233 } }, "users": { "alice": { "in": 60411, "out": 4125987 } } }
 }
 ```
 
@@ -50,6 +57,7 @@ relay 数据目录（与 `users.db` 同目录）下的 `traffic.jsonl`，用的�
 | `users` | 用户名 → 同形的三方向（`m2b` 是发给这个用户的，见上表） |
 | `frames` | 帧数（`http` 下是响应数） |
 | `bytes` | 字节数，口径见第 1 节 |
+| `wire` | 线上字节：`total` / `machines.<机器>` / `users.<用户>` 各一个 `{ in, out }`，口径见第 1 节。旧版 relay 写的行没有这个字段，按小时合并时当作 0 |
 
 ## 3. 怎么取
 
