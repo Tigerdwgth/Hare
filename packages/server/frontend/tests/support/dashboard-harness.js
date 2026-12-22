@@ -105,3 +105,14 @@ export function installDashboardHost({ fetchImpl } = {}) {
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffset.h);
   };
 }
+
+/** 开着的应用内确认框（ConfirmDialog，停止会话 / 退出登录）；没开时为 null */
+export function confirmDialog() {
+  return document.querySelector('[role="alertdialog"]');
+}
+
+/** 确认框里的按钮：'confirm' 是右边的确认（停止 / 退出登录），'cancel' 是取消 */
+export function confirmDialogButton(which) {
+  const buttons = confirmDialog().querySelectorAll('button');
+  return which === 'confirm' ? buttons[buttons.length - 1] : buttons[0];
+}

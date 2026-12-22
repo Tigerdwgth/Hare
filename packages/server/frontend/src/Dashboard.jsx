@@ -3,6 +3,8 @@ import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
+import ConfirmDialog from './ConfirmDialog';
+import { usePendingSessionActions } from './usePendingSessionActions';
 import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
@@ -120,6 +122,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
+  // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与手机版共用）
+  const pendingActions = usePendingSessionActions(activeSessions, notify);
+  const handlePendingAction = pendingActions.handleMessage;
+  const resetPendingActions = pendingActions.reset;
+  const shownSessions = pendingActions.sessions;
+  // 应用内确认框（停止会话、退出登录）：{ title, message, confirmLabel, onConfirm }
+  const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
@@ -228,8 +237,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const listedSession = useMemo(() => {
     if (!activeTerminal) return null;
-    return activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-  }, [activeTerminal, activeSessions]);
+    return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
+  }, [activeTerminal, shownSessions]);
   const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
   const canSwitchModel = wsReady && isClaude;
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
@@ -298,6 +307,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           setRelayFeatures(msg.features || null);
           setPublicHttpsOrigin(msg.publicHttpsOrigin);
         }
+        handlePendingAction(msg);
         if (msg.type === 'session_list') setSessions(msg.sessions);
         if (msg.type === 'machine_list') {
           setOnlineMachines(msg.machines);
@@ -340,6 +350,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
         setRelayState('disconnected');
         recordReport(null);
+        resetPendingActions();
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
           // 真被撤销时续期被拒，App 会退出登录，本组件卸载时重连器已停，不再重连。
@@ -359,7 +370,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       reconnect.dispose();
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
+  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
   // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
@@ -494,10 +505,20 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   });
 
   function stopSession(machineId, sessionId) {
+    // 已经在停了（右键菜单还能点到）：不再问、不再发第二次
+    if (pendingActions.isStopping(machineId, sessionId)) return;
+    if (!wsReady) { notConnected(); return; }
     // 确认语写清楚是哪台机器的哪个会话、在跑什么（原来固定写「claude 进程」，bash 会话也这么说）
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
-    if (!confirm(stopSessionPrompt(machineId, session, sessionId))) return;
-    if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
+    setConfirming({
+      title: t('sessions.stopConfirmTitle'),
+      message: stopSessionPrompt(machineId, session, sessionId),
+      confirmLabel: t('sessions.stopConfirmButton'),
+      onConfirm: () => {
+        if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
+        pendingActions.markStopping(machineId, sessionId);
+      },
+    });
   }
 
   // ── 会话间消息 ──────────────────────────────────────────────
@@ -565,8 +586,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function renameSession(machineId, sessionId, newName) {
     const name = String(newName || '').trim();
     if (!name) return;
-    // 真改会话名 → sessionId 会变，不做乐观改名，等服务器回推刷新
-    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) notConnected();
+    // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
+    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) { notConnected(); return; }
+    pendingActions.markRenaming(machineId, sessionId, name);
   }
   function setNeedsYouHidden(machineId, sessionId, hidden) {
     if (!sendWs({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) { notConnected(); return; }
@@ -612,7 +634,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => setShowAddUser(true) }] : []),
     { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
     ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => setShowMachines(true) }] : []),
-    { icon: 'power', label: t('dashboard.logout'), run: () => { if (window.confirm(t('dashboard.logoutConfirm'))) onLogout(); } },
+    { icon: 'power', label: t('dashboard.logout'), run: () => setConfirming({
+      title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+    }) },
   ];
   const toolbarButton = { ...ICON_BUTTON_BOX, color: T.textMuted, borderRadius: T.radiusSm,
     background: 'none', border: '1px solid transparent', cursor: 'pointer' };
@@ -793,7 +817,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
-                activeSessions={activeSessions}
+                activeSessions={shownSessions}
                 projectFolders={projectFolders.folders}
                 openTerminals={openTerminals}
                 active={active}
@@ -1186,6 +1210,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       )}
       <NoticeStack notices={notices} onDismiss={dismiss} />
+      {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}

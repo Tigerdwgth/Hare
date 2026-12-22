@@ -112,6 +112,11 @@ export default {
   stopPromptTool: '确定停止「{target}」？里面运行的 {tool} 进程将被终止。',
   stopPrompt: '确定停止「{target}」？里面运行的进程将被终止。',
   stopFailed: '停止失败：{reason}',
+  stopConfirmTitle: '停止会话',
+  stopConfirmButton: '停止',
+  stopping: '停止中…',
+  stopTimeout: '停止会话没有回应，进程可能还在运行，稍后看看列表',
+  renameTimeout: '改名没有回应，已显示回原名',
   stopMachineOffline: '开发机不在线',
   unknownError: '未知错误',
 

@@ -9,6 +9,8 @@ import { useTheme } from './theme';
 
 type Session = HarnessSession & Parameters<typeof effectiveSessionPhase>[0] & {
   sessionId: string; machineId: string; cwd?: string;
+  /** 停止已发出、还没回话（usePendingSessionActions.ts） */
+  stopping?: boolean;
 };
 
 export function TerminalStatus({ session, connected, compact = false }: {
@@ -58,8 +60,8 @@ export function TerminalHeading({ terminal, session, connected, onModel, onStop,
         style={button} onClick={() => onModel(label.toLowerCase())}>{label}</button>)}
       {onMigrate && <button type="button" disabled={!connected} style={button}
         title={t('migrate.dialogLabel')} aria-label={t('migrate.dialogLabel')} onClick={onMigrate}><Icon name="truck" size={15} /></button>}
-      {session && canStopSession(session) && <button type="button" disabled={!connected} style={button}
-        title={t('mobile.stopSession')} aria-label={t('mobile.stopSession')} onClick={onStop}><Icon name="stop" size={15} /></button>}
+      {session && canStopSession(session) && <button type="button" disabled={!connected || session.stopping} style={button}
+        title={t(session.stopping ? 'sessions.stopping' : 'mobile.stopSession')} aria-label={t('mobile.stopSession')} onClick={onStop}><Icon name="stop" size={15} /></button>}
     </div>
     <div style={{ gridColumn: '1 / -1', minWidth: 0, display: 'flex', gap: 6, alignItems: 'center', color: T.textSecondary, fontSize: T.fontCaption }}>
       <span style={{ ...ellipsis, maxWidth: '30%', flexShrink: 0 }} title={terminal.machineId}>{terminal.machineId}</span>

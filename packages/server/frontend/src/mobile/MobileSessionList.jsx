@@ -161,6 +161,7 @@ const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, 
       </div>
       <div className="mobile-sess-meta" style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center',
         gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: 12, color: T.textSecondary }}>
+        {session.stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
         {isOpen && <span style={{ color: isActive ? T.accent : T.textSecondary }}>{t(isActive ? 'sessions.selected' : 'sessions.opened')}</span>}
         {session.sharedBy && <span style={{ color: T.accent }}>{t('mobile.sharedTag')}</span>}
@@ -414,8 +415,8 @@ export default function MobileSessionList({
         onSelect: () => { close(); onCloseTab(session.machineId, session.sessionId); },
       });
     }
-    // 别人共享进来的会话不给停止入口（与桌面版同一规则，见 canStopSession）
-    if (canStopSession(session)) {
+    // 别人共享进来的会话不给停止入口（与桌面版同一规则，见 canStopSession）；已经在停的不再给（行上写着「停止中…」）
+    if (canStopSession(session) && !session.stopping) {
       items.push({
         key: 'stop',
         label: t('mobile.stopSession'),

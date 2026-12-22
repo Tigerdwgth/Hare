@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,7 +95,10 @@ describe('停止按钮防误杀', () => {
     await boot();
     await feed();
     await click(stopBtn(item('/w/build')));
-    expect(confirms).toEqual(['确定停止「mA:build」？里面运行的 bash 进程将被终止。']);
+    expect(confirms).toEqual([]);                // 应用内确认框，不弹原生 confirm
+    expect(confirmDialog().textContent).toContain('确定停止「mA:build」？里面运行的 bash 进程将被终止。');
+    await click(confirmDialogButton('cancel'));
+    expect(confirmDialog()).toBeNull();
     expect(sent('stop_terminal')).toEqual([]);   // 点了取消，什么都不发
   });
 

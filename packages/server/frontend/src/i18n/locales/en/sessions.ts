@@ -104,6 +104,11 @@ const en: DomainShape<typeof zh> = {
   stopPromptTool: 'Stop "{target}"? The {tool} process running in it will be terminated.',
   stopPrompt: 'Stop "{target}"? The process running in it will be terminated.',
   stopFailed: 'Could not stop the session: {reason}',
+  stopConfirmTitle: 'Stop session',
+  stopConfirmButton: 'Stop',
+  stopping: 'Stopping…',
+  stopTimeout: 'Stopping the session got no response. The process may still be running; check the list again shortly.',
+  renameTimeout: 'Renaming got no response. The original name is shown again.',
   stopMachineOffline: 'the dev machine is offline',
   unknownError: 'unknown error',
 

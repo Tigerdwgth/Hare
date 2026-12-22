@@ -17,6 +17,7 @@ import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { t } from '../i18n';
 import { createReconnector } from '../relay-reconnect';
+import { usePendingSessionActions } from '../usePendingSessionActions';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
 // 桌面版 Dashboard 把连接和界面揉在一个组件里，手机版把连接独立成 hook，
@@ -50,6 +51,12 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const [reportedMachines, recordReport] = useReportedMachines();
   const { notices, notify, dismiss } = useNotices();
   const showActionError = useCallback(message => notify(message, 'error'), [notify]);
+  // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与桌面版共用）
+  const pendingActions = usePendingSessionActions(activeSessions, notify);
+  const handlePendingAction = pendingActions.handleMessage;
+  const resetPendingActions = pendingActions.reset;
+  const markStopping = pendingActions.markStopping;
+  const markRenaming = pendingActions.markRenaming;
   const [isAdmin, setIsAdmin] = useState(false);
   const [username, setUsername] = useState('');
   const [relayFeatures, setRelayFeatures] = useState(null);   // whoami 的 features：relay 支持的功能（旧 relay 不带，为 null）
@@ -112,6 +119,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       if (handleMigrationMessage(msg)) return; // 迁移：migrations / migration / migration_candidates / migration_error
       if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听）
       if (handleFolderMessage(msg)) return;    // project_folders
+      handlePendingAction(msg);
       if (msg.type === 'whoami') {
         setIsAdmin(msg.role === 'admin');
         setUsername(msg.username || '');
@@ -165,6 +173,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
       socket.onclose = (e) => {
         setRelayState('disconnected');
+        resetPendingActions();
         recordReport(null);
         if (e.code === 4001) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
@@ -184,20 +193,23 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       reconnect.dispose();
       wsRef.current?.close();
     };
-  }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
+  }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
 
   const stopSession = useCallback((machineId, sessionId) => {
-    if (!send({ type: 'stop_terminal', machineId, sessionId })) showActionError(t('mobile.notConnectedRetry'));
-  }, [send, showActionError]);
+    if (!send({ type: 'stop_terminal', machineId, sessionId })) { showActionError(t('mobile.notConnectedRetry')); return; }
+    markStopping(machineId, sessionId);
+  }, [send, showActionError, markStopping]);
 
   // ── 会话 ──
   // 开发机改名成功后用 session_renamed 回报新的 sessionId，再更新本地标签。
   const renameSession = useCallback((machineId, sessionId, newName) => {
     const name = String(newName || '').trim();
     if (!name) return;
-    if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) showActionError(t('mobile.notConnectedRetry'));
-  }, [send, showActionError]);
+    if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) { showActionError(t('mobile.notConnectedRetry')); return; }
+    // sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
+    markRenaming(machineId, sessionId, name);
+  }, [send, showActionError, markRenaming]);
 
   const setNeedsYouHidden = useCallback((machineId, sessionId, hidden) => {
     if (!send({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
@@ -218,7 +230,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [send, showActionError]);
 
   return {
-    ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines, sessions, activeSessions, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines, sessions,
+    activeSessions: pendingActions.sessions, isStopping: pendingActions.isStopping, reportedMachines, isAdmin, username, relayFeatures, publicHttpsOrigin, send, stopSession, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   };

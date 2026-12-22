@@ -9,7 +9,7 @@ import App from '../src/App.jsx';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import Login from '../src/Login.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 import { $, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,6 +102,10 @@ describe('桌面侧栏工具条', () => {
   test('退出登录：确认后回到登录页（登录页的标志是新 logo 的 SVG）', async () => {
     await bootDashboard('admin');
     await click(byLabel('退出登录'));
+    // 应用内确认框（不是 window.confirm）：先问，确认后才退出
+    expect(confirmDialog()?.textContent).toContain('退出登录？下次打开要重新输密码。');
+    expect(host.querySelector('img[alt="Hare"]')).toBeNull();   // 还没退出，不在登录页
+    await click(confirmDialogButton('confirm'));
     const logo = $(host, 'img[alt="Hare"]', HTMLImageElement);
     expect(logo.getAttribute('src')).toMatch(/mark-dark\.svg$|^data:image\/svg\+xml/);
     expect(localStorage.getItem('token')).toBeNull();

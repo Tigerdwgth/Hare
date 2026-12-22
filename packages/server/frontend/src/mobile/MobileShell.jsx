@@ -2,6 +2,7 @@ import AccountQuotaBar from '../AccountQuota';
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
+import ConfirmDialog from '../ConfirmDialog';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -130,7 +131,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, retryAt, reconnectNow, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -214,11 +215,19 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(machineId, sessionId, launchCommand, cwd, folderId);
   }
 
+  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }
+  const [confirming, setConfirming] = useState(null);
   function handleStop(machineId, sessionId) {
+    if (isStopping(machineId, sessionId)) return;
+    if (!wsReady) { showActionError(t('mobile.notConnectedRetry')); return; }
     // 与桌面版同一句确认语：写明机器、会话名与在跑的工具
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
-    if (!window.confirm(stopSessionPrompt(machineId, session, sessionId))) return;
-    stopSession(machineId, sessionId);
+    setConfirming({
+      title: t('sessions.stopConfirmTitle'),
+      message: stopSessionPrompt(machineId, session, sessionId),
+      confirmLabel: t('sessions.stopConfirmButton'),
+      onConfirm: () => stopSession(machineId, sessionId),
+    });
   }
 
   const activeSession = activeTerminal
@@ -456,6 +465,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
+
+      {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
       {profileOpen && (
         <LazyPanel overlayZIndex={1000}>

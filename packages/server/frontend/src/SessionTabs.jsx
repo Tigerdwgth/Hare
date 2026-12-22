@@ -239,7 +239,9 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
   // 鼠标扫过去顺手一点就把进程杀了。别人共享进来的会话不给停止入口。
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const showStop = hovered || focused;
+  // 停止已发出、还没回话：按钮常显、禁用，元信息里写「停止中…」（usePendingSessionActions.ts）
+  const stopping = session.stopping === true;
+  const showStop = hovered || focused || stopping;
   const detail = getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId);
   const phase = effectiveSessionPhase(session);
   const detailTitle = compact ? [detail, getSessionGitLabel(session)?.title].filter(Boolean).join(' · ') : detail;
@@ -311,12 +313,13 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
         {canStop && canStopSession(session) && (
           <button
             className="sess-stop"
+            disabled={stopping}
             onClick={e => { e.stopPropagation(); actions.current.onStop(machineId, session.sessionId); }}
             onMouseDown={e => e.stopPropagation()}
-            title={t('sessions.stopTitle')}
+            title={t(stopping ? 'sessions.stopping' : 'sessions.stopTitle')}
             aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
-              position: 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: 'pointer',
+              position: 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: stopping ? 'default' : 'pointer',
               minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1,
               lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -328,6 +331,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       </div>
       {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
       <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: '0.72rem' }}>
+        {stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
         {phase !== 'idle' && <span className="sess-status-text" style={{ color: T.textSecondary }}>{sessionLightTitle(phase)}</span>}
         {isOpened && <span style={{ color: selected ? T.accent : T.textSecondary }}>{t(selected ? 'sessions.selected' : 'sessions.opened')}</span>}
         {badges}

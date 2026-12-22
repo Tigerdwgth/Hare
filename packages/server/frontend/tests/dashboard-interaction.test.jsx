@@ -6,7 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 import { fireKey } from './setup-jsdom.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -173,5 +173,110 @@ describe('断线期间的输入', () => {
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
     });
     expect(sent('terminal_input')).toHaveLength(4096);
+  });
+});
+
+describe('停止与改名的确认和回显', () => {
+  const stopBtn = () => item('/w/a').querySelector('button.sess-stop');
+  const rowName = (cwd) => item(cwd).querySelector('.sess-name').textContent;
+  async function feedSessions() {
+    await render();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
+    });
+  }
+  async function rename(value) {
+    await act(async () => item('/w/a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await act(async () => { [...document.querySelectorAll('.hare-pop > div')].find(el => el.textContent === '重命名').click(); });
+    const input = item('/w/a').querySelector('input');
+    input.value = value;
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+  }
+
+  test('停止用应用内确认框；确认后行上显示「停止中…」、按钮禁用，stop_terminal 只发一次', async () => {
+    const nativeConfirm = vi.spyOn(window, 'confirm');
+    await openSession();
+    await act(async () => { stopBtn().click(); });
+    expect(nativeConfirm).not.toHaveBeenCalled();
+    expect(confirmDialog().textContent).toContain('确定停止「workbox:main」？里面运行的 bash 进程将被终止。');
+    await act(async () => { confirmDialogButton('confirm').click(); });
+    expect(confirmDialog()).toBeNull();
+    expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' }]);
+    expect(stopBtn().disabled).toBe(true);
+    expect(item('/w/a').querySelector('.sess-stopping').textContent).toBe('停止中…');
+    expect(host.querySelector('[data-terminal-heading] button[aria-label="停止会话"]').disabled).toBe(true);
+    await act(async () => { stopBtn().click(); });
+    expect(confirmDialog()).toBeNull();
+    expect(sent('stop_terminal')).toHaveLength(1);
+    await act(async () => { ws().emit({ type: 'session_stopped', machineId: 'workbox', sessionId: 'main' }); });
+    expect(item('/w/a')).toBeUndefined();
+    nativeConfirm.mockRestore();
+  });
+
+  test('停止失败或超时：撤掉「停止中…」，超时提示一句', async () => {
+    await feedSessions();
+    await act(async () => { stopBtn().click(); });
+    await act(async () => { confirmDialogButton('confirm').click(); });
+    await act(async () => { ws().emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'workbox', sessionId: 'main', code: 'stop_failed', params: { detail: 'Permission denied' } }); });
+    expect(stopBtn().disabled).toBe(false);
+    expect(item('/w/a').querySelector('.sess-stopping')).toBeNull();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await act(async () => { stopBtn().click(); });
+    await act(async () => { confirmDialogButton('confirm').click(); });
+    expect(stopBtn().disabled).toBe(true);
+    await act(async () => { vi.advanceTimersByTime(20_000); });
+    expect(stopBtn().disabled).toBe(false);
+    expect(host.textContent).toContain('停止会话没有回应');
+  });
+
+  test('改名先显示新名（按开发机的规则规整）；失败显示回原名并提示', async () => {
+    await feedSessions();
+    await rename('fix login.bug');
+    expect(sent('rename_session')).toEqual([{ type: 'rename_session', machineId: 'workbox', sessionId: 'main', newName: 'fix login.bug' }]);
+    expect(rowName('/w/a')).toBe('fix-login-bug');
+    await act(async () => { ws().emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'main', code: 'rename_name_taken', params: { name: 'fix-login-bug' } }); });
+    expect(rowName('/w/a')).toBe('main');
+    expect(host.textContent).toContain('重命名失败');
+  });
+
+  test('改名成功：新名一直显示到新会话出现，旧名不会闪回来', async () => {
+    await feedSessions();
+    await rename('api');
+    expect(rowName('/w/a')).toBe('api');
+    await act(async () => {
+      ws().emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'main', newSessionId: 'api' });
+      ws().emit({ type: 'session_action_succeeded', action: 'rename_session' });
+    });
+    expect(rowName('/w/a')).toBe('api');
+    await act(async () => { ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...SESSION, sessionId: 'api' }] }); });
+    expect(rowName('/w/a')).toBe('api');
+    expect([...host.querySelectorAll('.sess-item')]).toHaveLength(1);
+  });
+
+  test('改名没回音或断线：显示回原名', async () => {
+    await feedSessions();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await rename('later');
+    expect(rowName('/w/a')).toBe('later');
+    await act(async () => { vi.advanceTimersByTime(20_000); });
+    expect(rowName('/w/a')).toBe('main');
+    expect(host.textContent).toContain('改名没有回应');
+
+    await rename('again');
+    expect(rowName('/w/a')).toBe('again');
+    await act(async () => { ws().close(); });
+    expect(rowName('/w/a')).toBe('main');
+  });
+
+  test('没连上时点停止直接提示，不弹确认框', async () => {
+    await feedSessions();
+    FakeWebSocket.startConnecting = true;
+    await act(async () => { ws().close(); });
+    await act(async () => { stopBtn().click(); });
+    expect(confirmDialog()).toBeNull();
+    expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });
 });
