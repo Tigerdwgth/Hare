@@ -1,6 +1,8 @@
 const assert = require('node:assert');
 const { test, after } = require('node:test');
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const { PtyManager, buildLoginShellScript, dashboardTmuxName, sanitizeTmuxName } = require('../lib/pty-manager');
 const { createIsolatedZmx } = require('./helpers/isolated-zmx.mts');
 const terminal = require('../lib/terminal/index.mts');
@@ -132,6 +134,42 @@ test('反复 attach / 关闭不漏 PTY：观众全关后打开的 PTY 回到起�
   } finally {
     mgr.destroyAll();
     iso.zmx(['kill', name]);
+  }
+});
+
+test('刚接上（或还没接上）就打的字：一字不差只到一次，回车还是回车，屏幕上不多出一份', { skip }, async (t) => {
+  const id = `hare-early-${process.pid}`;
+  const log = path.join(iso.dir, 'early-input');
+  const program = `process.stdin.setRawMode(true);
+    process.stdin.on('data', d => require('fs').appendFileSync(${JSON.stringify(log)}, d));
+    process.stdout.write('READY')`;
+  const received = () => fs.readFileSync(log, 'utf8');
+  fs.writeFileSync(log, '');
+  const owner = new PtyManager();
+  t.after(() => { owner.destroyAll(); iso.zmx(['kill', `cc-${id}`]); });
+  let screen = '';
+  owner.create(id, { command: [process.execPath, '-e', program], onData: (d) => { screen += d; } });
+  await t.waitFor(() => assert.ok(screen.includes('READY')), { timeout: 10_000 });
+
+  for (const when of ['接上之后', '接上之前', '换客户端时']) {
+    const viewer = new PtyManager();
+    let shown = '';
+    const open = () => viewer.create(id, { attachOnly: true, onData: (d) => { shown += d; } });
+    fs.writeFileSync(log, '');
+    if (when === '换客户端时') {
+      open();
+      await t.waitFor(() => assert.ok(shown.includes('READY')), { timeout: 5000 });
+    }
+    if (when !== '接上之前') open();
+    viewer.write(id, '你好');
+    viewer.write(id, 'abc');
+    viewer.write(id, '\r');
+    if (when === '接上之前') open();
+    await t.waitFor(() => assert.equal(received(), '你好abc\r', when), { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(received(), '你好abc\r', when);
+    assert.ok(!shown.includes('你好'), `${when}：程序没有回显，屏幕上不该出现这些字`);
+    viewer.destroyAll();
   }
 });
 
