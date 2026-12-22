@@ -22,6 +22,8 @@ import { MEMBERS_FILE, memberId, mergeNodes, readMembers, writeMembers } from '.
 const STATE_FILE = 'cluster-state.json';
 const REQUEST_TIMEOUT_MS = 2000;
 const FILE_TIMEOUT_MS = 30_000;
+/** 取文件的回复只是 from 字节之后的部分时带这个头（只追加的日志，cluster-sync.mts APPEND_ONLY_FILES）。 */
+const FROM_HEADER = 'x-hare-from';
 
 export interface ClusterOptions {
   cfg: ClusterConfig;
@@ -239,9 +241,15 @@ export class Cluster {
     if (this.#role !== 'leader') return json(409, { code: 'not_leader', leader: this.#leader });
     if (u.pathname === '/api/cluster/manifest') return json(200, this.#leaderFiles.manifest(this.#term));
     if (u.pathname === '/api/cluster/file') {
-      const file = this.#leaderFiles.read(u.searchParams.get('name') || '');
+      const from = u.searchParams.get('from');
+      const prefix = u.searchParams.get('prefix');
+      const since = from !== null && /^\d+$/.test(from) && prefix ? { size: Number(from), prefix } : null;
+      const file = this.#leaderFiles.read(u.searchParams.get('name') || '', since);
       if (!file) return json(404, { code: 'not_found' });
-      res.writeHead(200, { 'content-type': 'application/gzip', 'x-sha256': file.sha256, 'cache-control': 'no-store' });
+      res.writeHead(200, {
+        'content-type': 'application/gzip', 'x-sha256': file.sha256, 'cache-control': 'no-store',
+        ...(file.from !== undefined && { [FROM_HEADER]: String(file.from) }),
+      });
       res.end(file.body);
       return;
     }
@@ -352,10 +360,12 @@ export class Cluster {
       if (r.status !== 200) return;
       manifest = JSON.parse(r.body.toString()) as Manifest;
     }
-    const changed = await this.#followerFiles.apply(manifest, async (name) => {
-      const f = await this.#get(node, `/api/cluster/file?name=${encodeURIComponent(name)}`, FILE_TIMEOUT_MS);
+    const changed = await this.#followerFiles.apply(manifest, async (name, since) => {
+      const query = new URLSearchParams({ name, ...(since && { from: String(since.size), prefix: since.prefix }) });
+      const f = await this.#get(node, `/api/cluster/file?${query}`, FILE_TIMEOUT_MS);
       if (f.status !== 200) throw new Error(`取 ${name} 失败：HTTP ${f.status}`);
-      return { body: f.body, sha256: String(f.headers['x-sha256'] || '') };
+      const from = f.headers[FROM_HEADER];
+      return { body: f.body, sha256: String(f.headers['x-sha256'] || ''), ...(typeof from === 'string' && { from: Number(from) }) };
     });
     if (manifest.term > this.#term) this.#saveTerm(manifest.term);
     const hash = manifest.hash;

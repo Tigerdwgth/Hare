@@ -19,10 +19,15 @@ export const SYNCED_FILES: readonly string[] = [
   // 加入集群的开发机名单（cluster-members.mts）：每台并进自己的节点表
   'cluster-members.json',
 ];
+/**
+ * 只追加的日志（append-log.js）：平时只在末尾加行，压实或截掉残行时才整份重写。跟随者带上本地的大小与哈希来取，
+ * 主那边的前 size 字节和它一样时只回新增的部分（见 LeaderFiles.read），否则回整份。
+ */
+export const APPEND_ONLY_FILES: readonly string[] = ['tasks.jsonl', 'migrations.jsonl'];
 /** 数据目录里每台 relay 各自的文件：不同步。 */
 export const LOCAL_FILES: readonly string[] = ['cluster.json', 'cluster-state.json', 'traffic.jsonl'];
 
-export interface ManifestEntry { name: string; size: number; sha256: string }
+export interface ManifestEntry { name: string; size: number; sha256: string; appendOnly?: true }
 /** hash：term + files 的哈希。主在 /api/cluster/status 里也报它，跟随者看它没变就不取清单（旧主没有这个字段）。 */
 export interface Manifest { term: number; files: ManifestEntry[]; hash?: string }
 
@@ -54,6 +59,10 @@ export class LeaderFiles {
   readonly #dir: string;
   readonly #jwtSecret: () => string;
   readonly #hasher = new FileHasher();
+  /** 文件名 → 最新一份整份内容的压缩结果 */
+  readonly #gzip = new Map<string, { body: Buffer; sha256: string }>();
+  /** 文件名 → 最新一份增量（整份哈希 @ 起点）的压缩结果：几台跟随者同一轮取的增量通常是同一段 */
+  readonly #tails = new Map<string, { key: string; body: Buffer }>();
 
   constructor(dataDir: string, jwtSecret: () => string) {
     this.#dir = dataDir;
@@ -70,21 +79,56 @@ export class LeaderFiles {
         continue;
       }
       const h = this.#hasher.hash(path.join(this.#dir, name));
-      if (h) files.push({ name, size: h.size, sha256: h.sha256 });
+      if (h) files.push({ name, size: h.size, sha256: h.sha256, ...(APPEND_ONLY_FILES.includes(name) && { appendOnly: true as const }) });
     }
     return { term, files, hash: sha(Buffer.from(JSON.stringify({ term, files }))) };
   }
 
-  /** 文件内容（gzip）。不在白名单或已经不存在返回 null。 */
-  read(name: string): { body: Buffer; sha256: string } | null {
+  /**
+   * 文件内容（gzip）。不在白名单或已经不存在返回 null。sha256 总是整份文件的哈希。
+   * 压缩结果按文件缓存最新一份（几台跟随者取同一份内容只压一次；users.db 几百 KB 压一次要阻塞近 10 ms）。
+   * since：跟随者本地已有的前缀（只对 APPEND_ONLY_FILES）。主这边前 size 字节的哈希对得上时只回后面新增的部分，
+   * 并带 from = size；对不上（压实过、截过）或本地比主还长，回整份。
+   */
+  read(name: string, since: Since | null = null): FileBody | null {
     if (!SYNCED_FILES.includes(name)) return null;
-    let raw: Buffer;
-    if (name === 'jwt-secret') raw = Buffer.from(this.#jwtSecret());
-    else {
-      try { raw = fs.readFileSync(path.join(this.#dir, name)); } catch { return null; }
+    if (name === 'jwt-secret') {
+      const raw = Buffer.from(this.#jwtSecret());
+      return { body: zlib.gzipSync(raw), sha256: sha(raw) };
     }
-    return { body: zlib.gzipSync(raw), sha256: sha(raw) };
+    const file = path.join(this.#dir, name);
+    if (since && APPEND_ONLY_FILES.includes(name)) {
+      const raw = readOrNull(file);
+      if (!raw) return null;
+      const sha256 = sha(raw);
+      if (since.size >= raw.length || sha(raw.subarray(0, since.size)) !== since.prefix) return this.#full(name, raw, sha256);
+      const key = `${sha256}@${since.size}`;
+      let tail = this.#tails.get(name);
+      if (tail?.key !== key) {
+        tail = { key, body: zlib.gzipSync(raw.subarray(since.size)) };
+        this.#tails.set(name, tail);
+      }
+      return { body: tail.body, sha256, from: since.size };
+    }
+    // 文件没变（大小、修改时间同上次）时连读都不用读
+    const cached = this.#gzip.get(name);
+    if (cached && this.#hasher.hash(file)?.sha256 === cached.sha256) return { ...cached };
+    const raw = readOrNull(file);
+    return raw && this.#full(name, raw, sha(raw));
   }
+
+  #full(name: string, raw: Buffer, sha256: string): FileBody {
+    let hit = this.#gzip.get(name);
+    if (hit?.sha256 !== sha256) {
+      hit = { body: zlib.gzipSync(raw), sha256 };
+      this.#gzip.set(name, hit);
+    }
+    return { ...hit };
+  }
+}
+
+function readOrNull(file: string): Buffer | null {
+  try { return fs.readFileSync(file); } catch { return null; }
 }
 
 /** 原子替换（先写临时文件再改名），权限 0600：数据文件里有账号与密钥。 */
@@ -94,7 +138,12 @@ function writeAtomic(file: string, data: Buffer): void {
   fs.renameSync(tmp, file);
 }
 
-export type FetchFile = (name: string) => Promise<{ body: Buffer; sha256: string }>;
+/** 跟随者本地已有的前缀：大小与这段内容的 sha256。 */
+export interface Since { size: number; prefix: string }
+/** 取回的文件：body 是 gzip；from 有值时 body 只是 from 字节之后的部分（旧版主不回 from，总是整份）。 */
+export interface FileBody { body: Buffer; sha256: string; from?: number }
+
+export type FetchFile = (name: string, since?: Since) => Promise<FileBody>;
 
 /** 跟随者这边：按主的清单把本地数据目录对齐。返回这一轮改了哪些文件。 */
 export class FollowerFiles {
@@ -112,9 +161,14 @@ export class FollowerFiles {
       if (!SYNCED_FILES.includes(entry.name)) continue;
       wanted.add(entry.name);
       const file = path.join(this.#dir, entry.name);
-      if (this.#hasher.hash(file)?.sha256 === entry.sha256) continue;
-      const got = await fetchFile(entry.name);
-      const raw = zlib.gunzipSync(got.body);
+      const local = this.#hasher.hash(file);
+      if (local?.sha256 === entry.sha256) continue;
+      // 只追加的日志、本地比主短：带上本地内容去取，多半只回新增的几行
+      const base = entry.appendOnly && local && local.size < entry.size ? readOrNull(file) : null;
+      const got = await fetchFile(entry.name, base ? { size: base.length, prefix: sha(base) } : undefined);
+      const body = zlib.gunzipSync(got.body);
+      if (got.from !== undefined && got.from !== base?.length) throw new Error(`${entry.name} 增量的起点不对`);
+      const raw = got.from === undefined ? body : Buffer.concat([base!, body]);
       // 取清单和取文件之间主又写了一次：这一轮按取到的内容写，下一轮清单会再对齐
       if (sha(raw) !== got.sha256) throw new Error(`${entry.name} 传输中损坏`);
       writeAtomic(file, raw);

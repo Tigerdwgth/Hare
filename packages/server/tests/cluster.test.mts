@@ -281,6 +281,8 @@ interface Pair {
   a: Cluster; b: Cluster; dirs: { a: string; b: string };
   /** a（主）收到的每个请求的路径（含 query） */
   seen: string[];
+  /** a 回每个请求时实际写到 socket 上的字节数（HTTP 头 + 内容） */
+  sent: Array<{ url: string; bytes: number }>;
   /** a 扮成旧版主：status / 清单里不带哈希（old = true），取文件时不认增量参数（oldFile = true） */
   legacy: { old: boolean; oldFile: boolean };
   manifestRequests: () => number;
@@ -292,6 +294,7 @@ async function clusterPair(): Promise<Pair> {
   fs.writeFileSync(path.join(dirs.a, 'users.db'), crypto.randomBytes(64 * 1024));
   fs.writeFileSync(path.join(dirs.a, 'tasks.jsonl'), '{"op":"new","id":1}\n');
   const seen: string[] = [];
+  const sent: Array<{ url: string; bytes: number }> = [];
   const legacy = { old: false, oldFile: false };
   const nodes: Array<{ id: string; url: string }> = [];
   const make = (self: 'a' | 'b') => new Cluster({
@@ -302,6 +305,9 @@ async function clusterPair(): Promise<Pair> {
   let b: Cluster | null = null;
   const serverA = http.createServer((req, res) => {
     seen.push(req.url || '');
+    const start = req.socket.bytesWritten;
+    const requested = req.url || '';
+    res.on('finish', () => sent.push({ url: requested, bytes: req.socket.bytesWritten - start }));
     const url = new URL(req.url || '/', 'http://local');
     if (legacy.old && (url.pathname === '/api/cluster/status' || url.pathname === '/api/cluster/manifest')) {
       // 旧版主的回复里没有这两个字段
@@ -330,7 +336,7 @@ async function clusterPair(): Promise<Pair> {
   await b.tick();
   assert.equal(b.role, 'follower');
   return {
-    a, b, dirs, seen, legacy,
+    a, b, dirs, seen, sent, legacy,
     manifestRequests: () => seen.filter((u) => u.startsWith('/api/cluster/manifest')).length,
     close: async () => {
       for (const s of [serverA, serverB]) { s.closeAllConnections(); s.close(); }
@@ -390,6 +396,80 @@ test('清单哈希：新跟随者配旧主（status 不带 manifestHash）每轮
     const settled = p.manifestRequests();
     for (let i = 0; i < 3; i++) await p.b.tick();
     assert.equal(p.manifestRequests(), settled);
+  } finally {
+    await p.close();
+  }
+});
+
+test('压缩缓存：同一份内容几台跟随者取只压一次；文件变了重新压', () => {
+  const dir = tmpDir('hare-gzip-');
+  try {
+    fs.writeFileSync(path.join(dir, 'users.db'), crypto.randomBytes(32 * 1024));
+    const leader = new LeaderFiles(dir, () => 'leader-jwt');
+    const first = leader.read('users.db')!;
+    assert.equal(leader.read('users.db')!.body, first.body, '同一个 Buffer：没有再压一次');
+    fs.writeFileSync(path.join(dir, 'users.db'), crypto.randomBytes(32 * 1024));
+    const next = leader.read('users.db')!;
+    assert.notEqual(next.body, first.body);
+    assert.equal(next.sha256, fileSha(path.join(dir, 'users.db')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/** 一行任务记录（随机内容，压缩不了多少），约 300 字节 */
+const taskLine = (i: number) => `${JSON.stringify({ op: 'upd', id: i, note: crypto.randomBytes(128).toString('hex') })}\n`;
+
+/** 跑一轮，返回这一轮取 name 的请求（路径、主写回去的字节数） */
+async function syncRound(p: Pair, name: string): Promise<{ url: string; bytes: number }> {
+  const before = p.sent.length;
+  await p.b.tick();
+  const got = p.sent.slice(before).filter((s) => s.url.startsWith(`/api/cluster/file?name=${name}`));
+  assert.equal(got.length, 1, `这一轮取了一次 ${name}`);
+  return got[0]!;
+}
+
+test('只追加的日志：主追加一行，跟随者只取新增的那行；压实 / 截短 / 前面被改写时退回整份；旧主不认参数时整份替换', async () => {
+  const p = await clusterPair();
+  const tasks = path.join(p.dirs.a, 'tasks.jsonl');
+  const log = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => taskLine(from + i)).join('');
+  try {
+    // ~300KB 的日志：本地比主短，但前面整个不一样 → 带了参数，前缀对不上，回整份
+    fs.writeFileSync(tasks, log(0, 1000));
+    const full = await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.match(full.url, /from=\d+&prefix=[0-9a-f]{64}/);
+
+    // 追加一行：只回这一行
+    const line = taskLine(5000);
+    fs.appendFileSync(tasks, line);
+    const inc = await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.match(inc.url, /from=\d+&prefix=[0-9a-f]{64}/);
+    assert.ok(inc.bytes < Buffer.byteLength(line) + 400, `增量回了 ${inc.bytes} 字节（一行 ${Buffer.byteLength(line)} 字节）`);
+    assert.ok(full.bytes > 50 * inc.bytes, `整份 ${full.bytes} 字节，增量 ${inc.bytes} 字节`);
+    // 再追加几行：仍然只回新增的
+    fs.appendFileSync(tasks, log(6000, 6003));
+    const inc3 = await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.ok(inc3.bytes < 3 * Buffer.byteLength(line) + 400);
+
+    // 压实：主的日志变短（本地比主长）→ 不带参数，整份
+    fs.writeFileSync(tasks, log(10, 12));
+    const compacted = await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.ok(!compacted.url.includes('from='));
+    // 截掉末尾半行（append-log 重放时截残行）后再追加：长度可能比本地长，前缀对不上 → 整份
+    fs.writeFileSync(tasks, log(10, 11) + log(20, 23));
+    await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+
+    // 旧版主：不认 from / prefix，回整份；跟随者整份替换
+    p.legacy.oldFile = true;
+    fs.appendFileSync(tasks, taskLine(7000));
+    const legacy = await syncRound(p, 'tasks.jsonl');
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.match(legacy.url, /from=/, '跟随者照样带了参数');
   } finally {
     await p.close();
   }
