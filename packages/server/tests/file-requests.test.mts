@@ -98,6 +98,19 @@ test('file requests through the relay and daemon', async t => {
     }
   });
 
+  await t.test('list_dir and read_file for an offline machine are answered at once with machine_unavailable', async () => {
+    const tab = await h.browser('alice');
+    for (const [type, reply] of [['list_dir', 'dir_entries'], ['read_file', 'file_content']]) {
+      const answer = await tab.req(type, { machineId: 'gpubox1', path: '/srv/app' }, [reply]);
+      assert.equal(answer.code, 'machine_unavailable');
+      // Older pages only look at error before reading entries, so the reply must carry it too.
+      assert.equal(typeof answer.error, 'string');
+      assert.equal(answer.machineId, 'gpubox1');
+      assert.equal(answer.path, '/srv/app');
+      assert.equal(answer.entries, undefined);
+    }
+  });
+
   await t.test('directory HTTP caller receives its own directory entries', async () => {
     machine.on('message', raw => {
       if (JSON.parse(raw.toString()).type === 'list_dir') daemon._handleMessage(raw.toString());

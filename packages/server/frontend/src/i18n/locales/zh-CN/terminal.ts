@@ -100,4 +100,5 @@ export default {
   browserParent: '上一级目录',
   browserHome: '回到默认工作目录 {path}',
   browserPathPlaceholder: '输入路径后回车浏览，或点右边的启动按钮直接开',
+  browserListTimeout: '目录列表没有回应，开发机可能离线或正忙',
 } as const satisfies Domain;
