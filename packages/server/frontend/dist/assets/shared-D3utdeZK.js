@@ -1,0 +1,1 @@
+const o={working:"Working",permission:"Needs approval",question:"Waiting for your answer",done:"Done",idle:"Idle"},e={"zh-CN":{working:"工作中",permission:"等你确认",question:"等你回答",done:"已完成",idle:"空闲"},en:o};export{e as s};
