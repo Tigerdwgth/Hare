@@ -37,6 +37,10 @@ test(
         other = await h.browser('alice');
       const action = (ws: typeof a, file: string, body: object) =>
         ws.req('doc_annotation', { machineId: 'workbox', path: file, ...body }, ['doc_annotation_result']);
+      // 批注跟着文档的访问权：bob 既没把它挂进自己的文件夹、也看不到 alice 在这个项目里的会话，订阅不了
+      assert.equal((await action(b, md, { action: 'subscribe' })).code, 'annotation_forbidden');
+      // alice 把会话共享给 bob 之后，bob 能看、能参与同一份讨论
+      h.owners.addShare('workbox', 'review', 'bob');
       for (const ws of [a, b]) assert.deepEqual((await action(ws, md, { action: 'subscribe' })).threads, []);
       await action(other, html, { action: 'subscribe' });
       assert.equal(
@@ -151,8 +155,10 @@ test('localDocs.agent reply/resolve survives caller session exit or caller machi
   h.relay.localDocs.store.init(h.dataDir);
   const docPath = '/workspace/notes.md';
   h.owners.setOwner('laptop-a', 'review', 'alice2');
+  // 文档在 alice2 自己的会话目录里（批注按文档的访问权判）
+  h.owners.setOwner('workbox', 'notes', 'alice2');
   const caps = { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] };
-  const docMachine = await h.machine('workbox', [], caps);
+  const docMachine = await h.machine('workbox', [helper.S('notes', { cwd: '/workspace' })], caps);
   const callerMachine = await h.machine('laptop-a', [helper.S('review', { agent: 'codex' })], caps);
   const alice = await h.browser('alice2');
 
@@ -209,4 +215,50 @@ test('localDocs.agent reply/resolve survives caller session exit or caller machi
     'resolve update pushed to browser',
   );
   assert.equal(pushed.threads[0].resolved, true);
+});
+
+test('批注跟着文档的访问权：看不到会话的人订阅不到线程、回复 / 解决被拒；共享后能参与，取消共享后不再推送', async (t) => {
+  const h = await helper.startTaskRelay({ users: [['kai', 'demo-password', 'admin'], ['bob2', 'demo-password'], ['carol', 'demo-password']], machines: ['workbox'] });
+  t.after(() => h.stop());
+  h.relay.localDocs.store.init(h.dataDir);
+  const docPath = '/srv/proj/plan.md';
+  h.owners.setOwner('workbox', 'proj', 'carol');
+  const docMachine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj' })], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] });
+  // 扮演开发机的文件检查：文件在、可读
+  docMachine.on('message', (raw: Buffer) => {
+    const m = JSON.parse(raw.toString());
+    if (m.type === 'local_doc_check') docMachine.send(JSON.stringify({ type: 'local_doc_checked', requestId: m.requestId, path: m.path, real: m.path }));
+  });
+  const [admin, bob, carol] = [await h.browser('kai'), await h.browser('bob2'), await h.browser('carol')];
+  const act = (ws: typeof admin, body: object) => ws.req('doc_annotation', { machineId: 'workbox', path: docPath, ...body }, ['doc_annotation_result']);
+  const quote = { exact: 'rollout plan', prefix: 'the ', suffix: ' now', start: 4 };
+
+  assert.ok((await act(admin, { action: 'create', quote, text: 'Admin note' })).ok);
+  const threadId = h.relay.localDocs.store.list('workbox', docPath)[0]!.id;
+
+  const denied = await act(bob, { action: 'subscribe' });
+  assert.equal(denied.code, 'annotation_forbidden');
+  assert.equal(denied.threads, undefined, '拿不到线程');
+  for (const body of [{ action: 'reply', threadId, text: 'sneaky' }, { action: 'resolve', threadId }, { action: 'create', quote, text: 'x' }]) {
+    assert.equal((await act(bob, body)).code, 'annotation_forbidden', JSON.stringify(body));
+  }
+  assert.equal(h.relay.localDocs.store.list('workbox', docPath)[0]!.comments.length, 1, 'bob 的回复没写进去');
+  assert.equal(h.relay.localDocs.store.list('workbox', docPath)[0]!.resolved, false);
+
+  // 会话主人：能看
+  assert.equal((await act(carol, { action: 'subscribe' })).threads[0].id, threadId);
+  // 共享给 bob2：能看、能回复，更新推给他
+  h.owners.addShare('workbox', 'proj', 'bob2');
+  assert.equal((await act(bob, { action: 'subscribe' })).threads[0].id, threadId);
+  assert.ok((await act(bob, { action: 'reply', threadId, text: 'Looks good' })).ok);
+
+  // 取消共享：bob2 的订阅不再收到推送，回复被拒；carol 照常收到
+  h.owners.removeShare('workbox', 'proj', 'bob2');
+  const pushesBefore = bob.msgs.filter((m: any) => m.type === 'doc_annotations').length;
+  assert.equal((await act(bob, { action: 'reply', threadId, text: 'after unshare' })).code, 'annotation_forbidden');
+  const carolBefore = carol.msgs.filter((m: any) => m.type === 'doc_annotations').length;
+  assert.ok((await act(admin, { action: 'reply', threadId, text: 'Admin follow-up' })).ok);
+  await helper.waitFor(() => carol.msgs.filter((m: any) => m.type === 'doc_annotations').length > carolBefore, 'carol 收到推送');
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(bob.msgs.filter((m: any) => m.type === 'doc_annotations').length, pushesBefore, '取消共享后不再推给 bob');
 });

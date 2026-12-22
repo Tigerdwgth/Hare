@@ -6,7 +6,8 @@ import { DaemonError } from './daemon-errors.mts';
 import { siteFileLimit } from './site-files.mts';
 
 /** Same filesystem boundary as read_file; association does not read the whole document. */
-export function validateLocalDocument(file: string, policy = {}): { path: string } {
+/** path：按调用方给的写法规范化（批注按它存）；real：解析过软链接的真实位置（relay 拿它和会话目录比，判批注权限）。 */
+export function validateLocalDocument(file: string, policy = {}): { path: string; real: string } {
   if (!path.isAbsolute(file)) throw new DaemonError('path_not_absolute', 'Expected an absolute path');
   if (!/\.(md|markdown|html|htm)$/i.test(file))
     throw new DaemonError('unsupported_asset_type', 'Expected Markdown or HTML', { ext: path.extname(file) });
@@ -21,7 +22,7 @@ export function validateLocalDocument(file: string, policy = {}): { path: string
         size: Math.ceil(stat.size / 1024), limit: limit.bytes / 1024,
       });
     fs.accessSync(real, fs.constants.R_OK);
-    return { path: path.resolve(file) };
+    return { path: path.resolve(file), real };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') throw new DaemonError('file_not_found', 'File not found');

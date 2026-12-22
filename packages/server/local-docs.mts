@@ -1,7 +1,10 @@
 import protocol from '../../lib/messaging/protocol.js';
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import { AnnotationStore, AnnotationError, documentRef, type Author } from './doc-annotations.mts';
+import { localDocumentPaths } from './session-folders.mts';
 const shellArg = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+const within = (file: string, dir: string) => file === dir || file.startsWith(dir.endsWith('/') ? dir : dir + '/');
 type CallerRequest = { machineId: string; requestId: string };
 
 /** Documents use the existing authenticated file-browser permission, with daemon filesystem checks. */
@@ -12,11 +15,12 @@ export class LocalDocs {
     string,
     { machineId: string; caller?: CallerRequest; resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
-  subscriptions = new WeakMap<object, Map<string, { machineId: string; requested: string; file: string | null }>>();
+  subscriptions = new WeakMap<object, Map<string, { machineId: string; requested: string; file: string | null; real?: string }>>();
   constructor(relay: any) {
     this.relay = relay;
   }
-  check(machineId: string, file: string, caller?: CallerRequest): Promise<{ path: string }> {
+  /** real：开发机解析过软链接的真实位置（旧 daemon 不报，只有 path）。 */
+  check(machineId: string, file: string, caller?: CallerRequest): Promise<{ path: string; real?: string }> {
     if (!this.relay.machines.has(machineId)) return Promise.reject(new AnnotationError('annotation_offline'));
     if (!this.relay.machines.get(machineId).capabilities?.includes('local-docs/1'))
       return Promise.reject(new AnnotationError('annotation_upgrade'));
@@ -45,7 +49,7 @@ export class LocalDocs {
           ),
         );
       else if (typeof msg.path !== 'string') p.reject(new AnnotationError('annotation_invalid'));
-      else p.resolve({ path: msg.path });
+      else p.resolve({ path: msg.path, ...(typeof msg.real === 'string' ? { real: msg.real } : {}) });
     }
     return true;
   }
@@ -65,17 +69,39 @@ export class LocalDocs {
       p.reject(new AnnotationError('cancelled'));
     }
   }
-  watching(browser: object, msg: any) {
-    return !!this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]))?.file;
+  /**
+   * 能不能看 / 改这份文档（开发机解析过的路径 file）的批注：
+   *   管理员；或自己的项目文件夹里挂着它，或它在挂着的文档所在目录下（从文档里点进去的相对链接）；
+   *   或这台机器上某个自己看得见（主人 / 被共享 / 管理员）的会话，工作目录或所在 git 工作区包含它。
+   * 前端只带 machineId + path，权限全由 relay 这边的台账推出来，旧前端照样能用。
+   */
+  canAccess(browser: any, machineId: string, file: string, real = file): boolean {
+    if (browser.user.role === 'admin') return true;
+    if (localDocumentPaths(browser.user.username, machineId).some((doc) => within(file, path.posix.dirname(doc)))) return true;
+    // 会话目录是开发机报的真实路径；文档可能经软链接打开（macOS 的 /tmp → /private/tmp），两种写法都比
+    for (const s of this.relay.machines.get(machineId)?.sessions ?? []) {
+      const roots = [s.cwd, s.git?.root, s.git?.repoRoot].filter((r): r is string => typeof r === 'string' && r.startsWith('/'));
+      if (roots.some((root) => within(file, root) || within(real, root)) && this.relay._canAccess(browser, machineId, s.sessionId || s.id)) return true;
+    }
+    return false;
+  }
+  watching(browser: any, msg: any) {
+    const subscription = this.subscriptions.get(browser)?.get(JSON.stringify([msg.machineId, msg.path]));
+    return !!subscription?.file && this.canAccess(browser, msg.machineId, subscription.file, subscription.real);
   }
   push(machineId: string, file: string) {
     const threads = this.store.list(machineId, file);
     for (const browser of this.relay.browsers.values()) {
       const subscriptions = this.subscriptions.get(browser);
       if (!subscriptions) continue;
-      for (const subscription of subscriptions.values()) {
-        if (subscription.machineId === machineId && subscription.file === file)
-          this.relay._sendTo(browser, { type: 'doc_annotations', machineId, path: subscription.requested, threads });
+      for (const [key, subscription] of subscriptions) {
+        if (subscription.machineId !== machineId || subscription.file !== file) continue;
+        // 订阅之后权限没了（取消共享、转交、从文件夹里拿掉）：不再推，订阅作废
+        if (!this.canAccess(browser, machineId, file, subscription.real)) {
+          subscriptions.delete(key);
+          continue;
+        }
+        this.relay._sendTo(browser, { type: 'doc_annotations', machineId, path: subscription.requested, threads });
       }
     }
   }
@@ -96,11 +122,13 @@ export class LocalDocs {
           keys = new Map();
           this.subscriptions.set(browser, keys);
         }
-        const subscription = { machineId: msg.machineId, requested: msg.path, file: null as string | null };
+        const subscription: { machineId: string; requested: string; file: string | null; real?: string } = { machineId: msg.machineId, requested: msg.path, file: null };
         keys.set(key, subscription);
         try {
-          const { path: file } = await this.check(msg.machineId, msg.path);
+          const { path: file, real } = await this.check(msg.machineId, msg.path);
+          if (!this.canAccess(browser, msg.machineId, file, real)) throw new AnnotationError('annotation_forbidden');
           subscription.file = file;
+          subscription.real = real;
           reply({ threads: this.store.list(msg.machineId, file), username: browser.user.username });
         } catch (error) {
           if (keys.get(key) === subscription) keys.delete(key);
@@ -108,7 +136,8 @@ export class LocalDocs {
         }
         return;
       }
-      const { path: file } = await this.check(msg.machineId, msg.path);
+      const { path: file, real } = await this.check(msg.machineId, msg.path);
+      if (!this.canAccess(browser, msg.machineId, file, real)) throw new AnnotationError('annotation_forbidden');
       if (msg.action === 'assign') {
         const target = msg.target;
         if (
