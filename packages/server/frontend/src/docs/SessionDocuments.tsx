@@ -14,6 +14,7 @@ import ExternalPage from './ExternalPage';
 import { siteSupport } from './site-preview';
 import { NO_SESSION, type DocTab, type ShowTab, type TabGroup } from './doc-tabs';
 import { useShow, type ShowItem, type ShowSession } from './useSessionShow';
+import useOpenDocument, { type Open } from './useOpenDocument';
 import './session-show.css';
 
 // 终端右边的面板（docs/project-docs.md 第 1 节）：最上面一排标签，第一个固定是这个会话的「清单」，其余是开着的文档、看板、网页和项目文件夹。
@@ -68,6 +69,15 @@ export default function SessionDocuments(props: Props) {
     else if (tab.offsetLeft + tab.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = tab.offsetLeft + tab.offsetWidth - list.clientWidth;
   }, [active, tabs.length]);
 
+  // 键盘点开一篇、切标签时，原来的焦点跟着旧面板藏起来了：交给露出来的那个，方向键接着能滚
+  const panels = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = panels.current!, left = document.activeElement?.closest<HTMLElement>('.doc-tab-panel');
+    if (!left || !box.contains(left) || left.dataset.active === 'true') return;
+    const next = box.querySelector<HTMLElement>(':scope > [data-active="true"]');
+    (next?.querySelector<HTMLElement>('[data-doc-scroll]') ?? next)?.focus({ preventScroll: true });
+  }, [active]);
+
   const order = [...(session ? [null] : []), ...tabs.map(tab => tab.id)];
   function onKeyDown(event: KeyboardEvent) {
     const at = order.indexOf(active);
@@ -90,7 +100,7 @@ export default function SessionDocuments(props: Props) {
   }, [visible, leave]);
 
   const panel = (id: string | null, content: ReactNode) => mounted.has(id) && (
-    <div key={id ?? 'list'} role="tabpanel" className="doc-tab-panel" data-active={id === active} aria-hidden={id !== active}>{content}</div>
+    <div key={id ?? 'list'} role="tabpanel" tabIndex={-1} className="doc-tab-panel" data-active={id === active} aria-hidden={id !== active}>{content}</div>
   );
   return <section className="session-show" data-session-show data-mobile={mobile}>
     <header className="doc-tabs">
@@ -106,7 +116,7 @@ export default function SessionDocuments(props: Props) {
         <Tool label={t('docs.closePanel')} icon="arrow-right-to-line" click={onClose} />
       </>}
     </header>
-    <div className="doc-tab-panels">
+    <div className="doc-tab-panels" ref={panels}>
       {session && panel(null, <DocumentList {...props} session={session} scope={scope} visible={visible && active === null} />)}
       {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? renderProject!(tab.folderId, visible && tab.id === active, () => docTabs.close(scope, tab.id))
         : tab.kind === 'file' ? <MarkdownPreview client={props.client} machineId={tab.machineId} path={tab.path} selectionSeq={tab.seq}
@@ -149,49 +159,44 @@ function DocumentList(props: Props & { session: ShowSession; scope: string }) {
   const t = useT(), show = useShow()!, ctx = useContext(Docs)!;
   const entries = show.states[props.scope]?.entries;
   const attached = entries?.filter(row => row.pinned), recentRows = entries?.filter(row => !row.pinned);
-  const [draft, setDraft] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState('');
   const [historyOpen, setHistoryOpen] = useState(!!recent);
-  const { open, navigate } = show;
-  const present = useCallback((target: string, hash?: string, search?: string, title?: string) => {
-    setBusy(true); setError('');
-    void open({ machineId, sessionId }, target, title, hash, search).then(next => {
-      setDraft('');
-      navigate({ machineId, sessionId }, next);
-    }).catch((err: Error) => setError(err.message)).finally(() => setBusy(false));
-  }, [open, navigate, machineId, sessionId]);
+  const sitePreview = siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId));
+  const { openDocument: present, pending, error, setError } = useOpenDocument({ machineId, sessionId }, {
+    client, visible, sitePreview, onOpen: visit => { setDraft(''); show.navigate({ machineId, sessionId }, visit); },
+  });
   const change = (row: ShowItem, pinned?: boolean) => {
     setError('');
     void show.change({ machineId, sessionId }, row.target, pinned).catch((err: Error) => setError(err.message));
   };
   const library = { client, machineId, sessionId, cwd, onInsertPath, visible: visible && !historyOpen,
-    sitePreview: siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId)),
-    onShowDoc: show.enabled ? present : undefined };
+    sitePreview, onShowDoc: show.enabled ? present : undefined, pendingPath: pending };
   return <>
     {show.enabled && <form className="show-open" onSubmit={e => { e.preventDefault(); if (draft.trim()) present(draft.trim()); }}>
       <Icon name="folder-open" size={15} />
       <input aria-label={t('docs.showPath')} placeholder={t('docs.showPath')} value={draft} onChange={e => setDraft(e.target.value)} />
-      {draft && <button disabled={busy} title={t('docs.showOpen')} aria-label={t('docs.showOpen')}><Icon name="corner-down-left" size={15} /></button>}
+      {draft && <button disabled={pending !== null} title={t('docs.showOpen')} aria-label={t('docs.showOpen')}><Icon name="corner-down-left" size={15} /></button>}
       <button type="button" aria-pressed={historyOpen} onClick={() => setHistoryOpen(v => !v)}><Icon name="restore" size={14} />{t('docs.showRecent')}</button>
     </form>}
     {error && <div role="alert" className="show-message">{error}</div>}
     {/* 挂在会话上的文档（置顶项）常驻清单顶部；最近展示只列没挂上的 */}
     {!!attached?.length && <section className="show-history show-attached" aria-label={t('docs.attached')}>
       <h3>{t('docs.attached')}</h3>
-      {attached.map(row => <Row key={row.target} row={row} present={present} change={change} />)}
+      {attached.map(row => <Row key={row.target} row={row} present={present} change={change} busy={pending === row.target} />)}
     </section>}
     {historyOpen && <div className="show-history">
       {!entries ? <p>{t('common.loading')}</p> : !recentRows!.length ? <p>{t('docs.showEmpty')}</p> :
-        recentRows!.map(row => <Row key={row.target} row={row} present={present} change={change} />)}
+        recentRows!.map(row => <Row key={row.target} row={row} present={present} change={change} busy={pending === row.target} />)}
     </div>}
     <div className="show-library" hidden={historyOpen}>{mobile ? <MobileDocs {...library} /> : <ProjectDocsPanel {...library} wide={wide} />}</div>
   </>;
 }
 
-function Row({ row, present, change }: {
-  row: ShowItem; present: (target: string, hash?: string, search?: string, title?: string) => void; change: (row: ShowItem, pinned?: boolean) => void;
+function Row({ row, present, change, busy }: {
+  row: ShowItem; present: Open; busy: boolean; change: (row: ShowItem, pinned?: boolean) => void;
 }) {
   const t = useT();
-  return <div className="show-history-row">
+  return <div className="show-history-row doc-opening" aria-busy={busy}>
     <Icon name={icons[row.kind]} size={18} />
     <button className="show-history-title" title={row.target} onClick={() => present(row.target, undefined, undefined, row.title)}>
       <strong>{row.title}</strong><small>{row.target}</small>
@@ -205,21 +210,16 @@ function Row({ row, present, change }: {
 /** 一份开着的文档、看板或网页。 */
 function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible, mobile, client, onInsertPath }: Props & { session: ShowSession; scope: string; tab: ShowTab }) {
   const t = useT(), ctx = useContext(Docs)!;
-  const { open, docTabs, acknowledge, foreground } = useShow()!;
+  const { docTabs, acknowledge, foreground } = useShow()!;
   const { follow, back } = docTabs, tabId = tab.id;
   const visit = tab.visits.at(-1)!, { item, presentationId } = visit;
-  const [error, setError] = useState(''), [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(0);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const [siteUrl, setSiteUrl] = useState<{ target: string; url: string } | null>(null);
-  const request = useRef(0);
-  // 引用要稳定：FeishuEmbed 换了 onDocumentLink 会重新加载
-  const onLink = useCallback((target: string, hash?: string, search?: string) => {
-    const generation = ++request.current;
-    setError('');
-    void open({ machineId, sessionId }, target, undefined, hash, search).then(next => {
-      if (request.current === generation) follow(scope, tabId, next);
-    }).catch((err: Error) => { if (request.current === generation) setError(err.message); });
-  }, [open, follow, machineId, sessionId, scope, tabId]);
+  const sitePreview = siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId));
+  const { openDocument: onLink, pending, error } = useOpenDocument({ machineId, sessionId }, {
+    client, visible, sitePreview, onOpen: next => follow(scope, tabId, next),
+  });
   const goBack = useCallback(() => back(scope, tabId), [back, scope, tabId]);
   const saveSiteUrl = useCallback((url: string) => setSiteUrl({ target: item.target, url }), [item.target]);
   useEffect(() => {
@@ -239,10 +239,11 @@ function ShownDocument({ session: { machineId, sessionId }, scope, tab, visible,
       <Tool label={t('docs.closeTab')} icon="close" click={() => docTabs.close(scope, tabId)} />
     </header>
     {error && <div role="alert" className="show-message">{error}</div>}
-    <div className="show-body" key={JSON.stringify([item.target, reload])} data-show-content={item.kind}>
+    {/* 本机文档的「刷新」由查看器自己重读，不重新挂：滚动位置还在，也不闪 */}
+    <div className="show-body" key={JSON.stringify([item.target, local ? 0 : reload])} data-show-content={item.kind}>
       {local && <DocViewer client={client} machineId={machineId} path={item.target} sessionId={sessionId}
         hash={visit.hash} search={visit.search} assetCwd={item.target.slice(0, item.target.lastIndexOf('/')) || '/'}
-        includeProjectRoot visible={visible} touch={mobile} sitePreview={siteSupport(ctx.features, ctx.machines.find(m => m.machineId === machineId))}
+        includeProjectRoot visible={visible} touch={mobile} sitePreview={sitePreview} visit={visit} reload={reload} busy={pending !== null}
         sessionToolbar={toolbar} onSiteUrl={saveSiteUrl}
         onOpenDoc={onLink} onDocumentLink={onLink} onInsertPath={onInsertPath} />}
       {item.kind === 'web' && <ExternalPage url={item.target} title={item.title} token={ctx.token} />}

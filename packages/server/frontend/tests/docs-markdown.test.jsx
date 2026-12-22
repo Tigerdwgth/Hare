@@ -3,7 +3,8 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import MarkdownDoc, { HEADING_ID_PREFIX } from '../src/docs/MarkdownDoc.jsx';
+import MarkdownDoc from '../src/docs/MarkdownDoc.jsx';
+import { HEADING_ID_PREFIX } from '../src/docs/markdown-blocks';
 import { ThemeContext, DARK, LIGHT } from '../src/theme.js';
 import { createProject, PNG_BYTES } from './support/project-files.js';
 

@@ -78,3 +78,30 @@
   padding: 0 8px; border: 0; border-radius: var(--hare-radius-sm);
   font: inherit; color: var(--hare-accent); background: var(--hare-hover); cursor: pointer;
 }
+
+/* ── 正文（MarkdownDoc.jsx）、进度与出错提示（DocFeedback.tsx）、清单（DocList.jsx） ── */
+/* 长文分段画（markdown-blocks.ts），屏幕外的段不排版：切标签、拖面板宽度、换会话时只排看得见的几段。
+   没有滚动锚定的浏览器（Safari）不开：估计高度换成真实高度时，正在看的地方会跳。 */
+@supports (content-visibility: auto) and (overflow-anchor: auto) {
+  .md-body .md-block { content-visibility: auto; }
+}
+/* 每段自成一个排版区，段与段之间的外边距不再合并：只留后一段标题的上边距，间距与连着排时一样 */
+.md-body .md-block > :last-child, .md-body .md-block > :is(ul, ol):last-child > li:last-child,
+.md-body .md-block > :is(ul, ol):last-child > li:last-child > :is(p, ul, ol):last-child { margin-bottom: 0; }
+[data-doc-scroll]:focus { outline: none; }
+[data-doc-scroll]:focus-visible { outline: 2px solid var(--hare-accent); outline-offset: -2px; }
+.doc-progress { position: absolute; z-index: 7; top: 0; left: 0; right: 0; height: 2px; overflow: hidden; pointer-events: none; opacity: 0; animation: doc-progress-show 0s 120ms forwards; }
+.doc-progress::before { content: ''; position: absolute; inset: 0; width: 40%; background: var(--hare-accent); animation: doc-progress-run 1s ease-in-out infinite; }
+@keyframes doc-progress-show { to { opacity: 1; } }
+@keyframes doc-progress-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@media (prefers-reduced-motion: reduce) { .doc-progress::before { width: 100%; animation: none; } }
+.doc-error { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .4rem .8rem; padding: 1.2rem 1.6rem; color: var(--hare-danger); font-size: .85rem; overflow-wrap: anywhere; }
+.doc-error[data-compact="true"] { padding: 4px 10px; font-size: .7rem; }
+.doc-error button { font: inherit; padding: .2rem .7rem; color: var(--hare-primary); background: transparent; border: 1px solid var(--hare-border); border-radius: var(--hare-radius-sm); cursor: pointer; }
+.doc-error button:hover { background: var(--hare-hover); }
+@media (pointer: coarse) { .doc-error button { min-height: 40px; } }
+/* 点了、还没打开的那一行 */
+.doc-opening { position: relative; overflow: hidden; }
+.doc-opening[aria-busy="true"] { background: var(--hare-hover) !important; }
+.doc-opening[aria-busy="true"]::after { content: ''; position: absolute; left: 0; bottom: 0; width: 40%; height: 2px; background: var(--hare-accent); animation: doc-progress-run 1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .doc-opening[aria-busy="true"]::after { width: 100%; animation: none; } }

@@ -8,6 +8,7 @@ import DocViewer from './DocViewer';
 import useDocNavigation from './useDocNavigation';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
+import { DocError } from './DocFeedback';
 
 // 桌面版的「项目文档」面板：文档清单 + 一篇文档，和终端并排（docs/project-docs.md）。
 // 面板窄的时候清单在上、文档在下；展开成整宽（或拖得够宽）时清单在左、文档在右。
@@ -23,7 +24,7 @@ const barBtn = (T) => ({
 
 /**
  * @param {object} props
- * @param {object} props.client     文档客户端（doc-client.js）
+ * @param {import('./doc-store').DocClient} props.client     文档客户端（doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.cwd        会话所在目录；项目根由开发机按它现算（git 工作区顶层，不在仓库里就是它自己）
  * @param {boolean} props.visible   看不见时停掉所有轮询
@@ -31,12 +32,13 @@ const barBtn = (T) => ({
  * @param {(path: string) => boolean} [props.onInsertPath]  把文档路径敲进会话的终端
  * @param {import('./site-preview').SiteSupport} [props.sitePreview]  HTML 直接浏览还是单文件方式（见 DocViewer）
  * @param {string} [props.sessionId]  面板跟着的那个会话（申请预览凭据时 relay 按它的归属校验）
+ * @param {string | null} [props.pendingPath]  正在打开的那篇（绝对路径）
  * @param {(path: string, hash?: string, search?: string) => void} [props.onShowDoc]  点开的文档由外面打开（右侧面板的标签）：这里只画清单
  */
-export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, onInsertPath, sitePreview, sessionId, onShowDoc }) {
+export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide, onInsertPath, sitePreview, sessionId, onShowDoc, pendingPath }) {
   const T = useTheme();
   const t = useT();
-  const { list, error } = useProjectDocs(client, machineId, cwd, visible);
+  const { list, error, retry } = useProjectDocs(client, machineId, cwd, visible);
   const nav = useDocNavigation();
   const [filter, setFilter] = useState('');
   const [listCollapsed, setListCollapsed] = useState(() => localStorage.getItem(LIST_COLLAPSED_KEY) === '1');
@@ -74,11 +76,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
 
       {!cwd && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.noCwd')}</div>}
       {cwd && !list && !error && <div style={{ padding: '1rem 1.2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('docs.listLoading')}</div>}
-      {cwd && error && (
-        <div role="alert" style={{ padding: list ? '4px 10px' : '1rem 1.2rem', color: T.danger, fontSize: list ? '0.7rem' : '0.82rem', flexShrink: 0 }}>
-          {t('docs.listFailed', { error })}
-        </div>
-      )}
+      {cwd && error && <DocError compact={!!list} onRetry={retry}>{t('docs.listFailed', { error })}</DocError>}
 
       {list && (
         <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: wide ? 'row' : 'column' }}>
@@ -90,7 +88,8 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
                 : { maxHeight: '38%', borderBottom: `1px solid ${T.border}` }),
               background: T.bgPanel,
             }}>
-              <DocList list={list} filter={filter} onFilter={setFilter} currentPath={current?.path} onOpen={onShowDoc ?? open} />
+              <DocList list={list} filter={filter} onFilter={setFilter} currentPath={current?.path} onOpen={onShowDoc ?? open}
+                client={client} machineId={machineId} sessionId={sessionId} pendingPath={pendingPath} />
             </div>
           )}
           {current && (
@@ -101,6 +100,7 @@ export default function ProjectDocsPanel({ client, machineId, cwd, visible, wide
               hash={current.hash}
               search={current.search}
               seq={current.seq}
+              visit={current}
               root={list.root}
               assetCwd={list.root}
               visible={visible}

@@ -1,17 +1,22 @@
 import { createPortal } from 'react-dom';
 import { FolderDocumentTools } from './FolderDocumentHeader';
 import { AddToFolder } from './FolderDocuments';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AnnotationRefresh } from './AnnotationPanel';
 import { useTheme } from '../theme';
 import { copyTextToClipboard } from '../clipboard';
 import { docKindOf, displayPath } from './doc-paths';
-import MarkdownDoc, { HEADING_ID_PREFIX } from './MarkdownDoc';
+import MarkdownDoc from './MarkdownDoc';
+import { HEADING_ID_PREFIX } from './markdown-blocks';
 import HtmlDoc from './HtmlDoc';
 import SiteFrame from './SiteFrame';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { FeishuToolbar } from '../FeishuSync';
+import useDocContent from './useDocContent';
+import useDocScroll from './doc-scroll';
+import { prefetchDoc } from './doc-store';
+import { DocProgress, DocError } from './DocFeedback';
 
 // 一篇文档的查看器：读正文、渲染（markdown / HTML）、目录、盯着文件变化自动刷新、把路径交给 agent。
 // 文档面板、「目录」Tab 的预览、手机版的文档页用的都是它。
@@ -20,8 +25,6 @@ import { FeishuToolbar } from '../FeishuSync';
 // iframe 指向 relay 上的真实地址，相对资源、fetch、模块脚本、页间跳转都照常）；有一端是旧版本时退回**单文件方式**
 //（HtmlDoc：正文经 read_file 读回来，图片 / 样式 / 脚本内联成 data: URL 塞进 srcdoc），并在上方说明原因。
 
-const REFRESH_INTERVAL_MS = 3000;   // 隔多久问一次「这篇文档变了没有」
-const UPDATED_HINT_MS = 5000;       // 「已更新」提示留多久
 const FLASH_MS = 2500;              // 「已复制」这类一句话提示留多久
 const TOC_OPEN_KEY = 'hare-docs-toc-open';
 const EXTERNAL_URL = /^(https?:|mailto:|\/\/)/i;
@@ -44,12 +47,15 @@ const headerBtn = (T, touch, active = false) => ({
  * @param {HTMLElement | null} [props.sessionToolbar]
  * @param {(url: string) => void} [props.onSiteUrl]
  * @param {boolean} [props.annotated]
- * @param {object} props.client      文档客户端（doc-client.js）
+ * @param {import('./doc-store').DocClient} props.client      文档客户端（doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.path        文档在开发机上的绝对路径
  * @param {string} [props.hash]      打开后滚到哪个标题（链接里 # 后面的部分）
  * @param {string} [props.search]    HTML 地址的查询串（含问号）
  * @param {number} [props.seq]       每次跳转都变的序号：同一篇、同一个锚点再点一次也要再滚一次
+ * @param {object} [props.visit]     打开这篇的那一步（标签里的一次访问、跳转记录里的一项）：退回来时接着看上次的地方
+ * @param {number} [props.reload]    外面的「刷新」按钮每点一次加一
+ * @param {boolean} [props.busy]     外面正在打开从这里点的链接
  * @param {string} [props.root]      项目根（显示相对路径、解 `/docs/a.md` 这种链接用）
  * @param {boolean} [props.includeProjectRoot] 从文件夹打开时由开发机解析项目根
  * @param {string} props.assetCwd    读图片等资源时用来定项目根的目录
@@ -69,7 +75,7 @@ export default function DocViewer(props) {
 }
 
 function Document({
-  client, machineId, path, annotated = false, hash = '', search = '', seq = 0, root: sessionRoot,
+  client, machineId, path, annotated = false, hash = '', search = '', seq = 0, visit, reload = 0, busy: opening = false, root: sessionRoot,
   includeProjectRoot = false, assetCwd, visible,
   onOpenDoc, onDocumentLink, onBack, onInsertPath, actions, folderToolbar, sessionToolbar, onSiteUrl, touch = false,
   sitePreview = /** @type {import('./site-preview').SiteSupport} */ ({ mode: 'legacy', reason: null }), sessionId,
@@ -83,13 +89,12 @@ function Document({
   const legacyNote = kind === 'html' && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
   const [siteUrl, setSiteUrl] = useState(null);
   useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
-  // { path, content, mtime, version }；version 每换一次内容加一（图片等资源跟着重读）
-  const [doc, setDoc] = useState(null);
+  const [ownReload, setOwnReload] = useState(0);
+  const reloadSeq = ownReload + reload;
+  const { doc, error, refreshError, setRefreshError, updated, setUpdated, busy: reading, loadAsset } = useDocContent({
+    client, machineId, path, sessionId, assetCwd, includeProjectRoot, skip: direct, visible, reloadSeq,
+  });
   const root = sessionRoot ?? doc?.projectRoot;
-  const [error, setError] = useState(null);
-  const [refreshError, setRefreshError] = useState(null);
-  const [reloadSeq, setReloadSeq] = useState(0);
-  const [updated, setUpdated] = useState(false);
   const [flash, setFlash] = useState(null);
   const [toc, setToc] = useState([]);
   // 手机上目录是盖在正文上的一层：每次进来都先收着，点了一项就收起；桌面上开关状态按浏览器记住
@@ -97,10 +102,14 @@ function Document({
   const [skipped, setSkipped] = useState([]);
   const [skippedOpen, setSkippedOpen] = useState(false);
   const scrollRef = useRef(null);
-  const handledReloadRef = useRef(0);   // 已经处理到第几次手动刷新
-  const docRef = useRef(null);
-  useEffect(() => { docRef.current = doc; }, [doc]);
   const ready = direct || doc !== null;
+  const { scrollToAnchor, settle } = useDocScroll(scrollRef, { ready: ready && !direct, hash, seq, visit });
+
+  // 键盘点开的文档：原来的焦点跟着清单一起藏起来了，由标签面板接着（SessionDocuments），正文一出来就交给它，方向键、PageDown 直接能滚
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (box && document.activeElement?.matches('.doc-tab-panel') && document.activeElement.contains(box)) box.focus({ preventScroll: true });
+  }, [ready]);
 
   const showFlash = useCallback((text) => setFlash({ text, at: Date.now() }), []);
   useEffect(() => {
@@ -108,93 +117,6 @@ function Document({
     const timer = setTimeout(() => setFlash(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [flash]);
-  useEffect(() => {
-    if (!updated) return undefined;
-    const timer = setTimeout(() => setUpdated(false), UPDATED_HINT_MS);
-    return () => clearTimeout(timer);
-  }, [updated]);
-
-  /**
-   * 换上新读到的正文。同一篇文档内容变了才算「已更新」；只是修改时间变了就只记下时间。
-   * reloadAssets：手动点的「刷新」—— 正文没变也换一版，让图片 / 样式 / 脚本重读（它们变了不会自动发现）。
-   */
-  const applyRead = useCallback((r, { reloadAssets = false } = {}) => {
-    const prev = docRef.current;
-    setError(null);
-    setRefreshError(null);
-    const content = r.unchanged ? prev.content : r.content;
-    const changed = prev !== null && content !== prev.content;
-    const projectRoot = r.projectRoot ?? prev?.projectRoot;
-    const reload = changed || reloadAssets || prev?.realPath !== r.realPath;
-    if (!prev || reload || r.mtime !== prev.mtime || projectRoot !== prev.projectRoot) {
-      setDoc({ content, mtime: r.mtime, realPath: r.realPath, projectRoot,
-        version: prev ? prev.version + Number(reload) : 1 });
-    }
-    if (changed) setUpdated(true);
-  }, []);
-
-  // 打开 / 手动刷新 / 重连后：读正文。手里已经有这一篇时读失败不清屏，只在标题栏提示
-  useEffect(() => {
-    if (direct) { setError(null); setRefreshError(null); setUpdated(false); return undefined; }
-    let cancelled = false;
-    const reloadAssets = reloadSeq !== handledReloadRef.current;
-    handledReloadRef.current = reloadSeq;
-    client.readFile(machineId, path, { includeProjectRoot, ...(sessionId && { sessionId }) }).then(
-      (r) => { if (!cancelled) applyRead(r, { reloadAssets }); },
-      (err) => {
-        if (cancelled) return;
-        if (docRef.current) setRefreshError(err.message);
-        else setError(err.message);
-      },
-    );
-    return () => { cancelled = true; };
-  }, [client, machineId, path, reloadSeq, applyRead, direct, includeProjectRoot, sessionId]);
-
-  // 自动刷新：面板看得见、标签页在前台时，隔几秒带着手里的修改时间去问一次，变了才拿回正文
-  useEffect(() => {
-    if (!visible || !ready || direct) return undefined;
-    let cancelled = false;
-    let busy = false;
-    const tick = () => {
-      if (busy || document.visibilityState !== 'visible') return;
-      busy = true;
-      client.readFile(machineId, path, { knownMtime: docRef.current.mtime, ...(sessionId && { sessionId }) }).then(
-        (r) => { if (!cancelled) applyRead(r); },
-        (err) => { if (!cancelled) setRefreshError(err.message); },
-      ).finally(() => { busy = false; });
-    };
-    const timer = setInterval(tick, REFRESH_INTERVAL_MS);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [client, machineId, path, visible, ready, applyRead, direct, sessionId]);
-
-  // 文档引用的图片 / 样式 / 脚本：同一版正文里同一个文件只读一次；正文一变就重读
-  const version = doc?.version;
-  const loadAsset = useMemo(() => {
-    const cache = new Map();
-    return (absPath) => {
-      if (!cache.has(absPath)) cache.set(absPath, client.readAsset(machineId, assetCwd, absPath, sessionId));
-      return cache.get(absPath);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- version / path 不在函数体里用，但它们一变就要换一份缓存
-  }, [client, machineId, assetCwd, path, version, sessionId]);
-
-  /** 滚到某个标题。标题 id 带前缀（rehype-slug）；脚注这类不是标题的锚点没有前缀，两种都找。 */
-  const scrollToAnchor = useCallback((anchor) => {
-    const box = scrollRef.current;
-    if (!box) return;
-    const wanted = [HEADING_ID_PREFIX + anchor, HEADING_ID_PREFIX + anchor.toLowerCase(), anchor];
-    const el = Array.from(box.querySelectorAll('[id]')).find(e => wanted.includes(e.id));
-    if (el) box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-  }, []);
-
-  // 换了一篇（或又点了一次链接）：滚到锚点，没有锚点就回到顶上。自动刷新不经过这里，滚动位置原样留着。
-  // 用 useLayoutEffect：新文档第一次画出来就已经在顶上；用 useEffect 的话是「先画、稍后再滚」，
-  // 这中间用户（或测试）动过的滚动位置会被迟到的归零冲掉（11-29 全量跑测试时负载高，撞上过）。
-  useLayoutEffect(() => {
-    if (!ready || direct || !scrollRef.current) return;
-    if (hash) scrollToAnchor(hash);
-    else scrollRef.current.scrollTop = 0;
-  }, [ready, direct, path, hash, seq, scrollToAnchor]);
 
   const copyPath = useCallback((target, okText) => {
     copyTextToClipboard(target, {
@@ -215,8 +137,13 @@ function Document({
       copyPath(target.path, t('docs.notDocCopied', { path: displayPath(target.path, root) }));
     }
   }, [scrollToAnchor, onOpenDoc, copyPath, root, t]);
+  // 指针移到链接上就先读：点下去时多半已经在手里了
+  const prefetch = useCallback(
+    (target) => { if (target.kind === 'md') prefetchDoc(client, machineId, target.path, { sessionId, includeProjectRoot }); },
+    [client, machineId, sessionId, includeProjectRoot],
+  );
 
-  const markUpdated = useCallback(() => setUpdated(true), []);
+  const markUpdated = useCallback(() => setUpdated(true), [setUpdated]);
   const openInNewTab = () => {
     // noopener：新标签页里的预览页拿不到 Dashboard 的 window；它自己也运行在不透明源里（relay 给的 CSP sandbox）
     if (siteUrl) window.open(new URL(siteUrl, window.location.href).href, '_blank', 'noopener,noreferrer');
@@ -247,12 +174,17 @@ function Document({
         {direct && !annotated && !sessionToolbar && siteUrl && (
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
-        {!sessionToolbar && <button type="button" onClick={() => { setReloadSeq(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>}
+        {!sessionToolbar && <button type="button" onClick={() => { setOwnReload(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>}
         {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
         {!annotated && !sessionToolbar && <AddToFolder machineId={machineId} path={path} />}
   </>;
   return (
-    <div data-doc-viewer={path} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
+    <div data-doc-viewer={path} onKeyDown={e => {
+      if (e.key !== 'Escape' || !tocOpen) return;
+      e.preventDefault();   // 只收起目录，不退出展开
+      setTocOpen(false);
+      scrollRef.current?.focus({ preventScroll: true });
+    }} style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', background: T.bgBase }}>
       {folderToolbar || sessionToolbar ? createPortal(<FolderDocumentTools>{tools}</FolderDocumentTools>, folderToolbar || sessionToolbar) : <div style={{
         display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '6px 10px', borderBottom: `1px solid ${T.border}`, background: T.bgPanel, flexShrink: 0,
@@ -289,11 +221,8 @@ function Document({
 
       {/* 正文 */}
       <div style={{ flex: 1, minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' }}>
-        {error && (
-          <div role="alert" style={{ padding: '1.5rem 2rem', color: T.danger, fontSize: '0.85rem' }}>
-            {t('docs.readFailed', { error })}
-          </div>
-        )}
+        <DocProgress busy={opening || reading} />
+        {error && <DocError onRetry={() => setOwnReload(n => n + 1)}>{t('docs.readFailed', { error })}</DocError>}
         {!error && !ready && (
           <div style={{ padding: '1.5rem 2rem', color: T.textMuted, fontSize: '0.8rem' }}>{t('common.loading')}</div>
         )}
@@ -308,11 +237,11 @@ function Document({
           <HtmlDoc annotated={annotated} content={doc.content} docPath={path} root={root} search={search} hash={hash} onNavigate={navigate} loadAsset={loadAsset} onSkipped={setSkipped} />
         )}
         {!error && ready && kind !== 'html' && (
-          <div ref={scrollRef} data-doc-scroll style={{
+          <div ref={scrollRef} data-doc-scroll tabIndex={0} style={{
             flex: 1, minHeight: 0, overflow: 'auto', WebkitOverflowScrolling: 'touch', padding: folderToolbar ? '0 12px' : touch ? '1rem' : '1.2rem 1.6rem',
             color: T.textPrimary, fontFamily: T.fontSans, fontSize: '0.9rem', lineHeight: 1.7,
           }}>
-            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} />
+            <MarkdownDoc onDocumentLink={onDocumentLink} content={doc.content} docPath={path} root={root} onNavigate={navigate} loadAsset={loadAsset} onToc={setToc} onGrow={settle} onPrefetch={prefetch} />
           </div>
         )}
 

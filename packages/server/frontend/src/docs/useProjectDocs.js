@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { keepList, peekList } from './doc-store';
 
 // 一个项目的核心文档清单：面板看得见时读一次，之后只要标签页在前台就定时重读
 //（agent 新写了文档、改了文档，清单上的「新文件 / 改过未提交」和修改时间要跟着变）。
@@ -12,14 +13,18 @@ const LIST_REFRESH_INTERVAL_MS = 10_000;
  * @param {string} cwd        会话所在目录（开发机按它定项目根）；空串表示不知道，不发请求
  * @param {boolean} visible   面板看不见时不读也不轮询；重新露出来时立刻读一遍
  * @returns {{ list: null | { root: string, git: boolean, docs: object[], capsHit: object[], gitError?: string, receivedAt: number },
- *   error: string | null }}
+ *   error: string | null, retry: () => void }}
+ *   retry 立刻再读一遍。
  *   list 为 null 且 error 为 null：还在读第一遍。读失败时已有的清单留着，error 说明原因
  */
 export default function useProjectDocs(client, machineId, cwd, visible) {
-  const [list, setList] = useState(null);
+  // 同一个项目在别的会话里看过：先显示上次那份，再去核对
+  const [list, setList] = useState(() => (cwd ? peekList(client, machineId, cwd) ?? null : null));
   const [error, setError] = useState(null);
   // 手里这份清单是哪台机器、哪个目录的，它的 hash 是什么（面板收起再露出来时接着用）
-  const known = useRef({ key: '', hash: undefined });
+  const known = useRef({ key: `${machineId}\0${cwd}`, hash: list?.hash });
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => { setError(null); setAttempt(n => n + 1); }, []);
 
   useEffect(() => {
     if (!cwd || !visible) return undefined;
@@ -37,7 +42,9 @@ export default function useProjectDocs(client, machineId, cwd, visible) {
           if (r.unchanged) setList((prev) => prev && { ...prev, receivedAt: Date.now() });
           else {
             known.current.hash = r.hash;
-            setList({ ...r, receivedAt: Date.now() });
+            const next = { ...r, receivedAt: Date.now() };
+            keepList(client, machineId, cwd, next);
+            setList(next);
           }
           setError(null);
         },
@@ -49,7 +56,7 @@ export default function useProjectDocs(client, machineId, cwd, visible) {
       if (document.visibilityState === 'visible') load();
     }, LIST_REFRESH_INTERVAL_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [client, machineId, cwd, visible]);
+  }, [client, machineId, cwd, visible, attempt]);
 
-  return { list, error };
+  return { list, error, retry };
 }

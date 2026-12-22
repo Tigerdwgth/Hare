@@ -10,7 +10,7 @@ import useDocNavigation from './docs/useDocNavigation';
 
 /**
  * @param {object} props
- * @param {object} props.client     文档客户端（docs/doc-client.js）
+ * @param {import('./docs/doc-store').DocClient} props.client     文档客户端（docs/doc-client.js）
  * @param {string} props.machineId
  * @param {string} props.path       点开的文件（绝对路径）
  * @param {number} [props.selectionSeq] 每次从目录选择文件时递增
@@ -35,6 +35,7 @@ function MachinePreview({ client, machineId, path, selectionSeq, visible, onInse
       hash={current.hash}
       search={current.search}
       seq={current.seq}
+      visit={current}
       assetCwd={parentDir(current.path)}
       visible={visible}
       onOpenDoc={open}

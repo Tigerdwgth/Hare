@@ -142,8 +142,8 @@ async function openHtml(rel: string, extra = {}) {
 
 describe.skipIf(skip)('面板里直接浏览', () => {
   test('code-only show errors reject the matching requests with translated details', async () => {
-    const missingMachine = client.showRequest({ type: 'show_open', machineId: 'laptop-a', sessionId: 'notes', target: 'notes.md' });
-    const missingEntry = client.showRequest({ type: 'show_remove', machineId: MACHINE, sessionId: 'notes', target: 'notes.md' });
+    const missingMachine = client.request({ type: 'show_open', machineId: 'laptop-a', sessionId: 'notes', target: 'notes.md' });
+    const missingEntry = client.request({ type: 'show_remove', machineId: MACHINE, sessionId: 'notes', target: 'notes.md' });
     await Promise.all([
       expect(missingMachine).rejects.toMatchObject({ code: 'machine_offline', message: expect.stringMatching(/laptop-a/) }),
       expect(missingEntry).rejects.toMatchObject({ code: 'folder_item_not_found', message: expect.stringMatching(/已|清单/) }),
@@ -156,7 +156,7 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     ws.close();
     await new Promise<void>(done => ws.addEventListener('close', () => done(), { once: true }));
     expect(await client.probeShow(session, 'notes.md')).toBeNull();
-    await expect(client.showRequest({ type: 'show_open', ...session, target: 'notes.md' })).rejects.toThrow();
+    await expect(client.request({ type: 'show_open', ...session, target: 'notes.md' })).rejects.toThrow();
   });
 
   test('both hard-wrap fragments resolve on the daemon until a readable single-line target takes precedence', async () => {
@@ -245,6 +245,52 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     await waitFor(() => frame(), '退回看板');
   });
 
+  test('自动刷新时旧的一页留着，新的加载好才换上；连着变两次只等最后那次', async () => {
+    const src = await openHtml('board/index.html');
+    await fetchPreview(src, { 'Sec-Fetch-Dest': 'iframe' });
+    const before = must(frame(), 'iframe');
+    const all = () => Array.from(host.querySelectorAll<HTMLIFrameElement>('[data-doc-viewer] iframe'));
+    backend.write('board/index.html', INDEX_HTML + '<p>1</p>');
+    backend.touchLater('board/index.html', 9000);
+    await waitFor(() => all().length === 2, '新的在后面加载', 10000);
+    expect(all()[0]).toBe(before);
+    const second = all()[1];
+    click(must(button('刷新'), '刷新'));
+    await waitFor(() => all()[1] !== second, '又变了：换成更新的那个');
+    expect(all()[0]).toBe(before);
+    const newest = all()[1];
+    newest.dispatchEvent(new window.Event('load'));
+    await waitFor(() => all().length === 1, '换上新的');
+    expect(all()[0]).toBe(newest);          // 没有重新挂，不会再加载一遍
+    backend.write('board/index.html', INDEX_HTML);
+  }, 30000);
+
+  test('连接断了又连上：看板还是同一个 iframe、同一张凭据；之后的变化照样发现', async () => {
+    const src = await openHtml('board/index.html');
+    await fetchPreview(src, { 'Sec-Fetch-Dest': 'iframe' });
+    const before = must(frame(), 'iframe');
+    const grants = backend.relay.site.tracked.size;
+    ws.close();
+    mountPanel({ client: createDocClient(null, { owner: client.owner }) });
+    await sleep(100);
+    expect(frame()).toBe(before);
+    ws = await backend.openBrowser();
+    client = createDocClient(ws, { owner: client.owner });
+    mountPanel();
+    await sleep(3500);
+    expect(frame()).toBe(before);
+    expect(before.getAttribute('src')).toBe(src);
+    expect(backend.relay.site.tracked.size).toBe(grants);
+    // relay 也重启过：它不记得这张凭据取过什么，重新载入一次才接得上
+    backend.relay.site.tracked.clear();
+    ws.close();
+    ws = await backend.openBrowser();
+    client = createDocClient(ws, { owner: client.owner });
+    mountPanel();
+    await waitFor(() => frame() !== before, '重新载入', 10000);
+    expect(must(frame(), 'iframe').getAttribute('src')).toBe(src);
+  }, 30000);
+
   test('凭据快到期时自动换一张新的并重新载入', async () => {
     const site = backend.relay.site;
     const saved = site.opts.tokenTtlMinutes;
@@ -294,5 +340,14 @@ describe.skipIf(skip)('面板里直接浏览', () => {
       expect(alert.textContent).toContain(reason);
       expect(frame()).toBeNull();
     }
+    root.render(
+      <ThemeContext.Provider value={DARK}>
+        <MarkdownPreview key="later" client={client} machineId={MACHINE} path={abs('board/later.html')} visible sitePreview={SITE} />
+      </ThemeContext.Provider>,
+    );
+    const retry = await waitFor(() => button('重试'), '重试');
+    backend.write('board/later.html', '<h1>来了</h1>');
+    click(retry);
+    await waitFor(() => frame(), '重试后打开');
   });
 });

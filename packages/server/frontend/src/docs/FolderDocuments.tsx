@@ -130,7 +130,7 @@ export function FolderDocumentViewer({
   initialPath,
   folderId,
   mobile,
-  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '',
+  onBack, actions, historyControls, onLocalLink, onDocumentLink, initialHash = '', initialSearch = '', visible = true, visit,
 }: {
   machineId: string;
   initialPath: string;
@@ -139,6 +139,7 @@ export function FolderDocumentViewer({
   mobile: boolean;
   onBack?: () => void; actions?: ReactNode; historyControls?: ReactNode; initialHash?: string; initialSearch?: string;
   onLocalLink?: (path: string, hash: string, search?: string) => void; onDocumentLink?: (url: string) => void;
+  visible?: boolean; visit?: object;
 }) {
   const ctx = useContext(Docs)!,
     t = useT(),
@@ -164,7 +165,8 @@ export function FolderDocumentViewer({
         seq={location.seq}
         includeProjectRoot
         assetCwd={location.path.slice(0, location.path.lastIndexOf('/')) || '/'}
-        visible
+        visible={visible}
+        visit={visit}
         touch={mobile}
         sitePreview={siteSupport(ctx.features, machine)}
         folderToolbar={toolbar}
