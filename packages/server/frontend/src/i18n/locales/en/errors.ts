@@ -25,7 +25,7 @@ const en: DomainShape<typeof zh> = {
   children_unfinished: "Some subtasks are still open",
   annotation_upgrade: 'Update Hare on the dev machine to use document annotations',
   annotation_invalid: "Invalid document or annotation",
-  annotation_forbidden: "You cannot change this item",
+  annotation_forbidden: "You don't have permission to do this",
   annotation_not_found: "Annotation no longer exists",
   annotation_no_response: "The machine did not respond",
   annotation_offline: "The machine is offline",

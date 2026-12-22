@@ -4,7 +4,7 @@
 // 沙箱 iframe 里，验证：
 //   (a) 模块脚本、相对 import、fetch 同目录的数据都能跑，图表画得出来；CSS 里的背景图、字体也去取了；
 //   (b) 页面运行在不透明源里：读 localStorage / document.cookie 抛 SecurityError，碰不到父页面；
-//       请求 Dashboard 的 /api/me 拿不到东西，连 /ws 被 4001 关掉 —— 即使 Dashboard 源里此刻就存着登录票。
+//       请求 Dashboard 的 /api/me 拿不到东西，连 /ws 在握手时就被拒（没连上就 1006） —— 即使 Dashboard 源里此刻就存着登录票。
 // 本机没有 Chrome（CI 的 Linux 机器）时整份跳过。本文件改了 HOME / HARE_HOME，单独成文件。
 import { test, before, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';

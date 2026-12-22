@@ -223,7 +223,9 @@ test('批注跟着文档的访问权：看不到会话的人订阅不到线程�
   h.relay.localDocs.store.init(h.dataDir);
   const docPath = '/srv/proj/plan.md';
   h.owners.setOwner('workbox', 'proj', 'carol');
-  const docMachine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj' })], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] });
+  // 会话开在仓库的子目录里，文档在仓库根：按会话所在 git 工作区（daemon 报的 git.root / repoRoot）放行
+  const git = { root: '/srv/proj', repoRoot: '/srv/proj', repoName: 'proj', branch: 'main', head: 'abc123', linked: false, worktree: null };
+  const docMachine = await h.machine('workbox', [helper.S('proj', { cwd: '/srv/proj/pkg', git })], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'local-docs/1'] });
   // 扮演开发机的文件检查：文件在、可读
   docMachine.on('message', (raw: Buffer) => {
     const m = JSON.parse(raw.toString());
