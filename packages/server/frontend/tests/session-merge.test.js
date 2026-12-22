@@ -4,7 +4,7 @@
 // 一条消息那台的会话。这里用「回归见证」把那个错法也写进来，证明用例真的抓得住。
 
 import { describe, test, expect } from 'vitest';
-import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from '../src/session-merge.js';
+import { renameListedSession, mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from '../src/session-merge.js';
 import { renameOpenTerminals } from '../src/session-key.js';
 
 const sess = (sessionId, machineId, extra = {}) => ({ sessionId, machineId, ...extra });
@@ -118,4 +118,11 @@ describe('mergeTownSessions（像素小镇的会话）', () => {
       { machineId: 'mB', sessionId: 'main', cwd: '/b', offline: true },
     ]);
   });
+});
+
+test('改名只换那台机器上的那一行，其余原样', () => {
+  const list = [{ machineId: 'workbox', sessionId: 'old', cwd: '/a' }, { machineId: 'laptop-a', sessionId: 'old' }, { machineId: 'workbox', sessionId: 'x' }];
+  const next = renameListedSession(list, 'workbox', 'old', 'new');
+  expect(next).toEqual([{ machineId: 'workbox', sessionId: 'new', cwd: '/a' }, { machineId: 'laptop-a', sessionId: 'old' }, { machineId: 'workbox', sessionId: 'x' }]);
+  expect(next[1]).toBe(list[1]);
 });

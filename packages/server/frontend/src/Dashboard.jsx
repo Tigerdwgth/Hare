@@ -36,7 +36,7 @@ import { createSessionId, getLaunchCommand } from './launch-config';
 import { FULL_VIEWPORT_HEIGHT } from './mobile-layout-config';
 import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-prefs';
 import { compareMachineId } from './machine-name';
-import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './session-merge';
+import { mergeActiveSessions, renameListedSession, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
 import { useAttentionFavicon } from './useAttentionFavicon';
@@ -326,6 +326,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
           // 这是建连时的闭包，只能用函数式更新，不读 state。
           const { machineId: mid, oldSessionId, newSessionId } = msg;
+          setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
           setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
           docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
           setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId

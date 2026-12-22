@@ -41,6 +41,14 @@ export function mergeActiveSessions(prev, incoming, machineId) {
 }
 
 /**
+ * 会话改名成功（session_renamed）：列表里那一行当场换成新名，不等随后的 active_sessions。
+ * 等的话，中间这一下点它会按旧名打开终端 —— 开发机上已经没有旧名了，会新建一个同名的空会话。
+ */
+export function renameListedSession(list, machineId, oldSessionId, newSessionId) {
+  return list.map(s => (s.machineId === machineId && s.sessionId === oldSessionId ? { ...s, sessionId: newSessionId } : s));
+}
+
+/**
  * 像素小镇要画的会话：relay 扫出来的活会话（权威）+ 本浏览器开着标签、但机器上已经没有的会话
  * （localStorage 里几天前的死标签，照旧画出来但标成离线，不假装它还活着）。
  * 去重必须带 machineId：两台机器上同名会话 是两个会话，按 sessionId 去重会吃掉其中一个。

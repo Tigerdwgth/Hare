@@ -140,6 +140,19 @@ describe('两台机器上的同名会话', () => {
 });
 
 describe('会话改名（session_renamed）', () => {
+  test('新的会话列表还没到时点那一行：按新名打开，不会照旧名新建一个空会话', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }, { machineId: 'mB' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'old', cwd: '/a', tool: 'bash' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [{ sessionId: 'old', cwd: '/b', tool: 'bash' }] });
+    });
+    await act(async () => { ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'old', newSessionId: 'new' }); });
+    await click(item('/a'));
+    expect(JSON.parse(localStorage.getItem('openTerminals')).map(t => `${t.machineId}:${t.sessionId}`)).toEqual(['mA:new']);
+    expect(item('/b').textContent).toContain('old');
+  });
+
   test('开着的标签换成新名；别的机器上的同名标签不动；重连后按新名开 PTY', async () => {
     await boot();
     await act(async () => {

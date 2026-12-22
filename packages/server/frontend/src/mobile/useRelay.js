@@ -1,7 +1,7 @@
 import { useAccountQuota } from '../useAccountQuota';
 import { isPendingLaunchError } from '../launch-session';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mergeActiveSessions, dropOfflineMachines } from '../session-merge';
+import { mergeActiveSessions, dropOfflineMachines, renameListedSession } from '../session-merge';
 import { useReportedMachines } from '../composer-session';
 import { isSameSession } from '../session-key';
 import { applyPin, applyNeedsYouHidden } from '../session-pins';
@@ -135,8 +135,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
         handlersRef.current.onCloseSession?.(msg.machineId, msg.sessionId);
       } else if (msg.type === 'session_renamed') {
-        // 改名成功。会话列表由开发机随后推的 active_sessions 刷新，这里只管一件
-        // 列表管不了的事：把开着的那个标签指向新名（旧名已经不存在了）。
+        // 改名成功：列表里那一行和开着的标签都指向新名（旧名已经不存在了）。
+        setActiveSessions(prev => renameListedSession(prev, msg.machineId, msg.oldSessionId, msg.newSessionId));
         handlersRef.current.onSessionRenamed?.(msg.machineId, msg.oldSessionId, msg.newSessionId);
       } else if (msg.type === 'hook_event') {
         playSound(msg.hookEvent);
