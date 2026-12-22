@@ -243,13 +243,14 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 | 部分 | 文件 |
 |---|---|
 | 开发机：扫描、git 状态、资源读取、各上限 | `lib/project-docs.js`（纯逻辑，不碰 WebSocket） |
+| 开发机：清单哈希（没变只回 `unchanged`）、同一项目根 5 秒内合并扫描 | `lib/project-docs-list.mts` |
 | 开发机：收发消息 | `lib/ws-client.js` 的 `_listProjectDocs` / `_readProjectAsset` / `_readFile` |
 | 开发机：直接浏览的读文件、分块、目录与 index.html、MIME | `lib/site-files.mts`（TypeScript，Node ≥ 22.18） |
 | relay：放行、转发、回复定向 | `packages/server/relay.js`（`BROWSER_POLICY`、`REPLY_MATCH`） |
 | relay：预览凭据、`/preview/` 路由、流控与并发、刷新检测 | `packages/server/site-preview.mts`；HTTP 细节（地址拆解、Range、条件请求、隔离头、出错页）在 `site-preview-http.mts` |
 | 前端：请求与回复配对 | `packages/server/frontend/src/docs/doc-client.js` |
 | 前端：右侧面板与标签 | `src/docs/SessionDocuments.tsx` `doc-tabs.ts` |
-| 前端：清单、文档、布局 | `src/docs/ProjectDocsPanel.jsx` `DocList.jsx` `DocViewer.jsx` `useDocsPanelLayout.js` |
+| 前端：清单、文档、布局 | `src/docs/ProjectDocsPanel.jsx` `DocList.jsx` `DocViewer.jsx` `useDocsPanelLayout.js`；定时重读清单（带 `knownHash`）在 `useProjectDocs.js` |
 | 前端：markdown / mermaid 渲染 | `src/docs/MarkdownDoc.jsx` `MermaidBlock.jsx` |
 | 前端：HTML 直接浏览 | `src/docs/SiteFrame.tsx`、`site-preview.ts`（走哪条路、地址、iframe 消息） |
 | 前端：HTML 单文件方式（新旧版本混用时） | `src/docs/HtmlDoc.jsx` `html-inline.js` |
@@ -267,6 +268,12 @@ relay 为每次向 daemon 发出的读取分配独立编号，向浏览器返回
 | 旧前端 + 新 relay / 新 daemon | 旧前端照旧走单文件方式，新增的消息与路由用不到；新 daemon 的 `site/1` 旧 relay 不认，没有影响 |
 
 任何组合都不白屏，也不用等超时：走哪条路在打开 HTML 之前就按 `whoami` / `machine_list` 定好了。
+
+清单的 `knownHash`（第 5、6 节）：旧 relay 不转、旧 daemon 不认，都照回整份清单，面板照常刷新，只是没省下流量。
+开发机侧 `lib/project-docs-list.mts` 是新文件，`lib/ws-client.js` 启动即 require 它，两个要一起同步。
+清单哈希的测试：`tests/project-docs.test.js`（同一项目根第二次只回 `unchanged`、改文件或 git 状态后整份、扫描失败不留缓存）、
+`tests/project-docs-roundtrip.test.js`（真 relay + 真 daemon 透传与回执）、`packages/server/tests/file-requests.test.mts`（relay 转发 `knownHash`）、
+`packages/server/frontend/tests/docs-list-hash.test.jsx`（面板沿用清单、飞书取项目根不带 `knownHash`）。
 
 部署顺序：**relay → 各开发机 daemon → 前端**（顺序反了也能用，只是那段时间走单文件方式）。
 
