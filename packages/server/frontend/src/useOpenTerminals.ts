@@ -23,6 +23,11 @@ function restore(key: string): { tabs: Tab[], error: string | null } {
   }
 }
 
+/** 这台浏览器上次是否开着终端（模块加载时就要知道，好提前拉终端分块）。 */
+export function hasSavedTabs(key: string) {
+  return restore(key).tabs.length > 0;
+}
+
 export function useOpenTerminals(key: string) {
   const [initial] = useState(() => restore(key));
   const [tabs, setTabs] = useState(initial.tabs);

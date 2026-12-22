@@ -1,6 +1,6 @@
 import AccountQuotaBar from '../AccountQuota';
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
-import { useOpenTerminals } from '../useOpenTerminals';
+import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
@@ -28,7 +28,7 @@ import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
-import { lazyPanel } from '../lazy-chunk';
+import { lazyPanel, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
@@ -41,7 +41,10 @@ import { useT } from '../i18n/react';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
-const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
+const loadMobileTerminal = () => import('./MobileTerminal');
+const MobileTerminal = lazyPanel(loadMobileTerminal);
+// 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
+prefetchChunk(loadMobileTerminal, hasSavedTabs(MOBILE_OPEN_KEY));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。

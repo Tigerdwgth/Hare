@@ -1,7 +1,7 @@
 import AccountQuotaBar from './AccountQuota';
 import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
-import { useOpenTerminals } from './useOpenTerminals';
+import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
@@ -42,7 +42,7 @@ import { foldersByMachine, launchDefaultFolder } from './folder-tree';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
-import { lazyPanel } from './lazy-chunk';
+import { lazyPanel, prefetchChunk } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
@@ -82,7 +82,10 @@ const pillStyle = (T, active) => ({
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
-const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
+const loadTerminalPanel = () => import('./TerminalPanel');
+const TerminalPanel = lazyPanel(loadTerminalPanel);
+// 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
+prefetchChunk(loadTerminalPanel, hasSavedTabs(OPEN_TERMINALS_KEY));
 const PixelView = lazyPanel(() => import('./PixelView'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
 // 会话间消息抽屉：只有点开「消息」才用到
