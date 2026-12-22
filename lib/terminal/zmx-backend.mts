@@ -268,13 +268,25 @@ export function aliveRealNames(): Set<string> | null {
   return aliveOf(r.stdout || '');
 }
 
+let snapshotAbort: AbortController | null = null;
+let creating = 0;   // 正在异步建的会话数
+
+/** 起新会话之前调：结束进行中的 listSnapshot，免得它把刚 bind、还没 listen 的 socket 当残留删掉。 */
+export function abortSnapshot(): void {
+  snapshotAbort?.abort();
+}
+
 /**
  * 状态轮询（每 2.5 秒）用的一次 `zmx list`：异步起子进程，不卡 daemon 的事件循环（终端输出、心跳照常转）。
  * 和 listNames / aliveRealNames 是同一条命令、同样的解析，只是一次拿两样。`zmx list` 失败时抛错（不能当成「一个都没有」）。
- * 注意 zmx 1.0.2 的 list 会删掉连不上的 socket（见 waitForSession），所以等新会话就绪仍用 get，不用这里。
+ * zmx 1.0.2 的 list 会删掉连不上的 socket（见 waitForSession），所以它不能和建会话重叠：建之前先
+ * abortSnapshot() 掐掉进行中的这一次，异步建会话期间也不起新的。这两种情况返回 null，调用方跳过这一轮。
  */
-export async function listSnapshot(): Promise<{ names: string[]; alive: Set<string> }> {
-  const r = await zx.execZmx(['list']);
+export async function listSnapshot(): Promise<{ names: string[]; alive: Set<string> } | null> {
+  if (creating > 0) return null;
+  const abort = snapshotAbort = new AbortController();
+  const r = await zx.execZmx(['list'], { signal: abort.signal });
+  if (abort.signal.aborted) return null;
   if (!r.ok) throw new Error(`Cannot list zmx sessions: ${r.error}`);
   return { names: entriesOf(r.stdout).map((e) => e.name), alive: aliveOf(r.stdout) };
 }
@@ -445,11 +457,18 @@ export async function createShellSession(name: string, { cwd, env = process.env,
   const pty: typeof import('node-pty') = require('node-pty');
   let output = '';
   let exited = false;
-  const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
-  client.onData((d: string) => { output += d; });
-  client.onExit(() => { exited = true; });
-  const ok = await waitForSessionAsync(real, { labels, isExited: () => exited });
-  try { client.kill(); } catch { /* 已退出 */ }
+  let ok = false;
+  creating += 1;
+  try {
+    abortSnapshot();
+    const client = pty.spawn(spec.file, spec.args, { name: 'xterm-256color', ...DEFAULT_SIZE, cwd, env: spec.env });
+    client.onData((d: string) => { output += d; });
+    client.onExit(() => { exited = true; });
+    ok = await waitForSessionAsync(real, { labels, isExited: () => exited });
+    try { client.kill(); } catch { /* 已退出 */ }
+  } finally {
+    creating -= 1;
+  }
   if (!ok) {
     // 给 PTY 尾部输出一次事件循环派发机会，避免刚写进来的报错信息丢失
     await delay(20);

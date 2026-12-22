@@ -115,10 +115,10 @@ export function spawnZmxSync(args: readonly string[], opts: ZmxSpawnOptions = {}
 }
 
 /** 异步版 spawnZmxSync，用于等新会话就绪时不阻塞事件循环（让 node-pty 正常派发输出与退出事件）。 */
-export function execZmx(args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeout?: number } = {}): Promise<{ ok: boolean; stdout: string; error?: string }> {
+export function execZmx(args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeout?: number; signal?: AbortSignal } = {}): Promise<{ ok: boolean; stdout: string; error?: string }> {
   const env = zmxEnv(opts.env);
   return new Promise((resolve) => {
-    execFile(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, [...args], { timeout: opts.timeout ?? TIMEOUT_MS, encoding: 'utf8', env }, (err, stdout, stderr) => {
+    execFile(env.HARE_LOCAL_MIGRATION_ZMX || ZMX_BIN, [...args], { timeout: opts.timeout ?? TIMEOUT_MS, encoding: 'utf8', env, signal: opts.signal, killSignal: 'SIGKILL' }, (err, stdout, stderr) => {
       // 失败原因与 spawnZmxSync 的调用方报的一致：stderr 优先，其次超时信号 / 退出码
       resolve({ ok: !err, stdout: stdout || '', ...(err && { error: (stderr || '').trim() || err.signal || String(err.code ?? err.message) }) });
     });

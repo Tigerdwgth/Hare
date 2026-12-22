@@ -334,7 +334,7 @@ test('listSnapshot（状态轮询用的异步 zmx list）：和 listNames / aliv
   iso.start('cc-snap', ['sleep', '600']);
   iso.start('草稿二', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600']);
   assert.deepEqual(zmx.renameSession('草稿二', 'release'), { ok: true });
-  const snap = await zmx.listSnapshot();
+  const snap = (await zmx.listSnapshot())!;
   assert.deepEqual([...snap.names].sort(), [...zmx.listNames()].sort());
   assert.deepEqual([...snap.alive].sort(), [...(zmx.aliveRealNames() || [])].sort());
   assert.deepEqual([...snap.names].sort(), ['cc-snap', 'release']);
@@ -352,7 +352,7 @@ test('listSnapshot（状态轮询用的异步 zmx list）：和 listNames / aliv
     await new Promise<void>((resolve) => { setTimeout(() => { timerAt = Date.now(); resolve(); }, 50); });
     assert.equal(settledAt, 0, '定时器先于 list 回来');
     assert.ok(timerAt - t0 < 300, `50ms 的定时器 ${timerAt - t0}ms 后就跑了`);
-    assert.deepEqual([...(await pending).names].sort(), ['cc-snap', 'release']);
+    assert.deepEqual([...(await pending)!.names].sort(), ['cc-snap', 'release']);
     assert.ok(settledAt - t0 >= 400);
     // zmx 跑不起来：抛错，不当成「一个会话都没有」
     process.env.HARE_LOCAL_MIGRATION_ZMX = path.join(work, 'no-such-zmx');
@@ -388,4 +388,29 @@ test('codex 续跑：错误行号按整份回滚算，重看多少遍都是同�
   await until(() => received(log) === 'continue\r', 'continue 送达');
   assert.equal(zmx.whipErrorLines('nobody', matchesWhipError).size, 0);
   zmx.killSession('cc-whip');
+});
+
+test('listSnapshot 不和建会话重叠：建之前掐掉进行中的 zmx list（它会删掉还没 listen 的 socket），建的过程中不起新的', { skip }, async () => {
+  const reached = path.join(work, 'list-reached');
+  const slow = path.join(work, 'slow-list-zmx.sh');
+  // 只有 list 慢；睡醒了才会真的去跑 zmx list，并留下记号
+  fs.writeFileSync(slow, `#!/bin/sh\nif [ "$1" = list ] && [ -e '${reached}.arm' ]; then sleep 0.6; touch '${reached}'; fi\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = slow;
+  try {
+    // listSnapshot 先起；createShellSession 里的同步 list 不该被拖慢，所以起完就把记号撤掉
+    fs.writeFileSync(`${reached}.arm`, '');
+    const running = zmx.listSnapshot();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fs.rmSync(`${reached}.arm`);
+    const creating = zmx.createShellSession('cc-overlap', { cwd: work, argv: ['sleep', '600'] });
+    assert.equal(await zmx.listSnapshot(), null, '建的过程中不起新的');
+    assert.equal(await running, null, '进行中的那一次被掐掉，不当成失败');
+    assert.deepEqual(await creating, { ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(fs.existsSync(reached), false, '被掐掉的那一次没有真的跑到 zmx list');
+    assert.ok((await zmx.listSnapshot())!.names.includes('cc-overlap'), '建完恢复');
+  } finally {
+    delete process.env.HARE_LOCAL_MIGRATION_ZMX;
+  }
+  assert.deepEqual(zmx.killSession('cc-overlap'), { ok: true });
 });

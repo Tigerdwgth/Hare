@@ -21,8 +21,8 @@ export function currentBootId(): string {
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;
 export const listSessions = () => zmxActive() ? zmx.listSessions() : [];
 export const zmxAliveSessions = () => zmxActive() ? zmx.aliveRealNames() : null;
-/** 状态轮询用：异步一次 `zmx list` 拿到会话名与还活着的 zmx 名（没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
-export const zmxListSnapshot = async (): Promise<{ names: string[]; alive: Set<string> | null }> =>
+/** 状态轮询用：异步一次 `zmx list` 拿到会话名与还活着的 zmx 名（正在建会话时为 null，跳过这一轮；没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
+export const zmxListSnapshot = async (): Promise<{ names: string[]; alive: Set<string> | null } | null> =>
   zmxActive() ? zmx.listSnapshot() : { names: [], alive: null };
 export const zmxActivity = (names?: readonly string[]) => zmxActive() ? zmx.activity(names) : new Map<string, number>();
 

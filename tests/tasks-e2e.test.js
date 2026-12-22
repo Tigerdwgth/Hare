@@ -584,7 +584,8 @@ test('MCP：官方 SDK 客户端连 bin/hare-mcp.js，编排工具登记；接�
     assert.ok(m && Array.isArray(m.reasons) && Array.isArray(m.blockers));
     const forTask = await client.callTool({ name: 'hare_suggest_target', arguments: { taskId: id } });
     assert.ok(Array.isArray(forTask.structuredContent.sessions));
-    assert.ok(forTask.structuredContent.sessions.some((s) => s.sessionId === 'w2' && !s.blockers.length), '空闲的 claude 会话是候选');
+    assert.ok(forTask.structuredContent.sessions.some((s) => s.sessionId === 'w2' && !s.blockers.length),
+      `空闲的 claude 会话是候选：${JSON.stringify(forTask.structuredContent.sessions)}`);
 
     const timedOut = await client.callTool({ name: 'hare_wait', arguments: { tasks: [id], timeout: 1 } });
     assert.equal(timedOut.structuredContent.status, 'timeout');
