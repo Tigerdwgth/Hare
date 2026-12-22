@@ -281,6 +281,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // directKeyboard 效应负责（挂载后立刻会以 false 跑一次，把它压住），这里不要再压一遍。
 
     // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
+    // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
+    term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
     term.onData((data) => pendingInput.input(data));
 
     const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
@@ -545,7 +547,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-        <PendingInputNotice state={pendingInput.state} />
+        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} />
         <div
           ref={containerRef}
           style={{

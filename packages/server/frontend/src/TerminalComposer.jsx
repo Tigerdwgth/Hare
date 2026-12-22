@@ -220,11 +220,12 @@ const TerminalComposer = forwardRef(function TerminalComposer({
 
   // 粘贴 / 拖入：有文件就交给调用方，纯文字走浏览器默认
   function takeFiles(e, dt) {
-    if (!onFiles || disabled) return;
+    if (!onFiles) return;
     const files = filesFromDataTransfer(dt);
     if (!files.length) return;
+    // 断线时（只读）也要拦下默认动作：不拦的话浏览器会把拖进来的文件当页面打开
     e.preventDefault();
-    onFiles(files);
+    if (!disabled) onFiles(files);
   }
 
   // 在输入框光标处插入字符（组合模式下 Tab 当作普通字符编辑）
