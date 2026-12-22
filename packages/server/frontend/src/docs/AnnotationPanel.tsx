@@ -4,7 +4,7 @@ import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import SessionHarnessBadge from '../SessionHarnessBadge';
 import { parseWsMessage } from '../ws-message';
-import { quoteRange, quoteSelection, type TextQuote } from '../../../annotation-dom.mts';
+import { quoteOf, quoteRanges, type TextQuote } from '../../../annotation-dom.mts';
 import type { DocSession } from './FolderDocsProvider';
 import './annotations.css';
 
@@ -179,10 +179,12 @@ export function AnnotationPanel({
     [subscribeAttempt, setSubscribeAttempt] = useState(0),
     [error, setError] = useState(''),
     [missing, setMissing] = useState<string[]>([]);
-  const [quote, setQuote] = useState<TextQuote | null>(null),
+  // 选中了什么：HTML 页面里的由 iframe 报上来；正文里的只记下选区，点「批注」时才算原文 —— 长文里每动一下都算一遍会卡住
+  const [quote, setQuote] = useState<TextQuote | 'selection' | null>(null),
     [composing, setComposing] = useState<TextQuote | null>(null),
     [draft, setDraft] = useState(''),
     [busy, setBusy] = useState(false);
+  const selected = useRef<Range | null>(null);
   const ranges = useRef(new Map<string, Range>()),
     pending = useRef(new Map<string, { resolve: (v: AnnotationResult) => void; reject: (e: Error) => void }>());
   const draftVersion = useRef(0);
@@ -266,12 +268,12 @@ export function AnnotationPanel({
     const body = view.current?.querySelector('.md-body');
     if (!body) return;
     const found = new Map<string, Range>(),
-      absent: string[] = [];
-    for (const thread of threadsRef.current) {
-      const r = quoteRange(body, thread.quote);
-      if (r) found.set(thread.id, r);
-      else absent.push(thread.id);
-    }
+      absent: string[] = [],
+      threads = threadsRef.current;
+    quoteRanges(body, threads.map((thread) => thread.quote)).forEach((r, i) => {
+      if (r) found.set(threads[i].id, r);
+      else absent.push(threads[i].id);
+    });
     ranges.current = found;
     updateMissing(absent);
     if (globalThis.CSS?.highlights) CSS.highlights.set('hare-annotations', new Highlight(...found.values()));
@@ -283,13 +285,19 @@ export function AnnotationPanel({
     const node = view.current;
     if (!node) return;
     const container: HTMLDivElement = node;
-    const observer = new MutationObserver(paint);
+    // 长文是一段一段画出来的：连着的几次改动只重新定位一遍
+    let repaint: ReturnType<typeof setTimeout> | undefined;
+    const observer = new MutationObserver(() => {
+      if (!threadsRef.current.length) return;
+      clearTimeout(repaint);
+      repaint = setTimeout(paint, 50);
+    });
     observer.observe(container, { childList: true, subtree: true, characterData: true });
     function frame(e: MessageEvent) {
-      const iframe = container.querySelector('iframe');
+      // 自动刷新时新旧两个 iframe 会并存一会儿（SiteFrame）：认发消息来的那个
+      const iframe = Array.from(container.querySelectorAll('iframe')).find((frame) => frame.contentWindow === e.source);
       if (
         !iframe ||
-        e.source !== iframe.contentWindow ||
         e.origin !== 'null' ||
         e.data?.source !== 'hare-annotations' ||
         !e.ports[0]
@@ -323,7 +331,12 @@ export function AnnotationPanel({
     }
     function selection() {
       const body = container.querySelector('.md-body');
-      if (body) setQuote(quoteSelection(body));
+      if (!body) return;
+      const current = document.getSelection();
+      const range = current?.rangeCount && !current.isCollapsed ? current.getRangeAt(0) : null;
+      const inside = range && body.contains(range.startContainer) && body.contains(range.endContainer) && range.toString().trim();
+      selected.current = inside ? range.cloneRange() : null;
+      setQuote(inside ? 'selection' : null);
     }
     function click(e: MouseEvent) {
       for (const [id, r] of ranges.current)
@@ -341,6 +354,7 @@ export function AnnotationPanel({
     window.addEventListener('message', frame);
     return () => {
       observer.disconnect();
+      clearTimeout(repaint);
       document.removeEventListener('selectionchange', selection);
       container.removeEventListener('click', click);
       window.removeEventListener('message', frame);
@@ -381,10 +395,12 @@ export function AnnotationPanel({
           className="annotation-float"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => {
-            draftVersion.current++;
-            setComposing(quote);
-            setDraft('');
+            const chosen = quote === 'selection' ? quoteOf(view.current!.querySelector('.md-body')!, selected.current!) : quote;
             setQuote(null);
+            if (!chosen) return;
+            draftVersion.current++;
+            setComposing(chosen);
+            setDraft('');
           }}
         >
           {t('project.annotate')}

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AnnotationPanel } from '../src/docs/AnnotationPanel';
-import { locateQuote, quoteRange } from '../../annotation-dom.mts';
+import { locateQuote, quoteOf, quoteRange, quoteRanges } from '../../annotation-dom.mts';
 import { requireServer } from './support/server-source';
 
 const { startAnnotationDemo } = requireServer('../../tests/helpers/annotation-demo.mts');
@@ -173,4 +173,69 @@ test('AnnotationPanel mounts listeners once, skips redundant missing re-renders,
     host.remove();
     ws.close();
   }
+});
+
+test('拖着选字时不遍历正文；点「批注」才取原文，点之前选区没了也照样用刚才那一段', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const walks = vi.spyOn(document, 'createTreeWalker');
+  try {
+    await act(async () => root.render(
+      <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
+        <div className="md-body">{Array.from({ length: 50 }, (_, i) => <p key={i}>Paragraph {i} text.</p>)}</div>
+      </AnnotationPanel>,
+    ));
+    const text = host.querySelectorAll('.md-body p')[20].firstChild!;
+    walks.mockClear();
+    for (let end = 1; end <= 9; end++) {
+      await act(async () => {
+        getSelection()!.setBaseAndExtent(text, 0, text, end);
+        document.dispatchEvent(new Event('selectionchange'));
+      });
+    }
+    expect(walks.mock.calls.filter(([, show]) => show === NodeFilter.SHOW_TEXT)).toEqual([]);
+    const annotate = host.querySelector<HTMLButtonElement>('.annotation-float')!;
+    getSelection()!.removeAllRanges();   // 有的浏览器按下按钮时选区先没了
+    await act(async () => annotate.click());
+    expect(host.querySelector('.annotation-list blockquote')?.textContent).toBe('Paragraph');
+  } finally {
+    walks.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
+test('任意选区的原文、起点和前后文都和正文对得上，一次定位多条与逐条定位一致', () => {
+  const body = document.createElement('div');
+  body.innerHTML = Array.from({ length: 12 }, (_, i) => `<p>Line ${i} <b>bold ${i}</b><code>x</code> tail</p><style>.a${i}{}</style>`).join('');
+  document.body.append(body);
+  body.querySelectorAll('style').forEach(style => style.remove());
+  const all = body.textContent!, nodes: Text[] = [];
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  const quotes = [];
+  let seed = 7;
+  const random = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let i = 0; i < 200; i++) {
+    const range = document.createRange();
+    const a = nodes[random(nodes.length)], b = nodes[random(nodes.length)];
+    range.setStart(a, random(a.length + 1));
+    range.setEnd(b, random(b.length + 1));   // 终点在起点前面时起点会跟过去，成了空选区
+    if (i % 5 === 0) range.setEndAfter(b.parentElement!);   // 三击选段落：终点落在元素上
+    const quote = quoteOf(body, range), exact = range.toString();
+    if (!exact.trim()) { expect(quote).toBeNull(); continue; }
+    const before = document.createRange();
+    before.setStart(body, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    const start = before.toString().length;
+    expect(quote).toEqual({ exact, start, prefix: all.slice(Math.max(0, start - 32), start), suffix: all.slice(start + exact.length, start + exact.length + 32) });
+    quotes.push(quote!);
+  }
+  const located = quoteRanges(body, quotes);
+  expect(located.map(range => range!.toString())).toEqual(quotes.map(quote => quote.exact));
+  expect(quoteRanges(body, [quotes[0], { exact: 'gone', prefix: '', suffix: '', start: 0 }])[1]).toBeNull();
+  body.remove();
 });
