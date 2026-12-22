@@ -139,7 +139,7 @@ async function start(cleanup: FixtureCleanup) {
       return { child, result };
     }
     const call = (args: string[]) => launch(args).result;
-    return { h, folder, md, html, project, dir, add, call, launch, close: () => cleanup.close() };
+    return { h, folder, md, html, project, dir, iso, env, add, call, launch, close: () => cleanup.close() };
   } catch (e) {
     console.error(
       'Reported demo sessions:',
