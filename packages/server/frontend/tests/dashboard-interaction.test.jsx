@@ -326,3 +326,114 @@ describe('标签页标题与图标', () => {
     }
   });
 });
+
+describe('快捷键与焦点', () => {
+  const TWO = [
+    { sessionId: 'alpha', cwd: '/w/alpha', tool: 'bash', owner: 'alice' },
+    { sessionId: 'beta', cwd: '/w/beta', tool: 'bash', owner: 'alice' },
+  ];
+  async function feedTwo(sessions = TWO) {
+    await render();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice' });
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions });
+    });
+  }
+  const rowKeys = () => [...host.querySelectorAll('.sess-item[data-session-key]')]
+    .filter(row => !row.closest('.needs-you')).map(row => row.dataset.sessionKey);
+  const search = () => host.querySelector('input[type="search"]');
+  const press = (target, init) => act(() => { fireKey(target, 'keydown', init); });
+  const opened = () => sent('open_terminal').map(m => `${m.machineId}::${m.sessionId}`);
+
+  test('点当前会话的行：焦点回到它的终端', async () => {
+    await openSession();
+    act(() => search().focus());
+    expect(document.activeElement).toBe(search());
+    await act(async () => { item('/w/a').querySelector('.sess-name').click(); });
+    expect(document.activeElement.closest('.xterm')).not.toBeNull();
+    expect(sent('open_terminal')).toHaveLength(1);
+  });
+
+  test('Ctrl+K 聚焦会话搜索（侧栏收着也先摊开）；焦点在终端里时 Ctrl+K 归终端', async () => {
+    await openSession();
+    act(() => document.activeElement.blur());
+    await act(async () => { host.querySelector('button[title="折叠侧边栏"]').click(); });
+    expect(search()).toBeNull();
+    press(document.body, { key: 'k', code: 'KeyK', ctrlKey: true });
+    expect(document.activeElement).toBe(search());
+
+    const xterm = host.querySelector('.xterm-helper-textarea');
+    act(() => xterm.focus());
+    const ev = await act(async () => fireKey(xterm, 'keydown', { key: 'k', code: 'KeyK', ctrlKey: true, keyCode: 75 }));
+    expect(document.activeElement).toBe(xterm);
+    expect(ev).toBeDefined();
+    expect(sent('terminal_input').map(decode)).toEqual(['\x0b']);
+  });
+
+  test('Mac 上 ⌘K 在终端里也聚焦搜索', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      await openSession();
+      const xterm = host.querySelector('.xterm-helper-textarea');
+      act(() => xterm.focus());
+      press(xterm, { key: 'k', code: 'KeyK', metaKey: true });
+      expect(document.activeElement).toBe(search());
+      expect(sent('terminal_input')).toEqual([]);
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  test('搜索框回车打开第一条结果（并拦下默认动作），↑↓ 在结果间移动', async () => {
+    await feedTwo();
+    const input = search();
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    await act(async () => { input.focus(); setter.call(input, 'beta'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    press(input, { key: 'ArrowDown', code: 'ArrowDown' });
+    expect(document.activeElement.closest('.sess-item').dataset.sessionKey).toBe('workbox::beta');
+    press(document.activeElement, { key: 'ArrowUp', code: 'ArrowUp' });
+    expect(document.activeElement).toBe(input);
+    let enter;
+    await act(async () => { enter = fireKey(input, 'keydown', { key: 'Enter', code: 'Enter' }); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(enter.defaultPrevented).toBe(true);
+    expect(opened()).toEqual(['workbox::beta']);
+  });
+
+  test('Alt+↓ / Alt+↑ 按侧栏顺序切会话，在终端里也生效', async () => {
+    await feedTwo();
+    const keys = rowKeys();
+    expect(keys).toHaveLength(2);
+    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(opened()).toEqual([keys[0]]);
+    const xterm = host.querySelector('.xterm-helper-textarea');
+    act(() => xterm.focus());
+    press(xterm, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(opened()).toEqual([keys[0], keys[1]]);
+    expect(sent('terminal_input')).toEqual([]);
+    press(document.body, { key: 'ArrowUp', code: 'ArrowUp', altKey: true });
+    expect(host.querySelector('[data-terminal-heading] strong').textContent).toBe(keys[0].split('::')[1]);
+  });
+
+  test('Alt+J 跳到下一个需要你处理的会话', async () => {
+    await feedTwo([
+      { sessionId: 'alpha', cwd: '/w/alpha', tool: 'bash', owner: 'alice' },
+      { sessionId: 'beta', cwd: '/w/beta', tool: 'bash', owner: 'alice', statusPhase: 'permission', statusAt: 5 },
+    ]);
+    press(document.body, { key: '∆', code: 'KeyJ', altKey: true });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(opened()).toEqual(['workbox::beta']);
+  });
+
+  test('开着确认框时快捷键不动作', async () => {
+    await feedTwo();
+    await act(async () => { item('/w/alpha').querySelector('button.sess-stop').click(); });
+    expect(confirmDialog()).not.toBeNull();
+    press(document.body, { key: 'ArrowDown', code: 'ArrowDown', altKey: true });
+    expect(opened()).toEqual([]);
+  });
+});

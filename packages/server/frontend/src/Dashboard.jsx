@@ -8,7 +8,7 @@ import { usePendingSessionActions } from './usePendingSessionActions';
 import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
-import { preload } from 'react-dom';
+import { flushSync, preload } from 'react-dom';
 import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
@@ -43,6 +43,7 @@ import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './s
 import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
 import { useAttentionFavicon } from './useAttentionFavicon';
+import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './session-shortcuts';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -389,6 +390,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
+    // 点的就是眼前这个会话：没什么可切的，把键盘焦点交回它的终端
+    if (viewMode === 'terminal' && isSameSession(activeTerminal, machineId, sessionId)) {
+      window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId, sessionId } }));
+      if (isMobile) setMobileMenuOpen(false);
+      return;
+    }
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
@@ -399,6 +406,43 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setActive({ machineId, sessionId });
     setViewMode('terminal');
     if (isMobile) setMobileMenuOpen(false);
+  }
+
+  // ── 会话快捷键（session-shortcuts.ts）──────────────────────
+  // 侧栏收着 / 停在「目录」页时先摊开会话列表：搜索框和会话行都在那里
+  function showSessionList() {
+    flushSync(() => {
+      if (isMobile) setMobileMenuOpen(true);
+      else if (sidebar.collapsed) sidebar.toggle();
+      setSidebarTab('running');
+    });
+  }
+  useSessionShortcuts({
+    search() {
+      showSessionList();
+      const input = document.querySelector(`[${SESSION_SEARCH_ATTR}]`);
+      input?.focus();
+      input?.select();
+    },
+    previous: () => stepSession(-1),
+    next: () => stepSession(1),
+    'next-waiting'() {
+      const waiting = needsYouSessions(activeSessions, username);
+      if (!waiting.length) return;
+      const at = waiting.findIndex(s => isSameSession(activeTerminal, s.machineId, s.sessionId));
+      const target = waiting[(at + 1) % waiting.length];
+      openTerminal(target.machineId, target.sessionId, getRunningSessionCommand(target), target.cwd);
+    },
+  });
+  function stepSession(delta) {
+    showSessionList();
+    const rows = visibleSessionRows();
+    if (!rows.length) return;
+    const at = activeTerminal ? rows.findIndex(row => row.dataset.sessionKey === sessionKey(activeTerminal.machineId, activeTerminal.sessionId)) : -1;
+    const next = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : at + delta;
+    if (next < 0 || next >= rows.length) return;
+    rows[next].scrollIntoView?.({ block: 'nearest' });
+    rows[next].querySelector('.sess-name').click();
   }
 
   async function launchInDir(cwd, command, mid, folderId) {

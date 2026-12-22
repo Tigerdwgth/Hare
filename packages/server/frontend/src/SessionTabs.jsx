@@ -1,5 +1,6 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
 import SessionSearch from './SessionSearch';
+import { handleSearchKey } from './session-shortcuts';
 import { searchSessionsAndFolders } from './session-search';
 import { TodoBadge } from './TodoBadge';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
@@ -263,6 +264,7 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
       className="sess-item"
+      data-session-key={sessionKey(machineId, session.sessionId)}
       data-drop-hint={hinted || undefined}
       onKeyDown={activateRow}
       onClick={() => { if (!editing) actions.current.onOpen(machineId, session.sessionId, getRunningSessionCommand(session), session.cwd); }}
@@ -919,7 +921,8 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
   ];
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <div data-session-sidebar onKeyDown={e => handleSearchKey(e.nativeEvent, e.currentTarget)}
+      style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <style>{`.tab-btn:hover { color: ${T.textPrimary} !important; }`}</style>
       <div style={{
         display: 'flex', gap: '2px',

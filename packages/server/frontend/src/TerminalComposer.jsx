@@ -333,6 +333,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
+        data-terminal-composer
         rows={1}
         readOnly={disabled}
         aria-disabled={disabled || undefined}
