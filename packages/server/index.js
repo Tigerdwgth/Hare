@@ -816,7 +816,7 @@ function startServer(opts = {}) {
     res.removeHeader(LOCAL_ASSET_HEADER);
     if (!cluster.handleRequest(req, res)) app(req, res);
   });
-  const { httpsEntry, redirectToHttps } = require('../../lib/https-entry.mts');
+  const { httpsEntry, listenLoopback, redirectToHttps } = require('../../lib/https-entry.mts');
   const { isForwarded } = require('./cluster-proxy.mts');
   const httpsPage = httpsEntry(require('../../lib/config').loadConfig().server);
   const handler = (req, res) => {
@@ -829,10 +829,15 @@ function startServer(opts = {}) {
   const server = useHttps
     ? require('node:https').createServer({ cert: fs.readFileSync(certPath), key: fs.readFileSync(keyPath) }, handler)
     : require('node:http').createServer(handler);
-  server.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req, socket, head) => {
     if (cluster && cluster.handleUpgrade(req, socket, head)) return;
     if (upgrades.listenerCount('upgrade')) upgrades.emit('upgrade', req, socket, head);
     else socket.destroy();
+  };
+  server.on('upgrade', onUpgrade);
+  let loopback = null;
+  server.once('listening', () => {
+    if (!useHttps) loopback = listenLoopback(httpsPage, host, () => require('node:http').createServer(handler).on('upgrade', onUpgrade), console.error);
   });
 
   const startRelay = async () => {
@@ -883,6 +888,7 @@ function startServer(opts = {}) {
     relay?.closeAll(1012, 'service restart');
     relay?.traffic.flush();   // 这一小时没满的部分也写下去（重启后同一小时会再有一行，接口按小时合并）
     server.close();
+    loopback?.close();
     // closeAll 已经把攒着的会话状态写了；关闭帧发出去的这半秒里还可能收到开发机的状态消息，退出前再补写一次
     setTimeout(() => { relay?.flushSessionStatus(); process.exit(0); }, 500);
   };

@@ -104,11 +104,10 @@ relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYN
 `tailscale serve` 提供，证书自动续期：
 
 ```sh
-tailscale serve --bg --https=3443 http://127.0.0.1:3000          # 跑着 relay 的机器
-tailscale serve --bg --https=3443 http://192.0.2.10:7383          # 只有开发机入口的机器：换成它的 tailnet 地址
+tailscale serve --bg --https=3443 http://127.0.0.1:3443
 ```
 
-Linux 上要 root，或先 `sudo tailscale set --operator=$USER`。只跳浏览器打开的页面：开发机、`hare` 命令行和集群同步仍用 http 地址。
+配了 `httpsEntry` 的入口只监听 tailnet 地址时，会另外监听 127.0.0.1 上与 https 地址相同的端口给它转（macOS 上转不到本机自己的 tailnet 地址）；监听 0.0.0.0 的直接转到它自己的端口。Linux 上要 root，或先 `sudo tailscale set --operator=$USER`。只跳浏览器打开的页面：开发机、`hare` 命令行和集群同步仍用 http 地址。
 https 页面只能连 wss，要让终端继续直连，每台开发机的直连端口也要配上（docs/direct-terminal.md 第 4 节）。
 配之前确认用户的浏览器能打开这个 https 地址，否则会跳到打不开的页面；去掉配置重启就恢复。
 

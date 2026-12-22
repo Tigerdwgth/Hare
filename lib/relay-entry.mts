@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type tls from 'node:tls';
 import { tailnetAddress } from './direct-terminal.mts';
-import { redirectToHttps } from './https-entry.mts';
+import { listenLoopback, redirectToHttps } from './https-entry.mts';
 import { proxyHttp, proxyUpgrade, rejectUpgrade, unavailable } from './http-proxy.mts';
 
 export interface RelayEntryConfig {
@@ -65,6 +65,7 @@ export interface RelayEntryOptions {
 export class RelayEntry {
   readonly #opts: RelayEntryOptions;
   #server: http.Server | null = null;
+  #loopback: http.Server | null = null;
   /** 正在对拷的 WebSocket：入口关掉时一起断开 */
   readonly #sockets = new Set<Duplex>();
   url: string | null = null;
@@ -77,6 +78,19 @@ export class RelayEntry {
   async listen(cfg: RelayEntryConfig = {}): Promise<string | null> {
     const host = cfg.host || tailnetAddress();
     if (!host) return null;
+    const server = this.#create();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(cfg.port ?? DEFAULT_ENTRY_PORT, host, () => { server.off('error', reject); resolve(); });
+    });
+    this.#server = server;
+    const { port } = server.address() as AddressInfo;
+    this.#loopback = listenLoopback(this.#opts.httpsPage ?? null, host, () => this.#create(), console.error);
+    this.url = `http://${host.includes(':') ? `[${host}]` : host}:${port}/`;
+    return this.url;
+  }
+
+  #create(): http.Server {
     const server = http.createServer((req, res) => {
       if (redirectToHttps(this.#opts.httpsPage ?? null, req, res)) return;
       const url = this.#target();
@@ -91,14 +105,7 @@ export class RelayEntry {
       socket.once('close', () => this.#sockets.delete(socket));
       proxyUpgrade({ url, tls: this.#opts.tls }, req, socket, head);
     });
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(cfg.port ?? DEFAULT_ENTRY_PORT, host, () => { server.off('error', reject); resolve(); });
-    });
-    this.#server = server;
-    const { port } = server.address() as AddressInfo;
-    this.url = `http://${host.includes(':') ? `[${host}]` : host}:${port}/`;
-    return this.url;
+    return server;
   }
 
   /** 集群里任意一台 relay 都能接（不是主的会转给主），所以 daemon 换了 relay 时已经连着的 WebSocket 不用断。 */
@@ -110,6 +117,7 @@ export class RelayEntry {
     for (const s of this.#sockets) s.destroy();
     this.#sockets.clear();
     this.#server?.close();
-    this.#server = null;
+    this.#loopback?.close();
+    this.#server = this.#loopback = null;
   }
 }

@@ -1,6 +1,7 @@
 // 开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节）。
 // 经入口到真 relay 集群的整条链路在 packages/server/tests/cluster-e2e.test.mts；这里测入口自己的判断：
 // 地址换算、本机是不是 relay 节点、没有目标 / 目标连不上时怎么回。
+import os from 'node:os';
 import { httpsEntry } from '../lib/https-entry.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -116,5 +117,20 @@ test('转给的 relay 连不上：接口回 502；换到活着的那台后接口
     entry.close();
     wss.close();
     relay.close();
+  }
+});
+
+test('配了 https 地址、只监听别的网卡地址：127.0.0.1 上与 https 相同的端口也能用，关掉入口一起关', async (t) => {
+  const lan = Object.values(os.networkInterfaces()).flat().find((a) => a?.family === 'IPv4' && !a.internal)?.address;
+  if (!lan) { t.skip('这台机器只有回环地址'); return; }
+  const port = await freePort();
+  const answer = (): Promise<number | string> => fetch(`http://127.0.0.1:${port}/api/me`).then((r) => r.status, () => 'refused');
+  for (const httpsPage of [`https://workbox.example.com:${port}`, null]) {
+    const entry = new RelayEntry({ target: () => null, httpsPage });
+    await entry.listen({ host: lan, port: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(await answer(), httpsPage ? 503 : 'refused');
+    entry.close();
+    if (httpsPage) assert.equal(await answer(), 'refused');
   }
 });
