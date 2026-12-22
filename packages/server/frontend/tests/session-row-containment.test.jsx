@@ -1,5 +1,6 @@
 // 会话列表长时，滚出屏幕的行不排版、不绘制（content-visibility: auto），并按记住的高度占位。
-// jsdom 不实现 content-visibility：这里核对样式表里的规则，以及真实渲染出来的行确实挂上了这些规则用的类。
+// jsdom 不实现 content-visibility 的效果：桌面核对样式表里的规则、以及真实渲染出来的行确实挂上了规则用的类；
+// 手机行是行内样式，直接看渲染出来的 style。
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -42,11 +43,13 @@ test('桌面：会话行（列表与搜索结果里）都在 .session-scroller �
 });
 
 test('手机：会话行带 content-visibility 与占位高度', () => {
-  const rule = declarations('mobile/session-list.css', '.mobile-session-row');
-  expect(rule).toMatch(/content-visibility:\s*auto/);
-  expect(rule).toMatch(/contain-intrinsic-block-size:\s*auto\s+\S+/);
   act(() => root.render(<ThemeContext.Provider value={DARK}>
     <MobileSessionList sessions={sessions} machines={[{ machineId: 'workbox' }]} openSessionKeys={new Set()} onOpen={() => {}} onCloseTab={() => {}} onStop={() => {}} onCreate={() => {}} token="t" />
   </ThemeContext.Provider>));
-  expect(host.querySelectorAll('.mobile-session-row')).toHaveLength(3);
+  const rows = [...host.querySelectorAll('.mobile-session-row')];
+  expect(rows).toHaveLength(3);
+  for (const row of rows) {
+    expect(row.style.contentVisibility).toBe('auto');
+    expect(row.style.containIntrinsicBlockSize).toMatch(/^auto \S+$/);
+  }
 });

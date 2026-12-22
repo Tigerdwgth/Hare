@@ -41,7 +41,6 @@ import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
-import './session-list.css';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
@@ -55,6 +54,9 @@ function timeAgo(ts) {
 }
 
 const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
+// 会话多时只排版、绘制屏幕附近的行；滚出屏幕的行按记住的高度占位（没量过时按 64px），滚动条不跳。
+// 写成行内样式：手机入口没有自己的样式表，为两条规则多一次请求不划算
+const ROW_CONTAINMENT = { contentVisibility: 'auto', containIntrinsicBlockSize: 'auto 64px' };
 const INDENT_PX = 14;        // 每层缩进。手机屏窄，比桌面版小一档，免得深层会话只剩一条缝
 const ROOT_FOLDER_KEY = '__root__';
 
@@ -121,6 +123,7 @@ const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, 
         borderBottom: `1px solid ${T.border}`,
         background: isActive ? T.accentDim : (isOpen ? T.bgCard : 'transparent'),
         borderLeft: `3px solid ${isActive ? T.accent : 'transparent'}`,
+        ...ROW_CONTAINMENT,
       }}>
       <button type="button" aria-label={name} title={name} style={{
         display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, minHeight: 44, border: 0, padding: 0,

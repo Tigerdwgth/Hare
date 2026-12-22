@@ -1,5 +1,0 @@
-/* 会话多时只排版、绘制屏幕附近的行；滚出屏幕的行按记住的高度（首次按 64px）占位，滚动条不跳 */
-.mobile-session-row {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 64px;
-}
