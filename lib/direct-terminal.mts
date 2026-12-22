@@ -197,11 +197,12 @@ export class DirectTerminalServer {
     if (msg.type === 'subscribe') {
       const ticket = this.#keys.map(key => verifyTicket(key, msg.ticket, this.#now())).find(Boolean);
       const spent = this.#spent.get(subId);
-      if (!ticket || ticket.machineId !== this.#machineId || ticket.subId !== subId || (spent && spent.socket !== socket)) {
+      const taken = this.#subs.get(subId);
+      if (!ticket || ticket.machineId !== this.#machineId || ticket.subId !== subId
+        || (spent && spent.socket !== socket) || (taken && taken.socket !== socket)) {
         this.#reply(socket, { type: 'subscribe_error', subId, code: 'ticket_invalid' });
         return;
       }
-      const taken = this.#subs.get(subId);
       if (taken) this.#drop(taken);
       this.#spent.set(subId, { socket, until: this.#now() + SPENT_TTL_MS });
       const sub: Subscription = { subId, sessionId: ticket.sessionId, socket };
