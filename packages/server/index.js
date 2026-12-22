@@ -11,11 +11,16 @@ const { isSharedAccount } = require('./agent-identity');
 const { sessionIdOf, hasMachineToken, authenticateMachine } = require('./relay');
 const versionInfo = require('../../lib/version-info.mts');
 const usage = require('./usage-store');
-const { createStaticHandler } = require('./static-assets');
+const { createStaticHandler, applyPageSecurityHeaders } = require('./static-assets');
 const notifyStore = require('./notify-store');
 const notifyDelivery = require('./notify-delivery');
 
 const app = express();
+// 安全头（static-assets.js 的 PAGE_SECURITY_HEADERS）：排在所有路由前面，/api 与页面都带；/preview 有自己的一套隔离头
+app.use((req, res, next) => {
+  if (req.path !== '/preview' && !req.path.startsWith('/preview/')) applyPageSecurityHeaders(res);
+  next();
+});
 // 默认 100kb 装不下一次全量用量上报（几十天 × 多模型），放宽到 2mb。
 app.use(express.json({ limit: '2mb' }));
 require('./feishu-http.mts').registerFeishuRoutes(app, authMiddleware, () => global.relayServer ? global.relayServer.feishu : null);

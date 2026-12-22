@@ -10,7 +10,7 @@ const http = require('node:http');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
 const express = require('express');
-const { createStaticHandler, acceptedEncodings, IMMUTABLE } = require('../static-assets');
+const { createStaticHandler, acceptedEncodings, IMMUTABLE, PAGE_SECURITY_HEADERS } = require('../static-assets');
 
 const PRECOMPRESS = path.join(__dirname, '../frontend/scripts/precompress.mjs');
 const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'hare-static-'));
@@ -175,6 +175,21 @@ test('不存在的文件与越界路径：交给后面的路由，且不会带�
 test('POST 不走静态资源', async () => {
   const r = await request('/assets/app-3f2a1b.js', { method: 'POST', headers: { 'accept-encoding': 'br' } });
   assert.strictEqual(r.headers['content-encoding'], undefined);
+});
+
+test('安全头：入口页、/assets（预压缩与原文件两条路）、HEAD、找不到交给后面的路由时都带', async () => {
+  const cases = [
+    ['/', {}], ['/index.html', { 'accept-encoding': 'br' }], ['/assets/app-3f2a1b.js', { 'accept-encoding': 'br' }],
+    ['/assets/app-3f2a1b.js', {}], ['/assets/tiny-9c9c9c.css', { 'accept-encoding': 'gzip' }], ['/favicon.ico', {}],
+    ['/no/such/route', {}],
+  ];
+  for (const [p, headers] of cases) {
+    for (const method of ['GET', 'HEAD']) {
+      const r = await request(p, { method, headers });
+      assert.strictEqual(r.status, 200, `${method} ${p}`);
+      for (const [k, v] of Object.entries(PAGE_SECURITY_HEADERS)) assert.strictEqual(r.headers[k.toLowerCase()], v, `${method} ${p} ${k}`);
+    }
+  }
 });
 
 test('真实 app：桌面、/m 与深链接协商预压缩入口页，重新验证后返回 304', async (t) => {
