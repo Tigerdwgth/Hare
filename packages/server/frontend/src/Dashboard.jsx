@@ -45,7 +45,7 @@ import { parseWsMessage } from './ws-message';
 import { lazyPanel, prefetchChunk } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
-import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
+import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
 import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
@@ -99,12 +99,14 @@ const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
 const EMPTY_MACHINES = [];
+// 侧栏窄于这个宽度换紧凑排版（拖动侧栏时跨过它要立刻换，见 useResizable 的 breakpoints）
+const COMPACT_SIDEBAR_WIDTH = 240;
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const T = useTheme();
   const t = useT();
-  const sidebar = useResizable({ collapsedWidth: 56 });
+  const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
@@ -626,7 +628,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
   useDocumentTitle(listedSession, viewTitles[viewMode]);
 
-  const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
+  const compact = !isMobile && !sidebar.collapsed && sidebar.width < COMPACT_SIDEBAR_WIDTH;
   const moreActions = useRef(null);
   const toolbarActions = [
     { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
@@ -1043,7 +1045,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', background: T.bgBase }
                   : {
                     display: 'flex',
-                    width: `min(${docsPanel.width}px, calc(100% - ${MIN_TERMINAL_WIDTH}px))`, minWidth: `${MIN_PANEL_WIDTH}px`,
+                    width: panelWidthCss(docsPanel.width), minWidth: `${MIN_PANEL_WIDTH}px`,
                     ...(docsShown ? { position: 'relative', flexShrink: 0, borderLeft: `1px solid ${T.border}` }
                       : { position: 'absolute', top: 0, right: 0, bottom: 0, visibility: 'hidden' }),
                   }}

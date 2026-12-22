@@ -233,8 +233,10 @@ describe('面板的摆法', () => {
     const rowEl = shell().parentElement;
     rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
     const handle = shell().querySelector('[title="拖动调整宽度，双击回到一半"]');
+    // 拖动中宽度按帧直接写到外壳上（见 useDocsPanelLayout）：每次移动后等一帧再看
     const pointer = (target, type, clientX) => act(async () => {
       target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
     });
 
     await pointer(handle, 'pointerdown', 880);
