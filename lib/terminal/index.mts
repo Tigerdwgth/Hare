@@ -20,8 +20,10 @@ export function currentBootId(): string {
 // Unit test processes without a private socket directory cannot enumerate terminals.
 export const zmxActive = (): boolean => zx.socketDirOrNull() !== null;
 export const listSessions = () => zmxActive() ? zmx.listSessions() : [];
-export const zmxSessionNames = () => zmxActive() ? zmx.listNames() : [];
 export const zmxAliveSessions = () => zmxActive() ? zmx.aliveRealNames() : null;
+/** 状态轮询用：异步一次 `zmx list` 拿到会话名与还活着的 zmx 名（没有 zmx 后端时 alive 为 null，与 zmxAliveSessions 一样不对账）。 */
+export const zmxListSnapshot = async (): Promise<{ names: string[]; alive: Set<string> | null }> =>
+  zmxActive() ? zmx.listSnapshot() : { names: [], alive: null };
 export const zmxActivity = (names?: readonly string[]) => zmxActive() ? zmx.activity(names) : new Map<string, number>();
 
 export function locate(sessionId: string): SessionTarget {

@@ -142,13 +142,18 @@ interface ListOptions {
 }
 
 /** 全部会话。Hare 会话名重复时（有人手写了撞名的 hare.name）只留一个：zmx 名本来就叫这个的优先。 */
-export function list({ requireAll = false, previousEntry }: ListOptions = {}): ZmxEntry[] {
+export function list(opts: ListOptions = {}): ZmxEntry[] {
   const r = zx.spawnZmxSync(['list']);
   if (r.status !== 0) {
     throw new Error(`Cannot list zmx sessions: ${r.error?.message || r.stderr.trim() || r.signal || r.status}`);
   }
+  return entriesOf(r.stdout, opts);
+}
+
+/** `zmx list` 的输出 → 会话（list 与 listSnapshot 共用）。 */
+function entriesOf(stdout: string, { requireAll = false, previousEntry }: ListOptions = {}): ZmxEntry[] {
   const byName = new Map<string, ZmxEntry>();
-  for (const line of listRecords(r.stdout)) {
+  for (const line of listRecords(stdout)) {
     let entry = parseListLine(line);
     if (!entry) {
       if (!/^\s*(?:→ )?name=/.test(line) || line.endsWith('\tstatus=cleaning up')) continue;
@@ -260,8 +265,23 @@ export function listNames(): string[] {
 export function aliveRealNames(): Set<string> | null {
   const r = zx.spawnZmxSync(['list']);
   if (r.status !== 0) return null;
+  return aliveOf(r.stdout || '');
+}
+
+/**
+ * 状态轮询（每 2.5 秒）用的一次 `zmx list`：异步起子进程，不卡 daemon 的事件循环（终端输出、心跳照常转）。
+ * 和 listNames / aliveRealNames 是同一条命令、同样的解析，只是一次拿两样。`zmx list` 失败时抛错（不能当成「一个都没有」）。
+ * 注意 zmx 1.0.2 的 list 会删掉连不上的 socket（见 waitForSession），所以等新会话就绪仍用 get，不用这里。
+ */
+export async function listSnapshot(): Promise<{ names: string[]; alive: Set<string> }> {
+  const r = await zx.execZmx(['list']);
+  if (!r.ok) throw new Error(`Cannot list zmx sessions: ${r.error}`);
+  return { names: entriesOf(r.stdout).map((e) => e.name), alive: aliveOf(r.stdout) };
+}
+
+function aliveOf(stdout: string): Set<string> {
   const alive = new Set<string>();
-  for (const line of listRecords(r.stdout || '')) {
+  for (const line of listRecords(stdout)) {
     const fields = line.replace(/^(?:→ | {2})/, '').split('\t');
     const head = fields[0] as string;
     if (!head.startsWith('name=')) continue;

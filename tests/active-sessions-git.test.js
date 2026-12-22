@@ -147,7 +147,7 @@ test('active_sessions 的每个会话带 git：链接工作树、主工作区、
     // 切分支：2.5 秒的状态轮询只读缓存，轮多少次都还是旧分支，也不会多发消息
     git(repo, 'checkout', '-q', '-b', 'release');
     const sentBefore = relay.activeLists().length;
-    for (let i = 0; i < 5; i++) relay.client._pollStatusOnce();
+    for (let i = 0; i < 5; i++) await relay.client._pollStatusOnce();
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(relay.activeLists().length, sentBefore, '状态轮询不起 git，列表没变就不发');
     assert.equal(relay.activeLists().at(-1).sessions.find((s) => s.sessionId === SESSIONS.main.id).git.branch, 'main');
@@ -216,13 +216,13 @@ test('claude 会话按对话记录尾部的 cwd 认仓库：取最近一个在 g
     });
 
     // 第一次状态轮询会发现 zmx 会话集合「变了」（还没记过）而全量扫描一轮，先让它过去
-    relay.client._pollStatusOnce();
+    await relay.client._pollStatusOnce();
     await new Promise((r) => setTimeout(r, 300));
 
     // 会话回到主工作区（记录里追加了新的 cwd）：状态轮询不读文件，标记不变，也不多发
     fs.appendFileSync(roamingFile, [repo, path.join(repo, 'docs')].map((c) => record(ROAMING.conv, c)).join(''));
     const sentBefore = relay.activeLists().length;
-    for (let i = 0; i < 5; i++) relay.client._pollStatusOnce();
+    for (let i = 0; i < 5; i++) await relay.client._pollStatusOnce();
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(relay.activeLists().length, sentBefore);
     assert.equal(relay.activeLists().at(-1).sessions.find((s) => s.sessionId === ROAMING.name).git.worktree, 'late-night');

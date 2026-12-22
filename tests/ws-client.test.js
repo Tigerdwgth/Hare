@@ -159,31 +159,80 @@ test('pty_open attach 已有会话（!isNew）不额外重发 active_sessions', 
   assert.strictEqual(sendCount, 0, 'attach 已有会话不应额外触发 active_sessions 重发');
 });
 
-test('状态轮询检测到 zmx 会话集合变化时触发全量重扫（覆盖终端裸跑 claude）', () => {
+test('状态轮询检测到 zmx 会话集合变化时触发全量重扫（覆盖终端裸跑 claude）', async () => {
   let sendCount = 0;
   const client = createClient({});
   client._send = () => {};
   client._sendActiveSessions = () => { sendCount++; };
   client._lastEnrichedBase = [];
   client._lastSessionSignature = 'cc-a|cc-b';
+  const names = (signature) => { client._zmxSnapshot = async () => ({ signature, alive: null }); };
 
   // 集合未变 → 不重扫
-  client._sessionSignature = () => 'cc-a|cc-b';
-  client._pollStatusOnce();
+  names('cc-a|cc-b');
+  await client._pollStatusOnce();
   assert.strictEqual(sendCount, 0, '会话集合未变不应重扫');
 
   // 出现新会话 → 重扫一次并更新签名
-  client._sessionSignature = () => 'cc-a|cc-b|cc-new';
-  client._pollStatusOnce();
+  names('cc-a|cc-b|cc-new');
+  await client._pollStatusOnce();
   assert.strictEqual(sendCount, 1, '新会话导致集合变化应触发一次全量重扫');
   assert.strictEqual(client._lastSessionSignature, 'cc-a|cc-b|cc-new', '签名应更新为最新集合');
 
   // 会话退出 → 也重扫
-  client._sessionSignature = () => 'cc-a';
-  client._pollStatusOnce();
+  names('cc-a');
+  await client._pollStatusOnce();
   assert.strictEqual(sendCount, 2, '会话退出导致集合变化也应触发重扫');
 
   // 再次稳定 → 不再重扫（退回纯内存红绿灯逻辑，base 为空则直接跳过）
-  client._pollStatusOnce();
+  await client._pollStatusOnce();
   assert.strictEqual(sendCount, 2, '集合稳定后不应继续重扫');
+});
+
+test('状态轮询的 zmx list 是异步的：慢的时候事件循环照转，上一轮没回来不起新的，停轮询后回来的结果丢掉；出错只记日志', async () => {
+  const client = createClient({});
+  client._send = () => {};
+  let sends = 0;
+  client._sendActiveSessions = () => { sends++; };
+  client._lastEnrichedBase = [];
+  let calls = 0;
+  let release;
+  // 慢的 zmx list：不手动放行就一直不回来
+  client._zmxSnapshot = () => { calls++; return new Promise((resolve) => { release = () => resolve({ signature: `cc-${calls}`, alive: null }); }); };
+
+  const first = client._pollStatusOnce();
+  // 事件循环没被卡住：定时器、I/O 回调照常在 list 回来之前跑完
+  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setImmediate(r));
+  for (let i = 0; i < 5; i++) assert.strictEqual(client._pollStatusOnce(), first, '上一轮没回来：返回同一轮，不再起');
+  assert.strictEqual(calls, 1, '只起了一次 zmx list');
+  assert.strictEqual(sends, 0);
+  release();
+  await first;
+  assert.strictEqual(sends, 1, '签名变了，全量重扫一次');
+  assert.strictEqual(client._lastSessionSignature, 'cc-1');
+
+  // 回来之后才起下一轮
+  const second = client._pollStatusOnce();
+  assert.notStrictEqual(second, first);
+  assert.strictEqual(calls, 2);
+  // 断线（停轮询）后才回来：不发
+  client._stopStatusPoller();
+  release();
+  await second;
+  assert.strictEqual(sends, 1);
+  assert.strictEqual(client._lastSessionSignature, 'cc-1');
+
+  // zmx list 失败：记日志，返回的 Promise 不失败，下一轮照常起
+  const errors = [];
+  const origError = console.error;
+  console.error = (...args) => { errors.push(args.join(' ')); };
+  try {
+    client._zmxSnapshot = async () => { throw new Error('Cannot list zmx sessions: timeout'); };
+    await client._pollStatusOnce();
+  } finally {
+    console.error = origError;
+  }
+  assert.match(errors.join('\n'), /Cannot poll active sessions: Cannot list zmx sessions: timeout/);
+  assert.strictEqual(client._statusPollInFlight, null);
 });

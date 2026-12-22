@@ -330,6 +330,40 @@ test('命令里带换行的会话：zmx list 把一条记录折成几行，改�
   assert.deepEqual(zmx.killSession('release'), { ok: true });
 });
 
+test('listSnapshot（状态轮询用的异步 zmx list）：和 listNames / aliveRealNames 结果一样；zmx 慢的时候不卡事件循环；失败抛错', { skip }, async () => {
+  iso.start('cc-snap', ['sleep', '600']);
+  iso.start('草稿二', ['/bin/sh', '-c', 'sleep 600\nexec sleep 600']);
+  assert.deepEqual(zmx.renameSession('草稿二', 'release'), { ok: true });
+  const snap = await zmx.listSnapshot();
+  assert.deepEqual([...snap.names].sort(), [...zmx.listNames()].sort());
+  assert.deepEqual([...snap.alive].sort(), [...(zmx.aliveRealNames() || [])].sort());
+  assert.deepEqual([...snap.names].sort(), ['cc-snap', 'release']);
+
+  // 真 zmx 前面垫一个 sleep 0.4：同步部分立刻返回，等它的这段时间里定时器照常跑
+  const slow = path.join(work, 'slow-zmx.sh');
+  fs.writeFileSync(slow, `#!/bin/sh\nsleep 0.4\nexec '${iso.real}' "$@"\n`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = slow;
+  try {
+    const t0 = Date.now();
+    let settledAt = 0;
+    const pending = zmx.listSnapshot().then((r) => { settledAt = Date.now(); return r; });
+    assert.ok(Date.now() - t0 < 100, `调用本身 ${Date.now() - t0}ms 就返回`);
+    let timerAt = 0;
+    await new Promise<void>((resolve) => { setTimeout(() => { timerAt = Date.now(); resolve(); }, 50); });
+    assert.equal(settledAt, 0, '定时器先于 list 回来');
+    assert.ok(timerAt - t0 < 300, `50ms 的定时器 ${timerAt - t0}ms 后就跑了`);
+    assert.deepEqual([...(await pending).names].sort(), ['cc-snap', 'release']);
+    assert.ok(settledAt - t0 >= 400);
+    // zmx 跑不起来：抛错，不当成「一个会话都没有」
+    process.env.HARE_LOCAL_MIGRATION_ZMX = path.join(work, 'no-such-zmx');
+    await assert.rejects(zmx.listSnapshot(), /Cannot list zmx sessions/);
+  } finally {
+    delete process.env.HARE_LOCAL_MIGRATION_ZMX;
+  }
+  assert.deepEqual(zmx.killSession('cc-snap'), { ok: true });
+  assert.deepEqual(zmx.killSession('release'), { ok: true });
+});
+
 test('list 记录切分：续行接回上一条，记录开头只认「→ 」或两个空格', () => {
   assert.deepEqual(zmx.listRecords('  name=a\tpid=1\n  name=b\tpid=2\tcmd=x\n\ny\tk=v\n→ name=c\tpid=3\tk=v\n'), [
     '  name=a\tpid=1', '  name=b\tpid=2\tcmd=x\n\ny\tk=v', '→ name=c\tpid=3\tk=v',
