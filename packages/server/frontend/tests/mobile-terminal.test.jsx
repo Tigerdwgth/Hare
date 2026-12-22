@@ -72,15 +72,18 @@ describe('基本构件都在', () => {
     expect(byText('2. Always allow')).toBeUndefined();
   });
 
-  test('断线停用输入框，重连后恢复原有草稿', () => {
+  test('断线时输入框只读（不 disabled，焦点留着），重连后恢复原有草稿', () => {
     mount({ connected: true });
     const input = host.querySelector('textarea[aria-label="终端输入框"]');
     input.value = 'later';
     mount({ connected: false });
-    expect(input.disabled).toBe(true);
+    expect(input.disabled).toBe(false);
+    expect(input.readOnly).toBe(true);
+    expect(input.getAttribute('aria-disabled')).toBe('true');
     expect(input.title).toMatch(/连接/);
     mount({ connected: true });
-    expect(input.disabled).toBe(false);
+    expect(input.readOnly).toBe(false);
+    expect(input.hasAttribute('aria-disabled')).toBe(false);
     expect(input.value).toBe('later');
   });
   test('终端 + 输入框 + 工具条 + 相册入口', () => {

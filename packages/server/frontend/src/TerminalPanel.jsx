@@ -28,6 +28,8 @@ import { attachUploadHandlers, inferFileName, quotePath } from './terminal-uploa
 import { createUploadTransport } from './upload-transport';
 import { createTerminalTransport } from './terminal-transport';
 import ComposerAttachments from './ComposerAttachments';
+import PendingInputNotice from './PendingInputNotice';
+import { usePendingInput } from './pending-input';
 import { Icon } from './icons/Icon';
 import { ICON_BUTTON_BOX } from './icons/icon-button';
 import { useTheme, xtermTheme } from './theme';
@@ -69,6 +71,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   useEffect(() => { wsRef.current = ws; }, [ws]);
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
+  // open_terminal 是否真的已经在本连接上发出（有直连地址时要等直连握手，比 openedRef 晚两三秒）。
+  // 断线期间暂存的按键要等它发出之后才能补发，否则开发机还没重新附着，字就丢了
+  const openSentRef = useRef(false);
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);
   useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
@@ -137,6 +142,8 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
         ...(folder ? { folderId: folder } : {}),
         ...extra,
       }));
+      openSentRef.current = true;
+      pendingInput.flush();
     }, { relayOnly, upgradeOnly });
     if (!started) return;
     launchFolderRef.current = undefined;
@@ -190,6 +197,14 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     imeTrace.recordSend(source, text);
     return sendInputData(encodeInput(text));
   });
+
+  // 终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
+  const pendingInput = usePendingInput(
+    text => sendText(text, t('terminal.traceSourceTerminal')),
+    () => connected && openSentRef.current,
+  );
+  const flushPendingInput = pendingInput.flush;
+  useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -352,7 +367,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       // onData 只会在本效应跑完之后触发
       const data = imeCommitHandle.filterOutgoing(raw);
       if (!data) return;
-      sendText(data, t('terminal.traceSourceTerminal'));
+      pendingInput.input(data);
     });
 
     // 手机端点击定位光标：点击终端某个位置 → 计算目标列 → 发送箭头键移动光标
@@ -557,6 +572,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。
     // 新连接上的 relay 不认识旧连接的观众身份，重连必须重新 open。
     openedRef.current = false;
+    openSentRef.current = false;
     // 重连时已挂载的后台 tab 仍然量不到尺寸，等下一次显示再开。
     function tryOpen() {
       const size = measureSize();
@@ -665,6 +681,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           style={{ width: '100%', height: '100%', padding: '4px', touchAction: 'none' }}
         />
 
+        <PendingInputNotice state={pendingInput.state} />
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
         {dragActive && (
           <div style={{
