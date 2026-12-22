@@ -77,7 +77,11 @@ test('已鉴权的连接：超过 32 MiB 的帧以 1009 关闭（压缩后很小
   assert.equal(ok.ws.readyState, WebSocket.OPEN);
 
   const big = await open();
-  const closed = new Promise<number>(resolve => big.ws.once('close', code => resolve(code)));
+  // 限时等：上限没生效时这一帧会被收下、连接一直开着，别让测试挂住
+  const closed = new Promise<number | string>(resolve => {
+    big.ws.once('close', code => resolve(code));
+    setTimeout(() => resolve('still open after 10s'), 10_000).unref();
+  });
   big.ws.send('a'.repeat(33 * 1024 * 1024));
   assert.equal(await closed, 1009);
 });
