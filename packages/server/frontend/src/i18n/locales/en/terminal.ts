@@ -96,6 +96,9 @@ const en: DomainShape<typeof zh> = {
   browserParent: 'Parent folder',
   browserHome: 'Back to the default working directory {path}',
   browserPathPlaceholder: 'Enter a path to browse, or use the launch button to start here',
+  browserListTimeout: 'The folder listing did not respond. The dev machine may be offline or busy.',
+  pendingInput: 'Not connected. Your typing will be sent after reconnecting.',
+  pendingInputFull: 'Not connected and the typing buffer is full. Further keystrokes were not kept.',
 };
 
 export default en;

@@ -253,6 +253,30 @@ describe('面板的摆法', () => {
   });
 });
 
+describe('分隔条可以用键盘调', () => {
+  test('文档面板的分隔条是 role=separator：← 变宽、→ 变窄，夹在 320 和「给终端留 320」之间', async () => {
+    await boot();
+    await openDocsForA();
+    const rowEl = shell().parentElement;
+    rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
+    const handle = shell().querySelector('[role="separator"]');
+    expect(handle.getAttribute('aria-orientation')).toBe('vertical');
+    expect(handle.tabIndex).toBe(0);
+    expect(handle.getAttribute('aria-label')).toBe('文档面板宽度：拖动或用左右方向键调整');
+    const key = (k) => act(async () => { handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
+    const before = sideWidth();
+    await key('ArrowLeft');
+    expect(sideWidth()).toBe(before + 16);
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBe(before + 16);
+    await key('ArrowRight');
+    await key('ArrowRight');
+    expect(sideWidth()).toBe(before - 16);
+    for (let i = 0; i < 80; i += 1) await key('ArrowLeft');
+    expect(sideWidth()).toBe(880);
+    expect(stored().width).toBe(880);
+  });
+});
+
 describe('把路径给 agent', () => {
   test('带引号的路径加一个空格进当前会话的终端输入，没有回车', async () => {
     await boot();

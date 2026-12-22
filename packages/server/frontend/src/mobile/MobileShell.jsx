@@ -2,6 +2,7 @@ import AccountQuotaBar from '../AccountQuota';
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
+import ConfirmDialog from '../ConfirmDialog';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -20,7 +21,8 @@ import {
 import { getRunningSessionTitle, getRunningSessionCommand, stopSessionPrompt } from '../session-list-utils';
 import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
-import { buildProjectTree } from '../folder-tree';
+import { buildProjectTree, needsYouSessions } from '../folder-tree';
+import { useAttentionFavicon } from '../useAttentionFavicon';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
@@ -130,7 +132,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   }, []);
 
   const {
-    ws, wsReady, disconnected, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
+    ws, wsReady, disconnected, retryAt, reconnectNow, isStopping, send, machineSnapshot, machines: onlineMachines, activeSessions, reportedMachines, stopSession, username, isAdmin, relayFeatures, publicHttpsOrigin, messaging, tasks, migrations, machineLoad,
     accounts, refreshQuota, quotaRefreshing, projectFolders, notices, dismiss, notify, showActionError,
     renameSession, pinSession, setNeedsYouHidden,
   } = useRelay(token, {
@@ -214,11 +216,19 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(machineId, sessionId, launchCommand, cwd, folderId);
   }
 
+  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }
+  const [confirming, setConfirming] = useState(null);
   function handleStop(machineId, sessionId) {
+    if (isStopping(machineId, sessionId)) return;
+    if (!wsReady) { showActionError(t('mobile.notConnectedRetry')); return; }
     // 与桌面版同一句确认语：写明机器、会话名与在跑的工具
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
-    if (!window.confirm(stopSessionPrompt(machineId, session, sessionId))) return;
-    stopSession(machineId, sessionId);
+    setConfirming({
+      title: t('sessions.stopConfirmTitle'),
+      message: stopSessionPrompt(machineId, session, sessionId),
+      confirmLabel: t('sessions.stopConfirmButton'),
+      onConfirm: () => stopSession(machineId, sessionId),
+    });
   }
 
   const activeSession = activeTerminal
@@ -242,7 +252,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });
     }, onError: showActionError });
-  useDocumentTitle(drawerOpen ? null : activeSession, titleView);
+  // 标签页标题前的 (N) 和图标上的圆点（与桌面版同一规则）
+  const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
+  useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
+  useAttentionFavicon(waitingCount > 0);
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
@@ -251,6 +264,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     rebalance,
     selfUsername: username,
     machines: onlineMachines,
+    loading: machineSnapshot === null,
     machineLoad,
     sessions: projectTree.unfiled,
     pinnedSessions,
@@ -310,7 +324,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       paddingLeft: 'var(--safe-left)',
       paddingRight: 'var(--safe-right)',
     }}>
-      {disconnected && <ReconnectBanner />}
+      {disconnected && <ReconnectBanner retryAt={retryAt} onRetry={reconnectNow} />}
       {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
       {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
       <AccountQuotaBar accounts={accounts} connected={wsReady} refreshing={quotaRefreshing} mobile onRefresh={refreshQuota}/>
@@ -455,6 +469,8 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />
       <AccountAccentSync token={token} profile={profile} onProfileSaved={setProfile} />
+
+      {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
       {profileOpen && (
         <LazyPanel overlayZIndex={1000}>

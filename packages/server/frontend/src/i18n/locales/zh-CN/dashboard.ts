@@ -48,6 +48,8 @@ export default {
   docsOpen: '在终端右侧打开文档、看板和项目文件夹',
   docsNeedSession: '先打开一个会话',
   docsResize: '拖动调整宽度，双击回到一半',
+  docsPanelResize: '文档面板宽度：拖动或用左右方向键调整',
+  sidebarResize: '侧栏宽度：拖动或用左右方向键调整，双击恢复默认',
 
   openSidebar: '打开侧栏',
 

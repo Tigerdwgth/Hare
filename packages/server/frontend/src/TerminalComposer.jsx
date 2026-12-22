@@ -41,6 +41,8 @@ import { useTheme } from './theme';
 //
 // ── 文字不能丢 ──
 // 连接断开时 onSendText 返回 false：文字留在框里，连上后再按一次回车即可。
+// 断开时框是 readOnly + aria-disabled 而不是 disabled：disabled 会把焦点踢走，连回来还得再点一下才能打字。
+// 这期间按键、粘贴、拖入、工具条的换行都不动框里的内容，也不往终端发东西。
 //
 // ── 长文字：框向上长，不挤终端 ──
 // 文字自动换行，框随内容长高，到上限后在框内上下滚动。框盖在终端底部而不是把终端往上推：
@@ -221,14 +223,15 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     if (!onFiles) return;
     const files = filesFromDataTransfer(dt);
     if (!files.length) return;
+    // 断线时（只读）也要拦下默认动作：不拦的话浏览器会把拖进来的文件当页面打开
     e.preventDefault();
-    onFiles(files);
+    if (!disabled) onFiles(files);
   }
 
   // 在输入框光标处插入字符（组合模式下 Tab 当作普通字符编辑）
   function insertAtCursor(text) {
     const el = inputRef.current;
-    if (!el) return;
+    if (!el || disabled) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? el.value.length;
     el.value = el.value.slice(0, start) + text + el.value.slice(end);
@@ -245,6 +248,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
     insertNewline: () => {
       const el = inputRef.current;
       el.focus();
+      if (disabled) return;
       insertAtCursor('\n');
       if (el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight;   // 末尾换行要看得见新行
     },
@@ -252,6 +256,8 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   }));
 
   function onKeyDown(e) {
+    // 断开时只留浏览器自己的光标移动 / Tab 走焦点，不发给终端也不改框里的字
+    if (disabled) return;
     const composing = composingRef.current || e.nativeEvent.isComposing;
     const isBackspace = e.key === 'Backspace' || e.code === 'Backspace';
     // 同一次 Backspace 按键补发的第二个 keydown，而待选文字已被这次按键删空：到此为止
@@ -327,8 +333,10 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         id={menuId} onInsert={insertSkill} onClose={() => { targetTail.current = ''; setMenuToken(null); }} />}
       <textarea
         ref={inputRef}
+        data-terminal-composer
         rows={1}
-        disabled={disabled}
+        readOnly={disabled}
+        aria-disabled={disabled || undefined}
         title={disabled ? t('terminal.inputDisconnected') : undefined}
         aria-label={t('terminal.composerLabel')}
         aria-autocomplete={skillContext ? 'list' : undefined}

@@ -25,6 +25,8 @@ import { useT } from '../i18n/react';
 import { t as tNow } from '../i18n';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme, xtermTheme } from '../theme';
+import PendingInputNotice from '../PendingInputNotice';
+import { usePendingInput } from '../pending-input';
 
 // 手机版终端。协议部分（open/resize/release、写入合批、字节编码）与桌面版共用
 // src/terminal-io.js；手势部分复用 terminal-touch-scroll / terminal-mouse-click；
@@ -76,6 +78,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }));
   // 本连接是否已经为该会话开过 PTY。ws 重连后 relay 侧的观众身份随连接销毁，需要重开。
   const openedRef = useRef(false);
+  // open_terminal 是否真的已经在本连接上发出（与桌面版 TerminalPanel 同理）：断线期间暂存的按键等它发出后才补发
+  const openSentRef = useRef(false);
   const composerRef = useRef(null);
   const fileInputRef = useRef(null);
   // 上传通道（读文件、发送、回执配对、断线处理，与桌面版共用，见 upload-transport.ts）。
@@ -100,6 +104,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     return transport.sendInput(encodeInput(text));
   });
+
+  // 「⌨ 直连」模式下终端里的按键：没连上时先暂存，连回来、终端重新打开后按原顺序补发（pending-input.ts）
+  const pendingInput = usePendingInput(sendText, () => connected && openSentRef.current);
+  const flushPendingInput = pendingInput.flush;
+  useEffect(() => { if (connected) flushPendingInput(); }, [connected, flushPendingInput]);
 
   // 发送文字前将浏览器终端滚动到底部。
   function sendToProgram(text) {
@@ -185,6 +194,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         ...(folder ? { folderId: folder } : {}),
         ...extra,
       }));
+      openSentRef.current = true;
+      pendingInput.flush();
     }, { relayOnly, upgradeOnly });
     if (!started) return;
     launchFolderRef.current = undefined;
@@ -270,7 +281,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // directKeyboard 效应负责（挂载后立刻会以 false 跑一次，把它压住），这里不要再压一遍。
 
     // 直连模式下键盘输入 → PTY（composer 模式下 textarea 是 readonly，这里收不到东西）
-    term.onData((data) => sendText(data));
+    // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
+    term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
+    term.onData((data) => pendingInput.input(data));
 
     const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
     const cellSize = () => {
@@ -449,6 +462,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     outputRef.current = output;
 
     openedRef.current = false;
+    openSentRef.current = false;
     // 隐藏的面板量不到尺寸就**不开**，绝不拿猜的默认值去开 —— visible 效应会在它
     // 真正显示出来时带真实尺寸开。
     function tryOpen() {
@@ -498,7 +512,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   useEffect(() => {
     const textarea = containerRef.current?.querySelector('.xterm-helper-textarea');
     if (!textarea) return;
-    if (directKeyboard && connected) {
+    // 断线时不收起：这时敲的字先暂存，连回来再发（pending-input.ts），键盘一收一弹反而打断输入
+    if (directKeyboard) {
       textarea.removeAttribute('readonly');
       textarea.inputMode = 'text';
       termRef.current?.focus();
@@ -507,7 +522,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       textarea.setAttribute('readonly', '');
       textarea.blur();
     }
-  }, [directKeyboard, connected]);
+  }, [directKeyboard]);
 
   useEffect(() => {
     if (!permissionPending || !visible || !connected) {
@@ -532,6 +547,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
+        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} />
         <div
           ref={containerRef}
           style={{

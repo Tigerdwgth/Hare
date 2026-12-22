@@ -1,0 +1,185 @@
+// 手机版交互细节的端到端回归（与桌面版 dashboard-interaction 对应）：首屏连接中、重连横幅、
+// 停止 / 改名的确认与回显、标签页标题里的等待数、断线时的输入。MobileShell 及其子组件全是真组件，
+// 替身只有宿主 API（tests/support/dashboard-harness.js）。
+
+import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import MobileShell from '../src/mobile/MobileShell.jsx';
+import { ThemeContext, DARK } from '../src/theme.js';
+import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { fireKey } from './setup-jsdom.js';
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+let host;
+let root;
+let restoreHost;
+
+// 终端面板是懒加载的，第一次 import 要现转译 xterm 那一串模块：先加载好，别算进用例的超时里
+beforeAll(async () => { await import('../src/mobile/MobileTerminal.jsx'); }, 60_000);
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  localStorage.clear();
+  restoreHost = installDashboardHost();
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  restoreHost();
+  vi.useRealTimers();
+});
+
+const ws = () => FakeWebSocket.instances.at(-1);
+
+async function mount() {
+  await act(async () => {
+    root.render(<ThemeContext.Provider value={DARK}>
+      <MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
+    </ThemeContext.Provider>);
+  });
+}
+
+const MACHINE = { machineId: 'workbox', defaultWorkDir: '/work' };
+const SESSION = { sessionId: 'main', cwd: '/work/alpha', tool: 'bash' };
+const sent = (type) => ws().sent.filter(m => m.type === type);
+const decode = (m) => new TextDecoder().decode(Uint8Array.from(atob(m.data), c => c.charCodeAt(0)));
+const click = (el) => act(() => { el.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+const button = (text) => [...host.querySelectorAll('button')].find(b => b.textContent === text);
+
+async function feed(machines = [MACHINE]) {
+  await act(async () => {
+    ws().emit({ type: 'machine_list', machines });
+    if (machines.length) ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
+  });
+}
+
+/** 连上、点开一个会话的终端 */
+async function openSession() {
+  await mount();
+  await act(async () => { ws().open(); });
+  await feed();
+  const row = [...host.querySelectorAll('div')].find(d => d.style.borderLeft && d.textContent.includes('/work/alpha'));
+  click(row);
+  await act(() => vi.dynamicImportSettled());
+  expect(sent('open_terminal')).toHaveLength(1);
+}
+
+describe('首屏连接中', () => {
+  test('还没收到开发机列表时显示「连接中…」，不说没有在线的开发机', async () => {
+    FakeWebSocket.startConnecting = true;
+    await mount();
+    expect(host.querySelector('.empty-sessions')).toBeNull();
+    expect([...host.querySelectorAll('[role="status"]')].some(el => el.textContent.includes('连接中…'))).toBe(true);
+    await act(async () => { ws().open(); ws().emit({ type: 'machine_list', machines: [] }); });
+    expect(host.querySelector('.empty-sessions')?.textContent).toContain('没有在线的开发机');
+  });
+});
+
+describe('重连横幅', () => {
+  test('倒计时 + 立即重连', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    await mount();
+    await act(async () => { ws().open(); });
+    FakeWebSocket.startConnecting = true;
+    await act(async () => { ws().close(); });
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    const before = FakeWebSocket.instances.length;
+    await act(async () => { ws().close(); });
+    const banner = host.querySelector('.reconnect-banner');
+    expect(banner.textContent).toContain('2 秒后重试');
+    await act(async () => { [...banner.querySelectorAll('button')].find(b => b.textContent === '立即重连').click(); });
+    expect(FakeWebSocket.instances.length).toBe(before + 1);
+  });
+});
+
+describe('断线期间的输入', () => {
+  test('⌨ 直连时开发机掉线：按键先暂存并提示，键盘不收起；回来后按原顺序只发一次', async () => {
+    await openSession();
+    click(button('直连'));
+    const ta = host.querySelector('.xterm-helper-textarea');
+    await feed([]);
+    expect(ta.hasAttribute('readonly')).toBe(false);
+    act(() => { for (const key of 'ls') fireKey(ta, 'keydown', { key, keyCode: key.toUpperCase().charCodeAt(0) }); });
+    expect(sent('terminal_input')).toEqual([]);
+    expect(host.querySelector('.pending-input-notice').textContent).toBe('未连接，输入会在重连后发送');
+    await feed();
+    expect(sent('terminal_input').map(decode)).toEqual(['l', 's']);
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+  });
+
+  test('输入框断线时只读但不失焦', async () => {
+    await openSession();
+    const composer = host.querySelector('textarea[aria-label="终端输入框"]');
+    act(() => composer.focus());
+    await feed([]);
+    expect(composer.readOnly).toBe(true);
+    expect(composer.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(composer);
+  });
+});
+
+describe('停止与改名的确认和回显', () => {
+  const row = () => [...host.querySelectorAll('div')].find(d => d.style.borderLeft && d.textContent.includes('/work/alpha'));
+  const pick = (text) => click([...host.querySelectorAll('button')].find(b => b.textContent.includes(text)));
+  async function listed() {
+    await mount();
+    await act(async () => { ws().open(); });
+    await feed();
+  }
+
+  test('停止：应用内确认框，确认后行上「停止中…」、菜单里不再有停止，stop_terminal 只发一次', async () => {
+    const nativeConfirm = vi.spyOn(window, 'confirm');
+    await listed();
+    click(row().querySelector('button[aria-label="会话操作"]'));
+    pick('停止会话');
+    expect(nativeConfirm).not.toHaveBeenCalled();
+    click(confirmDialogButton('confirm'));
+    expect(confirmDialog()).toBeNull();
+    expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'workbox', sessionId: 'main' }]);
+    expect(row().querySelector('.sess-stopping').textContent).toBe('停止中…');
+    click(row().querySelector('button[aria-label="会话操作"]'));
+    expect([...host.querySelectorAll('button')].some(b => b.textContent.includes('停止会话'))).toBe(false);
+    expect(sent('stop_terminal')).toHaveLength(1);
+    nativeConfirm.mockRestore();
+  });
+
+  test('改名先显示新名，rename_error 后显示回原名', async () => {
+    await listed();
+    click(row().querySelector('button[aria-label="会话操作"]'));
+    pick('重命名');
+    const input = host.querySelector('.hare-sheet-up input');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+    act(() => { setter.call(input, 'deploy now'); input.dispatchEvent(new window.Event('input', { bubbles: true })); });
+    pick('确定');
+    expect(sent('rename_session')).toHaveLength(1);
+    expect(row().textContent).toContain('deploy-now');
+    await act(async () => { ws().emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'main', code: 'rename_session_not_found', params: { sessionId: 'main' } }); });
+    expect(row().textContent).not.toContain('deploy-now');
+    expect(row().textContent).toContain('main');
+  });
+});
+
+describe('标签页标题', () => {
+  test('两个会话等你处理：标题以 (2) 开头；处理完去掉', async () => {
+    await mount();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice' });
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+        { sessionId: 'a', cwd: '/work/a', owner: 'alice', statusPhase: 'permission', statusAt: 2 },
+        { sessionId: 'b', cwd: '/work/b', owner: 'alice', statusPhase: 'question', statusAt: 1 },
+      ] });
+    });
+    expect(document.title).toMatch(/^\(2\) /);
+    await act(async () => {
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'a', cwd: '/work/a', owner: 'alice', statusPhase: 'idle', statusAt: 3 }] });
+    });
+    expect(document.title).not.toMatch(/^\(/);
+  });
+});

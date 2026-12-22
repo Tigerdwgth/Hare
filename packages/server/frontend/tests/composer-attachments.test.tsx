@@ -237,7 +237,8 @@ describe('回形针按钮（iPad 等触屏上没法拖、粘贴也不顺手）',
   test('断线时按钮不可点（和输入框一样，Dashboard 传 connected=false）', () => {
     act(() => { root.render(<TerminalPanel machineId="workbox" sessionId="s-1" ws={ws} command={['claude']} cwd={undefined} style={undefined} connected={false} />); });
     expect(button().disabled).toBe(true);
-    expect(input().disabled).toBe(true);
+    expect(input().readOnly).toBe(true);
+    expect(input().getAttribute('aria-disabled')).toBe('true');
   });
 });
 

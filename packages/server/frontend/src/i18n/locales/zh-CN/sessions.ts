@@ -54,6 +54,8 @@ export default {
   closeTabTitle: '关闭此标签页（会话继续运行）',
   stopTitle: '停止此会话',
   stopAria: '停止 {target}',
+  rowActions: '{title} 的操作',
+  rowActionsTitle: '更多操作',
   machineChipTitle: '开发机 {machine}',
 
   // ── 分组标题 ──
@@ -99,6 +101,7 @@ export default {
   currentInGroup: '当前会话在这组里',
   noRunning: '暂无会话',
   search: '搜索会话或文件夹',
+  searchShortcutTitle: '搜索会话（{searchKey}）。回车打开第一条，上下方向键在结果间移动；Alt+Shift+上 / 下方向键切换上一个 / 下一个会话，Alt+J 跳到下一个需要你处理的会话',
   noMatches: '没有匹配的会话或文件夹，请更换关键词',
 
 
@@ -112,6 +115,11 @@ export default {
   stopPromptTool: '确定停止「{target}」？里面运行的 {tool} 进程将被终止。',
   stopPrompt: '确定停止「{target}」？里面运行的进程将被终止。',
   stopFailed: '停止失败：{reason}',
+  stopConfirmTitle: '停止会话',
+  stopConfirmButton: '停止',
+  stopping: '停止中…',
+  stopTimeout: '停止会话没有回应，进程可能还在运行，稍后看看列表',
+  renameTimeout: '改名没有回应，已显示回原名',
   stopMachineOffline: '开发机不在线',
   unknownError: '未知错误',
 

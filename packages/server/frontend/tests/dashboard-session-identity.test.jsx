@@ -13,7 +13,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { sessionLightTitle } from '../src/session-light.js';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, installDashboardHost, confirmDialogButton } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -108,6 +108,7 @@ describe('两台机器上的同名会话', () => {
     await click(item('/a'));
     await click(item('/b'));
     await click(item('/b').querySelector('button[title="停止此会话"]'));
+    await click(confirmDialogButton('confirm'));
 
     expect(sent('stop_terminal')).toEqual([{ type: 'stop_terminal', machineId: 'mB', sessionId: 'main' }]);
     await act(async () => ws().emit({ type: 'pty_error', action: 'stop_terminal', machineId: 'mB',
@@ -115,6 +116,7 @@ describe('两台机器上的同名会话', () => {
     expect(host.textContent).toContain('停止失败：Permission denied');
     expect(JSON.parse(localStorage.getItem('openTerminals'))).toHaveLength(2);
     await click(item('/b').querySelector('button[title="停止此会话"]'));
+    await click(confirmDialogButton('confirm'));
     await act(async () => {
       ws().emit({ type: 'session_stopped', machineId: 'mB', sessionId: 'main' });
       ws().emit({ type: 'active_sessions', machineId: 'mB', sessions: [] });

@@ -825,9 +825,7 @@ describe('走查回归', () => {
   });
 
   test('停止会话的确认语写明「机器名:会话名」和在跑的工具；别人共享进来的会话没有「停止会话」', () => {
-    const asked = [];
-    const origConfirm = window.confirm;
-    window.confirm = (text) => { asked.push(text); return false; };
+    const confirm = vi.spyOn(window, 'confirm');
     try {
       mount();
       feedSessions([
@@ -841,15 +839,19 @@ describe('走查回归', () => {
 
       click(Array.from(host.querySelectorAll('button[aria-label="会话操作"]'))[0]);
       pickItem('停止会话');
-      expect(asked).toEqual(['确定停止「workbox:mine」？里面运行的 codex 进程将被终止。']);
+      expect(confirm).not.toHaveBeenCalled();
+      const dialog = host.querySelector('[role="alertdialog"]');
+      expect(dialog.textContent).toContain('确定停止「workbox:mine」？里面运行的 codex 进程将被终止。');
+      click(dialog.querySelectorAll('button')[0]);
+      expect(host.querySelector('[role="alertdialog"]')).toBeNull();
       expect(ws().sent.filter(m => m.type === 'stop_terminal')).toEqual([]);
     } finally {
-      window.confirm = origConfirm;
+      confirm.mockRestore();
     }
   });
 
   test('停止失败保留列表与终端，重试后收到确认才关闭', () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = vi.spyOn(window, 'confirm');
     try {
       mount();
       feedSessions();
@@ -858,6 +860,8 @@ describe('走查回归', () => {
       const stop = () => {
         click(rowByCwd('/work/alpha').querySelector('button[aria-label="会话操作"]'));
         pickItem('停止会话');
+        const dialog = host.querySelector('[role="alertdialog"]');
+        click([...dialog.querySelectorAll('button')].at(-1));
       };
       const session = { machineId: 'workbox', sessionId: 'cc-one' };
       stop();
@@ -870,6 +874,7 @@ describe('走查回归', () => {
       act(() => ws().emit({ ...session, type: 'session_stopped' }));
       expect(JSON.parse(localStorage.getItem('mobileOpenTerminals'))).toEqual([]);
       expect(host.textContent).not.toContain('/work/alpha');
+      expect(confirm).not.toHaveBeenCalled();
     } finally {
       confirm.mockRestore();
     }

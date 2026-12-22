@@ -1922,6 +1922,9 @@ class RelayServer {
       }
       const sent = read.type === 'list_dir' ? this._toMachine(msg.machineId, read) : this._requestFileRead(msg.machineId, read, browserId);
       if (sent) this._expectReply(browserId, msg.machineId, read, msg.requestId ?? null);
+      // 开发机不在线：当场回一条，页面不会一直停在「加载中…」。旧页面只看 error，所以 code 和 error 都带上
+      else this._sendTo(browser, { type: REPLY_MATCH[msg.type].reply, machineId: msg.machineId, path: msg.path,
+        requestId: msg.requestId, code: 'machine_unavailable', error: 'Machine unavailable' });
     } else if (msg.type === 'list_agent_skills') {
       const { sessionId, machineId, requestId } = msg;
       const reply = { type: 'agent_skills', machineId, sessionId, requestId };

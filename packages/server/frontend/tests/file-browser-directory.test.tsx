@@ -78,3 +78,48 @@ test('recent directories use the five newest distinct working directories on the
   await act(async () => dirs[1].click());
   expect(launches).toEqual([[`${demo.project}/dir6`, undefined, 'workbox']]);
 });
+
+test('an offline machine answers at once: the error is shown with a retry button', async () => {
+  await act(async () => root.render(<FileBrowser ws={socket} machines={[{ machineId: 'gpubox1', defaultWorkDir: '/srv/app' }]}
+    activeSessions={[]} onLaunch={vi.fn()} onPreviewMd={vi.fn()} />));
+  await act(async () => {
+    await vi.waitFor(() => expect(socket.msgs).toContainEqual(expect.objectContaining({ type: 'dir_entries', machineId: 'gpubox1' })));
+  });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('开发机不在线');
+  const before = socket.msgs.length;
+  const retry = [...host.querySelectorAll('button')].find(b => b.textContent === '重试');
+  expect(retry).toBeDefined();
+  const sent: unknown[] = [];
+  const send = socket.send.bind(socket);
+  socket.send = ((raw: string) => { sent.push(JSON.parse(raw)); send(raw); }) as typeof socket.send;
+  await act(async () => retry!.click());
+  expect(sent).toEqual([{ type: 'list_dir', machineId: 'gpubox1', path: '/srv/app' }]);
+  await act(async () => {
+    await vi.waitFor(() => expect(socket.msgs.length).toBeGreaterThan(before));
+  });
+});
+
+test('a listing that never comes back stops loading after 15 seconds and offers a retry', async () => {
+  await browse(demo.project);
+  const transport = demo.h.relay.machines.get('workbox').ws;
+  transport.pause();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="上一级目录"]')!.click());
+    expect(host.textContent).toContain('加载中…');
+    await act(async () => { vi.advanceTimersByTime(14_000); });
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(1_000); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('目录列表没有回应');
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === '重试')).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    transport.resume();
+  }
+  // The late reply still replaces the timeout message.
+  await act(async () => {
+    await vi.waitFor(() => expect(socket.msgs).toContainEqual(expect.objectContaining({ type: 'dir_entries', path: demo.dir })));
+  });
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelectorAll('.dir-row').length).toBeGreaterThan(0);
+});

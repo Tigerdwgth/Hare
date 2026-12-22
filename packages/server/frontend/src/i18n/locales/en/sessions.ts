@@ -50,6 +50,8 @@ const en: DomainShape<typeof zh> = {
   closeTabTitle: 'Close this tab (the process keeps running)',
   stopTitle: 'Stop this session',
   stopAria: 'Stop {target}',
+  rowActions: 'Actions for {title}',
+  rowActionsTitle: 'More actions',
   machineChipTitle: 'Dev machine {machine}',
 
   groupSessions: { one: '{count} session', other: '{count} sessions' },
@@ -93,6 +95,7 @@ const en: DomainShape<typeof zh> = {
   currentInGroup: 'The current session is in this group',
   noRunning: 'No sessions',
   search: 'Search sessions or folders',
+  searchShortcutTitle: 'Search sessions ({searchKey}). Enter opens the first result, Up/Down moves between results; Alt+Shift+Up/Down switches to the previous / next session, Alt+J jumps to the next session that needs you',
   noMatches: 'No matching sessions or folders. Try another keyword.',
 
 
@@ -104,6 +107,11 @@ const en: DomainShape<typeof zh> = {
   stopPromptTool: 'Stop "{target}"? The {tool} process running in it will be terminated.',
   stopPrompt: 'Stop "{target}"? The process running in it will be terminated.',
   stopFailed: 'Could not stop the session: {reason}',
+  stopConfirmTitle: 'Stop session',
+  stopConfirmButton: 'Stop',
+  stopping: 'Stopping…',
+  stopTimeout: 'Stopping the session got no response. The process may still be running; check the list again shortly.',
+  renameTimeout: 'Renaming got no response. The original name is shown again.',
   stopMachineOffline: 'the dev machine is offline',
   unknownError: 'unknown error',
 

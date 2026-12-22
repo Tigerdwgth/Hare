@@ -16,7 +16,7 @@ import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { signIn, readSessionToken } from '../src/session-ticket';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, installDashboardHost, confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -129,6 +129,7 @@ describe('断线重连的握手期间', () => {
     await dropAndReconnecting();
 
     await click(item('/a').querySelector('button[title="停止此会话"]'));
+    expect(confirmDialog()).toBeNull();                        // 没连上就不问了，直接说
     expect(item('/a')).toBeTruthy();                          // 没发出去就别从列表里摘
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });
@@ -144,6 +145,7 @@ describe('退出登录', () => {
     expect(localStorage.getItem('lastDir:mA')).toBe('/w');
 
     await click(host.querySelector('button[aria-label="退出登录"]'));
+    await click(confirmDialogButton('confirm'));
     expect(readSessionToken()).toBeNull();
     expect(localStorage.getItem('openTerminals')).toBeNull();
     expect(localStorage.getItem('lastDir:mA')).toBeNull();

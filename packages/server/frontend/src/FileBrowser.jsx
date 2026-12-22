@@ -126,22 +126,35 @@ function LaunchMenu({ path, choices, onLaunch, T }) {
   );
 }
 
+// 发出 list_dir 之后等这么久还没有回执，就不再转「加载中…」：开发机处理失败时回的是 pty_error 而不是 dir_entries，
+// 旧 relay 在开发机离线时也什么都不回
+const LIST_DIR_TIMEOUT_MS = 15_000;
+
 function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNavigate }) {
   const T = useTheme();
   const t = useT();
   const [listing, setListing] = useState(null);
   const [expanded, setExpanded] = useState({});
+  const [timedOut, setTimedOut] = useState(false);
+  const [attempt, setAttempt] = useState(0);   // 点「重试」加一，重新列一次
 
   useEffect(() => {
     if (!ws || !machineId) return;
+    let timer = 0;
     const handler = (e) => {
       const msg = parseWsMessage(e);
       // machineId + path 一起认：别的机器（或别的浏览器）列同一路径的回执不能塞进这棵树
       if (msg?.type === 'dir_entries' && msg.machineId === machineId && msg.path === rootPath) {
+        clearTimeout(timer);
+        setTimedOut(false);
         setListing(msg);
       }
     };
-    const request = () => ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath }));
+    // 超时从请求真正发出时算起（握手中的连接要等它 open）；迟到的回执照样会把提示换成列表
+    const request = () => {
+      ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath }));
+      timer = setTimeout(() => setTimedOut(true), LIST_DIR_TIMEOUT_MS);
+    };
     ws.addEventListener('message', handler);
     // 连接开着才发。断线重连时 Dashboard 的任何一次重渲染都可能把**还在握手**的新连接传进来，
     // 对 CONNECTING 的 WebSocket 调 send 会抛 InvalidStateError —— 这里是 effect，没有错误边界接，
@@ -150,15 +163,23 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
     if (ws.readyState === WebSocket.OPEN) request();
     else ws.addEventListener('open', request, { once: true });
     return () => {
+      clearTimeout(timer);
       ws.removeEventListener('message', handler);
       ws.removeEventListener('open', request);
     };
-  }, [ws, machineId, rootPath]);
+  }, [ws, machineId, rootPath, attempt]);
 
+  const retry = () => { setListing(null); setTimedOut(false); setAttempt(n => n + 1); };
+  const failed = (text) => <div role="alert" style={{ color: T.danger, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, padding: '0.25rem 0.4rem' }}>
+    <span>{text}</span>
+    <button type="button" onClick={retry} style={iconBtn(T)}>{t('common.retry')}</button>
+  </div>;
+  // 已经列出来的不因为一次刷新（重连后重列）超时就换成错误
+  if (!listing && timedOut) return failed(t('terminal.browserListTimeout'));
   if (!listing) return (
     <div style={{ color: T.textMuted, fontSize: '0.72rem', padding: '0.25rem 0.75rem' }}>{t('common.loading')}</div>
   );
-  if (listing.error) return <div role="alert" style={{ color: T.danger }}>{describeServerMessage(listing)}</div>;
+  if (listing.error || listing.code) return failed(describeServerMessage(listing));
 
   // 能在预览里打开的文档：markdown 与 html（与文档面板同一份判据）
   const isDoc = (name) => docKindOf(name) !== null;

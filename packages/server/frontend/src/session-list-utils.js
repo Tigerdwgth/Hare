@@ -44,6 +44,8 @@ export function isAutoSessionId(sessionId) {
 }
 
 export function getRunningSessionTitle(session) {
+  // 改名已发出、开发机还没回话：先显示新名（usePendingSessionActions.ts）
+  if (session?.pendingName) return session.pendingName;
   const sid = String(session?.sessionId || '');
   // 用户重命名 / 手动创建的会话：sessionId 即用户起的会话名 → 直接显示
   if (sid && (session.autoSpawned || !isAutoSessionId(sid))) return sid;
@@ -106,6 +108,15 @@ export function stopSessionPrompt(machineId, session, sessionId) {
   const tool = session?.tool ? String(session.tool) : '';
   const target = `${machineId}:${name}`;
   return tool ? t('sessions.stopPromptTool', { target, tool }) : t('sessions.stopPrompt', { target });
+}
+
+/**
+ * 开发机怎么规整新会话名（与 lib/messaging/protocol.js 的 sanitizeTmuxName 同一规则，tests/server-parity.test.js 核对）：
+ * 去首尾空白，空白 / 点 / 冒号连成一个连字符，再去掉首尾连字符。改名后先按它显示，免得回执来了名字又变一下。
+ * @param {string} name
+ */
+export function sanitizeSessionName(name) {
+  return String(name || '').trim().replace(/[.:\s]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 /**

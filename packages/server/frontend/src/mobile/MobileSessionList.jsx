@@ -30,7 +30,7 @@ import { ShowBadge } from '../docs/ShowIndicators';
 import MigrationBadge from '../MigrationBadge';
 import SessionGitChip from '../SessionGitChip';
 import { MachineLoadRow } from '../MachineLoad';
-import { SessionLight, SessionName, NeedsYou, EmptySessions } from '../SessionListParts';
+import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from '../SessionListParts';
 import { sessionLightTitle } from '../session-light';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
@@ -161,6 +161,7 @@ const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, 
       </div>
       <div className="mobile-sess-meta" style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center',
         gap: '3px 8px', flexWrap: 'wrap', minWidth: 0, fontSize: 12, color: T.textSecondary }}>
+        {session.stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
         {phase !== 'idle' && <span>{sessionLightTitle(phase)}</span>}
         {isOpen && <span style={{ color: isActive ? T.accent : T.textSecondary }}>{t(isActive ? 'sessions.selected' : 'sessions.opened')}</span>}
         {session.sharedBy && <span style={{ color: T.accent }}>{t('mobile.sharedTag')}</span>}
@@ -257,6 +258,8 @@ function NewSessionWithFolder({ defaultFolder, onCreate, ...panel }) {
 export default function MobileSessionList({
   token, isAdmin, selfUsername,
   machines, machineLoad,
+  // 还没收到第一份开发机列表（首屏握手中）：显示「连接中」而不是空态
+  loading = false,
   sessions, openSessionKeys, activeSessionKey,
   // 置顶的会话（来自所有开发机，已按置顶先后排好）；sessions 里不含它们
   pinnedSessions = [], onPinSession, onNeedsYouHidden,
@@ -412,8 +415,8 @@ export default function MobileSessionList({
         onSelect: () => { close(); onCloseTab(session.machineId, session.sessionId); },
       });
     }
-    // 别人共享进来的会话不给停止入口（与桌面版同一规则，见 canStopSession）
-    if (canStopSession(session)) {
+    // 别人共享进来的会话不给停止入口（与桌面版同一规则，见 canStopSession）；已经在停的不再给（行上写着「停止中…」）
+    if (canStopSession(session) && !session.stopping) {
       items.push({
         key: 'stop',
         label: t('mobile.stopSession'),
@@ -641,7 +644,7 @@ export default function MobileSessionList({
         <NeedsYou count={attention.length}>
           {attention.map(s => renderSession(s, 0, shortMachineId(s.machineId)))}
         </NeedsYou>
-        {allSessions.length === 0 && <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />}
+        {allSessions.length === 0 && (loading ? <SessionsLoading /> : <EmptySessions token={token} isAdmin={isAdmin} hasMachines={machines.length > 0} />)}
         {(pinnedSessions.length > 0 || pinnedFolders.length > 0) && (
           <>
             <button

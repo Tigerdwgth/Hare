@@ -3,9 +3,12 @@ import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
+import ConfirmDialog from './ConfirmDialog';
+import { usePendingSessionActions } from './usePendingSessionActions';
+import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
-import { preload } from 'react-dom';
+import { flushSync, preload } from 'react-dom';
 import monoFont from './assets/fonts/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2';
 import { launchSession, isPendingLaunchError } from './launch-session';
 import { DefaultMachineProvider } from './DefaultMachine';
@@ -38,7 +41,10 @@ import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-pr
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
-import { foldersByMachine, launchDefaultFolder } from './folder-tree';
+import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
+import { useAttentionFavicon } from './useAttentionFavicon';
+import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './session-shortcuts';
+import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -119,6 +125,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [viewMode, setViewMode]             = useState('terminal');
   // 行内提示（替掉 alert：Dashboard 开一整天，弹窗会把整个标签页阻塞到有人点确定）
   const { notices, notify, dismiss } = useNotices();
+  // 停止 / 改名发出后到开发机回话之间：行上的「停止中…」、先显示的新名（与手机版共用）
+  const pendingActions = usePendingSessionActions(activeSessions, notify);
+  const handlePendingAction = pendingActions.handleMessage;
+  const resetPendingActions = pendingActions.reset;
+  const shownSessions = pendingActions.sessions;
+  // 应用内确认框（停止会话、退出登录）：{ title, message, confirmLabel, onConfirm }
+  const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
   const launchFolders = useRef(new Map());
@@ -227,8 +240,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
   const listedSession = useMemo(() => {
     if (!activeTerminal) return null;
-    return activeSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
-  }, [activeTerminal, activeSessions]);
+    return shownSessions.find(s => isSameSession(s, activeTerminal.machineId, activeTerminal.sessionId));
+  }, [activeTerminal, shownSessions]);
   const isClaude = listedSession && sessionHarness(listedSession)?.id === 'claude';
   const canSwitchModel = wsReady && isClaude;
   const currentMigration = listedSession && migrations.forSession(listedSession.machineId, listedSession.sessionId);
@@ -253,15 +266,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
   }
 
+  // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 reconnectRef.current.now()
+  const [retryAt, setRetryAt] = useState(null);
+  const reconnectRef = useRef(null);
   useEffect(() => {
-    let reconnectTimer = null;
-    const INITIAL_RECONNECT_DELAY = 1000;
-    let reconnectDelay = INITIAL_RECONNECT_DELAY;  // 起始 1s，指数退避
-    const MAX_RECONNECT_DELAY = 30_000;
-    let disposed = false;
+    // 退避节奏、切回前台 / 网络恢复时立刻重连，与手机版共用（relay-reconnect.ts）
+    const reconnect = createReconnector(createWs, setRetryAt);
+    reconnectRef.current = reconnect;
 
     function createWs() {
-      if (disposed) return;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = location.pathname.replace(/\/+$/, '');
       // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好而不是读
@@ -280,7 +293,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
-        reconnectDelay = INITIAL_RECONNECT_DELAY;  // 连接成功，重置退避
+        reconnect.connected();  // 连接成功，重置退避
       };
 
       ws.onmessage = (e) => {
@@ -299,6 +312,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           setRelayFeatures(msg.features || null);
           setPublicHttpsOrigin(msg.publicHttpsOrigin);
         }
+        handlePendingAction(msg);
         if (msg.type === 'session_list') setSessions(msg.sessions);
         if (msg.type === 'machine_list') {
           setOnlineMachines(msg.machines);
@@ -341,64 +355,37 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         console.log('[dashboard] WebSocket closed:', e.code, e.reason);
         setRelayState('disconnected');
         recordReport(null);
+        resetPendingActions();
         // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，
         // 分不清是票的问题还是网络 / relay 没起来，一样先续期：续期 401 才登出，断网 / relay 不在时续期失败、原票照用。
         if (e.code === 4001 || !opened) {
           // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，App 会退出登录，本组件卸载后 disposed 为真，不再重连。
+          // 真被撤销时续期被拒，App 会退出登录，本组件卸载时重连器已停，不再重连。
           Promise.resolve(authCallbacksRef.current.onAuthFailed()).then((fresh) => {
             if (fresh) tokenRef.current = fresh;
-            scheduleReconnect();
+            reconnect.schedule();
           });
           return;
         }
         // 其他关闭 → 自动重连（指数退避）
-        scheduleReconnect();
+        reconnect.schedule();
       };
     }
 
-    function scheduleReconnect() {
-      if (disposed) return;
-      console.log(`[dashboard] ${reconnectDelay / 1000}s 后自动重连...`);
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        reconnectDelay = Math.min(reconnectDelay * 2, MAX_RECONNECT_DELAY);
-        createWs();
-      }, reconnectDelay);
-    }
-
-    // 切回前台 / 网络恢复时（例如笔记本休眠唤醒），取消剩余退避立刻重连；
-    // 只接管「已断开、定时器在等」的状态，避免打扰连接中或 4001 续期中的流程。
-    function reconnectNow() {
-      if (disposed || !reconnectTimer) return;
-      if (document.visibilityState === 'hidden') return;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      reconnectDelay = INITIAL_RECONNECT_DELAY;
-      createWs();
-    }
-    document.addEventListener('visibilitychange', reconnectNow);
-    window.addEventListener('online', reconnectNow);
-
     createWs();
     return () => {
-      disposed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      document.removeEventListener('visibilitychange', reconnectNow);
-      window.removeEventListener('online', reconnectNow);
+      reconnect.dispose();
       if (wsRef.current) wsRef.current.close();
     };
-  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, notify]);
+  }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
-  // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表。
-  // 本地先清空列表只为即时反馈，紧接着就会被服务端下发的数据覆盖。
+  // 回 pty_error 关掉已打开的他人窗口，并按新范围重推列表（按机器分区合并，见 session-merge.js）。
+  // 本地不先清空：清空后侧栏会闪一下「没有会话」的空态，而行没变的机器 relay 不会再推一遍，清掉就回不来了。
   function toggleHideOthers() {
     const next = !hideOthers;
     setHideOthers(next);
     saveHideOthers(next);
-    setSessions([]);
-    setActiveSessions([]);
     sendWs({ type: 'set_visibility_scope', ownOnly: next });
     // 会话间消息同样按可见范围投影，但 relay 切范围时只重推会话列表：这里按新范围重拉一份
     // （同一条连接上按序处理，这条一定在范围切换之后）
@@ -408,6 +395,12 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }
 
   function openTerminal(machineId, sessionId, command, cwd, folderId) {
+    // 点的就是眼前这个会话：没什么可切的，把键盘焦点交回它的终端
+    if (viewMode === 'terminal' && isSameSession(activeTerminal, machineId, sessionId)) {
+      window.dispatchEvent(new CustomEvent(FOCUS_TERMINAL_EVENT, { detail: { machineId, sessionId } }));
+      if (isMobile) setMobileMenuOpen(false);
+      return;
+    }
     const exists = openTerminals.some(t => isSameSession(t, machineId, sessionId));
     const launchCommand = getLaunchCommand(command);
     if (!exists) {
@@ -418,6 +411,43 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     setActive({ machineId, sessionId });
     setViewMode('terminal');
     if (isMobile) setMobileMenuOpen(false);
+  }
+
+  // ── 会话快捷键（session-shortcuts.ts）──────────────────────
+  // 侧栏收着 / 停在「目录」页时先摊开会话列表：搜索框和会话行都在那里
+  function showSessionList() {
+    flushSync(() => {
+      if (isMobile) setMobileMenuOpen(true);
+      else if (sidebar.collapsed) sidebar.toggle();
+      setSidebarTab('running');
+    });
+  }
+  useSessionShortcuts({
+    search() {
+      showSessionList();
+      const input = document.querySelector(`[${SESSION_SEARCH_ATTR}]`);
+      input?.focus();
+      input?.select();
+    },
+    previous: () => stepSession(-1),
+    next: () => stepSession(1),
+    'next-waiting'() {
+      const waiting = needsYouSessions(activeSessions, username);
+      if (!waiting.length) return;
+      const at = waiting.findIndex(s => isSameSession(activeTerminal, s.machineId, s.sessionId));
+      const target = waiting[(at + 1) % waiting.length];
+      openTerminal(target.machineId, target.sessionId, getRunningSessionCommand(target), target.cwd);
+    },
+  });
+  function stepSession(delta) {
+    showSessionList();
+    const rows = visibleSessionRows();
+    if (!rows.length) return;
+    const at = activeTerminal ? rows.findIndex(row => row.dataset.sessionKey === sessionKey(activeTerminal.machineId, activeTerminal.sessionId)) : -1;
+    const next = at < 0 ? (delta > 0 ? 0 : rows.length - 1) : at + delta;
+    if (next < 0 || next >= rows.length) return;
+    rows[next].scrollIntoView?.({ block: 'nearest' });
+    rows[next].querySelector('.sess-name').click();
   }
 
   async function launchInDir(cwd, command, mid, folderId) {
@@ -525,10 +555,20 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   });
 
   function stopSession(machineId, sessionId) {
+    // 已经在停了（右键菜单还能点到）：不再问、不再发第二次
+    if (pendingActions.isStopping(machineId, sessionId)) return;
+    if (!wsReady) { notConnected(); return; }
     // 确认语写清楚是哪台机器的哪个会话、在跑什么（原来固定写「claude 进程」，bash 会话也这么说）
     const session = activeSessions.find(s => isSameSession(s, machineId, sessionId));
-    if (!confirm(stopSessionPrompt(machineId, session, sessionId))) return;
-    if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
+    setConfirming({
+      title: t('sessions.stopConfirmTitle'),
+      message: stopSessionPrompt(machineId, session, sessionId),
+      confirmLabel: t('sessions.stopConfirmButton'),
+      onConfirm: () => {
+        if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
+        pendingActions.markStopping(machineId, sessionId);
+      },
+    });
   }
 
   // ── 会话间消息 ──────────────────────────────────────────────
@@ -596,8 +636,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   function renameSession(machineId, sessionId, newName) {
     const name = String(newName || '').trim();
     if (!name) return;
-    // 真改会话名 → sessionId 会变，不做乐观改名，等服务器回推刷新
-    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) notConnected();
+    // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
+    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) { notConnected(); return; }
+    pendingActions.markRenaming(machineId, sessionId, name);
   }
   function setNeedsYouHidden(machineId, sessionId, hidden) {
     if (!sendWs({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) { notConnected(); return; }
@@ -634,7 +675,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
     tasks: t('dashboard.viewTasks'),
   };
-  useDocumentTitle(listedSession, viewTitles[viewMode]);
+  // 标签页标题前的 (N) 和图标上的圆点：N = 侧栏「需要你处理」里的会话数，像素 / 用量 / 看板页也保留
+  const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
+  useDocumentTitle(listedSession, viewTitles[viewMode], waitingCount);
+  useAttentionFavicon(waitingCount > 0);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
   const moreActions = useRef(null);
@@ -643,7 +687,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => setShowAddUser(true) }] : []),
     { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
     ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => setShowMachines(true) }] : []),
-    { icon: 'power', label: t('dashboard.logout'), run: () => { if (window.confirm(t('dashboard.logoutConfirm'))) onLogout(); } },
+    { icon: 'power', label: t('dashboard.logout'), run: () => setConfirming({
+      title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+    }) },
   ];
   const toolbarButton = { ...ICON_BUTTON_BOX, color: T.textMuted, borderRadius: T.radiusSm,
     background: 'none', border: '1px solid transparent', cursor: 'pointer' };
@@ -824,7 +870,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 tab={sidebarTab} onTabChange={setSidebarTab}
                 token={token}
                 selfUsername={username}
-                activeSessions={activeSessions}
+                activeSessions={shownSessions}
                 projectFolders={projectFolders.folders}
                 openTerminals={openTerminals}
                 active={active}
@@ -848,6 +894,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 onLaunchFolder={setLaunchFolder}
                 ws={wsRef.current}
                 machines={onlineMachines}
+                loading={machineSnapshot === null}
                 onLaunch={(cwd, command, machineId) => setNewSession({ sourceDirectory: { cwd, machineId }, initialCommand: command })}
                 onPreviewMd={previewMd}
                 messageBadges={messaging.available ? messaging.badges : undefined}
@@ -878,6 +925,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* 拖拽手柄：Pointer Events 统一鼠标与触屏，触摸设备加宽命中区并 touch-action:none
               （否则平板手指拖不动，侧边栏调不了宽，会话名只能被省略号截断） */}
           {!isMobile && <div
+            role="separator" aria-orientation="vertical" tabIndex={0}
+            aria-label={t('dashboard.sidebarResize')} title={t('dashboard.sidebarResize')}
+            aria-valuenow={sidebar.width} aria-valuemin={sidebar.collapsed ? sidebar.width : sidebar.min} aria-valuemax={sidebar.max}
+            onKeyDown={e => { const delta = resizeKeyDelta(e, 'ArrowRight'); if (delta) { e.preventDefault(); sidebar.nudge(delta); } }}
             onPointerDown={sidebar.onPointerDown}
             onDoubleClick={sidebar.onDoubleClick}
             style={{
@@ -899,7 +950,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {relayState === 'disconnected' && <ReconnectBanner />}
+          {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => reconnectRef.current?.now()} />}
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}
@@ -1060,6 +1111,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               >
                 {docsShown && !docsExpanded && (
                   <div
+                    role="separator" aria-orientation="vertical" tabIndex={0}
+                    aria-label={t('dashboard.docsPanelResize')}
+                    aria-valuenow={Math.min(docsPanel.width, docsPanel.maxWidth)} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={docsPanel.maxWidth}
+                    onKeyDown={e => { const delta = resizeKeyDelta(e, 'ArrowLeft'); if (delta) { e.preventDefault(); docsPanel.nudge(delta); } }}
                     onPointerDown={docsPanel.onResizeStart}
                     onDoubleClick={docsPanel.halve}
                     title={t('dashboard.docsResize')}
@@ -1216,6 +1271,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         </div>
       )}
       <NoticeStack notices={notices} onDismiss={dismiss} />
+      {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
       {showPasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}

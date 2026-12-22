@@ -65,6 +65,19 @@ export default function useResizable({
     localStorage.setItem('sidebar-collapsed', 'false');
   }, [defaultWidth]);
 
+  // 键盘调宽（分隔条上的 ←/→）：只在 min~max 之间挪，不会因此收起；收着时按 → 先展开
+  const nudge = useCallback((delta) => {
+    if (collapsed) {
+      if (delta <= 0) return;
+      setCollapsed(false);
+      localStorage.setItem('sidebar-collapsed', 'false');
+      return;
+    }
+    const next = Math.min(max, Math.max(min, width + delta));
+    setWidth(next);
+    localStorage.setItem('sidebar-width', String(next));
+  }, [collapsed, width, min, max]);
+
   const toggle = useCallback(() => {
     setCollapsed(c => {
       localStorage.setItem('sidebar-collapsed', String(!c));
@@ -74,6 +87,6 @@ export default function useResizable({
 
   return {
     width: collapsed ? collapsedWidth : width,
-    collapsed, dragging, onPointerDown, onDoubleClick, toggle,
+    collapsed, dragging, onPointerDown, onDoubleClick, toggle, nudge, min, max,
   };
 }
