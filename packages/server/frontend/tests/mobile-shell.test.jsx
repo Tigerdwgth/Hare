@@ -5,10 +5,21 @@
 // MobileTerminal 全是真组件，事件也都是真派发。
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
+
+// 渲染计数：给两个真组件套一层计数，照原样调用真实现（「高频消息不连带终端与会话行重渲染」用）
+const renders = vi.hoisted(() => ({ keyBar: 0, badge: 0 }));
+vi.mock('../src/mobile/MobileKeyBar.jsx', async (load) => {
+  const real = await load();
+  return { ...real, default: (props) => { renders.keyBar++; return real.default(props); } };
+});
+vi.mock('../src/docs/ShowIndicators.tsx', async (load) => {
+  const real = await load();
+  return { ...real, ShowBadge: (props) => { renders.badge++; return real.ShowBadge(props); } };
+});
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -680,8 +691,32 @@ describe('两台机器上的同名会话', () => {
     localStorage.setItem('mobileActiveSession', 'cc-two');
     mount();
     await act(() => vi.dynamicImportSettled());
-    expect(terminalPanels().map(el => el.style.display)).toEqual(['none', 'flex']);
+    // 只有当前那个露面、建了终端（没露过面的标签不挂载，见「保存的标签按需建终端」）
+    expect(terminalPanels().map(el => el.style.display)).toEqual(['flex']);
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-two');
     expect(localStorage.getItem('mobileActiveMachine')).toBe('mA');
+  });
+});
+
+describe('保存的标签按需建终端', () => {
+  test('启动时 6 个保存的标签只给当前那个建 xterm；切到另一个再建一个，切回去不重建', async () => {
+    const tabs = Array.from({ length: 6 }, (_, i) => ({ machineId: 'workbox', sessionId: `cc-${i}`, cwd: `/work/t${i}/`, command: ['claude'] }));
+    localStorage.setItem('mobileOpenTerminals', JSON.stringify(tabs));
+    localStorage.setItem('mobileActiveSession', 'cc-3');
+    localStorage.setItem('mobileActiveMachine', 'workbox');
+    mount();
+    feedSessions(tabs.map(({ sessionId, cwd }) => ({ sessionId, cwd })));
+    await act(() => vi.dynamicImportSettled());
+    expect(terminals()).toHaveLength(1);
+    const first = terminals()[0];
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/t5/'));
+    await act(() => vi.dynamicImportSettled());
+    expect(terminals()).toHaveLength(2);
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/t3/'));
+    expect(terminals()).toHaveLength(2);
+    expect(terminals()).toContain(first);
   });
 });
 
@@ -878,5 +913,62 @@ describe('走查回归', () => {
     } finally {
       confirm.mockRestore();
     }
+  });
+});
+
+describe('高频消息不连带终端与会话行重渲染', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ sessionId: `cc-${i}`, cwd: `/work/p${i}/`, mtime: 1000 + i }));
+
+  async function openTwoAndDrawer() {
+    mount();
+    act(() => { ws().onopen?.(); });
+    act(() => {
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice', features: ['show/1'] });
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/work' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: many });
+    });
+    click(rowByCwd('/work/p0/'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/p1/'));
+    await act(() => vi.dynamicImportSettled());
+    click(byLabel('会话列表'));
+    expect(host.textContent).toContain('/work/p119/');
+    renders.keyBar = 0;
+    renders.badge = 0;
+  }
+
+  test('20 条负载上报：终端与展示徽标一次都不渲染', async () => {
+    await openTwoAndDrawer();
+    for (let k = 0; k < 20; k++) {
+      act(() => ws().emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: { usage: k, cores: 8 }, memory: { total: 100, used: k } } }));
+    }
+    expect(renders.keyBar).toBe(0);
+    expect(renders.badge).toBe(0);
+  });
+
+  test('20 条内容相同的 session_list：一次提交都没有', () => {
+    let commits = 0;
+    act(() => {
+      root.render(
+        <Profiler id="shell" onRender={() => { commits++; }}>
+          <ThemeContext.Provider value={DARK}><MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} /></ThemeContext.Provider>
+        </Profiler>
+      );
+    });
+    feedSessions();
+    const list = { type: 'session_list', sessions: SESSIONS.map(s => ({ sessionId: s.sessionId, machineId: 'workbox' })) };
+    act(() => ws().emit(list));
+    commits = 0;
+    for (let k = 0; k < 20; k++) act(() => ws().emit(list));
+    expect(commits).toBe(0);
+  });
+
+  test('某个会话有新展示：只有它那一行的徽标重渲染', async () => {
+    await openTwoAndDrawer();
+    act(() => ws().emit({ type: 'show_state', machineId: 'workbox', sessionId: 'cc-7', presentationId: 'p1', presentationTarget: '/work/p7/plan.md', seen: false,
+      entries: [{ target: '/work/p7/plan.md', title: '计划', kind: 'md', at: 2, pinned: false }] }));
+    expect(renders.keyBar).toBe(0);
+    expect(renders.badge).toBeLessThanOrEqual(2);
+    expect(host.querySelectorAll('[data-show-badge]')).toHaveLength(1);
   });
 });

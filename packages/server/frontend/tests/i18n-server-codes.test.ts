@@ -5,7 +5,7 @@
 //   - 服务端认的界面语言与前端的 LOCALES 一致（服务端 profile-rules.js 是 CommonJS，直接 require 真模块）。
 // code 从服务端源码里按写法收集：HTTP 接口是 fail(res, 状态码, 'code', …)，WebSocket 回执与校验结果是 code: 'code'。
 import { test, expect } from 'vitest';
-import { CATALOGS } from '../src/i18n/catalog';
+import { CATALOGS } from './support/catalogs';
 import { LOCALES } from '../src/i18n/types';
 import { readServerSource as read, requireServer, requireLib } from './support/server-source.js';
 

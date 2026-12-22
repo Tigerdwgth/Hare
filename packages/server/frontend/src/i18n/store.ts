@@ -8,6 +8,7 @@
 //
 // 例外：在登录页上（还不知道是哪个账号时）明确点过的选择记为 pendingPush，登录后写进账号，
 // 不会被账号里的旧值盖掉 —— 否则「刚在登录页换成英文，一登录又变回中文」。
+import { hasCatalog, loadCatalog } from './catalog';
 import { isLocale, type Locale } from './types';
 
 export const LOCALE_STORAGE_KEY = 'hare:locale';
@@ -75,6 +76,33 @@ function setState(next: LocaleState): void {
   for (const listener of listeners) listener();
 }
 
+// 换到一种还没加载词条的语言：先把它的分块拉下来再切，界面不会出现键名。
+// 改动按调用顺序排队（之后的「已写进账号」等改动排在切换之后），词条已加载时当场生效、和以前一样是同步的。
+// 不返回 Promise：调用方（含测试里的 act(() => chooseLocale(...))）都按同步调用写。
+const updates: Array<(current: LocaleState) => LocaleState> = [];
+let waiting = false;
+function update(change: (current: LocaleState) => LocaleState): void {
+  updates.push(change);
+  drain();
+}
+function drain(): void {
+  while (!waiting && updates.length) {
+    const next = updates[0](state);
+    if (!hasCatalog(next.locale)) {
+      waiting = true;
+      loadCatalog(next.locale).then(() => { waiting = false; drain(); }, (error: unknown) => {
+        waiting = false;
+        updates.shift();   // 拉不到就不切，留在当前语言；错误照常抛出
+        drain();
+        throw error;
+      });
+      return;
+    }
+    updates.shift();
+    setState(next);
+  }
+}
+
 export function getLocale(): Locale {
   return state.locale;
 }
@@ -88,21 +116,21 @@ export function subscribeLocale(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** 用户明确选了一种语言（首次选择框、登录页的切换、设置里的切换）：立即生效并记在这台设备上。 */
+/** 用户明确选了一种语言（首次选择框、登录页的切换、设置里的切换）：生效（词条要先下载时等它到）并记在这台设备上。 */
 export function chooseLocale(locale: Locale): void {
   writeStored(locale);
-  setState({ locale, source: 'device', pendingPush: true });
+  update(() => ({ locale, source: 'device', pendingPush: true }));
 }
 
 /** 账号里存的偏好：它优先于设备上的记忆，同时也记到设备上（下次登录前就是这个语言）。 */
 export function applyAccountLocale(locale: Locale): void {
   writeStored(locale);
-  setState({ locale, source: 'account', pendingPush: false });
+  update(() => ({ locale, source: 'account', pendingPush: false }));
 }
 
 /** 当前语言已经写进账号了。 */
 export function markLocalePushed(): void {
-  setState({ ...state, source: 'account', pendingPush: false });
+  update(current => ({ ...current, source: 'account', pendingPush: false }));
 }
 
 /**
@@ -121,5 +149,6 @@ document.documentElement.lang = state.locale;
 // 另一个标签页里换了语言：这里跟着换（storage 事件只在别的标签页触发，自己写的不会回来）
 window.addEventListener('storage', (event) => {
   if (event.key !== LOCALE_STORAGE_KEY || !isLocale(event.newValue)) return;
-  setState({ locale: event.newValue, source: 'device', pendingPush: false });
+  const locale = event.newValue;
+  update(() => ({ locale, source: 'device', pendingPush: false }));
 });

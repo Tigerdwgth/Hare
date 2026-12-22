@@ -1,6 +1,7 @@
-import { createContext, type ReactNode } from 'react';
+import { createContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { lazyPanel } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
+import { LatestDocs } from './latest-docs';
 import type { createDocClient } from './doc-client';
 
 const FolderDocumentViewer = lazyPanel(() => import('./FolderDocuments').then(m => ({ default: m.FolderDocumentViewer })));
@@ -31,12 +32,17 @@ export interface FolderDocsContext {
   publicHttpsOrigin: string | null;
 }
 export const Docs = createContext<FolderDocsContext | null>(null);
-export function FolderDocsProvider({ value, children }: { value: FolderDocsContext; children: ReactNode }) {
+export function FolderDocsProvider({ value: { isAdmin, client, token, folders, machines, sessions, features, publicHttpsOrigin }, children }: { value: FolderDocsContext; children: ReactNode }) {
+  const value = useMemo(() => ({ isAdmin, client, token, folders, machines, sessions, features, publicHttpsOrigin }),
+    [isAdmin, client, token, folders, machines, sessions, features, publicHttpsOrigin]);
+  const latest = useRef(value);
+  useLayoutEffect(() => { latest.current = value; }, [value]);
+  const [getLatest] = useState(() => () => latest.current);
   const params = new URLSearchParams(location.search);
   const path = params.get('document'),
     machineId = params.get('machine');
   return (
-    <Docs.Provider value={value}>
+    <Docs.Provider value={value}><LatestDocs.Provider value={getLatest}>
       {path && machineId ? (
         <main style={{ height: '100dvh', display: 'flex', flexDirection: 'column' }}>
           <LazyPanel>
@@ -54,6 +60,6 @@ export function FolderDocsProvider({ value, children }: { value: FolderDocsConte
       ) : (
         children
       )}
-    </Docs.Provider>
+    </LatestDocs.Provider></Docs.Provider>
   );
 }

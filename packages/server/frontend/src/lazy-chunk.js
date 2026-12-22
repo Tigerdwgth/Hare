@@ -15,3 +15,14 @@ export class ChunkLoadError extends Error {
 export function lazyPanel(importer) {
   return lazy(() => importer().catch((cause) => { throw new ChunkLoadError(cause); }));
 }
+
+/**
+ * 提前拉一个懒加载分块，免得用到时才开始下载。soon：马上拉；否则等浏览器空闲。
+ * 这里的失败不报：真正用到时 lazyPanel 会再 import 一次，由 LazyPanel 照常提示刷新。
+ */
+export function prefetchChunk(importer, soon) {
+  const load = () => { importer().catch(() => {}); };
+  if (soon) load();
+  else if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 5000 });
+  else setTimeout(load, 2000);   // Safari 没有 requestIdleCallback
+}

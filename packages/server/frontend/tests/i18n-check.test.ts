@@ -6,7 +6,7 @@
 import { describe, test, expect } from 'vitest';
 import { scanSource, mergeResults, passes, shouldScan, collectDomainKeys } from '../scripts/i18n-scan';
 import { check, loadKeys } from '../scripts/i18n-check.mjs';
-import { CATALOGS } from '../src/i18n/catalog';
+import { CATALOGS } from './support/catalogs';
 
 const KEYS = new Set(['common.cancel', 'tasks.claim']);
 const scan = (code: string, file = 'src/Demo.jsx') => scanSource(file, code, (k) => KEYS.has(k));

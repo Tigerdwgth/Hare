@@ -1,6 +1,6 @@
 import AccountQuotaBar from '../AccountQuota';
 import { useReadSessionCompletion } from '../useReadSessionCompletion';
-import { useOpenTerminals } from '../useOpenTerminals';
+import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
 import { useAccountProfile } from '../useAccountProfile';
@@ -30,20 +30,23 @@ import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
-import { lazyPanel } from '../lazy-chunk';
+import { lazyPanel, prefetchChunk } from '../lazy-chunk';
 import { LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
-import { SessionShow, useSessionShow } from '../docs/useSessionShow';
-import { ShowBanner } from '../docs/ShowIndicators';
+import { useSessionShow } from '../docs/useSessionShow';
+import { SessionShowProvider, ShowBanner } from '../docs/ShowIndicators';
 import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
-const MobileTerminal = lazyPanel(() => import('./MobileTerminal'));
+const loadMobileTerminal = () => import('./MobileTerminal');
+const MobileTerminal = lazyPanel(loadMobileTerminal);
+// 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
+prefetchChunk(loadMobileTerminal, hasSavedTabs(MOBILE_OPEN_KEY));
 const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
 const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
@@ -57,7 +60,8 @@ const ProfileModal = lazyPanel(() => import('../ProfileModal'));
 // 手机版主界面。两种形态：
 //  · 一个终端都没开 → 会话列表铺满整屏（手机上「先选会话」就是首页）
 //  · 有终端 → 终端铺满，会话列表变成从左侧划出的抽屉
-// 已打开的终端全部保持挂载（只有当前那个 display:flex），切回来时 xterm 的内容还在；
+// 打开过的终端露过面之后一直挂载（只有当前那个 display:flex），切回来时 xterm 的内容还在；
+// 刷新后恢复的标签在第一次露面前不挂载（MountWhenShown），启动时只建当前那一个 xterm；
 // 隐藏的面板量不到尺寸，所以它们既不会开 PTY 也不会参与尺寸协商（见 MobileTerminal）。
 
 // 手机版自己的打开列表。不与桌面版共用 'openTerminals' —— 同一个浏览器里两个页面
@@ -314,7 +318,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
+    <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
       height: 'var(--app-height)', width: '100%', overflow: 'hidden',
@@ -485,7 +489,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       )}
 
     </div>
-    </FolderDocsProvider></SessionShow.Provider>
+    </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );

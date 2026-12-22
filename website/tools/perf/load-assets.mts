@@ -1,7 +1,7 @@
 // npm --prefix packages/server/frontend run build
 // node website/tools/perf/load-assets.mts [--dist DIR] [--budget FILE] [--output FILE]
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,8 +24,11 @@ function localPath(specifier: string, importer: string) {
   return url.pathname;
 }
 
+// The entry imports the current language's catalog (assets/locale-<lang>-*.js, named in vite.config.js)
+// before its first render, so that chunk is part of the first screen even though it is a dynamic import.
+const localeChunks = readdirSync(path.join(values.dist, 'assets')).filter(file => /^locale-.+\.js$/.test(file)).map(file => `/assets/${file}`);
 function entry(html: string) {
-  const assets = new Map<string, number>();
+  let assets = new Map<string, number>();
   function add(url: string) {
     if (assets.has(url)) return;
     const file = path.join(values.dist, url);
@@ -54,14 +57,26 @@ function entry(html: string) {
   for (const el of document.querySelectorAll('link[rel~="modulepreload"], link[rel~="stylesheet"], link[rel~="preload"]')) {
     add(localPath(el.getAttribute('href'), base));
   }
+  // Count the heavier language: whichever one a visitor uses, the first screen is no larger than that.
+  const withoutCatalog = assets;
+  let heaviest = withoutCatalog;
+  for (const chunk of localeChunks) {
+    assets = new Map(withoutCatalog);
+    add(chunk);
+    if (total(assets) > total(heaviest)) heaviest = assets;
+  }
+  assets = heaviest;
   const eagerTerminalAssets = [...assets.keys()].filter(file => /\/vendor-xterm-/.test(file));
   const metrics = {
-    mainBrBytes: assets.get(main)!, eagerBytes: [...assets.values()].reduce((sum, bytes) => sum + bytes, 0),
+    mainBrBytes: assets.get(main)!, eagerBytes: total(assets),
     eagerRequests: assets.size, eagerTerminalAssets: eagerTerminalAssets.length,
   };
   return { metrics, assets: Object.fromEntries(assets) };
 }
 
+function total(assets: Map<string, number>) {
+  return [...assets.values()].reduce((sum, bytes) => sum + bytes, 0);
+}
 const entries = { desktop: entry('index.html'), mobile: entry('mobile.html') };
 const budget = JSON.parse(readFileSync(values.budget, 'utf8'));
 const exceeded = [];

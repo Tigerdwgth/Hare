@@ -9,7 +9,7 @@ import { getLocale } from './store';
 
 export { LOCALES, isLocale, type Locale } from './types';
 export type { MessageKey, PlainMessageKey, TArgs } from './catalog';
-export { translate } from './catalog';
+export { translate, loadCatalog, hasCatalog } from './catalog';
 export {
   LOCALE_NAMES, LOCALE_STORAGE_KEY, guessLocale, getLocale, getLocaleState, subscribeLocale,
   chooseLocale, applyAccountLocale, markLocalePushed, bootLocale,

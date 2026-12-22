@@ -5,14 +5,14 @@ import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Conflict, type Failure, type FeishuState } from './feishu';
 import { translate, type Locale } from './i18n';
-import zh from './i18n/locales/zh-CN/feishu';
+import { lookup } from './i18n/catalog';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
 export function FeishuError({ error }: { error: Failure }) {
   const t = useT();
   return <div role="alert" style={{ color: 'var(--danger, #dc746b)', overflowWrap: 'anywhere' }}>{feishuErrorMessage(t.locale, error)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
 }
 export function feishuErrorMessage(locale: Locale, error: Failure) {
-  const key = Object.hasOwn(zh, error.code) ? `feishu.${error.code}` : 'feishu.sync_failed';
+  const key = lookup(locale, `feishu.${error.code}`) === undefined ? 'feishu.sync_failed' : `feishu.${error.code}`;
   return translate(locale, key, error.params);
 }
 function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {

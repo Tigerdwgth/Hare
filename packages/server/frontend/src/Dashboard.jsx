@@ -1,7 +1,7 @@
 import AccountQuotaBar from './AccountQuota';
 import { useAccountQuota } from './useAccountQuota';
 import { useReadSessionCompletion } from './useReadSessionCompletion';
-import { useOpenTerminals } from './useOpenTerminals';
+import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
 import ConfirmDialog from './ConfirmDialog';
 import { usePendingSessionActions } from './usePendingSessionActions';
@@ -17,8 +17,6 @@ import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './fe
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useReportedMachines } from './composer-session';
-import AddUser from './AddUser';
-import MachinesPanel from './MachinesPanel';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
@@ -31,7 +29,6 @@ import { sessionHarness } from './session-harness';
 import { sendSlashCommand } from './slash-commands';
 import SessionTabs from './SessionTabs';
 import { useCommittedCallback } from './useCommittedCallback';
-import ChangePasswordModal from './ChangePasswordModal';
 import { useTheme } from './theme';
 import useResizable from './useResizable';
 import { playSound, isSoundEnabled, setSoundEnabled } from './sound';
@@ -48,14 +45,14 @@ import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
-import { lazyPanel } from './lazy-chunk';
+import { lazyPanel, prefetchChunk } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
-import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, MIN_TERMINAL_WIDTH } from './docs/useDocsPanelLayout';
+import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
 import { insertPathIntoSession } from './docs/insert-path';
-import { SessionShow, useSessionShow } from './docs/useSessionShow';
+import { useSessionShow } from './docs/useSessionShow';
 import { NO_SESSION, useDocTabs } from './docs/doc-tabs';
-import { ShowBanner } from './docs/ShowIndicators';
+import { SessionShowProvider, ShowBanner } from './docs/ShowIndicators';
 import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
@@ -88,8 +85,15 @@ const pillStyle = (T, active) => ({
 // 只在切到对应视图时才用到的大块（像素引擎、markdown 解析、用量图表）按需加载，
 // 不进首屏包 —— 大多数时候只开终端，用不着它们。
 // 部署后旧页面去拉已删掉的旧分块会失败：外面都套 LazyPanel，在原位置提示刷新，不整页白屏。
-const TerminalPanel = lazyPanel(() => import('./TerminalPanel'));
+const loadTerminalPanel = () => import('./TerminalPanel');
+const TerminalPanel = lazyPanel(loadTerminalPanel);
+// 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
+prefetchChunk(loadTerminalPanel, hasSavedTabs(OPEN_TERMINALS_KEY));
 const PixelView = lazyPanel(() => import('./PixelView'));
+// 管理员才用、偶尔才开的弹窗
+const AddUser = lazyPanel(() => import('./AddUser'));
+const MachinesPanel = lazyPanel(() => import('./MachinesPanel'));
+const ChangePasswordModal = lazyPanel(() => import('./ChangePasswordModal'));
 const UsagePanel = lazyPanel(() => import('./UsagePanel'));
 // 会话间消息抽屉：只有点开「消息」才用到
 const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
@@ -102,16 +106,17 @@ const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 
 const EMPTY_MACHINES = [];
+// 侧栏窄于这个宽度换紧凑排版（拖动侧栏时跨过它要立刻换，见 useResizable 的 breakpoints）
+const COMPACT_SIDEBAR_WIDTH = 240;
 
 export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewed, isDark, onToggleTheme }) {
   preload(monoFont, { as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' });
   const T = useTheme();
   const t = useT();
-  const sidebar = useResizable({ collapsedWidth: 56 });
+  const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
-  const [sessions, setSessions]             = useState([]);
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
   const [activeSessions, setActiveSessions] = useState([]);
@@ -219,17 +224,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
-  const machines = useMemo(() => {
-    // 优先用服务器推送的在线机器列表；session 里的机器作为补充
-    const map = new Map();
-    onlineMachines.forEach(m => map.set(m.machineId, { machineId: m.machineId, sessionCount: 0, defaultWorkDir: m.defaultWorkDir || '' }));
-    sessions.forEach(s => {
-      if (!map.has(s.machineId)) map.set(s.machineId, { machineId: s.machineId, sessionCount: 0 });
-      map.get(s.machineId).sessionCount++;
-    });
+  // relay 的 session_list 只含在线机器的会话（getAllSessions 遍历的就是在线机器），机器表只看 machine_list
+  const machines = useMemo(() => onlineMachines
+    .map(m => ({ machineId: m.machineId, defaultWorkDir: m.defaultWorkDir || '' }))
     // 与会话分组同一顺序（machineId），不随 machine_list 的连接先后变（见 machine-name.js）
-    return Array.from(map.values()).sort((a, b) => compareMachineId(a.machineId, b.machineId));
-  }, [onlineMachines, sessions]);
+    .sort((a, b) => compareMachineId(a.machineId, b.machineId)), [onlineMachines]);
 
   const activeTerminal = useMemo(() => {
     if (!active) return null;
@@ -313,7 +312,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           setPublicHttpsOrigin(msg.publicHttpsOrigin);
         }
         handlePendingAction(msg);
-        if (msg.type === 'session_list') setSessions(msg.sessions);
         if (msg.type === 'machine_list') {
           setOnlineMachines(msg.machines);
           // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
@@ -680,7 +678,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   useDocumentTitle(listedSession, viewTitles[viewMode], waitingCount);
   useAttentionFavicon(waitingCount > 0);
 
-  const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
+  const compact = !isMobile && !sidebar.collapsed && sidebar.width < COMPACT_SIDEBAR_WIDTH;
   const moreActions = useRef(null);
   const toolbarActions = [
     { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
@@ -710,7 +708,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   return (
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
-    <SessionShow.Provider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
+    <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
       {/* 窄屏会话行保留紧凑的操作按钮，给标题留出空间。 */}
       <style>{`
         * { box-sizing: border-box; }
@@ -1104,7 +1102,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   ? { position: 'absolute', inset: 0, zIndex: 20, display: 'flex', background: T.bgBase }
                   : {
                     display: 'flex',
-                    width: `min(${docsPanel.width}px, calc(100% - ${MIN_TERMINAL_WIDTH}px))`, minWidth: `${MIN_PANEL_WIDTH}px`,
+                    width: panelWidthCss(docsPanel.width), minWidth: `${MIN_PANEL_WIDTH}px`,
                     ...(docsShown ? { position: 'relative', flexShrink: 0, borderLeft: `1px solid ${T.border}` }
                       : { position: 'absolute', top: 0, right: 0, bottom: 0, visibility: 'hidden' }),
                   }}
@@ -1229,8 +1227,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-      {isAdmin && showAddUser && <AddUser token={token} onClose={() => setShowAddUser(false)} />}
-      {isAdmin && showMachines && <MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} />}
+      {isAdmin && showAddUser && <LazyPanel overlayZIndex={100}><AddUser token={token} onClose={() => setShowAddUser(false)} /></LazyPanel>}
+      {isAdmin && showMachines && <LazyPanel overlayZIndex={80}><MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} /></LazyPanel>}
       {showSettings && (
         <LazyPanel overlayZIndex={80}>
           <SettingsModal
@@ -1273,7 +1271,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <NoticeStack notices={notices} onDismiss={dismiss} />
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
       {showPasswordModal && (
-        <ChangePasswordModal
+        <LazyPanel overlayZIndex={1000}><ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}
           onSuccess={(renewedToken) => {
             setShowPasswordModal(false);
@@ -1281,9 +1279,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             onTokenRenewed(renewedToken);
             notify(t('dashboard.passwordChanged'));
           }}
-        />
+        /></LazyPanel>
       )}
-    </FolderDocsProvider></SessionShow.Provider>
+    </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
   );

@@ -633,7 +633,6 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 - **登录票的读取没有包 try/catch**：`App.jsx` / `MobileApp.jsx` 启动时直接 `localStorage.getItem('token')`，存储被禁用（某些隐私模式）时整页起不来
   （语言偏好那一层已经能在这种情况下照常工作）。
 - **第三种语言**：登录页角落的「切到另一种语言」小按钮只适合两种语言，加语言时改成下拉（步骤见 i18n.md 第 2 节）。
-- **按需加载词条**：现在两种语言都打进首屏的共用块（取舍见 i18n.md 第 8 节）；词条再大一个量级时把非当前语言改成 `import()`。
 - **飞书配置步骤的英文菜单名**（通知设置里的 Settings → Bots → Add Bot → "Custom Bot"）没有对照飞书英文版逐项核对。
 - **官网的界面截图**（`website/assets/img/screenshots/`）是中文界面拍的；英文页可以换成英文界面重拍（`website/tools/demo-screenshots/`，`shots.js` 里按中文按钮名点击的几步要跟着改）。
 

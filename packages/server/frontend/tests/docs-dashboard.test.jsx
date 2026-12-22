@@ -155,7 +155,8 @@ describe('「文档」按钮', () => {
     // 并排：面板定宽、不是盖在上面的浮层；终端的输入框照常可见
     expect(shell().style.position).toBe('relative');
     expect(sideWidth()).toBe(520);
-    expect(visibleComposer()).toBeTruthy();
+    // 终端在懒加载分块里，测试机忙时可能比文档面板晚到：等它出来
+    expect(await waitFor(() => visibleComposer(), '终端输入框')).toBeTruthy();
     expect(host.querySelector('.md-body h1').textContent).toBe('A 项目');
     // 清单上的标记
     expect(host.querySelector('[data-doc-path="docs/my plan.md"] [data-doc-git]').textContent).toBe('新文件');
@@ -233,8 +234,10 @@ describe('面板的摆法', () => {
     const rowEl = shell().parentElement;
     rowEl.getBoundingClientRect = () => ({ left: 200, right: 1400, top: 0, bottom: 800, width: 1200, height: 800, x: 200, y: 0 });
     const handle = shell().querySelector('[title="拖动调整宽度，双击回到一半"]');
+    // 拖动中宽度按帧直接写到外壳上（见 useDocsPanelLayout）：每次移动后等一帧再看
     const pointer = (target, type, clientX) => act(async () => {
       target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));
+      await new Promise(resolve => requestAnimationFrame(() => resolve()));
     });
 
     await pointer(handle, 'pointerdown', 880);

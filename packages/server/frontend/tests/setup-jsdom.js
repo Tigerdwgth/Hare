@@ -34,7 +34,10 @@ if (typeof window !== 'undefined') {
   // 浏览器语言也设成中文，这样 vi.resetModules() 之后重新加载的 i18n 猜出来的仍是中文。
   // 首次选择、切到英文、跟着账号走这些行为由 tests/i18n-*.test.tsx 自己重新 bootLocale() 来测。
   // （动态 import：这个文件也给 node 环境的用例当 setup，那里没有 window，不能加载 i18n。）
-  const { LOCALE_STORAGE_KEY, bootLocale } = await import('../src/i18n');
+  // 两种语言的词条都先加载好（线上首屏只加载当前语言、切换时再加载另一种，见 src/i18n/catalog.ts）：
+  // 用例里切语言是同步生效的。切换时等加载的行为由 tests/i18n-lazy-catalog.test.ts 单独测。
+  const { LOCALE_STORAGE_KEY, bootLocale, loadCatalog } = await import('../src/i18n');
+  await Promise.all([loadCatalog('zh-CN'), loadCatalog('en')]);
   Object.defineProperty(window.navigator, 'languages', { value: ['zh-CN', 'zh'], configurable: true });
   window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   bootLocale();

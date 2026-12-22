@@ -2,6 +2,7 @@ import './storage-migration-boot.js' // 必须是第一条：先把改名前的�
 import { StrictMode } from 'react'
 import './motion.css'
 import { createRoot } from 'react-dom/client'
+import { getLocale, loadCatalog } from './i18n'
 import App from './App.jsx'
 import { installAppHeightSync } from './app-height.js'
 import { installImeTrace } from './ime-trace.js'
@@ -14,8 +15,11 @@ installAppHeightSync()
 installImeTrace()
 restoreLinkedProject()
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+// 词条按语言分块，首屏只下载当前语言那一份；先等它到了再渲染（t() 是同步的）
+loadCatalog(getLocale()).then(() => {
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})

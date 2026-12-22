@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import ReconnectBanner from '../ReconnectBanner';
 import { useCommittedCallback } from '../useCommittedCallback';
+import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
@@ -48,7 +49,11 @@ const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点�
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
 
 // memo：会话列表一变 MobileShell 就整体重渲染，而终端面板的 props 那时并没有变
-export default memo(MobileTerminal);
+export default memo(MobileTerminalTab);
+
+function MobileTerminalTab(props) {
+  return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
+}
 
 function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false }) {
   const t = useT();

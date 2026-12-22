@@ -12,7 +12,7 @@ import { sessionLightTitle } from './session-light';
 import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } from './SessionListParts';
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
-import FileBrowser from './FileBrowser';
+import { createOffscreenTracker } from './offscreen-tracker';
 import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
@@ -447,6 +447,8 @@ const GROUP_NAME_MIN = '7ch';
 
 // 管理员才用得到的转交对话框，按需加载，不占首屏
 const SessionTransfer = lazyPanel(() => import('./SessionTransfer'));
+// 「文件」页签点开才用到
+const FileBrowser = lazyPanel(() => import('./FileBrowser'));
 
 // 分组标题右侧的计数：「N 会话」+ 有在跑的时「M 工作中」
 // 管理员按人分组的组标题（OwnerGroup）也用它
@@ -824,11 +826,23 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
 
   const dropPlacement = useRef('inside');
   const [hint, setHint] = useState(null);
-  const detectCollision = (args) => {
+  // 拖动期间跟踪哪些放置目标在滚动区可视范围外（offscreen-tracker.js），碰撞检测不去量它们
+  const offscreen = useRef(null);
+  // DndContext 每次渲染都跑一遍碰撞检测，一次移动会渲染两次（位移、落点各一次）。
+  // 指针、放置目标集合、滚动位置都没变时直接用上次的结果，不再量一遍
+  const lastCollision = useRef(null);
+  const startTracking = () => { offscreen.current = createOffscreenTracker(scrollerRef.current); };
+  const stopTracking = () => { offscreen.current?.disconnect(); offscreen.current = null; lastCollision.current = null; };
+  const detectCollision = useCallback((args) => {
+    const scrollTop = scrollerRef.current?.scrollTop;
+    const last = lastCollision.current;
+    if (last && last.containers === args.droppableContainers && last.scrollTop === scrollTop
+      && last.x === args.pointerCoordinates?.x && last.y === args.pointerCoordinates?.y) return last.hits;
     // Mounting the move-out strip shifts the list without resizing it. Measure the
     // live nodes so hit testing and before/after placement use the visible layout.
+    const tracker = offscreen.current;
     const droppableRects = new Map(args.droppableContainers
-      .filter(c => c.node.current)
+      .filter(c => c.node.current && !tracker?.isOffscreen(c.node.current))
       .map(c => [c.id, c.node.current.getBoundingClientRect()]));
     const hits = projectCollision({ ...args, droppableRects });
     if (hits.length) {
@@ -836,8 +850,9 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
       const rect = droppableRects.get(hit.id);
       dropPlacement.current = placementAt(hit.data.current.kind, args.pointerCoordinates.y, rect);
     }
+    lastCollision.current = { containers: args.droppableContainers, scrollTop, x: args.pointerCoordinates?.x, y: args.pointerCoordinates?.y, hits };
     return hits;
-  };
+  }, []);
   // 碰撞检测里不能 setState（它在 dnd-kit 的渲染流程里跑）：移动之后再按它记下的落点更新提示，没变就不重渲染
   const updateHint = (event) => {
     const placement = event.over && dropHint(event.active.data.current, event.over.data.current, folders, dropPlacement.current);
@@ -845,6 +860,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
     setHint(prev => (prev?.id === next?.id && prev?.placement === next?.placement ? prev : next));
   };
   const handleDragEnd = (event) => {
+    stopTracking();
     setDragging(null);
     setHint(null);
     const action = resolveDrop(event.active.data.current, event.over?.data.current, folders, dropPlacement.current);
@@ -870,7 +886,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
     const found = searchSessionsAndFolders(projectFolders, activeSessions, query);
     const folderHits = found.folderHits;
     const matches = found.sessions.sort(compareSessionActivity);
-    return <div ref={scrollerRef} style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
+    return <div ref={scrollerRef} className="session-scroller" style={{ flex: 1, overflowY: 'auto', padding: '0.5rem' }}>
       {folderDraft && <DraftFolderRow parentId={folderDraft.parentId} depth={0} callbacks={callbacks} T={T} />}
       {folderHits.length > 0 && <FolderSearchResults hits={folderHits} onReveal={reveal} />}
       {matches.length > 0 && <>
@@ -887,11 +903,11 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
       <DndContext
         sensors={sensors}
         collisionDetection={detectCollision}
-        onDragStart={(event) => setDragging(event.active.data.current)}
+        onDragStart={(event) => { startTracking(); setDragging(event.active.data.current); }}
         onDragMove={updateHint}
         onDragOver={updateHint}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => { setDragging(null); setHint(null); }}
+        onDragCancel={() => { stopTracking(); setDragging(null); setHint(null); }}
       >
         <RevealContext.Provider value={revealed}><DropHintContext.Provider value={hint}>
           <NeedsYou count={attention.length}>
@@ -990,7 +1006,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
       {sharingSession && <SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />}
       {transferSession && <LazyPanel><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>}
       {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
-      {tab === 'files'   && <FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} />}
+      {tab === 'files'   && <LazyPanel><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}
     </div>
   );
 }

@@ -8,6 +8,11 @@ export const MIN_PANEL_WIDTH = 320;      // 面板最窄
 export const MIN_TERMINAL_WIDTH = 320;   // 并排时至少给终端留这么宽
 export const WIDE_PANEL_WIDTH = 760;     // 面板到这个宽度，清单从上面挪到左边
 
+/** 并排时面板外壳的 width：窗口窄的时候由后一项兜住，给终端留够 MIN_TERMINAL_WIDTH */
+export function panelWidthCss(width) {
+  return `min(${width}px, calc(100% - ${MIN_TERMINAL_WIDTH}px))`;
+}
+
 function load() {
   const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
   return {
@@ -76,24 +81,50 @@ export default function useDocsPanelLayout(scope = '') {
     setLayout(prev => ({ ...prev, width: Math.max(MIN_PANEL_WIDTH, Math.round(width / 2)), sized: true }));
   }, []);
 
+  // 拖动把手是面板外壳的直接子元素：拖动中按帧直接改外壳宽度，不经 React（每个 pointermove 都重渲染整页太贵）；
+  // 跨过宽排版阈值时提交一次（清单要换到左边），松手才写 state，再由上面的效应落盘
+  const shellRef = useRef(null);
   const onResizeStart = useCallback((e) => {
     e.preventDefault();
+    shellRef.current = e.currentTarget.parentElement;
     setDragging(true);
   }, []);
 
   useEffect(() => {
     if (!dragging) return undefined;
+    const shell = shellRef.current;
+    let latest = null;
+    let wide = layout.width >= WIDE_PANEL_WIDTH;
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      shell.style.width = panelWidthCss(latest);
+    };
     const onMove = (e) => {
       const rect = rowRef.current.getBoundingClientRect();
       const max = Math.max(MIN_PANEL_WIDTH, rect.width - MIN_TERMINAL_WIDTH);
-      const width = Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, rect.right - e.clientX)));
-      setLayout(prev => ({ ...prev, width, sized: true }));
+      latest = Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, rect.right - e.clientX)));
+      if ((latest >= WIDE_PANEL_WIDTH) !== wide) {
+        wide = !wide;
+        const width = latest;
+        setLayout(prev => ({ ...prev, width, sized: true }));
+      }
+      if (!frame) frame = requestAnimationFrame(paint);
     };
-    const onUp = () => setDragging(false);
+    const onUp = () => {
+      cancelAnimationFrame(frame);
+      if (latest !== null) {
+        paint();
+        const width = latest;
+        setLayout(prev => ({ ...prev, width, sized: true }));
+      }
+      setDragging(false);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);

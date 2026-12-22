@@ -1,8 +1,11 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 
+// 拖动把手必须是被调宽那一列的直接子元素：按下时取它的父元素，拖动中按帧直接改父元素的宽度，
+// 不经 React（每个 pointermove 都重渲染整页，会话多、终端多时就拖不动）。
+// 只在拖进 / 拖出折叠区、跨过 breakpoints 里的宽度（调用方据此换布局）时提交一次，松手才写 state 与 localStorage。
 export default function useResizable({
   min = 196, max = 400, defaultWidth = 240,
-  collapseThreshold = 120, collapsedWidth = 48
+  collapseThreshold = 120, collapsedWidth = 48, breakpoints = []
 } = {}) {
   const [width, setWidth] = useState(() => {
     const saved = localStorage.getItem('sidebar-width');
@@ -16,9 +19,11 @@ export default function useResizable({
     return localStorage.getItem('sidebar-collapsed') === 'true';
   });
   const [dragging, setDragging] = useState(false);
+  const columnRef = useRef(null);
 
   const onPointerDown = useCallback((e) => {
     e.preventDefault();
+    columnRef.current = e.currentTarget.parentElement;
     setDragging(true);
     document.body.style.userSelect = 'none';
     document.body.style.cursor = 'col-resize';
@@ -26,21 +31,31 @@ export default function useResizable({
 
   useEffect(() => {
     if (!dragging) return;
+    const column = columnRef.current;
     let latestWidth = width;
     let latestCollapsed = collapsed;
+    let committed = { width, collapsed };
+    let frame = 0;
+    const band = (w) => breakpoints.filter(b => w < b).length;
+    const paint = () => {
+      frame = 0;
+      column.style.width = `${latestCollapsed ? collapsedWidth : latestWidth}px`;
+    };
     const onMove = (e) => {
-      if (e.clientX < collapseThreshold) {
-        latestCollapsed = true;
-        setCollapsed(true);
-      } else {
-        const newWidth = Math.min(max, Math.max(min, e.clientX));
-        latestCollapsed = false;
-        latestWidth = newWidth;
-        setCollapsed(false);
-        setWidth(newWidth);
+      latestCollapsed = e.clientX < collapseThreshold;
+      if (!latestCollapsed) latestWidth = Math.min(max, Math.max(min, e.clientX));
+      if (latestCollapsed !== committed.collapsed || band(latestWidth) !== band(committed.width)) {
+        committed = { width: latestWidth, collapsed: latestCollapsed };
+        setCollapsed(latestCollapsed);
+        setWidth(latestWidth);
       }
+      if (!frame) frame = requestAnimationFrame(paint);
     };
     const onUp = () => {
+      cancelAnimationFrame(frame);
+      paint();
+      setCollapsed(latestCollapsed);
+      setWidth(latestWidth);
       setDragging(false);
       document.body.style.userSelect = '';
       document.body.style.cursor = '';
@@ -52,6 +67,7 @@ export default function useResizable({
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onUp);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
