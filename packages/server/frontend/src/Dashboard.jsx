@@ -44,6 +44,7 @@ import useProjectFolders from './useProjectFolders';
 import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
 import { useAttentionFavicon } from './useAttentionFavicon';
 import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './session-shortcuts';
+import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -920,6 +921,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
           {/* 拖拽手柄：Pointer Events 统一鼠标与触屏，触摸设备加宽命中区并 touch-action:none
               （否则平板手指拖不动，侧边栏调不了宽，会话名只能被省略号截断） */}
           {!isMobile && <div
+            role="separator" aria-orientation="vertical" tabIndex={0}
+            aria-label={t('dashboard.sidebarResize')} title={t('dashboard.sidebarResize')}
+            aria-valuenow={sidebar.width} aria-valuemin={sidebar.collapsed ? sidebar.width : sidebar.min} aria-valuemax={sidebar.max}
+            onKeyDown={e => { const delta = resizeKeyDelta(e, 'ArrowRight'); if (delta) { e.preventDefault(); sidebar.nudge(delta); } }}
             onPointerDown={sidebar.onPointerDown}
             onDoubleClick={sidebar.onDoubleClick}
             style={{
@@ -1102,6 +1107,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
               >
                 {docsShown && !docsExpanded && (
                   <div
+                    role="separator" aria-orientation="vertical" tabIndex={0}
+                    aria-label={t('dashboard.docsPanelResize')}
+                    aria-valuenow={Math.min(docsPanel.width, docsPanel.maxWidth)} aria-valuemin={MIN_PANEL_WIDTH} aria-valuemax={docsPanel.maxWidth}
+                    onKeyDown={e => { const delta = resizeKeyDelta(e, 'ArrowLeft'); if (delta) { e.preventDefault(); docsPanel.nudge(delta); } }}
                     onPointerDown={docsPanel.onResizeStart}
                     onDoubleClick={docsPanel.halve}
                     title={t('dashboard.docsResize')}

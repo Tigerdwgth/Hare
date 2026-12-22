@@ -21,7 +21,8 @@ function load() {
 /**
  * @returns {{ open: boolean, expanded: boolean, width: number, dragging: boolean,
  *   attachRow: (el: HTMLElement | null) => void, toggleOpen: () => void, close: () => void,
- *   toggleExpanded: () => void, present: () => void, halve: () => void, onResizeStart: (e: PointerEvent) => void }}
+ *   toggleExpanded: () => void, present: () => void, halve: () => void, onResizeStart: (e: PointerEvent) => void,
+ *   nudge: (delta: number) => void, maxWidth: number }}
  *   attachRow 当作 ref 挂在「终端 + 面板」那一行上：拖动时按它的右边缘和宽度算面板宽度
  */
 export default function useDocsPanelLayout(scope = '') {
@@ -29,7 +30,17 @@ export default function useDocsPanelLayout(scope = '') {
   const initialLayout = useRef(layout);
   const [dragging, setDragging] = useState(false);
   const rowRef = useRef(null);
-  const attachRow = useCallback((el) => { rowRef.current = el; }, []);
+  // 「终端 + 面板」那一行有多宽：面板最宽能拉到哪（分隔条的 aria-valuemax、键盘调宽的上限）跟着它
+  const [rowWidth, setRowWidth] = useState(0);
+  const rowObserver = useRef(null);
+  const attachRow = useCallback((el) => {
+    rowObserver.current?.disconnect();
+    rowRef.current = el;
+    if (!el) return;
+    rowObserver.current = new ResizeObserver(() => setRowWidth(el.getBoundingClientRect().width));
+    rowObserver.current.observe(el);
+  }, []);
+  const maxWidth = Math.max(MIN_PANEL_WIDTH, rowWidth - MIN_TERMINAL_WIDTH);
 
   // 拖动过程中不逐帧写 localStorage，松手后再落盘
   useEffect(() => {
@@ -89,5 +100,13 @@ export default function useDocsPanelLayout(scope = '') {
     };
   }, [dragging]);
 
-  return { ...layout, open, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present, halve };
+  // 键盘调宽：面板在右边、分隔条在它左边缘，所以 ← 变宽、→ 变窄（delta 为正 = 变宽）
+  const nudge = useCallback((delta) => {
+    const { width: row } = rowRef.current.getBoundingClientRect();
+    setRowWidth(row);
+    const max = Math.max(MIN_PANEL_WIDTH, row - MIN_TERMINAL_WIDTH);
+    setLayout(prev => ({ ...prev, width: Math.round(Math.min(max, Math.max(MIN_PANEL_WIDTH, prev.width + delta))), sized: true }));
+  }, []);
+
+  return { ...layout, open, dragging, attachRow, toggleOpen, close, toggleExpanded, onResizeStart, present, halve, nudge, maxWidth };
 }

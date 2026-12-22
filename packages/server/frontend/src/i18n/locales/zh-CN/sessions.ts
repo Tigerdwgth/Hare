@@ -54,6 +54,8 @@ export default {
   closeTabTitle: '关闭此标签页（会话继续运行）',
   stopTitle: '停止此会话',
   stopAria: '停止 {target}',
+  rowActions: '{title} 的操作',
+  rowActionsTitle: '更多操作',
   machineChipTitle: '开发机 {machine}',
 
   // ── 分组标题 ──

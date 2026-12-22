@@ -43,6 +43,8 @@ const en: DomainShape<typeof zh> = {
   docsOpen: 'Open documents, boards and project folders beside the terminal',
   docsNeedSession: 'Open a session first',
   docsResize: 'Drag to resize, double-click for half width',
+  docsPanelResize: 'Document panel width: drag or use ←/→',
+  sidebarResize: 'Sidebar width: drag or use ←/→, double-click to reset',
 
   openSidebar: 'Open sidebar',
 

@@ -1,6 +1,7 @@
 import SessionHarnessBadge from './SessionHarnessBadge';
 import SessionSearch from './SessionSearch';
 import { handleSearchKey } from './session-shortcuts';
+import { useMediaQuery } from './useMediaQuery';
 import { searchSessionsAndFolders } from './session-search';
 import { TodoBadge } from './TodoBadge';
 import { createContext, memo, useCallback, useContext, useLayoutEffect, useMemo, useState, useRef, useEffect, useId } from 'react';
@@ -222,7 +223,7 @@ function insertionLine(placement, T) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-const SessionItem = memo(function SessionItem({ compact, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
+const SessionItem = memo(function SessionItem({ compact, touchUi = false, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
   const drag = useDraggable({
     id: `${attention ? 'attention' : (pinned ? 'pin' : 's')}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: isPinned(session) },
@@ -242,7 +243,8 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
   const [focused, setFocused] = useState(false);
   // 停止已发出、还没回话：按钮常显、禁用，元信息里写「停止中…」（usePendingSessionActions.ts）
   const stopping = session.stopping === true;
-  const showStop = hovered || focused || stopping;
+  // 触屏（没有悬停）：停止按钮常驻，另加一个「⋯」打开右键菜单 —— 长按已经留给拖拽归档了
+  const showStop = touchUi || hovered || focused || stopping;
   const detail = getRunningSessionDetail(session) || stripSessionPrefix(session.sessionId);
   const phase = effectiveSessionPhase(session);
   const detailTitle = compact ? [detail, getSessionGitLabel(session)?.title].filter(Boolean).join(' · ') : detail;
@@ -293,6 +295,27 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
             style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin" size={11} /></span>
         )}
         <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{age}</span>
+        {touchUi && !editing && (
+          <button
+            type="button"
+            className="sess-more"
+            aria-haspopup="menu"
+            aria-label={t('sessions.rowActions', { title: getRunningSessionTitle(session) })}
+            title={t('sessions.rowActionsTitle')}
+            onClick={e => {
+              e.stopPropagation();
+              const { left, bottom } = e.currentTarget.getBoundingClientRect();
+              openMenu({ clientX: left, clientY: bottom }, { type: 'session', session, machineId });
+            }}
+            onPointerDown={e => e.stopPropagation()}
+            onMouseDown={e => e.stopPropagation()}
+            onTouchStart={e => e.stopPropagation()}
+            style={{
+              background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', flexShrink: 0,
+              minWidth: T.controlSize, minHeight: T.controlSize, padding: 0,
+              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+            }}><Icon name="more" size={16} /></button>
+        )}
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
         {pinned && (
           <button
@@ -321,7 +344,8 @@ const SessionItem = memo(function SessionItem({ compact, session, machineId, ind
             title={t(stopping ? 'sessions.stopping' : 'sessions.stopTitle')}
             aria-label={t('sessions.stopAria', { target: `${machineId}:${getRunningSessionTitle(session)}` })}
             style={{
-              position: 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: stopping ? 'default' : 'pointer',
+              // 触屏上常驻：占自己的位置，不再浮在时间上面
+              position: touchUi ? 'static' : 'absolute', right: '100%', zIndex: 1, background: T.bgCard, border: `1px solid ${T.border}`, color: T.danger, cursor: stopping ? 'default' : 'pointer',
               minWidth: T.controlSize, minHeight: T.controlSize, padding: T.space1,
               lineHeight: 1, flexShrink: 0, borderRadius: T.radiusSm,
               display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
@@ -381,7 +405,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
         isOpened={openSessionKeys.has(k)}
         msgBadge={callbacks.messageBadges?.get(k)}
         taskIds={callbacks.sessionTasks?.get(k)} migrationBadge={callbacks.sessionMigrations?.get(k)}
-        actions={actions} canStop={!!callbacks.onStop} canClose={!!callbacks.onClose} openMenu={openMenu}
+        touchUi={callbacks.touchUi} actions={actions} canStop={!!callbacks.onStop} canClose={!!callbacks.onClose} openMenu={openMenu}
         filing={!!callbacks.folderPaths}
         editing={editingKey === `sess:${k}`}
         setEditingKey={setEditingKey} T={T}
@@ -761,6 +785,8 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 // 「会话」页签。从上到下：置顶组 → 项目文件夹 → （管理员看全部时按人）→ 未归类平铺。
 // projectFolders：这个人的文件夹树 [{ id, name, parentId }]；null = relay 不支持（旧版本），这一层与菜单里的文件夹项都不出现。
 function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
+  // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
+  const touchUi = useMediaQuery('(hover: none)');
   useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
@@ -833,7 +859,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
-    compact,
+    compact, touchUi,
     onShare, onTransfer: isAdmin ? onTransfer : undefined, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
     onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder),
     folderPaths: useMemo(() => projectFolders ? flattenFolderPaths(projectFolders) : null, [projectFolders]),

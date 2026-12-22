@@ -437,3 +437,54 @@ describe('快捷键与焦点', () => {
     expect(opened()).toEqual([]);
   });
 });
+
+describe('触屏与可访问性', () => {
+  function stubHoverNone() {
+    return vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+      matches: query === '(hover: none)', media: query, onchange: null,
+      addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; },
+    }));
+  }
+
+  test('触屏（hover: none）：每行常驻「⋯」打开同一个菜单，停止按钮常驻', async () => {
+    const media = stubHoverNone();
+    try {
+      await openSession();
+      const more = item('/w/a').querySelector('button[aria-haspopup="menu"]');
+      expect(more.getAttribute('aria-label')).toBe('main 的操作');
+      const stop = item('/w/a').querySelector('button.sess-stop');
+      expect(stop.style.opacity).toBe('1');
+      expect(stop.style.pointerEvents).toBe('auto');
+      await act(async () => { more.click(); });
+      const menu = document.querySelector('[role="menu"]');
+      expect(menu).not.toBeNull();
+      expect(menu.textContent).toContain('重命名');
+      expect(sent('open_terminal')).toHaveLength(1);   // 点「⋯」不会顺带打开 / 切换会话
+    } finally {
+      media.mockRestore();
+    }
+  });
+
+  test('有悬停的设备上没有「⋯」，停止按钮平时隐藏', async () => {
+    await openSession();
+    expect(item('/w/a').querySelector('button[aria-haspopup="menu"]')).toBeNull();
+    expect(item('/w/a').querySelector('button.sess-stop').style.opacity).toBe('0');
+  });
+
+  test('侧栏分隔条是 role=separator，→ 变宽、← 变窄，并记住宽度', async () => {
+    await openSession();
+    const handle = host.querySelector('[role="separator"][aria-label="侧栏宽度：拖动或用 ←/→ 调整，双击恢复默认"]');
+    expect(handle.getAttribute('aria-orientation')).toBe('vertical');
+    expect(handle.tabIndex).toBe(0);
+    const before = Number(handle.getAttribute('aria-valuenow'));
+    await act(async () => { fireKey(handle, 'keydown', { key: 'ArrowRight', code: 'ArrowRight' }); });
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBe(before + 16);
+    expect(localStorage.getItem('sidebar-width')).toBe(String(before + 16));
+    await act(async () => { fireKey(handle, 'keydown', { key: 'ArrowLeft', code: 'ArrowLeft' }); });
+    await act(async () => { fireKey(handle, 'keydown', { key: 'ArrowLeft', code: 'ArrowLeft' }); });
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBe(before - 16);
+    for (let i = 0; i < 40; i += 1) await act(async () => { fireKey(handle, 'keydown', { key: 'ArrowLeft', code: 'ArrowLeft' }); });
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBe(Number(handle.getAttribute('aria-valuemin')));
+    expect(host.querySelector('input[type="search"]')).not.toBeNull();   // 键盘调窄不会把侧栏收起
+  });
+});

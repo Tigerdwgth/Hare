@@ -50,6 +50,8 @@ const en: DomainShape<typeof zh> = {
   closeTabTitle: 'Close this tab (the process keeps running)',
   stopTitle: 'Stop this session',
   stopAria: 'Stop {target}',
+  rowActions: 'Actions for {title}',
+  rowActionsTitle: 'More actions',
   machineChipTitle: 'Dev machine {machine}',
 
   groupSessions: { one: '{count} session', other: '{count} sessions' },
