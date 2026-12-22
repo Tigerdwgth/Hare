@@ -25,6 +25,8 @@
 
 import { buildSessionTree, flattenFolderPaths } from '../../folder-tree.js'
 import { translate, type Locale } from '../../i18n'
+import { interpolate } from '../../i18n/catalog'
+import zhPixel from '../../i18n/locales/zh-CN/pixel'
 
 import { TileType, FurnitureType } from '../types.js'
 import type {
@@ -165,8 +167,8 @@ const ROOT_ROOM = 'root'
 const EMPTY_ROOM = ''
 const MERGED_ROOM = '__more__'
 
-/** 写进楼层数据（签名、排序、存档）的内置房间名：与界面语言无关 */
-const DATA_LOCALE: Locale = 'zh-CN'
+/** 写进楼层数据（签名、排序、存档）的内置房间名：与界面语言无关。直接带上中文这一个功能域，英文界面不加载整份中文词条 */
+const DATA_NAMES = zhPixel
 
 /** 房间名牌上显示的名字与悬停全称。内置房间按房间键认（存档是在哪种语言下生成的都一样），其余用存下来的名字。 */
 export function townPlaceText(place: TownPlace, locale: Locale): { label: string; title: string } {
@@ -262,7 +264,7 @@ export function buildTownSpec(
       }
     }
     visit(rootFolders)
-    const uncategorized = translate(DATA_LOCALE, 'pixel.roomUncategorized')
+    const uncategorized = DATA_NAMES.roomUncategorized
     if (rootSessions.length || !rooms.length) rooms.push({
       key: townRoomKey(key, ROOT_ROOM), label: uncategorized, path: uncategorized,
       sessionKeys: rootSessions.map(townSessionKey).sort(),
@@ -347,7 +349,7 @@ function capRooms(rooms: TownRoomSpec[], maxRooms: number, machineKey: string): 
   const rest = ranked.slice(Math.max(1, maxRooms - 1))
   const merged: TownRoomSpec = {
     key: townRoomKey(machineKey, MERGED_ROOM),
-    label: translate(DATA_LOCALE, 'pixel.roomMerged', { count: rest.length }),
+    label: interpolate(DATA_NAMES.roomMerged.other, { count: rest.length }),
     path: rest.map((r) => r.path).join('\n'),
     sessionKeys: rest.flatMap((r) => r.sessionKeys).sort((a, b) => a.localeCompare(b)),
   }
@@ -518,7 +520,7 @@ export function planFloor(
   // 否则这层楼就是一屏实心墙，看着像坏了
   const specRooms: TownRoomSpec[] = spec.rooms.length
     ? spec.rooms
-    : [{ key: townRoomKey(spec.key, EMPTY_ROOM), label: translate(DATA_LOCALE, 'pixel.roomEmpty'), path: '', sessionKeys: [] }]
+    : [{ key: townRoomKey(spec.key, EMPTY_ROOM), label: DATA_NAMES.roomEmpty, path: '', sessionKeys: [] }]
   const capped = capRooms(specRooms, Math.min(FLOOR_MAX_ROOMS, maxPerBand * maxBands), spec.key)
   const { rooms, bands } = layoutRooms(capped.rooms, grid, capped.mergedDirs)
   const { seatOfSession, seatsByRoom, unseated } = planSeats(rooms, opts.preferredSeats)

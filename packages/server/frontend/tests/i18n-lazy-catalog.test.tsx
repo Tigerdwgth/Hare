@@ -47,6 +47,26 @@ describe('懒加载的词条', () => {
     expect(seen.every(entry => !entry.includes('common.cancel'))).toBe(true);
   });
 
+  // 其余测试文件由 setup-jsdom 预载了两种语言，固定去查中文的代码在那里看不出错
+  test('只加载了英文：服务端报错照样翻译，像素办公室照样生成楼层（内置房间名仍以中文进数据）', async () => {
+    await i18n.loadCatalog('en');
+    i18n.chooseLocale('en');
+    expect(i18n.hasCatalog('zh-CN')).toBe(false);
+    const { describeServerMessage } = await import('../src/i18n/server-errors');
+    expect(describeServerMessage({ code: 'reserved_session_name', params: { prefix: 'cc-' }, error: '原文' })).toMatch(/^Names starting with "cc-" are reserved/);
+    expect(describeServerMessage({ code: 'some_future_code', error: '原文' })).toBe('原文');
+
+    const { buildTownSpec, buildFloorPlan, townPlaceText } = await import('../src/pixel-office/layout/townLayout');
+    const folders = { workbox: Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, name: `folder-${i}` })) };
+    const [spec] = buildTownSpec([], [{ machineId: 'workbox' }], folders);
+    const { plan } = buildFloorPlan(spec, { width: 1200, height: 800 });
+    expect(plan.rooms.some(room => /^其他 \d+ 个分类$/.test(room.label))).toBe(true);
+    const [empty] = buildTownSpec([], [{ machineId: 'workbox' }]);
+    expect(empty.rooms.map(room => room.label)).toEqual(['未归类']);
+    expect(townPlaceText({ key: empty.rooms[0].key, houseKey: 'workbox', label: '未归类' } as Parameters<typeof townPlaceText>[0], 'en').label).not.toBe('未归类');
+    expect(i18n.hasCatalog('zh-CN')).toBe(false);
+  });
+
   test('连续切换以最后一次为准', async () => {
     await i18n.loadCatalog('zh-CN');
     i18n.chooseLocale('zh-CN');

@@ -18,9 +18,9 @@ function isParams(value: unknown): value is LooseParams {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-/** 服务端的 code 有没有对应的词条。 */
+/** 服务端的 code 有没有对应的词条。只查当前语言：另一种语言的分块不一定加载了，两边的键有测试保证一致。 */
 export function knowsServerCode(code: unknown): code is string {
-  return typeof code === 'string' && /^[a-z][a-z0-9_]*$/.test(code) && lookup('zh-CN', `errors.${code}`) !== undefined;
+  return typeof code === 'string' && /^[a-z][a-z0-9_]*$/.test(code) && lookup(getLocale(), `errors.${code}`) !== undefined;
 }
 
 /**
