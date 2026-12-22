@@ -262,7 +262,7 @@ describe('分隔条可以用键盘调', () => {
     const handle = shell().querySelector('[role="separator"]');
     expect(handle.getAttribute('aria-orientation')).toBe('vertical');
     expect(handle.tabIndex).toBe(0);
-    expect(handle.getAttribute('aria-label')).toBe('文档面板宽度：拖动或用 ←/→ 调整');
+    expect(handle.getAttribute('aria-label')).toBe('文档面板宽度：拖动或用左右方向键调整');
     const key = (k) => act(async () => { handle.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); });
     const before = sideWidth();
     await key('ArrowLeft');

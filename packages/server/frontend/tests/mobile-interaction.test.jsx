@@ -2,7 +2,7 @@
 // 停止 / 改名的确认与回显、标签页标题里的等待数、断线时的输入。MobileShell 及其子组件全是真组件，
 // 替身只有宿主 API（tests/support/dashboard-harness.js）。
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
@@ -15,6 +15,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host;
 let root;
 let restoreHost;
+
+// 终端面板是懒加载的，第一次 import 要现转译 xterm 那一串模块：先加载好，别算进用例的超时里
+beforeAll(async () => { await import('../src/mobile/MobileTerminal.jsx'); }, 60_000);
 
 beforeEach(() => {
   host = document.createElement('div');

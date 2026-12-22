@@ -2,7 +2,7 @@
 // 标签页标题里的等待数、触屏与键盘可达。App → Dashboard → 侧栏 / 终端全是真组件，
 // 替身只有宿主 API（tests/support/dashboard-harness.js）。
 
-import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -14,6 +14,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let host;
 let root;
 let restoreHost;
+
+// 终端面板是懒加载的，第一次 import 要现转译 xterm 那一串模块：机器忙时能有好几秒。
+// 先在这里加载好，别让这段时间算进第一条打开终端的用例的超时里
+beforeAll(async () => { await import('../src/TerminalPanel.jsx'); }, 60_000);
 
 beforeEach(() => {
   host = document.createElement('div');
@@ -54,6 +58,8 @@ async function openSession() {
   });
   await act(async () => { item('/w/a').click(); });
   await act(async () => { await vi.dynamicImportSettled(); });
+  // 面板显示后 100ms 会量尺寸并把焦点交给终端（TerminalPanel 的 visible 效应）：等它做完，免得和后面的焦点断言抢
+  await act(async () => { await sleep(150); });
   expect(sent('open_terminal')).toHaveLength(1);
 }
 
@@ -473,7 +479,7 @@ describe('触屏与可访问性', () => {
 
   test('侧栏分隔条是 role=separator，→ 变宽、← 变窄，并记住宽度', async () => {
     await openSession();
-    const handle = host.querySelector('[role="separator"][aria-label="侧栏宽度：拖动或用 ←/→ 调整，双击恢复默认"]');
+    const handle = host.querySelector('[role="separator"][aria-label="侧栏宽度：拖动或用左右方向键调整，双击恢复默认"]');
     expect(handle.getAttribute('aria-orientation')).toBe('vertical');
     expect(handle.tabIndex).toBe(0);
     const before = Number(handle.getAttribute('aria-valuenow'));
