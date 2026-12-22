@@ -1,39 +1,25 @@
-import { useContext } from 'react';
+import { useContext, useRef } from 'react';
 import type { IBufferRange, ILink, Terminal } from '@xterm/xterm';
 import { LatestDocs } from './docs/latest-docs';
+import { readCells, webLinkAt } from './terminal-web-links';
 
 interface Candidate { text: string; target: string; range: IBufferRange; otherPart?: IBufferRange; singleTargets?: string[] }
-interface Cell { x: number; y: number }
 interface Session { machineId: string; sessionId: string }
 type Hover = Pick<ILink, 'hover' | 'leave'>;
 
-// Index UTF-16 matches back to terminal cells. Both wide glyphs and combining
-// marks break a direct string-offset to column conversion.
+// Join the rows xterm soft-wrapped and index matches back to terminal cells.
 function readLine(term: Terminal, row: number, joinSoftWraps: boolean) {
   const buffer = term.buffer.active;
-  let start = row - 1;
-  while (joinSoftWraps && start > 0 && buffer.getLine(start)!.isWrapped) start--;
-  let text = '';
-  const starts: Cell[] = [], ends: Cell[] = [];
-  for (let y = start; y < buffer.length; y++) {
-    const line = buffer.getLine(y)!;
-    if (y > start && (!joinSoftWraps || !line.isWrapped)) break;
-    const used = line.translateToString(true).length;
-    let offset = 0;
-    for (let x = 0; x < term.cols && offset < used; x++) {
-      const cell = line.getCell(x)!;
-      const width = cell.getWidth();
-      if (!width) continue;
-      const chars = cell.getChars() || ' ';
-      text += chars;
-      offset += chars.length;
-      for (let i = 0; i < chars.length; i++) {
-        starts.push({ x: x + 1, y: y + 1 });
-        ends.push({ x: x + width, y: y + 1 });
-      }
-    }
+  let y = row - 1;
+  while (joinSoftWraps && y > 0 && buffer.getLine(y)!.isWrapped) y--;
+  const line = readCells(term, y);
+  while (joinSoftWraps && buffer.getLine(++y)?.isWrapped) {
+    const next = readCells(term, y);
+    line.text += next.text;
+    line.starts.push(...next.starts);
+    line.ends.push(...next.ends);
   }
-  return { text, starts, ends };
+  return line;
 }
 
 // URI alternatives consume the entire URL before the filename alternative.
@@ -129,8 +115,12 @@ function isFeishuDocument(uri: string) {
   return /(^|\.)(feishu\.cn|larksuite\.com)$/.test(url.hostname) && /^\/(?:drive\/)?(?:docs?|docx|wiki|sheets?|base|bitable|slides?|mindnotes?|file)\//i.test(url.pathname);
 }
 
+/** 查到的 / 没查到的文件多久内不再问。没查到的多半是还没写完，很快再看一次。 */
+const FOUND_MS = 30_000, MISSING_MS = 2000;
+
 export function useTerminalDocuments(session: Session, reportError: (message: string) => void) {
   const docs = useContext(LatestDocs);
+  const probed = useRef(new Map<string, { path: string | null; at: number }>());
   function supported() {
     const ctx = docs();
     return ctx && Array.isArray(ctx.features) && ctx.features.includes('show/1') &&
@@ -152,7 +142,22 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   }
   async function probe(target: string) {
     if (!supported()) return null;
-    return docs()!.client.probeShow(session, target) as Promise<string | null>;
+    const path = await (docs()!.client.probeShow(session, target) as Promise<string | null>);
+    probed.current.set(target, { path, at: performance.now() });
+    return path;
+  }
+  /** 刚查过的直接用：输出一刷新 xterm 就把整行的链接重问一遍，每次都等开发机的话鼠标下的链接会一闪一闪。 */
+  function recent(candidates: Candidate[]) {
+    const targets = candidates.flatMap(c => [c.target, ...c.singleTargets ?? []]);
+    const fresh = (target: string) => {
+      const hit = probed.current.get(target);
+      return hit && performance.now() - hit.at < (hit.path ? FOUND_MS : MISSING_MS) ? hit : undefined;
+    };
+    if (!targets.every(fresh)) return null;
+    return candidates.flatMap(c => {
+      const { path } = fresh(c.target)!;
+      return path === null || c.singleTargets?.some(target => fresh(target)!.path) ? [] : [{ ...c, path }];
+    });
   }
   function openFile(path: string, event?: MouseEvent) {
     if (event?.ctrlKey || event?.metaKey) {
@@ -163,19 +168,28 @@ export function useTerminalDocuments(session: Session, reportError: (message: st
   return {
     openWeb,
     install(term: Terminal, hover: Hover) {
+      let asked = 0;
       return term.registerLinkProvider({
         provideLinks(row, callback) {
-          void resolveCandidates(documentCandidates(term, row), probe).then(links => callback(links.map(c =>
-            fileLink(term, c, hover, event => openFile(c.path, event)))));
+          const question = ++asked;
+          const candidates = documentCandidates(term, row);
+          const reply = (links: (Candidate & { path: string })[]) => callback(links.map(c =>
+            fileLink(term, c, hover, event => openFile(c.path, event))));
+          const known = recent(candidates);
+          if (known) { reply(known); return; }
+          // xterm 等所有 provider 都回了才认链接：先回「没有」，同一行的网址马上能点；文件查到了再补一次。
+          // 这时鼠标已经去了别的行就不补，否则会盖掉那一行的结果
+          callback(undefined);
+          void resolveCandidates(candidates, probe).then(links => { if (question === asked && links.length) reply(links); });
         },
       });
     },
     tap(term: Terminal, col: number, row: number, onMiss: () => void) {
       const y = row + term.buffer.active.viewportY;
-      const candidates = lineTargets(term, y).filter(({ range: r }) =>
+      const url = webLinkAt(term, col, y);
+      if (url) { openWeb(url); return; }
+      const candidates = documentCandidates(term, y).filter(({ range: r }) =>
         (y > r.start.y || col >= r.start.x) && (y < r.end.y || col <= r.end.x));
-      const url = candidates.find(c => /^https?:/i.test(c.target));
-      if (url) { openWeb(url.text); return; }
       if (!candidates.length) { onMiss(); return; }
       void resolveCandidates(candidates, probe).then(([link]) => link ? openFile(link.path) : onMiss());
     },

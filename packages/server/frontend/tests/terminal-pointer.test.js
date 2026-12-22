@@ -16,11 +16,12 @@ import {
 import {
   attachTerminalPointer, detectForceSelectionModifier, withForcedSelection,
 } from '../src/terminal-pointer.js';
+import { selectionText } from '../src/terminal-command-copy.js';
 
 let term, container, restoreLayout, attached, sent, copied, opened;
 let linkProviders = [];
 
-async function setup({ mouseReporting = true, text = 'hello world https://example.com tail' } = {}) {
+async function setup({ mouseReporting = true, text = 'hello world https://example.com tail', readSelection = () => selectionText(term, 'claude') } = {}) {
   container = document.createElement('div');
   document.body.appendChild(container);
   linkProviders = [];
@@ -44,6 +45,7 @@ async function setup({ mouseReporting = true, text = 'hello world https://exampl
     sendInput: (t) => sent.push(t),
     onCopy: (t) => copied.push(t),
     openLink: (uri) => opened.push(uri),
+    readSelection,
   });
   return { term, container };
 }
@@ -145,8 +147,7 @@ describe('基本特性：能选中', () => {
   });
 
   it('拖选松手即复制（copy-on-select）', async () => {
-    await setup();
-    vi.spyOn(term, 'getSelection').mockReturnValue('selected text');
+    await setup({ readSelection: () => 'selected text' });
 
     fireMouse(screenEl(), 'mousedown', { x: 0, y: 0 });
     fireMouse(document, 'mousemove', { x: 20 * CELL_WIDTH, y: 0 });
@@ -188,7 +189,7 @@ describe('withForcedSelection 代理', () => {
 });
 
 describe('基本特性：能点链接', () => {
-  it('WebLinksAddon 已加载并注册了 link provider（不装它终端里的 URL 根本不是链接）', async () => {
+  it('注册了 link provider（不装它终端里的 URL 根本不是链接）', async () => {
     await setup();
     expect(linkProviders.length).toBeGreaterThan(0);
   });
@@ -204,7 +205,7 @@ describe('基本特性：能点链接', () => {
     const ss = term._core._selectionService;
     const spy = vi.spyOn(ss, 'handleMouseDown');
 
-    // 走 WebLinksAddon 的公开 hover 回调，与线上运行时是同一个函数
+    // 走注册进去的 hover 回调，与线上运行时是同一个函数
     const link = await findFirstLink();
     link.hover(new window.MouseEvent('mousemove'), link.text, link.range);
 
@@ -305,8 +306,57 @@ describe('dispose 后不再有残留监听', () => {
 
 // ── 测试辅助 ──
 
+describe('网址点击与复制', () => {
+  /** 第 col 列、第 row 行（从 1 起）中间的坐标。 */
+  const at = (col, row) => ({ x: (col - 0.5) * CELL_WIDTH, y: (row - 0.5) * CELL_HEIGHT });
+  const click = (col, row) => {
+    fireMouse(screenEl(), 'mousemove', at(col, row));
+    fireMouse(screenEl(), 'mousedown', at(col, row));
+    fireMouse(screenEl(), 'mouseup', at(col, row));
+  };
+  const OSC = '\x1b]8;;https://example.com/report?id=7\x1b\\报告\x1b]8;;\x1b\\';
+
+  it.each([true, false])('程序自带的超链接一点就开，不弹确认框（鼠标上报 %s）', async (mouseReporting) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await setup({ mouseReporting, text: `见 ${OSC} 。` });
+    click(5, 1);
+    expect(opened).toEqual(['https://example.com/report?id=7']);
+    expect(term.element.title).toBe('https://example.com/report?id=7');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sent.filter((t) => t.includes('<0;'))).toEqual([]);
+  });
+
+  it('内容滚到静止的鼠标下面、xterm 还没认出链接时，点下去照样打开', async () => {
+    await setup({ text: `x ${OSC}` });
+    fireMouse(screenEl(), 'mousedown', at(4, 1));
+    fireMouse(document, 'mouseup', at(4, 1));
+    expect(opened).toEqual(['https://example.com/report?id=7']);
+    expect(sent).toEqual([]);
+  });
+
+  it('在网址上拖着选字，不会顺带把它打开', async () => {
+    await setup({ mouseReporting: false });
+    fireMouse(screenEl(), 'mousemove', at(14, 1));
+    fireMouse(screenEl(), 'mousedown', at(14, 1));
+    fireMouse(screenEl(), 'mousemove', at(22, 1));
+    fireMouse(screenEl(), 'mouseup', at(22, 1));
+    expect(opened).toEqual([]);
+  });
+
+  it('⌘C / 右键复制拿到的也是还原过的多行代码', async () => {
+    await setup({ text: '  cd /srv/app\r\n  npm ci' });
+    term.select(2, 0, 80 + 6);
+    const data = {};
+    const event = new window.Event('copy', { bubbles: true, cancelable: true });
+    event.clipboardData = { setData: (type, text) => { data[type] = text; } };
+    term.textarea.dispatchEvent(event);
+    expect(data).toEqual({ 'text/plain': 'cd /srv/app\nnpm ci' });
+    expect(event.defaultPrevented).toBe(true);
+  });
+});
+
 /**
- * 通过公开 API registerLinkProvider 捕获 WebLinksAddon 注册的 provider，
+ * 通过公开 API registerLinkProvider 捕获注册进去的 provider，
  * 不去摸 Linkifier 的私有字段（那会随 xterm 版本漂移）。
  */
 function findFirstLink() {

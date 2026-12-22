@@ -14,7 +14,7 @@ import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
 import { copyTextToClipboard } from '../clipboard';
-import { selectionAsCommand } from '../terminal-command-copy';
+import { selectionAsCommand, selectionText } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
 import { createUploadTransport } from '../upload-transport';
@@ -105,6 +105,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const [directKeyboard, setDirectKeyboard] = useState(false);
   const [permissionOptions, setPermissionOptions] = useState([]);
 
+  /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
+  const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
   const sendText = useCommittedCallback(text => {
     if (!connected || wsRef.current?.readyState !== WebSocket.OPEN) return false;
     return transport.sendInput(encodeInput(text));
@@ -350,7 +352,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       cancelLongPress();
       if (longPressFired) {
         // 长按已经把整行选中了，松手这一下（真用户手势）负责复制
-        const text = term.getSelection();
+        const text = readSelection();
         if (text && text.trim()) copy(text, tNow('mobile.copiedLine'));
         else notify(tNow('mobile.emptyLine'));
         return;
@@ -741,7 +743,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           const term = termRef.current;
           if (!term) return;
           // 有选区（长按选的那一行）就复制它，否则复制整个终端缓冲区，与桌面版「复制」一致
-          const sel = term.getSelection();
+          const sel = readSelection();
           if (sel) { copy(sel, tNow('mobile.copiedSelection')); term.clearSelection(); return; }
           term.selectAll();
           const all = term.getSelection();
@@ -752,7 +754,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           const term = termRef.current;
           if (!term) return;
           // 长按只能选一行，selectionAsCommand 会把这一行所在的整条命令找全再拼成一行
-          const command = selectionAsCommand(term);
+          const command = selectionAsCommand(term, harness);
           if (!command) { notify(tNow('mobile.selectCommandFirst'), true); return; }
           copy(command, tNow('mobile.copiedCommand'));
           term.clearSelection();

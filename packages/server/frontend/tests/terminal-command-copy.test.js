@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { Terminal } from '@xterm/xterm';
 import { write } from './setup-jsdom.js';
 import {
-  continuationEdges, joinCommandRows, expandToCommand, selectionAsCommand, MAX_EXPAND_ROWS,
+  continuationEdges, joinCommandRows, expandToCommand, selectionAsCommand, selectionText, MAX_EXPAND_ROWS,
 } from '../src/terminal-command-copy.js';
 
 // 用户报告的原始命令（公钥按真实长度级别写，结尾 `>>` 之后被 ink 折行）
@@ -200,5 +200,86 @@ describe('selectionAsCommand：真 xterm 选区', () => {
     await setup(cmd, 30);
     term.selectLines(0, 2);
     expect(selectionAsCommand(term)).toBe(cmd);
+  });
+});
+
+// 屏幕内容照真的 Claude Code 2.1.355 / Codex 0.179 在 60 列下画出来的样子写（同一段代码在两边各重放过一次）。
+describe('selectionText：普通复制还原被屏宽折开的代码', () => {
+  async function copy(rows, { cols = 60, harness = 'claude', from = 2 } = {}) {
+    const term = new Terminal({ cols, rows: 24, allowProposedApi: true });
+    term.open(document.createElement('div'));
+    await write(term, rows.join('\r\n'));
+    const last = rows.at(-1).length;
+    term.select(from, 0, (rows.length - 1) * cols - from + last);
+    return selectionText(term, harness);
+  }
+
+  it('几条命令：只去掉程序加的缩进，一行还是一行', async () => {
+    expect(await copy(['  cd /srv/app', '  npm ci', '  npm run build'])).toBe('cd /srv/app\nnpm ci\nnpm run build');
+  });
+
+  it('在空格处折开的命令拼回一行，后面另一条命令不拼进来', async () => {
+    expect(await copy([
+      '  docker run --rm -v /srv/data:/data --name workbox',
+      '  registry.example.com/team/image:latest',
+      '  docker logs workbox',
+    ])).toBe('docker run --rm -v /srv/data:/data --name workbox registry.example.com/team/image:latest\ndocker logs workbox');
+  });
+
+  it('下一行放得进上一行剩下的位置：是原文的换行', async () => {
+    expect(await copy(['  first', '  second'])).toBe('first\nsecond');
+  });
+
+  it('比一整行还长的词从中间切开，拼回去不多空格', async () => {
+    const line = `SSH=['ssh','-T','-o','BatchMode=yes','-o','ServerAliveInterval=30','kai@workbox']`;
+    expect(await copy(['  ' + line.slice(0, 58), '  ' + line.slice(58), '  def run():', '      return SSH']))
+      .toBe(`${line}\ndef run():\n    return SSH`);
+  });
+
+  it('选项的值、一串环境变量折到下一行：不当成新的赋值语句', async () => {
+    expect(await copy(['  docker run --rm --name workbox --publish 8080:80 --env', '  APP_MODE=production image']))
+      .toBe('docker run --rm --name workbox --publish 8080:80 --env APP_MODE=production image');
+    expect(await copy(['  APP_MODE=production APP_REGION=example APP_LOG_LEVEL=info', '  APP_WORKERS=4 node server.js']))
+      .toBe('APP_MODE=production APP_REGION=example APP_LOG_LEVEL=info APP_WORKERS=4 node server.js');
+  });
+
+  it('正好写到边上的完整命令，下一行是新命令：不拼', async () => {
+    const first = 'rsync -a --delete /srv/app/build/ kai@workbox:/srv/www/ap';
+    expect(first.length).toBe(57);
+    expect(await copy(['  ' + first, '  sudo systemctl restart app'])).toBe(`${first}\nsudo systemctl restart app`);
+  });
+
+  it('续行符和 here-doc 后面是原文的换行', async () => {
+    const long = '  docker run --rm --volume /srv/data:/data --name workbox \\';
+    expect(await copy([long, '  registry.example.com/image'])).toBe(`${long.trim()}\nregistry.example.com/image`);
+  });
+
+  it('Codex 的续行保留原来的缩进，还会在 / 后面断开', async () => {
+    const rows = ['  if ready:', '      open("/srv/data/reports/training/checkpoints/', '      weekly/summary.json")'];
+    expect(await copy(rows, { harness: 'codex' }))
+      .toBe('if ready:\n    open("/srv/data/reports/training/checkpoints/weekly/summary.json")');
+  });
+
+  it('zmx 恢复历史后软换行变成真换行：写满一整行、下一行顶格的接回去', async () => {
+    const line = 'curl -fsSL https://example.com/releases/download/v1.2.3/install-workbox.sh | bash -s -- --yes';
+    expect(await copy([line.slice(0, 60), line.slice(60)], { from: 0 })).toBe(line);
+  });
+
+  it('程序直接打印的顶格行（ls、日志）原样', async () => {
+    const rows = ['total 24 drwxr-xr-x  5 kai staff  160 Dec 21 20:00 build', 'drwxr-xr-x-long-name-here  5 kai staff'];
+    expect(await copy(rows, { from: 0 })).toBe(rows.join('\n'));
+  });
+
+  it('表格和边框原样', async () => {
+    const rows = ['  │ workbox │ online  │ 12 sessions and some more text  │', '  │ laptop-a │ offline │'];
+    expect(await copy(rows)).toBe('│ workbox │ online  │ 12 sessions and some more text  │\n│ laptop-a │ offline │');
+  });
+
+  it('只选了一行里的一段：一个字不改', async () => {
+    const term = new Terminal({ cols: 60, rows: 5, allowProposedApi: true });
+    term.open(document.createElement('div'));
+    await write(term, '  a   b  ');
+    term.select(1, 0, 6);
+    expect(selectionText(term, 'claude')).toBe(' a   b');
   });
 });

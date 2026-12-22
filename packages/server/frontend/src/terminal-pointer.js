@@ -25,8 +25,8 @@
 //   2. 鼠标停在链接上时必须原样放行给 xterm；
 //   3. 裸左键拖选补交给 handleMouseDown 的事件必须带上强制选中修饰键。
 
-import { WebLinksAddon } from '@xterm/addon-web-links';
-import { createPointerTracker, buildClickSequence, clientXYToCell } from './terminal-mouse-click';
+import { printedLinks, webLinkAt } from './terminal-web-links';
+import { CLICK_DRAG_THRESHOLD_PX, createPointerTracker, buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 
 /**
  * 探测本平台上「强制本地选中」用哪个修饰键 —— 直接问 xterm 自己，而不是重新判定平台。
@@ -71,10 +71,11 @@ export function withForcedSelection(ev, modifier) {
  * @param {object} opts
  * @param {(text: string) => void} opts.sendInput   把数据送进 PTY
  * @param {(text: string) => void} opts.onCopy      复制入口（由调用方决定剪贴板策略）
- * @param {(uri: string, event: MouseEvent) => void} [opts.openLink]  链接激活，默认新标签打开
+ * @param {(uri: string, event: MouseEvent) => void} opts.openLink  点了网址
+ * @param {() => string} opts.readSelection  取选中的文字（terminal-command-copy.js 的 selectionText）
  * @returns {{ dispose: () => void }}
  */
-export function attachTerminalPointer(term, container, { sendInput, onCopy, openLink, documents } = {}) {
+export function attachTerminalPointer(term, container, { sendInput, onCopy, openLink, documents, readSelection } = {}) {
   const core = term._core;
   const selectionService = core?._selectionService;
   const forceModifier = detectForceSelectionModifier(selectionService);
@@ -83,21 +84,25 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   const mouseActive = () => term.modes.mouseTrackingMode !== 'none';
 
   // ── 链接 ──
-  // 没有这个 addon，终端里的 URL 根本不会被识别成链接（本项目此前从未装过，
-  // 所以「点不了链接」不是回归而是一直缺失）。hover/leave 是公开 API，
-  // 用它维护「指针是否停在链接上」，避免去摸 Linkifier 私有字段。
+  // hover/leave 维护「指针是否停在链接上」，避免去摸 Linkifier 私有字段。
   let overLink = false;
-  const webLinks = new WebLinksAddon(
-    (event, uri) => {
-      if (openLink) openLink(uri, event);
-      else window.open(uri, '_blank', 'noopener,noreferrer');
+  let pressed = null;   // 最近一次左键按下的位置
+  const open = (event, uri) => {
+    // 在网址上拖着选字、双击选词的第二下，都不是要打开它
+    if (event.detail > 1 || (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > CLICK_DRAG_THRESHOLD_PX)) return;
+    openLink(uri, event);
+  };
+  // 悬停时显示真实地址：程序自带的链接，显示的文字可以和地址不一样
+  const enter = (_event, uri) => { overLink = true; term.element.title = uri; };
+  const leave = () => { overLink = false; term.element.title = ''; };
+  // 程序自带的超链接（OSC 8）。不设的话 xterm 每点一次都弹一个英文确认框，开着鼠标上报时还点不动
+  term.options.linkHandler = { activate: open, hover: enter, leave };
+  const webLinks = term.registerLinkProvider({
+    provideLinks(row, callback) {
+      const links = printedLinks(term, row);
+      callback(links.length ? links.map((link) => ({ ...link, activate: open, hover: enter, leave })) : undefined);
     },
-    {
-      hover: () => { overLink = true; },
-      leave: () => { overLink = false; },
-    },
-  );
-  term.loadAddon(webLinks);
+  });
   const files = documents?.install(term, { hover: () => { overLink = true; }, leave: () => { overLink = false; } });
 
   // ── 鼠标 ──
@@ -114,6 +119,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   // 放行的三种情况就是上面的铁律 1、2 与「根本没开鼠标上报」。
   const onMouseDownCapture = (ev) => {
     if (ev.button !== 0) return;
+    pressed = { x: ev.clientX, y: ev.clientY };
     // 没开上报：xterm 原生选中/链接一切正常，我们不插手
     if (!mouseActive()) return;
     // 修饰键强制选中（mac: Option，其他: Shift）—— 与 iTerm2 一致，交回 xterm 原生路径
@@ -146,11 +152,14 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     if (action === 'click') {
       // 纯点击：合成 SGR 左键发给前台应用，随后聚焦终端以便继续输入
       const { col, row } = cellOf(ev.clientX, ev.clientY);
+      // 鼠标没动、内容滚到了它下面：xterm 要等鼠标动了才认链接，这里按格子再认一次
+      const uri = webLinkAt(term, col, row + term.buffer.active.viewportY);
+      if (uri) { open(ev, uri); return; }
       sendInput?.(buildClickSequence(col, row));
       term.focus();   // 焦点在 mousedown 就给过了，这里只是兜底（放行分支下 xterm 未必 focus）
     } else if (action === 'select') {
       // 拖选松手：copy-on-select（保留高亮）
-      const sel = term.getSelection();
+      const sel = readSelection();
       if (sel) onCopy?.(sel);
     }
   };
@@ -164,11 +173,20 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   const onSelectMouseUp = (ev) => {
     if (ev.button !== 0 || !selDragFromTerm) return;
     selDragFromTerm = false;
-    const sel = term.getSelection();
+    const sel = readSelection();
     if (sel) onCopy?.(sel);
   };
 
+  // ⌘C 和右键菜单的「复制」：xterm 会放进原样的选区，抢在它前面
+  const onCopyEvent = (ev) => {
+    if (!term.hasSelection()) return;
+    ev.clipboardData.setData('text/plain', readSelection());
+    ev.preventDefault();
+    ev.stopPropagation();
+  };
+
   container.addEventListener('mousedown', onMouseDownCapture, true);
+  container.addEventListener('copy', onCopyEvent, true);
   document.addEventListener('mousedown', onSelectMouseDown);
   document.addEventListener('mousemove', onMouseMoveDoc);
   document.addEventListener('mouseup', onMouseUpDoc);
@@ -178,11 +196,12 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
     dispose() {
       files?.dispose();
       container.removeEventListener('mousedown', onMouseDownCapture, true);
+      container.removeEventListener('copy', onCopyEvent, true);
       document.removeEventListener('mousedown', onSelectMouseDown);
       document.removeEventListener('mousemove', onMouseMoveDoc);
       document.removeEventListener('mouseup', onMouseUpDoc);
       document.removeEventListener('mouseup', onSelectMouseUp);
-      try { webLinks.dispose(); } catch { /* 终端已销毁则无需再卸载 */ }
+      webLinks.dispose();
     },
   };
 }

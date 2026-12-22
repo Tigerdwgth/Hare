@@ -21,7 +21,7 @@ import {
   openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
 } from './terminal-io';
 import { copyTextToClipboard as copyToClipboard } from './clipboard';
-import { selectionAsCommand } from './terminal-command-copy';
+import { selectionAsCommand, selectionText } from './terminal-command-copy';
 import { sendSlashCommand } from './slash-commands';
 import TerminalToolbar from './TerminalToolbar';
 import TerminalComposer from './TerminalComposer';
@@ -110,6 +110,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 输入框左边回形针按钮背后的文件选择框：iPad / 触屏上没法拖文件进来，粘贴也不顺手，要有个点得到的入口
   const filePickerRef = useRef(null);
   const sendLine = () => composerRef.current?.sendLine();
+
+  /** 选中的文字，屏幕折开的行拼回去（terminal-command-copy.js）。 */
+  const readSelection = useCommittedCallback(() => selectionText(termRef.current, harness));
 
   // 量一次当前容器能容纳的尺寸（判据与下限见 terminal-io.js）
   function measureSize() {
@@ -245,7 +248,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 「复制命令」按钮：选区 → 拼成一行的命令 → 剪贴板。没选中给出提示，别静默。
   const copyAsCommand = () => {
     const term = termRef.current;
-    const command = term ? selectionAsCommand(term) : '';
+    const command = term ? selectionAsCommand(term, harness) : '';
     if (!command) { notifyUpload(t('terminal.selectCommandFirst'), true); return; }
     copyTextToClipboard(command);
     term.clearSelection();
@@ -357,7 +360,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       const action = clipboardKeyAction(e, { isMac, hasSelection: term.hasSelection() });
       if (action === 'copy') {
         e.preventDefault();
-        copyTextToClipboard(term.getSelection());
+        copyTextToClipboard(readSelection());
         term.clearSelection();
         return false; // 阻止 xterm 发送 \x03
       }
@@ -504,7 +507,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 开启鼠标上报的应用接收裸左键，Option(mac)/Shift + 左键选中，
     // 悬停链接时放行给 xterm 才点得动链接。
     const pointerHandle = attachTerminalPointer(term, containerRef.current, {
-      documents, openLink: documents.openWeb,
+      documents, openLink: documents.openWeb, readSelection,
       sendInput: (text) => sendText(text),
       onCopy: (text) => copyTextToClipboard(text),
     });
@@ -656,8 +659,10 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
 
   function copyTerminal() {
     const term = termRef.current;
-    if (!term.hasSelection()) term.selectAll();
-    const selection = term.getSelection();
+    // 没选就复制整个终端，原样
+    const selected = term.hasSelection();
+    if (!selected) term.selectAll();
+    const selection = selected ? readSelection() : term.getSelection();
     if (selection) copyTextToClipboard(selection);
     term.clearSelection();
   }
