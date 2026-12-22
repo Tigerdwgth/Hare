@@ -275,6 +275,28 @@ test('site_grant 带 sessionId：按会话归属与共享规则校验，看不�
   assert.equal(bob.msgs.some((m) => m.type === 'pty_error'), false);
 });
 
+test('从会话打开的预览绑着会话：取消共享后同一个链接 GET 回 403、site_changes 回 forbidden；不带会话签的照旧能用', { skip }, async () => {
+  const owners = require('../packages/server/session-owners.js');
+  owners.claimOwner(MACHINE, 'alice-shared', 'alice');
+  owners.addShare(MACHINE, 'alice-shared', 'bob');
+  const bound = await grant(bob, { sessionId: 'alice-shared', path: path.join(REPO, 'board/index.html'), cwd: REPO });
+  assert.ok(bound.token, '共享给 bob 时能从这个会话申请');
+  const plain = await grant(bob, { path: path.join(REPO, 'board/index.html'), cwd: REPO });
+  assert.equal((await get(bound.url)).status, 200);
+  assert.deepEqual((await ask(bob, { type: 'site_changes', token: bound.token }, 'site_changes_result')).code, undefined);
+
+  owners.removeShare(MACHINE, 'alice-shared', 'bob');
+  const denied = await get(bound.url);
+  assert.equal(denied.status, 403);
+  assert.match(denied.body.toString(), /无权访问该会话/);
+  assert.equal((await get(`${bound.base}style.css`)).status, 403, '同一凭据下的相对资源也拒');
+  assert.equal((await ask(bob, { type: 'site_changes', token: bound.token }, 'site_changes_result')).code, 'forbidden');
+  assert.equal((await get(plain.url)).status, 200, '不绑会话的凭据按原来的规则');
+  // 签发人仍然看得见（会话主人）：照常
+  const own = await grant(alice, { sessionId: 'alice-shared', path: path.join(REPO, 'board/index.html'), cwd: REPO });
+  assert.equal((await get(own.url)).status, 200);
+});
+
 // ── 取文件 ────────────────────────────────────────────────────
 
 test('入口页与相对资源：类型、内容、隔离头；CORS 给 *，不透明源（Origin: null）的 fetch 能拿到数据', { skip }, async () => {

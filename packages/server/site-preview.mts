@@ -60,6 +60,7 @@ export interface PreviewClaims {
   r: string;    // 项目根（开发机上的绝对路径，开发机定的）
   exp: number;  // 到期时刻（毫秒）
   n: string;    // 随机串：同一个人对同一个目录的两次签发互不相同，刷新检测按它分开记
+  s?: string;   // 从会话打开时的会话 id：每次请求都重新按会话归属与共享判（取消共享、转交之后凭据随之失效）；没有 = 不绑会话
 }
 
 export type VerifyResult = { ok: true, claims: PreviewClaims } | { ok: false, reason: 'invalid' | 'expired' | 'revoked' };
@@ -84,7 +85,8 @@ export function verifyPreviewToken(token: string, now = Date.now()): VerifyResul
   let c: PreviewClaims;
   try { c = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')); } catch { return { ok: false, reason: 'invalid' }; }
   if (!c || typeof c.u !== 'string' || typeof c.m !== 'string' || typeof c.r !== 'string'
-    || !Number.isFinite(c.exp) || !Number.isInteger(c.tv) || typeof c.n !== 'string') return { ok: false, reason: 'invalid' };
+    || !Number.isFinite(c.exp) || !Number.isInteger(c.tv) || typeof c.n !== 'string'
+    || (c.s !== undefined && typeof c.s !== 'string')) return { ok: false, reason: 'invalid' };
   if (c.exp <= now) return { ok: false, reason: 'expired' };
   if (auth.tokenVersionOf(c.u) !== c.tv) return { ok: false, reason: 'revoked' };
   return { ok: true, claims: c };
@@ -100,6 +102,8 @@ export interface RelayLike {
   _sendTo(browser: BrowserEntry | undefined, msg: object): boolean;
   /** 会话归属与共享的唯一判据（session-owners.canAccess，含管理员的「隐藏他人会话」） */
   _canReadSessionDocument(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
+  /** 同一判据，不要求会话此刻在开发机上（daemon 重连、会话列表还没报上来时不误拒已经签出去的凭据） */
+  _canAccess(browser: BrowserEntry | undefined, machineId: string, sessionId: string): boolean;
   /** 流量统计（traffic-stats.mts）：转给浏览器的文件字节记在 http / preview 下。 */
   traffic: Pick<TrafficMeter, 'ingress'>;
 }
@@ -289,7 +293,8 @@ export class SitePreview {
     const ttlMs = this.opts.tokenTtlMinutes * 60_000;
     const exp = Date.now() + ttlMs;
     const n = crypto.randomBytes(12).toString('base64url');
-    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, ...(msg.annotated === true ? { annotated:r.rel } : {}), exp, n });
+    const token = signPreviewToken({ u: browser.user.username, tv, m: machineId, r: r.root, ...(msg.annotated === true ? { annotated:r.rel } : {}), exp, n,
+      ...(typeof sessionId === 'string' ? { s: sessionId } : {}) });
     reply({ token, url: `/preview/${token}/${encodeRelPath(r.rel)}`, base: `/preview/${token}/`, root: r.root, rel: r.rel, expiresAt: exp, ttlMs });
   }
 
@@ -299,6 +304,11 @@ export class SitePreview {
     // 别人的凭据、别的机器的凭据：与无效同一个回答
     if (!v.ok || v.claims.u !== browser.user.username || v.claims.m !== msg.machineId) {
       reply({ code: v.ok ? 'invalid' : v.reason, changed: [] });
+      return;
+    }
+    // 绑了会话的凭据：会话不再看得见（取消共享、转交）就停止报变化，前端换凭据时被 site_grant 拒掉
+    if (v.claims.s !== undefined && !this.relay._canAccess(browser, v.claims.m, v.claims.s)) {
+      reply({ code: 'forbidden', changed: [] });
       return;
     }
     const t = this.tracked.get(v.claims.n);
@@ -365,6 +375,10 @@ export class SitePreview {
         throw new HttpError(404, '预览链接无效');
       }
       const { claims } = v;
+      // 从会话打开的预览每次请求都重新判会话权限（凭据有效期内取消共享 / 转交，旧链接立刻失效）。HTTP 请求没有浏览器连接，按签发人当前的角色判
+      if (claims.s !== undefined && !this.relay._canAccess({ user: { username: claims.u, role: auth.getRole(claims.u) ?? 'user' } }, claims.m, claims.s)) {
+        throw new HttpError(403, '无权访问该会话', '这个预览是从一个会话里打开的，而你已经看不到那个会话了（共享被取消或会话已转交）。');
+      }
       if (!this.relay.machines.has(claims.m)) {
         throw new HttpError(503, `开发机 ${claims.m} 不在线`, '它的 daemon 重新连上 relay 之后刷新即可。');
       }
