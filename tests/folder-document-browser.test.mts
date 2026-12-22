@@ -119,14 +119,22 @@ describe('folder documents in Chromium', { skip: !fs.existsSync(chrome) && 'Chro
     await page.evaluate(`document.querySelector('${selector}').scrollIntoView({ block: 'nearest' })`);
     await page.clickEl(selector);
     await until(page, `document.querySelector('${selector}[aria-expanded=true]')`);
-    // 目录内容回来会把按钮挤动：等它停住再按坐标点
-    await until(page, `(() => { const { x, y } = document.querySelector('${selector}').getBoundingClientRect(); const was = window.launchAt; window.launchAt = x + ',' + y; return was === window.launchAt; })()`);
-    const { x, y } = await page.evaluate(`(() => {
+    await page.evaluate(`(() => {
       const button = document.querySelector('${selector}');
+      button.addEventListener('pointermove', () => { window.overLaunch = true; }, { once: true });
       button.addEventListener('pointerdown', () => { window.pressedLaunch = true; }, { once: true });
-      const box = button.getBoundingClientRect();
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     })()`);
+    // 页面刚打开、第一帧还没画出来时 Chrome 会丢掉鼠标事件：先移过去，按钮收到了再点
+    let x = 0, y = 0;
+    for (const deadline = Date.now() + 15000; !(await page.evaluate('window.overLaunch'));) {
+      assert.ok(Date.now() < deadline, 'the launch trigger never received the pointer');
+      ({ x, y } = await page.evaluate(`(() => {
+        const box = document.querySelector('${selector}').getBoundingClientRect();
+        return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      })()`));
+      await page.s('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await cdp.sleep(30);
+    }
     for (const type of ['mousePressed', 'mouseReleased'])
       await page.s('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
     assert.equal(await page.evaluate('window.pressedLaunch'), true, 'pointer landed on the launch trigger');
