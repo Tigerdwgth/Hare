@@ -3,6 +3,7 @@
 // 转发用真 HTTP 服务和真 WebSocket（ws 库）在本机端口上跑，不替换任何网络层。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -272,4 +273,124 @@ test('加入流程（主上的 ClusterJoin）：只给标了的机器发配置�
   assert.ok(!cluster.cfg.nodes.some((n) => n.id === 'm-c'), '节点表里也没有了');
   assert.equal(verifyRequest(cluster.cfg, signRequest(memberCfg, 'GET', '/api/cluster/manifest'), 'GET', '/api/cluster/manifest'), null, '移出后不再认它的签名');
   assert.equal(nodesChanged, 2);
+});
+
+// ── 两个进程内的真 Cluster，各挂一个真 HTTP 服务（签名、清单、取文件都走真请求），手动 tick ─────────
+
+interface Pair {
+  a: Cluster; b: Cluster; dirs: { a: string; b: string };
+  /** a（主）收到的每个请求的路径（含 query） */
+  seen: string[];
+  /** a 扮成旧版主：status / 清单里不带哈希（old = true），取文件时不认增量参数（oldFile = true） */
+  legacy: { old: boolean; oldFile: boolean };
+  manifestRequests: () => number;
+  close: () => Promise<void>;
+}
+
+async function clusterPair(): Promise<Pair> {
+  const dirs = { a: tmpDir('hare-pair-a-'), b: tmpDir('hare-pair-b-') };
+  fs.writeFileSync(path.join(dirs.a, 'users.db'), crypto.randomBytes(64 * 1024));
+  fs.writeFileSync(path.join(dirs.a, 'tasks.jsonl'), '{"op":"new","id":1}\n');
+  const seen: string[] = [];
+  const legacy = { old: false, oldFile: false };
+  const nodes: Array<{ id: string; url: string }> = [];
+  const make = (self: 'a' | 'b') => new Cluster({
+    cfg: parseClusterConfig({ self, secret: SECRET, nodes, startupMs: 1, failoverMs: 60_000 }),
+    dataDir: dirs[self], jwtSecret: () => 'j'.repeat(40), onPromote: async () => {}, onDemote: () => {}, log: () => {},
+  });
+  let a: Cluster | null = null;
+  let b: Cluster | null = null;
+  const serverA = http.createServer((req, res) => {
+    seen.push(req.url || '');
+    const url = new URL(req.url || '/', 'http://local');
+    if (legacy.old && (url.pathname === '/api/cluster/status' || url.pathname === '/api/cluster/manifest')) {
+      // 旧版主的回复里没有这两个字段
+      const end = res.end.bind(res) as (body: string) => void;
+      (res as unknown as { end: (body: string) => void }).end = (body: string) => {
+        const j = JSON.parse(body);
+        delete j.manifestHash;
+        delete j.hash;
+        end(JSON.stringify(j));
+      };
+    }
+    if (legacy.oldFile && url.pathname === '/api/cluster/file' && url.searchParams.has('from')) {
+      // 旧版主不认 from / prefix：按只带 name 的请求处理（签名覆盖 query，按改过的路径重签）
+      req.url = `/api/cluster/file?name=${encodeURIComponent(url.searchParams.get('name') || '')}`;
+      req.headers['x-hare-cluster'] = signRequest(b!.cfg, 'GET', req.url);
+    }
+    a!.handleRequest(req, res);
+  });
+  const serverB = http.createServer((req, res) => { b!.handleRequest(req, res); });
+  nodes.push({ id: 'a', url: `http://127.0.0.1:${await listen(serverA)}` }, { id: 'b', url: `http://127.0.0.1:${await listen(serverB)}` });
+  a = make('a');
+  b = make('b');
+  await new Promise((r) => setTimeout(r, 5));   // 过了 startupMs
+  await a.tick();
+  assert.equal(a.role, 'leader');
+  await b.tick();
+  assert.equal(b.role, 'follower');
+  return {
+    a, b, dirs, seen, legacy,
+    manifestRequests: () => seen.filter((u) => u.startsWith('/api/cluster/manifest')).length,
+    close: async () => {
+      for (const s of [serverA, serverB]) { s.closeAllConnections(); s.close(); }
+      fs.rmSync(dirs.a, { recursive: true, force: true });
+      fs.rmSync(dirs.b, { recursive: true, force: true });
+    },
+  };
+}
+
+const fileSha = (file: string) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const same = (p: Pair, name: string) => fs.existsSync(path.join(p.dirs.b, name)) && fileSha(path.join(p.dirs.a, name)) === fileSha(path.join(p.dirs.b, name));
+
+test('清单哈希：主的文件没变时跟随者连续多轮不取清单；本地文件丢了照样补回；主一改下一轮就对齐', async () => {
+  const p = await clusterPair();
+  try {
+    assert.ok(same(p, 'users.db') && same(p, 'tasks.jsonl'), '第一轮同步到了');
+    assert.equal(p.manifestRequests(), 1);
+    const statusBefore = p.seen.filter((u) => u.startsWith('/api/cluster/status')).length;
+    for (let i = 0; i < 10; i++) await p.b.tick();
+    assert.equal(p.manifestRequests(), 1, '主没变：10 轮都没取清单');
+    assert.equal(p.seen.filter((u) => u.startsWith('/api/cluster/status')).length, statusBefore + 10, '状态照常每轮问');
+    assert.ok(p.b.lastSyncAt > 0);
+
+    // 跟随者本地的文件被删：拿上次的清单在本地核对，补回来，仍不取清单
+    fs.rmSync(path.join(p.dirs.b, 'users.db'));
+    await p.b.tick();
+    assert.ok(same(p, 'users.db'));
+    assert.equal(p.manifestRequests(), 1);
+
+    // 主追加一行、改写 users.db（大小不变）：各一轮就对齐
+    fs.appendFileSync(path.join(p.dirs.a, 'tasks.jsonl'), '{"op":"upd","id":1}\n');
+    await p.b.tick();
+    assert.ok(same(p, 'tasks.jsonl'));
+    assert.equal(p.manifestRequests(), 2);
+    fs.writeFileSync(path.join(p.dirs.a, 'users.db'), crypto.randomBytes(64 * 1024));
+    await p.b.tick();
+    assert.ok(same(p, 'users.db'));
+    assert.equal(p.manifestRequests(), 3);
+  } finally {
+    await p.close();
+  }
+});
+
+test('清单哈希：新跟随者配旧主（status 不带 manifestHash）每轮照旧取清单，照样同步', async () => {
+  const p = await clusterPair();
+  try {
+    p.legacy.old = true;
+    const before = p.manifestRequests();
+    for (let i = 0; i < 3; i++) await p.b.tick();
+    assert.equal(p.manifestRequests(), before + 3);
+    fs.appendFileSync(path.join(p.dirs.a, 'tasks.jsonl'), '{"op":"upd","id":2}\n');
+    await p.b.tick();
+    assert.ok(same(p, 'tasks.jsonl'));
+    // 主升级回新版：下一轮取一次带哈希的清单，之后又不取了
+    p.legacy.old = false;
+    await p.b.tick();
+    const settled = p.manifestRequests();
+    for (let i = 0; i < 3; i++) await p.b.tick();
+    assert.equal(p.manifestRequests(), settled);
+  } finally {
+    await p.close();
+  }
 });

@@ -21,6 +21,8 @@ export interface NodeStatus {
   term: number;
   /** 数据目录里有没有 users.db：没有的节点不能接任。 */
   hasData: boolean;
+  /** 只有主报：当前清单的哈希（cluster-sync.mts Manifest.hash）。跟随者看它没变就不取清单；旧版主没有这个字段。 */
+  manifestHash?: string;
 }
 
 export interface PeerView { status: NodeStatus; seenAt: number }

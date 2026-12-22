@@ -80,6 +80,10 @@
 `spawned-workers.json`、`account-quota.json`、`session-status.json`、`cluster-members.json`（可接任的开发机名单，第 8 节），以及主当前用的 JWT 密钥（写成入口的 `jwt-secret`）。
 JWT 密钥一致，所以接任后已经登录的浏览器不用重新登录。
 
+跟随者每 `pollMs`（默认 1 秒）问一轮主的状态。主在状态里带上当前清单的哈希（`manifestHash`），和跟随者上次对齐过的清单一样时，
+跟随者不再取清单，只拿上次那份在本地核一遍（只有 stat，本地文件被删改照样补回）；不一样才取清单、取回变了的文件。
+主这边每个文件的哈希按（大小, 修改时间）缓存，文件没变不重算。旧版主的状态里没有这个字段，新跟随者每轮照旧取清单；旧版跟随者不看这个字段。
+
 不同步的：`cluster.json`、`cluster-state.json`、`traffic.jsonl`（每台自己的流量统计）。
 只在内存里的东西（会话间消息的收件箱、进行中的迁移步骤）换主后从头开始，和重启一次 relay 一样。
 
@@ -148,8 +152,8 @@ body `{ "enabled": true }`。不用手改任何一台的 `cluster.json`。
 
 | 接口 | 谁答 | 内容 |
 |---|---|---|
-| `GET /api/cluster/status` | 每台 | `{ id, role, leader, term, hasData }` |
-| `GET /api/cluster/manifest` | 主 | `{ term, files: [{ name, size, sha256 }] }` |
+| `GET /api/cluster/status` | 每台 | `{ id, role, leader, term, hasData }`；主多带 `manifestHash`（与清单的 `hash` 相同） |
+| `GET /api/cluster/manifest` | 主 | `{ term, files: [{ name, size, sha256 }], hash }` |
 | `GET /api/cluster/file?name=` | 主 | 文件内容（gzip），`x-sha256` 头是原文的哈希 |
 
 ## 10. 代码位置

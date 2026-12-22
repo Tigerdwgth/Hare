@@ -76,6 +76,8 @@ export class Cluster {
   #lastError: string | null = null;
   /** 跟上这台主之后是否已经同步过一轮：第一轮记下同步了哪些文件，之后的日常变化不记。 */
   #syncedOnce = false;
+  /** 上一次从这台主取到并已对齐的清单：主在 status 里报的 manifestHash 和它一样就不再取清单。换主时清掉。 */
+  #synced: { leader: string; manifest: Manifest & { hash: string } } | null = null;
 
   constructor(opts: ClusterOptions) {
     this.cfg = opts.cfg;
@@ -231,7 +233,9 @@ export class Cluster {
     if (req.method !== 'GET') return json(405, { code: 'method_not_allowed' });
     if (!verifyRequest(this.cfg, req.headers[AUTH_HEADER], 'GET', url, this.#now())) return json(401, { code: 'cluster_unauthorized' });
     const u = new URL(url, 'http://local');
-    if (u.pathname === '/api/cluster/status') return json(200, this.status());
+    if (u.pathname === '/api/cluster/status') {
+      return json(200, this.#role === 'leader' ? { ...this.status(), manifestHash: this.#leaderFiles.manifest(this.#term).hash } : this.status());
+    }
     if (this.#role !== 'leader') return json(409, { code: 'not_leader', leader: this.#leader });
     if (u.pathname === '/api/cluster/manifest') return json(200, this.#leaderFiles.manifest(this.#term));
     if (u.pathname === '/api/cluster/file') {
@@ -256,6 +260,7 @@ export class Cluster {
         this.#log(`跟随 ${d.leader}`);
         this.#dropProxied();
         this.#syncedOnce = false;
+        this.#synced = null;
       }
       this.#role = 'follower';
       this.#leader = d.leader;
@@ -331,19 +336,32 @@ export class Cluster {
     }));
   }
 
+  /**
+   * 跟一轮数据。主在 status 里报的 manifestHash 和上次对齐过的清单一样时不再取清单（按 pollMs 一秒一次，绝大多数轮次都是这样），
+   * 拿上次那份清单在本地再核一遍（只有 stat）：本地文件被删改照样补回来。旧版主不报 manifestHash，每轮照旧取清单。
+   */
   async #syncFrom(leaderId: string): Promise<void> {
     const node = nodeById(this.cfg, leaderId);
     if (!node) return;
-    const r = await this.#get(node, '/api/cluster/manifest', REQUEST_TIMEOUT_MS);
-    if (r.status !== 200) return;
-    const manifest = JSON.parse(r.body.toString()) as Manifest;
+    const view = this.#peers.get(leaderId);
+    const known = this.#synced?.leader === leaderId && view?.status.manifestHash === this.#synced.manifest.hash ? this.#synced.manifest : null;
+    let manifest: Manifest;
+    if (known) manifest = known;
+    else {
+      const r = await this.#get(node, '/api/cluster/manifest', REQUEST_TIMEOUT_MS);
+      if (r.status !== 200) return;
+      manifest = JSON.parse(r.body.toString()) as Manifest;
+    }
     const changed = await this.#followerFiles.apply(manifest, async (name) => {
       const f = await this.#get(node, `/api/cluster/file?name=${encodeURIComponent(name)}`, FILE_TIMEOUT_MS);
       if (f.status !== 200) throw new Error(`取 ${name} 失败：HTTP ${f.status}`);
       return { body: f.body, sha256: String(f.headers['x-sha256'] || '') };
     });
     if (manifest.term > this.#term) this.#saveTerm(manifest.term);
-    this.#lastSync = this.#now();
+    const hash = manifest.hash;
+    this.#synced = typeof hash === 'string' ? { leader: leaderId, manifest: { ...manifest, hash } } : null;
+    // 没取清单时，这一轮对上的是 status 那一刻主的数据
+    this.#lastSync = known && view ? view.seenAt : this.#now();
     if (!this.#syncedOnce) this.#log(`已从 ${leaderId} 同步${changed.length ? `：${changed.join(', ')}` : '（本地已是最新）'}`);
     this.#syncedOnce = true;
   }

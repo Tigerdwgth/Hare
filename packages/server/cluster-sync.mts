@@ -23,7 +23,8 @@ export const SYNCED_FILES: readonly string[] = [
 export const LOCAL_FILES: readonly string[] = ['cluster.json', 'cluster-state.json', 'traffic.jsonl'];
 
 export interface ManifestEntry { name: string; size: number; sha256: string }
-export interface Manifest { term: number; files: ManifestEntry[] }
+/** hash：term + files 的哈希。主在 /api/cluster/status 里也报它，跟随者看它没变就不取清单（旧主没有这个字段）。 */
+export interface Manifest { term: number; files: ManifestEntry[]; hash?: string }
 
 interface Cached { size: number; mtimeMs: number; sha256: string }
 
@@ -59,6 +60,7 @@ export class LeaderFiles {
     this.#jwtSecret = jwtSecret;
   }
 
+  /** 每个文件的哈希按（大小, 修改时间）缓存（FileHasher），文件没变时这里只有 stat。 */
   manifest(term: number): Manifest {
     const files: ManifestEntry[] = [];
     for (const name of SYNCED_FILES) {
@@ -70,7 +72,7 @@ export class LeaderFiles {
       const h = this.#hasher.hash(path.join(this.#dir, name));
       if (h) files.push({ name, size: h.size, sha256: h.sha256 });
     }
-    return { term, files };
+    return { term, files, hash: sha(Buffer.from(JSON.stringify({ term, files }))) };
   }
 
   /** 文件内容（gzip）。不在白名单或已经不存在返回 null。 */
