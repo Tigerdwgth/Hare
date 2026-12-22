@@ -4,7 +4,7 @@ import { describe, test, expect } from 'vitest';
 import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Terminal } from '@xterm/xterm';
-import { isTerminalReport, usePendingInput, PENDING_INPUT_LIMIT } from '../src/pending-input';
+import { pendingCharCount, isTerminalReport, usePendingInput, PENDING_INPUT_LIMIT } from '../src/pending-input';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,4 +52,12 @@ describe('allowWheel：断线时备用屏里的滚轮不放行（xterm 会把它
     act(() => root.unmount());
     term.dispose();
   });
+});
+
+test('暂存了几个字：退格抵掉前一个，方向键和回车不算，粘贴只算内容', () => {
+  expect(pendingCharCount([])).toBe(0);
+  expect(pendingCharCount(['你', '好', 'a'])).toBe(3);
+  expect(pendingCharCount(['你好', '\x7f', '\x1b[D', '\r'])).toBe(1);
+  expect(pendingCharCount(['\x7f', '\x7f', 'a'])).toBe(1);
+  expect(pendingCharCount(['\x1b[200~git status\x1b[201~'])).toBe(10);
 });

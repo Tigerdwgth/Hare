@@ -135,7 +135,7 @@ describe('断线期间的输入', () => {
     expect(sent('terminal_input')).toEqual([]);
     const notice = host.querySelector('.pending-input-notice');
     expect(notice.getAttribute('role')).toBe('status');
-    expect(notice.textContent).toBe('未连接，输入会在重连后发送');
+    expect(notice.textContent).toBe('未连接，已存下 2 个字，重连后自动发送，不用重打');
 
     await act(async () => {
       ws().emit({ type: 'machine_list', machines: [MACHINE] });

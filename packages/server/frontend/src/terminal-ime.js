@@ -131,8 +131,13 @@ export function attachImeCursorSync(term, container) {
 //    与其继续猜序列，不如在所有发往终端的数据汇合的出口（xterm onData）按结果把关：
 //    输入法这一下退格把待选文字删空之后的 STRAY_DEL_WINDOW_MS 毫秒内，再出现的 DEL 一律视为同一次按键的
 //    多余回声，不发。不在组合中、由这里自己发出 DEL 的那一下同理：自己那一个放行，窗口内其余的不发。
-//    窗口内按了别的键（继续打字）就立刻关窗。人手连按两下退格隔不到 100ms，系统按住连发的首次延迟
-//    也在 150ms 以上，所以不会吞掉真心要删的字。拦下时回调 onStrayDelete，供留痕与自动存诊断。
+//    窗口内按了别的键（继续打字）、或者退格键真的松开过，就立刻关窗：再来的退格是用户又按了一次。
+//    （12-22：38 份实机诊断里拦下的 DEL 全是这种，删空拼音后接着删字，松键到再按只隔几十毫秒。）
+//    补发的假 keyup 与 keydown 的 timeStamp 相同，不算松开。拦下时回调 onStrayDelete，供留痕与自动存诊断。
+//
+// ⑤ 输入框用完就清空。xterm 把组合文字读作「从组合开始时的长度到末尾」，框里有残留就会读错：
+//    右键会把终端里选中的字放进框并全选，接着打的字一个都发不出去；粘贴的整段也留在框里，光标不在末尾时
+//    发出去的是那段的尾巴。所以组合文字发完、粘贴完、下一次输入法输入开始前，框都是空的。
 
 /** 待选文字被退格删空后，这段时间内再到的 DEL 视为同一次按键的回声。 */
 export const STRAY_DEL_WINDOW_MS = 100;
@@ -162,7 +167,12 @@ export function createBackspacePress() {
     clear() { press = null; },
     compositionEnd(e) { if (press !== null) press.committedText = e.data || ''; },
     // 真正松开按键才算这次按键结束；补发的假 keyup 与 keydown 的 timeStamp 相同，不算
-    keyUp(e) { if (press !== null && e.timeStamp !== press.stamp) press = null; },
+    // 返回 true 表示这次按键到此结束
+    keyUp(e) {
+      if (press === null || e.timeStamp === press.stamp) return false;
+      press = null;
+      return true;
+    },
     /**
      * 这个 keydown 若是 begin 那次按键补发的第二个，返回那次按键结束组合时上屏的文字
      * （待选文字是被删空的则为空串）；不是则返回 null。
@@ -206,6 +216,11 @@ export function attachImeCommitInput(term, container, {
   let strayDelUntil = 0;        // 这一刻之前到达出口的 DEL 是多余回声
   let ownDelPending = 0;        // 这里自己发出、还没经过出口的 DEL 个数（它们要放行）
 
+  // 见上面 ⑤。组合中、或 xterm 还没读走刚结束的组合时不能动
+  const clearLeftover = () => {
+    if (!composing && !waitComposition && textarea.value) textarea.value = '';
+  };
+
   // xterm 在 compositionend 后 setTimeout(0) 才把组合文字发出去；这期间这里要发的字排在它后面，
   // 否则「你」还没发、紧跟着的「，」先到，顺序就反了
   const send = (data) => {
@@ -218,6 +233,7 @@ export function attachImeCommitInput(term, container, {
     setTimeout(() => {
       waitComposition = false;
       queued.splice(0).forEach((data) => term.input(data));
+      clearLeftover();
     }, 0);
   };
 
@@ -262,6 +278,7 @@ export function attachImeCommitInput(term, container, {
       return;
     }
     if (e.keyCode !== 229) return;
+    clearLeftover();
     if (e.code === 'Backspace') {
       deleteHandled = true;
       backspacePress.begin(e);
@@ -270,8 +287,10 @@ export function attachImeCommitInput(term, container, {
       strayDelUntil = now() + STRAY_DEL_WINDOW_MS;
     }
   };
-  const onKeyUp = (e) => backspacePress.keyUp(e);
-  const onCompositionStart = () => { composing = true; compositionText = ''; };
+  const onKeyUp = (e) => {
+    if (backspacePress.keyUp(e)) strayDelUntil = 0;
+  };
+  const onCompositionStart = () => { clearLeftover(); composing = true; compositionText = ''; };
   const onCompositionUpdate = (e) => { compositionText = e.data || ''; };
   const onCompositionEnd = (e) => {
     composing = false;
@@ -325,6 +344,7 @@ export function attachImeCommitInput(term, container, {
     }
     // beforeinput 不可取消时才会走到这里（可取消的已在 beforeinput 处理并取消，不会再有 input）
     if (handleEdit(e)) e.stopPropagation();
+    clearLeftover();
   };
   const onFocusChange = (e) => { if (forcing) e.stopPropagation(); };
 

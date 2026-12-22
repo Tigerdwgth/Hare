@@ -372,9 +372,9 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
     // 断线时备用屏里的滚轮不能变成方向键进缓冲（pending-input.ts）
     term.attachCustomWheelEventHandler(() => pendingInput.allowWheel(term));
     term.onData((raw) => {
-      // 输入法退格的多余回声在这里拦下（见 terminal-ime.js ④）；imeCommitHandle 在本效应稍后创建，
+      // 输入法退格的多余回声在这里拦下（见 terminal-ime.js ④）；两个 handle 在本效应稍后创建，
       // onData 只会在本效应跑完之后触发
-      const data = imeCommitHandle.filterOutgoing(raw);
+      const data = pointerHandle.filterOutgoing(imeCommitHandle.filterOutgoing(raw));
       if (!data) return;
       pendingInput.input(data);
     });
@@ -702,7 +702,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           style={{ width: '100%', height: '100%', padding: '4px', touchAction: 'none' }}
         />
 
-        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} />
+        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />
         {/* 拖入文件时的落点提示：pointerEvents none，别挡住 drop 事件 */}
         {dragActive && (
           <div style={{

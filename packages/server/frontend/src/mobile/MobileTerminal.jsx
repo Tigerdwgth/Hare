@@ -554,7 +554,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
-        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} />
+        <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />
         <div
           ref={containerRef}
           style={{

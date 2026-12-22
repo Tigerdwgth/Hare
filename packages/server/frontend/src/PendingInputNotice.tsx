@@ -3,7 +3,7 @@ import type { PendingInputState } from './pending-input';
 import { useTheme } from './theme';
 
 /** 断线期间敲的字在等连接（pending-input.ts）：盖在终端左上角，不改终端高度。 */
-export default function PendingInputNotice({ state }: { state: PendingInputState }) {
+export default function PendingInputNotice({ state, count }: { state: PendingInputState; count: number }) {
   const t = useT();
   const T = useTheme();
   if (state === 'empty') return null;
@@ -12,5 +12,5 @@ export default function PendingInputNotice({ state }: { state: PendingInputState
     position: 'absolute', top: 8, left: 8, zIndex: 21, maxWidth: '80%', pointerEvents: 'none',
     background: T.termPanel, color: full ? T.termDanger : T.termText, border: `1px solid ${T.termBorder}`,
     borderRadius: T.radiusSm, padding: '4px 10px', fontSize: '0.75rem', fontFamily: T.fontSans,
-  }}>{t(full ? 'terminal.pendingInputFull' : 'terminal.pendingInput')}</div>;
+  }}>{full ? t('terminal.pendingInputFull') : t('terminal.pendingInput', { count })}</div>;
 }

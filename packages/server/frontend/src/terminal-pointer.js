@@ -25,6 +25,7 @@
 //   2. 鼠标停在链接上时必须原样放行给 xterm；
 //   3. 裸左键拖选补交给 handleMouseDown 的事件必须带上强制选中修饰键。
 
+import { isTerminalReport } from './pending-input';
 import { printedLinks, webLinkAt } from './terminal-web-links';
 import { CLICK_DRAG_THRESHOLD_PX, createPointerTracker, buildClickSequence, clientXYToCell } from './terminal-mouse-click';
 
@@ -87,6 +88,7 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   // hover/leave 维护「指针是否停在链接上」，避免去摸 Linkifier 私有字段。
   let overLink = false;
   let pressed = null;   // 最近一次左键按下的位置
+  let linkPress = false;   // 这次按下落在链接上：点击归链接，xterm 同时生成的鼠标上报不发给程序
   const open = (event, uri) => {
     // 在网址上拖着选字、双击选词的第二下，都不是要打开它
     if (event.detail > 1 || (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > CLICK_DRAG_THRESHOLD_PX)) return;
@@ -120,12 +122,13 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   const onMouseDownCapture = (ev) => {
     if (ev.button !== 0) return;
     pressed = { x: ev.clientX, y: ev.clientY };
+    linkPress = false;
     // 没开上报：xterm 原生选中/链接一切正常，我们不插手
     if (!mouseActive()) return;
     // 修饰键强制选中（mac: Option，其他: Shift）—— 与 iTerm2 一致，交回 xterm 原生路径
     if (selectionService?.shouldForceSelection?.(ev)) return;
     // 指针停在链接上：放行，让 Linkifier 记下 _mouseDownLink，mouseup 才能 activate
-    if (overLink) return;
+    if (overLink) { linkPress = true; return; }
 
     ev.preventDefault();
     ev.stopPropagation();   // 阻止 xterm 在 mousedown 就替我们决定（上报应用 or 选中）
@@ -147,6 +150,8 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   };
 
   const onMouseUpDoc = (ev) => {
+    // xterm 的松键上报晚于这里，等它生成完再放开
+    if (linkPress) setTimeout(() => { linkPress = false; }, 0);
     const action = pointer.up(ev.button);
     downEvent = null;
     if (action === 'click') {
@@ -193,6 +198,8 @@ export function attachTerminalPointer(term, container, { sendInput, onCopy, open
   document.addEventListener('mouseup', onSelectMouseUp);
 
   return {
+    /** 发往程序的数据过一遍（接在 term.onData 里）：返回空串表示不发 */
+    filterOutgoing: (data) => (linkPress && isTerminalReport(data) ? '' : data),
     dispose() {
       files?.dispose();
       container.removeEventListener('mousedown', onMouseDownCapture, true);

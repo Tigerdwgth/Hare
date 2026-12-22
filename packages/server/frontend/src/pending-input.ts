@@ -27,11 +27,24 @@ export function isTerminalReport(data: string): boolean {
 
 const encoder = new TextEncoder();
 
+/** 存下的按键最后留下几个字（退格抵掉前一个，方向键、回车不算）。提示里写出来，免得看不到回显又打一遍 */
+export function pendingCharCount(queue: readonly string[]): number {
+  let count = 0;
+  for (const text of queue) {
+    if (text.startsWith('\x1b') && !text.startsWith('\x1b[200~')) continue;
+    for (const ch of text.replace(/\x1b\[20[01]~/g, '')) {   // eslint-disable-line no-control-regex
+      if (ch === '\x7f') count = Math.max(0, count - 1);
+      else if (ch >= ' ') count += 1;
+    }
+  }
+  return count;
+}
+
 /**
  * @param send 把一段输入发进 PTY，发不出去返回 false
  * @param isReady 现在能不能发：连接开着、开发机在线，而且这个终端已经在当前连接上重新打开（open_terminal 已发出）
  * @returns input：xterm 的按键都交给它；flush：「可以发了」的时刻（连上、open_terminal 刚发出）调一次；
- *   allowWheel：xterm 的 attachCustomWheelEventHandler；state：给提示用
+ *   allowWheel：xterm 的 attachCustomWheelEventHandler；state、count（存下几个字）：给提示用
  */
 export function usePendingInput(send: (text: string) => boolean, isReady: () => boolean) {
   const latest = useRef({ send, isReady });
@@ -40,6 +53,7 @@ export function usePendingInput(send: (text: string) => boolean, isReady: () => 
   const bytes = useRef(0);
   const full = useRef(false);
   const [state, setState] = useState<PendingInputState>('empty');
+  const [count, setCount] = useState(0);
 
   const flush = useCallback(() => {
     const { send: write, isReady: ready } = latest.current;
@@ -49,6 +63,7 @@ export function usePendingInput(send: (text: string) => boolean, isReady: () => 
     bytes.current = 0;
     full.current = false;
     setState('empty');
+    setCount(0);
   }, []);
 
   const input = useCallback((text: string) => {
@@ -64,6 +79,7 @@ export function usePendingInput(send: (text: string) => boolean, isReady: () => 
     queue.current.push(text);
     bytes.current += size;
     setState('queued');
+    setCount(pendingCharCount(queue.current));
     flush();
   }, [flush]);
 
@@ -71,5 +87,5 @@ export function usePendingInput(send: (text: string) => boolean, isReady: () => 
     latest.current.isReady() || term.buffer.active.type !== 'alternate'
   ), []);
 
-  return { input, flush, allowWheel, state };
+  return { input, flush, allowWheel, state, count };
 }

@@ -37,7 +37,7 @@ test('terminal links open on the first click and copied code runs as written', {
   let screen: string[] = [];
   machine.on('message', raw => {
     const msg = JSON.parse(raw.toString());
-    if (msg.type === 'terminal_input') input.push(Buffer.from(msg.data, 'base64').toString());
+    if (msg.type === 'pty_input') input.push(Buffer.from(msg.data, 'base64').toString());
     if (msg.type !== 'pty_open' || screen.length) return;
     screen = ['Report: LINK', ...wrap(LONG, msg.cols), '', ...wrap(COMMAND, msg.cols), '  docker logs workbox', '', 'READY'];
     const text = screen.join('\r\n').replace('LINK', `\x1b]8;;${REPORT}\x1b\\summary\x1b]8;;\x1b\\`);

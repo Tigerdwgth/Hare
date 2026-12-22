@@ -180,8 +180,8 @@ test('符号被挂成待定文字（豆包第一下打不出 +）：立刻失焦
   expect(document.activeElement).toBe(textarea());
   compositionEvent('compositionend', '+');   // Chrome 在失焦时同步派发
   await sleep(20);
-  expect(sent).toEqual(['+']);
-  expect(textarea().value).toBe('+');  // xterm 的失焦处理没跑（它会清空 textarea）
+  expect(sent).toEqual(['+']);         // xterm 的失焦处理没跑：它会先清空 textarea，这里就什么都发不出来
+  expect(textarea().value).toBe('');   // 发完即清（terminal-ime.js ⑤）
 });
 
 test('拼音组合里有字母：不强制提交', async () => {
@@ -494,4 +494,29 @@ test('出口把关：没有输入法参与的普通退格从不拦', async () =>
   clock += 1;
   keyAt('keydown', 9801, { key: 'Backspace', keyCode: 8, repeat: true });
   expect(sent.join('')).toBe('已有\x7f\x7f');
+});
+
+test('出口把关：删空拼音后松开、紧接着又按一次退格，是用户在删字，照常发', async () => {
+  // 38 份实机诊断里的共同序列：compositionend 后 27ms 松键，再过 63ms 又按下，都在窗口之内
+  setupGuarded();
+  await typeThenEmptyComposition(5000);
+  clock += 27;
+  keyAt('keyup', 5045, { key: 'Backspace', keyCode: 8 });
+  clock += 63;
+  keyAt('keydown', 5108, { key: 'Backspace', keyCode: 8 });
+  await sleep(20);
+  expect(sent.join('')).toBe('已有\x7f');
+  expect(strays).toBe(0);
+});
+
+test('框里有残留（右键放进来的选中文字、粘贴的内容）：打的字完整发出，残留不混进来', async () => {
+  setup({ withFix: true });
+  textarea().value = '终端里选中的一段旧文字';
+  imeMark('nihao', 'KeyN');
+  expect(textarea().value).toBe('nihao');
+  textarea().value = '你好';
+  compositionEvent('compositionend', '你好');
+  await sleep(20);
+  expect(sent.join('')).toBe('你好');
+  expect(textarea().value).toBe('');
 });

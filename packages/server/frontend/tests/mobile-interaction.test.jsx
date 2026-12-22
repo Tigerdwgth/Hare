@@ -106,7 +106,7 @@ describe('断线期间的输入', () => {
     expect(ta.hasAttribute('readonly')).toBe(false);
     act(() => { for (const key of 'ls') fireKey(ta, 'keydown', { key, keyCode: key.toUpperCase().charCodeAt(0) }); });
     expect(sent('terminal_input')).toEqual([]);
-    expect(host.querySelector('.pending-input-notice').textContent).toBe('未连接，输入会在重连后发送');
+    expect(host.querySelector('.pending-input-notice').textContent).toBe('未连接，已存下 2 个字，重连后自动发送，不用重打');
     await feed();
     expect(sent('terminal_input').map(decode)).toEqual(['l', 's']);
     expect(host.querySelector('.pending-input-notice')).toBeNull();
