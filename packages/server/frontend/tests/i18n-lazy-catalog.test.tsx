@@ -56,7 +56,9 @@ describe('懒加载的词条', () => {
     expect(describeServerMessage({ code: 'reserved_session_name', params: { prefix: 'cc-' }, error: '原文' })).toMatch(/^Names starting with "cc-" are reserved/);
     expect(describeServerMessage({ code: 'some_future_code', error: '原文' })).toBe('原文');
 
-    const { buildTownSpec, buildFloorPlan, townPlaceText } = await import('../src/pixel-office/layout/townLayout');
+    const { buildTownSpec, buildFloorPlan, townPlaceText, DATA_NAMES } = await import('../src/pixel-office/layout/townLayout');
+    const { default: zhPixel } = await import('../src/i18n/locales/zh-CN/pixel');
+    expect(DATA_NAMES).toEqual({ uncategorized: zhPixel.roomUncategorized, empty: zhPixel.roomEmpty, merged: zhPixel.roomMerged.other });
     const folders = { workbox: Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, name: `folder-${i}` })) };
     const [spec] = buildTownSpec([], [{ machineId: 'workbox' }], folders);
     const { plan } = buildFloorPlan(spec, { width: 1200, height: 800 });

@@ -26,7 +26,6 @@
 import { buildSessionTree, flattenFolderPaths } from '../../folder-tree.js'
 import { translate, type Locale } from '../../i18n'
 import { interpolate } from '../../i18n/catalog'
-import zhPixel from '../../i18n/locales/zh-CN/pixel'
 
 import { TileType, FurnitureType } from '../types.js'
 import type {
@@ -167,8 +166,15 @@ const ROOT_ROOM = 'root'
 const EMPTY_ROOM = ''
 const MERGED_ROOM = '__more__'
 
-/** 写进楼层数据（签名、排序、存档）的内置房间名：与界面语言无关。直接带上中文这一个功能域，英文界面不加载整份中文词条 */
-const DATA_NAMES = zhPixel
+/**
+ * 写进楼层数据（签名、排序、存档）的内置房间名：与界面语言无关。值就是中文词条 pixel.room* 的原文（测试核对），
+ * 写在这里而不引用词条文件：英文界面不加载中文词条，引用又会把词条块拆碎、首屏多一次请求。改了它，存档里的楼层会重建。
+ */
+export const DATA_NAMES = {
+  uncategorized: '未归类', // i18n-allow: 楼层存档与签名里的固定名字，显示时另按界面语言取词
+  empty: '空房间', // i18n-allow: 楼层存档与签名里的固定名字，显示时另按界面语言取词
+  merged: '其他 {count} 个分类', // i18n-allow: 楼层存档与签名里的固定名字，显示时另按界面语言取词
+}
 
 /** 房间名牌上显示的名字与悬停全称。内置房间按房间键认（存档是在哪种语言下生成的都一样），其余用存下来的名字。 */
 export function townPlaceText(place: TownPlace, locale: Locale): { label: string; title: string } {
@@ -264,7 +270,7 @@ export function buildTownSpec(
       }
     }
     visit(rootFolders)
-    const uncategorized = DATA_NAMES.roomUncategorized
+    const uncategorized = DATA_NAMES.uncategorized
     if (rootSessions.length || !rooms.length) rooms.push({
       key: townRoomKey(key, ROOT_ROOM), label: uncategorized, path: uncategorized,
       sessionKeys: rootSessions.map(townSessionKey).sort(),
@@ -349,7 +355,7 @@ function capRooms(rooms: TownRoomSpec[], maxRooms: number, machineKey: string): 
   const rest = ranked.slice(Math.max(1, maxRooms - 1))
   const merged: TownRoomSpec = {
     key: townRoomKey(machineKey, MERGED_ROOM),
-    label: interpolate(DATA_NAMES.roomMerged.other, { count: rest.length }),
+    label: interpolate(DATA_NAMES.merged, { count: rest.length }),
     path: rest.map((r) => r.path).join('\n'),
     sessionKeys: rest.flatMap((r) => r.sessionKeys).sort((a, b) => a.localeCompare(b)),
   }
@@ -520,7 +526,7 @@ export function planFloor(
   // 否则这层楼就是一屏实心墙，看着像坏了
   const specRooms: TownRoomSpec[] = spec.rooms.length
     ? spec.rooms
-    : [{ key: townRoomKey(spec.key, EMPTY_ROOM), label: DATA_NAMES.roomEmpty, path: '', sessionKeys: [] }]
+    : [{ key: townRoomKey(spec.key, EMPTY_ROOM), label: DATA_NAMES.empty, path: '', sessionKeys: [] }]
   const capped = capRooms(specRooms, Math.min(FLOOR_MAX_ROOMS, maxPerBand * maxBands), spec.key)
   const { rooms, bands } = layoutRooms(capped.rooms, grid, capped.mergedDirs)
   const { seatOfSession, seatsByRoom, unseated } = planSeats(rooms, opts.preferredSeats)
