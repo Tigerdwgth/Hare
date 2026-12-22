@@ -7,7 +7,7 @@
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { lazyPanel } from '../src/lazy-chunk.js';
+import { lazyPanel, prefetchChunk } from '../src/lazy-chunk.js';
 import { LazyPanel } from '../src/LazyPanel.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,6 +68,15 @@ describe('懒加载分块拉不到', () => {
     const Ok = lazyPanel(() => Promise.resolve({ default: () => <p>用量图表</p> }));
     await act(async () => { root.render(<LazyPanel><Ok /></LazyPanel>); });
     await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    expect(host.textContent).toBe('用量图表');
+  });
+
+  test('预取好的分块第一次渲染就是内容，不先画一次「加载中」', async () => {
+    const load = () => Promise.resolve({ default: () => <p>用量图表</p> });
+    const Ready = lazyPanel(load);
+    prefetchChunk(load, true);
+    await new Promise(r => setTimeout(r, 0));
+    act(() => { root.render(<LazyPanel><Ready /></LazyPanel>); });
     expect(host.textContent).toBe('用量图表');
   });
 

@@ -79,7 +79,7 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
     setBusy(true);
     let idle: ReturnType<typeof setTimeout> | undefined;
     const started = performance.now();
-    readDoc(client, machineId, path, { sessionId, includeProjectRoot, fresh: manual }).then(
+    readDoc(client, machineId, path, { sessionId, includeProjectRoot, fresh: manual, held }).then(
       read => { if (!cancelled) apply(read, manual); },
       err => { if (!cancelled) fail(err); },
     ).finally(() => {
@@ -96,7 +96,7 @@ export default function useDocContent({ client, machineId, path, sessionId, asse
     const tick = () => {
       if (asking || document.visibilityState !== 'visible') return;
       asking = true;
-      readDoc(client, machineId, path, { sessionId }).then(
+      readDoc(client, machineId, path, { sessionId, held: docRef.current }).then(
         read => { if (!cancelled) apply(read); },
         err => { if (!cancelled) fail(err); },
       ).finally(() => { asking = false; });

@@ -151,6 +151,16 @@ test('手里的旧内容核对时被拒绝：撤下来写明原因，点「重�
   await until(() => heading() === '说明', '重试后读到');
 });
 
+test('大到不留在浏览器里的文档：开着时照样只问变没变，不每次重传全文', async () => {
+  files['/proj/a/README.md'] = { content: `# 说明\n\n${'长'.repeat(8_000_001)}`, mtime: 1 };
+  // 一整段八百万字：只看请求，画面不重要
+  await click(doc('README.md'));
+  await until(() => heading() === '说明', '说明');
+  const reads = sent('read_file').length;
+  await until(() => sent('read_file').length > reads, '隔几秒的核对');
+  expect(sent('read_file').at(-1)!.knownMtime).toBe(1);
+}, 30_000);
+
 test('点了还没打开就去看别的：不再把人拽回来', async () => {
   await click(doc('docs/design.md'));
   await until(() => heading() === '设计', '设计');

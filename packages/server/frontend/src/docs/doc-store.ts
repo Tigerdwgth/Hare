@@ -10,7 +10,13 @@ export interface ReadDoc {
   /** 旧版 daemon 不报 */
   realPath?: string; projectRoot?: string }
 interface Asset { url: string; mtime: number }
-interface ReadOptions { sessionId?: string; includeProjectRoot?: boolean; /** 不带修改时间，整份重读 */ fresh?: boolean }
+interface ReadOptions {
+  sessionId?: string; includeProjectRoot?: boolean;
+  /** 不带修改时间，整份重读 */
+  fresh?: boolean;
+  /** 正开着的那份：太大、没留在 docs 里的也只问变没变 */
+  held?: ReadDoc | null;
+}
 interface GrantOptions { path: string; cwd?: string; sessionId?: string; annotated?: boolean }
 export interface Grant { token: string; url: string; base: string; root: string; rel: string; expiresAt: number }
 
@@ -75,10 +81,10 @@ export const justRead = (doc: ReadDoc) => performance.now() - doc.at < JUST_READ
 /** 手里那份（可能已经旧了）；没读过为 undefined。 */
 export const peekDoc = (client: DocClient, machineId: string, path: string) => storeOf(client).docs.get(keyOf(machineId, path));
 
-export function readDoc(client: DocClient, machineId: string, path: string, { sessionId, includeProjectRoot, fresh }: ReadOptions = {}): Promise<ReadDoc> {
+export function readDoc(client: DocClient, machineId: string, path: string, { sessionId, includeProjectRoot, fresh, held }: ReadOptions = {}): Promise<ReadDoc> {
   const key = keyOf(machineId, path), { docs } = storeOf(client);
   return share(client, JSON.stringify(['doc', key, sessionId, !!includeProjectRoot, !!fresh]), async () => {
-    const known = fresh ? undefined : docs.get(key);
+    const known = fresh ? undefined : docs.get(key) ?? held;
     try {
       const reply = await client.readFile(machineId, path, { knownMtime: known?.mtime, includeProjectRoot, sessionId }) as Partial<ReadDoc> & { mtime: number; unchanged?: boolean };
       const doc = {

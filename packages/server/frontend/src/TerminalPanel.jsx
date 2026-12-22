@@ -15,7 +15,7 @@ import { attachTerminalPointer } from './terminal-pointer';
 import { useTerminalDocuments } from './terminal-show-links';
 import { clipboardKeyAction, isMacPlatform } from './terminal-clipboard-keys';
 import { isTouchOnlyDevice } from './input-device';
-import { prefetchChunk } from './lazy-chunk';
+import { loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from './terminal-ime';
 import {
   openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock, FOCUS_TERMINAL_EVENT,
@@ -47,7 +47,7 @@ import {
 const CONTINUE_PROMPT = '继续';
 
 // 开着终端的人多半会点右侧的「文档」：空闲时先把那块代码拉回来，点的时候只等清单。手机上不拉，省流量
-if (!isTouchOnlyDevice()) prefetchChunk(() => import('./docs/SessionDocuments'));
+if (!isTouchOnlyDevice()) prefetchChunk(loadSessionDocuments);
 
 // memo：Dashboard 每次收到会话列表都会整体重渲染，终端面板的 props（会话标识、ws、可见性）
 // 那时并没有变，没必要把每个面板连同几十个按钮再渲染一遍

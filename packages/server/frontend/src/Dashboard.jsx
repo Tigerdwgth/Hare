@@ -45,7 +45,7 @@ import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
-import { lazyPanel, prefetchChunk } from './lazy-chunk';
+import { lazyPanel, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
 import useDocsPanelLayout, { WIDE_PANEL_WIDTH, MIN_PANEL_WIDTH, panelWidthCss } from './docs/useDocsPanelLayout';
@@ -101,7 +101,7 @@ const MessagesPanel = lazyPanel(() => import('./MessagesPanel'));
 const TaskBoard = lazyPanel(() => import('./TaskBoard'));
 const MigrateDialog = lazyPanel(() => import('./MigrateDialog'));
 // 终端右边的面板（markdown 解析、代码高亮都在这一块里）：打开文档、看板或项目文件夹时才用到
-const SessionDocuments = lazyPanel(() => import('./docs/SessionDocuments'));
+const SessionDocuments = lazyPanel(loadSessionDocuments);
 const FolderProjectPanel = lazyPanel(() => import('./FolderProjectPanel'));
 const SettingsModal = lazyPanel(() => import('./SettingsModal'));
 

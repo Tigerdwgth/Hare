@@ -16,7 +16,6 @@ const STEADY_MS = 300;   // 连着这么久不用再挪就放开
 const topIn = (box: HTMLElement, el: Element) => el.getBoundingClientRect().top - box.getBoundingClientRect().top;
 
 function placeOf(box: HTMLElement): Place | null {
-  if (box.scrollTop <= 0) return null;
   const blocks = [...box.querySelectorAll('.md-block')];
   let low = 0, high = blocks.length - 1;
   while (low < high) {

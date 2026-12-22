@@ -82,6 +82,21 @@ describe('reading long documents in Chromium', { skip: !fs.existsSync(chrome) &&
     assert.ok(Math.abs(await offset(page, 'Part 120') - before) < 2, `moved from ${before} to ${await offset(page, 'Part 120')}`);
   });
 
+  it('returns to the top, not to the anchor, when the reader had scrolled back up', async t => {
+    const page = await open(t, 'next.md');
+    await page.clickEl('.md-body a', 'Far');
+    await until(page, heading('Part 120'));
+    await cdp.sleep(800);
+    await page.evaluate(`${active('[data-doc-scroll]')}.scrollTop = 0`);
+    await cdp.sleep(300);
+    await page.evaluate(`${active('.md-body a')}.click()`);
+    await until(page, `${active('.md-body h1')}?.textContent === 'Next'`);
+    await page.clickEl('.show-header [aria-label="回到上一篇"]');
+    await until(page, heading('Part 120'));
+    await cdp.sleep(800);
+    assert.equal(await page.evaluate(`${active('[data-doc-scroll]')}.scrollTop`), 0);
+  });
+
   it('keeps the reader in place and the selection alive when the agent inserts text above', async t => {
     const page = await open(t, 'long.md');
     await until(page, heading(`Part ${SECTIONS}`));
