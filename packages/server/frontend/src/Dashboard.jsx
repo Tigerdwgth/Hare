@@ -41,7 +41,8 @@ import { loadHideOthers, saveHideOthers, OPEN_TERMINALS_KEY } from './machine-pr
 import { compareMachineId } from './machine-name';
 import { mergeActiveSessions, dropOfflineMachines, mergeTownSessions } from './session-merge';
 import useProjectFolders from './useProjectFolders';
-import { foldersByMachine, launchDefaultFolder } from './folder-tree';
+import { foldersByMachine, launchDefaultFolder, needsYouSessions } from './folder-tree';
+import { useAttentionFavicon } from './useAttentionFavicon';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
 import { parseWsMessage } from './ws-message';
@@ -625,7 +626,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     pixel: t('dashboard.viewPixel'), usage: t('dashboard.viewUsage'),
     tasks: t('dashboard.viewTasks'),
   };
-  useDocumentTitle(listedSession, viewTitles[viewMode]);
+  // 标签页标题前的 (N) 和图标上的圆点：N = 侧栏「需要你处理」里的会话数，像素 / 用量 / 看板页也保留
+  const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
+  useDocumentTitle(listedSession, viewTitles[viewMode], waitingCount);
+  useAttentionFavicon(waitingCount > 0);
 
   const compact = !isMobile && !sidebar.collapsed && sidebar.width < 240;
   const moreActions = useRef(null);

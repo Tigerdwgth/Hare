@@ -69,6 +69,15 @@ describe('应用的图标引用', () => {
     expect(svg).toMatch(/@media \(prefers-color-scheme:\s*dark\)\{path\{fill:#FFAB7D\}\}/);
   });
 
+  test('favicon-alert.svg 是同一只兔子加一个圆点（有会话等你处理时换上）', () => {
+    const plain = readText(`${PUBLIC}/favicon.svg`);
+    const alert = readText(`${PUBLIC}/favicon-alert.svg`);
+    const rabbit = (svg: string) => svg.match(/<path d="[^"]+"\/>/)?.[0];
+    expect(rabbit(alert)).toBe(rabbit(plain));
+    expect(alert).toMatch(/<circle [^>]*r="[\d.]+"/);
+    expect(alert).toMatch(/@media \(prefers-color-scheme:\s*dark\)\{path\{fill:#FFAB7D\}/);
+  });
+
   test('默认头像是 public/ 下 256 见方的 PNG', () => {
     expect(pngInfo(PUBLIC + DEFAULT_AVATAR)).toMatchObject({ width: 256, height: 256 });
   });

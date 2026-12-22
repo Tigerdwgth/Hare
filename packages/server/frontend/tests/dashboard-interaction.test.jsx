@@ -280,3 +280,49 @@ describe('停止与改名的确认和回显', () => {
     expect(host.textContent).toContain('还没连上服务器，稍后再试');
   });
 });
+
+describe('标签页标题与图标', () => {
+  function addIconLinks() {
+    const ico = Object.assign(document.createElement('link'), { rel: 'icon' });
+    ico.setAttribute('href', '/favicon.ico');
+    ico.setAttribute('sizes', '32x32');
+    const svg = Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/svg+xml' });
+    svg.setAttribute('href', '/favicon.svg');
+    document.head.append(ico, svg);
+    return [ico, svg];
+  }
+
+  test('两个会话等你处理：标题以 (2) 开头，切到用量页也保留；图标带圆点，处理完换回原样', async () => {
+    const links = addIconLinks();
+    try {
+      await render();
+      await act(async () => { ws().open(); });
+      await act(async () => {
+        ws().emit({ type: 'whoami', role: 'user', username: 'alice' });
+        ws().emit({ type: 'machine_list', machines: [MACHINE] });
+        ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+          { sessionId: 'a', cwd: '/w/a', owner: 'alice', statusPhase: 'permission', statusAt: 2 },
+          { sessionId: 'b', cwd: '/w/b', owner: 'alice', statusPhase: 'question', statusAt: 1 },
+          { sessionId: 'c', cwd: '/w/c', owner: 'alice', statusPhase: 'working', statusAt: 1 },
+        ] });
+      });
+      expect(document.title).toMatch(/^\(2\) /);
+      expect(links.map(l => l.getAttribute('href'))).toEqual([
+        new URL('/favicon-alert.svg', location.href).href, new URL('/favicon-alert.svg', location.href).href,
+      ]);
+      await act(async () => { host.querySelector('.view-switcher button[aria-label="用量"]').click(); });
+      expect(document.title).toBe('(2) 用量 — Hare');
+      await act(async () => {
+        ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+          { sessionId: 'a', cwd: '/w/a', owner: 'alice', statusPhase: 'working', statusAt: 3 },
+          { sessionId: 'b', cwd: '/w/b', owner: 'alice', statusPhase: 'working', statusAt: 3 },
+        ] });
+      });
+      expect(document.title).toBe('用量 — Hare');
+      expect(links.map(l => l.getAttribute('href'))).toEqual(['/favicon.ico', '/favicon.svg']);
+      expect(links[0].hasAttribute('type')).toBe(false);
+    } finally {
+      for (const link of links) link.remove();
+    }
+  });
+});

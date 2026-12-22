@@ -160,3 +160,23 @@ describe('停止与改名的确认和回显', () => {
     expect(row().textContent).toContain('main');
   });
 });
+
+describe('标签页标题', () => {
+  test('两个会话等你处理：标题以 (2) 开头；处理完去掉', async () => {
+    await mount();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'user', username: 'alice' });
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
+        { sessionId: 'a', cwd: '/work/a', owner: 'alice', statusPhase: 'permission', statusAt: 2 },
+        { sessionId: 'b', cwd: '/work/b', owner: 'alice', statusPhase: 'question', statusAt: 1 },
+      ] });
+    });
+    expect(document.title).toMatch(/^\(2\) /);
+    await act(async () => {
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ sessionId: 'a', cwd: '/work/a', owner: 'alice', statusPhase: 'idle', statusAt: 3 }] });
+    });
+    expect(document.title).not.toMatch(/^\(/);
+  });
+});

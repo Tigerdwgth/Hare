@@ -21,7 +21,8 @@ import {
 import { getRunningSessionTitle, getRunningSessionCommand, stopSessionPrompt } from '../session-list-utils';
 import { sessionKey, isSameSession, renameOpenTerminals } from '../session-key';
 import { splitPinned } from '../session-pins';
-import { buildProjectTree } from '../folder-tree';
+import { buildProjectTree, needsYouSessions } from '../folder-tree';
+import { useAttentionFavicon } from '../useAttentionFavicon';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
@@ -251,7 +252,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       const session = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
       setDocsSession({ ...ref, cwd: session?.git?.root || session?.cwd || '' });
     }, onError: showActionError });
-  useDocumentTitle(drawerOpen ? null : activeSession, titleView);
+  // 标签页标题前的 (N) 和图标上的圆点（与桌面版同一规则）
+  const waitingCount = useMemo(() => needsYouSessions(activeSessions, username).length, [activeSessions, username]);
+  useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
+  useAttentionFavicon(waitingCount > 0);
 
   const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
   const sessionListProps = {
