@@ -49,7 +49,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   await desktop.evaluate(`localStorage.setItem('token', ${JSON.stringify(login.body.token)})`);
   await desktop.evaluate("localStorage.setItem('mobileOpenTerminals', JSON.stringify([{ machineId: 'workbox', sessionId: 'tasks' }]))");
   await desktop.goto(httpBase + '/?open=workbox%3A%3Anotes', 0);
-  await desktop.waitForEl(editor + ':enabled');
+  await desktop.waitForEl(editor + ':not([readonly])');
   await desktop.evaluate(box + '.focus()');
   await desktop.s('Input.insertText', { text: 'saved draft' });
   await rig.stopDaemon();
@@ -64,7 +64,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   await t.waitFor(() => assert.ok(offlineOpen));
   for (const page of [desktop, mobile]) {
     await page.waitForEl(editor);
-    await t.waitFor(async () => assert.equal(await page.evaluate(box + '.disabled'), true, 'machine offline, browser still connected'));
+    await t.waitFor(async () => assert.equal(await page.evaluate(box + '.readOnly'), true, 'machine offline, browser still connected'));
     assert.match(await page.evaluate("document.querySelector('.reconnect-banner').textContent"), /workbox.*offline/i);
   }
   assert.equal(await desktop.evaluate(box + '.value'), 'saved draft');
@@ -73,7 +73,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   for (const [page, session, line] of [[desktop, 'notes', 'saved draft'], [mobile, 'tasks', 'mobile input']] as const) {
     // Chromium can suspend painting the inactive tab's xterm DOM.
     await page.s('Page.bringToFront');
-    await page.waitForEl(editor + ':enabled');
+    await page.waitForEl(editor + ':not([readonly])');
     await page.evaluate(box + '.focus()');
     if (page === mobile) await page.s('Input.insertText', { text: line });
     assert.equal(await page.evaluate(box + '.value'), line);

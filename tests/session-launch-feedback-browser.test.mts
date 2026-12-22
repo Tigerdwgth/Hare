@@ -69,15 +69,16 @@ test('Chromium shows the launch deadline, lists late zmx sessions and names a di
   };
   const notices = () => page.evaluate("Array.from(document.querySelectorAll('[role=status]'), el => el.textContent).join(' ')");
   await rename('cc-reserved');
-  await t.waitFor(async () => assert.match(String(await notices()), /Rename failed: Names starting with "cc-" are reserved/));
+  const row = () => page.evaluate("document.querySelector('.sess-item').innerText + ' | focus: ' + document.activeElement.tagName");
+  await t.waitFor(async () => assert.match(String(await notices()), /Rename failed: Names starting with "cc-" are reserved/, String(await row())));
   await rename('work-notes');
   await t.waitFor(async () => assert.match(String(await notices()), /Session renamed/));
   await t.waitFor(async () => assert.equal(await page.evaluate("document.querySelector('.sess-name').textContent"), 'work-notes'));
   await page.clickEl('.sess-name', 'work-notes');
   const stop = '[data-terminal-heading] button[aria-label="Stop session"]';
   await page.waitForEl(stop);
-  page.on('Page.javascriptDialogOpening', () => void page.s('Page.handleJavaScriptDialog', { accept: true }));
   await page.clickEl(stop);
+  await page.clickEl('[role=alertdialog] button', 'Stop');
   await t.waitFor(async () => assert.match(String(await notices()), /Session stopped/));
 
   // An offline, pinned recipient accepts a message into the real relay's delivery queue.

@@ -25,6 +25,8 @@ async function logIn(page: Page) {
   const language = 'button[data-locale="zh-CN"]';
   await page.waitForEl(language);
   await page.clickEl(language);
+  // 另一种语言的词条要先下载，切过去之后登录表单才出现
+  await page.waitForEl('input[name="username"]');
   for (const [name, text] of [['username', 'alice'], ['password', 'password']]) {
     await page.evaluate(`document.querySelector('input[name="${name}"]').focus()`);
     await page.s('Input.insertText', { text });
