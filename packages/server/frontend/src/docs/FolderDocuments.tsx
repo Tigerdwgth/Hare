@@ -147,13 +147,16 @@ export function FolderDocumentViewer({
   const [location, navigate] = useState({ path: initialPath, hash: initialHash, search: initialSearch, seq: 0 });
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const machine = ctx.machines.find((m) => m.machineId === machineId);
+  // 打开过就一直挂着：daemon 或 relay 重启的那几秒，正在写的批注和看到的位置都得留着
+  const [seen, setSeen] = useState<string | null>(null);
+  if (machine && seen !== machineId) setSeen(machineId);
   const params = new URLSearchParams({ machine: machineId, document: location.path });
   if (sessionId) params.set('session', sessionId);
   if (folderId) params.set('folder', folderId);
   if (location.hash) params.set('hash', location.hash);
   if (location.search) params.set('search', location.search);
   const annotated = supportsAnnotations(location.path);
-  const viewer = machine && (
+  const viewer = (
     <Suspense fallback={<p>{t('common.loading')}</p>}>
       <DocViewer
         client={ctx.client}
@@ -191,11 +194,13 @@ export function FolderDocumentViewer({
       {onBack && <FolderDocumentHeader historyControls={historyControls} onBack={onBack} name={location.path.split('/').pop()!} url={'/?' + params} externalLabel={t('docs.newTab')} actions={actions}>
         <div ref={setToolbar} />
       </FolderDocumentHeader>}
-      {!machine ? <p role="status">{t('errors.annotation_offline')}</p> : annotated ? (
+      {!machine && <p role="status">{t('errors.annotation_offline')}</p>}
+      {seen !== machineId ? null : annotated ? (
         <AnnotationPanel
           key={machineId + '\n' + location.path}
           ws={ctx.client.ws}
           machineId={machineId}
+          online={!!machine?.capabilities?.includes('local-docs/1')}
           path={location.path}
           sessions={ctx.sessions}
           folderId={folderId}

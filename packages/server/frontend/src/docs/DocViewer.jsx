@@ -84,9 +84,13 @@ function Document({
   const t = useT();
   const refreshAnnotations = useContext(AnnotationRefresh);
   const kind = docKindOf(path);
-  // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化
-  const direct = kind === 'html' && sitePreview.mode === 'site';
-  const legacyNote = kind === 'html' && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
+  // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化。
+  // 已经在直接浏览的，机器掉线、刚连回来时照旧留着
+  const [wasSite, setWasSite] = useState(sitePreview.mode === 'site');
+  const site = sitePreview.mode === 'site' || (wasSite && !!sitePreview.waiting);
+  if (site !== wasSite) setWasSite(site);
+  const direct = kind === 'html' && site;
+  const legacyNote = kind === 'html' && !site && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
   const [siteUrl, setSiteUrl] = useState(null);
   useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
   const [ownReload, setOwnReload] = useState(0);

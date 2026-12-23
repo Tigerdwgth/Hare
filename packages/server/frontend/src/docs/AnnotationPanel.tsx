@@ -157,6 +157,7 @@ function ThreadCard({
 export function AnnotationPanel({
   ws,
   machineId,
+  online,
   path,
   folderId,
   sessions,
@@ -164,6 +165,8 @@ export function AnnotationPanel({
 }: {
   ws: WebSocket | null;
   machineId: string;
+  /** 开发机连着，并且报过它支持批注 */
+  online: boolean;
   path: string;
   folderId: string | null;
   sessions: DocSession[];
@@ -248,6 +251,12 @@ export function AnnotationPanel({
         ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
     };
   }, [ws, request, machineId, path, subscribeAttempt]);
+  // 机器回来（relay 重启后要重新订阅；它不在的时候订阅会失败）
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) setSubscribeAttempt((n) => n + 1);
+    wasOnline.current = online;
+  }, [online]);
   function focusThread(id: string) {
     const card = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-thread]') ?? []).find(
       (n) => n.dataset.thread === id,

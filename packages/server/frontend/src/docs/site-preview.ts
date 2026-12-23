@@ -20,7 +20,11 @@ export const SITE_SANDBOX = 'allow-scripts allow-forms allow-popups allow-popups
 /** relay 的 markdown 中转页发来的消息带的标记（site-preview-http.mts 的 FRAME_MESSAGE_SOURCE） */
 export const FRAME_MESSAGE_SOURCE = 'hare-site-preview';
 
-export type SiteSupport = { mode: 'site' } | { mode: 'legacy', reason: string | null };
+/**
+ * waiting：机器不在线，或刚连上、还没报能力（relay 先报机器、再补上能力）。daemon 或 relay 重启时会经过这两步，
+ * 已经开着的看板不该因此拆掉重来（DocViewer）。
+ */
+export type SiteSupport = { mode: 'site' } | { mode: 'legacy', reason: string | null, waiting?: boolean };
 
 /**
  * @param relayFeatures whoami 带来的 features；旧 relay 不带这个字段（传 null / undefined）
@@ -34,9 +38,9 @@ export function siteSupport(
     return { mode: 'legacy', reason: t('docs.legacyRelay', { limits: t('docs.legacyLimits') }) };
   }
   // 机器不在线：两种方式都读不到，读的时候自然报错，这里不另说
-  if (!machine) return { mode: 'legacy', reason: null };
+  if (!machine) return { mode: 'legacy', reason: null, waiting: true };
   if (!machine.capabilities?.includes(SITE_FEATURE)) {
-    return { mode: 'legacy', reason: t('docs.legacyDaemon', { limits: t('docs.legacyLimits') }) };
+    return { mode: 'legacy', reason: t('docs.legacyDaemon', { limits: t('docs.legacyLimits') }), waiting: !machine.capabilities?.length };
   }
   return { mode: 'site' };
 }

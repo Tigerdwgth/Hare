@@ -12,6 +12,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 interface Message { type: string; requestId: string; [field: string]: unknown }
 let host: HTMLDivElement, root: Root, restoreHost: () => void;
 let answered: number;
+let machineUp: boolean;
 
 beforeEach(() => {
   host = document.createElement('div');
@@ -44,7 +45,11 @@ async function answer() {
       docs: ['README.md', 'docs/design.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
     if (m.type === 'read_file') await emit({ ...m, type: 'file_content', content: FILES[m.path as string], mtime: 1, size: 9 });
     if (m.type === 'show_open') await emit({ type: 'show_result', requestId: m.requestId, presentationId: null,
-      item: { target: m.target, title: String(m.target).split('/').at(-1), kind: 'md', at: 1, pinned: false } });
+      item: { target: m.target, title: String(m.target).split('/').at(-1), kind: String(m.target).endsWith('.html') ? 'html' : 'md', at: 1, pinned: false } });
+    if (m.type === 'site_grant') await emit({ type: 'site_granted', requestId: m.requestId, token: 't1', base: '/preview/t1/', url: '/preview/t1/board.html',
+      root: '/proj/a', rel: 'board.html', expiresAt: Date.now() + 3_600_000 });
+    if (m.type === 'doc_annotation') await emit({ type: 'doc_annotation_result', requestId: m.requestId,
+      ...(machineUp ? { threads: [], username: 'kai' } : { code: 'annotation_offline', error: 'offline' }) });
   }
 }
 async function until<T>(fn: () => T, what: string): Promise<NonNullable<T>> {
@@ -68,19 +73,26 @@ const openFromList = async (path: string) => {
   await click(await until(() => panel()!.querySelector(`[data-doc-path="${path}"]`), path));
 };
 
-async function boot() {
+const workbox = (capabilities?: string[]) => ({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/proj', capabilities }] });
+const SESSIONS = { type: 'active_sessions', machineId: 'workbox', sessions: [
+  { sessionId: 'alpha', cwd: '/proj/a', tool: 'claude' }, { sessionId: 'beta', cwd: '/proj/b', tool: 'claude' },
+] };
+interface Boot { features?: string[]; capabilities?: string[]; panel?: object }
+async function connected({ features = ['show/1'], panel }: Boot = {}) {
   answered = 0;
-  await act(async () => { root.render(<App />); });
   await act(async () => { ws().open(); });
-  await emit({ type: 'whoami', role: 'user', username: 'kai', features: ['show/1'] });
-  await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null }] });
-  await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/proj' }] });
-  await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
-    { sessionId: 'alpha', cwd: '/proj/a', tool: 'claude' }, { sessionId: 'beta', cwd: '/proj/b', tool: 'claude' },
-  ] });
+  await emit({ type: 'whoami', role: 'user', username: 'kai', features });
+  await emit({ type: 'project_folders', folders: [{ id: 'arm', name: '机械臂', parentId: null, panel }] });
 }
-async function openPanel() {
-  await boot();
+async function boot(options: Boot = {}) {
+  machineUp = true;
+  await act(async () => { root.render(<App />); });
+  await connected(options);
+  await emit(workbox(options.capabilities));
+  await emit(SESSIONS);
+}
+async function openPanel(options?: Boot) {
+  await boot(options);
   await click(row('/proj/a'));
   await click(button('文档'));
   await until(() => panel()?.querySelector('[data-doc-path]'), '清单');
@@ -241,6 +253,90 @@ describe('标签', () => {
     if (!panel()) await click(button('文档'));
     await heading('说明');
     expect(tabs()).toEqual(['清单', 'README.md']);
+  });
+});
+
+const type = (field: HTMLInputElement | HTMLTextAreaElement, text: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, text);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+// 顺序照 relay.js：机器断开时先发一份没有它的名单；连回来时先报机器、能力还是空的，收到 register 才补上。
+describe('daemon 或 relay 重启的那几秒', () => {
+  const capabilities = ['local-docs/1', 'site/1'];
+  const options: Boot = { features: ['show/1', 'site/1'], capabilities,
+    panel: { todos: [], documents: [{ kind: 'local', id: 'readme', machineId: 'workbox', path: '/proj/a/README.md', name: '说明' }] } };
+  const subscribes = () => (ws().sent as Message[]).filter(m => m.type === 'doc_annotation' && m.action === 'subscribe').length;
+  async function daemonLeaves() {
+    machineUp = false;
+    await emit({ type: 'machine_list', machines: [] });
+  }
+  async function relayRestarts() {
+    machineUp = false;
+    const before = ws();
+    await act(async () => { before.close(); });
+    await until(() => ws() !== before, '重新建连');
+    await connected(options);
+    await emit({ type: 'machine_list', machines: [] });
+  }
+  async function daemonReturns() {
+    await emit(workbox([]));
+    await answer();
+    machineUp = true;
+    await emit(workbox(capabilities));
+    await emit(SESSIONS);
+  }
+  const restarts = [['daemon 重启', daemonLeaves], ['relay 重启', relayRestarts]] as const;
+
+  test.each(restarts)('%s：正在写的批注、选中的原文和正文都还在，机器回来后重新订阅', async (_, leaves) => {
+    await openPanel(options);
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await click(await until(() => panel()!.querySelector('button[title="/proj/a/README.md"]'), '项目里的文档'));
+    await heading('说明');
+    const text = body()!.querySelector('h1')!.firstChild!;
+    await act(async () => {
+      getSelection()!.setBaseAndExtent(text, 0, text, 2);
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    await click(button('批注'));
+    const field = $(panel()!, '.annotation-list textarea', HTMLTextAreaElement);
+    await type(field, '这里写错了');
+    const shown = body();
+    const offline = () => panel()?.querySelector('.folder-doc-viewer > [role="status"]')?.textContent;
+    await leaves();
+    await until(() => offline() === '开发机离线', '离线提示');
+    expect(panel()!.contains(field)).toBe(true);
+    const before = subscribes();
+    await daemonReturns();
+    await until(() => subscribes() > before, '重新订阅');
+    await until(() => !panel()!.querySelector('.annotation-list [role="alert"]'), '订阅上了');
+    expect(offline()).toBeUndefined();
+    expect(panel()!.contains(field)).toBe(true);
+    expect(field.value).toBe('这里写错了');
+    expect($(panel()!, '.annotation-list blockquote').textContent).toBe('说明');
+    expect(body()).toBe(shown);
+  });
+
+  test.each(restarts)('%s：会话里打开的 HTML 看板还是同一个 iframe，不闪旧版本说明', async (_, leaves) => {
+    await openPanel(options);
+    const path = $(panel()!, '.show-open input', HTMLInputElement);
+    await type(path, '/proj/a/board.html');
+    await act(async () => { path.form!.requestSubmit(); });
+    const frame = await until(() => panel()!.querySelector('iframe[data-site-frame]'), '看板');
+    const intact = () => {
+      expect(panel()!.querySelector('iframe[data-site-frame]')).toBe(frame);
+      expect(panel()!.querySelector('[data-site-legacy]')).toBeNull();
+    };
+    await leaves();
+    intact();
+    await emit(workbox([]));
+    intact();
+    await daemonReturns();
+    intact();
+    // 真的换成了旧 daemon：退回单文件方式
+    await emit(workbox(['stats/1']));
+    expect(panel()!.querySelector('iframe[data-site-frame]')).toBeNull();
+    expect(panel()!.querySelector('[data-site-legacy]')).not.toBeNull();
   });
 });
 

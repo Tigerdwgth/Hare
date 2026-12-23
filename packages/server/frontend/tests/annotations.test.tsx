@@ -31,6 +31,7 @@ test('select, annotate, reply, edit, delete, resolve, locate after edits and sen
     act(async () =>
       root.render(
         <AnnotationPanel
+          online
           ws={ws}
           machineId="workbox"
           path={demo.md}
@@ -127,7 +128,7 @@ test('AnnotationPanel mounts listeners once, skips redundant missing re-renders,
     await act(async () =>
       root.render(
         <Profiler id="ann" onRender={() => { renders++; }}>
-          <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={demo.folder.id} sessions={[]}>
+          <AnnotationPanel online ws={ws} machineId="workbox" path={demo.md} folderId={demo.folder.id} sessions={[]}>
             <div className="md-body"><p>Release on Friday.</p></div>
           </AnnotationPanel>
         </Profiler>,
@@ -183,7 +184,7 @@ test('拖着选字时不遍历正文；点「批注」才取原文，点之前�
   const walks = vi.spyOn(document, 'createTreeWalker');
   try {
     await act(async () => root.render(
-      <AnnotationPanel ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.md} folderId={null} sessions={[]}>
         <div className="md-body">{Array.from({ length: 50 }, (_, i) => <p key={i}>Paragraph {i} text.</p>)}</div>
       </AnnotationPanel>,
     ));

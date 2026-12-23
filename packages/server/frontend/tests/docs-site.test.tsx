@@ -39,7 +39,11 @@ describe('siteSupport：relay 与这台开发机的 daemon 都支持才直接浏
     expect(siteSupport(['site/1'], {}).mode).toBe('legacy');
   });
   test('机器不在线：不另说原因（读的时候自然报错）', () => {
-    expect(siteSupport(['site/1'], undefined)).toEqual({ mode: 'legacy', reason: null });
+    expect(siteSupport(['site/1'], undefined)).toEqual({ mode: 'legacy', reason: null, waiting: true });
+  });
+  test('刚连上、还没报能力：可能只是在重启，与真的旧 daemon 分得开', () => {
+    expect(siteSupport(['site/1'], { capabilities: [] })).toMatchObject({ mode: 'legacy', waiting: true });
+    expect(siteSupport(['site/1'], { capabilities: ['stats/1'] })).toMatchObject({ mode: 'legacy', waiting: false });
   });
 });
 
