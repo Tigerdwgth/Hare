@@ -25,7 +25,7 @@ import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
 import ErrorText from './ErrorText';
 import { DIALOG_LAYER } from './layers';
-import { conversationMenuItems } from './session-conversation.js';
+import { sessionActions } from './session-menu';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
@@ -54,16 +54,6 @@ import { t as tNow } from './i18n';
 
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
-
-// 任务看板（docs/agent-tasks.md 6.1）在会话右键菜单里的两项。relay 不支持任务时 onAssignTask 不给，一项都不出。
-function taskMenuItems(callbacks, machineId, sessionId) {
-  if (!callbacks.onAssignTask) return [];
-  const on = callbacks.isTaskWorker(machineId, sessionId);
-  return [
-    { label: tNow('sessions.menuAssignTask'), icon: 'clipboard', onClick: () => callbacks.onAssignTask(machineId, sessionId) },
-    { label: tNow('sessions.menuWorker'), icon: 'inbox', checked: on, onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
-  ];
-}
 
 // agent 跨机迁移（docs/agent-tasks.md 6.1）在会话右键菜单里的一项。relay 不支持迁移时 onMigrate 不给，这一项不出。
 // 这个会话有没结束的迁移 →「迁移中…」打开同一个对话框看进度；否则能迁（三家 agent、绑定了对话、自己的）才给「迁移到…」。
@@ -151,31 +141,15 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
   );
 }
 
-// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
+// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份；前面一段与手机版共用（session-menu.ts）。
 // 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
 // 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
 function sessionMenuItems(callbacks, session, machineId, onRename) {
   const sid = session.sessionId;
   const filed = Boolean(callbacks.folderPaths?.some(f => f.id === session.folderId));
   const items = [
-    isPinned(session)
-      ? { label: tNow('sessions.menuUnpin'), icon: 'pin-off', onClick: () => callbacks.onPinSession(machineId, sid, false) }
-      : { label: tNow('sessions.menuPin'), icon: 'pin', onClick: () => callbacks.onPinSession(machineId, sid, true) },
-    { label: tNow(session.hideFromNeedsYou ? 'sessions.menuShowNeedsYou' : 'sessions.menuHideNeedsYou'),
-      icon: session.hideFromNeedsYou ? 'arrow-up' : 'arrow-down',
-      onClick: () => callbacks.onNeedsYouHidden(machineId, sid, !session.hideFromNeedsYou) },
-    // 文件夹内置顶：只有归在文件夹里的会话有；每个文件夹一个，置顶这个会把原来的换下来
-    ...(filed ? [session.folderPinned
-      ? { label: tNow('sessions.menuUnpinInFolder'), icon: 'pin-off', onClick: () => callbacks.onPinInFolder(machineId, sid, false) }
-      : { label: tNow('sessions.menuPinInFolder'), icon: 'pin', onClick: () => callbacks.onPinInFolder(machineId, sid, true) }] : []),
-    ...(callbacks.onViewMessages ? [{ label: tNow('sessions.menuViewMessages'), icon: 'mail', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
-    ...taskMenuItems(callbacks, machineId, sid),
+    ...sessionActions({ ...session, machineId }, { ...callbacks, filed, onRename }),
     ...migrateMenuItems(callbacks, session, machineId),
-    ...(session.canShare ? [{ label: tNow('sessions.menuShare'), icon: 'share', onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
-    // 改会话主人：只有管理员有（onTransfer 只在管理员时给）
-    ...(callbacks.onTransfer ? [{ label: tNow('sessions.menuTransfer'), icon: 'user', onClick: () => callbacks.onTransfer({ ...session, machineId }) }] : []),
-    { label: tNow('sessions.menuRename'), icon: 'pencil', onClick: onRename },
-    ...conversationMenuItems(session),
   ];
   if (!callbacks.folderPaths) return items;
   // 「移动到文件夹」是一层子菜单：按树的层级缩进、能搜索（搜出来显示完整路径）。文件夹一多，平铺在主菜单末尾就找不到了

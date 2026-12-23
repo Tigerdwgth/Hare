@@ -471,10 +471,6 @@ OpenCode 插件没有会话结束事件，人主动退出 opencode 后条目仍�
 
 daemon 在同一次开机内多次确认会话已经消失后删除绑定。daemon 停止期间被关闭且没有退出事件的对话，仍可能在下次开机时被恢复。
 
-### 手机端查看对话 ID
-
-`active_sessions` 已带 `conversationId`，手机版 `⋯` 菜单还没有对应入口（桌面版右键菜单已有）。
-
 ## 装机与分发
 
 装机是「安装脚本 + `hare join`」一条命令，自检 `hare doctor`、升级 `hare upgrade`（设计与已做的部分见 [install.md](install.md)）。下面是还没做的。
