@@ -533,10 +533,9 @@ relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Dock
 2026-06-01 全部账号丢失就是改名搬目录时没带它；任何一次 `rsync --delete packages/server/` 还能再丢一次。
 要把**默认**位置也挪出代码树并在启动时自动搬一次，这件事要配数据迁移，所以单独做。
 
-### npm 包与 `pg`
+### npm 包
 
 结论是发 Release 整包、不发 npm（[install.md](install.md) 第 8 节）：`node_modules` 下的 `.mts` 不剥类型，发 npm 得先加编译步骤，而真正难的 Node 版本、zmx、托管 npm 也解决不了。
-另外 daemon 和 relay 都用不到 `pg`（只有 `lib/token-storage.js` 引用它），可以降成可选依赖，整包能再小一点。
 
 ### 前端产物由 CI 发布
 
