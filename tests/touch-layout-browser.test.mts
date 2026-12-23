@@ -149,6 +149,51 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  test('phone: sheets and dialogs stay above the keyboard', async t => {
+    const page = await open('/m', PHONE, t.signal);
+    await page.waitForEl('button[aria-label="Session actions"]');
+    const KEYBOARD_TOP = 500;
+    // Headless Chrome has no soft keyboard. What one does by default: the visual viewport shrinks, the layout viewport does not
+    const keyboard = (open: boolean) => page.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => ${open ? KEYBOARD_TOP : PHONE.height} });
+      visualViewport.dispatchEvent(new Event('resize')); true`);
+    /** The dialog's last button is on the page, above the keyboard, and gets the tap */
+    const usable = async (dialog: string) => {
+      await page.waitForEl(dialog);
+      await keyboard(true);
+      await t.waitFor(async () => {   // sheets slide in
+        const last = await page.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(dialog + ' button')})].at(-1); b.scrollIntoView({ block: 'nearest' });
+          const r = b.getBoundingClientRect(); return { bottom: r.bottom, layout: innerHeight, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`);
+        assert.equal(last.layout, PHONE.height);
+        assert.ok(last.hit && last.bottom < KEYBOARD_TOP + 1, `${dialog}: ${JSON.stringify(last)}`);
+      }, { timeout: 2000 });
+      await keyboard(false);
+    };
+    const action = async (label: string) => {
+      await page.clickEl('button[aria-label="Session actions"]');
+      await page.waitForEl('[role=dialog] button');
+      // Some items carry a hint after their name
+      await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith(${JSON.stringify(label)})).click(); true`);
+    };
+    await action('Rename');
+    await usable('[role=dialog]:has(input)');
+    await page.clickEl('[role=dialog] button', 'Cancel');
+    await action('Share session…');
+    await usable('[role=dialog][aria-labelledby=session-sharing-title]:has(button[type=submit])');
+    await page.clickEl('button[aria-label="Close sharing settings"]');
+    await action('Stop session');
+    await usable('[role=alertdialog]');
+    await page.clickEl('[role=alertdialog] button', 'Cancel');
+    await page.clickEl('button[aria-label="Profile"]');
+    await usable('[role=dialog][aria-label="Profile"]');
+    await page.goto(`http://127.0.0.1:${relay.port}/m?open=workbox%3A%3Anotes`, 0);
+    await page.waitForEl('.xterm-rows');
+    await page.evaluate("navigator.clipboard.readText = async () => { throw new Error('denied'); }; true");
+    await t.waitFor(async () => assert.equal(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Paste' && !b.disabled)`), true), { timeout: 5000 });
+    await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Paste').click(); true`);
+    await usable('[role=dialog]:has(textarea)');
+    await page.close();
+  });
+
   const TERMINAL = '.xterm-rows';
   /** Size of the session on its machine, as the relay last asked for it */
   const lastSize = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open');

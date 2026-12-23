@@ -115,7 +115,7 @@ describe('MobileShell 里打开文档页', () => {
     expect(req).toEqual({ type: 'list_project_docs', machineId: 'workbox', cwd: '/work/alpha', requestId: req.requestId });
     const shellEl = docsSheet().closest('[data-session-show]').parentElement;
     expect(shellEl.style.position).toBe('fixed');
-    expect(shellEl.style.inset).toBe('0px');
+    expect(shellEl.style.height).toBe('var(--app-height)');
     expect(docsSheet().textContent).toContain('正在读取文档清单…');
 
     await click(buttons().find(b => b.textContent === '回到终端'));

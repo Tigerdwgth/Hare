@@ -5,7 +5,7 @@ import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
-import { DIALOG_LAYER } from './layers';
+import { DIALOG_LAYER, OVERLAY } from './layers';
 
 export default function SessionSharing({ token, session, onClose }) {
   const T = useTheme();
@@ -53,8 +53,8 @@ export default function SessionSharing({ token, session, onClose }) {
   const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
-    <div className="hare-fade" {...useOverlayClose(onClose)} style={{ position: 'fixed', inset: 0, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div ref={dialog} className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: '85dvh', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
+    <div className="hare-fade" {...useOverlayClose(onClose)} style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div ref={dialog} className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: 'calc(var(--app-height) * 0.85)', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
           <button type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>

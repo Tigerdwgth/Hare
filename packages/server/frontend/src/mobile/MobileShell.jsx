@@ -33,7 +33,7 @@ import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
-import { LazyPanel } from '../LazyPanel';
+import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
@@ -91,14 +91,6 @@ const TOPBAR_BTN = (T) => ({
   background: 'none', border: 'none', color: T.textSecondary,
   fontSize: '1.05rem', flexShrink: 0,
 });
-
-/** 铺满全屏的懒加载页面。外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）。 */
-const Overlay = ({ style, onBack, children }) => (
-  <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
-    <BackLayer onBack={onBack} />
-    <LazyPanel>{children}</LazyPanel>
-  </div>
-);
 
 export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
@@ -454,7 +446,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
       <ShowBanner current={readingTerminal ? activeSession : null} />
       {messageSession && messaging.available && (
-        <Overlay onBack={() => setMessageSession(null)}>
+        <LazyPage onBack={() => setMessageSession(null)}>
           <MobileSessionMessagesSheet
             session={messageSession}
             threads={messaging.threads}
@@ -463,11 +455,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             onOpenSession={openSessionFromMessage}
             onClose={() => setMessageSession(null)}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
       {tasksOpen && tasks.available && (
-        <Overlay onBack={closeTasks}>
+        <LazyPage onBack={closeTasks}>
           <MobileTasksSheet
             rebalance={rebalance}
             tasks={tasks} username={username} activeSessions={activeSessions}
@@ -475,16 +467,16 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             onOpenSession={openSessionFromMessage}
             onClose={closeTasks}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
-      {migrateTarget && <Overlay onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
+      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
         <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
           onOpenSession={openSessionFromMessage} />
-      </Overlay>}
+      </LazyPage>}
       {docsSession && (
-        <Overlay onBack={() => setDocsSession(null)} style={{ background: T.bgBase }}>
+        <LazyPage onBack={() => setDocsSession(null)} style={{ background: T.bgBase }}>
           <MobileDocsSheet
             mobile visible recent={docsSession.recent}
             key={sessionKey(docsSession.machineId, docsSession.sessionId)}
@@ -498,7 +490,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             }}
             onClose={() => setDocsSession(null)}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}

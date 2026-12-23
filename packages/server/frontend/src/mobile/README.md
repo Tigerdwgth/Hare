@@ -34,7 +34,7 @@
 ## 返回键
 
 每个盖住下面内容的页面都要能被返回键 / 返回手势关掉（`../back-stack.ts`）：底部面板、确认框这类用
-`useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
+`useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
 `useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 是给原生壳准备的，现在还没有壳调用它。
 
 ## 文件夹交互为什么长这样

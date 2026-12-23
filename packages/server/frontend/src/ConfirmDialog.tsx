@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { useDialogFocus } from './useDialogFocus';
+import { OVERLAY } from './layers';
 
 export interface ConfirmRequest {
   title: string;
@@ -22,7 +23,7 @@ export default function ConfirmDialog({ title, message, confirmLabel, onConfirm,
   const button = { flex: 1, padding: '0.5rem', borderRadius: T.radiusSm, cursor: 'pointer', fontSize: '0.875rem', fontFamily: 'inherit' };
   return <div ref={ref} role="alertdialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-message`}
     className="hare-fade" onClick={onClose} style={{
-      position: 'fixed', inset: 0, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 16,
+      ...OVERLAY, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 16,
     }}>
     <div className="hare-pop" onClick={e => e.stopPropagation()} style={{
       background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,

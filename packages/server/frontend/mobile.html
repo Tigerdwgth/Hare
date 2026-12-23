@@ -11,8 +11,10 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/mobile.webmanifest" />
     <!-- viewport-fit=cover：让页面铺到屏幕物理边缘，刘海/底部横条区域改由 env(safe-area-inset-*)
-         自己让位。不加它 iOS 会把整页缩进安全区内，两侧留黑边。 -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+         自己让位。不加它 iOS 会把整页缩进安全区内，两侧留黑边。
+         interactive-widget=resizes-content：软键盘弹出时安卓 Chrome 连布局视口一起缩，与 --app-height 一致
+         （默认只缩可视视口；iOS 不认这一项，靠 --app-height）。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <!-- 「添加到主屏幕」后以独立窗口启动（无地址栏），状态栏透明由页面自己铺底色 -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />

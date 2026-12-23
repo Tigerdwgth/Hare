@@ -1,6 +1,6 @@
 import { useDialogFocus } from './useDialogFocus';
 import { useConfirm } from './useConfirm';
-import { PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
+import { OVERLAY, PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
 import { Icon } from './icons';
 import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
@@ -232,7 +232,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, onLogou
     <div
       className="hare-fade" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('profile.title')}
       style={{
-        position: 'fixed', inset: 0, zIndex: PAGE_LAYER, padding: SAFE_AREA_PADDING,
+        ...OVERLAY, zIndex: PAGE_LAYER, padding: SAFE_AREA_PADDING,
         display: 'flex', flexDirection: 'column',
         background: T.bgPanel, color: T.textPrimary, fontFamily: T.fontSans,
       }}

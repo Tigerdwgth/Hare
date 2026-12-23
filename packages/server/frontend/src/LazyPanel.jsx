@@ -2,6 +2,8 @@ import { Component, Suspense } from 'react';
 import { useTheme } from './theme';
 import { ChunkLoadError } from './lazy-chunk';
 import { useT } from './i18n/react';
+import { BackLayer } from './back-stack';
+import { OVERLAY } from './layers';
 
 // 懒加载面板（像素小镇 / 用量 / Markdown 预览）的加载失败处理。
 //
@@ -72,5 +74,18 @@ export function LazyPanel({ children, onReload = () => window.location.reload(),
     <ChunkErrorBoundary reloadPrompt={placePrompt(<ReloadPrompt onReload={onReload} />)}>
       <Suspense fallback={placePrompt(<LazyFallback />)}>{children}</Suspense>
     </ChunkErrorBoundary>
+  );
+}
+
+/**
+ * 手机上铺满全屏的懒加载页面，返回键能关掉它。外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）。
+ * @param {{ children: any, onBack: () => void, style?: import('react').CSSProperties }} props
+ */
+export function LazyPage({ children, onBack, style }) {
+  return (
+    <div style={{ ...OVERLAY, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
+      <BackLayer onBack={onBack} />
+      <LazyPanel>{children}</LazyPanel>
+    </div>
   );
 }
