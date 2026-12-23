@@ -33,6 +33,8 @@ final class ConnectUITests: XCTestCase {
     english.tap()
     let username = web.textFields.firstMatch
     XCTAssertTrue(username.waitForExistence(timeout: 10), web.debugDescription)
+    // The field takes focus by itself; the page must stay at its own size.
+    XCTAssertTrue(app.frame.contains(username.frame), "\(username.frame) is outside \(app.frame)")
     username.tap()
     username.typeText(relay.username)
     let password = web.secureTextFields.firstMatch

@@ -17,6 +17,7 @@ final class RelayTests: XCTestCase {
     try live.addDocumentStartScript("sign-in")
     try await live.open()
     XCTAssertEqual(live.page.webView.url?.absoluteString, "\(relay.origin)/m")
+    XCTAssertEqual(live.page.webView.scrollView.maximumZoomScale, 1, "the page can be magnified")
 
     let signedIn: Bool = try await live.run("return hareSignIn(username, password)", ["username": relay.username, "password": relay.password])
     XCTAssertTrue(signedIn)

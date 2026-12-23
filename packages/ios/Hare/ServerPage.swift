@@ -16,10 +16,17 @@ final class ServerPage: NSObject, WKNavigationDelegate {
   let webView: WKWebView
   private(set) var phase = Phase.loading
 
+  /// An app screen does not zoom. Without this, WebKit magnifies the page to its limit of 5 when the user name field
+  /// takes focus right after the language choice (seen on iOS 26.5).
+  private static let fixedScale = WKUserScript(
+    source: "document.querySelector('meta[name=viewport]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover')",
+    injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .defaultClient)
+
   init(origin: ServerOrigin) {
     self.origin = origin
     let configuration = WKWebViewConfiguration()
     configuration.userContentController.addScriptMessageHandler(PageBridge(origin: origin), contentWorld: .page, name: PageBridge.name)
+    configuration.userContentController.addUserScript(Self.fixedScale)
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init()
     webView.navigationDelegate = self
