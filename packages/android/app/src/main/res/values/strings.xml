@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Hare</string>
+    <string name="address_example" translatable="false">https://hare.example.com</string>
+    <string name="connect_title">Connect to your server</string>
+    <string name="connect_address">Server address</string>
+    <string name="connect_hint">Enter the address you open Hare with in a browser, including http:// or https://.</string>
+    <string name="connect_invalid">This is not a server address. It starts with http:// or https://, for example %1$s.</string>
+    <string name="connect_action">Connect</string>
+    <string name="page_failed">Cannot open %1$s</string>
+    <string name="page_failed_hint">Check that the server is running and that Tailscale is on if you use it.</string>
+    <string name="page_retry">Try again</string>
+    <string name="page_change">Use another address</string>
+    <string name="webview_outdated">Update Android System WebView</string>
+    <string name="webview_outdated_hint">Hare needs version %1$d or later. This phone has %2$s. Update it in your app store, then open Hare again.</string>
+</resources>

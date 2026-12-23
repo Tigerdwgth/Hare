@@ -1,0 +1,46 @@
+// 在某个页面（或 iframe）里试着用原生桥：发一条 hello，看拿不拿得到应答。
+// 两端的桥测试都用它：serve.mts 把它写进「其他来源」页与 /preview 页；测试把它注入 /m。
+globalThis.hareBridgeProbe = (waitMs = 3000) => new Promise((resolve) => {
+  const request = JSON.stringify({ v: 1, id: 'probe', type: 'hello', payload: { api: 1, capabilities: [] } });
+  const ios = globalThis.webkit?.messageHandlers?.hareNative;
+  const android = globalThis.hareNative;
+  const origin = globalThis.origin;
+  if (!ios && !android) {
+    resolve({ origin, present: false, reply: null, error: null });
+    return;
+  }
+  const finish = (reply, error) => resolve({ origin, present: true, reply, error });
+  setTimeout(() => finish(null, 'no reply'), waitMs);
+  if (ios) {
+    ios.postMessage(request).then((reply) => finish(reply, null), (error) => finish(null, String(error?.message ?? error)));
+  } else {
+    android.onmessage = (event) => finish(event.data, null);
+    android.postMessage(request);
+  }
+});
+
+// 在当前页面里嵌一个 iframe 试桥。src / srcdoc：iframe 自己带着本脚本并把结果发回来；inject：同源 iframe，由外层把本脚本放进去跑。
+globalThis.hareProbeInFrame = ({ src, srcdoc, inject }) => new Promise((resolve, reject) => {
+  const frame = document.createElement('iframe');
+  const finish = (settle, value) => {
+    clearTimeout(timer);
+    removeEventListener('message', onMessage);
+    frame.remove();
+    settle(value);
+  };
+  const timer = setTimeout(() => finish(reject, new Error(`the iframe did not report: ${srcdoc ? 'srcdoc' : new URL(src, location.href).href.slice(0, 40)}`)), 20000);
+  const onMessage = (event) => {
+    if (event.source === frame.contentWindow && event.data?.hareBridgeProbe) finish(resolve, event.data.hareBridgeProbe);
+  };
+  addEventListener('message', onMessage);
+  if (inject) {
+    frame.addEventListener('load', () => {
+      const script = frame.contentDocument.createElement('script');
+      script.textContent = inject;
+      frame.contentDocument.documentElement.append(script);
+    }, { once: true });
+  }
+  if (srcdoc) frame.srcdoc = srcdoc;
+  else frame.src = src;
+  document.body.append(frame);
+});

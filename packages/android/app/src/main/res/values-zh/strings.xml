@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_title">连接服务器</string>
+    <string name="connect_address">服务器地址</string>
+    <string name="connect_hint">填你在浏览器里打开 Hare 用的地址，开头要带 http:// 或 https://。</string>
+    <string name="connect_invalid">这不是服务器地址。地址以 http:// 或 https:// 开头，例如 %1$s。</string>
+    <string name="connect_action">连接</string>
+    <string name="page_failed">打不开 %1$s</string>
+    <string name="page_failed_hint">请确认服务器在运行；经 Tailscale 访问时，确认它已打开。</string>
+    <string name="page_retry">重试</string>
+    <string name="page_change">换一个地址</string>
+    <string name="webview_outdated">请更新 Android System WebView</string>
+    <string name="webview_outdated_hint">Hare 需要 %1$d 或更高版本，这台手机上是 %2$s。请在应用商店更新它，再重新打开 Hare。</string>
+</resources>

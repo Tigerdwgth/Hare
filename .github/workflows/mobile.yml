@@ -1,0 +1,252 @@
+name: Mobile
+
+# iOS / Android 客户端（docs/mobile-apps.md）。只在相关目录变化、打 tag 或手动时跑；runner 写死版本，不用 -latest。
+# 界面测试连的是本次提交里的真 relay + 真 daemon（packages/mobile-e2e/serve.mts），网页用仓库里提交的 frontend/dist。
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+    paths: &paths
+      - '.github/workflows/mobile.yml'
+      - 'packages/android/**'
+      - 'packages/ios/**'
+      - 'packages/menubar-macos/**'
+      - 'packages/mobile-contract/**'
+      - 'packages/mobile-e2e/**'
+      - 'tests/helpers/**'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22.18.0'
+
+jobs:
+  contract:
+    name: 桥的消息约定
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node --test packages/mobile-contract/*.test.mts
+
+  apple-core:
+    name: 菜单栏的 Swift 测试
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - run: swift test --package-path packages/menubar-macos
+
+  ios:
+    name: iOS（模拟器测试与安装包）
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      XCODEGEN_VERSION: '2.49.1'
+      XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
+      # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
+      RELAY_HOST: 100.64.0.10
+      SIMULATOR: iPhone 17
+      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+
+      # 版本与校验和同 ci.yml；macOS 的包只有 iOS 任务用，Android 任务复用这一步
+      - &install-zmx
+        name: 安装 zmx（固定 ZMX_VERSION）
+        env:
+          ZMX_VERSION: '1.0.2'
+          ZMX_SHA256_LINUX_X86_64: '2b749b04da1f09a60d08b296b0cb530408f45673bd1e26d6c004b7d96d36f4dd'
+          ZMX_SHA256_MACOS_AARCH64: '340732b4c4251162487e7865af05b29c45b5ebb667647452916f37253c5e6565'
+        run: |
+          case "$(uname -sm)" in
+            'Linux x86_64') target=linux-x86_64; sum="$ZMX_SHA256_LINUX_X86_64" ;;
+            'Darwin arm64') target=macos-aarch64; sum="$ZMX_SHA256_MACOS_AARCH64" ;;
+            *) echo "没有登记 $(uname -sm) 的 zmx 校验和"; exit 1 ;;
+          esac
+          tarball="zmx-${ZMX_VERSION}-${target}.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://zmx.sh/a/$tarball"
+          echo "$sum  $RUNNER_TEMP/$tarball" | shasum -a 256 -c -
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$HOME/.local/bin" zmx
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - &install-deps
+        name: 安装依赖（根 + server）
+        run: |
+          npm ci --omit=dev
+          npm ci --prefix packages/server --omit=dev
+
+      - name: 安装 XcodeGen 并生成工程
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
+          packages/ios/generate.sh
+
+      # 新机器上第一次启动模拟器要迁移数据，将近十分钟，和编译同时进行
+      - name: 启动模拟器
+        run: |
+          udid="$(xcrun simctl list devices available -j | jq -er --arg runtime "$SIMULATOR_RUNTIME" --arg name "$SIMULATOR" '.devices[$runtime][] | select(.name == $name) | .udid')"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+
+      # 上传产物会丢掉可执行位，所以先打包。单独编译：测试用的那份 app 里嵌着测试包
+      - name: 编译模拟器 .app 与未签名的 ipa
+        working-directory: packages/ios
+        run: |
+          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/simulator -quiet
+          ditto -c -k --keepParent build/simulator/Build/Products/Debug-iphonesimulator/Hare.app "$RUNNER_TEMP/Hare-simulator.zip"
+          xcodebuild build -project Hare.xcodeproj -scheme Hare -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p build/ipa/Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Hare.app build/ipa/Payload/
+          (cd build/ipa && zip -qry "$RUNNER_TEMP/Hare-unsigned.ipa" Payload)
+          plutil -p build/ipa/Payload/Hare.app/Info.plist | grep -E 'CFBundleIdentifier|ShortVersion|CFBundleVersion|MinimumOSVersion'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-simulator
+          path: ${{ runner.temp }}/Hare-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-ios-unsigned
+          path: ${{ runner.temp }}/Hare-unsigned.ipa
+
+      # 迁移期间机器满载，daemon 回不了心跳会被 relay 断开，所以等它完了再起 relay
+      - name: 等模拟器就绪
+        timeout-minutes: 20
+        run: xcrun simctl bootstatus "$SIMULATOR_UDID"
+
+      - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
+        run: |
+          sudo ifconfig lo0 alias "$RELAY_HOST/32"
+          packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host "$RELAY_HOST"
+
+      - name: 单元测试与界面测试（模拟器）
+        timeout-minutes: 35
+        working-directory: packages/ios
+        run: |
+          xcodebuild -version
+          TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")" xcodebuild test \
+            -project Hare.xcodeproj -scheme Hare \
+            -destination "id=$SIMULATOR_UDID" \
+            -parallel-testing-enabled NO \
+            -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
+
+      - name: relay 日志
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-test-results
+          path: ${{ runner.temp }}/tests.xcresult
+
+  android:
+    name: Android（检查、单元测试、debug APK）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packages/android
+    steps:
+      - uses: actions/checkout@v6
+      - &setup-java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-reports
+          path: packages/android/app/build/reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-android-debug
+          path: packages/android/app/build/outputs/apk/debug/app-debug.apk
+
+  android-e2e:
+    name: Android 模拟器（API ${{ matrix.api }}）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 36：全部测试，经 10.0.2.2 连真 relay。29：系统自带的 WebView 太旧，应停在升级页
+        api: [36, 29]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+      - *setup-java
+      - *install-zmx
+      - *install-deps
+
+      # 先编译再开模拟器：两件事不抢内存，依赖下载失败也早点知道
+      - name: 编译
+        working-directory: packages/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+
+      # 模拟器里的 10.0.2.2 就是这台机器的 127.0.0.1
+      - name: 起真 relay
+        run: packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host 127.0.0.1 --public-host 10.0.2.2
+
+      # 见 android-emulator-runner 的 README：让普通用户能用 KVM
+      - name: 打开 KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 模拟器测试
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          working-directory: packages/android
+          script: |
+            adb shell dumpsys webviewupdate | grep -i 'current webview package'
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.hareE2e="$(base64 -w0 "$RUNNER_TEMP/e2e.json")"
+
+      - name: relay 日志
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-e2e-${{ matrix.api }}
+          path: |
+            packages/android/app/build/reports/androidTests
+            packages/android/app/build/outputs/connected_android_test_additional_output
