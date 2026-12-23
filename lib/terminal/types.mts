@@ -41,15 +41,6 @@ export interface Pane {
   tty?: string;
 }
 
-/** 抓屏时列出的窗格（messaging/capture.js 的形状）。 */
-export interface CapturePane {
-  id: string;
-  index: string;
-  command: string;
-  cwd: string;
-  active: boolean;
-}
-
 /** 投递目标窗格。 */
 export interface PaneRef {
   id: string;

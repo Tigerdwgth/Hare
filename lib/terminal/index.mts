@@ -8,8 +8,8 @@ import type { ShellSessionOptions, SessionTarget, Outcome } from './types.mts';
 
 export { zmx };
 export { assertUsable } from './zmx-exec.mts';
-export { capturePane, cursorLine, hasSession, isPane as isZmxPane, killSession, listPanes,
-  notify as notifyPane, paneLocation, paneProcess, paste, sendEnter, sendLine, snapshotPanes } from './zmx-backend.mts';
+export { capturePane, cursorLine, hasSession, killSession, listPanes,
+  notify as notifyPane, paneProcess, paste, sendEnter, sendLine, snapshotPanes } from './zmx-backend.mts';
 
 const require = createRequire(import.meta.url);
 let boot: string | undefined;

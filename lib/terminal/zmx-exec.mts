@@ -224,7 +224,3 @@ export function assertUsable(): string {
   if (problem) throw new Error(`Hare 需要安装 zmx ≥ ${MIN_VERSION}。${problem} (PATH=${process.env.PATH})\n${installHint()}`);
   return version as string;
 }
-
-export function _resetVersionCache(): void {
-  cachedVersion = undefined;
-}

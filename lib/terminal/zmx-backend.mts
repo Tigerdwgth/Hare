@@ -341,7 +341,6 @@ export function paneInfo(paneId: string): (ZmxPane & PaneLocation & PaneProcess)
   return { ...toPane(info as ZmxProcEntry), paneIndex: PANE_INDEX, serverPid: 0 };
 }
 
-export const paneLocation = (paneId: string): PaneLocation | null => paneInfo(paneId);
 export const paneProcess = (paneId: string): PaneProcess | null => paneInfo(paneId);
 
 export function resolvePane(name: string, worker?: { real: string, launchId: string }, entries: ZmxEntry[] = list()): PaneRef | null {
