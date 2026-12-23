@@ -324,6 +324,9 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 - 粘进去的外壳多 `reply-to="<原消息 id>"`（自动回复再加 `auto="true"`），正文前引原消息开头 300 字，说明「不用再回复」。
   回信 `expectReply=false`：发送方处理它那一轮的 Stop 自动回复被 relay 丢弃，不会来回弹。
 - 粘不进去（`undeliverable`，如会话变成了 shell）或机器换回旧 daemon：回信退回收件箱（未读），之后 wait / inbox 照样拿得到。
+- 发送会话的机器只是暂时不在（断线，或刚重连还没报会话列表）、归属台账里又有这个会话的主人：回信先排队（`queued`，`reason: target_offline`），
+  机器回来再下发；回来的 daemon 不认 `msg-push/1`、或会话已经没了，就按上一条退回收件箱。对提问的回答（3.7 节）、
+  任务进展（docs/agent-tasks.md 2.9 节）和普通发送同样处理，刚重连的那一小段时间不会回 `denied`。
 - 回信粘进发送会话即算原消息的结果已取走，两条一起回收。
 
 ### 3.7 向人提带选项的问题：`hare_ask` / `msg ask`（2026-11-27，借鉴 Orca 的 `orchestration ask --options`）

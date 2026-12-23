@@ -1639,8 +1639,8 @@ class RelayServer {
     }
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
+      const firstReport = !!m && !m.sessionsKnown;
       if (m) {
-        const firstReport = !m.sessionsKnown;
         if (!Array.isArray(msg.sessions)) return;
         this._notifier.onActiveSessions(machineId, msg.sessions);
         m.sessions = msg.sessions;
@@ -1665,7 +1665,7 @@ class RelayServer {
       }
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
-      this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
+      this._agents.onSessionsUpdated(machineId, firstReport);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       return;
     }

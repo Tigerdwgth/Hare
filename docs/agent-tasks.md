@@ -308,7 +308,8 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 - **进展推送**：任务由 agent 会话建的（`createdBy.ref`），别人触发了 汇报（report，含 Stop 自动回复）/ 完成 / review 通过 / 提交 review /
   打回 / 退回待办 / 取消 / 派活没送到 时，relay 生成一条 `taskKind: 'status'`、`expectReply: false` 的消息，走消息的门控粘贴送回建任务的会话
   （外壳 `<hare-message … kind="status" from="task-board">`，说明「不用回复」）。它不用一直挂着 `hare_wait { tasks }`。
-  - 自己触发的不推；它此刻挂着的 wait 已经拿到这次变化的不推；建任务的机器没声明 `msg-push/1` 的不推。
+  - 自己触发的不推；它此刻挂着的 wait 已经拿到这次变化的不推；建任务的机器没声明 `msg-push/1` 的不推，
+    机器只是暂时断线的排队，等它回来再推。
   - 进展通知不能回复（`bad_request`），建任务的会话处理它那一轮的自动回复也不记成汇报。
 - **只认当前这次派发**（相当于 Orca 要求 `worker_done` 带对 taskId + dispatchId）：对派活消息的回答，来自当前派活消息、或来自当前认领者才记成汇报；
   改派 / 交接之后旧会话迟到的回答只记一条 note（不算汇报、不推）。完成 / 提交 review / 释放本来就只有当前认领者能做（2.2 节）。

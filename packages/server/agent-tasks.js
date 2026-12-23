@@ -290,10 +290,11 @@ class AgentTasks {
     }
   }
 
-  /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1）。 */
+  /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1），或者它的机器只是暂时不在（进展先排队）。 */
   _watcherOf(task) {
     const r = task.createdBy?.ref;
-    return r && effectiveOwner(r.machineId, r.sessionId)?.owner === task.owner && this.relay._agents?.canPush(r) ? r : null;
+    const agents = this.relay._agents;
+    return r && effectiveOwner(r.machineId, r.sessionId)?.owner === task.owner && (agents.canPush(r) || agents.awaitsMachine(r)) ? r : null;
   }
 
   /** 别人触发的 WATCH_EVENTS → 一条任务进展通知（expectReply=false：它的回答不记成汇报，也不能回复）。 */
