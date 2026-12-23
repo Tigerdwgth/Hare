@@ -159,6 +159,14 @@ describe('提交', () => {
     expect(closed).toBe(1);
   });
 
+  test('整页顶上有关闭按钮，表单里没有「取消」', async () => {
+    render({ username: 'laoyonghu', nickname: '阿杰', avatar: AVATAR });
+    expect(buttonByText('取消')).toBeUndefined();
+    const header = host.querySelector('[role="dialog"] > header');
+    await act(async () => header.querySelector('button[aria-label="关闭"]').click());
+    expect(closed).toBe(1);
+  });
+
   test('没有任何改动时提交不发请求，直接关窗', async () => {
     render({ username: 'laoyonghu', nickname: '阿杰', avatar: AVATAR });
     await submit();

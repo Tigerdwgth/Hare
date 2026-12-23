@@ -18,7 +18,6 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Hare" />
-    <meta name="theme-color" content="#0a0a0f" />
     <!-- iOS Safari 会把像电话号码的数字自动变成链接，终端输出里全是数字，必须关掉 -->
     <meta name="format-detection" content="telephone=no" />
     <title>Hare</title>
@@ -46,9 +45,9 @@
         width: 100%;
         margin: 0;
         overflow: hidden;
-        background: #0a0a0f;
         -webkit-text-size-adjust: 100%; /* 横屏时 Safari 会自作主张放大字号 */
       }
+      html { background: #0a0a0f; }     /* 加载期间的底色；之后随主题走（MobileApp） */
       #root { height: 100%; width: 100%; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {

@@ -41,7 +41,7 @@ import {
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
-import { DIALOG_LAYER, PAGE_LAYER } from '../layers';
+import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
@@ -626,7 +626,7 @@ export default function MobileSessionList({
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
         <SessionSearch query={query} onChange={setQuery} />
       </div>
-      <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>
       <RevealContext.Provider value={revealed}>
 
       {showLoad && <div aria-label={t('settings.tabLoad')} style={{ padding: 12 }}>
@@ -740,7 +740,7 @@ export default function MobileSessionList({
       {project && createPortal(<div data-project-page style={{
         color: T.textPrimary, fontFamily: T.fontSans,
         position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
-        padding: 'var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)', background: T.bgBase,
+        padding: SAFE_AREA_PADDING, background: T.bgBase,
       }}>
         <LazyPanel>
           <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />

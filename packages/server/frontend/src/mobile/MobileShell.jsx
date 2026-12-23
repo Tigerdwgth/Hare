@@ -4,6 +4,7 @@ import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
 import { ConfirmContext } from '../useConfirm';
+import { PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -390,7 +391,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
           </>
         )}
 
-        {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+        {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, paddingBottom: 'var(--safe-bottom)', display: 'flex', flexDirection: 'column', background: T.bgBase }}>
           <button onClick={() => setUsageOpen(false)} aria-label={t('common.close')} style={{ ...TOPBAR_BTN(T), alignSelf: 'flex-end' }}><Icon name="close" size={20} /></button>
           <LazyPanel><UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} /></LazyPanel>
         </div>}
@@ -446,7 +447,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
         </div>
       )}
 
-      {migrateTarget && <div style={{ position: 'fixed', inset: 0, zIndex: 90, display: 'flex', flexDirection: 'column', background: T.bgPanel }}>
+      {migrateTarget && <div style={{ position: 'fixed', inset: 0, zIndex: 90, padding: SAFE_AREA_PADDING, display: 'flex', flexDirection: 'column', background: T.bgPanel }}>
         <LazyPanel><MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
           onOpenSession={ref => { setMigrateTarget(null); setTasksOpen(false); openSessionFromMessage(ref); }} /></LazyPanel>
@@ -479,11 +480,10 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
 
       {profileOpen && (
-        <LazyPanel overlayZIndex={1000}>
+        <LazyPanel overlayZIndex={PAGE_LAYER}>
           <ProfileModal
             token={token}
             profile={profile || { username }}
-            fullscreen
             onClose={() => setProfileOpen(false)}
             onSaved={setProfile}
           />

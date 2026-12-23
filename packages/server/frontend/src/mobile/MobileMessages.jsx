@@ -55,7 +55,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
     return (
       <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
         <PageHeader title={`${senderLabel(thread.first, sessionLabel)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px calc(16px + var(--safe-bottom))' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>
       </div>
@@ -66,7 +66,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
     <div role="dialog" aria-label={t('mobile.sessionMessages')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
       <PageHeader title={t('mobile.sessionMessages')} onBack={onClose} backLabel={t('mobile.closeMessages')} />
       {groupSend && <GroupMessageForm {...groupSend} />}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>
         {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
         {threads.map(item => (
           <button

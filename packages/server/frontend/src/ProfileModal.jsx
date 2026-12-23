@@ -1,4 +1,6 @@
 import { useDialogFocus } from './useDialogFocus';
+import { PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
+import { Icon } from './icons';
 import { DefaultMachineSetting } from './DefaultMachine';
 import FeishuSettings from './FeishuSync';
 import { useRef, useState } from 'react';
@@ -16,7 +18,7 @@ import {
 } from './profile';
 
 /**
- * 改自己的昵称和头像的那张表单。两处用：手机版的个人信息弹窗（下面的 ProfileModal），
+ * 改自己的昵称和头像的那张表单。两处用：手机版的个人信息整页（下面的 ProfileModal），
  * 和桌面版「设置 → 账号」（SettingsModal，直接嵌在面板里，2026-11-29 用户要求把账号放进设置）。
  *
  * 只提交**改动过**的字段 —— 服务端把「没传」和「传了 null」当两件事（前者不动、
@@ -27,8 +29,8 @@ import {
  * 被当成用户的改动，只改昵称保存也会带上 avatar:null 把头像清掉（2026-11-30 修）。
  * 现在没动过的字段不留草稿，显示和比较都跟着最新的 profile 走。
  *
- * onClose：弹窗里给，保存后 / 点取消时关弹窗。嵌在设置里不给：没有「取消」按钮，保存后留在原地。
- * onBusyChange：处理图片 / 保存期间为真，弹窗据此不让点遮罩关掉。
+ * onClose：整页里给，保存后关掉它。嵌在设置里不给，保存后留在原地。
+ * onBusyChange：处理图片 / 保存期间为真，整页据此不让关掉。
  *
  * @param {object} props
  * @param {string} props.token
@@ -192,18 +194,6 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
-            {onClose && <button
-              type="button"
-              onClick={onClose}
-              disabled={busy}
-              style={{
-                flex: 1, padding: '0.5rem',
-                background: T.bgHover, color: T.textPrimary,
-                border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-                cursor: busy ? 'not-allowed' : 'pointer',
-                fontSize: '0.875rem', fontFamily: T.fontSans,
-              }}
-            >{t('common.cancel')}</button>}
             <button
               type="submit"
               disabled={busy || !!nicknameError || !dirty}
@@ -222,41 +212,29 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange }
   );
 }
 
-/**
- * 个人信息弹窗（手机版）：表单 + 界面语言 + 通知设置。
- * fullscreen：铺满整屏（弹窗在小屏上挤成一条）；不给就是居中的卡片。
- */
-export default function ProfileModal({ token, profile, onClose, onSaved, fullscreen = false }) {
+/** 手机版的个人信息整页：表单 + 界面语言 + 通知设置。标题和关闭按钮固定在顶上，滚到哪儿都能关。 */
+export default function ProfileModal({ token, profile, onClose, onSaved }) {
   const T = useTheme();
   const t = useT();
   const [busy, setBusy] = useState(false);
-
   const dialogRef = useDialogFocus(() => { if (!busy) onClose(); });
-  const card = fullscreen
-    ? { width: '100%', height: '100%', maxWidth: 'none', borderRadius: 0, overflowY: 'auto' }
-    : { width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', borderRadius: T.radiusLg, boxShadow: T.shadow };
 
   return (
     <div
       className="hare-fade" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('profile.title')}
-      onClick={(e) => e.target === e.currentTarget && !busy && onClose()}
       style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
-        background: T.scrim,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: T.fontSans,
+        position: 'fixed', inset: 0, zIndex: PAGE_LAYER, padding: SAFE_AREA_PADDING,
+        display: 'flex', flexDirection: 'column',
+        background: T.bgPanel, color: T.textPrimary, fontFamily: T.fontSans,
       }}
     >
-      <div
-        className="hare-pop"
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          background: fullscreen ? T.bgPanel : T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`,
-          padding: '1.5rem', boxSizing: 'border-box', ...card,
-        }}
-      >
-        <h3 style={{ margin: '0 0 1.25rem 0', color: T.textPrimary, fontSize: '1.1rem' }}>{t('profile.title')}</h3>
-
+      <header style={{ display: 'flex', alignItems: 'center', flexShrink: 0, padding: '0 4px 0 1.5rem', borderBottom: `1px solid ${T.border}` }}>
+        <h3 style={{ flex: 1, margin: 0, fontSize: T.fontTitle }}>{t('profile.title')}</h3>
+        <button type="button" onClick={onClose} disabled={busy} aria-label={t('common.close')} style={{
+          width: 44, height: 44, padding: 0, display: 'grid', placeItems: 'center', background: 'none', border: 0, color: T.textSecondary,
+        }}><Icon name="close" size={18} /></button>
+      </header>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1.25rem 1.5rem' }}>
         <ProfileEditor token={token} profile={profile} onSaved={onSaved} onClose={onClose} onBusyChange={setBusy} />
 
         <div style={{ margin: '1.1rem 0', paddingTop: '0.9rem', borderTop: `1px solid ${T.border}` }}>
@@ -268,7 +246,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, fullscr
         <DefaultMachineSetting />
         {profile && <WorkerSettings token={token} profile={profile} onSaved={onSaved} />}
         <NotificationSettings token={token} />
-          <FeishuSettings token={token} />
+        <FeishuSettings token={token} />
 
         {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它，这里得留个地方看得到 */}
         <div style={{ marginTop: '1rem', fontSize: '0.72rem', color: T.textMuted, textAlign: 'center' }}>
