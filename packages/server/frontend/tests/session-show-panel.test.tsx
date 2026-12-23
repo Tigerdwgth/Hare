@@ -139,6 +139,28 @@ test('a Feishu document stays open when the ticket is renewed or the connection 
   }
 });
 
+test('a new link handler, as after a reconnect, keeps the Feishu document open and gets the next click', async () => {
+  const opened = installFeishuSdk();
+  const { asked, restore } = answerRequests({ '/api/feishu/embed': { src: 'https://workbox.feishu.cn/embed', auth: {} } });
+  Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true });
+  const first = vi.fn(), second = vi.fn();
+  const render = (onDocumentLink: (url: string) => void) => act(async () => root.render(
+    <FeishuEmbed hideHeader url="https://workbox.feishu.cn/docx/Report" token="one" name="Report" onBack={() => {}} onDocumentLink={onDocumentLink} />));
+  try {
+    await render(first);
+    await render(second);
+    expect(opened.map(row => row.destroyed)).toEqual([false]);
+    expect(asked).toHaveLength(1);
+    opened[0].click!({ url: 'https://workbox.feishu.cn/wiki/Linked' });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledWith('https://workbox.feishu.cn/wiki/Linked');
+  } finally {
+    restore();
+    delete window.DocComponentSdk;
+    Reflect.deleteProperty(window, 'isSecureContext');
+  }
+});
+
 test('the Feishu state is kept when the ticket is renewed', async () => {
   const state: FeishuState = { enabled: true, connection: 'connected', machines: [], bindings: [] };
   const { restore } = answerRequests({ '/api/feishu': state });

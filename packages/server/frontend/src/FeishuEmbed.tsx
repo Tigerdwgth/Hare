@@ -22,8 +22,8 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
     setKnown(connection);
     if (known && connection === 'connected') setAttempt(n => n + 1);
   }
-  const ticket = useRef(token);
-  useEffect(() => { ticket.current = token; }, [token]);
+  const ticket = useRef(token), followLink = useRef(onDocumentLink);
+  useEffect(() => { ticket.current = token; followLink.current = onDocumentLink; }, [token, onDocumentLink]);
   const [documentTitle, setDocumentTitle] = useState('');
   const [titleError, setTitleError] = useState<Failure | null>(null);
   async function connect() {
@@ -74,14 +74,14 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
         component.register('HYPERLINK_CLICK', ({ url: href }) => {
           if (disposed) return;
           const document = feishuDocumentUrl(href);
-          if (document && onDocumentLink) onDocumentLink(document.href);
+          if (document && followLink.current) followLink.current(document.href);
           else if (/^(?:https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
         });
       } catch (error) { fail(failureOf(error)); }
     }
     void open();
     return () => { disposed = true; target.remove(); if (mountedComponent) mountedComponent.destroy(); };
-  }, [url, attempt, T.mode, name, onDocumentLink, unavailableCode]);
+  }, [url, attempt, T.mode, name, unavailableCode]);
   const setupCode = error?.code;
   const needsConnection = setupCode === 'embed_connect' || setupCode === 'sync_reauthorize';
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';
