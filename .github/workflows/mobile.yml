@@ -197,6 +197,11 @@ jobs:
       - *install-zmx
       - *install-deps
 
+      # 先编译再开模拟器：两件事不抢内存，依赖下载失败也早点知道
+      - name: 编译
+        working-directory: packages/android
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
+
       # 模拟器里的 10.0.2.2 就是这台机器的 127.0.0.1
       - name: 起真 relay
         run: packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host 127.0.0.1 --public-host 10.0.2.2
