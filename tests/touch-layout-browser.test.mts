@@ -253,7 +253,8 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     const copied = async () => (await page.evaluate('window.copiedText')).split('\n') as string[];
     /** Rows on the screen with the centre of each, top to bottom */
     const rows = () => page.evaluate(`[...document.querySelectorAll('${TERMINAL} > div')].map(e => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), y: r.y + r.height / 2, h: r.height }; })`) as Promise<{ text: string; y: number; h: number }[]>;
-    const touch = (type: string, points: { x: number; y: number }[]) => page.s('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const touch = (type: string, points: { x: number; y: number }[], timestamp?: number) =>
+      page.s('Input.dispatchTouchEvent', { type, touchPoints: points, ...(timestamp && { timestamp }) });
     const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     async function hold(point: { x: number; y: number }) {
       await touch('touchStart', [point]);
@@ -286,6 +287,15 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await touch('touchMove', [{ x: 60, y: screen[0].y }]);
     await touch('touchEnd', []);
     await t.waitFor(() => assert.match(typed(), /^(\x1b\[B)+$/));
+    // The same swipe on a page so busy that its events arrive after the long-press timer
+    const before = typed().length, pressed = Date.now() / 1000;
+    await page.evaluate('window.copiedText = ""; true');
+    await touch('touchStart', [{ x: 60, y: screen[3].y }], pressed);
+    await wait(650);
+    await touch('touchMove', [{ x: 60, y: screen[0].y }], pressed + 0.05);
+    await touch('touchEnd', [], pressed + 0.1);
+    await t.waitFor(() => assert.match(typed().slice(before), /^(\x1b\[B)+$/));
+    assert.equal(await page.evaluate('window.copiedText'), '');
     await page.close();
   });
 

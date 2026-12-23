@@ -56,15 +56,17 @@ const typed = () => ws.sent.filter(m => m.type === 'terminal_input').map(m => at
 
 /** 第 row 行第 col 列格子的正中 */
 const at = (row, col = 0) => ({ x: col * CELL.w + 4, y: row * CELL.h + 8 });
-function touch(type, { x, y }) {
+/** happened：手指动作发生的时刻；页面忙的时候，事件到得比它晚 */
+function touch(type, { x, y }, happened = Date.now()) {
   const el = host.querySelector('.xterm').parentElement;
   const point = { clientX: x, clientY: y };
   const pointer = { touchstart: 'pointerdown', touchmove: 'pointermove', touchend: 'pointerup', touchcancel: 'pointercancel' }[type];
   const touches = (...points) => Object.assign(points, { item: i => points[i] });
   const down = type === 'touchend' || type === 'touchcancel' ? touches() : touches(point);
+  const stamped = (event) => Object.defineProperty(event, 'timeStamp', { value: happened });
   act(() => {
-    el.dispatchEvent(new window.PointerEvent(pointer, { bubbles: true, pointerId: 7, isPrimary: true, pointerType: 'touch', ...point }));
-    el.dispatchEvent(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: touches(point) }));
+    el.dispatchEvent(stamped(new window.PointerEvent(pointer, { bubbles: true, pointerId: 7, isPrimary: true, pointerType: 'touch', ...point })));
+    el.dispatchEvent(stamped(Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), { touches: down, targetTouches: down, changedTouches: touches(point) })));
   });
 }
 async function longPress(point) {
@@ -169,6 +171,35 @@ describe('选择与滚动互斥', () => {
     touch('touchend', at(12));
     expect(copied).toEqual([]);
     expect(typed().join('')).toContain('\x1b[<64;');
+  });
+
+  test('页面卡了一下，滑动的事件比长按的定时器晚到：照样是滚动，不选也不复制', async () => {
+    await output('\x1b[?1000h\x1b[?1006h' + lines(200));
+    const pressed = Date.now();
+    await longPress(at(5));   // 定时器先到点
+    touch('touchmove', at(12), pressed + 80);
+    touch('touchend', at(12), pressed + 120);
+    expect(copied).toEqual([]);
+    expect(typed().join('')).toContain('\x1b[<64;');
+  });
+
+  test('页面卡了一下，点一下的抬起比长按的定时器晚到：照样是点击，不复制那一行', async () => {
+    await output('\x1b[?1000h\x1b[?1006h' + lines(200));
+    const pressed = Date.now();
+    await longPress(at(5, 3));
+    touch('touchend', at(5, 3), pressed + 90);
+    await advance(100);
+    expect(copied).toEqual([]);
+    expect(typed().join('')).toMatch(/^\x1b\[<0;4;\dM/);
+  });
+
+  test('手抖的小移动晚到，手指其实一直按着：还是长按', async () => {
+    await output(lines(10));
+    const pressed = Date.now();
+    await longPress(at(2));
+    touch('touchmove', { x: at(2).x + 3, y: at(2).y }, pressed + 80);
+    touch('touchend', at(2));
+    expect(copied).toEqual(['row 2 text']);
   });
 
   test('系统把触摸收走：退出选择，不复制，也不再滚', async () => {
