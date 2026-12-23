@@ -417,9 +417,10 @@ B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上�
 脱敏在**目标机 daemon** 上做，原文不出机器；relay 不再做第二遍（单一位置，规则只有一份），但 relay 对返回体做长度上限。
 
 - 规则文件 `lib/messaging/redact.js`，按「有识别前缀的凭据」匹配，替换成 `[REDACTED:<类型>]`：
-  本项目自己的机器 token / 邀请码（`vamt_`、`vai_` 前缀，`machine-tokens.js`）、`sk-`/`sk-ant-` 类 API key、
+  本项目自己的机器 token / 邀请码（`vamt_`、`vai_` 前缀，`machine-tokens.js`）、配对 Key 与文件接收码（`hare_`、`harefile_` 加 22 位）、`sk-`/`sk-ant-` 类 API key、
   GitHub `ghp_`/`github_pat_`、AWS `AKIA…`、Slack `xox?-`、JWT 三段式、`-----BEGIN … PRIVATE KEY-----` 整块、
-  `Authorization: Bearer …`、URL 里的 `user:password@`、`*_TOKEN=` / `*_SECRET=` / `*_KEY=` / `PASSWORD=` 形式的赋值右值。
+  `Authorization: Bearer …` / `Basic …`（含 JSON 里带引号的写法）、URL 里的 `user:password@`、
+  `*_TOKEN=` / `*_SECRET=` / `*_KEY=` / `PASSWORD=` 形式的赋值右值（带引号时换掉整个引号里的内容）。
 - 无前缀的随机串识别不了 —— 这一点要写进工具描述，让调用方知道「脱敏是尽力而为」。
 - 自动回复（`last_assistant_message`）走同一套规则。
 - 配置 `messaging.readOutput`：`"allow"`（默认）/ `"deny"`（这台机器的会话一律不让 agent 读输出）。

@@ -92,6 +92,20 @@ test('脱敏规则表：各类有前缀的凭据都换成 [REDACTED:类型]，�
   assert.equal(redact('export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG').text, 'export AWS_SECRET_ACCESS_KEY=[REDACTED:env_secret]');
   assert.equal(redact('{"password": "hunter22"}').text, '{"password": "[REDACTED:env_secret]"}');
   assert.equal(redact('OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx').redactions, 1, '已被前缀规则换掉的不重复计数');
+  const hidden = [
+    ['headers = {"Authorization": "Basic dXNlcjpwYXNzd29yZA=="}', 'headers = {"Authorization": "Basic [REDACTED:auth_header]"}'],
+    ["{'Authorization': 'token abcdef1234'}", "{'Authorization': 'token [REDACTED:auth_header]'}"],
+    ['PASSWORD="p,w;d9secret" next', 'PASSWORD="[REDACTED:env_secret]" next'],
+    ['PASSWORD="abcd,rest"', 'PASSWORD="[REDACTED:env_secret]"'],
+    ['{"password": "p w long", "user": "alice"}', '{"password": "[REDACTED:env_secret]", "user": "alice"}'],
+    ["export DB_PASSWORD='a b\\'c d'", "export DB_PASSWORD='[REDACTED:env_secret]'"],
+    ['Key: hare_AbcDefGhjKmnPQRstu2-_3', 'Key: [REDACTED:hare_pair_key]'],
+    ['harefile_AbcDefGhjKmnPQRstu2-_3 五分钟内有效', '[REDACTED:hare_pair_key] 五分钟内有效'],
+  ];
+  for (const [text, expected] of hidden) assert.deepEqual(redact(text), { text: expected, redactions: 1 }, text);
+  for (const text of ['hare_suggest_target', 'hare_AbcDefGhjKmnPQRstu2-_3_and_more', 'PASSWORD="\n下一行 "普通输出"']) {
+    assert.deepEqual(redact(text), { text, redactions: 0 });
+  }
   assert.deepEqual(redact('普通的输出 key words, token count = 3'), { text: '普通的输出 key words, token count = 3', redactions: 0 });
 });
 
