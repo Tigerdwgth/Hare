@@ -36,6 +36,21 @@ hare zmx attach workbox
 左上角写明存了几个字，连上后按顺序发出，不用重打。
 终端刚接上、还没就绪时打的字由开发机先留住，就绪后再写进去（`pty-manager.js` 的 `write`）：太早写进去会多显示一遍，回车还会变成换行。
 
+## 终端里的图片
+
+Codex 回复里的图片（`![说明](/绝对路径.png)`）直接画在网页终端里，桌面版和 `/m` 都行。Codex 按环境变量判断终端能不能画图，所以 Hare
+启动、恢复 Codex 和窗格里手敲 `codex` 时，会给它加上 `TERM_PROGRAM=Orca ORCA_IMAGE_PROTOCOL=kitty`（Orca 也是 xterm.js 终端，
+用的是同一套 Kitty 图片协议）。只加给 Codex，其他程序看到的环境不变。
+
+- 已经开着的 Codex 要退出后重新 `resume` 才有图片；手敲的还要先换一个新 shell，让它读到更新过的 `codex` 函数。
+- zmx 回放历史时不带图片。重新打开终端后，daemon 把窗口减一行再改回来，让全屏程序自己重画（`pty-manager.js` 的 `_redrawImages`），
+  图片大约晚半秒出现。
+- 同一个会话还开在别的 zmx 客户端里（比如自己终端里的 `hare zmx attach`）而且由它决定窗口尺寸时，重画不起作用，滚动一下或改一下窗口大小就会补上。
+- 图片随终端数据一起传，每次重画都会重发。图片很大又经 relay 打开时，流量会明显增加。
+- 只支持 Kitty 协议，不支持 Sixel 和 iTerm2 的图片。
+
+画图的组件是打过补丁的 xterm.js 图片插件，来源和重建方法见 `packages/server/frontend/vendor/xterm-addon-image/README.md`。
+
 ## 开机恢复 agent 会话
 
 状态 hook 将对话 ID、agent、原目录和窗格写入开发机的绑定台账。daemon 启动时按台账在 zmx 中重建丢失的会话，并使用对应 agent 的恢复命令。面板名称与 relay 归属保留。已主动退出或已迁走的对话会跳过。开机自动运行需要先用 `hare service install` 安装服务。

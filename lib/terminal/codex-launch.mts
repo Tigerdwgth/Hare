@@ -24,6 +24,13 @@ export function codexPositionals(args: string[]): string[] {
   return words;
 }
 
+/**
+ * Codex draws images only in terminals it knows by name. It has no name for Hare, so these variables claim Orca, which
+ * is xterm.js too and gets the same Kitty graphics (docs/terminal-backends.md). Codex only: other programs would
+ * also act on TERM_PROGRAM.
+ */
+export const CODEX_IMAGE_ENV = 'TERM_PROGRAM=Orca ORCA_IMAGE_PROTOCOL=kitty';
+
 /** An embedded app-server runs each hook below this pane's TUI, including after /new. */
 export function paneLocalCommand(argv: string[]): string[] {
   const [exe, ...args] = argv;

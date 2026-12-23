@@ -154,7 +154,7 @@ test('agents restore：只往空闲 shell 送官方恢复命令；忙的、嵌�
   const byName = Object.fromEntries(dry.json.plan.map((p) => [p.name, p]));
   const quoted = `'${projDir}'`;
   assert.equal(byName['r-claude'].command, `cd ${quoted} && claude --dangerously-skip-permissions --resume conv-claude-1`);
-  assert.equal(byName['r-codex'].command, `cd ${quoted} && codex --no-daemon resume conv-codex-1`);
+  assert.equal(byName['r-codex'].command, `cd ${quoted} && TERM_PROGRAM=Orca ORCA_IMAGE_PROTOCOL=kitty codex --no-daemon resume conv-codex-1`);
   assert.equal(byName['r-open'].command, `cd ${quoted} && opencode --session ses_open1`);
   for (const name of ['r-claude', 'r-codex', 'r-open']) assert.equal(byName[name].action, 'resume', name);
   assert.match(byName['r-busy'].reason, /前台在跑 sleep/);

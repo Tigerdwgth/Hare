@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { Terminal } from '@xterm/xterm';
-import { openTerminal } from '../src/terminal-io';
+import { openTerminal } from '../src/open-terminal';
 
 async function painted() {
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -12,11 +12,11 @@ test('a remote mouse application gets the first fine wheel movement and reversal
   try {
     openTerminal(term, host);
     await new Promise<void>(resolve => term.write('\x1b[?1000h\x1b[?1006h', resolve));
-    const service = (term as unknown as { _core: { coreMouseService: {
-      consumeWheelEvent(event: WheelEvent, cellHeight: number, dpr: number): number;
-    } } })._core.coreMouseService;
+    const service = (term as unknown as { _core: { _mouseService: {
+      _consumeWheelEvent(event: WheelEvent, cellHeight: number, dpr: number): number;
+    } } })._core._mouseService;
     const wheel = (deltaY: number, init: WheelEventInit = {}) =>
-      service.consumeWheelEvent(new WheelEvent('wheel', { deltaY, ...init }), 18, 1);
+      service._consumeWheelEvent(new WheelEvent('wheel', { deltaY, ...init }), 18, 1);
     expect(wheel(-5)).toBe(-1);
     // At 18px/cell, xterm's fine-wheel sensitivity takes 60px per additional report.
     expect(Array.from({ length: 11 }, () => wheel(-5)).every(n => n === 0)).toBe(true);

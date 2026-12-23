@@ -117,7 +117,7 @@ describe('真实 bash 加载 rc 之后', () => {
     assert.equal(kind, 'function');
     const text = body.join('\n');
     assert.ok(text.includes(process.execPath) && text.includes(HELPER), text);
-    assert.ok(text.includes('command codex --no-daemon "$@"') && text.includes('command codex "$@"'), text);
+    assert.ok(text.includes('TERM_PROGRAM=Orca ORCA_IMAGE_PROTOCOL=kitty command codex --no-daemon "$@"') && text.includes('command codex "$@"'), text);
   });
 });
 

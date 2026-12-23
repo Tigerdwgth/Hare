@@ -7,6 +7,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 
 /** 模块 id → 它该进的 vendor 块名（不进 vendor 的返回 undefined，交给 rollup 默认分块）。 */
 export function vendorChunkOf(id) {
+  if (id.includes('/vendor/xterm-addon-image/')) return 'vendor-xterm';
   if (!id.includes('/node_modules/')) return undefined;
   if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
   if (id.includes('/node_modules/@xterm/')) return 'vendor-xterm';

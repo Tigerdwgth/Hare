@@ -6,8 +6,9 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { getLaunchCommand } from '../launch-config';
+import { openTerminal } from '../open-terminal';
 import {
-  openTerminal, encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
+  encodeInput, measureTerminalSize, subscribePtyOutput, installWebFontRefit, formatTextBlock,
 } from '../terminal-io';
 import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';

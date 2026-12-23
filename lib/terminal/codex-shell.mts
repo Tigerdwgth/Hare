@@ -5,7 +5,7 @@
 // 老版 Codex（如 0.144）没有共享后台，也不认 --no-daemon（加了直接报错退出），这种机器不写这一段。
 import fs from 'node:fs';
 import path from 'node:path';
-import { paneLocalCommand } from './codex-launch.mts';
+import { CODEX_IMAGE_ENV, paneLocalCommand } from './codex-launch.mts';
 import { socketDirOrNull } from './zmx-exec.mts';
 
 export const BLOCK_BEGIN = '# >>> hare codex >>>';
@@ -29,10 +29,10 @@ function shellQuote(value: string): string {
 export function shellBlock(node: string, script: string): string {
   return [
     BLOCK_BEGIN,
-    '# Written by Hare: in Hare terminal sessions the Codex TUI starts with --no-daemon so Hare sees its status.',
+    '# Written by Hare: in Hare terminal sessions the Codex TUI starts with --no-daemon so Hare sees its status, and may show images.',
     'function codex {',
     `  if [ -n "\${ZMX_SESSION-}" ] && ${shellQuote(node)} ${shellQuote(script)} "$@"; then`,
-    '    command codex --no-daemon "$@"',
+    `    ${CODEX_IMAGE_ENV} command codex --no-daemon "$@"`,
     '  else',
     '    command codex "$@"',
     '  fi',

@@ -468,9 +468,10 @@ describe('复制命令', () => {
       Object.assign(ev, extra);
       act(() => { el.dispatchEvent(ev); });
     };
-    fire('touchstart', { touches: [touch], changedTouches: [touch] });
+    const list = (...touches) => Object.assign(touches, { item: i => touches[i] });
+    fire('touchstart', { touches: list(touch), targetTouches: list(touch), changedTouches: list(touch) });
     await act(async () => { await new Promise(r => setTimeout(r, 650)); });
-    fire('touchend', { touches: [], changedTouches: [touch] });
+    fire('touchend', { touches: list(), targetTouches: list(), changedTouches: list(touch) });
   }
 
   /** execCommand 被调用那一刻，回退 textarea 里装的就是要复制的文本。 */

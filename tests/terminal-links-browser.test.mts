@@ -61,8 +61,9 @@ test('terminal links open on the first click and copied code runs as written', {
   /** The middle of a terminal cell. Both are 0-based. */
   const cell = (row: number, col: number) => page.evaluate(`(() => {
     const box = document.querySelectorAll('.xterm-rows > div')[${row}].getBoundingClientRect();
-    const probe = document.querySelector('.xterm-char-measure-element').getBoundingClientRect();
-    return { x: box.left + (${col} + 0.5) * probe.width / (document.querySelector('.xterm-char-measure-element').textContent.length || 1), y: box.top + box.height / 2 };
+    const text = [...document.querySelectorAll('.xterm-rows span')].map(span => span.firstChild).find(node => /^[!-~]{4,}$/.test(node?.data));
+    const range = document.createRange(); range.selectNodeContents(text);
+    return { x: box.left + (${col} + 0.5) * range.getBoundingClientRect().width / text.data.length, y: box.top + box.height / 2 };
   })()`) as Promise<{ x: number; y: number }>;
   const mouse = (type: string, at: { x: number; y: number }, extra = {}) => page.s('Input.dispatchMouseEvent', { type, ...at, ...extra });
   const click = async (at: { x: number; y: number }) => {

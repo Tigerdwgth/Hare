@@ -78,7 +78,7 @@ describe('前提：应用 鼠标上报会关掉 xterm 自己的选区服务', ()
     expect(term._core._selectionService._enabled).toBe(true);
 
     await enableMouseReporting(term);
-    expect(term._core.coreMouseService.areMouseEventsActive).toBe(true);
+    expect(term._core.mouseStateService.areMouseEventsActive).toBe(true);
     // 上报一开，xterm 主动 disable 选区服务：此后只有「强制选中」事件才被受理
     expect(term._core._selectionService._enabled).toBe(false);
   });

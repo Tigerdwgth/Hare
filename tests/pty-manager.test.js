@@ -194,7 +194,7 @@ test('buildLoginShellScript：参数带单引号也能原样还原', () => {
   const script = cmd;
   // 再让 shell 把内层脚本分一次词，确认 codex 会拿到原样的第三个参数
   const inner = spawnSync('/bin/sh', ['-c',
-    script.replace(/^.*exit \$\?; /, "printf '%s@@' ").replace(/; exec .*$/, '')
+    script.replace(/^.*exit \$\?; [^']*/, "printf '%s@@' ").replace(/; exec .*$/, '')
   ], { encoding: 'utf8' });
   assert.strictEqual(inner.status, 0, inner.stderr);
   assert.deepStrictEqual(inner.stdout.split('@@').slice(0, 4), ['codex', '--no-daemon', '-c', "model='o3'"]);
@@ -209,6 +209,66 @@ test('Codex local TUI keeps hooks in the pane for new and resumed threads, prese
   assert.doesNotMatch(script('--remote=unix:/workbox.sock'), /--no-daemon/);
   assert.doesNotMatch(script('exec', 'resume', 'dialogue'), /--no-daemon/);
   assert.doesNotMatch(script('-c', 'model="demo"', 'remote-control', 'status'), /--no-daemon/);
+});
+
+test('only Codex is told that the terminal draws images', () => {
+  const env = (...command) => {
+    const line = buildLoginShellScript(command, { defaultShell: '/bin/true' }).replace(/^.*?; (.*); exec .*$/, '$1').replace(/^.*nvm use[^;]*; /, '');
+    const bin = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'hare-env-'));
+    for (const name of ['codex', 'claude']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\necho "$TERM_PROGRAM,$ORCA_IMAGE_PROTOCOL"\n', { mode: 0o755 });
+    const run = spawnSync('/bin/sh', ['-c', line], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` } });
+    fs.rmSync(bin, { recursive: true });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout.trim();
+  };
+  assert.equal(env('codex', 'resume', 'dialogue'), 'Orca,kitty');
+  assert.equal(env('claude'), ',');
+});
+
+test('a reattached full-screen program is resized and restored so that it draws its images again; others are left alone', { skip }, async (t) => {
+  const mgr = new PtyManager();
+  const watch = (name, enter) => {
+    const seen = [];
+    iso.start(`cc-${name}`, ['/bin/bash', '-c', `printf '${enter}'; trap 'echo "size $(stty size)"' WINCH; while :; do sleep 0.02; done`], { cols: 90, rows: 30 });
+    return { seen, open: () => { seen.length = 0; mgr.create(name, { cols: 90, rows: 30, onData: (d) => seen.push(d) }); } };
+  };
+  const sizes = (seen) => [...seen.join('').matchAll(/size (\d+) 90/g)].map((m) => Number(m[1]));
+  const full = watch('redraw-full', '\\033[?1049h'), plain = watch('redraw-plain', 'plain');
+  try {
+    for (const viewer of [full, plain]) viewer.open();
+    await t.waitFor(() => { const all = sizes(full.seen); assert.deepEqual(all.slice(all.indexOf(29)), [29, 30]); }, { timeout: 5000 });
+    assert.ok(!sizes(plain.seen).includes(29), 'images of a normal-screen program are not on the screen');
+    // It has drawn no image since, so another viewer does not disturb it
+    full.open();
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(sizes(full.seen).filter((rows) => rows === 29).length, 1, 'only the resize already in the history');
+  } finally {
+    mgr.destroyAll();
+    for (const name of ['redraw-full', 'redraw-plain']) iso.zmx(['kill', `cc-${name}`]);
+  }
+});
+
+test('closing or losing a terminal while its images are being redrawn does not bring the daemon down', { skip }, async (t) => {
+  const mgr = new PtyManager();
+  const errors = [];
+  const onError = (error) => errors.push(error);
+  process.on('uncaughtException', onError);
+  iso.start('cc-redraw-close', ['/bin/bash', '-c', "printf '\\033[?1049h'; sleep 600"], { cols: 90, rows: 30 });
+  try {
+    for (const closeAfter of [50, 300]) {          // before the first resize, and between the two
+      let seen = '';
+      mgr.create('redraw-close', { cols: 90, rows: 30, onData: (d) => { seen += d; } });
+      await t.waitFor(() => assert.match(seen, /1049h/), { timeout: 5000 });
+      await new Promise((r) => setTimeout(r, closeAfter));
+      mgr.destroy('redraw-close');
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    assert.deepEqual(errors, []);
+  } finally {
+    process.off('uncaughtException', onError);
+    mgr.destroyAll();
+    iso.zmx(['kill', 'cc-redraw-close']);
+  }
 });
 
 test('buildLoginShellScript：claude 自动补 --dangerously-skip-permissions，且不重复补', () => {
@@ -249,15 +309,15 @@ test('exact session names keep stop, create and rename isolated from prefix matc
 
 test('getCleanEnv drops the launching terminal\'s color and terminal variables', () => {
   const { getCleanEnv } = require('../lib/pty-manager');
-  const keys = ['NO_COLOR', 'FORCE_COLOR', 'TERM', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'COLORTERM'];
+  const keys = ['NO_COLOR', 'FORCE_COLOR', 'TERM', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'COLORTERM', 'ORCA_IMAGE_PROTOCOL', 'KITTY_WINDOW_ID'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   Object.assign(process.env, {
     NO_COLOR: '1', FORCE_COLOR: '0', TERM: 'tmux-256color', TERM_PROGRAM: 'tmux',
-    TMUX: '/tmp/tmux-1/default,1,0', TMUX_PANE: '%3', COLORTERM: '',
+    TMUX: '/tmp/tmux-1/default,1,0', TMUX_PANE: '%3', COLORTERM: '', ORCA_IMAGE_PROTOCOL: 'kitty', KITTY_WINDOW_ID: '1',
   });
   try {
     const env = getCleanEnv();
-    for (const k of ['NO_COLOR', 'FORCE_COLOR', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE']) assert.equal(env[k], undefined, k);
+    for (const k of ['NO_COLOR', 'FORCE_COLOR', 'TERM_PROGRAM', 'TMUX', 'TMUX_PANE', 'ORCA_IMAGE_PROTOCOL', 'KITTY_WINDOW_ID']) assert.equal(env[k], undefined, k);
     assert.equal(env.TERM, 'xterm-256color');
     assert.equal(env.COLORTERM, 'truecolor');
   } finally {
