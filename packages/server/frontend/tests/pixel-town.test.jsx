@@ -252,6 +252,20 @@ describe('外观与座位的存档', () => {
     expect(keys).toContain('aaa::gone-599');
     expect(keys).not.toContain('aaa::gone-0');
   });
+
+  test('浏览器存不下时，小镇开着期间外观仍然不变：切走再切回来还是原来的样子', () => {
+    const proto = Object.getPrototypeOf(localStorage);
+    const real = proto.setItem;
+    proto.setItem = () => { throw new DOMException('full', 'QuotaExceededError'); };
+    try {
+      render([...crowd('aaa', 9), ...crowd('bbb', 2)], MACHINES);
+      const looks = () => Array.from({ length: 9 }, (_, i) => characterOf(`aaa-${i}`)).map((c) => [c.palette, c.hueShift]);
+      const before = looks();
+      clickTab('bbb');
+      clickTab('aaa');
+      expect(looks()).toEqual(before);
+    } finally { proto.setItem = real; }
+  });
 });
 
 describe('手动换座位', () => {
