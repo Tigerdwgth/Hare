@@ -331,3 +331,33 @@ test('个人信息里的「切换服务器」：app 会处理才有', async () =
   expect(button('退出登录')).toBeTruthy();
   expect(button('切换服务器')).toBeUndefined();
 });
+
+describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
+  const settings = { vapidPublicKey: 'BEl6', kinds: { permission: true, done: true, ask: true }, feishu: null, devices: [{ endpoint: 'https://push.example.com/1' }] };
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15';
+  beforeEach(() => {
+    answers['/api/notify'] = () => Response.json(settings);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(iphone);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test('app 有自己的通知设置：按钮打开它', async () => {
+    const app = signedIn('ios');
+    await boot(app);
+    await openProfile();
+    await click(button('打开 app 的通知设置'));
+    expect(app.payloads('notifications.open')).toEqual([{}]);
+    expect(document.body.textContent).not.toMatch(/主屏幕|https 地址|已开启的设备/);
+    expect(document.body.textContent).toContain('飞书群机器人');
+  });
+
+  test('app 还没有：说明现在能用什么', async () => {
+    const app = signedIn('ios');
+    app.capabilities = app.capabilities.filter(type => type !== 'notifications.open');
+    await boot(app);
+    await openProfile();
+    expect(document.body.textContent).toContain('这个 app 还不能发系统通知');
+    expect(document.body.textContent).not.toMatch(/主屏幕|https 地址/);
+    expect(button('打开 app 的通知设置')).toBeUndefined();
+  });
+});
