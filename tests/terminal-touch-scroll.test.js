@@ -121,6 +121,6 @@ test('both terminal entry points install the shared touch gesture handler', () =
   const path = require('node:path');
   for (const file of ['TerminalPanel.jsx', 'mobile/MobileTerminal.jsx']) {
     const src = fs.readFileSync(path.join(__dirname, '../packages/server/frontend/src', file), 'utf8');
-    assert.match(src, /attachTerminalTouchScroll\(term, containerRef.current, sendText\)/);
+    assert.match(src, /attachTerminalTouchScroll\(term, containerRef.current, sendText[,)]/);
   }
 });

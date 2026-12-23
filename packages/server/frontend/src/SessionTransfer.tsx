@@ -4,7 +4,7 @@ import { getRunningSessionTitle } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { useDialogFocus, useOverlayClose } from './useDialogFocus';
-import { DIALOG_LAYER } from './layers';
+import { DIALOG_LAYER, OVERLAY } from './layers';
 
 type Target = { machineId: string; sessionId: string };
 type Owners = { owner: string | null; availableUsers: string[] };
@@ -61,7 +61,7 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="session-transfer-title" className="hare-fade"
       {...useOverlayClose(close)}
-      style={{ position: 'fixed', inset: 0, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hare-pop" style={{ width: '100%', maxWidth: 420, padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <h2 id="session-transfer-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.transferTitle')}</h2>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>

@@ -15,6 +15,7 @@
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
+| `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 常用按键工具条 |
 | `key-sequences.js` | 工具条每个键发给 PTY 的字节（单独成文件，供单测直接断言） |
 
@@ -23,11 +24,18 @@
 改这些会同时影响两端，动之前先跑两端的测试：
 
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
+`../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
 `../app-height.js`、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
 `../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。
+
+## 返回键
+
+每个盖住下面内容的页面都要能被返回键 / 返回手势关掉（`../back-stack.ts`）：底部面板、确认框这类用
+`useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
+`useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 是给原生壳准备的，现在还没有壳调用它。
 
 ## 文件夹交互为什么长这样
 

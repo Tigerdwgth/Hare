@@ -5,10 +5,12 @@
 // 送进开发机的地方，⌨直连是唯一能逐键操作 TUI 的地方 —— 断一条就是功能消失，
 // 而且断了不报错。
 
-import { describe, test, expect, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
+import { closeTop, depth } from '../src/back-stack';
+import { installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -54,6 +56,13 @@ function mount(props = {}) {
 const inputs = () => ws.sent.filter(m => m.type === 'terminal_input');
 const byText = (t) => Array.from(host.querySelectorAll('button')).find(b => b.textContent === t);
 const click = (t) => act(() => { byText(t).dispatchEvent(new window.MouseEvent('click', { bubbles: true })); });
+
+/** 路径要等终端打开后才敲进去，而量不到尺寸就不打开：给容器一个尺寸 */
+function withLayout() {
+  let restore;
+  beforeEach(() => { restore = installDashboardHost(); });
+  afterEach(() => restore());
+}
 
 describe('基本构件都在', () => {
   test('等待权限时从终端显示的编号选项提取原文，点击只发送对应数字', async () => {
@@ -230,6 +239,7 @@ describe('输出链路', () => {
 });
 
 describe('相册选图 → 上传 → 路径敲进终端', () => {
+  withLayout();
   test('选中的图片走 upload_file，回执里的路径被敲进终端', async () => {
     mount();
     const picker = host.querySelector('input[type="file"]');
@@ -294,11 +304,57 @@ describe('相册选图 → 上传 → 路径敲进终端', () => {
     const file = new File([new Uint8Array([1, 2, 3])], 'c.png', { type: 'image/png' });
     Object.defineProperty(picker, 'files', { value: [file], configurable: true });
     act(() => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
-    ws.readyState = 3;      // 断了，重连还没成功
+    await act(async () => {});
+    ws.readyState = 3;      // 已经在读了才断，重连还没成功
 
     await act(async () => { await new Promise(r => setTimeout(r, 50)); });
     expect(ws.sent.filter(m => m.type === 'upload_file')).toEqual([]);
     expect(host.textContent).toContain('c.png：未连接到服务器');
+  });
+
+  describe('刚拍完照回来，连接正在重连', () => {
+    const pick = async (...names) => {
+      const picker = host.querySelector('input[type="file"]');
+      Object.defineProperty(picker, 'files', { value: names.map(name => new File(['x'], name, { type: 'image/png' })), configurable: true });
+      await act(async () => { picker.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    };
+    const advance = (ms) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const names = () => ws.sent.filter(m => m.type === 'upload_file').map(m => m.name);
+    beforeEach(() => { vi.useFakeTimers(); ws.readyState = 3; });
+    afterEach(() => { vi.useRealTimers(); });
+
+    test('先等着，连上就传，路径照样敲进终端', async () => {
+      mount({ connected: false });
+      await pick('a.png', 'b.png');
+      expect(host.textContent).toContain('连上之后就传 a.png');
+      await advance(9000);
+      ws = fakeWs();
+      ws.readyState = 0;
+      mount({ connected: false });
+      await advance(1000);
+      expect(names()).toEqual([]);
+      ws.readyState = 1;
+      await act(async () => { ws.dispatchEvent(new window.Event('open')); });
+      mount({ connected: true });
+      await advance(100);
+      expect(names()).toEqual(['a.png', 'b.png']);
+      const { uploadId } = ws.sent.find(m => m.type === 'upload_file');
+      act(() => { ws.dispatchEvent(new window.MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId, path: '/up/a.png' }) })); });
+      expect(inputs().map(m => decode(m.data))).toEqual(['/up/a.png ']);
+    });
+
+    test('15 秒还没连上就报没传；这一批一起到点，不是一个一个再等 15 秒；之后连上也不再传', async () => {
+      mount({ connected: false });
+      await pick('a.png', 'b.png', 'c.png');
+      await advance(14_900);
+      expect(host.textContent).not.toContain('未连接到服务器');
+      await advance(200);
+      expect(host.textContent).toContain('c.png：未连接到服务器');
+      ws = fakeWs();
+      mount({ connected: true });
+      await advance(1000);
+      expect(names()).toEqual([]);
+    });
   });
 
   // 回执只会从发出请求的那条连接回来；那条连接一关就再也等不到了，要当场说出来（upload-transport.ts）
@@ -433,6 +489,9 @@ describe('复制', () => {
       expect(box.style.userSelect).toBe('text');
       expect(box.style.touchAction).toBe('auto');
       expect(box.readOnly).toBe(true);        // 只读：别在这儿弹出输入法
+      expect(box.closest('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+      act(() => { closeTop(); });
+      expect(fallbackBox()).toBeUndefined();
     } finally { delete document.execCommand; }
   });
 });
@@ -510,6 +569,7 @@ describe('复制命令', () => {
 // 每次调用都现造新 File，剪贴板图片的 lastModified 取造对象那一刻的时间，
 // 于是「按 name|size|lastModified 去重」挡不住。这里从组件这一端把症状钉死。
 describe('粘贴图片', () => {
+  withLayout();
   /** 按真实浏览器的样子造剪贴板：items 与 files 各给一个**不同的** File 对象。 */
   function clipboardWithImage() {
     const make = (lastModified) => new File(
@@ -659,6 +719,40 @@ describe('粘贴', () => {
     click('发送到终端');
     expect(inputs().map(m => decode(m.data))).toEqual(['meeting notes']);
     expect(pastePanel()).toBeFalsy();
+  });
+
+  test('粘贴框是个对话框：焦点进输入框，Esc 和返回键都能关，关掉后不把焦点还给输入框（会顶出键盘）', () => {
+    stubClipboard(undefined);
+    mount();
+    const composer = host.querySelector('textarea[aria-label="终端输入框"]');
+    const dialog = () => host.querySelector('[role="dialog"][aria-modal="true"]');
+    for (const close of [
+      () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+      () => closeTop(),
+    ]) {
+      act(() => composer.focus());   // 键盘收起了，焦点还在
+      click('粘贴');
+      expect(dialog().getAttribute('aria-label')).toBe('浏览器不让网页读剪贴板');
+      expect(document.activeElement).toBe(pastePanel());
+      act(() => { close(); });
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(document.body);
+    }
+  });
+
+  test('粘贴框开着时切到别的会话：面板收起、不占返回键，切回来草稿还在', () => {
+    stubClipboard(undefined);
+    mount();
+    click('粘贴');
+    act(() => {
+      Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(pastePanel(), 'draft');
+      pastePanel().dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    mount({ visible: false });
+    expect(pastePanel()).toBeUndefined();
+    expect(depth()).toBe(0);
+    mount({ visible: true });
+    expect(pastePanel().value).toBe('draft');
   });
 
   test('「取消」只关面板，什么都不发', () => {

@@ -34,7 +34,7 @@ import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from '../lazy-chunk';
-import { LazyPanel } from '../LazyPanel';
+import { LazyPage, LazyPanel } from '../LazyPanel';
 import { useDeepLinkOpen } from '../deep-link';
 import QuestionCards, { useQuestionCollapse } from '../QuestionCards';
 import { useDocClient } from '../docs/doc-client';
@@ -43,6 +43,7 @@ import { SessionShowProvider, ShowBanner } from '../docs/ShowIndicators';
 import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
+import { BackLayer } from '../back-stack';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
@@ -92,13 +93,6 @@ const TOPBAR_BTN = (T) => ({
   fontSize: '1.05rem', flexShrink: 0,
 });
 
-/** 铺满全屏的懒加载页面。外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）。 */
-const Overlay = ({ style, children }) => (
-  <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
-    <LazyPanel>{children}</LazyPanel>
-  </div>
-);
-
 export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
@@ -135,6 +129,11 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     setMenuOpen(false);
     setConfirming(null);
     if (!profileDirtyRef.current) setProfileOpen(false);
+  }
+
+  function closeTasks() {
+    setTasksOpen(false);
+    setTaskAssignTarget(null);
   }
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
@@ -226,7 +225,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
-  function openTerminal(machineId, sessionId, command, cwd, folderId) {
+  function selectTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
     setOpenTerminals(prev => (
@@ -235,14 +234,22 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         : [...prev, { machineId, sessionId, cwd, command: launchCommand }]
     ));
     setActive({ machineId, sessionId });
+  }
+
+  function openTerminal(...terminal) {
+    selectTerminal(...terminal);
     closeOverlays();   // 通知、深链接、消息里点会话时，正开着的那一页会盖住它
+  }
+
+  function selectSession(ref) {
+    const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
+    if (found) selectTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
+    return found;
   }
 
   // 消息里点会话名 = 打开那个会话的终端
   function openSessionFromMessage(ref) {
-    const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) return;
-    openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
+    if (selectSession(ref)) closeOverlays();
   }
 
   async function createSession(machineId, cwd, command, folderId) {
@@ -408,6 +415,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
         {drawerOpen && openTerminals.length > 0 && (
           <>
+            <BackLayer onBack={() => setDrawerOpen(false)} />
             <div
               onClick={() => setDrawerOpen(false)}
               style={{ position: 'absolute', inset: 0, background: T.scrim, zIndex: 45 }}
@@ -424,6 +432,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         )}
 
         {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, paddingBottom: 'var(--safe-bottom)', display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+          <BackLayer onBack={() => setUsageOpen(false)} />
           <button onClick={() => setUsageOpen(false)} aria-label={t('common.close')} style={{ ...TOPBAR_BTN(T), alignSelf: 'flex-end' }}><Icon name="close" size={20} /></button>
           <LazyPanel><UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} /></LazyPanel>
         </div>}
@@ -431,6 +440,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         {/* 会话间消息整页：盖在列表 / 终端上面（终端保持挂载，不量尺寸、不 resize） */}
         {messagesOpen && messaging.available && (
           <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
+            <BackLayer onBack={() => setMessagesOpen(false)} />
             <LazyPanel>
               <MobileMessagesPage
                 groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
@@ -449,7 +459,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
       <ShowBanner current={readingTerminal ? activeSession : null} />
       {messageSession && messaging.available && (
-        <Overlay>
+        <LazyPage onBack={() => setMessageSession(null)}>
           <MobileSessionMessagesSheet
             session={messageSession}
             threads={messaging.threads}
@@ -458,28 +468,28 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             onOpenSession={openSessionFromMessage}
             onClose={() => setMessageSession(null)}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
       {tasksOpen && tasks.available && (
-        <Overlay>
+        <LazyPage onBack={closeTasks}>
           <MobileTasksSheet
             rebalance={rebalance}
             tasks={tasks} username={username} activeSessions={activeSessions}
             assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
             onOpenSession={openSessionFromMessage}
-            onClose={() => { setTasksOpen(false); setTaskAssignTarget(null); }}
+            onClose={closeTasks}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
-      {migrateTarget && <Overlay style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
+      {migrateTarget && <LazyPage onBack={() => setMigrateTarget(null)} style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
         <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
           onOpenSession={openSessionFromMessage} />
-      </Overlay>}
+      </LazyPage>}
       {docsSession && (
-        <Overlay style={{ background: T.bgBase }}>
+        <LazyPage onBack={() => setDocsSession(null)} style={{ background: T.bgBase }}>
           <MobileDocsSheet
             mobile visible recent={docsSession.recent}
             key={sessionKey(docsSession.machineId, docsSession.sessionId)}
@@ -489,11 +499,13 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             onInsertPath={(path) => {
               const sent = insertPathIntoSession(send, docsSession, path);
               if (!sent) showActionError(t('mobile.notConnectedRetry'));
+              // 没在看的会话开发机那边没有 PTY，路径只留几秒：在文档页下面把它的终端打开
+              else selectSession(docsSession);
               return sent;
             }}
             onClose={() => setDocsSession(null)}
           />
-        </Overlay>
+        </LazyPage>
       )}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}

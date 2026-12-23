@@ -3,6 +3,7 @@ import { useTheme } from '../theme';
 import { useT } from '../i18n/react';
 import { useDialogFocus } from '../useDialogFocus';
 import { Icon } from '../icons';
+import { OVERLAY } from '../layers';
 
 // 手机版的底部动作面板（bottom sheet），替代桌面版的右键菜单。
 //
@@ -16,6 +17,7 @@ import { Icon } from '../icons';
 
 const BACKDROP_Z = 60;
 
+/** @param {{ title?: string | null, subtitle?: string | null, onClose: () => void, children?: import('react').ReactNode, closeButton?: boolean }} props */
 function Shell({ title, subtitle, onClose, children, closeButton = true }) {
   const T = useTheme();
   const t = useT();
@@ -25,7 +27,7 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
       className="hare-fade"
       onClick={onClose}
       style={{
-        position: 'fixed', inset: 0, zIndex: BACKDROP_Z,
+        ...OVERLAY, zIndex: BACKDROP_Z,
         background: T.scrim,
         display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
       }}
@@ -41,7 +43,7 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
           borderTop: `1px solid ${T.border}`,
           // 底部横条区域要让位，否则最后一行按钮被系统手势条压住
           paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
-          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column',
+          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column', overflowY: 'auto',
           outline: 'none',
         }}
       >

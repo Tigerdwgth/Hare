@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useState, type CSSProperties, type ReactN
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
+import { useBackLayer } from './back-stack';
 import type { DocumentVisit, DocumentNavigation, Failure } from './feishu';
 import { useFeishu, failureOf } from './feishu-client';
 import FeishuEmbed from './FeishuEmbed';
@@ -89,6 +90,7 @@ function FolderProjectPanel({ panelHistories, initialUrl, initialDocumentId, fol
     <button disabled={navigation.index + 1 >= navigation.visits.length} aria-label={t('project.forward')} title={t('project.forward')} onClick={() => setNavigation(n => ({ ...n, index: n.index + 1 }))}><Icon name="arrow-right" /></button>
   </>;
   const backToList = () => setNavigation({ visits: [], index: 0 });
+  useBackLayer(mobile && visible && !!selected, () => navigation.index > 0 ? setNavigation(n => ({ ...n, index: n.index - 1 })) : backToList());
   const [drag, setDrag] = useState<{ collection: string; id: string } | null>(null);
   // 发请求期间控件不用 disabled：那会把焦点踢走，连着输入几条待办就得每条点一次。输入框只读，其余的在这里挡住
   async function send(body: object, create = false): Promise<boolean> {

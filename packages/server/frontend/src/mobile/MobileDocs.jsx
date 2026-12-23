@@ -8,6 +8,7 @@ import DocViewer from '../docs/DocViewer';
 import { useT } from '../i18n/react';
 import { DocError } from '../docs/DocFeedback';
 import { useEscape } from '../useDialogFocus';
+import { useBackLayer } from '../back-stack';
 
 // 手机版的「项目文档」：会话 ⋯ 里进来的全屏页。懒加载；外层的 position: fixed 壳在 MobileShell 里。
 // 屏幕窄，清单和文档不并排：先是清单页，点一篇进文档页，左上角回清单。
@@ -41,8 +42,10 @@ export default function MobileDocsSheet({ client, machineId, cwd, onInsertPath, 
   const [page, setPage] = useState('list');   // 'list' 清单页 / 'doc' 文档页
   const onDoc = page === 'doc' && current && list;
 
-  // 系统返回键 / 硬件键盘的 Esc：文档页回清单，清单页关掉
-  useEscape(page === 'doc' ? () => setPage('list') : onClose);
+  // 硬件键盘的 Esc：文档页回清单，清单页关掉。返回键在清单页由外壳接（MobileShell）
+  const toList = () => setPage('list');
+  useEscape(page === 'doc' ? toList : onClose);
+  useBackLayer(page === 'doc', toList);
 
   const openDoc = (absPath, hash) => {
     if (onShowDoc) { onShowDoc(absPath, hash); return; }

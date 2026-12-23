@@ -149,6 +149,67 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  test('phone: sheets and dialogs stay above the keyboard', async t => {
+    const page = await open('/m', PHONE, t.signal);
+    await page.waitForEl('button[aria-label="Session actions"]');
+    const KEYBOARD_TOP = 500;
+    // Headless Chrome has no soft keyboard. What one does by default: the visual viewport shrinks, the layout viewport does not
+    const keyboard = (open: boolean) => page.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => ${open ? KEYBOARD_TOP : PHONE.height} });
+      visualViewport.dispatchEvent(new Event('resize')); true`);
+    /** The dialog's last button is on the page, above the keyboard, and gets the tap */
+    const usable = async (dialog: string) => {
+      await page.waitForEl(dialog);
+      await keyboard(true);
+      await t.waitFor(async () => {   // sheets slide in
+        const last = await page.evaluate(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(dialog + ' button')})].at(-1); b.scrollIntoView({ block: 'nearest' });
+          const r = b.getBoundingClientRect(); return { bottom: r.bottom, layout: innerHeight, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`);
+        assert.equal(last.layout, PHONE.height);
+        assert.ok(last.hit && last.bottom < KEYBOARD_TOP + 1, `${dialog}: ${JSON.stringify(last)}`);
+      }, { timeout: 2000 });
+      await keyboard(false);
+    };
+    const action = async (label: string) => {
+      await page.clickEl('button[aria-label="Session actions"]');
+      await page.waitForEl('[role=dialog] button');
+      // Some items carry a hint after their name
+      await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith(${JSON.stringify(label)})).click(); true`);
+    };
+    await action('Rename');
+    await usable('[role=dialog]:has(input)');
+    await page.clickEl('[role=dialog] button', 'Cancel');
+    await action('Share session…');
+    await usable('[role=dialog][aria-labelledby=session-sharing-title]:has(button[type=submit])');
+    await page.clickEl('button[aria-label="Close sharing settings"]');
+    await action('Stop session');
+    await usable('[role=alertdialog]');
+    await page.clickEl('[role=alertdialog] button', 'Cancel');
+    await page.clickEl('button[aria-label="Profile"]');
+    await usable('[role=dialog][aria-label="Profile"]');
+    await page.goto(`http://127.0.0.1:${relay.port}/m?open=workbox%3A%3Anotes`, 0);
+    await page.waitForEl('.xterm-rows');
+    await page.evaluate("navigator.clipboard.readText = async () => { throw new Error('denied'); }; true");
+    await t.waitFor(async () => assert.equal(await page.evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent === 'Paste' && !b.disabled)`), true), { timeout: 5000 });
+    await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent === 'Paste').click(); true`);
+    await usable('[role=dialog]:has(textarea)');
+    await page.close();
+  });
+
+  test('phone on its side with the keyboard open: a sheet that does not fit scrolls', async t => {
+    const page = await open('/m', { width: 844, height: 390, mobile: true }, t.signal);
+    await page.waitForEl('button[aria-label="Session actions"]');
+    await page.clickEl('button[aria-label="Session actions"]');
+    await page.waitForEl('[role=dialog] button');
+    await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith('Rename')).click(); true`);
+    await page.waitForEl('[role=dialog] input');
+    await page.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 150 }); visualViewport.dispatchEvent(new Event('resize')); true`);
+    await t.waitFor(async () => {
+      const last = await page.evaluate(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].at(-1); b.scrollIntoView({ block: 'nearest' });
+        const r = b.getBoundingClientRect(); return { bottom: r.bottom, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`);
+      assert.ok(last.hit && last.bottom < 151, JSON.stringify(last));
+    }, { timeout: 2000 });
+    await page.close();
+  });
+
   const TERMINAL = '.xterm-rows';
   /** Size of the session on its machine, as the relay last asked for it */
   const lastSize = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open');
@@ -178,6 +239,54 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await show('visible');
     await t.waitFor(() => assert.ok(columns() < 60), { timeout: 5000 });
     await Promise.all([phone.close(), desktop.close()]);
+  });
+
+  test('phone: a held finger selects text, scrolls at the edge and leaves the program alone', async t => {
+    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    await page.waitForEl(TERMINAL);
+    await settledRows();
+    const output = async (text: string, shown: string) => {
+      machine.send(JSON.stringify({ type: 'pty_data', sessionId: 'notes', data: Buffer.from(text).toString('base64') }));
+      await t.waitFor(async () => assert.ok((await page.evaluate(`document.querySelector('${TERMINAL}').textContent`)).includes(shown)), { timeout: 5000 });
+    };
+    await page.evaluate('navigator.clipboard.writeText = async text => { window.copiedText = text; }; true');
+    const copied = async () => (await page.evaluate('window.copiedText')).split('\n') as string[];
+    /** Rows on the screen with the centre of each, top to bottom */
+    const rows = () => page.evaluate(`[...document.querySelectorAll('${TERMINAL} > div')].map(e => { const r = e.getBoundingClientRect(); return { text: e.textContent.trim(), y: r.y + r.height / 2, h: r.height }; })`) as Promise<{ text: string; y: number; h: number }[]>;
+    const touch = (type: string, points: { x: number; y: number }[]) => page.s('Input.dispatchTouchEvent', { type, touchPoints: points });
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    async function hold(point: { x: number; y: number }) {
+      await touch('touchStart', [point]);
+      await wait(650);
+    }
+
+    await output(Array.from({ length: 300 }, (_, i) => `row ${i}`).join('\r\n'), 'row 299');
+    let screen = await rows();
+    await hold({ x: 60, y: screen[10].y });
+    // Held above the first row the terminal keeps scrolling up, although the finger does not move any more
+    await touch('touchMove', [{ x: 60, y: screen[0].y }]);
+    await wait(700);
+    await touch('touchEnd', []);
+    const lines = await copied();
+    assert.equal(lines.at(-1), screen[10].text);
+    assert.ok(lines.length > 15, `${lines.length} lines`);
+    const last = Number(lines.at(-1)!.slice(4));
+    assert.deepEqual(lines, lines.map((_, i) => `row ${last - lines.length + 1 + i}`));
+
+    // A full-screen program without mouse reports gets arrow keys for a swipe, but none while text is being selected
+    const typed = () => machine.msgs.filter(m => m.type === 'pty_input').map(m => Buffer.from(m.data, 'base64').toString()).join('');
+    await output('\x1b[?1049h\x1b[2J\x1b[H' + ['alpha', 'beta', 'gamma', 'delta'].join('\r\n'), 'delta');
+    screen = await rows();
+    await hold({ x: 60, y: screen[1].y });
+    await touch('touchMove', [{ x: 60, y: screen[3].y }]);
+    await touch('touchEnd', []);
+    assert.deepEqual(await copied(), ['beta', 'gamma', 'delta']);
+    assert.equal(typed(), '');
+    await touch('touchStart', [{ x: 60, y: screen[3].y }]);
+    await touch('touchMove', [{ x: 60, y: screen[0].y }]);
+    await touch('touchEnd', []);
+    await t.waitFor(() => assert.match(typed(), /^(\x1b\[B)+$/));
+    await page.close();
   });
 
   for (const [name, pathname, viewport] of [['phone', '/m', PHONE], ['desktop', '/', { width: 1300, height: 900, mobile: false }]] as const) {

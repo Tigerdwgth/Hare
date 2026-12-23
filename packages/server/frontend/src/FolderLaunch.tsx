@@ -4,6 +4,7 @@ import { useT } from './i18n/react';
 import { Icon } from './icons';
 import NewSessionPanel from './NewSessionPanel';
 import { useDialogFocus } from './useDialogFocus';
+import { OVERLAY } from './layers';
 import { useDefaultFolderChoice } from './useDefaultFolderChoice';
 import { isTouchOnlyDevice } from './input-device';
 
@@ -54,8 +55,8 @@ export default function FolderLaunch({ folderId, defaultFolder, machines, sessio
   // 从文件夹的 + 起的会话一定归到那个文件夹；一般的新建会话按勾选归到默认文件夹
   const target = folderId ?? defaultTarget;
   // 点遮罩不关：填到一半的目录会跟着没了
-  return <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 1200, background: T.scrim, display: 'grid', placeItems: 'center' }}>
-    <div className="hare-pop" style={{ width: 'min(460px, calc(100% - 32px))', maxHeight: '90dvh', overflowY: 'auto',
+  return <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ ...OVERLAY, zIndex: 1200, background: T.scrim, display: 'grid', placeItems: 'center' }}>
+    <div className="hare-pop" style={{ width: 'min(460px, calc(100% - 32px))', maxHeight: 'calc(var(--app-height) * 0.9)', overflowY: 'auto',
       background: T.material, backdropFilter: 'blur(16px)', color: T.textPrimary,
       padding: T.space4, borderRadius: T.radiusLg, border: `1px solid ${T.border}`, boxShadow: T.shadow }}>
       <h3 style={{ fontSize: T.fontTitle, margin: '0 0 12px 0' }}>{title}</h3>

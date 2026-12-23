@@ -75,9 +75,9 @@ export const decodePtyData = typeof Uint8Array.fromBase64 === 'function'
  * 容器还没布局好（display:none / 宽高为 0）、或算出荒唐的小尺寸时返回 null
  * —— 宁可这一轮不报尺寸，也不能把假尺寸发出去（原因见 MIN_COLS 的注释）。
  *
- * @param {HTMLElement} container term.open() 的宿主
- * @param {import('@xterm/xterm').Terminal} term
- * @param {{fit: () => void}} fitAddon
+ * @param {HTMLElement | null} container term.open() 的宿主
+ * @param {import('@xterm/xterm').Terminal | null} term
+ * @param {{fit: () => void} | null} fitAddon
  */
 export function measureTerminalSize(container, term, fitAddon) {
   if (!container || !term || container.offsetWidth === 0 || container.offsetHeight === 0) return null;
@@ -176,8 +176,9 @@ export function createPtyWriteBatcher(getTerm, {
 
   const flush = () => {
     cancelScheduled();
-    const term = getTerm();
-    if (!term || buf.length === 0) return;
+    if (buf.length === 0) return;
+    const term = getTerm();   // 有东西要写时才取：调用方借这一刻清屏（useTerminalSession.ts）
+    if (!term) return;
     const total = buf.reduce((sum, b) => sum + b.length, 0);
     const merged = new Uint8Array(total);
     let offset = 0;
