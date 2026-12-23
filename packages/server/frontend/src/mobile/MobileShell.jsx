@@ -221,7 +221,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     openTerminals.find(t => isSameSession(t, active?.machineId, active?.sessionId)) || openTerminals[0] || null
   ), [openTerminals, active]);
   const visibleKey = activeTerminal ? sessionKey(activeTerminal.machineId, activeTerminal.sessionId) : null;
-  function openTerminal(machineId, sessionId, command, cwd, folderId) {
+  function selectTerminal(machineId, sessionId, command, cwd, folderId) {
     const launchCommand = getLaunchCommand(command);
     if (folderId) launchFolders.current.set(sessionKey(machineId, sessionId), folderId);
     setOpenTerminals(prev => (
@@ -230,14 +230,22 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         : [...prev, { machineId, sessionId, cwd, command: launchCommand }]
     ));
     setActive({ machineId, sessionId });
+  }
+
+  function openTerminal(...terminal) {
+    selectTerminal(...terminal);
     closeOverlays();   // 通知、深链接、消息里点会话时，正开着的那一页会盖住它
+  }
+
+  function selectSession(ref) {
+    const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
+    if (found) selectTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
+    return found;
   }
 
   // 消息里点会话名 = 打开那个会话的终端
   function openSessionFromMessage(ref) {
-    const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
-    if (!found) return;
-    openTerminal(found.machineId, found.sessionId, getRunningSessionCommand(found), found.cwd);
+    if (selectSession(ref)) closeOverlays();
   }
 
   async function createSession(machineId, cwd, command, folderId) {
@@ -486,6 +494,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
             onInsertPath={(path) => {
               const sent = insertPathIntoSession(send, docsSession, path);
               if (!sent) showActionError(t('mobile.notConnectedRetry'));
+              // 没在看的会话开发机那边没有 PTY，路径只留几秒：在文档页下面把它的终端打开
+              else selectSession(docsSession);
               return sent;
             }}
             onClose={() => setDocsSession(null)}

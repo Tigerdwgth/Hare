@@ -8,6 +8,7 @@ import MobileShell from '../src/mobile/MobileShell.jsx';
 import { closeTop } from '../src/back-stack';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
+import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,5 +153,27 @@ describe('MobileShell 里打开文档页', () => {
     expect(host.querySelector('[data-doc-path="CLAUDE.md"]')).not.toBeNull();
     await act(async () => { closeTop(); });
     expect(docsSheet()).toBeNull();
+  });
+
+  // 藏了一分钟的标签和从没露过面的一样，开发机那边没有 PTY：发过去的字只留几秒
+  test.each([['有标签', ['cc-two', 'cc-one']], ['没标签', ['cc-two']]])('把路径给没在看的会话（%s）：它的终端跟着打开，文档页留着', async (_, tabs) => {
+    localStorage.setItem(MOBILE_OPEN_KEY, JSON.stringify(tabs.map(sessionId => ({ machineId: 'workbox', sessionId, cwd: '/work', command: ['claude'] }))));
+    await boot();
+    await waitFor(() => sent('open_terminal').length === 1, '当前会话的终端打开');
+    await click(host.querySelector('button[aria-label="会话列表"]'));
+    const req = await openDocs('/work/alpha/pkg/web');
+    await act(async () => {
+      ws().emit({
+        type: 'project_docs', machineId: 'workbox', requestId: req.requestId, cwd: '/work/alpha', root: '/work/alpha', git: true, capsHit: [], limits: {},
+        docs: [{ path: 'CLAUDE.md', kind: 'md', group: 'core', pinned: true, size: 10, mtime: 1_700_000_000_000, git: null }],
+      });
+    });
+    await click(await waitFor(() => host.querySelector('[data-doc-path="CLAUDE.md"]'), '清单出来'));
+    const read = await waitFor(() => sent('read_file').find(m => m.path === '/work/alpha/CLAUDE.md'), '去读正文');
+    await act(async () => { ws().emit({ ...read, type: 'file_content', content: '# 规矩', mtime: 1, size: 9 }); });
+    await click(await waitFor(() => buttons().find(b => b.textContent.trim() === '把路径给 agent'), '正文渲染出来'));
+    await waitFor(() => sent('open_terminal').some(m => m.sessionId === 'cc-one'), '收到路径的会话打开终端');
+    expect(sent('terminal_input').at(-1).sessionId).toBe('cc-one');
+    expect(docsSheet()).not.toBeNull();
   });
 });
