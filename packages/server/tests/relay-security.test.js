@@ -408,7 +408,7 @@ test('hook 的窗口名关联 UUID，只有主人收到后续仅带 UUID 的事�
   alice.close(); bob.close(); machine.close();
 });
 
-test('hook_event 推断不改已有归属、不凭空认领，手动建的 zmx 名（无 cc-）也能对上', async () => {
+test('hook_event 推断不改已有归属、不凭空认领，手动建的 zmx 名（无 cc-）也能对上', async (t) => {
   owners.setOwner('hook2', 'main', 'bob');              // 手动建的 zmx 会话，sessionId 就是 zmx 名
   owners.setOwner('hook2', 'uuid-owned', 'admin');
   const machine = await openMachine('legacy-token', 'hook2', [{ sessionId: 'main' }]);
@@ -416,7 +416,8 @@ test('hook_event 推断不改已有归属、不凭空认领，手动建的 zmx �
   send(machine, { type: 'hook_event', hookState: 'running', sessionId: 'uuid-owned', tmuxSession: 'main' });
   send(machine, { type: 'hook_event', hookState: 'running', sessionId: 'uuid-ghost', tmuxSession: 'cc-nobody-registered' });
   send(machine, { type: 'hook_event', hookState: 'running', sessionId: 'uuid-other-machine', tmuxSession: 'main', machineId: 'hook1' });
-  await sleep(100);
+  // The relay handles one connection's messages in order, so the last one taking effect means all were handled
+  await t.waitFor(() => assert.equal(owners.getOwner('hook2', 'uuid-other-machine'), 'bob'), { timeout: 5000 });
   assert.equal(owners.getOwner('hook2', 'uuid-main'), 'bob');
   assert.equal(owners.getOwner('hook2', 'uuid-owned'), 'admin', '已有主的 UUID 不改归属');
   assert.equal(owners.getOwner('hook2', 'uuid-ghost'), null, 'zmx 对不上台账就不认领');
