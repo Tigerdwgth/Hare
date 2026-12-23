@@ -41,4 +41,3 @@ export function ticketFor(username: string, mark = '1') {
     .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
   return `${part({ alg: 'HS256', typ: 'JWT' })}.${part({ username, mark })}.sig`;
 }
-
