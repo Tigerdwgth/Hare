@@ -150,18 +150,18 @@ try {
         await key(p, 'Enter');
       }
       await p.waitForEl('.quota-panel');
-      await p.waitForEl('.quota-panel header button:not([aria-busy=true])');
+      await p.waitForEl('.quota-panel header button[aria-busy=false]');
       assert.deepEqual(await geometry(p), before);
       assert(await p.evaluate("document.querySelector('.quota-panel').innerText.includes('5 小时')"));
       assert(await p.evaluate("document.querySelector('.quota-panel').innerText.includes('数据已过期')"));
       await p.shot(path.join(out, name + '-expanded.png'));
       holdReplies = true;
-      await p.clickEl('.quota-panel header button');
+      await p.clickEl('.quota-panel header button', '刷新');
       await p.waitForEl('.quota-panel header button[aria-busy=true]');
       await harness.waitFor(() => pending.size === samples.size, 'forced refresh reached both demo machines');
       assert.deepEqual(refreshes, [{ type: 'account_quota_refresh' }, { type: 'account_quota_refresh' }, { type: 'account_quota_refresh', force: true }]);
       showQuotas();
-      await p.waitForEl('.quota-panel header button:not([aria-busy=true])');
+      await p.waitForEl('.quota-panel header button[aria-busy=false]');
       await key(p, 'Escape');
       assert(await p.evaluate("!document.querySelector('.quota-panel') && document.activeElement.matches('.quota-strip')"));
       if (mobile) {

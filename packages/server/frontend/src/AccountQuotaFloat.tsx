@@ -6,12 +6,22 @@ import ProviderLogo from './ProviderLogo';
 import { useTheme } from './theme';
 import {
   providers, WEEK, MINUTE, DAY_MINUTES, untilReset, summaryWindow, level, percentText, windowName, errorText,
-  type AccountQuota, type Provider,
+  type AccountQuota,
 } from './account-quota';
 import './account-quota.css';
 
 type Position = 'left' | 'center' | 'right';
 const POSITION_KEY = 'accountQuotaPosition';
+const HIDDEN_KEY = 'accountQuotaHidden';
+
+/** What this browser keeps out of sight: the whole bar, or single accounts. */
+interface Hidden { bar: boolean; accounts: string[] }
+const quotaKey = (account: AccountQuota) => JSON.stringify([account.provider, account.accountKey]);
+
+function storedHidden(): Hidden {
+  const saved = localStorage.getItem(HIDDEN_KEY);
+  return saved ? JSON.parse(saved) : { bar: false, accounts: [] };
+}
 
 function storedPosition(): Position {
   const position = localStorage.getItem(POSITION_KEY);
@@ -73,13 +83,23 @@ function creditsText(credits: NonNullable<AccountQuota['credits']>, t: TFunction
   return t(credits.hasCredits ? 'quota.creditsAvailable' : 'quota.noCredits');
 }
 
-function AccountDetails({ account, now }: { account: AccountQuota; now: number }) {
+function AccountDetails({ account, now, hidden, onToggle }: {
+  account: AccountQuota; now: number; hidden: boolean; onToggle: () => void;
+}) {
   const t = useT();
+  const label = t(hidden ? 'quota.showAccount' : 'quota.hideAccount', { account: account.accountLabel });
+  const toggle = <button type="button" className="quota-toggle" onClick={onToggle} aria-label={label} title={label}>
+    <Icon name={hidden ? 'eye-off' : 'eye'} size={14}/>
+  </button>;
+  if (hidden) return <article className="quota-account" data-hidden="true">
+    <div className="quota-account-heading"><h4>{account.accountLabel}</h4>{toggle}</div>
+  </article>;
   const provider = t(`quota.${account.provider}`);
   const stale = now - account.fetchedAt > 15 * MINUTE;
   return <article className="quota-account">
     <div className="quota-account-heading"><h4>{account.accountLabel}</h4>
       {account.plan && <span className="quota-plan">{account.plan}</span>}
+      {toggle}
     </div>
     <div className="quota-machines" title={t('quota.machines', { names: formatList(account.machines) })}>
       <Icon name="monitor" size={13}/><span className="quota-sr">{t('quota.machines', { names: formatList(account.machines) })}</span>
@@ -106,22 +126,59 @@ function AccountDetails({ account, now }: { account: AccountQuota; now: number }
   </article>;
 }
 
-function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now }: Props & { id: string; now: number }) {
+function QuotaPanel({ accounts, onRefresh, connected, refreshing, id, now, hidden, onHide }: Props & {
+  id: string; now: number; hidden: Hidden; onHide: (next: Hidden) => void;
+}) {
   const t = useT();
   return <section className="quota-panel" aria-label={t('quota.title')} id={id}>
     <header><h2>{t('quota.title')}</h2>
       <button type="button" disabled={!connected} aria-busy={refreshing} onClick={() => onRefresh(true)}>
         <Icon name="refresh" size={14}/>{t(refreshing ? 'quota.refreshing' : 'common.refresh')}
       </button>
+      <button type="button" onClick={() => onHide({ ...hidden, bar: !hidden.bar })}>
+        <Icon name={hidden.bar ? 'eye' : 'eye-off'} size={14}/>{t(hidden.bar ? 'quota.showBar' : 'quota.hideBar')}
+      </button>
     </header>
     <div className="quota-body">{providers.map(provider => {
       const group = accounts.filter(account => account.provider === provider);
       return group.length > 0 && <section key={provider} className="quota-group">
         <h3><ProviderLogo provider={provider} size={15}/>{t(`quota.${provider}`)}</h3>
-        {group.map(account => <AccountDetails key={account.accountKey} account={account} now={now}/>)}
+        {group.map(account => {
+          const key = quotaKey(account), off = hidden.accounts.includes(key);
+          return <AccountDetails key={key} account={account} now={now} hidden={off} onToggle={() => onHide({
+            ...hidden, accounts: off ? hidden.accounts.filter(k => k !== key) : [...hidden.accounts, key],
+          })}/>;
+        })}
       </section>;
     })}</div>
   </section>;
+}
+
+function Summaries({ accounts, now }: { accounts: AccountQuota[]; now: number }) {
+  const scroller = useRef<HTMLSpanElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  function measure() {
+    const el = scroller.current!;
+    const before = el.scrollLeft > 1, after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore(m => m.before === before && m.after === after ? m : { before, after });
+  }
+  useEffect(() => {
+    const el = scroller.current!;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    // The scrollbar is hidden, so a vertical wheel scrolls the strip sideways.
+    const wheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => { observer.disconnect(); el.removeEventListener('wheel', wheel); };
+  }, [accounts.length]);
+  return <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>
+    {accounts.map(a => <Summary key={quotaKey(a)} account={a} now={now}/>)}
+  </span>;
 }
 
 export interface Props {
@@ -142,6 +199,12 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
     return () => window.clearInterval(timer);
   }, []);
   const [position, setPosition] = useState(storedPosition);
+  const [hidden, setHidden] = useState(storedHidden);
+  function hide(next: Hidden) {
+    setHidden(next);
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+  }
+  const shown = hidden.bar ? [] : accounts.filter(account => !hidden.accounts.includes(quotaKey(account)));
   const wrapper = useRef<HTMLDivElement>(null), strip = useRef<HTMLButtonElement>(null);
   const [dragStart, setDragStart] = useState<number | null>(null);
   const dragged = useRef(false);
@@ -190,33 +253,13 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
       window.removeEventListener('pointercancel', cancel);
     };
   }, [dragStart]);
-  const scroller = useRef<HTMLSpanElement>(null);
-  const [more, setMore] = useState({ before: false, after: false });
-  function measure() {
-    const el = scroller.current!;
-    const before = el.scrollLeft > 1, after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
-    setMore(m => m.before === before && m.after === after ? m : { before, after });
-  }
-  useEffect(() => {
-    const el = scroller.current!;
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    // The scrollbar is hidden, so a vertical wheel scrolls the strip sideways.
-    const wheel = (e: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener('wheel', wheel, { passive: false });
-    return () => { observer.disconnect(); el.removeEventListener('wheel', wheel); };
-  }, [accounts.length]);
   const colors = {
     '--quota-normal': T.success, '--quota-warning': T.warning, '--quota-surface': T.material,
     '--quota-border': T.borderHover, '--quota-shadow': T.shadow,
   } as CSSProperties;
   return <div className="account-quota" data-position={mobile ? 'center' : position} data-mobile={mobile} style={colors} ref={wrapper}>
-    <button ref={strip} className="quota-strip" type="button" aria-expanded={open} aria-controls={open ? panelId : undefined}
+    <button ref={strip} className="quota-strip" type="button" data-hidden={shown.length === 0}
+      title={shown.length > 0 ? undefined : t('quota.title')} aria-expanded={open} aria-controls={open ? panelId : undefined}
       onPointerDown={startDrag}
       onClick={e => {
         if (e.detail !== 0 && dragged.current) return;
@@ -224,9 +267,11 @@ export default function FloatingQuota({ accounts, connected, refreshing, onRefre
         setOpen(!open);
       }}>
       <span className="quota-sr">{t('quota.title')}</span>
-      <span className="quota-scroll" ref={scroller} onScroll={measure} data-more-before={more.before} data-more-after={more.after}>{accounts.map(a => <Summary key={JSON.stringify([a.provider, a.accountKey])} account={a} now={now}/>)}</span>
-      <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
+      {shown.length > 0 ? <>
+        <Summaries accounts={shown} now={now}/>
+        <span className="quota-chevron"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14}/></span>
+      </> : <Icon name="chart" size={14}/>}
     </button>
-    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId} now={now}/>}
+    {open && <QuotaPanel accounts={accounts} connected={connected} refreshing={refreshing} onRefresh={onRefresh} id={panelId} now={now} hidden={hidden} onHide={hide}/>}
   </div>;
 }

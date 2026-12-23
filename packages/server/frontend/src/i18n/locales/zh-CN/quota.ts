@@ -3,6 +3,10 @@ import type { Domain } from '../../types';
 export default {
   title: '账号额度',
   refreshing: '正在刷新…',
+  hideBar: '隐藏浮条',
+  showBar: '显示浮条',
+  hideAccount: '隐藏 {account} 的额度',
+  showAccount: '显示 {account} 的额度',
   claude: 'Claude Code',
   codex: 'Codex',
   agy: 'Antigravity',

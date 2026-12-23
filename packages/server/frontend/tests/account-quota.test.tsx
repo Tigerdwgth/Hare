@@ -300,3 +300,49 @@ test('the strip ring shows whole days to the reset in its centre and the leftove
   expect(resetOf('mia')).toBe('Resets in 23h 59m');
   expect(must(host.querySelector('.quota-panel'), 'panel').querySelector('.quota-ring')).toBeNull();
 });
+
+test.each([['desktop', false], ['mobile', true]] as const)('%s keeps hidden accounts and a hidden bar out of sight until they are shown again', async (_view, mobile) => {
+  await start(mobile);
+  await push(data());
+  const names = () => $$(host, '.quota-segment').map(el => $(el, '.quota-short').textContent);
+  const button = (name: string) => must($$(host, '.quota-panel button').find(el => (el.getAttribute('aria-label') ?? el.textContent) === name), name);
+  const remount = async () => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    await start(mobile);
+    await push(data());
+  };
+  expect(names()).toEqual(['alice', 'bob', 'kai', 'alice', 'bob']);
+  click($(host, '.quota-strip'));
+  click(button('Hide quota for alice@example.com'));
+  click(button('Hide quota for kai'));
+  expect(names()).toEqual(['bob', 'alice', 'bob']);
+  // A hidden account keeps its name in the panel, without its numbers
+  expect($$(host, '.quota-account')).toHaveLength(5);
+  expect($$(host, '.quota-window')).toHaveLength(5);
+  await remount();
+  expect(names()).toEqual(['bob', 'alice', 'bob']);
+
+  click($(host, '.quota-strip'));
+  click(button('Hide bar'));
+  await remount();
+  expect(names()).toEqual([]);
+  const strip = $(host, '.quota-strip', HTMLButtonElement);
+  expect(strip.textContent).toBe('Account quotas');
+  click(strip);
+  click(button('Show bar'));
+  click(button('Show quota for kai'));
+  expect(names()).toEqual(['bob', 'kai', 'alice', 'bob']);
+});
+
+test('the bar shrinks to its icon when every account is hidden, and a new account brings it back', async () => {
+  await start();
+  const accounts = data();
+  await push(accounts.slice(1, 2));
+  click($(host, '.quota-strip'));
+  click($(host, '.quota-toggle'));
+  expect($(host, '.quota-strip').dataset.hidden).toBe('true');
+  await push(accounts.slice(1, 3));
+  expect($$(host, '.quota-segment')).toHaveLength(1);
+  expect($(host, '.quota-strip').dataset.hidden).toBe('false');
+});

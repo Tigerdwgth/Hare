@@ -36,6 +36,12 @@
   user-select: none;
 }
 .quota-strip:active { cursor: grabbing; }
+.quota-strip[data-hidden=true] { justify-content: center; width: 30px; padding: 0; color: var(--hare-muted); }
+.quota-panel header h2 { margin-right: auto; }
+.quota-panel .quota-toggle { flex: none; align-self: center; margin-left: auto; padding: 4px; border-color: transparent; background: none; color: var(--hare-muted); }
+.quota-panel .quota-plan + .quota-toggle { margin-left: 0; }
+.quota-panel .quota-account-heading { align-items: center; }
+.quota-panel .quota-account[data-hidden=true] { padding-block: 4px; color: var(--hare-muted); }
 .quota-scroll {
   --quota-fade-before: 0px;
   --quota-fade-after: 0px;
@@ -125,6 +131,21 @@
 .quota-error { display: flex; align-items: baseline; gap: 5px; margin: 6px 0 0; font-size: 12px; overflow-wrap: anywhere; }
 .quota-error svg { flex: none; align-self: start; }
 .quota-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* On a phone the icon of a hidden bar sits in the header, so nothing covers the terminal. */
+@media (orientation: portrait) {
+  .account-quota[data-mobile=true]:has(> .quota-strip[data-hidden=true]) {
+    top: calc(env(safe-area-inset-top, 0px) + 1px);
+    left: auto;
+    right: calc(env(safe-area-inset-right, 0px) + 50px);
+    transform: none;
+  }
+  body:has(.mobile-question-count) .account-quota[data-mobile=true]:has(> .quota-strip[data-hidden=true]) { right: calc(env(safe-area-inset-right, 0px) + 96px); }
+  .account-quota[data-mobile=true] > .quota-strip[data-hidden=true] { width: 44px; height: 44px; border-color: transparent; background: none; box-shadow: none; }
+  .account-quota[data-mobile=true] > .quota-strip[data-hidden=true] + .quota-panel {
+    position: fixed; top: calc(env(safe-area-inset-top, 0px) + 50px); left: 8px; right: 8px; width: auto; transform: none;
+  }
+  body:has(.account-quota[data-mobile=true] > .quota-strip[data-hidden=true]) .mobile-header-details { padding-right: 44px; }
+}
 @media (orientation: landscape) {
   .account-quota[data-mobile=true] { top: calc(env(safe-area-inset-top, 0px) + 28px); }
 }

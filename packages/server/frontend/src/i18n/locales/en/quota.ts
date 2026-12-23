@@ -4,6 +4,10 @@ import type zh from '../zh-CN/quota';
 const en: DomainShape<typeof zh> = {
   title: 'Account quotas',
   refreshing: 'Refreshing…',
+  hideBar: 'Hide bar',
+  showBar: 'Show bar',
+  hideAccount: 'Hide quota for {account}',
+  showAccount: 'Show quota for {account}',
   claude: 'Claude Code',
   codex: 'Codex',
   agy: 'Antigravity',
