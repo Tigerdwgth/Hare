@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
+import { signIn } from '../src/session-ticket';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import { $, $$, must } from './support/dom';
 
@@ -243,6 +244,29 @@ describe('标签', () => {
     await click(tab('README.md'));
     await heading('说明');
     expect(new Set(reads())).toEqual(new Set(['/proj/a/docs/design.md', '/proj/a/README.md']));
+  });
+
+  test('在另一个浏览器标签页里换了人登录：上一个人的标签不留给他；刷新页面还是同一次登录，标签都在', async () => {
+    await openPanel();
+    await openFromList('README.md');
+    await heading('说明');
+    act(() => root.unmount());
+    root = createRoot(host);
+    // 退出和登录都发生在别的标签页：这一页的 sessionStorage 没人动过
+    signIn('tok-bob');
+    await boot();
+    await click(row('/proj/a'));
+    if (!panel()) await click(button('文档'));
+    await until(() => panel()?.querySelector('[data-doc-path]'), '清单');
+    expect(tabs()).toEqual(['清单']);
+    await openFromList('docs/design.md');
+    await heading('设计');
+    act(() => root.unmount());
+    root = createRoot(host);
+    await boot();
+    await click(row('/proj/a'));
+    await heading('设计');
+    expect(tabs()).toEqual(['清单', 'design.md']);
   });
 
   test('会话改名：标签跟着走', async () => {

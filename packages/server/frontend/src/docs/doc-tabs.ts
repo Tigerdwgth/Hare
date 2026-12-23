@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { readLoginId } from '../session-ticket';
 import type { ShowItem } from './useSessionShow';
 
 // 右侧面板里开着的标签。每个会话一组，跟着会话切换；没有打开会话时另有一组。
 // 主动打开的内容（清单、最近展示、agent 展示、终端里的路径、「目录」里的文件、项目文件夹）各占一个标签，已经开着的就切过去；
 // 在文档里点链接是在本标签内跳转，可以退回。
 // 存在 sessionStorage：刷新页面后标签还在，关掉浏览器标签页就没了（要找回用「最近展示」）。
+// 跟着这次登录：标签里有机器名和文件路径，换人登录不接着用。退出可能是在别的标签页点的，所以认登录号，不靠退出时清。
 
 const STORAGE_KEY = 'hare-doc-tabs';
 /** 没有打开会话时的那一组（从侧栏打开项目文件夹或文件）。 */
@@ -24,8 +26,9 @@ const EMPTY: TabGroup = { tabs: [], active: null };
 let opened = 0;
 const newId = () => `${Date.now().toString(36)}-${++opened}`;
 
-function load(): Groups {
-  return JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}');
+function load(loginId: string | null): Groups {
+  const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '{}');
+  return saved.loginId === loginId ? saved.groups : {};
 }
 
 const same = (a: DocTab, b: DocTab) =>
@@ -52,12 +55,13 @@ function following(tab: ShowTab, visit: Visit, at: number): ShowTab {
 }
 
 export function useDocTabs() {
-  const [groups, setGroups] = useState(load);
+  const [loginId] = useState(readLoginId);
+  const [groups, setGroups] = useState(() => load(loginId));
   useEffect(() => {
     // 展示编号只用来回报「看到了」，刷新之后不该再报一次
-    const saved = JSON.stringify(groups, (key, value) => key === 'presentationId' ? undefined : value);
+    const saved = JSON.stringify({ loginId, groups }, (key, value) => key === 'presentationId' ? undefined : value);
     sessionStorage.setItem(STORAGE_KEY, saved);
-  }, [groups]);
+  }, [loginId, groups]);
   const actions = useMemo(() => {
     const change = (scope: string, fn: (group: TabGroup) => TabGroup) =>
       setGroups(groups => ({ ...groups, [scope]: fn(groups[scope] ?? EMPTY) }));
