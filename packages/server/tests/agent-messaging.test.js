@@ -795,6 +795,27 @@ test('提问挂着等（timeoutMs）：期间人写了一句话 → ask 直接�
   } finally { closeAll(); }
 });
 
+test('提问：提问的机器断线期间主人答了，机器回来后回答粘回提问会话，只粘一次', async () => {
+  owners.setOwner('mB', 'a8', 'alice');
+  const mB = await pushMachine('mB', [S('a8')]);
+  const alice = await browser('alice');
+  try {
+    const q = (await mB.call('a8', 'agent_ask', { question: '断线前问的' })).result.question;
+    await offline(mB);
+    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'off', machineId: 'mB', sessionId: 'a8', questionId: q.id, text: '重跑' }));
+    const res = await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'off', '回答回执');
+    assert.equal(res.error, undefined);
+    const back = await connecting('mB', PUSH_CAPS);
+    const deliver = await waitFor(back.msgs, (m) => m.type === 'msg_deliver' && m.questionId === q.id, '机器回来后粘回');
+    assert.equal(deliver.sessionId, 'a8');
+    assert.equal(deliver.text, '问题：断线前问的\n回答：重跑');
+    back.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a8')] }));
+    await waitFor([1], () => relay.machines.get('mB').sessionsKnown, '列表到了');
+    await sleep(30);
+    assert.equal(back.msgs.filter((m) => m.type === 'msg_deliver' && m.questionId === q.id).length, 1);
+  } finally { closeAll(); }
+});
+
 test('提问：提问的机器是旧 daemon（不认 msg-push/1）时回答进收件箱，agent 用 inbox 读到', async () => {
   const mB = await machine('mB', [S('a9')]);
   const alice = await browser('alice');
