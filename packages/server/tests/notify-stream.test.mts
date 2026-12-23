@@ -420,7 +420,7 @@ test('文档第 7 节里的消息样例和真发出来的一样：App 照着它�
   const app = open('alice');
   await waitFor(() => app.items()?.length === 3, '清单');
   await api('POST', '/api/notify/test', 'alice', { channel: 'app' });
-  await waitFor(() => app.msgs.length >= 3, '三种消息');
+  for (const type of ['notify_test', 'notify_alive']) await waitFor(() => app.msgs.some(m => m.type === type), type);
 
   const { items, ...rest } = sample('notify_snapshot');
   assert.deepEqual(rest, { type: 'notify_snapshot', heartbeatMs: HEARTBEAT.notifyPingMs });
