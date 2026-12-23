@@ -8,7 +8,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import paths from './paths.js';
 import service from './service.js';
@@ -63,10 +62,6 @@ async function ensureAdmin(dbPath: string, admin: string | null | undefined, log
   return admin;
 }
 
-function userSystemdUsable(): boolean {
-  return spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 10000 }).status === 0;
-}
-
 /** 这台机器能被别处访问到的地址（host 是 0.0.0.0 时列出各网卡的 IPv4）。 */
 function accessUrls(host: string, port: number): string[] {
   if (host !== '0.0.0.0') return [`http://${host}:${port}`];
@@ -92,7 +87,7 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
     const foreground = `DB_PATH=${dbPath} PORT=${port} HOST=${host} ${paths.layoutNode() || process.execPath} ${path.join(paths.repoRoot(), 'packages', 'server', 'index.js')}`;
     const reason = opts.service === false ? '按 --no-service 不装托管'
       : !platform ? `这个平台（${process.platform}）没有现成的托管`
-        : platform === 'systemd-user' && !userSystemdUsable() ? '这台机器上用不了用户级 systemd（systemctl --user 连不上）' : null;
+        : platform === 'systemd-user' && !service.userSystemdUsable() ? '这台机器上用不了用户级 systemd（systemctl --user 连不上）' : null;
     if (reason) {
       log(`  ${reason}。前台运行（交给你自己的进程监管）：`);
       log(`    ${foreground}`);

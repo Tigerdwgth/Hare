@@ -7,7 +7,7 @@
 // hook 与 MCP 的安装本身是幂等的）。任何一步失败就停在那里，把原因和下一步打出来。
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import paths from './paths.js';
 import configLib from './config.js';
 import joinLib from './join.js';
@@ -78,11 +78,6 @@ function stepBackend(): StepResult {
   return { step, status: 'failed', detail: `${report.error}\n解决之后重跑 hare setup（没有装托管：装上也只会被反复拉起、反复报错退出）` };
 }
 
-/** 用户级 systemd 能不能用（没有 systemd 的容器里 `systemctl --user` 连不上总线）。 */
-function userSystemdUsable(): boolean {
-  return spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore', timeout: 10000 }).status === 0;
-}
-
 /** 以后台方式起 daemon（子进程执行 `--daemon start`：它自己脱离、自己退出）。 */
 function startDetachedDaemon(): Promise<{ code: number; output: string }> {
   return new Promise((resolve) => {
@@ -107,7 +102,7 @@ async function stepService(opts: SetupOptions): Promise<StepResult> {
   if (opts.service === false) return startWithoutService('按 --no-service 不装托管');
   const platform = service.detectPlatform();
   if (!platform) return startWithoutService(`这个平台（${process.platform}）没有现成的托管`);
-  if (platform === 'systemd-user' && !userSystemdUsable()) return startWithoutService('这台机器上用不了用户级 systemd（systemctl --user 连不上，常见于容器）');
+  if (platform === 'systemd-user' && !service.userSystemdUsable()) return startWithoutService('这台机器上用不了用户级 systemd（systemctl --user 连不上，常见于容器）');
   const step = '托管';
   const file = service.serviceFilePath(platform) as string;
   const planned = service.plannedServiceFile(platform);
