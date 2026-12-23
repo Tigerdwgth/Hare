@@ -232,6 +232,19 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await click(byText('查看迁到 mB 的计划'));
     expect(sent('migrate_plan').at(-1)).toMatchObject({ sessionId: 'api', machineId: 'mA', to: 'mB' });
   });
+  test('a suggestion inside the Machines dialog opens the migrate dialog above it', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'admin', username: 'alice' });
+      ws().emit({ type: 'migrations', migrations: [] });
+      ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
+    });
+    await openLazy(host.querySelector('button[aria-label="开发机"]'));
+    const machines = host.querySelector('[role="dialog"][aria-label="开发机"]');
+    await openLazy(machines.querySelector('[aria-label="再均衡建议"] button'));
+    const layer = el => Number(el.closest('[style*="z-index"]').style.zIndex);
+    expect(layer(host.querySelector('.migrate-overlay'))).toBeGreaterThan(layer(machines));
+  });
   test('没有看板标签、会话行没有任务号、右键没有任务项、没有负载行；打开目录页签不请求推荐机器', async () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();

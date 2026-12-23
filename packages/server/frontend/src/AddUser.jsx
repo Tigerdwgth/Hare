@@ -1,4 +1,5 @@
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
@@ -43,13 +44,13 @@ export default function AddUser({ token, onClose }) {
 
   return (
     <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.addUserTitle')}
-      onClick={e => e.target === e.currentTarget && onClose()}
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0,
         background: T.scrim,
         backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 100, fontFamily: T.fontSans,
+        zIndex: DIALOG_LAYER, fontFamily: T.fontSans,
         animation: 'fadeIn 0.15s ease',
       }}
     >

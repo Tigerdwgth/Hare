@@ -3,7 +3,8 @@ import { useTheme, makeInputBase } from './theme';
 import { getRunningSessionTitle } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 
 type Target = { machineId: string; sessionId: string };
 type Owners = { owner: string | null; availableUsers: string[] };
@@ -20,7 +21,8 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
   const [owner, setOwner] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const ref = useDialogFocus(() => { if (!busy) onClose(); });
+  const close = () => { if (!busy) onClose(); };
+  const ref = useDialogFocus(close);
   const { machineId, sessionId } = session;
 
   useEffect(() => {
@@ -58,8 +60,8 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
 
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="session-transfer-title" className="hare-fade"
-      onClick={e => { if (e.target === e.currentTarget && !busy) onClose(); }}
-      style={{ position: 'fixed', inset: 0, zIndex: 200, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      {...useOverlayClose(close)}
+      style={{ position: 'fixed', inset: 0, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hare-pop" style={{ width: '100%', maxWidth: 420, padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <h2 id="session-transfer-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.transferTitle')}</h2>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>

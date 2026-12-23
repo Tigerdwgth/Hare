@@ -6,7 +6,8 @@ import { useT } from './i18n/react';
 import { t as tNow, formatRelativeTime, formatDateTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { useConfirm } from './useConfirm';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
@@ -170,10 +171,10 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   return (
     <div
       className="hare-fade"
-      onClick={e => e.target === e.currentTarget && onClose()}
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER, padding: '16px',
       }}
     >
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('machines.title')} className="hare-pop" style={{

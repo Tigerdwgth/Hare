@@ -7,6 +7,7 @@ import { useT } from './i18n/react';
 import type { AgentPhase } from './pixel-office/types';
 import { sessionLightStyle, sessionLightTitle } from './session-light';
 import { useTheme } from './theme';
+import { DIALOG_LAYER } from './layers';
 
 // 只有管理员在空列表里点「添加开发机」才用到，不进首屏
 const MachinesPanel = lazyPanel(() => import('./MachinesPanel'));
@@ -65,6 +66,6 @@ export function EmptySessions({ hasMachines, isAdmin, token }: { hasMachines: bo
     {isAdmin && <button type="button" onClick={() => setAdding(true)} style={{ background: T.accentDim, color: T.accent,
       font: 'inherit', fontWeight: 600, border: `1px solid ${T.borderAccent}`, borderRadius: T.radiusSm, minHeight: 44,
       padding: '4px 12px', cursor: 'pointer' }}>{t('machines.addMachine')}</button>}
-    {adding && createPortal(<LazyPanel overlayZIndex={80}><MachinesPanel token={token} onClose={() => setAdding(false)} /></LazyPanel>, document.body)}
+    {adding && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><MachinesPanel token={token} onClose={() => setAdding(false)} /></LazyPanel>, document.body)}
   </div>;
 }

@@ -11,6 +11,7 @@ import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
 import { RevealContext, useFolderReveal } from '../folder-reveal';
 import { memo, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useCommittedCallback } from '../useCommittedCallback';
 import { useTheme } from '../theme';
 import {
@@ -40,6 +41,7 @@ import {
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
+import { DIALOG_LAYER, PAGE_LAYER } from '../layers';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
@@ -715,8 +717,9 @@ export default function MobileSessionList({
       </RevealContext.Provider>
       </div>
 
-      {sheet?.kind === 'share' && <SessionSharing token={token} session={sheet.session} onClose={close} />}
-      {sheet?.kind === 'transfer' && <LazyPanel><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>}
+      {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
+      {sheet?.kind === 'share' && createPortal(<SessionSharing token={token} session={sheet.session} onClose={close} />, document.body)}
+      {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'session' && (
         <MobileActionSheet
           title={getRunningSessionTitle(sheet.session)}
@@ -734,15 +737,16 @@ export default function MobileSessionList({
           onClose={close}
         />
       )}
-      {project && <div style={{
-        position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', height: 'var(--app-height, 100dvh)',
+      {project && createPortal(<div data-project-page style={{
+        color: T.textPrimary, fontFamily: T.fontSans,
+        position: 'fixed', inset: 0, zIndex: PAGE_LAYER, display: 'flex', height: 'var(--app-height, 100dvh)',
         padding: 'var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)', background: T.bgBase,
       }}>
         <LazyPanel>
           <FolderProjectPanel key={project.id} panelHistories={panelHistories} initialDocumentId={initialDocumentId} initialUrl={initialUrl} folder={project} token={token} mobile onLaunch={() => setLaunchFolder(project.id)} onClose={() => setProjectId(null)} />
         </LazyPanel>
-      </div>}
-      {launchFolder && <FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />}
+      </div>, document.body)}
+      {launchFolder && createPortal(<FolderLaunch folderId={launchFolder} machines={machines} sessions={[...folderSessions, ...pinnedSessions]} onClose={() => setLaunchFolder(null)} onLaunch={(mid, cwd, command, fid) => onCreate(mid, cwd, command, fid)} />, document.body)}
       {sheet?.kind === 'folder' && (
         <MobileActionSheet
           title={sheet.node.name}

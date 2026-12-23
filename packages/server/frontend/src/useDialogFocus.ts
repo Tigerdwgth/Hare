@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 const dialogStack: HTMLElement[] = [];
 const tabStops = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
@@ -18,6 +18,18 @@ export function closeOnEscape(onClose: () => void) {
     if (event.key !== 'Escape' || ignoreKey(event.nativeEvent)) return;
     event.preventDefault();
     onClose();
+  };
+}
+
+/**
+ * Props of an overlay that closes when it is clicked beside its dialog. A press that starts inside the dialog and is
+ * released outside (selecting text) also ends in a click on the overlay; that one must not close it.
+ */
+export function useOverlayClose(onClose: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (event: ReactPointerEvent) => { pressed.current = event.target === event.currentTarget; },
+    onClick: (event: ReactMouseEvent) => { if (pressed.current && event.target === event.currentTarget) onClose(); },
   };
 }
 

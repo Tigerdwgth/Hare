@@ -53,4 +53,49 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     assert.equal(await fontSize(desktop, search), 14);
     await Promise.all([phone.close(), desktop.close()]);
   });
+
+  /** The outermost element of the dialog's overlay covers the whole window and is what a click there would hit. */
+  const covers = (page: Page, dialog: string) => page.evaluate(`(() => {
+    const overlay = document.querySelector(${JSON.stringify(dialog)}).closest('[style*="position: fixed"]');
+    const r = overlay.getBoundingClientRect();
+    return r.width === innerWidth && r.height === innerHeight
+      && [[2, 2], [innerWidth - 2, 2], [innerWidth - 2, innerHeight - 2]].every(([x, y]) => overlay.contains(document.elementFromPoint(x, y)));
+  })()`);
+
+  test('dialogs opened from the narrow sidebar cover the window, not just the sidebar', async t => {
+    const page = await open('/', { width: 600, height: 800, mobile: false }, t.signal);
+    await page.waitForEl('button[aria-label="Open sidebar"]');
+    // clickEl skips fixed elements, and the menu button is one
+    const openSidebar = () => page.evaluate(`document.querySelector('button[aria-label="Open sidebar"]').click()`);
+    await openSidebar();
+    await page.waitForEl('.sess-item');
+    await page.evaluate(`document.querySelector('.sess-item').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 })); true`);
+    await page.waitForEl('[role=menuitem]');
+    await page.clickEl('[role=menuitem]', 'Share session…');
+    const share = '[role=dialog][aria-labelledby=session-sharing-title]';
+    await page.waitForEl(share);
+    assert.ok(await covers(page, share));
+    await page.clickEl('button[aria-label="Close sharing settings"]');
+    await page.clickEl('button[aria-label="Dev machines"]');
+    const machines = '[role=dialog][aria-label="Dev machines"]';
+    await page.waitForEl(machines);
+    await t.waitFor(async () => assert.ok(await covers(page, machines)));
+    await page.close();
+  });
+
+  test('a dialog opened from the phone drawer covers the whole page', async t => {
+    const page = await open('/m', PHONE, t.signal, {
+      mobileOpenTerminals: JSON.stringify([{ machineId: 'workbox', sessionId: 'notes', cwd: '/work', command: ['bash'] }]),
+    });
+    await page.waitForEl('.mobile-header[data-terminal=true]');
+    await page.clickEl('button[aria-label="Sessions"]');
+    await page.waitForEl('button[aria-label="Session actions"]');
+    await page.clickEl('button[aria-label="Session actions"]');
+    await page.waitForEl('[role=dialog] button');
+    await page.clickEl('[role=dialog] button', 'Share session…');
+    const share = '[role=dialog][aria-labelledby=session-sharing-title]';
+    await page.waitForEl(share);
+    assert.ok(await covers(page, share));
+    await page.close();
+  });
 });

@@ -5,6 +5,8 @@ import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
 import ConfirmDialog from './ConfirmDialog';
 import { ConfirmContext } from './useConfirm';
+import { useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER, MIGRATE_LAYER } from './layers';
 import { usePendingSessionActions } from './usePendingSessionActions';
 import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
@@ -616,6 +618,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     onMigrate: (machineId, sessionId, migrationId) => setMigrateTarget({ machineId, sessionId, migrationId: migrationId || null }),
   } : undefined;
   const closeMigrate = useCallback(() => setMigrateTarget(null), []);
+  const migrateOverlay = useOverlayClose(closeMigrate);
   // 对话框里「打开新会话」：新会话可能还没出现在列表里（目标机下一轮 active_sessions 才带上）
   function openSessionFromMigration(ref) {
     const found = activeSessions.find(s => isSameSession(s, ref.machineId, ref.sessionId));
@@ -684,9 +687,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const moreActions = useRef(null);
   const toolbarActions = [
     { icon: 'key', label: t('dashboard.changePassword'), run: () => setShowPasswordModal(true) },
-    ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => setShowAddUser(true) }] : []),
+    ...(isAdmin ? [{ icon: 'user-plus', label: t('dashboard.addUser'), run: () => { setMobileMenuOpen(false); setShowAddUser(true); } }] : []),
     { icon: 'settings', label: t('dashboard.settings'), title: t('dashboard.settingsTitle'), run: () => { setMobileMenuOpen(false); setShowSettings(true); } },
-    ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => setShowMachines(true) }] : []),
+    ...(isAdmin ? [{ icon: 'monitor', label: t('dashboard.machines'), title: t('dashboard.machinesTitle'), run: () => { setMobileMenuOpen(false); setShowMachines(true); } }] : []),
     { icon: 'power', label: t('dashboard.logout'), run: () => setConfirming({
       title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
     }) },
@@ -1230,10 +1233,10 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       {newSession && <FolderLaunch {...newSession} machines={onlineMachines} sessions={activeSessions}
         defaultFolder={launchDefaultFolder(projectFolders.folders, activeSessions.find(s => isSameSession(active, s.machineId, s.sessionId)))}
         onClose={() => setNewSession(null)} onLaunch={(mid, cwd, command, fid) => launchInDir(cwd, command, mid, fid)} />}
-      {isAdmin && showAddUser && <LazyPanel overlayZIndex={100}><AddUser token={token} onClose={() => setShowAddUser(false)} /></LazyPanel>}
-      {isAdmin && showMachines && <LazyPanel overlayZIndex={80}><MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} /></LazyPanel>}
+      {isAdmin && showAddUser && <LazyPanel overlayZIndex={DIALOG_LAYER}><AddUser token={token} onClose={() => setShowAddUser(false)} /></LazyPanel>}
+      {isAdmin && showMachines && <LazyPanel overlayZIndex={DIALOG_LAYER}><MachinesPanel token={token} rebalance={rebalance} onClose={() => setShowMachines(false)} /></LazyPanel>}
       {showSettings && (
-        <LazyPanel overlayZIndex={80}>
+        <LazyPanel overlayZIndex={DIALOG_LAYER}>
           <SettingsModal
             rebalance={rebalance}
             token={token}
@@ -1248,11 +1251,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       )}
       {/* 迁移对话框：固定定位的遮罩 + 定高卡片是外壳，懒加载的对话框只填满卡片（「加载中…」是 flex:1，不能进终端那一行） */}
       {migrateTarget && migrations.available && (
-        <div className="hare-fade migrate-overlay" onClick={closeMigrate} style={{
-          position: 'fixed', inset: 0, zIndex: 1000, background: T.scrim,
+        <div className="hare-fade migrate-overlay" {...migrateOverlay} style={{
+          position: 'fixed', inset: 0, zIndex: MIGRATE_LAYER, background: T.scrim,
           display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px',
         }}>
-          <div className="migrate-shell" onClick={e => e.stopPropagation()} style={{
+          <div className="migrate-shell" style={{
             width: 'min(620px, 100%)', height: 'min(640px, 100%)', display: 'flex', flexDirection: 'column',
             background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusLg,
             boxShadow: T.shadow, overflow: 'hidden',
@@ -1274,7 +1277,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       <NoticeStack notices={notices} onDismiss={dismiss} />
       {confirming && <ConfirmDialog {...confirming} onClose={() => setConfirming(null)} />}
       {showPasswordModal && (
-        <LazyPanel overlayZIndex={1000}><ChangePasswordModal
+        <LazyPanel overlayZIndex={DIALOG_LAYER}><ChangePasswordModal
           onClose={() => setShowPasswordModal(false)}
           onSuccess={(renewedToken) => {
             setShowPasswordModal(false);
