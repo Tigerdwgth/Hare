@@ -25,7 +25,6 @@ import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
 import { DIALOG_LAYER } from './layers';
 import { conversationMenuItems } from './session-conversation.js';
-import SessionSharing from './SessionSharing';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
@@ -454,6 +453,7 @@ const COUNT_TEXT = { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflo
 const GROUP_NAME_MIN = '7ch';
 
 // 管理员才用得到的转交对话框，按需加载，不占首屏
+const SessionSharing = lazyPanel(() => import('./SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('./SessionTransfer'));
 // 「文件」页签点开才用到
 const FileBrowser = lazyPanel(() => import('./FileBrowser'));
@@ -1022,7 +1022,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
 
       {tab !== 'files' && <div style={{ padding: '4px 8px' }}><SessionSearch query={query} onChange={setQuery} /></div>}
       {/* 窄窗口里侧栏带 transform：留在里面的 position: fixed 会被关在 280px 的抽屉里，所以挂到 body 上 */}
-      {sharingSession && createPortal(<SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} />, document.body)}
+      {sharingSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sharingSession} onClose={() => setSharingSession(null)} /></LazyPanel>, document.body)}
       {transferSession && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={transferSession} onClose={() => setTransferSession(null)} /></LazyPanel>, document.body)}
       {tab === 'running' && <RunningTab token={token} isAdmin={isAdmin} hasMachines={Boolean(machines?.length)} loading={loading} query={query} onClearSearch={() => setQuery('')} compact={compact} onShare={setSharingSession} onTransfer={setTransferSession} activeSessions={activeSessions} projectFolders={projectFolders} openTerminals={openTerminals} active={active} selfUsername={selfUsername} onOpen={onOpen} onStop={onStop} onClose={onClose} onRenameSession={onRenameSession} onPinSession={onPinSession} onNeedsYouHidden={onNeedsYouHidden} onMoveSession={onMoveSession} onPinInFolder={onPinInFolder} onCreateFolder={onCreateFolder} folderDraft={folderDraft} onStartCreateFolder={onStartCreateFolder} onCancelCreateFolder={onCancelCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onMoveFolder={onMoveFolder} onPinFolder={onPinFolder} onOpenProject={onOpenProject} onLaunchFolder={onLaunchFolder} messageBadges={messageBadges} onViewMessages={onViewMessages} taskActions={taskActions} migrationActions={migrationActions} />}
       {tab === 'files'   && <LazyPanel><FileBrowser ws={ws} machines={machines} activeSessions={activeSessions} onLaunch={onLaunch} onPreviewMd={onPreviewMd} machineSuggestion={machineSuggestion} onRequestMachineSuggestion={onRequestMachineSuggestion} /></LazyPanel>}

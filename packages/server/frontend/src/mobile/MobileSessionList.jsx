@@ -24,7 +24,6 @@ import { isPinned } from '../session-pins';
 import { shortMachineId } from '../machine-name';
 import { conversationMenuItems } from '../session-conversation.js';
 import { sessionKey } from '../session-key';
-import SessionSharing from '../SessionSharing';
 import { MobileActionSheet, MobilePromptSheet } from './MobileSheet';
 import SessionMessageBadge from '../SessionMessageBadge';
 import { ShowBadge } from '../docs/ShowIndicators';
@@ -46,6 +45,7 @@ import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
+const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
@@ -718,7 +718,7 @@ export default function MobileSessionList({
       </div>
 
       {/* 列表画在抽屉里时，抽屉自己是一层（z-index 46），里面的 z-index 再大也在额度条下面：整页的东西挂到 body 上 */}
-      {sheet?.kind === 'share' && createPortal(<SessionSharing token={token} session={sheet.session} onClose={close} />, document.body)}
+      {sheet?.kind === 'share' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionSharing token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'transfer' && createPortal(<LazyPanel overlayZIndex={DIALOG_LAYER}><SessionTransfer token={token} session={sheet.session} onClose={close} /></LazyPanel>, document.body)}
       {sheet?.kind === 'session' && (
         <MobileActionSheet
