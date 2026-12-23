@@ -87,11 +87,9 @@ const BROWSER_POLICY = {
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   // 终端直连的入场票（docs/direct-terminal.md）：与打开这个会话同一条权限规则，被拒回 direct_ticket 带 code
   direct_ticket:   { session: m => m.sessionId, composerReply: 'direct_ticket' },
-  pty_attach:      { session: m => m.sessionId },
   read_session_completion: { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
-  scroll_to_bottom: { session: m => m.sessionId },
   release_size:    { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
@@ -1879,15 +1877,6 @@ class RelayServer {
       this._forwardTerminal(browserId, browser, msg, viewerSize);
     } else if (msg.type === 'terminal_input') {
       this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
-    } else if (msg.type === 'scroll_to_bottom') {
-      // Older pages leave tmux copy-mode before sending input.
-      if (this.machines.get(msg.machineId)?.capabilities.includes('zmx-only/1')) return;
-      if (!this._toMachine(msg.machineId, { type: 'pty_scroll_bottom', browserId, sessionId: msg.sessionId })) {
-        this._sendTo(browser, {
-          type: 'pty_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable', code: 'machine_unavailable',
-        });
-      }
     } else if (msg.type === 'terminal_resize') {
       const size = sanitizeSize(msg.cols, msg.rows);
       if (!size) return;          // 容器没布局好时算出来的假尺寸，丢掉
@@ -1929,8 +1918,6 @@ class RelayServer {
       this._sendTo(browser, issued ? { ...reply, ...issued } : { ...reply, code: 'direct_unavailable' });
     } else if (msg.type === 'list_composer_targets') {
       this._listComposerTargets(browser, msg);
-    } else if (msg.type === 'pty_attach') {
-      if (!browser.watching.has(watchKey())) browser.watching.set(watchKey(), null);
     } else if (msg.type === 'close_terminal') {
       // 关闭浏览器 tab：最后一个观众走了才断 PTY，zmx 始终保留（claude 继续跑）
       this._releaseViewer(browser, watchKey());

@@ -33,6 +33,11 @@ function report(relay, machineId, sessions) {
   relay.handleMachineMessage(machineId, JSON.stringify({ type: 'active_sessions', sessions }));
 }
 
+/** 打开 m1 上一个已有会话的终端 */
+function view(relay, browser, sessionId) {
+  relay.handleBrowserMessage(browser.id, JSON.stringify({ type: 'open_terminal', machineId: 'm1', sessionId, cols: 80, rows: 24 }));
+}
+
 test('machine registration', () => {
   const relay = new RelayServer();
   relay.registerMachine('dev-a', { send: () => {}, readyState: 1 });
@@ -56,19 +61,6 @@ test('旧 daemon 的 session_list（行里是对话 id）不当成会话列表',
   relay.handleMachineMessage('dev-a', JSON.stringify({ type: 'session_list', sessions: [{ id: 'abc', cwd: '/home' }] }));
   assert.deepEqual(relay.getAllSessions(), []);
   assert.equal(relay.getMachine('dev-a').sessionsKnown, false);
-});
-
-test('pty_attach only updates watching, no pty_open sent', () => {
-  const relay = new RelayServer();
-  const machine = fakeMachine(relay);
-  owners.setOwner('m1', 's1', 'admin');
-  const browser = fakeBrowser(relay);
-  machine.sent.length = 0;
-  relay.handleBrowserMessage(browser.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 's1'
-  }));
-  assert.strictEqual(machine.sent.length, 0, 'should NOT send pty_open to machine');
-  assert.ok(relay.browsers.get(browser.id).watching.has(owners.key('m1', 's1')));
 });
 
 test('close_terminal forwards pty_close to machine', () => {
@@ -149,17 +141,19 @@ test('越权 terminal_input 被拦截，不下发给开发机', () => {
   assert.strictEqual(bob.messages[0]?.type, 'pty_error');
 });
 
-test('越权 pty_attach 无法加入 watching（否则能偷看 pty_data）', () => {
+test('旧页面还会发的 scroll_to_bottom、没登记的类型：直接丢弃，不回错误，后面的输入照常转发', () => {
   const relay = new RelayServer();
-  fakeMachine(relay);
+  const machine = fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  const bob = fakeBrowser(relay, BOB);
-
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',
-  }));
-
-  assert.strictEqual(relay.browsers.get(bob.id).watching.has(owners.key('m1', 'a-sess')), false);
+  const alice = fakeBrowser(relay, ALICE);
+  machine.sent.length = 0;
+  alice.messages.length = 0;
+  for (const type of ['scroll_to_bottom', 'pty_attach', 'constructor']) {
+    relay.handleBrowserMessage(alice.id, JSON.stringify({ type, machineId: 'm1', sessionId: 'a-sess' }));
+  }
+  relay.handleBrowserMessage(alice.id, JSON.stringify({ type: 'terminal_input', machineId: 'm1', sessionId: 'a-sess', data: 'eA==' }));
+  assert.deepStrictEqual(machine.sent.map(m => m.type), ['pty_input']);
+  assert.deepStrictEqual(alice.messages, []);
 });
 
 test('越权 open_terminal（attach 他人已有会话）被拒绝且不改归属', () => {
@@ -178,6 +172,7 @@ test('越权 open_terminal（attach 他人已有会话）被拒绝且不改归�
   assert.strictEqual(machine.sent.length, 0);
   assert.strictEqual(owners.getOwner('m1', 'a-sess'), 'alice');
   assert.strictEqual(bob.messages[0]?.type, 'pty_error');
+  assert.strictEqual(relay.browsers.get(bob.id).watching.has(owners.key('m1', 'a-sess')), false, '不能加入 watching，否则能偷看 pty_data');
 });
 
 test('open_terminal 新建会话自动认领给创建者', () => {
@@ -219,12 +214,8 @@ test('pty_data 只发给有权且在 watching 的浏览器', () => {
 
   const alice = fakeBrowser(relay, ALICE);
   const bob = fakeBrowser(relay, BOB);
-  relay.handleBrowserMessage(alice.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',
-  }));
-  relay.handleBrowserMessage(bob.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',
-  }));
+  view(relay, alice, 'a-sess');
+  view(relay, bob, 'a-sess');
   alice.messages.length = 0;
   bob.messages.length = 0;
 
@@ -382,9 +373,7 @@ test('切到隐藏时摘掉他人会话的 watching，并回 pty_error 让前端
   owners.setOwner('m1', 'alice-sess', 'alice');
   report(relay, 'm1', [{ id: 'alice-sess' }]);
   const admin = fakeBrowser(relay, ADMIN);
-  relay.handleBrowserMessage(admin.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 'alice-sess',
-  }));
+  view(relay, admin, 'alice-sess');
 
   const msgs = hideOthers(relay, admin);
 
@@ -556,9 +545,7 @@ test('pty_data 带上来源机器，浏览器可以区分不同机器的同名�
   owners.setOwner('m1', 'a-sess', 'alice');
   report(relay, 'm1', [{ id: 'a-sess' }]);
   const alice = fakeBrowser(relay, ALICE);
-  relay.handleBrowserMessage(alice.id, JSON.stringify({
-    type: 'pty_attach', machineId: 'm1', sessionId: 'a-sess',
-  }));
+  view(relay, alice, 'a-sess');
   alice.raw.length = 0;
 
   const raw = JSON.stringify({ type: 'pty_data', sessionId: 'a-sess', data: 'aGVsbG8=' });
