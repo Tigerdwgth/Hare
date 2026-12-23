@@ -35,15 +35,13 @@ test('fan-out validates the whole graph, resumes deferred dispatch and delivers 
     assert.deepEqual(created.result.parent.progress, { done: 0, total: 2 });
     const loop = await alice.req('update_task', { taskId: parent.id, ifVersion: created.result.parent.version, parentId: publish.id });
     assert.equal(loop.error.code, 'dependency_cycle');
-    const hidden = await h.request('GET', '/api/tasks/' + parent.id + '/graph', { token: h.jwts.bob });
-    assert.equal(hidden.status, 404);
+    const bob = await h.browser('bob');
+    assert.equal((await bob.req('get_task', { taskId: publish.id })).error.code, 'not_found');
 
     await h.restart();
     coordinator = await connect();
     const worker = await h.machine('laptop-a', [S('worker')]);
-    const graph = await h.request('GET', '/api/tasks/' + parent.id + '/graph', { token: h.jwts.alice });
-    assert.equal(graph.status, 200);
-    assert.deepEqual(graph.body.tasks.map((t: { id: string }) => t.id), [publish.id, check.id]);
+    assert.deepEqual(h.relay._tasks.store.children(parent.id).map((t: { id: string }) => t.id), [publish.id, check.id]);
     assert.equal((await worker.call('worker', 'agent_task_claim', { id: publish.id })).error.code, 'task_blocked');
     const first = await worker.deliver(m => m.taskId === check.id);
     worker.receipt('msg_delivered', first.messageId, { sessionId: 'worker', via: 'zmx' });

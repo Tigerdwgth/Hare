@@ -805,18 +805,6 @@ class AgentTasks {
     return { parent: full(this.store.get(parentId)), tasks: children.map(t => full(t)) };
   }
 
-  browserFanout(browser, msg) {
-    return this._fanout({ human: true, name: browser.user.username, browser }, msg);
-  }
-
-  browserGraph(browser, id) {
-    if (!this.canBrowserSee(browser, id)) throw notFound();
-    const parent = this.store.get(id);
-    const tasks = this.store.children(id);
-    for (const t of tasks) tasks.push(...this.store.children(t.id));
-    return { parent: full(parent), tasks: tasks.map(t => full(t)) };
-  }
-
   /** 认领：指定任务号，或 next（在同一个同步段里挑最合适的 todo 并认领）。 */
   _claim(caller, who, msg) {
     this._requireUnleased(caller);

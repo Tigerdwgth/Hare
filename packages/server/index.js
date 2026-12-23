@@ -34,20 +34,6 @@ app.get('/api/show/frame-policy', authMiddleware, asyncRoute(async (req, res) =>
   res.set('Cache-Control', 'no-store').json(await require('./show-frame-policy.mts').inspectFrame(req.query.url, req.query.origin));
 }));
 
-function taskRoute(run) {
-  return (req, res, next) => {
-    const browser = { user: req.user, ownOnly: req.query.ownOnly === '1' };
-    try {
-      res.json(run(global.relayServer._tasks, browser, req));
-    } catch (error) {
-      if (!(error instanceof require('./agent-identity').AgentError)) return next(error);
-      res.status(error.code === 'not_found' ? 404 : 400).json({ code: error.code, message: error.message, ...error.extra });
-    }
-  };
-}
-app.post('/api/tasks/fanout', authMiddleware, taskRoute((tasks, browser, req) => tasks.browserFanout(browser, req.body)));
-app.get('/api/tasks/:id/graph', authMiddleware, taskRoute((tasks, browser, req) => tasks.browserGraph(browser, req.params.id)));
-
 app.post('/api/messages/send', authMiddleware, (req, res, next) => {
   try {
     res.json(global.relayServer._agents.sendFromDashboard(req.user, req.body));
