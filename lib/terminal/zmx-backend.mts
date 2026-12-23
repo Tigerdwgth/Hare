@@ -183,8 +183,8 @@ export function hasSession(name: string): boolean {
   return !!findByName(name);
 }
 
-/** 会话的进程信息：前台进程组组长的命令名与当前目录（对齐 tmux 的 pane_current_command / pane_current_path）。 */
-function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
+/** 每个会话前台在跑什么：前台进程组组长的 pid 与命令名（对齐 tmux 的 pane_current_command）。 */
+function withForeground(entries: ZmxEntry[]): (Omit<ZmxProcEntry, 'cwd'> & { leader: number })[] {
   const fg = proc.foregroundOf(entries.map((e) => e.pid));
   const leaderOf = (e: ZmxEntry): number => fg.get(e.pid)?.tpgid || e.pid;
   const leaders = entries.map(leaderOf);
@@ -194,17 +194,23 @@ function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
   // 组长是 shell 时再看它同组的子进程：会话是用 `bash -l -c '…; claude …'` 起的，组长是那层 bash（proc.foregroundCommands）
   const shellLeaders = leaders.filter((pid) => proc.isShellName(commands.get(pid)));
   const effective = shellLeaders.length ? proc.foregroundCommands(shellLeaders) : new Map<number, string>();
-  const cwds = proc.cwdOf([...leaders, ...entries.map((e) => e.pid)]);
   return entries.map((e) => {
     const leader = leaderOf(e);
     return {
       ...e,
+      leader,
       tty: fg.get(e.pid)?.tty || '',
       // 组长已经退出（组里还有别的进程）时退到会话首进程
       command: effective.get(leader) || commands.get(leader) || commands.get(e.pid) || '',
-      cwd: cwds.get(leader) || cwds.get(e.pid) || '',
     };
   });
+}
+
+/** 再加上当前目录（对齐 tmux 的 pane_current_path）。macOS 上要跑 lsof，用不到目录的地方只调 withForeground。 */
+function withProcInfo(entries: ZmxEntry[]): ZmxProcEntry[] {
+  const running = withForeground(entries);
+  const cwds = proc.cwdOf([...running.map((e) => e.leader), ...entries.map((e) => e.pid)]);
+  return running.map(({ leader, ...e }) => ({ ...e, cwd: cwds.get(leader) || cwds.get(e.pid) || '' }));
 }
 
 /** 会话列表（形状与 tmux 后端的 getTmuxSessions 一致，多一个 backend）。 */
@@ -338,11 +344,11 @@ export function paneInfo(paneId: string): (ZmxPane & PaneLocation & PaneProcess)
 export const paneLocation = (paneId: string): PaneLocation | null => paneInfo(paneId);
 export const paneProcess = (paneId: string): PaneProcess | null => paneInfo(paneId);
 
-export function resolvePane(name: string, worker?: { real: string, launchId: string }): PaneRef | null {
-  const entry = worker ? findByReal(worker.real) : findByName(name);
+export function resolvePane(name: string, worker?: { real: string, launchId: string }, entries: ZmxEntry[] = list()): PaneRef | null {
+  const entry = worker ? findByReal(worker.real, entries) : findByName(name, entries);
   if (!entry || entry.name !== name || (worker && entry.workerLaunchId !== worker.launchId)) return null;
-  const [pane] = withProcInfo([entry]).map(toPane);
-  return pane ? { id: pane.id, command: pane.command, session: pane.session } : null;
+  const [running] = withForeground([entry]);
+  return { id: paneIdOf(entry.real), command: running!.command, session: entry.name };
 }
 
 // ── 新建 / 附着 ─────────────────────────────────────────────

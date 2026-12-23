@@ -26,9 +26,11 @@ export const zmxListSnapshot = async (): Promise<{ names: string[]; alive: Set<s
   zmxActive() ? zmx.listSnapshot() : { names: [], alive: null };
 export const zmxActivity = (names?: readonly string[]) => zmxActive() ? zmx.activity(names) : new Map<string, number>();
 
-export function locate(sessionId: string): SessionTarget {
+/** 现在的会话清单（一次 `zmx list`）。一轮要看好几个会话时取一次，传给 locate / resolvePane。 */
+export const sessionEntries = (): zmx.ZmxEntry[] => zmxActive() ? zmx.list() : [];
+
+export function locate(sessionId: string, entries = sessionEntries()): SessionTarget {
   const dashboard = require('../pty-manager.js').dashboardTmuxName(sessionId);
-  const entries = zmxActive() ? zmx.list() : [];
   const hit = zmx.findByName(sessionId, entries) || zmx.findBySessionId(sessionId, entries) || zmx.findByName(dashboard, entries);
   return hit ? { backend: 'zmx', name: hit.name, real: hit.real, exists: true,
     ...(hit.workerLaunchId && { workerLaunchId: hit.workerLaunchId }) }
@@ -36,8 +38,8 @@ export function locate(sessionId: string): SessionTarget {
 }
 
 export const locateExisting = locate;
-export const resolvePane = (target: SessionTarget) => zmx.resolvePane(target.name,
-  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined);
+export const resolvePane = (target: SessionTarget, entries?: zmx.ZmxEntry[]) => zmx.resolvePane(target.name,
+  target.workerLaunchId ? { real: target.real!, launchId: target.workerLaunchId } : undefined, entries);
 
 export async function createShellSession(name: string, opts: ShellSessionOptions = {}): Promise<Outcome & {backend: 'zmx'}> {
   let cwd;
