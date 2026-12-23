@@ -54,6 +54,8 @@ jobs:
       XCODEGEN_SHA256: '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b'
       # 100.64.0.0/10 是 Tailscale 用的网段。127.0.0.1 证明不了 ATS 对这种地址的行为
       RELAY_HOST: 100.64.0.10
+      SIMULATOR: iPhone 17
+      SIMULATOR_RUNTIME: com.apple.CoreSimulator.SimRuntime.iOS-26-5
     steps:
       - uses: actions/checkout@v6
 
@@ -99,6 +101,13 @@ jobs:
           export PATH="$RUNNER_TEMP/xcodegen/bin:$PATH"
           packages/ios/generate.sh
 
+      # 新机器上第一次启动模拟器要迁移数据，将近十分钟，和编译同时进行
+      - name: 启动模拟器
+        run: |
+          udid="$(xcrun simctl list devices available -j | jq -er --arg runtime "$SIMULATOR_RUNTIME" --arg name "$SIMULATOR" '.devices[$runtime][] | select(.name == $name) | .udid')"
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+
       # 上传产物会丢掉可执行位，所以先打包。单独编译：测试用的那份 app 里嵌着测试包
       - name: 编译模拟器 .app 与未签名的 ipa
         working-directory: packages/ios
@@ -123,6 +132,11 @@ jobs:
           name: Hare-ios-unsigned
           path: ${{ runner.temp }}/Hare-unsigned.ipa
 
+      # 迁移期间机器满载，daemon 回不了心跳会被 relay 断开，所以等它完了再起 relay
+      - name: 等模拟器就绪
+        timeout-minutes: 20
+        run: xcrun simctl bootstatus "$SIMULATOR_UDID"
+
       - name: 起真 relay（监听加在 lo0 上的 100.64.0.10）
         run: |
           sudo ifconfig lo0 alias "$RELAY_HOST/32"
@@ -135,7 +149,7 @@ jobs:
           xcodebuild -version
           TEST_RUNNER_HARE_E2E="$(cat "$RUNNER_TEMP/e2e.json")" xcodebuild test \
             -project Hare.xcodeproj -scheme Hare \
-            -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
+            -destination "id=$SIMULATOR_UDID" \
             -parallel-testing-enabled NO \
             -derivedDataPath build/derived -resultBundlePath "$RUNNER_TEMP/tests.xcresult"
 
