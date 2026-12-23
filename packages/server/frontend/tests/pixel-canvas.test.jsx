@@ -123,7 +123,7 @@ describe('自动贴合缩放', () => {
         <OfficeCanvas
           officeState={os} onClick={() => {}} isEditMode={false} editorState={new EditorState()}
           onEditorTileAction={() => {}} onEditorEraseAction={() => {}} onEditorSelectionChange={() => {}}
-          onDeleteSelected={() => {}} onRotateSelected={() => {}} onDragMove={() => {}} editorTick={0}
+          onDeleteSelected={() => {}} onDragMove={() => {}} editorTick={0}
           zoom={1} onZoomChange={() => {}} onAutoZoom={(z) => fits.push(z)} panRef={{ current: { x: 0, y: 0 } }}
         />,
       );
@@ -221,7 +221,7 @@ describe('悬停卡片', () => {
     act(() => {
       root.render(
         <ToolOverlay
-          officeState={os} agents={[1]} agentTools={{}} subagentCharacters={[]}
+          officeState={os} agents={[1]} agentTools={{}}
           containerRef={{ current: host }} zoom={2} panRef={{ current: { x: 0, y: 0 } }} onCloseAgent={() => {}}
         />,
       );
@@ -248,7 +248,7 @@ describe('悬停卡片', () => {
       root.render(
         <Profiler id="overlay" onRender={() => { commits++; }}>
           <ToolOverlay
-            officeState={os} agents={[1]} agentTools={{}} subagentCharacters={[]}
+            officeState={os} agents={[1]} agentTools={{}}
             containerRef={{ current: host }} zoom={2} panRef={{ current: pan }} onCloseAgent={() => {}}
           />
         </Profiler>,

@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import type { ToolActivity } from '../types.js'
 import type { OfficeState } from '../engine/officeState.js'
-import type { SubagentCharacter } from '../../pixel-hooks/useExtensionMessages.js'
 import { TILE_SIZE, CharacterState } from '../types.js'
 import { CHARACTER_SITTING_OFFSET_PX } from '../../pixel-constants.js'
 import { useT } from '../../i18n/react'
@@ -13,7 +12,6 @@ interface ToolOverlayProps {
   officeState: OfficeState
   agents: number[]
   agentTools: Record<number, ToolActivity[]>
-  subagentCharacters: SubagentCharacter[]
   containerRef: React.RefObject<HTMLDivElement | null>
   zoom: number
   panRef: React.RefObject<{ x: number; y: number }>
@@ -24,7 +22,6 @@ export function ToolOverlay({
   officeState,
   agents,
   agentTools,
-  subagentCharacters,
   containerRef,
   zoom,
   panRef,
@@ -99,18 +96,14 @@ export function ToolOverlay({
   const selectedId = officeState.selectedAgentId
   const hoveredId = officeState.hoveredAgentId
 
-  // All character IDs
-  const allIds = [...agents, ...subagentCharacters.map((s) => s.id)]
-
   return (
     <>
-      {allIds.map((id) => {
+      {agents.map((id) => {
         const ch = officeState.characters.get(id)
         if (!ch) return null
 
         const isSelected = selectedId === id
         const isHovered = hoveredId === id
-        const isSub = ch.isSubagent
 
         // Only show for hovered or selected agents
         if (!isSelected && !isHovered) return null
@@ -121,23 +114,12 @@ export function ToolOverlay({
         const screenY = (deviceOffsetY + (ch.y + sittingOffset + TOOL_OVERLAY_FOOT_GAP_PX) * zoom) / dpr
 
         // Get activity text
-        const subHasPermission = isSub && ch.bubbleType === 'permission'
-        let activityText: string
-        if (isSub) {
-          if (subHasPermission) {
-            activityText = t('status.permission')
-          } else {
-            const sub = subagentCharacters.find((s) => s.id === id)
-            activityText = sub ? sub.label : 'Subtask'
-          }
-        } else {
-          activityText = t(`status.${ch.phase ?? 'idle'}`)
-        }
+        const activityText = t(`status.${ch.phase ?? 'idle'}`)
 
         // Determine dot color
         const tools = agentTools[id]
-        const hasPermission = subHasPermission || ch.phase === 'permission' || ch.phase === 'question'
-        const hasActiveTools = tools?.some((t) => !t.done)
+        const hasPermission = ch.phase === 'permission' || ch.phase === 'question'
+        const hasActiveTools = !!tools?.length
         const isActive = ch.isActive
 
         let dotColor: string | null = null
@@ -192,8 +174,7 @@ export function ToolOverlay({
               )}
               <span
                 style={{
-                  fontSize: isSub ? '11px' : '11.5px',
-                  fontStyle: isSub ? 'italic' : undefined,
+                  fontSize: '12px',
                   color: 'var(--vscode-foreground)',
                   fontFamily: 'var(--pixel-font, system-ui)',
                   overflow: 'hidden',
@@ -202,7 +183,7 @@ export function ToolOverlay({
               >
                 {activityText}
               </span>
-              {isSelected && !isSub && (
+              {isSelected && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation()

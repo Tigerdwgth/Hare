@@ -1,14 +1,14 @@
 import { useRef, useEffect, useCallback } from 'react'
 import type { OfficeState } from '../engine/officeState.js'
 import type { EditorState } from '../editor/editorState.js'
-import type { EditorRenderState, SelectionRenderState, DeleteButtonBounds, RotateButtonBounds } from '../engine/renderer.js'
+import type { EditorRenderState, SelectionRenderState, DeleteButtonBounds } from '../engine/renderer.js'
 import { startGameLoop } from '../engine/gameLoop.js'
 import type { GameLoop } from '../engine/gameLoop.js'
 import { computeSceneKey } from '../engine/sceneKey.js'
 import { renderFrame } from '../engine/renderer.js'
 import { TILE_SIZE, EditTool } from '../types.js'
 import { CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_SNAP_THRESHOLD, ZOOM_MIN, ZOOM_MAX, ZOOM_SCROLL_THRESHOLD, PAN_MARGIN_FRACTION } from '../../pixel-constants.js'
-import { getCatalogEntry, isRotatable } from '../layout/furnitureCatalog.js'
+import { getCatalogEntry } from '../layout/furnitureCatalog.js'
 import { fitZoom } from '../toolUtils.js'
 import { canPlaceFurniture, getWallPlacementRow } from '../editor/editorActions.js'
 import { vscode } from '../../pixel-vscodeApi.js'
@@ -25,7 +25,6 @@ interface OfficeCanvasProps {
   onEditorEraseAction: (col: number, row: number) => void
   onEditorSelectionChange: () => void
   onDeleteSelected: () => void
-  onRotateSelected: () => void
   onDragMove: (uid: string, newCol: number, newRow: number) => void
   editorTick: number
   zoom: number
@@ -35,7 +34,7 @@ interface OfficeCanvasProps {
   panRef: React.MutableRefObject<{ x: number; y: number }>
 }
 
-export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, onDragMove, editorTick: _editorTick, zoom, onZoomChange, onAutoZoom, panRef }: OfficeCanvasProps) {
+export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onDragMove, editorTick: _editorTick, zoom, onZoomChange, onAutoZoom, panRef }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const offsetRef = useRef({ x: 0, y: 0 })
@@ -57,9 +56,8 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
   // Middle-mouse pan state (imperative, no re-renders)
   const isPanningRef = useRef(false)
   const panStartRef = useRef({ mouseX: 0, mouseY: 0, panX: 0, panY: 0 })
-  // Delete/rotate button bounds (updated each frame by renderer)
+  // Delete button bounds (updated each frame by renderer)
   const deleteButtonBoundsRef = useRef<DeleteButtonBounds | null>(null)
-  const rotateButtonBoundsRef = useRef<RotateButtonBounds | null>(null)
   // Right-click erase dragging
   const isEraseDraggingRef = useRef(false)
   // Zoom scroll accumulator for trackpad pinch sensitivity
@@ -165,9 +163,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
             selectedW: 0,
             selectedH: 0,
             hasSelection: false,
-            isRotatable: false,
             deleteButtonBounds: null,
-            rotateButtonBounds: null,
             showGhostBorder,
             ghostBorderHoverCol: showGhostBorder ? editorStateRef.current.ghostCol : -999,
             ghostBorderHoverRow: showGhostBorder ? editorStateRef.current.ghostRow : -999,
@@ -222,7 +218,6 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
                 editorRender.selectedRow = item.row
                 editorRender.selectedW = entry.footprintW
                 editorRender.selectedH = entry.footprintH
-                editorRender.isRotatable = isRotatable(item.type)
               }
             }
           }
@@ -282,9 +277,8 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         )
         offsetRef.current = { x: offsetX, y: offsetY }
 
-        // Store delete/rotate button bounds for hit-testing
+        // Store delete button bounds for hit-testing
         deleteButtonBoundsRef.current = editorRender?.deleteButtonBounds ?? null
-        rotateButtonBoundsRef.current = editorRender?.rotateButtonBounds ?? null
       },
     })
 
@@ -351,15 +345,6 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
     return (dx * dx + dy * dy) <= (bounds.radius + 2) * (bounds.radius + 2) // small padding
   }, [])
 
-  // Check if device-pixel coords hit the rotate button
-  const hitTestRotateButton = useCallback((deviceX: number, deviceY: number): boolean => {
-    const bounds = rotateButtonBoundsRef.current
-    if (!bounds) return false
-    const dx = deviceX - bounds.cx
-    const dy = deviceY - bounds.cy
-    return (dx * dx + dy * dy) <= (bounds.radius + 2) * (bounds.radius + 2)
-  }, [])
-
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       // Handle middle-mouse panning
@@ -410,7 +395,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
             canvas.style.cursor = 'grabbing'
           } else {
             const pos = screenToWorld(e.clientX, e.clientY)
-            if (pos && (hitTestDeleteButton(pos.deviceX, pos.deviceY) || hitTestRotateButton(pos.deviceX, pos.deviceY))) {
+            if (pos && hitTestDeleteButton(pos.deviceX, pos.deviceY)) {
               canvas.style.cursor = 'pointer'
             } else if (editorState.activeTool === EditTool.FURNITURE_PICK && tile) {
               // Pick mode: show pointer over furniture, crosshair elsewhere
@@ -462,7 +447,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
       }
       officeState.hoveredAgentId = hitId
     },
-    [officeState, screenToWorld, screenToTile, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, panRef, hitTestDeleteButton, hitTestRotateButton, clampPan],
+    [officeState, screenToWorld, screenToTile, isEditMode, editorState, onEditorTileAction, onEditorEraseAction, panRef, hitTestDeleteButton, clampPan],
   )
 
   const handleMouseDown = useCallback(
@@ -500,12 +485,8 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
 
       if (!isEditMode) return
 
-      // Check rotate/delete button hit first
+      // Check delete button hit first
       const pos = screenToWorld(e.clientX, e.clientY)
-      if (pos && hitTestRotateButton(pos.deviceX, pos.deviceY)) {
-        onRotateSelected()
-        return
-      }
       if (pos && hitTestDeleteButton(pos.deviceX, pos.deviceY)) {
         onDeleteSelected()
         return
@@ -550,7 +531,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
         onEditorTileAction(tile.col, tile.row)
       }
     },
-    [officeState, isEditMode, editorState, screenToTile, screenToWorld, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, onRotateSelected, hitTestDeleteButton, hitTestRotateButton, panRef],
+    [officeState, isEditMode, editorState, screenToTile, screenToWorld, onEditorTileAction, onEditorEraseAction, onEditorSelectionChange, onDeleteSelected, hitTestDeleteButton, panRef],
   )
 
   const handleMouseUp = useCallback(
@@ -632,8 +613,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
       // No agent hit — check seat click while agent is selected
       if (officeState.selectedAgentId !== null) {
         const selectedCh = officeState.characters.get(officeState.selectedAgentId)
-        // Skip seat reassignment for sub-agents
-        if (selectedCh && !selectedCh.isSubagent) {
+        if (selectedCh) {
           const tile = screenToTile(e.clientX, e.clientY)
           if (tile) {
             const seatId = officeState.getSeatAtTile(tile.col, tile.row)

@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { EditTool } from '../types.js'
+import { EditTool, TileType } from '../types.js'
 import type { TileType as TileTypeVal, FloorColor } from '../types.js'
-import { getCatalogByCategory, buildDynamicCatalog, getActiveCategories } from '../layout/furnitureCatalog.js'
-import type { FurnitureCategory, LoadedAssetData } from '../layout/furnitureCatalog.js'
+import { getCatalogByCategory, FURNITURE_CATEGORIES } from '../layout/furnitureCatalog.js'
+import type { FurnitureCategory } from '../layout/furnitureCatalog.js'
 import { getCachedSprite } from '../sprites/spriteCache.js'
-import { getColorizedFloorSprite, getFloorPatternCount, hasFloorSprites } from '../floorTiles.js'
+import { getColorizedFloorSprite } from '../floorTiles.js'
 
 const btnStyle: React.CSSProperties = {
   padding: '3px 8px',
@@ -54,12 +54,10 @@ interface EditorToolbarProps {
   onWallColorChange: (color: FloorColor) => void
   onSelectedFurnitureColorChange: (color: FloorColor | null) => void
   onFurnitureTypeChange: (type: string) => void
-  loadedAssets?: LoadedAssetData
 }
 
 /** Render a floor pattern preview at 2x (32x32 canvas showing the 16x16 tile) */
-function FloorPatternPreview({ patternIndex, color, selected, onClick }: {
-  patternIndex: number
+function FloorPatternPreview({ color, selected, onClick }: {
   color: FloorColor
   selected: boolean
   onClick: () => void
@@ -78,21 +76,15 @@ function FloorPatternPreview({ patternIndex, color, selected, onClick }: {
     canvas.height = displaySize
     ctx.imageSmoothingEnabled = false
 
-    if (!hasFloorSprites()) {
-      ctx.fillStyle = '#444'
-      ctx.fillRect(0, 0, displaySize, displaySize)
-      return
-    }
-
-    const sprite = getColorizedFloorSprite(patternIndex, color)
+    const sprite = getColorizedFloorSprite(color)
     const cached = getCachedSprite(sprite, tileZoom)
     ctx.drawImage(cached, 0, 0)
-  }, [patternIndex, color])
+  }, [color])
 
   return (
     <button
       onClick={onClick}
-      title={`Floor ${patternIndex}`}
+      title="Floor"
       style={{
         width: displaySize,
         height: displaySize,
@@ -153,35 +145,11 @@ export function EditorToolbar({
   onWallColorChange,
   onSelectedFurnitureColorChange,
   onFurnitureTypeChange,
-  loadedAssets,
 }: EditorToolbarProps) {
   const [activeCategory, setActiveCategory] = useState<FurnitureCategory>('desks')
   const [showColor, setShowColor] = useState(false)
   const [showWallColor, setShowWallColor] = useState(false)
   const [showFurnitureColor, setShowFurnitureColor] = useState(false)
-
-  // Build dynamic catalog from loaded assets
-  useEffect(() => {
-    if (loadedAssets) {
-      try {
-        console.log(`[EditorToolbar] Building dynamic catalog with ${loadedAssets.catalog.length} assets...`)
-        const success = buildDynamicCatalog(loadedAssets)
-        console.log(`[EditorToolbar] Catalog build result: ${success}`)
-
-        // Reset to first available category if current doesn't exist
-        const activeCategories = getActiveCategories()
-        if (activeCategories.length > 0) {
-          const firstCat = activeCategories[0]?.id
-          if (firstCat) {
-            console.log(`[EditorToolbar] Setting active category to: ${firstCat}`)
-            setActiveCategory(firstCat)
-          }
-        }
-      } catch (err) {
-        console.error(`[EditorToolbar] Error building dynamic catalog:`, err)
-      }
-    }
-  }, [loadedAssets])
 
   const handleColorChange = useCallback((key: keyof FloorColor, value: number) => {
     onFloorColorChange({ ...floorColor, [key]: value })
@@ -198,10 +166,6 @@ export function EditorToolbar({
   }, [effectiveColor, onSelectedFurnitureColorChange])
 
   const categoryItems = getCatalogByCategory(activeCategory)
-
-  const patternCount = getFloorPatternCount()
-  // Wall is TileType 0, floor patterns are 1..patternCount
-  const floorPatterns = Array.from({ length: patternCount }, (_, i) => i + 1)
 
   const thumbSize = 36 // 2x for items
 
@@ -299,17 +263,13 @@ export function EditorToolbar({
             </div>
           )}
 
-          {/* Floor pattern horizontal carousel — at the top */}
-          <div style={{ display: 'flex', gap: 4, overflowX: 'auto', flexWrap: 'nowrap', paddingBottom: 2 }}>
-            {floorPatterns.map((patIdx) => (
-              <FloorPatternPreview
-                key={patIdx}
-                patternIndex={patIdx}
-                color={floorColor}
-                selected={selectedTileType === patIdx}
-                onClick={() => onTileTypeChange(patIdx as TileTypeVal)}
-              />
-            ))}
+          {/* The one floor tile there is, in the chosen color */}
+          <div>
+            <FloorPatternPreview
+              color={floorColor}
+              selected={selectedTileType === TileType.FLOOR_1}
+              onClick={() => onTileTypeChange(TileType.FLOOR_1)}
+            />
           </div>
         </div>
       )}
@@ -354,7 +314,7 @@ export function EditorToolbar({
         <div style={{ display: 'flex', flexDirection: 'column-reverse', gap: 4 }}>
           {/* Category tabs + Pick — just above tool row */}
           <div style={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-            {getActiveCategories().map((cat) => (
+            {FURNITURE_CATEGORIES.map((cat) => (
               <button
                 key={cat.id}
                 style={activeCategory === cat.id ? activeTabStyle : tabStyle}

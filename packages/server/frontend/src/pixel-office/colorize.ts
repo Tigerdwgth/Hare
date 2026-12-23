@@ -50,11 +50,6 @@ export function colorizeCacheSize(): number {
   return colorizeCache.size
 }
 
-/** Clear all cached colorized sprites (e.g., on asset reload) */
-export function clearColorizeCache(): void {
-  colorizeCache.clear()
-}
-
 /**
  * Colorize a sprite using HSL transformation.
  *

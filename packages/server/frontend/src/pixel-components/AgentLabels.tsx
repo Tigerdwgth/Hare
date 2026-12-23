@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { OfficeState } from '../pixel-office/engine/officeState.js'
-import type { SubagentCharacter, AgentInfo } from '../pixel-hooks/useExtensionMessages.js'
+import type { AgentInfo } from '../pixel-hooks/useExtensionMessages.js'
 import { CharacterState } from '../pixel-office/types.js'
 import type { AgentPhase } from '../pixel-office/types.js'
 import { viewportOf, worldToCss } from '../pixel-office/engine/viewport.js'
@@ -31,14 +31,12 @@ import type { PlainMessageKey } from '../i18n'
 interface AgentLabelsProps {
   officeState: OfficeState
   agents: number[]
-  agentStatuses?: Record<number, string>
   agentInfos: Record<number, AgentInfo>
   /** 会话的工作阶段（集成层推下来的），名牌颜色与标记都看它 */
   agentPhases?: Record<number, AgentPhase>
   containerRef: React.RefObject<HTMLDivElement | null>
   zoom: number
   panRef: React.RefObject<{ x: number; y: number }>
-  subagentCharacters: SubagentCharacter[]
   /** 点名牌 = 点小人：打开那个会话的终端 */
   onSelect?: (id: number) => void
 }
@@ -128,7 +126,6 @@ export function AgentLabels({
   containerRef,
   zoom,
   panRef,
-  subagentCharacters,
   onSelect,
 }: AgentLabelsProps) {
   // 副行与悬停提示按当前语言取词；换语言 → 重渲染 → 下面的 useLayoutEffect 重量名牌宽度
@@ -226,34 +223,28 @@ export function AgentLabels({
     return () => el.removeEventListener('wheel', onWheel)
   }, [containerRef])
 
-  const subLabelMap = new Map<number, string>()
-  for (const sub of subagentCharacters) subLabelMap.set(sub.id, sub.label)
-
-  const allIds = [...agents, ...subagentCharacters.map((s) => s.id)]
-
   return (
     <>
-      {allIds.map((id) => {
+      {agents.map((id) => {
         const info = agentInfos[id]
-        const isSub = subLabelMap.has(id)
         const isOffline = !!info?.offline
         // 阶段以集成层推下来的为准；还没推到（刚建出来那一帧）时按 running 先顶上
         const phase: AgentPhase = agentPhases?.[id] ?? (info?.running ? 'working' : 'idle')
         const look = isOffline ? OFFLINE_LOOK : PHASE_LOOK[phase]
-        const strong = !isOffline && !isSub && (phase === 'done' || phase === 'permission' || phase === 'question')
+        const strong = !isOffline && (phase === 'done' || phase === 'permission' || phase === 'question')
 
-        const labelText = subLabelMap.get(id) || info?.label || `Agent #${id}`
+        const labelText = info?.label || `Agent #${id}`
         // 副行只在它比状态灯多说了点什么时才出现：机器名由标签页负责（悬停还查得到），
         // 「空闲」= 绿灯，重复一遍只是占地方
         let tag = ''
-        if (!isSub && info) {
+        if (info) {
           if (!isOffline && phase === 'working') tag = t('status.working')
           else if (look.tagKey) tag = t(look.tagKey)
         }
         const hoverTitle = info
           ? `${info.label}\n${info.machine}${info.cwd ? `\n${info.cwd}` : ''}\n${t('pixel.clickToOpenTerminal')}`
           : undefined
-        const chipBorder = phase === 'idle' || isOffline || isSub
+        const chipBorder = phase === 'idle' || isOffline
           ? 'var(--pixel-label-border, rgba(255,255,255,0.14))'
           : look.color
 
@@ -310,9 +301,8 @@ export function AgentLabels({
                 gap: 4,
                 margin: 0,
                 fontFamily: 'inherit',
-                fontSize: isSub ? '11px' : '12px',
-                fontStyle: isSub ? 'italic' : undefined,
-                fontWeight: isSub ? 400 : strong ? 700 : 600,
+                fontSize: '12px',
+                fontWeight: strong ? 700 : 600,
                 lineHeight: 1.3,
                 color: 'var(--pixel-label-text, #e6edf3)',
                 opacity: isOffline ? 0.55 : 1,
@@ -331,7 +321,7 @@ export function AgentLabels({
                 className={phase === 'working' && !isOffline ? 'pixel-phase-pulse' : undefined}
                 style={{
                   width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
-                  background: isSub ? 'var(--pixel-label-sub, #94a3b8)' : look.color,
+                  background: look.color,
                   boxShadow: phase === 'working' && !isOffline ? `0 0 5px ${look.color}` : undefined,
                 }}
               />

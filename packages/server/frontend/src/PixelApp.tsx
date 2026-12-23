@@ -4,8 +4,6 @@ import { OfficeCanvas } from './pixel-office/components/OfficeCanvas.js'
 import { ToolOverlay } from './pixel-office/components/ToolOverlay.js'
 import { EditorToolbar } from './pixel-office/editor/EditorToolbar.js'
 import { EditorState } from './pixel-office/editor/editorState.js'
-import { EditTool } from './pixel-office/types.js'
-import { isRotatable } from './pixel-office/layout/furnitureCatalog.js'
 import { vscode } from './pixel-vscodeApi.js'
 import { useExtensionMessages } from './pixel-hooks/useExtensionMessages.js'
 import { PULSE_ANIMATION_DURATION_SEC } from './pixel-constants.js'
@@ -132,7 +130,7 @@ function EditActionBar({ editor, editorState: es }: { editor: ReturnType<typeof 
 function App() {
   const editor = useEditorActions(getOfficeState, editorState)
 
-  const { agents, selectedAgent, agentTools, agentStatuses, agentInfos, agentPhases, subagentTools, subagentCharacters, layoutReady, layoutVersion, loadedAssets } = useExtensionMessages(getOfficeState, editor.handleLayoutLoaded)
+  const { agents, selectedAgent, agentTools, agentStatuses, agentInfos, agentPhases, layoutReady, layoutVersion } = useExtensionMessages(getOfficeState, editor.handleLayoutLoaded)
 
   const [isDebugMode, setIsDebugMode] = useState(false)
 
@@ -149,8 +147,6 @@ function App() {
     editor.isEditMode,
     editorState,
     editor.handleDeleteSelected,
-    editor.handleRotateSelected,
-    editor.handleToggleState,
     editor.handleUndo,
     editor.handleRedo,
     useCallback(() => setEditorTickForKeyboard((n) => n + 1), []),
@@ -161,30 +157,10 @@ function App() {
     vscode.postMessage({ type: 'closeAgent', id })
   }, [])
 
-  const handleClick = useCallback((agentId: number) => {
-    // If clicked agent is a sub-agent, focus the parent's terminal instead
-    const os = getOfficeState()
-    const meta = os.subagentMeta.get(agentId)
-    const focusId = meta ? meta.parentAgentId : agentId
-    vscode.postMessage({ type: 'focusAgent', id: focusId })
-  }, [])
-
   const officeState = getOfficeState()
 
   // Force dependency on editorTickForKeyboard to propagate keyboard-triggered re-renders
   void editorTickForKeyboard
-
-  // Show "Press R to rotate" hint when a rotatable item is selected or being placed
-  const showRotateHint = editor.isEditMode && (() => {
-    if (editorState.selectedFurnitureUid) {
-      const item = officeState.getLayout().furniture.find((f) => f.uid === editorState.selectedFurnitureUid)
-      if (item && isRotatable(item.type)) return true
-    }
-    if (editorState.activeTool === EditTool.FURNITURE_PLACE && isRotatable(editorState.selectedFurnitureType)) {
-      return true
-    }
-    return false
-  })()
 
   if (!layoutReady) {
     return (
@@ -206,14 +182,13 @@ function App() {
 
       <OfficeCanvas
         officeState={officeState}
-        onClick={handleClick}
+        onClick={handleSelectAgent}
         isEditMode={editor.isEditMode}
         editorState={editorState}
         onEditorTileAction={editor.handleEditorTileAction}
         onEditorEraseAction={editor.handleEditorEraseAction}
         onEditorSelectionChange={editor.handleEditorSelectionChange}
         onDeleteSelected={editor.handleDeleteSelected}
-        onRotateSelected={editor.handleRotateSelected}
         onDragMove={editor.handleDragMove}
         editorTick={editor.editorTick}
         zoom={editor.zoom}
@@ -237,7 +212,6 @@ function App() {
 
       <BottomToolbar
         isEditMode={editor.isEditMode}
-        onOpenClaude={editor.handleOpenClaude}
         onToggleEditMode={editor.handleToggleEditMode}
         isDebugMode={isDebugMode}
         onToggleDebugMode={handleToggleDebugMode}
@@ -245,29 +219,6 @@ function App() {
 
       {editor.isEditMode && editor.isDirty && (
         <EditActionBar editor={editor} editorState={editorState} />
-      )}
-
-      {showRotateHint && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 8,
-            left: '50%',
-            transform: editor.isDirty ? 'translateX(calc(-50% + 100px))' : 'translateX(-50%)',
-            zIndex: 49,
-            background: 'var(--pixel-hint-bg)',
-            color: '#fff',
-            fontSize: '20px',
-            padding: '3px 8px',
-            borderRadius: 0,
-            border: '2px solid var(--pixel-accent)',
-            boxShadow: 'var(--pixel-shadow)',
-            pointerEvents: 'none',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          Press <b>R</b> to rotate
-        </div>
       )}
 
       {editor.isEditMode && (() => {
@@ -291,7 +242,6 @@ function App() {
             onWallColorChange={editor.handleWallColorChange}
             onSelectedFurnitureColorChange={editor.handleSelectedFurnitureColorChange}
             onFurnitureTypeChange={editor.handleFurnitureTypeChange}
-            loadedAssets={loadedAssets}
           />
         )
       })()}
@@ -313,14 +263,12 @@ function App() {
         <AgentLabels
           officeState={officeState}
           agents={agents}
-          agentStatuses={agentStatuses}
           agentInfos={agentInfos}
           agentPhases={agentPhases}
-          onSelect={handleClick}
+          onSelect={handleSelectAgent}
           containerRef={containerRef}
           zoom={editor.zoom}
           panRef={editor.panRef}
-          subagentCharacters={subagentCharacters}
         />
       )}
 
@@ -328,7 +276,6 @@ function App() {
         officeState={officeState}
         agents={agents}
         agentTools={agentTools}
-        subagentCharacters={subagentCharacters}
         containerRef={containerRef}
         zoom={editor.zoom}
         panRef={editor.panRef}
@@ -341,7 +288,6 @@ function App() {
           selectedAgent={selectedAgent}
           agentTools={agentTools}
           agentStatuses={agentStatuses}
-          subagentTools={subagentTools}
           onSelectAgent={handleSelectAgent}
         />
       )}

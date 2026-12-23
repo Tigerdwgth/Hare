@@ -104,7 +104,6 @@ export const GHOST_VALID_TINT = '#00ff00'
 export const GHOST_INVALID_TINT = '#ff0000'
 export const SELECTION_HIGHLIGHT_COLOR = '#007fd4'
 export const DELETE_BUTTON_BG = 'rgba(200, 50, 50, 0.85)'
-export const ROTATE_BUTTON_BG = 'rgba(50, 120, 200, 0.85)'
 
 // ── Camera ───────────────────────────────────────────────────
 // 回座位的路算不出来时，隔多久再试一次（秒）。寻路是全图 BFS，不能每帧来一遍。
@@ -147,8 +146,6 @@ export const INACTIVE_SEAT_TIMER_RANGE_SEC = 2.0
 export const PALETTE_COUNT = 6
 export const HUE_SHIFT_MIN_DEG = 45
 export const HUE_SHIFT_RANGE_DEG = 271
-export const AUTO_ON_FACING_DEPTH = 3
-export const AUTO_ON_SIDE_DEPTH = 2
 export const CHARACTER_HIT_HALF_WIDTH = 8
 export const CHARACTER_HIT_HEIGHT = 24
 export const TOOL_OVERLAY_VERTICAL_OFFSET = 32

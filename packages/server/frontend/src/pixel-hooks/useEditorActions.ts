@@ -4,9 +4,9 @@ import type { EditorState } from '../pixel-office/editor/editorState.js'
 import { EditTool } from '../pixel-office/types.js'
 import { TileType } from '../pixel-office/types.js'
 import type { OfficeLayout, EditTool as EditToolType, TileType as TileTypeVal, FloorColor, PlacedFurniture } from '../pixel-office/types.js'
-import { paintTile, placeFurniture, removeFurniture, moveFurniture, rotateFurniture, toggleFurnitureState, canPlaceFurniture, getWallPlacementRow, expandLayout } from '../pixel-office/editor/editorActions.js'
+import { paintTile, placeFurniture, removeFurniture, moveFurniture, canPlaceFurniture, getWallPlacementRow, expandLayout } from '../pixel-office/editor/editorActions.js'
 import type { ExpandDirection } from '../pixel-office/editor/editorActions.js'
-import { getCatalogEntry, getRotatedType, getToggledType } from '../pixel-office/layout/furnitureCatalog.js'
+import { getCatalogEntry } from '../pixel-office/layout/furnitureCatalog.js'
 import { defaultZoom } from '../pixel-office/toolUtils.js'
 import { vscode } from '../pixel-vscodeApi.js'
 import { LAYOUT_SAVE_DEBOUNCE_MS, ZOOM_MIN, ZOOM_MAX } from '../pixel-constants.js'
@@ -21,7 +21,6 @@ export interface EditorActions {
   zoom: number
   panRef: React.MutableRefObject<{ x: number; y: number }>
   handleLayoutLoaded: (layout: OfficeLayout, owner: LayoutOwner) => void
-  handleOpenClaude: () => void
   handleToggleEditMode: () => void
   handleToolChange: (tool: EditToolType) => void
   handleTileTypeChange: (type: TileTypeVal) => void
@@ -30,8 +29,6 @@ export interface EditorActions {
   handleSelectedFurnitureColorChange: (color: FloorColor | null) => void
   handleFurnitureTypeChange: (type: string) => void // FurnitureType enum or asset ID
   handleDeleteSelected: () => void
-  handleRotateSelected: () => void
-  handleToggleState: () => void
   handleUndo: () => void
   handleRedo: () => void
   handleReset: () => void
@@ -105,10 +102,6 @@ export function useEditorActions(
     saveLayout(newLayout)
     setEditorTick((n) => n + 1)
   }, [getOfficeState, editorState, saveLayout])
-
-  const handleOpenClaude = useCallback(() => {
-    vscode.postMessage({ type: 'openClaude' })
-  }, [])
 
   const handleToggleEditMode = useCallback(() => {
     setIsEditMode((prev) => {
@@ -238,46 +231,6 @@ export function useEditorActions(
       applyEdit(newLayout)
       editorState.clearSelection()
       colorEditUidRef.current = null
-    }
-  }, [getOfficeState, editorState, applyEdit])
-
-  const handleRotateSelected = useCallback(() => {
-    // If in furniture placement mode, cycle the selected type through the rotation group
-    if (editorState.activeTool === EditTool.FURNITURE_PLACE) {
-      const rotated = getRotatedType(editorState.selectedFurnitureType, 'cw')
-      if (rotated) {
-        editorState.selectedFurnitureType = rotated
-        setEditorTick((n) => n + 1)
-      }
-      return
-    }
-    // Otherwise rotate the selected placed furniture
-    const uid = editorState.selectedFurnitureUid
-    if (!uid) return
-    const os = getOfficeState()
-    const newLayout = rotateFurniture(os.getLayout(), uid, 'cw')
-    if (newLayout !== os.getLayout()) {
-      applyEdit(newLayout)
-    }
-  }, [getOfficeState, editorState, applyEdit])
-
-  const handleToggleState = useCallback(() => {
-    // If in furniture placement mode, toggle the selected type's state
-    if (editorState.activeTool === EditTool.FURNITURE_PLACE) {
-      const toggled = getToggledType(editorState.selectedFurnitureType)
-      if (toggled) {
-        editorState.selectedFurnitureType = toggled
-        setEditorTick((n) => n + 1)
-      }
-      return
-    }
-    // Otherwise toggle the selected placed furniture's state
-    const uid = editorState.selectedFurnitureUid
-    if (!uid) return
-    const os = getOfficeState()
-    const newLayout = toggleFurnitureState(os.getLayout(), uid)
-    if (newLayout !== os.getLayout()) {
-      applyEdit(newLayout)
     }
   }, [getOfficeState, editorState, applyEdit])
 
@@ -531,7 +484,6 @@ export function useEditorActions(
     zoom,
     panRef,
     handleLayoutLoaded,
-    handleOpenClaude,
     handleToggleEditMode,
     handleToolChange,
     handleTileTypeChange,
@@ -540,8 +492,6 @@ export function useEditorActions(
     handleSelectedFurnitureColorChange,
     handleFurnitureTypeChange,
     handleDeleteSelected,
-    handleRotateSelected,
-    handleToggleState,
     handleUndo,
     handleRedo,
     handleReset,

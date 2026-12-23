@@ -284,27 +284,21 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 「像素」视图是从 VS Code 扩展 **pixel-agents**（MIT）移植来的子系统（`packages/server/frontend/src/pixel-*`）：
 一台开发机一个标签页，一间房对应一个文件夹，房里的工位就是会话。
 
-### TypeScript 真的被检查
-
-项目没有 `tsconfig.json`，`npm run build` 只跑 vite（esbuild 擦掉类型、不做检查），所以这个子系统的一万多行 TS **零类型检查** ——
-`import type` 写错路径都不会报错（已经踩过两处）。要补得先加一份 `tsconfig.json` 并把现存错误清一遍，再把 `tsc --noEmit` 挂进 CI，否则加了也是红的。
-
 ### 美术资产由服务端下发
 
-地板现在是纯色块、家具只有内置 8 件、墙是扁平填色。子系统本来支持 `floorTilesLoaded` / `wallTilesLoaded` / `furnitureAssetsLoaded` /
-`characterSpritesLoaded` 四条资产消息（上游由扩展宿主读 PNG 后发过来），移植后**没有任何一端发它们**。
-要让小镇真的像镇子，得在服务端放一份资产目录并按这四条消息下发。
+地板是纯色块、家具只有内置 8 件、墙是扁平填色。上游靠扩展宿主读 PNG 再发过来，这里没有那一端，对应的接收代码也已经删掉。
+要让小镇真的像镇子，得在服务端放一份资产目录，前端再加上读取和绘制（墙按四邻拼接、家具按朝向分组）。
 
 ### 工具级进度与子 agent
 
 名牌上只有「正在跑 / 空闲 / 等待确认 / 离线」四档，看不出在用什么工具；子 agent（Task 工具派生的小人）和授权气泡同理 ——
-它们依赖 `agentToolStart` / `subagentToolStart` / `agentToolPermission` 这些消息里的工具粒度，而 relay 从不下发 `agent_status`，
-要做只能走 Claude Code 的 `PreToolUse` / `PostToolUse` hook，两端都得加。
+relay 从不下发工具粒度的 `agent_status`，要做只能走 Claude Code 的 `PreToolUse` / `PostToolUse` hook，两端都得加；
+画布上也没有子 agent 的小人，得一起补。
 
-### 渲染的墙体与 z 排序缓存
+### 渲染的 z 排序缓存
 
-`engine/renderer.ts` 每帧重建全部墙体实例并对 drawable 做一次全量 z 排序。墙与家具在两次布局变更之间是不变量，可以缓存；
-地板瓦片已经做了视口裁剪，墙与家具还没有。地图大（比如十几台开发机）时这一项会先成为瓶颈。
+`engine/renderer.ts` 每画一帧都对家具和小人做一次全量 z 排序。家具在两次布局变更之间是不变量，可以缓存；
+地板瓦片已经做了视口裁剪，家具还没有。地图大（比如十几台开发机）时这一项会先成为瓶颈。
 
 ### 离开编辑模式时的未保存改动
 
@@ -632,10 +626,9 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 
 约定与命令见 [typescript.md](typescript.md)。两条 `npm run typecheck` 已经覆盖全部 TS 文件，没有暂不检查的目录；剩下的是：
 
-- **像素引擎的 TS 文件 lint 存量**：前端 eslint 接入 `typescript-eslint` 后第一次检查 `.ts` / `.tsx`，8 个像素引擎文件（`PixelApp.tsx`、
-  `pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 41 个 error、1 个 warning，主要是 react-hooks 7 的规则：
-  改写 hook 参数或 props（`react-hooks/immutability`，27 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、渲染期读 ref
-  （`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（2 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
+- **像素引擎的 TS 文件 lint 存量**：6 个像素引擎文件（`PixelApp.tsx`、`pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 33 个 error，
+  主要是 react-hooks 7 的规则：改写 hook 参数或 props（`react-hooks/immutability`，20 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、
+  渲染期读 ref（`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（1 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
   这些写法是从像素引擎原样移植过来的，改动牵涉渲染时序，要配合像素小镇的回归测试一起改。lint job 本来就不阻断，清零前不要把 TS 文件排除出 lint。
 - **旧 JS 不做类型检查**（`checkJs: false`）：TS 文件只是读旧 JS 来推断类型。旧组件的 props 推断不准时按 typescript.md 4.3 节补 JSDoc。
 - **TypeScript 7.1 发布、`typescript-eslint` 支持 7 之后**：去掉前端 `package.json` 里 `typescript` → `@typescript/typescript6` 的别名，和根目录一样直接装 `typescript`。
