@@ -6,6 +6,7 @@ import { LazyPanel } from '../LazyPanel';
 import SessionSearch from '../SessionSearch';
 import { searchSessionsAndFolders } from '../session-search';
 import NewSessionPanel from '../NewSessionPanel';
+import ErrorText from '../ErrorText';
 import FolderLaunch, { DefaultFolderOption } from '../FolderLaunch';
 import { useDefaultFolderChoice } from '../useDefaultFolderChoice';
 import FolderSearchResults, { SearchHeading } from '../FolderSearchResults';
@@ -616,8 +617,8 @@ export default function MobileSessionList({
         ><Icon name={creating ? 'chevron-up' : 'plus'} size={15} />{creating ? t('mobile.collapseNewSession') : t('mobile.newSessionButton')}</button>
       </div>
 
-      {(storageFailed || pinStorageFailed) && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
       <div style={{ padding: '8px 12px', flexShrink: 0 }}>
+        {(storageFailed || pinStorageFailed) && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
         <SessionSearch query={query} onChange={setQuery} />
       </div>
       <div ref={scrollerRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>

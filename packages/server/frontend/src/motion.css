@@ -51,6 +51,7 @@ body { font-family: var(--hare-font); }
 .auth-footer { margin: 16px 0 0; text-align: center; color: var(--hare-muted); font-size: var(--hare-caption); }
 .auth-link { padding: 0 6px; font: inherit; font-weight: 600; }
 .form-error { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--hare-radius-sm); background: var(--hare-danger-bg); color: var(--hare-danger); font-size: var(--hare-body); }
+.error-text { color: var(--hare-danger); font-size: var(--hare-caption); overflow-wrap: anywhere; }
 .hare-segment { display: inline-flex; align-items: stretch; padding: 2px; gap: 2px; background: var(--hare-hover); border-radius: var(--hare-radius); }
 .hare-segment button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 12px; border: 0; border-radius: var(--hare-radius-sm); background: transparent; color: var(--hare-muted); font-size: var(--hare-caption); cursor: pointer; }
 .hare-segment button[aria-checked=true] { font-weight: 600; }

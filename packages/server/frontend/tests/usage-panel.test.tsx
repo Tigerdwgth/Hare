@@ -116,5 +116,5 @@ test('ordinary-user scope, date presets/custom, empty state and visible real aut
   await act(async()=>{for(const el of dates){Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(el,'2020-01-01');el.dispatchEvent(new Event('input',{bubbles:true}));}});
   await ready();expect(host.querySelector('code')!.textContent).toBe('hare --usage-report');
   await act(async()=>root.render(<UsagePanel token="invalid" isAdmin={false} selfUsername="bob" />));
-  await waitFor(()=>!!host.querySelector('[role=alert]'));expect(host.textContent).toContain('Could not load usage');expect(host.querySelector('.usage-overview')).toBeNull();
+  await waitFor(()=>!!host.querySelector('.form-error[role=alert]'));expect(host.textContent).toContain('Could not load usage');expect(host.querySelector('.usage-overview')).toBeNull();
 });

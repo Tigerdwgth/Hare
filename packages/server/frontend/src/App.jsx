@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import Login from './Login';
 import Register from './Register';
 import Dashboard from './Dashboard';
+import ErrorText from './ErrorText';
 import { ThemeContext, getTheme } from './theme';
 import { AccentStyle, useAccentState } from './accent/react';
 import { useSignedInSession } from './signed-in-session';
@@ -33,7 +34,7 @@ export default function App() {
   return (
     <ThemeContext.Provider value={theme}>
       <AccentStyle />
-      {session.error && <div role="alert">{session.error}</div>}
+      {session.error && <ErrorText>{session.error}</ErrorText>}
       {token
         ? <Dashboard key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'

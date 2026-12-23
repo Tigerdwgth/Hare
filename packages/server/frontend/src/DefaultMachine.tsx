@@ -4,6 +4,7 @@ import type { Profile } from './profile';
 import { shortMachineId } from './machine-name';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
+import ErrorText from './ErrorText';
 
 type Machine = { machineId: string };
 type Account = { token: string; onlineMachines: Machine[] | null; value: string | null; save: (value: string | null) => Promise<void> };
@@ -49,7 +50,7 @@ export function SetDefaultMachine({ machineId }: { machineId: string }) {
   return <>
     {machineId && machineId !== account.value && <button type="button" disabled={busy} onClick={save}
       style={{ background: 'transparent', color: T.accent, border: 'none', padding: '6px', fontSize: '0.75rem', cursor: 'pointer' }}>{t('settings.setDefaultMachine')}</button>}
-    {error && <p role="alert" style={{ color: T.danger }}>{t('settings.machineSaveFailed', { error })}</p>}
+    {error && <ErrorText compact>{t('settings.machineSaveFailed', { error })}</ErrorText>}
   </>;
 }
 
@@ -95,7 +96,7 @@ export function DefaultMachineSetting() {
         </option>)}
       </select>
     </label>
-    {loadError && <p role="alert">{t('settings.machineLoadFailed', { error: loadError })}</p>}
-    {saveError && <p role="alert">{t('settings.machineSaveFailed', { error: saveError })}</p>}
+    {loadError && <ErrorText>{t('settings.machineLoadFailed', { error: loadError })}</ErrorText>}
+    {saveError && <ErrorText>{t('settings.machineSaveFailed', { error: saveError })}</ErrorText>}
   </div>;
 }

@@ -199,12 +199,12 @@ describe('桌面：顶层文件夹', () => {
   test('invalid collapse memory and a full local store surface a preference error while rows still toggle', () => {
     localStorage.setItem('folderCollapsed:@projects', '{');
     render();
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+    expect(host.querySelector('.error-text[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
     act(() => root.render(null)); localStorage.clear();
     localStorage.setItem('x', 'x'.repeat(4_999_999));
     render(); click(folderRow('官网'));
     expect(ownRows('官网')).toHaveLength(0);
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+    expect(host.querySelector('.error-text[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
   });
 
   test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {

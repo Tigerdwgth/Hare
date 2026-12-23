@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './theme';
+import ErrorText from './ErrorText';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { shortMachineId } from './machine-name';
@@ -76,8 +77,8 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
         {data && data.availableMachines.map(({ machineId }) => <label key={machineId} title={machineId}><input type="checkbox" checked={selected.includes(machineId)} onChange={e => setSelected(ids => e.target.checked ? [...ids,machineId] : ids.filter(id => id !== machineId))} />{machineName(machineId)}</label>)}
       </details>{isAdmin && <button title={t(scopeAll ? 'usage.scopeAllTitle' : 'usage.scopeSelfTitle')} aria-pressed={scopeAll} onClick={() => { setScopeAll(v => !v); setSelected([]); }}>{t(scopeAll ? 'usage.scopeAll' : 'usage.scopeSelf')}</button>}</div>
     </div>
-    {invalidDates && <p role="alert">{t('usage.invalidDates')}</p>}
-    {error && <p role="alert">{t('usage.loadFailed', { error })}</p>}
+    {invalidDates && <ErrorText>{t('usage.invalidDates')}</ErrorText>}
+    {error && <ErrorText>{t('usage.loadFailed', { error })}</ErrorText>}
     {loading && !data && <p role="status">{t('common.loading')}</p>}
     {data && <div className="usage-results" aria-busy={loading}>
       <div className="usage-overview">

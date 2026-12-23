@@ -23,6 +23,7 @@ import { useSessionAgeClock } from './useSessionAgeClock';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
+import ErrorText from './ErrorText';
 import { DIALOG_LAYER } from './layers';
 import { conversationMenuItems } from './session-conversation.js';
 import { lazyPanel } from './lazy-chunk';
@@ -539,7 +540,7 @@ function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, open
           />
         </div>}
       </div>
-      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -792,7 +793,7 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         {!collapsed && <FlatSessionRows sessions={sessions} active={active}
           openSessionKeys={openSessionKeys} callbacks={callbacks} />}
       </div>
-      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
     </div>
   );
 }
@@ -949,7 +950,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
           </UnfiledList>}
         </DropHintContext.Provider></RevealContext.Provider>
       </DndContext>
-      {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {collapse.storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
     </div>
   );
 }
