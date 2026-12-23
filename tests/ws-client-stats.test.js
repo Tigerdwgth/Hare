@@ -3,7 +3,7 @@
 // 只把周期缩短（15s / 60s → 毫秒级）以免测试太慢，节奏判定与采集都是生产代码。
 // 本文件改了 HOME / HARE_HOME，单独成文件（node --test 每个文件一个进程）。
 const assert = require('node:assert');
-const { test, after } = require('node:test');
+const { test, after, mock } = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -173,6 +173,37 @@ test('msg_deliver 新字段：from 可为 null、taskId / taskKind / fromUser �
     // 同一连接按序处理：坏消息的回执都到了，前两条若被拒，回执一定更早到
     assert.ok(!relay.received.some((m) => m.type === 'msg_undeliverable' && (m.sessionId === 's-ok' || m.sessionId === 's-old')));
   } finally {
+    await relay.close();
+  }
+});
+
+test('心跳：relay 的 ping 被一条大消息堵在后面、字节还在进来时不断开；什么都不来了才断开', async () => {
+  const relay = await startRelay({ intervalMs: 60_000 });
+  await relay.waitFor((m) => m.type === 'register');
+  const [server] = relay.sockets;
+  server.pause();   // 不读 daemon 的 ping，也就没有 pong：daemon 只能靠收到的字节判断
+  const link = relay.client._ws;
+  const { bytesRead } = link._socket;
+  relay.client._stopClientHeartbeat();   // 真定时器先停，换成拨的时钟再起
+  mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  try {
+    relay.client._startClientHeartbeat();
+    // 10 MB 的文本帧只来了头和一部分
+    const header = Buffer.alloc(10);
+    header[0] = 0x81; header[1] = 127; header.writeBigUInt64BE(10_000_000n, 2);
+    server._socket.write(header);
+    for (let i = 1; i <= 4; i++) {
+      server._socket.write(Buffer.alloc(1000, 'x'));
+      await until(() => link._socket.bytesRead >= bytesRead + 10 + i * 1000, 2000);
+      mock.timers.tick(30_000);
+      assert.strictEqual(link.readyState, WebSocket.OPEN, `第 ${i} 个 30 秒`);
+    }
+    mock.timers.tick(30_000);
+    mock.timers.tick(30_000);
+    assert.notStrictEqual(link.readyState, WebSocket.OPEN, '字节停了 60 秒');
+  } finally {
+    mock.timers.reset();
+    server.terminate();   // 停读的一端看不到对端关闭，不断开的话服务端关不掉
     await relay.close();
   }
 });

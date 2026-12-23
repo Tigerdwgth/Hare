@@ -328,15 +328,20 @@ function authenticateMachine(token, requestedMachineId) {
 }
 
 // ── 心跳常量 ──────────────────────────────────────────────────
-const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
-const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
+const HEARTBEAT = {
+  pingMs: 30_000,          // 每 30s 发一次 ping
+  pongMs: 10_000,          // ping 后 10s 内没收到 pong、期间也没有收到任何字节，就判定死连接
+  drainBytesPerSec: 100_000, // ping 排在没发完的数据后面：按这个速度给积压的字节加时
+  busyMs: 150_000,         // 大文件把 pong 堵在后面时最多等这么久（20 MB 的上传在 1.5 Mbps 上约 144s）
+};
 
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
-   *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
+   *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）；heartbeat：HEARTBEAT 的时长（测试注入用）
    */
-  constructor({ preview, traffic } = {}) {
+  constructor({ preview, traffic, heartbeat } = {}) {
+    this._heartbeat = { ...HEARTBEAT, ...heartbeat };
     const config = loadConfig().server;
     this.publicHttpsOrigin = httpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin, 'HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin');
     /** @type {import('./feishu-sync.mts').FeishuSync | null} */
@@ -351,7 +356,7 @@ class RelayServer {
     //   各自声明的终端尺寸（null = 还没报过尺寸，不参与尺寸协商）
     this.browsers = new Map();
     this._browserId = 0;
-    this._pingTimers = new Map();    // ws → { pingInterval, pongTimeout }
+    this._pingTimers = new Map();    // ws → { pingInterval, pongTimeout, pingAt, bytesRead }
     this._sessionSizes = new Map();  // "machineId:sessionId" → 已下发给开发机的权威尺寸
     // 等待定向回执的浏览器：`machineId\0回执类型\0配对字段` → { waiting: Set<browserId>, at }。
     // 回执到达即删；机器断线、浏览器断线时清掉各自的条目；等不到回执的超过 REPLY_TTL_MS 清掉，
@@ -1087,23 +1092,33 @@ class RelayServer {
   }
 
   // ── 心跳管理 ────────────────────────────────────────────────
-  // 对每个 ws 连接启动 ping 定时器，超时未 pong 则主动断开
+  // 对每个 ws 连接启动 ping 定时器，超时未 pong 则主动断开。
+  // 控制帧插不进一条大消息的中间：慢网上传文件时 pong、下载文件时 ping 都要排队，所以收到的字节还在涨就继续等，
+  // 有没发完的积压就按积压加时；两种情况从第一个没回的 ping 起最多等 busyMs。
   _startHeartbeat(ws, label) {
     this._stopHeartbeat(ws);
-    const state = {
-      pingInterval: setInterval(() => {
-        if (ws.readyState !== 1) { this._stopHeartbeat(ws); return; }
-        ws.ping();
-        state.pongTimeout = setTimeout(() => {
-          console.warn(`[relay] 💀 ${label} 心跳超时，断开连接`);
-          ws.terminate();  // 强制断开，触发 close 事件走正常清理流程
-        }, PONG_TIMEOUT);
-      }, PING_INTERVAL),
-      pongTimeout: null,
+    const { pingMs, pongMs, drainBytesPerSec, busyMs } = this._heartbeat;
+    const socket = ws._socket;
+    const state = { pingInterval: null, pongTimeout: null, pingAt: 0, bytesRead: 0 };
+    const arm = (delay) => {
+      const left = state.pingAt + busyMs - Date.now();
+      state.bytesRead = socket.bytesRead;
+      state.pongTimeout = setTimeout(() => {
+        if (socket.bytesRead > state.bytesRead && Date.now() - state.pingAt < busyMs) { arm(pongMs); return; }
+        console.warn(`[relay] 💀 ${label} 心跳超时，断开连接`);
+        ws.terminate();  // 强制断开，触发 close 事件走正常清理流程
+      }, Math.min(delay, left));
     };
-    ws.on('pong', () => {
-      if (state.pongTimeout) { clearTimeout(state.pongTimeout); state.pongTimeout = null; }
-    });
+    state.pingInterval = setInterval(() => {
+      if (ws.readyState !== 1) { this._stopHeartbeat(ws); return; }
+      // 上一个 ping 还在等时照样发：开发机靠收到 ping 判断连接活着（lib/ws-client.js）。但定时器只有一个
+      const backlog = ws.bufferedAmount;
+      ws.ping();
+      if (state.pongTimeout) return;
+      state.pingAt = Date.now();
+      arm(pongMs + backlog / drainBytesPerSec * 1000);
+    }, pingMs);
+    ws.on('pong', () => { clearTimeout(state.pongTimeout); state.pongTimeout = null; });
     this._pingTimers.set(ws, state);
   }
 
