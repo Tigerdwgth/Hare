@@ -251,6 +251,8 @@ relay 是单进程、单线程处理消息：每个任务变更在一个同步�
   调用方已经有一个 in_progress 的任务时默认拒绝（`busy`），`allowMultiple: true` 可放开。
 - 浏览器的编辑（改标题 / 正文 / 优先级 / 拖列）带上看到的 `version`（`ifVersion`），不一致回 `conflict`，前端用最新数据重画，**不静默覆盖**。
   agent 的状态变更不强制带 `ifVersion`（状态机的起点校验已经挡住了大部分冲突），带了就校验。
+- 广播给浏览器的是不带 `events` 的摘要（含 `lastEvent` 与 `version`），只发给握手时声明 `capability=task-summary/1` 的页面；
+  打开着的详情发现手里的事件比任务旧，就用 `get_task` 重取。没声明的旧页面仍收全量，否则它的时间线会被清空。
 
 ### 2.7 与负载均衡结合：拉 + 推
 

@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
   groupTasksByColumn, formatSince, formatEventTime, isWaitingForWorker, isTerminalStatus, eventSummary, moveTargets,
   requirementsText, TASK_STATUS_LABEL,
 } from '../tasks';
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from '../TaskParts';
-import { priorityColor, reviewerText } from '../task-ui';
+import { priorityColor, reviewerText, useTaskHistory } from '../task-ui';
 import TaskCreateForm from '../TaskCreateForm';
 import OrchestrationTree from '../OrchestrationTree';
 import FanoutForm from '../FanoutForm';
@@ -104,8 +104,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
 function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit, onOpenSession }) {
   const T = useTheme();
   const t = useT();
-  const { getTask } = tasks;
-  useEffect(() => { getTask(task.id); }, [task.id, getTask]);
+  useTaskHistory(task, tasks.getTask);
   const reviewer = reviewerText(task, tasks);
   const req = requirementsText(task.requirements);
   return (

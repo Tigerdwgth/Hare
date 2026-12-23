@@ -515,6 +515,39 @@ describe('看板', () => {
   });
 });
 
+describe('打开着的详情', () => {
+  test('relay 只推摘要时保留时间线并重取事件；断线重连后补取；全量推送（旧 relay）不多取', async () => {
+    await boot();
+    expect(ws().url).toContain('capability=task-summary%2F1');
+    await openBoard();
+    await click(card('T-3'));
+    const kinds = () => Array.from(drawer('T-3').querySelectorAll('[data-event-kind]')).map(li => li.dataset.eventKind);
+    const base = fixtures()[2];
+    const created = ev('created', 'alice', undefined, NOW - 7_300_000);
+    const note = ev('note', 'alice', '进展', NOW - 1000);
+    await act(async () => { ws().emit({ type: 'task', task: { ...base, events: [created] } }); });
+    expect(sent('get_task')).toHaveLength(1);
+
+    const next = { ...base, version: base.version + 1, title: '新标题', lastEvent: note };
+    await act(async () => { ws().emit({ type: 'task', task: next }); });
+    expect(drawer('T-3').textContent).toContain('新标题');
+    expect(kinds()).toEqual(['created']);
+    expect(sent('get_task')).toHaveLength(2);
+    await act(async () => { ws().emit({ type: 'task', task: { ...next, events: [created, note] } }); });
+    expect(kinds()).toEqual(['created', 'note']);
+    expect(sent('get_task')).toHaveLength(2);
+
+    // 重新连上时 relay 推的是整份摘要
+    const later = { ...next, version: next.version + 1 };
+    await act(async () => { ws().emit({ type: 'tasks', tasks: [later], workers: [] }); });
+    expect(sent('get_task')).toHaveLength(3);
+
+    await act(async () => { ws().emit({ type: 'task', task: { ...later, version: later.version + 1, events: [created, note, note] } }); });
+    expect(kinds()).toEqual(['created', 'note', 'note']);
+    expect(sent('get_task')).toHaveLength(3);
+  });
+});
+
 describe('会话行', () => {
   test('状态灯旁的任务号；点它在看板上打开那个任务', async () => {
     await boot();

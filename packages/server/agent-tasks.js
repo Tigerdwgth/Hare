@@ -25,6 +25,8 @@ const projectFolders = require('./session-folders.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
 const MESSAGING_CAPABILITY = 'messaging/1';
+/** 浏览器握手时声明：任务变化只要摘要，打开着的详情自己用 get_task 取事件。 */
+const TASK_SUMMARY_CAPABILITY = 'task-summary/1';
 const DEBOUNCE_MS = 2000;
 const AUTO_RELEASE_MS = 30 * 60_000;
 const CHECK_INTERVAL_MS = 60_000;
@@ -315,7 +317,10 @@ class AgentTasks {
   }
 
   _publish(task) {
-    this.relay._broadcast({ type: 'task', task: full(task) });
+    const wantsSummary = b => b.capabilities.includes(TASK_SUMMARY_CAPABILITY);
+    this.relay._broadcast({ type: 'task', task: summary(task) }, null, wantsSummary);
+    // 旧页面收到不带事件的新版本会清空详情里的时间线，继续发全量
+    this.relay._broadcast({ type: 'task', task: full(task) }, null, b => !wantsSummary(b));
     this.relay._agents?.onTasksChanged();
     if (task.auto && task.status === 'todo' && !task.assignee && !this.isBlocked(task)) this._scheduleAuto();
   }
