@@ -200,7 +200,7 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     /** Ctrl+C: the session outlives the test, and what is left at its prompt would become part of the next command. */
     fun clearPrompt() {
         tap("[...document.querySelectorAll('.mobile-terminal-keys button')].find(b => b.textContent === '^C')")
-        waitForOutput("^C")
+        waitForPage("the empty prompt", "[...$TERMINAL.children].map(row => row.textContent.trim()).filter(Boolean).at(-1) === '$'")
     }
 
     fun waitForOutput(text: String) = waitForPage("$text in the terminal", "$TERMINAL?.textContent.includes(${JsonPrimitive(text)})")
