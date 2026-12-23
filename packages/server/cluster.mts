@@ -7,13 +7,14 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { ClusterConfig, ClusterNode } from './cluster-config.mts';
 import { AUTH_HEADER, nodeById, signRequest, verifyRequest } from './cluster-config.mts';
 import type { NodeStatus, Role } from './cluster-election.mts';
-import { retryFailedMs } from './cluster-election.mts';
-import type { ClusterState } from './cluster-state.mts';
+import { isOld, retryFailedMs } from './cluster-election.mts';
+import type { ClusterState, Stamp } from './cluster-state.mts';
 import { Election, parseState } from './cluster-state.mts';
 import type { Manifest } from './cluster-sync.mts';
 import { backupDataFiles, FollowerFiles, LeaderFiles } from './cluster-sync.mts';
@@ -58,6 +59,8 @@ interface Response { status: number; body: Buffer; headers: http.IncomingHttpHea
 
 /** 量时长用单调时钟：对时、改系统时间都不影响（刚开机的机器常常是联网之后时间才跳到对的）。 */
 const steadyNow = () => performance.now();
+/** 跨进程量停了多久：重启前后都读得到的两种时钟（cluster-state.mts 的 #stoppedBriefly）。 */
+const stamp = (): Stamp => ({ wall: Date.now(), up: os.uptime() * 1000 });
 
 export class Cluster {
   readonly cfg: ClusterConfig;
@@ -105,7 +108,7 @@ export class Cluster {
     this.#election = new Election({
       cfg: this.cfg, state: this.#loadState(), now: this.#beat.steady,
       hasData: () => fs.existsSync(path.join(this.#dir, 'users.db')),
-      save: (state) => this.#saveState(state),
+      save: (state) => this.#saveState(state), stamp,
     });
     this.#refreshMembers();
   }
@@ -151,13 +154,14 @@ export class Cluster {
     if (gap <= this.cfg.failoverMs) return;
     this.#beat = { steady: steadyNow(), wall: this.#now() };
     this.#log(`停了 ${Math.round(gap / 1000)} 秒（睡眠或进程被挂起）：重新看一遍其他节点`);
-    this.#election.resumed(this.#beat.steady);
+    this.#election.resumed(this.#beat.steady, gap);
   }
 
   /** 一轮：问状态 → 决定角色 → 跟随者跟一轮数据。上一轮没完就跳过。 */
   async tick(): Promise<void> {
     this.#checkResumed();
     this.#beat = { steady: steadyNow(), wall: this.#now() };
+    this.#election.beat();
     if (this.#ticking || this.#promoting) return;
     this.#ticking = true;
     try {
@@ -269,14 +273,16 @@ export class Cluster {
     const requester = verifyRequest(this.cfg, req.headers[AUTH_HEADER], 'GET', url, this.#now());
     if (!requester) return json(401, { code: 'cluster_unauthorized' });
     this.#checkResumed();
-    this.#election.asked(steadyNow());
     const leads = this.#election.leads(requester);
     const u = new URL(url, 'http://local');
     if (u.pathname === '/api/cluster/status') {
       return json(200, leads ? { ...this.status(requester), manifestHash: this.#leaderFiles.manifest(this.term).hash } : this.status(requester));
     }
     if (!leads) return json(409, { code: 'not_leader', leader: this.leader });
-    if (u.pathname === '/api/cluster/manifest') return json(200, this.#leaderFiles.manifest(this.term));
+    if (u.pathname === '/api/cluster/manifest') {
+      this.#election.pulled();
+      return json(200, this.#leaderFiles.manifest(this.term));
+    }
     if (u.pathname === '/api/cluster/file') {
       const from = u.searchParams.get('from');
       const prefix = u.searchParams.get('prefix');
@@ -327,24 +333,23 @@ export class Cluster {
     }
   }
 
-  #demote(leader: string, why: 'rank' | 'served' | 'stale'): void {
+  #demote(leader: string, why: 'rank' | 'older' | 'stale'): void {
+    this.#election.demoted();
     this.#log({
       rank: `${leader} 排得更前、也在当主：让位`,
-      served: `${leader} 也在当主，留下的是它：让位`,
+      older: `${leader} 也在当主，留下的是它：让位`,
       stale: `本节点启动时没有别的节点作证就当了主，${leader} 那边有接着往下写的数据：让位`,
     }[why]);
     this.#halt();
     let backup: string | null = null;
-    let kept = true;
     try {
       backup = backupDataFiles(this.#dir);
+      this.#election.backedUp();
       if (backup) this.#log(`本机数据已备份到 ${backup}`);
     } catch (error) {
       // 备份不了（磁盘满）也得让位；重新加入后备份成功之前不会覆盖本机的数据（#syncFrom）
-      kept = false;
       this.#log(`让位前备份失败，同步新主的数据之前会再备份：${(error as Error).message}`);
     }
-    this.#election.demoted(kept);
     this.#opts.onDemote(leader, backup);
   }
 
@@ -393,6 +398,7 @@ export class Cluster {
 
   async #pollPeers(): Promise<void> {
     await Promise.all(this.cfg.nodes.filter((n) => n.id !== this.cfg.self).map(async (node) => {
+      const askedAt = steadyNow();
       try {
         const r = await this.#get(node, '/api/cluster/status', REQUEST_TIMEOUT_MS);
         this.#noteRefusal(node.id, r.status);
@@ -400,9 +406,9 @@ export class Cluster {
         const status = JSON.parse(r.body.toString()) as NodeStatus;
         if (status.id !== node.id) return;
         // 旧版节点一开始接任就报自己是主，起不来也一直这么报：另外问一次它是不是真的在服务
-        const claims = status.role === 'leader' && status.mark === undefined;
+        const claims = status.role === 'leader' && isOld(status);
         const serving = !claims || (await this.#get(node, '/api/build', REQUEST_TIMEOUT_MS)).status !== 503;
-        this.#election.observe(status, serving, steadyNow());
+        this.#election.observe(status, serving, steadyNow(), askedAt);
       } catch { /* 连不上：seenAt 不更新，failoverMs 后算失联 */ }
     }));
   }
@@ -438,7 +444,7 @@ export class Cluster {
       const from = f.headers[FROM_HEADER];
       return { body: f.body, sha256: String(f.headers['x-sha256'] || ''), ...(typeof from === 'string' && { from: Number(from) }) };
     });
-    this.#election.synced(from, manifest.term);
+    this.#election.synced(from, manifest.term, steadyNow());
     const hash = manifest.hash;
     this.#synced = typeof hash === 'string' ? { leader: leaderId, manifest: { ...manifest, hash } } : null;
     // 没取清单时，这一轮对上的是 status 那一刻主的数据

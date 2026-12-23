@@ -1,49 +1,65 @@
 // packages/server/cluster-state.mts
 // 多入口 relay（docs/multi-relay.md 第 3 节）：一个节点的选主状态，和它存在 cluster-state.json 里的部分。
 //
-// 判断规则在 cluster-election.mts（纯函数）；这里管状态怎么变：角色、数据的印记、接任失败的记号、对外怎么报。
+// 判断规则在 cluster-election.mts（纯函数）；这里管状态怎么变：角色、数据的来历、接任失败的记号、对外怎么报。
 // 不碰网络、文件和定时器，时间由调用方传进来（单调时钟的毫秒数），所以 cluster.mts 和
 // tests/cluster-simulation.test.mts 用的是同一份代码。
+import crypto from 'node:crypto';
 import type { ClusterConfig } from './cluster-config.mts';
 import { rankOf } from './cluster-config.mts';
-import type { Decision, Mark, NodeStatus, PeerView, Role } from './cluster-election.mts';
-import { decide, isHealthy, isResuming, losesData, outranks, reachablePeers } from './cluster-election.mts';
+import type { History, Reign } from './cluster-history.mts';
+import { append, losesWrites, MAX_REIGNS, oldReignId } from './cluster-history.mts';
+import type { Decision, NodeStatus, PeerView, Role, SelfState } from './cluster-election.mts';
+import { blockers, decide, isHealthy, isLone, isOld, isSuccessor, liveHistory, quickRestartMs, reachablePeers } from './cluster-election.mts';
+
+/** 本机的两种时钟（毫秒）：系统时间，和开机以来多久。 */
+export interface Stamp { wall: number; up: number }
 
 /**
  * cluster-state.json 的内容。旧版只读写 term：回退到旧版时其余几项被丢掉，再升级回来按「只有 term」处理（parseState）。
  */
 export interface ClusterState {
   term: number;
-  mark: Mark;
-  /**
-   * 从旧版升上来时文件里的届数：这份数据是不是那一任主写的，单看自己这边证明不了（旧版一试着接任届数就加一）。
-   * 别的节点能证明自己就是那一任主（#recognise），或者同步过另一台主之后，就没有这一项了。
-   */
-  unproven?: number;
+  history: History;
   /**
    * 接任没成的记分：起 relay 之前先加 1，起好了清零；抛错再加 1。满 2 分（FAILED）算失败过，不再参加接任，同步过另一台主的数据后清零。
    * 所以起到一半进程没了（断电、内存不够）可以再试一次，抛错或连着两次没起来就算失败。
    */
   strikes: number;
-  /** 现在这份数据已经备份好、等着被另一台主的数据覆盖：不用再备份，没有主时排在所有节点后面（#claim）。 */
+  /** 让过位，或正要被另一台主的数据覆盖：这份数据已经认输，没有主时排在所有节点后面，同步过或自己又当了主才清掉。 */
+  yielded: boolean;
+  /** 现在这份数据已经备份好：不用再备份。 */
   saved: boolean;
+  /** 最后一段是自己没人作证的任期，而且有节点来同步过它。 */
+  shared: boolean;
+  /** 当主时每 pollMs 记下本机的时钟，和那时最后一任写了多久：重启时知道停了多久、停之前写到哪。 */
+  led?: Stamp & { ms: number };
 }
 
 const FAILED = 2;
 
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
+function parseReign(raw: unknown): Reign | null {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  if (typeof r.id !== 'string' || typeof r.by !== 'string' || !count(r.term) || !count(r.ms)) return null;
+  return { id: r.id, by: r.by, term: r.term, ms: r.ms, ...(r.old === true && { old: true }), ...(r.cold === true && { cold: true }) };
+}
+
 /** raw 是 cluster-state.json 解析出来的内容，没有这个文件传 null。 */
 export function parseState(raw: unknown, self: string): ClusterState {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const term = Number.isSafeInteger(r.term) && (r.term as number) >= 0 ? r.term as number : 0;
-  const m = (r.mark && typeof r.mark === 'object' ? r.mark : {}) as Record<string, unknown>;
-  const mark: Mark = count(m.term) && count(m.era) && count(m.served) && (m.by === null || typeof m.by === 'string')
-    ? { term: m.term, by: m.by, era: m.era, served: m.served }
-    // 旧版写的：数据是哪一任主的不知道。从没当过主也没跟过：原来的单机 relay，数据是自己的
-    : { term, by: term ? null : self, era: 0, served: 0 };
-  const unproven = 'mark' in r ? r.unproven : term || undefined;
-  return { term, mark, ...(count(unproven) && { unproven }), strikes: count(r.strikes) ? r.strikes : 0, saved: r.saved === true };
+  const reigns = Array.isArray(r.history) ? r.history.map(parseReign) : [null];
+  const history: History = reigns.every((x) => x !== null) ? reigns.slice(-MAX_REIGNS)
+    // 只有届数（旧版写的，或第一次以集群方式启动）：先当自己是那一任的主，没核对过。旧版一试着接任届数就加一，单看它证明不了什么；
+    // 别的节点的来历里有这一任（#recognise）才算数。从没当过主也没跟过（0）的是原来的单机 relay，数据就是自己的
+    : [{ id: oldReignId(self, term), by: self, term, ms: 0, old: true, ...(term > 0 && { cold: true }) }];
+  const led = (r.led && typeof r.led === 'object' ? r.led : {}) as Record<string, unknown>;
+  return {
+    term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, saved: r.saved === true, shared: r.shared === true,
+    ...(count(led.wall) && count(led.up) && count(led.ms) && { led: { wall: led.wall, up: led.up, ms: led.ms } }),
+  };
 }
 
 export interface ElectionOptions {
@@ -53,6 +69,8 @@ export interface ElectionOptions {
   hasData: () => boolean;
   /** 写 cluster-state.json，写成了没有。写不进去（磁盘满）不能挡住选主，所以不抛 */
   save: (state: ClusterState) => boolean;
+  /** 本机此刻的时钟 */
+  stamp: () => Stamp;
   now: number;
 }
 
@@ -60,82 +78,129 @@ export class Election {
   readonly #cfg: ClusterConfig;
   readonly #hasData: () => boolean;
   readonly #save: (state: ClusterState) => boolean;
+  readonly #stamp: () => Stamp;
   readonly #peers = new Map<string, PeerView>();
   /** 旧版节点报自己是主、却对请求回 503：从什么时候开始的 */
   readonly #unserving = new Map<string, number>();
+  /** 旧版节点 → 上一次看到它和自己跟同一台主（或跟着自己）：那时自己这份数据的最后一任，和时刻 */
+  readonly #kin = new Map<string, { reign: string; at: number }>();
+  /** 正跟着的旧版主是从自己跟的上一台主那里正当接任的（#kin），它的数据接在自己的后面 */
+  #heir = false;
   #state: ClusterState;
   #role: Role = 'candidate';
   #leader: string | null = null;
   /** 当主：relay 起好了，在服务 */
   #ready = false;
+  /** 跟随：和现在（或刚失联）的这台主同步过 */
+  #fresh = false;
+  /** 上次停下时自己是主，只停了一下（quickRestartMs） */
+  #quick: boolean;
+  /** 这次接任之后来历怎么记：接着自己那一任，还是新的一任；新的一任有没有别的节点作证 */
+  #reign: 'same' | 'next' | 'cold' = 'cold';
   #bootAt: number;
   #leaderSeenAt: number;
   #healthyAt: number;
-  /** 正等着排在自己前面的节点接任：对旧版节点报 hasData = false，免得它反过来等自己 */
+  /** 正等着旧版节点先接任：对外报 hasData = false，免得它反过来等自己 */
   #deferring = false;
-  /** 第一次和别的节点有来往（它答过话，或来问过状态） */
-  #contactAt: number | null = null;
-  #lone = false;
-  /** lone 时核对过、可以让它看到自己是主的节点 */
+  /** 核对过、可以让它看到自己是主的节点 */
   readonly #cleared = new Set<string>();
   /** 这次当主有没有领过届数：一个节点都没联系上时不领 */
   #numbered = false;
-  #baseTerm = 0;
   /** 上次落盘之后又当了多久的主 */
   #unsaved = 0;
   #countedAt = 0;
+  /** 跟着旧版主：上一次同步完的时刻 */
+  #syncedAt = 0;
+  /** 裁定过要让位的主 → 上一次看到它还是主的时刻 */
+  readonly #held = new Map<string, number>();
   #over: readonly string[] = [];
-  #rivalSince: number | null = null;
+  /** 更靠前的那台主：是谁、从什么时候起一直看得到、从什么时候起预告让位给它 */
+  #rival: { id: string; since: number; leavingSince: number | null } | null = null;
 
   constructor(opts: ElectionOptions) {
     this.#cfg = opts.cfg;
     this.#state = opts.state;
     this.#hasData = opts.hasData;
     this.#save = opts.save;
+    this.#stamp = opts.stamp;
     this.#bootAt = this.#leaderSeenAt = this.#healthyAt = opts.now;
+    this.#quick = this.#pickUp();
   }
 
   get role(): Role { return this.#role; }
   get leader(): string | null { return this.#leader; }
   get ready(): boolean { return this.#ready; }
-  get lone(): boolean { return this.#lone; }
+  /** 当着主，数据还没和每台核对过。 */
+  get lone(): boolean { return this.#role === 'leader' && isLone(this.#state.history); }
   get term(): number { return this.#state.term; }
   /** 上次接任失败了（没有时是 0）；数字越大失败得越多。 */
   get failed(): number { return this.#state.strikes >= FAILED ? this.#state.strikes : 0; }
   get state(): ClusterState { return this.#state; }
   peer(id: string): PeerView | undefined { return this.#peers.get(id); }
 
+  get #last(): Reign | undefined { return this.#state.history.at(-1); }
+
   #put(patch: Partial<ClusterState>): boolean {
     this.#state = { ...this.#state, ...patch };
     return this.#save(this.#state);
   }
 
+  /** 最后一段改成这样。 */
+  #ended(patch: Partial<Reign>): History {
+    return [...this.#state.history.slice(0, -1), { ...this.#last!, ...patch }];
+  }
+
+  /**
+   * 重启之前自己是主：最后一任补上停之前写到的（平时每 failoverMs 才记进来历）。返回是不是数据都核对过、而且只停了一下。
+   */
+  #pickUp(): boolean {
+    const { led, saved, yielded, history } = this.#state;
+    if (!led || this.#last?.by !== this.#cfg.self || this.#last.old) return false;
+    this.#state = { ...this.#state, history: this.#ended({ ms: led.ms }) };
+    return !isLone(history) && !saved && !yielded && this.#away() < quickRestartMs(this.#cfg);
+  }
+
+  /**
+   * 从上次当主到现在停了多久。两种时钟都要对得上，按大的算：开机时系统时间可能还停在上次关机，
+   * 而机器重启过的话开机以来的时长会变小；有一种倒退了就是说不准。
+   */
+  #away(): number {
+    const now = this.#stamp();
+    const gaps = [now.wall - this.#state.led!.wall, now.up - this.#state.led!.up];
+    return Math.min(...gaps) < 0 ? Infinity : Math.max(...gaps);
+  }
+
+  /** 此刻的时钟和写到哪。 */
+  #led(): Stamp & { ms: number } {
+    return { ...this.#stamp(), ms: this.#last!.ms + this.#unsaved };
+  }
+
   // ── 别的节点 ────────────────────────────────────────────────────────────
 
   /**
-   * 一个节点答了状态。serving 只对旧版主有意义：它一开始接任就报自己是主，起不来也一直这么报，
+   * 一个节点答了状态；askedAt 是发出请求的时刻。serving 只对旧版主有意义：它一开始接任就报自己是主，起不来也一直这么报，
    * 所以另外问一次它是不是真的在服务；不在服务的按「正在接任」看，拖过 isolatedMs 就当它接任不了。
    * 跟着这样一台主的旧版节点看不出来、不会去接任，也不用等它们。
    */
-  observe(status: NodeStatus, serving: boolean, now: number): void {
-    this.#contactAt ??= now;
+  observe(status: NodeStatus, serving: boolean, now: number, askedAt: number): void {
     let seen = status;
-    if (status.role === 'leader' && status.mark === undefined && !serving) {
+    if (status.role === 'leader' && isOld(status) && !serving) {
       const since = this.#unserving.get(status.id) ?? now;
       this.#unserving.set(status.id, since);
       const starting = now - since < this.#cfg.isolatedMs;
       seen = { ...status, role: 'candidate', leader: null, hasData: starting, promoting: starting };
     } else {
       this.#unserving.delete(status.id);
-      const stuck = status.mark === undefined && status.role === 'follower' ? this.#unserving.get(status.leader ?? '') : undefined;
+      const stuck = isOld(status) && status.role === 'follower' ? this.#unserving.get(status.leader ?? '') : undefined;
       if (stuck !== undefined && now - stuck >= this.#cfg.isolatedMs) seen = { ...status, hasData: false };
     }
-    this.#peers.set(status.id, { status: seen, seenAt: now });
+    if (isOld(status) && status.role === 'follower' && status.leader === this.#leader && this.#last && (this.#ready || this.#fresh)) this.#kin.set(status.id, { reign: this.#last.id, at: now });
+    this.#peers.set(status.id, { status: seen, seenAt: now, askedAt });
   }
 
-  /** 有节点来问过状态：它连得上自己，自己未必连得上它。 */
-  asked(now: number): void {
-    this.#contactAt ??= now;
+  /** 有节点来取清单：没人作证的这一任从此有了别的副本，下次再单独启动要另记一任（#begin）。 */
+  pulled(): void {
+    if (this.#last?.cold && !this.#state.shared) this.#put({ shared: true });
   }
 
   /** 移出节点表的不再算数。 */
@@ -143,14 +208,25 @@ export class Election {
     for (const id of this.#peers.keys()) if (!keep(id)) this.#peers.delete(id);
   }
 
-  /** 进程被挂起过（笔记本睡眠）：这段时间里别人可能已经换了主，手里的状态都作废，和刚启动一样重新看一遍。 */
-  resumed(now: number): void {
+  /**
+   * 进程被挂起过 gap 毫秒（笔记本睡眠）：手里的状态都作废，和刚启动一样重新看一遍。
+   * 久到别人可能已经换了主，当着主的就和没人作证的启动一样算。
+   */
+  resumed(now: number, gap: number): void {
     this.#peers.clear();
-    this.#contactAt = null;
+    this.#kin.clear();
+    this.#heir = false;
     this.#bootAt = this.#healthyAt = now;
-    this.#rivalSince = null;
-    if (this.#role === 'leader') { this.#lone = true; this.#cleared.clear(); this.#countedAt = now; this.#baseTerm = this.#state.mark.term; }
-    else { this.#role = 'candidate'; this.#leader = null; }
+    this.#rival = null;
+    this.#held.clear();
+    this.#quick = this.#fresh = false;
+    if (this.#role !== 'leader') { this.#role = 'candidate'; this.#leader = null; return; }
+    this.#countedAt = now;
+    if (gap < quickRestartMs(this.#cfg) || !this.#ready) return;
+    this.#persistServed();
+    this.#cleared.clear();
+    this.#reign = this.#coldReign();
+    this.#begin();
   }
 
   // ── 每轮一次 ────────────────────────────────────────────────────────────
@@ -161,74 +237,144 @@ export class Election {
     if (alive.some(isHealthy)) this.#healthyAt = now;
     this.#count(now);
     this.#recognise(alive);
-    const data = this.#claim();
-    const above = alive.some((p) => p.role === 'leader' && rankOf(this.#cfg, p.id) < rankOf(this.#cfg, this.#cfg.self));
-    this.#rivalSince = this.#role === 'leader' && above ? this.#rivalSince ?? now : null;
-    const d = decide(this.#cfg, {
-      role: this.#role, leader: this.#leader, bootAt: this.#bootAt, leaderSeenAt: this.#leaderSeenAt, mark: data,
-      failed: this.failed, healthyAt: this.#healthyAt, served: this.#served(), baseTerm: this.#baseTerm,
-      lone: this.#lone, cleared: this.#cleared, over: this.#over, rivalSince: this.#rivalSince,
-    }, this.#peers, now);
-    this.#deferring = this.#role !== 'leader' && !!data && alive.some((p) => isHealthy(p) && outranks(this.#cfg, p, data));
+    this.#watchRivals(alive, now);
+    const self = this.#self();
+    const d = decide(this.#cfg, self, this.#peers, now);
+    if (d.action === 'follow') this.#heir = self.kin.has(d.leader);
+    this.#deferring = this.#role !== 'leader' && !!self.history && this.#waitsForOld(self, alive);
     if (d.action === 'stay' || d.action === 'follow') this.#leaderSeenAt = now;
-    if (d.action === 'follow') { this.#role = 'follower'; this.#leader = d.leader; }
+    if (d.action === 'follow') { this.#role = 'follower'; this.#leader = d.leader; this.#fresh = this.#quick = false; }
     if (d.action === 'stay' && this.#role === 'leader') {
-      this.#over = d.over ?? this.#over.filter((id) => alive.some((p) => p.id === id && p.role === 'leader'));
+      this.#over = d.over ?? [];
+      for (const id of this.#over) this.#held.set(id, now);
       for (const p of alive) this.#cleared.add(p.id);
-      if (this.#lone && this.#vouched(now)) this.#lone = false;
+      if (!alive.some((p) => p.role === 'leader')) this.#vouch();
       this.#number(alive);
     }
     return d;
   }
 
-  /**
-   * 不再算 lone：每台都核对过了；或联系上第一台之后又过了 isolatedMs（网络早就通了，还没答话的是真的不在）。
-   */
-  #vouched(now: number): boolean {
-    if (this.#cfg.nodes.every((n) => n.id === this.#cfg.self || this.#cleared.has(n.id))) return true;
-    return this.#contactAt !== null && now - this.#contactAt >= this.#cfg.isolatedMs;
+  #self(): SelfState {
+    // 主失联的时候它还跟着才算：早就离线的，手里是旧的一份
+    const recent = this.#leaderSeenAt - this.#cfg.failoverMs;
+    const kin = new Set([...this.#kin].filter(([, k]) => k.reign === this.#last?.id && k.at >= recent).map(([id]) => id));
+    return {
+      role: this.#role, leader: this.#leader, bootAt: this.#bootAt, leaderSeenAt: this.#leaderSeenAt, history: this.#claim(),
+      failed: this.failed, healthyAt: this.#healthyAt, fresh: this.#fresh, quick: this.#quick, kin,
+      cleared: this.#cleared, held: new Set(this.#held.keys()), leavingSince: this.#rival?.leavingSince ?? null,
+    };
+  }
+
+  /** 等的都是旧版节点，或等的那台新版节点自己也在等旧版的：让旧版的先来。 */
+  #waitsForOld(self: SelfState, alive: NodeStatus[]): boolean {
+    const { ahead, old } = blockers(this.#cfg, self, alive);
+    return ahead ? !ahead.hasData : old.length > 0;
+  }
+
+  /** 另外几台主：裁定过的记到它不再当主、或很久没见；更靠前的那台等不到它裁定时开始预告让位。 */
+  #watchRivals(alive: NodeStatus[], now: number): void {
+    for (const [id, seenAt] of this.#held) {
+      const p = this.#peers.get(id);
+      if (alive.some((x) => x.id === id)) { if (p!.status.role === 'leader') this.#held.set(id, now); else this.#held.delete(id); }
+      // 裁定最多对外报到它失联为止，对方只认 failoverMs 之内问来的裁定：再过这么久它就不会凭旧的裁定让位了
+      else if (now - seenAt >= 3 * this.#cfg.failoverMs) this.#held.delete(id);
+    }
+    const rank = (id: string) => rankOf(this.#cfg, id);
+    const above = alive.filter((p) => p.role === 'leader' && rank(p.id) < rank(this.#cfg.self)).sort((a, b) => rank(a.id) - rank(b.id))[0];
+    if (this.#role !== 'leader' || !above) { this.#rival = null; return; }
+    if (this.#rival?.id !== above.id) this.#rival = { id: above.id, since: now, leavingSince: null };
+    if (now - this.#rival.since >= this.#cfg.isolatedMs) this.#rival.leavingSince ??= now;
+  }
+
+  /** 节点表里每台都核对过、没有另外的主：这份数据就是最新的，不再是没人作证的。 */
+  #vouch(): void {
+    if (!isLone(this.#state.history) || !this.#cfg.nodes.every((n) => n.id === this.#cfg.self || this.#cleared.has(n.id))) return;
+    this.#put({ history: this.#state.history.map(({ cold: _, ...r }) => r), shared: false });
   }
 
   /**
-   * 拿来和别的节点比的印记；没有数据是 null。让过位的数据已经认输：同步到新主的数据之前按最旧的算，
-   * 不会因为新主恰好重启又冒出来。自己又当了主就恢复。
+   * 拿来和别的节点比的来历；没有数据、或本节点不在节点表里（被移出的开发机永远不接任）是 null。
+   * 认输过的数据在同步到新主的数据之前按最旧的算，不会因为新主恰好重启又冒出来。自己又当了主就恢复。
    */
-  #claim(): Mark | null {
-    if (this.#role !== 'leader' && !this.#hasData()) return null;
-    return this.#state.saved && this.#role !== 'leader' ? { term: 0, by: this.#cfg.self, era: 0, served: 0 } : this.#state.mark;
+  #claim(): History | null {
+    if (rankOf(this.#cfg, this.#cfg.self) < 0) return null;
+    if (this.#role === 'leader') return this.#ready ? this.#ended({ ms: this.#last!.ms + this.#unsaved }) : this.#state.history;
+    if (!this.#hasData()) return null;
+    return this.#state.saved || this.#state.yielded ? [] : this.#state.history;
   }
 
   /**
-   * 从旧版升上来的主：有跟随者还认自己，或者有节点的数据就是从那一任的自己这里同步的，说明那一任主是自己。
-   * 升级之后已经接着当了多久主都算数，补上届数，免得那些节点手里的旧数据看着比自己的新。
+   * 从旧版升上来、只知道届数：别的节点的来历里有自己这一任，或有旧版跟随者还认自己是这一届的主，说明那一任主确实是自己。
+   * 接上它们那边更早的来历。自己升级之后写的（后面的几段）不动。同步过另一台主之后就没有这一段了。
    */
   #recognise(alive: NodeStatus[]): void {
-    const { unproven, ...state } = this.#state;
+    const [root, ...rest] = this.#state.history;
     const self = this.#cfg.self;
-    if (unproven === undefined || !alive.some((p) => (p.role === 'follower' && p.leader === self && p.term === unproven)
-      || (p.mark?.by === self && p.mark.term === unproven))) return;
-    this.#state = state;
-    this.#put({ mark: { ...state.mark, by: self, era: unproven } });
+    if (!root?.old || !root.cold || root.by !== self) return;
+    const proof = alive.map((p) => p.history ?? []).find((h) => h.some((r) => r.by === self && r.term === root.term));
+    if (proof) {
+      const known = proof.slice(0, proof.findIndex((r) => r.by === self && r.term === root.term) + 1);
+      this.#put({ history: [...known, ...rest].slice(-MAX_REIGNS) });
+    } else if (alive.some((p) => isOld(p) && p.role === 'follower' && p.leader === self && p.term === root.term)) {
+      const { cold: _, ...known } = root;
+      this.#put({ history: [known, ...rest] });
+    }
   }
 
   // ── 跟随 ────────────────────────────────────────────────────────────────
 
-  /** 同步这台主的数据之前要不要先备份本机的：自己当过主写下的（刚从旧版升上来的不知道，算是）、上次接任没载入成功的、比这台主还新的。 */
+  /**
+   * 旧版主的数据的来历：它不报，只能推。它就是最后那一任的主（重启过），或见过它和自己跟同一台主：接在自己的后面；
+   * 别的新版节点知道它这一任是从哪来的：用它的；都不是：来历不明，从它这一任算起。
+   */
+  #lineOf(from: NodeStatus): { history: History; known: boolean } {
+    const id = oldReignId(from.id, from.term);
+    const { history, saved, yielded } = this.#state;
+    const reign: Reign = { id, by: from.id, term: from.term, ms: 0, old: true };
+    if (!saved && !yielded) {
+      if (this.#last?.id === id) return { history, known: true };
+      if (this.#last && (this.#last.by === from.id || (this.#heir && this.#leader === from.id))) return { history: append(history, reign), known: true };
+    }
+    for (const { status } of this.#peers.values()) {
+      const at = status.history?.findIndex((r) => r.id === id) ?? -1;
+      if (at > 0) return { history: status.history!.slice(0, at + 1), known: false };
+    }
+    return { history: [reign], known: false };
+  }
+
+  /** 同步这台主的数据之前要不要先备份本机的：自己当过主写下的、上次接任没载入成功的、让位时没备份成的、这台主没有的。 */
   needsBackup(from: NodeStatus): boolean {
-    const { saved, mark } = this.#state;
-    return !saved && this.#hasData() && (mark.by === this.#cfg.self || mark.by === null || this.failed > 0 || losesData(from, mark));
+    const { saved, yielded, history } = this.#state;
+    if (saved || !this.#hasData()) return false;
+    if (yielded || this.failed > 0 || this.#last?.by === this.#cfg.self) return true;
+    if (!isOld(from)) return losesWrites(history, liveHistory(from));
+    const line = this.#lineOf(from);
+    return !line.known && losesWrites(history, line.history);
   }
 
   backedUp(): void {
     this.#put({ saved: true });
   }
 
-  /** 按 from 那份状态（同步开始之前取的）对齐了一轮数据：印记抄它的，接任失败的记号清掉。 */
-  synced(from: NodeStatus, term: number): void {
-    const mark = from.mark ?? { term, by: from.id, era: term, served: 0 };
+  /** 按 from 那份状态（同步开始之前取的）对齐了一轮数据：来历抄它的，接任失败的记号清掉。 */
+  synced(from: NodeStatus, term: number, now: number): void {
     const s = this.#state;
-    const next: ClusterState = { term: Math.max(s.term, term, mark.term), mark, strikes: 0, saved: false };
-    if (JSON.stringify(next) !== JSON.stringify(s)) this.#put(next);
+    let history = from.history ?? this.#lineOf(from).history;
+    if (isOld(from)) {
+      // 旧版主不报写了多久：自己量，也看别的跟随者量到多少（自己可能来得晚）。攒够一步（failoverMs）才记
+      const last = history.at(-1)!;
+      const step = this.#fresh && now - this.#syncedAt >= this.#cfg.failoverMs;
+      if (step || !this.#fresh) this.#syncedAt = now;
+      const others = [...this.#peers.values()].map((p) => (p.status.fresh ? p.status.history?.find((r) => r.id === last.id)?.ms ?? 0 : 0));
+      const ms = Math.max(last.ms + (step ? this.#cfg.failoverMs : 0), ...others);
+      if (ms > last.ms) history = [...history.slice(0, -1), { ...last, ms }];
+    }
+    this.#fresh = true;
+    this.#heir = false;
+    const next: ClusterState = {
+      term: Math.max(s.term, term, from.term), history, strikes: 0, yielded: false, saved: false, shared: false,
+    };
+    if (JSON.stringify(next) !== JSON.stringify(s)) { this.#state = next; this.#save(next); }
   }
 
   // ── 当主 ────────────────────────────────────────────────────────────────
@@ -238,30 +384,50 @@ export class Election {
    * 这一下就记不下来（磁盘满）的话 relay 也起不来，当作这次接任已经失败。
    */
   promoting(now: number): boolean {
-    if (!this.#put({ strikes: this.#state.strikes + 1 })) { this.promoteFailed(now); return false; }
     const alive = reachablePeers(this.#cfg, this.#peers, now);
-    this.#lone = this.#role === 'candidate' && !isResuming(this.#cfg, alive);
+    const self = this.#self();
+    if (isSuccessor(this.#cfg, self, alive)) this.#reign = this.#last?.by === this.#cfg.self && !this.#last.old ? 'same' : 'next';
+    else this.#reign = this.#coldReign();
+    if (!this.#put({ strikes: this.#state.strikes + 1 })) { this.promoteFailed(now); return false; }
     this.#cleared.clear();
     for (const p of alive) this.#cleared.add(p.id);
     this.#role = 'leader';
     this.#leader = this.#cfg.self;
-    this.#ready = false;
-    this.#deferring = false;
+    this.#ready = this.#deferring = this.#fresh = this.#quick = false;
+    this.#held.clear();
     this.#over = [];
-    this.#rivalSince = null;
+    this.#rival = null;
     return true;
+  }
+
+  /** 没人作证就当主。上次也是这样当的主、期间没有别的节点同步过：还是那一任，不另记。 */
+  #coldReign(): 'same' | 'cold' {
+    const last = this.#last;
+    return last?.by === this.#cfg.self && last.cold && !last.old && !this.#state.shared ? 'same' : 'cold';
   }
 
   /** relay 起好了，开始服务。 */
   serving(now: number): void {
-    const { mark } = this.#state;
-    this.#baseTerm = mark.term;
-    this.#put({ strikes: 0, saved: false, mark: { ...mark, by: this.#cfg.self, served: mark.served + 1 } });
+    this.#begin();
     this.#ready = true;
     this.#leaderSeenAt = this.#countedAt = now;
-    this.#unsaved = 0;
-    this.#numbered = false;
     this.#number(reachablePeers(this.#cfg, this.#peers, now));
+  }
+
+  /** 记下这一任。 */
+  #begin(): void {
+    const { history, term } = this.#state;
+    const by = this.#cfg.self;
+    const cold = this.#reign === 'cold';
+    this.#unsaved = 0;
+    if (this.#reign !== 'same') {
+      // 届数等见到别的节点再领（#number）；在那之前沿用手里的
+      const reign: Reign = { id: `${by}-${crypto.randomBytes(6).toString('hex')}`, by, term, ms: 0, ...(cold && { cold: true }) };
+      this.#state = { ...this.#state, history: append(history, reign), shared: false };
+    }
+    this.#state = { ...this.#state, strikes: 0, yielded: false, saved: false };
+    this.#persistServed();
+    this.#numbered = false;
   }
 
   /** 起不来：不再当主。 */
@@ -269,7 +435,7 @@ export class Election {
     this.#put({ strikes: this.#state.strikes + 1 });
     this.#role = 'candidate';
     this.#leader = null;
-    this.#lone = false;
+    this.#fresh = this.#quick = false;
     this.#bootAt = this.#healthyAt = now;
   }
 
@@ -280,13 +446,14 @@ export class Election {
     else this.#put({ strikes: this.#state.strikes - 1 });
   }
 
-  /** 让位：saved 是数据备份好了没有。没备份成的，重启后同步之前再备份（needsBackup）。 */
-  demoted(saved: boolean): void {
+  /** 决定让位：从这一刻起就不再报自己是主，进程退出之前来问的节点不能再凭它让位。 */
+  demoted(): void {
     this.#persistServed();
-    this.#put({ saved });
+    this.#put({ yielded: true });
+    this.#role = 'candidate';
+    this.#leader = null;
+    this.#ready = false;
   }
-
-  #served(): number { return this.#state.mark.served + this.#unsaved; }
 
   /** 累计当主时长，每满一步（failoverMs）落盘一次；跟随者抄的是落盘的值，所以主自己手里的总不小于跟随者的。 */
   #count(now: number): void {
@@ -297,47 +464,58 @@ export class Election {
     if (this.#unsaved >= this.#cfg.failoverMs) this.#persistServed();
   }
 
+  /**
+   * 当着主：每 pollMs 记一次本机的时钟和写到哪，不等那一轮问完。崩溃后隔十秒才拉起（systemd RestartSec=10），
+   * 离别的节点来得及接任只差两三秒，记晚了就认不出自己只停了一下。
+   */
+  beat(): void {
+    if (this.#role === 'leader' && this.#ready) this.#put({ led: this.#led() });
+  }
+
   #persistServed(): void {
-    this.#put({ mark: { ...this.#state.mark, served: this.#served() } });
+    this.#put({ history: this.#ended({ ms: this.#last!.ms + this.#unsaved }), led: this.#led() });
     this.#unsaved = 0;
   }
 
   /** 领届数：第一次有节点可说时；之后看到更大的届数（网络隔开时另一边当过主）也补上，免得旧版节点以为那边的数据更新。 */
   #number(alive: NodeStatus[]): void {
-    if (!this.#ready || (this.#lone && !this.#peers.size)) return;
+    if (!this.#ready || (this.lone && !this.#peers.size)) return;
     const others = [...this.#peers.values()].map((p) => p.status.term);
     if (this.#numbered && (alive.some((p) => p.role === 'leader') || Math.max(0, ...others) <= this.term)) return;
     const term = Math.max(this.term, ...others) + 1;
-    this.#put({ term, mark: { ...this.#state.mark, term } });
+    this.#put({ term, history: this.#ended({ term }) });
     this.#numbered = true;
   }
 
   // ── 对外怎么报 ──────────────────────────────────────────────────────────
 
   /**
-   * 对 requester 是不是以主的身份说话。没起好的不算；lone 时只对核对过的节点算：
+   * 对 requester 是不是以主的身份说话。没起好的不算；数据还没和每台核对过时只对核对过的节点算：
    * 先看清它是不是主、数据有没有更新，再让它看到自己是主（旧版主一看到排得更前的主就会让位）。
    */
   leads(requester: string): boolean {
-    return this.#role === 'leader' && this.#ready && (!this.#lone || this.#cleared.has(requester));
+    return this.#role === 'leader' && this.#ready && (!isLone(this.#state.history) || this.#cleared.has(requester));
   }
 
   wire(requester: string): NodeStatus {
-    const { term } = this.#state;
     const starting = this.#role === 'leader' && !this.#ready;
     // 正在接任的不算失败过：分已经先记上了，这一次还没见分晓
     const failed = starting ? 0 : this.failed;
     const leads = this.leads(requester);
-    const mark = failed ? null : this.#claim();
+    const claim = failed ? null : this.#claim();
+    const leading = this.#role === 'leader';
+    const leaving = this.#rival && this.#rival.leavingSince !== null ? this.#rival.id : null;
     return {
       id: this.#cfg.self,
-      role: this.#role === 'leader' && !leads ? 'candidate' : this.#role,
-      leader: this.#role === 'leader' && !leads ? null : this.#leader,
-      term,
-      hasData: !!mark && !this.#deferring,
-      mark,
-      ...(leads && { served: this.#served() }),
+      role: leading && !leads ? 'candidate' : this.#role,
+      leader: leading && !leads ? null : this.#leader,
+      term: this.#state.term,
+      hasData: !!claim && !this.#deferring,
+      history: claim && leading ? this.#state.history : claim,
+      ...(leads && { served: this.#last!.ms + this.#unsaved }),
+      ...(this.#fresh && { fresh: true }),
       ...(leads && this.#over.length && { over: [...this.#over] }),
+      ...(leads && leaving && { leaving }),
       ...(starting && { promoting: true }),
       ...(failed && { failed }),
     };

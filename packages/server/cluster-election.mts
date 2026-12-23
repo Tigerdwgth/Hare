@@ -1,36 +1,20 @@
 // packages/server/cluster-election.mts
 // 多入口 relay（docs/multi-relay.md 第 3 节）：谁当主。纯函数，输入是自己的状态和最近看到的其他节点状态，输出下一步。
-// 状态怎么变、怎么存在 cluster-state.mts。
-//
-// 每个节点的数据带一个印记（Mark）：这份数据最后是在哪一任主手里更新的、累计被「当主」了多久。主每走一步就往前推，
-// 跟随者每次同步完抄主的。印记里只有届数和时长，没有时刻，几台机器的时钟差多少都不影响。
+// 状态怎么变、怎么存在 cluster-state.mts；两份数据谁新在 cluster-history.mts。
 //
 //   - 不是主：看得到主就跟（不抢主）。只有一种例外：自己的数据比那台主的还新（它拿换主之前的旧数据当了主）→ 不跟，照没有主处理。
-//   - 看不到主：按「数据新 → 自己就是上一任 → 排得靠前」排出一个次序，最前的那台接任。没有数据的、上次接任失败的不参加。
-//   - 两台都当着主：新版之间由排在前面的那台裁定（累计当主更久的留下），另一台等裁定结果，所以不会同时让位；
+//   - 看不到主：看得到的节点加上自己，挑出数据最新的一台接任（freshest），一样新看先后。没有数据的、上次接任失败的不参加。
+//   - 两台都当着主：新版之间由排在前面的那台裁定，另一台等裁定结果；一直等不到就先预告、过一阵再让，所以不会同时让位。
 //     对方是旧版时照旧版的规则：排在后面的让位。
-//   - 刚启动、没有别的节点作证就当了主（lone）：可能拿的是旧数据。先不对没联系上的节点说自己是主，看到旧版的主或更新的数据就让位。
+//   - 数据还没和每台核对过就当了主（lone）：可能拿的是旧数据。先不对没核对过的节点说自己是主，看到更新的数据就让位。
 //
-// 旧版节点（状态里没有 mark）只看 role 和 hasData 两个字段，所以这两个字段对外怎么报也是规则的一部分（cluster-state.mts 的 wire）。
+// 旧版节点（状态里没有 history）只看 role 和 hasData 两个字段，所以这两个字段对外怎么报也是规则的一部分（cluster-state.mts 的 wire）。
 import type { ClusterConfig } from './cluster-config.mts';
 import { rankOf } from './cluster-config.mts';
+import type { History } from './cluster-history.mts';
+import { compareHistory, exclusiveMs, forkSlackMs, oldReignId, solidTerm } from './cluster-history.mts';
 
 export type Role = 'candidate' | 'follower' | 'leader';
-
-/** 数据的印记。依次比 era、served、term，大的那份更新（compareData）。 */
-export interface Mark {
-  /** 这份数据最后一次更新时主的届数。主要用来和旧版节点比（它们只报届数）。 */
-  term: number;
-  /** 那一任主是谁；从旧版的状态文件接手时不知道，是 null。 */
-  by: string | null;
-  /**
-   * 数据经过的最后一任旧版主的届数：旧版主不报 served，从它那里拿到的数据重新从 0 累计。
-   * 刚从旧版升上来、还不知道数据是谁的，是 0：旧版节点只要试着接任过届数就会加一，它自己记的届数不能证明数据新。
-   */
-  era: number;
-  /** 这份数据累计被新版主服务了多少毫秒：时长，不是时刻。 */
-  served: number;
-}
 
 /** 每台 relay 在 /api/cluster/status 上报的状态。 */
 export interface NodeStatus {
@@ -41,23 +25,28 @@ export interface NodeStatus {
   leader: string | null;
   /** 当主的届数：每次有节点接任就 +1。 */
   term: number;
-  /** 旧版据此决定要不要等这台先接任。没有数据、上次接任失败、或正等着数据更新的节点先接任时都是 false。 */
+  /** 旧版据此决定要不要等这台先接任。没有数据、上次接任失败、不在自己的节点表里、或正等着旧版节点先接任时都是 false。 */
   hasData: boolean;
   /** 只有主报：当前清单的哈希（cluster-sync.mts Manifest.hash）。跟随者看它没变就不取清单；旧版主没有这个字段。 */
   manifestHash?: string;
-  /** 数据的印记；没有数据或上次接任失败是 null。旧版没有这个字段。 */
-  mark?: Mark | null;
-  /** 只有主报：此刻累计的当主时长（mark.served 是上一次落盘的值）。 */
+  /** 数据的来历；没有数据或上次接任失败是 null。旧版没有这个字段。 */
+  history?: History | null;
+  /** 只有主报：此刻最后一任写了多久（history 里的是上一次落盘的值）。 */
   served?: number;
+  /** 正跟着主，而且和它同步过：手里是最新的一份。 */
+  fresh?: boolean;
   /** 正在接任：relay 还没起好。 */
   promoting?: boolean;
   /** 上次接任失败了，数字越大失败得越多；没有就不报。 */
   failed?: number;
   /** 只有主报：另外这几台也在当主，裁定本节点留下。 */
   over?: string[];
+  /** 只有主报：等不到这台的裁定，过一阵就让位给它。它看到了就不能再让位。 */
+  leaving?: string;
 }
 
-export interface PeerView { status: NodeStatus; seenAt: number }
+/** askedAt：发出请求的时刻，对方答的是这之后的状态；seenAt：处理完回答的时刻。 */
+export interface PeerView { status: NodeStatus; seenAt: number; askedAt: number }
 
 export interface SelfState {
   role: Role;
@@ -65,19 +54,22 @@ export interface SelfState {
   bootAt: number;
   /** 上一次看到主（或自己就是主）的时刻。 */
   leaderSeenAt: number;
-  /** null = 没有数据。 */
-  mark: Mark | null;
+  /** null = 没有数据。当主时最后一段是此刻的值。 */
+  history: History | null;
   /** 上次接任失败了，数字越大失败得越多；0 = 没有。 */
   failed: number;
   /** 上一次看到「有数据、没失败过」的其他节点的时刻；没看到过就是启动时刻。 */
   healthyAt: number;
-  /** 以下只在当主时有意义：此刻累计的当主时长；接任时数据的届数；没有别的节点作证就当了主，和其中核对过的节点；裁定过的对手；从何时起看到更靠前的主。 */
-  served: number;
-  baseTerm: number;
-  lone: boolean;
+  /** 正跟着主而且同步过，直到跟上另一台主。 */
+  fresh: boolean;
+  /** 上次停下时自己是主、数据都核对过，按本机的时钟停得很短：这期间没有节点来得及接任。 */
+  quick: boolean;
+  /** 见过和自己跟同一台主、数据是同一份的旧版节点：它们接任是正当的。 */
+  kin: ReadonlySet<string>;
+  /** 以下只在当主时有意义：核对过的节点；裁定过要让位、还不能反悔的对手；从何时起预告让位。 */
   cleared: ReadonlySet<string>;
-  over: readonly string[];
-  rivalSince: number | null;
+  held: ReadonlySet<string>;
+  leavingSince: number | null;
 }
 
 export type Decision =
@@ -86,15 +78,23 @@ export type Decision =
   | { action: 'stay'; over?: string[] }
   | { action: 'follow'; leader: string }
   | { action: 'promote' }
-  | { action: 'demote'; leader: string; why: 'rank' | 'served' | 'stale' };
+  | { action: 'demote'; leader: string; why: 'rank' | 'older' | 'stale' };
 
 /** 失败过的节点在看不到任何能接任的节点多久之后自己再试一次。 */
 export function retryFailedMs(cfg: ClusterConfig): number {
   return 3 * cfg.isolatedMs;
 }
 
+/**
+ * 主停了不到这么久，跟着它的节点都还没来得及接任：它们从最后一次看到它算起，先等 failoverMs 算失联，再等 failoverMs。
+ * 前后各让出一轮（最后一次答话可能比停下早一轮，接任的那一轮可能提前）。
+ */
+export function quickRestartMs(cfg: ClusterConfig): number {
+  return 2 * (cfg.failoverMs - cfg.pollMs);
+}
+
 /** 最近 failoverMs 内答过话的节点。 */
-export function reachablePeers(cfg: ClusterConfig, peers: Map<string, PeerView>, now: number): NodeStatus[] {
+export function reachablePeers(cfg: ClusterConfig, peers: ReadonlyMap<string, PeerView>, now: number): NodeStatus[] {
   const out: NodeStatus[] = [];
   for (const [id, view] of peers) {
     if (id !== cfg.self && now - view.seenAt < cfg.failoverMs) out.push(view.status);
@@ -102,121 +102,176 @@ export function reachablePeers(cfg: ClusterConfig, peers: Map<string, PeerView>,
   return out;
 }
 
-type Age = Pick<Mark, 'era' | 'served' | 'term'>;
+export const isOld = (p: NodeStatus): boolean => p.history === undefined;
 
-/** > 0：a 比 b 新。 */
-export function compareData(a: Age, b: Age): number {
-  return a.era - b.era || a.served - b.served || a.term - b.term;
-}
-
-const isOld = (p: NodeStatus): boolean => p.mark === undefined;
-
-/** 新版主此刻的数据：印记加上还没落盘的那一段。 */
-function live(p: NodeStatus): Age {
-  return { era: p.mark?.era ?? 0, served: p.served ?? p.mark?.served ?? 0, term: p.mark?.term ?? 0 };
+/** 新版节点此刻的数据：主的最后一段加上还没落盘的。 */
+export function liveHistory(p: NodeStatus): History {
+  const h = p.history ?? [];
+  return p.served === undefined || !h.length ? h : [...h.slice(0, -1), { ...h.at(-1)!, ms: p.served }];
 }
 
 /** 这台能接任：有数据、上次接任没失败。 */
 export function isHealthy(p: NodeStatus): boolean {
-  return isOld(p) ? p.hasData : !!p.mark;
+  return isOld(p) ? p.hasData : !!p.history;
 }
 
+/** 数据里有没核对过的部分。 */
+export const isLone = (history: History): boolean => history.some((r) => r.cold);
+
+/** 参加比较的一台新版节点（自己或别人）。 */
+export interface Contender { id: string; history: History; fresh: boolean }
+const contender = (p: NodeStatus): Contender => ({ id: p.id, history: liveHistory(p), fresh: !!p.fresh });
+
 /**
- * 没有主时 p 该不该排在自己前面。新版之间是一个严格的全序（数据、上一任、排名），所以看到同样一批节点的几台得出同一个结论，不会互相等。
- * 旧版不报印记，用届数代替；它自己只按排名等，这边让出位置时靠 hasData = false 放行它。
+ * 挑出数据最新的一台；一样新：最后那一任的主本人、正跟着主的、排得靠前的，依次优先。
+ * 按排名依次比下来，每次留下新的那台：几台看到同样一批节点就得出同一个结论，不会互相等，数据岔成三份、两两比较绕成圈时也一样。
  */
-export function outranks(cfg: ClusterConfig, p: NodeStatus, mine: Mark): boolean {
-  if (p.mark) {
-    const newer = compareData(p.mark, mine);
-    if (newer) return newer > 0;
-    const theirs = p.mark.by === p.id;
-    if (theirs !== (mine.by === cfg.self)) return theirs;
-  } else {
-    if (p.term !== mine.term) return p.term > mine.term;
-    if (mine.by === p.id) return true;
-    if (mine.by === cfg.self) return false;
-  }
-  return rankOf(cfg, p.id) < rankOf(cfg, cfg.self);
+export function freshest(cfg: ClusterConfig, list: readonly Contender[]): Contender | undefined {
+  const slack = forkSlackMs(cfg);
+  const better = (p: Contender, best: Contender): boolean => {
+    const own = (c: Contender) => (c.history.at(-1)?.by === c.id ? 1 : 0);
+    // 最后一任是旧版主时，写了多久是各台自己量的，只在别的都分不出时用
+    const seen = (c: Contender) => c.history.at(-1)?.ms ?? 0;
+    return (compareHistory(p.history, best.history, slack) || own(p) - own(best) || Number(p.fresh) - Number(best.fresh) || seen(p) - seen(best)) > 0;
+  };
+  return [...list].sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id))
+    .reduce<Contender | undefined>((best, p) => (!best || better(p, best) ? p : best), undefined);
 }
 
 /** 几台都在当主时最后会留下哪一台（和 decideLeader 的规则一致），刚启动的节点直接跟它。 */
 function survivor(cfg: ClusterConfig, leaders: NodeStatus[]): NodeStatus | undefined {
-  const byRank = [...leaders].sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id));
   // 有旧版主在场时按排名：旧版只会让给排得更前的
-  if (byRank.some(isOld)) return byRank[0];
-  return byRank.reduce<NodeStatus | undefined>((best, p) => (!best || compareData(live(p), live(best)) > 0 ? p : best), undefined);
+  if (leaders.some(isOld)) return [...leaders].sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id))[0];
+  const best = freshest(cfg, leaders.map(contender));
+  return leaders.find((p) => p.id === best?.id);
+}
+
+/** 有能接任的跟随者还认自己是主：这是主重启回来了，不是拿着旧数据的节点。 */
+function isResuming(cfg: ClusterConfig, self: Pick<SelfState, 'history'>, alive: NodeStatus[]): boolean {
+  return self.history?.at(-1)?.by === cfg.self
+    && alive.some((p) => p.role === 'follower' && p.leader === cfg.self && isHealthy(p));
+}
+
+/** 自己接任是接着往下：正跟着主，或者自己就是那台主、只停了一下，或停下之后跟随者还在等。 */
+export function isSuccessor(cfg: ClusterConfig, self: Pick<SelfState, 'history' | 'fresh' | 'quick'>, alive: NodeStatus[]): boolean {
+  return self.fresh || self.quick || isResuming(cfg, self, alive);
+}
+
+/** 手里确定是最新的一份：接着往下，而且这份数据没有没核对过的部分。 */
+function isCurrent(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[]): boolean {
+  return isSuccessor(cfg, self, alive) && !isLone(self.history!);
 }
 
 /**
- * 自己的数据比这台主的还新：它拿换主之前的旧数据当了主，跟了它就会把新数据盖掉。
- * 新版主的印记差在一步（failoverMs）以内不算：主落盘、跟随者抄印记都有这么大的先后差。
- * 旧版主只在自己排得更前时才算（自己一当主它就会让位）：届数没有超过自己手里数据的届数，又不是那一任主本人，说明它没接着这份数据往下写。
+ * 和旧版节点比时自己的届数：核对过的那一任的。升级时状态文件里只有届数、数据是谁的还不知道的，和不在当主的旧版节点比就用那个届数。
  */
-function isStaleLeader(cfg: ClusterConfig, p: NodeStatus, mine: Mark): boolean {
+function claimTerm(history: History): number {
+  return solidTerm(history) || (history[0]?.old ? history[0].term : 0);
+}
+
+/**
+ * 没有主时，旧版的 p 该不该排在自己前面。它不报来历：核对过的最后那一任主本人（重启回来了）先来；确定自己手里最新时，只有数据是同一份的才按排名让；
+ * 否则看届数，一样大时它要是一直跟到主失联就比刚启动的自己新。届数会虚高（旧版一试着接任就加一），所以有别的凭据时不看它。
+ * 旧版那边只按排名等，这边让出位置时靠 hasData = false 放行它。
+ */
+export function oldOutranks(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], p: NodeStatus): boolean {
+  const history = self.history!;
+  if (p.role === 'follower' && p.leader === cfg.self) return false;
+  const ahead = rankOf(cfg, p.id) < rankOf(cfg, cfg.self);
+  const cold = history.findIndex((r) => r.cold);
+  if ((cold < 0 ? history.at(-1) : history[cold - 1])?.by === p.id) return true;
+  if (isCurrent(cfg, self, alive)) return self.kin.has(p.id) && ahead;
+  const mine = claimTerm(history);
+  return p.term === mine ? p.role === 'follower' || (history.at(-1)?.by !== cfg.self && ahead) : p.term > mine;
+}
+
+/**
+ * 不跟这台主、由自己接任：它拿换主之前的旧数据当了主，跟了它就会把新数据盖掉。
+ * 新版主：来历比得出来；自己独有的不到一步（failoverMs）就不值得再换一次主。
+ * 旧版主只在自己排得更前时才行（自己一当主它就会让位）：不是最后那一任主本人、也没见过它和自己跟同一台主，
+ * 而自己手里确定是最新的，或它的届数比自己这份数据的小。
+ */
+function isStaleLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], p: NodeStatus): boolean {
+  const mine = self.history!;
   if (!isOld(p)) {
-    const l = live(p);
-    return compareData(mine, { ...l, served: l.served + cfg.failoverMs }) > 0;
+    const theirs = liveHistory(p);
+    return compareHistory(mine, theirs, forkSlackMs(cfg)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
   }
-  return mine.by !== null && mine.by !== p.id && p.term <= mine.term && rankOf(cfg, cfg.self) < rankOf(cfg, p.id);
+  if (rankOf(cfg, p.id) < rankOf(cfg, cfg.self) || self.kin.has(p.id)) return false;
+  // 它自己的那一任还在继续，或它就是最后那一任的主
+  if (mine.at(-1)?.by === p.id || mine.some((r) => r.id === oldReignId(p.id, p.term))) return false;
+  return isCurrent(cfg, self, alive) || p.term < solidTerm(mine);
 }
 
-/** 跟这台主同步会丢掉它没有的改动：覆盖之前先备份。比 isStaleLeader 宽：跟还是要跟，只是先留一份。 */
-export function losesData(leader: NodeStatus, mine: Mark): boolean {
-  if (leader.mark && compareData(mine, live(leader)) > 0) return true;
-  return mine.by !== null && mine.by !== leader.id && leader.term <= mine.term;
-}
-
-function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], now: number): Decision {
+function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], peers: ReadonlyMap<string, PeerView>, now: number): Decision {
   const myRank = rankOf(cfg, cfg.self);
-  const mine: Age = { era: self.mark?.era ?? 0, served: self.served, term: self.mark?.term ?? 0 };
+  const mine = self.history!;
   const leaders = alive.filter((p) => p.role === 'leader').sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id));
-  if (self.lone) {
-    // 核对过的不算：它已经看到自己是主，正按旧规则让位
-    const old = leaders.find((p) => isOld(p) && !self.cleared.has(p.id));
+  if (isLone(mine)) {
+    // 它那边的届数更小才能肯定这边的新；否则可能换过主（或它一直没停过），这边是从前的。核对过的不算：它已经看到自己是主，正按旧规则让位
+    const old = leaders.find((p) => isOld(p) && !self.cleared.has(p.id) && p.term >= solidTerm(mine));
     if (old) return { action: 'demote', leader: old.id, why: 'stale' };
     // 不在当主、数据却更新的节点：有它在就该由它接任。旧版节点只看得到届数，有两种不说明问题：
     // 正在接任的已经先加了一；跟着的主也看得到的，直接和那台主比（跟着自己的，届数就是从自己这里抄去的）
     const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || leaders.some((l) => l.id === p.leader);
-    const fresher = alive.find((p) => p.role !== 'leader'
-      && (p.mark ? p.leader !== cfg.self && compareData(p.mark, mine) > 0 : isOld(p) && p.hasData && !judged(p) && p.term > self.baseTerm));
+    const fresher = alive.find((p) => p.role !== 'leader' && isHealthy(p) && (p.history
+      ? p.leader !== cfg.self && compareHistory(p.history, mine, forkSlackMs(cfg)) > 0
+      : !judged(p) && p.term > claimTerm(mine)));
     if (fresher) return { action: 'demote', leader: fresher.id, why: 'stale' };
   }
   const above = leaders.filter((p) => rankOf(cfg, p.id) < myRank);
   const old = above.find(isOld);
   if (old) return { action: 'demote', leader: old.id, why: 'rank' };
-  // 更靠前的主裁定它留下；它一直不裁定，说明它看不到本节点（只有一个方向连得上），等够了就按排名让位
-  const ruled = above.find((p) => p.over?.includes(cfg.self));
-  if (ruled) return { action: 'demote', leader: ruled.id, why: 'served' };
+  // 让位只看刚问来的：对方留着 failoverMs 之前的裁定、预告都可能已经变了
+  const recent = (p: NodeStatus) => now - peers.get(p.id)!.askedAt < cfg.failoverMs;
+  const ruled = above.find((p) => p.over?.includes(cfg.self) && recent(p));
+  if (ruled) return { action: 'demote', leader: ruled.id, why: 'older' };
   if (above[0]) {
-    return self.rivalSince !== null && now - self.rivalSince >= cfg.isolatedMs
+    // 更靠前的主一直不裁定，说明它看不到本节点（只有一个方向连得上）：预告过 failoverMs 之后问来的状态里它还是主，才让位。
+    // 它这时候再要让位，凭的只能是预告之后的状态，看到预告就不会让了
+    return self.leavingSince !== null && peers.get(above[0].id)!.askedAt - self.leavingSince >= cfg.failoverMs
       ? { action: 'demote', leader: above[0].id, why: 'rank' } : { action: 'stay' };
   }
   // 自己是最靠前的主。排在后面的旧版主看到自己就会让位，等它走了再裁定：自己这时候让位，可能一台都不剩
   if (!leaders.length || leaders.some(isOld)) return { action: 'stay' };
-  // 裁定过的不再改：对方可能已经按裁定让位了
-  const open = leaders.filter((p) => !self.over.includes(p.id));
-  const longer = open.filter((p) => compareData(live(p), mine) > 0).sort((a, b) => compareData(live(b), live(a)))[0];
-  if (longer) return { action: 'demote', leader: longer.id, why: 'served' };
-  return { action: 'stay', over: leaders.map((p) => p.id) };
+  const me: Contender = { id: cfg.self, history: mine, fresh: false };
+  const going = leaders.filter((p) => self.held.has(p.id) || p.leaving === cfg.self);
+  if (going.length || self.held.size) {
+    // 有一台正按裁定（或预告）让位给自己（可能一时看不到它），自己就不能走。比自己新的先不裁定，等前一台走了再说
+    const beaten = (p: NodeStatus) => going.includes(p) || freshest(cfg, [me, contender(p)]) === me;
+    return { action: 'stay', over: leaders.filter(beaten).map((p) => p.id) };
+  }
+  const best = freshest(cfg, [me, ...leaders.filter(recent).map(contender)])!;
+  if (best !== me) return { action: 'demote', leader: best.id, why: 'older' };
+  return { action: 'stay', over: leaders.filter(recent).map((p) => p.id) };
 }
 
-export function decide(cfg: ClusterConfig, self: SelfState, peers: Map<string, PeerView>, now: number): Decision {
+/**
+ * 看不到（该跟的）主时自己前面有谁：ahead 是该先接任的新版节点，old 是该先接任的旧版节点。
+ * 正跟着一台看得到的主的不算：它的数据就是那台主的，直接和那台主比。
+ */
+export function blockers(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[]): { ahead: NodeStatus | null; old: NodeStatus[] } {
+  const led = (p: NodeStatus) => p.role === 'follower' && alive.some((l) => l.role === 'leader' && l.id === p.leader);
+  const others = alive.filter((p) => p.role !== 'leader' && isHealthy(p) && !led(p));
+  const best = freshest(cfg, [{ id: cfg.self, history: self.history!, fresh: self.fresh }, ...others.filter((p) => !isOld(p)).map(contender)])!;
+  return { ahead: others.find((p) => p.id === best.id) ?? null, old: others.filter((p) => isOld(p) && oldOutranks(cfg, self, alive, p)) };
+}
+
+export function decide(cfg: ClusterConfig, self: SelfState, peers: ReadonlyMap<string, PeerView>, now: number): Decision {
   const alive = reachablePeers(cfg, peers, now);
   const listed = rankOf(cfg, cfg.self) >= 0;
-  if (self.role === 'leader' && listed) return decideLeader(cfg, self, alive, now);
+  if (self.role === 'leader' && listed) return decideLeader(cfg, self, alive, peers, now);
 
   const leaders = alive.filter((p) => p.role === 'leader');
   // 跟着的主还在就继续跟它，即使另外又冒出一台：等它们分出留下的是谁
   const lead = leaders.find((p) => self.role === 'follower' && p.id === self.leader) ?? survivor(cfg, leaders);
   // 不在节点表里（加入的开发机被移出名单，或还没同步到名单）：只跟随，永远不当主
   if (!listed && self.role === 'leader') return lead ? { action: 'demote', leader: lead.id, why: 'rank' } : { action: 'stay' };
-  const mine = self.mark;
   const following = !!lead && self.role === 'follower' && self.leader === lead.id;
-  // 该由别的节点先接任、它却已经跟了这台主：自己再等也等不来，一起跟
-  const stale = !!lead && !following && listed && !!mine && !self.failed && isStaleLeader(cfg, lead, mine)
-    && !alive.some((p) => p.role === 'follower' && p.leader === lead.id && isHealthy(p) && outranks(cfg, p, mine));
+  const block = listed && self.history ? blockers(cfg, self, alive) : null;
+  const stale = !!lead && !following && !!block && !self.failed && isStaleLeader(cfg, self, alive, lead);
   if (lead && !stale) return following ? { action: 'stay' } : { action: 'follow', leader: lead.id };
-  if (!listed || !mine) return { action: 'wait' };
+  if (!block) return { action: 'wait' };
 
   // 有节点正在接任：等它起好。起不来它会退出，之后就不再报 promoting
   if (alive.some((p) => p.promoting)) return { action: 'wait' };
@@ -229,22 +284,18 @@ export function decide(cfg: ClusterConfig, self: SelfState, peers: Map<string, P
   if (self.role === 'follower') {
     // 跟随中：主刚失联的 failoverMs 内先等它回来（重启一次 relay 不该换主）
     if (now - self.leaderSeenAt < cfg.failoverMs) return { action: 'wait' };
-  } else if (now - self.bootAt < bootWaitMs(cfg, peers, alive, stale)) return { action: 'wait' };
-  return alive.some((p) => isHealthy(p) && outranks(cfg, p, mine)) ? { action: 'wait' } : { action: 'promote' };
-}
-
-/** 有跟随者还认自己是主：这是主重启回来了，不是拿着旧数据的节点。 */
-export function isResuming(cfg: ClusterConfig, alive: NodeStatus[]): boolean {
-  return alive.some((p) => p.role === 'follower' && p.leader === cfg.self);
+  } else if (now - self.bootAt < bootWaitMs(cfg, self, peers, alive, stale)) return { action: 'wait' };
+  return block.ahead || block.old.length ? { action: 'wait' } : { action: 'promote' };
 }
 
 /**
  * 刚启动的节点看不到（可以跟的）主时先等多久：
  *   - 有跟随者还认自己是主：不等，赶在它们换主之前接着当；
- *   - 节点表里每一台都答过话，或看到的主拿的是旧数据：startupMs；
+ *   - 自己是主、只停了一下，节点表里每一台都答过话，或看到的主拿的是旧数据：startupMs；
  *   - 否则可能是网络还没起来，或主正好在重启：isolatedMs。
  */
-function bootWaitMs(cfg: ClusterConfig, peers: Map<string, PeerView>, alive: NodeStatus[], stale: boolean): number {
-  if (isResuming(cfg, alive)) return 0;
-  return stale || cfg.nodes.every((n) => n.id === cfg.self || peers.has(n.id)) ? cfg.startupMs : cfg.isolatedMs;
+function bootWaitMs(cfg: ClusterConfig, self: SelfState, peers: ReadonlyMap<string, PeerView>, alive: NodeStatus[], stale: boolean): number {
+  if (isResuming(cfg, self, alive)) return 0;
+  return stale || self.quick || cfg.nodes.every((n) => n.id === cfg.self || peers.has(n.id)) ? cfg.startupMs : cfg.isolatedMs;
 }
+
