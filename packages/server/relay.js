@@ -337,6 +337,9 @@ const HEARTBEAT = {
   busyMs: 150_000,         // 大文件把 pong 堵在后面时最多等这么久（20 MB 的上传在 1.5 Mbps 上约 144s）
 };
 
+/** 踢掉一条连接时，给关闭握手留多久 */
+const EVICT_GRACE_MS = 2_000;
+
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
@@ -1210,6 +1213,12 @@ class RelayServer {
     }
   }
 
+  /** 凭据作废的连接：带着关闭码走关闭握手（对端据此续期或停手），但不等一个不回应的对端（ws 默认等 30 秒）。 */
+  _evict(ws, code, reason) {
+    ws.close(code, reason);
+    setTimeout(() => ws.terminate(), EVICT_GRACE_MS).unref();
+  }
+
   /**
    * 踢掉某台机器的连接。撤销 token / 换 token 之后必须调一次：
    * 鉴权只发生在握手那一刻，已经建立的连接不会因为台账变了自己断开。
@@ -1220,7 +1229,8 @@ class RelayServer {
       this._refreshQuotaVisibility(machineId); // join or revoke changed the offline catalog
       return false;
     }
-    try { m.ws.close(4003, reason); } catch {}
+    this._evict(m.ws, 4003, reason);
+    this._handleMachineClose(machineId, m.ws);   // 当场注销：之后还发来的消息不再处理
     return true;
   }
 
@@ -1360,11 +1370,11 @@ class RelayServer {
    * 以 4001 断开。前端收到 4001 会先拿最新票续期再重连，换过新票的设备无感。
    */
   disconnectUser(username) {
-    for (const browser of this.browsers.values()) {
+    for (const [browserId, browser] of [...this.browsers]) {
       if (browser.user.username !== username) continue;
-      // 关闭握手要等对端回应；直连订阅不等它，当场收回
       this.direct.releaseAll(browser, 'revoked');
-      browser.ws.close(4001, 'Unauthorized');
+      this._evict(browser.ws, 4001, 'Unauthorized');
+      this._removeBrowser(browserId);   // 当场摘掉：之后还发来的消息（终端输入）不再处理
     }
   }
 
