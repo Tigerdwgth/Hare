@@ -73,7 +73,7 @@ async function launch(extraArgs = []) {
       try {
         return await new Promise((resolve, reject) => {
           const id = ++seq;
-          pending.set(id, { resolve, reject });
+          pending.set(id, { resolve, reject, sessionId });
           input.write(JSON.stringify({ id, method, params, sessionId }) + '\0');
         });
       } finally {
@@ -81,11 +81,17 @@ async function launch(extraArgs = []) {
       }
     }
     const context = isolated ? await send('Target.createBrowserContext', { disposeOnDetach:true }) : {};
-    let targetId, receive;
+    let targetId, pageSession, receive;
     async function close() {
       listeners.delete(receive);
       if (isolated) await send('Target.disposeBrowserContext', context);
       else if (targetId) await send('Target.closeTarget', { targetId });
+      // Chrome never answers what a closed page still owed. Left pending, it would take the whole browser down
+      // when the signal of the finished test aborts.
+      for (const [id, { reject, sessionId }] of pending) if (pageSession && sessionId === pageSession) {
+        pending.delete(id);
+        reject(new Error('The page was closed'));
+      }
     }
     try {
       ({ targetId } = await send('Target.createTarget', { url: 'about:blank', ...context }));
@@ -96,6 +102,7 @@ async function launch(extraArgs = []) {
     }
     async function attach() {
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      pageSession = sessionId;
       const s = (method, params) => send(method, params, sessionId);
       const logs = [];
       const allEvents = new Set();
