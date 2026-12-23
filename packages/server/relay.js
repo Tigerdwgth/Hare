@@ -29,17 +29,10 @@ const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
-const { STATUS_CODES } = require('node:http');
+const { rejectUpgrade } = require('../../lib/http-proxy.mts');
 
 /** WebSocket 单帧上限（attachToHttpServer 里说明怎么定的）。 */
 const MAX_WS_PAYLOAD = 32 * 1024 * 1024;
-
-/** 升级被拒：回一个空的 HTTP 应答，发完就关。裸 socket 没有 error 监听时，对端提前断开会让进程崩溃。 */
-function refuseUpgrade(socket, status) {
-  socket.on('error', () => {});
-  socket.once('finish', () => socket.destroy());
-  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-}
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
 
@@ -2170,7 +2163,7 @@ class RelayServer {
       if (!auth) {
         // 浏览器看不到这个 401（只看到没连上就 1006），前端据此去续期（Dashboard.jsx / mobile/useRelay.js）；
         // daemon 认 HTTP 401（lib/reconnect-backoff.mts 的 rejected）
-        refuseUpgrade(socket, 401);
+        rejectUpgrade(socket, 401);
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
