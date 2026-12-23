@@ -22,7 +22,8 @@ struct ConnectView: View {
             .accessibilityIdentifier("server-address")
         } footer: {
           if invalid {
-            Text("connect.invalid").foregroundStyle(.red)
+            // Verbatim: Text would turn the example address into a link.
+            Text(verbatim: String(localized: "connect.invalid")).foregroundStyle(.red)
           } else {
             Text("connect.hint")
           }

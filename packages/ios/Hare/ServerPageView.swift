@@ -11,7 +11,13 @@ struct ServerPageView: View {
       WebViewHost(webView: page.webView)
         .ignoresSafeArea()
         .overlay {
-          if page.phase == .loading { ProgressView() }
+          // An address nobody answers on takes a minute to fail, so there is a way back meanwhile.
+          if page.phase == .loading {
+            VStack(spacing: 24) {
+              ProgressView()
+              Button("page.change", action: changeServer)
+            }
+          }
         }
     case .failed(let reason):
       ContentUnavailableView {

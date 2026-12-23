@@ -85,7 +85,13 @@ fun ServerPageScreen(page: ServerPage, changeServer: () -> Unit) {
         }
         else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AndroidView(factory = { page.container }, modifier = Modifier.fillMaxSize())
-            if (phase is ServerPage.Phase.Loading) CircularProgressIndicator()
+            // An address nobody answers on takes a minute to fail, so there is a way back meanwhile.
+            if (phase is ServerPage.Phase.Loading) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    CircularProgressIndicator()
+                    TextButton(onClick = changeServer) { Text(stringResource(R.string.page_change)) }
+                }
+            }
         }
     }
 }

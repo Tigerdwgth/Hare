@@ -23,6 +23,10 @@ class ConnectTest {
             assertShown("Try again")
             screenshot("unreachable")
             device.findObject(By.text("Use another address")).click()
+            // A documentation address: nobody answers, so the app is still loading when the person gives up.
+            submit("http://192.0.2.1")
+            assertShown("Use another address")
+            device.findObject(By.text("Use another address")).click()
             assertNotNull(device.wait(Until.findObject(By.res("server-address")), TIMEOUT_MS))
         }
     }

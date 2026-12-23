@@ -23,6 +23,7 @@ final class ConnectUITests: XCTestCase {
     address.tap()
     address.typeText("workbox\n")
     XCTAssertTrue(app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH 'This is not a server address'")).waitForExistence(timeout: 5))
+    address.tap()
     address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + relay.origin + "\n")
 
     let web = app.webViews.firstMatch
@@ -56,6 +57,12 @@ final class ConnectUITests: XCTestCase {
     address.typeText("http://127.0.0.1:47123\n")
     XCTAssertTrue(app.staticTexts["打不开 http://127.0.0.1:47123"].waitForExistence(timeout: 20))
     XCTAssertTrue(app.buttons["重试"].exists)
+    app.buttons["换一个地址"].tap()
+    XCTAssertTrue(address.waitForExistence(timeout: 5))
+    // A documentation address: nobody answers, so the app is still loading when the person gives up.
+    address.tap()
+    address.typeText("http://192.0.2.1\n")
+    XCTAssertTrue(app.buttons["换一个地址"].waitForExistence(timeout: 5))
     app.buttons["换一个地址"].tap()
     XCTAssertTrue(address.waitForExistence(timeout: 5))
   }
