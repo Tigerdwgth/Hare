@@ -3,6 +3,8 @@ import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import SessionHarnessBadge from '../SessionHarnessBadge';
+import { shortMachineId } from '../machine-name';
+import { getRunningSessionTitle } from '../session-list-utils';
 import { parseWsMessage } from '../ws-message';
 import { quoteOf, quoteRanges, type TextQuote } from '../../../annotation-dom.mts';
 import type { DocSession } from './FolderDocsProvider';
@@ -153,8 +155,8 @@ function ThreadCard({
         }}
       >
         {sessions.map((s) => (
-          <option key={key(s)} value={key(s)}>
-            {s.sessionId} · {s.agent}
+          <option key={key(s)} value={key(s)} title={s.sessionId}>
+            {getRunningSessionTitle(s)} · {shortMachineId(s.machineId)} · {s.agent}
           </option>
         ))}
       </select>

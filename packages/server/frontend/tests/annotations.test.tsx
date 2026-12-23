@@ -217,6 +217,32 @@ test('同一篇文档开在两个面板里：关掉一个，另一个照样收�
   }
 });
 
+test('派给谁：名字和侧栏一样，带上机器；自动起的编号放在提示里', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await ws.req('doc_annotation', { machineId: 'workbox', path: demo.html, action: 'create', quote: { exact: 'Verification', prefix: '', suffix: '', start: 0 }, text: 'Who takes this?' },
+      ['doc_annotation_result']);
+    await act(async () => root.render(
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.html} folderId={null} sessions={[
+        { machineId: 'workbox', sessionId: 'cc-1a2b3c', cwd: '/home/alice/shop', agent: 'claude', mtime: 3 },
+        { machineId: 'laptop-a.example.com', sessionId: 'cc-4d5e6f', cwd: '/home/alice/shop', agent: 'claude', mtime: 2 },
+        { machineId: 'workbox', sessionId: 'review', cwd: '/home/alice/shop', agent: 'codex', mtime: 1 },
+      ]}><p>Verification</p></AnnotationPanel>,
+    ));
+    await until(() => host.querySelectorAll('[data-thread]').length > 0);
+    expect([...host.querySelector('[data-thread] select')!.querySelectorAll('option')].map((o) => [o.textContent, o.title])).toEqual([
+      ['shop · workbox · claude', 'cc-1a2b3c'], ['shop · laptop-a · claude', 'cc-4d5e6f'], ['review · workbox · codex', 'review'],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
 test('拖着选字时不遍历正文；点「批注」才取原文，点之前选区没了也照样用刚才那一段', async () => {
   const ws = await demo.h.browser('alice');
   const host = document.createElement('div');
