@@ -127,6 +127,29 @@ test('自动回复只认确实粘给了这个会话的 id；平时的回答不�
   h.d.stop();
 });
 
+test('排队期间 zmx list 失败：不当成会话没了，也不抛到定时器外面，恢复后照常投递', { skip }, async (t) => {
+  const broken = path.join(dir, 'zmx-broken');
+  const stub = path.join(dir, 'zmx-stub.sh');
+  fs.writeFileSync(stub, `#!/bin/sh\n[ "$1" = list ] && [ -e '${broken}' ] && exit 1\nexec '${zx.real}' "$@"\n`, { mode: 0o755 });
+  process.env.HARE_LOCAL_MIGRATION_ZMX = stub;
+  t.after(() => { delete process.env.HARE_LOCAL_MIGRATION_ZMX; });
+  const h = harness();
+  const before = prompts('cc-t3').length;
+  h.state.hooks.set('t3', { phase: 'running', pane: panes['cc-t3'] });
+  h.d.enqueue(msg('m_retry', 't3', '机器忙过之后'));
+  fs.writeFileSync(broken, '');
+  h.d.enqueue(msg('m_retry2', 't3', '忙的时候到的'));
+  h.state.hooks.set('t3', { phase: 'idle', pane: panes['cc-t3'] });
+  await sleep(2300);                     // 2 秒一次的重试在 list 失败时跑过一轮
+  h.d.onHookEvent({ hookEvent: 'Stop', hookState: 'done', tmuxSession: 'cc-t3' });
+  assert.equal(prompts('cc-t3').length, before);
+  assert.deepEqual(h.of('msg_undeliverable'), []);
+  fs.unlinkSync(broken);
+  await until(() => prompts('cc-t3').length === before + 1, 'zmx 恢复后由重试投出去', 6000);
+  assert.match(prompts('cc-t3').at(-1), /机器忙过之后[\s\S]*忙的时候到的/);
+  h.d.stop();
+});
+
 test('等权限确认（waiting）/ running / 没 hook：一律不投，窗格里什么都没多', { skip }, async () => {
   const h = harness();
   const before = prompts('cc-t3').length;
