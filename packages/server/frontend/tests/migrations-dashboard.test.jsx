@@ -204,9 +204,9 @@ describe('迁移对话框：候选 → 计划 → 确认 → 进度 → 完成',
     const p = dialog().querySelector('.migrate-plan');
     expect(p.textContent).toContain('要搬的文件（4 个，共 3.5 MB）');
     expect(Array.from(p.querySelectorAll('.migrate-file')).map(f => f.textContent)).toEqual([
-      '对话记录/Users/alice/.claude/projects/-Users-alice-rover/3f9a1c2e-5b7d-4e21-9c0a-6d1f2b3c4d5e.jsonl2 MB',
-      '未推送的提交（bundle）unpushed.bundle1 MB',
-      '未提交的改动（补丁）worktree.patch4 KB',
+      '对话记录/Users/alice/.claude/projects/-Users-alice-rover/3f9a1c2e-5b7d-4e21-9c0a-6d1f2b3c4d5e.jsonl2.0 MB',
+      '未推送的提交（bundle）unpushed.bundle1.0 MB',
+      '未提交的改动（补丁）worktree.patch4.0 KB',
       '未跟踪文件untracked.tar508 KB',
     ]);
     expect(p.textContent).toContain('目标仓库里开新 worktree（分支 hare/migrate/3f9a1c2e）');
