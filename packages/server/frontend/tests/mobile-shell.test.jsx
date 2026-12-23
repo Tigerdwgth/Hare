@@ -569,6 +569,28 @@ describe('文件夹', () => {
     const b = Array.from(host.querySelectorAll('.hare-sheet-up button')).find(x => x.textContent.includes(text));
     act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   };
+
+  test('断线时新建文件夹：命名面板和起好的名字都留着，连上后再点就建', async () => {
+    mount();
+    feedSessions();
+    act(() => ws().emit({ type: 'project_folders', folders: [] }));
+    act(() => { ws().close(); });
+    click(byLabel('新建文件夹'));
+    const input = document.querySelector('.hare-sheet-up input');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '数据合成');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    pick('创建');
+    expect(host.textContent).toContain('还没连上服务器');
+    expect(document.querySelector('.hare-sheet-up input').value).toBe('数据合成');
+    act(() => { window.dispatchEvent(new window.Event('online')); });
+    const next = FakeWebSocket.instances.at(-1);
+    act(() => { next.onopen(); });
+    pick('创建');
+    expect(next.sent.filter(m => m.type === 'create_folder')).toEqual([{ type: 'create_folder', name: '数据合成', parentId: null }]);
+    expect(document.querySelector('.hare-sheet-up')).toBeNull();
+  });
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
 
   test('一个文件夹里放着两台开发机的会话：选中哪台都看得到整个文件夹，行上标出机器名', () => {

@@ -618,11 +618,12 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
 // 新建文件夹的命名行：回车才建（名字留空就用默认名），Esc 取消。
 // 点到别处：起了名字就按这个名字建，没动过（还是默认名或空）就当取消 —— 连点「新建」时
 // 按钮先抢走焦点，不这样的话每点一下都会用默认名建一个。
-// 输入框被卸载时浏览器可能再补发一次 blur，done 保证一行最多建一个、取消后不会再建。
+// 输入框被卸载时浏览器可能再补发一次 blur，done 保证一行最多建一个、取消后不会再建；
+// 没发出去（断线，onCreateFolder 返回 false）时这一行还在，名字也在，可以再提交。
 function DraftFolderRow({ parentId, depth, callbacks, T }) {
   const t = useT();
   const done = useRef(false);
-  const finish = (fn) => { if (done.current) return; done.current = true; fn(); };
+  const finish = (fn) => { if (done.current) return; done.current = true; if (fn() === false) done.current = false; };
   const defaultName = t('sessions.newFolderName');
   return (
     <div className="folder-row folder-draft" style={{

@@ -12,10 +12,9 @@ import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
 import useMachineLoad from '../useMachineLoad';
 import useNotices from '../useNotices';
-import { reportSessionAction } from '../session-action-feedback';
+import { reportSessionAction, sendOrNotify } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
-import { t } from '../i18n';
 import { openRelayConnection } from '../relay-reconnect';
 import { usePendingSessionActions } from '../usePendingSessionActions';
 
@@ -182,38 +181,31 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
 
+  const request = useCallback(msg => sendOrNotify(send, notify, msg), [send, notify]);
   const stopSession = useCallback((machineId, sessionId) => {
-    if (!send({ type: 'stop_terminal', machineId, sessionId })) { showActionError(t('mobile.notConnectedRetry')); return; }
-    markStopping(machineId, sessionId);
-  }, [send, showActionError, markStopping]);
+    if (request({ type: 'stop_terminal', machineId, sessionId })) markStopping(machineId, sessionId);
+  }, [request, markStopping]);
 
   // ── 会话 ──
   // 开发机改名成功后用 session_renamed 回报新的 sessionId，再更新本地标签。
   const renameSession = useCallback((machineId, sessionId, newName) => {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) { showActionError(t('mobile.notConnectedRetry')); return; }
+    if (!request({ type: 'rename_session', machineId, sessionId, newName })) return false;
     // sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
-    markRenaming(machineId, sessionId, name);
-  }, [send, showActionError, markRenaming]);
+    markRenaming(machineId, sessionId, newName);
+    return true;
+  }, [request, markRenaming]);
 
   const setNeedsYouHidden = useCallback((machineId, sessionId, hidden) => {
-    if (!send({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
-      showActionError(t('mobile.notConnectedRetry'));
-      return;
+    if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
+      setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
     }
-    setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
-  }, [send, showActionError]);
+  }, [request]);
 
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
-    if (!send({ type: 'pin_session', machineId, sessionId, pinned })) {
-      showActionError(t('mobile.notConnectedRetry'));
-      return;
-    }
-    setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }, [send, showActionError]);
+    if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
+  }, [request]);
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines,

@@ -91,6 +91,13 @@ const TOPBAR_BTN = (T) => ({
   fontSize: '1.05rem', flexShrink: 0,
 });
 
+/** 铺满全屏的懒加载页面。外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）。 */
+const Overlay = ({ style, children }) => (
+  <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', ...style }}>
+    <LazyPanel>{children}</LazyPanel>
+  </div>
+);
+
 export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
@@ -437,60 +444,51 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
 
       <ShowBanner current={readingTerminal ? activeSession : null} />
       {messageSession && messaging.available && (
-        // 分块加载中的「加载中…」也放在浮层里，不进页面的 flex 布局（否则会把终端挤一下）
-        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column' }}>
-          <LazyPanel>
-            <MobileSessionMessagesSheet
-              session={messageSession}
-              threads={messaging.threads}
-              sessionLabel={messaging.sessionLabel}
-              onSeen={messaging.markSeen}
-              onOpenSession={openSessionFromMessage}
-              onClose={() => setMessageSession(null)}
-            />
-          </LazyPanel>
-        </div>
+        <Overlay>
+          <MobileSessionMessagesSheet
+            session={messageSession}
+            threads={messaging.threads}
+            sessionLabel={messaging.sessionLabel}
+            onSeen={messaging.markSeen}
+            onOpenSession={openSessionFromMessage}
+            onClose={() => setMessageSession(null)}
+          />
+        </Overlay>
       )}
 
       {tasksOpen && tasks.available && (
-        // 外壳固定定位：分块加载中的「加载中…」不能进页面的 flex 布局（会把终端挤一下）
-        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column' }}>
-          <LazyPanel>
-            <MobileTasksSheet
-              rebalance={rebalance}
-              tasks={tasks} username={username} activeSessions={activeSessions}
-              assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
-              onOpenSession={openSessionFromMessage}
-              onClose={() => { setTasksOpen(false); setTaskAssignTarget(null); }}
-            />
-          </LazyPanel>
-        </div>
+        <Overlay>
+          <MobileTasksSheet
+            rebalance={rebalance}
+            tasks={tasks} username={username} activeSessions={activeSessions}
+            assignTarget={taskAssignTarget} onAssignTargetDone={() => setTaskAssignTarget(null)}
+            onOpenSession={openSessionFromMessage}
+            onClose={() => { setTasksOpen(false); setTaskAssignTarget(null); }}
+          />
+        </Overlay>
       )}
 
-      {migrateTarget && <div style={{ position: 'fixed', inset: 0, zIndex: 90, padding: SAFE_AREA_PADDING, display: 'flex', flexDirection: 'column', background: T.bgPanel }}>
-        <LazyPanel><MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
+      {migrateTarget && <Overlay style={{ zIndex: 90, padding: SAFE_AREA_PADDING, background: T.bgPanel }}>
+        <MigrateDialog session={tasks.findSession(migrateTarget) ?? migrateTarget}
           migrations={migrations} initialTarget={migrateTarget.to} onClose={() => setMigrateTarget(null)}
-          onOpenSession={openSessionFromMessage} /></LazyPanel>
-      </div>}
+          onOpenSession={openSessionFromMessage} />
+      </Overlay>}
       {docsSession && (
-        // 外壳固定定位、铺满全屏：分块加载中的「加载中…」不进页面的 flex 布局
-        <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-          <LazyPanel>
-            <MobileDocsSheet
-              mobile visible recent={docsSession.recent}
-              key={sessionKey(docsSession.machineId, docsSession.sessionId)}
-              client={docClient}
-              session={docsSession}
-              cwd={docsSession.cwd}
-              onInsertPath={(path) => {
-                const sent = insertPathIntoSession(send, docsSession, path);
-                if (!sent) showActionError(t('mobile.notConnectedRetry'));
-                return sent;
-              }}
-              onClose={() => setDocsSession(null)}
-            />
-          </LazyPanel>
-        </div>
+        <Overlay style={{ background: T.bgBase }}>
+          <MobileDocsSheet
+            mobile visible recent={docsSession.recent}
+            key={sessionKey(docsSession.machineId, docsSession.sessionId)}
+            client={docClient}
+            session={docsSession}
+            cwd={docsSession.cwd}
+            onInsertPath={(path) => {
+              const sent = insertPathIntoSession(send, docsSession, path);
+              if (!sent) showActionError(t('mobile.notConnectedRetry'));
+              return sent;
+            }}
+            onClose={() => setDocsSession(null)}
+          />
+        </Overlay>
       )}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}

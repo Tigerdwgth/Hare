@@ -63,7 +63,7 @@ import RebalanceSuggestions from './RebalanceSuggestions';
 import useMachineLoad from './useMachineLoad';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
-import { reportSessionAction } from './session-action-feedback';
+import { reportSessionAction, sendOrNotify } from './session-action-feedback';
 import useMigrations from './useMigrations';
 import { useDeepLinkOpen } from './deep-link';
 import './sidebar.css';
@@ -450,6 +450,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 断线重连期间这几个操作发不出去：直接说清楚，不能装作做成了（列表里先摘掉，
   // 下一轮 active_sessions 又冒出来），更不能把还在握手的连接拿去 send —— 那会抛异常
   const notConnected = () => notify(t('dashboard.notConnected'), 'error');
+  const request = (msg) => sendOrNotify(sendWs, notify, msg);
 
   // ── 右侧面板（docs/project-docs.md 第 1 节）─────────────────
   // 每个会话一组标签，跟着当前会话走；没有打开会话时另有一组。
@@ -555,8 +556,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       message: stopSessionPrompt(machineId, session, sessionId),
       confirmLabel: t('sessions.stopConfirmButton'),
       onConfirm: () => {
-        if (!sendWs({ type: 'stop_terminal', machineId, sessionId })) { notConnected(); return; }
-        pendingActions.markStopping(machineId, sessionId);
+        if (request({ type: 'stop_terminal', machineId, sessionId })) pendingActions.markStopping(machineId, sessionId);
       },
     });
   }
@@ -628,18 +628,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const name = String(newName || '').trim();
     if (!name) return;
     // 真改会话名 → sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
-    if (!sendWs({ type: 'rename_session', machineId, sessionId, newName: name })) { notConnected(); return; }
-    pendingActions.markRenaming(machineId, sessionId, name);
+    if (request({ type: 'rename_session', machineId, sessionId, newName: name })) pendingActions.markRenaming(machineId, sessionId, name);
   }
   function setNeedsYouHidden(machineId, sessionId, hidden) {
-    if (!sendWs({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) { notConnected(); return; }
-    setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
+    if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
   }
 
   // 置顶 / 取消置顶：记在 relay 上（按用户），本地先改，relay 随后回推这台机器的列表
   function pinSession(machineId, sessionId, pinned) {
-    if (!sendWs({ type: 'pin_session', machineId, sessionId, pinned })) { notConnected(); return; }
-    setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
+    if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
   }
 
   // 向当前激活的终端发送 /model <model>，快速切换模型省 token。

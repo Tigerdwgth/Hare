@@ -769,7 +769,7 @@ export default function MobileSessionList({
           subtitle={sheet.parentName ? t('mobile.createInside', { name: sheet.parentName }) : t('mobile.createAtTop')}
           placeholder={t('mobile.folderName')}
           confirmLabel={t('mobile.createConfirm')}
-          onConfirm={(name) => { close(); onCreateFolder(name, sheet.parentId); }}
+          onConfirm={(name) => { if (onCreateFolder(name, sheet.parentId)) close(); }}
           onClose={close}
         />
       )}
@@ -781,7 +781,7 @@ export default function MobileSessionList({
           subtitle={t('mobile.sessionIdLabel', { name: sheet.session.sessionId })}
           initial={getRunningSessionTitle(sheet.session)}
           placeholder={t('mobile.sessionName')}
-          onConfirm={(name) => { close(); onRenameSession(sheet.session.machineId, sheet.session.sessionId, name); }}
+          onConfirm={(name) => { if (onRenameSession(sheet.session.machineId, sheet.session.sessionId, name)) close(); }}
           onClose={close}
         />
       )}
@@ -790,7 +790,7 @@ export default function MobileSessionList({
           title={t('mobile.renameFolder')}
           initial={sheet.node.name}
           placeholder={t('mobile.folderName')}
-          onConfirm={(name) => { close(); onRenameFolder(sheet.node.id, name); }}
+          onConfirm={(name) => { if (onRenameFolder(sheet.node.id, name)) close(); }}
           onClose={close}
         />
       )}
