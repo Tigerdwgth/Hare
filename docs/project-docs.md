@@ -70,6 +70,7 @@ relay 没有声明 `show/1` 时，文档直接在「清单」标签里打开。
 - `fileAccess.blockedDirs` 黑名单里的路径不列，也读不了。另有几处不受这项配置影响、一律拦下：`<HARE_HOME>/config.json`，
   relay 的数据目录（`<HARE_HOME>/relay`、`relay-node`、`relay-cluster`，以及 `~/.hare` 下同名目录），
   和没配 `DB_PATH` 的 relay 放在代码旁 `packages/server/` 的 `users.db`、`jwt-secret`、`cluster.json`、`cluster-members.json`。
+  请求的路径和黑名单里的路径都按解析过软链接的真实位置比：`~/.ssh`、`~/.codex/auth.json` 等本身是软链接时，它们指向的位置同样读不了。
 
 清单有上限，**到了上限会在清单底部写明**，不会悄悄少：
 
