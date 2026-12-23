@@ -3,20 +3,37 @@
 两个薄的原生 app：界面就是 relay 上的手机版网页 `/m`，在系统 WebView 里打开。界面只有一份，换界面不用发新 app，页面和 relay 也不会错版本。
 原生侧只做网页做不到的事。
 
-**现在是第一阶段**：两端的工程、桥和 CI 已经就位，能连服务器、登录、使用 `/m`。还不能替代浏览器长期使用，缺的部分见「待实现」。
+两端进度不同：Android 的登录、会话和多台服务器已经做完，还没有后台通知和分享，也没在真机上验收过；iOS 还在第一阶段，能连服务器、登录、使用 `/m`。缺的部分见「待实现」。
 还没有正式安装包，CI 产物只供开发测试。
+
+要求 iOS 17 或 Android 10（API 29）以上。界面有中英文，跟随系统语言。
 
 ## 1. 现在能做什么
 
+### Android
+
+- **添加服务器**：手输、扫码（电脑上「设置」里的二维码）或点 `hare://add?url=…` 链接。扫码和链接只填表，点「连接」才去连。
+  - 不写协议时先试 https，再试 http。证书不受信任时停下来说明，不改用 http。自己签发的证书目前不能用。
+  - 服务器让 app 转到别的地址时，先显示那个地址，同意后才用它，之后记住的也是它。
+  - 明文 http 只对 Tailscale 地址（100.64.0.0/10、fd7a:115c:a1e0::/48、`*.ts.net`）直接放行，其余先提醒「途中的人能看到你的密码」。
+    `http://workbox:3000` 这样的短名字看不出是不是 tailnet，也会提醒一次。
+- **登录一次就行**：登录票用系统密钥库里的密钥加密（AES-GCM）后存在 app 私有目录，不进备份，也不留在网页的存储里。密钥丢了就重新登录。
+- **几个入口算一台服务器**：在另一个入口用同一个账号登录后，两条记录合成一条。当前入口打不开时，出错页列出其他入口，点一下才换，
+  接着打开刚才的会话。app 不会自己换入口，也不会自己从 https 退到 http。其他打开着的标签由网页按网址各存各的，不带过去。
+- **切换服务器**：网页「个人信息」里有按钮；还没登录、或服务器太旧时，app 在网页上方留一条自己的。列表里可以改名和移除，移除时一并删掉登录票。
+- **链接**：站外链接、项目网页（`/preview`）和新窗口在浏览器标签里打开，邮件和电话链接交给对应的 app。只有飞书登录留在 app 里，因为它靠网页的 cookie；
+  按返回键回到 Hare。用别家单点登录的服务器暂不支持。
+- **返回键**先关网页里最上面的一层，没有可关的才退到后台。
+- **选图**可以拍照、用系统相册或选文件。
+- 网页进程崩溃或被系统回收后自动重开，回到刚才的会话；还没打开又崩一次就停下来说明。
+- 10 秒没有和 app 接上话的服务器（旧版 relay，或根本不是 Hare）会先问要不要继续。继续用时由网页自己保存登录信息。
+- 系统 WebView 低于 120，或缺少安全的消息接口时，停在「请更新 Android System WebView」。
+
+### iOS
+
 - 填服务器地址，打开 `<地址>/m`，用网页现有的登录页登录。地址开头要写明 `http://` 或 `https://`，下次打开时自动填好。
 - 打不开时显示原因，可以重试或换一个地址；还在连的时候也能直接换。
-- 界面有中英文，跟随系统语言。
-- Android 系统 WebView 低于 120，或缺少安全的消息接口时，停在「请更新 Android System WebView」。
-
-要求 iOS 17 或 Android 10（API 29）以上。
-
-页面在 app 里不把登录票存进 WebView 的 localStorage，只交给 app（第 3 节）。app 还不会存票，所以现在每次打开都要重新登录，
-页面顶部也会这么说。
+- 页面在 app 里不把登录票存进网页的 localStorage，只交给 app（第 3 节）。iOS app 还不会存票，所以每次打开都要重新登录，页面顶部也会这么说。
 
 ## 2. 目录
 
@@ -40,8 +57,8 @@
 - Android：`hareNative.postMessage(text)`，应答从 `hareNative.onmessage` 来。
 - iOS：`webkit.messageHandlers.hareNative.postMessage(text)`，返回 Promise。
 
-app 现在只回答 `hello`（平台、版本、支持的能力），别的消息一律回 `unsupported`。页面这一侧（`packages/server/frontend/src/native/`）
-已经全部接好，浏览器里没有桥，行为不变。
+页面这一侧（`packages/server/frontend/src/native/`）已经全部接好，浏览器里没有桥，行为不变。Android 处理除 `notifications.open`、`share.*` 以外的全部消息；
+iOS 只回答 `hello`。没处理的回 `unsupported`。
 
 **只有绑定来源的主框架拿得到应答**，来源按协议、主机、端口逐项比较：
 
@@ -72,6 +89,9 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
 - **`network`**：页面马上探一次 relay 连接，正在等重连就立刻连。
 - **省电**：页面隐藏满 60 秒、没有上传时断开 relay 连接和终端直连，再显示时马上连上。app 切到后台时要让页面变成 `hidden`，回来时变回 `visible`。
 
+Android 收到的消息排成一队逐条处理，写完存储才应答，关掉页面时已经收到的也会写完。`hello` 就是新一页的开始：层数归零，事件从这时起发给它。
+Chromium 会把连不上的 WebSocket 连同地址写进系统日志，而地址里有票，所以 app 不让网页的控制台输出进系统日志。
+
 ### 分享
 
 app 发 `share`，页面列出会话让用户挑一个，打开它的终端：文字放进输入框，文件走平常的上传，都不替用户按回车。
@@ -85,7 +105,7 @@ app 发 `share`，页面列出会话让用户挑一个，打开它的终端：�
 很多 relay 在 tailnet 里用 `http://100.x.y.z`。
 
 - iOS 只开 `NSAllowsArbitraryLoadsInWebContent`：网页内容可以走 http 和 ws，app 自己的请求仍受 ATS 限制。测试里有一条专门核对后半句。
-- Android 在 `network_security_config.xml` 放行明文。
+- Android 在 `network_security_config.xml` 放行明文（那里写不了地址段），哪些地址要先提醒由 app 判断：`ServerOrigin.readableOnTheWay`。
 
 ## 5. 编译与测试
 
@@ -112,8 +132,7 @@ cd packages/ios && ./generate.sh && open Hare.xcodeproj
 ```bash
 # Android 模拟器：10.0.2.2 就是宿主机的 127.0.0.1
 packages/mobile-e2e/start.sh /tmp/hare-e2e.json --host 127.0.0.1 --public-host 10.0.2.2
-cd packages/android && ./gradlew connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.hareE2e="$(base64 < /tmp/hare-e2e.json | tr -d '\n')"
+packages/android/device-tests.sh /tmp/hare-e2e.json
 
 # iOS 模拟器：给回环网卡加一个 Tailscale 网段的地址，才测得到系统对这种地址的限制
 sudo ifconfig lo0 alias 100.64.0.10/32
@@ -124,7 +143,10 @@ cd packages/ios && TEST_RUNNER_HARE_E2E="$(cat /tmp/hare-e2e.json)" xcodebuild t
 kill "$(cat /tmp/hare-e2e.json.pid)"   # 用完结束服务端，它会删掉自己的临时目录
 ```
 
-服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。
+服务端的端口由系统分配，数据都在临时目录里，不碰本机正在用的 Hare。它还带一个只给测试用的控制口，能重启 relay、关掉第二个入口。
+
+Android 的测试代码就跑在 app 的进程里，杀掉 app 测试也没了。所以「杀进程后仍登录」分成两半，`device-tests.sh` 跑完前一半，强制停止 app，再跑后一半。
+API 29 的系统镜像自带的 WebView 太旧，那里只测升级页和登录票的存储。
 
 ## 6. 依赖版本
 
@@ -138,9 +160,11 @@ iOS 没有第三方运行库。XcodeGen 的版本和 sha256 写在 `mobile.yml` 
 
 ## 7. 待实现
 
-- 服务器列表、扫码和 `hare://add` 添加、换入口、省略协议时自动尝试 https、连非 tailnet 的明文地址前先确认。
-- 主框架导航规则：站外链接和 `/preview` 交给系统浏览器；跟随跳转后绑定最终来源。
-- app 处理页面发来的消息：登录票存进系统的安全存储、剪贴板、返回键、切换服务器、状态栏颜色。
-- Android：选图和拍照、后台通知、分享进来、网页进程崩溃后恢复、签名的正式包。
-- iOS：左缘返回、侧载说明、分享扩展、通知。
-- 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 17 / 18（CI 的模拟器只有 iOS 26）。
+- Android：后台通知（含 `notifications.open`）、从别的 app 分享进来（`share.*`）、`hare://open` 链接、签名的正式包。
+- iOS：
+  - 服务器列表、扫码和 `hare://add` 添加、换入口、省略协议时自动尝试 https、连非 tailnet 的明文地址前先确认。
+  - 主框架导航规则：站外链接和 `/preview` 交给系统浏览器；跟随跳转后绑定最终来源。
+  - 处理页面发来的消息：登录票存进系统的安全存储、剪贴板、返回、切换服务器、状态栏颜色。
+  - 左缘返回、侧载说明、分享扩展、通知。
+- 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 17 / 18（CI 的模拟器只有 iOS 26）；Android 上的扫码、拍照、飞书登录，
+  以及 Android 10 至 15 配新版 WebView。
