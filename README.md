@@ -271,7 +271,7 @@ Use the two commands in [Start the relay](#start-the-relay). `hare server init` 
 
 - **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
 - **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
-- **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same).
+- **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same). It stops before installing anything when another program holds the port, and reports success only after the relay has answered.
 
 | Platform | Service file | Restart the relay | Log |
 |---|---|---|---|

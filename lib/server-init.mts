@@ -3,7 +3,8 @@
 //
 //   数据目录（默认 <HARE_HOME>/relay，**不在代码树里**：升级换代码目录不会丢账号）→ 建管理员（库里还没有用户时）→
 //   托管（launchd LaunchAgent com.hare.relay / systemd 用户单元 hare-relay.service，与 daemon 同一套生成代码）→
-//   打印访问地址与下一步（签发邀请码）。
+//   等 relay 真的应答 → 打印访问地址与下一步（签发邀请码）。端口被别的程序占着时一开始就停下：
+//   下一步的 `hare invite` 会把管理员密码发到这个端口上。
 // 可以重跑：已有用户就不建；托管单元按当前参数重写并重启。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,9 +13,12 @@ import { createRequire } from 'node:module';
 import paths from './paths.js';
 import service from './service.js';
 import { promptHidden } from './prompt.mts';
+import { portFree } from './relay-node.mts';
+import { localHost, relayUnit, waitRelayUp } from './relay-up.mts';
 
 const require = createRequire(import.meta.url);
 const MIN_PASSWORD = 8;
+const START_TIMEOUT_MS = 30_000;
 
 export interface ServerInitOptions {
   admin?: string | null;
@@ -22,6 +26,8 @@ export interface ServerInitOptions {
   host?: string;
   dataDir?: string | null;
   service?: boolean;
+  /** 装好托管后最多等 relay 多久 */
+  startTimeoutMs?: number;
   log?: (line: string) => void;
 }
 
@@ -69,13 +75,44 @@ function accessUrls(host: string, port: number): string[] {
   return (ips.length ? ips : ['127.0.0.1']).map((ip) => `http://${ip}:${port}`);
 }
 
+/** 不装托管的原因；null = 装。 */
+function noServiceReason(opts: ServerInitOptions, platform: string | null): string | null {
+  if (opts.service === false) return '按 --no-service 不装托管';
+  if (!platform) return `这个平台（${process.platform}）没有现成的托管`;
+  if (platform === 'systemd-user' && !service.userSystemdUsable()) return '这台机器上用不了用户级 systemd（systemctl --user 连不上）';
+  return null;
+}
+
+/** 托管的 relay 要用的端口别人不能占着。正在跑的就是我们自己的 relay（重跑 init）时不用查，装托管会先停掉它。 */
+async function ensurePortFree(platform: string, host: string, port: number): Promise<void> {
+  const current = relayUnit(platform);
+  if (current?.port === port && service.serviceRunning({ platform, kind: 'relay' })) return;
+  for (const address of new Set([host, localHost(host)])) {
+    if (!await portFree(address, port)) {
+      throw new InitError(`${address}:${port} 监听不了：端口被别的程序占着，或这个地址不在本机上。停掉占用它的程序，或用 --port / --host 换一个`);
+    }
+  }
+}
+
+/** relay 没起来时给人看的线索：macOS 是日志最后几行，Linux 是查日志的命令。 */
+function relayLogs(platform: string, dataDir: string): string {
+  if (platform === 'systemd-user') return `看日志: journalctl --user -u ${service.RELAY_SYSTEMD_UNIT} -n 50`;
+  const file = path.join(dataDir, 'relay.log');
+  if (!fs.existsSync(file)) return `没有日志（${file}）`;
+  return `日志最后几行（${file}）：\n${fs.readFileSync(file, 'utf8').trim().split('\n').slice(-15).join('\n')}`;
+}
+
 export async function runServerInit(opts: ServerInitOptions = {}): Promise<number> {
   const log = opts.log || ((s: string) => console.log(s));
   const port = opts.port ?? 3000;
   const host = opts.host || '0.0.0.0';
   const dataDir = path.resolve(opts.dataDir || path.join(paths.getBaseDir(), 'relay'));
   const dbPath = path.join(dataDir, 'users.db');
+  const platform = service.detectPlatform();
   try {
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new InitError('--port 要在 1–65535 之间');
+    const reason = noServiceReason(opts, platform);
+    if (!reason) await ensurePortFree(platform!, host, port);
     log(`[1/3] 数据目录 ${dataDir}`);
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     log('  users.db、jwt-secret（首次启动时生成）、各 .jsonl 与 project-folders.json 都在这里，与代码目录分开');
@@ -83,18 +120,19 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
     const admin = await ensureAdmin(dbPath, opts.admin, log);
 
     log('[3/3] 托管');
-    const platform = service.detectPlatform();
     const foreground = `DB_PATH=${dbPath} PORT=${port} HOST=${host} ${paths.layoutNode() || process.execPath} ${path.join(paths.repoRoot(), 'packages', 'server', 'index.js')}`;
-    const reason = opts.service === false ? '按 --no-service 不装托管'
-      : !platform ? `这个平台（${process.platform}）没有现成的托管`
-        : platform === 'systemd-user' && !service.userSystemdUsable() ? '这台机器上用不了用户级 systemd（systemctl --user 连不上）' : null;
     if (reason) {
       log(`  ${reason}。前台运行（交给你自己的进程监管）：`);
       log(`    ${foreground}`);
     } else {
       const r = service.installRelayService({ platform, dbPath, port, host });
-      log(`  已安装并启动（${r.platform}）：${r.file}`);
+      log(`  已安装（${r.platform}）：${r.file}`);
       for (const h of r.hints) log(`  ${h}`);
+      const timeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS;
+      if (!await waitRelayUp(host, port, timeoutMs)) {
+        throw new InitError(`relay ${timeoutMs / 1000} 秒内没有在 ${host}:${port} 上应答。${relayLogs(r.platform, dataDir)}`);
+      }
+      log('  relay 已启动');
     }
 
     const urls = accessUrls(host, port);
