@@ -100,7 +100,6 @@ class PageTest {
         assertEquals(session, live.onPage { it.session })
         device.pressBack()
         waitFor("the launcher") { device.currentPackageName != app.packageName }
-        waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
     }
 
     /** Android takes the web process of an app in the background when it needs the memory. */

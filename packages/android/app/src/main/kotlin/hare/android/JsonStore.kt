@@ -6,7 +6,6 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.Serializer
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.InputStream
@@ -17,7 +16,8 @@ private val json = Json { ignoreUnknownKeys = true }
 private class JsonSerializer<T>(override val defaultValue: T, private val serializer: KSerializer<T>) : Serializer<T> {
     override suspend fun readFrom(input: InputStream): T = try {
         json.decodeFromString(serializer, input.readBytes().decodeToString())
-    } catch (error: SerializationException) {
+    } catch (error: IllegalArgumentException) {
+        // SerializationException is one; a map cut off after a key throws the plain one.
         throw CorruptionException("not readable", error)
     }
 
