@@ -5,7 +5,8 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { FeishuError, feishuErrorMessage } from './FeishuSync';
-import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type FeishuState, type Failure } from './feishu';
+import type { FeishuProject, FeishuState, Failure } from './feishu';
+import { connectFeishu, feishuRequest, failureOf } from './feishu-client';
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, session, hideHeader, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);

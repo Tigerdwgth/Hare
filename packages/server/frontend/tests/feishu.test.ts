@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { diffLines } from '../src/feishu';
+import { diffLines } from '../src/feishu-client';
 test('Feishu conflict diff preserves both texts while aligning additions and removals', () => {
   for (const [local, remote] of [['a\nb\nc', 'a\nnew\nb\nc'], ['a\nold\nc', 'a\nc'], ['# Title\n\nLocal', '# Title\n\nRemote'], ['', 'new']]) {
     const rows = diffLines(local, remote);

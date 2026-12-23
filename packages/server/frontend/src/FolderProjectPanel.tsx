@@ -3,7 +3,8 @@ import { memo, useCallback, useEffect, useState, type CSSProperties, type ReactN
 import { Icon } from './icons';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
-import { useFeishu, failureOf, type DocumentVisit, type DocumentNavigation, type Failure } from './feishu';
+import type { DocumentVisit, DocumentNavigation, Failure } from './feishu';
+import { useFeishu, failureOf } from './feishu-client';
 import FeishuEmbed from './FeishuEmbed';
 import { feishuDocumentUrl } from './feishu-embed';
 import ExternalPage from './docs/ExternalPage';
