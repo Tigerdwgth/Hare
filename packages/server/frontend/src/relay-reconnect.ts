@@ -13,7 +13,8 @@
 // - 别的消息只说明刚才还通着（切后台前就收在缓冲里的也会这时送到），重新计时，不算回话。
 // - 判死不等 close 事件（网断着时它几分钟后才来）：按断开收拾，马上建新的，旧连接迟到的事件一律不理。
 //
-// 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。4001 续期还在路上时什么也不做，不抢着拿旧票重连。
+// 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。续期还在路上时不抢着拿旧票重连，
+// 只把退避放回 1 秒：续完马上连，不用再等完断网时攒下的那 30 秒。
 
 import { awaitsReply, replyArrived } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
@@ -200,6 +201,7 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   function wake() {
     // 切到后台：定时器会被冻住，回来时立刻到点，把好好的连接判死
     if (document.visibilityState === 'hidden') { stopProbe(); return; }
+    if (!socket) delay = INITIAL_RECONNECT_DELAY;
     if (retryTimer) now();
     else if (socket?.readyState === WebSocket.CONNECTING) {
       if (Date.now() - startedAt > STALE_CONNECTING_MS) replace('connecting too long');

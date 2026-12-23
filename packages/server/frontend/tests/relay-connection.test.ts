@@ -202,6 +202,21 @@ test('waking up replaces a handshake that already hangs, not one that just start
   expect(log).toEqual(['connect', 'down', 'connect']);
 });
 
+test('waking up during a renewal also ends the long wait that earlier failures built up', async () => {
+  for (let i = 0; i < 6; i++) {
+    sockets.at(-1)!.drop();
+    renewed(null);
+    await vi.advanceTimersByTimeAsync(30_000);
+  }
+  sockets.at(-1)!.drop();
+  const failed = sockets.length;
+  wake();
+  expect(sockets).toHaveLength(failed);
+  renewed(null);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sockets).toHaveLength(failed + 1);
+});
+
 test('waking up while the ticket is being renewed does not reconnect with the old one', async () => {
   live().drop(4001);
   expect(log).toEqual(['down', 'renew']);
