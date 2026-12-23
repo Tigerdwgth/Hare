@@ -65,7 +65,7 @@ jobs:
             package-lock.json
             packages/server/package-lock.json
 
-      # 版本与校验和同 ci.yml；macOS 的包只有 iOS 任务用
+      # 版本与校验和同 ci.yml；macOS 的包只有 iOS 任务用，Android 任务复用这一步
       - &install-zmx
         name: 安装 zmx（固定 ZMX_VERSION）
         env:
@@ -148,3 +148,86 @@ jobs:
         with:
           name: Hare-ios-unsigned
           path: ${{ runner.temp }}/Hare-unsigned.ipa
+
+  android:
+    name: Android（检查、单元测试、debug APK）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: packages/android
+    steps:
+      - uses: actions/checkout@v6
+      - &setup-java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - run: ./gradlew lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-reports
+          path: packages/android/app/build/reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hare-android-debug
+          path: packages/android/app/build/outputs/apk/debug/app-debug.apk
+
+  android-e2e:
+    name: Android 模拟器（API ${{ matrix.api }}）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 36：全部测试，经 10.0.2.2 连真 relay。29：系统自带的 WebView 太旧，应停在升级页
+        api: [36, 29]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            packages/server/package-lock.json
+      - *setup-java
+      - *install-zmx
+      - *install-deps
+
+      # 模拟器里的 10.0.2.2 就是这台机器的 127.0.0.1
+      - name: 起真 relay
+        run: packages/mobile-e2e/start.sh "$RUNNER_TEMP/e2e.json" --host 127.0.0.1 --public-host 10.0.2.2
+
+      # 见 android-emulator-runner 的 README：让普通用户能用 KVM
+      - name: 打开 KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 模拟器测试
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          working-directory: packages/android
+          script: |
+            adb shell dumpsys webviewupdate | grep -i 'current webview package'
+            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.hareE2e="$(base64 -w0 "$RUNNER_TEMP/e2e.json")"
+
+      - name: relay 日志
+        if: failure()
+        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-e2e-${{ matrix.api }}
+          path: |
+            packages/android/app/build/reports/androidTests
+            packages/android/app/build/outputs/connected_android_test_additional_output
