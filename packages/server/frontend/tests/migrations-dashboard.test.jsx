@@ -377,4 +377,53 @@ describe('错误与重连', () => {
     await act(async () => { ws().open(); });
     expect(sent('list_migrations')).toEqual([{ type: 'list_migrations', requestId: expect.any(String) }]);
   });
+
+  /** 断开，立刻换上一条还在握手的新连接。 */
+  async function drop() {
+    FakeWebSocket.startConnecting = true;
+    const first = ws();
+    await act(async () => { first.close(); });
+    await act(async () => { window.dispatchEvent(new window.Event('online')); });
+    expect(ws()).not.toBe(first);
+  }
+  const inlineError = () => dialog().querySelector('.migrate-inline-error')?.textContent;
+  const machinesShown = () => [...dialog().querySelectorAll('.migrate-candidate')].map(el => el.dataset.machine);
+
+  test('候选还没回来就断线：写明没等到，连上后自己再拉', async () => {
+    await boot();
+    await openDialogFor('rover');
+    await drop();
+    expect(inlineError()).toBe('连接断了，没等到结果');
+    expect(sent('migrate_candidates')).toHaveLength(0);
+    await act(async () => { ws().open(); });
+    const [request] = sent('migrate_candidates');
+    await emit(candidates(request));
+    expect(inlineError()).toBeUndefined();
+    expect(machinesShown()).toContain('GpuRig');
+  });
+
+  test('断线时打开：不弹没连上的提示，连上后拉候选', async () => {
+    await boot();
+    await drop();
+    await openDialogFor('rover');
+    expect(host.textContent).not.toContain('还没连上服务器');
+    await act(async () => { ws().open(); });
+    expect(sent('migrate_candidates')).toHaveLength(1);
+  });
+
+  test('点了目标机、计划没回来就断线：回到选目标机，列表不重新拉；再点一次照常', async () => {
+    await boot();
+    await openDialogFor('rover');
+    await emit(candidates(sent('migrate_candidates')[0]));
+    await click(dialog().querySelector('[data-machine="GpuRig"]'));
+    expect(dialog().textContent).toContain('正在发起规划');
+    await drop();
+    expect(inlineError()).toBe('连接断了，没等到结果');
+    await act(async () => { ws().open(); });
+    expect(sent('migrate_candidates')).toHaveLength(0);
+    expect(machinesShown()).toContain('GpuRig');
+    await click(dialog().querySelector('[data-machine="GpuRig"]'));
+    expect(sent('migrate_plan')).toEqual([{ type: 'migrate_plan', machineId: 'workbox', sessionId: 'rover', to: 'GpuRig', requestId: expect.any(String) }]);
+    expect(inlineError()).toBeUndefined();
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTheme } from './theme';
 import { shortMachineId } from './machine-name';
 import { shortConversationId } from './session-conversation';
@@ -342,7 +342,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const [planReq, setPlanReq] = useState(null);
   const [candidateReq, setCandidateReq] = useState(null);
   const [now] = useState(() => Date.now());
-  const { requestCandidates } = migrations;
+  const { requestCandidates, wsReady } = migrations;
   const recent = migrations.candidatesFor(session.machineId, session.sessionId);
   const candidates = recent && recent.requestId === candidateReq ? recent : null;
   const planReplyError = migrations.errorFor(planReq, null);
@@ -351,14 +351,17 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
   const migrationId = ownId || migrations.migrationIdFor(planReq) || existing?.id;
   const migration = migrations.get(migrationId);
 
-  // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）
+  const planError = !migrationId && planReplyError;
   const picking = !migrationId && !planReq;
+  // 没有在看的迁移时拉候选机器（首次打开、「重新选择目标机」之后）；断线重连后，没拉到的再拉一次，已经有的不动
+  const showList = picking || Boolean(planError);
+  const listRef = useRef(null);
+  useEffect(() => { listRef.current = candidates; });
   useEffect(() => {
-    if (picking) setCandidateReq(requestCandidates(session.machineId, session.sessionId));
-  }, [picking, requestCandidates, session.machineId, session.sessionId]);
+    if (wsReady && showList && (!listRef.current || listRef.current.error)) setCandidateReq(requestCandidates(session.machineId, session.sessionId));
+  }, [wsReady, showList, requestCandidates, session.machineId, session.sessionId]);
   const dialog = useDialogFocus(onClose);
 
-  const planError = !migrationId && planReplyError;
   const error = planError || (picking ? candidates?.error : migrations.errorFor(null, migrationId));
   const pick = (to) => setPlanReq(migrations.plan(session.machineId, session.sessionId, to));
   const restart = () => { setOwnId(null); setPlanReq(null); setCandidateReq(null); setTarget(null); };
@@ -381,7 +384,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
             {migrationErrorText(error)}
           </div>
         )}
-        {(picking || planError) && (
+        {showList && (
           <Section title={t('migrate.pickTarget')}>
             <CandidateList candidates={candidates} preselected={target} onPick={target ? setTarget : pick} />
             {target && <button type="button" disabled={!candidates?.machines.some(c => c.machineId === target && !c.blockers.length)}

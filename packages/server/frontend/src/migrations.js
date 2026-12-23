@@ -264,6 +264,7 @@ const ERROR_TEXT = labelTable({
   offline: 'migrate.errorOffline',
   unsupported_daemon: 'migrate.errorUnsupportedDaemon',
   rate_limited: 'migrate.errorRateLimited',
+  connection_lost: 'migrate.errorConnectionLost',   // 本页自己给的：断线时请求还没回话
 });
 
 /** migration_error 的人话：码对应的说法（中文界面再括上 relay 给的说明，见 tasks.js 的 codedErrorText）。 */

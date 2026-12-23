@@ -53,6 +53,7 @@ const en: DomainShape<typeof zh> = {
   errorOffline: 'The dev machine is offline',
   errorUnsupportedDaemon: 'Hare on that dev machine is too old for migration',
   errorRateLimited: 'Too many requests. Try again shortly',
+  errorConnectionLost: 'The connection was lost before an answer arrived',
 
   actionFailed: 'Migration action failed: {reason}',
 
