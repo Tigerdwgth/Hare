@@ -43,12 +43,12 @@ export default function MobileApp() {
       }} />}
       {session.error && <div role="alert">{session.error}</div>}
       {token
-        ? <MobileShell key={session.loginId} token={token} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <MobileShell key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
           : <>
               <link rel="stylesheet" href={fontStylesheet} />
-              <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+              <Login initialError={session.signOutError} onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
             </>
       }
     </ThemeContext.Provider>

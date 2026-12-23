@@ -1,4 +1,5 @@
 import { useDialogFocus } from './useDialogFocus';
+import { useConfirm } from './useConfirm';
 import { PAGE_LAYER, SAFE_AREA_PADDING } from './layers';
 import { Icon } from './icons';
 import { DefaultMachineSetting } from './DefaultMachine';
@@ -220,11 +221,12 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange, 
 }
 
 /** 手机版的个人信息整页：表单 + 界面语言 + 通知设置。标题和关闭按钮固定在顶上，滚到哪儿都能关。 */
-export default function ProfileModal({ token, profile, onClose, onSaved, dirtyRef }) {
+export default function ProfileModal({ token, profile, onClose, onSaved, onLogout, dirtyRef }) {
   const T = useTheme();
   const t = useT();
   const [busy, setBusy] = useState(false);
   const dialogRef = useDialogFocus(() => { if (!busy) onClose(); });
+  const confirm = useConfirm();
 
   return (
     <div
@@ -259,6 +261,12 @@ export default function ProfileModal({ token, profile, onClose, onSaved, dirtyRe
         <div style={{ marginTop: '1rem', fontSize: '0.72rem', color: T.textMuted, textAlign: 'center' }}>
           {t('profile.signInAccount', { username: profile?.username || '' })}
         </div>
+        <button type="button" onClick={() => confirm({
+          title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
+        })} style={{
+          width: '100%', minHeight: 44, marginTop: '0.75rem', background: 'none', color: T.danger,
+          border: `1px solid ${T.border}`, borderRadius: T.radiusSm, fontSize: '0.875rem', fontFamily: T.fontSans,
+        }}>{t('dashboard.logout')}</button>
       </div>
     </div>
   );

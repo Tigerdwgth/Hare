@@ -91,7 +91,7 @@ const TOPBAR_BTN = (T) => ({
   fontSize: '1.05rem', flexShrink: 0,
 });
 
-export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme }) {
+export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
   const t = useT();
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_KEY);
@@ -507,6 +507,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
             dirtyRef={profileDirtyRef}
             onClose={() => setProfileOpen(false)}
             onSaved={setProfile}
+            onLogout={onLogout}
           />
         </LazyPanel>
       )}

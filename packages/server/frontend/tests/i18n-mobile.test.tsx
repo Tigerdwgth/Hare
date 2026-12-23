@@ -209,7 +209,7 @@ async function bootShell() {
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
+        <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
       </ThemeContext.Provider>
     );
   });
@@ -221,6 +221,7 @@ describe('MobileShell（英文）', () => {
     expect(host.textContent).not.toContain('Connection lost, reconnecting…');
     await act(async () => { ws().close(); });
     expect(host.textContent).toContain('Connection lost, reconnecting…');
+    await act(async () => { window.dispatchEvent(new Event('online')); });   // reconnect without the backoff
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'alice' });
     await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai', capabilities: ['tasks/1'] }] });

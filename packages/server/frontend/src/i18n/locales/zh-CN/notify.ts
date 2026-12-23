@@ -33,6 +33,7 @@ export default {
   requestFailedHttp: '请求失败（HTTP {status}）',
   permissionDenied: '通知权限被拒了，要去系统设置里打开',
   permissionNotGranted: '没有允许通知',
+  signOutPushTimeout: '退出时没来得及关掉这台设备的推送，之前账号的通知可能还会送到这里',
   pushInsecure: '要用 https 地址打开这个页面才能开推送',
   pushIosBrowser: 'iPhone 要先在 Safari 里「分享 → 添加到主屏幕」，再从主屏幕图标打开，才能开推送',
   pushNoApi: '这个浏览器不支持网页推送',

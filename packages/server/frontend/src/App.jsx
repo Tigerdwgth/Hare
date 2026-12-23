@@ -5,13 +5,11 @@ import Dashboard from './Dashboard';
 import { ThemeContext, getTheme } from './theme';
 import { AccentStyle, useAccentState } from './accent/react';
 import { useSignedInSession } from './signed-in-session';
-import { disablePush } from './notify-client';
 
 export default function App() {
   const session = useSignedInSession();
   const { token } = session;
   const [page, setPage]   = useState('login');
-  const [logoutError, setLogoutError] = useState('');
   const [isDark, setIsDark] = useState(
     localStorage.getItem('theme') !== 'light'
   );
@@ -23,24 +21,8 @@ export default function App() {
   }
 
   function handleLogin(t) {
-    setLogoutError('');
-    setPage('login');
+    setPage('login');   // 以后退出登录回到登录页，不是注册页
     session.login(t);
-  }
-
-  async function signOut() {
-    try {
-      await disablePush(token);
-    } catch (error) {
-      setLogoutError(error.message);
-    } finally {
-      handleLogout();
-    }
-  }
-
-  function handleLogout() {
-    session.logout();
-    setPage('login');
   }
 
   // 强调色是主题的一个输入（docs/appearance.md）：本机记的那份在第一次渲染前就读好了，登录页也是这个颜色
@@ -53,10 +35,10 @@ export default function App() {
       <AccentStyle />
       {session.error && <div role="alert">{session.error}</div>}
       {token
-        ? <Dashboard key={session.loginId} token={token} onLogout={signOut} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <Dashboard key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} onTokenRenewed={session.renew} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={handleLogin} onBack={() => setPage('login')} />
-          : <Login initialError={logoutError} onLogin={handleLogin} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+          : <Login initialError={session.signOutError} onLogin={handleLogin} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
       }
     </ThemeContext.Provider>
   );
