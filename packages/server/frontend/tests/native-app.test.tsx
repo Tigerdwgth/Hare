@@ -1,0 +1,254 @@
+// 页面开在 Hare app 里：握手、登录票、外观、剪贴板、返回、换网。挂真的 MobileApp；
+// app 那一头按 packages/mobile-contract 的契约核对每条消息（tests/support/native-bridge.ts）。
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { act, type ReactElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import MobileApp from '../src/mobile/MobileApp.jsx';
+import { closeTop, depth, useBackLayer } from '../src/back-stack';
+import { copyTextToClipboard, systemClipboard } from '../src/clipboard.js';
+import { feishuRequest } from '../src/feishu-client';
+import { chooseLocale } from '../src/i18n';
+import { HANDSHAKE_TIMEOUT_MS, startNative } from '../src/native/start';
+import { LOGIN_ID, readLoginId, readSessionToken, signIn, ticketKey } from '../src/session-ticket';
+import { DARK, LIGHT } from '../src/theme.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
+import { StandInApp, installBridge, openInApp, ticketFor } from './support/native-bridge';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let host: HTMLDivElement, root: Root, restore: () => void, bridge: ReturnType<typeof installBridge> | undefined;
+let requests: [string, string | undefined][], answers: Record<string, () => Response>;
+
+beforeEach(() => {
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  localStorage.clear();
+  sessionStorage.clear();
+  requests = [];
+  answers = {};
+  restore = installDashboardHost({
+    fetchImpl: async (url: string, init?: RequestInit) => {
+      requests.push([url, (init?.headers as Record<string, string> | undefined)?.Authorization]);
+      return answers[url]?.() ?? Response.json({}, { status: 404 });
+    },
+  });
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  bridge?.remove();
+  bridge = undefined;
+  restore();
+  act(() => chooseLocale('zh-CN'));
+  vi.useRealTimers();
+});
+
+const settle = () => act(() => new Promise<void>(resolve => { setTimeout(resolve, 20); }));
+const show = async (page: ReactElement) => { await act(async () => root.render(page)); await settle(); };
+const click = (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+const button = (label: string) => [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === label)!;
+const loginShown = () => host.querySelector('input[type="password"]') !== null;
+const stored = () => JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage)]);
+/** 每一处网页存储里都没有票 */
+const expectNothingStored = (...tickets: string[]) => { for (const ticket of tickets) expect(stored()).not.toContain(ticket); };
+const socketTicket = () => new URL((FakeWebSocket.instances.at(-1) as FakeWebSocket).url).searchParams.get('token');
+
+async function boot(app: StandInApp) {
+  bridge = await openInApp(app);
+  await show(<MobileApp />);
+}
+function type(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function signInAs(username: string) {
+  await act(async () => {
+    type(host.querySelector('input[name="username"]')!, username);
+    type(host.querySelector('input[name="password"]')!, 'password');
+  });
+  await act(async () => { host.querySelector('form')!.requestSubmit(); });
+  await settle();
+}
+
+describe.each(['android', 'ios'] as const)('登录票（%s）', platform => {
+  test('登录写进 app，网页存储里没有；重新打开直接进去；续期、退出都让 app 知道', async () => {
+    const app = new StandInApp(platform);
+    const first = ticketFor('张三 alice', 'first'), renewed = ticketFor('张三 alice', 'renewed'), later = ticketFor('张三 alice', 'later');
+    answers['/api/login'] = () => Response.json({ token: first });
+    await boot(app);
+    expect(loginShown()).toBe(true);
+    await signInAs('张三 alice');
+    expect(loginShown()).toBe(false);
+    expect(app.ticket).toEqual({ token: first, username: '张三 alice' });
+    expect(socketTicket()).toBe(first);
+    const loginId = readLoginId();
+
+    // 重新加载：页面内存没了，票从 hello 里来，启动时续期换一张
+    act(() => root.unmount());
+    root = createRoot(host);
+    bridge!.remove();
+    answers['/api/session/refresh'] = () => Response.json({ token: renewed });
+    requests = [];
+    await boot(app);
+    expect(loginShown()).toBe(false);
+    expect(requests).toContainEqual(['/api/session/refresh', `Bearer ${first}`]);
+    expect(app.ticket).toEqual({ token: renewed, username: '张三 alice' });
+    expect(readSessionToken()).toBe(renewed);
+    expect(readLoginId()).toBe(loginId);   // 换票、重新加载都还是这次登录
+
+    // 飞书请求用的是最新那张
+    answers['/api/feishu'] = () => Response.json({});
+    await feishuRequest();
+    expect(requests).toContainEqual(['/api/feishu', `Bearer ${renewed}`]);
+
+    // 掉线重连时换到的票也一样
+    answers['/api/session/refresh'] = () => Response.json({ token: later });
+    act(() => { (FakeWebSocket.instances.at(-1) as unknown as WebSocket).onclose!({ code: 4001, reason: '' } as CloseEvent); });
+    await settle();
+    expect(app.ticket!.token).toBe(later);
+
+    await click(button('个人信息'));
+    await act(() => vi.dynamicImportSettled());
+    await click(button('退出登录'));
+    await click(confirmDialogButton('confirm'));
+    await settle();
+    expect(loginShown()).toBe(true);
+    expect(app.ticket).toBeNull();
+    expect(app.payloads('ticket.clear')).toEqual([{ token: later }]);
+    expectNothingStored(first, renewed, later);
+    expect(app.problems).toEqual([]);
+  });
+});
+
+test('登录被撤销（续期回 401）：app 里那张也删掉', async () => {
+  const app = new StandInApp('android');
+  app.ticket = { token: ticketFor('alice'), username: 'alice' };
+  answers['/api/session/refresh'] = () => Response.json({ error: 'Invalid token' }, { status: 401 });
+  await boot(app);
+  expect(loginShown()).toBe(true);
+  expect(app.ticket).toBeNull();
+});
+
+test('app 存不进去：说明下次要重新登录，这次照常用，不改存进网页', async () => {
+  const app = new StandInApp('android');
+  app.refuse = 'ticket.set';
+  const ticket = ticketFor('alice');
+  answers['/api/login'] = () => Response.json({ token: ticket });
+  await boot(app);
+  await signInAs('alice');
+  expect(loginShown()).toBe(false);
+  expect(host.querySelector('[role="alert"]')!.textContent).toContain('下次打开要重新登录');
+  expectNothingStored(ticket);
+});
+
+test('续期的票没存进去就退出：app 还留着的上一张也清掉', async () => {
+  const app = new StandInApp('ios');
+  const old = ticketFor('alice', 'old'), fresh = ticketFor('alice', 'fresh');
+  app.ticket = { token: old, username: 'alice' };
+  bridge = await openInApp(app);
+  const { tickets } = (await import('../src/native/app')).nativeApp!;
+  app.refuse = 'ticket.set';
+  await expect(tickets.renew(tickets.loginId()!, fresh)).rejects.toThrow('下次打开要重新登录');
+  await tickets.signOut(tickets.loginId());
+  expect(app.ticket).toBeNull();
+});
+
+test('接桥之前的 app 在网页里存过票：打开就清掉，要重新登录', async () => {
+  signIn('left-behind');
+  expect(localStorage.getItem(ticketKey(readLoginId()!))).toBe('left-behind');
+  await boot(new StandInApp('ios'));
+  expect(loginShown()).toBe(true);
+  expectNothingStored('left-behind');
+  expect(localStorage.getItem(LOGIN_ID)).toBeNull();
+});
+
+describe('握手不成', () => {
+  test('3 秒没应答：显示出错页，不进登录页，也不用网页里的票', async () => {
+    vi.useFakeTimers();
+    signIn('browser-ticket');
+    window.hareNative = { onmessage: null, postMessage() {} };
+    let failure: ReactElement | null | undefined;
+    void startNative().then(result => { failure = result; });
+    await vi.advanceTimersByTimeAsync(HANDSHAKE_TIMEOUT_MS - 1);
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    delete window.hareNative;
+    vi.useRealTimers();
+    await show(failure!);
+    expect(host.textContent).toContain('Hare app 没有应答');
+    expect(button('重试')).toBeTruthy();
+    expect(loginShown()).toBe(false);
+    expect(FakeWebSocket.instances).toHaveLength(0);
+  });
+
+  test('app 当场拒绝（来源不对）：同一张出错页', async () => {
+    window.webkit = { messageHandlers: { hareNative: { postMessage: () => Promise.reject(new Error('forbidden')) } } };
+    await show((await startNative())!);
+    delete window.webkit;
+    expect(host.textContent).toContain('forbidden');
+  });
+});
+
+test('外观：登录页就报，换深浅、换语言再报', async () => {
+  const app = new StandInApp('android');
+  await boot(app);
+  expect(app.payloads('appearance').at(-1)).toEqual({ theme: 'dark', language: 'zh-CN', background: DARK.bgBase });
+  await click([...host.querySelectorAll('.auth-tools button')].at(-1)!);
+  await settle();
+  expect(app.payloads('appearance').at(-1)).toEqual({ theme: 'light', language: 'zh-CN', background: LIGHT.bgBase });
+  expect(host.querySelector('[data-status-bar]')).toBeNull();   // 状态栏的字色由 app 换，不用垫深底
+  act(() => chooseLocale('en'));
+  await settle();
+  expect(app.payloads('appearance').at(-1)).toMatchObject({ theme: 'light', language: 'en' });
+  expect(app.problems).toEqual([]);
+});
+
+test('剪贴板经 app 读写；app 不会时走浏览器原来的办法', async () => {
+  const app = new StandInApp('ios');
+  bridge = await openInApp(app);
+  const copied = vi.fn();
+  copyTextToClipboard('npm test', { onSuccess: copied });
+  await vi.waitFor(() => expect(copied).toHaveBeenCalledOnce());
+  expect(app.clipboard).toBe('npm test');
+  expect(await systemClipboard().readText()).toBe('npm test');
+  app.capabilities = [];
+  const failed = vi.fn();
+  copyTextToClipboard('by hand', { onFailure: failed });   // jsdom 的 execCommand 不会复制
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledWith('by hand'));
+});
+
+function Layer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  useBackLayer(open, onClose);
+  return null;
+}
+
+test('返回：层数一变就报，一次换一层只报一回；app 按返回关掉最上面一层', async () => {
+  const app = new StandInApp('android');
+  bridge = await openInApp(app);
+  await settle();
+  expect(app.payloads('back.state')).toEqual([{ depth: 0 }]);
+  const closed: string[] = [];
+  const layers = (...open: string[]) => show(<>{open.map(name => <Layer key={name} open onClose={() => { closed.push(name); }} />)}</>);
+  await layers('drawer');
+  await layers('sheet');   // 换一层：撤一个登记一个
+  await layers('sheet', 'confirm');
+  expect(app.payloads('back.state')).toEqual([{ depth: 0 }, { depth: 1 }, { depth: 2 }]);
+  bridge.emit(app.event('back'));
+  expect(closed).toEqual(['confirm']);
+  await layers();
+  expect(depth()).toBe(0);
+  expect(closeTop()).toBe(false);
+  expect(app.payloads('back.state').at(-1)).toEqual({ depth: 0 });
+});
+
+test('换网：立刻换掉正在等退避的连接', async () => {
+  const app = new StandInApp('android');
+  app.ticket = { token: ticketFor('alice'), username: 'alice' };
+  await boot(app);
+  const socket = FakeWebSocket.instances.at(-1) as unknown as WebSocket & { open(): void };
+  act(() => socket.open());
+  act(() => { socket.onclose!({ code: 1006, reason: '' } as CloseEvent); });
+  expect(FakeWebSocket.instances).toHaveLength(1);
+  act(() => bridge!.emit(app.event('network')));
+  expect(FakeWebSocket.instances).toHaveLength(2);
+});

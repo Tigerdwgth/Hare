@@ -13,6 +13,11 @@
 // contentEditable + Range 那套（clipboard.js 这类库用的也是它）：临时解开 readonly、
 // 用 Range 选中节点内容、再 setSelectionRange，最后把属性还原。
 
+import { nativeApp } from './native/app';
+
+/** app 里经桥读写系统剪贴板；浏览器的在 http 页面上不存在，用之前要探测。 */
+export const systemClipboard = () => nativeApp?.clipboard ?? navigator.clipboard;
+
 /** iPadOS 13+ 的 UA 伪装成 Mac，靠触摸点数量补判。 */
 function isIOS() {
   const ua = navigator.userAgent || '';
@@ -86,8 +91,9 @@ export function copyTextToClipboard(text, { onSuccess, onFailure, onRestoreFocus
     else onFailure?.(text);
   };
 
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).then(() => onSuccess?.()).catch(fallbackCopy);
+  const clipboard = systemClipboard();
+  if (clipboard?.writeText) {
+    clipboard.writeText(text).then(() => onSuccess?.()).catch(fallbackCopy);
   } else {
     fallbackCopy();
   }

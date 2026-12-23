@@ -6,6 +6,7 @@ import { DARK, ThemeContext, getTheme } from '../theme';
 import { AccentStyle, useAccentState } from '../accent/react';
 import { useSignedInSession } from '../signed-in-session';
 import MobileShell from './MobileShell';
+import { nativeApp } from '../native/app';
 import { STATUS_BAR_LAYER } from '../layers';
 
 // 手机版的根组件。登录态与主题**沿用桌面版的同一份 localStorage 键**
@@ -29,7 +30,10 @@ export default function MobileApp() {
 
   const theme = getTheme(isDark, useAccentState().value);
   // 软键盘推动页面时露出来的是 html 的底色（同 App.jsx）
-  useEffect(() => { document.documentElement.style.backgroundColor = theme.bgBase; }, [theme.bgBase]);
+  useEffect(() => {
+    document.documentElement.style.backgroundColor = theme.bgBase;
+    nativeApp?.appearance(isDark, theme.bgBase);
+  }, [isDark, theme.bgBase]);
 
   return (
     <ThemeContext.Provider value={theme}>
@@ -37,8 +41,8 @@ export default function MobileApp() {
       {/* 安卓和浏览器标签页的状态栏颜色（React 把它放进 head） */}
       <meta name="theme-color" content={theme.bgBase} />
       {/* iOS 主屏幕版的状态栏固定是白字（black-translucent，只在启动时读一次）：浅色主题下给它垫一条深底，
-          盖在每一页上面。没有顶部安全区的地方高度是 0 */}
-      {!isDark && <div data-status-bar aria-hidden="true" style={{
+          盖在每一页上面。没有顶部安全区的地方高度是 0。app 里状态栏的字色跟着页面走，不用垫 */}
+      {!isDark && !nativeApp && <div data-status-bar aria-hidden="true" style={{
         position: 'fixed', top: 0, left: 0, right: 0, height: 'var(--safe-top)', zIndex: STATUS_BAR_LAYER, background: DARK.bgBase, pointerEvents: 'none',
       }} />}
       {session.error && <div role="alert">{session.error}</div>}

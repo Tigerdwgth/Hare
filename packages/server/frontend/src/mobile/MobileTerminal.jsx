@@ -13,7 +13,7 @@ import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
-import { copyTextToClipboard } from '../clipboard';
+import { copyTextToClipboard, systemClipboard } from '../clipboard';
 import { selectionAsCommand, selectionText } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
@@ -142,8 +142,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // （2026-09-22 复制那次栽的就是这个，见 LESSONS_LEARNED）。
   // 兜底是弹一个真 textarea 让用户自己长按粘贴，这条路 100% 有效。
   function paste() {
-    if (!navigator.clipboard?.readText) { pasteByHand(); return; }
-    navigator.clipboard.readText()
+    const clipboard = systemClipboard();
+    if (!clipboard?.readText) { pasteByHand(); return; }
+    clipboard.readText()
       .then((text) => {
         if (!termRef.current) return;
         if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
