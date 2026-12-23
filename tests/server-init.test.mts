@@ -46,7 +46,7 @@ function freePort(): Promise<number> {
 before(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hare-si-')));
   home = path.join(root, 'home');
-  hareHome = path.join(home, '.hare');
+  hareHome = path.join(root, 'data');   // 不是默认的 ~/.hare
   bin = path.join(root, 'bin');
   fs.mkdirSync(home);
   fs.mkdirSync(bin);
@@ -77,7 +77,7 @@ test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能
   assert.ok(fs.existsSync(dbPath));
   assert.equal(fs.statSync(path.join(hareHome, 'relay')).mode & 0o777, 0o700);
   assert.ok(!r.out.includes('correct-horse'), '密码不进输出');
-  assert.match(r.out, new RegExp(`DB_PATH=${dbPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} PORT=${port} HOST=127\\.0\\.0\\.1 `));
+  assert.match(r.out, new RegExp(`HARE_HOME=${hareHome} DB_PATH=${dbPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} PORT=${port} HOST=127\\.0\\.0\\.1 `));
   assert.match(r.out, new RegExp(`hare invite --server http://127\\.0\\.0\\.1:${port} --user alice`));
 
   // 照打印的方式起 relay（前台，按 PID 收）
@@ -121,6 +121,8 @@ test('重跑不再建用户；装托管：单元里写了数据目录与端口�
   const port = await freePort();
   // 只监听一个网卡地址（tailnet IP 就是这种用法）：等应答也要去问那个地址，不能问 127.0.0.1
   const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address ?? '127.0.0.1';
+  const secure = `https://relay.example.com:${await freePort()}`;
+  fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({ server: { httpsEntry: secure } }));
   const args = ['server', 'init', '--admin', 'bob', '--port', String(port), '--host', lan];
   const r = await cli(args);
   assert.equal(r.code, 0, r.out);
@@ -138,6 +140,8 @@ test('重跑不再建用户；装托管：单元里写了数据目录与端口�
   }
   assert.ok(r.out.includes(`hare invite --server http://${lan}:${port} --user alice`), r.out);
   assert.equal((await fetch(`http://${lan}:${port}/api/machines/self`)).status, 401);
+  const page = await fetch(`http://${lan}:${port}/`, { headers: { accept: 'text/html' }, redirect: 'manual' });
+  assert.equal(page.headers.get('location'), `${secure}/`, '托管的 relay 读的是 HARE_HOME 下的 config.json');
 
   // 自己的 relay 正占着这个端口：重跑照样能装
   const again = await cli(args);

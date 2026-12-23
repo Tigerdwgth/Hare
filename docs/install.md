@@ -166,7 +166,8 @@ hare server init --admin alice          # 可加 --port 3000 --host 0.0.0.0 --da
 - 数据目录默认 `<HARE_HOME>/relay/`（`users.db`、`jwt-secret`、各 `.jsonl`、`project-folders.json` 都在这里）——**不在代码树里**，升级换目录不会丢账号。
 - 建管理员：密码取 `HARE_ADMIN_PASSWORD`，没有时在终端里输入两次；已有用户时不建。
 - 托管：macOS 写 LaunchAgent `com.hare.relay`，Linux 写 systemd 用户单元 `hare-relay.service`（与 daemon 同一套生成代码），ExecStart 用 `bin/node` 和 `current/` 下的
-  `packages/server/index.js`，环境里写 `DB_PATH` / `PORT` / `HOST`。Linux 提示 `loginctl enable-linger`。`--no-service` 只打印前台运行的命令。
+  `packages/server/index.js`，环境里写 `HARE_HOME`（relay 从它的 `config.json` 读 `server.*`）、`DB_PATH`、`PORT`、`HOST`。旧版本装的单元没有 `HARE_HOME`，`hare upgrade` 不改它：
+  用了自定义 `HARE_HOME` 的机器要重跑一次 `hare server init`。Linux 提示 `loginctl enable-linger`。`--no-service` 只打印前台运行的命令。
 - 端口先查再装：被别的程序占着（或 `--host` 不是本机地址）就报出来、什么都不装。装完等 relay 真的应答（30 秒）才报成功；等不到时给出 relay 日志、退出码 1。
 - 打印访问地址和下一步：`hare invite --server <地址> --user alice`，它现在会把开发机上要敲的那一行安装命令（带邀请码）原样打出来。
 - HTTPS：照旧是 `SSL_CERT` / `SSL_KEY` 或前置 TLS 反代（如 `tailscale serve`），init 只在提示里写明手机推送需要 https。

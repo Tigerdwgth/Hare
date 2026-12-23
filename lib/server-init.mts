@@ -120,7 +120,7 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
     const admin = await ensureAdmin(dbPath, opts.admin, log);
 
     log('[3/3] 托管');
-    const foreground = `DB_PATH=${dbPath} PORT=${port} HOST=${host} ${paths.layoutNode() || process.execPath} ${path.join(paths.repoRoot(), 'packages', 'server', 'index.js')}`;
+    const foreground = `HARE_HOME=${paths.getBaseDir()} DB_PATH=${dbPath} PORT=${port} HOST=${host} ${paths.layoutNode() || process.execPath} ${path.join(paths.repoRoot(), 'packages', 'server', 'index.js')}`;
     if (reason) {
       log(`  ${reason}。前台运行（交给你自己的进程监管）：`);
       log(`    ${foreground}`);
