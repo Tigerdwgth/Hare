@@ -139,6 +139,38 @@ describe('两台机器上的同名会话', () => {
   });
 });
 
+describe('关掉眼前的会话之后切到哪个', () => {
+  const SESSIONS = ['one', 'two', 'three', 'four'].map(id => ({ sessionId: id, cwd: `/w/${id}`, tool: 'bash' }));
+  const selected = () => host.querySelector('[data-terminal-heading]')?.textContent;
+  async function stop(sessionId) {
+    await act(async () => { ws().emit({ type: 'session_stopped', machineId: 'mA', sessionId }); });
+  }
+
+  test('切到最近看过、还在跑的那个（改过名的也算）；剩下的都不在了就回到空页', async () => {
+    // 上次留下的标签排在最前，会话早就结束了
+    localStorage.setItem('openTerminals', JSON.stringify([{ machineId: 'mA', sessionId: 'ended', cwd: '/w/ended', command: ['bash'] }]));
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: SESSIONS });
+    });
+    for (const id of ['one', 'two', 'three', 'one', 'four']) await click(item(`/w/${id}`));
+    await act(async () => {
+      ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'one', newSessionId: 'uno' });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: SESSIONS.map(s => (s.sessionId === 'one' ? { ...s, sessionId: 'uno' } : s)) });
+    });
+    await stop('four');
+    expect(selected()).toContain('uno');
+    await stop('uno');
+    expect(selected()).toContain('three');
+    await stop('three');
+    expect(selected()).toContain('two');
+    await stop('two');
+    expect(selected()).toBeUndefined();
+    expect(host.textContent).toContain('选择或新建会话');
+  });
+});
+
 describe('会话改名（session_renamed）', () => {
   test('新的会话列表还没到时点那一行：按新名打开，不会照旧名新建一个空会话', async () => {
     await boot();

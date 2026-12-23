@@ -151,6 +151,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
+  const activeSessionsRef = useRef([]);
+  useEffect(() => { activeSessionsRef.current = activeSessions; }, [activeSessions]);
+  // 看过的会话，最近的在最后：关掉眼前的标签后切到上一个还在跑的
+  const recentKeys = useRef([]);
+  useEffect(() => {
+    if (!active) return;
+    const key = sessionKey(active.machineId, active.sessionId);
+    recentKeys.current = [...recentKeys.current.filter(k => k !== key), key];
+  }, [active]);
 
   // 线上换了前端产物（部署只 rsync dist、不重启服务）→ 提示这个开着好几天的标签页去刷新。
   // 不自动刷：页面上可能有没发出去的输入框内容，什么时候重载由用户决定。
@@ -266,8 +275,13 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
+    // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
+    const lastSeen = (t) => recentKeys.current.indexOf(sessionKey(t.machineId, t.sessionId));
+    const [next] = remaining
+      .filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId)))
+      .sort((a, b) => lastSeen(b) - lastSeen(a));
     setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
-      : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
+      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
   }
 
   // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 relayRef.current.now()
@@ -308,6 +322,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
         docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
         drafts.rename(mid, oldSessionId, newSessionId);
+        const oldKey = sessionKey(mid, oldSessionId);
+        recentKeys.current = recentKeys.current.map(k => (k === oldKey ? sessionKey(mid, newSessionId) : k));
         setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
           ? { machineId: mid, sessionId: newSessionId } : cur));
       }
