@@ -13,7 +13,7 @@ import { SessionLight, SessionName, NeedsYou, EmptySessions, SessionsLoading } f
 import { effectiveSessionPhase } from './pixel-office/sessionPhase';
 import { FolderStatus } from './FolderStatus';
 import { createOffscreenTracker } from './offscreen-tracker';
-import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
+import { buildProjectTree, splitPinnedFolders, sessionsInFolders, countSessionPhases, needsYouSessions, flattenFolderPaths, isDescendant, resolveDrop, projectCollision, placementAt, dropHint, groupRunningByOwner, UNOWNED_OWNER_KEY } from './folder-tree';
 import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
@@ -183,18 +183,23 @@ function sessionMenuItems(callbacks, session, machineId, onRename) {
   // 「移动到文件夹」是一层子菜单：按树的层级缩进、能搜索（搜出来显示完整路径）。文件夹一多，平铺在主菜单末尾就找不到了
   const folderItems = [
     ...(filed ? [{ label: tNow('sessions.menuUnfile'), icon: 'folder-out', onClick: () => callbacks.onMoveSession(machineId, sid, null) }] : []),
-    ...(callbacks.folderPaths.length ? [{ label: tNow('sessions.menuMoveToFolder'), icon: 'folder', submenu: {
-      searchPlaceholder: tNow('sessions.searchFolders'),
-      emptyText: tNow('sessions.noFolderMatches'),
-      // 当前所在的文件夹用勾代替文件夹图标
-      items: callbacks.folderPaths.map(f => ({
-        label: f.name, searchText: f.label, indent: f.depth,
-        icon: f.id === session.folderId ? 'check' : 'folder',
-        onClick: () => callbacks.onMoveSession(machineId, sid, f.id),
-      })),
-    } }] : []),
+    ...moveToFolderItem(callbacks.folderPaths, session.folderId, id => callbacks.onMoveSession(machineId, sid, id)),
   ];
   return folderItems.length ? [...items, null, ...folderItems] : items;
+}
+
+/** 「移动到文件夹」子菜单，会话和文件夹的右键菜单共用。没有可选的文件夹时不出现。 */
+function moveToFolderItem(folderPaths, currentId, onMove) {
+  return folderPaths.length ? [{ label: tNow('sessions.menuMoveToFolder'), icon: 'folder', submenu: {
+    searchPlaceholder: tNow('sessions.searchFolders'),
+    emptyText: tNow('sessions.noFolderMatches'),
+    // 当前所在的文件夹用勾代替文件夹图标
+    items: folderPaths.map(f => ({
+      label: f.name, searchText: f.label, indent: f.depth,
+      icon: f.id === currentId ? 'check' : 'folder',
+      onClick: () => onMove(f.id),
+    })),
+  } }] : [];
 }
 
 // 拖动途中的落点提示：{ id: 放置目标的 droppable id, placement: 'before'|'after'|'inside' }，没在拖或松手不会有动作时为 null。
@@ -487,6 +492,10 @@ function folderGroupMenu(menu, callbacks, setEditingKey, t) {
     { label: t('sessions.menuRename'), icon: 'pencil', onClick: () => setEditingKey(`folder:${target.node.id}`) },
     { label: t('sessions.launchInFolder'), icon: 'plus', onClick: () => callbacks.onLaunchFolder(target.node.id) },
     { label: t('sessions.menuNewSubfolder'), icon: 'folder-plus', onClick: () => callbacks.onStartCreateFolder(target.node.id) },
+    // 自己和自己的子树不能选：放进去会成环
+    ...moveToFolderItem(callbacks.folderPaths.filter(f => f.id !== target.node.id && !isDescendant(callbacks.folders, f.id, target.node.id)),
+      target.node.parentId, id => { if (id !== target.node.parentId) callbacks.onMoveFolder(target.node.id, id); }),
+    ...(target.node.parentId ? [{ label: t('sessions.menuMoveToTop'), icon: 'folder-out', onClick: () => callbacks.onMoveFolder(target.node.id, null) }] : []),
     null,
     { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
       if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
@@ -540,7 +549,7 @@ function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, open
 // 递归文件夹节点：可拖拽（改父级）、可作为放置目标、折叠/展开、右键菜单、inline 重命名。
 // 文件夹不属于哪台开发机，里面的会话各带各的 machineId，行上标出机器名。
 // list：所在分组的状态（active / openSessionKeys / callbacks / openMenu / editingKey / setEditingKey），原样透传给会话行
-const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
+const FolderRow = memo(function FolderRow({ node, total, permission, question, done, working, idle, depth, collapsed, toggle, editing, setEditingKey, openMenu, onLaunchFolder, onStartCreateFolder, onOpenProject, onRenameFolder, setDropRef, T }) {
   const drag = useDraggable({ id: `f:${node.id}`, data: { kind: 'folder', id: node.id, pinned: node.pinnedOrder !== undefined } });
   const t = useT();
   // 搜索里点了这个文件夹：定位过来后亮一下
@@ -594,6 +603,10 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={{ permission, question, done, working, idle }} />
         <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.7rem', flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
+        {/* 指到这一行时盖在最右边的会话数上（sidebar.css） */}
+        <button type="button" className="folder-add" aria-label={t('sessions.menuNewSubfolder')} title={t('sessions.menuNewSubfolder')}
+          onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onStartCreateFolder(node.id); }}
+          style={{ background: T.bgCard, border: 'none', color: T.accent, cursor: 'pointer', padding: 3, height: T.controlSize, borderRadius: T.radiusSm }}><Icon name="folder-plus" size={14} /></button>
       </div>
   );
 });
@@ -641,7 +654,7 @@ function FolderNode({ node, depth, collapse, list, T }) {
       <FolderRow node={node.folder} total={node.total} {...node.counts}
         depth={depth} collapsed={collapsed} toggle={collapse.toggle} T={T}
         editing={editingKey === `folder:${node.id}`} setEditingKey={setEditingKey} openMenu={openMenu}
-        setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder}
+        setDropRef={drop.setNodeRef} onLaunchFolder={callbacks.onLaunchFolder} onStartCreateFolder={callbacks.onStartCreateFolder}
         onOpenProject={callbacks.onOpenProject} onRenameFolder={callbacks.onRenameFolder} />
       {(!collapsed || drafting) && (
         // 文件夹内容区：左侧加一条竖线 + 左缩进，让「属于这个文件夹的东西」一眼可见层级。
@@ -877,7 +890,8 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
   const callbacks = {
     compact, touchUi,
     onShare, onTransfer: isAdmin ? onTransfer : undefined, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
-    onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder),
+    onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder), onStartCreateFolder: useCommittedCallback(onStartCreateFolder),
+    folders: projectFolders,
     folderPaths: useMemo(() => projectFolders ? flattenFolderPaths(projectFolders) : null, [projectFolders]),
     messageBadges, onViewMessages, ...taskActions, ...migrationActions,
   };

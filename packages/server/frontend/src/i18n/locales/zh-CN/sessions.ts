@@ -30,6 +30,7 @@ export default {
   menuRename: '重命名',
   menuUnfile: '移出文件夹',
   menuMoveToFolder: '移动到文件夹',
+  menuMoveToTop: '移到最外层',
   searchFolders: '搜索文件夹',
   noFolderMatches: '没有匹配的文件夹',
   searchFolderResults: '文件夹',

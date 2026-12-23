@@ -27,6 +27,7 @@ const en: DomainShape<typeof zh> = {
   menuRename: 'Rename',
   menuUnfile: 'Remove from folder',
   menuMoveToFolder: 'Move to folder',
+  menuMoveToTop: 'Move to top level',
   searchFolders: 'Search folders',
   noFolderMatches: 'No matching folders',
   searchFolderResults: 'Folders',

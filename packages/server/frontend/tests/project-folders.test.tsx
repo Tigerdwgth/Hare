@@ -430,6 +430,35 @@ describe('桌面：右键菜单', () => {
       ['delete-folder', 'arm'],
     ]);
   });
+
+  test('右键文件夹 → 「移动到文件夹」能放进任意一层，不列自己和自己的子树；嵌套的还能「移到最外层」', () => {
+    render({ projectFolders: [...FOLDERS, { id: 'night', name: '夜间', parentId: 'train' }] });
+    rightClick(folderRow('机械臂'));
+    expect(menuItemOrUndefined('移到最外层')).toBeUndefined();
+    openFolderMenu();
+    expect(subItems()).toEqual(['官网', '空着的']);
+    click(subItem('官网'));
+
+    rightClick(folderRow('官网'));
+    openFolderMenu();
+    expect(subEntries().map(d => d.style.paddingLeft)).toEqual(['10px', '24px', '38px', '10px']);
+    click(subItem('夜间'));
+
+    rightClick(folderRow('夜间'));
+    openFolderMenu();
+    expect(subItemsWithIcon('check')).toEqual(['训练']);
+    click(subItem('训练'));                    // 已经在里面：什么都不做
+    rightClick(folderRow('夜间'));
+    click(menuItem('移到最外层'));
+    expect(calls).toEqual([['move-folder', 'arm', 'site'], ['move-folder', 'site', 'night'], ['move-folder', 'night', null]]);
+  });
+
+  test('文件夹行上的按钮直接新建子文件夹，不折叠这一行，也不打开项目面板', () => {
+    render();
+    click($(folderRow('训练'), 'button[aria-label="新建子文件夹"]'));
+    expect(calls).toEqual([['start-create', 'train']]);
+    expect(ownRows('训练')).toHaveLength(2);
+  });
 });
 
 describe('桌面：管理员看全部会话（按人分组）', () => {
