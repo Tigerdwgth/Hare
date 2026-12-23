@@ -13,7 +13,7 @@ final class BridgeOriginTests: XCTestCase {
 
   func testOnlyTheMainFrameOfTheBoundOriginIsAnswered() async throws {
     let relay = try LiveRelay.fromEnvironment()
-    let live = try LivePage(relay)
+    let live = try await LivePage(relay, in: self)
     try live.addDocumentStartScript("bridge-probe")
     let inject = try LivePage.script("bridge-probe") + LivePage.script("report-probe")
 

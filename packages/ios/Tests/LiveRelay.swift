@@ -23,7 +23,10 @@ final class LivePage {
   let page: ServerPage
   private let window: UIWindow
 
-  init(_ relay: LiveRelay) throws {
+  /// Starts from a browser that has never seen the relay: these tests share the app's storage with the UI tests.
+  init(_ relay: LiveRelay, in test: XCTestCase) async throws {
+    await Self.forgetWebsites()
+    test.addTeardownBlock { await Self.forgetWebsites() }
     page = ServerPage(origin: try XCTUnwrap(ServerOrigin(address: relay.origin)))
     let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
     window = UIWindow(windowScene: scene)
@@ -31,6 +34,10 @@ final class LivePage {
     controller.view = page.webView
     window.rootViewController = controller
     window.makeKeyAndVisible()
+  }
+
+  private static func forgetWebsites() async {
+    await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
   }
 
   static func script(_ name: String) throws -> String {

@@ -12,7 +12,7 @@ final class RelayTests: XCTestCase {
 
   func testSignInOverPlainHttpAndTheWebSocketReceivesWhoami() async throws {
     let relay = try LiveRelay.fromEnvironment()
-    let live = try LivePage(relay)
+    let live = try await LivePage(relay, in: self)
     try live.addDocumentStartScript("record-websocket")
     try live.addDocumentStartScript("sign-in")
     try await live.open()
