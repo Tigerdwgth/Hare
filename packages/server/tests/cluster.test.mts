@@ -787,3 +787,29 @@ test('真 Cluster 配旧版节点：单独当了主的节点先问清楚再让�
     assert.ok(!net.logs.a!.includes('跟随 b'));
   } finally { net.close(); }
 });
+
+test('真 Cluster：跟随之前的备份做不成时不覆盖本机数据，隔一阵才再试，不留半份、日志只记一次；能备份了自己恢复', async () => {
+  const net = await Net.of('a', 'b');
+  const tasks = path.join(net.dir('a'), 'tasks.jsonl');
+  try {
+    net.write('a', 'old leader');
+    fs.writeFileSync(tasks, '{"op":"new"}\n');
+    net.start('a');
+    net.start('b');
+    await net.until('b 同步到数据', () => fs.existsSync(path.join(net.dir('b'), 'users.db')) && net.running.b?.lastSyncAt !== 0);
+    net.stop('a');
+    await net.until('b 接任', () => !!net.running.b!.serving);
+    net.write('b', 'new leader');
+    fs.chmodSync(tasks, 0o000);   // 复制到一半失败：users.db 已经复制过去了
+    net.start('a');
+    await net.until('a 跟上 b', () => net.running.a!.role === 'follower');
+    await new Promise((r) => setTimeout(r, 30 * TIMING.pollMs));
+    const root = path.join(net.dir('a'), 'cluster-backup');
+    assert.deepEqual(fs.readdirSync(root), [], '没有半份的备份');
+    assert.equal(net.read('a'), 'old leader', '没备份成就不覆盖');
+    assert.deepEqual(net.logs.a!.filter((l) => l.includes('备份')), ['出错（恢复前不再重复记）：备份本机数据失败（tasks.jsonl）：EACCES']);
+    fs.chmodSync(tasks, 0o600);
+    await net.until('a 同步到 b 的数据', () => net.read('a') === 'new leader');
+    assert.deepEqual(net.backups('a'), ['old leader']);
+  } finally { fs.existsSync(tasks) && fs.chmodSync(tasks, 0o600); net.close(); }
+});

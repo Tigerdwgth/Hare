@@ -24,6 +24,8 @@ import { MEMBERS_FILE, memberId, mergeNodes, readMembers, writeMembers } from '.
 const STATE_FILE = 'cluster-state.json';
 const REQUEST_TIMEOUT_MS = 2000;
 const FILE_TIMEOUT_MS = 30_000;
+/** 跟随之前的备份失败后先隔 failoverMs 再试，每次加倍，最多隔这么多倍（默认约 8 分钟）。 */
+const BACKUP_RETRY_MAX = 64;
 /** 取文件的回复只是 from 字节之后的部分时带这个头（只追加的日志，cluster-sync.mts APPEND_ONLY_FILES）。 */
 const FROM_HEADER = 'x-hare-from';
 
@@ -86,6 +88,9 @@ export class Cluster {
   #syncedOnce = false;
   /** 上一次从这台主取到并已对齐的清单：主在 status 里报的 manifestHash 和它一样就不再取清单。换主时清掉。 */
   #synced: { leader: string; manifest: Manifest & { hash: string } } | null = null;
+
+  /** 跟随之前的备份没做成：原因、什么时候再试、下次再隔多久 */
+  #backupRetry: { error: Error; at: number; wait: number } | null = null;
 
   constructor(opts: ClusterOptions) {
     this.cfg = opts.cfg;
@@ -422,7 +427,7 @@ export class Cluster {
       manifest = JSON.parse(r.body.toString()) as Manifest;
     }
     if (this.#election.needsBackup(from)) {
-      const backup = backupDataFiles(this.#dir);
+      const backup = this.#backup();
       this.#election.backedUp();
       this.#log(`跟随 ${leaderId} 之前，本机原来的数据已备份到 ${backup}`);
     }
@@ -440,6 +445,21 @@ export class Cluster {
     this.#lastSync = known ? asked : this.#now();
     if (!this.#syncedOnce) this.#log(`已从 ${leaderId} 同步${changed.length ? `：${changed.join(', ')}` : '（本地已是最新）'}`);
     this.#syncedOnce = true;
+  }
+
+  /** 跟随之前的备份：没做成就不覆盖本机数据，隔一阵再试；没到时候抛的是上次的原因，日志里不重复。 */
+  #backup(): string | null {
+    const retry = this.#backupRetry;
+    if (retry && steadyNow() < retry.at) throw retry.error;
+    try {
+      const backup = backupDataFiles(this.#dir);
+      this.#backupRetry = null;
+      return backup;
+    } catch (error) {
+      const wait = retry?.wait ?? this.cfg.failoverMs;
+      this.#backupRetry = { error: error as Error, at: steadyNow() + wait, wait: Math.min(2 * wait, BACKUP_RETRY_MAX * this.cfg.failoverMs) };
+      throw error;
+    }
   }
 
   #get(node: ClusterNode, pathWithQuery: string, timeoutMs: number): Promise<Response> {

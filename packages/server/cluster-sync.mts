@@ -183,12 +183,27 @@ export class FollowerFiles {
   }
 }
 
-/** 让位前把本地数据文件留一份（网络隔开期间自己当主写下的东西，接下来会被新主的数据覆盖）。 */
+/**
+ * 覆盖之前把本地数据文件留一份（让位，或改跟一台没有这些改动的主）：cluster-backup/<时间>/。
+ * 先攒在 .partial 里，齐了才改名：中途失败（磁盘满、文件读不了）不留半份，再试多少次都不占地方。
+ * 错误信息里不带目标路径，同一个原因每次都一样（cluster.mts 靠这个不重复记日志）。
+ */
 export function backupDataFiles(dataDir: string, now = new Date()): string | null {
   const present = SYNCED_FILES.filter((n) => n !== 'jwt-secret' && fs.existsSync(path.join(dataDir, n)));
   if (!present.length) return null;
-  const dest = path.join(dataDir, 'cluster-backup', now.toISOString().replace(/[:.]/g, '-'));
-  fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
-  for (const name of present) fs.copyFileSync(path.join(dataDir, name), path.join(dest, name));
-  return dest;
+  const root = path.join(dataDir, 'cluster-backup');
+  const partial = path.join(root, '.partial');
+  let step = '建目录';
+  try {
+    fs.rmSync(partial, { recursive: true, force: true });
+    fs.mkdirSync(partial, { recursive: true, mode: 0o700 });
+    for (const name of present) { step = name; fs.copyFileSync(path.join(dataDir, name), path.join(partial, name)); }
+    step = '改名';
+    const dest = path.join(root, now.toISOString().replace(/[:.]/g, '-'));
+    fs.renameSync(partial, dest);
+    return dest;
+  } catch (error) {
+    fs.rmSync(partial, { recursive: true, force: true });
+    throw new Error(`备份本机数据失败（${step}）：${(error as NodeJS.ErrnoException).code}`);
+  }
 }
