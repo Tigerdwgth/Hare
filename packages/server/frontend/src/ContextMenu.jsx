@@ -166,6 +166,13 @@ export default function ContextMenu({ x, y, items, onClose }) {
   const opener = useRef(document.activeElement);
   useLayoutEffect(() => { ref.current.querySelector('[role^=menuitem]').focus({ preventScroll: true }); }, []);
 
+  // 焦点先还给打开菜单的地方，再执行：菜单一关这一项就没了，接着打开的对话框要记住的是它，关掉后才回得去。
+  // 反过来就会从刚打开的改名框、对话框里把焦点抢走。
+  const activate = (it) => {
+    opener.current.focus({ preventScroll: true });
+    it.onClick();
+    onClose();
+  };
   const openSub = (index, row, focus) => setSub(prev => (prev?.index === index && !focus ? prev : { index, anchor: row.getBoundingClientRect(), focus }));
   const closeSub = () => {
     if (sub) focusMenuRow(ref.current, items, sub.index);
@@ -224,11 +231,11 @@ export default function ContextMenu({ x, y, items, onClose }) {
             onActivate={e => openSub(i, e.currentTarget, true)} onHover={row => openSub(i, row, false)} />
         ) : (
           <MenuRow key={i} it={it} withIcons={withIcons} T={T}
-            onActivate={() => { it.onClick(); onClose(); }} onHover={() => setSub(null)} />
+            onActivate={() => activate(it)} onHover={() => setSub(null)} />
         ))}
       </div>, document.body
     )}
     {subItem && <Submenu key={sub.index} anchor={sub.anchor} spec={subItem.submenu} focusOnOpen={sub.focus} popRef={subRef}
-      onPick={it => { it.onClick(); onClose(); }} onBack={closeSub} />}
+      onPick={activate} onBack={closeSub} />}
   </>;
 }
