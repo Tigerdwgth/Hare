@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { LazyPanel } from '../LazyPanel';
 import { lazyPanel } from '../lazy-chunk';
 import type { OpenSession, ShareSession } from '../mobile/MobileShareSheet';
+import type { DraftStore } from '../composer-drafts';
 import { DIALOG_LAYER } from '../layers';
 import { nativeApp } from './app';
 import type { SessionRef } from './host';
@@ -24,8 +25,10 @@ function useVisibleSession(terminal: SessionRef | null) {
 }
 
 /** @param sessions 还没收到会话列表时是 null（分享常常把 app 冷启动起来） */
-export function AppLayer({ terminal, sessions, onOpen }: { terminal: SessionRef | null; sessions: ShareSession[] | null; onOpen: OpenSession }) {
+export function AppLayer({ terminal, sessions, drafts, onOpen }: {
+  terminal: SessionRef | null; sessions: ShareSession[] | null; drafts: DraftStore; onOpen: OpenSession;
+}) {
   useVisibleSession(terminal);
   const share = useOfferedShare();
-  return share && <LazyPanel overlayZIndex={DIALOG_LAYER}><MobileShareSheet key={share.id} share={share} sessions={sessions} onOpen={onOpen} /></LazyPanel>;
+  return share && <LazyPanel overlayZIndex={DIALOG_LAYER}><MobileShareSheet key={share.id} share={share} sessions={sessions} drafts={drafts} onOpen={onOpen} /></LazyPanel>;
 }

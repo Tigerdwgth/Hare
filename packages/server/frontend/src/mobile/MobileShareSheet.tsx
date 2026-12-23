@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { DraftStore } from '../composer-drafts';
 import ErrorText from '../ErrorText';
 import { formatBytes } from '../i18n';
 import { useT } from '../i18n/react';
@@ -6,7 +7,7 @@ import { DIALOG_LAYER } from '../layers';
 import { shortMachineId } from '../machine-name';
 import { nativeApp } from '../native/app';
 import type { SessionRef } from '../native/host';
-import { deliver, finishShare, isOffered, isTooLarge, readShare, type Share } from '../native/share';
+import { deliver, finishShare, isTooLarge, readShare, type Share } from '../native/share';
 import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import type { AgentPhase } from '../pixel-office/types';
 import { sessionKey } from '../session-key';
@@ -22,12 +23,19 @@ export type ShareSession = SessionRef & { cwd?: string; statusPhase?: AgentPhase
 export type OpenSession = (machineId: string, sessionId: string, command: string[], cwd?: string) => void;
 
 /** 从别的 app 分享进来：挑一个会话，打开它的终端，文字放进输入框，文件上传。发不发由用户在终端里决定。 */
-export default function MobileShareSheet({ share, sessions, onOpen }: { share: Share; sessions: ShareSession[] | null; onOpen: OpenSession }) {
+export default function MobileShareSheet({ share, sessions, drafts, onOpen }: {
+  share: Share; sessions: ShareSession[] | null; drafts: DraftStore; onOpen: OpenSession;
+}) {
   const t = useT();
   const T = useTheme();
   const [query, setQuery] = useState('');
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
+  const shownRef = useRef(false);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => { shownRef.current = false; };
+  }, []);
   const sorted = useMemo(() => [...sessions ?? []].sort(compareSessionActivity), [sessions]);
   const shown = query.trim() ? searchSessionsAndFolders(null, sorted, query).sessions : sorted;
   const usable = share.items.some(item => !isTooLarge(item));
@@ -37,8 +45,8 @@ export default function MobileShareSheet({ share, sessions, onOpen }: { share: S
     setError('');
     try {
       const delivery = await readShare(nativeApp!.request, share);
-      if (!isOffered(share.id)) return;   // 读的时候关掉了
-      deliver(session, delivery);
+      if (!shownRef.current) return;   // 读的时候关掉了，或者退出了登录
+      deliver(drafts.of(session.machineId, session.sessionId), delivery);
       onOpen(session.machineId, session.sessionId, getRunningSessionCommand(session), session.cwd);
       finishShare(share.id);
     } catch (reason) {

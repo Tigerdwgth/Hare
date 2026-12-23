@@ -1,17 +1,18 @@
 // 从别的 app 分享进 Hare 的内容：先排队等用户挑会话（mobile/MobileShareSheet.tsx），挑好后交给那个会话的终端面板。
 // 两头都可能晚到：分享常常把 app 冷启动起来，那时还没登录、会话列表也没有；挑中的会话终端可能还没打开。
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { sessionKey } from '../session-key';
+import type { ComposerDraft } from '../composer-drafts';
 import { MAX_UPLOAD_BYTES } from '../upload-transport';
 import { nativeApp } from './app';
-import type { AppToPage, Request, SessionRef, ShareItem } from './host';
+import type { AppToPage, Request, ShareItem } from './host';
 
 export type Share = AppToPage['share'];
 /** 要交给终端面板的：文字进输入框，文件走上传。都不带回车 */
 export interface Delivery { text: string; files: File[] }
 
 let offered: Share[] = [];
-const deliveries = new Map<string, Delivery[]>();
+/** 跟着那个会话的草稿走（composer-drafts.ts）：改名还在，关掉标签、退出登录就没了 */
+const deliveries = new WeakMap<ComposerDraft, Delivery[]>();
 const listeners = new Set<() => void>();
 const changed = () => { for (const listener of [...listeners]) listener(); };
 function subscribe(listener: () => void) {
@@ -21,12 +22,11 @@ function subscribe(listener: () => void) {
 
 /** app 在页面说了 share.done 之前，每次 hello 之后都会再发一遍 */
 export function offerShare(share: Share) {
-  if (isOffered(share.id)) return;
+  if (offered.some(({ id }) => id === share.id)) return;
   offered = [...offered, share];
   changed();
 }
 
-export const isOffered = (id: string) => offered.some(share => share.id === id);
 /** 最早的那次分享 */
 export const useOfferedShare = () => useSyncExternalStore(subscribe, () => offered[0]);
 
@@ -63,22 +63,20 @@ export async function readShare(request: Request, { id, items }: Share): Promise
   return { text: texts.join('\n'), files };
 }
 
-export function deliver({ machineId, sessionId }: SessionRef, delivery: Delivery) {
-  const key = sessionKey(machineId, sessionId);
-  deliveries.set(key, [...deliveries.get(key) ?? [], delivery]);
+export function deliver(draft: ComposerDraft, delivery: Delivery) {
+  deliveries.set(draft, [...deliveries.get(draft) ?? [], delivery]);
   changed();
 }
 
 /** 终端面板用：ready（显示着、连上了）之后把给这个会话的内容交给 take，每份一次 */
-export function useDelivery(machineId: string, sessionId: string, ready: boolean, take: (delivery: Delivery) => void) {
-  const key = sessionKey(machineId, sessionId);
-  const waiting = useSyncExternalStore(subscribe, () => deliveries.get(key));
+export function useDelivery(draft: ComposerDraft, ready: boolean, take: (delivery: Delivery) => void) {
+  const waiting = useSyncExternalStore(subscribe, () => deliveries.get(draft));
   const latest = useRef(take);
   useEffect(() => { latest.current = take; });
   useEffect(() => {
-    if (!ready || !waiting || deliveries.get(key) !== waiting) return;
-    deliveries.delete(key);
+    if (!ready || !waiting || deliveries.get(draft) !== waiting) return;
+    deliveries.delete(draft);
     changed();
     waiting.forEach(delivery => latest.current(delivery));
-  }, [key, ready, waiting]);
+  }, [draft, ready, waiting]);
 }

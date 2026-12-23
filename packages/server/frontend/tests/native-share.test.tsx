@@ -1,10 +1,11 @@
 // 从别的 app 分享进来（src/native/share.ts、MobileShareSheet）：挂真的 MobileApp，app 那一头按契约核对每条消息。
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import MobileApp from '../src/mobile/MobileApp.jsx';
 import { depth } from '../src/back-stack';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
+import { nativeApp } from '../src/native/app';
 import { MAX_UPLOAD_BYTES } from '../src/upload-transport';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 import { StandInApp, openInApp, ticketFor } from './support/native-bridge';
@@ -152,4 +153,74 @@ test('读不出来：说明原因，还能再选；内容没丢', async () => {
   await click(rows()[0]);
   await until(() => expect(sheet()).toBeNull());
   expect(app.pendingShares()).toEqual([]);
+});
+
+describe('没放进终端的内容只属于当时的登录和那个标签', () => {
+  /** 断着线把 text 分享给 notes：它等着终端连上 */
+  async function shareOffline(id: string, text: string) {
+    await receive(app.share(id, [{ kind: 'text', name: 'a.txt', mime: 'text/plain', text }]));
+    await until(() => expect(rows()).toHaveLength(2));
+    await act(async () => { (socket() as unknown as WebSocket).onclose!({ code: 1006, reason: '' } as CloseEvent); });
+    await click(rows().find(row => row.textContent!.includes('notes'))!);
+    await until(() => expect(app.pendingShares()).toEqual([]));
+  }
+  const reconnect = async (sockets: number) => {
+    await until(() => expect(FakeWebSocket.instances).toHaveLength(sockets));
+    await connect();
+  };
+  const button = (label: string) => [...document.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === label)!;
+  /** 登录被撤销，页面不重新加载，换一个人登录 */
+  async function switchTo(username: string) {
+    const { tickets } = nativeApp!;
+    await act(async () => { await tickets.signOut(tickets.loginId()); });
+    expect(document.querySelector('input[type="password"]')).not.toBeNull();
+    localStorage.clear();
+    await act(async () => { await tickets.signIn(ticketFor(username)); });
+    await connect();
+  }
+
+  test('换了人登录，打开同一个会话：看不到上一个人分享的', async () => {
+    await boot();
+    await shareOffline('share-8', 'for alice only');
+    await switchTo('bob');
+    await click(button('notes'));
+    await until(() => expect(composer()).toBeTruthy());
+    await settle(100);
+    expect(composer().value).toBe('');
+  });
+
+  test('读到一半退出登录：不算交出去，下一次登录接着问', async () => {
+    await boot();
+    let release = () => {};
+    const { request } = nativeApp!;
+    nativeApp!.request = (async (type, payload) => {
+      const result = await request(type, payload);
+      if (type === 'share.read') await new Promise<void>(resolve => { release = resolve; });
+      return result;
+    }) as typeof request;
+    await receive(app.share('share-9', [{ kind: 'file', name: 'a.txt', mime: 'text/plain', bytes: new Uint8Array([104, 105]) }]));
+    await until(() => expect(rows()).toHaveLength(2));
+    await click(rows()[0]);
+    await until(() => expect(app.payloads('share.read')).toHaveLength(1));
+    await switchTo('alice');
+    await act(async () => { release(); });
+    await settle();
+    expect(app.pendingShares()).toEqual(['share-9']);
+    await until(() => expect(rows()).toHaveLength(2));
+    expect(rows()[0].disabled).toBe(false);
+    await receive(app.event('back'));
+    await until(() => expect(app.pendingShares()).toEqual([]));
+  });
+
+  test('没连上就把标签关了：以后再打开这个会话也不会冒出来', async () => {
+    localStorage.setItem(MOBILE_OPEN_KEY, JSON.stringify([{ machineId: 'workbox', sessionId: 'site' }]));
+    await boot();
+    await shareOffline('share-10', 'changed my mind');
+    await click(button('会话列表'));
+    await click(button('notes').closest('.mobile-session-row')!.querySelector('[aria-label="关闭标签"]')!);
+    await reconnect(2);
+    await click(button('notes'));
+    await settle(100);
+    expect([...document.querySelectorAll<HTMLTextAreaElement>('[data-terminal-composer]')].map(el => el.value).join('')).toBe('');
+  });
 });

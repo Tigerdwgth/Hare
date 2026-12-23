@@ -192,7 +192,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   }
 
   // 从别的 app 分享进来的内容。断线时输入框是只读的，等连上再放
-  useDelivery(machineId, sessionId, visible && connected, ({ text, files }) => {
+  useDelivery(draft, visible && connected, ({ text, files }) => {
     if (text) composerRef.current.insertText(text);
     uploadFiles(files);
   });
