@@ -38,13 +38,12 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity,
-  timeAgo,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
 import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
-import { useSessionAgeClock } from '../useSessionAgeClock';
+import { SessionAge } from '../SessionAge';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
 const SessionSharing = lazyPanel(() => import('../SessionSharing'));
@@ -108,7 +107,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
 
 // machineLabel：置顶组、项目文件夹里的行要标出会话在哪台开发机上（里面混着几台机器的会话）
 // migrationBadge：迁移状态（只读，手机上不发起迁移）
-const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, inFolder = false, age, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
+const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, depth, inFolder = false, isOpen, isActive, onOpen, onCloseTab, onMenu, msgBadge, onViewMessages, migrationBadge, T }) {
   const t = useT();
   const phase = effectiveSessionPhase(session);
   const name = getRunningSessionTitle(session);
@@ -179,7 +178,7 @@ const SessionRow = memo(function SessionRow({ session, machineId, machineLabel, 
           fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           <bdi>{detail}</bdi>
         </span>
-        <span style={{ color: T.textMuted }}>{age}</span>
+        <span style={{ color: T.textMuted }}><SessionAge mtime={session.mtime} /></span>
       </div>
     </div>
   );
@@ -297,7 +296,6 @@ export default function MobileSessionList({
   const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
-  useSessionAgeClock(allSessions);
   const [query, setQuery] = useState('');
   const searching = Boolean(query.trim());
   const [showLoad, setShowLoad] = useState(false);
@@ -518,7 +516,6 @@ export default function MobileSessionList({
         machineLabel={machineLabel}
         depth={depth}
         inFolder={inFolder}
-        age={timeAgo(s.mtime)}
         isOpen={openSessionKeys.has(key)}
         isActive={activeSessionKey === key}
         onViewMessages={viewRowMessages}

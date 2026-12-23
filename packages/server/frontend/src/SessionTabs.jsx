@@ -19,7 +19,7 @@ import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
 import { RevealContext, useFolderReveal } from './folder-reveal';
-import { useSessionAgeClock } from './useSessionAgeClock';
+import { SessionAge } from './SessionAge';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
@@ -37,7 +37,6 @@ import {
   stripSessionPrefix,
   canStopSession,
   compareSessionActivity,
-  timeAgo,
 } from './session-list-utils';
 // 机器名显示用短名、完整名放 title（共用模块，开发机面板/机器下拉同一份）
 import { shortMachineId } from './machine-name';
@@ -200,7 +199,7 @@ function insertionLine(placement, T) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-const SessionItem = memo(function SessionItem({ compact, touchUi = false, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
+const SessionItem = memo(function SessionItem({ compact, touchUi = false, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
   const drag = useDraggable({
     id: `${attention ? 'attention' : (pinned ? 'pin' : 's')}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: isPinned(session) },
@@ -271,7 +270,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
           <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
             style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin" size={11} /></span>
         )}
-        <span className="sess-time" style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{age}</span>
+        <span className="sess-time" style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><SessionAge mtime={session.mtime} /></span>
         {touchUi && !editing && (
           <button
             type="button"
@@ -378,7 +377,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
     return (
       <SessionItem compact={callbacks.compact}
         key={k} index={s.folderOrder} session={s} machineId={machineId} depth={0}
-        selected={isSameSession(active, machineId, s.sessionId)} age={timeAgo(s.mtime)} {...rowProps}
+        selected={isSameSession(active, machineId, s.sessionId)} {...rowProps}
         isOpened={openSessionKeys.has(k)}
         msgBadge={callbacks.messageBadges?.get(k)}
         taskIds={callbacks.sessionTasks?.get(k)} migrationBadge={callbacks.sessionMigrations?.get(k)}
@@ -777,7 +776,6 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
   const touchUi = useMediaQuery('(hover: none)');
-  useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。

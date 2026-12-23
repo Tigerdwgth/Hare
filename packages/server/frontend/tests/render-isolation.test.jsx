@@ -2,14 +2,19 @@
 // 每一行的展示徽标拖着一起重渲染。会话一多（几百个）、终端一多，这就是打字和滚动卡顿的来源。
 //
 // App 及以下全是真组件，替身只有宿主 API（support/dashboard-harness.js）。
-// vi.mock 只给两个真组件套一层计数（照原样调用真实现），用来数它们被渲染了几次。
+// vi.mock 只给三个真组件套一层计数（照原样调用真实现），用来数它们被渲染了几次。
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
 
-const counts = vi.hoisted(() => ({ toolbar: 0, badge: 0 }));
+const counts = vi.hoisted(() => ({ toolbar: 0, badge: 0, list: 0 }));
+// NeedsYou 不带 memo、由会话列表直接渲染：它的次数就是整个列表渲染了几次
+vi.mock('../src/SessionListParts.tsx', async (load) => {
+  const real = await load();
+  return { ...real, NeedsYou: (props) => { counts.list++; return real.NeedsYou(props); } };
+});
 vi.mock('../src/TerminalToolbar.tsx', async (load) => {
   const real = await load();
   return { ...real, default: (props) => { counts.toolbar++; return real.default(props); } };
@@ -44,7 +49,7 @@ afterEach(() => {
 const ws = () => FakeWebSocket.instances.at(-1);
 const emit = (msg) => act(async () => { ws().emit(msg); });
 const row = (cwd) => Array.from(host.querySelectorAll('.sess-item')).find(d => d.textContent.includes(cwd));
-const resetCounts = () => { counts.toolbar = 0; counts.badge = 0; commits = 0; };
+const resetCounts = () => { counts.toolbar = 0; counts.badge = 0; counts.list = 0; commits = 0; };
 
 async function bootWithTerminals() {
   await act(async () => {
@@ -110,6 +115,36 @@ describe('高频消息不连带终端与会话行重渲染', () => {
     expect(counts.badge).toBeLessThanOrEqual(2);
     expect(row('/p/7/').querySelector('[data-show-badge]')?.getAttribute('aria-label')).toContain('计划');
     expect(host.querySelectorAll('[data-show-badge]')).toHaveLength(1);
+  });
+
+  test('时间走过一分钟：只有时间变了的那些行更新文字，列表其余部分不渲染；页面在后台时不更新，回来补上', async () => {
+    await bootWithTerminals();
+    vi.useFakeTimers({ now: Date.now(), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    try {
+      const now = Date.now();
+      const aged = sessions.map((s, i) => ({ ...s, mtime: i === 3 ? now - 50_000 : i === 4 ? now - 40_000 : now - 30 * 86_400_000 - i }));
+      await emit({ type: 'active_sessions', machineId: 'workbox', sessions: aged });
+      const age = (cwd) => row(cwd).querySelector('.sess-time').textContent;
+      expect([age('/p/3/'), age('/p/4/')]).toEqual(['刚刚', '刚刚']);
+      resetCounts();
+      await act(async () => { vi.advanceTimersByTime(12_000); });
+      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1m', '刚刚']);
+      await act(async () => { vi.advanceTimersByTime(10_000); });
+      expect([age('/p/3/'), age('/p/4/')]).toEqual(['1m', '1m']);
+      expect(counts.list).toBe(0);
+
+      hidden = true;
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); vi.advanceTimersByTime(120_000); });
+      expect(age('/p/3/')).toBe('1m');
+      hidden = false;
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(age('/p/3/')).toBe('3m');
+    } finally {
+      delete document.hidden;
+      vi.useRealTimers();
+    }
   });
 
   test('20 条内容相同的 session_list：一次提交都没有', async () => {
