@@ -18,6 +18,7 @@ const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
+const notifyStore = require('./notify-store');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
@@ -1332,6 +1333,12 @@ class RelayServer {
     this._toMachines({ type: 'scan_active' });
   }
 
+  /** 能打开这个服务器的地址：集群里每一台（成员会增减，每次现取）；单机时是配好的公开 https 地址，没配就没有。 */
+  _entries() {
+    if (this.cluster) return this.cluster.cfg.nodes.map(n => new URL(n.url).origin);
+    return this.publicHttpsOrigin ? [this.publicHttpsOrigin] : [];
+  }
+
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
     const browser = {
@@ -1345,7 +1352,8 @@ class RelayServer {
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
     const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
+      serverId: notifyStore.serverId(), entries: this._entries() });
     if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
