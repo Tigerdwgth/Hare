@@ -114,13 +114,21 @@ export default function SessionDocuments(props: Props) {
     </header>
     <div className="doc-tab-panels" ref={panels}>
       {session && panel(null, <DocumentList {...props} session={session} scope={scope} visible={visible && active === null} />)}
-      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? renderProject!(tab.folderId, visible && tab.id === active, () => docTabs.close(scope, tab.id))
+      {tabs.map(tab => panel(tab.id, tab.kind === 'project' ? <ProjectTab render={renderProject!} folderId={tab.folderId} visible={visible && tab.id === active} scope={scope} id={tab.id} close={docTabs.close} />
         : tab.kind === 'file' ? <MarkdownPreview client={props.client} machineId={tab.machineId} path={tab.path} selectionSeq={tab.seq}
           visible={visible && tab.id === active} onInsertPath={session ? props.onInsertPath : undefined}
           sitePreview={siteSupport(ctx.features, ctx.machines.find(m => m.machineId === tab.machineId))} />
         : <ShownDocument {...props} session={session!} scope={scope} tab={tab} visible={visible && tab.id === active} />))}
     </div>
   </section>;
+}
+
+/** 每个标签一个引用不变的 onClose：项目面板是 memo 的，别的会话、开发机一有动静不用跟着重画。 */
+function ProjectTab({ render, folderId, visible, scope, id, close }: {
+  render: NonNullable<Props['renderProject']>; folderId: string; visible: boolean; scope: string; id: string; close: (scope: string, id: string) => void;
+}) {
+  const onClose = useCallback(() => close(scope, id), [close, scope, id]);
+  return render(folderId, visible, onClose);
 }
 
 function labelOf(tab: DocTab, folders: { id: string; name: string }[] | null): { icon: IconName; title: string; hint: string } {

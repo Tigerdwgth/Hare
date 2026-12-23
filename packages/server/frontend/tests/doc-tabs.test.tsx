@@ -1,6 +1,6 @@
 // 右侧面板的标签（src/docs/doc-tabs.ts、SessionDocuments.tsx）在整页里的行为：什么开新标签、什么在标签内跳转、
 // 切会话 / 收起 / 刷新之后还在不在。App 及以下全是真组件；替身只有宿主 API（support/dashboard-harness.js），由用例替 relay 回话。
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -9,6 +9,13 @@ import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness
 import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+// 项目面板每画一次调一次 useFeishu：照常用真的，只数次数
+const projectPaints = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../src/feishu-client', async (original) => {
+  const real = await original<typeof import('../src/feishu-client')>();
+  return { ...real, useFeishu: (...args: Parameters<typeof real.useFeishu>) => { projectPaints.count++; return real.useFeishu(...args); } };
+});
 
 interface Message { type: string; requestId: string; [field: string]: unknown }
 let host: HTMLDivElement, root: Root, restoreHost: () => void;
@@ -207,6 +214,27 @@ describe('标签', () => {
     await until(() => tabs().includes('机械臂'), '项目标签');
     const close = await until(() => panel()!.querySelector('[data-folder-project-panel] header button[aria-label="关闭项目面板"]'), '项目面板的关闭按钮');
     await click(close);
+    expect(tabs()).toEqual(['清单']);
+  });
+
+  test('别的会话、开发机负载有变化时，开着的项目面板不重画；关闭按钮照样关掉自己', async () => {
+    await openPanel({ panel: { todos: [], documents: [] } });
+    await click(must($$(host, 'button').find(b => b.getAttribute('aria-label') === '项目面板'), '侧栏的项目按钮'));
+    await until(() => panel()!.querySelector('[data-folder-project-panel]'), '项目面板');
+    const noise = async () => {
+      const before = projectPaints.count;
+      for (let i = 1; i <= 3; i++) {
+        await emit({ type: 'machine_stats', machineId: 'workbox', stats: { cpu: i * 10, mem: 40, load1: i, cores: 8, at: Date.now() } });
+        await emit({ ...SESSIONS, sessions: SESSIONS.sessions.map(s => s.sessionId === 'beta' ? { ...s, title: `beta ${i}`, mtime: i } : s) });
+      }
+      return projectPaints.count - before;
+    };
+    expect(projectPaints.count).toBeGreaterThan(0);
+    expect(await noise()).toBe(0);
+    await click(tab('清单'));
+    expect(await noise()).toBe(0);
+    await click(tab('机械臂'));
+    await click($(panel()!, '[data-folder-project-panel] header button[aria-label="关闭项目面板"]'));
     expect(tabs()).toEqual(['清单']);
   });
 
