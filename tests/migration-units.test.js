@@ -287,3 +287,29 @@ test('Claude sidecar traversal errors block migration and identify the directory
     }
   }
 });
+
+test('git 查不出本地改动时（超时、报错）规划直接失败，不当成「没有改动」', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-gitfail-'));
+  const savedPath = process.env.PATH;
+  t.after(() => { process.env.PATH = savedPath; fs.rmSync(root, { recursive: true, force: true }); });
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(repo);
+  git(repo, ['init', '-q', '-b', 'main']);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-qm', 'init']);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'two\n');
+  fs.writeFileSync(path.join(repo, 'new.txt'), 'new\n');
+  const real = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n[ "$1" = "$FAIL_GIT" ] && { echo "fatal: $1 broke" >&2; exit 128; }\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${savedPath}`;
+  t.after(() => { delete process.env.FAIL_GIT; });
+  const ok = await gitSync.inspectRepo(repo);
+  assert.deepEqual([ok.unpushed, ok.dirty, ok.untracked.map(u => u.rel)], [1, 1, ['new.txt']]);
+  for (const sub of ['rev-list', 'diff', 'ls-files']) {
+    process.env.FAIL_GIT = sub;
+    await assert.rejects(gitSync.inspectRepo(repo), new RegExp(`git ${sub}.*fatal: ${sub} broke`));
+  }
+});
