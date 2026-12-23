@@ -2,8 +2,10 @@
 // 选主规则（docs/multi-relay.md 第 3 节）的模拟测试：先是几千段随机故障，再是逐个列出的情形。模拟器在 fixtures/cluster-sim.mts。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FAILOVER, ISOLATED, POLL, REPLAY, RESPAWN, chaos, cluster, exclusive, finish, report, runs } from './fixtures/cluster-sim.mts';
-import type { Data, Node, Sim } from './fixtures/cluster-sim.mts';
+import { FAILOVER, ISOLATED, POLL, REPLAY, RESPAWN, Sim, chaos, cluster, exclusive, finish, report, runs } from './fixtures/cluster-sim.mts';
+import type { Data, Node } from './fixtures/cluster-sim.mts';
+import { compareHistory } from '../cluster-history.mts';
+import type { History } from '../cluster-history.mts';
 
 test('全是新版：2000 段随机故障之后都只剩一台主；留下的数据都该留；被覆盖的都有备份', () => {
   const seen = { demoted: 0, failed: 0, backups: 0 };
@@ -467,6 +469,31 @@ test('没人作证当上的主被别的节点接过班，之后又自己启动�
   assert.equal(a.run?.following, 'c');
   assert.ok(exclusive(had, c.disk.data!) === 0);
   assert.deepEqual(sim.problems, []);
+});
+
+test('三台都在当主、三份数据两两比较是一个圈：让位的不再回来挑战，两次让位就定下来', { skip: !!REPLAY }, () => {
+  const parts: Array<Array<[number, number]>> = [[[0, 1000]], [[0, 800], [1, 300]], [[0, 800], [1, 150], [2, 280]]];
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const sim = new Sim({ oldNodes: [false, false, false], seed: 1 });
+    const at = (i: number) => sim.nodes[order[i]!]!;
+    parts.forEach((part, i) => {
+      const history = part.map(([w, s]) => ({ id: `r${w}`, by: at(w).id, term: w + 1, ms: s * 1000 }));
+      const n = at(i);
+      n.disk.data = part.map(([w, s]) => ({ lead: -1 - w, ms: s * 1000 }));
+      n.disk.state = JSON.stringify({ term: i + 1, history, led: { wall: sim.now - POLL, up: sim.now - POLL, ms: history.at(-1)!.ms } });
+      n.bootAt = sim.now;
+    });
+    sim.net = [0, 1, 2];
+    sim.run(9 * POLL);
+    assert.equal(sim.serving().length, 3);
+    const newer = (i: number, k: number) => compareHistory(...([i, k].map((x) => JSON.parse(at(x).disk.state!).history) as [History, History]), 1.5 * FAILOVER) > 0;
+    assert.ok(newer(0, 1) && newer(1, 2) && newer(2, 0), '两两比较是一个圈');
+    sim.heal();
+    sim.run(5 * MINUTE);
+    assert.ok(sim.settle(MINUTE));
+    assert.equal(sim.demotions.length, 2, `${order}`);
+    assert.deepEqual(sim.problems, []);
+  }
 });
 
 test('一直没和每台核对过的主：换过主、重启过也不当成核对过；碰到旧版的主还是先让（代价写在文档里），碰到新版的照常比', { skip: !!REPLAY }, () => {

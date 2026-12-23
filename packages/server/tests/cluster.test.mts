@@ -92,7 +92,7 @@ const past = (text: string): History => text.split(' ').filter(Boolean).map((par
 const newer = (id: string, role: Role, seenAt: number, history: History | null, over: Partial<NodeStatus> = {}): [string, PeerView] =>
   [id, { status: { id, role, leader: role === 'leader' ? id : null, term: history?.at(-1)?.term ?? 0, hasData: !!history, history, ...(role === 'leader' && { served: history?.at(-1)?.ms ?? 0 }), ...over }, seenAt, askedAt: seenAt }];
 const me = (over: Partial<SelfState> = {}): SelfState => ({
-  role: 'candidate', leader: null, bootAt: 0, leaderSeenAt: 0, history: past('x:0'), failed: 0, healthyAt: 0,
+  role: 'candidate', leader: null, bootAt: 0, leaderSeenAt: 0, history: past('x:0'), lost: false, failed: 0, healthyAt: 0,
   fresh: false, quick: false, kin: new Set(), cleared: new Set(), held: new Set(), leavingSince: null, ...over,
 });
 
@@ -237,6 +237,13 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), new Map([peer('b', 'leader', now)]), now), { action: 'demote', leader: 'b', why: 'stale' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?', { cleared: new Set(['b']) }), new Map([peer('b', 'leader', now)]), now), { action: 'stay' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 y:9 a:9?'), new Map([peer('b', 'leader', now)]), now), { action: 'stay' });
+  // 没核对过的主看到数据更新的就让；比过数据、已经让过位的不算，它也不去挑战在服务的主（没有主时照样参加比较）
+  const beaten = (lost: boolean) => new Map([newer('b', 'candidate', now, past('x:9 b:50'), { lost })]);
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), beaten(false), now), { action: 'demote', leader: 'b', why: 'stale' });
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), beaten(true), now), { action: 'stay' });
+  const back = (lost: boolean) => decide(cfgFor('b'), me({ history: past('x:9 b:50'), lost }), rival('a', 'x:9 a:9'), now).action;
+  assert.deepEqual([back(false), back(true)], ['promote', 'follow']);
+  assert.deepEqual(decide(cfgFor('b'), me({ history: past('x:9 b:50'), lost: true }), new Map([newer('a', 'candidate', now, past('x:9'))]), now), { action: 'promote' });
   // 旧版的 b 跟着没核对过、先不说自己是主的 c：届数是从 c 那里来的，直接和 c 比；c 看不到时才看 b 的届数
   const follower = [...new Map([peer('b', 'follower', now, true, 'c')])].map(([id, p]): [string, PeerView] => [id, { ...p, status: { ...p.status, term: 7 } }]);
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:50?'), new Map([...follower, newer('c', 'candidate', now, past('x:9 c:5?'))]), now), { action: 'stay' });
@@ -250,7 +257,7 @@ const stamp = () => ({ wall: 0, up: 0 });
 
 test('只停了一下的主认得出自己：两种时钟都对得上才算；机器重启过、时钟倒退、停得久、数据没核对过的都不算', () => {
   const led = { wall: 1_000_000, up: 500_000, ms: 12_000 };
-  const base = { term: 3, history: past('x:1 a:9'), strikes: 0, yielded: false, saved: false, shared: false, led };
+  const base = { term: 3, history: past('x:1 a:9'), strikes: 0, yielded: false, lost: false, saved: false, shared: false, led };
   const after = (now: { wall: number; up: number }, state: Partial<typeof base> = {}) => {
     const e = new Election({ cfg: cfgFor('a'), state: { ...base, ...state }, hasData: () => true, save: () => true, stamp: () => now, now: 0 });
     const did = [2999, 3000].map((t) => e.step(t).action).join(' ');
@@ -266,11 +273,12 @@ test('只停了一下的主认得出自己：两种时钟都对得上才算；�
   assert.equal(after({ wall: 1_005_000, up: 505_000 }, { history: past('x:1 b:9') }), 'wait wait');
   assert.equal(after({ wall: 1_005_000, up: 505_000 }, { history: past('x:1 a:9?') }), 'wait wait');
   assert.equal(after({ wall: 1_005_000, up: 505_000 }, { yielded: true }), 'wait wait');
+  assert.equal(after({ wall: 1_005_000, up: 505_000 }, { lost: true }), 'wait wait');
 });
 
 test('主崩溃重启：接着自己那一任，每次最多少记最后一秒；停着的时间不算在写', () => {
   const clock = { wall: 1_000_000, up: 500_000 };
-  let disk = { term: 3, history: past('x:1 a:0'), strikes: 0, yielded: false, saved: false, shared: false, led: { ...clock, ms: 0 } } as ClusterState;
+  let disk = { term: 3, history: past('x:1 a:0'), strikes: 0, yielded: false, lost: false, saved: false, shared: false, led: { ...clock, ms: 0 } } as ClusterState;
   for (let crash = 0; crash < 20; crash++) {
     const e = new Election({ cfg: cfgFor('a'), state: parseState(JSON.parse(JSON.stringify(disk)), 'a'), hasData: () => true, save: (s) => { disk = s; return true; }, stamp: () => ({ ...clock }), now: 0 });
     const pass = (ms: number) => { clock.wall += ms; clock.up += ms; };
@@ -287,7 +295,7 @@ test('主崩溃重启：接着自己那一任，每次最多少记最后一秒�
 });
 
 test('让位之后：退出之前不再拿自己的数据去比；重新起来后，比过数据的照实说，按排名让的、覆盖到一半的按最旧的算', () => {
-  let disk = { term: 2, history: past('x:1 b:9'), strikes: 0, yielded: false, saved: false, shared: false } as ClusterState;
+  let disk = { term: 2, history: past('x:1 b:9'), strikes: 0, yielded: false, lost: false, saved: false, shared: false } as ClusterState;
   const start = () => new Election({ cfg: cfgFor('b'), state: parseState(JSON.parse(JSON.stringify(disk)), 'b'), hasData: () => true, save: (s) => { disk = s; return true; }, stamp, now: 0 });
   const original = disk;
   const claims = (why: 'older' | 'rank', a: PeerView) => {
@@ -305,9 +313,17 @@ test('让位之后：退出之前不再拿自己的数据去比；重新起来�
   };
   const [, a] = newer('a', 'leader', 0, past('x:1 a:50'));
   assert.equal(claims('older', a), 'x b');
+  assert.ok(start().wire('a').lost);
   const again = start();
   again.overwriting();
   assert.deepEqual(start().wire('a').history, [], '覆盖到一半');
+  assert.equal(claims('older', a), 'x b');
+  const lead = start();
+  lead.observe(newer('c', 'follower', 0, past('x:1 b:9'), { leader: 'b' })[1].status, true, 0, 0);
+  assert.equal(lead.step(0).action, 'promote');
+  assert.ok(lead.promoting(0));
+  lead.serving(0);
+  assert.ok(!lead.wire('a').lost && !start().wire('a').lost, '自己又当了主');
   assert.equal(claims('rank', a), '');
   assert.equal(claims('older', peer('a', 'leader', 0)[1]), '', '旧版的主不报来历，没法比');
 });
@@ -346,12 +362,12 @@ test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是�
 });
 
 test('状态文件：旧版写的新版读得了，新版写的旧版读得了，坏的当没有', () => {
-  const flags = { strikes: 0, yielded: false, saved: false, shared: false };
+  const flags = { strikes: 0, yielded: false, lost: false, saved: false, shared: false };
   // 旧版写的只有 term：先当自己是那一任的主，没核对过
   assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, history: [{ id: 'a@7', by: 'a', term: 7, ms: 0, old: true, cold: true }], ...flags });
   // 没有文件：原来的单机 relay，数据是自己的
   for (const raw of [null, 'x', { term: -1 }]) assert.deepEqual(parseState(raw, 'a'), { term: 0, history: [{ id: 'a@0', by: 'a', term: 0, ms: 0, old: true }], ...flags });
-  const state = { term: 8, history: past('x:1 b:9 a:5?'), strikes: 2, yielded: true, saved: true, shared: true, led: { wall: 5, up: 6, ms: 7 } };
+  const state = { term: 8, history: past('x:1 b:9 a:5?'), strikes: 2, yielded: true, lost: true, saved: true, shared: true, led: { wall: 5, up: 6, ms: 7 } };
   assert.deepEqual(parseState(JSON.parse(JSON.stringify(state)), 'a'), state);
   assert.deepEqual(parseState({ term: 8, history: [{ id: 'x' }] }, 'a').history, parseState({ term: 8 }, 'a').history);
   // 旧版读法（main 的 #loadTerm）：只取 term，要求是非负整数

@@ -28,9 +28,14 @@ export interface ClusterState {
   strikes: number;
   /**
    * 不是比数据、而是按排名让的位（对方是旧版，或它看不到自己），或正被另一台主的数据覆盖：按最旧的算，免得又冒出来抢。
-   * 同步过或自己又当了主才清掉。比过数据让位的不用：再比一次还是对方新；对方要是又没了，它也不比别的节点旧。
+   * 同步过或自己又当了主才清掉。
    */
   yielded: boolean;
+  /**
+   * 比过数据、更旧而让的位：在服务的主不再去挑战（三份数据两两比可能绕成圈，会轮流让位停不下来），没有主时照实参加比较：
+   * 赢的那台又没了的话，这份不一定比别的旧。清掉的时机同 yielded。
+   */
+  lost: boolean;
   /** 现在这份数据已经备份好：不用再备份。 */
   saved: boolean;
   /** 最后一段是自己没人作证的任期，而且有节点来同步过它。 */
@@ -60,7 +65,7 @@ export function parseState(raw: unknown, self: string): ClusterState {
     : [{ id: oldReignId(self, term), by: self, term, ms: 0, old: true, ...(term > 0 && { cold: true }) }];
   const led = (r.led && typeof r.led === 'object' ? r.led : {}) as Record<string, unknown>;
   return {
-    term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, saved: r.saved === true, shared: r.shared === true,
+    term, history, strikes: count(r.strikes) ? r.strikes : 0, yielded: r.yielded === true, lost: r.lost === true, saved: r.saved === true, shared: r.shared === true,
     ...(count(led.wall) && count(led.up) && count(led.ms) && { led: { wall: led.wall, up: led.up, ms: led.ms } }),
   };
 }
@@ -159,10 +164,10 @@ export class Election {
    * 重启之前自己是主：最后一任补上停之前写到的（平时每 failoverMs 才记进来历）。返回是不是数据都核对过、而且只停了一下。
    */
   #pickUp(): boolean {
-    const { led, saved, yielded, history } = this.#state;
+    const { led, saved, yielded, lost, history } = this.#state;
     if (!led || this.#last?.by !== this.#cfg.self || this.#last.old) return false;
     this.#state = { ...this.#state, history: this.#ended({ ms: led.ms }) };
-    return !isLone(history) && !saved && !yielded && this.#away() < quickRestartMs(this.#cfg);
+    return !isLone(history) && !saved && !yielded && !lost && this.#away() < quickRestartMs(this.#cfg);
   }
 
   /**
@@ -264,7 +269,7 @@ export class Election {
     const recent = this.#leaderSeenAt - this.#cfg.failoverMs;
     const kin = new Set([...this.#kin].filter(([, k]) => k.reign === this.#last?.id && k.at >= recent).map(([id]) => id));
     return {
-      role: this.#role, leader: this.#leader, bootAt: this.#bootAt, leaderSeenAt: this.#leaderSeenAt, history: this.#claim(),
+      role: this.#role, leader: this.#leader, bootAt: this.#bootAt, leaderSeenAt: this.#leaderSeenAt, history: this.#claim(), lost: this.#state.lost,
       failed: this.failed, healthyAt: this.#healthyAt, fresh: this.#fresh, quick: this.#quick, kin,
       cleared: this.#cleared, held: new Set(this.#held.keys()), leavingSince: this.#rival?.leavingSince ?? null,
     };
@@ -382,7 +387,7 @@ export class Election {
     this.#fresh = true;
     this.#heir = false;
     const next: ClusterState = {
-      term: Math.max(s.term, term, from.term), history, strikes: 0, yielded: false, saved: false, shared: false,
+      term: Math.max(s.term, term, from.term), history, strikes: 0, yielded: false, lost: false, saved: false, shared: false,
     };
     if (JSON.stringify(next) !== JSON.stringify(s)) { this.#state = next; this.#save(next); }
   }
@@ -435,7 +440,7 @@ export class Election {
       const reign: Reign = { id: `${by}-${crypto.randomBytes(6).toString('hex')}`, by, term, ms: 0, ...(cold && { cold: true }) };
       this.#state = { ...this.#state, history: append(history, reign), shared: false };
     }
-    this.#state = { ...this.#state, strikes: 0, yielded: false, saved: false };
+    this.#state = { ...this.#state, strikes: 0, yielded: false, lost: false, saved: false };
     this.#persistServed();
     this.#numbered = false;
   }
@@ -460,7 +465,7 @@ export class Election {
   demoted(leader: string, why: 'rank' | 'older' | 'stale'): void {
     this.#persistServed();
     const to = this.#peers.get(leader)!.status;
-    if (why === 'rank' || isOld(to)) this.#put({ yielded: true });
+    this.#put(why === 'rank' || isOld(to) ? { yielded: true } : { lost: true });
     this.#leaving = true;
     this.#role = 'candidate';
     this.#leader = null;
@@ -526,6 +531,7 @@ export class Election {
       history: claim && leading ? this.#state.history : claim,
       ...(leads && { served: this.#last!.ms + this.#unsaved }),
       ...(this.#fresh && { fresh: true }),
+      ...(this.#state.lost && { lost: true }),
       ...(leads && this.#over.length && { over: [...this.#over] }),
       ...(leads && leaving && { leaving }),
       ...(starting && { promoting: true }),

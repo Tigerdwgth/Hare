@@ -35,6 +35,8 @@ export interface NodeStatus {
   served?: number;
   /** 正跟着主，而且和它同步过：手里是最新的一份。 */
   fresh?: boolean;
+  /** 和另一台主比过数据、更旧而让了位，还没跟上新主：不能凭它的数据让在服务的主让位。 */
+  lost?: boolean;
   /** 正在接任：relay 还没起好。 */
   promoting?: boolean;
   /** 上次接任失败了，数字越大失败得越多；没有就不报。 */
@@ -56,6 +58,8 @@ export interface SelfState {
   leaderSeenAt: number;
   /** null = 没有数据。当主时最后一段是此刻的值。 */
   history: History | null;
+  /** 和另一台主比过数据、更旧而让了位，还没跟上新主。 */
+  lost: boolean;
   /** 上次接任失败了，数字越大失败得越多；0 = 没有。 */
   failed: number;
   /** 上一次看到「有数据、没失败过」的其他节点的时刻；没看到过就是启动时刻。 */
@@ -204,7 +208,7 @@ function isStaleLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[],
   const mine = self.history!;
   if (!isOld(p)) {
     const theirs = liveHistory(p);
-    return compareHistory(mine, theirs, forkSlackMs(cfg)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
+    return !self.lost && compareHistory(mine, theirs, forkSlackMs(cfg)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
   }
   if (rankOf(cfg, p.id) < rankOf(cfg, cfg.self) || self.kin.has(p.id)) return false;
   // 它自己的那一任还在继续，或它就是最后那一任的主
@@ -224,7 +228,7 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
     // 正在接任的已经先加了一；跟着的主也看得到的，直接和那台主比（跟着自己的，届数就是从自己这里抄去的）
     const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || isLed(p, alive);
     const fresher = alive.find((p) => p.role !== 'leader' && isHealthy(p) && (p.history
-      ? p.leader !== cfg.self && compareHistory(p.history, mine, forkSlackMs(cfg)) > 0
+      ? p.leader !== cfg.self && !p.lost && compareHistory(p.history, mine, forkSlackMs(cfg)) > 0
       : !judged(p) && p.term > claimTerm(mine)));
     if (fresher) return { action: 'demote', leader: fresher.id, why: 'stale' };
   }

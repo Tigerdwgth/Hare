@@ -114,7 +114,7 @@
 对方等满 `isolatedMs` 后预告要让位，再过 `failoverMs` 确认那台还是主才让；那台看到预告就不会再让位。所以不会两台同时让位。
 
 让位的那台先把自己的数据文件备份到 `<数据目录>/cluster-backup/<时间>/`，退出进程，由 systemd / launchd 重新拉起后以入口身份加入。
-隔开期间在它上面做的改动以备份的形式留着，不会自动合并。它还没跟上、留下的那台又没了，就再按上面的规则比一次；按排名让的（对方是旧版，或看不到自己）排在所有节点后面。
+隔开期间在它上面做的改动以备份的形式留着，不会自动合并。它起来后不会再去挑战在服务的主；还没跟上、留下的那台又没了，就再按上面的规则比一次。按排名让的（对方是旧版，或看不到自己）排在所有节点后面。
 
 跟随一台新主、覆盖本机数据之前，这几种情况也会先备份：本机自己当过主、本机有那台主没有的数据、上次接任失败、那台主是旧版的而且看不出它接着本机的数据。
 时长每 `failoverMs` 记一次，差得不到这么多的看不出来，不备份。
@@ -255,7 +255,7 @@ body `{ "enabled": true }`。不用手改任何一台的 `cluster.json`。
 
 | 接口 | 谁答 | 内容 |
 |---|---|---|
-| `GET /api/cluster/status` | 每台 | `{ id, role, leader, term, hasData, history }`；主多带 `manifestHash`（与清单的 `hash` 相同）、`served`，裁定过别的主时带 `over`，预告让位时带 `leaving`；和主同步过的跟随者带 `fresh`；正在接任时带 `promoting`，上次接任失败时带 `failed` |
+| `GET /api/cluster/status` | 每台 | `{ id, role, leader, term, hasData, history }`；主多带 `manifestHash`（与清单的 `hash` 相同）、`served`，裁定过别的主时带 `over`，预告让位时带 `leaving`；和主同步过的跟随者带 `fresh`；比过数据让了位、还没跟上新主的带 `lost`；正在接任时带 `promoting`，上次接任失败时带 `failed` |
 | `GET /api/cluster/manifest` | 主 | `{ term, files: [{ name, size, sha256, appendOnly? }], hash }` |
 | `GET /api/cluster/file?name=[&from=<字节数>&prefix=<sha256>]` | 主 | 文件内容（gzip），`x-sha256` 头是整份原文的哈希；只回了 `from` 之后的部分时带 `x-hare-from: <from>` |
 
@@ -264,7 +264,7 @@ body `{ "enabled": true }`。不用手改任何一台的 `cluster.json`。
 - `role`：只有真的在服务的主才报 `leader`；正在起 relay 的、还没核对过提问那台节点的（第 3 节「拿着旧数据的节点」）报 `candidate`。
 - `hasData`：旧版节点据此决定要不要等这台先接任。没有数据、上次接任失败、不在自己的节点表里、或正等着旧版节点先接任时是 `false`。
 - `history`：数据的来历，一串 `{ id, by, term, ms }`，每一任主一段：`by` 是谁，`ms` 写了多久；`cold` 是没有别的节点作证就当了主、还没核对过的，`old` 是旧版主的（`id` 是「节点@届数」，时长是跟随者量的）。
-  没有数据或上次接任失败是 `null`，让过位、还没同步到新主数据的是空的，旧版没有这个字段。
+  没有数据或上次接任失败是 `null`，按排名让过位、还没同步到新主数据的是空的，旧版没有这个字段。
 - `served`：主的最后一段此刻的时长（`history` 里的是上一次记下的）。`over`：裁定自己留下、要让位的那几台主。`leaving`：等不到这台的裁定，准备让位给它。
 
 ## 10. 代码位置
