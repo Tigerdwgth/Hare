@@ -116,8 +116,13 @@ class AgentMigrations {
     }
     const keep = [...this.records.values()].filter(m => !(TERMINAL.has(m.state) && m.state !== 'failed' && t - m.updatedAt > KEEP_DONE_MS));
     this.records = new Map(keep.map(m => [m.id, m]));
-    this.log.compact(keep.map(m => ({ m })));
-    projectFolders.forgetTransferReceipts(id => !this.records.has(id) || this.records.get(id).foldersTransferred);
+    try {
+      this.log.compact(keep.map(m => ({ m })));
+      projectFolders.forgetTransferReceipts(id => !this.records.has(id) || this.records.get(id).foldersTransferred);
+    } catch (error) {
+      // 磁盘满时压实写不出新文件。旧日志原样还在、下次启动会重放出同样的结果，不能因此起不来
+      console.error('[relay] migrations.jsonl 压实失败，沿用原文件:', error);
+    }
     return { migrations: this.records.size };
   }
 
@@ -292,8 +297,13 @@ class AgentMigrations {
       return m;
     }
     this._save(m);
-    this._runPlanning(m, cand);
+    this._detach(m, this._runPlanning(m, cand));
     return m;
+  }
+
+  /** 不等结果的后台步骤：它自己的错误处理也要写日志文件，磁盘满时会再抛一次，没人接的拒绝会结束进程。 */
+  _detach(m, running) {
+    running.catch(e => console.error(`[relay] 迁移 ${m.id} 中断:`, e));
   }
 
   async _runPlanning(m, cand) {
@@ -367,7 +377,7 @@ class AgentMigrations {
     // 不打断正在干活或等人确认的 agent（设计 5.2 ④）
     if (entry.phase !== 'idle') throw new AgentError('busy', `源会话正在 ${entry.phase || 'unknown'}，等它空闲（idle）再确认`);
     this._setState(m, 'freezing', `${who.name} 确认，开始冻结源 agent`);
-    this._runMigration(m);
+    this._detach(m, this._runMigration(m));
     return m;
   }
 
@@ -494,13 +504,13 @@ class AgentMigrations {
       m._rolling = false;
       const again = m._rollAgain;
       m._rollAgain = false;
-      if (again && m.state === 'rolling_back') this._continueRollback(m);
+      if (again && m.state === 'rolling_back') this._detach(m, this._continueRollback(m));
     }
   }
 
   _expireRollbacks() {
     for (const m of this.records.values()) {
-      if (m.state === 'rolling_back' && m.rollback?.waitUntil && this.now() >= m.rollback.waitUntil) this._continueRollback(m);
+      if (m.state === 'rolling_back' && m.rollback?.waitUntil && this.now() >= m.rollback.waitUntil) this._detach(m, this._continueRollback(m));
     }
   }
 
@@ -509,13 +519,13 @@ class AgentMigrations {
     if (m.state === 'failed') {
       m.rollback = { ...(m.rollback || {}), waitUntil: null };
       this._setState(m, 'rolling_back', `${who.name} 重试回滚`);
-      this._continueRollback(m);
+      this._detach(m, this._continueRollback(m));
       return m;
     }
     if (m.state === 'done' && m.finishPending?.length) {
       m.finishPending = [];
       this._setState(m, 'finishing', `${who.name} 重试收尾`);
-      this._finish(m);
+      this._detach(m, this._finish(m));
       return m;
     }
     throw new AgentError('bad_state', `迁移 ${m.id} 当前是 ${m.state}，没有可重试的`);
@@ -605,7 +615,7 @@ class AgentMigrations {
   /** 机器重连（register 到达）：等着它的回滚继续。 */
   onMachineRegistered(machineId) {
     for (const m of this.records.values()) {
-      if (m.state === 'rolling_back' && (m.source.machineId === machineId || m.target.machineId === machineId)) this._continueRollback(m);
+      if (m.state === 'rolling_back' && (m.source.machineId === machineId || m.target.machineId === machineId)) this._detach(m, this._continueRollback(m));
     }
   }
 

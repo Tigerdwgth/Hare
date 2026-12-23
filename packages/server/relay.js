@@ -2105,12 +2105,12 @@ class RelayServer {
   }
 
   /**
-   * 单条消息处理出错只丢这一条：异常冒到 ws 的事件回调外面就是整个进程退出。
+   * 单条消息、一次定时任务出错只丢这一次：异常冒到 ws 事件或定时器的回调外面就是整个进程退出（磁盘满时任何写入都会抛）。
    * 开发机消息里顺带的项目文件夹写入（导入、改名、清理）也单独包一层：落盘失败时 session-folders.mts
    * 已把内存退回、下一轮上报原样重来，不能让它打断同一条消息后面的处理（会话列表照样要广播）。
    */
   _safely(label, fn) {
-    try { fn(); } catch (e) { console.error(`[relay] ${label} 消息处理失败:`, e); }
+    try { fn(); } catch (e) { console.error(`[relay] ${label} 处理失败:`, e); }
   }
 
   /**
@@ -2215,7 +2215,7 @@ class RelayServer {
             this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length));
           }
         });
-        ws.on('close', () => this._handleMachineClose(machineId, ws));
+        ws.on('close', () => this._safely(`machine(${machineId}) 断开`, () => this._handleMachineClose(machineId, ws)));
         return;
       }
 
@@ -2232,7 +2232,7 @@ class RelayServer {
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
         this._stopHeartbeat(ws);
-        this._removeBrowser(browserId);
+        this._safely(`browser(#${browserId}) 断开`, () => this._removeBrowser(browserId));
       });
     });
   }

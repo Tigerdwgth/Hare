@@ -204,9 +204,17 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
     return record;
   }
 
+  /** 磁盘写不进去（满了）只记一行：统计不能让 relay 退出。没写下去的计数留在 bucket 里，下个整点再写。 */
+  function persist<T>(write: () => T): T | null {
+    try { return write(); } catch (error) {
+      log(`[traffic] ${TRAFFIC_FILE} 写入失败，下个整点再试：${(error as Error).message}`);
+      return null;
+    }
+  }
+
   function schedule() {
     const wait = HOUR_MS - (now() % HOUR_MS) + 50;
-    timer = setTimeout(() => { meter.tick(); schedule(); }, wait);
+    timer = setTimeout(() => { persist(() => meter.tick()); schedule(); }, wait);
     timer.unref();
   }
 
@@ -233,7 +241,7 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
       return hour === bucket.hour ? null : checkpoint(hour);
     },
     flush() {
-      return checkpoint(Math.floor(now() / HOUR_MS));
+      return persist(() => checkpoint(Math.floor(now() / HOUR_MS)));
     },
     recent(hours) {
       const since = (Math.floor(now() / HOUR_MS) - hours) * HOUR_MS;
@@ -247,8 +255,10 @@ export function createTrafficMeter({ now = Date.now, maxTypes = 128, retainHours
       const { records, skipped, truncatedBytes } = file.replay();
       history = mergeRecords(records as HourRecord[], maxTypes).slice(-retainHours);
       if (skipped) log(`[traffic] ${TRAFFIC_FILE} 有 ${skipped} 行读不出来，跳过`);
-      if (records.length > retainHours) file.compact(history);
-      meter.tick();
+      persist(() => {
+        if (records.length > retainHours) file!.compact(history);
+        meter.tick();
+      });
       const currentHour = new Date(bucket.hour * HOUR_MS).toISOString();
       const saved = history.find(r => r.hour === currentHour);
       if (saved) {

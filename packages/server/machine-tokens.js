@@ -20,6 +20,7 @@ const crypto = require('node:crypto');
 
 let _db = null;
 let _saveDb = null;
+let _touchFailing = false;
 
 // token_hash → { machineId }
 const tokenCache = new Map();
@@ -282,7 +283,14 @@ function touch(machineId, { now = Date.now() } = {}) {
   // 一分钟内重复握手（断线重连）不必重写库
   if (m.lastSeen && now - m.lastSeen < 60_000) return false;
   m.lastSeen = now;
-  persistMachine(machineId);
+  // 「最近见到」写不下去（磁盘满）不值得断开连接：内存里的值照用，日志只在开始失败时记一行
+  try {
+    persistMachine(machineId);
+    _touchFailing = false;
+  } catch (error) {
+    if (!_touchFailing) console.error('[machines] last_seen 写入失败:', error);
+    _touchFailing = true;
+  }
   return true;
 }
 

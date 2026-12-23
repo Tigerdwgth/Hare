@@ -150,7 +150,7 @@ class AgentTasks {
     this._failedTargets = new Map();   // taskId → Set<workerKey>：自动指派不再选投递失败过的会话
     this._autoTimer = null;
     this._lastPurge = now();
-    this._tickTimer = setInterval(() => this.tick(), checkIntervalMs);
+    this._tickTimer = setInterval(() => relay._safely('任务定时检查', () => this.tick()), checkIntervalMs);
     this._tickTimer.unref?.();
   }
 
@@ -1072,7 +1072,7 @@ class AgentTasks {
     if (this._autoTimer) return;
     this._autoTimer = setTimeout(() => {
       this._autoTimer = null;
-      this.autoAssign();
+      this.relay._safely('自动指派', () => this.autoAssign());
     }, this.debounceMs);
     this._autoTimer.unref?.();
   }

@@ -821,13 +821,13 @@ class AgentMessaging {
 
   _armDelivering(m) {
     this._disarmDelivering(m.id);
-    const timer = setTimeout(() => {
+    const timer = setTimeout(() => this.relay._safely('消息投递超时', () => {
       this._delivering.delete(m.id);
       if (this.store.get(m.id)?.status !== 'delivering') return;
       this.store.update(m.id, { status: 'unknown', reason: 'no_receipt' });
       this._changed(m);
       this._collect();
-    }, this.deliveringTimeoutMs);
+    }), this.deliveringTimeoutMs);
     timer.unref?.();
     this._delivering.set(m.id, timer);
   }
@@ -860,7 +860,7 @@ class AgentMessaging {
 
   _ensureSweep() {
     if (this._sweepTimer) return;
-    this._sweepTimer = setInterval(() => this.sweep(), SWEEP_MS);
+    this._sweepTimer = setInterval(() => this.relay._safely('消息清理', () => this.sweep()), SWEEP_MS);
     this._sweepTimer.unref?.();
   }
 
