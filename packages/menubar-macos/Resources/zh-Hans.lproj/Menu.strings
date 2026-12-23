@@ -22,6 +22,12 @@
 "login.later" = "稍后";
 "login.username" = "用户名";
 "login.password" = "密码";
+"edit.title" = "编辑";
+"edit.undo" = "撤销";
+"edit.cut" = "剪切";
+"edit.copy" = "拷贝";
+"edit.paste" = "粘贴";
+"edit.selectAll" = "全选";
 "error.credentialsRequired" = "请输入用户名和密码。";
 "error.credentials" = "用户名或密码不正确。";
 "error.expired" = "登录已失效，请重新登录。";

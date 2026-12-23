@@ -6,5 +6,6 @@ MainActor.assumeIsolated {
   let controller = AppController()
   app.delegate = controller
   app.setActivationPolicy(.accessory)
+  app.mainMenu = EditMenu.mainMenu()
   withExtendedLifetime(controller) { app.run() }
 }

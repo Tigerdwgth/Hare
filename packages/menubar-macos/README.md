@@ -90,7 +90,7 @@
 ## 测试
 
 ```bash
-swift test                       # 纯逻辑：灯色状态机、排除规则、协议解码、配置；钥匙串读写走真钥匙串
+swift test                       # 纯逻辑：灯色状态机、排除规则、协议解码、配置；登录框的编辑快捷键；钥匙串读写走真钥匙串
 ./test-in-gui-session.sh         # 在 ssh 里跑：钥匙串只在图形会话里可用，脚本把 swift test 投到 launchd gui 域里跑
 ```
 
