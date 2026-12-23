@@ -50,7 +50,7 @@ export default function SessionSharing({ token, session, onClose }) {
   }
 
   const available = (state?.availableUsers || []).filter(u => u !== state.owner && !state.users.includes(u));
-  const buttonStyle = { minHeight: 40, padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
+  const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
     <div className="hare-fade" {...useOverlayClose(onClose)} style={{ position: 'fixed', inset: 0, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>

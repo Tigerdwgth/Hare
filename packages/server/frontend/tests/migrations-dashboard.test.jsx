@@ -362,6 +362,7 @@ describe('错误与重连', () => {
 
     // 对某条迁移的操作被拒（只带 migrationId）
     await emit({ type: 'migration', requestId: sent('migrate_plan')[1].requestId, migration: step({ state: 'planned', plan: plan(), target: { machineId: 'node01', sessionId: null } }) });
+    expect(byText('确认迁移', dialog()).style.minHeight).toBe('');   // 行内高度会压过触屏 44px 的公共规则（motion.css）
     await click(byText('确认迁移', dialog()));
     await emit({ type: 'migration_error', requestId: sent('migrate_confirm')[0].requestId, migrationId: 'mg-3f9a1c2e', error: { code: 'bad_state', message: '会话不再空闲' } });
     expect(dialog().querySelector('.migrate-inline-error').textContent).toBe('当前状态不能这样操作（会话不再空闲）');

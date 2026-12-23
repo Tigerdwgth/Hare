@@ -17,7 +17,7 @@ import { useDialogFocus } from './useDialogFocus';
 // 关掉对话框不会取消迁移：迁移在 relay 上继续，会话行上有标记，点「迁移中…」回到这里看进度。
 
 const btn = (T, tone) => ({
-  minHeight: '30px', padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
+  padding: '4px 12px', borderRadius: T.radiusSm, cursor: 'pointer',
   fontSize: '0.76rem', fontWeight: 600, fontFamily: T.fontSans,
   background: tone === 'accent' ? T.accentDim : tone === 'danger' ? T.dangerDim : 'transparent',
   color: tone === 'accent' ? T.accent : tone === 'danger' ? T.danger : T.textSecondary,
@@ -376,7 +376,7 @@ export default function MigrateDialog({ session, migrations, migrationId: initia
         {session.agent && <span style={{ fontSize: '0.68rem', color: T.textMuted }}>{session.agent}{session.conversationId ? ` · ${shortConversationId(session.conversationId)}` : ''}</span>}
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('migrate.closeTitle')} aria-label={t('migrate.closeDialog')}
-          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={16} /></button>
+          style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: '2px' }}><Icon name="close" size={16} /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {error && (

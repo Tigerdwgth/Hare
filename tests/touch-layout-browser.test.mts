@@ -113,6 +113,26 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  test('buttons and check boxes on the profile page and in the sharing dialog are 44px high on touch', async t => {
+    const page = await open('/m', PHONE, t.signal);
+    const small = (dialog: string) => page.evaluate(`[...document.querySelector(${JSON.stringify(dialog)}).querySelectorAll('button, label:has(input[type=checkbox])')]
+      .filter(e => e.offsetHeight < 44).map(e => (e.getAttribute('aria-label') || e.textContent) + ' ' + e.offsetHeight)`);
+    await page.waitForEl('button[aria-label="Profile"]');
+    await page.clickEl('button[aria-label="Profile"]');
+    const profile = '[role=dialog][aria-label="Profile"]';
+    // The notification settings arrive after the page itself
+    await t.waitFor(async () => assert.ok(await page.evaluate(`document.querySelector('[role=dialog]').innerText.includes('Notify me when')`)), { timeout: 5000 });
+    assert.deepEqual(await small(profile), []);
+    await page.clickEl(profile + ' header button');
+    await page.clickEl('button[aria-label="Session actions"]');
+    await page.waitForEl('[role=dialog] button');
+    await page.clickEl('[role=dialog] button', 'Share session…');
+    const share = '[role=dialog][aria-labelledby=session-sharing-title]';
+    await page.waitForEl(share + ' button[type=submit]');
+    assert.deepEqual(await small(share), []);
+    await page.close();
+  });
+
   test('a dialog opened from the phone drawer covers the whole page', async t => {
     const page = await open('/m', PHONE, t.signal, {
       mobileOpenTerminals: JSON.stringify([{ machineId: 'workbox', sessionId: 'notes', cwd: '/work', command: ['bash'] }]),

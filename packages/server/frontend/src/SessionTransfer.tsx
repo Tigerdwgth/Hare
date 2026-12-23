@@ -56,7 +56,7 @@ export default function SessionTransfer({ token, session, onClose }: { token: st
   }
 
   const candidates = (state?.availableUsers || []).filter(u => u !== state?.owner);
-  const buttonStyle = { minHeight: 40, padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
+  const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-labelledby="session-transfer-title" className="hare-fade"
