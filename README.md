@@ -305,7 +305,7 @@ node bin/cli.js server init --admin alice     # as above; or node packages/serve
 ```
 
 Without `DB_PATH` the account database sits inside the code directory, so do not overwrite `packages/server/` with `rsync --delete` when you update the code. The repository ships a prebuilt front end in `packages/server/frontend/dist/`; rebuild only if you change the front end (`cd packages/server/frontend && npm install && npm run build`).
-`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`. The tokens go into `/etc/claude-dashboard.env`, which only root can read. Older versions wrote them into the unit file, where every local user could read them: run the command again to move them, and replace the tokens if other people have accounts on the machine.
+`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`. The tokens go into `/etc/claude-dashboard.env`, which only root can read. Older versions wrote them into the unit file, where every local user could read them: run the command again to move them, and replace the tokens if other people have accounts on the machine. The command restarts the relay, so the new token list takes effect at once.
 
 **(Optional) Reverse proxy.** Forward the WebSocket upgrade headers:
 ```nginx

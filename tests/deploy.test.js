@@ -37,6 +37,20 @@ describe('Deploy Module', () => {
     assert.strictEqual(fs.readFileSync(envFile, 'utf8'), 'MACHINE_TOKENS="tok-one,tok\\"two"\n');
   });
 
+  it('服务已经在跑时也重启它：relay 只在启动时读令牌，start 会让旧令牌继续有效', () => {
+    // systemctl 的替身，只记自己收到的参数
+    const bin = path.join(tmp, 'bin');
+    const calls = path.join(tmp, 'systemctl-calls.log');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'systemctl'), `#!/bin/sh\necho "$*" >> "${calls}"\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'deploy.js'))}).restartDashboardService()`], {
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: tmp, HARE_HOME: path.join(tmp, 'hare') }, encoding: 'utf8',
+    });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(fs.readFileSync(calls, 'utf8').trim().split('\n'),
+      ['daemon-reload', 'enable claude-dashboard.service', 'restart claude-dashboard.service']);
+  });
+
   it('--deploy client 不再装第二个 daemon 服务：非零退出，说明改用 hare service install 与怎么停掉旧服务', () => {
     const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), '--deploy', 'client'], {
       env: { PATH: process.env.PATH, HOME: tmp, HARE_HOME: path.join(tmp, 'hare') }, encoding: 'utf8',

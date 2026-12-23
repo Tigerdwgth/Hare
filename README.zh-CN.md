@@ -309,7 +309,7 @@ node bin/cli.js server init --admin alice     # 同上；或者 node packages/se
 ```
 
 没设 `DB_PATH` 时账号库在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。仓库里带着构建好的前端 `packages/server/frontend/dist/`，改了前端才需要 `cd packages/server/frontend && npm install && npm run build`。
-`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。令牌写在只有 root 可读的 `/etc/claude-dashboard.env` 里。旧版本把令牌写进 unit 文件，本机所有用户都读得到：重跑一次这条命令就会挪走；机器上还有别人的账号时，把令牌也换掉。
+`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。令牌写在只有 root 可读的 `/etc/claude-dashboard.env` 里。旧版本把令牌写进 unit 文件，本机所有用户都读得到：重跑一次这条命令就会挪走；机器上还有别人的账号时，把令牌也换掉。这条命令会重启 relay，新的令牌名单立即生效。
 
 **（可选）反向代理。** 要把 WebSocket 的升级头转过去：
 ```nginx
