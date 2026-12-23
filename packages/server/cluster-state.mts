@@ -117,6 +117,7 @@ export class Election {
   /** 上次落盘之后又当了多久的主 */
   #unsaved = 0;
   #countedAt = 0;
+  #servingSince = 0;
   /** 已经决定让位，进程就要退出 */
   #leaving = false;
   /** 跟着旧版主：上一次同步完的时刻 */
@@ -271,7 +272,7 @@ export class Election {
     return {
       role: this.#role, leader: this.#leader, bootAt: this.#bootAt, leaderSeenAt: this.#leaderSeenAt, history: this.#claim(), lost: this.#state.lost,
       failed: this.failed, healthyAt: this.#healthyAt, fresh: this.#fresh, quick: this.#quick, kin,
-      cleared: this.#cleared, held: new Set(this.#held.keys()), leavingSince: this.#rival?.leavingSince ?? null,
+      servingSince: this.#servingSince, cleared: this.#cleared, held: new Set(this.#held.keys()), leavingSince: this.#rival?.leavingSince ?? null,
     };
   }
 
@@ -425,7 +426,7 @@ export class Election {
   serving(now: number): void {
     this.#begin();
     this.#ready = true;
-    this.#leaderSeenAt = this.#countedAt = now;
+    this.#leaderSeenAt = this.#countedAt = this.#servingSince = now;
     this.#number(reachablePeers(this.#cfg, this.#peers, now));
   }
 

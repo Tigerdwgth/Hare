@@ -70,7 +70,8 @@ export interface SelfState {
   quick: boolean;
   /** 见过和自己跟同一台主、数据是同一份的旧版节点：它们接任是正当的。 */
   kin: ReadonlySet<string>;
-  /** 以下只在当主时有意义：核对过的节点；裁定过要让位、还不能反悔的对手；从何时起预告让位。 */
+  /** 以下只在当主时有意义：从何时起在服务；核对过的节点；裁定过要让位、还不能反悔的对手；从何时起预告让位。 */
+  servingSince: number;
   cleared: ReadonlySet<string>;
   held: ReadonlySet<string>;
   leavingSince: number | null;
@@ -205,10 +206,11 @@ export function oldOutranks(cfg: ClusterConfig, self: SelfState, alive: NodeStat
  * 而自己手里确定是最新的，或它的届数比自己这份数据的小。
  */
 function isStaleLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], p: NodeStatus): boolean {
+  if (self.lost) return false;
   const mine = self.history!;
   if (!isOld(p)) {
     const theirs = liveHistory(p);
-    return !self.lost && compareHistory(mine, theirs, forkSlackMs(cfg)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
+    return compareHistory(mine, theirs, forkSlackMs(cfg)) > 0 && exclusiveMs(mine, theirs) > cfg.failoverMs;
   }
   if (rankOf(cfg, p.id) < rankOf(cfg, cfg.self) || self.kin.has(p.id)) return false;
   // 它自己的那一任还在继续，或它就是最后那一任的主
@@ -220,6 +222,8 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
   const myRank = rankOf(cfg, cfg.self);
   const mine = self.history!;
   const leaders = alive.filter((p) => p.role === 'leader').sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id));
+  // 新版之间让位只看刚问来的、而且是自己开始服务之后问的：更早的裁定、预告都可能已经变了，那台也可能早就让了位、退出了
+  const recent = (p: NodeStatus) => peers.get(p.id)!.askedAt >= Math.max(self.servingSince, now - cfg.failoverMs + 1);
   if (isLone(mine)) {
     // 它那边的届数更小才能肯定这边的新；否则可能换过主（或它一直没停过），这边是从前的。核对过的不算：它已经看到自己是主，正按旧规则让位
     const old = leaders.find((p) => isOld(p) && !self.cleared.has(p.id) && p.term >= solidTerm(mine));
@@ -227,7 +231,7 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
     // 不在当主、数据却更新的节点：有它在就该由它接任。旧版节点只看得到届数，有两种不说明问题：
     // 正在接任的已经先加了一；跟着的主也看得到的，直接和那台主比（跟着自己的，届数就是从自己这里抄去的）
     const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || isLed(p, alive);
-    const fresher = alive.find((p) => p.role !== 'leader' && isHealthy(p) && (p.history
+    const fresher = alive.find((p) => p.role !== 'leader' && isHealthy(p) && recent(p) && (p.history
       ? p.leader !== cfg.self && !p.lost && compareHistory(p.history, mine, forkSlackMs(cfg)) > 0
       : !judged(p) && p.term > claimTerm(mine)));
     if (fresher) return { action: 'demote', leader: fresher.id, why: 'stale' };
@@ -235,8 +239,6 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
   const above = leaders.filter((p) => rankOf(cfg, p.id) < myRank);
   const old = above.find(isOld);
   if (old) return { action: 'demote', leader: old.id, why: 'rank' };
-  // 让位只看刚问来的：对方留着 failoverMs 之前的裁定、预告都可能已经变了
-  const recent = (p: NodeStatus) => now - peers.get(p.id)!.askedAt < cfg.failoverMs;
   const ruled = above.find((p) => p.over?.includes(cfg.self) && recent(p));
   // 预告过要让的，对方是因为看到预告才裁定的，没比数据
   if (ruled) return { action: 'demote', leader: ruled.id, why: self.leavingSince === null ? 'older' : 'rank' };

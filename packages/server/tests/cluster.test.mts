@@ -93,7 +93,7 @@ const newer = (id: string, role: Role, seenAt: number, history: History | null, 
   [id, { status: { id, role, leader: role === 'leader' ? id : null, term: history?.at(-1)?.term ?? 0, hasData: !!history, history, ...(role === 'leader' && { served: history?.at(-1)?.ms ?? 0 }), ...over }, seenAt, askedAt: seenAt }];
 const me = (over: Partial<SelfState> = {}): SelfState => ({
   role: 'candidate', leader: null, bootAt: 0, leaderSeenAt: 0, history: past('x:0'), lost: false, failed: 0, healthyAt: 0,
-  fresh: false, quick: false, kin: new Set(), cleared: new Set(), held: new Set(), leavingSince: null, ...over,
+  fresh: false, quick: false, kin: new Set(), servingSince: 0, cleared: new Set(), held: new Set(), leavingSince: null, ...over,
 });
 
 const SLACK = 12_000;
@@ -222,6 +222,7 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:1 a:10'), rival('b', 'x:1 b:50', { leaving: 'a' }), now), { action: 'stay', over: ['b'] });
   // 只凭刚问来的状态让位：问得太早的，对方可能已经改了主意
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:1 a:10'), rival('b', 'x:1 b:50', {}, now - 8000), now), { action: 'stay', over: [] });
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:1 a:10', { servingSince: now }), rival('b', 'x:1 b:50', {}, now - 1000), now), { action: 'stay', over: [] }, '开始服务之前问来的：对方可能已经让位退出了');
   // b 自己不判断，等 a 裁定
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:1 b:10'), rival('a', 'x:1 a:50'), now), { action: 'stay' });
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:1 b:10'), rival('a', 'x:1 a:50', { over: ['b'] }), now), { action: 'demote', leader: 'a', why: 'older' });
@@ -241,8 +242,11 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   const beaten = (lost: boolean) => new Map([newer('b', 'candidate', now, past('x:9 b:50'), { lost })]);
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), beaten(false), now), { action: 'demote', leader: 'b', why: 'stale' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), beaten(true), now), { action: 'stay' });
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?', { servingSince: now + 1 }), beaten(false), now), { action: 'stay' }, '开始服务之前问来的不算');
   const back = (lost: boolean) => decide(cfgFor('b'), me({ history: past('x:9 b:50'), lost }), rival('a', 'x:9 a:9'), now).action;
   assert.deepEqual([back(false), back(true)], ['promote', 'follow']);
+  const behind = (lost: boolean) => decide(cfgFor('a'), me({ history: past('x:9 y:9 a:9'), lost }), new Map([peer('b', 'leader', now)]), now).action;
+  assert.deepEqual([behind(false), behind(true)], ['promote', 'follow'], '旧版的主也一样');
   assert.deepEqual(decide(cfgFor('b'), me({ history: past('x:9 b:50'), lost: true }), new Map([newer('a', 'candidate', now, past('x:9'))]), now), { action: 'promote' });
   // 旧版的 b 跟着没核对过、先不说自己是主的 c：届数是从 c 那里来的，直接和 c 比；c 看不到时才看 b 的届数
   const follower = [...new Map([peer('b', 'follower', now, true, 'c')])].map(([id, p]): [string, PeerView] => [id, { ...p, status: { ...p.status, term: 7 } }]);
@@ -326,6 +330,21 @@ test('让位之后：退出之前不再拿自己的数据去比；重新起来�
   assert.ok(!lead.wire('a').lost && !start().wire('a').lost, '自己又当了主');
   assert.equal(claims('rank', a), '');
   assert.equal(claims('older', peer('a', 'leader', 0)[1]), '', '旧版的主不报来历，没法比');
+});
+
+test('刚开始服务的主不凭接任之前问来的状态裁定：那台主可能已经让位、退出了', () => {
+  const a = new Election({ cfg: cfgFor('a'), state: { ...parseState({ term: 2 }, 'a'), history: past('x:10 a:50') }, hasData: () => true, save: () => true, stamp, now: 0 });
+  const see = (at: number) => {
+    a.observe(newer('b', 'candidate', at, null)[1].status, true, at, at);
+    a.observe(newer('c', 'leader', at, past('x:10 c:20?'))[1].status, true, at, at);
+  };
+  see(3000);
+  assert.equal(a.step(3000).action, 'promote');
+  assert.ok(a.promoting(3000));
+  a.serving(4000);
+  assert.deepEqual(a.step(4000), { action: 'stay', over: [] });
+  see(5000);
+  assert.deepEqual(a.step(5000), { action: 'stay', over: ['c'] });
 });
 
 test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是主，看到旧版的新主就让位；醒来的跟随者重新等一遍，不马上接任', () => {

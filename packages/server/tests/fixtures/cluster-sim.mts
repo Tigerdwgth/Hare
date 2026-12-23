@@ -53,7 +53,7 @@ export function exclusive(a: Data, b: Data): number {
 const replaced = (mine: Data, theirs: Data) => exclusive(theirs, mine) > ISOLATED && exclusive(mine, theirs) <= 3 * POLL && mine.at(-1)!.lead !== theirs.at(-1)!.lead;
 
 /** 磁盘：进程没了还在的东西。state 是 cluster-state.json 的原文，新旧版本都从这里读。full：状态文件和备份都写不进去。 */
-interface Disk { data: Data | null; state: string | null; backups: Data[]; full: boolean }
+interface Disk { data: Data | null; state: string | null; backups: Data[]; full: boolean; misdescribed: boolean }
 
 interface Runner {
   serving: boolean;
@@ -130,6 +130,8 @@ class OldRunner implements Runner {
   sync(from: NodeStatus, data: Data) {
     this.#disk.data = data;
     if (from.term > this.#term) this.#save(from.term);
+    // 回退之前新版写的来历还在，说的却不是这份数据了
+    this.#disk.misdescribed = !!JSON.parse(this.#disk.state ?? '{}').history;
     return true;
   }
 }
@@ -175,6 +177,7 @@ class NewRunner implements Runner {
     }
     this.#e.overwriting();
     this.#disk.data = data;
+    this.#disk.misdescribed = false;
     this.#e.synced(from, from.term, now);
     return true;
   }
@@ -201,6 +204,8 @@ export interface Node {
   beatAt: number;
   /** 这次接任之前没跟着谁 */
   booted: boolean;
+  /** 这次接任时有跟随者还认它是主：算原来的主接着写，不算拿着旧数据 */
+  attested: boolean;
   readyAt: number;
   slowMs: number;
   /** 接任会失败（盘满 / 数据载不进来），直到同步过别人的数据或被修好 */
@@ -226,9 +231,9 @@ export class Sim {
   crashes = 0;
   /** 只有一个方向不通：「a>b」是 a 问不到 b */
   readonly blocked = new Set<string>();
-  /** 每一任主：接任时手里是不是换主之前的旧数据（已经有别的节点接着这份数据往下写了）；是不是刚启动就当的，不是从跟随者接的 */
+  /** 每一任主：接任时手里是不是换主之前的旧数据（已经有别的节点接着这份数据往下写了，也没有跟随者还认它）；是不是刚启动就当的，不是从跟随者接的 */
   readonly reigns: Array<{ stale: boolean; booted: boolean }> = [{ stale: false, booted: false }];
-  /** 当过主的里面有旧版节点，或刚从旧版升上来、还没同步过就接任的（数据有多新无从知道） */
+  /** 当过主的里面有旧版节点，或刚从旧版升上来、还没同步过就接任的（数据有多新无从知道，或状态文件说的不是手里这份） */
   unmarkedLed = false;
   /** 上一次有节点停、起、接任成败，或网络变了 */
   #lastEvent = 0;
@@ -239,7 +244,7 @@ export class Sim {
   byRank = false;
   /** 没和每台核对过就碰到旧版的主、让给了它的：谁，那时手里的数据（docs/multi-relay.md 第 3 节：分不清那台是不是正当接过班） */
   readonly loneToOld: Array<{ id: string; data: Data }> = [];
-  demotions: Array<{ at: number; from: string; to: string }> = [];
+  demotions: Array<{ at: number; from: string; to: string; old: boolean }> = [];
   readonly log: string[] = [];
 
   constructor(o: Options) {
@@ -248,7 +253,7 @@ export class Sim {
     const ids = o.oldNodes.map((_, i) => String.fromCharCode(97 + i));
     this.net = ids.map(() => 0);
     this.nodes = ids.map((id, i) => ({
-      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, booted: false, readyAt: 0,
+      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false, misdescribed: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, booted: false, attested: false, readyAt: 0,
       slowMs: 0, broken: false, sawHealthy: false, lead: 0, deadLeadSince: 0,
       cfg: parseClusterConfig({
         self: id, secret: 's'.repeat(40), pollMs: POLL, failoverMs: FAILOVER, startupMs: STARTUP,
@@ -313,14 +318,16 @@ export class Sim {
       if (failed && n.sawHealthy) this.bad(`R3 ${n.id} 上次接任失败，能接任的节点就在旁边，还没同步过又去接任`);
       this.say(`${n.id} 接任`);
       n.booted = !following;
+      n.attested = this.nodes.some((o) => o !== n && o.run?.following === n.id && this.linked(n, o));
       n.readyAt = this.now + n.slowMs + this.int(5, 20) * STEP;
     } else if (d?.action === 'demote') {
       this.say(`${n.id} 让位给 ${d.leader}`);
       this.byRank ||= leaving;
       if (lone && this.node(d.leader).old) this.loneToOld.push({ id: n.id, data: n.disk.data! });
       const back = this.demotions.find((x) => x.from === d.leader && x.to === n.id && this.now - x.at < FAILOVER);
-      if (back) this.bad(`R4 ${n.id} 和 ${d.leader} 互相让位`);
-      this.demotions.push({ at: this.now, from: n.id, to: d.leader });
+      // 那台让位之后换成了旧版的不算：旧版不记得自己让过位，看不出来
+      if (back && back.old === this.node(d.leader).old) this.bad(`R4 ${n.id} 和 ${d.leader} 互相让位`);
+      this.demotions.push({ at: this.now, from: n.id, to: d.leader, old: n.old });
       n.exitAt = this.now + EXIT;
     } else if (run.following) this.#sync(n, run.following);
   }
@@ -359,7 +366,7 @@ export class Sim {
       if (n.readyAt) {
         if (this.now < n.readyAt) continue;
         n.readyAt = 0;
-        const unmarked = n.old || JSON.parse(n.disk.state!).history?.some((h: { old?: true; cold?: true }) => h.old && h.cold);
+        const unmarked = n.old || n.disk.misdescribed || JSON.parse(n.disk.state!).history?.some((h: { old?: true; cold?: true }) => h.old && h.cold);
         const bad = n.broken || n.disk.full;
         n.run.promoted(!bad, this.now);
         if (bad) {
@@ -369,7 +376,7 @@ export class Sim {
           continue;
         }
         n.lead = ++this.leads;
-        this.reigns.push({ booted: n.booted, stale: this.nodes.some((o) => o !== n && o.disk.data && replaced(n.disk.data!, o.disk.data)) });
+        this.reigns.push({ booted: n.booted, stale: !n.attested && this.nodes.some((o) => o !== n && o.disk.data && replaced(n.disk.data!, o.disk.data)) });
         this.unmarkedLed ||= unmarked;
         n.disk.data = [...n.disk.data!, { lead: n.lead, ms: 0 }];
         this.say(`${n.id} 开始服务`);
@@ -488,17 +495,24 @@ function wrong(sim: Sim, lost: Data, kept: Data, before: ReadonlyMap<number, num
   return null;
 }
 
+const reignsOf = (n: Node): string[] => ((n.disk.state && JSON.parse(n.disk.state).history) || []).map((r: { id: string }) => r.id);
+
 /** 收尾：网络恢复、都起来、坏的修好，看最后留下谁、该不该留它。 */
 export function finish(sim: Sim, whose: (n: Node) => boolean = () => true): { leader: Node | null; wrong: string[] } {
   sim.heal();
-  // 接任失败过的不接任，它的数据只能留在备份里（#sync 里查）
-  const had = sim.nodes.filter((n) => n.disk.data && whose(n) && !n.broken && !n.disk.full && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data! }));
+  // 接任失败过的不接任，它的数据只能留在备份里（#sync 里查）；刚从旧版升上来、还没同步过的只有届数，排在有来历的后面
+  const had = sim.nodes.filter((n) => n.disk.data && whose(n) && !n.broken && !n.disk.full && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data!, reigns: reignsOf(n), bare: !n.old && !reignsOf(n).length }));
   for (const n of sim.nodes) { n.broken = n.disk.full = false; if (!n.run) n.bootAt = Math.min(n.bootAt, sim.now + RESPAWN); }
   const before = new Map<number, number>();
   for (const n of sim.nodes) for (const w of n.disk.data ?? []) before.set(w.lead, Math.max(w.ms, before.get(w.lead) ?? 0));
   const leader = sim.settle(180_000);
   if (!leader) return { leader, wrong: [] };
-  return { leader, wrong: had.filter(({ id, data }) => !sim.loneToOld.some((x) => x.id === id && x.data.some((d) => d.lead === data.at(-1)!.lead))).flatMap(({ id, data }) => { const w = wrong(sim, data, leader.disk.data!, before); return w ? [`R1 ${id} 的数据输给 ${leader.id}：${w}`] : []; }) };
+  const kept = reignsOf(leader);
+  const judged = had.filter(({ id, data, reigns, bare }) =>
+    !bare && !sim.loneToOld.some((x) => x.id === id && x.data.some((d) => d.lead === data.at(-1)!.lead))
+    // 来历里没有共同的一任（经过旧版主）：按届数比，不看写了多久
+    && !(reigns.length && kept.length && !reigns.some((r) => kept.includes(r))));
+  return { leader, wrong: judged.flatMap(({ id, data }) => { const w = wrong(sim, data, leader.disk.data!, before); return w ? [`R1 ${id} 的数据输给 ${leader.id}：${w}`] : []; }) };
 }
 
 type Mode = 'new' | 'mixed' | 'rolling' | 'old';
