@@ -52,7 +52,8 @@ async function answer() {
     const m = ws().sent[answered] as Message;
     if (m.type === 'list_project_docs') await emit({ ...m, type: 'project_docs', root: '/proj/a', git: true, capsHit: [], limits: {},
       docs: ['README.md', 'docs/design.md', 'docs/guide.md'].map(path => ({ path, kind: 'md', group: 'core', pinned: false, size: 9, mtime: 1, git: 'clean' })) });
-    if (m.type === 'read_file') await emit({ ...m, type: 'file_content', content: FILES[m.path as string], mtime: 1, size: 9 });
+    if (m.type === 'read_file') await emit({ ...m, type: 'file_content',
+      ...(machineUp ? { content: FILES[m.path as string], mtime: 1, size: 9 } : { code: 'machine_unavailable', error: 'Machine unavailable' }) });
     if (m.type === 'show_open') await emit({ type: 'show_result', requestId: m.requestId, presentationId: null,
       item: { target: m.target, title: String(m.target).split('/').at(-1), kind: String(m.target).endsWith('.html') ? 'html' : 'md', at: 1, pinned: false } });
     if (m.type === 'site_grant') await emit({ type: 'site_granted', requestId: m.requestId, token: 't1', base: '/preview/t1/', url: '/preview/t1/board.html',

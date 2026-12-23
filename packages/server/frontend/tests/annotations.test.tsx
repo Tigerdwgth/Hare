@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { AnnotationPanel } from '../src/docs/AnnotationPanel';
 import { locateQuote, quoteOf, quoteRange, quoteRanges } from '../../annotation-dom.mts';
 import { requireServer } from './support/server-source';
+import { FakeWebSocket } from './support/dashboard-harness.js';
 
 const { startAnnotationDemo } = requireServer('../../tests/helpers/annotation-demo.mts');
 let demo: Awaited<ReturnType<typeof startAnnotationDemo>>;
@@ -214,6 +215,25 @@ test('同一篇文档开在两个面板里：关掉一个，另一个照样收�
     await act(async () => root.unmount());
     host.remove();
     ws.close();
+  }
+});
+
+test('换过来的连接还在握手（手机版重连）：连上了才订阅，不报断线', async () => {
+  const ws = new FakeWebSocket('ws://relay.example.com/ws');
+  ws.readyState = FakeWebSocket.CONNECTING;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(
+      <AnnotationPanel online ws={ws as unknown as WebSocket} machineId="workbox" path="/w/notes.md" folderId={null} sessions={[]}><p>Notes</p></AnnotationPanel>,
+    ));
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    await act(async () => ws.open());
+    expect(ws.sent).toMatchObject([{ type: 'doc_annotation', action: 'subscribe', machineId: 'workbox', path: '/w/notes.md' }]);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
   }
 });
 

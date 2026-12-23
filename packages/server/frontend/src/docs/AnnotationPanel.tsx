@@ -254,20 +254,26 @@ export function AnnotationPanel({
   useEffect(() => {
     if (!ws) return;
     let active = true;
-    request({ action: 'subscribe' }).then(
-      (r) => {
-        if (active && 'threads' in r) {
-          setThreads(r.threads);
-          setUsername(r.username);
-          setSubscriptionError('');
-        }
-      },
-      (e) => {
-        if (active) setSubscriptionError(e.message);
-      },
-    );
+    function subscribe() {
+      request({ action: 'subscribe' }).then(
+        (r) => {
+          if (active && 'threads' in r) {
+            setThreads(r.threads);
+            setUsername(r.username);
+            setSubscriptionError('');
+          }
+        },
+        (e) => {
+          if (active) setSubscriptionError(e.message);
+        },
+      );
+    }
+    // 手机版重连时，换过来的是还在握手的连接：连上了再订阅
+    if (ws.readyState === WebSocket.CONNECTING) ws.addEventListener('open', subscribe, { once: true });
+    else subscribe();
     return () => {
       active = false;
+      ws.removeEventListener('open', subscribe);
     };
   }, [ws, request, subscribeAttempt]);
   // 机器回来（relay 重启后要重新订阅；它不在的时候订阅会失败）
