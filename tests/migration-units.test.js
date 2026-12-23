@@ -313,3 +313,85 @@ test('git 查不出本地改动时（超时、报错）规划直接失败，不�
     await assert.rejects(gitSync.inspectRepo(repo), new RegExp(`git ${sub}.*fatal: ${sub} broke`));
   }
 });
+
+/** 目标机一侧：真的 attachMigration，send 出去的消息记在 sent 里；journal 落在临时 HARE_HOME。 */
+function migrationTarget(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mig-recv-'));
+  const saved = process.env.HARE_HOME;
+  process.env.HARE_HOME = home;
+  const sent = [];
+  const client = { _sendIfOpen: (m) => { sent.push(m); return true; }, attachMigration() {}, _defaultWorkDir: home };
+  const hub = require('../lib/migration').attachMigration(client);
+  t.after(() => {
+    hub.close();
+    if (saved === undefined) delete process.env.HARE_HOME; else process.env.HARE_HOME = saved;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const until = async (find, what) => {
+    for (const end = Date.now() + 5000; Date.now() < end;) {
+      const hit = sent.find(find);
+      if (hit) return hit;
+      await new Promise(r => setTimeout(r, 5));
+    }
+    throw new Error(`超时：${what}`);
+  };
+  return {
+    sent, hub,
+    step: (migrationId, step, args = {}) => hub.handleRelayMessage({ type: 'migrate_step', migrationId, step, args }),
+    chunk: (migrationId, fileId, data) => hub.handleRelayMessage({ type: 'migrate_chunk', migrationId, fileId, offset: 0, data: data.toString('base64') }),
+    pulled: (migrationId, fileId) => until(m => m.type === 'migrate_pull' && m.migrationId === migrationId && m.fileId === fileId, `拉 ${migrationId} ${fileId}`),
+    result: (migrationId, step) => until(m => m.type === 'migrate_result' && m.migrationId === migrationId && m.step === step, `${migrationId} ${step} 的结果`),
+  };
+}
+
+const sha256 = (buf) => require('node:crypto').createHash('sha256').update(buf).digest('hex');
+const manifestOf = (...files) => files.map((buf, i) => ({ id: `f${i + 1}`, rel: `${i + 1}.bin`, size: buf.length, sha256: sha256(buf) }));
+
+test('两个迁移同时迁进一台机器：回滚一个，另一个照常收完', async (t) => {
+  const m = migrationTarget(t);
+  const [a, b] = [Buffer.from('content a'), Buffer.from('content b')];
+  m.step('mg-aaaaaaaa', 'receive', { manifest: manifestOf(a) });
+  m.step('mg-bbbbbbbb', 'receive', { manifest: manifestOf(b) });
+  await m.pulled('mg-bbbbbbbb', 'f1');
+  m.step('mg-bbbbbbbb', 'rollback');
+  const stopped = await m.result('mg-bbbbbbbb', 'receive');
+  assert.equal(stopped.ok, false);
+  assert.match(stopped.error.message, /迁移已回滚/);
+  m.chunk('mg-aaaaaaaa', 'f1', a);
+  assert.equal((await m.result('mg-aaaaaaaa', 'receive')).ok, true);
+});
+
+test('回滚正好落在两个文件之间（在校验上一个）：不再拉下一个文件；之后同一个迁移重收不受影响', async (t) => {
+  const m = migrationTarget(t);
+  const [one, two] = [Buffer.alloc(200 * 1024, 7), Buffer.from('two')];
+  m.step('mg-cccccccc', 'receive', { manifest: manifestOf(one, two) });
+  await m.pulled('mg-cccccccc', 'f1');
+  m.chunk('mg-cccccccc', 'f1', one);   // 这一块写完就收齐了，接下来是异步的 sha256
+  m.step('mg-cccccccc', 'rollback');
+  const r = await m.result('mg-cccccccc', 'receive');
+  assert.equal(r.ok, false);
+  assert.match(r.error.message, /迁移已回滚/);
+  assert.equal(m.sent.some(x => x.type === 'migrate_pull' && x.fileId === 'f2'), false);
+
+  m.sent.length = 0;
+  m.step('mg-cccccccc', 'receive', { manifest: manifestOf(two) });
+  await m.pulled('mg-cccccccc', 'f1');
+  m.chunk('mg-cccccccc', 'f1', two);
+  assert.equal((await m.result('mg-cccccccc', 'receive')).ok, true);
+});
+
+test('接收时写盘失败：立刻报出写哪个文件、什么原因，不等 60 秒超时', async (t) => {
+  const m = migrationTarget(t);
+  const data = Buffer.from('content');
+  // 暂存文件的位置上放一个 FIFO：按偏移写它会被系统拒绝（ESPIPE），和盘满走同一条抛错路径
+  const fifo = path.join(require('../lib/migration/journal').subdir('mg-dddddddd', 'in'), 'f1');
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0);
+  const reader = fs.openSync(fifo, fs.constants.O_RDWR);
+  t.after(() => fs.closeSync(reader));
+  m.step('mg-dddddddd', 'receive', { manifest: manifestOf(data) });
+  await m.pulled('mg-dddddddd', 'f1');
+  m.chunk('mg-dddddddd', 'f1', data);
+  const r = await m.result('mg-dddddddd', 'receive');
+  assert.equal(r.ok, false);
+  assert.match(r.error.message, /写入 1\.bin 失败：ESPIPE/);
+});
