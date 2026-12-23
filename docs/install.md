@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    `~/.local/bin` 不在 PATH 里时打印要加的那一行，不替用户改 shell 配置。
 6. **`--server` 与 `--code` 都给了**：接着执行 `hare join`（即第 6 节的一步到位流水）。
 
-**重跑**：已经装过（`current` 存在）时不再取代码，只修 Node / zmx / 启动器并照常执行 join；升级用 `hare upgrade`。
+**重跑**：已经装过（`current` 存在）时不再取代码，只修 Node / zmx / 启动器并照常执行 join；升级用 `hare upgrade`。指定了 `--version` / `--ref` 时照取，取到的就是当前这一版则不换目录。
 `--machine-id` / `--label` 的值不能含空白（POSIX sh 没有数组，原样转给 join 的参数是按空格拆的；带空格的备注装好后单独 `hare join`）。
 
 **取脚本本身**：一行命令从 `raw.githubusercontent.com` 取脚本，这个域名在国内网络里常常连不上，要在地址前面加代理前缀；脚本里的下载再用 `HARE_GITHUB_PROXY`。

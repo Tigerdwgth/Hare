@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import paths from './paths.js';
 import service from './service.js';
-import daemonLib from './daemon.js';
+import { isRunning, readPidFile, stopDaemon } from './daemon-pid.mts';
 import versionCompare from './version-compare.js';
 import { buildInfo, buildInfoOf, describe, sameBuild, versionDirName, BUILD_FILE } from './version-info.mts';
 import type { BuildInfo } from './version-info.mts';
@@ -195,9 +195,9 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
       : `已重启托管的 daemon（${platform}）`;
   }
   let stopped = '';
-  if (daemonLib.isRunning()) {
+  if (isRunning()) {
     const pid = daemonPid() as number;
-    daemonLib.stopDaemon();
+    stopDaemon();
     for (let i = 0; i < 100 && alive(pid); i += 1) await sleep(100);
     stopped = `按 PID ${pid} 停掉了手动起的 daemon，`;
   } else if (!startIfStopped) {
@@ -208,7 +208,7 @@ async function restartAll(layout: Layout, timeoutMs: number, log: (s: string) =>
   return `${stopped}以后台方式起了新的 daemon`;
 }
 
-const daemonPid = (): number | null => daemonLib.readPidFile()?.pid ?? null;
+const daemonPid = (): number | null => readPidFile()?.pid ?? null;
 
 /**
  * 重启之后，等 relay 上看到本机在线且报的是 build。重装同一版时旧进程报的也是这个版本，它断开之前就会被认成新的：

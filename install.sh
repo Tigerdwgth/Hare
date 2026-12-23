@@ -312,6 +312,12 @@ install_hare() {
   mkdir "${_in}"
   if [ -n "${REF}" ]; then fetch_source "${_in}"; else fetch_bundle "${_in}"; fi
   _name=$(build_dir_name "${_in}/app")
+  # hare upgrade --force 重装过的那一版在 versions/<名字>-r<时间>，不带后缀的是换下来的旧目录：当前就是这一版时不切回去
+  if [ -L "${PREFIX}/current" ] && [ "$(build_dir_name "${PREFIX}/current" 2>/dev/null)" = "${_name}" ]; then
+    rm -rf "${_in}" "${DL_DIR}"/hare.tar.gz* "${DL_DIR}/source.tar.gz"
+    say "当前就是 ${_name}（${PREFIX}/current -> $(readlink "${PREFIX}/current")），不用换；要重装用 hare upgrade --force"
+    return
+  fi
   if [ -d "${PREFIX}/versions/${_name}" ]; then
     say "版本 ${_name} 已经在 ${PREFIX}/versions/ 里，用现成的"
   else
