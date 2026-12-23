@@ -160,7 +160,7 @@ class NewRunner implements Runner {
     const d = this.#e.step(now);
     if (d.action === 'promote') return this.#e.promoting(now) ? { action: 'promote' as const } : null;
     if (d.action === 'demote') {
-      this.#e.demoted();
+      this.#e.demoted(d.leader, d.why);
       if (!this.#disk.full) { this.#disk.backups.push(this.#disk.data!); this.#e.backedUp(); }
       return { action: 'demote' as const, leader: d.leader };
     }
@@ -173,6 +173,7 @@ class NewRunner implements Runner {
       this.#disk.backups.push(this.#disk.data!);
       this.#e.backedUp();
     }
+    this.#e.overwriting();
     this.#disk.data = data;
     this.#e.synced(from, from.term, now);
     return true;
@@ -198,6 +199,8 @@ export interface Node {
   /** 让位之后进程还要一小会儿才退出，这期间照样答状态 */
   exitAt: number;
   beatAt: number;
+  /** 这次接任之前没跟着谁 */
+  booted: boolean;
   readyAt: number;
   slowMs: number;
   /** 接任会失败（盘满 / 数据载不进来），直到同步过别人的数据或被修好 */
@@ -223,8 +226,8 @@ export class Sim {
   crashes = 0;
   /** 只有一个方向不通：「a>b」是 a 问不到 b */
   readonly blocked = new Set<string>();
-  /** 每一任主：谁，接任时手里是不是换主之前的旧数据（已经有别的节点接着这份数据往下写了） */
-  readonly reigns: Array<{ by: string; stale: boolean }> = [{ by: '', stale: false }];
+  /** 每一任主：接任时手里是不是换主之前的旧数据（已经有别的节点接着这份数据往下写了）；是不是刚启动就当的，不是从跟随者接的 */
+  readonly reigns: Array<{ stale: boolean; booted: boolean }> = [{ stale: false, booted: false }];
   /** 当过主的里面有旧版节点，或刚从旧版升上来、还没同步过就接任的（数据有多新无从知道） */
   unmarkedLed = false;
   /** 上一次有节点停、起、接任成败，或网络变了 */
@@ -234,6 +237,8 @@ export class Sim {
   problems: string[] = [];
   /** 有一次是一直等不到裁定、预告之后按排名让的，不比数据 */
   byRank = false;
+  /** 没和每台核对过就碰到旧版的主、让给了它的：谁，那时手里的数据（docs/multi-relay.md 第 3 节：分不清那台是不是正当接过班） */
+  readonly loneToOld: Array<{ id: string; data: Data }> = [];
   demotions: Array<{ at: number; from: string; to: string }> = [];
   readonly log: string[] = [];
 
@@ -243,7 +248,7 @@ export class Sim {
     const ids = o.oldNodes.map((_, i) => String.fromCharCode(97 + i));
     this.net = ids.map(() => 0);
     this.nodes = ids.map((id, i) => ({
-      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, readyAt: 0,
+      id, old: o.oldNodes[i]!, disk: { data: null, state: null, backups: [], full: false }, run: null, bootAt: this.now, nextTick: 0, applyAt: 0, askedAt: 0, answers: [], exitAt: 0, beatAt: 0, booted: false, readyAt: 0,
       slowMs: 0, broken: false, sawHealthy: false, lead: 0, deadLeadSince: 0,
       cfg: parseClusterConfig({
         self: id, secret: 's'.repeat(40), pollMs: POLL, failoverMs: FAILOVER, startupMs: STARTUP,
@@ -301,14 +306,18 @@ export class Sim {
     for (const [status, serving] of n.answers) run.observe(status, serving, this.now, n.askedAt);
     const failed = run instanceof NewRunner && run.failed;
     const leaving = this.nodes.some((p) => run.status(p.id, this.now).leaving);
+    const following = run.following;
+    const lone = run instanceof NewRunner && run.lone;
     const d = run.apply(this.now);
     if (d?.action === 'promote') {
       if (failed && n.sawHealthy) this.bad(`R3 ${n.id} 上次接任失败，能接任的节点就在旁边，还没同步过又去接任`);
       this.say(`${n.id} 接任`);
+      n.booted = !following;
       n.readyAt = this.now + n.slowMs + this.int(5, 20) * STEP;
     } else if (d?.action === 'demote') {
       this.say(`${n.id} 让位给 ${d.leader}`);
       this.byRank ||= leaving;
+      if (lone && this.node(d.leader).old) this.loneToOld.push({ id: n.id, data: n.disk.data! });
       const back = this.demotions.find((x) => x.from === d.leader && x.to === n.id && this.now - x.at < FAILOVER);
       if (back) this.bad(`R4 ${n.id} 和 ${d.leader} 互相让位`);
       this.demotions.push({ at: this.now, from: n.id, to: d.leader });
@@ -360,7 +369,7 @@ export class Sim {
           continue;
         }
         n.lead = ++this.leads;
-        this.reigns.push({ by: n.id, stale: this.nodes.some((o) => o !== n && o.disk.data && replaced(n.disk.data!, o.disk.data)) });
+        this.reigns.push({ booted: n.booted, stale: this.nodes.some((o) => o !== n && o.disk.data && replaced(n.disk.data!, o.disk.data)) });
         this.unmarkedLed ||= unmarked;
         n.disk.data = [...n.disk.data!, { lead: n.lead, ms: 0 }];
         this.say(`${n.id} 开始服务`);
@@ -455,7 +464,7 @@ export function chaos(sim: Sim, events: number, upgrades = false) {
 /**
  * 按写入的内容核对该不该留下 kept（不看印记）。lost 是另一台手里的，before 是收尾之前每一任各写了多久：之后写的不算 kept 的分量。
  * 每条都是 docs/multi-relay.md 第 3 节写明的取舍，超出来的才是错：
- *   - kept 是从换主之前的旧数据写起来的：另一边写得不到它的一半才行；
+ *   - kept 是从换主之前的旧数据写起来的、另一边不是：另一边写得不到它的一半才行；
  *   - lost 是原来那任主没停过、接着写的：kept 写得有它的两倍久才行；
  *   - 其余的（两边都是正当接任，或原来的主中间停过）：最多差四倍。
  * 有过只有一个方向连得上、按排名让的就不比了。
@@ -470,9 +479,10 @@ function wrong(sim: Sim, lost: Data, kept: Data, before: ReadonlyMap<number, num
   const theirs = exclusive(lost, then);
   const own = exclusive(then, lost);
   const first = then[same ? i + 1 : i];
+  const rival = lost[same ? i + 1 : i];
   // 原来的主停一次少写的那一段，分量翻倍；另外，发现那台主更旧到自己接任之间，它还在往下写
   const slack = ISOLATED + 2 * FAILOVER + 2 * POLL * sim.crashes;
-  if (Math.abs(more) <= 1.5 * FAILOVER && first && sim.reigns[first.lead]?.stale && theirs > own / 2 + slack) return `旧数据写了 ${own} ms，盖掉了 ${theirs} ms`;
+  if (Math.abs(more) <= 1.5 * FAILOVER && first && sim.reigns[first.lead]!.stale && !(rival && sim.reigns[rival.lead]!.booted) && theirs > own / 2 + slack) return `旧数据写了 ${own} ms，盖掉了 ${theirs} ms`;
   if (more > 1.5 * FAILOVER && own < 2 * more - slack) return `原来的主接着写了 ${more} ms，被写了 ${own} ms 的盖掉`;
   if (theirs > 4 * own + slack) return `写了 ${own} ms 的盖掉了 ${theirs} ms`;
   return null;
@@ -488,7 +498,7 @@ export function finish(sim: Sim, whose: (n: Node) => boolean = () => true): { le
   for (const n of sim.nodes) for (const w of n.disk.data ?? []) before.set(w.lead, Math.max(w.ms, before.get(w.lead) ?? 0));
   const leader = sim.settle(180_000);
   if (!leader) return { leader, wrong: [] };
-  return { leader, wrong: had.flatMap(({ id, data }) => { const w = wrong(sim, data, leader.disk.data!, before); return w ? [`R1 ${id} 的数据输给 ${leader.id}：${w}`] : []; }) };
+  return { leader, wrong: had.filter(({ id, data }) => !sim.loneToOld.some((x) => x.id === id && x.data.some((d) => d.lead === data.at(-1)!.lead))).flatMap(({ id, data }) => { const w = wrong(sim, data, leader.disk.data!, before); return w ? [`R1 ${id} 的数据输给 ${leader.id}：${w}`] : []; }) };
 }
 
 type Mode = 'new' | 'mixed' | 'rolling' | 'old';

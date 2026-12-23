@@ -111,6 +111,7 @@ test('来历：接着写的比原来的新；分了岔时原来的主加倍、�
   assert.equal(cmp('a:101 a:8000?', 'a:100 b:4100'), -1);
   assert.equal(cmp('a:101 a:8000?', 'a:100 b:60'), 1, '另一边整个停着，只有它在服务');
   assert.equal(cmp('a:100 b:50', 'a:100 c:40'), 1, '两边都是正当接任：写得久的');
+  assert.equal(cmp('a:100 b:10 b:100?', 'a:100 a:120?'), 1, '正当接过任的，后来自己单独重启过也比拿着旧数据的新');
   // 对不上共同的任期：核对过的届数大的
   assert.equal(cmp('x:5 a:5 b:5', 'y:900 c:900'), 1);
   assert.equal(cmp('x:5 a:5? b:5?', 'y:900 c:900'), -1);
@@ -228,6 +229,7 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   // a 一直不裁定（它连不上 b）：预告满 failoverMs 之后问来的状态里 a 还是主，才按排名让位
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:1 b:90', { leavingSince: now - 9000 }), rival('a', 'x:1 a:5', {}, now - 1500), now), { action: 'stay' });
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:1 b:90', { leavingSince: now - 9000 }), rival('a', 'x:1 a:5', {}, now - 1000), now), { action: 'demote', leader: 'a', why: 'rank' });
+  assert.deepEqual(decide(cfgFor('b'), leading('b', 'x:1 b:90', { leavingSince: now - 1000 }), rival('a', 'x:1 a:5', { over: ['b'] }), now), { action: 'demote', leader: 'a', why: 'rank' }, 'a 是看到预告才裁定的，没比数据');
   // 对方是旧版：它只认排名，照它的规则来
   assert.deepEqual(decide(cfgFor('b'), leading('b', 'b:9'), new Map([peer('a', 'leader', now)]), now), { action: 'demote', leader: 'a', why: 'rank' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'a:0'), new Map([peer('b', 'leader', now)]), now), { action: 'stay' });
@@ -235,6 +237,10 @@ test('选主：两台都在当主时，新版之间由排在前面的裁定，�
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?'), new Map([peer('b', 'leader', now)]), now), { action: 'demote', leader: 'b', why: 'stale' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:9?', { cleared: new Set(['b']) }), new Map([peer('b', 'leader', now)]), now), { action: 'stay' });
   assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 y:9 a:9?'), new Map([peer('b', 'leader', now)]), now), { action: 'stay' });
+  // 旧版的 b 跟着没核对过、先不说自己是主的 c：届数是从 c 那里来的，直接和 c 比；c 看不到时才看 b 的届数
+  const follower = [...new Map([peer('b', 'follower', now, true, 'c')])].map(([id, p]): [string, PeerView] => [id, { ...p, status: { ...p.status, term: 7 } }]);
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:50?'), new Map([...follower, newer('c', 'candidate', now, past('x:9 c:5?'))]), now), { action: 'stay' });
+  assert.deepEqual(decide(cfgFor('a'), leading('a', 'x:9 a:50?'), new Map(follower), now), { action: 'demote', leader: 'b', why: 'stale' });
   // 几台主都看得到时，刚启动的跟会留下的那台
   assert.deepEqual(decide(cfgFor('c'), me(), new Map([peer('b', 'leader', now), peer('a', 'leader', now)]), now), { action: 'follow', leader: 'a' });
   assert.deepEqual(decide(cfgFor('c'), me(), new Map([...rival('a', 'x:1 a:10'), ...rival('b', 'x:1 b:50')]), now), { action: 'follow', leader: 'b' });
@@ -278,6 +284,32 @@ test('主崩溃重启：接着自己那一任，每次最多少记最后一秒�
   }
   assert.equal(disk.history.length, 2);
   assert.equal(disk.led!.ms, 20 * 6000);
+});
+
+test('让位之后：退出之前不再拿自己的数据去比；重新起来后，比过数据的照实说，按排名让的、覆盖到一半的按最旧的算', () => {
+  let disk = { term: 2, history: past('x:1 b:9'), strikes: 0, yielded: false, saved: false, shared: false } as ClusterState;
+  const start = () => new Election({ cfg: cfgFor('b'), state: parseState(JSON.parse(JSON.stringify(disk)), 'b'), hasData: () => true, save: (s) => { disk = s; return true; }, stamp, now: 0 });
+  const original = disk;
+  const claims = (why: 'older' | 'rank', a: PeerView) => {
+    disk = original;
+    const e = start();
+    e.observe(newer('c', 'follower', 0, past('x:1 b:9'), { leader: 'b' })[1].status, true, 0, 0);
+    assert.equal(e.step(0).action, 'promote');
+    assert.ok(e.promoting(0));
+    e.serving(0);
+    e.observe(a.status, true, 0, 0);
+    e.demoted('a', why);
+    assert.deepEqual(e.wire('a').history, [], '正要退出');
+    e.backedUp();
+    return start().wire('a').history!.map((r) => r.by).join(' ');
+  };
+  const [, a] = newer('a', 'leader', 0, past('x:1 a:50'));
+  assert.equal(claims('older', a), 'x b');
+  const again = start();
+  again.overwriting();
+  assert.deepEqual(start().wire('a').history, [], '覆盖到一半');
+  assert.equal(claims('rank', a), '');
+  assert.equal(claims('older', peer('a', 'leader', 0)[1]), '', '旧版的主不报来历，没法比');
 });
 
 test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是主，看到旧版的新主就让位；醒来的跟随者重新等一遍，不马上接任', () => {

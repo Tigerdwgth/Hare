@@ -78,6 +78,7 @@ export type Decision =
   | { action: 'stay'; over?: string[] }
   | { action: 'follow'; leader: string }
   | { action: 'promote' }
+  /** older、stale 是比过数据的，rank 是按排名 */
   | { action: 'demote'; leader: string; why: 'rank' | 'older' | 'stale' };
 
 /** 失败过的节点在看不到任何能接任的节点多久之后自己再试一次。 */
@@ -117,6 +118,14 @@ export function isHealthy(p: NodeStatus): boolean {
 
 /** 数据里有没核对过的部分。 */
 export const isLone = (history: History): boolean => history.some((r) => r.cold);
+
+/**
+ * p 正跟着一台看得到的主：它的数据就是那台主的，直接和那台主比。
+ * 新版的主没核对过对方时说自己是 candidate，但报来历；旧版的 p 只有届数，有那台的来历就不用看它的。
+ */
+function isLed(p: NodeStatus, alive: NodeStatus[]): boolean {
+  return p.role === 'follower' && alive.some((l) => l.id === p.leader && (l.role === 'leader' || (isOld(p) && !!l.history?.length)));
+}
 
 /** 参加比较的一台新版节点（自己或别人）。 */
 export interface Contender { id: string; history: History; fresh: boolean }
@@ -213,7 +222,7 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
     if (old) return { action: 'demote', leader: old.id, why: 'stale' };
     // 不在当主、数据却更新的节点：有它在就该由它接任。旧版节点只看得到届数，有两种不说明问题：
     // 正在接任的已经先加了一；跟着的主也看得到的，直接和那台主比（跟着自己的，届数就是从自己这里抄去的）
-    const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || leaders.some((l) => l.id === p.leader);
+    const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || isLed(p, alive);
     const fresher = alive.find((p) => p.role !== 'leader' && isHealthy(p) && (p.history
       ? p.leader !== cfg.self && compareHistory(p.history, mine, forkSlackMs(cfg)) > 0
       : !judged(p) && p.term > claimTerm(mine)));
@@ -225,7 +234,8 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
   // 让位只看刚问来的：对方留着 failoverMs 之前的裁定、预告都可能已经变了
   const recent = (p: NodeStatus) => now - peers.get(p.id)!.askedAt < cfg.failoverMs;
   const ruled = above.find((p) => p.over?.includes(cfg.self) && recent(p));
-  if (ruled) return { action: 'demote', leader: ruled.id, why: 'older' };
+  // 预告过要让的，对方是因为看到预告才裁定的，没比数据
+  if (ruled) return { action: 'demote', leader: ruled.id, why: self.leavingSince === null ? 'older' : 'rank' };
   if (above[0]) {
     // 更靠前的主一直不裁定，说明它看不到本节点（只有一个方向连得上）：预告过 failoverMs 之后问来的状态里它还是主，才让位。
     // 它这时候再要让位，凭的只能是预告之后的状态，看到预告就不会让了
@@ -246,13 +256,9 @@ function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], 
   return { action: 'stay', over: leaders.filter(recent).map((p) => p.id) };
 }
 
-/**
- * 看不到（该跟的）主时自己前面有谁：ahead 是该先接任的新版节点，old 是该先接任的旧版节点。
- * 正跟着一台看得到的主的不算：它的数据就是那台主的，直接和那台主比。
- */
+/** 看不到（该跟的）主时自己前面有谁：ahead 是该先接任的新版节点，old 是该先接任的旧版节点。正跟着一台看得到的主的不算。 */
 export function blockers(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[]): { ahead: NodeStatus | null; old: NodeStatus[] } {
-  const led = (p: NodeStatus) => p.role === 'follower' && alive.some((l) => l.role === 'leader' && l.id === p.leader);
-  const others = alive.filter((p) => p.role !== 'leader' && isHealthy(p) && !led(p));
+  const others = alive.filter((p) => p.role !== 'leader' && isHealthy(p) && !isLed(p, alive));
   const best = freshest(cfg, [{ id: cfg.self, history: self.history!, fresh: self.fresh }, ...others.filter((p) => !isOld(p)).map(contender)])!;
   return { ahead: others.find((p) => p.id === best.id) ?? null, old: others.filter((p) => isOld(p) && oldOutranks(cfg, self, alive, p)) };
 }

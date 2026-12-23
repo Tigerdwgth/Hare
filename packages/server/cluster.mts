@@ -334,7 +334,7 @@ export class Cluster {
   }
 
   #demote(leader: string, why: 'rank' | 'older' | 'stale'): void {
-    this.#election.demoted();
+    this.#election.demoted(leader, why);
     this.#log({
       rank: `${leader} 排得更前、也在当主：让位`,
       older: `${leader} 也在当主，留下的是它：让位`,
@@ -437,6 +437,7 @@ export class Cluster {
       this.#election.backedUp();
       this.#log(`跟随 ${leaderId} 之前，本机原来的数据已备份到 ${backup}`);
     }
+    this.#election.overwriting();
     const changed = await this.#followerFiles.apply(manifest, async (name, since) => {
       const query = new URLSearchParams({ name, ...(since && { from: String(since.size), prefix: since.prefix }) });
       const f = await this.#get(node, `/api/cluster/file?${query}`, FILE_TIMEOUT_MS);

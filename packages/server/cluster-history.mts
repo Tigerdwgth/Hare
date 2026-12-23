@@ -66,10 +66,14 @@ function sides(x: History, y: History): [Side, Side] | null {
   return [{ extra: trust(ty) ? Math.max(0, extra) : 0, tail: tx }, { extra: trust(tx) ? Math.max(0, -extra) : 0, tail: ty }];
 }
 
-/** 岔开之后的分量：接着写原来那一任的（原来的主）加倍，从 cold 那一任起减半，其余按写了多久。 */
+/**
+ * 岔开之后的分量：接着写原来那一任的（原来的主）加倍，从 cold 那一任起减半，其余按写了多久。
+ * 岔开后先正当接过任的，后来自己单独重启过也不减：可疑的只是它之后有没有别人接它的班，不是它比另一边旧。
+ */
 function weight({ extra, tail }: Side): number {
-  const cold = tail.findIndex((r) => r.cold);
   const sum = (part: History) => part.reduce((ms, r) => ms + r.ms, 0);
+  if (!extra && !tail[0]!.cold) return sum(tail);
+  const cold = tail.findIndex((r) => r.cold);
   const solid = extra + sum(cold < 0 ? tail : tail.slice(0, cold));
   return (extra ? 2 : 1) * solid + (cold < 0 ? 0 : 0.5 * sum(tail.slice(cold)));
 }

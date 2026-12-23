@@ -26,7 +26,10 @@ export interface ClusterState {
    * 所以起到一半进程没了（断电、内存不够）可以再试一次，抛错或连着两次没起来就算失败。
    */
   strikes: number;
-  /** 让过位，或正要被另一台主的数据覆盖：这份数据已经认输，没有主时排在所有节点后面，同步过或自己又当了主才清掉。 */
+  /**
+   * 不是比数据、而是按排名让的位（对方是旧版，或它看不到自己），或正被另一台主的数据覆盖：按最旧的算，免得又冒出来抢。
+   * 同步过或自己又当了主才清掉。比过数据让位的不用：再比一次还是对方新；对方要是又没了，它也不比别的节点旧。
+   */
   yielded: boolean;
   /** 现在这份数据已经备份好：不用再备份。 */
   saved: boolean;
@@ -109,6 +112,8 @@ export class Election {
   /** 上次落盘之后又当了多久的主 */
   #unsaved = 0;
   #countedAt = 0;
+  /** 已经决定让位，进程就要退出 */
+  #leaving = false;
   /** 跟着旧版主：上一次同步完的时刻 */
   #syncedAt = 0;
   /** 裁定过要让位的主 → 上一次看到它还是主的时刻 */
@@ -293,14 +298,14 @@ export class Election {
   }
 
   /**
-   * 拿来和别的节点比的来历；没有数据、或本节点不在节点表里（被移出的开发机永远不接任）是 null。
-   * 认输过的数据在同步到新主的数据之前按最旧的算，不会因为新主恰好重启又冒出来。自己又当了主就恢复。
+   * 拿来和别的节点比的来历；没有数据、或本节点不在节点表里（被移出的开发机永远不接任）是 null，yielded 的按最旧的算。
    */
   #claim(): History | null {
     if (rankOf(this.#cfg, this.#cfg.self) < 0) return null;
     if (this.#role === 'leader') return this.#ready ? this.#ended({ ms: this.#last!.ms + this.#unsaved }) : this.#state.history;
     if (!this.#hasData()) return null;
-    return this.#state.saved || this.#state.yielded ? [] : this.#state.history;
+    // 正要退出的也按最旧的算：和留下的那台只差一点时，它最后落盘的零头会让对方以为自己更旧、反过来让位
+    return this.#state.yielded || this.#leaving ? [] : this.#state.history;
   }
 
   /**
@@ -329,9 +334,9 @@ export class Election {
    */
   #lineOf(from: NodeStatus): { history: History; known: boolean } {
     const id = oldReignId(from.id, from.term);
-    const { history, saved, yielded } = this.#state;
+    const { history, yielded } = this.#state;
     const reign: Reign = { id, by: from.id, term: from.term, ms: 0, old: true };
-    if (!saved && !yielded) {
+    if (!yielded) {
       if (this.#last?.id === id) return { history, known: true };
       if (this.#last && (this.#last.by === from.id || (this.#heir && this.#leader === from.id))) return { history: append(history, reign), known: true };
     }
@@ -354,6 +359,11 @@ export class Election {
 
   backedUp(): void {
     this.#put({ saved: true });
+  }
+
+  /** 要开始用这台主的数据覆盖本机的了。本机的已经另外备份的话，覆盖到一半的不再算是自己那一份。 */
+  overwriting(): void {
+    if (this.#state.saved && !this.#state.yielded) this.#put({ yielded: true });
   }
 
   /** 按 from 那份状态（同步开始之前取的）对齐了一轮数据：来历抄它的，接任失败的记号清掉。 */
@@ -446,10 +456,12 @@ export class Election {
     else this.#put({ strikes: this.#state.strikes - 1 });
   }
 
-  /** 决定让位：从这一刻起就不再报自己是主，进程退出之前来问的节点不能再凭它让位。 */
-  demoted(): void {
+  /** 决定让位给 leader：从这一刻起就不再报自己是主，进程退出之前来问的节点不能再凭它让位。 */
+  demoted(leader: string, why: 'rank' | 'older' | 'stale'): void {
     this.#persistServed();
-    this.#put({ yielded: true });
+    const to = this.#peers.get(leader)!.status;
+    if (why === 'rank' || isOld(to)) this.#put({ yielded: true });
+    this.#leaving = true;
     this.#role = 'candidate';
     this.#leader = null;
     this.#ready = false;
