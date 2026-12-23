@@ -179,7 +179,7 @@ hare upgrade --ref main     # 换到新版本并重启 daemon（会话不受影�
 hare        # 交互式向导
 ```
 
-向导会把 hook 脚本复制到 `~/.hare/hooks/`，并写进 `~/.claude/settings.json`：危险命令拦截、Python 格式化、commit 前检查、Write 路径修正、会话事件上报。用 `join` 装过机的机器不跑向导也能用 Dashboard。
+向导会把 Hare 的 hook 脚本注册进 `~/.claude/settings.json`：会话状态与事件上报、危险命令拦截、Python 格式化、commit 前检查、Write 路径修正。命令直接指向 Hare 的安装目录，升级后 hook 跟着更新。用 `join` 装过机的机器不跑向导也能用 Dashboard。
 
 注意：向导会整份重写 `config.json`。在已经 `join` 过的机器上跑，要在「Web Dashboard 配置」那一步重新填 relay 地址和 token，否则原来的连接配置会被清掉。
 

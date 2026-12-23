@@ -165,8 +165,8 @@ hare --install-status-hooks     # 补齐缺的事件；Codex 的 hook 命令变�
 ```
 
 - OpenCode 的 MCP：打开 `~/.config/opencode/opencode.json(c)`，从 `mcp` 里删掉 `"vibeanything"` 那一项。
-- 用安装向导复制过 hook 的机器（`~/.hare/hooks/` 里那几份）：那是旧代码的拷贝，靠软链接还能用。要换成新的就手工复制
-  `hooks/*` 到 `~/.hare/hooks/`、`lib/{config,paths,legacy-names,ipc,daemon,session-registry}.js` 到 `~/.hare/lib/`。
+- 用安装向导复制过 hook 的机器（`~/.hare/hooks/` 里那几份）：那是旧代码的拷贝，不随升级更新。把 `~/.claude/settings.json`
+  里指向 `~/.hare/hooks/` 的命令改成 `~/Hare/hooks/` 下的同名脚本，并删掉 `notify.js` 那几条（事件由 `status.js` 上报）。
   **不要为此重跑向导**：向导会按默认值重写 `config.json`。
 - 已经开着的 agent：Claude 的 hook 下次工具调用就用新路径；MCP 工具要重开 agent 才变成 `hare_*`，重开之前旧的 `vibe_*` 照常能用
   （那是改名前起的进程）。提示文字、`<hare-message>` 标记从 daemon 重启后生效。

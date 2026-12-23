@@ -18,11 +18,11 @@ const readline = require('node:readline');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { saveConfig, defaultConfig, readRawConfig, getBaseDir, getHooksDir } = require('../lib/config');
+const { saveConfig, defaultConfig, readRawConfig, getBaseDir } = require('../lib/config');
 const { sessionEnv } = require('../lib/legacy-names');
 // 「哪几条 hook 是我们装的」判据单独成模块（lib/claude-hooks.js），带单测
-const { hasHookScript, removeOurHooks } = require('../lib/claude-hooks');
-const { addStatusHandlers, CLAUDE_STATUS_EVENTS, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
+const { removeOurHooks } = require('../lib/claude-hooks');
+const { addWizardHooks, installStatusHooks, removeStatusHooks } = require('../lib/agent-hooks');
 
 // `msg` / `task` / `machines` 子命令走本机 socket（msg 还要从 stdin 读消息正文），不能让交互向导的 readline 先把 stdin 占住；
 // `agents` 可以在后台运行，占着 stdin 的 readline 会让进程不退出
@@ -91,7 +91,7 @@ async function main() {
   console.log('\n🔔 Hare（狡兔）安装向导\n');
   console.log('本工具为 Claude Code 配置 hooks，并接入 Web Dashboard。\n');
 
-  // 先读 settings：读不了就在提问、写配置、复制脚本之前中止，不留半套安装
+  // 先读 settings：读不了就在提问、写配置之前中止，不留半套安装
   const claudeSettingsPath = path.join(os.homedir(), '.claude', 'settings.json');
   const claudeSettings = readClaudeSettingsOrExit(claudeSettingsPath);
 
@@ -99,8 +99,8 @@ async function main() {
 
   // 1. 选择 hooks
   console.log('\n请选择要启用的 hooks (回车默认全部启用):');
-  const h1 = await ask('  会话事件上报 (Stop/Notification → Dashboard 小人状态与提示音) [Y/n]: ');
-  config.hooks.notify = h1.trim().toLowerCase() !== 'n';
+  const h1 = await ask('  会话状态与事件上报 (状态灯、「等你」提醒与提示音) [Y/n]: ');
+  config.hooks.status = h1.trim().toLowerCase() !== 'n';
   const h2 = await ask('  危险命令拦截 [Y/n]: ');
   config.hooks.guard = h2.trim().toLowerCase() !== 'n';
   const h3 = await ask('  Python 代码格式化 [Y/n]: ');
@@ -141,92 +141,9 @@ async function main() {
   console.log(`\n✅ 配置已保存到 ${path.join(getBaseDir(), 'config.json')}`);
   printTerminalBackend();
 
-  // 4. 复制 hooks 脚本到 ~/.hare/
-  const hooksDir = getHooksDir();
-  const libDir = path.join(getBaseDir(), 'lib');
-  fs.mkdirSync(hooksDir, { recursive: true });
-  fs.mkdirSync(libDir, { recursive: true });
-
-  const srcRoot = path.resolve(__dirname, '..');
-  // 复制 hooks
-  for (const f of ['notify.js', 'guard.js', 'status.js', 'opencode-status.mjs', 'format-python.sh', 'code-review.sh', 'fix-write-path.js']) {
-    const src = path.join(srcRoot, 'hooks', f);
-    const dst = path.join(hooksDir, f);
-    if (fs.existsSync(src)) {
-      fs.copyFileSync(src, dst);
-      fs.chmodSync(dst, 0o755);
-    }
-  }
-  // 复制 lib
-  for (const f of ['config.js', 'paths.js', 'legacy-names.js', 'ipc.js', 'daemon.js', 'session-registry.js']) {
-    const src = path.join(srcRoot, 'lib', f);
-    const dst = path.join(libDir, f);
-    if (fs.existsSync(src)) fs.copyFileSync(src, dst);
-  }
-  console.log(`✅ Hook 脚本已安装到 ${hooksDir}`);
-
-  // 5. 注入 hooks 到 ~/.claude/settings.json（开头已读入）
-  if (!claudeSettings.hooks) claudeSettings.hooks = {};
-
-  const hooksBase = getHooksDir();
-  const nodeCmd = (script) => `node ${path.join(hooksBase, script)}`;
-  const shCmd = (script) => path.join(hooksBase, script);
-
-  if (config.hooks.notify) {
-    for (const event of ['Stop', 'Notification']) {
-      if (!claudeSettings.hooks[event]) claudeSettings.hooks[event] = [];
-      if (!hasHookScript(claudeSettings.hooks[event], 'notify.js')) {
-        claudeSettings.hooks[event].push({
-          hooks: [{ type: 'command', command: nodeCmd('notify.js') }]
-        });
-      }
-    }
-  }
-
-  if (config.hooks.guard) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'guard.js')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Bash',
-        hooks: [{ type: 'command', command: nodeCmd('guard.js') }]
-      });
-    }
-  }
-
-  if (config.hooks.formatPython) {
-    if (!claudeSettings.hooks.PostToolUse) claudeSettings.hooks.PostToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PostToolUse, 'format-python.sh')) {
-      claudeSettings.hooks.PostToolUse.push({
-        matcher: 'Edit|Write',
-        hooks: [{ type: 'command', command: shCmd('format-python.sh') }]
-      });
-    }
-  }
-
-  if (config.hooks.codeReview) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'code-review.sh')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Bash',
-        hooks: [{ type: 'command', command: shCmd('code-review.sh') }]
-      });
-    }
-  }
-
-  if (config.hooks.fixWritePath) {
-    if (!claudeSettings.hooks.PreToolUse) claudeSettings.hooks.PreToolUse = [];
-    if (!hasHookScript(claudeSettings.hooks.PreToolUse, 'fix-write-path.js')) {
-      claudeSettings.hooks.PreToolUse.push({
-        matcher: 'Write',
-        hooks: [{ type: 'command', command: nodeCmd('fix-write-path.js') }]
-      });
-    }
-  }
-
-  // 会话工作状态上报（黄灯/绿灯）。必须带 async:true，否则同步 hook 会拖慢 Claude。
-  if (config.hooks.status) {
-    addStatusHandlers(claudeSettings.hooks, CLAUDE_STATUS_EVENTS, path.join(srcRoot, 'hooks', 'status.js'));
-  }
+  // 3. 注入 hooks 到 ~/.claude/settings.json（开头已读入）
+  claudeSettings.hooks ??= {};
+  addWizardHooks(claudeSettings.hooks, config.hooks);
 
   fs.mkdirSync(path.dirname(claudeSettingsPath), { recursive: true });
   fs.writeFileSync(claudeSettingsPath, JSON.stringify(claudeSettings, null, 2), 'utf-8');
@@ -247,7 +164,7 @@ async function main() {
   console.log('  sudo hare --deploy dashboard # 部署为 Dashboard 服务器（systemd 自启动）');
   console.log('  sudo hare --deploy client    # 部署为客户端（systemd 自启动）\n');
 
-  // 6. crontab 自启动（可选）
+  // 4. crontab 自启动（可选）
   const enableCron = await ask('是否配置 crontab 开机自启 + 5分钟看门狗？(y/N): ');
   if (enableCron.trim().toLowerCase() === 'y') {
     installCrontab();

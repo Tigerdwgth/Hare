@@ -180,7 +180,7 @@ Upgrade the relay machine first (there `upgrade` restarts the relay before the d
 hare        # interactive wizard
 ```
 
-The wizard copies the hook scripts to `~/.hare/hooks/` and registers them in `~/.claude/settings.json`: the dangerous-command guard, Python formatting, the pre-commit check, the Write path fix and session event reporting. A machine set up with `join` can use the Dashboard without ever running the wizard.
+The wizard registers Hare's hook scripts in `~/.claude/settings.json`: session status and events, the dangerous-command guard, Python formatting, the pre-commit check and the Write path fix. The commands point at the installed Hare directory, so an upgrade updates the hooks too. A machine set up with `join` can use the Dashboard without ever running the wizard.
 
 Note: the wizard rewrites `config.json` as a whole. If you run it on a machine that has already joined, enter the relay address and token again at the "Web Dashboard 配置" (Web Dashboard configuration) step, or the existing connection settings are wiped.
 
