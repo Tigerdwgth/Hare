@@ -51,7 +51,7 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
   // Either can arrive first. Every mutation must await its rendered result AND
   // enabled controls before the next interaction. Form submissions also await
   // their draft reset so it cannot erase the next input.
-  const settled = (fn: () => boolean) => until(() => fn() && !field('添加待办，回车确认').disabled);
+  const settled = (fn: () => boolean) => until(() => fn() && !field('添加待办，回车确认').readOnly);
   try {
     await act(async () => root.render(<Screen />));
     await click(button('新建会话'));
@@ -59,13 +59,23 @@ test('real panel + relay: add, completion, editing, sorting, deletion, preferenc
     expect(host.textContent).toContain('尚未连接飞书');
     expect(button('新建飞书文档')).toBeUndefined();
     expect(host.querySelector('[data-todo-badge]')).toBeNull();
+    // 连着输入：发送期间输入框只读而不是禁用，焦点一直在；这时再按回车不会多加一条
+    await act(async () => field('添加待办，回车确认').focus());
     await fill(field('添加待办，回车确认'), 'First'); await submit(0);
+    expect([field('添加待办，回车确认').disabled, field('添加待办，回车确认').readOnly]).toEqual([false, true]);
+    await submit(0);
     await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1' && field('添加待办，回车确认').value === '');
+    expect(document.activeElement).toBe(field('添加待办，回车确认'));
+    expect(todos()).toHaveLength(1);
     await fill(field('添加待办，回车确认'), 'Second'); await submit(0);
     await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '2' && field('添加待办，回车确认').value === '');
     await click(button('下移')); await settled(() => field('编辑待办').value === 'Second');
-    await click(host.querySelector('input[type=checkbox]')!);
+    const check = host.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    await act(async () => check.focus());
+    await click(check);
+    expect([check.disabled, check.getAttribute('aria-disabled')]).toEqual([false, 'true']);
     await settled(() => host.querySelector('[data-todo-badge]')?.textContent === '1');
+    expect(document.activeElement).toBe(check);
     expect(todos()[0].completedAt).toBeGreaterThanOrEqual(todos()[0].createdAt);
     await click(button('隐藏已完成')); expect(localStorage.getItem('hare-project-hide-completed')).toBe('1');
     expect(host.querySelectorAll('input[type=checkbox]').length).toBe(1);
