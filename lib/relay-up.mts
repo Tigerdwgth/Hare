@@ -33,13 +33,19 @@ function selfStatus(client: typeof http | typeof https, host: string, port: numb
   });
 }
 
-/** 限定时间内 relay 在 host:port 上应答就回 true。没带令牌时回 401 的才是 relay；配了证书的 relay 只认 https。 */
+/** 此刻在 host:port 上应答的是不是 relay。没带令牌时回 401 的才是；配了证书的 relay 只认 https。 */
+export async function relayAnswers(host: string, port: number): Promise<boolean> {
+  for (const client of [http, https]) {
+    if (await selfStatus(client, localHost(host), port) === 401) return true;
+  }
+  return false;
+}
+
+/** 限定时间内 relay 在 host:port 上应答就回 true。 */
 export async function waitRelayUp(host: string, port: number, timeoutMs: number): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    for (const client of [http, https]) {
-      if (await selfStatus(client, localHost(host), port) === 401) return true;
-    }
+    if (await relayAnswers(host, port)) return true;
     await new Promise((r) => { setTimeout(r, 500); });
   }
   return false;

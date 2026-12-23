@@ -14,7 +14,7 @@ import paths from './paths.js';
 import service from './service.js';
 import { promptHidden } from './prompt.mts';
 import { portFree } from './relay-node.mts';
-import { localHost, relayUnit, waitRelayUp } from './relay-up.mts';
+import { localHost, relayAnswers, relayUnit, waitRelayUp } from './relay-up.mts';
 
 const require = createRequire(import.meta.url);
 const MIN_PASSWORD = 8;
@@ -69,10 +69,10 @@ async function ensureAdmin(dbPath: string, admin: string | null | undefined, log
 }
 
 /** 这台机器能被别处访问到的地址（host 是 0.0.0.0 时列出各网卡的 IPv4）。 */
-function accessUrls(host: string, port: number): string[] {
-  if (host !== '0.0.0.0') return [`http://${host}:${port}`];
+function accessHosts(host: string): string[] {
+  if (host !== '0.0.0.0') return [host];
   const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => (i as os.NetworkInterfaceInfo).address);
-  return (ips.length ? ips : ['127.0.0.1']).map((ip) => `http://${ip}:${port}`);
+  return ips.length ? ips : ['127.0.0.1'];
 }
 
 /** 不装托管的原因；null = 装。 */
@@ -109,6 +109,7 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
   const dataDir = path.resolve(opts.dataDir || path.join(paths.getBaseDir(), 'relay'));
   const dbPath = path.join(dataDir, 'users.db');
   const platform = service.detectPlatform();
+  let hosts = accessHosts(host);
   try {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new InitError('--port 要在 1–65535 之间');
     const reason = noServiceReason(opts, platform);
@@ -133,9 +134,15 @@ export async function runServerInit(opts: ServerInitOptions = {}): Promise<numbe
         throw new InitError(`relay ${timeoutMs / 1000} 秒内没有在 ${host}:${port} 上应答。${relayLogs(r.platform, dataDir)}`);
       }
       log('  relay 已启动');
+      // macOS 上别的程序只占着某个网卡地址的这个端口时，监听 0.0.0.0 照样成功，而那个地址连到的是它：不能把密码往那里送
+      const answers = await Promise.all(hosts.map((h) => relayAnswers(h, port)));
+      const others = hosts.filter((_, i) => !answers[i]);
+      if (others.length) log(`  ⚠️  这些地址的 ${port} 端口上应答的不是 relay，下面没有列出：${others.join('、')}`);
+      hosts = hosts.filter((_, i) => answers[i]);
+      if (!hosts.length) hosts = [localHost(host)];
     }
 
-    const urls = accessUrls(host, port);
+    const urls = hosts.map((h) => `http://${h}:${port}`);
     log('');
     log(`访问地址: ${urls.join('  ')}（手机版在 /m）`);
     log('系统通知（Web Push）与读剪贴板要 https：给 relay 配 SSL_CERT / SSL_KEY，或前面放一个 TLS 反代（如 tailscale serve）');

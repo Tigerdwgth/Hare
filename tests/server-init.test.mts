@@ -6,7 +6,8 @@
 //   2. 建管理员 + 数据目录在 HARE_HOME/relay（不在代码树里）；按打印的方式起 relay，管理员能登录，hare invite 打印开发机上的一行安装命令；
 //   3. 端口被别的程序占着：什么都不装，不给 hare invite 那一行（它会把管理员密码发到那个端口上）；
 //   4. 重跑不再建用户；装托管：单元里写了 DB_PATH / PORT / HOST，并 (重新) 加载、启动，relay 应答了才报成功；
-//   5. relay 起不来：退出码 1，给出日志。
+//   5. 别的程序占着某个网卡地址的这个端口：不把那个地址当作 relay 的地址打印出来；
+//   6. relay 起不来：退出码 1，给出日志。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -96,6 +97,9 @@ test('建管理员、数据目录在 HARE_HOME/relay；起 relay 后管理员能
   await stopChild(relay);
 });
 
+/** 本机的一个网卡地址；没有时退回回环。 */
+const lanAddress = (): string => Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address ?? '127.0.0.1';
+
 const svc = require('../lib/service.js');
 const platform = svc.detectPlatform();
 const unitFile = () => (platform === 'launchd' ? path.join(home, 'Library', 'LaunchAgents', `${svc.RELAY_LAUNCHD_LABEL}.plist`) : path.join(home, '.config', 'systemd', 'user', svc.RELAY_SYSTEMD_UNIT));
@@ -120,7 +124,7 @@ test('端口被别的程序占着：说出端口、什么都不装，不给 hare
 test('重跑不再建用户；装托管：单元里写了数据目录与端口，并重新加载、启动；relay 应答了才报成功', async t => {
   const port = await freePort();
   // 只监听一个网卡地址（tailnet IP 就是这种用法）：等应答也要去问那个地址，不能问 127.0.0.1
-  const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address ?? '127.0.0.1';
+  const lan = lanAddress();
   const secure = `https://relay.example.com:${await freePort()}`;
   fs.writeFileSync(path.join(hareHome, 'config.json'), JSON.stringify({ server: { httpsEntry: secure } }));
   const args = ['server', 'init', '--admin', 'bob', '--port', String(port), '--host', lan];
@@ -153,6 +157,28 @@ test('重跑不再建用户；装托管：单元里写了数据目录与端口�
   process.env.HOME = home;
   t.after(() => { process.env.HOME = realHome; });
   assert.deepEqual(relayUnit(platform), { host: lan, port });
+});
+
+test('重跑改成监听全部网卡，而某个网卡地址的端口归别的程序：访问地址和 hare invite 里没有它', { skip: platform !== 'launchd' && '只有 macOS 允许这样同时监听' }, async () => {
+  const lan = lanAddress();
+  const other = net.createServer((s) => { s.end('HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n'); });
+  await new Promise<void>((resolve) => { other.listen(0, lan, resolve); });
+  try {
+    const { port } = other.address() as net.AddressInfo;
+    const local = await cli(['server', 'init', '--port', String(port), '--host', '127.0.0.1']);
+    assert.equal(local.code, 0, local.out);
+    for (let run = 0; run < 2; run += 1) {
+      const r = await cli(['server', 'init', '--port', String(port)]);
+      assert.equal(r.code, 0, r.out);
+      assert.ok(!r.out.includes(`http://${lan}:`), r.out);
+      assert.match(r.out, /应答的不是 relay/);
+      const invite = /hare invite --server (\S+)/.exec(r.out)![1];
+      assert.equal((await fetch(`${invite}/api/machines/self`)).status, 401);
+    }
+  } finally {
+    await stopManaged(svcDir);
+    other.close();
+  }
 });
 
 test('relay 起不来：等不到应答就退出码 1，给出日志在哪，不给 hare invite 那一行', async () => {
