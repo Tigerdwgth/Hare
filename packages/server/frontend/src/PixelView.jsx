@@ -11,6 +11,7 @@ import {
   effectiveSessionPhase, sortRoster,
 } from './pixel-office/sessionPhase.js';
 import { setStatusPalette } from './pixel-office/statusPalette.js';
+import { openSeatTable } from './pixel-seat-table';
 import SessionRoster from './pixel-components/SessionRoster.jsx';
 import { useT } from './i18n/react';
 
@@ -102,7 +103,6 @@ function releaseAgentId(id) {
 // 布局与签名**按机器分开存**：现在一台机器一个标签页，切回来还得是自己那层楼。
 const LAYOUT_PREFIX = 'hare:pixelLayout:';
 const SIG_PREFIX = 'hare:pixelLayoutSig:';
-const SEATS_KEY = 'hare:pixelSeats';   // sessionKey → { palette, hueShift, seatId }
 const MACHINE_KEY = 'hare:pixelMachine';
 // 旧版（四台机器挤一张图）存下来的整镇布局，几十到上百 KB，新签名永远对不上它。
 // 留着只是白占配额，开一次这个视图就清掉。
@@ -121,18 +121,6 @@ function loadSavedLayout(machineKey) {
     const raw = localStorage.getItem(LAYOUT_PREFIX + machineKey);
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
-}
-
-function loadSavedSeats() {
-  try {
-    const raw = localStorage.getItem(SEATS_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch { return {}; }
-}
-
-function saveSeatsByKey(next) {
-  try { localStorage.setItem(SEATS_KEY, JSON.stringify(next)); } catch { /* 隐私模式/配额满 */ }
 }
 
 function loadPreferredMachine() {
@@ -329,6 +317,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
   // 不每次挂载都把 existingAgents + layoutLoaded 重发一遍，layoutReady 就永远是 false，
   // 切回这个视图只会看到一个 "Loading..."。
   const mountedRef = useRef(false);
+  const [seatTable] = useState(openSeatTable);
   // 当前生效的签名与机器。导入布局时要拿它们顶掉存档，否则下一轮就被重新生成顶回去。
   const sigRef = useRef(null);
   const machineRef = useRef('');
@@ -421,7 +410,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
 
     // 这层楼：一个分类文件夹一间房，铺满整块画布；工位按会话数摆。
     // 每轮都算（很便宜，只是几何不生成瓦片），因为「谁该坐哪」每轮都要对一遍。
-    const savedSeats = loadSavedSeats();
+    const savedSeats = seatTable.all();
     // 尺寸**现量**，不用 stage 状态：挂载那一轮 stage 还是 {0,0}（量尺寸的 effect 刚
     // setState，还没重渲染），拿它规划会先按兜底网格生成一层楼、连签名一起写进存档，
     // 把用户在编辑模式里摆好的家具冲掉 —— 每次切回像素视图都会冲一次。
@@ -500,7 +489,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       sentSeats.clear();
       for (const [id, seat] of Object.entries(seatPlan)) sentSeats.set(Number(id), seat);
     }
-  }, [house, stage, activeSessions]);
+  }, [house, stage, activeSessions, seatTable]);
 
   // 子系统发回来的动作。它原来是发给 VS Code 扩展宿主的（pixel-vscodeApi 把
   // vscode.postMessage 转成这个事件），移植后只有 focusAgent 被接住，其余**全部丢弃** ——
@@ -526,12 +515,12 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
       if (msg.type === 'saveAgentSeats') {
         // 座位按**会话 key** 存，不是按数字 id：id 是本次浏览器会话里的自增值，
         // 刷新页面就重排了，用它存等于没存。
-        const next = loadSavedSeats();
+        const seats = {};
         for (const [rawId, seat] of Object.entries(msg.seats || {})) {
           const key = idToKey.get(Number(rawId));
-          if (key) next[key] = seat;
+          if (key) seats[key] = seat;
         }
-        saveSeatsByKey(next);
+        seatTable.put(seats);
         return;
       }
 
@@ -559,7 +548,7 @@ export default function PixelView({ activeSessions, machines, foldersByMachine, 
     }
     window.addEventListener('pixel:postMessage', onPixelMessage);
     return () => window.removeEventListener('pixel:postMessage', onPixelMessage);
-  }, [onFocusSession, onCloseSession]);
+  }, [onFocusSession, onCloseSession, seatTable]);
 
   // 会话列表：所有机器的会话，要你动手的排最前
   const roster = sortRoster(activeSessions.filter((s) => s?.sessionId).map((s) => {

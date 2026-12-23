@@ -129,9 +129,6 @@ export function useExtensionMessages(
         layoutReadyRef.current = true
         setLayoutReady(true)
         setLayoutVersion((n) => n + 1)
-        if (os.characters.size > 0) {
-          saveAgentSeats(os)
-        }
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number
         setAgents((prev) => (prev.includes(id) ? prev : [...prev, id]))
@@ -140,11 +137,12 @@ export function useExtensionMessages(
         // 原来这三个参数**被整条丢掉**，新会话一律随机色、随机座位 —— 于是新开一个终端，
         // 小镇上就冒出一个颜色和位置都对不上的人。
         os.addAgent(id, msg.palette as number | undefined, msg.hueShift as number | undefined, msg.seatId as string | undefined)
-        saveAgentSeats(os)
       } else if (msg.type === 'seatPlan') {
         // 「谁坐哪」的整体安排。地图刚按新的机器/目录结构重建时整体瞬移（walk=false），
         // 只是某个会话换了目录时走过去（walk=true）。
         os.applySeatPlan((msg.plan || {}) as Record<string, string>, !!msg.walk)
+        // 只在这里存：每来一批人、每重建一次地图，集成层最后都会发一条座位安排，
+        // 前面 agentCreated / layoutLoaded 分到的座位只是临时的
         saveAgentSeats(os)
       } else if (msg.type === 'agentClosed') {
         const id = msg.id as number

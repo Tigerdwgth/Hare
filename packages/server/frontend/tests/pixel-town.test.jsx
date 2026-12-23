@@ -179,6 +179,44 @@ describe('缺陷回归', () => {
   });
 });
 
+describe('外观与座位的存档', () => {
+  const SEATS = 'hare:pixelSeats';
+  const stored = () => JSON.parse(localStorage.getItem(SEATS));
+  const MACHINES = [{ machineId: 'aaa' }, { machineId: 'bbb' }];
+  const crowd = (machineId, n) => Array.from({ length: n }, (_, i) => session({ machineId, sessionId: `${machineId}-${i}` }));
+  const clickTab = (text) => act(() => [...host.querySelectorAll('[data-testid="pixel-machine-tabs"] button')]
+    .find((b) => b.textContent.includes(text)).click());
+  /** 执行 fn 期间整张座位表被写了几次 */
+  function writesDuring(fn) {
+    const proto = Object.getPrototypeOf(localStorage);
+    const real = proto.setItem;
+    let n = 0;
+    proto.setItem = function setItem(k, v) { if (k === SEATS) n++; return real.call(this, k, v); };
+    try { fn(); } finally { proto.setItem = real; }
+    return n;
+  }
+
+  test('切到另一台机器只写一次座位表；切回来什么都没变就不写', () => {
+    render([...crowd('aaa', 7), ...crowd('bbb', 6)], MACHINES);
+    expect(writesDuring(() => clickTab('bbb'))).toBe(1);
+    clickTab('aaa');
+    expect(Object.keys(stored())).toHaveLength(13);
+    expect(writesDuring(() => clickTab('bbb'))).toBe(0);
+  });
+
+  test('座位表有上限：扔掉最久没用到的会话，留下刚用到的', () => {
+    const old = Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`aaa::gone-${i}`, { palette: 1, hueShift: 0, seatId: 's' }]));
+    localStorage.setItem(SEATS, JSON.stringify({ 'bbb::bbb-0': { palette: 4, hueShift: 30, seatId: 's' }, ...old }));
+    render([...crowd('aaa', 3), ...crowd('bbb', 2)], MACHINES);
+    clickTab('bbb');
+    const keys = Object.keys(stored());
+    expect(keys).toHaveLength(500);
+    expect(stored()['bbb::bbb-0']).toMatchObject({ palette: 4, hueShift: 30 });
+    expect(keys).toContain('aaa::gone-599');
+    expect(keys).not.toContain('aaa::gone-0');
+  });
+});
+
 describe('一眼看出谁在干、谁干完了在等你', () => {
   test('干完一轮 → 名牌标「已完成」，头顶挂常驻的完成气泡（不会两秒后自己消失）', () => {
     render([session({ sessionId: 'dev', isRunning: true })]);
