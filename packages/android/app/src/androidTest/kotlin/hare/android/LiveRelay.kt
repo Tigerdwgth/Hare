@@ -29,6 +29,7 @@ const val TIMEOUT_MS = 30_000L
 data class LiveRelay(
     val origin: String,
     val otherOrigin: String,
+    val untrustedOrigin: String,
     val username: String,
     val password: String,
     val machineId: String,
@@ -43,6 +44,16 @@ data class LiveRelay(
     }
 }
 
+/** Types the address and connects, as a person does. */
+fun submitAddress(address: String) {
+    val field = device.wait(Until.findObject(By.res("server-address")), TIMEOUT_MS)
+    assertNotNull("the address field", field)
+    field.text = address
+    device.wait(Until.findObject(By.res("connect").enabled(true)), TIMEOUT_MS).click()
+}
+
+fun assertShown(text: String) = assertNotNull(text, device.wait(Until.findObject(By.textStartsWith(text)), TIMEOUT_MS))
+
 /** Saves what is on screen next to the test report. */
 fun screenshot(name: String) {
     val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
@@ -52,13 +63,15 @@ fun screenshot(name: String) {
 /** The app with a relay's page open, and the shared page scripts at hand. */
 class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
-    /** Types the address and connects, as a person does. */
     fun connect(address: String) {
-        val field = device.wait(Until.findObject(By.res("server-address")), TIMEOUT_MS)
-        assertNotNull("the address field", field)
-        field.text = address
-        device.wait(Until.findObject(By.res("connect").enabled(true)), TIMEOUT_MS).click()
+        submitAddress(address)
         waitFor("the page of $address") { phase() == ServerPage.Phase.Shown }
+    }
+
+    /** Waits until the page is given up and returns the reason. */
+    fun waitForFailure(): String {
+        waitFor("the page to fail") { phase() is ServerPage.Phase.Failed }
+        return (phase() as ServerPage.Phase.Failed).reason
     }
 
     fun phase(): ServerPage.Phase? = onActivity { it.page?.phase }
@@ -124,8 +137,8 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     companion object {
         fun script(name: String): String = instrumentation.context.assets.open("$name.js").use { it.readBytes().decodeToString() }
 
-        fun open(relay: LiveRelay, test: (LivePage) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            test(LivePage(scenario).apply { connect(relay.origin) })
+        fun open(address: String, test: (LivePage) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            test(LivePage(scenario).apply { connect(address) })
         }
     }
 }

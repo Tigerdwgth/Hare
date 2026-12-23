@@ -1,0 +1,34 @@
+<!doctype html>
+<!-- 每个按钮弹一种对话框，答案写在下面。两端的对话框测试共用；serve.mts 在「其他来源」的 /m 上给出这页，app 能直接连它。 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dialogs</title>
+    <style>
+      body { padding: 25vh 24px; font: 18px sans-serif; }
+      button { display: block; margin: 16px 0; padding: 12px 24px; font: inherit; }
+    </style>
+  </head>
+  <body>
+    <button data-kind="alert">Run alert</button>
+    <button data-kind="confirm">Run confirm</button>
+    <button data-kind="prompt">Run prompt</button>
+    <p id="answer">Nothing asked yet</p>
+    <script>
+      const ask = {
+        alert: () => alert('Saved'),
+        confirm: () => confirm('Delete the folder?'),
+        prompt: () => prompt('New name', 'notes'),
+      };
+      for (const button of document.querySelectorAll('button')) {
+        const { kind } = button.dataset;
+        button.addEventListener('click', () => {
+          const answer = document.getElementById('answer');
+          answer.textContent = 'Waiting';
+          answer.textContent = `${kind} answered ${ask[kind]()}`;
+        });
+      }
+    </script>
+  </body>
+</html>

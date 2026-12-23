@@ -12,7 +12,7 @@ final class RelayTests: XCTestCase {
 
   func testSignInOverPlainHttpAndTheWebSocketReceivesWhoami() async throws {
     let relay = try LiveRelay.fromEnvironment()
-    let live = try await LivePage(relay, in: self)
+    let live = try await LivePage(relay.origin, in: self)
     try live.addDocumentStartScript("record-websocket")
     try live.addDocumentStartScript("sign-in")
     try await live.open()
@@ -32,6 +32,14 @@ final class RelayTests: XCTestCase {
     XCTAssertEqual(connected.url, socketAddress)
     XCTAssertEqual(connected.whoami, relay.username)
     XCTAssertNil(connected.closed)
+  }
+
+  func testACertificateNobodyVouchesForIsExplained() async throws {
+    let live = try await LivePage(LiveRelay.fromEnvironment().untrustedOrigin, in: self)
+    live.page.load()
+    try await live.wait(for: "the refusal") { live.page.phase != .loading }
+    guard case .failed(let reason) = live.page.phase else { return XCTFail("\(live.page.phase)") }
+    XCTAssertTrue(reason.localizedCaseInsensitiveContains("certificate"), reason)
   }
 
   /// Shows that App Transport Security is on for this address, so the test above passes because of

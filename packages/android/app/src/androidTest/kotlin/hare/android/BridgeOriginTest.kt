@@ -25,7 +25,7 @@ class BridgeOriginTest {
     private data class Probe(val origin: String, val present: Boolean, val reply: String?, val error: String?)
 
     @Test
-    fun onlyTheMainFrameOfTheBoundOriginIsAnswered() = LivePage.open(relay) { live ->
+    fun onlyTheMainFrameOfTheBoundOriginIsAnswered() = LivePage.open(relay.origin) { live ->
         live.addDocumentStartScript("bridge-probe")
         live.reopen()
         assertAnswered(live, "before")
