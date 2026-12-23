@@ -218,6 +218,7 @@ class AgentQuestions {
   _changed(q, removed = false) {
     this.relay._broadcast({ type: 'session_question', question: wireQuestion(q), ...(removed ? { removed: true } : {}) });
     this._sessionsChanged(q.from.machineId);
+    this.relay.notifyStreams.changed();
   }
 
   /** askOpen 变了：把这台机器缓存的会话列表重推给浏览器（灯跟着变），与置顶变化同一个做法。 */

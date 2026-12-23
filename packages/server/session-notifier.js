@@ -86,6 +86,31 @@ class SessionNotifier {
     };
   }
 
+  /**
+   * 这个用户现在该处理的会话（notify-stream.mts 的清单），新的在前。发给谁与 _send 同一条规则：会话的主人，无主会话算机器的默认主人。
+   * 每个会话最多一条，按「等你确认 > 等你回答 > 做完了还没看」取第一个没被关掉的种类。
+   * @param openSince (machineId, sessionId) => 还没回答的提问的时间 | null
+   * @param kinds     { permission, ask, done } 各种类开没开
+   * @param known     (machineId) => 这台机器还归这个 relay 管；离线的照样算，移除了的不算
+   * @returns {{ machineId: string, sessionId: string, kind: 'permission'|'ask'|'done', at: number, cwd: string }[]}
+   */
+  pendingFor(username, { openSince, kinds, known }) {
+    const items = [];
+    for (const [machineId, rows] of this.byMachine) {
+      if (!known(machineId)) continue;
+      for (const [sessionId, row] of rows) {
+        const askedAt = openSince(machineId, sessionId) ?? (row.phase === 'question' ? row.statusAt : null);
+        let kind = null;
+        if (row.phase === 'permission' && kinds.permission) kind = 'permission';
+        else if (askedAt !== null && kinds.ask) kind = 'ask';
+        else if (row.completionId && !row.readBy.includes(username) && kinds.done) kind = 'done';
+        if (!kind || this.ownerOf(machineId, sessionId) !== username) continue;
+        items.push({ machineId, sessionId, kind, at: kind === 'ask' ? askedAt : row.statusAt, cwd: row.cwd });
+      }
+    }
+    return items.sort((a, b) => b.at - a.at);
+  }
+
   read(machineId, sessionId, completionId, username) {
     const list = this.byMachine.get(machineId);
     const row = list?.get(sessionId);

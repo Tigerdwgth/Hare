@@ -292,6 +292,7 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
 
   try {
     const profile = await updateProfile(req.user.username, patch);
+    if ('language' in patch) global.relayServer?.notifyStreams.changed();
     res.json({
       username: profile.username,
       role: req.user.role || 'user',
@@ -322,6 +323,7 @@ app.get('/api/notify', authMiddleware, (req, res) => {
 app.put('/api/notify/kinds', authMiddleware, (req, res) => {
   const err = notifyStore.setKinds(req.user.username, req.body?.kinds);
   if (err) return res.status(400).json({ error: err });
+  global.relayServer?.notifyStreams.changed();
   res.json(notifyStore.publicView(req.user.username));
 });
 
@@ -622,6 +624,7 @@ app.put('/api/machines/:machineId/default-owner', authMiddleware, adminMiddlewar
   if (!machineTokens.hasMachine(machineId)) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   if (owner && !await ensureUserExists(owner, res)) return;
   machineTokens.setDefaultOwner(machineId, owner);
+  global.relayServer?.notifyStreams.changed();
   res.json({ ok: true, machineId, defaultOwner: owner });
 }));
 
