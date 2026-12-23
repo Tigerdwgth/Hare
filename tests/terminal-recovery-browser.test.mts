@@ -31,9 +31,11 @@ test('Chromium reconnects its saved terminal to the original conversation and la
   const page = await browser.newPage({ width: 1280, height: 800, signal: t.signal });
   const mobile = await browser.newPage({ width: 390, height: 800, mobile: true, signal: t.signal });
   const mobileOpens: string[] = [];
+  const mobileFrames: string[] = [];   // what the phone page sent, for the report when its text gets lost
   mobile.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
     const frame = JSON.parse(response.payloadData);
     if (frame.type === 'open_terminal') mobileOpens.push(frame.sessionId);
+    if (/terminal|size/.test(frame.type)) mobileFrames.push(`${new Date().toISOString()} ${response.payloadData.slice(0, 200)}`);
   });
   const opens: string[] = [];
   page.on('Network.webSocketFrameSent', ({ response }: { response: { payloadData: string } }) => {
@@ -113,7 +115,7 @@ test('Chromium reconnects its saved terminal to the original conversation and la
   const answered = () => fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').includes('"answer":"暗号是 amber"');
   await until(answered, 'restored conversation remembers its previous turn').catch(async error => {
     const composer = await mobile.evaluate(`(() => { const el = document.querySelector('${editor}'); return { value: el?.value, readOnly: el?.readOnly, focused: el === document.activeElement }; })()`);
-    throw new Error(`${error.message}\n${JSON.stringify({ composer, screen: zmx.screen(real).slice(-600), turns: fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').slice(-600) }, null, 2)}\n${rig.logSince()}`);
+    throw new Error(`${error.message}\n${JSON.stringify({ composer, mobileFrames: mobileFrames.slice(-12), screen: zmx.screen(real).slice(-600), turns: fs.readFileSync(env.LINE_AGENT_LOG, 'utf8').slice(-600) }, null, 2)}\n${rig.logSince()}`);
   });
   await until(() => page.evaluate("document.querySelector('[role=dialog]') === null"), 'browser accepted the new session');
 });
