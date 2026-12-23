@@ -35,8 +35,8 @@ export function parseState(raw: unknown, self: string): ClusterState {
   const m = (r.mark && typeof r.mark === 'object' ? r.mark : {}) as Record<string, unknown>;
   const mark: Mark = count(m.term) && count(m.era) && count(m.served) && (m.by === null || typeof m.by === 'string')
     ? { term: m.term, by: m.by, era: m.era, served: m.served }
-    // 旧版写的：数据来自第 term 届的旧版主，那台是谁不知道。从没当过主也没跟过：原来的单机 relay，数据是自己的
-    : { term, by: term ? null : self, era: term, served: 0 };
+    // 旧版写的：数据是哪一任主的不知道。从没当过主也没跟过：原来的单机 relay，数据是自己的
+    : { term, by: term ? null : self, era: 0, served: 0 };
   return { term, mark, strikes: count(r.strikes) ? r.strikes : 0, saved: r.saved === true };
 }
 
@@ -192,18 +192,18 @@ export class Election {
     return this.#state.saved && this.#role !== 'leader' ? { term: 0, by: this.#cfg.self, era: 0, served: 0 } : this.#state.mark;
   }
 
-  /** 从旧版升上来的主：状态文件里没写数据是谁的，跟随者还认自己就是自己的。 */
+  /** 从旧版升上来的主：状态文件里没写数据是谁的，跟随者还认自己，就是自己当旧版主时写的。 */
   #recognise(alive: NodeStatus[]): void {
     const { mark } = this.#state;
-    if (mark.by === null && isResuming(this.#cfg, alive.filter((p) => p.term === mark.term))) this.#put({ mark: { ...mark, by: this.#cfg.self } });
+    if (mark.by === null && isResuming(this.#cfg, alive.filter((p) => p.term === mark.term))) this.#put({ mark: { ...mark, by: this.#cfg.self, era: mark.term } });
   }
 
   // ── 跟随 ────────────────────────────────────────────────────────────────
 
-  /** 同步这台主的数据之前要不要先备份本机的：自己当过主写下的、上次接任没载入成功的、比这台主还新的。 */
+  /** 同步这台主的数据之前要不要先备份本机的：自己当过主写下的（刚从旧版升上来的不知道，算是）、上次接任没载入成功的、比这台主还新的。 */
   needsBackup(from: NodeStatus): boolean {
     const { saved, mark } = this.#state;
-    return !saved && this.#hasData() && (mark.by === this.#cfg.self || this.failed > 0 || losesData(from, mark));
+    return !saved && this.#hasData() && (mark.by === this.#cfg.self || mark.by === null || this.failed > 0 || losesData(from, mark));
   }
 
   backedUp(): void {

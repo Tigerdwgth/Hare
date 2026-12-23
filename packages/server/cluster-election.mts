@@ -17,13 +17,16 @@ import { rankOf } from './cluster-config.mts';
 
 export type Role = 'candidate' | 'follower' | 'leader';
 
-/** 数据的印记。先比 era 再比 served，大的那份更新。 */
+/** 数据的印记。依次比 era、served、term，大的那份更新（compareData）。 */
 export interface Mark {
-  /** 这份数据最后一次更新时主的届数。只用来和旧版节点比（它们只报届数）。 */
+  /** 这份数据最后一次更新时主的届数。主要用来和旧版节点比（它们只报届数）。 */
   term: number;
   /** 那一任主是谁；从旧版的状态文件接手时不知道，是 null。 */
   by: string | null;
-  /** 数据经过的最后一任旧版主的届数：旧版主不报 served，从它那里拿到的数据重新从 0 累计。 */
+  /**
+   * 数据经过的最后一任旧版主的届数：旧版主不报 served，从它那里拿到的数据重新从 0 累计。
+   * 刚从旧版升上来、还不知道数据是谁的，是 0：旧版节点只要试着接任过届数就会加一，它自己记的届数不能证明数据新。
+   */
   era: number;
   /** 这份数据累计被新版主服务了多少毫秒：时长，不是时刻。 */
   served: number;
@@ -99,18 +102,18 @@ export function reachablePeers(cfg: ClusterConfig, peers: Map<string, PeerView>,
   return out;
 }
 
-type Age = Pick<Mark, 'era' | 'served'>;
+type Age = Pick<Mark, 'era' | 'served' | 'term'>;
 
 /** > 0：a 比 b 新。 */
 export function compareData(a: Age, b: Age): number {
-  return a.era - b.era || a.served - b.served;
+  return a.era - b.era || a.served - b.served || a.term - b.term;
 }
 
 const isOld = (p: NodeStatus): boolean => p.mark === undefined;
 
 /** 新版主此刻的数据：印记加上还没落盘的那一段。 */
 function live(p: NodeStatus): Age {
-  return { era: p.mark?.era ?? 0, served: p.served ?? p.mark?.served ?? 0 };
+  return { era: p.mark?.era ?? 0, served: p.served ?? p.mark?.served ?? 0, term: p.mark?.term ?? 0 };
 }
 
 /** 这台能接任：有数据、上次接任没失败。 */
@@ -152,7 +155,7 @@ function survivor(cfg: ClusterConfig, leaders: NodeStatus[]): NodeStatus | undef
 function isStaleLeader(cfg: ClusterConfig, p: NodeStatus, mine: Mark): boolean {
   if (!isOld(p)) {
     const l = live(p);
-    return compareData(mine, { era: l.era, served: l.served + cfg.failoverMs }) > 0;
+    return compareData(mine, { ...l, served: l.served + cfg.failoverMs }) > 0;
   }
   return mine.by !== null && mine.by !== p.id && p.term <= mine.term && rankOf(cfg, cfg.self) < rankOf(cfg, p.id);
 }
@@ -165,16 +168,17 @@ export function losesData(leader: NodeStatus, mine: Mark): boolean {
 
 function decideLeader(cfg: ClusterConfig, self: SelfState, alive: NodeStatus[], now: number): Decision {
   const myRank = rankOf(cfg, cfg.self);
-  const mine: Age = { era: self.mark?.era ?? 0, served: self.served };
+  const mine: Age = { era: self.mark?.era ?? 0, served: self.served, term: self.mark?.term ?? 0 };
   const leaders = alive.filter((p) => p.role === 'leader').sort((a, b) => rankOf(cfg, a.id) - rankOf(cfg, b.id));
   if (self.lone) {
     // 核对过的不算：它已经看到自己是主，正按旧规则让位
     const old = leaders.find((p) => isOld(p) && !self.cleared.has(p.id));
     if (old) return { action: 'demote', leader: old.id, why: 'stale' };
-    // 不在当主、数据却更新的节点：有它在就该由它接任。跟着自己的旧版节点届数是从自己这里抄去的，
-    // 正在接任的旧版节点届数已经加了一，都不说明数据更新
-    const fresher = alive.find((p) => p.role !== 'leader' && p.leader !== cfg.self && !(isOld(p) && p.promoting)
-      && (p.mark ? compareData(p.mark, mine) > 0 : isOld(p) && p.hasData && p.term > self.baseTerm));
+    // 不在当主、数据却更新的节点：有它在就该由它接任。旧版节点只看得到届数，有两种不说明问题：
+    // 正在接任的已经先加了一；跟着的主也看得到的，直接和那台主比（跟着自己的，届数就是从自己这里抄去的）
+    const judged = (p: NodeStatus) => p.promoting || p.leader === cfg.self || leaders.some((l) => l.id === p.leader);
+    const fresher = alive.find((p) => p.role !== 'leader'
+      && (p.mark ? p.leader !== cfg.self && compareData(p.mark, mine) > 0 : isOld(p) && p.hasData && !judged(p) && p.term > self.baseTerm));
     if (fresher) return { action: 'demote', leader: fresher.id, why: 'stale' };
   }
   const above = leaders.filter((p) => rankOf(cfg, p.id) < myRank);

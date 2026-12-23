@@ -190,6 +190,10 @@ class Sim {
   net: number[];
   leads = 0;
   failures = 0;
+  /** 主异常退出的次数 */
+  crashes = 0;
+  /** 当过主的里面有旧版节点，或刚从旧版升上来、还没同步过就接任的（数据有多新无从知道） */
+  unmarkedLed = false;
   /** 上一次有节点停、起、接任成败，或网络变了 */
   #lastEvent = 0;
   /** 出现过旧版节点：旧版不报印记，跟随者手里比主新的那点数据认不出来，备份只查接任失败过的 */
@@ -225,6 +229,7 @@ class Sim {
   node(id: string): Node { return this.nodes.find((n) => n.id === id)!; }
 
   down(n: Node, bootIn: number, why: string) {
+    if (n.run?.serving && why !== '让位') this.crashes++;
     this.say(`${n.id} 停（${why}），${(bootIn / 1000).toFixed(1)}s 后起来`);
     n.run = null;
     n.readyAt = n.applyAt = 0;
@@ -300,6 +305,7 @@ class Sim {
       if (n.readyAt) {
         if (this.now < n.readyAt) continue;
         n.readyAt = 0;
+        const unmarked = n.old || JSON.parse(n.disk.state!).mark?.by === null;
         n.run.promoted(!n.broken, this.now);
         if (n.broken) {
           this.failures++;
@@ -308,6 +314,7 @@ class Sim {
           continue;
         }
         n.lead = ++this.leads;
+        this.unmarkedLed ||= unmarked;
         n.disk.data = [...n.disk.data!, { lead: n.lead, ms: 0 }];
         this.say(`${n.id} 开始服务`);
         continue;
@@ -397,10 +404,10 @@ function chaos(sim: Sim, events: number, upgrades = false) {
 }
 
 /** 收尾：网络恢复、都起来、坏的修好，看最后留下谁；返回留下的那份数据比别人少了多少「净服务时长」。 */
-function finish(sim: Sim): { behind: number; leader: Node | null; owner: string } {
+function finish(sim: Sim, whose: (n: Node) => boolean = () => true): { behind: number; leader: Node | null; owner: string } {
   sim.heal();
   // 接任失败过的不接任，它的数据只能留在备份里（#sync 里查）
-  const had = sim.nodes.filter((n) => !n.broken && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data }));
+  const had = sim.nodes.filter((n) => whose(n) && !n.broken && !(!n.old && n.disk.state && JSON.parse(n.disk.state).strikes >= 2)).map((n) => ({ id: n.id, data: n.disk.data }));
   for (const n of sim.nodes) { n.broken = false; if (!n.run) n.bootAt = Math.min(n.bootAt, sim.now + RESPAWN); }
   const from = sim.now;
   const leader = sim.settle(180_000);
@@ -431,8 +438,11 @@ function report(sim: Sim, mode: Mode, seed: number): string {
   return `${mode}:${seed}（${sim.nodes.map((n) => `${n.id}${n.old ? ' 旧' : ' 新'}`).join('，')}）\n${[...sim.problems, ...sim.log].join('\n')}`;
 }
 
-/** 两份数据差多少以内算不分高下：崩溃会丢掉最多一步（failoverMs）没落盘的时长，比出新旧之前两边还在各自走。 */
-const CLOSE = 35_000;
+/**
+ * 两份数据的服务时长差多少以内算不分高下：主每异常退出一次，最多少记一步（failoverMs）；
+ * 另外，拿着新数据的节点发现主更旧到自己接任之间，那台主还在往下写（isolatedMs 加一步）。
+ */
+const close = (sim: Sim) => ISOLATED + FAILOVER + sim.crashes * FAILOVER;
 
 test('全是新版：2000 段随机故障之后都只剩一台主；留下的数据服务得最久；被覆盖的都有备份', () => {
   const seen = { demoted: 0, failed: 0, backups: 0 };
@@ -441,7 +451,7 @@ test('全是新版：2000 段随机故障之后都只剩一台主；留下的数
     const { behind, owner, leader } = finish(sim);
     if (REPLAY) console.log(report(sim, 'new', seed));
     assert.deepEqual(sim.problems, [], report(sim, 'new', seed));
-    assert.ok(behind <= CLOSE, `R1 ${owner} 比留下的 ${leader?.id} 多服务了 ${behind} ms。${report(sim, 'new', seed)}`);
+    assert.ok(behind <= close(sim), `R1 ${owner} 比留下的 ${leader?.id} 多服务了 ${behind} ms。${report(sim, 'new', seed)}`);
     seen.demoted += sim.demotions.length;
     seen.failed += sim.failures;
     seen.backups += sim.nodes.reduce((sum, n) => sum + n.disk.backups.length, 0);
@@ -450,20 +460,27 @@ test('全是新版：2000 段随机故障之后都只剩一台主；留下的数
 });
 
 test('新旧混跑（版本固定、边跑边升级回退）：不会一起让位、不会长期两台主、没人一直跟着不在服务的主', () => {
+  let marked = 0;
   for (const mode of ['mixed', 'rolling'] as const) {
     for (const { sim, seed } of runs(mode, 1500)) {
       chaos(sim, 10, mode === 'rolling');
-      finish(sim);
+      // 每一任主的数据都有印记的那些段，新版节点手里的数据和全是新版时一样，留下的不能比它旧；其余的见下面逐个列出的情形
+      const { behind, owner, leader } = finish(sim, (n) => !n.old);
+      if (!sim.unmarkedLed) {
+        marked++;
+        assert.ok(behind <= close(sim), `R1 ${owner} 比留下的 ${leader?.id} 多服务了 ${behind} ms。${report(sim, mode, seed)}`);
+      }
       if (REPLAY) console.log(report(sim, mode, seed));
       assert.deepEqual(sim.problems, [], report(sim, mode, seed));
     }
   }
+  if (!REPLAY) assert.ok(marked > 100, `每一任主都有印记的只有 ${marked} 段`);
 });
 
 test('同样的模拟跑旧规则：查得出旧数据盖掉新数据（说明上面的检查不是空的）', { skip: !!REPLAY }, () => {
   let lost = 0;
-  for (const { sim } of runs('old', 300)) { chaos(sim, 10); if (finish(sim).behind > CLOSE) lost++; }
-  assert.ok(lost > 5, `300 段里只查出 ${lost} 段`);
+  for (const { sim } of runs('old', 600)) { chaos(sim, 10); if (finish(sim).behind > close(sim)) lost++; }
+  assert.ok(lost > 5, `600 段里只查出 ${lost} 段`);
 });
 
 // ── 逐个列出的情形：每种新旧搭配、每种排名都跑一遍，做不到的列在期望里 ─────────────────────────
@@ -520,6 +537,49 @@ test('换主之前的旧数据：那台隔着网络启动（多久之后才连�
   });
 });
 
+test('旧主隔着网络单独当主多久都一样：新主那边只要还有人接着服务，留下的就是新主的数据', { skip: !!REPLAY }, () => {
+  for (const stale of [0, 1, 2]) {
+    for (const reign of [1, 5, 30]) {
+      for (const alone of [0.5, 10, 120]) {
+        // 连通时新主在；新主正好在重启；新主再也不回来，只剩从它那里同步过的跟随者
+        for (const then of ['在', '重启', '不在'] as const) {
+          const name = `旧主是 ${'abc'[stale]}，新主当了 ${reign} 分钟，旧主单独 ${alone} 分钟，连通时新主${then}`;
+          const sim = cluster({ oldNodes: [false, false, false], seed: 11 }, stale);
+          sim.down(sim.nodes[stale]!, Infinity, '关机');
+          sim.run(2 * FAILOVER + 5 * POLL);
+          const now = sim.serving()[0]!;
+          sim.run(reign * MINUTE);
+          const had = now.disk.data!;
+          sim.net[stale] = 1;
+          sim.nodes[stale]!.bootAt = sim.now;
+          sim.run(alone * MINUTE + ISOLATED);
+          if (then !== '在') sim.down(now, then === '重启' ? RESPAWN : Infinity, then);
+          sim.heal();
+          sim.run(2 * MINUTE);
+          assert.equal(sim.serving().length, 1, name);
+          assert.ok(exclusive(had, sim.serving()[0]!.disk.data!) < 5 * POLL, name);
+        }
+      }
+    }
+  }
+  // 新主那边整个停着、只有旧主在服务：两边都写过对方没有的，留下服务得久的那边，另一边有备份
+  for (const [reign, alone, left] of [[10, 1, 'b'], [1, 10, 'a']] as const) {
+    const sim = cluster({ oldNodes: [false, false], seed: 12 });
+    const [a, b] = sim.nodes as [Node, Node];
+    sim.down(a, Infinity, '关机');
+    sim.run(reign * MINUTE);
+    sim.down(b, Infinity, '关机');
+    a.bootAt = sim.now;
+    sim.run(alone * MINUTE);
+    const had = { a: a.disk.data!, b: b.disk.data! };
+    b.bootAt = sim.now;
+    sim.run(5 * POLL);
+    assert.equal(sim.settle(2 * MINUTE)?.id, left);
+    const [other, lost] = left === 'a' ? [b, had.b] : [a, had.a];
+    assert.ok(other.disk.backups.some((d) => exclusive(lost, d) === 0), '另一边写的在备份里');
+  }
+});
+
 test('主正常重启或崩溃后被拉起（RestartSec=10）：主不变', { skip: !!REPLAY }, () => {
   const changed: string[] = [];
   for (const oldNodes of versions(3)) {
@@ -560,6 +620,30 @@ test('逐台升级（先入口、最后主）：每一步都有主，主不变�
     const left = sim.settle(MINUTE);
     assert.deepEqual(sim.problems, []);
     assert.ok(exclusive(had, left!.disk.data!) < 3 * POLL);
+  }
+});
+
+test('关着机错过升级的旧主：离线升级好再联网，不盖掉新主的数据，哪怕它升级前用旧版单独当过几次主、届数比新主还大', { skip: !!REPLAY }, () => {
+  for (const others of versions(2)) {
+    const sim = cluster({ oldNodes: [true, ...others], seed: 21 });
+    const a = sim.nodes[0]!;
+    sim.down(a, Infinity, '关机');
+    sim.run(10 * MINUTE);
+    const [lead] = sim.serving() as [Node];
+    sim.net[0] = 1;
+    for (let i = 0; i < 4; i++) { a.bootAt = sim.now; sim.run(20_000); sim.down(a, Infinity, '关机'); }
+    a.old = false;
+    a.bootAt = sim.now;
+    sim.run(MINUTE);
+    const term = (n: Node) => JSON.parse(n.disk.state!).term;
+    assert.ok(sim.serving().includes(a) && term(a) > term(lead), '离线时自己当着主');
+    const had = lead.disk.data!;
+    sim.heal();
+    sim.run(5 * POLL);
+    const left = sim.settle(2 * MINUTE)!;
+    assert.deepEqual(sim.problems, []);
+    assert.equal(left, lead, label([false, ...others]));
+    assert.ok(exclusive(had, left.disk.data!) < 3 * POLL);
   }
 });
 

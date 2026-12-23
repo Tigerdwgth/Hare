@@ -186,8 +186,8 @@ test('进程被挂起过（笔记本睡眠）：醒来的主先不说自己是�
 });
 
 test('状态文件：旧版写的新版读得了，新版写的旧版读得了，坏的当没有', () => {
-  // 旧版写的只有 term：数据来自第 7 届的旧版主
-  assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, mark: { term: 7, by: null, era: 7, served: 0 }, strikes: 0, saved: false });
+  // 旧版写的只有 term：数据是哪一任主的不知道
+  assert.deepEqual(parseState({ term: 7 }, 'a'), { term: 7, mark: { term: 7, by: null, era: 0, served: 0 }, strikes: 0, saved: false });
   // 没有文件：原来的单机 relay，数据是自己的
   for (const raw of [null, 'x', { term: -1 }]) assert.deepEqual(parseState(raw, 'a'), { term: 0, mark: { term: 0, by: 'a', era: 0, served: 0 }, strikes: 0, saved: false });
   const state = { term: 8, mark: { term: 8, by: 'b', era: 7, served: 12_345 }, strikes: 2, saved: true };
@@ -195,9 +195,9 @@ test('状态文件：旧版写的新版读得了，新版写的旧版读得了�
   // 旧版读法（main 的 #loadTerm）：只取 term，要求是非负整数
   const t = JSON.parse(JSON.stringify(state)).term;
   assert.ok(Number.isSafeInteger(t) && t === 8);
-  // 回退到旧版当过两届主再升回来：旧版只留下 term，比回退之前写的印记新
-  const back = parseState({ term: 10 }, 'a').mark;
-  assert.ok(compareData(back, state.mark) > 0);
+  // 旧版试着接任过届数就会加一，不能证明数据新：升上来之后排在有印记的后面；都没有印记时才看届数
+  assert.ok(compareData(parseState({ term: 10 }, 'a').mark, state.mark) < 0);
+  assert.ok(compareData(parseState({ term: 10 }, 'a').mark, parseState({ term: 9 }, 'b').mark) > 0);
 });
 
 function tmpDir(prefix: string): string {
@@ -680,7 +680,6 @@ test('真 Cluster：旧主拿着换主之前的数据、隔着网络启动又当
     net.stop('a');
     await net.until('b 接任', () => !!net.running.b!.serving);
     net.write('b', 'after failover');
-    await new Promise((r) => setTimeout(r, 1500));   // b 当主的时间比 a 单独当主的长
     net.cut.add('a');
     net.start('a');
     await net.until('a 以为没有主，自己当了', () => !!net.running.a!.serving);
