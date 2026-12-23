@@ -23,7 +23,8 @@ app.use((req, res, next) => {
   next();
 });
 // 默认 100kb 装不下一次全量用量上报（几十天 × 多模型），放宽到 2mb。
-app.use(express.json({ limit: '2mb' }));
+// inflate: false：没有客户端压缩请求体；解压流的迟到错误曾让一个不带凭据的请求打挂整个进程（GHSA-27r3-jxmh-p828）
+app.use(express.json({ limit: '2mb', inflate: false }));
 require('./feishu-http.mts').registerFeishuRoutes(app, authMiddleware, () => global.relayServer ? global.relayServer.feishu : null);
 app.get('/api/doc-annotation-bridge.js', (_req, res) => {
   res.set('Access-Control-Allow-Origin', '*').set('Cross-Origin-Resource-Policy','cross-origin').type('application/javascript').send(require('./annotation-bridge.mts').bridgeJavascript);

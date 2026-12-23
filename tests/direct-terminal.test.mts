@@ -241,3 +241,18 @@ test('应用层心跳：浏览器发 ping 回 pong（浏览器发不了协议层
   a.send({ type: 'ping' });
   assert.deepEqual(await a.next('pong'), { type: 'pong' });
 });
+
+test('只发协议层 ping、不收 pong 的连接：待发的 pong 有上限（ws >= 8.23，GHSA-37g9-w4hg-h9qr）', async () => {
+  const { url } = await start();
+  const { ws } = await connect(url);
+  let pongs = 0;
+  ws.on('pong', () => { pongs++; });
+  ws.pause();
+  const payload = Buffer.alloc(125);
+  const sent = 60_000;
+  for (let i = 0; i < sent; i++) ws.ping(payload);
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  ws.resume();
+  await new Promise(resolve => setTimeout(resolve, 1_000));
+  assert.ok(pongs < sent / 2, `收到 ${pongs} 个 pong`);
+});
