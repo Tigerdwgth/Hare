@@ -22,6 +22,20 @@ interface Thread {
 }
 type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
 type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
+/** 同一篇文档可能开在两个面板里，relay 那边每条连接只记一份订阅：最后一个视图走了才退订。 */
+const viewers = new WeakMap<WebSocket, Map<string, number>>();
+function viewDocument(ws: WebSocket, machineId: string, path: string) {
+  let counts = viewers.get(ws);
+  if (!counts) viewers.set(ws, (counts = new Map()));
+  const key = JSON.stringify([machineId, path]);
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+  return () => {
+    const left = counts.get(key)! - 1;
+    counts.set(key, left);
+    if (!left && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
+  };
+}
 export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
@@ -230,6 +244,7 @@ export function AnnotationPanel({
       close();
     };
   }, [ws, machineId, path, t]);
+  useEffect(() => (ws ? viewDocument(ws, machineId, path) : undefined), [ws, machineId, path]);
   useEffect(() => {
     if (!ws) return;
     let active = true;
@@ -247,10 +262,8 @@ export function AnnotationPanel({
     );
     return () => {
       active = false;
-      if (ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
     };
-  }, [ws, request, machineId, path, subscribeAttempt]);
+  }, [ws, request, subscribeAttempt]);
   // 机器回来（relay 重启后要重新订阅；它不在的时候订阅会失败）
   const wasOnline = useRef(online);
   useEffect(() => {

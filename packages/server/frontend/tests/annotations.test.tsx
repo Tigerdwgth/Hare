@@ -176,6 +176,36 @@ test('AnnotationPanel mounts listeners once, skips redundant missing re-renders,
   }
 });
 
+test('同一篇文档开在两个面板里：关掉一个，另一个照样收到新批注', async () => {
+  const ws = await demo.h.browser('alice');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const render = (panels: string[]) => act(async () => root.render(panels.map(id => (
+    <section key={id} id={id}>
+      <AnnotationPanel online ws={ws} machineId="workbox" path={demo.html} folderId={null} sessions={[]}><p>Verification</p></AnnotationPanel>
+    </section>
+  ))));
+  const change = (fields: object) => ws.req('doc_annotation', { machineId: 'workbox', path: demo.html, ...fields }, ['doc_annotation_result']);
+  const shown = (id: string, text: string) => !!host.querySelector(`#${id}`)?.textContent?.includes(text);
+  const quote = { exact: 'Verification', prefix: '', suffix: '', start: 0 };
+  try {
+    await render(['first', 'second']);
+    await act(async () => { await change({ action: 'create', quote, text: 'Both open' }); });
+    await until(() => shown('first', 'Both open') && shown('second', 'Both open'));
+    await render(['second']);
+    await act(async () => { await change({ action: 'create', quote, text: 'One left' }); });
+    await until(() => shown('second', 'One left'));
+    await render([]);
+    await act(async () => { await change({ action: 'create', quote, text: 'None left' }); });
+    expect(ws.msgs.some((m: { type: string; threads?: unknown }) => m.type === 'doc_annotations' && JSON.stringify(m.threads).includes('None left'))).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    ws.close();
+  }
+});
+
 test('拖着选字时不遍历正文；点「批注」才取原文，点之前选区没了也照样用刚才那一段', async () => {
   const ws = await demo.h.browser('alice');
   const host = document.createElement('div');
