@@ -1,10 +1,12 @@
 package hare.android
 
+import android.graphics.Rect
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewCompat
 import kotlinx.serialization.Serializable
@@ -32,16 +34,27 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
 
     fun tapText(text: String) {
         assertShown(text)
-        device.findObject(By.textContains(text)).click()
+        tap(text, By.textContains(text))
     }
 
-    fun tapTag(tag: String) = checkNotNull(device.wait(Until.findObject(By.res(tag)), TIMEOUT_MS)) { "no $tag on screen" }.click()
+    fun tapTag(tag: String) = tap(tag, By.res(tag).enabled(true))
+
+    /** Waits until it keeps still: a message that comes or goes moves what is below it. */
+    private fun tap(what: String, selector: BySelector) {
+        var place: Rect? = null
+        waitFor("$what to tap") {
+            val before = place
+            place = device.findObject(selector)?.visibleBounds
+            place != null && place == before
+        }
+        checkNotNull(place).let { device.click(it.centerX(), it.centerY()) }
+    }
 
     fun submit(address: String) {
         val field = device.wait(Until.findObject(By.res("server-address").enabled(true)), TIMEOUT_MS)
         assertNotNull("the address field", field)
         field.text = address
-        checkNotNull(device.wait(Until.findObject(By.res("connect").enabled(true)), TIMEOUT_MS)) { "the connect button" }.click()
+        tapTag("connect")
     }
 
     /** Adds a server that is not in a tailnet, so the app asks first. */
@@ -81,6 +94,12 @@ class LivePage(private val scenario: ActivityScenario<MainActivity>) {
     /** After [leave], or after the web process died: a document that was not there before. */
     fun waitForNewDocument() = waitFor("the page to load") {
         phase() == ServerPage.Phase.Shown && evaluate("!globalThis.hareLeaving && document.readyState === 'complete'") == "true"
+    }
+
+    /** Ends the process that runs the page, and returns the web view that is of no use now. */
+    fun terminateWebProcess(): WebView = onPage { page ->
+        check(checkNotNull(WebViewCompat.getWebViewRenderProcess(page.webView)).terminate())
+        page.webView
     }
 
     /** Runs [body] as an async function in the page and returns what it resolves to. */

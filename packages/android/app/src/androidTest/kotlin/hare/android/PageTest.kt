@@ -20,12 +20,14 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
 
 /** The relay's page inside the app, used like a person does. */
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 30)
 class PageTest {
     private val relay = LiveRelay.fromArguments()
+    private val session = SessionRef(relay.machineId, relay.sessionId)
 
     @Test
     fun theTicketIsStoredEncryptedAndNowhereElse() = LivePage.open(relay) { live ->
@@ -59,7 +61,8 @@ class PageTest {
         screenshot("keyboard")
         val (screenHeight, density) = live.onPage { it.container.rootView.height to it.container.resources.displayMetrics.density }
         val keyboardTop = screenHeight - live.keyboardHeight()
-        assertTrue("the keys end at ${keys.bottom}, the keyboard starts at $keyboardTop", keys.bottom <= keyboardTop + 1)
+        // The page lays out in whole CSS pixels, so its last one may be cut.
+        assertTrue("the keys end at ${keys.bottom}, the keyboard starts at $keyboardTop", keys.bottom <= keyboardTop + ceil(density))
         assertTrue("room is made for the keyboard once, not twice", keyboardTop - keys.bottom < 24 * density)
         live.enter("echo hare-$((40+2))")
         live.waitForOutput("hare-42")
@@ -94,9 +97,42 @@ class PageTest {
         device.pressBack()
         waitFor("the drawer to close") { !live.onPage { it.handlesBack } }
         live.waitForTerminal()
-        assertEquals(SessionRef(relay.machineId, relay.sessionId), live.onPage { it.session })
+        assertEquals(session, live.onPage { it.session })
         device.pressBack()
         waitFor("the launcher") { device.currentPackageName != app.packageName }
+        waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
+    }
+
+    /** Android takes the web process of an app in the background when it needs the memory. */
+    @Test
+    fun theSessionComesBackWithTheAppWhenTheWebProcessWasTakenMeanwhile() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        device.pressHome()
+        waitFor("the page to know it is hidden") { live.evaluate("document.visibilityState") == "\"hidden\"" }
+        assertEquals("still the session to come back to", session, live.onPage { it.session })
+        val dead = live.terminateWebProcess()
+        waitFor("a new web view") { live.onPage { it.webView } !== dead }
+        Thread.sleep(2000)
+        assertNull("nothing is loaded out of sight", live.onPage { it.webView.url })
+        instrumentation.targetContext.startActivity(
+            checkNotNull(app.packageManager.getLaunchIntentForPackage(app.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        live.waitForNewDocument()
+        live.waitForTerminal()
+        assertEquals(session, live.onPage { it.session })
+    }
+
+    @Test
+    fun aPageThatKeepsCrashingIsExplained() = LivePage.open(relay) { live ->
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+        // Each new process dies before its page can say hello.
+        while (live.phase() != ServerPage.Phase.Crashed && System.nanoTime() < deadline) live.onPage { WebViewCompat.getWebViewRenderProcess(it.webView)?.terminate() }
+        live.assertShown("The page keeps crashing")
+        screenshot("crashed")
+        live.tapTag("retry")
+        live.waitForPage(relay.origin)
+        live.waitForPage("the sign-in page", "document.querySelector('form, button[data-locale]')")
     }
 
     @Test
@@ -105,12 +141,11 @@ class PageTest {
         live.openSession(relay)
         live.enter("echo before-$((1+1))")
         live.waitForOutput("before-2")
-        val dead = live.onPage { it.webView }
-        assertTrue(live.onPage { checkNotNull(WebViewCompat.getWebViewRenderProcess(it.webView)).terminate() })
+        val dead = live.terminateWebProcess()
         waitFor("a new web view") { live.onPage { it.webView } !== dead }
         live.waitForNewDocument()
         live.waitForTerminal()
-        assertEquals(SessionRef(relay.machineId, relay.sessionId), live.onPage { it.session })
+        assertEquals(session, live.onPage { it.session })
         live.enter("echo after-$((1+2))")
         live.waitForOutput("after-3")
     }
