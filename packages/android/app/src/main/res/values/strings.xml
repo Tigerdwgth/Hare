@@ -41,6 +41,7 @@
     <string name="server_remove">Remove</string>
     <string name="server_remove_title">Remove %1$s?</string>
     <string name="server_remove_hint">This phone forgets the server and your sign-in there. Your sessions keep running.</string>
+    <string name="server_remove_hint_page">This server is taken off the list. If you signed in there, its page may keep the sign-in itself: sign out in the page first. Your sessions keep running.</string>
 
     <string name="pick_title">Add a picture or file</string>
     <string name="pick_camera">Take a photo</string>

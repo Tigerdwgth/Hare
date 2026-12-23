@@ -54,7 +54,10 @@ fun ServersScreen(book: ServerBook, openId: String?, actions: ServersActions) {
                 actions.remove(server)
             },
             onDismiss = { removing = null },
-        ) { Text(stringResource(R.string.server_remove_hint)) }
+        ) {
+            // Without the bridge the page keeps the sign-in in its own storage, which cannot be cleared for one server alone.
+            Text(stringResource(if (server.username == null) R.string.server_remove_hint_page else R.string.server_remove_hint))
+        }
     }
 }
 

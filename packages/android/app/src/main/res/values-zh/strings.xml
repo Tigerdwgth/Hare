@@ -38,6 +38,7 @@
     <string name="server_remove">移除</string>
     <string name="server_remove_title">移除 %1$s？</string>
     <string name="server_remove_hint">这台手机会忘掉这台服务器和你的登录。会话不受影响，继续运行。</string>
+    <string name="server_remove_hint_page">这台服务器会从列表里去掉。在那里登录过的话，登录信息可能由网页自己保存着，请先在网页里退出登录。会话不受影响，继续运行。</string>
 
     <string name="pick_title">添加图片或文件</string>
     <string name="pick_camera">拍照</string>
