@@ -46,8 +46,10 @@ async function host() {
   console.log('已交付入口地址。旧机 daemon 会保持入口在线。');
 }
 
+/** 名称先按原样找，找不到再忽略大小写：ssh 把 `%h` 里的主机名一律变成小写，而默认共享名是本机主机名，常带大写。 */
 export function peerId(target: string, peers: PeerInfo[]): string {
-  const matches = peers.filter(peer => peer.name === target || peer.id === target);
+  const exact = peers.filter(peer => peer.name === target || peer.id === target);
+  const matches = exact.length ? exact : peers.filter(peer => peer.name.toLowerCase() === target.toLowerCase());
   if (!matches.length) throw new Error('共享名称或 ID 已离线，请用 hare pair peers 查看');
   if (matches.length > 1) throw new Error('有多台同名机器，请用 hare pair peers 查看共享 ID 后指定');
   return matches[0].id;
