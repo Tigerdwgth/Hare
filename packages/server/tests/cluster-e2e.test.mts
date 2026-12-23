@@ -321,6 +321,7 @@ test('a 被杀：b 接任，旧登录照样有效，a 上建的账号能在 b �
     s.ws.close();
   }
   assert.deepEqual(await server(origin('b'), aliceToken), known, 'serverId 不变');
+  assert.deepEqual(await server(origin('b'), bobToken), { serverId: known.serverId, entries: [] }, '各节点的地址只告诉管理员');
   // 入口连着的 b 现在是主：照样能用
   const entryToken = await until(() => viaEntry('bob', 'secret-bob'), '经入口（连着新主 b）登录');
   assert.equal(typeof (await entryWebSocket(entryToken)).type, 'string');

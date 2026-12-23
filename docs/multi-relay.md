@@ -104,8 +104,8 @@ relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYN
 - `serverId`：16 个字符的编号，例如 `Zm9vYmFyYmF6cXV4`。取自 Web Push 的公钥（在 `users.db` 里，随第 4 节同步），所以各入口相同，换主、重启、从备份恢复都不变。
   公钥在 relay 第一次启动时生成；唯一会变的情况是全新的集群刚生成它、还没同步出去（一两秒内）主就挂了，接任的会另生成一个。
   它只是编号，谁都可以照抄，不能当作身份证明。
-- `entries`：能打开这个服务器的地址，例如 `["http://100.64.0.10:3000", "http://100.64.0.11:3000"]`。集群时是节点表里的每一台（含第 8 节加入的开发机），
-  按接任的先后排；单机时是 `HARE_PUBLIC_HTTPS_ORIGIN`，没配就是空的。节点增减后，已经开着的页面要重连才拿到新的。
+- `entries`：能打开这个服务器的地址，例如 `["http://100.64.0.10:3000", "http://100.64.0.11:3000"]`。集群时管理员收到节点表里的每一台
+  （含第 8 节加入的开发机），按接任的先后排；其他用户和单机时只有 `HARE_PUBLIC_HTTPS_ORIGIN`，没配就是空的。节点增减后，已经开着的页面要重连才拿到新的。
 
 **强制 https。** 每个入口在自己的 `~/.hare/config.json` 里配 `"server": { "httpsEntry": "https://workbox.example.ts.net:3443" }`（或环境变量
 `HARE_HTTPS_ENTRY`），浏览器用 http 打开页面就会跳到这个地址，路径和查询串照带（`lib/https-entry.mts`）。https 用 Tailscale 自带的
