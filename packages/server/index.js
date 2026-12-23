@@ -859,6 +859,8 @@ function startServer(opts = {}) {
         relay?.closeAll(1012, 'relay switching');
         setTimeout(() => { relay?.flushSessionStatus(); process.exit(75); }, 500);
       },
+      // relay 起到一半（定时器、台账都可能已经在了）：同样退出，重新拉起后先等别的节点接任（docs/multi-relay.md 第 3 节）
+      onPromoteFailed: () => process.exit(75),
     });
     server.listen(port, host, () => {
       console.log(`Server running on ${scheme}://${host}:${port}（集群节点 ${clusterCfg.self}）`);

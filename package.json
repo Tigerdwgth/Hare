@@ -59,6 +59,7 @@
     "packages/server/cluster.mts",
     "packages/server/cluster-config.mts",
     "packages/server/cluster-election.mts",
+    "packages/server/cluster-state.mts",
     "packages/server/cluster-proxy.mts",
     "packages/server/cluster-sync.mts",
     "packages/server/cluster-members.mts",
