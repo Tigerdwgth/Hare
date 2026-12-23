@@ -155,7 +155,7 @@ jobs:
 
       - name: relay 日志
         if: failure()
-        run: tail -2000 "$RUNNER_TEMP/e2e.json.log"
+        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -237,12 +237,11 @@ jobs:
           working-directory: packages/android
           script: |
             adb shell dumpsys webviewupdate | grep -i 'current webview package'
-            ./network-probe.sh "$RUNNER_TEMP/e2e.json"
             ./device-tests.sh "$RUNNER_TEMP/e2e.json"
 
       - name: relay 日志
         if: failure()
-        run: tail -200 "$RUNNER_TEMP/e2e.json.log"
+        run: tail -2000 "$RUNNER_TEMP/e2e.json.log"
 
       - uses: actions/upload-artifact@v4
         if: always()
