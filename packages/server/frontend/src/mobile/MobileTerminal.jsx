@@ -45,6 +45,7 @@ import PendingInputNotice from '../PendingInputNotice';
 const TAP_MAX_MS = 300;        // 超过这个时长不再算「点一下」
 const TAP_MAX_MOVE_PX = 10;    // 位移超过这个距离算滑动，不是点击
 const LONG_PRESS_MS = 500;     // 长按选中整行的阈值
+const HIDDEN_DETACH_MS = 60_000;   // 切走这么久之后不再收这个终端的输出
 
 const pageHidden = () => document.visibilityState === 'hidden';
 
@@ -70,11 +71,11 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 整页切到后台时也当量不到尺寸：手机的窄尺寸已经撤销了（见下面的 visible 效应），这期间键盘收起、字体到货、
   // 重连、直连断开都不能再把它报上去，否则电脑上开着的同一个会话又被压窄。回到前台时补报、补开。
   const session = useTerminalSession({
-    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, containerRef, termRef, fitRef,
+    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline, containerRef, termRef, fitRef,
     sizeWithheld: pageHidden,
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
   const composerRef = useRef(null);
@@ -362,7 +363,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 终端只剩一个光标在闪。
   useEffect(() => {
     if (!ws) return undefined;
-    const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
+    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
     outputRef.current = output;
 
     forgetOpen();
@@ -417,6 +418,19 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       clearTimeout(timer);
       releaseSize();
     };
+  }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 切走满一分钟就不再收它的输出：挨个看过的十个会话否则都一直经蜂窝网推过来、写进各自的 xterm。
+  // 再显示时上面的 settle 重新打开，画面由开发机重放；输入框草稿、xterm 都还在。
+  // 有上传在等回执就再等一轮：路径要敲进终端，而最后一个观众走后开发机那边的 PTY 就关了。
+  useEffect(() => {
+    if (visible) return undefined;
+    const timer = setInterval(() => {
+      if (uploadRef.current.busy()) return;
+      clearInterval(timer);
+      detach();
+    }, HIDDEN_DETACH_MS);
+    return () => clearInterval(timer);
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 「⌨ 直连」：解开 / 压回 xterm 的隐藏 textarea。

@@ -176,8 +176,9 @@ export function createPtyWriteBatcher(getTerm, {
 
   const flush = () => {
     cancelScheduled();
-    const term = getTerm();
-    if (!term || buf.length === 0) return;
+    if (buf.length === 0) return;
+    const term = getTerm();   // 有东西要写时才取：调用方借这一刻清屏（useTerminalSession.ts）
+    if (!term) return;
     const total = buf.reduce((sum, b) => sum + b.length, 0);
     const merged = new Uint8Array(total);
     let offset = 0;

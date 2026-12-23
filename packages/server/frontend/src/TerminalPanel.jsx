@@ -66,11 +66,11 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   const fitRef = useRef(null);
   // 打开 / 尺寸 / 输入 / 上传 / 直连的接线，与手机版共用
   const session = useTerminalSession({
-    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, containerRef, termRef, fitRef,
+    machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline, containerRef, termRef, fitRef,
     onSend: (text, typed) => imeTrace.recordSend(t(typed ? 'terminal.traceSourceTerminal' : 'terminal.traceSourceComposer'), text),
   });
   const {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, outputTerm,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   } = session;
 
@@ -447,7 +447,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
   // 关键：先注册 listener，再发 open_terminal，保证 pty_data 不丢失
   useEffect(() => {
     if (!ws) return;
-    const output = subscribePtyOutput(ws, machineId, sessionId, () => termRef.current);
+    const output = subscribePtyOutput(ws, machineId, sessionId, outputTerm);
     outputRef.current = output;
 
     // listener 注册完成后再请求 PTY（避免 pty_data 在 listener 注册前到达丢失）。

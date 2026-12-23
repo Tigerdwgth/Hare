@@ -4,7 +4,7 @@
 // 组件要在创建 xterm 的效应**之前**调用它：卸载时效应按声明顺序清理，上传通道、直连先收，xterm 最后收。
 // 订阅输出与第一次打开留在组件里：它们要排在创建 xterm 的效应之后，量尺寸时 xterm 才在。
 
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import type { FitAddon } from '@xterm/addon-fit';
 import { getLaunchCommand } from './launch-config';
@@ -17,6 +17,7 @@ import { useCommittedCallback } from './useCommittedCallback';
 export interface TerminalSize { cols: number; rows: number }
 
 const never = () => false;
+const CLEAR_TERMINAL = '\x1bc';
 
 export interface TerminalSessionOptions {
   machineId: string;
@@ -31,6 +32,7 @@ export interface TerminalSessionOptions {
   /** 连接开着、开发机在线、会话还在 */
   connected: boolean;
   ended: boolean;
+  machineOffline: boolean;
   containerRef: RefObject<HTMLElement | null>;
   termRef: RefObject<Terminal | null>;
   fitRef: RefObject<FitAddon | null>;
@@ -41,7 +43,7 @@ export interface TerminalSessionOptions {
 }
 
 export function useTerminalSession({
-  machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended,
+  machineId, sessionId, ws, directUrls, command, cwd, folderId, connected, ended, machineOffline,
   containerRef, termRef, fitRef, sizeWithheld = never, onSend,
 }: TerminalSessionOptions) {
   const wsRef = useRef(ws);
@@ -54,6 +56,21 @@ export function useTerminalSession({
   // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
   const sentSizeRef = useRef<TerminalSize | null>(null);
 
+  // 重新打开后开发机从头重放一遍，连同整份回滚历史。它自己只替还在看的观众先清屏，最后一个观众走后再附着时不清，
+  // 历史就在这个 xterm 里叠成两份。所以每次重新打开都由这里清一次，而且等到重放的第一批字节到了才清：
+  // 会话已经结束、开发机离线时没有重放，提前清掉就把最后一屏弄丢了。
+  // 走 ESC c 而不是 term.reset()：旧连接剩下的输出可能还排在 xterm 的写入队列里，要清在它们后面。
+  const clearFirstRef = useRef(false);
+  const outputTerm = useCallback(() => {
+    if (clearFirstRef.current) {
+      clearFirstRef.current = false;
+      termRef.current?.write(CLEAR_TERMINAL);
+    }
+    return termRef.current;
+  }, [termRef]);
+  // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
+  useEffect(() => { if (machineOffline) clearFirstRef.current = true; }, [machineOffline]);
+
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);
   useEffect(() => { directUrlsRef.current = directUrls; }, [directUrls]);
@@ -63,7 +80,7 @@ export function useTerminalSession({
   const [transport] = useState(() => createTerminalTransport({
     machineId, sessionId,
     getRelayWs: () => wsRef.current,
-    getTerm: () => termRef.current,
+    getTerm: outputTerm,
     getDirectUrls: () => directUrlsRef.current,
     onDirectLost: () => directLostRef.current(),
     retryDirect: () => retryDirectRef.current(),
@@ -131,6 +148,7 @@ export function useTerminalSession({
         ...extra,
       }));
       openSentRef.current = true;
+      clearFirstRef.current = true;
       sentSizeRef.current = size;
       if (sizeWithheld()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
       pendingInput.flush();
@@ -177,12 +195,19 @@ export function useTerminalSession({
     openSentRef.current = false;
   }
 
+  /** 不看了但面板还留着：退掉观众身份、停收输出。再显示时像第一次那样重新打开 */
+  function detach() {
+    closeViewer();
+    transport.reset();
+    forgetOpen();
+  }
+
   const isOpened = () => openedRef.current;
   // 尺寸和已经报上去的一样就不必再发
   const isSizeSent = (size: TerminalSize) => size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows;
 
   return {
-    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen,
+    transport, uploadRef, pendingInput, sendText, isOpened, isSizeSent, forgetOpen, detach, outputTerm,
     measureSize, sendOpenTerminal, sendResize, releaseSize, closeViewer,
   };
 }

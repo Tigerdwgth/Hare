@@ -50,6 +50,8 @@ export interface UploadJob {
 export interface UploadTransport {
   /** 排队上传一个文件 */
   upload(job: UploadJob): void;
+  /** 还有没交结局的上传：排着队的、在读的、在等回执的 */
+  busy(): boolean;
   /** 组件卸载：摘掉挂在各条连接上的监听，排着队的、在等回执的都不再回调 */
   dispose(): void;
 }
@@ -94,6 +96,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
   /** 挂过监听的连接（上面还有在等回执的上传） */
   const watched = new Map<UploadSocket, { onMessage: (e: Event) => void; onClose: () => void }>();
   let queue: Promise<void> = Promise.resolve();
+  let unsettled = 0;
   let disposed = false;
 
   function unwatch(socket: UploadSocket) {
@@ -163,9 +166,12 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
         job.onResult({ ok: false, error: t('terminal.uploadTooLarge', { mb: DEFAULT_MAX_UPLOAD_MB }), retryable: false });
         return;
       }
+      unsettled += 1;
+      const tracked: UploadJob = { ...job, onResult: result => { unsettled -= 1; job.onResult(result); } };
       // 一个任务抛了，后面排着的照样要跑：被拒的 promise 上再 .then，回调根本不会执行，整条队列从此哑掉
-      queue = queue.then(() => readAndSend(job)).catch((err: unknown) => { console.error('[upload] 上传出错', err); });
+      queue = queue.then(() => readAndSend(tracked)).catch((err: unknown) => { console.error('[upload] 上传出错', err); });
     },
+    busy: () => unsettled > 0,
     dispose() {
       disposed = true;
       for (const socket of [...watched.keys()]) unwatch(socket);
