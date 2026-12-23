@@ -43,6 +43,7 @@ export default {
   skillsNoMatches: '没有匹配项',
   composerPlaceholder: '输入内容，回车发送',
   inputDisconnected: '连接中断，重连后可继续输入',
+  sessionEnded: '会话已结束或不可见',
   permissionAnswers: '权限确认',
   keyDirections: '方向键',
   keyControl: '控制键',

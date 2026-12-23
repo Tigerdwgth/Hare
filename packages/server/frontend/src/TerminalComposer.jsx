@@ -118,6 +118,7 @@ const TerminalComposer = forwardRef(function TerminalComposer({
   tray,
   skillContext,
   disabled = false,
+  disabledHint = undefined,
 }, ref) {
   const t = useT();
   const T = useTheme();
@@ -337,11 +338,11 @@ const TerminalComposer = forwardRef(function TerminalComposer({
         rows={1}
         readOnly={disabled}
         aria-disabled={disabled || undefined}
-        title={disabled ? t('terminal.inputDisconnected') : undefined}
+        title={disabled ? disabledHint ?? t('terminal.inputDisconnected') : undefined}
         aria-label={t('terminal.composerLabel')}
         aria-autocomplete={skillContext ? 'list' : undefined}
         aria-controls={menuToken ? menuId : undefined}
-        placeholder={disabled ? t('terminal.inputDisconnected') : placeholder ?? t('terminal.composerPlaceholder')}
+        placeholder={disabled ? disabledHint ?? t('terminal.inputDisconnected') : placeholder ?? t('terminal.composerPlaceholder')}
         autoComplete="off"
         autoCorrect="off"
         autoCapitalize="off"

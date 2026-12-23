@@ -8,7 +8,7 @@ import { ConfirmContext } from './useConfirm';
 import { useOverlayClose } from './useDialogFocus';
 import { DIALOG_LAYER, MIGRATE_LAYER } from './layers';
 import { usePendingSessionActions } from './usePendingSessionActions';
-import { createReconnector } from './relay-reconnect';
+import { openRelayConnection } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
 import { FolderDocsProvider } from './docs/FolderDocsProvider';
 import { flushSync, preload } from 'react-dom';
@@ -268,15 +268,11 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
   }
 
-  // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 reconnectRef.current.now()
+  // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 relayRef.current.now()
   const [retryAt, setRetryAt] = useState(null);
-  const reconnectRef = useRef(null);
+  const relayRef = useRef(null);
   useEffect(() => {
-    // 退避节奏、切回前台 / 网络恢复时立刻重连，与手机版共用（relay-reconnect.ts）
-    const reconnect = createReconnector(createWs, setRetryAt);
-    reconnectRef.current = reconnect;
-
-    function createWs() {
+    function connect() {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = location.pathname.replace(/\/+$/, '');
       // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好而不是读
@@ -289,96 +285,88 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
       const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
       wsRef.current = ws;
 
-      let opened = false;
-      ws.onopen = () => {
-        opened = true;
+      ws.onerror = (e) => console.error('[dashboard] WebSocket error:', e);
+      return ws;
+    }
+
+    function handleMessage(e, ws) {
+      // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
+      const msg = parseWsMessage(e);
+      if (!msg || msg.type === 'pty_data' || isPendingLaunchError(ws, msg)) return;
+      if (handleQuotaMessage(msg)) return;
+      if (handleSessionMessage(msg)) return;   // session_messages / session_message
+      if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
+      if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
+      if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
+      if (handleFolderMessage(msg)) return;    // project_folders
+      if (msg.type === 'whoami') {
+        setIsAdmin(msg.role === 'admin');
+        setUsername(msg.username || '');
+        setRelayFeatures(msg.features || null);
+        setPublicHttpsOrigin(msg.publicHttpsOrigin);
+      }
+      handlePendingAction(msg);
+      if (msg.type === 'machine_list') {
+        setOnlineMachines(msg.machines);
+        recordReport({ online: msg.machines });
+        // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
+        setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
+      }
+      if (msg.type === 'active_sessions') {
+        recordReport({ reported: msg.machineId });
+        // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
+        setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
+      }
+      if (msg.type === 'session_renamed') {
+        // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
+        // 这是建连时的闭包，只能用函数式更新，不读 state。
+        const { machineId: mid, oldSessionId, newSessionId } = msg;
+        setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
+        setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
+        docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
+        setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
+          ? { machineId: mid, sessionId: newSessionId } : cur));
+      }
+      if (msg.type === 'session_stopped') {
+        setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
+        closeTerminal(msg.machineId, msg.sessionId);
+      }
+      if (msg.type === 'hook_event') {
+        playSound(msg.hookEvent);
+      }
+      if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
+        || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
+        reportSessionAction(msg, notify);
+        if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
+          closeTerminal(msg.machineId, msg.sessionId);
+        }
+      }
+    }
+
+    // 建连、认出已经断掉的连接、断线重连，与手机版共用（relay-reconnect.ts）
+    const relay = openRelayConnection({
+      connect,
+      onOpen: (ws) => {
         console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
-        reconnect.connected();  // 连接成功，重置退避
-      };
-
-      ws.onmessage = (e) => {
-        // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
-        const msg = parseWsMessage(e);
-        if (!msg || msg.type === 'pty_data' || isPendingLaunchError(ws, msg)) return;
-        if (handleQuotaMessage(msg)) return;
-        if (handleSessionMessage(msg)) return;   // session_messages / session_message
-        if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
-        if (handleMigrationMessage(msg)) return; // migrations / migration / migration_candidates / migration_error
-        if (handleLoadMessage(msg)) return;      // machine_stats（machine_list 只旁听，下面照常处理）
-        if (handleFolderMessage(msg)) return;    // project_folders
-        if (msg.type === 'whoami') {
-          setIsAdmin(msg.role === 'admin');
-          setUsername(msg.username || '');
-          setRelayFeatures(msg.features || null);
-          setPublicHttpsOrigin(msg.publicHttpsOrigin);
-        }
-        handlePendingAction(msg);
-        if (msg.type === 'machine_list') {
-          setOnlineMachines(msg.machines);
-          // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
-          setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
-        }
-        if (msg.type === 'active_sessions') {
-          recordReport(msg.machineId);
-          // 按 machineId 分区合并（规则与手机版共用，见 session-merge.js）
-          setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
-        }
-        if (msg.type === 'session_renamed') {
-          // 改名成功，开着的标签必须跟着换（与手机版同一份规则，见 session-key.js）。
-          // 这是建连时的闭包，只能用函数式更新，不读 state。
-          const { machineId: mid, oldSessionId, newSessionId } = msg;
-          setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
-          setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
-          docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
-          setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
-            ? { machineId: mid, sessionId: newSessionId } : cur));
-        }
-        if (msg.type === 'session_stopped') {
-          setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
-          closeTerminal(msg.machineId, msg.sessionId);
-        }
-        if (msg.type === 'hook_event') {
-          playSound(msg.hookEvent);
-        }
-        if (msg.type === 'pty_error' || msg.type === 'rename_error' || msg.type === 'folder_error'
-          || msg.type === 'session_status_error' || msg.type === 'session_action_succeeded') {
-          reportSessionAction(msg, notify);
-          if (msg.type === 'pty_error' && (msg.action === 'scope' || msg.action === 'open_terminal')) {
-            closeTerminal(msg.machineId, msg.sessionId);
-          }
-        }
-      };
-
-      ws.onerror = (e) => console.error('[dashboard] WebSocket error:', e);
-
-      ws.onclose = (e) => {
-        console.log('[dashboard] WebSocket closed:', e.code, e.reason);
+      },
+      onMessage: handleMessage,
+      onDown: (why) => {
+        console.log('[dashboard] WebSocket closed:', why);
         setRelayState('disconnected');
-        recordReport(null);
+        recordReport('disconnected');
         resetPendingActions();
-        // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，
-        // 分不清是票的问题还是网络 / relay 没起来，一样先续期：续期 401 才登出，断网 / relay 不在时续期失败、原票照用。
-        if (e.code === 4001 || !opened) {
-          // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，App 会退出登录，本组件卸载时重连器已停，不再重连。
-          Promise.resolve(authCallbacksRef.current.onAuthFailed()).then((fresh) => {
-            if (fresh) tokenRef.current = fresh;
-            reconnect.schedule();
-          });
-          return;
-        }
-        // 其他关闭 → 自动重连（指数退避）
-        reconnect.schedule();
-      };
-    }
-
-    createWs();
-    return () => {
-      reconnect.dispose();
-      if (wsRef.current) wsRef.current.close();
-    };
+      },
+      // 真被撤销时续期被拒，App 会退出登录，本组件卸载，不再重连
+      renewTicket: async () => {
+        const fresh = await authCallbacksRef.current.onAuthFailed();
+        if (fresh) tokenRef.current = fresh;
+      },
+      onRetryAt: setRetryAt,
+    });
+    relayRef.current = relay;
+    return () => relay.dispose();
   }, [handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
   // 管理员切换「隐藏他人会话」。服务端才是权威：relay 收到后会摘掉他人会话的订阅、
@@ -954,7 +942,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
         {/* ── 右侧主区域 ── */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => reconnectRef.current?.now()} />}
+          {relayState === 'disconnected' && <ReconnectBanner retryAt={retryAt} onRetry={() => relayRef.current?.now()} />}
           {tabError && <div role="alert" style={{ color: T.danger }}>{tabError}</div>}
           {profileError && <div role="alert" style={{ color: T.danger }}>{t('common.profileLoadFailed', { error: profileError })}</div>}
           {/* 顶栏 */}

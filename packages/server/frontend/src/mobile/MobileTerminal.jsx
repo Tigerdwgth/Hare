@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner from '../ReconnectBanner';
+import ReconnectBanner, { SessionEndedBanner } from '../ReconnectBanner';
 import { useCommittedCallback } from '../useCommittedCallback';
 import MountWhenShown from '../MountWhenShown';
 import { Terminal } from '@xterm/xterm';
@@ -56,7 +56,7 @@ function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, onClose }) {
   const t = useT();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -554,6 +554,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       flexDirection: 'column', background: T.termBase, overflow: 'hidden',
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
+      {ended && <SessionEndedBanner onClose={() => onClose(machineId, sessionId)} />}
       <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <PendingInputNotice state={connected && pendingInput.state === 'queued' ? 'empty' : pendingInput.state} count={pendingInput.count} />
         <div
@@ -719,6 +720,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           disabled={!connected}
+          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}

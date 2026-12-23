@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   createSessionRefresher, useSessionRefresh,
-  REFRESH_INTERVAL_MS, VISIBLE_REFRESH_MIN_GAP_MS,
+  REFRESH_INTERVAL_MS, VISIBLE_REFRESH_MIN_GAP_MS, REFRESH_TIMEOUT_MS,
 } from '../src/session-refresh.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -50,6 +50,18 @@ describe('createSessionRefresher', () => {
     expect(current).toBe('new');
     expect(f.calls).toEqual([{ url: '/api/session/refresh', method: 'POST', auth: 'Bearer old' }]);
     expect(expired).toBe(0);
+  });
+
+  test('网络挂起、请求没有结果：到时间就放弃，按没换成处理（断线重连在等它）', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    const hanging = (_url, { signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); });
+    const refreshed = make(hanging).refresh();
+    expect(timeout).toHaveBeenCalledWith(REFRESH_TIMEOUT_MS);
+    limit.abort();
+    expect(await refreshed).toBeNull();
+    expect([expired, current]).toEqual([0, 'old']);
+    timeout.mockRestore();
   });
 
   test('401 → 才算登录失效：调 onExpired，票原样不动', async () => {

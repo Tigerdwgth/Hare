@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import ReconnectBanner from './ReconnectBanner';
+import ReconnectBanner, { SessionEndedBanner } from './ReconnectBanner';
 import { useCommittedCallback } from './useCommittedCallback';
 import MountWhenShown from './MountWhenShown';
 
@@ -58,7 +58,7 @@ function TerminalTab({ visible = true, ...props }) {
   return <MountWhenShown visible={visible}><TerminalPanel {...props} visible={visible} /></MountWhenShown>;
 }
 
-function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, style }) {
+function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible = true, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, style }) {
   // 订阅界面语言：下面的回调大多挂在只建一次的 xterm 效应里，取词一律用调用那一刻的 t()（./i18n）
   useLocale();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notifyUpload(message, true));
@@ -697,6 +697,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
       ...style,
     }}>
       {machineOffline && <ReconnectBanner machineId={machineId} />}
+      {ended && <SessionEndedBanner />}
       <div style={{ flex: 1, overflow: 'hidden', position: 'relative', contain: 'strict', transform: 'translateZ(0)' }}>
         <div
           ref={containerRef}
@@ -761,6 +762,7 @@ function TerminalPanel({ machineId, sessionId, ws, command, cwd, harness = undef
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
           disabled={!connected}
+          disabledHint={ended ? t('terminal.sessionEnded') : undefined}
           onSendText={sendText}
           onBeforeSendLine={scrollToBottom}
           isBracketedPaste={() => termRef.current.modes.bracketedPasteMode}

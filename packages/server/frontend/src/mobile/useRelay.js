@@ -16,7 +16,7 @@ import { reportSessionAction } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { t } from '../i18n';
-import { createReconnector } from '../relay-reconnect';
+import { openRelayConnection } from '../relay-reconnect';
 import { usePendingSessionActions } from '../usePendingSessionActions';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
@@ -63,8 +63,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const wsRef = useRef(null);
   // 断线后下一次自动重连的时刻（横幅倒计时）；reconnectNow 给横幅的「立即重连」
   const [retryAt, setRetryAt] = useState(null);
-  const reconnectRef = useRef(null);
-  const reconnectNow = useCallback(() => reconnectRef.current?.now(), []);
+  const relayRef = useRef(null);
+  const reconnectNow = useCallback(() => relayRef.current?.now(), []);
   // 重连要用最新的票：续期会换票，而连接的 effect 只在登录态变化时重建，闭包里的 token 会过时
   const tokenRef = useRef(token);
   useEffect(() => { tokenRef.current = token; }, [token]);
@@ -105,13 +105,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const loggedIn = Boolean(token);
   useEffect(() => {
     if (!loggedIn) return undefined;
-    // 退避节奏、切回前台 / 网络恢复时立刻重连，与桌面版共用（relay-reconnect.ts）。
-    // 手机锁屏、切后台期间网络常常是断的，连续失败会把退避推到 30s 上限；解锁回来不能让横幅挂半分钟。
-    const reconnect = createReconnector(createWs, setRetryAt);
-    reconnectRef.current = reconnect;
-
-    function handleMessage(msg) {
-      if (isPendingLaunchError(wsRef.current, msg)) return;
+    function handleMessage(msg, socket) {
+      if (isPendingLaunchError(socket, msg)) return;
       if (handleQuotaMessage(msg)) return;
       if (handleSessionMessage(msg)) return;   // session_messages / session_message
       if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
@@ -126,10 +121,11 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         setPublicHttpsOrigin(msg.publicHttpsOrigin);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
+        recordReport({ online: msg.machines });
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'active_sessions') {
-        recordReport(msg.machineId);
+        recordReport({ reported: msg.machineId });
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
@@ -149,7 +145,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       }
     }
 
-    function createWs() {
+    function connect() {
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
       // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
@@ -157,42 +153,32 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
       wsRef.current = socket;
       setWs(socket);
-
-      let opened = false;
-      socket.onopen = () => {
-        opened = true;
-        setRelayState('open');
-        reconnect.connected();
-      };
-      socket.onmessage = (e) => {
-        const msg = parseWsMessage(e);
-        if (!msg) return;
-        handleMessage(msg);
-      };
       socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
-      socket.onclose = (e) => {
-        setRelayState('disconnected');
-        resetPendingActions();
-        recordReport(null);
-        // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，同样先续期（见 Dashboard.jsx）
-        if (e.code === 4001 || !opened) {
-          // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，调用方会退出登录，组件卸载时重连器已停，不再重连。
-          Promise.resolve(handlersRef.current.onAuthFailed()).then((fresh) => {
-            if (fresh) tokenRef.current = fresh;
-            reconnect.schedule();
-          });
-          return;
-        }
-        reconnect.schedule();
-      };
+      return socket;
     }
 
-    createWs();
-    return () => {
-      reconnect.dispose();
-      wsRef.current?.close();
-    };
+    // 建连、认出已经断掉的连接、断线重连，与桌面版共用（relay-reconnect.ts）
+    const relay = openRelayConnection({
+      connect,
+      onOpen: () => setRelayState('open'),
+      onMessage: (e, socket) => {
+        const msg = parseWsMessage(e);
+        if (msg) handleMessage(msg, socket);
+      },
+      onDown: () => {
+        setRelayState('disconnected');
+        resetPendingActions();
+        recordReport('disconnected');
+      },
+      // 真被撤销时续期被拒，调用方会退出登录，组件卸载，不再重连
+      renewTicket: async () => {
+        const fresh = await handlersRef.current.onAuthFailed();
+        if (fresh) tokenRef.current = fresh;
+      },
+      onRetryAt: setRetryAt,
+    });
+    relayRef.current = relay;
+    return () => relay.dispose();
   }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
 

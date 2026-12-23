@@ -112,18 +112,20 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
 
   // 关闭一个标签（不杀进程）。relay 判定归属被拒时（pty_error）也走这里，
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
-  // 关掉的正好是当前那个时，接力给剩下的第一个，别让界面空在那儿。
+  // 关掉的正好是当前那个时，接力给剩下的第一个还在跑的（都不在就第一个），别让界面空在那儿。
   const launchFolders = useRef(new Map());
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
+  const activeSessionsRef = useRef([]);
 
   const closeTab = useCallback((machineId, sessionId) => {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
+    const next = remaining.find(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId))) ?? remaining[0];
     setActive(cur => (!isSameSession(cur, machineId, sessionId) ? cur
-      : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null)));
+      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null)));
   }, []);
 
   // 会话改名成功后 sessionId 会变（sessionId 就是开发机上的会话名）。开着的标签
@@ -149,6 +151,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   const questionDock = useQuestionCollapse(messaging.questions);
 
   useEffect(() => {
+    activeSessionsRef.current = activeSessions;
     for (const s of activeSessions) launchFolders.current.delete(sessionKey(s.machineId, s.sessionId));
   }, [activeSessions]);
 
@@ -370,6 +373,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
               directUrls={directEnabled ? directUrlsOf(machineSnapshot, t.machineId) : undefined}
               ws={ws}
               visible={sessionKey(t.machineId, t.sessionId) === visibleKey}
+              onClose={closeTab}
             />
           ))}</LazyPanel>
         )}

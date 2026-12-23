@@ -585,7 +585,6 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - `_debouncedScanHistory` / `_deleteSession` 的 Promise 没有 `.catch`，出错会让 daemon 崩溃。
 - `_hookStates` 和 `sessions/` 目录只增不减；事件轮询每 500ms 读 4 次 config.json，坏掉的 evt 文件会被反复重读。
 - `--remove` 不停 daemon，也不卸 launchd / systemd / crontab。
-- iOS 恢复页面后连接可能「看着开着其实已死」，需要应用层 ping / 回包。
 - 归属台账（`session-owners.js`）的内存键仍用冒号拼接，依赖 machineId 里没有冒号。
 
 ### 性能
