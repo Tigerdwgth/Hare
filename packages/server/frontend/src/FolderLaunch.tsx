@@ -1,9 +1,11 @@
+import { useLayoutEffect } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import NewSessionPanel from './NewSessionPanel';
 import { useDialogFocus } from './useDialogFocus';
 import { useDefaultFolderChoice } from './useDefaultFolderChoice';
+import { isTouchOnlyDevice } from './input-device';
 
 type Machine = { machineId: string; defaultWorkDir?: string };
 type Session = { machineId: string; folderId?: string | null; cwd: string; mtime?: number };
@@ -40,6 +42,13 @@ export default function FolderLaunch({ folderId, defaultFolder, machines, sessio
   const T = useTheme();
   const t = useT();
   const ref = useDialogFocus(onClose);
+  // 打开就能改目录、回车启动。手机和平板上不抢：会弹出键盘
+  useLayoutEffect(() => {
+    if (isTouchOnlyDevice()) return;
+    const directory = ref.current!.querySelector<HTMLInputElement>('input[name=cwd]');   // 没有在线开发机时没有这一栏
+    directory?.focus();
+    directory?.select();
+  }, [ref]);
   const { fileInto, setFileInto, target: defaultTarget } = useDefaultFolderChoice(defaultFolder);
   const title = folderId ? t('sessions.launchInFolder') : t('mobile.newSessionButton');
   // 从文件夹的 + 起的会话一定归到那个文件夹；一般的新建会话按勾选归到默认文件夹
