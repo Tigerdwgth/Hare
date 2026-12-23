@@ -384,6 +384,28 @@ test('不读数据的客户端：relay 里最多积一份清单；恢复读取�
   assert.ok(app.snapshots().length < 14, '中间过时的没有补发');
 });
 
+test('发一条试试：这个人连着的每条都收到，用他的语言；没有连着时回明确的错误', async () => {
+  const send = (username: string) => api('POST', '/api/notify/test', username, { channel: 'app' });
+  const bob = open('bob');
+  await bob.until([]);
+  const none = await send('alice');
+  assert.deepEqual([none.status, none.body.code], [404, 'app_not_connected']);
+  const apps = [open('alice'), open('alice')];
+  await Promise.all(apps.map(a => a.until([])));
+  await api('PATCH', '/api/profile', 'alice', { language: 'en' });
+  const sent = await send('alice');
+  await api('PATCH', '/api/profile', 'alice', { language: null });
+  assert.equal(sent.status, 200);
+  assert.deepEqual(sent.body.results, [{ channel: 'app', ok: true, connections: 2 }]);
+  for (const app of apps) {
+    const got = await waitFor(() => app.msgs.find(m => m.type === 'notify_test'), '收到测试通知');
+    assert.deepEqual(got, { type: 'notify_test', title: 'Hare notification test', body: 'You got this because notifications are working' });
+  }
+  await send('bob');
+  await waitFor(() => bob.msgs.some(m => m.type === 'notify_test'), 'bob 自己发的');
+  assert.equal(bob.msgs.filter(m => m.type === 'notify_test').length, 1, 'alice 发的那条没到 bob');
+});
+
 test('relay 退出：以 1012 关闭', async () => {
   const app = open('alice');
   await app.until([]);

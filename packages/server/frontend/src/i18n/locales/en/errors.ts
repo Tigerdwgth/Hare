@@ -75,6 +75,7 @@ const en: DomainShape<typeof zh> = {
   not_cluster: 'This relay is not part of a cluster, so machines cannot take over',
   push_not_subscribed: 'This device has not subscribed to push notifications yet',
   feishu_not_configured: 'No Feishu bot is set up yet',
+  app_not_connected: 'No Hare app is connected. Turn on notifications in the app first',
   push_endpoint_not_allowed: 'Push subscription address rejected ({host}): only https addresses of known push services are accepted',
   feishu_webhook_not_allowed: 'The webhook must be a Feishu / Lark group bot address (https://open.feishu.cn/open-apis/bot/v2/hook/… or https://open.larksuite.com/…)',
   usage_invalid_filter: "Invalid usage filter",
