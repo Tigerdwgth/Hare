@@ -51,8 +51,9 @@ const loadMobileTerminal = () => import('./MobileTerminal');
 const MobileTerminal = lazyPanel(loadMobileTerminal);
 // 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
 prefetchChunk(loadMobileTerminal, hasSavedTabs(MOBILE_OPEN_KEY));
-const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
-const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
+const loadMessages = () => import('./MobileMessages');
+const MobileMessagesPage = lazyPanel(loadMessages);
+const MobileSessionMessagesSheet = lazyPanel(() => loadMessages().then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
 const MobileUsage = lazyPanel(() => import('./MobileUsage'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
@@ -346,6 +347,9 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     },
   };
 
+  // 盖住列表 / 终端、留着顶栏的整页
+  const belowHeader = { position: 'absolute', height: 'auto', bottom: 0, background: T.bgBase };
+
   return (
     <ConfirmContext.Provider value={setConfirming}>
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
@@ -424,28 +428,24 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           </>
         )}
 
-        {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, paddingBottom: 'var(--safe-bottom)', display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-          <BackLayer onBack={() => setUsageOpen(false)} />
-          <LazyPanel><MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} /></LazyPanel>
-        </div>}
+        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, paddingBottom: 'var(--safe-bottom)' }}>
+          <MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} />
+        </LazyPage>}
 
         {/* 会话间消息整页：盖在列表 / 终端上面（终端保持挂载，不量尺寸、不 resize） */}
         {messagesOpen && messaging.available && (
-          <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-            <BackLayer onBack={() => setMessagesOpen(false)} />
-            <LazyPanel>
-              <MobileMessagesPage
-                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
-                threads={messaging.threads}
-                hasMore={messaging.hasMore}
-                sessionLabel={messaging.sessionLabel}
-                canSee={messaging.canSee}
-                onSeen={messaging.markSeen}
-                onOpenSession={openSessionFromMessage}
-                onClose={() => setMessagesOpen(false)}
-              />
-            </LazyPanel>
-          </div>
+          <LazyPage onBack={() => setMessagesOpen(false)} style={{ ...belowHeader, zIndex: 45 }}>
+            <MobileMessagesPage
+              groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
+              threads={messaging.threads}
+              hasMore={messaging.hasMore}
+              sessionLabel={messaging.sessionLabel}
+              canSee={messaging.canSee}
+              onSeen={messaging.markSeen}
+              onOpenSession={openSessionFromMessage}
+              onClose={() => setMessagesOpen(false)}
+            />
+          </LazyPage>
         )}
       </div>
 
