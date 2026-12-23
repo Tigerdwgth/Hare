@@ -261,6 +261,7 @@ export function OfficeCanvas({ officeState, onClick, isEditMode, editorState, on
           hoveredTile: officeState.hoveredTile,
           seats: officeState.seats,
           characters: officeState.characters,
+          canTakeSeat: (seatId) => officeState.canMoveToSeat(officeState.selectedAgentId!, seatId),
         }
 
         const { offsetX, offsetY } = renderFrame(

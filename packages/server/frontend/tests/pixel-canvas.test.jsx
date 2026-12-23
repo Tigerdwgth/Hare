@@ -9,12 +9,13 @@ import { OfficeCanvas } from '../src/pixel-office/components/OfficeCanvas.tsx';
 import { ToolOverlay } from '../src/pixel-office/components/ToolOverlay.tsx';
 import { OfficeState } from '../src/pixel-office/engine/officeState.js';
 import { EditorState } from '../src/pixel-office/editor/editorState.js';
-import { renderScene } from '../src/pixel-office/engine/renderer.js';
+import { renderScene, renderSeatIndicators } from '../src/pixel-office/engine/renderer.js';
 import { getOutlineSprite } from '../src/pixel-office/sprites/spriteCache.js';
 import { getCharacterSprites } from '../src/pixel-office/sprites/spriteData.js';
 import { getCharacterSprite } from '../src/pixel-office/engine/characters.js';
 import { watchDevicePixelRatio } from '../src/pixel-office/engine/dprWatch.js';
 import { buildTownSpec, buildFloor } from '../src/pixel-office/layout/townLayout.js';
+import { SEAT_AVAILABLE_COLOR, SEAT_BUSY_COLOR, SEAT_OWN_COLOR } from '../src/pixel-constants.ts';
 import { fitZoom } from '../src/pixel-office/toolUtils.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -192,6 +193,25 @@ describe('「工作中」的描边', () => {
     os.setAgentPhase(1, 'idle');
     expect(getCharacterSprite(ch, sprites)).toBe(sprites.reading[ch.dir][0]);
   });
+});
+
+test('选中一个人之后，只有他真能换过去的座位才标成可用', () => {
+  const folders = { workbox: [{ id: 'one', name: '甲', parentId: null }, { id: 'two', name: '乙', parentId: null }] };
+  const sessions = [{ sessionId: 'a', machineId: 'workbox', folderId: 'one' }, { sessionId: 'b', machineId: 'workbox', folderId: 'two' }];
+  const { layout, plan } = buildFloor(buildTownSpec(sessions, [], folders)[0], { width: 1200, height: 800 });
+  const os = new OfficeState(layout);
+  const [own, other] = [plan.seatOfSession['workbox::a'], plan.seatOfSession['workbox::b']];
+  os.addAgent(1, 0, 0, own, true);
+  const colorAt = (uid) => {
+    const seat = os.seats.get(uid);
+    let filled = null;
+    const ctx = { fillStyle: '', fillRect() { filled = this.fillStyle; } };
+    renderSeatIndicators(ctx, os.seats, os.characters, 1, (id) => os.canMoveToSeat(1, id), { col: seat.seatCol, row: seat.seatRow }, 0, 0, 1);
+    return filled;
+  };
+  expect(colorAt(own)).toBe(SEAT_OWN_COLOR);
+  expect(colorAt(own.replace(/.$/, 'e'))).toBe(SEAT_AVAILABLE_COLOR);
+  expect(colorAt(other)).toBe(SEAT_BUSY_COLOR);
 });
 
 describe('悬停卡片', () => {

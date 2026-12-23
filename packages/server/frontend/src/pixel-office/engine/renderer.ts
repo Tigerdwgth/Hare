@@ -209,6 +209,7 @@ export function renderSeatIndicators(
   seats: Map<string, Seat>,
   characters: Map<number, Character>,
   selectedAgentId: number | null,
+  canTakeSeat: (seatId: string) => boolean,
   hoveredTile: { col: number; row: number } | null,
   offsetX: number,
   offsetY: number,
@@ -229,11 +230,11 @@ export function renderSeatIndicators(
     if (selectedChar.seatId === uid) {
       // Selected agent's own seat — blue
       ctx.fillStyle = SEAT_OWN_COLOR
-    } else if (!seat.assigned) {
+    } else if (canTakeSeat(uid)) {
       // Available seat — green
       ctx.fillStyle = SEAT_AVAILABLE_COLOR
     } else {
-      // Busy (assigned to another agent) — red
+      // Busy, or in another room — red
       ctx.fillStyle = SEAT_BUSY_COLOR
     }
     ctx.fillRect(x, y, s, s)
@@ -540,6 +541,8 @@ export interface SelectionRenderState {
   hoveredTile: { col: number; row: number } | null
   seats: Map<string, Seat>
   characters: Map<number, Character>
+  /** 选中的人能不能改坐这个座位 */
+  canTakeSeat: (seatId: string) => boolean
 }
 
 export function renderFrame(
@@ -576,7 +579,7 @@ export function renderFrame(
 
   // Seat indicators (below furniture/characters, on top of floor)
   if (selection) {
-    renderSeatIndicators(ctx, selection.seats, selection.characters, selection.selectedAgentId, selection.hoveredTile, offsetX, offsetY, zoom)
+    renderSeatIndicators(ctx, selection.seats, selection.characters, selection.selectedAgentId, selection.canTakeSeat, selection.hoveredTile, offsetX, offsetY, zoom)
   }
 
   // Build wall instances for z-sorting with furniture and characters
