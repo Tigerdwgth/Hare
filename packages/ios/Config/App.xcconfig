@@ -1,0 +1,5 @@
+// The app identifier is defined here and nowhere else. To build your own copy, change this line.
+HARE_BUNDLE_ID = io.github.tigerdwgth.hare
+
+// Debug builds install next to the released app.
+HARE_BUNDLE_SUFFIX[config=Debug] = .debug

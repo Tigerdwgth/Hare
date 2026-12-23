@@ -1,0 +1,62 @@
+import XCTest
+
+/// The app as a person uses it: type the address, sign in on the page, see the sessions.
+@MainActor
+final class ConnectUITests: XCTestCase {
+  private struct Relay: Decodable {
+    let origin: String
+    let username: String
+    let password: String
+    let sessionId: String
+  }
+
+  func testConnectAndSignIn() throws {
+    continueAfterFailure = false
+    let text = try XCTUnwrap(ProcessInfo.processInfo.environment["HARE_E2E"], "start packages/mobile-e2e/serve.mts and pass its state file")
+    let relay = try JSONDecoder().decode(Relay.self, from: Data(text.utf8))
+    let app = XCUIApplication()
+    app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-server.address", ""]
+    app.launch()
+
+    let address = app.textFields["server-address"]
+    XCTAssertTrue(address.waitForExistence(timeout: 20))
+    address.tap()
+    address.typeText("workbox\n")
+    XCTAssertTrue(app.staticTexts.element(matching: NSPredicate(format: "label BEGINSWITH 'This is not a server address'")).waitForExistence(timeout: 5))
+    address.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7) + relay.origin + "\n")
+
+    let web = app.webViews.firstMatch
+    let english = web.buttons["English"]
+    XCTAssertTrue(english.waitForExistence(timeout: 30))
+    english.tap()
+    let username = web.textFields.firstMatch
+    XCTAssertTrue(username.waitForExistence(timeout: 10))
+    username.tap()
+    username.typeText(relay.username)
+    let password = web.secureTextFields.firstMatch
+    password.tap()
+    password.typeText(relay.password + "\n")
+
+    let session = web.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", relay.sessionId)).firstMatch
+    XCTAssertTrue(session.waitForExistence(timeout: 30), web.debugDescription)
+    let screenshot = XCTAttachment(screenshot: app.screenshot())
+    screenshot.name = "signed-in"
+    screenshot.lifetime = .keepAlways
+    add(screenshot)
+  }
+
+  func testAnUnreachableServerIsExplained() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-server.address", ""]
+    app.launch()
+    let address = app.textFields["server-address"]
+    XCTAssertTrue(address.waitForExistence(timeout: 20))
+    address.tap()
+    // Port 1 on the loopback address refuses at once.
+    address.typeText("http://127.0.0.1:1\n")
+    XCTAssertTrue(app.staticTexts["打不开 http://127.0.0.1:1"].waitForExistence(timeout: 20))
+    XCTAssertTrue(app.buttons["重试"].exists)
+    app.buttons["换一个地址"].tap()
+    XCTAssertTrue(address.waitForExistence(timeout: 5))
+  }
+}
