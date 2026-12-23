@@ -241,7 +241,7 @@ jobs:
 
       - name: relay 日志
         if: failure()
-        run: tail -2000 "$RUNNER_TEMP/e2e.json.log"
+        run: tail -20000 "$RUNNER_TEMP/e2e.json.log"
 
       - uses: actions/upload-artifact@v4
         if: always()
