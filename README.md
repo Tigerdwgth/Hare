@@ -224,7 +224,7 @@ hare --usage-schedule install     # macOS: hourly report through launchd, for a 
 hare --crontab install            # Linux: hourly report, plus daemon autostart and a 5-minute watchdog; status / remove to inspect or uninstall
 ```
 
-`sudo hare --deploy client` still exists: it writes a system-level systemd service named `claude-hooks-daemon`, needs root and does not work on macOS. Use `service install` on newly installed machines.
+`hare --deploy client` no longer installs anything: use `hare service install` without `sudo`. If the machine still has the old system-level service, stop it with `sudo systemctl disable --now claude-hooks-daemon`.
 
 ## Usage statistics
 
@@ -305,7 +305,7 @@ node bin/cli.js server init --admin alice     # as above; or node packages/serve
 ```
 
 Without `DB_PATH` the account database sits inside the code directory, so do not overwrite `packages/server/` with `rsync --delete` when you update the code. The repository ships a prebuilt front end in `packages/server/frontend/dist/`; rebuild only if you change the front end (`cd packages/server/frontend && npm install && npm run build`).
-`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`.
+`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`. The tokens go into `/etc/claude-dashboard.env`, which only root can read. Older versions wrote them into the unit file, where every local user could read them: run the command again to move them, and replace the tokens if other people have accounts on the machine.
 
 **(Optional) Reverse proxy.** Forward the WebSocket upgrade headers:
 ```nginx

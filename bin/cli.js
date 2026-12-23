@@ -163,9 +163,7 @@ async function runWizard(ask) {
   console.log('  hare --daemon status# 查看状态');
   console.log('  hare --server start # 启动 Web Dashboard');
   console.log('  hare --server stop  # 停止 Web Dashboard');
-  console.log('  hare --server status# 查看 Dashboard 状态');
-  console.log('  sudo hare --deploy dashboard # 部署为 Dashboard 服务器（systemd 自启动）');
-  console.log('  sudo hare --deploy client    # 部署为客户端（systemd 自启动）\n');
+  console.log('  hare --server status# 查看 Dashboard 状态\n');
 
   // 4. crontab 自启动（可选）
   const enableCron = await ask('是否配置 crontab 开机自启 + 5分钟看门狗？(y/N): ');
@@ -536,15 +534,11 @@ if (args[0] === 'msg') {
       process.exit(1);
     });
   } else if (sub === 'client') {
-    deployClient().catch(e => {
-      console.error('部署失败:', e.message);
-      process.exit(1);
-    });
+    deployClient();
   } else {
-    console.error('❌ 请指定部署模式: dashboard 或 client');
+    console.error('❌ 请指定部署模式: dashboard');
     console.log('\n用法:');
     console.log('  sudo node bin/cli.js --deploy dashboard  # 部署为 Dashboard 服务器');
-    console.log('  sudo node bin/cli.js --deploy client     # 部署为客户端（开发机）');
     process.exit(1);
   }
 } else {
