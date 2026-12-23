@@ -102,7 +102,11 @@ describe.each([['桌面', TerminalPanel], ['手机', MobileTerminal]])('%s：重
     await advance(200);
     await output(ws, REPLAY);
     await advance(200);
+    // 掉线前最后一段输出还没写进终端：它不是重放，不能拿它清屏
+    await output(ws, '\r\nlast words');
     await render(Panel, { connected: false, machineOffline: true });
+    await advance(200);
+    expect(host.querySelector('.xterm-rows').textContent).toContain('line-60;last words');
     await render(Panel, { connected: true, machineOffline: false });
     await output(ws, REPLAY);
     await advance(200);

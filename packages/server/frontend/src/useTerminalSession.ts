@@ -71,7 +71,10 @@ export function useTerminalSession({
     return termRef.current;
   }, [termRef]);
   // 开发机回来后由 relay 替所有观众重新打开，这个页面不会再发 open_terminal
-  useEffect(() => { if (machineOffline) clearFirstRef.current = true; }, [machineOffline]);
+  useEffect(() => {
+    if (!machineOffline) return undefined;
+    return () => { clearFirstRef.current = true; };   // 回来时才算：掉线那一刻可能还有旧输出没写完
+  }, [machineOffline]);
 
   // 字节通道（terminal-transport.ts）：开发机开了直连就走直连，否则走 relay；直连断了经 relay 重开
   const directUrlsRef = useRef(directUrls);

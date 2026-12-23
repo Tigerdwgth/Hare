@@ -5,6 +5,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
+import { closeTop } from '../src/back-stack';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
@@ -145,5 +146,11 @@ describe('MobileShell 里打开文档页', () => {
     await click(buttons().find(b => b.textContent.trim() === '把路径给 agent'));
     const input = sent('terminal_input').at(-1);
     expect([input.machineId, input.sessionId, decode(input.data)]).toEqual(['workbox', 'cc-one', '/work/alpha/CLAUDE.md ']);
+
+    // 返回键：文档 → 清单 → 关掉整页
+    await act(async () => { closeTop(); });
+    expect(host.querySelector('[data-doc-path="CLAUDE.md"]')).not.toBeNull();
+    await act(async () => { closeTop(); });
+    expect(docsSheet()).toBeNull();
   });
 });
