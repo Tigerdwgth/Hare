@@ -17,7 +17,6 @@ const ROW_MIN_HEIGHT = 56;
 
 function PageHeader({ title, onBack, backLabel }) {
   const T = useTheme();
-  const t = useT();
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px',

@@ -3,18 +3,19 @@
 // 被测的 OfficeCanvas / renderer / ToolOverlay 都是原样挂载。
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OfficeCanvas } from '../src/pixel-office/components/OfficeCanvas.tsx';
 import { ToolOverlay } from '../src/pixel-office/components/ToolOverlay.tsx';
 import { OfficeState } from '../src/pixel-office/engine/officeState.js';
 import { EditorState } from '../src/pixel-office/editor/editorState.js';
-import { renderScene } from '../src/pixel-office/engine/renderer.js';
+import { renderScene, renderSeatIndicators } from '../src/pixel-office/engine/renderer.js';
 import { getOutlineSprite } from '../src/pixel-office/sprites/spriteCache.js';
 import { getCharacterSprites } from '../src/pixel-office/sprites/spriteData.js';
 import { getCharacterSprite } from '../src/pixel-office/engine/characters.js';
 import { watchDevicePixelRatio } from '../src/pixel-office/engine/dprWatch.js';
 import { buildTownSpec, buildFloor } from '../src/pixel-office/layout/townLayout.js';
+import { SEAT_AVAILABLE_COLOR, SEAT_BUSY_COLOR, SEAT_OWN_COLOR } from '../src/pixel-constants.ts';
 import { fitZoom } from '../src/pixel-office/toolUtils.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,7 +123,7 @@ describe('自动贴合缩放', () => {
         <OfficeCanvas
           officeState={os} onClick={() => {}} isEditMode={false} editorState={new EditorState()}
           onEditorTileAction={() => {}} onEditorEraseAction={() => {}} onEditorSelectionChange={() => {}}
-          onDeleteSelected={() => {}} onRotateSelected={() => {}} onDragMove={() => {}} editorTick={0}
+          onDeleteSelected={() => {}} onDragMove={() => {}} editorTick={0}
           zoom={1} onZoomChange={() => {}} onAutoZoom={(z) => fits.push(z)} panRef={{ current: { x: 0, y: 0 } }}
         />,
       );
@@ -194,6 +195,25 @@ describe('「工作中」的描边', () => {
   });
 });
 
+test('选中一个人之后，只有他真能换过去的座位才标成可用', () => {
+  const folders = { workbox: [{ id: 'one', name: '甲', parentId: null }, { id: 'two', name: '乙', parentId: null }] };
+  const sessions = [{ sessionId: 'a', machineId: 'workbox', folderId: 'one' }, { sessionId: 'b', machineId: 'workbox', folderId: 'two' }];
+  const { layout, plan } = buildFloor(buildTownSpec(sessions, [], folders)[0], { width: 1200, height: 800 });
+  const os = new OfficeState(layout);
+  const [own, other] = [plan.seatOfSession['workbox::a'], plan.seatOfSession['workbox::b']];
+  os.addAgent(1, 0, 0, own, true);
+  const colorAt = (uid) => {
+    const seat = os.seats.get(uid);
+    let filled = null;
+    const ctx = { fillStyle: '', fillRect() { filled = this.fillStyle; } };
+    renderSeatIndicators(ctx, os.seats, os.characters, 1, (id) => os.canMoveToSeat(1, id), { col: seat.seatCol, row: seat.seatRow }, 0, 0, 1);
+    return filled;
+  };
+  expect(colorAt(own)).toBe(SEAT_OWN_COLOR);
+  expect(colorAt(own.replace(/.$/, 'e'))).toBe(SEAT_AVAILABLE_COLOR);
+  expect(colorAt(other)).toBe(SEAT_BUSY_COLOR);
+});
+
 describe('悬停卡片', () => {
   test('鼠标移到小人身上（画布直接写 officeState.hoveredAgentId）→ 下一帧就弹出卡片', async () => {
     const { os, town } = floorState();
@@ -201,7 +221,7 @@ describe('悬停卡片', () => {
     act(() => {
       root.render(
         <ToolOverlay
-          officeState={os} agents={[1]} agentTools={{}} subagentCharacters={[]}
+          officeState={os} agents={[1]} agentTools={{}}
           containerRef={{ current: host }} zoom={2} panRef={{ current: { x: 0, y: 0 } }} onCloseAgent={() => {}}
         />,
       );
@@ -216,5 +236,38 @@ describe('悬停卡片', () => {
     await nextFrame();
     await nextFrame();
     expect(host.textContent).toBe('');
+  });
+
+  test('选中的人坐着不动时不重渲染；他走动、拖动地图时卡片跟着动', async () => {
+    const { os, town } = floorState();
+    os.addAgent(1, 0, 0, town.plan.seatOfSession['workbox::s0'], true);
+    os.selectedAgentId = 1;
+    const pan = { x: 0, y: 0 };
+    let commits = 0;
+    act(() => {
+      root.render(
+        <Profiler id="overlay" onRender={() => { commits++; }}>
+          <ToolOverlay
+            officeState={os} agents={[1]} agentTools={{}}
+            containerRef={{ current: host }} zoom={2} panRef={{ current: pan }} onCloseAgent={() => {}}
+          />
+        </Profiler>,
+      );
+    });
+    await nextFrame();
+    await nextFrame();
+    const left = () => parseFloat(host.querySelector('[title="Close agent"]').parentElement.parentElement.style.left);
+    const at = left();
+    commits = 0;
+    for (let i = 0; i < 20; i++) await nextFrame();
+    expect(commits).toBe(0);
+    os.characters.get(1).x += 5;
+    await nextFrame();
+    await nextFrame();
+    expect(left()).toBe(at + 10 / window.devicePixelRatio);
+    pan.x = 7;
+    await nextFrame();
+    await nextFrame();
+    expect(left()).toBe(at + 17 / window.devicePixelRatio);
   });
 });

@@ -24,6 +24,7 @@ function render(props = {}) {
     root.render(
       <TerminalComposer
         ref={ref}
+        draft={{ text: '', attachments: [] }}
         onSendText={(t) => sent.push(t)}
         onBeforeSendLine={() => {}}
         isBracketedPaste={() => true}

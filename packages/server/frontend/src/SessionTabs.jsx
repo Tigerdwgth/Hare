@@ -19,12 +19,13 @@ import useFolderCollapse, { PROJECT_FOLDERS_SCOPE } from './useFolderCollapse';
 import useStoredCollapse from './useStoredCollapse';
 import FolderSearchResults, { SearchHeading } from './FolderSearchResults';
 import { RevealContext, useFolderReveal } from './folder-reveal';
-import { useSessionAgeClock } from './useSessionAgeClock';
+import { SessionAge } from './SessionAge';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
 import { useConfirm } from './useConfirm';
+import ErrorText from './ErrorText';
 import { DIALOG_LAYER } from './layers';
-import { conversationMenuItems } from './session-conversation.js';
+import { sessionActions } from './session-menu';
 import { lazyPanel } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { MOUSE_DRAG_ACTIVATION, TOUCH_DRAG_ACTIVATION, DRAGGABLE_TOUCH_ACTION } from './dnd-activation';
@@ -36,7 +37,6 @@ import {
   stripSessionPrefix,
   canStopSession,
   compareSessionActivity,
-  timeAgo,
 } from './session-list-utils';
 // 机器名显示用短名、完整名放 title（共用模块，开发机面板/机器下拉同一份）
 import { shortMachineId } from './machine-name';
@@ -53,16 +53,6 @@ import { t as tNow } from './i18n';
 
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
-
-// 任务看板（docs/agent-tasks.md 6.1）在会话右键菜单里的两项。relay 不支持任务时 onAssignTask 不给，一项都不出。
-function taskMenuItems(callbacks, machineId, sessionId) {
-  if (!callbacks.onAssignTask) return [];
-  const on = callbacks.isTaskWorker(machineId, sessionId);
-  return [
-    { label: tNow('sessions.menuAssignTask'), icon: 'clipboard', onClick: () => callbacks.onAssignTask(machineId, sessionId) },
-    { label: tNow('sessions.menuWorker'), icon: 'inbox', checked: on, onClick: () => callbacks.onToggleWorker(machineId, sessionId, !on) },
-  ];
-}
 
 // agent 跨机迁移（docs/agent-tasks.md 6.1）在会话右键菜单里的一项。relay 不支持迁移时 onMigrate 不给，这一项不出。
 // 这个会话有没结束的迁移 →「迁移中…」打开同一个对话框看进度；否则能迁（三家 agent、绑定了对话、自己的）才给「迁移到…」。
@@ -123,7 +113,7 @@ function activateRow(e) {
 
 // ── 会话 Tab：置顶组 + 跨开发机的项目文件夹 + 未归类列表；重命名 + 拖拽 ──
 
-// inline 文本编辑（重命名会话/文件夹共用）
+// inline 文本编辑（重命名会话/文件夹共用）。onSubmit / onBlur 的第二个参数是预填的文字：没改过就不该发改名。
 function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel = undefined, T }) {
   const ref = useRef(null);
   useEffect(() => { if (ref.current) { ref.current.focus(); ref.current.select(); } }, []);
@@ -136,10 +126,10 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
       onMouseDown={e => e.stopPropagation()}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value); }
+        if (e.key === 'Enter') { e.preventDefault(); onSubmit(e.currentTarget.value, e.currentTarget.defaultValue); }
         else if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
       }}
-      onBlur={e => (onBlur || onSubmit)(e.currentTarget.value)}
+      onBlur={e => (onBlur || onSubmit)(e.currentTarget.value, e.currentTarget.defaultValue)}
       style={{
         flex: 1, minWidth: 0, fontSize: '0.78rem',
         background: T.bgBase, color: T.textPrimary,
@@ -150,31 +140,15 @@ function EditableText({ value, onSubmit, onCancel, onBlur = undefined, ariaLabel
   );
 }
 
-// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份，只是「置顶 / 取消置顶」随会话当前的状态换。
+// 会话右键菜单：置顶组、项目文件夹、未归类列表三处共用同一份；前面一段与手机版共用（session-menu.ts）。
 // 文件夹那几项在 relay 支持项目文件夹时才有（callbacks.folderPaths 为 null = 旧 relay）：
 // 文件夹树是这个人自己的、不分机器，所以哪台开发机上的会话、在不在置顶组里，都能直接挪。
 function sessionMenuItems(callbacks, session, machineId, onRename) {
   const sid = session.sessionId;
   const filed = Boolean(callbacks.folderPaths?.some(f => f.id === session.folderId));
   const items = [
-    isPinned(session)
-      ? { label: tNow('sessions.menuUnpin'), icon: 'pin-off', onClick: () => callbacks.onPinSession(machineId, sid, false) }
-      : { label: tNow('sessions.menuPin'), icon: 'pin', onClick: () => callbacks.onPinSession(machineId, sid, true) },
-    { label: tNow(session.hideFromNeedsYou ? 'sessions.menuShowNeedsYou' : 'sessions.menuHideNeedsYou'),
-      icon: session.hideFromNeedsYou ? 'arrow-up' : 'arrow-down',
-      onClick: () => callbacks.onNeedsYouHidden(machineId, sid, !session.hideFromNeedsYou) },
-    // 文件夹内置顶：只有归在文件夹里的会话有；每个文件夹一个，置顶这个会把原来的换下来
-    ...(filed ? [session.folderPinned
-      ? { label: tNow('sessions.menuUnpinInFolder'), icon: 'pin-off', onClick: () => callbacks.onPinInFolder(machineId, sid, false) }
-      : { label: tNow('sessions.menuPinInFolder'), icon: 'pin', onClick: () => callbacks.onPinInFolder(machineId, sid, true) }] : []),
-    ...(callbacks.onViewMessages ? [{ label: tNow('sessions.menuViewMessages'), icon: 'mail', onClick: () => callbacks.onViewMessages(machineId, sid) }] : []),
-    ...taskMenuItems(callbacks, machineId, sid),
+    ...sessionActions({ ...session, machineId }, { ...callbacks, filed, onRename }),
     ...migrateMenuItems(callbacks, session, machineId),
-    ...(session.canShare ? [{ label: tNow('sessions.menuShare'), icon: 'share', onClick: () => callbacks.onShare({ ...session, machineId }) }] : []),
-    // 改会话主人：只有管理员有（onTransfer 只在管理员时给）
-    ...(callbacks.onTransfer ? [{ label: tNow('sessions.menuTransfer'), icon: 'user', onClick: () => callbacks.onTransfer({ ...session, machineId }) }] : []),
-    { label: tNow('sessions.menuRename'), icon: 'pencil', onClick: onRename },
-    ...conversationMenuItems(session),
   ];
   if (!callbacks.folderPaths) return items;
   // 「移动到文件夹」是一层子菜单：按树的层级缩进、能搜索（搜出来显示完整路径）。文件夹一多，平铺在主菜单末尾就找不到了
@@ -225,7 +199,7 @@ function insertionLine(placement, T) {
 // msgBadge：会话间消息徽标（未读数 / ⇄ 等回复 / ⏸ 排队），见 SessionMessageBadge.jsx
 // taskIds / onOpenTask：它正在做的任务号（看板，relay 不支持时不给）
 // migrationBadge / onOpenMigration：迁移标记（迁移中 / 迁入中 / 迁移失败 / 已迁到…），点它打开迁移对话框；relay 不支持时不给
-const SessionItem = memo(function SessionItem({ compact, touchUi = false, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, age, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
+const SessionItem = memo(function SessionItem({ compact, touchUi = false, session, machineId, index, showMachine = false, inFolder = false, attention, depth, selected, isOpened, canStop, canClose, pinned, filing, openMenu, editing, setEditingKey, msgBadge, taskIds, migrationBadge, actions, T }) {
   const drag = useDraggable({
     id: `${attention ? 'attention' : (pinned ? 'pin' : 's')}:${machineId}:${session.sessionId}`,
     data: { kind: 'session', machineId, id: session.sessionId, folderId: session.folderId ?? null, index, pinned: isPinned(session) },
@@ -254,7 +228,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
     <>
       <SessionTaskBadge taskIds={taskIds} onOpenTask={id => actions.current.onOpenTask(id)} T={T} />
       <ShowBadge session={session} />
-      {session.autoSpawned && <span style={{ color: T.accent, fontSize: '0.66rem' }}>{t('tasks.autoWorker')}</span>}
+      {session.autoSpawned && <span style={{ color: T.accent, fontSize: T.fontCaption }}>{t('tasks.autoWorker')}</span>}
       <MigrationBadge badge={migrationBadge} onClick={id => actions.current.onMigrate(machineId, session.sessionId, id)} />
       <SessionMessageBadge badge={msgBadge} onOpen={() => actions.current.onViewMessages(machineId, session.sessionId)} />
     </>
@@ -286,7 +260,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
       <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
         <SessionLight phase={phase} />
         {editing ? (
-          <EditableText value={getRunningSessionTitle(session)} onSubmit={v => { actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
+          <EditableText value={getRunningSessionTitle(session)} onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) actions.current.onRenameSession(machineId, session.sessionId, v); setEditingKey(null); }} onCancel={() => setEditingKey(null)} T={T} />
         ) : (
           <button type="button" className="sess-name" title={getRunningSessionTitle(session)} style={{ background: 'none', padding: 0, border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: T.textPrimary, fontSize: '0.78rem', fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             <SessionName name={getRunningSessionTitle(session)} />
@@ -296,7 +270,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
           <span role="img" title={t('sessions.pinnedInFolder')} aria-label={t('sessions.pinnedInFolder')} data-folder-pinned
             style={{ color: T.textMuted, flexShrink: 0, display: 'inline-flex', alignItems: 'center' }}><Icon name="pin" size={11} /></span>
         )}
-        <span className="sess-time" style={{ color: T.textMuted, fontSize: '0.65rem', flexShrink: 0 }}>{age}</span>
+        <span className="sess-time" style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><SessionAge mtime={session.mtime} /></span>
         {touchUi && !editing && (
           <button
             type="button"
@@ -358,7 +332,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         </div>
       </div>
       {/* 元信息整枚换行，路径保留可省略的独立空间。 */}
-      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: '0.72rem' }}>
+      <div className="sess-meta" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 5px', minWidth: 0, fontSize: T.fontCaption }}>
         {stopping && <span className="sess-stopping" role="status" style={{ color: T.danger }}>{t('sessions.stopping')}</span>}
         {phase !== 'idle' && <span className="sess-status-text" style={{ color: T.textSecondary }}>{sessionLightTitle(phase)}</span>}
         {isOpened && <span style={{ color: selected ? T.accent : T.textSecondary }}>{t(selected ? 'sessions.selected' : 'sessions.opened')}</span>}
@@ -370,7 +344,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
             title={t('sessions.machineChipTitle', { machine: machineId })}
             style={{
               color: T.textSecondary, border: `1px solid ${T.border}`, borderRadius: '3px',
-              padding: '0 3px', fontSize: '0.6rem', fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
+              padding: '0 3px', fontSize: T.fontCaption, fontFamily: T.fontSans, flexShrink: 0, whiteSpace: 'nowrap',
             }}>{shortMachineId(machineId)}</span>
         )}
         {!compact && <>
@@ -380,7 +354,7 @@ const SessionItem = memo(function SessionItem({ compact, touchUi = false, sessio
         <div
           className="sess-cwd" dir="rtl"
           title={detailTitle}
-          style={{ flex: '1 1 3.5rem', minWidth: 0, textAlign: 'left', color: T.textMuted, fontSize: '0.68rem', fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          style={{ flex: '1 1 3.5rem', minWidth: 0, textAlign: 'left', color: T.textMuted, fontSize: T.fontCaption, fontFamily: T.fontMono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
         >
           <bdi>{detail}</bdi>
         </div>
@@ -403,7 +377,7 @@ function SessionRows({ sessions, list, rowProps, T }) {
     return (
       <SessionItem compact={callbacks.compact}
         key={k} index={s.folderOrder} session={s} machineId={machineId} depth={0}
-        selected={isSameSession(active, machineId, s.sessionId)} age={timeAgo(s.mtime)} {...rowProps}
+        selected={isSameSession(active, machineId, s.sessionId)} {...rowProps}
         isOpened={openSessionKeys.has(k)}
         msgBadge={callbacks.messageBadges?.get(k)}
         taskIds={callbacks.sessionTasks?.get(k)} migrationBadge={callbacks.sessionMigrations?.get(k)}
@@ -460,8 +434,8 @@ function GroupCounts({ sessions, current = false, T }) {
   const total = t('sessions.groupSessions', { count: sessions.length });
   return (
     <>
-      {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
-      <span title={total} style={{ ...COUNT_TEXT, fontSize: '0.7rem', color: T.textMuted }}>{total}</span>
+      {current && <span className="group-detail" title={t('sessions.currentInPinned')} style={{ fontSize: T.fontCaption, color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+      <span title={total} style={{ ...COUNT_TEXT, fontSize: T.fontCaption, color: T.textMuted }}>{total}</span>
       <FolderStatus counts={countSessionPhases(sessions)} />
     </>
   );
@@ -539,7 +513,7 @@ function PinnedGroup({ sessions, folders, collapse, pinnedCollapse, active, open
           />
         </div>}
       </div>
-      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={folderGroupMenu(menu, callbacks, setEditingKey, t)} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -585,7 +559,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
         {editing ? (
           <EditableText
             value={node.name}
-            onSubmit={(v) => { onRenameFolder(node.id, v); setEditingKey(null); }}
+            onSubmit={(v, prefilled) => { if (v.trim() !== prefilled) onRenameFolder(node.id, v); setEditingKey(null); }}
             onCancel={() => setEditingKey(null)}
             T={T}
           />
@@ -601,7 +575,7 @@ const FolderRow = memo(function FolderRow({ node, total, permission, question, d
           style={{ background: 'none', border: 'none', color: T.accent, cursor: 'pointer', padding: 3, minWidth: T.controlSize, minHeight: T.controlSize, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: T.radiusSm }}><Icon name="plus" size={16} /></button>
         {node.panel && <button type="button" aria-label={t('project.title')} title={t('project.title')} onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onOpenProject(node.id); }} style={{ background: 'none', border: 'none', color: T.textSecondary, cursor: 'pointer', padding: 3 }}><Icon name="folder-open" size={14} /></button>}
         <FolderStatus counts={{ permission, question, done, working, idle }} />
-        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: '0.7rem', flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
+        <span title={t('sessions.groupSessions', { count: total })} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}><Icon name="terminal" size={12} /> {total}</span>
         {/* 指到这一行时盖在最右边的会话数上（sidebar.css） */}
         <button type="button" className="folder-add" aria-label={t('sessions.menuNewSubfolder')} title={t('sessions.menuNewSubfolder')}
           onPointerDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onStartCreateFolder(node.id); }}
@@ -685,7 +659,7 @@ function DropStrip({ drop, className, text, T }) {
         margin: '4px 0.3rem 2px', padding: '0.35rem 0.6rem', textAlign: 'center',
         border: `1px dashed ${drop.isOver ? T.accent : T.border}`, borderRadius: T.radiusSm,
         background: drop.isOver ? T.accentDim : 'transparent',
-        color: drop.isOver ? T.accent : T.textMuted, fontSize: '0.68rem',
+        color: drop.isOver ? T.accent : T.textMuted, fontSize: T.fontCaption,
       }}
     >{text}</div>
   );
@@ -717,7 +691,7 @@ function ProjectFolders({ tree, collapse, draggingFiled, draggingNested, active,
       ))}
       {callbacks.folderDraft?.parentId === null && <DraftFolderRow parentId={null} depth={0} callbacks={callbacks} T={T} />}
       {tree.rootFolders.length === 0 && tree.pinnedFolders.length === 0 && !callbacks.folderDraft && (
-        <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: '0.7rem' }}>
+        <div className="project-empty" style={{ padding: '0.3rem 0.6rem', color: T.textMuted, fontSize: T.fontCaption }}>
           {t('sessions.projectsEmpty')}
           <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => callbacks.onStartCreateFolder(null)}
             style={{ marginLeft: '6px', background: T.bgCard, color: T.accent, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '4px 6px', cursor: 'pointer' }}>
@@ -785,14 +759,14 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
         <Icon name="chevron-right" size={12} style={{ transform: collapsed ? 'none' : 'rotate(90deg)', transition: 'transform 0.12s' }} />
         <Icon name="user" size={13} />
         <span title={label} style={{ flex: 1, minWidth: GROUP_NAME_MIN, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.78rem', fontWeight: 700 }}>{label}</span>
-        {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: '0.62rem', color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
+        {collapsed && containsActive && <span title={t('sessions.currentInGroup')} style={{ fontSize: T.fontCaption, color: T.accent, flexShrink: 0 }}>{t('sessions.current')}</span>}
         <GroupCounts sessions={sessions} T={T} />
       </button>
       <div id={contentId} hidden={collapsed} className="hare-expand" style={{ paddingLeft: '0.5rem' }}>
         {!collapsed && <FlatSessionRows sessions={sessions} active={active}
           openSessionKeys={openSessionKeys} callbacks={callbacks} />}
       </div>
-      {storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
     </div>
   );
 }
@@ -802,7 +776,6 @@ function OwnerGroup({ owner, isSelf, sessions, active, openSessionKeys, callback
 function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch, compact, onShare, onTransfer, activeSessions, projectFolders = null, openTerminals = [], active, selfUsername, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft = null, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder, onOpenProject, onLaunchFolder, messageBadges, onViewMessages, taskActions, migrationActions }) {
   // 触屏（没有悬停）：行上常驻停止按钮和「⋯」（SessionItem）
   const touchUi = useMediaQuery('(hover: none)');
-  useSessionAgeClock(activeSessions);
   const T = useTheme();
   const t = useT();
   // 鼠标：移动 5px 即开拖（避免点击会话项 attach 终端被误判为拖拽）。
@@ -949,7 +922,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
           </UnfiledList>}
         </DropHintContext.Provider></RevealContext.Provider>
       </DndContext>
-      {collapse.storageFailed && <p role="alert">{t('dashboard.machinePreferenceFailed')}</p>}
+      {collapse.storageFailed && <ErrorText compact>{t('dashboard.machinePreferenceFailed')}</ErrorText>}
     </div>
   );
 }
@@ -998,7 +971,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
               border: `1px solid ${tab === key ? T.border : 'transparent'}`,
               borderRadius: T.radiusSm,
               color: tab === key ? T.textPrimary : T.textMuted,
-              cursor: 'pointer', fontSize: '0.72rem', fontWeight: tab === key ? 600 : 400,
+              cursor: 'pointer', fontSize: T.fontCaption, fontWeight: tab === key ? 600 : 400,
               fontFamily: T.fontSans, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
             }}
@@ -1009,7 +982,7 @@ export default function SessionTabs({ compact = false, tab = 'running', onTabCha
                 background: tab === key ? T.accentDim : 'rgba(128,128,128,0.12)',
                 color: tab === key ? T.accent : T.textMuted,
                 borderRadius: T.radiusPill,
-                padding: '0 5px', fontSize: '0.62rem', fontWeight: 600,
+                padding: '0 5px', fontSize: T.fontBadge, fontWeight: 600,
               }}>{count}</span>
             )}
           </button>

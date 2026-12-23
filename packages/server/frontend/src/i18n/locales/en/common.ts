@@ -23,8 +23,6 @@ const en: DomainShape<typeof zh> = {
   delete: 'Delete',
   edit: 'Edit',
   rename: 'Rename',
-  create: 'New',
-  confirm: 'Confirm',
   retry: 'Retry',
   refresh: 'Refresh',
   loading: 'Loading…',
@@ -36,7 +34,6 @@ const en: DomainShape<typeof zh> = {
   none: 'None',
   unknown: 'Unknown',
   networkError: 'Could not reach the server',
-  requestFailed: 'Request failed',
   listSeparator: ', ',
 };
 

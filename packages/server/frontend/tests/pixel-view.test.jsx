@@ -89,13 +89,11 @@ describe('谁是谁：下发真实会话信息', () => {
     expect(typesOf('agentInfo')[0].info.label).toBe('alpha');
   });
 
-  test('同一个会话每次都得到同一个色相，不同会话错开 —— 这是「谁是谁」的第一道线索', () => {
+  test('没存过外观的会话不指定外观，由画布挑一个不重样的', () => {
     render([session({ sessionId: 'a' }), session({ sessionId: 'b' })]);
-    const [existing] = typesOf('existingAgents');
-    const hues = Object.values(existing.agentMeta).map(m => m.hueShift);
-    expect(hues).toHaveLength(2);
-    expect(hues[0]).not.toBe(hues[1]);
-    expect(hues.every(h => Number.isInteger(h) && h >= 0 && h < 360)).toBe(true);
+    const metas = Object.values(typesOf('existingAgents')[0].agentMeta);
+    expect(metas).toHaveLength(2);
+    for (const meta of metas) expect(Object.keys(meta)).toEqual(['seatId']);
   });
 });
 
@@ -140,13 +138,14 @@ describe('在干嘛：状态只跟着真实的 isRunning 走', () => {
 });
 
 describe('增删会话', () => {
-  test('新增会话 → agentCreated，并带上它的色相', () => {
+  test('新增会话 → agentCreated，并带上它存过的外观', () => {
+    localStorage.setItem('hare:pixelSeats', JSON.stringify({ 'workbox::b': { palette: 3, hueShift: 45, seatId: null } }));
     render([session({ sessionId: 'a' })]);
     messages.length = 0;
     render([session({ sessionId: 'a' }), session({ sessionId: 'b' })]);
     const created = typesOf('agentCreated');
     expect(created).toHaveLength(1);
-    expect(Number.isInteger(created[0].hueShift)).toBe(true);
+    expect(created[0]).toMatchObject({ palette: 3, hueShift: 45 });
   });
 
   test('会话消失 → agentClosed（画布上移除），不留幽灵', () => {
@@ -221,8 +220,9 @@ describe('离线会话 / 持久化 / 动作分流', () => {
   test('保存布局真的落到 localStorage（原来这条消息没人接，点保存是假的）', () => {
     render([session()]);
     const layout = { cols: 20, rows: 14, furniture: [] };
+    const signature = localStorage.getItem('hare:pixelLayoutSig:workbox');
     act(() => {
-      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout } }));
+      window.dispatchEvent(new window.CustomEvent('pixel:postMessage', { detail: { type: 'saveLayout', layout, machineKey: 'workbox', signature } }));
     });
     // 布局按机器分开存：一台机器一个标签页，切回来还得是自己那层楼
     expect(JSON.parse(localStorage.getItem('hare:pixelLayout:workbox'))).toEqual(layout);

@@ -75,7 +75,7 @@ function RosterRow({ entry, onPick }) {
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>{entry.label}</span>
         <span style={{
-          fontSize: 10.5, lineHeight: 1.3, color: 'var(--pixel-label-sub)',
+          fontSize: 12, lineHeight: 1.3, color: 'var(--pixel-label-sub)',
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         }}>
           <span style={{ color: attention || entry.phase === 'working' ? look.color : undefined, fontWeight: attention ? 700 : 500 }}>{detail}</span>
@@ -104,7 +104,7 @@ function CountChip({ n, color, kind }) {
   if (!n) return null;
   return (
     <span title={t(kind === 'waiting' ? 'pixel.countWaiting' : 'pixel.countWorking', { count: n })} style={{
-      display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 10.5, fontWeight: 700,
+      display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 12, fontWeight: 700,
       color, lineHeight: 1,
     }}>
       <span style={{ width: 6, height: 6, borderRadius: '50%', background: color }} />{n}
@@ -142,7 +142,7 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
           style={{
             ...toggleBtn,
             padding: floating ? '5px 9px' : '4px 6px',
-            fontSize: 11, display: 'flex', alignItems: 'center', gap: 6,
+            fontSize: 12, display: 'flex', alignItems: 'center', gap: 6,
             boxShadow: floating ? 'var(--pixel-shadow)' : undefined,
           }}
         >
@@ -178,8 +178,8 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
         display: 'flex', alignItems: 'center', gap: 8, padding: '7px 8px 7px 11px', flexShrink: 0,
         borderBottom: '1px solid var(--pixel-border)',
       }}>
-        <span style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: 0.3 }}>{t('pixel.rosterTitle')}</span>
-        <span style={{ fontSize: 10.5, color: 'var(--pixel-label-sub)' }}>{entries.length}</span>
+        <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.3 }}>{t('pixel.rosterTitle')}</span>
+        <span style={{ fontSize: 12, color: 'var(--pixel-label-sub)' }}>{entries.length}</span>
         <span style={{ flex: 1 }} />
         <CountChip n={attention} color="var(--pixel-done)" kind="waiting" />
         <CountChip n={working} color="var(--pixel-working)" kind="working" />
@@ -188,12 +188,12 @@ export default function SessionRoster({ entries, open, floating, onToggle, onPic
           data-testid="pixel-roster-toggle"
           onClick={onToggle}
           title={t('pixel.rosterCollapse')}
-          style={{ ...toggleBtn, padding: '3px 6px', fontSize: 11 }}
+          style={{ ...toggleBtn, padding: '3px 6px', fontSize: 12 }}
         >{floating ? '×' : '›'}</button>
       </div>
       <div style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '4px 0' }}>
         {entries.length === 0 ? (
-          <div style={{ padding: '14px 12px', fontSize: 11.5, color: 'var(--pixel-label-sub)' }}>{t('pixel.rosterEmpty')}</div>
+          <div style={{ padding: '14px 12px', fontSize: 12, color: 'var(--pixel-label-sub)' }}>{t('pixel.rosterEmpty')}</div>
         ) : entries.map((e) => <RosterRow key={e.key} entry={e} onPick={onPick} />)}
       </div>
     </div>

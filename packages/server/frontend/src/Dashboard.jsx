@@ -20,6 +20,7 @@ import { FeishuEnabled, returningProject, useFeishuProjectSelection } from './fe
 import FolderLaunch from './FolderLaunch';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { composerSession, useReportedMachines } from './composer-session';
+import { createDraftStore } from './composer-drafts';
 import NoticeStack from './NoticeStack';
 import { TerminalHeading } from './TerminalHeading';
 import { canMigrate, isOpenMigration } from './migrations';
@@ -59,7 +60,7 @@ import { encodeInput, FOCUS_TERMINAL_EVENT } from './terminal-io';
 import useSessionMessages from './useSessionMessages';
 import useTasks from './useTasks';
 import RebalanceSuggestions from './RebalanceSuggestions';
-import useMachineLoad from './useMachineLoad';
+import { createMachineLoadStore } from './machine-load-store';
 import { AccountLanguageSync } from './LanguagePicker';
 import { AccountAccentSync } from './AppearanceSettings';
 import { reportSessionAction, sendOrNotify } from './session-action-feedback';
@@ -79,7 +80,7 @@ const pillStyle = (T, active) => ({
   color: active ? T.accent : T.textMuted,
   borderRadius: T.radiusPill,
   cursor: 'pointer', padding: '3px 12px',
-  fontSize: '0.72rem', fontWeight: 500,
+  fontSize: T.fontCaption, fontWeight: 500,
   fontFamily: T.fontSans,
   transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
 });
@@ -118,6 +119,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const sidebar = useResizable({ collapsedWidth: 56, breakpoints: [COMPACT_SIDEBAR_WIDTH] });
   const [sidebarTab, setSidebarTab] = useState('running');
   const docTabs = useDocTabs();   // 右侧面板里开着的标签，每个会话一组
+  const [drafts] = useState(createDraftStore);
   const { panelHistories, projectId, initialDocumentId, initialUrl } = useFeishuProjectSelection();
   const [machineSnapshot, setOnlineMachines] = useState(null);
   const onlineMachines = machineSnapshot ?? EMPTY_MACHINES;
@@ -149,6 +151,15 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   }, [activeSessions]);
   const openTerminalsRef = useRef([]);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
+  const activeSessionsRef = useRef([]);
+  useEffect(() => { activeSessionsRef.current = activeSessions; }, [activeSessions]);
+  // 看过的会话，最近的在最后：关掉眼前的标签后切到上一个还在跑的
+  const recentKeys = useRef([]);
+  useEffect(() => {
+    if (!active) return;
+    const key = sessionKey(active.machineId, active.sessionId);
+    recentKeys.current = [...recentKeys.current.filter(k => k !== key), key];
+  }, [active]);
 
   // 线上换了前端产物（部署只 rsync dist、不重启服务）→ 提示这个开着好几天的标签页去刷新。
   // 不自动刷：页面上可能有没发出去的输入框内容，什么时候重载由用户决定。
@@ -222,8 +233,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const handleMigrationMessage = migrations.handleMessage;   // 引用稳定，同上
   const [migrateTarget, setMigrateTarget] = useState(null);  // 迁移对话框 { machineId, sessionId, migrationId }
   // 机器负载（machine_list 的 stats/load 与 machine_stats）。旧 relay 没有这些字段时 available 为假，界面照旧
-  const machineLoad = useMachineLoad();
-  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
+  const [machineLoad] = useState(createMachineLoadStore);
+  const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const handleLoadMessage = machineLoad.handleMessage;
 
   // relay 的 session_list 只含在线机器的会话（getAllSessions 遍历的就是在线机器），机器表只看 machine_list
@@ -260,11 +271,17 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   // 一律按 machineId + sessionId 认会话：两台机器上同名会话 很常见（见 session-key.js）。
   function closeTerminal(machineId, sessionId) {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
+    drafts.drop(machineId, sessionId);
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
+    // 已经不在的会话（上次留下的标签）不切过去：那里只有一片空终端
+    const lastSeen = (t) => recentKeys.current.indexOf(sessionKey(t.machineId, t.sessionId));
+    const [next] = remaining
+      .filter(t => activeSessionsRef.current.some(s => isSameSession(s, t.machineId, t.sessionId)))
+      .sort((a, b) => lastSeen(b) - lastSeen(a));
     setActive(cur => !isSameSession(cur, machineId, sessionId) ? cur
-      : (remaining[0] ? { machineId: remaining[0].machineId, sessionId: remaining[0].sessionId } : null));
+      : (next ? { machineId: next.machineId, sessionId: next.sessionId } : null));
   }
 
   // 断线后下一次自动重连的时刻（横幅倒计时）；「立即重连」按钮调 relayRef.current.now()
@@ -304,6 +321,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         setActiveSessions(prev => renameListedSession(prev, mid, oldSessionId, newSessionId));
         setOpenTerminals(prev => renameOpenTerminals(prev, mid, oldSessionId, newSessionId));
         docTabs.move(sessionKey(mid, oldSessionId), sessionKey(mid, newSessionId));
+        drafts.rename(mid, oldSessionId, newSessionId);
+        const oldKey = sessionKey(mid, oldSessionId);
+        recentKeys.current = recentKeys.current.map(k => (k === oldKey ? sessionKey(mid, newSessionId) : k));
         setActive(cur => (isSameSession(cur, mid, oldSessionId) && newSessionId
           ? { machineId: mid, sessionId: newSessionId } : cur));
       }
@@ -685,10 +705,9 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
         .view-pill:not(:disabled):hover { background: ${T.bgHover} !important; }
         .sidebar-btn:not(:disabled):active, .view-pill:not(:disabled):active { background: ${T.border} !important; }
         .sidebar-btn:focus-visible, .view-pill:focus-visible { outline: 2px solid ${T.accent}; outline-offset: 1px; }
-        .topbar-btn:hover { background: ${T.bgHover} !important; }
         @media (max-width: 768px) {
           button:not(:where(.sidebar-compact *)), [role="button"]:not(:where(.sidebar-compact *)), a:not(:where(.sidebar-compact *)) { min-height: 44px; min-width: 44px; }
-          .sess-item button, .folder-add-btn { min-width: 0; min-height: 0; }
+          .sess-item button { min-width: 0; min-height: 0; }
           .sess-item { padding: 0.5rem 0.6rem !important; }
         }
       `}</style>
@@ -783,7 +802,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                 {messaging.unreadTotal > 0 && <span style={{
                   position: 'absolute', top: '-4px', right: '-4px', padding: '0 3px',
                   borderRadius: T.radiusPill, background: T.accentFill, color: T.onAccent,
-                  fontSize: '0.6rem', lineHeight: '14px',
+                  fontSize: T.fontBadge, lineHeight: '14px',
                 }}>{messaging.unreadTotal > 99 ? '99+' : messaging.unreadTotal}</span>}
               </button>
             )}
@@ -950,7 +969,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   style={{
                     ...pillStyle(T, hideOthers),
                     padding: isMobile ? '3px 8px' : '3px 12px',
-                    fontSize: isMobile ? '0.68rem' : '0.72rem',
+                    fontSize: T.fontCaption,
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
                     display: 'inline-flex', alignItems: 'center', gap: '5px',
@@ -1028,6 +1047,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
                   key={sessionKey(term.machineId, term.sessionId)}
                   machineId={term.machineId}
                   sessionId={term.sessionId}
+                  drafts={drafts}
                   command={term.command}
                   folderId={launchFolders.current.get(sessionKey(term.machineId, term.sessionId))}
                   cwd={term.cwd}

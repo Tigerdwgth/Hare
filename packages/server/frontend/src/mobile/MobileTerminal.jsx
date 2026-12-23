@@ -21,6 +21,7 @@ import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-uplo
 import { createUploadTransport } from '../upload-transport';
 import { createTerminalTransport } from '../terminal-transport';
 import TerminalComposer from '../TerminalComposer';
+import { createDraftStore } from '../composer-drafts';
 import MobileKeyBar from './MobileKeyBar';
 import { readPermissionOptions } from './permission-options';
 import { useT } from '../i18n/react';
@@ -58,7 +59,7 @@ function MobileTerminalTab(props) {
   return <MountWhenShown visible={props.visible}><MobileTerminal {...props} /></MountWhenShown>;
 }
 
-function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, onClose }) {
+function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = undefined, supportsSkills = false, folderId = undefined, directUrls = undefined, visible, permissionPending, connected = ws?.readyState === WebSocket.OPEN, machineOffline = false, ended = false, drafts = undefined, onClose }) {
   const t = useT();
   const documents = useTerminalDocuments({ machineId, sessionId }, message => notify(message, true));
   // 终端区永远是深底；强调色（光标、选区、发送按钮、提示条）取 term* 令牌，跟着用户选的强调色变
@@ -91,6 +92,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
   const sentSizeRef = useRef(null);
   const composerRef = useRef(null);
+  const [draft] = useState(() => (drafts ?? createDraftStore()).of(machineId, sessionId));
   const fileInputRef = useRef(null);
   // 上传通道（读文件、发送、回执配对、断线处理，与桌面版共用，见 upload-transport.ts）。
   // 在效应里建：StrictMode 下效应会先清理一次再重跑，清理时 dispose 掉的那个不能再用。
@@ -733,6 +735,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         <TerminalComposer
           skillContext={{ ws, machineId, sessionId, harness, supportsSkills }}
           ref={composerRef}
+          draft={draft}
           disabled={!connected}
           disabledHint={ended ? t('terminal.sessionEnded') : undefined}
           onSendText={sendText}

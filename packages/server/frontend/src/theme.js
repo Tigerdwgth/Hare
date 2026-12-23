@@ -12,10 +12,11 @@ import { accentBase, DEFAULT_ACCENT } from './accent/presets';
 const BASE = {
   successDim:   'rgba(16,185,129,0.15)',
   dangerDim:    'rgba(239,68,68,0.15)',
+  fontBadge:    '0.6875rem',   // 只给数字角标和窄条按钮下的名字用（docs/appearance.md）
   fontCaption:  '0.75rem',
   fontBody:     '0.875rem',
   fontTitle:    '1.0625rem',
-  space1: 4, space2: 8, space3: 12, space4: 16, space5: 20, space6: 24,
+  space1: 4, space2: 8, space4: 16,
   controlSize:  'var(--hare-control-size, 28px)',
   radiusSm:     '6px',
   radiusMd:     '8px',
@@ -113,9 +114,6 @@ export const xtermTheme = (T) => ({
 
 export const DARK = getTheme(true);
 export const LIGHT = getTheme(false);
-
-// 向后兼容
-export const T = DARK;
 
 // React Context
 export const ThemeContext = createContext(DARK);

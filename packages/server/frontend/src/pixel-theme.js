@@ -55,11 +55,6 @@ export function pixelThemeCss(T) {
   --pixel-danger-bg: ${T.danger};
 
   /* characters and tool bubbles */
-  --pixel-agent-bg: ${T.bgCard};
-  --pixel-agent-hover-bg: ${T.bgHover};
-  --pixel-agent-border: ${T.border};
-  --pixel-agent-text: ${T.textPrimary};
-  --pixel-hint-bg: rgba(0,0,0,0.65);
   --pixel-status-active: ${T.working};
   --pixel-status-permission: ${T.danger};
 
@@ -94,10 +89,7 @@ export function pixelThemeCss(T) {
   /* leftover VS Code theme variables, mapped to this app's theme */
   --vscode-foreground: ${T.textPrimary};
   --vscode-editor-background: ${T.bgBase};
-  --vscode-widget-border: ${T.border};
   --vscode-list-activeSelectionBackground: ${T.accentDim};
-  --vscode-charts-red: ${T.danger};
-  --vscode-charts-green: ${T.success};
   --vscode-charts-yellow: ${T.warning};
   --vscode-charts-blue: ${T.accent};
 }

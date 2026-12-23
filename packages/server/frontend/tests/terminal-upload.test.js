@@ -8,7 +8,7 @@
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import {
-  filesFromDataTransfer, hasFiles, inferFileName, fileToBase64, quotePath,
+  filesFromDataTransfer, inferFileName, fileToBase64, quotePath,
   attachUploadHandlers,
 } from '../src/terminal-upload.js';
 
@@ -121,7 +121,6 @@ describe('filesFromDataTransfer', () => {
   test('纯文本剪贴板里没有文件', () => {
     const dt = makeDataTransfer([{ kind: 'string', type: 'text/plain' }]);
     expect(filesFromDataTransfer(dt)).toHaveLength(0);
-    expect(hasFiles(dt)).toBe(false);
   });
 
   test('空 dataTransfer 不抛异常', () => {

@@ -6,7 +6,6 @@ interface DebugViewProps {
   selectedAgent: number | null
   agentTools: Record<number, ToolActivity[]>
   agentStatuses: Record<number, string>
-  subagentTools: Record<number, Record<string, ToolActivity[]>>
   onSelectAgent: (id: number) => void
 }
 
@@ -16,16 +15,14 @@ const DEBUG_Z = 40
 function ToolDot({ tool }: { tool: ToolActivity }) {
   return (
     <span
-      className={tool.done ? undefined : 'pixel-agents-pulse'}
+      className="pixel-agents-pulse"
       style={{
         width: 6,
         height: 6,
         borderRadius: '50%',
-        background: tool.done
-          ? 'var(--vscode-charts-green, #89d185)'
-          : tool.permissionWait
-            ? 'var(--vscode-charts-yellow, #cca700)'
-            : 'var(--vscode-charts-blue, #3794ff)',
+        background: tool.permissionWait
+          ? 'var(--vscode-charts-yellow, #cca700)'
+          : 'var(--vscode-charts-blue, #3794ff)',
         display: 'inline-block',
         flexShrink: 0,
       }}
@@ -38,14 +35,14 @@ function ToolLine({ tool }: { tool: ToolActivity }) {
     <span
       style={{
         fontSize: '22px',
-        opacity: tool.done ? 0.5 : 0.8,
+        opacity: 0.8,
         display: 'flex',
         alignItems: 'center',
         gap: 5,
       }}
     >
       <ToolDot tool={tool} />
-      {tool.permissionWait && !tool.done ? 'Needs approval' : tool.status}
+      {tool.permissionWait ? 'Needs approval' : tool.status}
     </span>
   )
 }
@@ -55,15 +52,12 @@ export function DebugView({
   selectedAgent,
   agentTools,
   agentStatuses,
-  subagentTools,
   onSelectAgent,
 }: DebugViewProps) {
   const renderAgentCard = (id: number) => {
     const isSelected = selectedAgent === id
     const tools = agentTools[id] || []
-    const subs = subagentTools[id] || {}
     const status = agentStatuses[id]
-    const hasActiveTools = tools.some((t) => !t.done)
     return (
       <div
         key={id}
@@ -105,29 +99,8 @@ export function DebugView({
         </span>
         {(tools.length > 0 || status === 'waiting') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 1, marginTop: 4, paddingLeft: 4 }}>
-            {tools.map((tool) => (
-              <div key={tool.toolId}>
-                <ToolLine tool={tool} />
-                {subs[tool.toolId] && subs[tool.toolId].length > 0 && (
-                  <div
-                    style={{
-                      borderLeft: '2px solid var(--vscode-widget-border, rgba(255,255,255,0.12))',
-                      marginLeft: 3,
-                      paddingLeft: 8,
-                      marginTop: 1,
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 1,
-                    }}
-                  >
-                    {subs[tool.toolId].map((subTool) => (
-                      <ToolLine key={subTool.toolId} tool={subTool} />
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-            {status === 'waiting' && !hasActiveTools && (
+            {tools.map((tool) => <ToolLine key={tool.toolId} tool={tool} />)}
+            {status === 'waiting' && tools.length === 0 && (
               <span
                 style={{
                   fontSize: '22px',

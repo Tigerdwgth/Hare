@@ -16,7 +16,7 @@ export default function SessionMessageBadge({ badge, size = 'sm', onOpen }) {
   const T = useTheme();
   const t = useT();
   if (!badge || (!badge.unread && !badge.awaiting && !badge.queued)) return null;
-  const font = size === 'md' ? '0.68rem' : '0.6rem';
+  const font = size === 'md' ? T.fontCaption : T.fontBadge;
   const iconSize = size === 'md' ? 13 : 11;
   return (
     <button type="button" aria-label={t('sessions.menuViewMessages')}

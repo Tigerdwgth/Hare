@@ -45,16 +45,6 @@ export function getColorizedSprite(cacheKey: string, sprite: SpriteData, color: 
   return result
 }
 
-/** 当前缓存条数（单测用）。 */
-export function colorizeCacheSize(): number {
-  return colorizeCache.size
-}
-
-/** Clear all cached colorized sprites (e.g., on asset reload) */
-export function clearColorizeCache(): void {
-  colorizeCache.clear()
-}
-
 /**
  * Colorize a sprite using HSL transformation.
  *

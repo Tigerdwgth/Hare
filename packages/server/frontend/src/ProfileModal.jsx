@@ -196,7 +196,7 @@ export function ProfileEditor({ token, profile, onSaved, onClose, onBusyChange, 
               autoComplete="nickname"
               style={inputBase}
             />
-            <div style={{ marginTop: '0.35rem', fontSize: '0.72rem', color: T.textMuted }}>
+            <div style={{ marginTop: '0.35rem', fontSize: T.fontCaption, color: T.textMuted }}>
               {t('profile.nicknameEmptyHint', { username: profile?.username || '' })}
             </div>
           </div>
@@ -258,7 +258,7 @@ export default function ProfileModal({ token, profile, onClose, onSaved, onLogou
         <FeishuSettings token={token} />
 
         {/* 昵称可以随便改，用户名不能 —— 登录时要填的是它，这里得留个地方看得到 */}
-        <div style={{ marginTop: '1rem', fontSize: '0.72rem', color: T.textMuted, textAlign: 'center' }}>
+        <div style={{ marginTop: '1rem', fontSize: T.fontCaption, color: T.textMuted, textAlign: 'center' }}>
           {t('profile.signInAccount', { username: profile?.username || '' })}
         </div>
         <button type="button" onClick={() => confirm({

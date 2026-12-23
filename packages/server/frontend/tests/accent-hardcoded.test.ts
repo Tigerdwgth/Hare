@@ -54,3 +54,11 @@ test('src/ 里 var(--…) 用到的变量都有定义', () => {
   const missing = texts.flatMap(({ file, text }) => [...text.matchAll(/var\((--[\w-]+)/g)].filter((m) => !defined.has(m[1])).map((m) => `${file} ${m[1]}`));
   expect([...new Set(missing)]).toEqual([]);
 });
+
+// 最小的界面文字是 fontCaption（12px，docs/appearance.md）。文档面板、手机页和小镇画布里的浮层还没换完，先不查
+test('src/ 里没有写死的、小于 12px 的字号', () => {
+  const hits = sources().filter((f) => !/^src\/(docs|mobile|pixel-[\w-]+)\//.test(f)).flatMap((file) =>
+    readText(`packages/server/frontend/${file}`).split('\n').flatMap((line, i) =>
+      (line.match(/fontSize:[^,}]*/g) ?? []).filter((v) => [...v.matchAll(/'(0\.\d+)rem'/g)].some((m) => Number(m[1]) < 0.75)).map((v) => `${file}:${i + 1} ${v}`)));
+  expect(hits).toEqual([]);
+});

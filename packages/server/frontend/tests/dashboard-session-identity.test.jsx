@@ -139,6 +139,38 @@ describe('两台机器上的同名会话', () => {
   });
 });
 
+describe('关掉眼前的会话之后切到哪个', () => {
+  const SESSIONS = ['one', 'two', 'three', 'four'].map(id => ({ sessionId: id, cwd: `/w/${id}`, tool: 'bash' }));
+  const selected = () => host.querySelector('[data-terminal-heading]')?.textContent;
+  async function stop(sessionId) {
+    await act(async () => { ws().emit({ type: 'session_stopped', machineId: 'mA', sessionId }); });
+  }
+
+  test('切到最近看过、还在跑的那个（改过名的也算）；剩下的都不在了就回到空页', async () => {
+    // 上次留下的标签排在最前，会话早就结束了
+    localStorage.setItem('openTerminals', JSON.stringify([{ machineId: 'mA', sessionId: 'ended', cwd: '/w/ended', command: ['bash'] }]));
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: SESSIONS });
+    });
+    for (const id of ['one', 'two', 'three', 'one', 'four']) await click(item(`/w/${id}`));
+    await act(async () => {
+      ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'one', newSessionId: 'uno' });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: SESSIONS.map(s => (s.sessionId === 'one' ? { ...s, sessionId: 'uno' } : s)) });
+    });
+    await stop('four');
+    expect(selected()).toContain('uno');
+    await stop('uno');
+    expect(selected()).toContain('three');
+    await stop('three');
+    expect(selected()).toContain('two');
+    await stop('two');
+    expect(selected()).toBeUndefined();
+    expect(host.textContent).toContain('选择或新建会话');
+  });
+});
+
 describe('会话改名（session_renamed）', () => {
   test('新的会话列表还没到时点那一行：按新名打开，不会照旧名新建一个空会话', async () => {
     await boot();
@@ -182,6 +214,51 @@ describe('会话改名（session_renamed）', () => {
     const reopened = sent('open_terminal').map(m => `${m.machineId}:${m.sessionId}`);
     expect(reopened).toContain('mA:new');
     expect(reopened).not.toContain('mA:old');
+  });
+
+  test('没发出去的字和附件跟着改名走，没传完的附件按新名重传；关掉标签再打开是空的', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [{ machineId: 'mA' }] });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'old', cwd: '/a', tool: 'bash' }] });
+    });
+    await click(item('/a'));
+    const uploads = () => sent('upload_file').map(m => `${m.sessionId}:${m.name}`);
+    const files = [new File(['one'], 'one.bin'), new File(['two'], 'two.bin')];
+    await act(async () => {
+      const input = visibleComposer();
+      input.value = '写到一半的话';
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      const paste = new window.Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: { files, items: [], types: ['Files'] } });
+      input.dispatchEvent(paste);
+      await vi.waitFor(() => expect(uploads()).toEqual(['old:one.bin', 'old:two.bin']));
+    });
+    await act(async () => {   // 第一个传完了，第二个还在等回执
+      ws().emit({ type: 'file_uploaded', machineId: 'mA', uploadId: sent('upload_file')[0].uploadId, path: '/up/one.bin' });
+    });
+
+    await act(async () => {
+      ws().emit({ type: 'session_renamed', machineId: 'mA', oldSessionId: 'old', newSessionId: 'new' });
+      ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'new', cwd: '/a', tool: 'bash' }] });
+    });
+    expect(visibleComposer().value).toBe('写到一半的话');
+    await act(async () => { await vi.waitFor(() => expect(uploads()).toEqual(['old:one.bin', 'old:two.bin', 'new:two.bin'])); });
+    await act(async () => {
+      ws().emit({ type: 'file_uploaded', machineId: 'mA', uploadId: sent('upload_file')[2].uploadId, path: '/up/two.bin' });
+    });
+    await act(async () => {
+      visibleComposer().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(sent('terminal_input').map(m => decode(m.data)).join('')).toBe('/up/one.bin /up/two.bin 写到一半的话\r');
+
+    await act(async () => {
+      visibleComposer().value = '不要了';
+      visibleComposer().dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await click(item('/a').querySelector('button[title^="关闭此标签页"]'));
+    await click(item('/a'));
+    expect(visibleComposer().value).toBe('');
   });
 });
 

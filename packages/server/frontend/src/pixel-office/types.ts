@@ -77,7 +77,6 @@ export interface FurnitureInstance {
 export interface ToolActivity {
   toolId: string
   status: string
-  done: boolean
   permissionWait?: boolean
 }
 
@@ -210,10 +209,6 @@ export interface Character {
   bubbleTimer: number
   /** Timer to stay seated while inactive after seat reassignment (counts down to 0) */
   seatTimer: number
-  /** Whether this character represents a sub-agent (spawned by Task tool) */
-  isSubagent: boolean
-  /** Parent agent ID if this is a sub-agent, null otherwise */
-  parentAgentId: number | null
   /** Active matrix spawn/despawn effect, or null */
   matrixEffect: 'spawn' | 'despawn' | null
   /** Timer counting up from 0 to MATRIX_EFFECT_DURATION */

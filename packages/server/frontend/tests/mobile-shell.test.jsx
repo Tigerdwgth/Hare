@@ -731,6 +731,22 @@ describe('会话重命名', () => {
     expect(terminals()).toHaveLength(1);               // 还是一个终端，没有多开
   });
 
+  test('改名后输入框里没发出去的字还在', async () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+    const composer = () => host.querySelector('[data-terminal-composer]');
+    act(() => {
+      composer().value = '写到一半的话';
+      composer().dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    act(() => {
+      ws().emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'cc-one', newSessionId: 'alerts' });
+    });
+    expect(composer().value).toBe('写到一半的话');
+  });
+
   test('别的机器上同名会话改名，不动本机这个标签', () => {
     mount();
     feedSessions();

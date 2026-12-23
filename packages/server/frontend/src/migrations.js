@@ -21,7 +21,6 @@ const TERMINAL_STATES = new Set(['done', 'canceled', 'rolled_back', 'failed', 'b
 /** 已经动手的阶段（冻结之后、到结束之前）：源会话此时不能再碰。 */
 const RUNNING_STATES = new Set(['freezing', 'copying', 'starting', 'verifying', 'finishing', 'rolling_back']);
 
-export const isTerminalMigration = (m) => TERMINAL_STATES.has(m?.state);
 /** 还没结束（含规划中 / 待确认）：会话菜单里「迁移到…」改成「迁移中…」，点开看同一条。 */
 export const isOpenMigration = (m) => !!m && !TERMINAL_STATES.has(m.state);
 /** 已经开始搬（冻结之后）：界面上显示步骤进度。 */

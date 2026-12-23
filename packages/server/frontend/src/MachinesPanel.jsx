@@ -274,9 +274,9 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                     {m.label && <span style={{ color: T.textMuted, marginLeft: '8px', fontFamily: T.fontSans }}>{m.label}</span>}
                   </span>
                   {m.createdBy && (
-                    <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }} title={t('machines.installedByTitle')}>{t('machines.installedBy', { user: m.createdBy })}</span>
+                    <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }} title={t('machines.installedByTitle')}>{t('machines.installedBy', { user: m.createdBy })}</span>
                   )}
-                  <span style={{ color: T.textMuted, fontSize: '0.74rem', flexShrink: 0 }}>{since(m.lastSeen)}</span>
+                  <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{since(m.lastSeen)}</span>
                   <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}
                     title={t('machines.rotateTokenTitle')}>{t('machines.rotateToken')}</button>
                   <button type="button" disabled={busy} onClick={() => askRevoke(m.machineId)}
@@ -318,7 +318,7 @@ function TrustSharedAccount({ m, busy, onChange, T }) {
   const t = useT();
   const trusted = !!m.trustSharedAccount;
   return (
-    <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
+    <div style={{ margin: '6px 0 0 18px', fontSize: T.fontCaption, color: T.textMuted }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
         <input type="checkbox" checked={trusted} disabled={busy} aria-label={t('machines.trustToggleAria', { machineId: m.machineId })}
           onChange={e => onChange(e.target.checked)} />
@@ -352,7 +352,7 @@ function RelayStandby({ m, busy, onChange, T }) {
                   : null;
   const bad = status?.state === 'unavailable' || status?.state === 'failed';
   return (
-    <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
+    <div style={{ margin: '6px 0 0 18px', fontSize: T.fontCaption, color: T.textMuted }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
         <input type="checkbox" checked={on} disabled={busy} aria-label={t('machines.standbyToggleAria', { machineId: m.machineId })}
           onChange={e => onChange(e.target.checked)} />

@@ -40,7 +40,7 @@ export function taskFormStyles(T, large = false) {
       background: T.bgInput, color: T.textPrimary, fontSize: large ? '16px' : '0.78rem', fontFamily: T.fontSans,
       ...(large ? { minHeight: '44px' } : {}),
     },
-    label: { fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted, marginBottom: '3px', display: 'block' },
+    label: { fontSize: large ? '0.76rem' : T.fontCaption, color: T.textMuted, marginBottom: '3px', display: 'block' },
     /** 单选 / 复选框连同文字的那一块：手机上整块至少 40px 高、框放大，点文字也能选中 */
     choice: large
       ? { display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '0.86rem' }

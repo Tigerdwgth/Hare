@@ -13,7 +13,7 @@ import { useEscape } from './useDialogFocus';
 function MetaRow({ label, children }) {
   const T = useTheme();
   return (
-    <div style={{ display: 'flex', gap: '8px', fontSize: '0.72rem', minWidth: 0 }}>
+    <div style={{ display: 'flex', gap: '8px', fontSize: T.fontCaption, minWidth: 0 }}>
       <span style={{ color: T.textMuted, minWidth: '52px', flexShrink: 0, whiteSpace: 'nowrap' }}>{label}</span>
       <span style={{ color: T.textSecondary, minWidth: 0, flex: 1, overflow: 'hidden' }}>{children}</span>
     </div>
@@ -40,7 +40,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: '0.76rem' }}>{task.id}</span>
         <PriorityTag priority={task.priority} />
-        <span className="task-status" style={{ fontSize: '0.7rem', color: T.accent }}>{taskStatusLabel(task.status)}</span>
+        <span className="task-status" style={{ fontSize: T.fontCaption, color: T.accent }}>{taskStatusLabel(task.status)}</span>
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('tasks.closeEsc')} aria-label={t('tasks.closeDrawer')} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={15} /></button>
       </div>
@@ -62,7 +62,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
         )}
         {task.result && (
           <div>
-            <div style={{ fontSize: '0.7rem', color: T.textMuted, marginBottom: '3px' }}>{t('tasks.result')}</div>
+            <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '3px' }}>{t('tasks.result')}</div>
             <div className="task-result" style={{ fontSize: '0.78rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.result}</div>
           </div>
         )}
@@ -74,7 +74,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
         </div>
 
         <div>
-          <div style={{ fontSize: '0.7rem', color: T.textMuted, marginBottom: '3px' }}>{t('tasks.timeline')}</div>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '3px' }}>{t('tasks.timeline')}</div>
           <TaskTimeline task={task} now={now} />
         </div>
       </div>

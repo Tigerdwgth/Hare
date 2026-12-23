@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { test, expect } from 'vitest';
 import FolderLaunch, { folderLaunchDirectory } from '../src/FolderLaunch';
 import { ThemeContext, DARK } from '../src/theme';
-import { CLI_CMDS } from '../src/launch-config';
+import { CLI_CMDS, DEFAULT_LAUNCH_COMMAND } from '../src/launch-config';
 import { describeServerMessage } from '../src/i18n/server-errors';
 
 test('a completed launch cannot dismiss the draft opened after cancel', async () => {
@@ -138,4 +138,39 @@ test('从文件夹的 + 起会话不出现默认文件夹选项（一定归到�
       machines={[{ machineId: 'workbox', defaultWorkDir: '/home/alice' }]} sessions={[]} onLaunch={() => {}} onClose={() => {}} /></ThemeContext.Provider>));
     expect(host.querySelector('.launch-default-folder')).toBeNull();
   } finally { act(() => root.unmount()); host.remove(); }
+});
+
+test('opening the dialog selects the directory; Enter launches, but not the Enter that ends an input method composition', async () => {
+  const opener = document.createElement('button'); document.body.append(opener); opener.focus();
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const calls: unknown[][] = [];
+  const machines = [{ machineId: 'workbox', defaultWorkDir: '/home/alice' }, { machineId: 'gpubox1', defaultWorkDir: '/data' }];
+  try {
+    act(() => root.render(<ThemeContext.Provider value={DARK}><FolderLaunch machines={machines} sessions={[]}
+      defaultFolder={{ id: 'train', label: 'Train' }}
+      onLaunch={(...args) => { calls.push(args); }} onClose={() => calls.push(['close'])} /></ThemeContext.Provider>));
+    const input = () => host.querySelector<HTMLInputElement>('input[name=cwd]')!;
+    expect(document.activeElement).toBe(input());
+    expect([input().selectionStart, input().selectionEnd]).toEqual([0, '/home/alice'.length]);
+
+    // Choosing another machine rebuilds the field and leaves the focus on the machine list
+    const select = host.querySelector('select')!;
+    act(() => { select.focus(); select.value = 'gpubox1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(input().value).toBe('/data');
+    expect(document.activeElement).toBe(select);
+
+    const enter = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init });
+      act(() => { input().dispatchEvent(event); });
+      return event;
+    };
+    expect(enter({ isComposing: true }).defaultPrevented).toBe(true);
+    expect(enter({}).defaultPrevented).toBe(false);
+    // jsdom leaves out the browser's own step from Enter to submitting the form
+    await act(async () => input().form!.requestSubmit());
+    expect(calls).toEqual([['gpubox1', '/data', DEFAULT_LAUNCH_COMMAND, 'train'], ['close']]);
+  } finally { act(() => root.unmount()); host.remove(); }
+  expect(document.activeElement).toBe(opener);
+  opener.remove();
 });

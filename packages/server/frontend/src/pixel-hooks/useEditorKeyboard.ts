@@ -6,8 +6,6 @@ export function useEditorKeyboard(
   isEditMode: boolean,
   editorState: EditorState,
   onDeleteSelected: () => void,
-  onRotateSelected: () => void,
-  onToggleState: () => void,
   onUndo: () => void,
   onRedo: () => void,
   onEditorTick: () => void,
@@ -46,10 +44,6 @@ export function useEditorKeyboard(
         if (editorState.selectedFurnitureUid) {
           onDeleteSelected()
         }
-      } else if (e.key === 'r' || e.key === 'R') {
-        onRotateSelected()
-      } else if (e.key === 't' || e.key === 'T') {
-        onToggleState()
       } else if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
         e.preventDefault()
         onUndo()
@@ -63,5 +57,5 @@ export function useEditorKeyboard(
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [isEditMode, editorState, onDeleteSelected, onRotateSelected, onToggleState, onUndo, onRedo, onEditorTick, onCloseEditMode])
+  }, [isEditMode, editorState, onDeleteSelected, onUndo, onRedo, onEditorTick, onCloseEditMode])
 }

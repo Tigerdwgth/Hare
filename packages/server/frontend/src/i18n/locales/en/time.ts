@@ -4,7 +4,6 @@ import type zh from '../zh-CN/time';
 
 const en: DomainShape<typeof zh> = {
   justNow: 'just now',
-  never: 'never',
   minutesAgo: { one: '{count} minute ago', other: '{count} minutes ago' },
   hoursAgo: { one: '{count} hour ago', other: '{count} hours ago' },
   daysAgo: { one: '{count} day ago', other: '{count} days ago' },

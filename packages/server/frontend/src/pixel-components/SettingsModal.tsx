@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { vscode } from '../pixel-vscodeApi.js'
-import { isSoundEnabled, setSoundEnabled } from '../pixel-notificationSound.js'
+import { isSoundEnabled, setSoundEnabled } from '../sound.js'
 
 interface SettingsModalProps {
   isOpen: boolean
@@ -129,7 +129,6 @@ export function SettingsModal({ isOpen, onClose, isDebugMode, onToggleDebugMode 
             const newVal = !isSoundEnabled()
             setSoundEnabled(newVal)
             setSoundLocal(newVal)
-            vscode.postMessage({ type: 'setSoundEnabled', enabled: newVal })
           }}
           onMouseEnter={() => setHovered('sound')}
           onMouseLeave={() => setHovered(null)}

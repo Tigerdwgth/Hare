@@ -50,7 +50,7 @@ export function UsageTrend({ rows, keys, label, since, until }: {
           const { key, costUSD: value } = row;
           const h = value / max * plot;
           bottom -= h;
-          return <rect key={key} x={56+i*step} y={bottom} width={Math.max(1, step*.72)} height={h} fill={usageColor(j)} stroke={T.bgCard} strokeWidth=".5" tabIndex={0} aria-label={`${date} · ${label(key)} · USD ${value.toFixed(2)}`}>
+          return <rect key={key} x={56+i*step} y={bottom} width={Math.max(1, step*.72)} height={h} fill={usageColor(j)} stroke={T.bgCard} strokeWidth=".5" aria-label={`${date} · ${label(key)} · USD ${value.toFixed(2)}`}>
             <title>{`${date} · ${j+1}. ${label(key)} · USD ${value.toFixed(2)}`}</title>
           </rect>;
         })}{(i === 0 || i === dates.length-1 || (dates.length > 5 && i === Math.floor(dates.length/2))) &&

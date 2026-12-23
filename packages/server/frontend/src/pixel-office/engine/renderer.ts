@@ -5,8 +5,8 @@ import { getCharacterSprites, BUBBLE_PERMISSION_SPRITE, BUBBLE_WAITING_SPRITE } 
 import { getCharacterSprite } from './characters.js'
 import { renderMatrixEffect } from './matrixEffect.js'
 import { getStatusPalette } from '../statusPalette.js'
-import { getColorizedFloorSprite, hasFloorSprites, WALL_COLOR } from '../floorTiles.js'
-import { hasWallSprites, getWallInstances, wallColorToHex } from '../wallTiles.js'
+import { getColorizedFloorSprite, WALL_COLOR } from '../floorTiles.js'
+import { wallColorToHex } from '../wallTiles.js'
 import {
   CHARACTER_SITTING_OFFSET_PX,
   CHARACTER_Z_SORT_OFFSET,
@@ -25,7 +25,6 @@ import {
   BUBBLE_FADE_DURATION_SEC,
   BUBBLE_SITTING_OFFSET_PX,
   BUBBLE_VERTICAL_OFFSET_PX,
-  FALLBACK_FLOOR_COLOR,
   SEAT_OWN_COLOR,
   SEAT_AVAILABLE_COLOR,
   SEAT_BUSY_COLOR,
@@ -39,7 +38,6 @@ import {
   GHOST_INVALID_TINT,
   SELECTION_HIGHLIGHT_COLOR,
   DELETE_BUTTON_BG,
-  ROTATE_BUTTON_BG,
 } from '../../pixel-constants.js'
 
 // ── Render functions ────────────────────────────────────────────
@@ -54,7 +52,6 @@ export function renderTileGrid(
   cols?: number,
 ): void {
   const s = TILE_SIZE * zoom
-  const useSpriteFloors = hasFloorSprites()
   const tmRows = tileMap.length
   const tmCols = tmRows > 0 ? tileMap[0].length : 0
   const layoutCols = cols ?? tmCols
@@ -75,15 +72,9 @@ export function renderTileGrid(
       // Skip VOID tiles entirely (transparent)
       if (tile === TileType.VOID) continue
 
-      if (tile === TileType.WALL || !useSpriteFloors) {
-        // Wall tiles or fallback: solid color
-        if (tile === TileType.WALL) {
-          const colorIdx = r * layoutCols + c
-          const wallColor = tileColors?.[colorIdx]
-          ctx.fillStyle = wallColor ? wallColorToHex(wallColor) : WALL_COLOR
-        } else {
-          ctx.fillStyle = FALLBACK_FLOOR_COLOR
-        }
+      if (tile === TileType.WALL) {
+        const wallColor = tileColors?.[r * layoutCols + c]
+        ctx.fillStyle = wallColor ? wallColorToHex(wallColor) : WALL_COLOR
         ctx.fillRect(offsetX + c * s, offsetY + r * s, s, s)
         continue
       }
@@ -91,7 +82,7 @@ export function renderTileGrid(
       // Floor tile: get colorized sprite
       const colorIdx = r * layoutCols + c
       const color = tileColors?.[colorIdx] ?? { h: 0, s: 0, b: 0, c: 0 }
-      const sprite = getColorizedFloorSprite(tile, color)
+      const sprite = getColorizedFloorSprite(color)
       const cached = getCachedSprite(sprite, zoom)
       ctx.drawImage(cached, offsetX + c * s, offsetY + r * s)
     }
@@ -209,6 +200,7 @@ export function renderSeatIndicators(
   seats: Map<string, Seat>,
   characters: Map<number, Character>,
   selectedAgentId: number | null,
+  canTakeSeat: (seatId: string) => boolean,
   hoveredTile: { col: number; row: number } | null,
   offsetX: number,
   offsetY: number,
@@ -229,11 +221,11 @@ export function renderSeatIndicators(
     if (selectedChar.seatId === uid) {
       // Selected agent's own seat — blue
       ctx.fillStyle = SEAT_OWN_COLOR
-    } else if (!seat.assigned) {
+    } else if (canTakeSeat(uid)) {
       // Available seat — green
       ctx.fillStyle = SEAT_AVAILABLE_COLOR
     } else {
-      // Busy (assigned to another agent) — red
+      // Busy, or in another room — red
       ctx.fillStyle = SEAT_BUSY_COLOR
     }
     ctx.fillRect(x, y, s, s)
@@ -414,53 +406,6 @@ export function renderDeleteButton(
   return { cx, cy, radius }
 }
 
-export function renderRotateButton(
-  ctx: CanvasRenderingContext2D,
-  col: number,
-  row: number,
-  _w: number,
-  _h: number,
-  offsetX: number,
-  offsetY: number,
-  zoom: number,
-): RotateButtonBounds {
-  const s = TILE_SIZE * zoom
-  // Position to the left of the delete button (which is at top-right corner)
-  const radius = Math.max(BUTTON_MIN_RADIUS, zoom * BUTTON_RADIUS_ZOOM_FACTOR)
-  const cx = offsetX + col * s - 1
-  const cy = offsetY + row * s - 1
-
-  // Circle background
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2)
-  ctx.fillStyle = ROTATE_BUTTON_BG
-  ctx.fill()
-
-  // Circular arrow icon
-  ctx.strokeStyle = '#fff'
-  ctx.lineWidth = Math.max(BUTTON_LINE_WIDTH_MIN, zoom * BUTTON_LINE_WIDTH_ZOOM_FACTOR)
-  ctx.lineCap = 'round'
-  const arcR = radius * BUTTON_ICON_SIZE_FACTOR
-  ctx.beginPath()
-  // Draw a 270-degree arc
-  ctx.arc(cx, cy, arcR, -Math.PI * 0.8, Math.PI * 0.7)
-  ctx.stroke()
-  // Draw arrowhead at the end of the arc
-  const endAngle = Math.PI * 0.7
-  const endX = cx + arcR * Math.cos(endAngle)
-  const endY = cy + arcR * Math.sin(endAngle)
-  const arrowSize = radius * 0.35
-  ctx.beginPath()
-  ctx.moveTo(endX + arrowSize * 0.6, endY - arrowSize * 0.3)
-  ctx.lineTo(endX, endY)
-  ctx.lineTo(endX + arrowSize * 0.7, endY + arrowSize * 0.5)
-  ctx.stroke()
-  ctx.restore()
-
-  return { cx, cy, radius }
-}
-
 // ── Speech bubbles ──────────────────────────────────────────────
 
 export function renderBubbles(
@@ -508,7 +453,6 @@ export interface ButtonBounds {
 }
 
 export type DeleteButtonBounds = ButtonBounds
-export type RotateButtonBounds = ButtonBounds
 
 export interface EditorRenderState {
   showGrid: boolean
@@ -521,11 +465,8 @@ export interface EditorRenderState {
   selectedW: number
   selectedH: number
   hasSelection: boolean
-  isRotatable: boolean
   /** Updated each frame by renderDeleteButton */
   deleteButtonBounds: DeleteButtonBounds | null
-  /** Updated each frame by renderRotateButton */
-  rotateButtonBounds: RotateButtonBounds | null
   /** Whether to show ghost border (expansion tiles outside grid) */
   showGhostBorder: boolean
   /** Hovered ghost border tile col (-1 to cols) */
@@ -540,6 +481,8 @@ export interface SelectionRenderState {
   hoveredTile: { col: number; row: number } | null
   seats: Map<string, Seat>
   characters: Map<number, Character>
+  /** 选中的人能不能改坐这个座位 */
+  canTakeSeat: (seatId: string) => boolean
 }
 
 export function renderFrame(
@@ -576,21 +519,13 @@ export function renderFrame(
 
   // Seat indicators (below furniture/characters, on top of floor)
   if (selection) {
-    renderSeatIndicators(ctx, selection.seats, selection.characters, selection.selectedAgentId, selection.hoveredTile, offsetX, offsetY, zoom)
+    renderSeatIndicators(ctx, selection.seats, selection.characters, selection.selectedAgentId, selection.canTakeSeat, selection.hoveredTile, offsetX, offsetY, zoom)
   }
 
-  // Build wall instances for z-sorting with furniture and characters
-  const wallInstances = hasWallSprites()
-    ? getWallInstances(tileMap, tileColors, layoutCols)
-    : []
-  const allFurniture = wallInstances.length > 0
-    ? [...wallInstances, ...furniture]
-    : furniture
-
-  // Draw walls + furniture + characters (z-sorted)
+  // Draw furniture + characters (z-sorted)
   const selectedId = selection?.selectedAgentId ?? null
   const hoveredId = selection?.hoveredAgentId ?? null
-  renderScene(ctx, allFurniture, characters, offsetX, offsetY, zoom, selectedId, hoveredId)
+  renderScene(ctx, furniture, characters, offsetX, offsetY, zoom, selectedId, hoveredId)
 
   // Speech bubbles (always on top of characters)
   renderBubbles(ctx, characters, offsetX, offsetY, zoom)
@@ -609,14 +544,8 @@ export function renderFrame(
     if (editor.hasSelection) {
       renderSelectionHighlight(ctx, editor.selectedCol, editor.selectedRow, editor.selectedW, editor.selectedH, offsetX, offsetY, zoom)
       editor.deleteButtonBounds = renderDeleteButton(ctx, editor.selectedCol, editor.selectedRow, editor.selectedW, editor.selectedH, offsetX, offsetY, zoom)
-      if (editor.isRotatable) {
-        editor.rotateButtonBounds = renderRotateButton(ctx, editor.selectedCol, editor.selectedRow, editor.selectedW, editor.selectedH, offsetX, offsetY, zoom)
-      } else {
-        editor.rotateButtonBounds = null
-      }
     } else {
       editor.deleteButtonBounds = null
-      editor.rotateButtonBounds = null
     }
   }
 

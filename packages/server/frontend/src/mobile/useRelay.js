@@ -8,7 +8,7 @@ import { applyPin, applyNeedsYouHidden } from '../session-pins';
 import { playSound } from '../sound';
 import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
-import useMachineLoad from '../useMachineLoad';
+import { createMachineLoadStore } from '../machine-load-store';
 import useNotices from '../useNotices';
 import { reportSessionAction, sendOrNotify } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
@@ -96,7 +96,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const projectFolders = useProjectFolders(send, setActiveSessions, notify);
   const handleFolderMessage = projectFolders.handleMessage;
   // 机器负载（machine_list 的 stats/load 与 machine_stats），机器胶囊里显示
-  const machineLoad = useMachineLoad();
+  const [machineLoad] = useState(createMachineLoadStore);
   const handleLoadMessage = machineLoad.handleMessage;
 
   const loggedIn = Boolean(token);

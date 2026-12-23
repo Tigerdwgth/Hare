@@ -28,6 +28,7 @@ import { useAttentionFavicon } from '../useAttentionFavicon';
 import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
+import { createDraftStore } from '../composer-drafts';
 import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
@@ -140,12 +141,14 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   // 而那是个 ws 回调，拿到的是首次渲染的旧闭包 —— 所以读的是 ref 而不是 state。
   // 关掉的正好是当前那个时，接力给剩下的第一个还在跑的（都不在就第一个），别让界面空在那儿。
   const launchFolders = useRef(new Map());
+  const [drafts] = useState(createDraftStore);   // 输入框里没发出去的字，跟着会话改名走
   const openTerminalsRef = useRef(openTerminals);
   useEffect(() => { openTerminalsRef.current = openTerminals; }, [openTerminals]);
   const activeSessionsRef = useRef([]);
 
   const closeTab = useCallback((machineId, sessionId) => {
     launchFolders.current.delete(sessionKey(machineId, sessionId));
+    drafts.drop(machineId, sessionId);
     const remaining = openTerminalsRef.current.filter(t => !isSameSession(t, machineId, sessionId));
     openTerminalsRef.current = remaining;
     setOpenTerminals(remaining);
@@ -161,6 +164,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   // 规则与桌面版共用（session-key.js 的 renameOpenTerminals）。
   const handleSessionRenamed = useCallback((machineId, oldSessionId, newSessionId) => {
     if (!oldSessionId || !newSessionId || oldSessionId === newSessionId) return;
+    drafts.rename(machineId, oldSessionId, newSessionId);
     setOpenTerminals(renameOpenTerminals(openTerminalsRef.current, machineId, oldSessionId, newSessionId));
     setActive(cur => (isSameSession(cur, machineId, oldSessionId) ? { machineId, sessionId: newSessionId } : cur));
   }, []);
@@ -288,7 +292,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useDocumentTitle(drawerOpen ? null : activeSession, titleView, waitingCount);
   useAttentionFavicon(waitingCount > 0);
 
-  const rebalance = migrations.available && <RebalanceSuggestions suggestions={machineLoad.rebalanceSuggestions} onPick={setMigrateTarget} />;
+  const rebalance = migrations.available && <RebalanceSuggestions loads={machineLoad} onPick={setMigrateTarget} />;
   const sessionListProps = {
     onRecentShow: sessionShow.enabled ? session => { setDrawerOpen(false); docTabs.select(sessionKey(session.machineId, session.sessionId), null); setDocsSession({...session,recent:true}); } : undefined,
     isAdmin,
@@ -390,6 +394,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
               key={sessionKey(t.machineId, t.sessionId)}
               machineId={t.machineId}
               sessionId={t.sessionId}
+              drafts={drafts}
               command={t.command}
               folderId={launchFolders.current.get(sessionKey(t.machineId, t.sessionId))}
               cwd={t.cwd}

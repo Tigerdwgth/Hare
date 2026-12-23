@@ -23,7 +23,7 @@ import { Icon } from './icons';
 
 const SELECT_STYLE = (T) => ({
   padding: '3px 6px', background: T.bgBase, border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-  color: T.textPrimary, fontSize: '0.72rem', fontFamily: T.fontSans,
+  color: T.textPrimary, fontSize: T.fontCaption, fontFamily: T.fontSans,
 });
 
 const TaskCard = memo(function TaskCard({ task, assignee, assigneeLabel, reviewer, now, dragging, onOpen, onOpenSession, onDragStart, onDragEnd }) {
@@ -51,7 +51,7 @@ const TaskCard = memo(function TaskCard({ task, assignee, assigneeLabel, reviewe
       style={{
         background: T.bgCard, border: `1px solid ${T.border}`, borderLeft: `3px solid ${priorityColor(T, task.priority)}`,
         borderRadius: T.radiusSm, padding: '7px 8px', marginBottom: '6px', cursor: 'pointer',
-        display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.72rem',
+        display: 'flex', flexDirection: 'column', gap: '4px', fontSize: T.fontCaption,
         opacity: dragging ? 0.4 : task.pending ? 0.7 : 1,
       }}
     >
@@ -100,8 +100,8 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 10px', borderBottom: `1px solid ${T.border}` }}>
-        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: T.textPrimary }}>{column.label}</span>
-        <span className="column-count" style={{ fontSize: '0.66rem', color: T.textMuted }}>{list.length}</span>
+        <span style={{ fontSize: T.fontCaption, fontWeight: 700, color: T.textPrimary }}>{column.label}</span>
+        <span className="column-count" style={{ fontSize: T.fontCaption, color: T.textMuted }}>{list.length}</span>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '8px' }}>
         {children(list)}
@@ -109,7 +109,7 @@ function Column({ column, list, canceled, draggedTask, onDropTask, children }) {
           <div style={{ marginTop: '6px' }}>
             <button
               type="button" aria-expanded={showCanceled} onClick={() => setShowCanceled(v => !v)}
-              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: '0.7rem', padding: '2px 0', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+              style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', fontSize: T.fontCaption, padding: '2px 0', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
             ><Icon name={showCanceled ? 'chevron-down' : 'chevron-right'} size={12} />{t('tasks.canceledToggle', { count: canceled.length })}</button>
             {showCanceled && <div className="task-canceled-list">{children(canceled)}</div>}
           </div>
@@ -138,7 +138,7 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
         <button type="button" aria-label={t('common.close')} title={t('common.close')} onClick={onClose} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={14} /></button>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '6px 8px' }}>
-        {todo.length === 0 && <div style={{ color: T.textMuted, fontSize: '0.74rem', padding: '8px 4px' }}>{t('tasks.noTodoTasks')}</div>}
+        {todo.length === 0 && <div style={{ color: T.textMuted, fontSize: T.fontCaption, padding: '8px 4px' }}>{t('tasks.noTodoTasks')}</div>}
         {todo.map(task => (
           <button
             key={task.id} type="button" data-task-id={task.id}
@@ -146,20 +146,20 @@ function AssignToSessionDialog({ target, tasks, onCreate, onClose }) {
             style={{
               display: 'flex', alignItems: 'center', gap: '6px', width: '100%', padding: '6px', marginBottom: '4px',
               background: 'none', border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer',
-              color: T.textPrimary, fontSize: '0.74rem', textAlign: 'left',
+              color: T.textPrimary, fontSize: T.fontCaption, textAlign: 'left',
             }}
           >
             <span style={{ color: T.textMuted, fontFamily: T.fontMono }}>{task.id}</span>
             <PriorityTag priority={task.priority} />
             <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{task.title}</span>
-            {task.assignee && <span style={{ color: T.textMuted, fontSize: '0.66rem' }}>{t('tasks.handoverTag')}</span>}
+            {task.assignee && <span style={{ color: T.textMuted, fontSize: T.fontCaption }}>{t('tasks.handoverTag')}</span>}
           </button>
         ))}
       </div>
       <div style={{ padding: '8px 12px', borderTop: `1px solid ${T.border}` }}>
         <button type="button" onClick={onCreate} style={{
           background: T.accentDim, border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill,
-          cursor: 'pointer', padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600,
+          cursor: 'pointer', padding: '4px 12px', fontSize: T.fontCaption, fontWeight: 600,
           display: 'inline-flex', alignItems: 'center', gap: '4px',
         }}><Icon name="plus" size={13} />{t('tasks.newTaskForSession')}</button>
       </div>
@@ -216,7 +216,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
           type="button" onClick={() => setCreating({})}
           style={{
             background: T.accentFill, border: 'none', color: T.onAccent, borderRadius: T.radiusPill, cursor: 'pointer',
-            padding: '4px 12px', fontSize: '0.74rem', fontWeight: 600, fontFamily: T.fontSans,
+            padding: '4px 12px', fontSize: T.fontCaption, fontWeight: 600, fontFamily: T.fontSans,
             display: 'inline-flex', alignItems: 'center', gap: '4px',
           }}
         ><Icon name="plus" size={13} />{t('tasks.newTaskButton')}</button>
@@ -231,7 +231,7 @@ export default function TaskBoard({ tasks, username, activeSessions, onOpenSessi
           <option value="">{t('tasks.allAgents')}</option>
           {options.agents.map(a => <option key={a} value={a}>{a}</option>)}
         </select>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: T.textSecondary, cursor: 'pointer' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: T.fontCaption, color: T.textSecondary, cursor: 'pointer' }}>
           <input type="checkbox" aria-label={t('tasks.onlyMineLabel')} checked={filter.mine} onChange={e => setFilter(f => ({ ...f, mine: e.target.checked }))} />
           {t('tasks.onlyMine')}
         </label>
