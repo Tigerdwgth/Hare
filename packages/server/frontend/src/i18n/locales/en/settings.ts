@@ -22,6 +22,7 @@ const en: DomainShape<typeof zh> = {
   tabPhone: 'Phone',
   phoneHint: "Scan with your phone's camera to open Hare in its browser, then sign in with the same account. The phone must be able to reach this address.",
   phoneQr: 'QR code of {address}',
+  phoneQrFailed: 'Could not draw the QR code. Reload this page, or type the address below into the phone. ({reason})',
   phoneLocalhost: 'This page was opened at a local address ({host}) that your phone cannot reach. Open it at an address the phone can reach, and a QR code appears here.',
   signInAccount: 'Signed in as {username}',
   changePassword: 'Change password',

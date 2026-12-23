@@ -21,6 +21,7 @@ export default {
   tabPhone: '手机',
   phoneHint: '用手机相机扫一扫，在手机浏览器里打开 Hare，再用同一个账号登录。手机要能访问这个地址。',
   phoneQr: '{address} 的二维码',
+  phoneQrFailed: '二维码没画出来。刷新页面再试，或者在手机上输入下面的地址。（{reason}）',
   phoneLocalhost: '这一页是用本机地址（{host}）打开的，手机访问不到。换成手机能访问的地址打开，这里就会显示二维码。',
   signInAccount: '登录账号 {username}',
   changePassword: '修改密码',

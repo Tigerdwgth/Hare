@@ -73,3 +73,12 @@ test.each(['http://localhost:3000/', 'http://127.0.0.1:3000/', 'http://[::1]:300
   expect(image()).toBeNull();
   expect(panel().querySelector('code')).toBeNull();
 });
+
+test('二维码画不出来（换了版本，旧页面的那一块已经删了）：说出来，地址照样能用', async () => {
+  const draw = vi.spyOn(qrcode, 'toString').mockRejectedValue(new Error('Failed to fetch dynamically imported module'));
+  await openPhoneTab('http://192.0.2.10:3000/', null);
+  await vi.waitFor(async () => { await act(async () => {}); expect(panel().querySelector('[role="alert"]')).not.toBeNull(); });
+  draw.mockRestore();
+  expect(panel().querySelector('[role="alert"]')!.textContent).toContain('页面');
+  expect(panel().querySelector('code')!.textContent).toBe('http://192.0.2.10:3000/m');
+});
