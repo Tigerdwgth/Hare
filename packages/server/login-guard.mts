@@ -4,8 +4,8 @@
 //      不按 IP 记：跟随者 relay 把请求转给主时不带客户端地址，主这边看到的全是跟随者。
 //      不存在的用户名同样计数、同样锁：否则「这个名字会不会被锁」本身就能用来枚举账号。
 //      代价是别人可以故意输错把某个账号锁上一阵子（锁的时长有上限，成功登录一次就清零）。
-//   2. BcryptGate：bcrypt（bcryptjs，纯 JS，cost 12）跑在主线程上，一次两三百毫秒。并发上限之外的排队，
-//      等太久就回「忙」，不让一阵登录请求把 relay 的事件循环（终端转发、心跳）拖住。
+//   2. BcryptGate：bcrypt 在唯一的 worker 线程里算（password-hash.mts，一次一两百毫秒），一次放一个进去，其余的在这里排队，
+//      等太久就回「忙」。排队的请求会占满名额：有人拿随机用户名不停地刷时，真的登录也可能等到「忙」。
 // 失败名额在跑 bcrypt 之前就占上（reserve）：等比对完才计数的话，同时发几十个请求能一口气绕过次数上限。
 
 import crypto from 'node:crypto';
@@ -21,9 +21,9 @@ const FORGET_MS = 60 * 60_000;
 /** 记录条数上限：有人拿海量随机用户名来刷时，表不会无限长 */
 const MAX_ENTRIES = 10_000;
 
-/** 同时跑几个 bcrypt */
-const BCRYPT_CONCURRENCY = 4;
-/** 排队最多等多久（bcryptjs 在主线程上轮流跑，4 个并发并不并行，留宽一些） */
+/** 同时跑几个 bcrypt：只有一个 worker 线程，放两个进去也是轮流算 */
+const BCRYPT_CONCURRENCY = 1;
+/** 排队最多等多久 */
 const BCRYPT_QUEUE_MS = 10_000;
 
 /** 还锁着：retryAfterMs 之后再试。 */

@@ -2,9 +2,11 @@
 // 登录限速（login-guard.mts + index.js 的 /api/login + auth.js 的 bcrypt 闸）：
 //   - 真 relay（helpers/task-relay.js）、真 HTTP、真 bcrypt：连续输错到次数就 429、锁着时对的密码也进不去、成功清零、
 //     同时发一批请求也绕不过次数上限、不存在的用户名同样被锁、存在与不存在的用户名耗时同一个量级；
+//   - 一阵登录请求不拖住事件循环（bcrypt 在 worker 线程里，password-hash.mts）；
 //   - LoginThrottle / BcryptGate 本身：注入时钟验锁的时长翻倍与上限、到期后能再试、表的大小有上限；排队超时回「忙」。
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { test, before, after } from 'node:test';
 import taskRelay from './helpers/task-relay.js';
 import { LoginThrottle, LoginLockedError, BcryptGate, AuthBusyError } from '../login-guard.mts';
@@ -88,6 +90,16 @@ test('存在与不存在的用户名：比对耗时同一个量级（不存在�
   // cost 12 的 bcrypt 至少几十毫秒；旧代码里不存在的用户名一两毫秒就回来了
   assert.ok(a > 20, `不存在的用户名太快：${a.toFixed(1)}ms`);
   assert.ok(a > p / 4 && a < p * 4, `耗时差太多：存在 ${p.toFixed(1)}ms，不存在 ${a.toFixed(1)}ms`);
+});
+
+test('一阵不认识的用户名来登录：比对在 worker 线程里，事件循环不停', async () => {
+  const delay = monitorEventLoopDelay({ resolution: 5 });
+  delay.enable();
+  const results = await Promise.all(Array.from({ length: 6 }, (_, i) => login(`flood-${i}`, 'x')));
+  delay.disable();
+  assert.deepEqual(results.map(r => r.status), Array(6).fill(401));
+  const meanMs = delay.mean / 1e6;
+  assert.ok(meanMs < 40, `事件循环平均停了 ${meanMs.toFixed(0)}ms`);
 });
 
 test('LoginThrottle：锁的时长翻倍、有上限；到期后能再试一次（那一次失败又加锁）；成功清零', () => {

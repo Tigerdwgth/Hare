@@ -69,6 +69,7 @@
     "packages/server/doc-annotations.mts",
     "packages/server/local-docs.mts",
     "packages/server/login-guard.mts",
+    "packages/server/password-hash.mts",
     "packages/server/folder-panel-http.mts",
     "packages/server/feishu-http.mts",
     "packages/server/feishu-embed.mts",
