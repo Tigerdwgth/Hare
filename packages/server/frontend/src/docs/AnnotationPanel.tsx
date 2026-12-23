@@ -55,11 +55,13 @@ function ThreadCard({
 }) {
   const t = useT();
   const [draft, setDraft] = useState(''),
-    [edit, setEdit] = useState<string | null>(null),
+    // 正在改的那条留言。和没发出去的回复分开放：改完或取消，回复还在
+    [edit, setEdit] = useState<{ id: string; text: string } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [assigned, setAssigned] = useState(false);
   const [target, setTarget] = useState('');
+  const text = edit ? edit.text : draft;
   const draftVersion = useRef(0);
   const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
   const chosen = sessions.find((s) => key(s) === target) || sessions[0];
@@ -69,9 +71,9 @@ function ThreadCard({
     setError('');
     try {
       await request({ ...fields, threadId: thread.id });
-      if ((fields.action === 'edit' || fields.action === 'reply') && submitted === draftVersion.current) {
-        setDraft('');
-        setEdit(null);
+      if (submitted === draftVersion.current) {
+        if (fields.action === 'edit') setEdit(null);
+        if (fields.action === 'reply') setDraft('');
       }
       if (fields.action === 'assign') setAssigned(true);
     } catch (e) {
@@ -98,8 +100,7 @@ function ThreadCard({
               <button
                 disabled={busy}
                 onClick={() => {
-                  setEdit(c.id);
-                  setDraft(c.text);
+                  setEdit({ id: c.id, text: c.text });
                 }}
               >
                 {t('project.editComment')}
@@ -114,23 +115,26 @@ function ThreadCard({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void apply(edit ? { action: 'edit', commentId: edit, text: draft } : { action: 'reply', text: draft });
+          void apply(edit ? { action: 'edit', commentId: edit.id, text } : { action: 'reply', text });
         }}
       >
         <textarea
           aria-label={t(edit ? 'project.editComment' : 'project.reply')}
           placeholder={t(edit ? 'project.editComment' : 'project.reply')}
-          value={draft}
-          onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
+          value={text}
+          onChange={(e) => {
+            draftVersion.current++;
+            if (edit) setEdit({ ...edit, text: e.target.value });
+            else setDraft(e.target.value);
+          }}
         />
-        <button disabled={busy || !draft.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
+        <button disabled={busy || !text.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
         {edit && (
           <button
             type="button"
             onClick={() => {
               draftVersion.current++;
               setEdit(null);
-              setDraft('');
             }}
           >
             {t('common.cancel')}

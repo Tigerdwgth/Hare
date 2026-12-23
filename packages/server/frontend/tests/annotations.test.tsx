@@ -81,6 +81,17 @@ test('select, annotate, reply, edit, delete, resolve, locate after edits and sen
     ws.resume();
     await until(() => host.querySelectorAll('.annotation-comment').length === 2);
     expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="回复"]')!.value).toBe('Next reply');
+    // 正在写的回复不被「编辑」冲掉：取消、保存之后都还在
+    const box = (label: string) => host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+    await click('编辑批注');
+    expect(box('编辑批注').value).toBe('Check this date');
+    await click('取消');
+    expect(box('回复').value).toBe('Next reply');
+    await click('编辑批注');
+    await fill('编辑批注', 'Check the date');
+    await click('保存');
+    await until(() => host.querySelector('.annotation-comment p')?.textContent === 'Check the date' && !!box('回复'));
+    expect(box('回复').value).toBe('Next reply');
     await click('编辑批注');
     await fill('编辑批注', 'Confirmed');
     ws.pause();
