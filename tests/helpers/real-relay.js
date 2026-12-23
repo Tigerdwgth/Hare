@@ -26,14 +26,19 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
   await require('../../packages/server/notify-store.js').init();
   const { machineToken } = machineTokens.redeemInvite(machineTokens.createInvite({ machineId }).code);
 
-  const server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, app) : http.createServer(app);
   const web = tls ? https : http;
   const trust = tls ? { ca: tls.cert } : {};
-  const relay = new RelayServer();
-  global.relayServer = relay;
-  relay.attachToHttpServer(server);
-  await new Promise((r) => server.listen(0, host, r));
-  const { port } = server.address();
+  let relay;
+  let server;
+  async function listen(onPort) {
+    server = tls ? https.createServer({ key: tls.key, cert: tls.cert }, app) : http.createServer(app);
+    relay = new RelayServer();
+    global.relayServer = relay;
+    relay.attachToHttpServer(server);
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(onPort, host, resolve); });
+    return server.address().port;
+  }
+  const port = await listen(0);
   const authority = `${host}:${port}`;
 
   function request(method, pathname, { token, body } = {}) {
@@ -74,7 +79,16 @@ async function startRealRelay({ dataDir, machineId, admin = ['admin', 'admin-pas
     await new Promise((r) => server.close(r));
   }
 
-  return { relay, server, port, machineToken, wsUrl: `${tls ? 'wss' : 'ws'}://${authority}/ws`, httpBase: `${tls ? 'https' : 'http'}://${authority}`, request, openAdminBrowser, close };
+  /** 重启 relay：所有连接收到 1012，过 downMs 在同一个端口上用同一个库再起一个。浏览器和开发机自己重连。 */
+  async function restart(downMs) {
+    const stopped = close();
+    server.closeAllConnections();   // 空闲的 keep-alive；升级过的 WebSocket 不在内，它们按关闭帧自己断
+    await stopped;
+    await new Promise((r) => { setTimeout(r, downMs); });
+    await listen(port);
+  }
+
+  return { get relay() { return relay; }, get server() { return server; }, restart, port, machineToken, wsUrl: `${tls ? 'wss' : 'ws'}://${authority}/ws`, httpBase: `${tls ? 'https' : 'http'}://${authority}`, request, openAdminBrowser, close };
 }
 
 module.exports = { startRealRelay };

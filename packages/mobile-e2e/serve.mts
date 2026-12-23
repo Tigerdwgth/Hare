@@ -1,6 +1,7 @@
 // packages/mobile-e2e/serve.mts
 // 手机客户端端到端测试的服务端：真 relay + 真 daemon + 一个真 zmx 会话（tests/helpers/daemon-rig.mts），
-// 另起两个网页服务：「其他来源」，用来证明原生桥不理它；「证书不可信」，https，证书现场自签。
+// 另起几个测试要用的地址：「其他来源」的网页（证明原生桥不理它）、「证书不可信」（https，证书现场自签）、转到 relay 的地址、
+// 不认识 app 的服务器、relay 的第二个入口，和一个控制口（重启 relay、关开第二个入口）。
 //
 //   node packages/mobile-e2e/serve.mts --state <文件> [--host 127.0.0.1] [--public-host <host>]
 //
@@ -12,6 +13,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -36,11 +38,21 @@ export interface ServeState {
   sessionId: string;
   /** relay 上直接浏览的一份项目网页（/preview/…），打开就试桥。 */
   previewUrl: string;
+  /** 把每个请求 302 到 relay 的地址，像只负责跳转的旧入口。 */
+  redirectOrigin: string;
+  /** 有 /m 但从不用桥的服务器，像接桥之前的 relay。 */
+  silentOrigin: string;
+  /** 同一个 relay 的第二个入口。 */
+  entryOrigin: string;
+  /** POST <controlUrl>/relay/restart、/entry/close、/entry/open，做完才应答。 */
+  controlUrl: string;
 }
 
 const MACHINE = 'workbox';
 const SESSION = 'notes';
 const ACCOUNT = { username: 'admin', password: 'admin-pass' };   // real-relay.js 的管理员，只在这个临时 relay 里有效
+/** 重启时 relay 不在的时间：够手机发现断线并试着重连。 */
+const RELAY_DOWN_MS = 3000;
 const PAGE_DIR = path.join(import.meta.dirname, 'page');
 
 const { values } = parseArgs({
@@ -71,15 +83,19 @@ async function listen(server: http.Server | https.Server, cleanup: FixtureCleanu
   return `${publicHost}:${(server.address() as AddressInfo).port}`;
 }
 
+/** 起一个 http 网站，返回它的来源。 */
+async function startSite(cleanup: FixtureCleanup, answer: http.RequestListener): Promise<string> {
+  return `http://${await listen(http.createServer(answer), cleanup)}`;
+}
+
 /** /m 是对话框测试页（app 把它当服务器连），/moved 跳到 movedTo，其余地址是试桥的网页。 */
 async function startOtherOrigin(movedTo: string, cleanup: FixtureCleanup): Promise<string> {
   const probe = probePage('Other origin');
   const dialogs = fs.readFileSync(path.join(PAGE_DIR, 'dialogs.html'), 'utf8');
-  const server = http.createServer((req, res) => {
+  return startSite(cleanup, (req, res) => {
     if (req.url === '/moved') res.writeHead(302, { Location: movedTo }).end();
     else res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(req.url === '/m' ? dialogs : probe);
   });
-  return `http://${await listen(server, cleanup)}`;
 }
 
 /** 名字和日期都对，只有签发者不可信。 */
@@ -89,6 +105,45 @@ async function startUntrustedOrigin(dir: string, cleanup: FixtureCleanup): Promi
     '-keyout', key, '-out', cert, '-subj', '/CN=workbox', '-addext', `subjectAltName=IP:${publicHost}`], { stdio: 'pipe' });
   const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (_req, res) => { res.end('unexpected'); });
   return `https://${await listen(server, cleanup)}`;
+}
+
+const showPage = (page: string): http.RequestListener => (_req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(page); };
+
+/** relay 的第二个入口：另一个端口上原样转发 TCP。关掉时连着的一起断，再开还是原来的端口。 */
+class Entry {
+  port = 0;
+  private server: net.Server | null = null;
+  private sockets = new Set<net.Socket>();
+  private relayPort: number;
+
+  constructor(relayPort: number) {
+    this.relayPort = relayPort;
+  }
+
+  async open(): Promise<void> {
+    this.server = net.createServer((phone) => {
+      const relay = net.connect(this.relayPort, host);
+      for (const [socket, other] of [[phone, relay], [relay, phone]] as const) {
+        this.sockets.add(socket);
+        socket.on('error', () => other.destroy());
+        socket.on('close', () => { this.sockets.delete(socket); other.destroy(); });
+        socket.pipe(other);
+      }
+    });
+    this.server.listen(this.port, host);
+    await once(this.server, 'listening');
+    this.port = (this.server.address() as AddressInfo).port;
+  }
+
+  async close(): Promise<void> {
+    const server = this.server;
+    if (!server) return;
+    this.server = null;
+    const closed = once(server, 'close');
+    server.close();
+    for (const socket of this.sockets) socket.destroy();
+    await closed;
+  }
 }
 
 async function start(cleanup: FixtureCleanup): Promise<ServeState> {
@@ -117,12 +172,32 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   const grant = await until(() => rig.browser.msgs.find((m) => m.type === 'site_granted' && m.requestId === requestId), '拿到预览凭据') as BrowserMessage & { url?: string };
   if (!grant.url) throw new Error(`拿不到预览凭据：${grant.error}`);
 
+  const entry = new Entry(rig.relay.port);
+  await entry.open();
+  cleanup.defer(() => entry.close());
+
   const origin = `http://${publicHost}:${rig.relay.port}`;
+  const commands: Record<string, () => Promise<void>> = {
+    '/relay/restart': () => rig.relay.restart(RELAY_DOWN_MS),
+    '/entry/close': () => entry.close(),
+    '/entry/open': () => entry.open(),
+  };
   const untrustedOrigin = await startUntrustedOrigin(rig.data, cleanup);
   return {
     origin,
     otherOrigin: await startOtherOrigin(`${untrustedOrigin}/m`, cleanup),
     untrustedOrigin,
+    redirectOrigin: await startSite(cleanup, (req, res) => { res.writeHead(302, { location: origin + req.url }).end(); }),
+    silentOrigin: await startSite(cleanup, showPage('<!doctype html><html lang="en"><title>Old</title><body><h1>Old server</h1></body></html>\n')),
+    entryOrigin: `http://${publicHost}:${entry.port}`,
+    controlUrl: await startSite(cleanup, (req, res) => {
+      const command = req.method === 'POST' ? commands[req.url ?? ''] : undefined;
+      if (!command) { res.writeHead(404).end(); return; }
+      command().then(() => res.writeHead(204).end(), (error: Error) => {
+        console.error(error);
+        res.writeHead(500).end(error.message);
+      });
+    }),
     ...ACCOUNT,
     machineId: MACHINE,
     sessionId: SESSION,
