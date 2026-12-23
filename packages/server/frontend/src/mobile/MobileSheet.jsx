@@ -43,7 +43,7 @@ function Shell({ title, subtitle, onClose, children, closeButton = true }) {
           borderTop: `1px solid ${T.border}`,
           // 底部横条区域要让位，否则最后一行按钮被系统手势条压住
           paddingBottom: 'calc(8px + env(safe-area-inset-bottom, 0px))',
-          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column',
+          maxHeight: 'min(84%, var(--app-height))', display: 'flex', flexDirection: 'column', overflowY: 'auto',
           outline: 'none',
         }}
       >

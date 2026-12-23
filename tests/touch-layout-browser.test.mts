@@ -194,6 +194,22 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
     await page.close();
   });
 
+  test('phone on its side with the keyboard open: a sheet that does not fit scrolls', async t => {
+    const page = await open('/m', { width: 844, height: 390, mobile: true }, t.signal);
+    await page.waitForEl('button[aria-label="Session actions"]');
+    await page.clickEl('button[aria-label="Session actions"]');
+    await page.waitForEl('[role=dialog] button');
+    await page.evaluate(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.textContent.startsWith('Rename')).click(); true`);
+    await page.waitForEl('[role=dialog] input');
+    await page.evaluate(`Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => 150 }); visualViewport.dispatchEvent(new Event('resize')); true`);
+    await t.waitFor(async () => {
+      const last = await page.evaluate(`(() => { const b = [...document.querySelectorAll('[role=dialog] button')].at(-1); b.scrollIntoView({ block: 'nearest' });
+        const r = b.getBoundingClientRect(); return { bottom: r.bottom, hit: b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) }; })()`);
+      assert.ok(last.hit && last.bottom < 151, JSON.stringify(last));
+    }, { timeout: 2000 });
+    await page.close();
+  });
+
   const TERMINAL = '.xterm-rows';
   /** Size of the session on its machine, as the relay last asked for it */
   const lastSize = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open');
