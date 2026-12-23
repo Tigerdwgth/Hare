@@ -171,6 +171,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
+  const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
   const questionDock = useQuestionCollapse(messaging.questions);
 
   useEffect(() => {
@@ -280,8 +281,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
   const docTabs = useDocTabs();
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
-  const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
-  const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
+  const directEnabled = relayHas(DIRECT_FEATURE);
+  const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: relayHas('show/1'),
     username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
     viewing: docsSession || (readingTerminal ? activeSession : null),
     onOpen: ref => {
@@ -353,7 +354,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   return (
     <ConfirmContext.Provider value={setConfirming}>
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
-    <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
+    <FeishuEnabled.Provider value={relayHas('feishu-doc-sync/1')}>
     <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',

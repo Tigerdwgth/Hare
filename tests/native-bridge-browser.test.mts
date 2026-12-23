@@ -204,6 +204,45 @@ describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome
     await p.page.close();
   });
 
+  test('an app that only knows hello: the note about the sign-in can be read and the key bar stays on the screen', async t => {
+    const app = new StandInApp('ios', []);
+    const p = await openApp(t, app);
+    const notch = 59;
+    await p.page.s('Emulation.setSafeAreaInsetsOverride', { insets: { top: notch, topMax: notch, bottom: 34, bottomMax: 34 } });
+    await p.load();
+    await p.signIn('alice');
+    await p.tap('notes');
+    const note = () => p.page.evaluate(`(() => {
+      const note = [...document.querySelectorAll('[role=alert]')].find(e => e.textContent.includes('could not save your sign-in'));
+      const dock = document.querySelector('.mobile-terminal-dock'), header = document.querySelector('.mobile-header');
+      if (!note || !dock) return null;
+      const text = document.createRange();
+      text.selectNodeContents(note);
+      const light = color => color.match(/[\\d.]+/g).slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [low, high] = [light(getComputedStyle(note).color), light(getComputedStyle(note).backgroundColor)].sort((a, b) => a - b);
+      return { contrast: (high + 0.05) / (low + 0.05), top: text.getBoundingClientRect().top, gap: header.getBoundingClientRect().top - note.getBoundingClientRect().bottom,
+        dockBottom: dock.getBoundingClientRect().bottom, height: innerHeight };
+    })()`);
+    await p.eventually(async () => assert.ok(await note()));
+    const seen = await note();
+    assert.ok(seen.contrast >= 4.5, JSON.stringify(seen));
+    assert.ok(seen.top >= notch, JSON.stringify(seen));
+    assert.equal(seen.gap, 0);
+    assert.equal(seen.dockBottom, seen.height);
+
+    // Nothing was ever stored, so there is nothing left to warn about
+    await p.tap('More', '.mobile-header');
+    await p.tap('Profile', '[role="dialog"]');
+    await p.tap('Sign out', '[aria-label="Profile"]');
+    await p.tap('Sign out', '[role="alertdialog"]');
+    await p.eventually(async () => assert.equal(await p.signInPage(), true));
+    await p.eventually(() => assert.ok(app.payloads('ticket.clear').length === 0));
+    assert.equal(await p.page.evaluate(`document.querySelectorAll('[role=alert]').length`), 0);
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
   test('an app that does not answer: an error page, no sign-in form, nothing from the page storage', async t => {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true, scale: 1, isolated: true, signal: t.signal });
     let sockets = 0;
