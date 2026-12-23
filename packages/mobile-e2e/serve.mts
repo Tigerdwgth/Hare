@@ -16,6 +16,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createDaemonRig, until } from '../../tests/helpers/daemon-rig.mts';
 import { FixtureCleanup } from '../../tests/helpers/fixture-cleanup.mts';
@@ -119,6 +120,23 @@ class Entry {
   }
 }
 
+/**
+ * 每个 HTTP 请求记一行：几点、哪个路径、结果、用时。app 那头等不到应答时，看这里就知道请求到没到、答没答完。
+ * 路径不带查询串，/preview 后面也不写：那里面是票和凭据。
+ */
+function logRequests(server: Server): void {
+  const say = (text: string): void => console.log(`[http] ${new Date().toISOString().slice(11, 23)} ${text}`);
+  server.prependListener('request', (req: http.IncomingMessage, res: http.ServerResponse) => {
+    const started = performance.now();
+    const pathname = (req.url ?? '').split('?')[0].replace(/^\/preview\/.*/, '/preview/…');
+    res.once('close', () => say(`${req.method} ${pathname} ${res.writableFinished ? res.statusCode : '没答完就断了'} ${Math.round(performance.now() - started)}ms`));
+  });
+  server.on('connection', (socket: net.Socket) => {
+    const opened = performance.now();
+    socket.once('close', () => { if (!socket.bytesRead) say(`一个连接开了 ${Math.round(performance.now() - opened)}ms，什么也没发`); });
+  });
+}
+
 async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   const zmx = createIsolatedZmx('hmb-');
   if (!zmx) throw new Error(String(zmxSkipReason()));
@@ -132,6 +150,7 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
     extraEnv: { TMUX: undefined, TMUX_PANE: undefined, TMUX_TMPDIR: tmuxDir },
   });
   cleanup.defer(() => rig.close());
+  logRequests(rig.relay.server);
   const project = path.join(rig.data, 'board');
   fs.mkdirSync(project);
   fs.writeFileSync(path.join(project, 'index.html'), probePage('Preview'));
@@ -152,7 +171,7 @@ async function start(cleanup: FixtureCleanup): Promise<ServeState> {
   const at = (port: number) => `http://${publicHost}:${port}`;
   const origin = at(rig.relay.port);
   const commands: Record<string, () => Promise<void>> = {
-    '/relay/restart': () => rig.relay.restart(RELAY_DOWN_MS),
+    '/relay/restart': async () => { await rig.relay.restart(RELAY_DOWN_MS); logRequests(rig.relay.server); },
     '/entry/close': () => entry.close(),
     '/entry/open': () => entry.open(),
   };
