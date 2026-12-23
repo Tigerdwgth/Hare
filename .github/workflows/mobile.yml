@@ -237,7 +237,7 @@ jobs:
           working-directory: packages/android
           script: |
             adb shell dumpsys webviewupdate | grep -i 'current webview package'
-            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.hareE2e="$(base64 -w0 "$RUNNER_TEMP/e2e.json")"
+            ./device-tests.sh "$RUNNER_TEMP/e2e.json"
 
       - name: relay 日志
         if: failure()
@@ -250,3 +250,4 @@ jobs:
           path: |
             packages/android/app/build/reports/androidTests
             packages/android/app/build/outputs/connected_android_test_additional_output
+            packages/android/app/build/outputs/logcat.txt

@@ -1,7 +1,5 @@
 package hare.android
 
-import android.content.Intent
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleService
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,7 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The pinned libraries that no screen uses yet, called on a device so that a version that does not fit shows up here. */
+/** Pinned libraries that no other test reaches, called on a device so that a version that does not fit shows up here. */
 @RunWith(AndroidJUnit4::class)
 class LibrariesTest {
     @Test
@@ -28,8 +26,7 @@ class LibrariesTest {
     }
 
     @Test
-    fun customTabsAndLifecycleServiceFitThisBuild() {
-        assertEquals(Intent.ACTION_VIEW, CustomTabsIntent.Builder().build().intent.action)
+    fun lifecycleServiceFitsThisBuild() {
         var state: Lifecycle.State? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync { state = LifecycleService().lifecycle.currentState }
         assertEquals(Lifecycle.State.INITIALIZED, state)

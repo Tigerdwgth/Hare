@@ -1,0 +1,236 @@
+package hare.android
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.webkit.WebViewCompat
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/** The relay's page inside the app, used like a person does. */
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 30)
+class PageTest {
+    private val relay = LiveRelay.fromArguments()
+
+    @Test
+    fun theTicketIsStoredEncryptedAndNowhereElse() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        val server = savedServers().single()
+        waitFor("the ticket") { savedTicket(server) != null }
+        live.reopen()
+        live.waitForPage("the session list without signing in", "document.querySelector('.mobile-session-row')")
+        screenshot("signed-in")
+        val token = checkNotNull(savedTicket(server)).token
+        assertEquals("the search finds what is there", true, filesWith(server.id).any { it.name == "servers.json" })
+        assertEquals(emptyList<File>(), filesWith(token))
+    }
+
+    /** Every file of the app, web storage included, that holds [text] in one of the encodings Chromium uses. */
+    private fun filesWith(text: String): List<File> {
+        val patterns = listOf(Charsets.UTF_8, Charsets.UTF_16LE).map { text.toByteArray(it).toString(Charsets.ISO_8859_1) }
+        return app.dataDir.walkTopDown().filter { it.isFile && it.canRead() }.filter { file ->
+            val content = file.readBytes().toString(Charsets.ISO_8859_1)
+            patterns.any { it in content }
+        }.toList()
+    }
+
+    @Test
+    fun typingBelowTheTerminalAboveTheKeyboard() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        live.tap(LivePage.COMPOSER)
+        waitFor("the keyboard") { live.keyboardHeight() > 0 }
+        val keys = live.box("document.querySelector('.mobile-terminal-keys')")
+        screenshot("keyboard")
+        val (screenHeight, density) = live.onPage { it.container.rootView.height to it.container.resources.displayMetrics.density }
+        val keyboardTop = screenHeight - live.keyboardHeight()
+        assertTrue("the keys end at ${keys.bottom}, the keyboard starts at $keyboardTop", keys.bottom <= keyboardTop + 1)
+        assertTrue("room is made for the keyboard once, not twice", keyboardTop - keys.bottom < 24 * density)
+        live.enter("echo hare-$((40+2))")
+        live.waitForOutput("hare-42")
+        screenshot("terminal")
+    }
+
+    @Test
+    fun turningThePhoneKeepsThePage() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        live.evaluate("globalThis.hareSameDocument = true")
+        try {
+            device.setOrientationLeft()
+            live.waitForPage("the wide page", "innerWidth > innerHeight")
+            assertEquals("true", live.evaluate("!!globalThis.hareSameDocument"))
+            screenshot("landscape")
+        } finally {
+            device.setOrientationNatural()
+            device.unfreezeRotation()
+        }
+        live.waitForPage("the tall page", "innerWidth < innerHeight")
+        live.waitForTerminal()
+    }
+
+    @Test
+    fun backClosesWhatIsOpenInThePageAndThenLeavesTheApp() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        assertFalse(live.onPage { it.handlesBack })
+        live.tap("document.querySelector('[aria-label=\"Sessions\"]')")
+        waitFor("the drawer") { live.onPage { it.handlesBack } }
+        device.pressBack()
+        waitFor("the drawer to close") { !live.onPage { it.handlesBack } }
+        live.waitForTerminal()
+        assertEquals(SessionRef(relay.machineId, relay.sessionId), live.onPage { it.session })
+        device.pressBack()
+        waitFor("the launcher") { device.currentPackageName != app.packageName }
+    }
+
+    @Test
+    fun theSessionComesBackAfterTheWebProcessDied() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.openSession(relay)
+        live.enter("echo before-$((1+1))")
+        live.waitForOutput("before-2")
+        val dead = live.onPage { it.webView }
+        assertTrue(live.onPage { checkNotNull(WebViewCompat.getWebViewRenderProcess(it.webView)).terminate() })
+        waitFor("a new web view") { live.onPage { it.webView } !== dead }
+        live.waitForNewDocument()
+        live.waitForTerminal()
+        assertEquals(SessionRef(relay.machineId, relay.sessionId), live.onPage { it.session })
+        live.enter("echo after-$((1+2))")
+        live.waitForOutput("after-3")
+    }
+
+    @Test
+    fun copyAndPasteUseThePhonesClipboard() = LivePage.open(relay) { live ->
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        live.signIn(relay)
+        live.openSession(relay)
+        live.enter("echo copied-$((3+4))")
+        live.waitForOutput("copied-7")
+        live.tap(MORE_KEYS)
+        live.tap("document.querySelector('[aria-label^=\"Copy the selection\"]')")
+        waitFor("the copy") { live.onActivity { clipboard.primaryClip }?.getItemAt(0)?.text?.contains("copied-7") == true }
+
+        live.onActivity { clipboard.setPrimaryClip(ClipData.newPlainText(null, "echo pasted-$((5+6))")) }
+        live.tap(MORE_KEYS)
+        live.tap("document.querySelector('[aria-label^=\"Paste clipboard\"]')")
+        live.waitForOutput("echo pasted-")
+        live.tap("document.querySelector('.mobile-terminal-keys [aria-label^=\"Send the text\"]')")
+        live.waitForOutput("pasted-11")
+    }
+
+    @Test
+    fun linksOpenOutsideAndThePageStays() = LivePage.open(relay) { live ->
+        live.signIn(relay)
+        live.evaluate("globalThis.hareSameDocument = true")
+        capturing(Intent.ACTION_VIEW, Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)) { opened ->
+            fun assertOpens(address: String) = assertEquals(address, opened.next().dataString)
+
+            live.evaluate(LINK.format("https://example.com/new-window", "_blank"))
+            live.tap("document.getElementById('hare-link')")
+            assertOpens("https://example.com/new-window")
+            live.evaluate(LINK.format("https://example.com/same-window", "_self"))
+            live.tap("document.getElementById('hare-link')")
+            assertOpens("https://example.com/same-window")
+            live.evaluate("document.getElementById('hare-link').onclick = (e) => { e.preventDefault(); window.open('${relay.previewUrl}', '_blank', 'noopener,noreferrer'); }")
+            live.tap("document.getElementById('hare-link')")
+            assertOpens(relay.previewUrl)
+            live.evaluate(LINK.format("https://docs.feishu.cn/docx/x", "_blank"))
+            live.tap("document.getElementById('hare-link')")
+            assertOpens("https://docs.feishu.cn/docx/x")
+            live.evaluate(LINK.format("mailto:alice@example.com", "_self"))
+            live.tap("document.getElementById('hare-link')")
+            assertOpens("mailto:alice@example.com")
+            live.evaluate(LINK.format("intent://x#Intent;action=android.intent.action.VIEW;scheme=https;end", "_self"))
+            live.tap("document.getElementById('hare-link')")
+            Thread.sleep(2000)
+            assertNull("an intent: link does nothing", opened.intents.poll())
+        }
+        assertEquals("true", live.evaluate("!!globalThis.hareSameDocument"))
+        live.open("${relay.origin}/m")
+        live.evaluate("globalThis.hareLeaving = true; location.href = '/?feishu=sync_denied'")
+        live.waitForNewDocument()
+        assertEquals("\"/m\"", live.evaluate("location.pathname"))
+    }
+
+    @Test
+    fun aPickedPhotoIsUploaded() = LivePage.open(relay) { live ->
+        val photo = File(app.cacheDir, "camera/hare-picked.png").apply { checkNotNull(parentFile).mkdirs() }
+        photo.outputStream().use { Bitmap.createBitmap(20, 10, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val picked = Intent().setData(FileProvider.getUriForFile(app, "${app.packageName}.files", photo))
+        live.signIn(relay)
+        live.openSession(relay)
+        // The system's picker is another app; its answer is a file like this one.
+        capturing(MediaStore.ACTION_PICK_IMAGES, Instrumentation.ActivityResult(Activity.RESULT_OK, picked)) { opened ->
+            live.tap(MORE_KEYS)
+            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.assertShown("Add a picture or file")
+            screenshot("file-chooser")
+            live.tapText("Cancel")
+            // The page can ask again after the user changed their mind.
+            live.tap(MORE_KEYS)
+            live.tap("document.querySelector('[aria-label^=\"Pick a photo\"]')")
+            live.tapText("Choose photos")
+            assertEquals("image/*", opened.next().type)
+        }
+        // The dev machine has the file, and its path is typed into the terminal.
+        live.waitForOutput("hare-picked")
+    }
+
+    @Test
+    fun aNetworkChangeReachesThePage() = LivePage.open(relay) { live ->
+        live.evaluate("globalThis.hareEvents = []; { const page = hareNative.onmessage; hareNative.onmessage = (e) => { hareEvents.push(JSON.parse(e.data).type); page(e); }; }")
+        try {
+            device.executeShellCommand("svc wifi disable")
+            live.waitForPage("the event", "hareEvents.includes('network')")
+        } finally {
+            device.executeShellCommand("svc wifi enable")
+        }
+    }
+
+    private class Outgoing(private val action: String, private val result: Instrumentation.ActivityResult) : Instrumentation.ActivityMonitor() {
+        val intents = LinkedBlockingQueue<Intent>()
+
+        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+            if (intent.action != action) return null
+            intents += intent
+            return result
+        }
+
+        fun next(): Intent = checkNotNull(intents.poll(TIMEOUT_MS, TimeUnit.MILLISECONDS)) { "nothing was opened" }
+    }
+
+    /** Catches what the app asks other apps to do, before they start. */
+    private fun capturing(action: String, result: Instrumentation.ActivityResult, test: (Outgoing) -> Unit) {
+        val outgoing = Outgoing(action, result)
+        instrumentation.addMonitor(outgoing)
+        try {
+            test(outgoing)
+        } finally {
+            instrumentation.removeMonitor(outgoing)
+        }
+    }
+
+    private companion object {
+        const val MORE_KEYS = "document.querySelector('.mobile-terminal-dock [aria-label=\"More\"]')"
+
+        /** A link in front of the page, to an address and a window. */
+        const val LINK = "document.getElementById('hare-link')?.remove(); { const a = document.createElement('a'); a.id = 'hare-link'; a.href = '%s'; a.target = '%s';" +
+            " a.textContent = 'link'; a.style.cssText = 'position:fixed;top:40%%;left:20%%;width:60%%;height:80px;z-index:9999;background:orange'; document.body.append(a); }"
+    }
+}

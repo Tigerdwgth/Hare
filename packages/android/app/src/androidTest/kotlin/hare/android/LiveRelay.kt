@@ -1,26 +1,24 @@
 package hare.android
 
 import android.graphics.Bitmap
-import android.webkit.WebView
-import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
-import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import org.junit.Assert.assertNotNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.util.Base64
-import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
-private val instrumentation = InstrumentationRegistry.getInstrumentation()
+val instrumentation = InstrumentationRegistry.getInstrumentation()
 
 val device: UiDevice = UiDevice.getInstance(instrumentation)
+
+/** The app under test. The tests run in its process. */
+val app: HareApp get() = instrumentation.targetContext.applicationContext as HareApp
 
 const val TIMEOUT_MS = 30_000L
 
@@ -34,7 +32,17 @@ data class LiveRelay(
     val machineId: String,
     val sessionId: String,
     val previewUrl: String,
+    val redirectOrigin: String,
+    val silentOrigin: String,
+    val entryOrigin: String,
+    val controlUrl: String,
 ) {
+    /** `/relay/restart`, `/entry/close` or `/entry/open`; returns when it is done. */
+    fun control(command: String) {
+        val request = Request.Builder().url(controlUrl + command).post(ByteArray(0).toRequestBody()).build()
+        OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) { "$command: ${it.code}" } }
+    }
+
     companion object {
         fun fromArguments(): LiveRelay {
             val argument = checkNotNull(InstrumentationRegistry.getArguments().getString("hareE2e")) { "start packages/mobile-e2e/serve.mts and pass its state file" }
@@ -49,83 +57,24 @@ fun screenshot(name: String) {
     File(directory, "$name.png").outputStream().use { instrumentation.uiAutomation.takeScreenshot().compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 
-/** The app with a relay's page open, and the shared page scripts at hand. */
-class LivePage(private val scenario: ActivityScenario<MainActivity>) {
-
-    /** Types the address and connects, as a person does. */
-    fun connect(address: String) {
-        val field = device.wait(Until.findObject(By.res("server-address")), TIMEOUT_MS)
-        assertNotNull("the address field", field)
-        field.text = address
-        device.wait(Until.findObject(By.res("connect").enabled(true)), TIMEOUT_MS).click()
-        waitFor("the page of $address") { phase() == ServerPage.Phase.Shown }
-    }
-
-    fun phase(): ServerPage.Phase? = onActivity { it.page?.phase }
-
-    fun <T> onPage(action: (ServerPage) -> T): T = onActivity { action(checkNotNull(it.page)) }
-
-    private fun <T> onActivity(action: (MainActivity) -> T): T {
-        val result = CompletableFuture<T>()
-        scenario.onActivity { activity -> result.complete(action(activity)) }
-        return result.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    }
-
-    fun addDocumentStartScript(name: String) = onPage { WebViewCompat.addDocumentStartJavaScript(it.webView, script(name), setOf("*")) }
-
-    /** Opens the relay's phone page again the way the app does. */
-    fun reopen() {
-        evaluate("globalThis.hareLeaving = true")
-        onPage { it.load() }
-        waitFor("the page again") { phase() == ServerPage.Phase.Shown && evaluate("!globalThis.hareLeaving && document.readyState === 'complete'") == "true" }
-    }
-
-    fun open(address: String) {
-        evaluate("globalThis.hareLeaving = true")
-        onPage { it.webView.loadUrl(address) }
-        waitFor(address) { evaluate("!globalThis.hareLeaving && document.readyState === 'complete'") == "true" }
-    }
-
-    /** Runs [body] as an async function in the page and returns what it resolves to. */
-    fun run(body: String): JsonElement {
-        evaluate(
-            "globalThis.hareRun = null; (async () => { $body })().then(" +
-                "(value) => { hareRun = JSON.stringify({ value: value ?? null }); }, (error) => { hareRun = JSON.stringify({ error: String(error) }); }); 0",
-        )
-        lateinit var text: String
-        waitFor("the script to finish") {
-            text = evaluate("globalThis.hareRun")
-            text != "null"
+fun waitFor(what: String, condition: () -> Boolean) {
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
+    while (!condition()) {
+        if (System.nanoTime() > deadline) {
+            screenshot("timeout-${what.replace(Regex("[^A-Za-z0-9]+"), "-").take(40)}")
+            throw AssertionError("timed out waiting for $what")
         }
-        val outcome = Json.decodeFromString<Outcome>(Json.decodeFromString<String>(text))
-        check(outcome.error == null) { "the page script failed: ${outcome.error}" }
-        return outcome.value
-    }
-
-    @Serializable
-    private data class Outcome(val value: JsonElement = JsonNull, val error: String? = null)
-
-    private fun evaluate(script: String): String {
-        val result = CompletableFuture<String>()
-        onPage { page -> page.webView.evaluate(script, result) }
-        return result.get(TIMEOUT_MS, TimeUnit.MILLISECONDS)
-    }
-
-    private fun WebView.evaluate(script: String, result: CompletableFuture<String>) = evaluateJavascript(script) { result.complete(it) }
-
-    private fun waitFor(what: String, condition: () -> Boolean) {
-        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(TIMEOUT_MS)
-        while (!condition()) {
-            check(System.nanoTime() < deadline) { "timed out waiting for $what; phase ${phase()}" }
-            Thread.sleep(100)
-        }
-    }
-
-    companion object {
-        fun script(name: String): String = instrumentation.context.assets.open("$name.js").use { it.readBytes().decodeToString() }
-
-        fun open(relay: LiveRelay, test: (LivePage) -> Unit) = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            test(LivePage(scenario).apply { connect(relay.origin) })
-        }
+        Thread.sleep(100)
     }
 }
+
+/** What the app keeps lasts from one test to the next. */
+fun forgetServers() = runBlocking {
+    val ids = app.servers.current().servers.map { it.id }
+    app.tickets.forget(ids)
+    ids.forEach { app.servers.remove(it) }
+}
+
+fun savedServers(): List<Server> = runBlocking { app.servers.current().servers }
+
+fun savedTicket(server: Server): Ticket? = runBlocking { app.tickets.read(server.id) }
