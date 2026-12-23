@@ -29,7 +29,6 @@ import useRelay from './useRelay';
 import MobileSessionList from './MobileSessionList';
 import { composerSession } from '../composer-session';
 import { createDraftStore } from '../composer-drafts';
-import { Icon } from '../icons';
 import RebalanceSuggestions from '../RebalanceSuggestions';
 import { AccountLanguageSync } from '../LanguagePicker';
 import { AccountAccentSync } from '../AppearanceSettings';
@@ -44,6 +43,7 @@ import { useDocTabs } from '../docs/doc-tabs';
 import { insertPathIntoSession } from '../docs/insert-path';
 import { useT } from '../i18n/react';
 import { BackLayer } from '../back-stack';
+import { nativeApp } from '../native/app';
 import { DIRECT_FEATURE, directUrlsOf } from '../direct-urls';
 
 // 会话间消息的整页与底部面板：只在点开时才用到，懒加载（同桌面版的面板）
@@ -51,10 +51,11 @@ const loadMobileTerminal = () => import('./MobileTerminal');
 const MobileTerminal = lazyPanel(loadMobileTerminal);
 // 首个终端不等点开才下载终端分块（xterm 在里面）：上次开着终端就马上拉，否则空闲时拉
 prefetchChunk(loadMobileTerminal, hasSavedTabs(MOBILE_OPEN_KEY));
-const MobileMessagesPage = lazyPanel(() => import('./MobileMessages'));
-const MobileSessionMessagesSheet = lazyPanel(() => import('./MobileMessages').then(m => ({ default: m.MobileSessionMessagesSheet })));
+const loadMessages = () => import('./MobileMessages');
+const MobileMessagesPage = lazyPanel(loadMessages);
+const MobileSessionMessagesSheet = lazyPanel(() => loadMessages().then(m => ({ default: m.MobileSessionMessagesSheet })));
 // 用量与任务看板均在打开时加载。
-const UsagePanel = lazyPanel(() => import('../UsagePanel'));
+const MobileUsage = lazyPanel(() => import('./MobileUsage'));
 const MobileTasksSheet = lazyPanel(() => import('./MobileTasks'));
 const MigrateDialog = lazyPanel(() => import('../MigrateDialog'));
 // 项目文档（清单 + 查看器，带 markdown 解析与代码高亮）：只在会话 ⋯ 里点开时才用到
@@ -85,13 +86,6 @@ function readActive(openTerminals) {
     ?? openTerminals.find(t => t.sessionId === sessionId)?.machineId;
   return machineId ? { machineId, sessionId } : null;
 }
-
-const TOPBAR_BTN = (T) => ({
-  minWidth: '44px', minHeight: '44px',
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  background: 'none', border: 'none', color: T.textSecondary,
-  fontSize: '1.05rem', flexShrink: 0,
-});
 
 export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onToggleTheme }) {
   const T = useTheme();
@@ -177,6 +171,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     onCloseSession: closeTab,
     onSessionRenamed: handleSessionRenamed,
   });
+  const relayHas = feature => Array.isArray(relayFeatures) && relayFeatures.includes(feature);
   const questionDock = useQuestionCollapse(messaging.questions);
 
   useEffect(() => {
@@ -286,8 +281,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
   useReadSessionCompletion(activeSession, readingTerminal && wsReady, send);
   const docTabs = useDocTabs();
   // 终端直连（direct-terminal.ts）：relay 会签票时才试；开发机开没开看 machine_list 里的 direct
-  const directEnabled = Array.isArray(relayFeatures) && relayFeatures.includes(DIRECT_FEATURE);
-  const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: Array.isArray(relayFeatures) && relayFeatures.includes('show/1'),
+  const directEnabled = relayHas(DIRECT_FEATURE);
+  const sessionShow = useSessionShow({ client: docClient, docTabs, enabled: relayHas('show/1'),
     username, sessions: activeSessions, mobile: true, current: readingTerminal ? activeSession : null,
     viewing: docsSession || (readingTerminal ? activeSession : null),
     onOpen: ref => {
@@ -353,10 +348,13 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
     },
   };
 
+  // 盖住列表 / 终端、留着顶栏的整页
+  const belowHeader = { position: 'absolute', height: 'auto', bottom: 0, background: T.bgBase };
+
   return (
     <ConfirmContext.Provider value={setConfirming}>
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
-    <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
+    <FeishuEnabled.Provider value={relayHas('feishu-doc-sync/1')}>
     <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
     <div style={{
       display: 'flex', flexDirection: 'column',
@@ -431,29 +429,24 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           </>
         )}
 
-        {usageOpen && <div style={{ position: 'absolute', inset: 0, zIndex: 46, paddingBottom: 'var(--safe-bottom)', display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-          <BackLayer onBack={() => setUsageOpen(false)} />
-          <button onClick={() => setUsageOpen(false)} aria-label={t('common.close')} style={{ ...TOPBAR_BTN(T), alignSelf: 'flex-end' }}><Icon name="close" size={20} /></button>
-          <LazyPanel><UsagePanel token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} /></LazyPanel>
-        </div>}
+        {usageOpen && <LazyPage onBack={() => setUsageOpen(false)} style={{ ...belowHeader, zIndex: 46, paddingBottom: 'var(--safe-bottom)' }}>
+          <MobileUsage token={token} isAdmin={isAdmin} selfUsername={username} onlineMachines={onlineMachines} onClose={() => setUsageOpen(false)} />
+        </LazyPage>}
 
         {/* 会话间消息整页：盖在列表 / 终端上面（终端保持挂载，不量尺寸、不 resize） */}
         {messagesOpen && messaging.available && (
-          <div style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
-            <BackLayer onBack={() => setMessagesOpen(false)} />
-            <LazyPanel>
-              <MobileMessagesPage
-                groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
-                threads={messaging.threads}
-                hasMore={messaging.hasMore}
-                sessionLabel={messaging.sessionLabel}
-                canSee={messaging.canSee}
-                onSeen={messaging.markSeen}
-                onOpenSession={openSessionFromMessage}
-                onClose={() => setMessagesOpen(false)}
-              />
-            </LazyPanel>
-          </div>
+          <LazyPage onBack={() => setMessagesOpen(false)} style={{ ...belowHeader, zIndex: 45 }}>
+            <MobileMessagesPage
+              groupSend={{ token, folders: projectFolders.folders, sessions: activeSessions, notify }}
+              threads={messaging.threads}
+              hasMore={messaging.hasMore}
+              sessionLabel={messaging.sessionLabel}
+              canSee={messaging.canSee}
+              onSeen={messaging.markSeen}
+              onOpenSession={openSessionFromMessage}
+              onClose={() => setMessagesOpen(false)}
+            />
+          </LazyPage>
         )}
       </div>
 
@@ -507,6 +500,8 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
           />
         </LazyPage>
       )}
+
+      {nativeApp && <nativeApp.Layer terminal={readingTerminal ? activeTerminal : null} sessions={machineSnapshot && activeSessions} drafts={drafts} onOpen={openTerminal} />}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />

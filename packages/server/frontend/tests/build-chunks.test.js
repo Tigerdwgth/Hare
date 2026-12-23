@@ -8,8 +8,10 @@
 // （markdown 解析、像素小镇）绝不能被拽进 vendor —— 那等于把它们塞回首屏。
 
 import { describe, test, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
 import { build } from 'vite';
 import viteConfig, { vendorChunkOf } from '../vite.config.js';
 
@@ -44,7 +46,7 @@ describe('vendorChunkOf', () => {
 // 两种语言的词条只该在各自的 locale 块里（入口渲染前按当前语言动态 import 一份）；只有点开才用的面板也不进首屏。
 describe('首屏块的内容（真实构建）', () => {
   const frontend = fileURLToPath(new URL('..', import.meta.url));
-  let chunks;
+  let chunks, pages;
   const closure = (fileName) => {
     const seen = new Set();
     const stack = [fileName];
@@ -64,7 +66,23 @@ describe('首屏块的内容（真实构建）', () => {
   beforeAll(async () => {
     const { output } = await build({ root: frontend, configFile: path.join(frontend, 'vite.config.js'), logLevel: 'silent', build: { write: false } });
     chunks = new Map(output.filter(item => item.type === 'chunk').map(chunk => [chunk.fileName, chunk]));
+    pages = output.filter(item => item.fileName.endsWith('.html'));
   }, 120_000);
+
+  test('下发的 HTML 不带注释，标签和样式规则都还在', () => {
+    expect(pages.map(page => page.fileName).sort()).toEqual(['index.html', 'mobile.html']);
+    const parts = html => {
+      const page = new JSDOM(html).window.document;
+      return {
+        tags: [...page.querySelectorAll('meta, title, link:not([rel=stylesheet], [rel=modulepreload]), #root')].map(el => el.outerHTML),
+        rules: [...page.styleSheets].flatMap(sheet => [...sheet.cssRules]).map(rule => rule.cssText),
+      };
+    };
+    for (const { fileName, source } of pages) {
+      expect(source).not.toMatch(/<!--|\/\*/);
+      expect(parts(source), fileName).toEqual(parts(readFileSync(path.join(frontend, fileName), 'utf8')));
+    }
+  });
 
   const entries = () => [...chunks.values()].filter(chunk => chunk.isEntry);
 
@@ -87,10 +105,13 @@ describe('首屏块的内容（真实构建）', () => {
     }
   });
 
-  test('只有点开才用的面板不在首屏', () => {
+  test('只有点开才用的面板、只有 app 里才用的桥不在首屏', () => {
+    const everything = modulesOf([...chunks.keys()]);
     for (const entry of entries()) {
       const eager = modulesOf(closure(entry.fileName));
-      for (const panel of ['src/AddUser.jsx', 'src/MachinesPanel.jsx', 'src/ChangePasswordModal.jsx', 'src/FileBrowser.jsx']) {
+      for (const panel of ['src/AddUser.jsx', 'src/MachinesPanel.jsx', 'src/ChangePasswordModal.jsx', 'src/FileBrowser.jsx',
+        'src/PhoneSetting.tsx', 'src/native/start.tsx', 'src/native/host.ts', 'src/mobile/MobileShareSheet.tsx']) {
+        expect(everything, panel).toContain(panel);
         expect(eager, `${entry.name}: ${panel}`).not.toContain(panel);
       }
     }

@@ -51,6 +51,12 @@
       }
       html { background: #0a0a0f; }     /* 加载期间的底色；之后随主题走（MobileApp） */
       #root { height: 100%; width: 100%; }
+      /* 浅色主题下垫在 iOS 白色状态栏文字后面的深底，盖过所有页面和菜单（MobileApp） */
+      [data-status-bar] { position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top); z-index: 4000; background: #0a0a0f; pointer-events: none; }
+      /* 登录票没存好的说明（MobileApp）排在主界面或登录页上面，下面那一块让出它的高度：不然按键条被顶出屏幕 */
+      #root:has(> [role=alert]) { display: flex; flex-direction: column; }
+      #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
+      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; padding-top: 0 !important; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {

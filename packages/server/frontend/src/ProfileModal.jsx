@@ -11,6 +11,7 @@ import NotificationSettings from './NotificationSettings';
 import WorkerSettings from './WorkerSettings';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting } from './AppearanceSettings';
+import { nativeApp } from './native/app';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import {
@@ -261,6 +262,10 @@ export default function ProfileModal({ token, profile, onClose, onSaved, onLogou
         <div style={{ marginTop: '1rem', fontSize: T.fontCaption, color: T.textMuted, textAlign: 'center' }}>
           {t('profile.signInAccount', { username: profile?.username || '' })}
         </div>
+        {nativeApp?.can('servers.open') && <button type="button" onClick={() => nativeApp.tell('servers.open', {})} style={{
+          width: '100%', minHeight: 44, marginTop: '0.75rem', background: 'none', color: T.textPrimary,
+          border: `1px solid ${T.border}`, borderRadius: T.radiusSm, fontSize: '0.875rem', fontFamily: T.fontSans,
+        }}>{t('profile.switchServer')}</button>}
         <button type="button" onClick={() => confirm({
           title: t('dashboard.logout'), message: t('dashboard.logoutConfirm'), confirmLabel: t('dashboard.logout'), onConfirm: onLogout,
         })} style={{

@@ -14,6 +14,7 @@ import { reportSessionAction, sendOrNotify } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
 import { openRelayConnection } from '../relay-reconnect';
+import { nativeApp } from '../native/app';
 import { usePendingSessionActions } from '../usePendingSessionActions';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
@@ -116,6 +117,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         setUsername(msg.username || '');
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
         setPublicHttpsOrigin(msg.publicHttpsOrigin);
+        nativeApp?.signedIn(msg);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
         recordReport({ online: msg.machines });

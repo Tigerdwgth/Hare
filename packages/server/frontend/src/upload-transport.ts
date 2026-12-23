@@ -63,6 +63,10 @@ export interface UploadTransport {
 }
 
 const WS_OPEN = 1;
+/** 每个终端面板一条上传通道，这里是还活着的那些 */
+const transports = new Set<UploadTransport>();
+/** 这个页面还有没传完的上传吗 */
+export const uploading = () => [...transports].some(transport => transport.busy());
 export const MAX_UPLOAD_BYTES = DEFAULT_MAX_UPLOAD_MB * 1024 * 1024;
 
 /** 开发机的上传回执（lib/ws-client.js 的 file_uploaded） */
@@ -180,7 +184,7 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
     }));
   }
 
-  return {
+  const transport: UploadTransport = {
     upload(job) {
       if (disposed) return;
       if (job.file.size > MAX_UPLOAD_BYTES) {
@@ -200,6 +204,9 @@ export function createUploadTransport(getSocket: () => UploadSocket | null | und
       resume();
       for (const socket of [...watched.keys()]) unwatch(socket);
       pending.clear();
+      transports.delete(transport);
     },
   };
+  transports.add(transport);
+  return transport;
 }

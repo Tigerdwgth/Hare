@@ -18,6 +18,7 @@
 
 import { awaitsReply, replyArrived } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
+import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
 
 export const INITIAL_RECONNECT_DELAY = 1000;
@@ -36,8 +37,8 @@ const UNAUTHORIZED = 4001;
 export interface RelayConnectionOptions {
   /** 登录票。每次建连现读：续期会换票，页面那边换了也写在这里 */
   ticketRef: { current: string };
-  /** 换了一条连接（还在握手） */
-  onSocket(socket: WebSocket): void;
+  /** 换了一条连接（还在握手）；null = 主动断开了（pause） */
+  onSocket(socket: WebSocket | null): void;
   onOpen(socket: WebSocket): void;
   /** 解析好的消息。终端输出（pty_data）不经过这里，各终端自己在连接上听 */
   onMessage(msg: { type: string }, socket: WebSocket): void;
@@ -55,6 +56,8 @@ export interface RelayConnectionOptions {
 export interface RelayConnection {
   /** 在等重连就立刻连（横幅上的按钮） */
   now(): void;
+  /** 断开并且不再自动重连，页面再显示时马上连。续期正在路上时不断，返回 false */
+  pause(): boolean;
   dispose(): void;
 }
 
@@ -72,6 +75,7 @@ function createSocket(ticket: string): WebSocket {
 
 export function openRelayConnection(o: RelayConnectionOptions): RelayConnection {
   let disposed = false;
+  let paused = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let delay = INITIAL_RECONNECT_DELAY;
 
@@ -170,6 +174,21 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     retry();
   }
 
+  function pause() {
+    const old = socket;
+    if (old) {
+      drop('paused');
+      old.close();
+    } else if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      o.onRetryAt(null);
+    } else return paused;
+    paused = true;
+    o.onSocket(null);
+    return true;
+  }
+
   function stopProbe() {
     if (probe) clearTimeout(probe.timer);
     probe = null;
@@ -202,7 +221,10 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     // 切到后台：定时器会被冻住，回来时立刻到点，把好好的连接判死
     if (document.visibilityState === 'hidden') { stopProbe(); return; }
     if (!socket) delay = INITIAL_RECONNECT_DELAY;
-    if (retryTimer) now();
+    if (paused) {
+      paused = false;
+      connect();
+    } else if (retryTimer) now();
     else if (socket?.readyState === WebSocket.CONNECTING) {
       if (Date.now() - startedAt > STALE_CONNECTING_MS) replace('connecting too long');
     } else startProbe();
@@ -215,10 +237,13 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   window.addEventListener('pageshow', wake);
 
   connect();
+  const stopSaving = nativeApp?.savePower({ pause });
   return {
     now,
+    pause,
     dispose() {
       disposed = true;
+      stopSaving?.();
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = null;
       clearInterval(quietTimer);

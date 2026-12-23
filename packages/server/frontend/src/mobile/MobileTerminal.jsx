@@ -13,13 +13,14 @@ import { attachTerminalTouchScroll } from '../terminal-touch-scroll';
 import { buildClickSequence, clientXYToCell } from '../terminal-mouse-click';
 import { useTerminalDocuments } from '../terminal-show-links';
 import { attachImeCursorSync, attachImeCommitInput, isImeProcessKeydown } from '../terminal-ime';
-import { copyTextToClipboard } from '../clipboard';
+import { copyTextToClipboard, systemClipboard } from '../clipboard';
 import { selectionAsCommand, selectionText } from '../terminal-command-copy';
 import { sendSlashCommand } from '../slash-commands';
 import { attachUploadHandlers, inferFileName, quotePath } from '../terminal-upload';
 import { useTerminalSession } from '../useTerminalSession';
 import TerminalComposer from '../TerminalComposer';
 import { createDraftStore } from '../composer-drafts';
+import { useDelivery } from '../native/share';
 import MobileKeyBar from './MobileKeyBar';
 import { CopySheet, PasteSheet } from './ClipboardSheets';
 import { createTouchSelection } from './terminal-touch-select';
@@ -142,8 +143,9 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // （2026-09-22 复制那次栽的就是这个，见 LESSONS_LEARNED）。
   // 兜底是弹一个真 textarea 让用户自己长按粘贴，这条路 100% 有效。
   function paste() {
-    if (!navigator.clipboard?.readText) { pasteByHand(); return; }
-    navigator.clipboard.readText()
+    const clipboard = systemClipboard();
+    if (!clipboard?.readText) { pasteByHand(); return; }
+    clipboard.readText()
       .then((text) => {
         if (!termRef.current) return;
         if (!text) { notify(tNow('mobile.clipboardEmpty')); return; }
@@ -189,6 +191,12 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     }
   }
 
+  // 从别的 app 分享进来的内容。断线时输入框是只读的，等连上再放
+  useDelivery(draft, visible && connected, ({ text, files }) => {
+    if (text) composerRef.current.insertText(text);
+    uploadFiles(files);
+  });
+
   // ── 创建 xterm 与全部手势接线（只在首次挂载时做一次）──
   useEffect(() => {
     if (termRef.current) return undefined;
@@ -222,11 +230,22 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     };
 
     const selection = createTouchSelection(term, containerRef.current, cellSize);
-    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText, selection.isActive);
-    let tapStartTime = 0;
+    let pressedAt = 0;   // 手指按下那一刻（事件自带的时间）
     let tapStartX = 0;
     let tapStartY = 0;
     let longPressTimer = 0;
+    const movedAway = (point) => Math.abs(point.clientX - tapStartX) > TAP_MAX_MOVE_PX
+      || Math.abs(point.clientY - tapStartY) > TAP_MAX_MOVE_PX;
+    // 页面忙的时候，手指早就滑走或抬起了，事件却还排在队里，长按的定时器先到了点。
+    // 事件带着它发生的时间：长按时间还没到就滑走或抬起的不是长按，收回选择，照滚动或点击处理
+    const isSelecting = (e, point, lifted = false) => {
+      if (selection.isActive() && e.timeStamp - pressedAt < LONG_PRESS_MS && (lifted || movedAway(point))) {
+        selection.stop();
+        term.clearSelection();
+      }
+      return selection.isActive();
+    };
+    const disposeTouchScroll = attachTerminalTouchScroll(term, containerRef.current, sendText, e => isSelecting(e, e));
 
     const cancelLongPress = () => {
       if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = 0; }
@@ -239,7 +258,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // 调用栈里**才生效。touchend 是真手势，定时器不是。
 
     const onTouchStart = (e) => {
-      tapStartTime = Date.now();
+      pressedAt = e.timeStamp;
       tapStartX = e.touches[0].clientX;
       tapStartY = e.touches[0].clientY;
       selection.stop();
@@ -252,25 +271,22 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
 
     const onTouchMove = (e) => {
       const cur = e.touches[0];
-      if (selection.isActive()) { selection.move({ x: cur.clientX, y: cur.clientY }); return; }
+      if (isSelecting(e, cur)) { selection.move({ x: cur.clientX, y: cur.clientY }); return; }
       // 长按到点之前手指就挪开了：是滚动
-      if (Math.abs(cur.clientX - tapStartX) > TAP_MAX_MOVE_PX
-        || Math.abs(cur.clientY - tapStartY) > TAP_MAX_MOVE_PX) cancelLongPress();
+      if (movedAway(cur)) cancelLongPress();
     };
 
     const onTouchEnd = (e) => {
       cancelLongPress();
-      if (selection.isActive()) {
+      const ct = e.changedTouches[0];
+      if (isSelecting(e, ct, true)) {
         selection.stop();
         const text = readSelection();
         if (text.trim()) copy(text, tNow('mobile.copiedSelection'));
         else notify(tNow('mobile.emptySelection'));
         return;
       }
-      if (Date.now() - tapStartTime > TAP_MAX_MS) return;
-      const ct = e.changedTouches[0];
-      if (Math.abs(ct.clientX - tapStartX) > TAP_MAX_MOVE_PX) return;
-      if (Math.abs(ct.clientY - tapStartY) > TAP_MAX_MOVE_PX) return;
+      if (e.timeStamp - pressedAt > TAP_MAX_MS || movedAway(ct)) return;
       if (term.hasSelection()) { term.clearSelection(); return; }
 
       const rect = containerRef.current.getBoundingClientRect();

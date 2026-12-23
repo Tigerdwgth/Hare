@@ -27,6 +27,8 @@ export interface RigOptions {
   /** 临时目录前缀。 */
   prefix: string;
   zmx: IsolatedZmx | null;
+  /** relay 监听的地址，默认 127.0.0.1。 */
+  host?: string;
   /** 这台机器所有进程多带的环境变量（值为 undefined 表示去掉）。 */
   extraEnv?: EnvPatch;
   /** 归 admin 的 sessionId（浏览器要看得到、能操作）。 */
@@ -79,14 +81,14 @@ export async function until<T>(pred: () => T | Promise<T>, what: string, ms: num
   }
 }
 
-export async function createDaemonRig({ machine, prefix, zmx, extraEnv = {}, owned }: RigOptions): Promise<DaemonRig> {
+export async function createDaemonRig({ machine, prefix, zmx, host, extraEnv = {}, owned }: RigOptions): Promise<DaemonRig> {
   const data = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
   const home = path.join(data, 'home');
   const hareHome = path.join(data, 'hare');
   const ipcDir = path.join(data, 'ipc');
   const daemonLog = path.join(data, 'daemon.log');
   for (const d of [home, hareHome, ipcDir]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
-  const relay = await startRealRelay({ dataDir: data, machineId: machine });
+  const relay = await startRealRelay({ dataDir: data, machineId: machine, ...(host && { host }) });
   let browser: BrowserSocket;
   try {
     const owners = sessionOwners();

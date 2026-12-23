@@ -76,6 +76,7 @@ export default {
   not_cluster: '这个 relay 没有组成集群，没有「可接任」',
   push_not_subscribed: '这台设备还没订阅推送',
   feishu_not_configured: '还没配飞书机器人',
+  app_not_connected: '没有手机 App 连着，请先在 App 里打开通知',
   push_endpoint_not_allowed: '推送订阅地址被拒（{host}）：只收已知推送服务的 https 地址',
   feishu_webhook_not_allowed: 'webhook 须是飞书 / Lark 群机器人地址（https://open.feishu.cn/open-apis/bot/v2/hook/… 或 https://open.larksuite.com/…）',
   usage_invalid_filter: "用量筛选参数无效",

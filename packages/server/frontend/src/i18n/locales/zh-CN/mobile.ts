@@ -16,6 +16,15 @@ export default {
   /** 行内错误条：点一下关掉 */
 
 
+  // ── 在 Hare app 里打开（native/） ──
+  appNoReply: 'Hare app 没有应答',
+  appNoReplyHint: '登录信息由 app 保管，连不上它就不能继续。先重试；还不行就关掉 app 再打开。（{reason}）',
+  appTicketNotSaved: 'app 没能保存登录信息，下次打开要重新登录。（{error}）',
+  shareTitle: '发到哪个会话？',
+  shareHint: '文字放进输入框，文件传到开发机，都不会自动发送',
+  shareReadFailed: '没读到分享的内容，请再选一次。（{error}）',
+  appTicketNotCleared: '已退出登录，但 app 里存的登录信息没删掉。请重新打开 app 再退出一次。（{error}）',
+
   // ── 会话列表（MobileSessionList） ──
   noOnlineMachines: '没有在线的开发机',
   launchCommand: '启动命令',

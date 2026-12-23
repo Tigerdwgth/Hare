@@ -173,6 +173,34 @@ test('刚接上（或还没接上）就打的字：一字不差只到一次，�
   }
 });
 
+test('刚打的字，attach 客户端还没读走就换了客户端或关了标签：照样送到', { skip }, async (t) => {
+  const name = `cc-hare-late-${process.pid}`;
+  const log = path.join(iso.dir, 'late.log');
+  fs.writeFileSync(log, '');
+  const program = `process.stdin.setRawMode(true);process.stdin.on('data',d=>require('fs').appendFileSync(${JSON.stringify(log)},d));process.stdout.write('ready')`;
+  iso.start(name, [process.execPath, '-e', program]);
+  await t.waitFor(() => assert.match(iso.screen(name), /ready/), { timeout: 5000 });
+  const mgr = new PtyManager();
+  t.after(() => { mgr.destroyAll(); iso.zmx(['kill', name]); });
+  const open = async () => {
+    mgr.create(name, { cols: 80, rows: 24, attachOnly: true, onData() {}, onExit() {} });
+    await t.waitFor(() => assert.ok(mgr._sessions.get(name).ready), { timeout: 5000 });
+    return mgr._sessions.get(name).pty.pid;
+  };
+  // 机器忙的时候客户端排不上 CPU：停住它，写完、换掉之后再放开
+  const late = async (text, replace) => {
+    const pid = await open();
+    process.kill(pid, 'SIGSTOP');
+    mgr.write(name, text);
+    replace();
+    process.kill(pid, 'SIGCONT');
+    await t.waitFor(() => assert.ok(fs.readFileSync(log, 'utf8').includes(text)), { timeout: 2000 });
+    await t.waitFor(() => assert.throws(() => process.kill(pid, 0)), { timeout: 2000 });   // 之后照样结束
+  };
+  await late('<另一台设备打开了它>', () => mgr.create(name, { cols: 90, rows: 24, attachOnly: true, onData() {}, onExit() {} }));
+  await late('<关了标签>', () => mgr.destroy(name));
+});
+
 test('buildLoginShellScript：cwd 带空格时整段脚本仍只是一个 argv 词', () => {
   const cmd = buildLoginShellScript(['zsh'], { cwd: '/tmp/带 空格 目录', defaultShell: '/bin/zsh' });
   const script = cmd;

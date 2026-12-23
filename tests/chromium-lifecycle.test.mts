@@ -36,8 +36,12 @@ test('only cancellation during an outstanding command disconnects the shared bro
     const initialTargets = await targets();
     await assert.rejects(browser.newPage({ isolated: true, width: -1 }), /width/i);
     assert.deepEqual(await targets(), initialTargets);
+    // A command the page never answered ends with the page, not with the browser
+    const unanswered = assert.rejects(first.evaluate('window.started = true; new Promise(() => {})'), /page was closed/);
+    assert.equal(await first.evaluate('window.started'), true);
     await first.close();
     finished.abort();
+    await unanswered;
 
     const pending = new AbortController();
     const next = await browser.newPage({ signal: pending.signal });

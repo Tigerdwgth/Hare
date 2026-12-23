@@ -292,6 +292,7 @@ app.patch('/api/profile', authMiddleware, asyncRoute(async (req, res) => {
 
   try {
     const profile = await updateProfile(req.user.username, patch);
+    if ('language' in patch) global.relayServer?.notifyStreams.changed();
     res.json({
       username: profile.username,
       role: req.user.role || 'user',
@@ -322,6 +323,7 @@ app.get('/api/notify', authMiddleware, (req, res) => {
 app.put('/api/notify/kinds', authMiddleware, (req, res) => {
   const err = notifyStore.setKinds(req.user.username, req.body?.kinds);
   if (err) return res.status(400).json({ error: err });
+  global.relayServer?.notifyStreams.changed();
   res.json(notifyStore.publicView(req.user.username));
 });
 
@@ -354,10 +356,15 @@ app.delete('/api/notify/devices', authMiddleware, (req, res) => {
   res.json(notifyStore.publicView(req.user.username));
 });
 
-// 发一条测试通知：channel = push（可带 endpoint 只发这台设备）或 feishu
+// 发一条测试通知：channel = push（可带 endpoint 只发这台设备）、feishu，或 app（此刻连着的手机 App）
 app.post('/api/notify/test', authMiddleware, asyncRoute(async (req, res) => {
   const { channel, endpoint } = req.body || {};
-  if (channel !== 'push' && channel !== 'feishu') return res.status(400).json({ error: 'channel 须是 push 或 feishu' });
+  if (channel === 'app') {
+    const connections = await global.relayServer?.notifyStreams.sendTest(req.user.username);
+    if (!connections) return fail(res, 404, 'app_not_connected', '没有手机 App 连着，请先在 App 里打开通知');
+    return res.json({ results: [{ channel, ok: true, connections }], ...notifyStore.publicView(req.user.username) });
+  }
+  if (channel !== 'push' && channel !== 'feishu') return res.status(400).json({ error: 'channel 须是 push、feishu 或 app' });
   const results = await notifyDelivery.deliver(req.user.username, { kind: 'test' }, { channel, endpoint });
   if (!results.length) {
     return channel === 'push' ? fail(res, 404, 'push_not_subscribed', '这台设备还没订阅推送') : fail(res, 404, 'feishu_not_configured', '还没配飞书机器人');
@@ -622,6 +629,7 @@ app.put('/api/machines/:machineId/default-owner', authMiddleware, adminMiddlewar
   if (!machineTokens.hasMachine(machineId)) return fail(res, 404, 'machine_not_registered', `机器未登记: ${machineId}`, { machineId });
   if (owner && !await ensureUserExists(owner, res)) return;
   machineTokens.setDefaultOwner(machineId, owner);
+  global.relayServer?.notifyStreams.changed();
   res.json({ ok: true, machineId, defaultOwner: owner });
 }));
 

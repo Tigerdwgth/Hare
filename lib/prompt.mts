@@ -11,8 +11,8 @@ export function promptHidden(question: string): Promise<string> {
       r.question(question, (a) => { r.close(); resolve(a.trim()); });
       return;
     }
+    process.stdin.setRawMode(true);   // 先关回显再印提示：看到提示就输入的人，密码不能露在屏幕上
     process.stdout.write(question);
-    process.stdin.setRawMode(true);
     process.stdin.resume();
     let value = '';
     // 一个汉字的几个字节可能分在两个输入块里

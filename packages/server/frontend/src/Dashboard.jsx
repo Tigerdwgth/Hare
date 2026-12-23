@@ -1225,6 +1225,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
             onChangePassword={() => { setShowSettings(false); setShowPasswordModal(true); }}
             machines={machines}
             loads={machineLoad} isDark={isDark} onToggleTheme={onToggleTheme}
+            publicHttpsOrigin={publicHttpsOrigin}
             onClose={() => setShowSettings(false)}
           />
         </LazyPanel>

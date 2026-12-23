@@ -104,7 +104,7 @@ function reuseHistoryRows(term, renderer, rows) {
 // Normal-buffer history is already in the browser. xterm 6's DOM renderer
 // normally paints whole rows. While a finger is down, render the one extra
 // exposed row with the same renderer (colors, wide cells and selection).
-// isSelecting: a finger that is selecting text neither scrolls nor sends wheel reports or arrow keys.
+// isSelecting(pointermove): a finger that is selecting text neither scrolls nor sends wheel reports or arrow keys.
 export function attachTerminalTouchScroll(term, host, sendText, isSelecting = () => false) {
   const renderer = term._core._renderService._renderer.value;
   const rows = host.querySelector('.xterm-rows');
@@ -145,7 +145,7 @@ export function attachTerminalTouchScroll(term, host, sendText, isSelecting = ()
     if (e.pointerId !== pointerId) return;
     const dy = fingerDeltaToAccum(lastY, e.clientY);
     lastY = e.clientY;
-    if (!dy || isSelecting()) return;
+    if (!dy || isSelecting(e)) return;
     const cell = renderer.dimensions.css.cell;
     const buffer = term.buffer.active;
     const mode = term.modes;

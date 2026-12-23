@@ -18,6 +18,8 @@ const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
+const notifyStore = require('./notify-store');
+const { NotifyStreams, NOTIFY_STREAM_PATH, NOTIFY_STREAM_FEATURE } = require('./notify-stream.mts');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
@@ -333,6 +335,9 @@ const HEARTBEAT = {
   pongMs: 10_000,          // ping 后 10s 内没收到 pong、期间也没有收到任何字节，就判定死连接
   drainBytesPerSec: 100_000, // ping 排在没发完的数据后面：按这个速度给积压的字节加时
   busyMs: 150_000,         // 大文件把 pong 堵在后面时最多等这么久（20 MB 的上传在 1.5 Mbps 上约 144s）
+  // 只收通知的 App 连接（notify-stream.mts）：每次 ping 都要唤醒手机的无线模块，所以隔得久；锁屏的手机醒过来回 pong 也慢
+  notifyPingMs: 240_000,
+  notifyPongMs: 60_000,
 };
 
 /** 踢掉一条连接时，给关闭握手留多久 */
@@ -391,6 +396,8 @@ class RelayServer {
         notifyDelivery.deliver(username, { ...event, autoSpawned }).catch(e => console.error(`[notify] ${username} 发送出错:`, e));
       },
     });
+    // 手机 App 只收通知的连接。影响清单的每一处改动都调它的 changed()
+    this.notifyStreams = new NotifyStreams(this);
   }
 
   /** 绑定迁移记录的数据目录（与 users.db 同目录）并重放 migrations.jsonl。启动链里在 listen 之前 await。 */
@@ -785,6 +792,15 @@ class RelayServer {
     return load;
   }
 
+  /** 这个用户现在该处理的会话。机器离线时保留它的，从台账里移除之后不再算；旧全局 token 的机器没有台账，只在连着时算。 */
+  _pendingFor(username, kinds) {
+    return this._notifier.pendingFor(username, {
+      kinds,
+      openSince: (machineId, sessionId) => this._agents.questions.openSince(machineId, sessionId),
+      known: machineId => this.machines.has(machineId) || machineTokens.hasMachine(machineId),
+    });
+  }
+
   _defaultOwnerOf(machineId) {
     return machineTokens.getDefaultOwner(machineId);
   }
@@ -1098,9 +1114,9 @@ class RelayServer {
   // 对每个 ws 连接启动 ping 定时器，超时未 pong 则主动断开。
   // 控制帧插不进一条大消息的中间：慢网上传文件时 pong、下载文件时 ping 都要排队，所以收到的字节还在涨就继续等，
   // 有没发完的积压就按积压加时；两种情况从第一个没回的 ping 起最多等 busyMs。
-  _startHeartbeat(ws, label) {
+  _startHeartbeat(ws, label, { onPing, ...times } = {}) {
     this._stopHeartbeat(ws);
-    const { pingMs, pongMs, drainBytesPerSec, busyMs } = this._heartbeat;
+    const { pingMs, pongMs, drainBytesPerSec, busyMs } = { ...this._heartbeat, ...times };
     const socket = ws._socket;
     const state = { pingInterval: null, pongTimeout: null, pingAt: 0, bytesRead: 0 };
     const arm = (delay) => {
@@ -1117,9 +1133,11 @@ class RelayServer {
       // 上一个 ping 还在等时照样发：开发机靠收到 ping 判断连接活着（lib/ws-client.js）。但定时器只有一个
       const backlog = ws.bufferedAmount;
       ws.ping();
-      if (state.pongTimeout) return;
-      state.pingAt = Date.now();
-      arm(pongMs + backlog / drainBytesPerSec * 1000);
+      if (!state.pongTimeout) {
+        state.pingAt = Date.now();
+        arm(pongMs + backlog / drainBytesPerSec * 1000);
+      }
+      onPing?.();   // 可能在这里断开连接（_stopHeartbeat），所以放最后
     }, pingMs);
     ws.on('pong', () => { clearTimeout(state.pongTimeout); state.pongTimeout = null; });
     this._pingTimers.set(ws, state);
@@ -1208,6 +1226,7 @@ class RelayServer {
       this.localDocs.closed(machineId);
       if (this.feishu) this.feishu.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
+      this.notifyStreams.changed();
     }
   }
 
@@ -1222,6 +1241,7 @@ class RelayServer {
    * 鉴权只发生在握手那一刻，已经建立的连接不会因为台账变了自己断开。
    */
   disconnectMachine(machineId, reason = 'machine token revoked') {
+    this.notifyStreams.changed();
     const m = this.machines.get(machineId);
     if (!m) {
       this._refreshQuotaVisibility(machineId); // join or revoke changed the offline catalog
@@ -1241,6 +1261,7 @@ class RelayServer {
     if (this.feishu) this.feishu.close();
     for (const m of this.machines.values()) { try { m.ws.close(code, reason); } catch {} }
     for (const b of this.browsers.values()) { try { b.ws.close(code, reason); } catch {} }
+    this.notifyStreams.closeAll(code, reason);
   }
 
   getMachine(machineId) {
@@ -1313,6 +1334,7 @@ class RelayServer {
    * 不必等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
+    this.notifyStreams.changed();
     for (const b of this.browsers.values()) {
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
@@ -1332,6 +1354,12 @@ class RelayServer {
     this._toMachines({ type: 'scan_active' });
   }
 
+  /** 能打开这个服务器的地址：集群里每一台（成员会增减，每次现取），只告诉管理员；其他人和单机时是配好的公开 https 地址，没配就没有。 */
+  _entries(user) {
+    if (this.cluster && user.role === 'admin') return this.cluster.cfg.nodes.map(n => new URL(n.url).origin);
+    return this.publicHttpsOrigin ? [this.publicHttpsOrigin] : [];
+  }
+
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
     const browser = {
@@ -1343,9 +1371,10 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
+      serverId: notifyStore.serverId(), entries: this._entries(user) });
     if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
@@ -1368,6 +1397,7 @@ class RelayServer {
    * 以 4001 断开。前端收到 4001 会先拿最新票续期再重连，换过新票的设备无感。
    */
   disconnectUser(username) {
+    this.notifyStreams.disconnect(username);
     for (const [browserId, browser] of [...this.browsers]) {
       if (browser.user.username !== username) continue;
       this.direct.releaseAll(browser, 'revoked');
@@ -1578,13 +1608,17 @@ class RelayServer {
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
+      this.notifyStreams.changed();
       return;
     }
     if (msg.type === 'hook_event') {
       this._inferHookSessionOwner(machineId, msg);
       const changed = this._notifier.onHookEvent(machineId, msg);
       this._broadcast({ ...msg, machineId });
-      if (changed) this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
+      if (changed) {
+        this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
+        this.notifyStreams.changed();
+      }
       this._scheduleSessionStatusFlush();
       return;
     }
@@ -1663,6 +1697,7 @@ class RelayServer {
       }
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
+      this.notifyStreams.changed();
       this._agents.onSessionsUpdated(machineId, firstReport);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       return;
@@ -1852,7 +1887,10 @@ class RelayServer {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'read_session_completion') {
       const username = browser.user.username;
-      if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
+      if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) {
+        this._pushSessions(username, msg.machineId);
+        this.notifyStreams.changed();
+      }
       this._flushSessionStatus(browser);
     } else if (msg.type === 'open_terminal') {
       // 带着刚签的订阅号 = 这个会话的输出改由开发机直推；没带 = 走 relay（直连断了退回来时，旧订阅在这里收回）
@@ -1973,7 +2011,10 @@ class RelayServer {
       }
     } else if (msg.type === 'set_needs_you_hidden') {
       const { username } = browser.user;
-      if (pins.setNeedsYouHidden(username, msg.machineId, msg.sessionId, msg.hidden)) this._pushSessions(username, msg.machineId);
+      if (pins.setNeedsYouHidden(username, msg.machineId, msg.sessionId, msg.hidden)) {
+        this._pushSessions(username, msg.machineId);
+        this.notifyStreams.changed();
+      }
     } else if (msg.type === 'pin_session') {
       this._setPinned(browser, msg.machineId, msg.sessionId, msg.pinned);
     } else if (msg.type === 'list_session_messages') {
@@ -2140,6 +2181,10 @@ class RelayServer {
       try { url = new URL(req.url, 'http://localhost'); } catch { /* 当作路径不匹配 */ }
       if (!url || !url.pathname.endsWith('/ws')) {
         socket.destroy();
+        return;
+      }
+      if (url.pathname.endsWith(NOTIFY_STREAM_PATH)) {
+        this.notifyStreams.upgrade(req, socket, head);
         return;
       }
       const auth = this._authenticateUpgrade(req, url);

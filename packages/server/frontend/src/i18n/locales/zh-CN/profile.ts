@@ -18,4 +18,5 @@ export default {
   nickname: '昵称',
   nicknameEmptyHint: '留空则显示用户名 {username}',
   signInAccount: '登录账号 {username}',
+  switchServer: '切换服务器',
 } as const satisfies Domain;

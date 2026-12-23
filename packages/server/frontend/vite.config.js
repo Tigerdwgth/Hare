@@ -14,8 +14,15 @@ export function vendorChunkOf(id) {
   return undefined;
 }
 
+/** 两个入口 HTML 里的注释是写给改源码的人看的，中文又不好压：不随首屏下发（手机版省 1.1 KB）。 */
+export const stripPageComments = {
+  name: 'strip-page-comments',
+  apply: 'build',
+  transformIndexHtml: { order: 'post', handler: html => html.replace(/<!--[\s\S]*?-->\s*|\/\*[\s\S]*?\*\/\s*/g, '') },
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), stripPageComments],
   build: {
     rollupOptions: {
       // 两个独立入口：桌面版 index.html（/）与手机版 mobile.html（/m，路由见
