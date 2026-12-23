@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feishuConfig, parseFeishuLink, exportBody } from '../feishu-api.mts';
+import { feishuConfig, parseFeishuLink } from '../feishu-api.mts';
+import { exportBody } from './helpers/feishu-render.mts';
 import { configFromEnv, checkUrl } from '../outbound-guard.mts';
 test('Feishu app configuration and region-specific outbound hosts', () => {
   assert.equal(feishuConfig({}), null);

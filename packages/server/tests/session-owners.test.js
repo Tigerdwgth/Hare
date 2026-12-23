@@ -10,15 +10,13 @@ const ADMIN = { username: 'admin', role: 'admin' };
 const ALICE = { username: 'alice', role: 'user' };
 const BOB = { username: 'bob', role: 'user' };
 
-test('共享按窗口和机器隔离，不授权文件夹及再次共享；管理员仅我视图也保留被共享窗口', () => {
+test('共享按窗口和机器隔离，不授权再次共享；管理员仅我视图也保留被共享窗口', () => {
   owners.setOwner('m1', 'shared', 'alice');
-  owners.setFolderOwner('m1', 'folder', 'alice');
   owners.addShare('m1', 'shared', 'bob');
   owners.addShare('m1', 'shared', 'admin');
   assert.equal(owners.canAccess(BOB, 'm1', 'shared'), true);
   assert.equal(owners.canAccess(BOB, 'm2', 'shared'), false);
   assert.equal(owners.canAccess(BOB, 'm1', 'other'), false);
-  assert.equal(owners.canAccessFolder(BOB, 'm1', 'folder'), false);
   assert.equal(owners.canManageSharing(BOB, 'm1', 'shared'), false);
   assert.equal(owners.canManageSharing(ALICE, 'm1', 'shared'), true);
   assert.equal(owners.canManageSharing(ADMIN, 'm1', 'shared'), true);
@@ -131,37 +129,9 @@ test('setOwner 拒绝空参数', () => {
 
 // ── 分组文件夹归属 ──────────────────────────────────────────
 
-test('canAccessFolder：只有所有者能访问自己的文件夹', () => {
-  owners.setFolderOwner('m1', 'f1', 'alice');
-  assert.strictEqual(owners.canAccessFolder(ALICE, 'm1', 'f1'), true);
-  assert.strictEqual(owners.canAccessFolder(BOB, 'm1', 'f1'), false);
-});
-
-test('canAccessFolder：无主文件夹仅 admin 可见', () => {
-  assert.strictEqual(owners.canAccessFolder(ADMIN, 'm1', 'legacy'), true);
-  assert.strictEqual(owners.canAccessFolder(ALICE, 'm1', 'legacy'), false);
-});
-
-test('canAccessFolder：根级（folderId 为空）人人可用', () => {
-  assert.strictEqual(owners.canAccessFolder(ALICE, 'm1', null), true);
-  assert.strictEqual(owners.canAccessFolder(BOB, 'm1', ''), true);
-});
-
-test('canAccessFolder ownOnly：admin 看不到他人文件夹，无主的仍可见', () => {
-  owners.setFolderOwner('m1', 'alice-f', 'alice');
-  owners.setFolderOwner('m1', 'admin-f', 'admin');
-  assert.strictEqual(owners.canAccessFolder(ADMIN, 'm1', 'alice-f', { ownOnly: true }), false);
-  assert.strictEqual(owners.canAccessFolder(ADMIN, 'm1', 'admin-f', { ownOnly: true }), true);
-  assert.strictEqual(owners.canAccessFolder(ADMIN, 'm1', 'legacy', { ownOnly: true }), true);
-});
-
-test('文件夹归属按 machineId 分区，且删除后回到无主', () => {
-  owners.setFolderOwner('m1', 'f', 'alice');
-  owners.setFolderOwner('m2', 'f', 'bob');
+test('文件夹归属按 machineId 分区', () => {
+  owners.setFolderOwners([{ machineId: 'm1', id: 'f', owner: 'alice' }, { machineId: 'm2', id: 'f', owner: 'bob' }]);
   assert.strictEqual(owners.getFolderOwner('m1', 'f'), 'alice');
-  assert.strictEqual(owners.getFolderOwner('m2', 'f'), 'bob');
-  owners.removeFolderOwner('m1', 'f');
-  assert.strictEqual(owners.getFolderOwner('m1', 'f'), null);
   assert.strictEqual(owners.getFolderOwner('m2', 'f'), 'bob');
 });
 

@@ -495,7 +495,7 @@ test('补登不覆盖已登记的归属', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
   owners.setOwner('m1', 'a-sess', 'alice');
-  owners.setFolderOwner('m1', 'f', 'bob');   // 已是 bob 的，里面却有 alice 的会话
+  owners.setFolderOwners([{ machineId: 'm1', id: 'f', owner: 'bob' }]);   // 已是 bob 的，里面却有 alice 的会话
   relay.handleMachineMessage('m1', JSON.stringify({
     type: 'active_sessions', sessions: [{ sessionId: 'a-sess', folderId: 'f' }],
   }));
@@ -509,7 +509,7 @@ test('补登不覆盖已登记的归属', () => {
 test('存量空子文件夹继承父文件夹已登记的归属（补登要看整棵树）', () => {
   const relay = new RelayServer();
   fakeMachine(relay);
-  owners.setFolderOwner('m1', 'alice-root', 'alice');   // 已登记
+  owners.setFolderOwners([{ machineId: 'm1', id: 'alice-root', owner: 'alice' }]);   // 已登记
   relay.handleMachineMessage('m1', JSON.stringify({
     type: 'folders', folders: [
       { id: 'alice-root', name: 'alice的', parentId: null },

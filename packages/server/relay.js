@@ -758,7 +758,7 @@ class RelayServer {
   }
 
   // ── 归属：可见性与鉴权 ──────────────────────────────────────
-  // 单一真源是 session-owners 的 canAccess / canAccessFolder，语义见那里。
+  // 单一真源是 session-owners 的 canAccess，语义见那里。
   _canAccess(browser, machineId, sessionId) {
     return owners.canAccess(browser?.user, machineId, sessionId, { ownOnly: !!browser?.ownOnly });
   }

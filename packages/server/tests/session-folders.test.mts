@@ -840,7 +840,7 @@ test('无主的旧文件夹：之后台账里有了主人，这台机器下一�
   const legacy = { type: 'folders', folders: [{ id: 'loose', name: '游离空文件夹', parentId: null }] };
   machine.report(legacy);
   assert.deepEqual(lastTree(alice), []);
-  owners.setFolderOwner('workbox', 'loose', 'alice');
+  owners.setFolderOwners([{ machineId: 'workbox', id: 'loose', owner: 'alice' }]);
   machine.report(legacy);
   assert.deepEqual(lastTree(alice).map(f => f.name), ['游离空文件夹']);
 });

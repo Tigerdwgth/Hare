@@ -38,7 +38,7 @@
 
 | 能力 | 位置 | 本设计怎么用 |
 |---|---|---|
-| 调用方身份：窗格 → 会话 → relay 归属台账主人（无主按机器 `defaultOwner`） | `packages/server/agent-messaging.js:129-147`（`_caller`）、`:111-117`（`_effectiveOwner`） | 任务的代理身份、看板归属直接用它，不另写一套 |
+| 调用方身份：窗格 → 会话 → relay 归属台账主人（无主按机器 `defaultOwner`） | `packages/server/agent-identity.js`（`resolveCaller`、`effectiveOwner`） | 任务的代理身份、看板归属直接用它，不另写一套 |
 | 判权：`canAccess(..., { ownOnly: true })` + 共用账号机器（管理员没有信任它时）只能触达本机 | `agent-identity.js`（`canReach`、`isRestrictedToLocal`；规则与「信任共用账号」开关见 session-messaging.md 4.2 节） | 任务指派对象、认领者的可达性检查 |
 | agent 请求白名单表 `AGENT_POLICY`，没登记的 `agent_*` 丢弃 | `agent-messaging.js:44-52`、`:172-187` | 新增 `agent_task_*` 登记进同一张表 |
 | 收件箱 + 门控粘贴 + 至多一次投递；daemon 记住粘过的 id，relay 重发同一 id 只补回执 | `agent-messaging.js:304-328`、`:377-384`；`lib/messaging/delivery.js:1-11`、`:144`、`:216-218` | **派活 = 一条带任务引用的消息**，投递全复用（第 2.5 节） |

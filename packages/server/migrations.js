@@ -30,7 +30,6 @@ const { orchestrationSettings } = require('./auth');
 const { MIGRATE_CAPABILITY: CAPABILITY, tmuxNameToSessionId } = require('../../lib/messaging/protocol');
 
 const TERMINAL = new Set(['blocked', 'canceled', 'done', 'rolled_back', 'failed']);
-const RUNNING = new Set(['freezing', 'copying', 'starting', 'verifying', 'finishing', 'rolling_back']);
 // 租约 = 这些状态的迁移占着这个对话（failed：回滚没完成，宁可两边都不跑）
 const LEASED = new Set(['planning', 'planned', 'freezing', 'copying', 'starting', 'verifying', 'finishing', 'rolling_back', 'failed']);
 const BROWSER_TYPES = new Set(['migrate_candidates', 'migrate_plan', 'migrate_confirm', 'migrate_cancel', 'migrate_retry', 'list_migrations']);

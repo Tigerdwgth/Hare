@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
-import { exportBody } from '../../feishu-api.mts';
+import { SyncError } from '../../../../lib/doc-sync-files.mts';
 const frontend = createRequire(new URL('../../frontend/package.json', import.meta.url));
 export async function renderMarkdown(markdown: string): Promise<{ text: string; html: string; tables: number }> {
   const React = frontend('react'), { renderToStaticMarkup } = frontend('react-dom/server');
@@ -57,4 +57,15 @@ export async function compareOfficialExport(markdown: string, exported: string, 
   const rendered = await renderMarkdown(markdown);
   assert.deepEqual(semantics(rendered.html), semantics(officialHtml, officialIframe));
   return rendered;
+}
+
+// The official content endpoint prepends the page title, escaped as a Markdown
+// heading. It is document metadata, not a body block: pushing it back would add
+// another title on every roundtrip. Remove exactly that one metadata line.
+export function exportBody(content: string, title: string): string {
+  const end = content.indexOf('\n'), first = end < 0 ? content : content.slice(0, end);
+  if (!title && first !== '# ') return content;
+  const plain = first.slice(2).replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g, '$1');
+  if (!first.startsWith('# ') || plain !== title) throw new SyncError('sync_api_error', { apiCode: 'markdown_title', status: 200 });
+  return end < 0 ? '' : content.slice(end + 1).replace(/^\n/, '');
 }

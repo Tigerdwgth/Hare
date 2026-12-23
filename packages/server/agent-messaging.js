@@ -150,10 +150,6 @@ class AgentMessaging {
 
   // ── 身份与判权（实现在 agent-identity.js，与任务看板共用） ─────────
 
-  _effectiveOwner(machineId, sessionId) {
-    return identity.effectiveOwner(machineId, sessionId);
-  }
-
   _caller(machineId, msg) {
     return identity.resolveCaller(this.relay, machineId, msg);
   }
