@@ -88,6 +88,8 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   const openedRef = useRef(false);
   // open_terminal 是否真的已经在本连接上发出（与桌面版 TerminalPanel 同理）：断线期间暂存的按键等它发出后才补发
   const openSentRef = useRef(false);
+  // relay 手里这个观众的尺寸（open / resize 报上去的，release 之后没有）。容器变化后量出来还是它就不必再发
+  const sentSizeRef = useRef(null);
   const composerRef = useRef(null);
   const fileInputRef = useRef(null);
   // 上传通道（读文件、发送、回执配对、断线处理，与桌面版共用，见 upload-transport.ts）。
@@ -188,6 +190,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   function sendResize(size, { declare = false } = {}) {
     const socket = wsRef.current;
     if (socket?.readyState !== WebSocket.OPEN) return;
+    sentSizeRef.current = size;
     socket.send(JSON.stringify({
       type: 'terminal_resize', machineId, sessionId, ...size,
       ...(declare ? { declare: true } : {}),
@@ -208,6 +211,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         ...extra,
       }));
       openSentRef.current = true;
+      sentSizeRef.current = size;
       if (pageHidden()) releaseSize();   // 等直连的那一会儿切到了后台：这个尺寸是之前量的
       pendingInput.flush();
     }, { relayOnly, upgradeOnly });
@@ -241,6 +245,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
   // 隐藏面板留着的旧尺寸会变成一个降不下来的天花板。
   function releaseSize() {
     const socket = wsRef.current;
+    sentSizeRef.current = null;
     if (socket?.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ type: 'release_size', machineId, sessionId }));
   }
@@ -397,8 +402,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
     // ResizeObserver 在移动端会被极频繁触发（地址栏收放、键盘弹出），必须等它停稳 +
     // 变化检测，否则 write→resize→fit→write 会转成死循环，表现为花屏。
     let resizeTimer = 0;
-    let lastCols = 0;
-    let lastRows = 0;
     const ro = new ResizeObserver(() => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
@@ -406,9 +409,7 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
         if (!size) return;
         // 重连那一刻键盘和提问区把终端挤得不足 5 行就没开；现在够了，补开
         if (!openedRef.current) { sendOpenTerminal(size); return; }
-        if (size.cols === lastCols && size.rows === lastRows) return;
-        lastCols = size.cols;
-        lastRows = size.rows;
+        if (size.cols === sentSizeRef.current?.cols && size.rows === sentSizeRef.current.rows) return;
         sendResize(size);
       }, RESIZE_SETTLE_MS);
     });
@@ -421,8 +422,6 @@ function MobileTerminal({ machineId, sessionId, ws, command, cwd, harness = unde
       const size = measureSize();
       if (!size || !openedRef.current) return;
       if (`${size.cols}x${size.rows}` === grid) return;
-      lastCols = size.cols;
-      lastRows = size.rows;
       sendResize(size, { declare: true });
     });
 

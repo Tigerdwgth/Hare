@@ -150,8 +150,14 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
   });
 
   const TERMINAL = '.xterm-rows';
-  /** Width of the session on its machine, as the relay last asked for it */
-  const columns = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open')?.cols;
+  /** Size of the session on its machine, as the relay last asked for it */
+  const lastSize = () => machine.msgs.findLast(m => m.type === 'pty_resize' || m.type === 'pty_open');
+  const columns = () => lastSize()?.cols, lastRows = () => lastSize()?.rows;
+  /** Rows once the terminal has settled: it reports its size again shortly after opening, and when its web font arrives */
+  async function settledRows(): Promise<number> {
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return lastRows();
+  }
 
   test('a phone in the background no longer narrows the same terminal on the computer', async t => {
     const desktop = await open('/?open=workbox%3A%3Anotes', { width: 1300, height: 900, mobile: false }, t.signal);
@@ -181,6 +187,7 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       const page = await open(pathname + '?open=workbox%3A%3Anotes', viewport, t.signal);
       await page.waitForEl(TERMINAL);
       await t.waitFor(() => assert.equal(opened().length, 1), { timeout: 5000 });
+      const full = await settledRows();
       await page.setViewport(viewport.width, 190);
       // Shrink the window until the terminal itself is 60px high: four rows at most
       await t.waitFor(async () => {
@@ -193,10 +200,34 @@ describe('touch and narrow layouts', { skip: !existsSync(chrome) && 'Chrome unav
       await t.waitFor(() => assert.ok([...relay.relay.browsers.keys()].some(id => !old.includes(id))), { timeout: 5000 });
       await new Promise(resolve => setTimeout(resolve, 600));
       assert.equal(opened().length, 1);
-      await page.setViewport(viewport.width, viewport.height);
+      await page.setViewport(viewport.width, viewport.height - 200);
       await t.waitFor(() => assert.equal(opened().length, 2), { timeout: 5000 });
-      assert.ok(opened()[1].rows > 20);
+      const { rows } = opened()[1];
+      assert.ok(rows > 8 && rows < full);
+      // Back at the size it had before the reconnect: the session has to hear about that too
+      await page.setViewport(viewport.width, viewport.height);
+      await t.waitFor(() => assert.equal(lastRows(), full), { timeout: 5000 });
       await page.close();
     });
   }
+
+  test('phone: the keyboard opening again after a visit to the background still resizes the session', async t => {
+    const page = await open('/m?open=workbox%3A%3Anotes', PHONE, t.signal);
+    const show = (state: string) => page.evaluate(`Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => ${JSON.stringify(state)} });
+      document.dispatchEvent(new Event('visibilitychange')); true`);
+    await page.waitForEl(TERMINAL);
+    await t.waitFor(() => assert.ok(lastRows() > 20), { timeout: 5000 });
+    const full = await settledRows();
+    await page.setViewport(PHONE.width, 500);   // keyboard open
+    await t.waitFor(() => assert.ok(lastRows() < full), { timeout: 5000 });
+    const short = lastRows();
+    await show('hidden');
+    await page.setViewport(PHONE.width, PHONE.height);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await show('visible');
+    await t.waitFor(() => assert.equal(lastRows(), full), { timeout: 5000 });
+    await page.setViewport(PHONE.width, 500);
+    await t.waitFor(() => assert.equal(lastRows(), short), { timeout: 5000 });
+    await page.close();
+  });
 });
