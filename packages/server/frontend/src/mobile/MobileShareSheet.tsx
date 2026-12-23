@@ -12,7 +12,7 @@ import type { AgentPhase } from '../pixel-office/types';
 import { sessionKey } from '../session-key';
 import { compareSessionActivity, getRunningSessionCommand, getRunningSessionDetail, getRunningSessionTitle } from '../session-list-utils';
 import { searchSessionsAndFolders } from '../session-search';
-import { SessionLight, SessionName } from '../SessionListParts';
+import { SessionLight, SessionName, SessionsLoading } from '../SessionListParts';
 import SessionSearch from '../SessionSearch';
 import { MAX_UPLOAD_BYTES } from '../upload-transport';
 import { useTheme } from '../theme';
@@ -22,13 +22,13 @@ export type ShareSession = SessionRef & { cwd?: string; statusPhase?: AgentPhase
 export type OpenSession = (machineId: string, sessionId: string, command: string[], cwd?: string) => void;
 
 /** 从别的 app 分享进来：挑一个会话，打开它的终端，文字放进输入框，文件上传。发不发由用户在终端里决定。 */
-export default function MobileShareSheet({ share, sessions, onOpen }: { share: Share; sessions: ShareSession[]; onOpen: OpenSession }) {
+export default function MobileShareSheet({ share, sessions, onOpen }: { share: Share; sessions: ShareSession[] | null; onOpen: OpenSession }) {
   const t = useT();
   const T = useTheme();
   const [query, setQuery] = useState('');
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
-  const sorted = useMemo(() => [...sessions].sort(compareSessionActivity), [sessions]);
+  const sorted = useMemo(() => [...sessions ?? []].sort(compareSessionActivity), [sessions]);
   const shown = query.trim() ? searchSessionsAndFolders(null, sorted, query).sessions : sorted;
   const usable = share.items.some(item => !isTooLarge(item));
 
@@ -48,7 +48,8 @@ export default function MobileShareSheet({ share, sessions, onOpen }: { share: S
   }
 
   return <div style={{ position: 'relative', zIndex: DIALOG_LAYER }}>
-    <MobileSheetShell title={t('mobile.shareTitle')} subtitle={t('mobile.shareHint')} onClose={() => finishShare(share.id)}>
+    <MobileSheetShell title={t('mobile.shareTitle')} onClose={() => finishShare(share.id)}>
+      <p style={{ margin: 0, padding: '0 16px 8px', fontSize: T.fontCaption, color: T.textSecondary }}>{t('mobile.shareHint')}</p>
       <ul style={{ margin: 0, padding: '0 16px 8px', listStyle: 'none', maxHeight: '20vh', overflowY: 'auto', flexShrink: 0, fontSize: T.fontCaption, color: T.textSecondary }}>
         {share.items.map((item, index) => <li key={index} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {item.kind === 'text' ? item.text ?? item.name : <>{item.name} <span style={{ color: T.textMuted }}>{formatBytes(item.size)}</span></>}
@@ -57,7 +58,7 @@ export default function MobileShareSheet({ share, sessions, onOpen }: { share: S
       </ul>
       {error && <div style={{ padding: '0 16px' }}><ErrorText compact>{error}</ErrorText></div>}
       {reading && <div role="status" style={{ padding: '4px 16px 8px', fontSize: T.fontCaption, color: T.textMuted }}>{t('common.loading')}</div>}
-      {usable && <>
+      {usable && (sessions === null ? <SessionsLoading /> : <>
         <div style={{ padding: '0 16px 8px', flexShrink: 0 }}><SessionSearch query={query} onChange={setQuery} /></div>
         <div style={{ overflowY: 'auto', minHeight: 0 }}>
           {shown.map(session => <button key={sessionKey(session.machineId, session.sessionId)} type="button" disabled={reading} data-share-session
@@ -74,7 +75,7 @@ export default function MobileShareSheet({ share, sessions, onOpen }: { share: S
           </button>)}
           {shown.length === 0 && <p role="status" style={{ textAlign: 'center', color: T.textSecondary }}>{t(query.trim() ? 'sessions.noMatches' : 'sessions.noRunning')}</p>}
         </div>
-      </>}
+      </>)}
     </MobileSheetShell>
   </div>;
 }

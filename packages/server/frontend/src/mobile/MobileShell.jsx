@@ -500,7 +500,7 @@ export default function MobileShell({ token, onLogout, onAuthFailed, isDark, onT
         </LazyPage>
       )}
 
-      {nativeApp && <nativeApp.Layer terminal={readingTerminal ? activeTerminal : null} sessions={activeSessions} onOpen={openTerminal} />}
+      {nativeApp && <nativeApp.Layer terminal={readingTerminal ? activeTerminal : null} sessions={machineSnapshot && activeSessions} onOpen={openTerminal} />}
 
       {/* 界面语言跟着账号走（与桌面版同一个组件，docs/i18n.md） */}
       <AccountLanguageSync token={token} profile={profile} onProfileSaved={setProfile} />

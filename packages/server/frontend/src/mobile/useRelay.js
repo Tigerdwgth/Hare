@@ -159,11 +159,7 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       onRetryAt: setRetryAt,
     });
     relayRef.current = relay;
-    const stopSaving = nativeApp?.savePower(relay);
-    return () => {
-      stopSaving?.();
-      relay.dispose();
-    };
+    return () => relay.dispose();
   }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
 

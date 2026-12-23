@@ -18,6 +18,7 @@
 
 import { awaitsReply, replyArrived } from './awaited-replies';
 import { loadHideOthers } from './machine-prefs';
+import { nativeApp } from './native/app';
 import { parseWsMessage } from './ws-message';
 
 export const INITIAL_RECONNECT_DELAY = 1000;
@@ -236,11 +237,13 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   window.addEventListener('pageshow', wake);
 
   connect();
+  const stopSaving = nativeApp?.savePower({ pause });
   return {
     now,
     pause,
     dispose() {
       disposed = true;
+      stopSaving?.();
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = null;
       clearInterval(quietTimer);

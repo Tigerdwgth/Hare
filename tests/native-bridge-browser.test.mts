@@ -1,0 +1,215 @@
+// The phone page inside the app: real relay, real build, real Chrome. The app is played by StandInApp, which checks every message
+// against packages/mobile-contract/bridge-v1.json. Its ticket and its shares live in this process, so they outlast the page the
+// way the app's own storage does. The address is plain http on another host: a page there has no navigator.clipboard.
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { after, before, describe, test, type TestContext } from 'node:test';
+import taskRelay from '../packages/server/tests/helpers/task-relay.js';
+import { StandInApp } from '../packages/mobile-contract/stand-in-app.mts';
+import cdp from '../website/tools/demo-screenshots/cdp.js';
+import { FixtureCleanup } from './helpers/fixture-cleanup.mts';
+import { serveFrontend } from './helpers/serve-frontend.mts';
+
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const signInScript = readFileSync(path.resolve(import.meta.dirname, '../packages/mobile-e2e/page/sign-in.js'), 'utf8');
+
+/** What the app puts into the page before the page's own scripts: hareNative on Android, a message handler on iOS. toApp is a CDP binding. */
+const BRIDGE = {
+  android: `if (top === self) {
+    globalThis.hareNative = { onmessage: null, postMessage: text => toApp(text) };
+    globalThis.fromApp = text => hareNative.onmessage({ data: text });
+  }`,
+  ios: `if (top === self) {
+    const waiting = new Map();
+    globalThis.webkit = { messageHandlers: { hareNative: { postMessage: text => new Promise(resolve => {
+      waiting.set(JSON.parse(text).id, resolve);
+      toApp(text);
+    }) } } };
+    globalThis.fromApp = text => {
+      const { id } = JSON.parse(text);
+      if (id === undefined) dispatchEvent(new CustomEvent('hare-native', { detail: text }));
+      else waiting.get(id)(text);
+    };
+  }`,
+};
+
+describe('the phone page inside the app', { skip: !existsSync(chrome) && 'Chrome unavailable' }, () => {
+  const cleanup = new FixtureCleanup();
+  let h: Awaited<ReturnType<typeof taskRelay.startTaskRelay>>;
+  let machine: Awaited<ReturnType<typeof h.machine>>;
+  let browser: Awaited<ReturnType<typeof cdp.launch>>;
+
+  before(async () => {
+    h = await taskRelay.startTaskRelay({ users: [['alice', 'password'], ['bob', 'password']], machines: ['workbox'] });
+    cleanup.defer(() => h.stop());
+    await serveFrontend(h.server, h.dataDir);
+    for (const [session, owner] of [['notes', 'alice'], ['site', 'alice'], ['draft', 'bob']]) h.owners.setOwner('workbox', session, owner);
+    machine = await h.machine('workbox', ['notes', 'site', 'draft'].map(id => taskRelay.S(id)));
+    machine.on('message', raw => {
+      const msg = JSON.parse(raw.toString());
+      if (msg.type !== 'upload_file') return;
+      const { browserId, uploadId, sessionId, name } = msg;
+      machine.send(JSON.stringify({ type: 'file_uploaded', browserId, uploadId, sessionId, name, path: `/tmp/${name}` }));
+    });
+    browser = await cdp.launch(['--no-proxy-server', '--host-resolver-rules=MAP relay.example.com 127.0.0.1']);
+    cleanup.defer(() => browser.close());
+  });
+  after(() => cleanup.close());
+
+  async function openApp(t: TestContext, app: StandInApp) {
+    const page = await browser.newPage({ width: 390, height: 844, mobile: true, scale: 1, isolated: true, signal: t.signal });
+    const address = `http://relay.example.com:${h.port}/m`;
+    let refreshes = 0;
+    const urls: string[] = [];
+    page.on('Network.requestWillBeSent', ({ request }: { request: { url: string } }) => {
+      urls.push(request.url);
+      if (request.url.endsWith('/api/session/refresh')) refreshes += 1;
+    });
+    // Answers go to the document that asked: after a reload the old one is gone
+    page.on('Runtime.bindingCalled', ({ payload, executionContextId }: { payload: string; executionContextId: number }) => {
+      const expression = `fromApp(${JSON.stringify(app.answer(payload))})`;
+      page.s('Runtime.evaluate', { expression, contextId: executionContextId }).catch(() => {});
+    });
+    await page.s('Runtime.addBinding', { name: 'toApp' });
+    for (const source of [BRIDGE[app.platform], signInScript, `localStorage.setItem('hare:locale', 'en')`]) await page.s('Page.addScriptToEvaluateOnNewDocument', { source });
+    const eventually = (check: () => void | Promise<void>) => t.waitFor(check, { timeout: 15_000, interval: 50 });
+    return {
+      page, eventually, urls,
+      refreshes: () => refreshes,
+      load: () => page.goto(address, 0),
+      signIn: (username: string) => page.evaluate(`hareSignIn(${JSON.stringify(username)}, 'password')`),
+      emit: (event: string) => page.evaluate(`fromApp(${JSON.stringify(event)}); true`),
+      /** Everything this site keeps in the browser, as text */
+      stored: () => page.evaluate('JSON.stringify([Object.entries(localStorage), Object.entries(sessionStorage), document.cookie])') as Promise<string>,
+      /** Taps the one visible button with this name */
+      async tap(label: string, scope = 'body') {
+        await eventually(async () => assert.equal(await page.evaluate(`(() => {
+          const found = [...document.querySelectorAll(${JSON.stringify(`${scope} button`)})]
+            .filter(b => b.checkVisibility() && (b.getAttribute('aria-label') ?? b.textContent.trim()) === ${JSON.stringify(label)});
+          if (found.length === 1) found[0].click();
+          return found.length;
+        })()`), 1, label));
+      },
+      signInPage: () => page.evaluate(`!!document.querySelector('form input[name="password"]')`) as Promise<boolean>,
+      sessions: () => page.evaluate(`[...document.querySelectorAll('.mobile-session-row .sess-name')].map(e => e.textContent)`) as Promise<string[]>,
+    };
+  }
+  type OpenPage = Awaited<ReturnType<typeof openApp>>;
+
+  const works = async (token: string) => (await h.request('GET', '/api/me', { token })).status === 200;
+  const typed = (session: string) => machine.msgs.filter(m => m.type === 'pty_input' && m.sessionId === session)
+    .map(m => Buffer.from(m.data, 'base64').toString()).join('');
+  const composer = (p: OpenPage) => p.page.evaluate(`[...document.querySelectorAll('[data-terminal-composer]')].find(e => e.checkVisibility())?.value`);
+  const last = (app: StandInApp, type: Parameters<StandInApp['payloads']>[0]) => app.payloads(type).at(-1);
+
+  test('Android: sign in, reload, use the clipboard, go back, take a share, sign out', async t => {
+    const app = new StandInApp('android');
+    const p = await openApp(t, app);
+    await p.load();
+    await p.signIn('alice');
+    assert.equal(app.ticket?.username, 'alice');
+    const first = app.ticket.token;
+    assert.ok(await works(first));
+    assert.equal((await p.stored()).includes(first), false, 'the ticket is not in the page storage');
+    await p.eventually(async () => assert.deepEqual((await p.sessions()).sort(), ['notes', 'site']));
+
+    // The page forgets everything; the app hands the ticket back, and the page renews it at once
+    const renewals = p.refreshes(), writes = app.payloads('ticket.set').length;
+    await p.load();
+    await p.eventually(async () => assert.deepEqual((await p.sessions()).sort(), ['notes', 'site']));
+    assert.equal(await p.signInPage(), false);
+    await p.eventually(() => assert.ok(p.refreshes() > renewals && app.payloads('ticket.set').length > writes));
+    assert.ok(await works(app.ticket.token));
+    for (const token of [first, app.ticket.token]) assert.equal((await p.stored()).includes(token), false);
+
+    await p.tap('notes');
+    await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'notes' }));
+
+    assert.equal(await p.page.evaluate('typeof navigator.clipboard'), 'undefined');
+    app.clipboard = 'npm test';
+    await p.tap('More', '.mobile-terminal-dock');
+    await p.tap('Paste clipboard contents into the terminal');
+    await p.eventually(() => assert.equal(typed('notes'), 'npm test'));
+
+    // Back closes the drawer, and the app knows when there is nothing left to close
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
+    await p.tap('Sessions');
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 1 }));
+    assert.equal(last(app, 'session.visible'), null);
+    await p.emit(app.event('back'));
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
+    await p.eventually(() => assert.deepEqual(last(app, 'session.visible'), { machineId: 'workbox', sessionId: 'notes' }));
+
+    // A share: the text waits in the input box, the file (more than one chunk) is uploaded and its path typed, no Enter
+    const photo = Uint8Array.from({ length: 1_500_000 }, (_, i) => (i * 7) % 256);
+    await p.emit(app.share('share-1', [
+      { kind: 'text', name: 'note.txt', mime: 'text/plain', text: 'What is wrong here?\nhttps://example.com' },
+      { kind: 'file', name: 'photo.jpg', mime: 'image/jpeg', bytes: photo },
+    ]));
+    await p.eventually(async () => assert.equal(await p.page.evaluate(`(() => {
+      const row = [...document.querySelectorAll('[data-share-session]')].find(b => b.textContent.includes('site'));
+      row?.click();
+      return !!row;
+    })()`), true));
+    await p.eventually(async () => assert.equal(await composer(p), 'What is wrong here?\nhttps://example.com'));
+    await p.eventually(() => assert.match(typed('site'), /\/tmp\/photo\.jpg/));
+    const upload = machine.msgs.find(m => m.type === 'upload_file');
+    assert.ok(Buffer.from(upload.data, 'base64').equals(Buffer.from(photo)), 'the file arrived whole');
+    assert.deepEqual(app.payloads('share.read').map(({ offset }) => offset), [0, 1024 * 1024]);
+    assert.deepEqual(app.pendingShares(), []);
+    assert.doesNotMatch(typed('site'), /[\r\n]/);
+    // The same look at the machine's input does see an Enter: the person sends the text
+    await p.tap('Send the text in the box, or press Enter if it is empty');
+    await p.eventually(() => assert.match(typed('site'), /What is wrong here\?[^]*\r/));
+
+    const renewed = app.ticket.token;
+    await p.tap('More', '.mobile-header');
+    await p.tap('Profile', '[role="dialog"]');
+    await p.tap('Sign out', '[aria-label="Profile"]');
+    await p.tap('Sign out', '[role="alertdialog"]');
+    await p.eventually(async () => assert.equal(await p.signInPage(), true));
+    await p.eventually(() => assert.equal(app.ticket, null));
+    assert.equal(last(app, 'session.visible'), null);
+    assert.equal((await p.stored()).includes(renewed), false);
+    // The relay connection carries the ticket in its address, as in every browser; nothing the page loads does
+    assert.deepEqual(p.urls.filter(url => url.includes(renewed) || url.includes(first)), []);
+    assert.deepEqual(app.problems, []);
+    assert.deepEqual(p.page.logs.filter(entry => entry.type === 'exception'), []);
+    await p.page.close();
+  });
+
+  test('iOS: a ticket from the last run opens the sessions; when the password changes elsewhere the app loses it too', async t => {
+    const app = new StandInApp('ios');
+    app.ticket = { token: h.jwts.bob, username: 'bob' };
+    const p = await openApp(t, app);
+    await p.load();
+    await p.eventually(async () => assert.deepEqual(await p.sessions(), ['draft']));
+    await p.tap('draft');
+    await p.tap('Sessions');
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 1 }));
+    await p.emit(app.event('back'));
+    await p.eventually(() => assert.deepEqual(last(app, 'back.state'), { depth: 0 }));
+
+    const changed = await h.request('POST', '/api/change-password', { token: app.ticket.token, body: { oldPassword: 'password', newPassword: 'another-password' } });
+    assert.equal(changed.status, 200, JSON.stringify(changed.body));
+    await p.eventually(async () => assert.equal(await p.signInPage(), true));
+    await p.eventually(() => assert.equal(app.ticket, null));
+    assert.deepEqual(app.problems, []);
+    await p.page.close();
+  });
+
+  test('an app that does not answer: an error page, no sign-in form, nothing from the page storage', async t => {
+    const page = await browser.newPage({ width: 390, height: 844, mobile: true, scale: 1, isolated: true, signal: t.signal });
+    let sockets = 0;
+    page.on('Network.webSocketCreated', () => { sockets += 1; });
+    await page.goto(`http://relay.example.com:${h.port}/favicon-32.png`, 0);
+    await page.evaluate(`localStorage.setItem('token', ${JSON.stringify(h.jwts.alice)}); localStorage.setItem('hare:locale', 'en')`);
+    await page.s('Page.addScriptToEvaluateOnNewDocument', { source: `globalThis.hareNative = { onmessage: null, postMessage() {} }` });
+    await page.goto(`http://relay.example.com:${h.port}/m`, 0);
+    await t.waitFor(async () => assert.match(await page.evaluate('document.body.innerText'), /The Hare app did not respond/), { timeout: 15_000 });
+    assert.equal(await page.evaluate(`!!document.querySelector('input')`), false);
+    assert.equal(sockets, 0);
+    await page.close();
+  });
+});

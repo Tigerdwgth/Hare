@@ -23,7 +23,8 @@ function useVisibleSession(terminal: SessionRef | null) {
   useEffect(() => () => nativeApp!.tell('session.visible', null), []);
 }
 
-export function AppLayer({ terminal, sessions, onOpen }: { terminal: SessionRef | null; sessions: ShareSession[]; onOpen: OpenSession }) {
+/** @param sessions 还没收到会话列表时是 null（分享常常把 app 冷启动起来） */
+export function AppLayer({ terminal, sessions, onOpen }: { terminal: SessionRef | null; sessions: ShareSession[] | null; onOpen: OpenSession }) {
   useVisibleSession(terminal);
   const share = useOfferedShare();
   return share && <LazyPanel overlayZIndex={DIALOG_LAYER}><MobileShareSheet key={share.id} share={share} sessions={sessions} onOpen={onOpen} /></LazyPanel>;

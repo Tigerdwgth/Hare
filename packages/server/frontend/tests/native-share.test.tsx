@@ -65,7 +65,9 @@ test('冷启动时就分享：登录进来、有了会话才挑；文字进输�
     { kind: 'text', name: 'note.txt', mime: 'text/plain', text: '看看这个\nhttps://example.com' },
     { kind: 'file', name: 'photo.jpg', mime: 'image/jpeg', bytes: photo },
   ]));
-  await boot();
+  await act(async () => root.render(<MobileApp />));
+  await until(() => expect(sheet()?.textContent).toContain('连接中'));   // 不说成「没有会话」
+  await connect();
   await until(() => expect(rows()).toHaveLength(2));
   expect(rows()[0].textContent).toContain('site');   // 最近动过的在前
   expect(sheet()!.textContent).toContain('photo.jpg');
