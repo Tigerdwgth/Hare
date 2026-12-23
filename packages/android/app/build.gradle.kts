@@ -13,7 +13,8 @@ val hareVersion = packageJson.map { (JsonSlurper().parseText(it) as Map<*, *>)["
 android {
     namespace = "hare.android"
     compileSdk {
-        version = release(37)
+        // Compose 1.13.1 asks for at least 37.1.
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
