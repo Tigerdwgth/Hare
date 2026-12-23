@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   openRelayConnection, CONNECT_TIMEOUT_MS, PROBE_TIMEOUT_MS, QUIET_PROBE_MS, BUSY_PROBE_TIMEOUT_MS, type RelayConnection,
 } from '../src/relay-reconnect';
+import { HIDDEN_PAUSE_MS, PAUSE_RETRY_MS, savePower } from '../src/native/power';
 import { createDocClient } from '../src/docs/doc-client.js';
 import { createUploadTransport } from '../src/upload-transport';
 
@@ -41,7 +42,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   relay = openRelayConnection({
     ticketRef,
-    onSocket: () => {},
+    onSocket: socket => { if (!socket) log.push('no socket'); },
     onOpen: () => log.push('open'),
     onMessage: msg => log.push(msg.type),
     onDown: () => log.push('down'),
@@ -231,4 +232,85 @@ test('waking up while the ticket is being renewed does not reconnect with the ol
   renewed('new');
   await vi.advanceTimersByTimeAsync(1000);
   expect(sockets.map(s => new URL(s.url).searchParams.get('token'))).toEqual(['old', 'new']);
+});
+
+test('paused: the connection is closed and stays closed until the page is shown again, then it is there at once', () => {
+  const s = live();
+  show('hidden');
+  expect(relay.pause()).toBe(true);
+  expect(s.readyState).toBe(WebSocket.CLOSING);
+  expect(log).toEqual(['down', 'no socket']);
+  s.drop();
+  wake();   // the network comes back while nobody looks
+  vi.advanceTimersByTime(3600_000);
+  expect(relay.pause()).toBe(true);
+  expect(sockets).toHaveLength(1);
+  ticketRef.current = 'new';
+  show('visible');
+  expect(sockets.map(x => new URL(x.url).searchParams.get('token'))).toEqual(['old', 'new']);
+  sockets[1].open();
+  vi.advanceTimersByTime(60_000);
+  expect(sockets).toHaveLength(2);
+});
+
+test('paused while waiting to reconnect: the retry is called off', async () => {
+  live().drop();
+  show('hidden');
+  expect(relay.pause()).toBe(true);
+  vi.advanceTimersByTime(3600_000);
+  expect(sockets).toHaveLength(1);
+  show('visible');
+  expect(sockets).toHaveLength(2);
+});
+
+test('during a renewal it does not pause: only one connection follows', async () => {
+  live().drop(4001);
+  show('hidden');
+  expect(relay.pause()).toBe(false);
+  show('visible');
+  expect(sockets).toHaveLength(1);
+  renewed('new');
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sockets.length).toBeGreaterThan(1);
+  expect(new URL(sockets[1].url).searchParams.get('token')).toBe('new');
+});
+
+test('saving power: closed after a minute in the background, later while a file is still on its way', async () => {
+  const s = live();
+  const uploads = createUploadTransport(() => s);
+  vi.useRealTimers();   // reading the file is real
+  uploads.upload({ file: new File(['x'], 'a.txt'), name: 'a.txt', machineId: 'workbox', sessionId: 'notes', onResult: () => {} });
+  await vi.waitFor(() => expect(s.sent.map(m => m.type)).toEqual(['upload_file']));
+  vi.useFakeTimers();
+  const stop = savePower(relay);
+  show('hidden');
+  vi.advanceTimersByTime(HIDDEN_PAUSE_MS - 1);
+  show('visible');
+  show('hidden');   // looked at it in between: the minute starts again
+  vi.advanceTimersByTime(HIDDEN_PAUSE_MS + 10 * PAUSE_RETRY_MS);
+  expect(log).toEqual([]);
+  const { uploadId } = s.sent[0] as unknown as { uploadId: string };
+  s.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'file_uploaded', uploadId, path: '/tmp/a.txt' }) }));
+  vi.advanceTimersByTime(PAUSE_RETRY_MS);
+  expect(log).toEqual(['down', 'no socket']);
+  show('visible');
+  expect(sockets).toHaveLength(2);
+  stop();
+  sockets[1].open();
+  show('hidden');
+  vi.advanceTimersByTime(10 * HIDDEN_PAUSE_MS);
+  expect(sockets[1].readyState).toBe(WebSocket.OPEN);
+  uploads.dispose();
+});
+
+test('an upload whose terminal was closed does not keep the connection open', async () => {
+  const s = live();
+  const uploads = createUploadTransport(() => s);
+  uploads.upload({ file: new File(['x'], 'a.txt'), name: 'a.txt', machineId: 'workbox', sessionId: 'notes', onResult: () => {} });
+  uploads.dispose();
+  const stop = savePower(relay);
+  show('hidden');
+  vi.advanceTimersByTime(HIDDEN_PAUSE_MS);
+  expect(log).toEqual(['down', 'no socket']);
+  stop();
 });

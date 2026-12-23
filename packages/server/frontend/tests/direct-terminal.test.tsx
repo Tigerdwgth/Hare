@@ -418,3 +418,23 @@ test('手机：等直连时整页切到了后台，打开之后马上撤销尺�
   await vi.waitFor(() => expect(relay.sent.at(-1)).toMatchObject({ type: 'terminal_resize', declare: true, cols: 100 }));
   spy.mockRestore();
 });
+
+test('手机：主动断开 relay（省电）后，直连也退订并在半分钟内关掉，不再有心跳', async () => {
+  vi.useFakeTimers();
+  const show = (ws: FakeSocket | null) => act(async () => {
+    root.render(<MobileTerminal machineId="workbox" sessionId="build" ws={ws} command={['claude']} directUrls={[URL_A]} visible onClose={() => {}} />);
+  });
+  await show(fakeRelay());
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  const [direct] = daemon.sockets;
+  expect(direct.readyState).toBe(FakeSocket.OPEN);
+  await show(null);
+  expect(direct.sent.at(-1)).toEqual({ type: 'unsubscribe', subId: 'sub-1' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(direct.readyState).toBe(3);
+  const sent = direct.sent.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+  expect(daemon.sockets).toHaveLength(1);
+  expect(direct.sent).toHaveLength(sent);
+  vi.useRealTimers();
+});

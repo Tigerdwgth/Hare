@@ -7,6 +7,7 @@ import { setNativeApp } from './app';
 import { AppLayer } from './AppLayer';
 import { BridgeFailure } from './BridgeFailure';
 import { BRIDGE_VERSION, connectHost, type PageMessage, type PageToApp } from './host';
+import { savePower } from './power';
 import { createAppTickets } from './ticket';
 
 /** app 这么久没应答 hello，就停在出错页上 */
@@ -28,6 +29,8 @@ export interface NativeApp {
   tell: Tell;
   /** relay 认出了登录的人（whoami） */
   signedIn(whoami: Whoami): void;
+  /** 切到后台一阵之后断开 relay 连接，回来马上连。返回停止照看的函数 */
+  savePower: typeof savePower;
   /** 挂在主界面里：报告正在看哪个会话 */
   Layer: typeof AppLayer;
   /** 顶栏、状态栏的颜色跟着页面走 */
@@ -100,6 +103,7 @@ export async function startNative(): Promise<ReactElement | null> {
     signedIn({ serverId, username, features = [], entries = [] }) {
       if (serverId) tell('server.info', { serverId, username, features, entries });
     },
+    savePower,
     Layer: AppLayer,
     appearance: wireAppearance(tell),
   });

@@ -9,6 +9,7 @@ import { copyTextToClipboard, systemClipboard } from '../src/clipboard.js';
 import { feishuRequest } from '../src/feishu-client';
 import { chooseLocale } from '../src/i18n';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
+import { HIDDEN_PAUSE_MS } from '../src/native/power';
 import { HANDSHAKE_TIMEOUT_MS, startNative } from '../src/native/start';
 import { LOGIN_ID, readLoginId, readSessionToken, signIn, ticketKey } from '../src/session-ticket';
 import { DARK, LIGHT } from '../src/theme.js';
@@ -360,4 +361,27 @@ describe('通知设置：不提网页推送和「添加到主屏幕」', () => {
     expect(document.body.textContent).not.toMatch(/主屏幕|https 地址/);
     expect(button('打开 app 的通知设置')).toBeUndefined();
   });
+});
+
+test('切到后台一分钟：断开 relay；回到前台马上连上，会话和终端接着用', async () => {
+  const app = signedIn();
+  await boot(app);
+  await connect();
+  let visibility = 'visible';
+  const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility as DocumentVisibilityState);
+  const see = (state: string) => act(async () => { visibility = state; document.dispatchEvent(new Event('visibilitychange')); });
+  vi.useFakeTimers();
+  await see('hidden');
+  await act(async () => { await vi.advanceTimersByTimeAsync(HIDDEN_PAUSE_MS); });
+  const old = FakeWebSocket.instances.at(-1) as FakeWebSocket;
+  expect(old.readyState).toBe(FakeWebSocket.CLOSED);
+  await act(async () => { await vi.advanceTimersByTimeAsync(3600_000); });
+  expect(FakeWebSocket.instances).toHaveLength(1);
+  await see('visible');
+  vi.useRealTimers();
+  expect(FakeWebSocket.instances).toHaveLength(2);
+  spy.mockRestore();
+  await connect();
+  expect(button('notes')).toBeTruthy();
+  expect(document.querySelector('.reconnect-banner')).toBeNull();
 });
