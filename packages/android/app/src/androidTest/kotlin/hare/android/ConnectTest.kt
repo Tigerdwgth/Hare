@@ -17,9 +17,9 @@ class ConnectTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             submit("workbox")
             assertShown("This is not a server address")
-            // Nothing listens on the emulator's own port 9.
-            submit("http://127.0.0.1:9")
-            assertShown("Cannot open http://127.0.0.1:9")
+            // Nothing listens on this port of the emulator itself.
+            submit("http://127.0.0.1:47123")
+            assertShown("Cannot open http://127.0.0.1:47123")
             assertShown("Try again")
             screenshot("unreachable")
             device.findObject(By.text("Use another address")).click()

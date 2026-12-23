@@ -52,9 +52,9 @@ final class ConnectUITests: XCTestCase {
     let address = app.textFields["server-address"]
     XCTAssertTrue(address.waitForExistence(timeout: 20))
     address.tap()
-    // Port 1 on the loopback address refuses at once.
-    address.typeText("http://127.0.0.1:1\n")
-    XCTAssertTrue(app.staticTexts["打不开 http://127.0.0.1:1"].waitForExistence(timeout: 20))
+    // Nothing listens there, so the loopback address refuses at once.
+    address.typeText("http://127.0.0.1:47123\n")
+    XCTAssertTrue(app.staticTexts["打不开 http://127.0.0.1:47123"].waitForExistence(timeout: 20))
     XCTAssertTrue(app.buttons["重试"].exists)
     app.buttons["换一个地址"].tap()
     XCTAssertTrue(address.waitForExistence(timeout: 5))
