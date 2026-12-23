@@ -21,6 +21,7 @@ import { RevealContext, useFolderReveal } from './folder-reveal';
 import { useSessionAgeClock } from './useSessionAgeClock';
 import { splitPinned, isPinned } from './session-pins';
 import ContextMenu from './ContextMenu';
+import { useConfirm } from './useConfirm';
 import { conversationMenuItems } from './session-conversation.js';
 import SessionSharing from './SessionSharing';
 import { lazyPanel } from './lazy-chunk';
@@ -497,9 +498,10 @@ function folderGroupMenu(menu, callbacks, setEditingKey, t) {
       target.node.parentId, id => { if (id !== target.node.parentId) callbacks.onMoveFolder(target.node.id, id); }),
     ...(target.node.parentId ? [{ label: t('sessions.menuMoveToTop'), icon: 'folder-out', onClick: () => callbacks.onMoveFolder(target.node.id, null) }] : []),
     null,
-    { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => {
-      if (confirm(t('sessions.deleteFolderConfirm'))) callbacks.onDeleteFolder(target.node.id);
-    } },
+    { label: t('sessions.menuDeleteFolder'), icon: 'trash', danger: true, onClick: () => callbacks.confirm({
+      title: t('sessions.menuDeleteFolder'), message: t('sessions.deleteFolderConfirm', { name: target.node.name }),
+      confirmLabel: t('common.delete'), onConfirm: () => callbacks.onDeleteFolder(target.node.id),
+    }) },
   ];
 }
 
@@ -888,7 +890,7 @@ function RunningTab({ token, isAdmin, hasMachines, loading, query, onClearSearch
   // taskActions：任务看板（sessionTasks / isTaskWorker / onAssignTask / onToggleWorker / onOpenTask），relay 不支持时不给
   // migrationActions：跨机迁移（sessionMigrations / migrationFor / onMigrate），relay 不支持时不给
   const callbacks = {
-    compact, touchUi,
+    compact, touchUi, confirm: useConfirm(),
     onShare, onTransfer: isAdmin ? onTransfer : undefined, onOpen, onStop, onClose, onRenameSession, onPinSession, onNeedsYouHidden, onMoveSession, onPinInFolder, onCreateFolder, folderDraft, onStartCreateFolder, onCancelCreateFolder, onRenameFolder, onDeleteFolder, onMoveFolder, onPinFolder,
     onOpenProject: useCommittedCallback(onOpenProject), onLaunchFolder: useCommittedCallback(onLaunchFolder), onStartCreateFolder: useCommittedCallback(onStartCreateFolder),
     folders: projectFolders,

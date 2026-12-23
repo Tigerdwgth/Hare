@@ -8,6 +8,8 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MachinesPanel from '../src/MachinesPanel.jsx';
+import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { ConfirmHost } from './support/confirm-host';
 import { ThemeContext, DARK } from '../src/theme.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,7 +44,7 @@ function installFetch(routes) {
 const render = () => act(() => {
   root.render(
     <ThemeContext.Provider value={DARK}>
-      <MachinesPanel token="jwt-admin" onClose={() => {}} />
+      <ConfirmHost><MachinesPanel token="jwt-admin" onClose={() => {}} /></ConfirmHost>
     </ThemeContext.Provider>
   );
 });
@@ -182,17 +184,14 @@ describe('签发邀请码', () => {
 describe('撤销', () => {
   test('要先确认；点取消就什么都不发', async () => {
     installFetch({ 'GET /api/machines': { body: LEDGER } });
-    const real = window.confirm;
-    try {
-      window.confirm = () => false;
-      render();
-      await flush();
-      click(buttons().find(b => b.textContent === '撤销'));
-      await flush();
-      expect(calls.filter(c => c.method === 'DELETE')).toHaveLength(0);
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(buttons().find(b => b.textContent === '撤销'));
+    expect(confirmDialog().textContent).toContain('workbox');
+    click(confirmDialogButton('cancel'));
+    await flush();
+    expect(confirmDialog()).toBeNull();
+    expect(calls.filter(c => c.method === 'DELETE')).toHaveLength(0);
   });
 
   test('确认后发 DELETE，并重新拉一遍台账', async () => {
@@ -200,19 +199,14 @@ describe('撤销', () => {
       'GET /api/machines': { body: LEDGER },
       'DELETE /api/machines/workbox': { body: { ok: true, machineId: 'workbox', disconnected: true } },
     });
-    const real = window.confirm;
-    try {
-      window.confirm = () => true;
-      render();
-      await flush();
-      click(buttons().find(b => b.textContent === '撤销'));
-      await flush();
-      const del = calls.find(c => c.method === 'DELETE');
-      expect(del.url).toBe('/api/machines/workbox');
-      expect(calls.filter(c => c.url === '/api/machines' && c.method === 'GET')).toHaveLength(2);
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(buttons().find(b => b.textContent === '撤销'));
+    click(confirmDialogButton('confirm'));
+    await flush();
+    const del = calls.find(c => c.method === 'DELETE');
+    expect(del.url).toBe('/api/machines/workbox');
+    expect(calls.filter(c => c.url === '/api/machines' && c.method === 'GET')).toHaveLength(2);
   });
 });
 
@@ -268,19 +262,13 @@ describe('信任共用账号', () => {
 
   test('打开要先确认（确认框里写明风险）；点取消什么都不发', async () => {
     installFetch({ 'GET /api/machines': { body: SHARED } });
-    const real = window.confirm;
-    let asked = '';
-    try {
-      window.confirm = (text) => { asked = text; return false; };
-      render();
-      await flush();
-      click(box('workbox'));
-      await flush();
-      expect(asked).toContain('互相冒充');
-      expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(box('workbox'));
+    expect(confirmDialog().textContent).toContain('互相冒充');
+    click(confirmDialogButton('cancel'));
+    await flush();
+    expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
   });
 
   test('确认后 PUT { trusted: true } 到这台机器，带管理员 token，并重新拉台账', async () => {
@@ -288,21 +276,16 @@ describe('信任共用账号', () => {
       'GET /api/machines': { body: SHARED },
       'PUT /api/machines/workbox/trust-shared-account': { body: { ok: true, machineId: 'workbox', trustSharedAccount: true, sharedAccount: true } },
     });
-    const real = window.confirm;
-    try {
-      window.confirm = () => true;
-      render();
-      await flush();
-      click(box('workbox'));
-      await flush();
-      const put = calls.find(c => c.method === 'PUT');
-      expect(put.url).toBe('/api/machines/workbox/trust-shared-account');
-      expect(put.body).toEqual({ trusted: true });
-      expect(put.headers.Authorization).toBe('Bearer jwt-admin');
-      expect(calls.filter(c => c.url === '/api/machines' && c.method === 'GET')).toHaveLength(2);
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(box('workbox'));
+    click(confirmDialogButton('confirm'));
+    await flush();
+    const put = calls.find(c => c.method === 'PUT');
+    expect(put.url).toBe('/api/machines/workbox/trust-shared-account');
+    expect(put.body).toEqual({ trusted: true });
+    expect(put.headers.Authorization).toBe('Bearer jwt-admin');
+    expect(calls.filter(c => c.url === '/api/machines' && c.method === 'GET')).toHaveLength(2);
   });
 
   test('关闭不弹确认（收紧限制），直接 PUT { trusted: false }', async () => {
@@ -310,17 +293,12 @@ describe('信任共用账号', () => {
       'GET /api/machines': { body: SHARED },
       'PUT /api/machines/laptop-a/trust-shared-account': { body: { ok: true, machineId: 'laptop-a', trustSharedAccount: false, sharedAccount: false } },
     });
-    const real = window.confirm;
-    try {
-      window.confirm = () => { throw new Error('关闭不该弹确认'); };
-      render();
-      await flush();
-      click(box('laptop-a'));
-      await flush();
-      expect(calls.find(c => c.method === 'PUT').body).toEqual({ trusted: false });
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(box('laptop-a'));
+    expect(confirmDialog()).toBeNull();
+    await flush();
+    expect(calls.find(c => c.method === 'PUT').body).toEqual({ trusted: false });
   });
 
   test('接口拒绝时把错误显示出来', async () => {
@@ -378,27 +356,20 @@ describe('可接任（relay 集群）', () => {
       'GET /api/machines': { body: LEDGER },
       'PUT /api/machines/workbox/relay-standby': { body: { ok: true, machineId: 'workbox', relayStandby: true, status: { state: 'checking' } } },
     });
-    const real = window.confirm;
-    let answer = false;
-    let asked = '';
-    try {
-      window.confirm = (text) => { asked = text; return answer; };
-      render();
-      await flush();
-      click(standby('workbox'));
-      await flush();
-      expect(asked).toContain('账号库');
-      expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
-      answer = true;
-      click(standby('workbox'));
-      await flush();
-      const put = calls.find(c => c.method === 'PUT');
-      expect(put.url).toBe('/api/machines/workbox/relay-standby');
-      expect(put.body).toEqual({ enabled: true });
-      expect(put.headers.Authorization).toBe('Bearer jwt-admin');
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(standby('workbox'));
+    expect(confirmDialog().textContent).toContain('账号库');
+    click(confirmDialogButton('cancel'));
+    await flush();
+    expect(calls.filter(c => c.method === 'PUT')).toHaveLength(0);
+    click(standby('workbox'));
+    click(confirmDialogButton('confirm'));
+    await flush();
+    const put = calls.find(c => c.method === 'PUT');
+    expect(put.url).toBe('/api/machines/workbox/relay-standby');
+    expect(put.body).toEqual({ enabled: true });
+    expect(put.headers.Authorization).toBe('Bearer jwt-admin');
   });
 
   test('关闭不弹确认，直接 PUT { enabled: false }；接口拒绝时显示错误', async () => {
@@ -406,17 +377,12 @@ describe('可接任（relay 集群）', () => {
       'GET /api/machines': { body: LEDGER },
       'PUT /api/machines/laptop-a/relay-standby': { status: 409, body: { error: '这个 relay 没有组成集群' } },
     });
-    const real = window.confirm;
-    try {
-      window.confirm = () => { throw new Error('关闭不该弹确认'); };
-      render();
-      await flush();
-      click(standby('laptop-a'));
-      await flush();
-      expect(calls.find(c => c.method === 'PUT').body).toEqual({ enabled: false });
-      expect(host.textContent).toContain('这个 relay 没有组成集群');
-    } finally {
-      window.confirm = real;
-    }
+    render();
+    await flush();
+    click(standby('laptop-a'));
+    expect(confirmDialog()).toBeNull();
+    await flush();
+    expect(calls.find(c => c.method === 'PUT').body).toEqual({ enabled: false });
+    expect(host.textContent).toContain('这个 relay 没有组成集群');
   });
 });

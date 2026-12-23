@@ -62,7 +62,6 @@ const en: DomainShape<typeof zh> = {
   moveToEllipsis: 'Move to…',
   deleteFolder: 'Delete folder',
   deleteFolderHint: 'Contents move up one level',
-  deleteFolderConfirm: 'Delete folder "{name}"? Its sessions and subfolders move up one level; nothing gets stopped.',
   folderSessionCount: { one: '{count} session', other: '{count} sessions' },
   moveToFolder: 'Move to folder',
   leaveFolder: 'No folder (back to the unfiled list)',

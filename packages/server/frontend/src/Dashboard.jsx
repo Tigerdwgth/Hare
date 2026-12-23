@@ -4,6 +4,7 @@ import { useReadSessionCompletion } from './useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from './useOpenTerminals';
 import ReconnectBanner from './ReconnectBanner';
 import ConfirmDialog from './ConfirmDialog';
+import { ConfirmContext } from './useConfirm';
 import { usePendingSessionActions } from './usePendingSessionActions';
 import { createReconnector } from './relay-reconnect';
 import { useAccountProfile } from './useAccountProfile';
@@ -135,7 +136,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const handlePendingAction = pendingActions.handleMessage;
   const resetPendingActions = pendingActions.reset;
   const shownSessions = pendingActions.sessions;
-  // 应用内确认框（停止会话、退出登录）：{ title, message, confirmLabel, onConfirm }
+  // 应用内确认框：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   const { tabs: openTerminals, setTabs: setOpenTerminals, error: tabError } = useOpenTerminals(OPEN_TERMINALS_KEY);
   // A launch destination belongs to the pending request, never to a restored tab.
@@ -707,6 +708,7 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   };
 
   return (
+    <ConfirmContext.Provider value={setConfirming}>
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
@@ -1285,5 +1287,6 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
     </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
+    </ConfirmContext.Provider>
   );
 }

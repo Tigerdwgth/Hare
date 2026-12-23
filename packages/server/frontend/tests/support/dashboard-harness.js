@@ -1,5 +1,5 @@
 // 桌面版 Dashboard 端到端测试共用的宿主替身。被测的 App / Dashboard / 各面板全是真组件，
-// 这里只补 jsdom 里缺的或会真去连网的宿主 API：WebSocket 构造器、fetch、window.confirm，
+// 这里只补 jsdom 里缺的或会真去连网的宿主 API：WebSocket 构造器、fetch，
 // 以及布局尺寸（jsdom 没有布局，终端面板「量不到真实尺寸就不开 PTY」）。
 
 /**
@@ -61,7 +61,6 @@ export function installDashboardHost({ fetchImpl } = {}) {
   FakeWebSocket.startConnecting = false;
   const origWebSocket = globalThis.WebSocket;
   const origFetch = globalThis.fetch;
-  const origConfirm = window.confirm;
   const origGetComputedStyle = window.getComputedStyle;
   const origOffset = {
     w: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth'),
@@ -71,7 +70,6 @@ export function installDashboardHost({ fetchImpl } = {}) {
   globalThis.WebSocket = FakeWebSocket;
   window.WebSocket = FakeWebSocket;
   globalThis.fetch = fetchImpl || (async () => ({ ok: false, status: 404, json: async () => ({}) }));
-  window.confirm = () => true;
   // 只给 xterm 外面的元素（终端容器及其祖先）尺寸：xterm 内部量字宽字高的元素要保持 jsdom 原样，
   // 它退回 setup-jsdom 补的 canvas 测量（8x17 一格），否则格子会被量成整个窗口那么大
   const layoutSize = (el, px) => (el.closest('.xterm, [style*="display: none"]') ? 0 : px);
@@ -99,7 +97,6 @@ export function installDashboardHost({ fetchImpl } = {}) {
     globalThis.WebSocket = origWebSocket;
     window.WebSocket = origWebSocket;
     globalThis.fetch = origFetch;
-    window.confirm = origConfirm;
     window.getComputedStyle = origGetComputedStyle;
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffset.w);
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffset.h);

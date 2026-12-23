@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -433,6 +433,7 @@ describe('看板', () => {
     await click(byText('确认打回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes', note: 'cookie 要加 SameSite' });
     await click(byText('取消任务', d));
+    await click(confirmDialogButton('confirm'));
     expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 5, status: 'canceled' }]);
     // 已完成的任务：没有通过 / 打回 / 取消，只有重开
     await click(card('T-4'));

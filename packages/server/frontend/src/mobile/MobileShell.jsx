@@ -3,6 +3,7 @@ import { useReadSessionCompletion } from '../useReadSessionCompletion';
 import { hasSavedTabs, useOpenTerminals } from '../useOpenTerminals';
 import ReconnectBanner from '../ReconnectBanner';
 import ConfirmDialog from '../ConfirmDialog';
+import { ConfirmContext } from '../useConfirm';
 import { useAccountProfile } from '../useAccountProfile';
 import { FolderDocsProvider } from '../docs/FolderDocsProvider';
 import { launchSession } from '../launch-session';
@@ -220,7 +221,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     openTerminal(machineId, sessionId, launchCommand, cwd, folderId);
   }
 
-  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }
+  // 应用内确认框（与桌面版同一个组件）：{ title, message, confirmLabel, onConfirm }；里面的组件用 useConfirm() 打开它
   const [confirming, setConfirming] = useState(null);
   function handleStop(machineId, sessionId) {
     if (isStopping(machineId, sessionId)) return;
@@ -316,6 +317,7 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
   };
 
   return (
+    <ConfirmContext.Provider value={setConfirming}>
     <DefaultMachineProvider onlineMachines={machineSnapshot} token={token} profile={profile} onSaved={setProfile}>
     <FeishuEnabled.Provider value={Array.isArray(relayFeatures) && relayFeatures.includes('feishu-doc-sync/1')}>
     <SessionShowProvider value={sessionShow}><FolderDocsProvider value={{client:docClient, token, folders:projectFolders.folders, machines:onlineMachines, sessions:activeSessions, features:relayFeatures, publicHttpsOrigin, isAdmin}}>
@@ -492,5 +494,6 @@ export default function MobileShell({ token, onAuthFailed, isDark, onToggleTheme
     </FolderDocsProvider></SessionShowProvider>
     </FeishuEnabled.Provider>
     </DefaultMachineProvider>
+    </ConfirmContext.Provider>
   );
 }

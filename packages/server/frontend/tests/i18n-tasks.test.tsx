@@ -14,6 +14,8 @@ import MigrateDialogJs from '../src/MigrateDialog.jsx';
 import MigrationBadge from '../src/MigrationBadge.jsx';
 import { sessionKey } from '../src/session-key.js';
 import { $, $$, must } from './support/dom';
+import { ConfirmHost } from './support/confirm-host';
+import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,7 +33,6 @@ let root: Root;
 let sent: Msg[];
 let notices: string[];
 let feed: (msg: Msg) => void;
-let restoreConfirm: () => void;
 
 beforeEach(() => {
   chooseLocale('en');
@@ -40,16 +41,11 @@ beforeEach(() => {
   root = createRoot(host);
   sent = [];
   notices = [];
-  // window.confirm 是宿主 API（jsdom 没实现）：记下问了什么、一律答「是」
-  const confirm = window.confirm;
-  window.confirm = (text?: string) => { notices.push(`confirm:${text}`); return true; };
-  restoreConfirm = () => { window.confirm = confirm; };
 });
 
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  restoreConfirm();
   chooseLocale('zh-CN');
 });
 
@@ -98,7 +94,7 @@ function BoardHarness() {
 }
 
 async function bootBoard() {
-  act(() => root.render(<BoardHarness />));
+  act(() => root.render(<ConfirmHost><BoardHarness /></ConfirmHost>));
   deliver({ type: 'tasks', tasks: TASKS, workers: [] });
 }
 
@@ -137,7 +133,8 @@ describe('task board in English', () => {
     expect(button('Recommended', drawer)).toBeTruthy();
 
     await click(button('Cancel task', drawer));
-    expect(notices).toContain('confirm:Cancel task T-2 "Resume training"?');
+    expect(must(confirmDialog(), 'confirmation').textContent).toContain('Cancel task T-2 "Resume training"?');
+    await click(must(confirmDialogButton('confirm'), 'Cancel task'));
     const update = must(sent.find(m => m.type === 'update_task'), 'update_task');
     // relay 的说明是中文原文：英文界面只显示错误码对应的英文说法
     deliver({ type: 'task_error', requestId: update.requestId, error: { code: 'bad_transition', message: '当前状态不能取消' } });

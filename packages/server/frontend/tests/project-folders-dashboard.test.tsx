@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 import type { ProjectFolder, ProjectFolderRequest } from '../src/useProjectFolders';
 import { $, $$, must } from './support/dom';
 
@@ -211,14 +211,9 @@ describe('项目文件夹：整页接线', () => {
     await emit({ type: 'project_folders', folders: [...TREE, { id: 'new', name: '数据合成', parentId: null }] });
     expect(folderRowOrNull('数据合成')).not.toBeNull();
 
-    const realConfirm = window.confirm;
-    window.confirm = () => true;
-    try {
-      await fire(folderRow('官网'), 'contextmenu');
-      await fire(menuItem('删除文件夹'), 'click');
-    } finally {
-      window.confirm = realConfirm;
-    }
+    await fire(folderRow('官网'), 'contextmenu');
+    await fire(menuItem('删除文件夹'), 'click');
+    await fire(must(confirmDialogButton('confirm'), '确认框的确认按钮'), 'click');
     expect(sent('delete_folder')).toEqual([{ type: 'delete_folder', folderId: 'site' }]);
     // relay 先重推会话（里面的会话变回没归类）、再推树
     await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [

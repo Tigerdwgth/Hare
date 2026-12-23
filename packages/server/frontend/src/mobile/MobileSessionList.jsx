@@ -39,6 +39,7 @@ import {
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
+import { useConfirm } from '../useConfirm';
 import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
@@ -284,6 +285,7 @@ export default function MobileSessionList({
 }) {
   const T = useTheme();
   const t = useT();
+  const confirm = useConfirm();
   const [creating, setCreating] = useState(false);
   const allSessions = useMemo(() => [...pinnedSessions, ...folderSessions, ...sessions], [sessions, pinnedSessions, folderSessions]);
   useSessionAgeClock(allSessions);
@@ -467,9 +469,10 @@ export default function MobileSessionList({
         onSelect: () => {
           close();
           // 删除不丢会话（服务端把子文件夹和会话提到上一层），但树结构变了要确认一下
-          if (window.confirm(t('mobile.deleteFolderConfirm', { name: node.name }))) {
-            onDeleteFolder(node.id);
-          }
+          confirm({
+            title: t('mobile.deleteFolder'), message: t('sessions.deleteFolderConfirm', { name: node.name }),
+            confirmLabel: t('common.delete'), onConfirm: () => onDeleteFolder(node.id),
+          });
         },
       },
     ];

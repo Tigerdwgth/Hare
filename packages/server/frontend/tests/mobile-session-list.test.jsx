@@ -5,6 +5,8 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
+import { ConfirmHost } from './support/confirm-host';
 import MobileSessionList from '../src/mobile/MobileSessionList.jsx';
 import { sessionKey } from '../src/session-key.js';
 import { DARK } from '../src/theme.js';
@@ -38,7 +40,7 @@ function render(overrides = {}) {
     onRenameSession: (...a) => calls.push(['renameSession', ...a]),
     ...overrides,
   };
-  act(() => { root.render(<MobileSessionList {...props} />); });
+  act(() => { root.render(<ConfirmHost><MobileSessionList {...props} /></ConfirmHost>); });
 }
 
 const buttons = () => Array.from(host.querySelectorAll('button'));
@@ -557,21 +559,17 @@ describe('项目文件夹', () => {
   });
 
   test('删除要先确认；用户点取消就什么都不发', () => {
-    const real = window.confirm;
-    try {
-      window.confirm = () => false;
-      renderWithFolders();
-      click(folderMenu('杂项'));
-      click(sheetItem('删除文件夹'));
-      expect(calls).toEqual([]);
+    renderWithFolders();
+    click(folderMenu('杂项'));
+    click(sheetItem('删除文件夹'));
+    expect(confirmDialog().textContent).toContain('杂项');
+    click(confirmDialogButton('cancel'));
+    expect(calls).toEqual([]);
 
-      window.confirm = () => true;
-      click(folderMenu('杂项'));
-      click(sheetItem('删除文件夹'));
-      expect(calls).toEqual([['deleteFolder', 'f-misc']]);
-    } finally {
-      window.confirm = real;
-    }
+    click(folderMenu('杂项'));
+    click(sheetItem('删除文件夹'));
+    click(confirmDialogButton('confirm'));
+    expect(calls).toEqual([['deleteFolder', 'f-misc']]);
   });
 
   test('没有文件夹时显示平铺列表、提示与新建按钮', () => {

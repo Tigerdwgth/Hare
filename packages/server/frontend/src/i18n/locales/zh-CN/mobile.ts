@@ -62,7 +62,6 @@ export default {
   moveToEllipsis: '移动到…',
   deleteFolder: '删除文件夹',
   deleteFolderHint: '里面的东西挪到上一层',
-  deleteFolderConfirm: '删除文件夹「{name}」？里面的会话和子文件夹会挪到上一层，不会被杀掉。',
   folderSessionCount: { other: '{count} 个会话' },
   moveToFolder: '移动到文件夹',
   leaveFolder: '不放进文件夹（回到未归类列表）',
