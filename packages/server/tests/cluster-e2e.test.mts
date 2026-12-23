@@ -5,6 +5,7 @@
 //   3. a 重新起来：不抢主，跟随 b，经 a 照样能用。
 //   4. 可接任的开发机（docs/multi-relay.md 第 8 节）：管理员标了 laptop-c → 主让它自检 → 它报能跑 → 主把它写进成员名单、发加入配置
 //      （带密钥）；没标的 laptop-x 报能跑也拿不到。c 用这份配置起 relay 节点：两台固定节点都认它、它同步到数据；固定节点全挂了它接任。
+//   5. 接任时数据载入失败（b 上的 project-folders.json 是更新的版本写的）：b 退出，重启后不再抢，a 接任，b 原来的数据留在备份里。
 // 全程还挂着一个开发机自带的 Dashboard 入口（lib/relay-entry.mts，docs/multi-relay.md 第 7 节），转给「daemon 此刻连着的那台」
 // （这里用 entryTarget 代替 daemon 的连接）：连着跟随者也好、主也好，经入口登录、开页面、开 WebSocket 都通。
 import { test, before, after } from 'node:test';
@@ -344,4 +345,28 @@ test('可接任的开发机：标了才拿到加入配置；加入后两台都�
   await until(async () => (await status('c')).role === 'leader', 'c 接任');
   const token = await until(() => login('c', 'bob', 'secret-bob'), 'bob 在 c 上登录');
   assert.equal((await me('c', token)).username, 'bob');
+});
+
+test('接任时数据载不进来：进程退出；重新拉起后不抢着接任，让给别的节点，原来的数据覆盖前先备份', async () => {
+  await kill('c');
+  const folders = path.join(dirs.b, 'project-folders.json');
+  const unreadable = JSON.stringify({ version: 999 });
+  fs.writeFileSync(folders, unreadable);
+  logs.a = logs.b = '';
+  start('b');
+  const child = procs.b as ChildProcess;
+  await until(() => child.exitCode !== null, 'b 接任失败后退出');
+  assert.equal(child.exitCode, 75);
+  assert.match(logs.b, /接任失败，不再当主/);
+  // a 的数据没问题，排名也在前，但先后与排名无关：b 先起来，看到 a 之前、之后都不接任
+  start('b');
+  await until(async () => (await status('b')).role === 'candidate', 'b 重新起来');
+  start('a');
+  await until(async () => (await status('a')).role === 'leader', 'a 接任');
+  await until(async () => (await status('b')).leader === 'a', 'b 跟随 a');
+  const token = await until(() => login('b', 'bob', 'secret-bob'), '经 b 登录（转给 a）');
+  assert.equal((await me('b', token)).username, 'bob');
+  const root = path.join(dirs.b, 'cluster-backup');
+  await until(() => fs.existsSync(root) && fs.readdirSync(root).some((d) => fs.existsSync(path.join(root, d, 'project-folders.json'))
+    && fs.readFileSync(path.join(root, d, 'project-folders.json'), 'utf8') === unreadable), 'b 原来的数据在备份里');
 });
