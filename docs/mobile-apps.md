@@ -15,7 +15,8 @@
 
 要求 iOS 17 或 Android 10（API 29）以上。
 
-登录票目前由网页自己存在 WebView 的 localStorage 里，和浏览器一样。
+页面在 app 里不把登录票存进 WebView 的 localStorage，只交给 app（第 3 节）。app 还不会存票，所以现在每次打开都要重新登录，
+页面顶部也会这么说。
 
 ## 2. 目录
 
@@ -39,7 +40,8 @@
 - Android：`hareNative.postMessage(text)`，应答从 `hareNative.onmessage` 来。
 - iOS：`webkit.messageHandlers.hareNative.postMessage(text)`，返回 Promise。
 
-app 现在只回答 `hello`（平台、版本、支持的能力），别的消息一律回 `unsupported`。`/m` 还没有接桥，目前只有测试在用。
+app 现在只回答 `hello`（平台、版本、支持的能力），别的消息一律回 `unsupported`。页面这一侧（`packages/server/frontend/src/native/`）
+已经全部接好，浏览器里没有桥，行为不变。
 
 **只有绑定来源的主框架拿得到应答**，来源按协议、主机、端口逐项比较：
 
@@ -51,6 +53,31 @@ app 现在只回答 `hello`（平台、版本、支持的能力），别的消�
 | 同来源的 iframe，包括 `srcdoc` | 拒绝 | 不回应 |
 
 `/preview` 的网页和 relay 是同一个主机和端口，靠响应头里的 `CSP: sandbox` 落在不透明来源上，所以对不上。
+
+### 页面怎么用桥
+
+- **握手**：页面渲染前先发 `hello`，等 3 秒。没有应答或被拒绝就停在出错页，不会退回 localStorage。
+- **能力**：`hello` 的应答里 `capabilities` 列出 app 会处理的消息名，如 `["ticket.set","servers.open"]`。页面只用它决定「切换服务器」（`servers.open`）
+  和「打开 app 的通知设置」（`notifications.open`）两个按钮出不出现；没有后者时说明可以改用飞书群机器人。其余消息照发，回 `unsupported` 不影响使用。
+  请求里的 `capabilities` 是页面会处理的事件：`back`、`network`、`share`。
+- **登录票**：登录和每次续期发 `ticket.set`，退出或登录被撤销发 `ticket.clear`。`clear` 只删与存着的那张相同的票；
+  页面拿不准 app 存的是哪张时会连发两条。app 要按收到的先后处理消息。页面内存里的票随页面消失，重新加载后从 `hello` 的 `ticket` 拿回来。
+- **app 发来的事件**：Android 从 `hareNative.onmessage` 来；iOS 由 app 在主框架的 `window` 上派发 `CustomEvent('hare-native', { detail })`，
+  `detail` 是事件的 JSON 文本。事件要等页面发过 `hello` 再发，之前没有人听。
+- **返回**：`back.state` 在握手后先报一次，之后层数一变就报。`depth` 大于 0 时 app 拦下返回、发 `back`。
+- **`session.visible`**：屏幕上是哪个会话的终端；列表、整页盖住终端或页面隐藏时是 `null`。app 自己在后台时一律按没在看处理，那时页面可能已经停住。
+- **`server.info`**：relay 的 `whoami` 带 `serverId` 时才发，每次连上发一次；没有 `entries` 时是空数组。
+- **`appearance`**：`background` 是 `#rrggbb`。页面铺到屏幕物理边缘，状态栏的字色由 app 按 `theme` 换。
+- **`network`**：页面马上探一次 relay 连接，正在等重连就立刻连。
+- **省电**：页面隐藏满 60 秒、没有上传时断开 relay 连接和终端直连，再显示时马上连上。app 切到后台时要让页面变成 `hidden`，回来时变回 `visible`。
+
+### 分享
+
+app 发 `share`，页面列出会话让用户挑一个，打开它的终端：文字放进输入框，文件走平常的上传，都不替用户按回车。
+
+- 文件由页面用 `share.read` 分块取：`index` 是 `items` 里的下标，`offset` 是解码后的字节数，每块最多 1 MiB，最后一块 `done` 为 `true`。
+  超过 20 MB 的文件不取，只在面板里说明。
+- 用户挑好或关掉面板后发 `share.done`，app 才能删它那份。在那之前，每次 `hello` 之后都要把没完的分享再发一遍；同一个 `id` 重复发没有关系。
 
 ## 4. 明文 http
 
@@ -112,7 +139,7 @@ iOS 没有第三方运行库。XcodeGen 的版本和 sha256 写在 `mobile.yml` 
 
 - 服务器列表、扫码和 `hare://add` 添加、换入口、省略协议时自动尝试 https、连非 tailnet 的明文地址前先确认。
 - 主框架导航规则：站外链接和 `/preview` 交给系统浏览器；跟随跳转后绑定最终来源。
-- `/m` 接桥：登录票存进系统的安全存储、剪贴板、返回键、切换服务器。
+- app 处理页面发来的消息：登录票存进系统的安全存储、剪贴板、返回键、切换服务器、状态栏颜色。
 - Android：选图和拍照、后台通知、分享进来、网页进程崩溃后恢复、签名的正式包。
 - iOS：左缘返回、侧载说明、分享扩展、通知。
 - 真机验收：国产系统锁屏过夜、耗电、Wi-Fi 与蜂窝切换、中文输入法、iOS 17 / 18（CI 的模拟器只有 iOS 26）。

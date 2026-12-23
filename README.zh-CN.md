@@ -63,7 +63,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
 | 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」（书本图标），手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)） |
 | HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
-| 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
+| 手机版 `/m` | 单独为手机做的界面。桌面版「设置 → 手机」有它的二维码，相机一扫就能在手机上打开。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
 | 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断了顶部横幅倒数下一次重试，可以点「立即重连」。手机锁屏、换网之后回到页面，会先确认原来的连接还通不通，不通就马上换一条。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出，会话已经结束的不再存；终端底部的输入框变成只读但不丢焦点。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
 | 停止与改名 | 停止会话、退出登录用页面里的确认框。确认停止后行上显示「停止中…」，按钮变灰，不会重复发送，20 秒没回应会提示。改名后行上立即显示新名字（空格、点、冒号按开发机的规则换成连字符），失败或断线时恢复原名 |
 | 键盘与触屏 | 桌面版：⌘K（Mac）/ Ctrl+K 聚焦会话搜索（焦点在终端里时 Ctrl+K 仍交给终端），搜索框里回车打开第一条结果、↑↓ 在结果间移动；Alt+Shift+↑/↓ 按侧栏顺序切换会话，Alt+J 跳到下一个需要你处理的会话；点当前会话的行会把焦点放回终端。侧栏和文档面板的分隔条可以用 Tab 选中后按 ←/→ 调宽。没有悬停的触屏设备上，会话行常驻停止按钮和「⋯」菜单按钮 |
@@ -296,7 +296,7 @@ relay 认这几个环境变量：
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
 | `HARE_PUSH_EXTRA_HOSTS` | 空 | Web Push 订阅额外接受的推送服务主机，逗号分隔：`push.example.com`、`*.push.example.com`（子域）、`push.example.com:8443`（只认这个端口）。默认只收已知的推送服务（[docs/notifications.md](docs/notifications.md) 第 6 节） |
 | `HARE_FEISHU_EXTRA_HOSTS` | 空 | 飞书机器人 webhook 额外接受的主机，写法同上。默认只收 `open.feishu.cn` 与 `open.larksuite.com` |
-| `HARE_PUBLIC_HTTPS_ORIGIN` | 未设置 | 此面板的公开 HTTPS 地址，例如 `https://relay.example.com`。通过非安全 HTTP 页面查看飞书文档时，面板用它生成返回同一文档的 HTTPS 链接。环境变量优先于 relay 的 `~/.hare/config.json` 中的 `server.publicHttpsOrigin`。修改后重启 relay。 |
+| `HARE_PUBLIC_HTTPS_ORIGIN` | 未设置 | 此面板的公开 HTTPS 地址，例如 `https://relay.example.com`。通过非安全 HTTP 页面查看飞书文档时，面板用它生成返回同一文档的 HTTPS 链接。「设置 → 手机」的二维码也用它。环境变量优先于 relay 的 `~/.hare/config.json` 中的 `server.publicHttpsOrigin`。修改后重启 relay。 |
 | `HARE_OUTBOUND_ALLOW_PRIVATE` | 关 | 设为 `1` 时通知可以发往回环、私有网段、CGNAT 与 IPv6 ULA 地址（自建推送服务在内网时）。链路本地与云厂商元数据地址仍然拒绝 |
 | `HARE_OUTBOUND_CA_FILE` | 无 | 这些请求额外信任的 CA 证书（PEM），自建推送服务用内网 CA 时 |
 

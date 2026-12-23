@@ -29,6 +29,8 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
     （tailnet 内可达，手机要装 Tailscale 并登录同一个 tailnet）。`http://<relay 的 tailnet IP>:3000` 打开的页面开不了推送。
   - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 个人信息 → 通知 → 开启。
   - 安卓 Chrome：推送走 Google 的 FCM，relay 所在网络访问不到 `fcm.googleapis.com` 时**发不出去**（出口代理还没接，见 [roadmap.md](roadmap.md)「手机 / 飞书通知」）。
+- **在 Hare 的 iOS / Android app 里**没有浏览器推送，通知设置里也就不出现上面这些步骤。app 有自己的通知设置时给一个按钮打开它；
+  现在的 app 还没有，页面会说明可以改用下面的飞书群机器人（[mobile-apps.md](mobile-apps.md)）。
 
 ## 3. 飞书群机器人
 
