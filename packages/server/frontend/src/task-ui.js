@@ -1,6 +1,16 @@
 // 任务看板界面上的小规则（不是组件，单独成文件：组件文件只导出组件，热更新才可用）。
 
+import { useEffect } from 'react';
 import { t } from './i18n';
+
+/**
+ * 详情打开着时保持事件时间线是最新的：relay 对任务变化只推摘要，还没有事件、或事件落后于任务版本时用 get_task 取。
+ */
+export function useTaskHistory(task, getTask) {
+  useEffect(() => {
+    if (!task.events || task.eventsVersion < task.version) getTask(task.id);
+  }, [task, getTask]);
+}
 
 /** 优先级的颜色：P0 红、P1 橙、P2 主色、P3 灰。卡片左边的色条与优先级标签共用。 */
 export function priorityColor(T, priority) {
@@ -30,7 +40,7 @@ export function taskFormStyles(T, large = false) {
       background: T.bgInput, color: T.textPrimary, fontSize: large ? '16px' : '0.78rem', fontFamily: T.fontSans,
       ...(large ? { minHeight: '44px' } : {}),
     },
-    label: { fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted, marginBottom: '3px', display: 'block' },
+    label: { fontSize: large ? '0.76rem' : T.fontCaption, color: T.textMuted, marginBottom: '3px', display: 'block' },
     /** 单选 / 复选框连同文字的那一块：手机上整块至少 40px 高、框放大，点文字也能选中 */
     choice: large
       ? { display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '40px', fontSize: '0.86rem' }

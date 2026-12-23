@@ -1,19 +1,19 @@
-import { useEffect } from 'react';
 import { useTheme } from './theme';
 import { taskStatusLabel, formatEventTime, requirementsText } from './tasks';
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from './TaskParts';
-import { reviewerText } from './task-ui';
+import { reviewerText, useTaskHistory } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { RelationEditor } from './TaskRelations';
+import { useEscape } from './useDialogFocus';
 
 // 看板右侧的任务抽屉（docs/agent-tasks.md 6.1）：正文、事件时间线、操作。
-// 打开时发 get_task 拿全部事件（看板列表里的是不带 events 的摘要）。
+// 事件由 get_task 取（看板列表和变更推送里的都是不带 events 的摘要）。
 
 function MetaRow({ label, children }) {
   const T = useTheme();
   return (
-    <div style={{ display: 'flex', gap: '8px', fontSize: '0.72rem', minWidth: 0 }}>
+    <div style={{ display: 'flex', gap: '8px', fontSize: T.fontCaption, minWidth: 0 }}>
       <span style={{ color: T.textMuted, minWidth: '52px', flexShrink: 0, whiteSpace: 'nowrap' }}>{label}</span>
       <span style={{ color: T.textSecondary, minWidth: 0, flex: 1, overflow: 'hidden' }}>{children}</span>
     </div>
@@ -28,14 +28,9 @@ function MetaRow({ label, children }) {
 export default function TaskDrawer({ task, tasks, username, activeSessions, now, onOpenSession, onClose }) {
   const T = useTheme();
   const t = useT();
-  const { getTask } = tasks;
 
-  useEffect(() => { getTask(task.id); }, [task.id, getTask]);
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useTaskHistory(task, tasks.getTask);
+  useEscape(onClose);
 
   const reviewer = reviewerText(task, tasks);
   const req = requirementsText(task.requirements);
@@ -45,7 +40,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <span style={{ fontFamily: T.fontMono, color: T.textMuted, fontSize: '0.76rem' }}>{task.id}</span>
         <PriorityTag priority={task.priority} />
-        <span className="task-status" style={{ fontSize: '0.7rem', color: T.accent }}>{taskStatusLabel(task.status)}</span>
+        <span className="task-status" style={{ fontSize: T.fontCaption, color: T.accent }}>{taskStatusLabel(task.status)}</span>
         <span style={{ flex: 1 }} />
         <button type="button" onClick={onClose} title={t('tasks.closeEsc')} aria-label={t('tasks.closeDrawer')} style={{ background: 'none', border: 'none', color: T.textMuted, cursor: 'pointer', display: 'inline-flex', padding: '2px' }}><Icon name="close" size={15} /></button>
       </div>
@@ -67,7 +62,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
         )}
         {task.result && (
           <div>
-            <div style={{ fontSize: '0.7rem', color: T.textMuted, marginBottom: '3px' }}>{t('tasks.result')}</div>
+            <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '3px' }}>{t('tasks.result')}</div>
             <div className="task-result" style={{ fontSize: '0.78rem', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{task.result}</div>
           </div>
         )}
@@ -79,7 +74,7 @@ export default function TaskDrawer({ task, tasks, username, activeSessions, now,
         </div>
 
         <div>
-          <div style={{ fontSize: '0.7rem', color: T.textMuted, marginBottom: '3px' }}>{t('tasks.timeline')}</div>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '3px' }}>{t('tasks.timeline')}</div>
           <TaskTimeline task={task} now={now} />
         </div>
       </div>

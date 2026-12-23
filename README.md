@@ -64,8 +64,8 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Git badges | A session row shows the repository, branch and worktree it is in ([docs/git-worktree-display.md](docs/git-worktree-display.md)) |
 | Project docs | Read the Markdown / HTML documents of the session's project inside the Dashboard, refreshed automatically when a file changes. On desktop it is the "Docs" button (book icon) at the top of the sidebar; on mobile it is in the session's ⋯ menu. Each session also keeps a list of session documents at the top of the panel; agents attach and detach them with `hare_docs` / `hare docs` ([docs/project-docs.md](docs/project-docs.md)) |
 | HTML dashboards | HTML dashboards and reports that agents generate open like a real static site, in the docs panel or in a new tab: relative scripts and styles, `fetch` of data files, ES modules, CSS images and fonts, links between pages and anchors all work. Clicking a `.html` file in the file browser opens it the same way. The page reloads when any file it loaded changes. Pages run in a sandbox with an opaque origin and cannot reach the Dashboard's login or APIs. With an older relay or daemon the panel falls back to the single-file view and says why ([docs/project-docs.md](docs/project-docs.md) section 11) |
-| Mobile `/m` | A separate interface built for phones. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
-| Disconnects and reconnecting | Before the page has connected, the session list says "Connecting…" instead of claiming there is no dev machine. When the connection drops, the top banner counts down to the next retry and offers "Reconnect now". Keystrokes typed into the terminal while disconnected (or while the dev machine is offline) are kept, up to 4 KB, and sent in order once the terminal has reopened; the input box at the bottom of the terminal becomes read-only but keeps focus. In the "Files" tab an offline dev machine is reported at once and a listing with no answer after 15 seconds says so; both offer "Retry" |
+| Mobile `/m` | A separate interface built for phones. Settings → Phone on the desktop shows its QR code; scan it with the phone's camera to open the page. Its key bar matches the desktop shortcuts (`/clear`, `/compact`, paste, Shift+← and others) |
+| Disconnects and reconnecting | Before the page has connected, the session list says "Connecting…" instead of claiming there is no dev machine. When the connection drops, the top banner counts down to the next retry and offers "Reconnect now". When you return to the page after the phone slept or changed networks, the page first checks that its connection still works and replaces it at once if it does not. Keystrokes typed into the terminal while disconnected (or while the dev machine is offline) are kept, up to 4 KB, and sent in order once the terminal has reopened, but not for a session that has ended; the input box at the bottom of the terminal becomes read-only but keeps focus. In the "Files" tab an offline dev machine is reported at once and a listing with no answer after 15 seconds says so; both offer "Retry" |
 | Stop and rename | Stopping a session and signing out ask in an in-page dialog. After you confirm a stop the row shows "Stopping…" and its button is disabled, so it is not sent twice; no answer within 20 seconds is reported. A renamed session shows its new name right away (spaces, dots and colons become hyphens, as on the dev machine) and goes back to the old name if the rename fails or the connection drops |
 | Keyboard and touch | Desktop: ⌘K (Mac) / Ctrl+K focuses the session search (Ctrl+K still goes to the terminal when the terminal has focus); in the search box Enter opens the first result and ↑↓ moves between results; Alt+Shift+↑/↓ switches sessions in sidebar order and Alt+J jumps to the next session that needs you; clicking the current session's row puts focus back in its terminal. The sidebar and document-panel dividers can be focused with Tab and resized with ←/→. On touch devices without hover, session rows always show the stop button and a "⋯" menu button |
 
@@ -97,7 +97,7 @@ Hare (Chinese name: 狡兔) is an open-source, self-hosted multi-agent dashboard
 | Account quotas | The floating bar shows the remaining weekly allowance for Claude Code, Codex, agy, Grok Build, Grok Bot and OpenCode Go accounts, plus Codex accounts held by a self-hosted claude-relay-service. Open it for five-hour limits, other windows and reset times, and to hide single accounts or the whole bar. [Account quota](docs/usage.md#account-quota--账号额度) |
 | Codex auto-continue | A Codex session created from the Dashboard gets `continue` sent automatically after a capacity error or a 429 rate limit (see [below](#codex-auto-continue-on-capacity-and-rate-limit-errors)) |
 | Claude Code hooks | The setup wizard can install four hooks: a `PreToolUse` guard for dangerous commands (see [Dangerous-command rules](#dangerous-command-rules)), auto-formatting of edited `.py` files, a `pycodestyle` check of staged Python files before `git commit`, and a fix for relative paths in the Write tool |
-| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the "Settings" panel (gear icon) in the sidebar; on mobile, tap your avatar in the top bar. New dev machines join with a one-time invite code |
+| Accounts | An administrator creates users; users can change their password, avatar and nickname. On desktop, the account, notification settings and per-machine load all live in the "Settings" panel (gear icon) in the sidebar; on mobile, tap your avatar in the top bar, where you can also sign out. New dev machines join with a one-time invite code |
 | Interface language | English and Simplified Chinese. The first time you open the Dashboard (desktop or mobile) you choose one, pre-selected from your browser language; switch at any time in Settings on desktop or in your profile on mobile, or with the small switch on the sign-in page. The choice is stored with your account, so it follows you to other devices ([docs/i18n.md](docs/i18n.md)) |
 | Accent color | Pick one of eight presets or any custom color under Settings → Appearance (in your profile on mobile) and it applies at once; each theme derives a palette that meets WCAG AA contrast, and the choice is stored with your account like the language ([docs/appearance.md](docs/appearance.md)) |
 
@@ -180,7 +180,7 @@ Upgrade the relay machine first (there `upgrade` restarts the relay before the d
 hare        # interactive wizard
 ```
 
-The wizard copies the hook scripts to `~/.hare/hooks/` and registers them in `~/.claude/settings.json`: the dangerous-command guard, Python formatting, the pre-commit check, the Write path fix and session event reporting. A machine set up with `join` can use the Dashboard without ever running the wizard.
+The wizard registers Hare's hook scripts in `~/.claude/settings.json`: session status and events, the dangerous-command guard, Python formatting, the pre-commit check and the Write path fix. The commands point at the installed Hare directory, so an upgrade updates the hooks too. A machine set up with `join` can use the Dashboard without ever running the wizard.
 
 Note: the wizard rewrites `config.json` as a whole. If you run it on a machine that has already joined, enter the relay address and token again at the "Web Dashboard 配置" (Web Dashboard configuration) step, or the existing connection settings are wiped.
 
@@ -224,7 +224,7 @@ hare --usage-schedule install     # macOS: hourly report through launchd, for a 
 hare --crontab install            # Linux: hourly report, plus daemon autostart and a 5-minute watchdog; status / remove to inspect or uninstall
 ```
 
-`sudo hare --deploy client` still exists: it writes a system-level systemd service named `claude-hooks-daemon`, needs root and does not work on macOS. Use `service install` on newly installed machines.
+`hare --deploy client` no longer installs anything: use `hare service install` without `sudo`. If the machine still has the old system-level service, stop it with `sudo systemctl disable --now claude-hooks-daemon`.
 
 ## Usage statistics
 
@@ -271,7 +271,7 @@ Use the two commands in [Start the relay](#start-the-relay). `hare server init` 
 
 - **Data directory** `~/.hare/relay/` (`--data-dir` changes it): `users.db`, `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` (hourly traffic totals, [docs/traffic-stats.md](docs/traffic-stats.md)) live here, outside the code directory, so replacing the code during an upgrade cannot lose the accounts;
 - **First administrator**: created only while the database has no users; the password is typed twice in the terminal, or comes from `HARE_ADMIN_PASSWORD`;
-- **Service** (user level, no root) with `DB_PATH` / `PORT` / `HOST` in its environment. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same).
+- **Service** (user level, no root) with `HARE_HOME` / `DB_PATH` / `PORT` / `HOST` in its environment. If you use a custom `HARE_HOME` and the relay was installed before this variable was written, run `hare server init` again; `hare upgrade` does not add it. Without a usable systemd user instance it prints the command to run the relay in the foreground under your own supervisor (`--no-service` does the same). It stops before installing anything when another program holds the port, and reports success only after the relay has answered.
 
 | Platform | Service file | Restart the relay | Log |
 |---|---|---|---|
@@ -289,7 +289,7 @@ The relay reads these environment variables:
 | `DB_PATH` | `packages/server/users.db` | Location of the account database (`server init` sets `~/.hare/relay/users.db`). `jwt-secret`, `tasks.jsonl`, `migrations.jsonl`, `project-folders.json` and `traffic.jsonl` live in the same directory |
 | `JWT_SECRET` | generated on first start | When unset, a random secret is generated and stored in `jwt-secret` next to the account database |
 | `SSL_CERT` / `SSL_KEY` | `certs/cert.pem` / `certs/key.pem` | When both files exist the relay listens on HTTPS |
-| `HARE_PUBLIC_HTTPS_ORIGIN` | unset | Public HTTPS origin for this dashboard, e.g. `https://relay.example.com`. On an insecure HTTP page, the Feishu document panel uses this address to link to the same document over HTTPS. Overrides `server.publicHttpsOrigin` in the relay's `~/.hare/config.json`. Restart the relay after changing it. |
+| `HARE_PUBLIC_HTTPS_ORIGIN` | unset | Public HTTPS origin for this dashboard, e.g. `https://relay.example.com`. On an insecure HTTP page, the Feishu document panel uses this address to link to the same document over HTTPS. The QR code in Settings → Phone uses it too. Overrides `server.publicHttpsOrigin` in the relay's `~/.hare/config.json`. Restart the relay after changing it. |
 | `MACHINE_TOKENS` | empty | The legacy list of dev machine credentials (comma separated, not bound to a machine). Machines installed with an invite code do not need it |
 | `HARE_PUSH_EXTRA_HOSTS` | empty | Extra push-service hosts accepted for Web Push subscriptions, comma separated: `push.example.com`, `*.push.example.com` (subdomains), `push.example.com:8443` (only that port). By default only the known push services are accepted ([docs/notifications.md](docs/notifications.md) section 6) |
 | `HARE_FEISHU_EXTRA_HOSTS` | empty | Extra hosts accepted for Feishu bot webhooks, same syntax. By default only `open.feishu.cn` and `open.larksuite.com` |
@@ -305,7 +305,7 @@ node bin/cli.js server init --admin alice     # as above; or node packages/serve
 ```
 
 Without `DB_PATH` the account database sits inside the code directory, so do not overwrite `packages/server/` with `rsync --delete` when you update the code. The repository ships a prebuilt front end in `packages/server/frontend/dist/`; rebuild only if you change the front end (`cd packages/server/frontend && npm install && npm run build`).
-`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`.
+`sudo hare --deploy dashboard` still works: it writes the system-level systemd service `claude-dashboard` and requires `server.machineTokens` in `config.json`. The tokens go into `/etc/claude-dashboard.env`, which only root can read. Older versions wrote them into the unit file, where every local user could read them: run the command again to move them, and replace the tokens if other people have accounts on the machine. The command restarts the relay, so the new token list takes effect at once.
 
 **(Optional) Reverse proxy.** Forward the WebSocket upgrade headers:
 ```nginx

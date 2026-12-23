@@ -1,5 +1,7 @@
 // 一次传输只接受一条 Tailcat TCP 连接。每个 JSON 行后面紧跟 size 字节原文。
-// 接收方落盘最后一个文件后回执，发送方收到回执才算成功。
+// 接收方落盘最后一个文件后回执 1，发送方收到回执才算成功。
+// 发送方在文件头里带 progress 时，接收方在收取期间另外回写若干个 2：最后几 MB 还在本地发送缓冲里时，
+// 发送方靠它分清「链路慢」与「链路断了」。旧接收方不认识这个字段，只回 1；旧发送方不带它，也只收到 1。
 package main
 
 import (
@@ -14,16 +16,30 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 type fileHeader struct {
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	Last bool   `json:"last"`
+	Name     string `json:"name"`
+	Size     int64  `json:"size"`
+	Last     bool   `json:"last"`
+	Progress bool   `json:"progress,omitempty"`
 }
+
+const (
+	savedByte    = 1
+	progressByte = 2
+)
+
+// 测试会改小
+var (
+	progressInterval = 5 * time.Second
+	stallTimeout     = 30 * time.Second // 全部写出之后，这么久没有新进度就算断了
+	silentTimeout    = 5 * time.Minute  // 接收方从没报过进度（旧版本）
+)
 
 func sendFiles(r request) error {
 	if len(r.Files) == 0 {
@@ -66,7 +82,49 @@ func sendFiles(r request) error {
 	}
 }
 
+// receipt 从传输一开始就读接收方的回写，全部写出之后才计时。
+type receipt struct {
+	c                 net.Conn
+	mu                sync.Mutex
+	written, progress bool
+	result            chan error
+}
+
+func awaitReceipt(c net.Conn) *receipt {
+	r := &receipt{c: c, result: make(chan error, 1)}
+	go func() {
+		var b [1]byte
+		for {
+			if _, err := io.ReadFull(c, b[:]); err != nil || (b[0] != savedByte && b[0] != progressByte) {
+				r.result <- errors.New("未收到保存确认，请在接收端检查文件")
+				return
+			}
+			if b[0] == savedByte {
+				r.result <- nil
+				return
+			}
+			r.renew(func() { r.progress = true })
+		}
+	}()
+	return r
+}
+
+func (r *receipt) renew(update func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	update()
+	if !r.written {
+		return
+	}
+	timeout := silentTimeout
+	if r.progress {
+		timeout = stallTimeout
+	}
+	r.c.SetReadDeadline(time.Now().Add(timeout))
+}
+
 func writeFiles(c net.Conn, files []string) error {
+	saved := awaitReceipt(c)
 	enc := json.NewEncoder(c)
 	for i, path := range files {
 		file, err := os.Open(path)
@@ -76,7 +134,7 @@ func writeFiles(c net.Conn, files []string) error {
 		info, err := file.Stat()
 		if err == nil {
 			fmt.Printf("发送 %s (%d 字节)\n", info.Name(), info.Size())
-			err = enc.Encode(fileHeader{Name: info.Name(), Size: info.Size(), Last: i == len(files)-1})
+			err = enc.Encode(fileHeader{Name: info.Name(), Size: info.Size(), Last: i == len(files)-1, Progress: true})
 			if err == nil {
 				_, err = io.CopyN(c, file, info.Size())
 			}
@@ -86,12 +144,8 @@ func writeFiles(c net.Conn, files []string) error {
 			return fmt.Errorf("发送 %s 失败：%w", path, err)
 		}
 	}
-	c.SetReadDeadline(time.Now().Add(30 * time.Second))
-	var ack [1]byte
-	if _, err := io.ReadFull(c, ack[:]); err != nil || ack[0] != 1 {
-		return errors.New("未收到保存确认，请在接收端检查文件")
-	}
-	return nil
+	saved.renew(func() { saved.written = true })
+	return <-saved.result
 }
 
 func receiveFiles(r request, parent io.Reader) error {
@@ -120,8 +174,47 @@ func receiveFiles(r request, parent io.Reader) error {
 	return readFiles(c, r.Dir, r.Expected)
 }
 
+type countingReader struct {
+	io.Reader
+	n atomic.Int64
+}
+
+func (r *countingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	r.n.Add(int64(n))
+	return n, err
+}
+
+// reportProgress 立即报一次，之后隔一段时间收到了新数据就再报一次。返回的函数停掉它并等它退出。
+func reportProgress(c net.Conn, received *atomic.Int64) func() {
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		tick := time.NewTicker(progressInterval)
+		defer tick.Stop()
+		for last := int64(-1); ; {
+			if n := received.Load(); n != last {
+				last = n
+				if _, err := c.Write([]byte{progressByte}); err != nil {
+					return
+				}
+			}
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
+	return sync.OnceFunc(func() { close(stop); <-stopped })
+}
+
 func readFiles(c net.Conn, dir string, expected []fileHeader) error {
-	in := bufio.NewReader(c)
+	src := &countingReader{Reader: c}
+	in := bufio.NewReader(src)
+	stopProgress := func() {}
+	defer func() { stopProgress() }()
+	reporting := false
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil {
@@ -138,6 +231,10 @@ func readFiles(c net.Conn, dir string, expected []fileHeader) error {
 			}
 			expected = expected[1:]
 		}
+		if h.Progress && !reporting {
+			reporting = true
+			stopProgress = reportProgress(c, &src.n)
+		}
 		path, err := saveFile(dir, h, in)
 		if err != nil {
 			return err
@@ -147,7 +244,8 @@ func readFiles(c net.Conn, dir string, expected []fileHeader) error {
 			break
 		}
 	}
-	if _, err := c.Write([]byte{1}); err != nil {
+	stopProgress()
+	if _, err := c.Write([]byte{savedByte}); err != nil {
 		return err
 	}
 	// 留给对端时间读回执。关闭 Tailcat 会连同未发完的 TCP 包一起丢弃。

@@ -28,9 +28,8 @@ function parseKey(k) {
 
 /**
  * 一本归属台账 = 一张表 + 一份内存缓存 + 一套可见性判定。
- * @param rootAllowed 允许「空 id」（文件夹的根级）无条件通过
  */
-function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() }) {
+function createLedger({ table, idColumn, cache = new Map() }) {
 
   function persist(rows) {
     if (!_db) return;
@@ -127,7 +126,6 @@ function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() 
      */
     canAccess(user, machineId, id, { ownOnly = false } = {}) {
       if (!user?.username) return false;
-      if (rootAllowed && !id) return true;      // 文件夹根级，人人可用
       if (user.role === 'admin') {
         if (!ownOnly) return true;
         const owner = cache.get(key(machineId, id));
@@ -142,7 +140,7 @@ function createLedger({ table, idColumn, rootAllowed = false, cache = new Map() 
 
 const sessionOwners = new Map();
 const sessions = createLedger({ table: 'session_owners', idColumn: 'session_id', cache: sessionOwners });
-const folders  = createLedger({ table: 'folder_owners',  idColumn: 'folder_id', rootAllowed: true });
+const folders  = createLedger({ table: 'folder_owners',  idColumn: 'folder_id' });
 const shares = new Map(); // key(machineId, sessionId) → Set<username>
 
 function getShares(machineId, sessionId) {
@@ -288,11 +286,8 @@ const listOwners     = () => sessions.list().map(({ machineId, id, owner }) => (
 // 文件夹现在是 relay 上按用户存的项目文件夹（session-folders.mts），自带主人，不走这本台账。
 // 这里记的是搬家之前、存在各开发机上的那批旧文件夹（所有用户共用一棵树）各是谁的 ——
 // 把它们导进项目文件夹时，靠这本台账决定进谁的树。
-const getFolderOwner    = (machineId, folderId)        => folders.get(machineId, folderId);
-const setFolderOwner    = (machineId, folderId, owner) => folders.set(machineId, folderId, owner);
-const setFolderOwners   = (entries)                    => folders.setMany(entries);
-const removeFolderOwner = (machineId, folderId)        => folders.remove(machineId, folderId);
-const canAccessFolder   = (user, machineId, folderId, opts) => folders.canAccess(user, machineId, folderId, opts);
+const getFolderOwner    = (machineId, folderId) => folders.get(machineId, folderId);
+const setFolderOwners   = (entries) => folders.setMany(entries);
 const folderLedgerSize  = () => folders.size();
 const listFolderOwners  = () => folders.list().map(({ machineId, id, owner }) => ({ machineId, folderId: id, owner }));
 
@@ -376,7 +371,7 @@ module.exports = {
   init, key, parseKey,
   getOwner, setOwner, setOwners, claimOwner, removeOwner, reserveMigrationTarget, releaseMigrationTarget, renameSession, listOwners, canAccess, canControl,
   getShares, addShare, removeShare, canManageSharing,
-  getFolderOwner, setFolderOwner, setFolderOwners, removeFolderOwner,
-  listFolderOwners, canAccessFolder, folderLedgerSize, inferFolderOwners,
+  getFolderOwner, setFolderOwners,
+  listFolderOwners, folderLedgerSize, inferFolderOwners,
   _resetForTest,
 };

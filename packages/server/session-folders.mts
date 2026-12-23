@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import atomicFile from '../../lib/atomic-file.js';
+import sessionPhase from './session-phase.js';
 
 const { writeFileAtomic } = atomicFile;
 
@@ -798,14 +799,9 @@ export function removeSession(machineId: string, sessionId: string, expected = s
 
 // ── 旧数据导入 ──────────────────────────────────────────────
 
-/** 机器名的短形式（去掉 DNS 域），同名文件夹加后缀区分时用。与前端 machine-name.js 同一规则。 */
-function shortMachineId(machineId: string): string {
-  return String(machineId).split('.')[0] || String(machineId);
-}
-
 /** 名字后面加上机器后缀：原名太长时先截原名，给后缀留出位置（否则 80 字的原名会把后缀整个截掉，两个还是重名）。 */
 function withMachineSuffix(name: string, machineId: string): string {
-  const suffix = Array.from(`（${shortMachineId(machineId)}）`);
+  const suffix = Array.from(`（${sessionPhase.shortMachineId(machineId)}）`);
   const room = Math.max(MAX_NAME_LENGTH - suffix.length, 1);
   return cleanName(Array.from(name).slice(0, room).join('') + suffix.join(''));
 }

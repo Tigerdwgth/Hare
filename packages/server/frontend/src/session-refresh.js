@@ -13,6 +13,8 @@ import { useCallback, useEffect, useRef } from 'react';
 
 export const REFRESH_INTERVAL_MS = 6 * 3600_000;
 export const VISIBLE_REFRESH_MIN_GAP_MS = 3600_000;
+/** 续期请求最多等这么久：断线重连要等它的结果，网络挂起时不能一直等下去 */
+export const REFRESH_TIMEOUT_MS = 5000;
 
 /** @returns {Promise<{status: 'ok', token: string} | {status: 'revoked'} | {status: 'failed'}>} */
 async function requestRefresh(token, doFetch) {
@@ -22,6 +24,7 @@ async function requestRefresh(token, doFetch) {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     });
   } catch {
     return { status: 'failed' };

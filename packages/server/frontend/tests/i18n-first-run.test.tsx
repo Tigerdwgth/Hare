@@ -3,7 +3,7 @@
 // 被测的 App / MobileApp / Login / Dashboard / MobileShell / SettingsModal / ProfileModal 全是真组件、真事件；
 // /api/* 打到真的 relay HTTP 应用（packages/server/index.js + 临时 sql.js 库），语言偏好真的落库、换一张票读回来。
 // 替身只有宿主 API：WebSocket（Dashboard 连 relay 的那条，见 tests/support/dashboard-harness.js）与布局。
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import App from '../src/App.jsx';
@@ -246,9 +246,35 @@ describe('登录之后：偏好跟着账号走', () => {
     freshBrowser({ languages: ['en-US'], token: await tokenOf('kai') });
     await mount(<App />);
     await waitFor(() => chooser(), '登录后的语言选择');
-    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
     expect(chooser()).toBeNull();
     await waitFor(async () => (await accountLanguage('kai')) === 'en', 'Esc 确认了预选的 English');
+  });
+
+  test('选择框开着时 Tab 走不到后面的页面；预选的那个有焦点；关掉后焦点回到原处', async () => {
+    await setAccountLanguage('kai', null);
+    freshBrowser({ languages: ['en-US'], token: await tokenOf('kai') });
+    const opener = document.createElement('button');
+    document.body.append(opener);
+    opener.focus();
+    // jsdom 没有布局：Tab 只在看得见的控件里走，这里当它们都看得见
+    const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      await mount(<App />);
+      await waitFor(() => chooser(), '登录后的语言选择');
+      expect(document.activeElement).toBe(choiceButton('en'));
+      const tab = (init: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true, ...init });
+        act(() => { document.activeElement!.dispatchEvent(event); });
+      };
+      tab();   // en 是最后一个，绕回第一个
+      expect(document.activeElement).toBe(choiceButton('zh-CN'));
+      tab({ shiftKey: true });
+      expect(document.activeElement).toBe(choiceButton('en'));
+      await click(choiceButton('en'));
+      expect(chooser()).toBeNull();
+      expect(document.activeElement).toBe(opener);
+    } finally { rects.mockRestore(); opener.remove(); }
   });
 
   test('在登录页上明确选过的语言，登录后写进账号（不会被账号里的旧值盖回去）', async () => {
@@ -299,7 +325,7 @@ describe('设置里随时切换', () => {
 
     await click(radio('en'));
     expect(dialog.getAttribute('aria-label')).toBe('Settings');
-    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Notifications', 'Machine load']);
+    expect($$(dialog, '[role="tab"]').map((b) => b.textContent)).toEqual(['Account', 'Appearance', 'Notifications', 'Machine load', 'Phone']);
     expect(radio('en').getAttribute('aria-checked')).toBe('true');
     expect(document.documentElement.lang).toBe('en');
     await waitFor(() => dialog.textContent?.includes('Saved to your account'), '保存到账号的说明');

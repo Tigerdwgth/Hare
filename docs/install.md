@@ -78,7 +78,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
    `~/.local/bin` 不在 PATH 里时打印要加的那一行，不替用户改 shell 配置。
 6. **`--server` 与 `--code` 都给了**：接着执行 `hare join`（即第 6 节的一步到位流水）。
 
-**重跑**：已经装过（`current` 存在）时不再取代码，只修 Node / zmx / 启动器并照常执行 join；升级用 `hare upgrade`。
+**重跑**：已经装过（`current` 存在）时不再取代码，只修 Node / zmx / 启动器并照常执行 join；升级用 `hare upgrade`。指定了 `--version` / `--ref` 时照取，取到的就是当前这一版则不换目录。
 `--machine-id` / `--label` 的值不能含空白（POSIX sh 没有数组，原样转给 join 的参数是按空格拆的；带空格的备注装好后单独 `hare join`）。
 
 **取脚本本身**：一行命令从 `raw.githubusercontent.com` 取脚本，这个域名在国内网络里常常连不上，要在地址前面加代理前缀；脚本里的下载再用 `HARE_GITHUB_PROXY`。
@@ -104,7 +104,7 @@ curl -fsSL https://raw.githubusercontent.com/Tigerdwgth/Hare/main/install.sh | s
 | relay 传输 | 明文 `ws://` 给 ⚠️（说明什么网络下可以接受）；`wss://` 下关了证书校验（`insecureSkipTlsVerify`）给 ❌；`caFile` 读不出来给 ❌；证书没通过校验时 relay 那一项给 ❌ 并列出两种修法（第 13 节） |
 | daemon | pid 文件里的进程在不在 |
 | 托管 | 单元文件在不在、ExecStart 指向的文件还在不在、systemd 单元有没有 `KillMode=process`、LaunchAgent 有没有 `ProcessType=Interactive`（没有给 ⚠️）、是否在运行 |
-| hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在 |
+| hook 与 MCP | 本机装了的 agent（Claude Code / Codex / OpenCode）各自的状态上报 hook 与 `hare` MCP 条目是否在、指向的脚本是否存在、OpenCode 的插件有没有写明用哪份 Node |
 | 磁盘 | `HARE_HOME` 与安装目录所在分区的剩余空间（< 1 GB 警告，< 200 MB 报错） |
 
 `--daemon status` 照旧只打印 daemon 状态 + 终端后端自检，末尾提示 `hare doctor`。
@@ -132,12 +132,12 @@ git 检出上签发的带 `--ref main`（所以在第一个 Release 发布之前
 
 只用于安装脚本装的目录结构（`HARE_PREFIX/current`）。git 检出的机器提示「`git pull` 后重启，或用安装脚本换成可升级的目录」。
 
-1. 取包：默认最新 Release；`--version`、`--ref`、`--bundle-url` 同安装脚本；核对 sha256，解到 `versions/` 下的临时目录。已经是这个版本时什么都不做（`--force` 例外）。
+1. 取包：默认最新 Release；`--version`、`--ref`、`--bundle-url` 同安装脚本；核对 sha256，解到 `versions/` 下的临时目录。已经是这个版本时什么都不做；加 `--force` 就重装：放到带时间后缀的新目录再切过去，不改正在用的目录。
 2. **兼容性检查（不通过就不切换）**：新版本 `engines.node` 与 `bin/node` 的版本；新版本要求的 zmx 最低版本与装着的 zmx（**升级从不动 zmx**：换 zmx 可能结束所有会话）。
 3. 切换：原子地把 `current` 换到新目录，记下旧目录。
-4. 重启：先 relay（本机装了 `hare-relay` 托管时），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元；LaunchAgent 缺 `ProcessType=Interactive` 时原地补上这一项再 `bootout` + `bootstrap` 重新加载，relay 的 LaunchAgent 同样处理）；
+4. 重启：先 relay（本机装了 `hare-relay` 托管时；按单元里的 `HOST` / `PORT` 等它应答），再 daemon。托管的 daemon 用 `launchctl kickstart -k` / `systemctl --user restart`（systemd 单元缺 `KillMode=process` 时先重写单元；LaunchAgent 缺 `ProcessType=Interactive` 时原地补上这一项再 `bootout` + `bootstrap` 重新加载，relay 的 LaunchAgent 同样处理）；
    没有托管、但 daemon 在跑的，按 PID 停掉再以后台方式起。**会话不受影响**：zmx 会话各有自己的守护进程，重启的只是 daemon（有测试）。
-5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本。
+5. 验收：在 `--timeout`（默认 60 秒）内，relay 上看到本机在线、且上报的版本是新版本、daemon 已经是新进程。
 6. 失败就回滚：`current` 换回旧目录、再重启一次、等旧版本连上，退出码 1，并打印 daemon 日志最后几行。成功后只保留当前与上一个版本。
 
 升级进程本身不是 daemon 的子进程（在会话里、ssh 里或网页终端里敲的），重启 daemon 不会打断它；所以没有 ssh 的容器也能经网页终端 `hare upgrade`，
@@ -166,7 +166,9 @@ hare server init --admin alice          # 可加 --port 3000 --host 0.0.0.0 --da
 - 数据目录默认 `<HARE_HOME>/relay/`（`users.db`、`jwt-secret`、各 `.jsonl`、`project-folders.json` 都在这里）——**不在代码树里**，升级换目录不会丢账号。
 - 建管理员：密码取 `HARE_ADMIN_PASSWORD`，没有时在终端里输入两次；已有用户时不建。
 - 托管：macOS 写 LaunchAgent `com.hare.relay`，Linux 写 systemd 用户单元 `hare-relay.service`（与 daemon 同一套生成代码），ExecStart 用 `bin/node` 和 `current/` 下的
-  `packages/server/index.js`，环境里写 `DB_PATH` / `PORT` / `HOST`。Linux 提示 `loginctl enable-linger`。`--no-service` 只打印前台运行的命令。
+  `packages/server/index.js`，环境里写 `HARE_HOME`（relay 从它的 `config.json` 读 `server.*`）、`DB_PATH`、`PORT`、`HOST`。旧版本装的单元没有 `HARE_HOME`，`hare upgrade` 不改它：
+  用了自定义 `HARE_HOME` 的机器要重跑一次 `hare server init`。Linux 提示 `loginctl enable-linger`。`--no-service` 只打印前台运行的命令。
+- 端口先查再装：被别的程序占着（或 `--host` 不是本机地址）就报出来、什么都不装。装完等 relay 真的应答（30 秒）才报成功；等不到时给出 relay 日志、退出码 1。
 - 打印访问地址和下一步：`hare invite --server <地址> --user alice`，它现在会把开发机上要敲的那一行安装命令（带邀请码）原样打出来。
 - HTTPS：照旧是 `SSL_CERT` / `SSL_KEY` 或前置 TLS 反代（如 `tailscale serve`），init 只在提示里写明手机推送需要 https。
 

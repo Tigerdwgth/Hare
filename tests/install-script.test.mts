@@ -5,7 +5,8 @@
 //   3. ~/.local/bin/hare 已经是别人的：不覆盖，改用绝对路径；
 //   4. --ref 源码安装：源码包经 HARE_GITHUB_PROXY 取（本地静态服务器上放的是真 git archive），npm ci 真的去问 HARE_NPM_REGISTRY；
 //      registry 什么都不给时报清楚、不留半装的版本（成功路径要真 registry，在 Linux 验证机上用 npmmirror 跑过）；
-//   5. PATH 里的 node 太旧、也没有 zmx：装私有 Node 24 与 zmx 1.0.2，启动器用私有 Node（不动 PATH 里那份）。
+//   5. 重跑时 PATH 最前面就是 <prefix>/bin（Hare 的终端里就是这样）、HARE_NODE=node：<prefix>/bin/node 不会指向自己；
+//   6. PATH 里的 node 太旧、也没有 zmx：装私有 Node 24 与 zmx 1.0.2，启动器用私有 Node（不动 PATH 里那份）。
 //      这一条要官方包：HARE_TEST_DOWNLOADS 指向放着 node-v24.22.3-<平台>.tar.gz 与 zmx-1.0.2-<平台>.tar.gz 的目录时才跑。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -100,6 +101,30 @@ test('~/.local/bin/hare 已经是别人的：不覆盖，提示用绝对路径',
   assert.match(r.out, /已经存在、不是这次装的.*没有覆盖/);
   assert.equal(fs.readFileSync(path.join(m.home, '.local', 'bin', 'hare'), 'utf8'), '#!/bin/sh\necho old\n');
   assert.match(r.out, new RegExp(`自检：${path.join(m.prefix, 'bin', 'hare').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} doctor`));
+});
+
+test('重跑时先找到的就是 <prefix>/bin 里的 node / zmx：链接不会指向自己；HARE_NODE 可以写命令名', async () => {
+  const zmx = (await runAsync('/bin/sh', ['-c', 'command -v zmx'])).out.trim();
+  const m = machine('rerun', { node: process.execPath, ...(zmx ? { zmx } : {}) });
+  const args = [INSTALL_SH, ...(zmx ? [] : ['--no-zmx'])];
+  const bin = path.join(m.prefix, 'bin');
+  const systemNode = path.join(m.home, 'sysbin', 'node');
+  const works = async (env: NodeJS.ProcessEnv, extra: string[], target: string) => {
+    const r = await runAsync('/bin/sh', [...args, ...extra], { env });
+    assert.equal(r.code, 0, r.out);
+    assert.equal(fs.readlinkSync(path.join(bin, 'node')), target);
+    assert.equal((await runAsync(path.join(bin, 'node'), ['--version'], { env })).out.trim(), process.version);
+    if (zmx) assert.equal(fs.readlinkSync(path.join(bin, 'zmx')), path.join(m.home, 'sysbin', 'zmx'));
+  };
+  await works({ ...m.env, HARE_NODE: 'node' }, [], systemNode);
+  const inHare = { ...m.env, PATH: `${bin}:${m.env.PATH}` };
+  await works(inHare, [], systemNode);
+  await works(inHare, ['--prefix', `${m.prefix}/`], systemNode);
+  await works({ ...inHare, HARE_NODE: 'node' }, [], systemNode);
+
+  const bad = await runAsync('/bin/sh', args, { env: { ...m.env, HARE_NODE: './node' } });
+  assert.equal(bad.code, 1, bad.out);
+  assert.match(bad.out, /HARE_NODE/);
 });
 
 test('--ref 源码安装：从 GitHub（经代理前缀）取源码包，npm ci 用 HARE_NPM_REGISTRY；装不上依赖时不留半装的版本', async () => {

@@ -105,7 +105,7 @@ describe('会话列表（英文）', () => {
     renderList({ onViewDocs: () => {}, onViewMessages: () => {}, messageBadges: new Map([[sessionKey('workbox', 'cc-alpha'), { unread: 3 }]]) });
     click($(row('/home/kai/alpha'), 'button[aria-label="Session actions"]'));
     const sheet = host.textContent || '';
-    for (const label of ['Messages', '3 unread', 'Pin', 'Stays on top on every dev machine', 'Rename', 'Move to folder…', 'Unfiled', 'Project docs', 'Stop session', 'Cancel']) {
+    for (const label of ['View messages', '3 unread', 'Pin', 'Stays on top on every dev machine', 'Rename', 'Move to folder…', 'Unfiled', 'Project docs', 'Stop session', 'Cancel']) {
       expect(sheet).toContain(label);
     }
     expect(sheet).not.toMatch(HAN);
@@ -209,7 +209,7 @@ async function bootShell() {
   await act(async () => {
     root.render(
       <ThemeContext.Provider value={DARK}>
-        <MobileShell token="tok" onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
+        <MobileShell token="tok" onLogout={() => {}} onAuthFailed={async () => null} isDark onToggleTheme={() => {}} />
       </ThemeContext.Provider>
     );
   });
@@ -221,6 +221,7 @@ describe('MobileShell（英文）', () => {
     expect(host.textContent).not.toContain('Connection lost, reconnecting…');
     await act(async () => { ws().close(); });
     expect(host.textContent).toContain('Connection lost, reconnecting…');
+    await act(async () => { window.dispatchEvent(new Event('online')); });   // reconnect without the backoff
     await act(async () => { ws().open(); });
     await emit({ type: 'whoami', role: 'user', username: 'alice' });
     await emit({ type: 'machine_list', machines: [{ machineId: 'workbox', defaultWorkDir: '/home/kai', capabilities: ['tasks/1'] }] });

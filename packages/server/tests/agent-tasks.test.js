@@ -415,6 +415,22 @@ test('任务进展推送（msg-push/1）：别人汇报 / 完成时粘回建任�
   } finally { h.closeAll(); }
 });
 
+test('任务进展推送：建任务的机器断线期间完成的，机器回来后粘给建任务的会话', async () => {
+  const caps = ['messaging/1', 'tasks/1', 'msg-push/1', 'stats/1'];
+  const mA = await h.machine('mA', A(), { capabilities: caps });
+  const mB = await h.machine('mB', [S('a9')], { capabilities: caps });
+  try {
+    const t = (await mA.call('a1', 'agent_task_create', { title: '断线时完成' })).result.task;
+    await mB.call('a9', 'agent_task_claim', { id: t.id });
+    mA.terminate();
+    await waitFor(() => !h.relay.machines.has('mA'), 'mA 离线');
+    await mB.call('a9', 'agent_task_update', { id: t.id, status: 'done', result: '合进主干' });
+    const back = await h.machine('mA', A(), { capabilities: caps });
+    const done = await back.deliver((m) => m.taskId === t.id && m.taskKind === 'status' && m.text.includes('合进主干'), '补上完成通知');
+    assert.equal(done.sessionId, 'a1');
+  } finally { h.closeAll(); }
+});
+
 test('任务进展推送：建任务的机器没声明 msg-push/1（旧 daemon）时不推，照旧靠 wait / task get', async () => {
   const mA = await h.machine('mA', A());
   try {

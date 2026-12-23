@@ -5,7 +5,8 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from './i18n/react';
 import { useTheme } from './theme';
 import { FeishuError, feishuErrorMessage } from './FeishuSync';
-import { connectFeishu, feishuRequest, failureOf, type FeishuProject, type FeishuState, type Failure } from './feishu';
+import type { FeishuProject, FeishuState, Failure } from './feishu';
+import { connectFeishu, feishuRequest, failureOf } from './feishu-client';
 import { feishuDocumentUrl, loadDocComponent, componentFailure, embedUnavailableCode, projectHttpsUrl, type ComponentAuth, type DocComponent } from './feishu-embed';
 export default function FeishuEmbed({ project, session, hideHeader, connection, url, name, token, onBack, actions, historyControls, onDocumentLink }: { project?: FeishuProject; session?: {machineId: string; sessionId: string}; hideHeader?: boolean; connection?: FeishuState['connection']; url: string; name: string; token: string; onBack: () => void; actions?: ReactNode; historyControls?: ReactNode; onDocumentLink?: (url: string) => void }) {
   const t = useT(), T = useTheme(), mount = useRef<HTMLDivElement>(null);
@@ -15,6 +16,14 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
   const [loadError, setError] = useState<Failure | null>(null), [ready, setReady] = useState(false), [attempt, setAttempt] = useState(0);
   const error: Failure | null = unavailableCode ? { code: unavailableCode, params: {} } : loadError;
   const [connecting, setConnecting] = useState(false), [connectError, setConnectError] = useState<Failure | null>(null);
+  // 只有真的重新连上飞书才重新加载；连接状态刚读到、登录票续期都不算
+  const [known, setKnown] = useState(connection);
+  if (connection && connection !== known) {
+    setKnown(connection);
+    if (known && connection === 'connected') setAttempt(n => n + 1);
+  }
+  const ticket = useRef(token), followLink = useRef(onDocumentLink);
+  useEffect(() => { ticket.current = token; followLink.current = onDocumentLink; }, [token, onDocumentLink]);
   const [documentTitle, setDocumentTitle] = useState('');
   const [titleError, setTitleError] = useState<Failure | null>(null);
   async function connect() {
@@ -40,7 +49,7 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
     async function open() {
       try {
         const { src, auth } = await feishuRequest<{ src: string; auth: ComponentAuth }>('/embed', 'POST',
-          { url: window.location.origin + window.location.pathname, documentUrl: url }, token);
+          { url: window.location.origin + window.location.pathname, documentUrl: url }, ticket.current);
         if (disposed) return;
         const Sdk = await loadDocComponent();
         if (disposed) return;
@@ -65,14 +74,14 @@ export default function FeishuEmbed({ project, session, hideHeader, connection, 
         component.register('HYPERLINK_CLICK', ({ url: href }) => {
           if (disposed) return;
           const document = feishuDocumentUrl(href);
-          if (document && onDocumentLink) onDocumentLink(document.href);
+          if (document && followLink.current) followLink.current(document.href);
           else if (/^(?:https?:|mailto:|tel:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
         });
       } catch (error) { fail(failureOf(error)); }
     }
     void open();
     return () => { disposed = true; target.remove(); if (mountedComponent) mountedComponent.destroy(); };
-  }, [url, token, connection, attempt, T.mode, name, onDocumentLink, unavailableCode]);
+  }, [url, attempt, T.mode, name, unavailableCode]);
   const setupCode = error?.code;
   const needsConnection = setupCode === 'embed_connect' || setupCode === 'sync_reauthorize';
   const reauthorize = connection === 'reauthorize' || setupCode === 'sync_reauthorize';

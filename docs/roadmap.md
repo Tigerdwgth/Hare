@@ -33,7 +33,7 @@
 ### 尺寸声明的服务端兜底
 
 权威尺寸取所有观众的最小值，而「我还在看、我有多大」完全靠前端主动上报：面板可见才声明尺寸，切到后台发 `release_size` 撤销声明。
-浏览器被系统冻结、或页面进程被杀而 WS 尚未断开时，滞留的声明在心跳判死前（最长 `PING_INTERVAL + PONG_TIMEOUT` = 40s）仍会当天花板压着其他观众。
+浏览器被系统冻结、或页面进程被杀而 WS 尚未断开时，滞留的声明在心跳判死前（`HEARTBEAT.pingMs + pongMs` = 40s，有没发完的积压时按积压加时）仍会当天花板压着其他观众。
 
 relay 目前没有独立判据能识别「这个观众其实已经不看了」。方向是给尺寸声明加 TTL，或让浏览器带 `document.visibilityState` 定期续约，
 过期即自动降级为「不参与协商」。
@@ -284,27 +284,21 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 「像素」视图是从 VS Code 扩展 **pixel-agents**（MIT）移植来的子系统（`packages/server/frontend/src/pixel-*`）：
 一台开发机一个标签页，一间房对应一个文件夹，房里的工位就是会话。
 
-### TypeScript 真的被检查
-
-项目没有 `tsconfig.json`，`npm run build` 只跑 vite（esbuild 擦掉类型、不做检查），所以这个子系统的一万多行 TS **零类型检查** ——
-`import type` 写错路径都不会报错（已经踩过两处）。要补得先加一份 `tsconfig.json` 并把现存错误清一遍，再把 `tsc --noEmit` 挂进 CI，否则加了也是红的。
-
 ### 美术资产由服务端下发
 
-地板现在是纯色块、家具只有内置 8 件、墙是扁平填色。子系统本来支持 `floorTilesLoaded` / `wallTilesLoaded` / `furnitureAssetsLoaded` /
-`characterSpritesLoaded` 四条资产消息（上游由扩展宿主读 PNG 后发过来），移植后**没有任何一端发它们**。
-要让小镇真的像镇子，得在服务端放一份资产目录并按这四条消息下发。
+地板是纯色块、家具只有内置 8 件、墙是扁平填色。上游靠扩展宿主读 PNG 再发过来，这里没有那一端，对应的接收代码也已经删掉。
+要让小镇真的像镇子，得在服务端放一份资产目录，前端再加上读取和绘制（墙按四邻拼接、家具按朝向分组）。
 
 ### 工具级进度与子 agent
 
 名牌上只有「正在跑 / 空闲 / 等待确认 / 离线」四档，看不出在用什么工具；子 agent（Task 工具派生的小人）和授权气泡同理 ——
-它们依赖 `agentToolStart` / `subagentToolStart` / `agentToolPermission` 这些消息里的工具粒度，而 relay 从不下发 `agent_status`，
-要做只能走 Claude Code 的 `PreToolUse` / `PostToolUse` hook，两端都得加。
+relay 从不下发工具粒度的 `agent_status`，要做只能走 Claude Code 的 `PreToolUse` / `PostToolUse` hook，两端都得加；
+画布上也没有子 agent 的小人，得一起补。
 
-### 渲染的墙体与 z 排序缓存
+### 渲染的 z 排序缓存
 
-`engine/renderer.ts` 每帧重建全部墙体实例并对 drawable 做一次全量 z 排序。墙与家具在两次布局变更之间是不变量，可以缓存；
-地板瓦片已经做了视口裁剪，墙与家具还没有。地图大（比如十几台开发机）时这一项会先成为瓶颈。
+`engine/renderer.ts` 每画一帧都对家具和小人做一次全量 z 排序。家具在两次布局变更之间是不变量，可以缓存；
+地板瓦片已经做了视口裁剪，家具还没有。地图大（比如十几台开发机）时这一项会先成为瓶颈。
 
 ### 离开编辑模式时的未保存改动
 
@@ -330,7 +324,7 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 
 目前只做了 jsdom 级回归（真 xterm、真事件）与生产构建，**没有在 iOS / Android 真机上逐项走过**。需要真机确认的几件事互相独立：
 软键盘弹出后 `--app-height` 是否跟手、`env(safe-area-inset-bottom)` 有没有把工具条顶到 home indicator 之上、
-中文输入法在「⌨ 直连」模式下候选框是否跟着光标、长按选中整行后系统菜单会不会抢走手势、相册选图在 iOS 上是否直接调起图库。
+中文输入法在「⌨ 直连」模式下候选框是否跟着光标、长按选文字时系统菜单会不会抢走手势、相册选图在 iOS 上是否直接调起图库。
 
 ### 软键盘弹起时的底部留白
 
@@ -351,7 +345,7 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 ### 桌面浏览器打开 `/m` 时的鼠标能力
 
 `terminal-pointer.js`（修饰键豁免的拖选、可点链接、点击切 pane）是桌面版的接线，手机版没挂。
-用桌面浏览器打开 `/m` 时终端只有触摸那套能力：能滚、能长按选整行，但拖选和点链接不可用。
+用桌面浏览器打开 `/m` 时终端只有触摸那套能力：能滚、能长按选文字，但用鼠标拖选和点链接不可用。
 
 ### 离线可用
 
@@ -371,10 +365,6 @@ CSS 里的资源、视频音频、页间跳转都不行，正文上限 8 MB）�
 
 `hooks/status.js` 把 `AskUserQuestion` / `ExitPlanMode` / `request_user_input` 的 `PreToolUse` 判成「等你确认」，测试是拿 hook 输入真跑 `hooks/status.js` 做的。
 还没在真的 Claude、Codex 会话里各触发一次提问框，核对灯变红、答完变回黄。Codex 那边尤其要确认 hook 输入里的 `tool_name` 确实是 `request_user_input`。
-
-### 「完成 · 等你」已读跨端同步
-
-菜单栏点开菜单算看过、Dashboard 打开终端算看过，两边各记各的。要同步得由 relay 按用户记一份「已看到哪次 Stop」，随 `active_sessions` 投影下发。
 
 ## 手机 / 飞书通知
 
@@ -471,10 +461,6 @@ OpenCode 插件没有会话结束事件，人主动退出 opencode 后条目仍�
 
 daemon 在同一次开机内多次确认会话已经消失后删除绑定。daemon 停止期间被关闭且没有退出事件的对话，仍可能在下次开机时被恢复。
 
-### 手机端查看对话 ID
-
-`active_sessions` 已带 `conversationId`，手机版 `⋯` 菜单还没有对应入口（桌面版右键菜单已有）。
-
 ## 装机与分发
 
 装机是「安装脚本 + `hare join`」一条命令，自检 `hare doctor`、升级 `hare upgrade`（设计与已做的部分见 [install.md](install.md)）。下面是还没做的。
@@ -523,8 +509,7 @@ relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Dock
 
 - Claude `settings.json` / Codex `hooks.json` 里旧路径的 hook 只是被认作「已经装过」，路径不会自动改写到新目录（现在靠软链接 + 手工 `sed`）。
 - 旧的 launchd / systemd 服务、crontab 里旧的标记注释行不会自动卸；OpenCode 的旧 MCP 条目只能提示手动删（它没有 remove 子命令）。
-- 菜单栏的 Swift 单测（`packages/menubar-macos/Tests/`）改名和改默认值之后只编译过库与两个可执行目标，还没有在装了 Xcode 的机器上跑过；
-  `packages/menubar-macos/e2e/relay-e2e.test.js` 第 2 步对菜单顺序的断言与现在的排序规则（置顶在上、其余按创建先后）对不上，在改名之前就是失败的。
+- 菜单栏的 Swift 单测（`packages/menubar-macos/Tests/`）改名和改默认值之后只编译过库与两个可执行目标，还没有在装了 Xcode 的机器上跑过。
 
 ### 状态与代码分离
 
@@ -533,10 +518,9 @@ relay 是纯 JS、没有原生依赖，容器化最容易，但本机没有 Dock
 2026-06-01 全部账号丢失就是改名搬目录时没带它；任何一次 `rsync --delete packages/server/` 还能再丢一次。
 要把**默认**位置也挪出代码树并在启动时自动搬一次，这件事要配数据迁移，所以单独做。
 
-### npm 包与 `pg`
+### npm 包
 
 结论是发 Release 整包、不发 npm（[install.md](install.md) 第 8 节）：`node_modules` 下的 `.mts` 不剥类型，发 npm 得先加编译步骤，而真正难的 Node 版本、zmx、托管 npm 也解决不了。
-另外 daemon 和 relay 都用不到 `pg`（只有 `lib/token-storage.js` 引用它），可以降成可选依赖，整包能再小一点。
 
 ### 前端产物由 CI 发布
 
@@ -546,7 +530,7 @@ CI 已经在跑 build，把 dist 作为 release 资产、服务端只拉资产�
 ## 测试与 CI
 
 CI 定义在 `.github/workflows/ci.yml`：前端 job 跑 `npm test`（vitest + jsdom，含终端「能选中 / 能点链接」的真 DOM 回归）与 `npm run build`；
-后端 job 启动 PostgreSQL、安装 zmx 后运行 `npm test`。
+后端 job 安装 zmx 后运行 `npm test`。
 
 ### Lint 转为硬门禁
 
@@ -572,11 +556,9 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 
 ### 安全与隐私
 
-- **登录没有限速**；用户名不存在时不跑 bcrypt，可凭响应时间判断用户名是否存在。加锁定要先定反向代理后取客户端 IP 的方式。
 - **登录票放在 WebSocket 地址的查询串里**（`?token=`），会进反向代理的访问日志。要改成连上后第一条消息再交票，前后端协议一起改。
 - **WebSocket 不校验 Origin**；单条消息上限是 `ws` 默认的 100MB，应按上传上限收紧。
 - **用量上报不限制写哪个用户名和机器**：见上文[会话列表之外的隔离面](#会话列表之外的隔离面)。
-- **`lib/deploy.js`（`--deploy dashboard`）把 `MACHINE_TOKENS` 写进 `/etc/systemd/system/claude-dashboard.service`**（所有用户可读），应改用 0600 的 `EnvironmentFile`。
 - **桌面版界面字体从 Google Fonts 加载**（见上文[等宽字体自托管](#等宽字体自托管)）、Markdown 预览会加载文件里的外链图片：都会把访问暴露给第三方。
 
 ### 稳定性
@@ -585,7 +567,6 @@ jsdom 没有真实布局，xterm 的坐标换算在那里算不出结果。要�
 - `_debouncedScanHistory` / `_deleteSession` 的 Promise 没有 `.catch`，出错会让 daemon 崩溃。
 - `_hookStates` 和 `sessions/` 目录只增不减；事件轮询每 500ms 读 4 次 config.json，坏掉的 evt 文件会被反复重读。
 - `--remove` 不停 daemon，也不卸 launchd / systemd / crontab。
-- iOS 恢复页面后连接可能「看着开着其实已死」，需要应用层 ping / 回包。
 - 归属台账（`session-owners.js`）的内存键仍用冒号拼接，依赖 machineId 里没有冒号。
 
 ### 性能
@@ -640,10 +621,9 @@ relay 发给人看的错误带 code、前端按语言渲染。还没做的：
 
 约定与命令见 [typescript.md](typescript.md)。两条 `npm run typecheck` 已经覆盖全部 TS 文件，没有暂不检查的目录；剩下的是：
 
-- **像素引擎的 TS 文件 lint 存量**：前端 eslint 接入 `typescript-eslint` 后第一次检查 `.ts` / `.tsx`，8 个像素引擎文件（`PixelApp.tsx`、
-  `pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 41 个 error、1 个 warning，主要是 react-hooks 7 的规则：
-  改写 hook 参数或 props（`react-hooks/immutability`，27 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、渲染期读 ref
-  （`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（2 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
+- **像素引擎的 TS 文件 lint 存量**：6 个像素引擎文件（`PixelApp.tsx`、`pixel-components/`、`pixel-hooks/`、`pixel-office/` 下）共 33 个 error，
+  主要是 react-hooks 7 的规则：改写 hook 参数或 props（`react-hooks/immutability`，20 处，集中在 `useEditorActions.ts`、`OfficeCanvas.tsx`）、
+  渲染期读 ref（`react-hooks/refs`，8 处，`ToolOverlay.tsx`）、effect 里同步 setState（1 处）、文件里同时导出组件和常量（`react-refresh/only-export-components`，3 处）。
   这些写法是从像素引擎原样移植过来的，改动牵涉渲染时序，要配合像素小镇的回归测试一起改。lint job 本来就不阻断，清零前不要把 TS 文件排除出 lint。
 - **旧 JS 不做类型检查**（`checkJs: false`）：TS 文件只是读旧 JS 来推断类型。旧组件的 props 推断不准时按 typescript.md 4.3 节补 JSDoc。
 - **TypeScript 7.1 发布、`typescript-eslint` 支持 7 之后**：去掉前端 `package.json` 里 `typescript` → `@typescript/typescript6` 的别名，和根目录一样直接装 `typescript`。

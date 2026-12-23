@@ -471,13 +471,14 @@ test('会话改名后「处理过」的标记跟着走：开发机上的旧归�
 
 test('连上就收到自己的文件夹树（空的也发），排在会话列表前面', () => {
   const relay = new RelayServer();
+  fakeMachine(relay, 'laptop-a', []);
   store.createFolder('alice', '机械臂');
   const alice = fakeBrowser(relay, ALICE);
   const bob = fakeBrowser(relay, BOB);
   assert.deepEqual(lastTree(alice).map(f => f.name), ['机械臂']);
   assert.deepEqual(lastTree(bob), []);
   const types = alice.messages.map(m => m.type);
-  assert.ok(types.indexOf('project_folders') < types.indexOf('session_list'));
+  assert.ok(types.indexOf('project_folders') < types.indexOf('active_sessions'));
 });
 
 test('建文件夹、把两台开发机的会话放进去：列表里那几条带上 folderId', () => {
@@ -839,7 +840,7 @@ test('无主的旧文件夹：之后台账里有了主人，这台机器下一�
   const legacy = { type: 'folders', folders: [{ id: 'loose', name: '游离空文件夹', parentId: null }] };
   machine.report(legacy);
   assert.deepEqual(lastTree(alice), []);
-  owners.setFolderOwner('workbox', 'loose', 'alice');
+  owners.setFolderOwners([{ machineId: 'workbox', id: 'loose', owner: 'alice' }]);
   machine.report(legacy);
   assert.deepEqual(lastTree(alice).map(f => f.name), ['游离空文件夹']);
 });

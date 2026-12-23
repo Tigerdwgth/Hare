@@ -88,7 +88,7 @@ export default function OrchestrationTree({ tasks, visible, now, onOpen, onOpenS
   }
 
   return <section aria-label={t(root ? 'tasks.orchestrationDetail' : 'tasks.tree')} style={{ flex: 1, minHeight: 0, overflowY: 'auto',
-    padding: large ? '2px 12px 12px' : '10px 18px', fontSize: large ? '0.78rem' : '0.74rem', color: T.textSecondary }}>
+    padding: large ? '2px 12px 12px' : '10px 18px', fontSize: large ? '0.78rem' : T.fontCaption, color: T.textSecondary }}>
     {root && <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingBottom: 8 }}>
       <button type="button" style={button} onClick={() => setFocus(null)}>{t('common.back')}</button>
       <strong style={{ color: T.textPrimary }}>{t('tasks.orchestrationDetail')}</strong>

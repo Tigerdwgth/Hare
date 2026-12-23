@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './theme';
 import { PUSH_UNSUPPORTED, pushSupport, notifyApi, currentSubscription, enablePush, disablePush } from './notify-client';
+import { nativeApp } from './native/app';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 
 // 「个人信息」里的通知设置（桌面版、手机版共用，docs/notifications.md）：
-//  · 这台设备的系统推送（Web Push）开 / 关 / 试一条；
+//  · 这台设备的系统推送（Web Push）开 / 关 / 试一条；在 Hare app 里换成 app 自己的通知设置；
 //  · 飞书群自定义机器人（webhook + 可选签名密钥）；
 //  · 推哪几种：等你确认 / 做完了 / agent 在问你。
 // 通知只说哪个会话、什么状态，不带对话内容；发给会话的主人。
@@ -26,7 +27,7 @@ export default function NotificationSettings({ token }) {
   const [msg, setMsg] = useState(null);             // { ok: true, key }（成功提示，渲染时取词）| { ok: false, text }
   const [webhook, setWebhook] = useState('');
   const [secret, setSecret] = useState('');
-  const [support] = useState(() => pushSupport());
+  const [support] = useState(() => (nativeApp ? { ok: false } : pushSupport()));
 
   useEffect(() => {
     let alive = true;
@@ -61,7 +62,7 @@ export default function NotificationSettings({ token }) {
 
   const pushOn = !!endpoint && settings.devices.some(d => d.endpoint === endpoint);
   const btn = (primary) => ({
-    padding: '0.45rem 0.75rem', minHeight: '36px', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
+    padding: '0.45rem 0.75rem', borderRadius: T.radiusSm, fontSize: '0.8rem', fontFamily: T.fontSans,
     border: primary ? 'none' : `1px solid ${T.border}`, background: primary ? T.accentFill : T.bgHover,
     color: primary ? T.onAccent : T.textPrimary, cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.7 : 1,
   });
@@ -72,12 +73,19 @@ export default function NotificationSettings({ token }) {
 
   return (
     <Section T={T} title={t('notify.title')}>
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.75rem' }}>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.75rem' }}>
         {t('notify.intro')}
       </div>
 
       <Label T={T}>{t('notify.deviceLabel')}</Label>
-      {!support.ok ? (
+      {nativeApp ? (
+        // app 里没有网页推送：系统通知归 app 自己管，它还没有时说明现在能用什么
+        <div style={{ fontSize: '0.76rem', color: T.textSecondary, marginBottom: '0.9rem' }}>
+          {nativeApp.can('notifications.open')
+            ? <button type="button" style={btn(true)} onClick={() => nativeApp.tell('notifications.open', {})}>{t('notify.appSettings')}</button>
+            : t('notify.appNoPush')}
+        </div>
+      ) : !support.ok ? (
         <div style={{ fontSize: '0.76rem', color: T.textSecondary, marginBottom: '0.9rem' }}>{PUSH_UNSUPPORTED[support.reason]}</div>
       ) : (
         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
@@ -99,8 +107,8 @@ export default function NotificationSettings({ token }) {
           )}
         </div>
       )}
-      {settings.devices.length > 0 && (
-        <div style={{ fontSize: '0.72rem', color: T.textMuted, marginTop: '-0.6rem', marginBottom: '0.9rem' }}>
+      {!nativeApp && settings.devices.length > 0 && (
+        <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginTop: '-0.6rem', marginBottom: '0.9rem' }}>
           {t('notify.devices', { count: settings.devices.length })}
         </div>
       )}
@@ -121,7 +129,7 @@ export default function NotificationSettings({ token }) {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.9rem' }}>
-          <div style={{ fontSize: '0.72rem', color: T.textMuted }}>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted }}>
             {t('notify.feishuHowTo')}
           </div>
           <input aria-label={t('notify.webhookAria')} placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…" value={webhook}
@@ -141,7 +149,7 @@ export default function NotificationSettings({ token }) {
       <Label T={T}>{t('notify.kindsLabel')}</Label>
       <div style={{ display: 'flex', gap: '0.9rem', flexWrap: 'wrap' }}>
         {KIND_TEXT.map(([k, text]) => (
-          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary, minHeight: '32px' }}>
+          <label key={k} style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.8rem', color: T.textPrimary }}>
             <input type="checkbox" checked={settings.kinds[k]} disabled={!!busy}
               onChange={e => run('kinds', () => notifyApi.setKinds(token, { [k]: e.target.checked }))} />
             {text(t)}

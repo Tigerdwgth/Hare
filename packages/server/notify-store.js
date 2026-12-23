@@ -10,6 +10,7 @@
 // VAPID 密钥对（Web Push 的服务端身份）也存在这里：第一次 init 时生成并落盘，之后一直用同一对 ——
 // 换了它，所有设备已有的订阅都会被推送服务拒绝。
 
+const { createHash } = require('node:crypto');
 const webpush = require('web-push');
 // 推送订阅地址与飞书 webhook 的白名单（relay 之后会向它们发 POST，见 outbound-guard.mts 开头）
 const outbound = require('./outbound-guard.mts');
@@ -136,6 +137,14 @@ function vapidKeys() {
   return _vapid;
 }
 
+/**
+ * 这套数据的编号，手机 App 用它认出几个网址其实是同一个服务器。取自 VAPID 公钥：它在 users.db 里，随集群同步、
+ * 随备份恢复，生成后不再变。只是编号，不能用来证明身份。没 init 时（单元测试）为 null。
+ */
+function serverId() {
+  return _vapid && createHash('sha256').update(_vapid.publicKey).digest('base64url').slice(0, 16);
+}
+
 function get(username) {
   return byUser.get(username) || defaults();
 }
@@ -260,6 +269,6 @@ function removeDevice(username, endpoint) {
 }
 
 module.exports = {
-  KINDS, FEISHU_HOOK_PATH, init, _resetForTest, vapidKeys, get, publicView, mutate,
+  KINDS, FEISHU_HOOK_PATH, init, _resetForTest, vapidKeys, serverId, get, publicView, mutate,
   setKinds, setFeishu, clearFeishu, addDevice, removeDevice, transferEnrolledDevice,
 };

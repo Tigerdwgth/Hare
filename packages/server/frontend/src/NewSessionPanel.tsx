@@ -5,6 +5,7 @@ import { DEFAULT_LAUNCH_COMMAND, launchChoices, sameCommand } from './launch-con
 import { useLaunchMachine, defaultFirst, SetDefaultMachine } from './DefaultMachine';
 import { shortMachineId } from './machine-name';
 import { loadLastDir } from './machine-prefs';
+import { ignoreKey } from './useDialogFocus';
 
 function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initialCwd, initialCommand = DEFAULT_LAUNCH_COMMAND, error, setError }: {
   machine: Machine;
@@ -45,9 +46,9 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
   };
 
   return (
-    <div style={{ padding: '12px 0 0' }}>
+    <form style={{ padding: '12px 0 0' }} onSubmit={e => { e.preventDefault(); if (canCreate) submit(); }}>
       {!choices.some(c => sameCommand(c.cmd, command)) && <div>{command.join(' ')}</div>}
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '6px' }}>{t('mobile.launchCommand')}</div>
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '10px' }}>
         {choices.map(({ label, cmd }) => {
           const chosen = sameCommand(command, cmd);
@@ -68,13 +69,15 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
         })}
       </div>
 
-      <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
+      <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '6px' }}>{t('mobile.workDirLabel')}</div>
       <input
         ref={directoryInput}
+        name="cwd"
         aria-label={t('mobile.workDirLabel')}
         aria-invalid={!!error}
         value={cwd}
         onChange={e => { setCwd(e.target.value); setError(''); }}
+        onKeyDown={e => { if (e.key === 'Enter' && ignoreKey(e.nativeEvent)) e.preventDefault(); }}
         placeholder="/home/you/project"
         autoCapitalize="off"
         autoCorrect="off"
@@ -93,7 +96,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
                 minHeight: T.controlSize, maxWidth: '100%', padding: '4px 10px',
                 borderRadius: T.radiusPill, border: `1px solid ${T.border}`,
                 background: 'transparent', color: T.textSecondary,
-                fontSize: '0.72rem', fontFamily: T.fontMono,
+                fontSize: T.fontCaption, fontFamily: T.fontMono,
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               }}
             >{dir}</button>
@@ -112,9 +115,8 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
           }}
         >{t('common.cancel')}</button>
         <button
-          type="button"
+          type="submit"
           disabled={!canCreate}
-          onClick={submit}
           style={{
             flex: 2, minHeight: '44px', borderRadius: T.radiusSm, border: 'none',
             background: canCreate ? T.accentFill : T.bgHover,
@@ -123,7 +125,7 @@ function SessionFields({ machine, onCreate, onCancel, cwdSuggestions, T, initial
           }}
         >{t(pending ? 'dashboard.launchPending' : 'mobile.launchHere')}</button>
       </div>
-    </div>
+    </form>
   );
 }
 

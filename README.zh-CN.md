@@ -63,8 +63,8 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | git 标记 | 会话行上显示它所在的仓库、分支和工作树（[docs/git-worktree-display.md](docs/git-worktree-display.md)） |
 | 项目文档 | 在 Dashboard 里看会话所在项目的 markdown / HTML 文档，文件变了自动刷新。桌面版在侧栏顶部的「文档」（书本图标），手机版在会话的 ⋯ 里。每个会话还有一份「会话文档」清单，列在面板顶部，agent 用 `hare_docs` / `hare docs` 挂上或取下（[docs/project-docs.md](docs/project-docs.md)） |
 | HTML 看板 | agent 生成的 HTML 看板 / 报告像真正的静态网站一样直接浏览，在文档面板里或新标签页打开：相对的脚本和样式、`fetch` 取数据文件、ES 模块、CSS 里的图片和字体、页间跳转、锚点都能用。「目录」Tab 里点 `.html` 也这样打开。页面取过的任何文件变了就重新载入。页面跑在不透明源的沙箱里，碰不到 Dashboard 的登录态和接口。relay 或 daemon 是旧版本时面板退回单文件方式并写明原因（[docs/project-docs.md](docs/project-docs.md) 第 11 节） |
-| 手机版 `/m` | 单独为手机做的界面。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
-| 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断了顶部横幅倒数下一次重试，可以点「立即重连」。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出；终端底部的输入框变成只读但不丢焦点。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
+| 手机版 `/m` | 单独为手机做的界面。桌面版「设置 → 手机」有它的二维码，相机一扫就能在手机上打开。工具条和桌面版快捷键对齐（`/clear`、`/compact`、粘贴、Shift+← 等） |
+| 断线与重连 | 打开页面还没连上时，会话列表显示「连接中…」，不会误报没有开发机。连接断了顶部横幅倒数下一次重试，可以点「立即重连」。手机锁屏、换网之后回到页面，会先确认原来的连接还通不通，不通就马上换一条。断线期间（或开发机掉线时）在终端里敲的字先存着，最多 4 KB，连上并重新打开终端后按原顺序发出，会话已经结束的不再存；终端底部的输入框变成只读但不丢焦点。「目录」里开发机不在线时当场报错，15 秒没有回应也提示，都能点「重试」 |
 | 停止与改名 | 停止会话、退出登录用页面里的确认框。确认停止后行上显示「停止中…」，按钮变灰，不会重复发送，20 秒没回应会提示。改名后行上立即显示新名字（空格、点、冒号按开发机的规则换成连字符），失败或断线时恢复原名 |
 | 键盘与触屏 | 桌面版：⌘K（Mac）/ Ctrl+K 聚焦会话搜索（焦点在终端里时 Ctrl+K 仍交给终端），搜索框里回车打开第一条结果、↑↓ 在结果间移动；Alt+Shift+↑/↓ 按侧栏顺序切换会话，Alt+J 跳到下一个需要你处理的会话；点当前会话的行会把焦点放回终端。侧栏和文档面板的分隔条可以用 Tab 选中后按 ←/→ 调宽。没有悬停的触屏设备上，会话行常驻停止按钮和「⋯」菜单按钮 |
 
@@ -96,7 +96,7 @@ Hare（狡兔）是一个自托管（self-hosted）的开源 multi-agent 控制�
 | 账号额度 | 顶部浮条显示 Claude Code、Codex、agy、Grok Build、Grok Bot 和 OpenCode Go 各账号，以及自建 claude-relay-service 中转上的 Codex 账号的周剩余额度，点开可看五小时等全部窗口及重置时间，也可以隐藏某个账号或整条浮条。[账号额度](docs/usage.md#account-quota--账号额度) |
 | codex 自动续跑 | 从 Dashboard 新建的 codex 会话遇到容量不足或 429 限流时，自动给它发 `continue`（见下文） |
 | Claude Code hook | 安装向导可选装四个 hook：`PreToolUse` 拦截危险命令（见下文[危险命令拦截规则](#危险命令拦截规则)）、改完 `.py` 文件自动格式化、`git commit` 前用 `pycodestyle` 检查暂存的 Python 文件、修正 Write 工具的相对路径 |
-| 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏的「设置」面板里（齿轮图标）；手机版点顶栏的头像。新开发机用一次性邀请码接入 |
+| 账号 | 管理员建用户，用户可以改密码、改头像和昵称。桌面版的账号、通知设置和各开发机负载都在侧栏的「设置」面板里（齿轮图标）；手机版点顶栏的头像，退出登录也在那里。新开发机用一次性邀请码接入 |
 | 界面语言 | 简体中文与英文。第一次打开 Dashboard（桌面版或手机版）时选择，按浏览器语言预选；之后可在桌面版「设置」、手机版「个人信息」或登录页的小开关里随时切换。选择存在账号里，换设备登录也一样（[docs/i18n.md](docs/i18n.md)） |
 | 强调色 | 在「设置 → 外观」（手机版在「个人信息」）里选八个预设之一或自定义一个颜色，立即生效；深浅两套主题各自推出达到 WCAG AA 对比度的配色，和语言一样存在账号里（[docs/appearance.md](docs/appearance.md)） |
 
@@ -179,7 +179,7 @@ hare upgrade --ref main     # 换到新版本并重启 daemon（会话不受影�
 hare        # 交互式向导
 ```
 
-向导会把 hook 脚本复制到 `~/.hare/hooks/`，并写进 `~/.claude/settings.json`：危险命令拦截、Python 格式化、commit 前检查、Write 路径修正、会话事件上报。用 `join` 装过机的机器不跑向导也能用 Dashboard。
+向导会把 Hare 的 hook 脚本注册进 `~/.claude/settings.json`：会话状态与事件上报、危险命令拦截、Python 格式化、commit 前检查、Write 路径修正。命令直接指向 Hare 的安装目录，升级后 hook 跟着更新。用 `join` 装过机的机器不跑向导也能用 Dashboard。
 
 注意：向导会整份重写 `config.json`。在已经 `join` 过的机器上跑，要在「Web Dashboard 配置」那一步重新填 relay 地址和 token，否则原来的连接配置会被清掉。
 
@@ -223,7 +223,7 @@ hare --usage-schedule install     # macOS：没跑 daemon 的机器用 launchd �
 hare --crontab install            # Linux：每小时上报一次，同时装 daemon 的开机自启和每 5 分钟的看门狗；status / remove 查看、卸载
 ```
 
-`sudo hare --deploy client` 也还在：它写的是系统级的 systemd 服务 `claude-hooks-daemon`，要 root，macOS 上用不了。新装的机器用 `service install`。
+`hare --deploy client` 不再安装任何东西：改用 `hare service install`，不加 `sudo`。机器上还留着旧的系统级服务时，用 `sudo systemctl disable --now claude-hooks-daemon` 停掉。
 
 ## 用量统计
 
@@ -275,7 +275,7 @@ codex 会话在终端输出里出现模型容量（`model at capacity`）或 429
 
 - **数据目录** `~/.hare/relay/`（`--data-dir` 可改）：`users.db`、`jwt-secret`、`tasks.jsonl`、`migrations.jsonl`、`project-folders.json`、`traffic.jsonl`（每小时的流量汇总，[docs/traffic-stats.md](docs/traffic-stats.md)）都在这里，不在代码目录里，升级换代码不会丢账号；
 - **第一个管理员**：库里还没有用户时才建，密码在终端里输两次，或用环境变量 `HARE_ADMIN_PASSWORD`；
-- **托管**（用户级，不要 root），环境里写好 `DB_PATH` / `PORT` / `HOST`。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。
+- **托管**（用户级，不要 root），环境里写好 `HARE_HOME` / `DB_PATH` / `PORT` / `HOST`。自定义了 `HARE_HOME`、托管又是写入这个变量之前装的，要重跑一次 `hare server init`，`hare upgrade` 不会补上它。用不了用户级 systemd 时打印前台运行的命令，交给你自己的进程监管（`--no-service` 同此）。端口被别的程序占着时什么都不装；relay 应答了才报成功。
 
 | 平台 | 托管文件 | 重启 relay | 日志 |
 |---|---|---|---|
@@ -296,7 +296,7 @@ relay 认这几个环境变量：
 | `MACHINE_TOKENS` | 空 | 旧的开发机凭据名单（逗号分隔，不绑机器）。用邀请码装的机器不需要它 |
 | `HARE_PUSH_EXTRA_HOSTS` | 空 | Web Push 订阅额外接受的推送服务主机，逗号分隔：`push.example.com`、`*.push.example.com`（子域）、`push.example.com:8443`（只认这个端口）。默认只收已知的推送服务（[docs/notifications.md](docs/notifications.md) 第 6 节） |
 | `HARE_FEISHU_EXTRA_HOSTS` | 空 | 飞书机器人 webhook 额外接受的主机，写法同上。默认只收 `open.feishu.cn` 与 `open.larksuite.com` |
-| `HARE_PUBLIC_HTTPS_ORIGIN` | 未设置 | 此面板的公开 HTTPS 地址，例如 `https://relay.example.com`。通过非安全 HTTP 页面查看飞书文档时，面板用它生成返回同一文档的 HTTPS 链接。环境变量优先于 relay 的 `~/.hare/config.json` 中的 `server.publicHttpsOrigin`。修改后重启 relay。 |
+| `HARE_PUBLIC_HTTPS_ORIGIN` | 未设置 | 此面板的公开 HTTPS 地址，例如 `https://relay.example.com`。通过非安全 HTTP 页面查看飞书文档时，面板用它生成返回同一文档的 HTTPS 链接。「设置 → 手机」的二维码也用它。环境变量优先于 relay 的 `~/.hare/config.json` 中的 `server.publicHttpsOrigin`。修改后重启 relay。 |
 | `HARE_OUTBOUND_ALLOW_PRIVATE` | 关 | 设为 `1` 时通知可以发往回环、私有网段、CGNAT 与 IPv6 ULA 地址（自建推送服务在内网时）。链路本地与云厂商元数据地址仍然拒绝 |
 | `HARE_OUTBOUND_CA_FILE` | 无 | 这些请求额外信任的 CA 证书（PEM），自建推送服务用内网 CA 时 |
 
@@ -309,7 +309,7 @@ node bin/cli.js server init --admin alice     # 同上；或者 node packages/se
 ```
 
 没设 `DB_PATH` 时账号库在代码目录里，更新代码时不要用 `rsync --delete` 覆盖 `packages/server/`。仓库里带着构建好的前端 `packages/server/frontend/dist/`，改了前端才需要 `cd packages/server/frontend && npm install && npm run build`。
-`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。
+`sudo hare --deploy dashboard` 仍然可用：它写系统级的 systemd 服务 `claude-dashboard`，要求 `config.json` 里先填好 `server.machineTokens`。令牌写在只有 root 可读的 `/etc/claude-dashboard.env` 里。旧版本把令牌写进 unit 文件，本机所有用户都读得到：重跑一次这条命令就会挪走；机器上还有别人的账号时，把令牌也换掉。这条命令会重启 relay，新的令牌名单立即生效。
 
 **（可选）反向代理。** 要把 WebSocket 的升级头转过去：
 ```nginx

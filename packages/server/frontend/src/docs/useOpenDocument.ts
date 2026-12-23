@@ -21,7 +21,7 @@ export default function useOpenDocument({ machineId, sessionId }: ShowSession, {
   const [pending, setPending] = useState<string | null>(null), [error, setError] = useState('');
   const latest = useRef(0);
   const direct = sitePreview.mode === 'site';
-  // 引用要稳定：FeishuEmbed 换了 onDocumentLink 会重新加载
+  // 调用方每次渲染都给新的 onOpen：放进 ref，openDocument 不跟着换，MarkdownDoc 不用重画
   const deliver = useRef(onOpen);
   useEffect(() => { deliver.current = onOpen; });
   // 还没打开就去看别的了：不再把人拽回来（它已经在「最近展示」里）

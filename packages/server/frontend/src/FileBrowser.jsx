@@ -8,6 +8,8 @@ import { breadcrumbs, parentDir, basename } from './path-utils';
 import { placeLaunchMenu } from './menu-placement';
 import { shortMachineId } from './machine-name';
 import { compareSessionActivity } from './session-list-utils';
+import { expectReply } from './awaited-replies';
+import { newRequestId } from './docs/doc-client';
 import { docKindOf } from './docs/doc-paths';
 import useMachinePreference from './useMachinePreference';
 import { useT } from './i18n/react';
@@ -15,10 +17,10 @@ import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
 
 // 目录树里的小幽灵按钮（启动 / vim / 上一级 / 家目录）同款
-const iconBtn = (T, fontSize = '0.7rem') => ({
+const iconBtn = (T) => ({
   background: 'none', border: `1px solid ${T.border}`,
   color: T.textMuted, borderRadius: '4px',
-  cursor: 'pointer', padding: '1px 6px', fontSize,
+  cursor: 'pointer', padding: '1px 6px', fontSize: T.fontCaption,
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   flexShrink: 0, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
 });
@@ -122,7 +124,7 @@ function LaunchMenu({ path, choices, onLaunch, T }) {
               style={{
                 background: 'none', border: `1px solid ${T.borderAccent}`,
                 color: T.accent, borderRadius: '4px',
-                cursor: 'pointer', padding: '3px 10px', fontSize: '0.72rem',
+                cursor: 'pointer', padding: '3px 10px', fontSize: T.fontCaption,
                 fontFamily: 'monospace', whiteSpace: 'nowrap', textAlign: 'left',
               }}
             >{label}</button>
@@ -160,7 +162,9 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
     };
     // 超时从请求真正发出时算起（握手中的连接要等它 open）；迟到的回执照样会把提示换成列表
     const request = () => {
-      ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath }));
+      const requestId = newRequestId();
+      expectReply(ws, requestId);
+      ws.send(JSON.stringify({ type: 'list_dir', machineId, path: rootPath, requestId }));
       timer = setTimeout(() => setTimedOut(true), LIST_DIR_TIMEOUT_MS);
     };
     ws.addEventListener('message', handler);
@@ -185,7 +189,7 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
   // 已经列出来的不因为一次刷新（重连后重列）超时就换成错误
   if (!listing && timedOut) return failed(t('terminal.browserListTimeout'));
   if (!listing) return (
-    <div style={{ color: T.textMuted, fontSize: '0.72rem', padding: '0.25rem 0.75rem' }}>{t('common.loading')}</div>
+    <div style={{ color: T.textMuted, fontSize: T.fontCaption, padding: '0.25rem 0.75rem' }}>{t('common.loading')}</div>
   );
   if (listing.error || listing.code) return failed(describeServerMessage(listing));
 
@@ -235,7 +239,7 @@ function DirTree({ ws, machineId, rootPath, choices, onLaunch, onPreviewMd, onNa
                     e.stopPropagation();
                     onLaunch(parentDir(entry.path), ['vim', entry.path]);
                   }}
-                  style={iconBtn(T, '0.62rem')}
+                  style={iconBtn(T)}
                 >vim</button>
               </>
             )}
@@ -315,14 +319,14 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
       <style>{`.recent-tag:hover { background: ${T.accentDim} !important; border-color: ${T.borderAccent} !important; color: ${T.accent} !important; } .path-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 2px ${T.accentDim}; } .crumb:hover { background: ${T.bgHover} !important; color: ${T.accent} !important; }`}</style>
 
       {machineSuggestion && (
-        <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: '0.66rem', color: T.textMuted, lineHeight: 1.5 }}>
+        <div className="machine-suggestion" style={{ marginBottom: '0.5rem', fontSize: T.fontCaption, color: T.textMuted, lineHeight: 1.5 }}>
           {t.rich('terminal.browserSuggested', { machine: <span style={{ color: T.accent, fontWeight: 600 }}>{shortMachineId(machineSuggestion.machineId)}</span> })}
           {machineSuggestion.reasons?.length > 0 && t('terminal.browserSuggestedReasons', { reasons: machineSuggestion.reasons.join(' · ') })}
           {machineSuggestion.machineId !== machineId && onSelectMachine && (
             <button
               type="button"
               onClick={() => onSelectMachine(machineSuggestion.machineId)}
-              style={{ marginLeft: '6px', background: 'none', border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill, cursor: 'pointer', padding: '0 6px', fontSize: '0.64rem' }}
+              style={{ marginLeft: '6px', background: 'none', border: `1px solid ${T.borderAccent}`, color: T.accent, borderRadius: T.radiusPill, cursor: 'pointer', padding: '0 6px', fontSize: T.fontCaption }}
             >{t('terminal.browserUseIt')}</button>
           )}
         </div>
@@ -331,7 +335,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
       {/* 最近目录 — 标签云 */}
       {recentDirs.length > 0 && (
         <div style={{ marginBottom: '0.6rem' }}>
-          <div style={{ color: T.textMuted, fontSize: '0.65rem', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: '0.35rem' }}>{t('terminal.browserRecent')}</div>
+          <div style={{ color: T.textMuted, fontSize: T.fontCaption, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', marginBottom: '0.35rem' }}>{t('terminal.browserRecent')}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
             {recentDirs.map(dir => (
               <button
@@ -342,7 +346,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
                 style={{
                   background: T.bgHover, border: `1px solid ${T.border}`,
                   color: T.textSecondary, borderRadius: T.radiusPill,
-                  cursor: 'pointer', padding: '2px 8px', fontSize: '0.68rem',
+                  cursor: 'pointer', padding: '2px 8px', fontSize: T.fontCaption,
                   fontFamily: T.fontSans, transition: 'background-color 0.12s, border-color 0.12s, color 0.12s, opacity 0.12s, box-shadow 0.12s',
                   maxWidth: '120px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 }}
@@ -360,7 +364,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '1px', marginBottom: '0.3rem' }}>
           {breadcrumbs(treeRoot).map((seg, i) => (
             <span key={`${seg.path || 'gap'}-${i}`} style={{ display: 'inline-flex', alignItems: 'center' }}>
-              {i > 0 && <span style={{ color: T.textMuted, fontSize: '0.62rem', margin: '0 1px' }}>/</span>}
+              {i > 0 && <span style={{ color: T.textMuted, fontSize: T.fontCaption, margin: '0 1px' }}>/</span>}
               {seg.path ? (
                 <button
                   className="crumb"
@@ -369,13 +373,13 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
                   style={{
                     background: 'none', border: 'none', padding: '0 2px',
                     color: seg.path === treeRoot ? T.accent : T.textSecondary,
-                    fontSize: '0.68rem', fontFamily: T.fontMono,
+                    fontSize: T.fontCaption, fontFamily: T.fontMono,
                     cursor: 'pointer', borderRadius: '3px',
                     maxWidth: '90px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   }}
                 >{seg.label}</button>
               ) : (
-                <span style={{ color: T.textMuted, fontSize: '0.68rem', padding: '0 2px' }}>{seg.label}</span>
+                <span style={{ color: T.textMuted, fontSize: T.fontCaption, padding: '0 2px' }}>{seg.label}</span>
               )}
             </span>
           ))}
@@ -406,7 +410,7 @@ function MachineFiles({ ws, machineId, machines, activeSessions, onLaunch, onPre
             style={{
               flex: 1, minWidth: 0, background: T.bgInput, border: `1px solid ${T.border}`,
               color: T.textPrimary, borderRadius: T.radiusSm,
-              padding: '2px 6px', fontSize: '0.72rem', outline: 'none',
+              padding: '2px 6px', fontSize: T.fontCaption, outline: 'none',
               fontFamily: T.fontMono, transition: 'border-color 0.15s',
             }}
           />

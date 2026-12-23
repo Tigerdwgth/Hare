@@ -14,6 +14,8 @@ export interface DocSession {
   machineId: string;
   sessionId: string;
   agent?: string;
+  cwd?: string;
+  autoSpawned?: boolean;
   mtime?: number | string;
   folderId?: string;
 }

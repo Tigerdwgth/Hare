@@ -51,6 +51,30 @@ test('签名：同密钥、同路径、时间窗内才认；换路径、换密�
   const forged = h.replace(/^a\./, 'x.');
   assert.equal(verifyRequest(cfgFor('b'), forged, 'GET', '/api/cluster/status', now), null);
   assert.equal(verifyRequest(cfgFor('b'), undefined, 'GET', '/api/cluster/status', now), null);
+  // 节点 id 里带点（完整主机名）
+  const nodes = [{ id: 'a', url: 'http://127.0.0.1:3001' }, { id: 'm-laptop-a.local', url: 'http://127.0.0.1:3002' }];
+  const dotted = signRequest(cfgFor('m-laptop-a.local', { nodes }), 'GET', '/api/cluster/status', now);
+  assert.equal(verifyRequest(cfgFor('a', { nodes }), dotted, 'GET', '/api/cluster/status', now), 'm-laptop-a.local');
+  assert.equal(verifyRequest(cfgFor('a', { nodes }), dotted.replace('.local', '.other'), 'GET', '/api/cluster/status', now), null);
+});
+
+test('对端不给状态（401）：每次变化记一行，不是每轮都记', async () => {
+  let status = 401;
+  const peer = http.createServer((_req, res) => { res.writeHead(status).end(JSON.stringify({ id: 'a', role: 'candidate', leader: null, term: 0, hasData: false })); });
+  const dir = tmpDir('hare-refused-');
+  const logs: string[] = [];
+  const nodes = [{ id: 'a', url: `http://127.0.0.1:${await listen(peer)}` }, { id: 'b', url: 'http://127.0.0.1:3002' }];
+  const b = new Cluster({
+    cfg: parseClusterConfig({ self: 'b', secret: SECRET, nodes }), dataDir: dir, jwtSecret: () => 'j'.repeat(40),
+    onPromote: async () => {}, onDemote: () => {}, log: (line) => logs.push(line),
+  });
+  try {
+    for (const next of [401, 401, 200, 200, 403]) { status = next; await b.tick(); }
+    assert.deepEqual(logs, ['a 不给状态：HTTP 401', 'a 又给状态了', 'a 不给状态：HTTP 403']);
+  } finally {
+    peer.closeAllConnections(); peer.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const peer = (id: string, role: Role, seenAt: number, hasData = true, leader: string | null = role === 'leader' ? id : null): [string, PeerView] =>

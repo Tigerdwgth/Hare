@@ -19,8 +19,6 @@
   --lamp-run: #e3a008;
   --lamp-done: #2fa35c;
   --lamp-wait: #d2452f;
-  --text-run: #8a5a00;
-  --text-wait: #a8301d;
   --code-bg: #1d1b16;
   --code-fg: #f1ecdc;
   --code-dim: #a49e8c;
@@ -50,8 +48,6 @@
     --lamp-run: #f5c33b;
     --lamp-done: #4fd685;
     --lamp-wait: #ff6f5b;
-    --text-run: #f5c33b;
-    --text-wait: #ff8b7a;
     --code-bg: #0b0c08;
     --code-fg: #ece7d8;
     --code-dim: #8f8a79;
@@ -75,8 +71,6 @@
   --lamp-run: #f5c33b;
   --lamp-done: #4fd685;
   --lamp-wait: #ff6f5b;
-  --text-run: #f5c33b;
-  --text-wait: #ff8b7a;
   --code-bg: #0b0c08;
   --code-fg: #ece7d8;
   --code-dim: #8f8a79;

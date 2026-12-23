@@ -4,7 +4,6 @@
 
 :root {
   --hare-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --hare-dur-fast: 150ms;
   --hare-dur: 180ms;
   --hare-control-size: 28px;
 }
@@ -12,6 +11,13 @@
 .feishu-dialog::backdrop { background: var(--hare-scrim); }
 @media (pointer: coarse), (max-width: 600px) {
   :root { --hare-control-size: 44px; }
+}
+/* iOS zooms the whole page when a field under 16px takes the focus, and leaves it zoomed. !important: most sizes are inline.
+ * Outside the @scope below, so that browsers without @scope get it too. */
+@media (pointer: coarse) {
+  :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), select, textarea):not(.xterm *, .pixel-town-scope *) {
+    font-size: max(16px, 1em) !important;
+  }
 }
 body { font-family: var(--hare-font); }
 @scope (body) to (.pixel-town-scope, .xterm) {
@@ -44,10 +50,11 @@ body { font-family: var(--hare-font); }
 .auth-footer { margin: 16px 0 0; text-align: center; color: var(--hare-muted); font-size: var(--hare-caption); }
 .auth-link { padding: 0 6px; font: inherit; font-weight: 600; }
 .form-error { margin: 0 0 12px; padding: 8px 12px; border-radius: var(--hare-radius-sm); background: var(--hare-danger-bg); color: var(--hare-danger); font-size: var(--hare-body); }
+.error-text { color: var(--hare-danger); font-size: var(--hare-caption); overflow-wrap: anywhere; }
 .hare-segment { display: inline-flex; align-items: stretch; padding: 2px; gap: 2px; background: var(--hare-hover); border-radius: var(--hare-radius); }
 .hare-segment button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 12px; border: 0; border-radius: var(--hare-radius-sm); background: transparent; color: var(--hare-muted); font-size: var(--hare-caption); cursor: pointer; }
 .hare-segment button[aria-checked=true] { font-weight: 600; }
-@media (pointer: coarse) { .auth-fields input { min-height: 44px; font-size: 16px; } }
+@media (pointer: coarse) { .auth-fields input { min-height: 44px; } }
 
 /* 连接状态点呼吸（桌面版与手机版共用；手机版之前引用了它却没定义） */
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
@@ -87,12 +94,6 @@ body { font-family: var(--hare-font); }
 }
 .hare-slide-in-right { animation: hare-slide-in-right var(--hare-dur) var(--hare-ease-out); }
 
-/* 「已复制」之类的小提示（TerminalPanel 早就引用了这个名字，之前一直没定义） */
-@keyframes fadeInUp {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: none; }
-}
-
 /* 系统设置了「减弱动态效果」：所有动画和过渡一律瞬间完成 */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -110,7 +111,4 @@ body { font-family: var(--hare-font); }
 .mobile-session-list .sess-msg-badge {
   min-width: 44px;
   justify-content: center;
-}
-.mobile-sess-meta :is(.session-harness, .sess-git-branch, .sess-git-worktree, .sess-migration-badge, .sess-msg-badge span) {
-  font-size: 12px !important;
 }

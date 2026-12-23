@@ -1,11 +1,67 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useBackLayer } from './back-stack';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 
 const dialogStack: HTMLElement[] = [];
 const tabStops = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
+/**
+ * True when a key press is not ours to act on: the input method is using it (Safari reports the key that ends a
+ * composition only through keyCode 229), or something closer to the focus has already handled it.
+ */
+export function ignoreKey(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229 || event.defaultPrevented;
+}
+
+/** onKeyDown of a panel that floats over others and contains the focus: Escape closes it, and only it. */
+export function closeOnEscape(onClose: () => void) {
+  return (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Escape' || ignoreKey(event.nativeEvent)) return;
+    event.preventDefault();
+    onClose();
+  };
+}
+
+/**
+ * Props of an overlay that closes when it is clicked beside its dialog. A press that starts inside the dialog and is
+ * released outside (selecting text) also ends in a click on the overlay; that one must not close it.
+ */
+export function useOverlayClose(onClose: () => void) {
+  const pressed = useRef(false);
+  return {
+    onPointerDown: (event: ReactPointerEvent) => { pressed.current = event.target === event.currentTarget; },
+    onClick: (event: ReactMouseEvent) => { if (pressed.current && event.target === event.currentTarget) onClose(); },
+  };
+}
+
+const escapeStack: object[] = [];
+
+/** Escape closes a drawer or page that does not hold the focus. The newest one goes first; undefined = not listening. */
+export function useEscape(onEscape: (() => void) | undefined) {
+  const run = useRef(onEscape);
+  useLayoutEffect(() => { run.current = onEscape; });
+  const active = onEscape !== undefined;
+  useEffect(() => {
+    if (!active) return undefined;
+    const layer = {};
+    escapeStack.push(layer);
+    function handle(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || escapeStack.at(-1) !== layer || ignoreKey(event)) return;
+      event.preventDefault();
+      run.current!();
+    }
+    window.addEventListener('keydown', handle);
+    return () => {
+      escapeStack.splice(escapeStack.indexOf(layer), 1);
+      window.removeEventListener('keydown', handle);
+    };
+  }, [active]);
+}
+
 /** Keep keyboard interaction in the top modal and return focus to its opener on dismissal. */
 export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: () => void) {
   const ref = useRef<E>(null);
+  useBackLayer(true, onClose);
   const close = useRef(onClose);
   useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   useLayoutEffect(() => {
@@ -16,7 +72,7 @@ export function useDialogFocus<E extends HTMLElement = HTMLDivElement>(onClose: 
     dialogStack.push(dialog);
     if (!dialog.contains(document.activeElement)) items()[0]?.focus({preventScroll:true});
     function handle(event: KeyboardEvent) {
-      if (dialogStack.at(-1) !== dialog || event.isComposing || event.defaultPrevented) return;
+      if (dialogStack.at(-1) !== dialog || ignoreKey(event)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

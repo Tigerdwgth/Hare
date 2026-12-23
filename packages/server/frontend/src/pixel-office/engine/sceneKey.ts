@@ -7,7 +7,7 @@
 // 动画因此一帧不少；全员静止时摘要不变，就不画。
 //
 // 引用类的输入（tileMap / furniture / layout / seats）都是整体替换、从不原地改
-// （见 officeState.rebuildFromLayout / rebuildFurnitureInstances、editorActions 全是不可变更新），
+// （见 officeState.rebuildFromLayout、editorActions 全是不可变更新），
 // 所以按对象身份比较即可。
 
 import { BUBBLE_FADE_DURATION_SEC } from '../../pixel-constants.js'

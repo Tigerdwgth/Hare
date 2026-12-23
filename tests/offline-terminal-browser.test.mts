@@ -26,6 +26,7 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     const fs = require('node:fs');
     const session = process.argv[1];
     process.stdin.setRawMode(true);
+    for (let i = 1; i <= 80; i++) process.stdout.write('history-' + i + ';\\r\\n');
     process.stdin.on('data', bytes => {
       fs.appendFileSync(session, bytes);
       if (bytes.includes(13)) process.stdout.write('received ' + session + '\\r\\n');
@@ -52,6 +53,12 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
   await desktop.waitForEl(editor + ':not([readonly])');
   await desktop.evaluate(box + '.focus()');
   await desktop.s('Input.insertText', { text: 'saved draft' });
+  /** The Copy button without a selection copies everything the terminal holds, scrolled-off history included. */
+  async function historyCopies() {
+    await desktop.evaluate("navigator.clipboard.writeText = async text => { window.copiedText = text; }; [...document.querySelectorAll('button')].find(b => b.textContent === 'Copy').click()");
+    return (await desktop.evaluate("window.copiedText || ''")).split('history-1;').length - 1;
+  }
+  await t.waitFor(async () => assert.equal(await historyCopies(), 1));
   await rig.stopDaemon();
   // The mobile shell reopens its stored tab on a fresh browser connection.
   let offlineOpen = false;
@@ -84,4 +91,5 @@ test('Chromium retains a desktop draft and attaches a saved mobile tab opened wh
     assert.equal(await page.evaluate(box + '.value'), '');
     assert.equal(await page.evaluate("document.querySelector('.reconnect-banner') === null"), true);
   }
+  assert.equal(await historyCopies(), 1, 'the new daemon replays the whole history into a terminal that already had it');
 });

@@ -90,16 +90,20 @@ test('pictures from a full-screen program show up, move, survive a page reload a
     const box = rows.getBoundingClientRect();
     return { x: box.x + box.width / 2, y: box.y + 40, height: rows.children[0].getBoundingClientRect().height };
   })()`) as { x: number; y: number; height: number };
-  await phone.s('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  for (let i = 1; i <= 20; i++) await phone.s('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * height / 2 }] });
-  await phone.s('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // A quick swipe, stamped as one: a slow machine delivers the moves so late that they would look like a held finger
+  const pressed = Date.now() / 1000;
+  const touch = (type: string, step: number, touchPoints: { x: number; y: number }[]) =>
+    phone.s('Input.dispatchTouchEvent', { type, touchPoints, timestamp: pressed + step * 0.016 });
+  await touch('touchStart', 0, [{ x, y }]);
+  for (let i = 1; i <= 20; i++) await touch('touchMove', i, [{ x, y: y + i * height / 2 }]);
+  await touch('touchEnd', 21, []);
   const wheel = () => fs.readFileSync(log, 'latin1').match(/\x1b\[<6[45];/g)?.length ?? 0;
   await t.waitFor(() => assert.ok(wheel() >= 9), { timeout: 5000 });
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.ok(wheel() <= 11, `10 rows of travel sent ${wheel()} wheel reports`);
 
   key('d');
-  for (const page of [desktop, phone]) {
+  for (const page of [phone, desktop]) {   // the phone is in front; leaving it gives its size back and resizes the program
     await page.s('Page.bringToFront', {});
     await t.waitFor(async () => assert.equal(await picture(page), null), { timeout: 5000 });
   }

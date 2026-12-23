@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useTheme } from './theme';
 import { useT } from './i18n/react';
 import { sessionKey } from './session-key';
 import { assignableSessions, isTerminalStatus, TASK_TITLE_MAX, TASK_BODY_MAX } from './tasks';
 import { taskFormStyles } from './task-ui';
+import { closeOnEscape } from './useDialogFocus';
 import type { BoardTask, SessionRef } from './OrchestrationTree';
 
 interface Row { key: string; title: string; body: string; target: string; blockedBy: string[]; review: boolean }
@@ -18,6 +19,8 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
   const t = useT();
   const T = useTheme();
   const sequence = useRef(1);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current!.focus({ preventScroll: true }); }, []);
   const [parentId, setParent] = useState('');
   const [title, setTitle] = useState('');
   const [rows, setRows] = useState<Row[]>([row(1)]);
@@ -43,7 +46,7 @@ export default function FanoutForm({ tasks, activeSessions, large = false, onClo
     })) setSending(true);
   }
 
-  return <form onSubmit={submit} role="dialog" aria-label={t('tasks.fanout')} style={{ display: 'grid', gap: 9, padding: 14,
+  return <form ref={form} tabIndex={-1} onKeyDown={closeOnEscape(onClose)} onSubmit={submit} role="dialog" aria-label={t('tasks.fanout')} style={{ outline: 'none', display: 'grid', gap: 9, padding: 14,
     color: T.textPrimary, background: T.bgPanel, overflowY: 'auto', minHeight: 0,
     ...(!large && { position: 'absolute', top: 44, left: '50%', transform: 'translateX(-50%)', zIndex: 41,
       width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 56px)', borderRadius: T.radiusMd, border: `1px solid ${T.border}`,

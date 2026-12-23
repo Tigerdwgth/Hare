@@ -6,7 +6,9 @@ import { useT } from './i18n/react';
 import { t as tNow, formatRelativeTime, formatDateTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
+import { useConfirm } from './useConfirm';
 
 // 开发机管理（仅管理员）：看台账 + 发一次性邀请码 + 撤销 + 「信任共用账号」开关。
 //
@@ -32,6 +34,7 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   const [newLabel, setNewLabel] = useState('');
   const [copied, setCopied] = useState('');
   const dialog = useDialogFocus(onClose);
+  const confirm = useConfirm();
   const [loadError, setLoadError] = useState('');
 
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
@@ -73,8 +76,6 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   }
 
   async function revoke(machineId) {
-    // 撤销是不可逆的：那台机器下一次握手就连不上了，要重新装机
-    if (!window.confirm(t('machines.revokeConfirm', { machineId }))) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/machines/${encodeURIComponent(machineId)}`, { method: 'DELETE', headers: authHeaders });
@@ -89,11 +90,10 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   }
 
   /**
-   * 打开 / 关闭「信任共用账号」（docs/session-messaging.md 4.2 节）。打开是放宽安全限制，先确认；关闭直接发。
+   * 打开 / 关闭「信任共用账号」（docs/session-messaging.md 4.2 节）。
    * relay 每次请求现算判权，改完对在线机器立即生效，这里只需重新拉一遍台账。
    */
   async function setTrust(machineId, trusted) {
-    if (trusted && !window.confirm(t('machines.trustConfirm', { machineId, risk: t('machines.trustRisk') }))) return;
     setBusy(true);
     setError('');
     try {
@@ -112,11 +112,10 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   }
 
   /**
-   * 打开 / 关闭「可接任」（docs/multi-relay.md 第 8 节）。打开会把账号库和登录密钥复制到那台机器上，先确认；关闭直接发。
+   * 打开 / 关闭「可接任」（docs/multi-relay.md 第 8 节）。
    * 加入是异步的（daemon 自检 → 起节点），稍后再拉一次台账看状态。
    */
   async function setStandby(machineId, enabled) {
-    if (enabled && !window.confirm(t('machines.standbyConfirm', { machineId }))) return;
     setBusy(true);
     setError('');
     try {
@@ -133,6 +132,21 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
       setBusy(false);
     }
   }
+
+  // 撤销是不可逆的（那台机器下一次握手就连不上了，要重新装机）；信任是放宽安全限制；
+  // 可接任会把账号库和登录密钥复制到那台机器上。这三件先确认，关掉后两件直接发。
+  const askRevoke = machineId => confirm({
+    title: t('machines.revoke'), message: t('machines.revokeConfirm', { machineId }), confirmLabel: t('machines.revoke'),
+    onConfirm: () => revoke(machineId),
+  });
+  const askTrust = machineId => confirm({
+    title: t('machines.trustToggle'), message: t('machines.trustConfirm', { machineId, risk: t('machines.trustRisk') }),
+    confirmLabel: t('machines.trustToggle'), onConfirm: () => setTrust(machineId, true),
+  });
+  const askStandby = machineId => confirm({
+    title: t('machines.standbyToggle'), message: t('machines.standbyConfirm', { machineId }),
+    confirmLabel: t('machines.standbyToggle'), onConfirm: () => setStandby(machineId, true),
+  });
 
   function copy(text, tag) {
     // HTTP 页面上 navigator.clipboard 整个不存在 —— clipboard.js 里有 execCommand 兜底，
@@ -157,10 +171,10 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
   return (
     <div
       className="hare-fade"
-      onClick={e => e.target === e.currentTarget && onClose()}
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER, padding: '16px',
       }}
     >
       <div ref={dialog} role="dialog" aria-modal="true" aria-label={t('machines.title')} className="hare-pop" style={{
@@ -260,16 +274,16 @@ export default function MachinesPanel({ token, onClose, rebalance = null }) {
                     {m.label && <span style={{ color: T.textMuted, marginLeft: '8px', fontFamily: T.fontSans }}>{m.label}</span>}
                   </span>
                   {m.createdBy && (
-                    <span style={{ color: T.textMuted, fontSize: '0.72rem', flexShrink: 0 }} title={t('machines.installedByTitle')}>{t('machines.installedBy', { user: m.createdBy })}</span>
+                    <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }} title={t('machines.installedByTitle')}>{t('machines.installedBy', { user: m.createdBy })}</span>
                   )}
-                  <span style={{ color: T.textMuted, fontSize: '0.74rem', flexShrink: 0 }}>{since(m.lastSeen)}</span>
+                  <span style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0 }}>{since(m.lastSeen)}</span>
                   <button type="button" disabled={busy} onClick={() => createInvite(m.machineId)} style={btn()}
                     title={t('machines.rotateTokenTitle')}>{t('machines.rotateToken')}</button>
-                  <button type="button" disabled={busy} onClick={() => revoke(m.machineId)}
+                  <button type="button" disabled={busy} onClick={() => askRevoke(m.machineId)}
                     style={btn({ color: T.danger, borderColor: T.danger })}>{t('machines.revoke')}</button>
                 </div>
-                <TrustSharedAccount m={m} busy={busy} onChange={trusted => setTrust(m.machineId, trusted)} T={T} />
-                {data.cluster && <RelayStandby m={m} busy={busy} onChange={enabled => setStandby(m.machineId, enabled)} T={T} />}
+                <TrustSharedAccount m={m} busy={busy} onChange={trusted => (trusted ? askTrust(m.machineId) : setTrust(m.machineId, false))} T={T} />
+                {data.cluster && <RelayStandby m={m} busy={busy} onChange={enabled => (enabled ? askStandby(m.machineId) : setStandby(m.machineId, false))} T={T} />}
               </div>
             ))}
 
@@ -304,7 +318,7 @@ function TrustSharedAccount({ m, busy, onChange, T }) {
   const t = useT();
   const trusted = !!m.trustSharedAccount;
   return (
-    <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
+    <div style={{ margin: '6px 0 0 18px', fontSize: T.fontCaption, color: T.textMuted }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
         <input type="checkbox" checked={trusted} disabled={busy} aria-label={t('machines.trustToggleAria', { machineId: m.machineId })}
           onChange={e => onChange(e.target.checked)} />
@@ -338,7 +352,7 @@ function RelayStandby({ m, busy, onChange, T }) {
                   : null;
   const bad = status?.state === 'unavailable' || status?.state === 'failed';
   return (
-    <div style={{ margin: '6px 0 0 18px', fontSize: '0.74rem', color: T.textMuted }}>
+    <div style={{ margin: '6px 0 0 18px', fontSize: T.fontCaption, color: T.textMuted }}>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: busy ? 'default' : 'pointer', color: T.textSecondary }}>
         <input type="checkbox" checked={on} disabled={busy} aria-label={t('machines.standbyToggleAria', { machineId: m.machineId })}
           onChange={e => onChange(e.target.checked)} />

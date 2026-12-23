@@ -104,10 +104,6 @@ export function configureOutbound(patch: Partial<OutboundConfig>): OutboundConfi
   return before;
 }
 
-export function outboundConfig(): OutboundConfig {
-  return current;
-}
-
 // ── 第一关：地址 ───────────────────────────────────────────────
 
 export type UrlReason = 'invalid' | 'not_canonical' | 'not_https' | 'userinfo' | 'trailing_dot' | 'host' | 'port';

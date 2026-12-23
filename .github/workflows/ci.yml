@@ -130,37 +130,13 @@ jobs:
   backend:
     name: 后端测试（Node ${{ matrix.node }}）
     runs-on: ubuntu-latest
-    # 正常 3.5～5 分钟（起 Postgres 容器、装 zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
+    # 正常 3.5～5 分钟（装 zmx / 依赖约 1 分钟，根目录测试 2.5～4 分钟，packages/server 约 20 秒）
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # lib/ 与 tests/ 里有 TypeScript（.mts，Node 直接擦除类型加载），22.18 是能不加参数直接跑它们的最低版本
         node: ['22.18.0', '24']
-
-    services:
-      # token-storage 的测试要连真库。本地没起 Postgres 时它会 ECONNREFUSED，
-      # 在 CI 里起一个真实例，避免用「跳过」把测试挡在门外（跳过 = 门禁形同虚设）。
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: hare
-          POSTGRES_PASSWORD: ci-only-postgres
-          POSTGRES_DB: hare
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DB_HOST: localhost
-      DB_PORT: '5432'
-      DB_NAME: hare
-      DB_USER: hare
-      DB_PASSWORD: ci-only-postgres
 
     steps:
       # 完整历史：tests/site-preview-e2e.test.mts 的「旧 daemon」是从 git 历史里检出的、还没有直接浏览功能的那一版 lib/

@@ -36,8 +36,15 @@ export function unavailable(res: http.ServerResponse, status = 503): void {
   res.end(JSON.stringify({ code: 'relay_switching', error: '正在切换 relay，稍等几秒会自动连上' }));
 }
 
+/**
+ * 拒绝一个 WebSocket 升级：回一个空的 HTTP 应答，发完就关（5xx 带 Retry-After）。
+ * upgrade 事件里拿到的 socket 没有 error 监听，对端这时候断开会让整个进程退出，所以先挂上一个。
+ */
 export function rejectUpgrade(socket: Duplex, status = 503): void {
-  socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\nRetry-After: 2\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  socket.on('error', () => {});
+  socket.once('finish', () => socket.destroy());
+  const retry = status >= 500 ? 'Retry-After: 2\r\n' : '';
+  socket.end(`HTTP/1.1 ${status} ${http.STATUS_CODES[status]}\r\n${retry}Connection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
 /** 把一个 HTTP 请求转给目标，目标的响应原样回给浏览器。目标连不上回 502。 */

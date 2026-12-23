@@ -99,6 +99,14 @@ relay 新增数据文件时要加进 `packages/server/cluster-sync.mts` 的 `SYN
 每个入口是不同的网址，浏览器的登录按网址分开记，第一次打开某个入口要登录一次。
 主切换时页面会断开几秒再自己连上；切换期间入口对请求回 503（`relay_switching`）。
 
+**认出同一个服务器。** 页面连上后收到的第一条消息 `whoami` 里有两个字段，手机 App 据此把几个网址合成一个服务器：
+
+- `serverId`：16 个字符的编号，例如 `Zm9vYmFyYmF6cXV4`。取自 Web Push 的公钥（在 `users.db` 里，随第 4 节同步），所以各入口相同，换主、重启、从备份恢复都不变。
+  公钥在 relay 第一次启动时生成；唯一会变的情况是全新的集群刚生成它、还没同步出去（一两秒内）主就挂了，接任的会另生成一个。
+  它只是编号，谁都可以照抄，不能当作身份证明。
+- `entries`：能打开这个服务器的地址，例如 `["http://100.64.0.10:3000", "http://100.64.0.11:3000"]`。集群时管理员收到节点表里的每一台
+  （含第 8 节加入的开发机），按接任的先后排；其他用户和单机时只有 `HARE_PUBLIC_HTTPS_ORIGIN`，没配就是空的。节点增减后，已经开着的页面要重连才拿到新的。
+
 **强制 https。** 每个入口在自己的 `~/.hare/config.json` 里配 `"server": { "httpsEntry": "https://workbox.example.ts.net:3443" }`（或环境变量
 `HARE_HTTPS_ENTRY`），浏览器用 http 打开页面就会跳到这个地址，路径和查询串照带（`lib/https-entry.mts`）。https 用 Tailscale 自带的
 `tailscale serve` 提供，证书自动续期：
@@ -190,6 +198,6 @@ body `{ "enabled": true }`。不用手改任何一台的 `cluster.json`。
 | `lib/relay-node.mts` | daemon 这一端：自检、写配置、装 / 卸 relay 服务、和入口交接端口 |
 
 测试：`packages/server/tests/cluster.test.mts`（各部件）、`packages/server/tests/cluster-e2e.test.mts`（两个真 relay 进程：
-经入口用、主被杀后接任、旧主回来不抢主，全程另挂一个开发机入口）、`tests/relay-list.test.mts`（真 daemon 连接换台）、
+经入口用、手机 App 的通知连接经各种入口都通、主被杀后接任且同一张票和 `serverId` 仍有效、旧主回来不抢主，全程另挂一个开发机入口）、`tests/relay-list.test.mts`（真 daemon 连接换台）、
 `tests/relay-entry.test.mts`（开发机入口：开不开、没有目标 / 目标连不上时怎么回）；可接任：`cluster-e2e.test.mts` 第四个用例
 （标了的开发机拿到配置、起第三个真 relay 进程、两台都认它、同步到数据、固定节点全挂后它接任；没标的拿不到密钥）、`tests/relay-node.test.mts`（自检、配置落盘）。

@@ -33,7 +33,11 @@ export default {
   requestFailedHttp: '请求失败（HTTP {status}）',
   permissionDenied: '通知权限被拒了，要去系统设置里打开',
   permissionNotGranted: '没有允许通知',
+  signOutPushTimeout: '退出时没来得及关掉这台设备的推送，之前账号的通知可能还会送到这里',
   pushInsecure: '要用 https 地址打开这个页面才能开推送',
   pushIosBrowser: 'iPhone 要先在 Safari 里「分享 → 添加到主屏幕」，再从主屏幕图标打开，才能开推送',
   pushNoApi: '这个浏览器不支持网页推送',
+  /** 在 Hare app 里 */
+  appSettings: '打开 app 的通知设置',
+  appNoPush: '这个 app 还不能发系统通知。现在可以用下面的飞书群机器人提醒你。',
 } as const satisfies Domain;

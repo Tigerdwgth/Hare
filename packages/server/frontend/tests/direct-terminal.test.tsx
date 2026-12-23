@@ -6,6 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import TerminalPanel from '../src/TerminalPanel.jsx';
+import MobileTerminal from '../src/mobile/MobileTerminal.jsx';
 import { openDirectSession, usableDirectUrls, resetDirectLinks } from '../src/direct-terminal';
 import { directUrlsOf } from '../src/direct-urls';
 import { createTerminalTransport, RETRY_DELAYS_MS } from '../src/terminal-transport';
@@ -399,4 +400,41 @@ describe('TerminalPanel 的直连接线', () => {
     expect(daemon.sockets[0].sent.at(-1)).toEqual({ type: 'unsubscribe', subId: 'sub-1' });
     root = createRoot(host);
   });
+});
+
+test('手机：等直连时整页切到了后台，打开之后马上撤销尺寸，回到前台再报', async () => {
+  let visibility = 'visible';
+  const spy = vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility as DocumentVisibilityState);
+  const show = (state: string) => { visibility = state; document.dispatchEvent(new Event('visibilitychange')); };
+  const relay = fakeRelay();
+  act(() => root.render(<MobileTerminal machineId="workbox" sessionId="build" ws={relay} command={['claude']} directUrls={[URL_A]} visible onClose={() => {}} />));
+  expect(opens(relay)).toHaveLength(0);   // 还在要票
+  act(() => show('hidden'));
+  await act(flush);
+  await act(flush);
+  const sizes = () => relay.sent.map(m => m.type).filter(type => type !== 'direct_ticket');
+  expect(sizes().slice(-2)).toEqual(['open_terminal', 'release_size']);
+  act(() => show('visible'));
+  await vi.waitFor(() => expect(relay.sent.at(-1)).toMatchObject({ type: 'terminal_resize', declare: true, cols: 100 }));
+  spy.mockRestore();
+});
+
+test('手机：主动断开 relay（省电）后，直连也退订并在半分钟内关掉，不再有心跳', async () => {
+  vi.useFakeTimers();
+  const show = (ws: FakeSocket | null) => act(async () => {
+    root.render(<MobileTerminal machineId="workbox" sessionId="build" ws={ws} command={['claude']} directUrls={[URL_A]} visible onClose={() => {}} />);
+  });
+  await show(fakeRelay());
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  const [direct] = daemon.sockets;
+  expect(direct.readyState).toBe(FakeSocket.OPEN);
+  await show(null);
+  expect(direct.sent.at(-1)).toEqual({ type: 'unsubscribe', subId: 'sub-1' });
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(direct.readyState).toBe(3);
+  const sent = direct.sent.length;
+  await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+  expect(daemon.sockets).toHaveLength(1);
+  expect(direct.sent).toHaveLength(sent);
+  vi.useRealTimers();
 });

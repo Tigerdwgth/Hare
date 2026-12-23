@@ -139,7 +139,10 @@ test('没有日志文件时转存是无害的空操作（新机器第一次启�
 
 // stop 也要先核对 PID：daemon 崩溃时 pid 文件留在原地，PID 被复用后直接 SIGTERM 会杀掉不相干的进程。
 // 两条都用真子进程：一个普通的 sleep 当「复用了 PID 的别人」，一个命令行带 cli.js --daemon 的当 daemon。
+const http = require('node:http');
+const { once } = require('node:events');
 const { spawn } = require('node:child_process');
+const { createIsolatedZmx, zmxSkipReason } = require('./helpers/isolated-zmx.mts');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 test('stopDaemon：pid 文件指向的进程不是 daemon → 不发信号，只清掉陈旧的 pid 文件', async () => {
@@ -166,5 +169,37 @@ test('stopDaemon：确实是 daemon 时照常发 SIGTERM', async () => {
     assert.strictEqual(fs.existsSync(daemon.getPidPath()), false);
   } finally {
     fake.kill('SIGKILL');
+  }
+});
+
+test('旧 daemon 卡住、退得慢：stop 之后新 daemon 已经写了自己的 pid，旧的退出时不删它', { skip: zmxSkipReason() }, async (t) => {
+  const home = path.join(TMP, 'home');
+  fs.mkdirSync(home);
+  const zmx = createIsolatedZmx('hpid-');
+  // daemon 发出 WebSocket 握手时，信号处理已经装好（同一段同步代码里）
+  const relay = http.createServer().listen(0, '127.0.0.1');
+  await once(relay, 'listening');
+  const connected = once(relay, 'upgrade');
+  t.after(() => { zmx.kill(); relay.closeAllConnections(); relay.close(); });
+  fs.writeFileSync(path.join(TMP, 'config.json'), JSON.stringify({
+    centralServer: { enabled: true, url: `ws://127.0.0.1:${relay.address().port}`, machineToken: 't', machineId: 'workbox' },
+    directTerminal: false, usage: { autoReport: false }, terminal: { zmx: { socketDir: zmx.dir } },
+  }));
+  const old = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'cli.js'), '--daemon', 'start', '--foreground'], {
+    env: { PATH: `${path.dirname(zmx.real)}:${process.env.PATH}`, HOME: home, TMPDIR: os.tmpdir(), HARE_HOME: TMP, ZMX_DIR: zmx.dir }, stdio: 'ignore',
+  });
+  const exited = new Promise(r => old.once('exit', (code) => r(code)));
+  try {
+    assert.strictEqual(await Promise.race([connected.then(() => 'connected'), exited]), 'connected');
+    assert.strictEqual(daemon.readPidFile().pid, old.pid);
+    old.kill('SIGSTOP');   // 正卡在同步的扫描里
+    assert.strictEqual(daemon.stopDaemon(), true);
+    assert.strictEqual(daemon.readPidFile(), null, 'stop 之后马上就能再 start');
+    writePidFile(JSON.stringify({ pid: process.pid, cmd: 'hare-daemon', startedAt: 1 }));
+    old.kill('SIGCONT');
+    assert.strictEqual(await exited, 0);
+    assert.strictEqual(daemon.readPidFile()?.pid, process.pid);
+  } finally {
+    old.kill('SIGKILL');
   }
 });

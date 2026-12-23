@@ -1,4 +1,5 @@
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { DefaultMachineSetting } from './DefaultMachine';
 import WorkerSettings from './WorkerSettings';
 import { useContext, useState } from 'react';
@@ -6,15 +7,17 @@ import FeishuSettings from './FeishuSync';
 import { FeishuEnabled } from './feishu';
 import { useTheme } from './theme';
 import { MachineLoadRow } from './MachineLoad';
+import { useMachineLoad, type MachineLoadStore } from './machine-load-store';
 import { ProfileEditor } from './ProfileModal';
 import NotificationSettings from './NotificationSettings';
+import PhoneSetting from './PhoneSetting';
 import { LanguageSetting } from './LanguagePicker';
 import { AccentSetting, ThemeModeSetting } from './AppearanceSettings';
 import { useT } from './i18n/react';
 import type { PlainMessageKey } from './i18n';
 import type { Profile } from './profile';
 
-// 「设置」面板（侧栏的齿轮按钮）。四个页签：
+// 「设置」面板（侧栏的齿轮按钮）。页签：
 //
 // 账号 —— 头像、昵称（ProfileEditor，和手机版个人信息弹窗同一张表单）、登录账号、修改密码入口。
 //   原来是侧栏顶部常驻的头像行 + 一个单独的「个人信息」弹窗，2026-11-29 用户要求都收进设置。
@@ -28,23 +31,14 @@ import type { Profile } from './profile';
 // 开发机负载（docs/agent-tasks.md 6.1）—— 每台机器一行 CPU / 内存 / GPU 小条与「跑 / 闲 / 等」数。
 //   原来常驻在侧栏顶部、机器下拉的上面，机器一多就占掉半屏会话列表（2026-11-29 用户要求挪进设置）。
 //   同时展示所有在线机器的负载。
-//   loads：useMachineLoad 的结果。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
-type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'feishu';
+//   loads：负载的存放处，自己订阅。旧 relay 不带负载字段（available 为假）时给一句说明，不画空行。
+//
+// 手机 —— 手机版地址的二维码（PhoneSetting）。
+type SettingsTab = 'account' | 'appearance' | 'notify' | 'load' | 'phone' | 'feishu';
 const TABS: ReadonlyArray<readonly [SettingsTab, PlainMessageKey]> = [
   ['account', 'settings.tabAccount'], ['appearance', 'settings.tabAppearance'], ['notify', 'settings.tabNotify'], ['load', 'settings.tabLoad'],
+  ['phone', 'settings.tabPhone'],
 ];
-
-/** 一台机器的负载（machine-load.js 归并 machine_list / machine_stats 得到；stats、load 原样交给 MachineLoadRow 去画）。 */
-export interface MachineLoadEntry {
-  stats: object | null;
-  load: object | null;
-}
-
-/** useMachineLoad 的结果。available 为假 = relay 不上报负载。 */
-export interface MachineLoads {
-  available: boolean;
-  byMachine: Readonly<Record<string, MachineLoadEntry | undefined>>;
-}
 
 interface SettingsModalProps {
   rebalance?: React.ReactNode;
@@ -56,33 +50,34 @@ interface SettingsModalProps {
   onChangePassword: () => void;
   /** 在线的开发机 */
   machines: ReadonlyArray<{ machineId: string }>;
-  loads: MachineLoads;
+  loads: MachineLoadStore;
   /** 当前是不是深色主题，以及切换它（和顶栏的主题按钮同一份状态） */
   isDark: boolean;
   onToggleTheme: () => void;
+  /** relay 配的 https 入口；没配是 null */
+  publicHttpsOrigin?: string | null;
   onClose: () => void;
 }
 
 export default function SettingsModal({
   token, profile, onProfileSaved, onChangePassword,
-  machines, loads, isDark, onToggleTheme, onClose, rebalance,
+  machines, loads, isDark, onToggleTheme, onClose, rebalance, publicHttpsOrigin,
 }: SettingsModalProps) {
   const feishu = useContext(FeishuEnabled);
   const dialogRef = useDialogFocus(onClose);
   const T = useTheme();
   const t = useT();
   const [tab, setTab] = useState<SettingsTab>(new URLSearchParams(location.search).has('feishu') ? 'feishu' : 'account');
-  const hasLoad = loads.available && machines.length > 0;
 
   return (
     <div
       className="hare-fade"
       ref={dialogRef} role="dialog" aria-modal="true"
       aria-label={t('settings.title')}
-      onClick={e => e.target === e.currentTarget && onClose()}
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0, background: T.scrim, backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 80, padding: '16px',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: DIALOG_LAYER, padding: '16px',
       }}
     >
       <div className="hare-pop" style={{
@@ -157,22 +152,34 @@ export default function SettingsModal({
             </section>
           )}
 
+          {tab === 'phone' && (
+            <section aria-label={t('settings.tabPhone')} style={{ maxWidth: '380px', margin: '0 auto' }}>
+              <PhoneSetting httpsOrigin={publicHttpsOrigin} />
+            </section>
+          )}
+
           {tab === 'feishu' && <FeishuSettings token={token} />}
           {tab === 'load' && (
             <section aria-label={t('settings.tabLoad')}>
               {rebalance}
-              <div style={{ fontSize: '0.72rem', color: T.textMuted, marginBottom: '0.6rem' }}>
-                {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
-              </div>
-              {hasLoad && machines.map(m => (
-                <MachineLoadRow
-                  key={m.machineId} machineId={m.machineId} entry={loads.byMachine[m.machineId]}
-                />
-              ))}
+              <MachineLoadList machines={machines} loads={loads} />
             </section>
           )}
         </div>
       </div>
     </div>
   );
+}
+
+function MachineLoadList({ machines, loads }: Pick<SettingsModalProps, 'machines' | 'loads'>) {
+  const T = useTheme();
+  const t = useT();
+  const { available, byMachine } = useMachineLoad(loads);
+  const hasLoad = available && machines.length > 0;
+  return <>
+    <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginBottom: '0.6rem' }}>
+      {hasLoad ? t('settings.loadHint') : t('settings.noLoad')}
+    </div>
+    {hasLoad && machines.map(m => <MachineLoadRow key={m.machineId} machineId={m.machineId} entry={byMachine[m.machineId]} />)}
+  </>;
 }

@@ -8,14 +8,17 @@
 
 | 文件 | 职责 |
 |---|---|
-| `main.jsx` | 入口：装 `--app-height` 校准 + 渲染 |
+| `main.jsx` | 入口：装 `--app-height` 校准 + 渲染；在 Hare app 里先和 app 握手 |
 | `MobileApp.jsx` | 登录 / 注册 / 主界面切换；登录态与主题沿用桌面版的 localStorage 键 |
 | `useRelay.js` | 一条 WebSocket + 它带来的全部会话状态（重连退避、whoami、机器/会话列表、hook 红绿灯、会话改名；项目文件夹的树与增删改在共用的 `../useProjectFolders.ts` 里） |
 | `MobileShell.jsx` | 布局：顶栏 + 会话抽屉 + 终端；已打开会话的增删与切换 |
 | `MobileSessionList.jsx` | 机器胶囊、置顶组、项目文件夹（跨开发机，不跟机器胶囊切换）、选中机器上没归类的会话、新建会话面板 |
 | `MobileSheet.jsx` | 底部动作面板 / 输入面板（触屏上替代右键菜单） |
 | `MobileTerminal.jsx` | xterm + 手势 + 上传 + composer + 工具条 |
+| `terminal-touch-select.ts` | 长按选一行，按住接着拖选几行或一行里的一段 |
 | `MobileKeyBar.jsx` | 常用按键工具条 |
+| `MobileUsage.jsx` | 用量整页（懒加载） |
+| `MobileShareSheet.tsx` | 从别的 app 分享进来时挑会话（只在 Hare app 里，懒加载） |
 | `key-sequences.js` | 工具条每个键发给 PTY 的字节（单独成文件，供单测直接断言） |
 
 ## 与桌面版共用的模块
@@ -23,11 +26,24 @@
 改这些会同时影响两端，动之前先跑两端的测试：
 
 `../theme.js`、`../Login.jsx` / `../Register.jsx`、`../TerminalComposer.jsx`（输入框与 IME 回车）、
+`../useTerminalSession.ts`（终端面板与 relay / 开发机的接线：打开、尺寸、输入、上传、直连）、
 `../terminal-io.js`（字节编解码 / 尺寸判据 / 写入合批）、`../clipboard.js`、`../session-merge.js`、
 `../app-height.js`、`../terminal-touch-scroll.js`、`../terminal-mouse-click.js`、`../terminal-ime.js`、
 `../terminal-upload.js`、`../launch-config.js`、`../machine-prefs.js`、`../session-list-utils.js`、`../sound.js`、
 `../folder-tree.js`（建树 / 路径拍平 / 防环）、`../useFolderCollapse.js`（文件夹折叠状态，存 localStorage）、
 `../session-pins.js`（置顶组的切分与本地先改）、`../useStoredCollapse.js`（分组折叠状态）。
+
+## 返回键
+
+每个盖住下面内容的页面都要能被返回键 / 返回手势关掉（`../back-stack.ts`）：底部面板、确认框这类用
+`useDialogFocus` 的自动登记；`MobileShell.jsx` 里的整页用 `LazyPage` 的 `onBack`，或在内容前面放一个 `<BackLayer onBack>`；整页里的二级页用
+`useBackLayer(open, close)`。新加一层时别漏了登记。它不写浏览器历史，浏览器自己的返回键照旧离开页面；`closeTop()` 由 Hare app 发来的 `back` 事件调用。
+
+## 在 Hare app 里
+
+`../native/` 是页面与原生 app 之间的桥（约定见 [docs/mobile-apps.md](../../../../../docs/mobile-apps.md) 第 3 节）。首屏只有 `app.ts` 里的一个空位
+`nativeApp`，浏览器里始终是 `null`；`main.jsx` 看见桥才下载 `start.tsx` 那一块，握完手再渲染。要按「是不是在 app 里」分支时读 `nativeApp`，
+不要去看 `window.hareNative`。
 
 ## 文件夹交互为什么长这样
 
@@ -43,7 +59,8 @@
 ## 测试
 
 `packages/server/frontend/tests/` 下与手机版相关的：`mobile-entry.test.js`（入口与构建契约）、
-`mobile-terminal.test.jsx`、`mobile-session-list.test.jsx`、`mobile-key-bar.test.jsx`，
+`mobile-terminal.test.jsx`、`mobile-session-list.test.jsx`、`mobile-key-bar.test.jsx`、
+`native-host.test.ts` / `native-app.test.tsx` / `native-share.test.tsx`（在 app 里，真浏览器那份是仓库根的 `tests/native-bridge-browser.test.mts`），
 以及两端共用模块的 `terminal-composer.test.jsx`、`terminal-io.test.js`、`session-merge.test.js`、
 `app-height.test.js`。服务端路由在仓库根的 `tests/mobile-route.test.js`。
 

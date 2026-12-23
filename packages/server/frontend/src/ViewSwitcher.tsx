@@ -19,7 +19,7 @@ export interface ViewOption<K extends string> {
   /** 线性图标（src/icons） */
   icon: IconName;
   name: string;
-  /** 窄条里的名字（按钮只有 42px 宽，英文要更短的说法）；不给就用 name */
+  /** 窄条里的名字（按钮只有 50px 宽，英文要更短的说法）；不给就用 name */
   railName?: string;
 }
 

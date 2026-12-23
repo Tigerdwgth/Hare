@@ -191,8 +191,14 @@ function createTaskStore({
       for (const id of new Set([...tasks.values()].map(t => t.parentId))) refreshProgress(id);
       const live = tasks.size + workers.size + 1;
       const oldFormat = records.some(r => r.op === 'new' && r.task && !Object.hasOwn(r.task, 'parentId'));
-      const compacted = oldFormat || log.lineCount() > live * 2 || log.lineCount() > compactLines || purged > 0;
-      if (compacted) compact();
+      let compacted = oldFormat || log.lineCount() > live * 2 || log.lineCount() > compactLines || purged > 0;
+      try {
+        if (compacted) compact();
+      } catch (error) {
+        // 磁盘满时压实写不出新文件。旧日志原样还在、下次启动会重放出同样的结果，不能因此起不来
+        console.error('[relay] tasks.jsonl 压实失败，沿用原文件:', error);
+        compacted = false;
+      }
       return { tasks: tasks.size, workers: workers.size, skipped, truncatedBytes, purged, compacted };
     },
 

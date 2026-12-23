@@ -57,6 +57,8 @@ export class Cluster {
   readonly #now: () => number;
   readonly #log: (line: string) => void;
   readonly #peers = new Map<string, PeerView>();
+  /** 节点 → 上一次问状态得到的 HTTP 状态码 */
+  readonly #refusals = new Map<string, number>();
   readonly #nodesListeners: Array<() => void> = [];
   readonly #proxied = new Set<Duplex>();
   readonly #leaderFiles: LeaderFiles;
@@ -333,10 +335,19 @@ export class Cluster {
 
   // ── 节点之间的请求 ──────────────────────────────────────────────────────
 
+  /** 对端不认本节点的签名时（401）本节点一直没有主、也没有数据：每次变化记一行，否则看不出原因。 */
+  #noteRefusal(id: string, status: number): void {
+    const before = this.#refusals.get(id) ?? 200;
+    if (status === before) return;
+    this.#refusals.set(id, status);
+    this.#log(status === 200 ? `${id} 又给状态了` : `${id} 不给状态：HTTP ${status}`);
+  }
+
   async #pollPeers(): Promise<void> {
     await Promise.all(this.cfg.nodes.filter((n) => n.id !== this.cfg.self).map(async (node) => {
       try {
         const r = await this.#get(node, '/api/cluster/status', REQUEST_TIMEOUT_MS);
+        this.#noteRefusal(node.id, r.status);
         if (r.status !== 200) return;
         const status = JSON.parse(r.body.toString()) as NodeStatus;
         if (status.id === node.id) this.#peers.set(node.id, { status, seenAt: this.#now() });

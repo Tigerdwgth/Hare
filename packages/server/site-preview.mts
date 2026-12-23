@@ -104,6 +104,8 @@ export interface RelayLike {
   _canReadSessionDocument(browser: BrowserEntry, machineId: string, sessionId: string): boolean;
   /** 同一判据，不要求会话此刻在开发机上（daemon 重连、会话列表还没报上来时不误拒已经签出去的凭据） */
   _canAccess(browser: BrowserEntry | undefined, machineId: string, sessionId: string): boolean;
+  /** 出错只记日志、不让异常结束进程（relay.js） */
+  _safely(label: string, fn: () => void): void;
   /** 流量统计（traffic-stats.mts）：转给浏览器的文件字节记在 http / preview 下。 */
   traffic: Pick<TrafficMeter, 'ingress'>;
 }
@@ -259,8 +261,10 @@ export class SitePreview {
   // ── 浏览器（WebSocket）：申请凭据、问「变了没有」 ────────────────
 
   handleBrowser(browser: BrowserEntry, msg: Msg) {
-    if (msg.type === 'site_grant') this._grant(browser, msg);
-    else if (msg.type === 'site_changes') this._changes(browser, msg);
+    if (msg.type !== 'site_grant' && msg.type !== 'site_changes') return;
+    const running = msg.type === 'site_grant' ? this._grant(browser, msg) : this._changes(browser, msg);
+    // 不在 relay 的逐条消息保护里了，没人接的拒绝会结束进程
+    running.catch(e => this.relay._safely(String(msg.type), () => { throw e; }));
   }
 
   async _grant(browser: BrowserEntry, msg: Msg) {
@@ -289,6 +293,7 @@ export class SitePreview {
       return;
     }
     if (r.error) { reply({ code: r.code || 'io', error: r.error }); return; }
+    if (typeof r.root !== 'string' || typeof r.rel !== 'string') { reply({ code: 'io', error: '开发机返回的项目根不完整' }); return; }
     if (!allowed()) { reply({ code: 'forbidden', error: '无权访问该会话' }); return; }
     const ttlMs = this.opts.tokenTtlMinutes * 60_000;
     const exp = Date.now() + ttlMs;

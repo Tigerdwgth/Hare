@@ -11,6 +11,8 @@ import { REVEAL_FLASH_MS } from '../src/folder-reveal';
 import { ThemeContext, DARK } from '../src/theme.js';
 import type { ProjectFolder } from '../src/useProjectFolders';
 import { $, $$, controlledBy, must } from './support/dom';
+import { ConfirmHost } from './support/confirm-host';
+import { confirmDialog, confirmDialogButton } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -60,7 +62,7 @@ afterEach(() => {
 function render(overrides: Partial<SessionTabsProps> = {}) {
   act(() => root.render(
     <ThemeContext.Provider value={DARK}>
-      <Tabs
+      <ConfirmHost><Tabs
         selfUsername="kai" activeSessions={SESSIONS} projectFolders={FOLDERS} openTerminals={[]}
         active={null}
         onOpen={(...a: unknown[]) => calls.push(['open', ...a])}
@@ -75,7 +77,7 @@ function render(overrides: Partial<SessionTabsProps> = {}) {
         onPinFolder={(...a: unknown[]) => calls.push(['pin-folder', ...a])}
         onLaunchFolder={(...a: unknown[]) => calls.push(['launch-folder', ...a])}
         {...overrides}
-      />
+      /></ConfirmHost>
     </ThemeContext.Provider>
   ));
 }
@@ -197,12 +199,12 @@ describe('桌面：顶层文件夹', () => {
   test('invalid collapse memory and a full local store surface a preference error while rows still toggle', () => {
     localStorage.setItem('folderCollapsed:@projects', '{');
     render();
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+    expect(host.querySelector('.error-text[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
     act(() => root.render(null)); localStorage.clear();
     localStorage.setItem('x', 'x'.repeat(4_999_999));
     render(); click(folderRow('官网'));
     expect(ownRows('官网')).toHaveLength(0);
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
+    expect(host.querySelector('.error-text[role=alert]')?.textContent).toContain('PREFERENCE_STORAGE_FAILED');
   });
 
   test('任意层级置顶到同一区，完整子树在会话之前，无重复，菜单可取消', () => {
@@ -418,12 +420,12 @@ describe('桌面：右键菜单', () => {
     rightClick(folderRow('机械臂'));
     click(menuItem('新建子文件夹'));
 
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
-    rightClick(folderRow('机械臂'));
-    click(menuItem('删除文件夹'));
-    rightClick(folderRow('机械臂'));
-    click(menuItem('删除文件夹'));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    for (const answer of ['cancel', 'confirm']) {
+      rightClick(folderRow('机械臂'));
+      click(menuItem('删除文件夹'));
+      expect(must(confirmDialog(), '确认框').textContent).toContain('机械臂');
+      click(must(confirmDialogButton(answer), answer));
+    }
     expect(calls).toEqual([
       ['rename-folder', 'arm', '机械臂二期'],
       ['start-create', 'arm'],

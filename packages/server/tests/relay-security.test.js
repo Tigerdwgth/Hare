@@ -502,6 +502,25 @@ test('HTTP 出错不回堆栈：坏 JSON、join 传对象都回 JSON 错误且�
   }
 });
 
+test('gzip 请求体带尾巴、隔一会儿再来一块：relay 不解压、不退出（GHSA-27r3-jxmh-p828）', async () => {
+  const zlib = require('node:zlib');
+  const socket = require('node:net').connect(port, '127.0.0.1');
+  socket.on('error', () => {});
+  let text = '';
+  socket.on('data', (d) => { text += d; });
+  await once(socket, 'connect');
+  const chunk = (buf) => Buffer.concat([Buffer.from(`${buf.length.toString(16)}\r\n`), buf, Buffer.from('\r\n')]);
+  socket.write('POST /api/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n');
+  // 多出的 0 字节让 Gunzip 等下一段；下一段到的时候 body-parser 已经摘掉了自己的监听
+  socket.write(chunk(Buffer.concat([zlib.gzipSync('{"username":"x","password":"y"}'), Buffer.from([0])])));
+  await sleep(150);
+  socket.write(chunk(Buffer.from('garbage')));
+  await sleep(150);
+  socket.destroy();
+  assert.match(text, /^HTTP\/1\.1 415 /);
+  assert.equal((await request('POST', '/api/login', { body: { username: 'alice', password: 'wrong' } })).status, 401, '进程还在服务');
+});
+
 test('开发机回的 pty_error 不带 browserId 时只发给看得见该会话的人', async () => {
   owners.setOwner('perr1', 'new-alice-err', 'alice');
   const machine = await openMachine('legacy-token', 'perr1', [{ sessionId: 'new-alice-err' }]);

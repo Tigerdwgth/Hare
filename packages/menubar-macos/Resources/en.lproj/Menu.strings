@@ -22,6 +22,12 @@
 "login.later" = "Later";
 "login.username" = "Username";
 "login.password" = "Password";
+"edit.title" = "Edit";
+"edit.undo" = "Undo";
+"edit.cut" = "Cut";
+"edit.copy" = "Copy";
+"edit.paste" = "Paste";
+"edit.selectAll" = "Select All";
 "error.credentialsRequired" = "Enter your username and password.";
 "error.credentials" = "Check your username and password.";
 "error.expired" = "Your session expired. Sign in again.";

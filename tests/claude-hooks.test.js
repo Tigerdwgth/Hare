@@ -1,5 +1,5 @@
 // tests/claude-hooks.test.js
-// 「哪几条 hook 是本项目装的」—— 装机向导靠它去重，卸载靠它摘除。
+// 「哪几条 hook 是本项目装的」—— 安装时靠它去重，卸载靠它摘除。
 //
 // 这块原来躺在 bin/cli.js 里，判据写的是改名前的目录名 `claude-hooks-feishu`：
 // 仓库第一次改名之后它永远匹配不上 —— 重复跑向导会把 notify.js 再装一遍，
@@ -10,12 +10,15 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 
 const path = require('node:path');
-const { hasHookScript, isOurHook, removeOurHooks } = require('../lib/claude-hooks');
+const { commandRunsScript, isOurHook, removeOurHooks } = require('../lib/claude-hooks');
 const { getHooksDir, repoRoot } = require('../lib/paths');
+
+/** 这几组 hook 里有没有跑我们的 script（安装时据此原地改命令，而不是再装一条）。 */
+const hasHookScript = (groups, script, extraDirs) => groups.some(g => (g.hooks || []).some(h => commandRunsScript(h.command, script, extraDirs)));
 
 const cmd = (command, extra = {}) => ({ hooks: [{ type: 'command', command, ...extra }] });
 
-// 两种真实存在的装法：向导复制到的 <HARE_HOME>/hooks，与 --install-status-hooks 引用的仓库目录
+// 两种真实存在的装法：从前的向导复制到的 <HARE_HOME>/hooks，与直接引用的仓库目录
 const WIZARD_NOTIFY = cmd(`node ${path.join(getHooksDir(), 'notify.js')}`);
 const REPO_STATUS = cmd(`node ${JSON.stringify(path.join(repoRoot(), 'hooks', 'status.js'))}`, { async: true });
 const LEGACY_NOTIFY = cmd('node /home/user/claude-code-hooks-feishu/hooks/notify.js');
@@ -43,9 +46,7 @@ test('同一事件下 status.js 的存在不该让 notify.js 被跳过（按具�
   assert.strictEqual(hasHookScript([REPO_STATUS], 'notify.js'), false);
 });
 
-test('空列表 / 畸形条目都当「没装过」，不抛', () => {
-  assert.strictEqual(hasHookScript([], 'notify.js'), false);
-  assert.strictEqual(hasHookScript(undefined, 'notify.js'), false);
+test('畸形条目都当「没装过」，不抛', () => {
   assert.strictEqual(hasHookScript([{}, { hooks: [] }, { hooks: [{}] }], 'notify.js'), false);
 });
 

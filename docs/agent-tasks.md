@@ -38,7 +38,7 @@
 
 | 能力 | 位置 | 本设计怎么用 |
 |---|---|---|
-| 调用方身份：窗格 → 会话 → relay 归属台账主人（无主按机器 `defaultOwner`） | `packages/server/agent-messaging.js:129-147`（`_caller`）、`:111-117`（`_effectiveOwner`） | 任务的代理身份、看板归属直接用它，不另写一套 |
+| 调用方身份：窗格 → 会话 → relay 归属台账主人（无主按机器 `defaultOwner`） | `packages/server/agent-identity.js`（`resolveCaller`、`effectiveOwner`） | 任务的代理身份、看板归属直接用它，不另写一套 |
 | 判权：`canAccess(..., { ownOnly: true })` + 共用账号机器（管理员没有信任它时）只能触达本机 | `agent-identity.js`（`canReach`、`isRestrictedToLocal`；规则与「信任共用账号」开关见 session-messaging.md 4.2 节） | 任务指派对象、认领者的可达性检查 |
 | agent 请求白名单表 `AGENT_POLICY`，没登记的 `agent_*` 丢弃 | `agent-messaging.js:44-52`、`:172-187` | 新增 `agent_task_*` 登记进同一张表 |
 | 收件箱 + 门控粘贴 + 至多一次投递；daemon 记住粘过的 id，relay 重发同一 id 只补回执 | `agent-messaging.js:304-328`、`:377-384`；`lib/messaging/delivery.js:1-11`、`:144`、`:216-218` | **派活 = 一条带任务引用的消息**，投递全复用（第 2.5 节） |
@@ -251,6 +251,8 @@ relay 是单进程、单线程处理消息：每个任务变更在一个同步�
   调用方已经有一个 in_progress 的任务时默认拒绝（`busy`），`allowMultiple: true` 可放开。
 - 浏览器的编辑（改标题 / 正文 / 优先级 / 拖列）带上看到的 `version`（`ifVersion`），不一致回 `conflict`，前端用最新数据重画，**不静默覆盖**。
   agent 的状态变更不强制带 `ifVersion`（状态机的起点校验已经挡住了大部分冲突），带了就校验。
+- 广播给浏览器的是不带 `events` 的摘要（含 `lastEvent` 与 `version`），只发给握手时声明 `capability=task-summary/1` 的页面；
+  打开着的详情发现手里的事件比任务旧，就用 `get_task` 重取。没声明的旧页面仍收全量，否则它的时间线会被清空。
 
 ### 2.7 与负载均衡结合：拉 + 推
 
@@ -308,7 +310,8 @@ agent 建的任务只在项目所在的机器上开新会话：发起会话归�
 - **进展推送**：任务由 agent 会话建的（`createdBy.ref`），别人触发了 汇报（report，含 Stop 自动回复）/ 完成 / review 通过 / 提交 review /
   打回 / 退回待办 / 取消 / 派活没送到 时，relay 生成一条 `taskKind: 'status'`、`expectReply: false` 的消息，走消息的门控粘贴送回建任务的会话
   （外壳 `<hare-message … kind="status" from="task-board">`，说明「不用回复」）。它不用一直挂着 `hare_wait { tasks }`。
-  - 自己触发的不推；它此刻挂着的 wait 已经拿到这次变化的不推；建任务的机器没声明 `msg-push/1` 的不推。
+  - 自己触发的不推；它此刻挂着的 wait 已经拿到这次变化的不推；建任务的机器没声明 `msg-push/1` 的不推，
+    机器只是暂时断线的排队，等它回来再推。
   - 进展通知不能回复（`bad_request`），建任务的会话处理它那一轮的自动回复也不记成汇报。
 - **只认当前这次派发**（相当于 Orca 要求 `worker_done` 带对 taskId + dispatchId）：对派活消息的回答，来自当前派活消息、或来自当前认领者才记成汇报；
   改派 / 交接之后旧会话迟到的回答只记一条 note（不算汇报、不推）。完成 / 提交 review / 释放本来就只有当前认领者能做（2.2 节）。

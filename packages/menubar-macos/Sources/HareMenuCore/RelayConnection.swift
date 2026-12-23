@@ -6,6 +6,8 @@ import Foundation
 ///  · 握手后还没收到 whoami 就断了 = 可能是票失效（relay 以 4001 关闭，URLSession 报不出自定义关闭码），
 ///    此时先续期一次：服务端明确回 401 才判定登录失效，其余照常退避重连（前端 onAuthFailed 同一流程）；
 ///  · 续期时机照 frontend/src/session-refresh.js：启动一次、每 6 小时一次、唤醒后距上次成功超过 1 小时再一次；
+///  · 每 30 秒 ping 一次；到下一次该 ping 时既没有 pong、也没收到任何消息，就当连接已死，断开重连
+///    （relay 卡死或对端机器消失时，TCP 很久不报错，灯会一直停在旧状态）；
 ///  · `reconnectNow()` 给睡眠唤醒 / 网络切换用：立刻重连并复位退避。
 @MainActor
 public final class RelayConnection {
@@ -23,7 +25,7 @@ public final class RelayConnection {
   public static let maxReconnectDelay: Double = 30
   public static let refreshInterval: Double = 6 * 3600
   public static let wakeRefreshMinGap: Double = 3600
-  static let pingInterval: Double = 30
+  public nonisolated static let defaultPingInterval: Double = 30
   /// 大型会话快照可能超出 URLSession 默认的 1 MB 消息上限。
   static let maximumMessageSize = 64 * 1024 * 1024
 
@@ -40,19 +42,22 @@ public final class RelayConnection {
   private let config: MenuBarConfig
   private let authClient: AuthClient
   private let urlSession: URLSession
+  private let pingInterval: Double
   private var task: URLSessionWebSocketTask?
   /// 每次建连 +1：旧连接迟到的回调一律作废
   private var generation = 0
   private var delay = RelayConnection.initialReconnectDelay
   private var retryTask: Task<Void, Never>?
   private var pingTimer: Timer?
+  private var awaitingPong = false
   private var refreshTimer: Timer?
   private var lastRefreshOkAt: Date?
   private var refreshing = false
 
-  public init(config: MenuBarConfig, auth: AuthSession) {
+  public init(config: MenuBarConfig, auth: AuthSession, pingInterval: Double = RelayConnection.defaultPingInterval) {
     self.config = config
     self.auth = auth
+    self.pingInterval = pingInterval
     let cfg = URLSessionConfiguration.default
     cfg.timeoutIntervalForRequest = 20
     cfg.waitsForConnectivity = false
@@ -121,8 +126,9 @@ public final class RelayConnection {
     t.maximumMessageSize = Self.maximumMessageSize
     task = t
     t.resume()
+    awaitingPong = false
     Task { [weak self] in await self?.receiveLoop(t, gen) }
-    pingTimer = Timer.scheduledTimer(withTimeInterval: Self.pingInterval, repeats: true) { [weak self] _ in
+    pingTimer = Timer.scheduledTimer(withTimeInterval: pingInterval, repeats: true) { [weak self] _ in
       MainActor.assumeIsolated { self?.ping(t, gen) }
     }
   }
@@ -139,6 +145,7 @@ public final class RelayConnection {
         return
       }
       guard gen == generation else { return }
+      awaitingPong = false   // 慢链路上 pong 会排在别的消息后面：有数据来就说明连接是活的
       let decoded: RelayMessage?
       switch frame {
       case .string(let text): decoded = RelayMessage.decode(text)
@@ -157,11 +164,19 @@ public final class RelayConnection {
   }
 
   private func ping(_ t: URLSessionWebSocketTask, _ gen: Int) {
+    if awaitingPong {
+      dropped(sawWhoami: true, reason: connectionProblem(URLError(.timedOut)))
+      return
+    }
+    awaitingPong = true
     t.sendPing { [weak self] error in
-      guard let error else { return }
       Task { @MainActor [weak self] in
         guard let self, gen == self.generation else { return }
-        self.dropped(sawWhoami: true, reason: connectionProblem(error))
+        if let error {
+          self.dropped(sawWhoami: true, reason: connectionProblem(error))
+        } else {
+          self.awaitingPong = false
+        }
       }
     }
   }

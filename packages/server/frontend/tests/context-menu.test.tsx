@@ -7,16 +7,18 @@
 // SessionTabs / ContextMenu 是真组件、事件是真派发。jsdom 没有布局，这里只补浏览器会量到的那一个矩形：
 // 菜单的高度 = 内容高度（每项 30px、分隔线 9px、上下内边距 8px）与它自己 max-height 的较小者，
 // 位置取它 style 里的 top / left —— 和浏览器对 position:fixed + max-height + overflow:auto 的排版一致。
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { ComponentProps, ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { describe, beforeEach, afterEach, test, expect } from 'vitest';
+import { describe, beforeEach, afterEach, test, expect, vi } from 'vitest';
 import SessionTabs from '../src/SessionTabs.jsx';
 import ContextMenu from '../src/ContextMenu.jsx';
 import { placeContextMenu, placeSubmenu } from '../src/menu-placement.js';
 import { ThemeContext, DARK } from '../src/theme.js';
 import type { ProjectFolder } from '../src/useProjectFolders';
+import { useConfirm } from '../src/useConfirm';
+import { ConfirmHost } from './support/confirm-host';
 import { $, $$, must } from './support/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -179,4 +181,30 @@ describe('placeSubmenu', () => {
     expect(placeSubmenu({ left: 700, right: 900, top: 700 }, menu, viewport)).toEqual({ left: 476, top: 492 });
     expect(placeSubmenu({ left: 100, right: 300, top: 50 }, { width: 220, height: 900 }, viewport)).toEqual({ left: 304, top: 8 });
   });
+});
+
+test('closing a dialog that a context menu opened returns the focus to where the menu was opened', async () => {
+  // jsdom has no layout: give every element a rectangle, the dialog uses it to tell which ones can take the focus
+  const rects = vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
+  function Row() {
+    const confirm = useConfirm();
+    const [menu, setMenu] = useState(false);
+    const ask = () => confirm({ title: 'Stop', message: 'Stop it?', confirmLabel: 'Stop', onConfirm: () => {} });
+    const items = [{ label: 'Stop', onClick: ask }, { label: 'More', submenu: { items: [{ label: 'Stop too', onClick: ask }] } }];
+    return <><button onClick={() => setMenu(true)}>notes</button>{menu && <ContextMenu x={1} y={1} items={items} onClose={() => setMenu(false)} />}</>;
+  }
+  act(() => root.render(<ThemeContext.Provider value={DARK}><ConfirmHost><Row /></ConfirmHost></ThemeContext.Provider>));
+  const row = $(host, 'button');
+  const item = (text: string) => must([...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => el.textContent === text), text);
+  for (const path of [['Stop'], ['More', 'Stop too']]) {
+    row.focus();
+    await act(async () => row.click());
+    for (const text of path) await act(async () => item(text).click());
+    const dialog = must(document.querySelector('[role=alertdialog]'), 'confirmation');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role=alertdialog]')).toBeNull();
+    expect(document.activeElement).toBe(row);
+  }
+  rects.mockRestore();
 });

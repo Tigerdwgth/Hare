@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { getRunningSessionTitle } from './session-list-utils';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { Icon } from './icons';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER, OVERLAY } from './layers';
 
 export default function SessionSharing({ token, session, onClose }) {
   const T = useTheme();
@@ -12,7 +14,7 @@ export default function SessionSharing({ token, session, onClose }) {
   const [username, setUsername] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const closeButton = useRef(null);
+  const dialog = useDialogFocus(onClose);
   const { machineId, sessionId } = session;
 
   useEffect(() => {
@@ -26,18 +28,6 @@ export default function SessionSharing({ token, session, onClose }) {
     }).catch(e => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
   }, [token, machineId, sessionId, t]);   // t 只在换语言时变：重取一次，失败文字用新语言
-
-  useEffect(() => {
-    const previousFocus = document.activeElement;
-    closeButton.current?.focus();
-    return () => previousFocus?.focus();
-  }, []);
-
-  useEffect(() => {
-    const keydown = e => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', keydown);
-    return () => document.removeEventListener('keydown', keydown);
-  }, [onClose]);
 
   async function update(method, recipient) {
     setBusy(true);
@@ -60,14 +50,14 @@ export default function SessionSharing({ token, session, onClose }) {
   }
 
   const available = (state?.availableUsers || []).filter(u => u !== state.owner && !state.users.includes(u));
-  const buttonStyle = { minHeight: 40, padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
+  const buttonStyle = { padding: '6px 12px', background: T.bgHover, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusSm, cursor: 'pointer' };
 
   return (
-    <div className="hare-fade" onClick={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: '85dvh', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
+    <div className="hare-fade" {...useOverlayClose(onClose)} style={{ ...OVERLAY, zIndex: DIALOG_LAYER, background: T.scrim, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div ref={dialog} className="hare-pop" role="dialog" aria-modal="true" aria-labelledby="session-sharing-title" style={{ width: '100%', maxWidth: 420, maxHeight: 'calc(var(--app-height) * 0.85)', overflowY: 'auto', padding: 20, background: T.bgCard, color: T.textPrimary, border: `1px solid ${T.border}`, borderRadius: T.radiusLg, fontFamily: T.fontSans }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
           <h2 id="session-sharing-title" style={{ fontSize: '1rem', margin: 0 }}>{t('sessions.sharingTitle')}</h2>
-          <button ref={closeButton} type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>
+          <button type="button" aria-label={t('sessions.sharingCloseAria')} onClick={onClose} style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center' }}><Icon name="close" size={16} /></button>
         </div>
         <p style={{ overflowWrap: 'anywhere' }}>{getRunningSessionTitle(session)}</p>
         <p style={{ color: T.textMuted, fontSize: '0.82rem' }}>{t('sessions.sharingHint')}</p>

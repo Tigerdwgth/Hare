@@ -3,46 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import contract from './bridge-v1.json' with { type: 'json' };
-
-type Shape = string | null | { [field: string]: string };
-
-const shapes: Record<string, { [field: string]: string }> = contract.shapes;
-const primitives: Record<string, (value: unknown) => boolean> = {
-  string: (value) => typeof value === 'string',
-  integer: (value) => Number.isInteger(value),
-  boolean: (value) => typeof value === 'boolean',
-  null: (value) => value === null,
-};
-
-/** 一个值为什么不符合写法；符合返回 null。写法：字段表、`a|b`（任一）、`x[]`（数组）、基本类型、shapes 里的名字，其余按字面值比。 */
-function mismatch(shape: Shape, value: unknown, at: string): string | null {
-  if (shape === null) return value === null ? null : `${at} 应为 null`;
-  if (typeof shape === 'string') {
-    if (shape.includes('|')) return shape.split('|').some((one) => mismatch(one, value, at) === null) ? null : `${at} 不是 ${shape}`;
-    if (shape.endsWith('[]')) {
-      if (!Array.isArray(value)) return `${at} 应为数组`;
-      return value.map((item, i) => mismatch(shape.slice(0, -2), item, `${at}[${i}]`)).find(Boolean) ?? null;
-    }
-    const primitive = primitives[shape];
-    if (primitive) return primitive(value) ? null : `${at} 应为 ${shape}`;
-    const named = shapes[shape];
-    if (named) return mismatch(named, value, at);
-    return value === shape ? null : `${at} 应为 ${shape}`;
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${at} 应为对象`;
-  const fields = new Map(Object.entries(shape).map(([name, type]) => [name.replace(/\?$/, ''), { type, optional: name.endsWith('?') }]));
-  const extra = Object.keys(value).find((name) => !fields.has(name));
-  if (extra) return `${at}.${extra} 没有写在字段表里`;
-  for (const [name, { type, optional }] of fields) {
-    if (!(name in value)) {
-      if (optional) continue;
-      return `${at}.${name} 缺失`;
-    }
-    const found = mismatch(type, (value as Record<string, unknown>)[name], `${at}.${name}`);
-    if (found) return found;
-  }
-  return null;
-}
+import { mismatch, type Shape } from './shape.mts';
 
 test('页面发给 app 的每条消息：请求与应答样例符合字段表，编号不重复', () => {
   const ids = new Set<string>();

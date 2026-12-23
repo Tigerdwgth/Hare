@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Login from '../Login';
 import fontStylesheet from '../assets/fonts/fonts.css?url';
 import Register from '../Register';
@@ -6,6 +6,7 @@ import { ThemeContext, getTheme } from '../theme';
 import { AccentStyle, useAccentState } from '../accent/react';
 import { useSignedInSession } from '../signed-in-session';
 import MobileShell from './MobileShell';
+import { nativeApp } from '../native/app';
 
 // 手机版的根组件。登录态与主题**沿用桌面版的同一份 localStorage 键**
 // （'token' / 'theme'）：同一个浏览器里在桌面版登录过，打开 /m 就不必再登一次，
@@ -26,19 +27,29 @@ export default function MobileApp() {
     localStorage.setItem('theme', next ? 'dark' : 'light');
   }
 
-  const accent = useAccentState().value;
+  const theme = getTheme(isDark, useAccentState().value);
+  // 软键盘推动页面时露出来的是 html 的底色（同 App.jsx）
+  useEffect(() => {
+    document.documentElement.style.backgroundColor = theme.bgBase;
+    nativeApp?.appearance(isDark, theme.bgBase);
+  }, [isDark, theme.bgBase]);
 
   return (
-    <ThemeContext.Provider value={getTheme(isDark, accent)}>
+    <ThemeContext.Provider value={theme}>
       <AccentStyle />
+      {/* 安卓和浏览器标签页的状态栏颜色（React 把它放进 head） */}
+      <meta name="theme-color" content={theme.bgBase} />
+      {/* iOS 主屏幕版的状态栏固定是白字（black-translucent，只在启动时读一次）：浅色主题下给它垫一条深底，
+          盖在每一页上面。没有顶部安全区的地方高度是 0（样式在 mobile.html）。app 里状态栏的字色跟着页面走，不用垫 */}
+      {!isDark && !nativeApp && <div data-status-bar aria-hidden="true" />}
       {session.error && <div role="alert">{session.error}</div>}
       {token
-        ? <MobileShell key={session.loginId} token={token} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
+        ? <MobileShell key={session.loginId} token={token} onLogout={session.signOut} onAuthFailed={session.refresh} isDark={isDark} onToggleTheme={toggleTheme} />
         : page === 'register'
           ? <Register onLogin={ticket => { setPage('login'); session.login(ticket); }} onBack={() => setPage('login')} />
           : <>
               <link rel="stylesheet" href={fontStylesheet} />
-              <Login onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
+              <Login initialError={session.signOutError} onLogin={session.login} onRegister={() => setPage('register')} isDark={isDark} onToggleTheme={toggleTheme} />
             </>
       }
     </ThemeContext.Provider>

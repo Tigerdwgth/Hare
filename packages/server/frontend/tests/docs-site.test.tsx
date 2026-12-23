@@ -39,7 +39,11 @@ describe('siteSupport：relay 与这台开发机的 daemon 都支持才直接浏
     expect(siteSupport(['site/1'], {}).mode).toBe('legacy');
   });
   test('机器不在线：不另说原因（读的时候自然报错）', () => {
-    expect(siteSupport(['site/1'], undefined)).toEqual({ mode: 'legacy', reason: null });
+    expect(siteSupport(['site/1'], undefined)).toEqual({ mode: 'legacy', reason: null, waiting: true });
+  });
+  test('刚连上、还没报能力：可能只是在重启，与真的旧 daemon 分得开', () => {
+    expect(siteSupport(['site/1'], { capabilities: [] })).toMatchObject({ mode: 'legacy', waiting: true });
+    expect(siteSupport(['site/1'], { capabilities: ['stats/1'] })).toMatchObject({ mode: 'legacy', waiting: false });
   });
 });
 
@@ -289,6 +293,58 @@ describe.skipIf(skip)('面板里直接浏览', () => {
     mountPanel();
     await waitFor(() => frame() !== before, '重新载入', 10000);
     expect(must(frame(), 'iframe').getAttribute('src')).toBe(src);
+  }, 30000);
+
+  /** 机器现在在不在，和 Dashboard 一样按 relay 的机器名单算。 */
+  const support = () => siteSupport(['site/1'], backend.relay.machines.get(MACHINE));
+  const reconnect = async () => {
+    ws.close();
+    ws = await backend.openBrowser();
+    client = createDocClient(ws, { owner: client.owner });
+  };
+
+  test('relay 重启后浏览器先连上、开发机还没回来：看板留着原来那一页，等它回来才重新载入', async () => {
+    const src = await openHtml('board/index.html');
+    await fetchPreview(src, { 'Sec-Fetch-Dest': 'iframe' });
+    const before = must(frame(), 'iframe');
+    try {
+      await backend.stopDaemon();
+      backend.relay.site.tracked.clear();
+      await reconnect();
+      mountPanel({ sitePreview: support() });
+      await waitFor(() => host.textContent?.includes('开发机离线'), '写明离线');
+      await sleep(3500);
+      expect((await fetchPreview(src)).status).not.toBe(200);   // 这时载入只会得到一页报错
+      expect(host.querySelectorAll('iframe')).toHaveLength(1);
+      expect(frame()).toBe(before);
+      click(must(button('刷新'), '刷新'));
+      await sleep(200);
+      expect(frame()).toBe(before);
+    } finally {
+      await backend.startDaemon();
+    }
+    mountPanel({ sitePreview: support() });
+    await waitFor(() => frame() !== before, '回来后重新载入', 10000);
+    expect(host.textContent).not.toContain('开发机离线');
+    expect((await fetchPreview(must(frame()?.getAttribute('src'), 'src'))).status).toBe(200);
+  }, 30000);
+
+  test('正要打开时开发机掉线：回来后自己接着打开，不用点重试', async () => {
+    mountPanel();
+    await waitFor(() => row('board/index.html') && host.querySelector('.md-body h1'), '清单和第一篇');
+    try {
+      await backend.stopDaemon();
+      click(must(row('board/index.html'), 'board/index.html'));
+      await waitFor(() => button('重试'), '申请不到凭据');
+      mountPanel({ sitePreview: support() });
+      await sleep(100);
+      expect(frame()).toBeNull();
+    } finally {
+      await backend.startDaemon();
+    }
+    mountPanel({ sitePreview: support() });
+    const src = await waitFor(() => frame()?.getAttribute('src'), 'iframe');
+    expect((await fetchPreview(src)).status).toBe(200);
   }, 30000);
 
   test('凭据快到期时自动换一张新的并重新载入', async () => {

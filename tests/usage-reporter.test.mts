@@ -94,6 +94,26 @@ test('上报失败只记日志，补历史的记号不落下，下次还补', as
   assert.equal(fs.existsSync(statePath), false);
 });
 
+test('状态文件损坏：记一条日志、重新补全部历史，成功后写回好的；读不了的路径也只记日志', async () => {
+  const config = { machineId: 'workbox', centralServer: { url: relay.wsUrl, machineToken: relay.machineToken } };
+  const statePath = path.join(root, 'state-corrupt', 'usage-report-state.json');
+  fs.mkdirSync(path.dirname(statePath));
+  const lines: string[] = [];
+  const report = async (file: string) => {
+    lines.length = 0;
+    await new UsageReporter({ config, relayUrl: () => relay.wsUrl, log: line => lines.push(line), statePath: file }).runOnce();
+  };
+  for (const content of ['', 'null']) {
+    fs.writeFileSync(statePath, content);
+    await report(statePath);
+    assert.equal(lines.filter(l => l.includes('读不懂')).length, 1, lines.join('\n'));
+    assert.match(lines.at(-1)!, /用量上报（全部历史）/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(statePath, 'utf8')).backfilled, [`workbox@${relay.wsUrl}`]);
+  }
+  await report(path.dirname(statePath));
+  assert.match(lines.join('\n'), /用量上报失败，下个小时再试：.*EISDIR/);
+});
+
 test('超过 relay 单次 2000 条上限时分批报', async () => {
   const records = Array.from({ length: 2001 }, (_, i) => ({
     username: 'kai', machineId: 'workbox', agent: 'codex', date: OLD.date, model: `batch-model-${i}`,

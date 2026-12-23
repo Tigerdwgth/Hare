@@ -34,7 +34,7 @@ export function LoadCounts({ load }) {
   const c = loadCounts(load);
   if (!c) return null;
   return (
-    <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: '0.62rem', flexShrink: 0, whiteSpace: 'nowrap' }}>
+    <span className="load-counts" title={t('machines.countsTitle')} style={{ color: T.textMuted, fontSize: T.fontCaption, flexShrink: 0, whiteSpace: 'nowrap' }}>
       <span style={{ color: c.running ? T.warning : T.textMuted }}>{t('machines.countRunning', { n: c.running })}</span>
       {' · '}{t('machines.countIdle', { n: c.idle })}{' · '}
       <span style={{ color: c.waiting ? T.warning : T.textMuted }}>{t('machines.countWaiting', { n: c.waiting })}</span>
@@ -43,17 +43,17 @@ export function LoadCounts({ load }) {
 }
 
 /** CPU / 内存 / 各张 GPU 的小条；没数据时一个「—」。 */
-export function LoadBars({ stats, compact = false }) {
+export function LoadBars({ stats }) {
   const T = useTheme();
   const t = useT();
   const view = loadView(stats);
   if (!view) return <span className="load-none" title={t('machines.noLoadTitle')} style={{ color: T.textMuted }}>—</span>;
   return (
-    <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: compact ? '2px 8px' : '3px 8px' }}>
+    <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '3px 8px' }}>
       <LoadBar label="CPU" value={view.cpu} title={t('machines.cpuTitle', { pct: pct(view.cpu) })} />
       <LoadBar label={t('machines.memLabel')} value={view.mem}
         title={view.memText ? t('machines.memTitleWithDetail', { pct: pct(view.mem), detail: view.memText }) : t('machines.memTitle', { pct: pct(view.mem) })} />
-      {view.gpus.map(g => <LoadBar key={g.label} label={g.label} value={g.util} title={g.title} width={compact ? 24 : 28} />)}
+      {view.gpus.map(g => <LoadBar key={g.label} label={g.label} value={g.util} title={g.title} width={28} />)}
       {view.gpuError && <span title={t('machines.gpuErrorTitle', { error: view.gpuError })} style={{ color: T.warning }}>{t('machines.gpuError')}</span>}
     </span>
   );
@@ -72,11 +72,11 @@ export function MachineLoadRow({ machineId, entry }) {
         padding: '5px 6px', marginBottom: '3px', textAlign: 'left',
         background: 'transparent',
         border: `1px solid ${T.border}`, borderRadius: T.radiusSm,
-        color: T.textSecondary, fontFamily: T.fontSans, fontSize: '0.62rem',
+        color: T.textSecondary, fontFamily: T.fontSans, fontSize: T.fontCaption,
       }}
     >
       <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-        <span style={{ flex: 1, minWidth: 0, fontSize: '0.72rem', fontWeight: 600, color: T.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ flex: 1, minWidth: 0, fontSize: T.fontCaption, fontWeight: 600, color: T.textPrimary, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {shortMachineId(machineId)}
         </span>
         <LoadCounts load={entry?.load} />

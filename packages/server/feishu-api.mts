@@ -3,7 +3,6 @@ import type { Baseline } from './feishu-sync-state.mts';
 import https from 'node:https';
 import type { IncomingHttpHeaders } from 'node:http';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { prepare } from './outbound-guard.mts';
 import { SyncError, assetDirectory, type ImageFile } from '../../lib/doc-sync-files.mts';
@@ -187,15 +186,4 @@ export function parseFeishuLink(link: string, domain: FeishuDomain, kinds: strin
   const match = /^\/(?:drive\/)?(docx|wiki|folder)\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
   if (url.protocol !== 'https:' || url.username || url.password || !(url.hostname === suffix || url.hostname.endsWith('.' + suffix)) || !match || !kinds.includes(match[1])) throw new SyncError('sync_bad_link');
   return { kind: match[1], token: match[2] };
-}
-
-// The official content endpoint prepends the page title, escaped as a Markdown
-// heading. It is document metadata, not a body block: pushing it back would add
-// another title on every roundtrip. Remove exactly that one metadata line.
-export function exportBody(content: string, title: string): string {
-  const end = content.indexOf('\n'), first = end < 0 ? content : content.slice(0, end);
-  if (!title && first !== '# ') return content;
-  const plain = first.slice(2).replace(/\\([\x21-\x2f\x3a-\x40\x5b-\x60\x7b-\x7e])/g, '$1');
-  if (!first.startsWith('# ') || plain !== title) throw new SyncError('sync_api_error', { apiCode: 'markdown_title', status: 200 });
-  return end < 0 ? '' : content.slice(end + 1).replace(/^\n/, '');
 }

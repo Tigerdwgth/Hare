@@ -120,7 +120,7 @@ describe('断线重连的握手期间', () => {
     expect(tabBtn('目录')).toBeTruthy();                      // 页面还在，没被卸载
 
     await act(async () => { ws().open(); });
-    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w' }]);
+    expect(sent('list_dir')).toEqual([{ type: 'list_dir', machineId: 'mA', path: '/w', requestId: expect.any(String) }]);
   });
 
   test('点「停止」不抛异常、不装作停掉了，给出没连上的提示', async () => {
@@ -245,7 +245,7 @@ describe('不白白重渲染', () => {
     expect(commits).toBe(before);
   });
 
-  test('像素小镇：与会话无关的重渲染不重算楼层、不重读座位表', async () => {
+  test('像素小镇：与会话无关的重渲染不重算楼层', async () => {
     await boot();
     await feedOneMachine();
     await click(Array.from(host.querySelectorAll('button')).find(b => b.textContent.includes('像素')));
@@ -255,28 +255,22 @@ describe('不白白重渲染', () => {
     }
     expect(host.querySelector('[data-testid="pixel-machine-tabs"]')).toBeTruthy();
 
-    // 座位表每次楼层规划都要从 localStorage 读一遍 —— 数它被读了几次。
-    // 包的是 Storage.prototype 上的方法：真 Storage 对 `localStorage.getItem = fn` 走的是命名属性 setter，
-    // 只会存进一条叫 getItem 的数据、方法本身不变，于是计数永远是 0（Node 22 的 CI 上就是这么挂的）。
-    const storageProto = Object.getPrototypeOf(localStorage);
-    const realGetItem = storageProto.getItem;
-    let seatReads = 0;
-    storageProto.getItem = function getItem(k) {
-      if (k === 'hare:pixelSeats') seatReads++;
-      return realGetItem.call(this, k);
-    };
+    // 每次楼层规划都要现量一次画布那块地方 —— 数它被量了几次
+    const stage = host.querySelector('[data-testid="pixel-machine-tabs"]').nextElementSibling.firstElementChild;
+    let plans = 0;
+    stage.getBoundingClientRect = () => { plans++; return Element.prototype.getBoundingClientRect.call(stage); };
     try {
       await click(soundToggle());
       await click(soundToggle());
-      expect(seatReads).toBe(0);
+      expect(plans).toBe(0);
 
       // 会话真的变了才重算
       await act(async () => {
         ws().emit({ type: 'active_sessions', machineId: 'mA', sessions: [{ sessionId: 'main', cwd: '/a', tool: 'bash', isRunning: true }] });
       });
-      expect(seatReads).toBeGreaterThan(0);
+      expect(plans).toBeGreaterThan(0);
     } finally {
-      storageProto.getItem = realGetItem;
+      delete stage.getBoundingClientRect;
     }
   });
 });

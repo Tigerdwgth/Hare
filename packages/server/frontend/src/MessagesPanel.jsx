@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from './theme';
 import { filterThreads, hasUnseen } from './session-messages';
 import { useT } from './i18n/react';
@@ -7,6 +7,7 @@ import {
 } from './MessageThreads';
 import { Icon } from './icons';
 import GroupMessageForm from './GroupMessageForm';
+import { useEscape } from './useDialogFocus';
 
 // 桌面版的会话间消息抽屉（docs/session-messaging.md 6.1）。懒加载，不进首屏块。
 //
@@ -38,11 +39,7 @@ export default function MessagesPanel({
   const [expanded, setExpanded] = useState(() => new Set());
 
   // Esc 关抽屉（与右键菜单、弹窗一致）
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const shown = useMemo(
     () => filterThreads(threads, { session: sessionFilter, kind }),
@@ -68,7 +65,7 @@ export default function MessagesPanel({
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '10px 12px', borderBottom: `1px solid ${T.border}` }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>{t('messages.panelTitle')}</div>
-          <div style={{ fontSize: '0.64rem', color: T.textMuted, marginTop: '2px' }}>{t('messages.panelSubtitle')}</div>
+          <div style={{ fontSize: T.fontCaption, color: T.textMuted, marginTop: '2px' }}>{t('messages.panelSubtitle')}</div>
         </div>
         <button
           type="button" onClick={onClose} title={t('messages.closeTitle')} aria-label={t('messages.closeAria')}
@@ -87,14 +84,14 @@ export default function MessagesPanel({
               border: `1px solid ${kind === k.key ? T.borderAccent : 'transparent'}`,
               color: kind === k.key ? T.accent : T.textMuted,
               borderRadius: T.radiusPill, cursor: 'pointer', padding: '2px 10px',
-              fontSize: '0.7rem', fontFamily: T.fontSans,
+              fontSize: T.fontCaption, fontFamily: T.fontSans,
             }}
           >{t(k.labelKey)}</button>
         ))}
         {sessionFilter && (
           <span style={{
             display: 'inline-flex', alignItems: 'center', gap: '4px', marginLeft: 'auto',
-            fontSize: '0.68rem', color: T.textSecondary, border: `1px solid ${T.border}`,
+            fontSize: T.fontCaption, color: T.textSecondary, border: `1px solid ${T.border}`,
             borderRadius: T.radiusPill, padding: '1px 4px 1px 8px', maxWidth: '60%',
           }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messages.onlySession', { session: sessionLabel(sessionFilter) })}</span>

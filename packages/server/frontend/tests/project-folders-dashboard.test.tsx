@@ -8,7 +8,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 import type { ProjectFolder, ProjectFolderRequest } from '../src/useProjectFolders';
 import { $, $$, must } from './support/dom';
 
@@ -211,14 +211,9 @@ describe('项目文件夹：整页接线', () => {
     await emit({ type: 'project_folders', folders: [...TREE, { id: 'new', name: '数据合成', parentId: null }] });
     expect(folderRowOrNull('数据合成')).not.toBeNull();
 
-    const realConfirm = window.confirm;
-    window.confirm = () => true;
-    try {
-      await fire(folderRow('官网'), 'contextmenu');
-      await fire(menuItem('删除文件夹'), 'click');
-    } finally {
-      window.confirm = realConfirm;
-    }
+    await fire(folderRow('官网'), 'contextmenu');
+    await fire(menuItem('删除文件夹'), 'click');
+    await fire(must(confirmDialogButton('confirm'), '确认框的确认按钮'), 'click');
     expect(sent('delete_folder')).toEqual([{ type: 'delete_folder', folderId: 'site' }]);
     // relay 先重推会话（里面的会话变回没归类）、再推树
     await emit({ type: 'active_sessions', machineId: 'workbox', sessions: [
@@ -244,6 +239,44 @@ describe('项目文件夹：整页接线', () => {
     expect(sent('move_session')).toEqual([]);
     expect(cwds(unfiled())).toEqual(['/gpu/scratch']);
     expect(cwds(projectContent())).toEqual(['/gpu/train', '/w/sim', '/w/web']);
+  });
+
+  test('断线时新建文件夹：说明没连上，起好的名字留在原处，连上后再回车就建', async () => {
+    await boot();
+    await fire($(host, '[aria-label="新建文件夹"]'), 'click');
+    await dropAndReconnecting();
+    const input = $(host, '.folder-draft input', HTMLInputElement);
+    const enter = () => act(async () => { input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    input.value = '数据合成';
+    await enter();
+    expect(host.textContent).toContain('还没连上服务器');
+    expect($(host, '.folder-draft input', HTMLInputElement)).toBe(input);
+    expect(input.value).toBe('数据合成');
+    await act(async () => { ws().open(); });
+    await emit({ type: 'whoami', role: 'user', username: 'kai' });
+    await emit({ type: 'project_folders', folders: TREE });
+    await enter();
+    expect(sent('create_folder')).toEqual([{ type: 'create_folder', name: '数据合成', parentId: null }]);
+    expect(host.querySelector('.folder-draft')).toBeNull();
+  });
+
+  test('断线时删除、置顶文件夹也说明没连上；重命名打开又点到别处（没改名）不算操作', async () => {
+    await boot();
+    await dropAndReconnecting();
+    const notices = () => $$(host, '[role="status"]').filter(n => n.textContent?.includes('还没连上服务器'));
+    await fire(folderRow('官网'), 'contextmenu');
+    await fire(menuItem('重命名'), 'click');
+    await act(async () => { (document.activeElement as HTMLElement).blur(); });
+    expect(notices()).toHaveLength(0);
+    await fire(folderRow('官网'), 'contextmenu');
+    await fire(menuItem('置顶'), 'click');
+    expect(notices()).toHaveLength(1);
+    await fire(notices()[0], 'click');
+    expect(notices()).toHaveLength(0);
+    await fire(folderRow('官网'), 'contextmenu');
+    await fire(menuItem('删除文件夹'), 'click');
+    await fire(must(confirmDialogButton('confirm'), '确认框的确认按钮'), 'click');
+    expect(notices()).toHaveLength(1);
   });
 
   test('重连到的是旧 relay（relay 回退了）：这条连接上 whoami 之后先到 session_list，文件夹这一层收起来，不留点了没反应的入口', async () => {

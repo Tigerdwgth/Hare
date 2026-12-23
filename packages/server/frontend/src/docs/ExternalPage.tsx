@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { Icon } from '../icons';
@@ -13,6 +13,9 @@ export default function ExternalPage({ url, title, token }: { url: string; title
   const [policy, setPolicy] = useState<ExternalFramePolicy | null>(null), [error, setError] = useState('');
   const [dismissed, setDismissed] = useState(false);
   const local = localFramePolicy(url, location.origin);
+  // 登录票会续期：发请求时读最新的，换了票不重新加载开着的网页
+  const ticket = useRef(token);
+  useEffect(() => { ticket.current = token; }, [token]);
   useEffect(() => {
     if (localFramePolicy(url, location.origin)) return;
     const controller = new AbortController();
@@ -20,7 +23,7 @@ export default function ExternalPage({ url, title, token }: { url: string; title
     async function check() {
       const query = new URLSearchParams({ url, origin: location.origin });
       const response = await fetch('/api/show/frame-policy?' + query, {
-        headers: { Authorization: 'Bearer ' + token }, signal: controller.signal,
+        headers: { Authorization: 'Bearer ' + ticket.current }, signal: controller.signal,
       });
       const result = await response.json();
       if (!response.ok) throw new Error(describeServerMessage(result, response.statusText));
@@ -28,7 +31,7 @@ export default function ExternalPage({ url, title, token }: { url: string; title
     }
     void check().catch((e: Error) => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [token, url]);
+  }, [url]);
   const result = local ?? policy;
   const openLink = <a href={url} target="_blank" rel="noopener noreferrer"
     className={result && !result.allowed && result.reason === 'mixed_content' ? 'show-external-primary' : undefined}>

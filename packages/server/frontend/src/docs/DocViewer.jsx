@@ -84,9 +84,14 @@ function Document({
   const t = useT();
   const refreshAnnotations = useContext(AnnotationRefresh);
   const kind = docKindOf(path);
-  // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化
-  const direct = kind === 'html' && sitePreview.mode === 'site';
-  const legacyNote = kind === 'html' && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
+  // 直接浏览：正文不经 read_file，由 SiteFrame 自己申请凭据、自己盯文件变化。
+  // 已经在直接浏览的，机器掉线、刚连回来时照旧留着
+  const [wasSite, setWasSite] = useState(sitePreview.mode === 'site');
+  const site = sitePreview.mode === 'site' || (wasSite && !!sitePreview.waiting);
+  if (site !== wasSite) setWasSite(site);
+  const direct = kind === 'html' && site;
+  const online = sitePreview.mode === 'site';
+  const legacyNote = kind === 'html' && !site && sitePreview.mode === 'legacy' ? sitePreview.reason : null;
   const [siteUrl, setSiteUrl] = useState(null);
   useEffect(() => { if (siteUrl && onSiteUrl) onSiteUrl(siteUrl); }, [siteUrl, onSiteUrl]);
   const [ownReload, setOwnReload] = useState(0);
@@ -158,6 +163,7 @@ function Document({
   const shown = displayPath(path, root);
   const tools = <>
         {updated && <span role="status" style={{ color: T.success, background: T.successDim, borderRadius: T.radiusPill, padding: '1px 8px', fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.updated')}</span>}
+        {direct && !online && !annotated && <span role="status" style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('errors.annotation_offline')}</span>}
         {refreshError && <span role="alert" title={refreshError} style={{ color: T.warning, fontSize: '0.7rem', flexShrink: 0 }}>{t('docs.refreshFailed', { error: refreshError })}</span>}
         {kind === 'md' && toc.length > 0 && (
           <button type="button" onClick={toggleToc} aria-pressed={tocOpen} title={t('docs.tocTitle')} style={headerBtn(T, touch, tocOpen)}>{t('docs.toc')}</button>
@@ -175,7 +181,7 @@ function Document({
           <button type="button" onClick={openInNewTab} title={t('docs.newTabTitle')} style={headerBtn(T, touch)}>{t('docs.newTab')}</button>
         )}
         {!sessionToolbar && <button type="button" onClick={() => { setOwnReload(n => n + 1); refreshAnnotations?.(); }} title={t('docs.reloadTitle')} style={headerBtn(T, touch)}>{t('common.refresh')}</button>}
-        {/\.(md|markdown)$/i.test(path) && <FeishuToolbar machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
+        {/\.(md|markdown)$/i.test(path) && <FeishuToolbar visible={visible} machineId={machineId} path={path} canonicalPath={doc?.realPath} root={root} assetCwd={assetCwd} client={client} />}
         {!annotated && !sessionToolbar && <AddToFolder machineId={machineId} path={path} />}
   </>;
   return (
@@ -229,7 +235,7 @@ function Document({
         {!error && direct && (
           <SiteFrame
             annotated={annotated} client={client} machineId={machineId} path={path} hash={hash} search={search} cwd={assetCwd} sessionId={sessionId}
-            visible={visible} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
+            visible={visible} online={online} reloadSeq={reloadSeq} onOpenDoc={onOpenDoc} onUpdated={markUpdated}
             onRefreshError={setRefreshError} onUrl={setSiteUrl}
           />
         )}

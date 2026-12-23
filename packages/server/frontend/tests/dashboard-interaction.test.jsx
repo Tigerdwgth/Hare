@@ -167,6 +167,26 @@ describe('断线期间的输入', () => {
     expect(sent('terminal_input', first)).toEqual([]);
   });
 
+  test('会话结束后：横幅写明，掉线时存下的和之后敲的字都不留，同名会话回来也不补发', async () => {
+    await openSession();
+    const list = async sessions => act(async () => {
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions });
+    });
+    await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
+    typeInTerminal('ls');
+    expect(host.querySelector('.pending-input-notice')).not.toBeNull();
+    await list([]);
+    expect(host.querySelector('.session-ended-banner').textContent).toContain('会话已结束或不可见');
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    typeInTerminal('rm');
+    expect(host.querySelector('.pending-input-notice')).toBeNull();
+    await list([SESSION]);
+    expect(host.querySelector('.session-ended-banner')).toBeNull();
+    typeInTerminal('x');
+    expect(sent('terminal_input').map(decode)).toEqual(['x']);
+  });
+
   test('暂存超过上限：提示已满，之后的字不保存', async () => {
     await openSession();
     await act(async () => { ws().emit({ type: 'machine_list', machines: [] }); });
@@ -193,10 +213,13 @@ describe('停止与改名的确认和回显', () => {
       ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSION] });
     });
   }
-  async function rename(value) {
+  async function openRename() {
     await act(async () => item('/w/a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     await act(async () => { [...document.querySelectorAll('.hare-pop > div')].find(el => el.textContent === '重命名').click(); });
-    const input = item('/w/a').querySelector('input');
+    return item('/w/a').querySelector('input');
+  }
+  async function rename(value) {
+    const input = await openRename();
     input.value = value;
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
   }
@@ -246,6 +269,28 @@ describe('停止与改名的确认和回显', () => {
     await act(async () => { ws().emit({ type: 'rename_error', machineId: 'workbox', sessionId: 'main', code: 'rename_name_taken', params: { name: 'fix-login-bug' } }); });
     expect(rowName('/w/a')).toBe('main');
     expect(host.textContent).toContain('重命名失败');
+  });
+
+  test('自动命名的会话：改名框里预填的是目录名，没改就回车或点到别处都不发改名', async () => {
+    await render();
+    await act(async () => { ws().open(); });
+    await act(async () => {
+      ws().emit({ type: 'machine_list', machines: [MACHINE] });
+      ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [{ ...SESSION, sessionId: 'cc-1' }] });
+    });
+    let input = await openRename();
+    expect(input.value).toBe('a');
+    await act(async () => { input.blur(); });
+    expect(item('/w/a').querySelector('input')).toBeNull();
+    input = await openRename();
+    await act(async () => { fireKey(input, 'keydown', { key: 'Enter' }); });
+    expect(item('/w/a').querySelector('input')).toBeNull();
+    expect(sent('rename_session')).toEqual([]);
+
+    input = await openRename();
+    input.value = 'api';
+    await act(async () => { input.blur(); });
+    expect(sent('rename_session')).toEqual([{ type: 'rename_session', machineId: 'workbox', sessionId: 'cc-1', newName: 'api' }]);
   });
 
   test('改名成功：新名一直显示到新会话出现，旧名不会闪回来', async () => {

@@ -41,12 +41,12 @@ function track(ws) {
 }
 
 /** 扮演一台开发机：握手 → register（带不带 messaging 能力）→ active_sessions。 */
-async function machine(machineId, sessions, { capable = true } = {}) {
+async function machine(machineId, sessions, { capable = true, capabilities = capable ? ['messaging/1'] : undefined } = {}) {
   const ws = track(new WebSocket(`ws://127.0.0.1:${port}/ws`, {
     headers: { 'x-machine-token': tokens[machineId], 'x-machine-id': machineId },
   }));
   await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('close', reject); });
-  ws.send(JSON.stringify({ type: 'register', machineId, ...(capable ? { capabilities: ['messaging/1'] } : {}) }));
+  ws.send(JSON.stringify({ type: 'register', machineId, capabilities }));
   ws.send(JSON.stringify({ type: 'active_sessions', sessions }));
   await waitFor([relay.machines.get(machineId)].filter(Boolean), (m) => m.sessionsKnown && m.ws.readyState === 1 && m.sessions.length === sessions.length, `${machineId} 上线`);
   ws.machineId = machineId;
@@ -622,6 +622,97 @@ test('回信推送的退路：发送机没声明 msg-push/1 → 只进收件箱�
   } finally { closeAll(); }
 });
 
+/** 这台机器断线（relay 那边已经注销）。 */
+async function offline(ws) {
+  ws.terminate();
+  await waitFor([1], () => !relay.machines.has(ws.machineId), `${ws.machineId} 离线`);
+}
+
+/** 连上、可选地 register，但还不报会话列表。 */
+async function connecting(machineId, capabilities) {
+  const ws = track(new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+    headers: { 'x-machine-token': tokens[machineId], 'x-machine-id': machineId },
+  }));
+  await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('close', reject); });
+  ws.machineId = machineId;
+  ws.receipt = (type, messageId, extra = {}) => ws.send(JSON.stringify({ type, messageId, ...extra }));
+  if (capabilities) {
+    ws.send(JSON.stringify({ type: 'register', machineId, capabilities }));
+    await waitFor([1], () => relay.machines.get(machineId)?.capabilities.length === capabilities.length, `${machineId} register`);
+  }
+  return ws;
+}
+
+const PUSH_CAPS = ['messaging/1', 'msg-push/1'];
+
+test('回信推送：发送方的机器断线期间来的回信先排队，机器回来就粘；回来的 daemon 不认推送时退回收件箱', async () => {
+  const mA = await machine('mA', [S('a1'), S('a2')]);
+  let mB = await pushMachine('mB', [S('a9')]);
+  try {
+    const [first, second, third] = [await sendDelivered(mA, mB, '问一'), await sendDelivered(mA, mB, '问二'), await sendDelivered(mA, mB, '问三')];
+    await offline(mB);
+    const reply = async (id, text) => (await mA.call('a1', 'agent_send', { replyTo: id, text })).result.messages[0];
+    const offlineReply = await reply(first, '断线时答的');
+    assert.deepEqual([offlineReply.status, offlineReply.reason], ['queued', 'target_offline']);
+
+    // 连上了还没 register、register 了还没报列表：都不能当成「会话没了」
+    mB = await connecting('mB');
+    const early = await reply(second, '还没 register 时答的');
+    assert.deepEqual([early.status, early.reason], ['queued', 'target_offline']);
+    mB.send(JSON.stringify({ type: 'register', machineId: 'mB', capabilities: PUSH_CAPS }));
+    for (const r of [offlineReply, early]) await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === r.id, '机器回来后下发');
+    assert.equal(relay._agents.store.get(offlineReply.id).reason, null);
+    const late = await reply(third, '还没报列表时答的');
+    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === late.id, '当场下发');
+    mB.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a9')] }));
+    await waitFor([1], () => relay.machines.get('mB').sessionsKnown, '列表到了');
+    await sleep(30);
+    for (const r of [offlineReply, early, late]) {
+      assert.equal(mB.msgs.filter((m) => m.type === 'msg_deliver' && m.messageId === r.id).length, 1, '只下发一次');
+    }
+    for (const r of [offlineReply, early, late]) mB.receipt('msg_delivered', r.id, { sessionId: 'a9', via: 'zmx' });
+    await waitFor([1], () => !relay._agents.store.get(late.id), '粘完回收');
+
+    // 断线期间排的队，回来的是旧 daemon（register 不带能力）：register 之前、之后排进来的都退回收件箱
+    mB.send(JSON.stringify({ type: 'agent_send', requestId: 'again', fromSessionId: 'a9', to: [to('mA', 'a1')], text: '问四' }));
+    const fourth = (await waitFor(mB.msgs, (m) => m.requestId === 'again', '再发一条')).result.messages[0].id;
+    mA.receipt('msg_delivered', fourth, { sessionId: 'a1', via: 'zmx' });
+    await waitFor([1], () => relay._agents.store.get(fourth).status === 'delivered', 'delivered');
+    await offline(mB);
+    mB = await connecting('mB', []);
+    const old = await reply(fourth, '旧 daemon 收不了推送');
+    mB.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a9')] }));
+    await waitFor([1], () => relay._agents.store.get(old.id).via === 'inbox', '退回收件箱');
+    assert.equal(relay._agents.store.get(old.id).readAt, null);
+  } finally { closeAll(); }
+});
+
+test('回信推送：机器断线期间排队的回信，回来先被 wait 拿走的不再粘', async () => {
+  const mA = await machine('mA', [S('a1'), S('a2')]);
+  let mB = await pushMachine('mB', [S('a9')]);
+  try {
+    const id = await sendDelivered(mA, mB);
+    await offline(mB);
+    const rid = (await mA.call('a1', 'agent_send', { replyTo: id, text: '答' })).result.messages[0].id;
+    mB = await machine('mB', [S('a9')], { capabilities: PUSH_CAPS });
+    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === rid, '回来就下发');
+    const waited = await mB.call('a9', 'agent_wait', { messages: [id], until: 'reply', timeoutMs: 500 });
+    assert.equal(waited.result.reply.text, '答');
+    await waitFor(mB.msgs, (m) => m.type === 'msg_cancel' && m.messageId === rid, '撤回还没粘的那份');
+    assert.equal(relay._agents.store.get(rid), null);
+  } finally { closeAll(); }
+});
+
+test('发给刚连上、还没报会话列表的机器：有主人、够得着的会话排队，其余 denied，不透露会话在不在', async () => {
+  const mA = await machine('mA', [S('a1'), S('a2')]);
+  try {
+    const mB = await connecting('mB', ['messaging/1']);
+    const r = (await mA.call('a1', 'agent_send', { to: [to('mB', 'a9'), to('mB', 'ad'), to('mB', 'no-such')], text: '在吗' })).result.messages;
+    assert.deepEqual(r.map((m) => m.status), ['queued', 'denied', 'denied']);
+    await waitFor(mB.msgs, (m) => m.type === 'msg_deliver' && m.messageId === r[0].id, '下发');
+  } finally { closeAll(); }
+});
+
 // ── 向人提问（agent-questions.js，docs/session-messaging.md 3.7 节） ─────────────
 
 test('提问：参数校验；问题推给看得见提问会话的浏览器（别人收不到），会话带 askOpen；别人答不了；主人点选项后回答粘回提问会话、问题撤下', async () => {
@@ -701,6 +792,27 @@ test('提问挂着等（timeoutMs）：期间人写了一句话 → ask 直接�
     relay._agents.onSessionGone('mB', 'a9');
     assert.equal(relay._agents.questions.size(), 0);
     await waitFor(alice.msgs, (m) => m.type === 'session_question' && m.removed && m.question.status === 'canceled', '会话停止撤掉问题');
+  } finally { closeAll(); }
+});
+
+test('提问：提问的机器断线期间主人答了，机器回来后回答粘回提问会话，只粘一次', async () => {
+  owners.setOwner('mB', 'a8', 'alice');
+  const mB = await pushMachine('mB', [S('a8')]);
+  const alice = await browser('alice');
+  try {
+    const q = (await mB.call('a8', 'agent_ask', { question: '断线前问的' })).result.question;
+    await offline(mB);
+    alice.send(JSON.stringify({ type: 'answer_session_question', requestId: 'off', machineId: 'mB', sessionId: 'a8', questionId: q.id, text: '重跑' }));
+    const res = await waitFor(alice.msgs, (m) => m.type === 'session_question_result' && m.requestId === 'off', '回答回执');
+    assert.equal(res.error, undefined);
+    const back = await connecting('mB', PUSH_CAPS);
+    const deliver = await waitFor(back.msgs, (m) => m.type === 'msg_deliver' && m.questionId === q.id, '机器回来后粘回');
+    assert.equal(deliver.sessionId, 'a8');
+    assert.equal(deliver.text, '问题：断线前问的\n回答：重跑');
+    back.send(JSON.stringify({ type: 'active_sessions', sessions: [S('a8')] }));
+    await waitFor([1], () => relay.machines.get('mB').sessionsKnown, '列表到了');
+    await sleep(30);
+    assert.equal(back.msgs.filter((m) => m.type === 'msg_deliver' && m.questionId === q.id).length, 1);
   } finally { closeAll(); }
 });
 

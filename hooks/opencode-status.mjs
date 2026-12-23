@@ -48,15 +48,24 @@ export function createStatusTracker(report) {
   };
 }
 
-function reportToStatusScript(cwd, hookEvent, sessionId, extra = {}) {
-  const child = spawn('node', [STATUS_SCRIPT], { stdio: ['pipe', 'ignore', 'ignore'] });
+function reportToStatusScript(node, cwd, hookEvent, sessionId, extra = {}) {
+  const child = spawn(node, [STATUS_SCRIPT], { stdio: ['pipe', 'ignore', 'ignore'] });
   child.on('error', () => {});
   child.stdin.on('error', () => {});
   // hare_agent：status.js 据此认出是 OpenCode（会话间消息的 ls / whoami 要显示是哪家 agent）
   child.stdin.end(JSON.stringify({ hook_event_name: hookEvent, session_id: sessionId, cwd, hare_agent: 'opencode', ...extra }));
 }
 
-export const HareStatus = async ({ directory }) => {
-  const onEvent = createStatusTracker((...args) => reportToStatusScript(directory, ...args));
-  return { event: async ({ event }) => onEvent(event) };
-};
+/**
+ * @param {{ node: string }} options 跑 status.js 的 Node（≥ 22.18）。安装时写死绝对路径：插件跑在 OpenCode 自己的进程里，
+ *   process.execPath 是 OpenCode，PATH 里的 node 可能是跑不了 .mts 的旧版本。
+ */
+export function createHareStatus({ node }) {
+  return async ({ directory }) => {
+    const onEvent = createStatusTracker((...args) => reportToStatusScript(node, directory, ...args));
+    return { event: async ({ event }) => onEvent(event) };
+  };
+}
+
+// 从前装的插件文件引的是这个名字（hare doctor 会提醒重装）
+export const HareStatus = createHareStatus({ node: 'node' });

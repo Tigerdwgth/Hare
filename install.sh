@@ -79,6 +79,11 @@ zmx_version() {
   printf '%s' "${_zv}"
 }
 
+# in_our_bin <绝对路径>：它就在 <prefix>/bin 里（再链接一次会让链接指向自己）。比的是真实目录：--prefix 可能带尾斜杠或是软链接
+in_our_bin() {
+  [ "$(cd "$(dirname "$1")" && pwd -P)" = "$(cd "${PREFIX}/bin" && pwd -P)" ]
+}
+
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'
@@ -175,9 +180,10 @@ ensure_node() {
   _private="${PREFIX}/node/node-v${NODE_VERSION}-${NODE_OS}-${NODE_ARCH}/bin/node"
   NODE=''
   if [ -n "${HARE_NODE:-}" ]; then
-    _v=$(node_version "${HARE_NODE}")
+    NODE=$(command -v "${HARE_NODE}") || die "HARE_NODE=${HARE_NODE} 找不到"
+    case "${NODE}" in /*) ;; *) die "HARE_NODE 要写绝对路径或 PATH 里的命令名: ${HARE_NODE}" ;; esac
+    _v=$(node_version "${NODE}")
     [ -n "${_v}" ] && version_ge "${_v}" "${NODE_MIN}" || die "HARE_NODE=${HARE_NODE} 不可用或版本太旧（${_v:-跑不起来}），需要 ≥ ${NODE_MIN}"
-    NODE=${HARE_NODE}
     say "用 HARE_NODE 指定的 ${NODE}（v${_v}）"
   elif [ -x "${_private}" ]; then
     NODE=${_private}
@@ -208,7 +214,12 @@ ensure_node() {
     say "已装到 ${PREFIX}/node/${_name}"
   fi
   mkdir -p "${PREFIX}/bin"
+  if in_our_bin "${NODE}"; then
+    say "沿用 ${PREFIX}/bin/node -> $(readlink "${PREFIX}/bin/node")"
+    return
+  fi
   ln -sfn "${NODE}" "${PREFIX}/bin/node"
+  [ -n "$(node_version "${PREFIX}/bin/node")" ] || die "${PREFIX}/bin/node -> ${NODE} 跑不起来（${NODE} 可能又指回了它）。用 HARE_NODE=<node 的真实路径> 重跑"
   say "${PREFIX}/bin/node -> ${NODE}（启动器、托管单元、hook、MCP 都用它）"
 }
 
@@ -229,7 +240,7 @@ ensure_zmx() {
     _found=$(command -v zmx)
     _v=$(zmx_version "${_found}")
     if [ -n "${_v}" ] && version_ge "${_v}" "${ZMX_MIN}"; then
-      [ "${_found}" = "${_ours}" ] || ln -sfn "${_found}" "${_ours}"
+      in_our_bin "${_found}" || ln -sfn "${_found}" "${_ours}"
       say "用 PATH 里的 ${_found}（${_v}）"
       [ "${_v}" = "${ZMX_VERSION}" ] || warn "这不是 Hare 实测的 ${ZMX_VERSION}；升级 / 换 zmx 版本前先在 Dashboard 里收尾，换版本可能结束所有会话"
       return
@@ -312,6 +323,12 @@ install_hare() {
   mkdir "${_in}"
   if [ -n "${REF}" ]; then fetch_source "${_in}"; else fetch_bundle "${_in}"; fi
   _name=$(build_dir_name "${_in}/app")
+  # hare upgrade --force 重装过的那一版在 versions/<名字>-r<时间>，不带后缀的是换下来的旧目录：当前就是这一版时不切回去
+  if [ -L "${PREFIX}/current" ] && [ "$(build_dir_name "${PREFIX}/current" 2>/dev/null)" = "${_name}" ]; then
+    rm -rf "${_in}" "${DL_DIR}"/hare.tar.gz* "${DL_DIR}/source.tar.gz"
+    say "当前就是 ${_name}（${PREFIX}/current -> $(readlink "${PREFIX}/current")），不用换；要重装用 hare upgrade --force"
+    return
+  fi
   if [ -d "${PREFIX}/versions/${_name}" ]; then
     say "版本 ${_name} 已经在 ${PREFIX}/versions/ 里，用现成的"
   else

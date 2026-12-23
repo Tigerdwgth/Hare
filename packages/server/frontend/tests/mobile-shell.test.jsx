@@ -201,6 +201,7 @@ describe('切回前台 / 网络恢复', () => {
     expect(FakeWebSocket.instances).toHaveLength(5);
     expect(latest().url).toContain('/ws?token=tok');
 
+    act(() => { latest().onopen?.(); });
     // 被接管的那个 8s 定时器必须已撤掉，否则会凭空再开一条连接
     act(() => { vi.advanceTimersByTime(30_000); });
     expect(FakeWebSocket.instances).toHaveLength(5);
@@ -454,13 +455,108 @@ describe('新建会话', () => {
   });
 });
 
+// 通知点进来（Service Worker 发 hare-open）、深链接、消息里点会话名：终端都要真的露出来
+describe('打开会话时收起盖住终端的页面', () => {
+  const profile = () => document.querySelector('[role="dialog"][aria-label="个人信息"]');
+  const visibleSession = () => localStorage.getItem('mobileActiveSession');
+  async function openFromLink(sessionId) {
+    await act(async () => { location.hash = `open=${encodeURIComponent(`workbox::${sessionId}`)}`; window.dispatchEvent(new window.HashChangeEvent('hashchange')); });
+  }
+  async function start() {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+  }
+  const openMenuItem = async (label) => {
+    click(byLabel('更多'));
+    click(byText(label));
+    await act(() => vi.dynamicImportSettled());
+  };
+
+  test('用量页开着', async () => {
+    await start();
+    await openMenuItem('用量');
+    expect(host.querySelector('.usage-panel')).not.toBeNull();
+    await openFromLink('cc-two');
+    expect(visibleSession()).toBe('cc-two');
+    expect(host.querySelector('.usage-panel')).toBeNull();
+  });
+
+  test('顶栏的 ⋯ 菜单、个人信息页开着', async () => {
+    await start();
+    click(byLabel('更多'));
+    await openFromLink('cc-two');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await openMenuItem('个人信息');
+    expect(profile()).not.toBeNull();
+    await openFromLink('cc-one');
+    expect(profile()).toBeNull();
+  });
+
+  test('昵称改了还没保存：个人信息页留着，不丢草稿', async () => {
+    await start();
+    await openMenuItem('个人信息');
+    const nickname = profile().querySelector('#profile-nickname');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(nickname, '小明');
+      nickname.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    await openFromLink('cc-two');
+    expect(visibleSession()).toBe('cc-two');
+    expect(profile().querySelector('#profile-nickname').value).toBe('小明');
+  });
+});
+
+describe('会话自己结束', () => {
+  const machineList = (...ids) => ({ type: 'machine_list', machines: ids.map(machineId => ({ machineId, defaultWorkDir: '/work' })) });
+  /** 当前露面的那个终端上的「已结束」横幅（藏着的标签各有各的） */
+  const ended = () => [...host.querySelectorAll('.session-ended-banner')].find(el => el.parentElement.style.display !== 'none') ?? null;
+  async function openBoth() {
+    mount();
+    feedSessions();
+    if (!host.textContent.includes('/work/alpha')) click(byLabel('会话列表'));
+    click(rowByCwd('/work/alpha'));
+    click(byLabel('会话列表'));
+    click(rowByCwd('/work/beta'));
+    await act(() => vi.dynamicImportSettled());
+  }
+
+  test('列表里没有它了：写明已结束，标签能就地关掉，接力给还在跑的那个', async () => {
+    localStorage.setItem('mobileOpenTerminals', JSON.stringify([{ machineId: 'workbox', sessionId: 'long-gone', cwd: '/old', command: ['bash'] }]));
+    await openBoth();                       // 标签：long-gone（早就没了）、cc-one、cc-two（当前）
+    expect(ended()).toBeNull();
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [SESSIONS[0]] }));
+    expect(ended().textContent).toContain('会话已结束或不可见');
+    const input = ended().parentElement.querySelector('textarea[aria-label="终端输入框"]');
+    expect(input.placeholder).toBe('会话已结束或不可见');
+    click(ended().querySelector('button'));
+    expect(localStorage.getItem('mobileActiveSession')).toBe('cc-one');
+    expect(ended()).toBeNull();
+  });
+
+  test('开发机重启：离线到重新报列表之前，都不说会话结束了', async () => {
+    await openBoth();
+    act(() => ws().emit(machineList()));
+    expect(ended()).toBeNull();
+    act(() => ws().emit(machineList('workbox')));
+    expect(ended()).toBeNull();             // 回来了，列表还没到
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: [] }));
+    expect(ended()).not.toBeNull();
+    act(() => ws().emit({ type: 'active_sessions', machineId: 'workbox', sessions: SESSIONS }));   // 崩溃恢复建回来了
+    expect(ended()).toBeNull();
+  });
+});
+
 describe('断线提示', () => {
   test('首次握手时不报警，断开后显示重连提示，连上后消失', () => {
     mount();
     expect(host.textContent).not.toContain('连接中断，正在重连…');
+    act(() => { ws().onopen?.(); });
     act(() => { ws().close(); });
     expect(host.textContent).toContain('连接中断，正在重连…');
-    act(() => { ws().onopen?.(); });
+    act(() => { window.dispatchEvent(new window.Event('online')); });   // 不等退避
+    act(() => { FakeWebSocket.instances.at(-1).onopen?.(); });
     expect(host.textContent).not.toContain('连接中断，正在重连…');
   });
 });
@@ -473,6 +569,28 @@ describe('文件夹', () => {
     const b = Array.from(host.querySelectorAll('.hare-sheet-up button')).find(x => x.textContent.includes(text));
     act(() => b.dispatchEvent(new window.MouseEvent('click', { bubbles: true })));
   };
+
+  test('断线时新建文件夹：命名面板和起好的名字都留着，连上后再点就建', async () => {
+    mount();
+    feedSessions();
+    act(() => ws().emit({ type: 'project_folders', folders: [] }));
+    act(() => { ws().close(); });
+    click(byLabel('新建文件夹'));
+    const input = document.querySelector('.hare-sheet-up input');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '数据合成');
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    pick('创建');
+    expect(host.textContent).toContain('还没连上服务器');
+    expect(document.querySelector('.hare-sheet-up input').value).toBe('数据合成');
+    act(() => { window.dispatchEvent(new window.Event('online')); });
+    const next = FakeWebSocket.instances.at(-1);
+    act(() => { next.onopen(); });
+    pick('创建');
+    expect(next.sent.filter(m => m.type === 'create_folder')).toEqual([{ type: 'create_folder', name: '数据合成', parentId: null }]);
+    expect(document.querySelector('.hare-sheet-up')).toBeNull();
+  });
   const TWO_MACHINES = [{ machineId: 'workbox', defaultWorkDir: '/work' }, { machineId: 'gpubox1', defaultWorkDir: '/home/sam' }];
 
   test('一个文件夹里放着两台开发机的会话：选中哪台都看得到整个文件夹，行上标出机器名', () => {
@@ -611,6 +729,22 @@ describe('会话重命名', () => {
     expect(localStorage.getItem('mobileActiveSession')).toBe('告警排查');
     await act(() => vi.dynamicImportSettled());
     expect(terminals()).toHaveLength(1);               // 还是一个终端，没有多开
+  });
+
+  test('改名后输入框里没发出去的字还在', async () => {
+    mount();
+    feedSessions();
+    click(rowByCwd('/work/alpha'));
+    await act(() => vi.dynamicImportSettled());
+    const composer = () => host.querySelector('[data-terminal-composer]');
+    act(() => {
+      composer().value = '写到一半的话';
+      composer().dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    act(() => {
+      ws().emit({ type: 'session_renamed', machineId: 'workbox', oldSessionId: 'cc-one', newSessionId: 'alerts' });
+    });
+    expect(composer().value).toBe('写到一半的话');
   });
 
   test('别的机器上同名会话改名，不动本机这个标签', () => {

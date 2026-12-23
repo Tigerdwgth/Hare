@@ -4,7 +4,6 @@ import { useT } from '../i18n/react'
 
 interface BottomToolbarProps {
   isEditMode: boolean
-  onOpenClaude: () => void
   onToggleEditMode: () => void
   isDebugMode: boolean
   onToggleDebugMode: () => void
@@ -48,7 +47,6 @@ const btnActive: React.CSSProperties = {
 
 export function BottomToolbar({
   isEditMode,
-  onOpenClaude,
   onToggleEditMode,
   isDebugMode,
   onToggleDebugMode,
@@ -56,12 +54,6 @@ export function BottomToolbar({
   const t = useT()
   const [hovered, setHovered] = useState<string | null>(null)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
-
-  // 原版的 "+ Agent" 按钮是发给 VS Code 宿主去开一个新终端的（openClaude），
-  // 这个应用里没有那个宿主：点了什么都不会发生。与其留一个点了没反应的按钮，
-  // 不如不显示 —— 新建会话走左侧会话列表的「新建」。onOpenClaude 仍留在接口上，
-  // 等哪天把它接到 Dashboard 的 launchInDir 再放出来。
-  void onOpenClaude
 
   return (
     <div style={panelStyle}>

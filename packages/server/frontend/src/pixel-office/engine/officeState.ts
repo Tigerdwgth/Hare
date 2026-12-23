@@ -1,4 +1,4 @@
-import { TILE_SIZE, MATRIX_EFFECT_DURATION, CharacterState, Direction } from '../types.js'
+import { TILE_SIZE, MATRIX_EFFECT_DURATION, CharacterState } from '../types.js'
 import {
   PALETTE_COUNT,
   HUE_SHIFT_MIN_DEG,
@@ -7,13 +7,11 @@ import {
   DISMISS_BUBBLE_FAST_FADE_SEC,
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
-  AUTO_ON_FACING_DEPTH,
-  AUTO_ON_SIDE_DEPTH,
   CHARACTER_SITTING_OFFSET_PX,
   CHARACTER_HIT_HALF_WIDTH,
   CHARACTER_HIT_HEIGHT,
 } from '../../pixel-constants.js'
-import type { Character, Seat, FurnitureInstance, TileType as TileTypeVal, OfficeLayout, PlacedFurniture, TownPlace, AgentPhase } from '../types.js'
+import type { Character, Seat, FurnitureInstance, TileType as TileTypeVal, OfficeLayout, TownPlace, AgentPhase } from '../types.js'
 import { createCharacter, updateCharacter, clearWalk } from './characters.js'
 import { matrixEffectSeeds } from './matrixEffect.js'
 import { isWalkable, getWalkableTiles, findPath } from '../layout/tileMap.js'
@@ -24,7 +22,7 @@ import {
   layoutToSeats,
   getBlockedTiles,
 } from '../layout/layoutSerializer.js'
-import { getCatalogEntry, getOnStateType } from '../layout/furnitureCatalog.js'
+import { isPlannedSeat } from '../layout/townLayout.js'
 
 export class OfficeState {
   layout: OfficeLayout
@@ -44,11 +42,6 @@ export class OfficeState {
   private roomOfSeat: Map<string, string> = new Map()
   /** 房间 key → 该房间内可走的格子 */
   private roomWalkable: Map<string, Array<{ col: number; row: number }>> = new Map()
-  /** Maps "parentId:toolId" → sub-agent character ID (negative) */
-  subagentIdMap: Map<string, number> = new Map()
-  /** Reverse lookup: sub-agent character ID → parent info */
-  subagentMeta: Map<number, { parentAgentId: number; parentToolId: string }> = new Map()
-  private nextSubagentId = -1
 
   constructor(layout?: OfficeLayout) {
     this.layout = layout || createDefaultLayout()
@@ -113,7 +106,7 @@ export class OfficeState {
     this.tileMap = layoutToTileMap(layout)
     this.seats = layoutToSeats(layout.furniture)
     this.blockedTiles = getBlockedTiles(layout.furniture)
-    this.rebuildFurnitureInstances()
+    this.furniture = layoutToFurnitureInstances(layout.furniture)
     this.walkableTiles = getWalkableTiles(this.tileMap, this.blockedTiles)
     this.buildRoomIndex()
 
@@ -249,10 +242,9 @@ export class OfficeState {
    * repeat in balanced rounds with a random hue shift (≥45°).
    */
   private pickDiversePalette(): { palette: number; hueShift: number } {
-    // Count how many non-sub-agents use each base palette (0-5)
+    // Count how many characters use each base palette (0-5)
     const counts = new Array(PALETTE_COUNT).fill(0) as number[]
     for (const ch of this.characters.values()) {
-      if (ch.isSubagent) continue
       counts[ch.palette]++
     }
     const minCount = Math.min(...counts)
@@ -359,6 +351,15 @@ export class OfficeState {
     return null
   }
 
+  /** 能不能让这个人改坐这里：空着、在他自己那间房里，而且楼层计划认得 —— 别的座位下一轮就会被计划挪回去 */
+  canMoveToSeat(agentId: number, seatId: string): boolean {
+    const ch = this.characters.get(agentId)
+    const seat = this.seats.get(seatId)
+    if (!ch || !seat || seat.assigned) return false
+    const room = this.roomOfSeat.get(seatId)
+    return room === (ch.seatId ? this.roomOfSeat.get(ch.seatId) : undefined) && (!room || isPlannedSeat(room, seatId))
+  }
+
   /** Reassign an agent from their current seat to a new seat */
   reassignSeat(agentId: number, seatId: string): void {
     const ch = this.characters.get(agentId)
@@ -441,7 +442,6 @@ export class OfficeState {
       ch.seatId = seatId
       this.moveToSeat(ch, seat, walk)
     }
-    this.rebuildFurnitureInstances()
   }
 
   /** 把人送到指定座位：walk=true 先试着走过去，走不通就直接落座 */
@@ -505,7 +505,7 @@ export class OfficeState {
   /** Walk an agent to an arbitrary walkable tile (right-click command) */
   walkToTile(agentId: number, col: number, row: number): boolean {
     const ch = this.characters.get(agentId)
-    if (!ch || ch.isSubagent) return false
+    if (!ch) return false
     if (!isWalkable(col, row, this.tileMap, this.blockedTiles)) {
       // Also allow walking to own seat tile (blocked for others but not self)
       const key = this.ownSeatKey(ch)
@@ -523,143 +523,6 @@ export class OfficeState {
     return true
   }
 
-  /** Create a sub-agent character with the parent's palette. Returns the sub-agent ID. */
-  addSubagent(parentAgentId: number, parentToolId: string): number {
-    const key = `${parentAgentId}:${parentToolId}`
-    if (this.subagentIdMap.has(key)) return this.subagentIdMap.get(key)!
-
-    const id = this.nextSubagentId--
-    const parentCh = this.characters.get(parentAgentId)
-    const palette = parentCh ? parentCh.palette : 0
-    const hueShift = parentCh ? parentCh.hueShift : 0
-
-    // Find the free seat closest to the parent agent
-    const parentCol = parentCh ? parentCh.tileCol : 0
-    const parentRow = parentCh ? parentCh.tileRow : 0
-    const dist = (c: number, r: number) =>
-      Math.abs(c - parentCol) + Math.abs(r - parentRow)
-
-    let bestSeatId: string | null = null
-    let bestDist = Infinity
-    for (const [uid, seat] of this.seats) {
-      if (!seat.assigned) {
-        const d = dist(seat.seatCol, seat.seatRow)
-        if (d < bestDist) {
-          bestDist = d
-          bestSeatId = uid
-        }
-      }
-    }
-
-    let ch: Character
-    if (bestSeatId) {
-      const seat = this.seats.get(bestSeatId)!
-      seat.assigned = true
-      ch = createCharacter(id, palette, bestSeatId, seat, hueShift)
-    } else {
-      // No seats — spawn at closest walkable tile to parent
-      let spawn = { col: 1, row: 1 }
-      if (this.walkableTiles.length > 0) {
-        let closest = this.walkableTiles[0]
-        let closestDist = dist(closest.col, closest.row)
-        for (let i = 1; i < this.walkableTiles.length; i++) {
-          const d = dist(this.walkableTiles[i].col, this.walkableTiles[i].row)
-          if (d < closestDist) {
-            closest = this.walkableTiles[i]
-            closestDist = d
-          }
-        }
-        spawn = closest
-      }
-      ch = createCharacter(id, palette, null, null, hueShift)
-      ch.x = spawn.col * TILE_SIZE + TILE_SIZE / 2
-      ch.y = spawn.row * TILE_SIZE + TILE_SIZE / 2
-      ch.tileCol = spawn.col
-      ch.tileRow = spawn.row
-    }
-    ch.isSubagent = true
-    ch.parentAgentId = parentAgentId
-    ch.matrixEffect = 'spawn'
-    ch.matrixEffectTimer = 0
-    ch.matrixEffectSeeds = matrixEffectSeeds()
-    this.characters.set(id, ch)
-
-    this.subagentIdMap.set(key, id)
-    this.subagentMeta.set(id, { parentAgentId, parentToolId })
-    return id
-  }
-
-  /** Remove a specific sub-agent character and free its seat */
-  removeSubagent(parentAgentId: number, parentToolId: string): void {
-    const key = `${parentAgentId}:${parentToolId}`
-    const id = this.subagentIdMap.get(key)
-    if (id === undefined) return
-
-    const ch = this.characters.get(id)
-    if (ch) {
-      if (ch.matrixEffect === 'despawn') {
-        // Already despawning — just clean up maps
-        this.subagentIdMap.delete(key)
-        this.subagentMeta.delete(id)
-        return
-      }
-      if (ch.seatId) {
-        const seat = this.seats.get(ch.seatId)
-        if (seat) seat.assigned = false
-      }
-      // Start despawn animation — keep character in map for rendering
-      ch.matrixEffect = 'despawn'
-      ch.matrixEffectTimer = 0
-      ch.matrixEffectSeeds = matrixEffectSeeds()
-      ch.bubbleType = null
-    }
-    // Clean up tracking maps immediately so keys don't collide
-    this.subagentIdMap.delete(key)
-    this.subagentMeta.delete(id)
-    if (this.selectedAgentId === id) this.selectedAgentId = null
-    if (this.cameraFollowId === id) this.cameraFollowId = null
-  }
-
-  /** Remove all sub-agents belonging to a parent agent */
-  removeAllSubagents(parentAgentId: number): void {
-    const toRemove: string[] = []
-    for (const [key, id] of this.subagentIdMap) {
-      const meta = this.subagentMeta.get(id)
-      if (meta && meta.parentAgentId === parentAgentId) {
-        const ch = this.characters.get(id)
-        if (ch) {
-          if (ch.matrixEffect === 'despawn') {
-            // Already despawning — just clean up maps
-            this.subagentMeta.delete(id)
-            toRemove.push(key)
-            continue
-          }
-          if (ch.seatId) {
-            const seat = this.seats.get(ch.seatId)
-            if (seat) seat.assigned = false
-          }
-          // Start despawn animation
-          ch.matrixEffect = 'despawn'
-          ch.matrixEffectTimer = 0
-          ch.matrixEffectSeeds = matrixEffectSeeds()
-          ch.bubbleType = null
-        }
-        this.subagentMeta.delete(id)
-        if (this.selectedAgentId === id) this.selectedAgentId = null
-        if (this.cameraFollowId === id) this.cameraFollowId = null
-        toRemove.push(key)
-      }
-    }
-    for (const key of toRemove) {
-      this.subagentIdMap.delete(key)
-    }
-  }
-
-  /** Look up the sub-agent character ID for a given parent+toolId, or null */
-  getSubagentId(parentAgentId: number, parentToolId: string): number | null {
-    return this.subagentIdMap.get(`${parentAgentId}:${parentToolId}`) ?? null
-  }
-
   setAgentActive(id: number, active: boolean): void {
     const ch = this.characters.get(id)
     if (ch) {
@@ -671,68 +534,7 @@ export class OfficeState {
         ch.path = []
         ch.moveProgress = 0
       }
-      this.rebuildFurnitureInstances()
     }
-  }
-
-  /** Rebuild furniture instances with auto-state applied (active agents turn electronics ON) */
-  private rebuildFurnitureInstances(): void {
-    // Collect tiles where active agents face desks
-    const autoOnTiles = new Set<string>()
-    for (const ch of this.characters.values()) {
-      if (!ch.isActive || !ch.seatId) continue
-      const seat = this.seats.get(ch.seatId)
-      if (!seat) continue
-      // Find the desk tile(s) the agent faces from their seat
-      const dCol = seat.facingDir === Direction.RIGHT ? 1 : seat.facingDir === Direction.LEFT ? -1 : 0
-      const dRow = seat.facingDir === Direction.DOWN ? 1 : seat.facingDir === Direction.UP ? -1 : 0
-      // Check tiles in the facing direction (desk could be 1-3 tiles deep)
-      for (let d = 1; d <= AUTO_ON_FACING_DEPTH; d++) {
-        const tileCol = seat.seatCol + dCol * d
-        const tileRow = seat.seatRow + dRow * d
-        autoOnTiles.add(`${tileCol},${tileRow}`)
-      }
-      // Also check tiles to the sides of the facing direction (desks can be wide)
-      for (let d = 1; d <= AUTO_ON_SIDE_DEPTH; d++) {
-        const baseCol = seat.seatCol + dCol * d
-        const baseRow = seat.seatRow + dRow * d
-        if (dCol !== 0) {
-          // Facing left/right: check tiles above and below
-          autoOnTiles.add(`${baseCol},${baseRow - 1}`)
-          autoOnTiles.add(`${baseCol},${baseRow + 1}`)
-        } else {
-          // Facing up/down: check tiles left and right
-          autoOnTiles.add(`${baseCol - 1},${baseRow}`)
-          autoOnTiles.add(`${baseCol + 1},${baseRow}`)
-        }
-      }
-    }
-
-    if (autoOnTiles.size === 0) {
-      this.furniture = layoutToFurnitureInstances(this.layout.furniture)
-      return
-    }
-
-    // Build modified furniture list with auto-state applied
-    const modifiedFurniture: PlacedFurniture[] = this.layout.furniture.map((item) => {
-      const entry = getCatalogEntry(item.type)
-      if (!entry) return item
-      // Check if any tile of this furniture overlaps an auto-on tile
-      for (let dr = 0; dr < entry.footprintH; dr++) {
-        for (let dc = 0; dc < entry.footprintW; dc++) {
-          if (autoOnTiles.has(`${item.col + dc},${item.row + dr}`)) {
-            const onType = getOnStateType(item.type)
-            if (onType !== item.type) {
-              return { ...item, type: onType }
-            }
-            return item
-          }
-        }
-      }
-      return item
-    })
-
-    this.furniture = layoutToFurnitureInstances(modifiedFurniture)
   }
 
   setAgentTool(id: number, tool: string | null): void {

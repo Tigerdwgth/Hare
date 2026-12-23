@@ -179,16 +179,26 @@ function checkTerminal(unit: InstalledUnit | null): Check[] {
   return out;
 }
 
-function checkConfig(): Check[] {
+const BROKEN_CONFIG_FIX = '修好这个文件（或删掉它后重新 hare join）；终端后端与 relay 两组检查要读它，修好后再跑一次 hare doctor';
+
+/** 配置文件坏在哪；能用、或根本没有这个文件（一律吃默认值）时是 null。 */
+function configProblem(): string | null {
+  const file = paths.getConfigPath();
+  if (!fs.existsSync(file)) return null;
+  let raw: unknown;
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+    return `${file} 不是合法的 JSON（${(e as Error).message}）`;
+  }
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? null : `${file} 的内容不是一个 JSON 对象`;
+}
+
+function checkConfig(problem: string | null): Check[] {
   const g = '配置';
   const file = paths.getConfigPath();
   if (!fs.existsSync(file)) return [bad('fail', g, 'config', `没有配置文件 ${file}`, '用管理员给的邀请码执行 hare join --server <relay> --code <邀请码>')];
-  let raw: Record<string, any>;
-  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
-    return [bad('fail', g, 'config', `${file} 不是合法的 JSON（${(e as Error).message}）`, '修好这个文件（或删掉它后重新 hare join）')];
-  }
+  if (problem) return [bad('fail', g, 'config', problem, BROKEN_CONFIG_FIX)];
   const out: Check[] = [];
-  const cs = raw.centralServer || {};
+  const cs = configLib.readRawConfig().centralServer || {};
   out.push(cs.enabled && cs.url && cs.machineToken ? ok(g, 'config', `配置 ${file}：machineId=${configLib.getMachineId()}，relay=${cs.url}`)
     : bad('fail', g, 'config', `${file} 里 centralServer 不完整（enabled / url / machineToken）`, 'hare join --server <relay> --code <邀请码>'));
   const mode = fs.statSync(file).mode & 0o777;
@@ -305,6 +315,7 @@ function checkAgents(home: string): { checks: Check[]; claudeBareNode: boolean }
     if (!present) continue;
     let hooks: string[] = [];
     let mcp = false;
+    let barePathNode = false;   // 从前的 OpenCode 插件不带 Node 路径，用 PATH 里那份
     if (name === 'Claude Code') {
       hooks = statusCommands(readJsonOr(path.join(home, '.claude', 'settings.json'))?.hooks);
       claudeBareNode = hooks.some((c) => /^node\s/.test(c));
@@ -314,11 +325,15 @@ function checkAgents(home: string): { checks: Check[]; claudeBareNode: boolean }
       try { mcp = /^\[mcp_servers\.hare\]/m.test(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8')); } catch { mcp = false; }
     } else {
       const plugin = path.join(home, '.config', 'opencode', 'plugins', 'hare-status.js');
-      hooks = fs.existsSync(plugin) ? [`"${(/from ("[^"]+")/.exec(fs.readFileSync(plugin, 'utf8'))?.[1] || '""').slice(1, -1)}"`] : [];
+      const text = fs.existsSync(plugin) ? fs.readFileSync(plugin, 'utf8') : '';
+      const node = /createHareStatus\(\{ node: ("[^"]+")/.exec(text)?.[1];
+      hooks = text ? [`${/from ("[^"]+")/.exec(text)?.[1] || ''} ${node || ''}`] : [];
+      barePathNode = !!text && !node;
       mcp = ['opencode.json', 'opencode.jsonc'].some((f) => { try { return /"hare"\s*:/.test(fs.readFileSync(path.join(home, '.config', 'opencode', f), 'utf8')); } catch { return false; } });
     }
     if (!hooks.length) checks.push(bad('warn', g, `hooks.${name}`, `${name} 没装状态上报 hook（Dashboard 上看不到它忙 / 等你）`, hookFix));
     else if (!hooks.every(scriptsExist)) checks.push(bad('fail', g, `hooks.${name}`, `${name} 的状态 hook 指向的脚本不存在（代码挪过位置？）`, hookFix));
+    else if (barePathNode) checks.push(bad('warn', g, `hooks.${name}`, `${name} 的状态插件是旧版写的，用的是 PATH 里的 node；那份低于 ${MIN_NODE} 时状态灯不动`, hookFix));
     else checks.push(ok(g, `hooks.${name}`, `${name} 的状态上报 hook 已装`));
     checks.push(mcp ? ok(g, `mcp.${name}`, `${name} 已注册 hare MCP 工具`) : bad('warn', g, `mcp.${name}`, `${name} 没注册 hare MCP 工具（会话间消息 / 任务看板）`, mcpFix));
   }
@@ -344,13 +359,15 @@ export async function runDoctor({ home = os.homedir() }: { home?: string } = {})
   const unit = readInstalledUnit();
   const agents = checkAgents(home);
   const daemon = require('./daemon.js') as { isRunning(): boolean };
+  // 配置坏了的话，读配置的检查项只会抛一串堆栈：跳过它们，由「配置」那一项说清楚
+  const problem = configProblem();
   const checks = [
     ok('版本', 'version', `本机代码 ${describe(buildInfo())}（${paths.repoRoot()}）；终端 zmx`),
     ...checkNode(unit, agents.claudeBareNode),
     await checkNodePty(),
-    ...checkTerminal(unit),
-    ...checkConfig(),
-    ...await checkRelay(daemon.isRunning()),
+    ...(problem ? [] : checkTerminal(unit)),
+    ...checkConfig(problem),
+    ...(problem ? [] : await checkRelay(daemon.isRunning())),
     ...checkDaemonAndService(unit),
     ...agents.checks,
     ...checkDisk(),

@@ -92,6 +92,20 @@ test('脱敏规则表：各类有前缀的凭据都换成 [REDACTED:类型]，�
   assert.equal(redact('export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG').text, 'export AWS_SECRET_ACCESS_KEY=[REDACTED:env_secret]');
   assert.equal(redact('{"password": "hunter22"}').text, '{"password": "[REDACTED:env_secret]"}');
   assert.equal(redact('OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx').redactions, 1, '已被前缀规则换掉的不重复计数');
+  const hidden = [
+    ['headers = {"Authorization": "Basic dXNlcjpwYXNzd29yZA=="}', 'headers = {"Authorization": "Basic [REDACTED:auth_header]"}'],
+    ["{'Authorization': 'token abcdef1234'}", "{'Authorization': 'token [REDACTED:auth_header]'}"],
+    ['PASSWORD="p,w;d9secret" next', 'PASSWORD="[REDACTED:env_secret]" next'],
+    ['PASSWORD="abcd,rest"', 'PASSWORD="[REDACTED:env_secret]"'],
+    ['{"password": "p w long", "user": "alice"}', '{"password": "[REDACTED:env_secret]", "user": "alice"}'],
+    ["export DB_PASSWORD='a b\\'c d'", "export DB_PASSWORD='[REDACTED:env_secret]'"],
+    ['Key: hare_AbcDefGhjKmnPQRstu2-_3', 'Key: [REDACTED:hare_pair_key]'],
+    ['harefile_AbcDefGhjKmnPQRstu2-_3 五分钟内有效', '[REDACTED:hare_pair_key] 五分钟内有效'],
+  ];
+  for (const [text, expected] of hidden) assert.deepEqual(redact(text), { text: expected, redactions: 1 }, text);
+  for (const text of ['hare_suggest_target', 'hare_AbcDefGhjKmnPQRstu2-_3_and_more', 'PASSWORD="\n下一行 "普通输出"']) {
+    assert.deepEqual(redact(text), { text, redactions: 0 });
+  }
   assert.deepEqual(redact('普通的输出 key words, token count = 3'), { text: '普通的输出 key words, token count = 3', redactions: 0 });
 });
 
@@ -129,6 +143,21 @@ test('命令行参数：带值选项、开关、--k=v、-- 之后全是位置参
     { opts: { m: 'hi there', 'no-reply': true, wait: '30' }, positional: ['m/s'] });
   assert.deepEqual(parseArgs(['id', '--', '-m', 'x']), { opts: {}, positional: ['id', '-m', 'x'] });
   assert.throws(() => parseArgs(['--lines']), (e) => e.code === 'bad_request');
+});
+
+test('--选项=值 里的值可以有换行：任务结论、回复正文、多行的子任务 JSON', async () => {
+  const { run } = require('../lib/messaging/cli');
+  const { runTask } = require('../lib/messaging/task-cli');
+  const sent = [];
+  const io = { stdout: { write() {} }, stderr: { write() {} }, request: async (method, params) => { sent.push(params); throw new P.MessagingError('timeout', 'stop here'); } };
+  await runTask(['done', 'T-1', '--text=第一行\n第二行'], io);
+  assert.equal(sent.at(-1).result, '第一行\n第二行');
+  await run(['reply', 'm-1', '--text=第一行\n第二行'], io);
+  assert.equal(sent.at(-1).text, '第一行\n第二行');
+  const children = [{ key: 'a', title: '甲' }];
+  await runTask(['fanout', '-t', '总任务', `--children=${JSON.stringify(children, null, 2)}`], io);
+  assert.deepEqual(sent.at(-1).children, children);
+  assert.equal(sent.length, 3);
 });
 
 test('daemon 端参数收口：ref 解析成结构化、限值截断、默认值按设计', () => {
@@ -177,7 +206,7 @@ test('agent 字段：有 hook 证据用 hook 报的；没有时只认得出 shel
   for (const cmd of ['claude', 'node', 'codex', 'sleep']) assert.equal(isShellCommand(cmd), false, cmd);
 });
 
-test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里带 phase 与 agent；静默熄灭记 unknown', () => {
+test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里带 phase 与 agent；静默熄灭记 unknown', async () => {
   const client = new WsClient({ url: 'ws://127.0.0.1:1/ws', machineToken: 't', machineId: 'm' });
   const sent = [];
   client._send = (m) => sent.push(m);
@@ -193,7 +222,7 @@ test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里
   assert.equal(client.hookInfo('work').pane, 'zmx:cc-work', '后来的事件没带窗格时沿用之前的');
 
   client.updateHookState('uuid', 'running', 'cc-work', 3000, { hookEvent: 'UserPromptSubmit' });
-  client._expireSilentHooks(3000 + HOOK_SILENCE_LIMIT_MS + 1);
+  await client._expireSilentHooks([], 3000 + HOOK_SILENCE_LIMIT_MS + 1);
   assert.equal(client.hookInfo('work').phase, 'unknown', '静默熄灭的不当 idle（可能卡在某个界面）');
   assert.equal(client.hookInfo('never-seen'), null);
 });

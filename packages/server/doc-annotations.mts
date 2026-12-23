@@ -41,6 +41,11 @@ export class AnnotationError extends Error {
     this.params = params;
   }
 }
+/**
+ * 一段批注文字、一段引用的字数上限。全部批注在一个文件里，每次改动都整份重写，一条几十 MB 的会让所有人的改动都变慢。
+ * 只在写入时查：已经存着的更长的照样载入。
+ */
+const MAX_TEXT = 100_000;
 const obj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
 const text = (x: unknown): x is string => typeof x === 'string' && x.length > 0;
 const time = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && x >= 0;
@@ -127,7 +132,7 @@ export class AnnotationStore {
   }
   change(machineId: string, file: string, author: Author, input: Record<string, any>): Thread[] {
     const next = structuredClone(this.threads);
-    if (['create', 'reply', 'edit'].includes(input.action) && (!text(input.text) || !input.text.trim()))
+    if (['create', 'reply', 'edit'].includes(input.action) && (!text(input.text) || !input.text.trim() || input.text.length > MAX_TEXT))
       throw new AnnotationError('annotation_invalid');
     const comment = (): Comment => ({
       id: randomUUID(),
@@ -138,11 +143,13 @@ export class AnnotationStore {
     });
     if (input.action === 'create') {
       if (!validQuote(input.quote)) throw new AnnotationError('annotation_invalid');
+      const { exact, prefix, suffix, start } = input.quote;
+      if ([exact, prefix, suffix].some((s) => s.length > MAX_TEXT)) throw new AnnotationError('annotation_invalid');
       next.push({
         id: randomUUID(),
         machineId,
         path: file,
-        quote: input.quote,
+        quote: { exact, prefix, suffix, start },
         resolved: false,
         comments: [comment()],
       });

@@ -15,7 +15,9 @@ test('relay sends the configured public HTTPS origin in the authenticated browse
   t.after(() => h.stop());
   async function advertisedOrigin() {
     const tab = await h.browser('alice');
-    return tab.msgs.find(msg => msg.type === 'whoami').publicHttpsOrigin;
+    const whoami = tab.msgs.find(msg => msg.type === 'whoami');
+    assert.deepEqual(whoami.entries, whoami.publicHttpsOrigin ? [whoami.publicHttpsOrigin] : [], 'a single relay lists its public address only');
+    return whoami.publicHttpsOrigin;
   }
   assert.equal(await advertisedOrigin(), null);
 

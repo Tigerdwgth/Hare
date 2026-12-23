@@ -312,6 +312,9 @@ function seatUid(roomKey: string, island: number, tag: string): string {
   return `c:${roomKey}:${island}${tag}`
 }
 
+/** 这个座位是不是楼层计划给这间房安排的（用户自己摆的椅子不算，计划不认它） */
+export const isPlannedSeat = (roomKey: string, uid: string): boolean => uid.startsWith(`c:${roomKey}:`)
+
 /** 一条边上能放几组工位岛：k 组占 SPAN*k + (k-1) 格 */
 function islandsAcross(span: number): number {
   return Math.max(0, Math.floor((span + 1) / TOWN_ISLAND_PITCH))

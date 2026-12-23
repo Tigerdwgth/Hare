@@ -6,6 +6,7 @@ import { taskFormStyles } from './task-ui';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 import { RelationFields } from './TaskRelations';
+import { closeOnEscape } from './useDialogFocus';
 
 // 看板顶部「新建任务」（docs/agent-tasks.md 6.1）：标题、正文、优先级、「需要我审」（默认勾 → reviewer:"human"，
 // 设计 2.2 节：人派出去的活多半想自己过目）、指派 / 自动派 / 先不派、cwd 与 agent 要求。
@@ -61,12 +62,12 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
   return (
     <form
       role="dialog" aria-label={t('tasks.newTask')} onSubmit={submit}
-      onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
+      tabIndex={-1} onKeyDown={closeOnEscape(onClose)}
       style={large ? {
-        minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
+        outline: 'none', minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch',
         display: 'flex', flexDirection: 'column', gap: '10px', padding: '0 14px 10px',
       } : {
-        position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 41,
+        outline: 'none', position: 'absolute', top: '48px', left: '50%', transform: 'translateX(-50%)', zIndex: 41,
         width: 'min(520px, calc(100% - 24px))', maxHeight: 'calc(100% - 60px)', overflowY: 'auto',
         display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px',
         background: T.material, backdropFilter: 'blur(16px)', border: `1px solid ${T.border}`, borderRadius: T.radiusMd, boxShadow: T.shadow,
@@ -88,20 +89,20 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
         <textarea id="task-body" maxLength={TASK_BODY_MAX} rows={5} value={form.body} onChange={e => set({ body: e.target.value })} style={{ ...input, resize: 'vertical' }} />
       </div>
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ fontSize: large ? '0.86rem' : '0.74rem', color: T.textSecondary }}>
+        <label style={{ fontSize: large ? '0.86rem' : T.fontCaption, color: T.textSecondary }}>
           {t('tasks.fieldPriority')}{' '}
           <select aria-label={t('tasks.fieldPriority')} value={form.priority} onChange={e => set({ priority: e.target.value })} style={{ ...input, width: 'auto' }}>
             {TASK_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
           </select>
         </label>
-        <label style={{ fontSize: '0.74rem', color: T.textSecondary, ...choice }}>
+        <label style={{ fontSize: T.fontCaption, color: T.textSecondary, ...choice }}>
           <input type="checkbox" aria-label={t('tasks.needMyReview')} checked={form.needReview} onChange={e => set({ needReview: e.target.checked })} style={box} />
           {t('tasks.needMyReview')}
         </label>
       </div>
       <fieldset style={{ border: `1px solid ${T.border}`, borderRadius: T.radiusSm, padding: '8px 10px', margin: 0 }}>
         <legend style={{ fontSize: label.fontSize, color: T.textMuted }}>{t('tasks.dispatchLegend')}</legend>
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.74rem', color: T.textSecondary }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: T.fontCaption, color: T.textSecondary }}>
           {DISPATCH_CHOICES.map(([v, key]) => (
             <label key={v} style={choice}>
               <input type="radio" name="task-dispatch" value={v} checked={form.dispatch === v} onChange={() => set({ dispatch: v })} style={box} />
@@ -119,7 +120,7 @@ export default function TaskCreateForm({ tasks, activeSessions, presetTarget, on
           </select>
         )}
         {form.dispatch === 'auto' && (
-          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : '0.68rem', color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
+          <div style={{ marginTop: '6px', fontSize: large ? '0.76rem' : T.fontCaption, color: T.textMuted }}>{t('tasks.autoAssignHint')}</div>
         )}
       </fieldset>
       {tasks.list.length > 0 && <RelationFields large={large} list={tasks.list} links={form} set={set} />}

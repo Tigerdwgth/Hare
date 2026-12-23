@@ -18,6 +18,8 @@ const { sanitizeStats, recordPressure, AGENT_KINDS } = require('./placement');
 const { AgentMigrations, BROWSER_TYPES: MIGRATION_BROWSER_TYPES } = require('./migrations');
 const { SessionNotifier } = require('./session-notifier');
 const notifyDelivery = require('./notify-delivery');
+const notifyStore = require('./notify-store');
+const { NotifyStreams, NOTIFY_STREAM_PATH, NOTIFY_STREAM_FEATURE } = require('./notify-stream.mts');
 const { sanitizeTmuxName } = require('../../lib/messaging/protocol');
 const { LocalDocs } = require('./local-docs.mts');
 const { loadConfig } = require('../../lib/config');
@@ -29,17 +31,13 @@ const { parseLaunchOptions } = require('../../lib/launch-options.mts');
 const versionInfo = require('../../lib/version-info.mts');
 // 流量统计（docs/traffic-stats.md）：只记方向 / 类型 / 字节数 / 机器 / 用户，不记内容
 const { createTrafficMeter } = require('./traffic-stats.mts');
-const { STATUS_CODES } = require('node:http');
+const { rejectUpgrade } = require('../../lib/http-proxy.mts');
 
 /** WebSocket 单帧上限（attachToHttpServer 里说明怎么定的）。 */
 const MAX_WS_PAYLOAD = 32 * 1024 * 1024;
 
-/** 升级被拒：回一个空的 HTTP 应答，发完就关。裸 socket 没有 error 监听时，对端提前断开会让进程崩溃。 */
-function refuseUpgrade(socket, status) {
-  socket.on('error', () => {});
-  socket.once('finish', () => socket.destroy());
-  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
-}
+/** 一个浏览器积着没发出去的字节超过这么多就断开：它不读、又一直回 pong 时，relay 的内存会被占满。大于最大的单条回执。 */
+const MAX_BROWSER_BACKLOG = 64 * 1024 * 1024;
 
 const DAEMON_INFO_FIELDS = ['version', 'commit', 'source', 'node', 'platform', 'arch', 'backend'];
 
@@ -57,7 +55,7 @@ function sanitizeDaemonInfo(info) {
   return out;
 }
 
-// 会话对象的 id 字段名不统一：active_sessions 用 sessionId，session_list 用 id。
+// 会话对象的 id 字段名不统一：sessionId 为准，旧数据用 id。
 function sessionIdOf(s) {
   return s?.sessionId || s?.id || null;
 }
@@ -91,11 +89,9 @@ const BROWSER_POLICY = {
   open_terminal:   { session: m => m.sessionId, claimSession: true, folders: m => [m.folderId] },
   // 终端直连的入场票（docs/direct-terminal.md）：与打开这个会话同一条权限规则，被拒回 direct_ticket 带 code
   direct_ticket:   { session: m => m.sessionId, composerReply: 'direct_ticket' },
-  pty_attach:      { session: m => m.sessionId },
   read_session_completion: { session: m => m.sessionId },
   terminal_input:  { session: m => m.sessionId },
   terminal_resize: { session: m => m.sessionId },
-  scroll_to_bottom: { session: m => m.sessionId },
   release_size:    { session: m => m.sessionId },
   close_terminal:  { session: m => m.sessionId },
   stop_terminal:   { session: m => m.sessionId, ownerOnly: true },
@@ -201,7 +197,7 @@ const QUOTA_REFRESH_INTERVAL_MS = 60_000;
 // 开发机周期性推送的消息类型：内容摘要（条数）和上一条一样就不再打日志。
 // 线上这几类每天几千条，全是同一句「machine X → active_sessions (12 active)」，
 // 真正有用的注册 / 改名 / 报错日志反而被淹没。
-const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'session_list', 'hook_event', 'machine_stats', 'account_quota',
+const QUIET_LOG_TYPES = new Set(['active_sessions', 'active_sessions_delta', 'folders', 'hook_event', 'machine_stats', 'account_quota',
   // 文档面板开着时每隔几秒问一次「文档变了没有」，回执同样是周期性的
   'file_content', 'project_docs', 'project_asset', 'site_root_result', 'site_stats']);
 
@@ -213,7 +209,6 @@ const PROJECTIONS = {
     type: 'account_quota', accounts: relay.quotas.visible(relay._quotaMachines(browser)),
   }),
   show_state: (_relay, b, { seenBy, ...msg }) => ({ ...msg, seen: seenBy.includes(b.user.username) }),
-  session_list:    (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   active_sessions: (relay, b, msg) => ({ ...msg, sessions: relay._filterSessions(b, msg.sessions, msg.machineId) }),
   // 项目文件夹：每个人只收到自己的那棵树（管理员也一样，见 session-folders.mts）
   project_folders: (relay, b, msg) => ({ ...msg, folders: projectFolders.listFolders(b.user.username) }),
@@ -335,15 +330,26 @@ function authenticateMachine(token, requestedMachineId) {
 }
 
 // ── 心跳常量 ──────────────────────────────────────────────────
-const PING_INTERVAL = 30_000;   // 每 30s 发一次 ping
-const PONG_TIMEOUT  = 10_000;   // ping 后 10s 内没收到 pong 就判定死连接
+const HEARTBEAT = {
+  pingMs: 30_000,          // 每 30s 发一次 ping
+  pongMs: 10_000,          // ping 后 10s 内没收到 pong、期间也没有收到任何字节，就判定死连接
+  drainBytesPerSec: 100_000, // ping 排在没发完的数据后面：按这个速度给积压的字节加时
+  busyMs: 150_000,         // 大文件把 pong 堵在后面时最多等这么久（20 MB 的上传在 1.5 Mbps 上约 144s）
+  // 只收通知的 App 连接（notify-stream.mts）：每次 ping 都要唤醒手机的无线模块，所以隔得久；锁屏的手机醒过来回 pong 也慢
+  notifyPingMs: 240_000,
+  notifyPongMs: 60_000,
+};
+
+/** 踢掉一条连接时，给关闭握手留多久 */
+const EVICT_GRACE_MS = 2_000;
 
 class RelayServer {
   /**
    * @param {{ preview?: object, traffic?: object }} [opts] preview：直接浏览的上限与时限（config.json 的 server.preview，见 site-preview.mts）；
-   *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）
+   *   traffic：流量统计的时钟 / 上限（traffic-stats.mts，测试注入用）；heartbeat：HEARTBEAT 的时长（测试注入用）
    */
-  constructor({ preview, traffic } = {}) {
+  constructor({ preview, traffic, heartbeat } = {}) {
+    this._heartbeat = { ...HEARTBEAT, ...heartbeat };
     const config = loadConfig().server;
     this.publicHttpsOrigin = httpsOrigin(process.env.HARE_PUBLIC_HTTPS_ORIGIN ?? config.publicHttpsOrigin, 'HARE_PUBLIC_HTTPS_ORIGIN / server.publicHttpsOrigin');
     /** @type {import('./feishu-sync.mts').FeishuSync | null} */
@@ -351,14 +357,14 @@ class RelayServer {
     // 没 initTraffic 时只在内存里计数（单测）
     this.traffic = createTrafficMeter(traffic);
     this.machines = new Map();   // machineId → { ws, sessions, defaultWorkDir, legacyFoldersClaimed }
-    // browserId → { ws, user, ownOnly, watching, lastListHash }
+    // browserId → { ws, user, ownOnly, watching }
     // user = { username, role }，来自 JWT，决定该浏览器能看到/操作哪些会话
     // ownOnly = 管理员的「隐藏他人会话」开关，逐连接生效（同一 admin 换个浏览器互不影响）
     // watching = Map<"machineId:sessionId", {cols,rows}|null>：这条连接正在看哪些会话、
     //   各自声明的终端尺寸（null = 还没报过尺寸，不参与尺寸协商）
     this.browsers = new Map();
     this._browserId = 0;
-    this._pingTimers = new Map();    // ws → { pingInterval, pongTimeout }
+    this._pingTimers = new Map();    // ws → { pingInterval, pongTimeout, pingAt, bytesRead }
     this._sessionSizes = new Map();  // "machineId:sessionId" → 已下发给开发机的权威尺寸
     // 等待定向回执的浏览器：`machineId\0回执类型\0配对字段` → { waiting: Set<browserId>, at }。
     // 回执到达即删；机器断线、浏览器断线时清掉各自的条目；等不到回执的超过 REPLY_TTL_MS 清掉，
@@ -390,6 +396,8 @@ class RelayServer {
         notifyDelivery.deliver(username, { ...event, autoSpawned }).catch(e => console.error(`[notify] ${username} 发送出错:`, e));
       },
     });
+    // 手机 App 只收通知的连接。影响清单的每一处改动都调它的 changed()
+    this.notifyStreams = new NotifyStreams(this);
   }
 
   /** 绑定迁移记录的数据目录（与 users.db 同目录）并重放 migrations.jsonl。启动链里在 listen 之前 await。 */
@@ -658,6 +666,11 @@ class RelayServer {
    */
   _sendTo(browser, msg, raw = null, projected = null) {
     if (!browser || browser.ws.readyState !== 1) return false;
+    if (browser.ws.bufferedAmount > MAX_BROWSER_BACKLOG) {
+      console.warn(`[relay] 浏览器（${browser.user.username}）积压超过上限，断开连接`);
+      browser.ws.terminate();   // 页面重连后重新拿整屏
+      return false;
+    }
     const gate = VISIBILITY[msg.type];
     if (gate && !gate(this, browser, msg)) return false;
     const project = PROJECTIONS[msg.type];
@@ -694,11 +707,6 @@ class RelayServer {
         payload = JSON.stringify(project(this, browser, msg));
         projected?.set(identity, payload);
       }
-    }
-    // 会话列表按连接去重：重连时每个已打开的 tab 都会触发一次回推，内容完全相同
-    if (msg.type === 'session_list') {
-      if (payload === browser.lastListHash) return false;
-      browser.lastListHash = payload;
     }
     browser.ws.send(payload);
     this.traffic.delivered(wireType, Buffer.byteLength(payload), browser.user.username);
@@ -757,7 +765,7 @@ class RelayServer {
   }
 
   // ── 归属：可见性与鉴权 ──────────────────────────────────────
-  // 单一真源是 session-owners 的 canAccess / canAccessFolder，语义见那里。
+  // 单一真源是 session-owners 的 canAccess，语义见那里。
   _canAccess(browser, machineId, sessionId) {
     return owners.canAccess(browser?.user, machineId, sessionId, { ownOnly: !!browser?.ownOnly });
   }
@@ -782,6 +790,15 @@ class RelayServer {
       if (s.phase === 'running' || s.phase === 'idle' || s.phase === 'waiting') load[s.phase]++;
     }
     return load;
+  }
+
+  /** 这个用户现在该处理的会话。机器离线时保留它的，从台账里移除之后不再算；旧全局 token 的机器没有台账，只在连着时算。 */
+  _pendingFor(username, kinds) {
+    return this._notifier.pendingFor(username, {
+      kinds,
+      openSince: (machineId, sessionId) => this._agents.questions.openSince(machineId, sessionId),
+      known: machineId => this.machines.has(machineId) || machineTokens.hasMachine(machineId),
+    });
   }
 
   _defaultOwnerOf(machineId) {
@@ -1094,23 +1111,35 @@ class RelayServer {
   }
 
   // ── 心跳管理 ────────────────────────────────────────────────
-  // 对每个 ws 连接启动 ping 定时器，超时未 pong 则主动断开
-  _startHeartbeat(ws, label) {
+  // 对每个 ws 连接启动 ping 定时器，超时未 pong 则主动断开。
+  // 控制帧插不进一条大消息的中间：慢网上传文件时 pong、下载文件时 ping 都要排队，所以收到的字节还在涨就继续等，
+  // 有没发完的积压就按积压加时；两种情况从第一个没回的 ping 起最多等 busyMs。
+  _startHeartbeat(ws, label, { onPing, ...times } = {}) {
     this._stopHeartbeat(ws);
-    const state = {
-      pingInterval: setInterval(() => {
-        if (ws.readyState !== 1) { this._stopHeartbeat(ws); return; }
-        ws.ping();
-        state.pongTimeout = setTimeout(() => {
-          console.warn(`[relay] 💀 ${label} 心跳超时，断开连接`);
-          ws.terminate();  // 强制断开，触发 close 事件走正常清理流程
-        }, PONG_TIMEOUT);
-      }, PING_INTERVAL),
-      pongTimeout: null,
+    const { pingMs, pongMs, drainBytesPerSec, busyMs } = { ...this._heartbeat, ...times };
+    const socket = ws._socket;
+    const state = { pingInterval: null, pongTimeout: null, pingAt: 0, bytesRead: 0 };
+    const arm = (delay) => {
+      const left = state.pingAt + busyMs - Date.now();
+      state.bytesRead = socket.bytesRead;
+      state.pongTimeout = setTimeout(() => {
+        if (socket.bytesRead > state.bytesRead && Date.now() - state.pingAt < busyMs) { arm(pongMs); return; }
+        console.warn(`[relay] 💀 ${label} 心跳超时，断开连接`);
+        ws.terminate();  // 强制断开，触发 close 事件走正常清理流程
+      }, Math.min(delay, left));
     };
-    ws.on('pong', () => {
-      if (state.pongTimeout) { clearTimeout(state.pongTimeout); state.pongTimeout = null; }
-    });
+    state.pingInterval = setInterval(() => {
+      if (ws.readyState !== 1) { this._stopHeartbeat(ws); return; }
+      // 上一个 ping 还在等时照样发：开发机靠收到 ping 判断连接活着（lib/ws-client.js）。但定时器只有一个
+      const backlog = ws.bufferedAmount;
+      ws.ping();
+      if (!state.pongTimeout) {
+        state.pingAt = Date.now();
+        arm(pongMs + backlog / drainBytesPerSec * 1000);
+      }
+      onPing?.();   // 可能在这里断开连接（_stopHeartbeat），所以放最后
+    }, pingMs);
+    ws.on('pong', () => { clearTimeout(state.pongTimeout); state.pongTimeout = null; });
     this._pingTimers.set(ws, state);
   }
 
@@ -1137,7 +1166,6 @@ class RelayServer {
     console.log(`[relay] machine registered: ${machineId}`);
     // sessionsKnown = 这条连接是否已经报过 active_sessions（以 zmx 为准的真实列表）。
     // 报之前 sessions 是空的，「列表里没有」不能当成「机器上没有」（见 _isUnclaimedNewSession）。
-    // session_list 不算：它出自另一套扫描，失败时会发空数组。
     // lastLogged = 周期性消息上一次打日志时的摘要（见 _logMachineMessage），随连接重建清空
     // capabilities = 这条连接的 register 里声明的能力（旧 daemon 不报，按空处理）
     this.machines.set(machineId, {
@@ -1198,8 +1226,14 @@ class RelayServer {
       this.localDocs.closed(machineId);
       if (this.feishu) this.feishu.onMachineClosed(machineId);
       this._notifier.onMachineClosed(machineId);
-      this._broadcastSessionList();
+      this.notifyStreams.changed();
     }
+  }
+
+  /** 凭据作废的连接：带着关闭码走关闭握手（对端据此续期或停手），但不等一个不回应的对端（ws 默认等 30 秒）。 */
+  _evict(ws, code, reason) {
+    ws.close(code, reason);
+    setTimeout(() => ws.terminate(), EVICT_GRACE_MS).unref();
   }
 
   /**
@@ -1207,12 +1241,14 @@ class RelayServer {
    * 鉴权只发生在握手那一刻，已经建立的连接不会因为台账变了自己断开。
    */
   disconnectMachine(machineId, reason = 'machine token revoked') {
+    this.notifyStreams.changed();
     const m = this.machines.get(machineId);
     if (!m) {
       this._refreshQuotaVisibility(machineId); // join or revoke changed the offline catalog
       return false;
     }
-    try { m.ws.close(4003, reason); } catch {}
+    this._evict(m.ws, 4003, reason);
+    this._handleMachineClose(machineId, m.ws);   // 当场注销：之后还发来的消息不再处理
     return true;
   }
 
@@ -1225,16 +1261,11 @@ class RelayServer {
     if (this.feishu) this.feishu.close();
     for (const m of this.machines.values()) { try { m.ws.close(code, reason); } catch {} }
     for (const b of this.browsers.values()) { try { b.ws.close(code, reason); } catch {} }
+    this.notifyStreams.closeAll(code, reason);
   }
 
   getMachine(machineId) {
     return this.machines.get(machineId);
-  }
-
-  updateSessions(machineId, sessions) {
-    const m = this.machines.get(machineId);
-    if (m) m.sessions = sessions;
-    this._broadcastSessionList();
   }
 
   getAllSessions() {
@@ -1298,18 +1329,13 @@ class RelayServer {
     this._broadcast(this._machineListMessage());
   }
 
-  // 每个浏览器只收到自己有权看到的会话；投影与逐连接的 diff 去重都在 _sendTo 里
-  _broadcastSessionList() {
-    this._broadcast({ type: 'session_list', sessions: this.getAllSessions() });
-  }
-
   /**
-   * 归属或可见范围变更后强制重推会话列表：清掉 per-browser 的 diff 缓存并让各机器重扫，
-   * 否则内容未变会跳过广播，前端要等下一轮轮询才看到结果。
+   * 归属或可见范围变更后重推各机器的会话列表（每个人看到的由投影现算）并让各机器重扫，
+   * 不必等下一轮轮询才看到结果。
    */
   refreshSessionLists() {
+    this.notifyStreams.changed();
     for (const b of this.browsers.values()) {
-      b.lastListHash = '';
       for (const watchKey of [...b.watching.keys()]) {
         const { machineId, id } = owners.parseKey(watchKey);
         if (this._canAccess(b, machineId, id)) continue;
@@ -1322,17 +1348,22 @@ class RelayServer {
         if (!this._canAccess(b, machineId, id)) this.direct.release(b, watchKey, 'revoked');
       }
     }
-    this._broadcastSessionList();
     for (const [machineId, m] of this.machines) {
       this._broadcast({ type: 'active_sessions', machineId, sessions: m.sessions });
     }
     this._toMachines({ type: 'scan_active' });
   }
 
+  /** 能打开这个服务器的地址：集群里每一台（成员会增减，每次现取），只告诉管理员；其他人和单机时是配好的公开 https 地址，没配就没有。 */
+  _entries(user) {
+    if (this.cluster && user.role === 'admin') return this.cluster.cfg.nodes.map(n => new URL(n.url).origin);
+    return this.publicHttpsOrigin ? [this.publicHttpsOrigin] : [];
+  }
+
   _addBrowser(ws, user, ownOnly = false, capabilities = []) {
     const browserId = ++this._browserId;
     const browser = {
-      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(), lastListHash: '',
+      ws, user, ownOnly: !!ownOnly, capabilities, watching: new Map(), pendingOpens: new Map(),
       sessionSenders: capabilities.includes(SESSION_DELTA_CAPABILITY) ? new Map() : null,
     };
     this.browsers.set(browserId, browser);
@@ -1340,27 +1371,18 @@ class RelayServer {
     // 身份下发：前端据此决定是否显示管理员才有的「隐藏他人会话」开关。
     // 走 WS 而不是再开一个 HTTP 接口 —— 身份的真源就是这条连接校验过的 JWT。
     // features：这个 relay 支持的、前端要据此切换做法的功能（新前端连旧 relay 时没有这个字段，按都不支持处理）
-    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE];
+    const features = [sitePreview.FEATURE, 'show/1', DIRECT_FEATURE, NOTIFY_STREAM_FEATURE];
     if (this.feishu) features.push('feishu-doc-sync/1');
-    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin });
+    this._sendTo(browser, { type: 'whoami', username: user.username, role: user.role, features, publicHttpsOrigin: this.publicHttpsOrigin,
+      serverId: notifyStore.serverId(), entries: this._entries(user) });
     if (user.role === 'admin' && this._statusWriteError) this._sendTo(browser, this._statusWriteError);
     // 项目文件夹树排在会话列表前面：先有树，会话到了才能直接落进文件夹里。
     // 前端以「收到过 project_folders」作为显示文件夹入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, { type: 'project_folders' });
     this._sendTo(browser, this._machineListMessage());
     this._sendTo(browser, { type: 'account_quota' });
-    // The aggregate session_list contains the same rows as the machine snapshots
-    // once every connected daemon has sent its first active report.
     for (const [machineId, m] of this.machines) {
       if (m.sessionsKnown) this._sendTo(browser, { type: 'active_sessions', machineId, sessions: m.sessions });
-    }
-    const aggregate = { type: 'session_list', sessions: this.getAllSessions() };
-    if (browser.sessionSenders && browser.sessionSenders.size === this.machines.size) {
-      // Opening restored terminals immediately requests this aggregate again.
-      browser.lastListHash = JSON.stringify(PROJECTIONS.session_list(this, browser, aggregate));
-      this._sendTo(browser, { type: 'session_list_current', machines: [...this.machines.keys()] });
-    } else {
-      this._sendTo(browser, aggregate);
     }
     // 任务看板全量：前端以「收到过 tasks」作为显示看板入口的前提（新前端配旧 relay 时没有入口）
     this._sendTo(browser, this._tasks.listMessage());
@@ -1375,11 +1397,12 @@ class RelayServer {
    * 以 4001 断开。前端收到 4001 会先拿最新票续期再重连，换过新票的设备无感。
    */
   disconnectUser(username) {
-    for (const browser of this.browsers.values()) {
+    this.notifyStreams.disconnect(username);
+    for (const [browserId, browser] of [...this.browsers]) {
       if (browser.user.username !== username) continue;
-      // 关闭握手要等对端回应；直连订阅不等它，当场收回
       this.direct.releaseAll(browser, 'revoked');
-      browser.ws.close(4001, 'Unauthorized');
+      this._evict(browser.ws, 4001, 'Unauthorized');
+      this._removeBrowser(browserId);   // 当场摘掉：之后还发来的消息（终端输入）不再处理
     }
   }
 
@@ -1461,8 +1484,7 @@ class RelayServer {
     // 迁移的文件块与进度同 pty_data 一样是热路径（每 256KB 一条），不打日志；直接浏览的每个文件、每一块同理
     if (msg.type === 'pty_data' || msg.type === 'migrate_chunk' || msg.type === 'migrate_pull' || msg.type === 'migrate_progress'
       || msg.type === 'site_meta' || msg.type === 'site_chunk') return;
-    const detail = msg.type === 'session_list' ? `(${(msg.sessions||[]).length} sessions)` :
-      msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
+    const detail = msg.type === 'active_sessions' ? `(${(msg.sessions||[]).length} active)` :
       msg.type === 'folders' ? `(${(msg.folders||[]).length} folders)` : '';
     const logged = this.machines.get(machineId)?.lastLogged;
     if (logged && QUIET_LOG_TYPES.has(msg.type)) {
@@ -1478,6 +1500,8 @@ class RelayServer {
     try { msg = JSON.parse(raw); } catch { msg = null; }
     this.traffic.ingress('m2b', msg?.type, bytes, null, machineId);
     if (!msg || typeof msg !== 'object') return;
+    // 旧 daemon 连上时先发的一份：行里是 agent 的对话 id，不是会话名；会话列表只认随后的 active_sessions
+    if (msg.type === 'session_list') return;
     this._logMachineMessage(machineId, msg);
 
     if (msg.type === 'register') {
@@ -1544,10 +1568,6 @@ class RelayServer {
     }
     // 会话间消息：agent_* 请求、msg_* 回执、读输出结果（没登记的 agent_* 在里面直接丢弃）
     if (this._agents.handleMachineMessage(machineId, msg)) return;
-    if (msg.type === 'session_list') {
-      this.updateSessions(machineId, msg.sessions || []);
-      return;
-    }
     if (msg.type === 'pty_error' && (!msg.action || msg.action === 'pty_open')) {
       const launch = projectFolders.pendingLaunch(machineId, msg.sessionId);
       if (launch) try { projectFolders.cancelLaunch(machineId, msg.sessionId); } catch (error) {
@@ -1588,13 +1608,17 @@ class RelayServer {
       // 下次重连时 open_terminal 会照旧名**新建**一个空会话（手机切后台就重连，尤其明显）。
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
+      this.notifyStreams.changed();
       return;
     }
     if (msg.type === 'hook_event') {
       this._inferHookSessionOwner(machineId, msg);
       const changed = this._notifier.onHookEvent(machineId, msg);
       this._broadcast({ ...msg, machineId });
-      if (changed) this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
+      if (changed) {
+        this._broadcast({ type: 'active_sessions', machineId, sessions: this.machines.get(machineId).sessions });
+        this.notifyStreams.changed();
+      }
       this._scheduleSessionStatusFlush();
       return;
     }
@@ -1638,8 +1662,6 @@ class RelayServer {
       return;
     }
     // active_sessions 是前端会话列表的真正数据源 —— 隔离的本体。
-    // 开发机实际只发 active_sessions，从不发 session_list —— m.sessions 若只靠
-    // updateSessions 填充会永远是空的，getAllSessions()（归属管理 API 的数据源）跟着为空。
     if (msg.type === 'active_sessions_delta') {
       const machine = this.machines.get(machineId);
       if (!machine?.sessionsKnown || !machine.capabilities.includes(SESSION_DELTA_CAPABILITY)) return;
@@ -1649,8 +1671,8 @@ class RelayServer {
     }
     if (msg.type === 'active_sessions') {
       const m = this.machines.get(machineId);
+      const firstReport = !!m && !m.sessionsKnown;
       if (m) {
-        const firstReport = !m.sessionsKnown;
         if (!Array.isArray(msg.sessions)) return;
         this._notifier.onActiveSessions(machineId, msg.sessions);
         m.sessions = msg.sessions;
@@ -1675,7 +1697,8 @@ class RelayServer {
       }
       this._broadcast({ ...msg, machineId });
       this._scheduleSessionStatusFlush();
-      this._agents.onSessionsUpdated(machineId);   // 等会话状态（phase）变化的 wait
+      this.notifyStreams.changed();
+      this._agents.onSessionsUpdated(machineId, firstReport);   // 等会话状态（phase）变化的 wait
       this._tasks.onSessionsUpdated(machineId);    // 跟随 conversationId、补发派活、自动释放、自动指派
       return;
     }
@@ -1864,7 +1887,10 @@ class RelayServer {
       this._setVisibilityScope(browserId, msg.ownOnly);
     } else if (msg.type === 'read_session_completion') {
       const username = browser.user.username;
-      if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) this._pushSessions(username, msg.machineId);
+      if (this._notifier.read(msg.machineId, msg.sessionId, msg.completionId, username)) {
+        this._pushSessions(username, msg.machineId);
+        this.notifyStreams.changed();
+      }
       this._flushSessionStatus(browser);
     } else if (msg.type === 'open_terminal') {
       // 带着刚签的订阅号 = 这个会话的输出改由开发机直推；没带 = 走 relay（直连断了退回来时，旧订阅在这里收回）
@@ -1887,18 +1913,8 @@ class RelayServer {
       }
       browser.pendingOpens.delete(watchKey());
       this._forwardTerminal(browserId, browser, msg, viewerSize);
-      this._sendTo(browser, { type: 'session_list', sessions: this.getAllSessions() });
     } else if (msg.type === 'terminal_input') {
       this._toMachine(msg.machineId, { type: 'pty_input', sessionId: msg.sessionId, data: msg.data });
-    } else if (msg.type === 'scroll_to_bottom') {
-      // Older pages leave tmux copy-mode before sending input.
-      if (this.machines.get(msg.machineId)?.capabilities.includes('zmx-only/1')) return;
-      if (!this._toMachine(msg.machineId, { type: 'pty_scroll_bottom', browserId, sessionId: msg.sessionId })) {
-        this._sendTo(browser, {
-          type: 'pty_error', action: msg.type, machineId: msg.machineId, sessionId: msg.sessionId,
-          error: 'Machine unavailable', code: 'machine_unavailable',
-        });
-      }
     } else if (msg.type === 'terminal_resize') {
       const size = sanitizeSize(msg.cols, msg.rows);
       if (!size) return;          // 容器没布局好时算出来的假尺寸，丢掉
@@ -1940,8 +1956,6 @@ class RelayServer {
       this._sendTo(browser, issued ? { ...reply, ...issued } : { ...reply, code: 'direct_unavailable' });
     } else if (msg.type === 'list_composer_targets') {
       this._listComposerTargets(browser, msg);
-    } else if (msg.type === 'pty_attach') {
-      if (!browser.watching.has(watchKey())) browser.watching.set(watchKey(), null);
     } else if (msg.type === 'close_terminal') {
       // 关闭浏览器 tab：最后一个观众走了才断 PTY，zmx 始终保留（claude 继续跑）
       this._releaseViewer(browser, watchKey());
@@ -1997,7 +2011,10 @@ class RelayServer {
       }
     } else if (msg.type === 'set_needs_you_hidden') {
       const { username } = browser.user;
-      if (pins.setNeedsYouHidden(username, msg.machineId, msg.sessionId, msg.hidden)) this._pushSessions(username, msg.machineId);
+      if (pins.setNeedsYouHidden(username, msg.machineId, msg.sessionId, msg.hidden)) {
+        this._pushSessions(username, msg.machineId);
+        this.notifyStreams.changed();
+      }
     } else if (msg.type === 'pin_session') {
       this._setPinned(browser, msg.machineId, msg.sessionId, msg.pinned);
     } else if (msg.type === 'list_session_messages') {
@@ -2097,12 +2114,12 @@ class RelayServer {
   }
 
   /**
-   * 单条消息处理出错只丢这一条：异常冒到 ws 的事件回调外面就是整个进程退出。
+   * 单条消息、一次定时任务出错只丢这一次：异常冒到 ws 事件或定时器的回调外面就是整个进程退出（磁盘满时任何写入都会抛）。
    * 开发机消息里顺带的项目文件夹写入（导入、改名、清理）也单独包一层：落盘失败时 session-folders.mts
    * 已把内存退回、下一轮上报原样重来，不能让它打断同一条消息后面的处理（会话列表照样要广播）。
    */
   _safely(label, fn) {
-    try { fn(); } catch (e) { console.error(`[relay] ${label} 消息处理失败:`, e); }
+    try { fn(); } catch (e) { console.error(`[relay] ${label} 处理失败:`, e); }
   }
 
   /**
@@ -2166,11 +2183,15 @@ class RelayServer {
         socket.destroy();
         return;
       }
+      if (url.pathname.endsWith(NOTIFY_STREAM_PATH)) {
+        this.notifyStreams.upgrade(req, socket, head);
+        return;
+      }
       const auth = this._authenticateUpgrade(req, url);
       if (!auth) {
         // 浏览器看不到这个 401（只看到没连上就 1006），前端据此去续期（Dashboard.jsx / mobile/useRelay.js）；
         // daemon 认 HTTP 401（lib/reconnect-backoff.mts 的 rejected）
-        refuseUpgrade(socket, 401);
+        rejectUpgrade(socket, 401);
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -2207,7 +2228,7 @@ class RelayServer {
             this._safely(`machine(${machineId})`, () => this.handleMachineMessage(machineId, data.toString(), data.length));
           }
         });
-        ws.on('close', () => this._handleMachineClose(machineId, ws));
+        ws.on('close', () => this._safely(`machine(${machineId}) 断开`, () => this._handleMachineClose(machineId, ws)));
         return;
       }
 
@@ -2224,7 +2245,7 @@ class RelayServer {
       ws.on('message', (data) => this._safely(`browser(#${browserId})`, () => this.handleBrowserMessage(browserId, data.toString(), data.length)));
       ws.on('close', () => {
         this._stopHeartbeat(ws);
-        this._removeBrowser(browserId);
+        this._safely(`browser(#${browserId}) 断开`, () => this._removeBrowser(browserId));
       });
     });
   }

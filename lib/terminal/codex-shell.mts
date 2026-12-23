@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CODEX_IMAGE_ENV, paneLocalCommand } from './codex-launch.mts';
 import { socketDirOrNull } from './zmx-exec.mts';
+import { quoteShellArg } from '../shell-quote.mts';
 
 export const BLOCK_BEGIN = '# >>> hare codex >>>';
 export const BLOCK_END = '# <<< hare codex <<<';
@@ -14,11 +15,6 @@ export const BLOCK_END = '# <<< hare codex <<<';
 /** `codex --help` 的输出里有没有 --no-daemon：有才说明这版 Codex 有共享后台、也认这个参数。 */
 export function helpOffersNoDaemon(help: string): boolean {
   return /(^|\s)--no-daemon\b/m.test(help);
-}
-
-/** 单引号包起来给 sh / bash / zsh 用。 */
-function shellQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 /**
@@ -31,7 +27,7 @@ export function shellBlock(node: string, script: string): string {
     BLOCK_BEGIN,
     '# Written by Hare: in Hare terminal sessions the Codex TUI starts with --no-daemon so Hare sees its status, and may show images.',
     'function codex {',
-    `  if [ -n "\${ZMX_SESSION-}" ] && ${shellQuote(node)} ${shellQuote(script)} "$@"; then`,
+    `  if [ -n "\${ZMX_SESSION-}" ] && ${quoteShellArg(node)} ${quoteShellArg(script)} "$@"; then`,
     `    ${CODEX_IMAGE_ENV} command codex --no-daemon "$@"`,
     '  else',
     '    command codex "$@"',

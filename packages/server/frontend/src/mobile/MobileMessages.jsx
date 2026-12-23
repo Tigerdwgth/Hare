@@ -6,6 +6,7 @@ import {
 } from '../MessageThreads';
 import { MobileSheetShell } from './MobileSheet';
 import { useT } from '../i18n/react';
+import { useBackLayer } from '../back-stack';
 import GroupMessageForm from '../GroupMessageForm';
 
 // 手机版的会话间消息（docs/session-messaging.md 6.2），第一期只读。懒加载，不进首屏块。
@@ -17,7 +18,6 @@ const ROW_MIN_HEIGHT = 56;
 
 function PageHeader({ title, onBack, backLabel }) {
   const T = useTheme();
-  const t = useT();
   return (
     <div style={{
       display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px',
@@ -50,12 +50,13 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
   const [openId, setOpenId] = useState(null);
   // 线程被 relay 删掉了（终态且已取走）就回到列表，不留一个空页
   const thread = openId ? threads.find(item => item.threadId === openId) || null : null;
+  useBackLayer(thread !== null, () => setOpenId(null));
 
   if (thread) {
     return (
       <div role="dialog" aria-label={t('mobile.threadAria')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
         <PageHeader title={`${senderLabel(thread.first, sessionLabel)} → ${sessionLabel(thread.to)}`} onBack={() => setOpenId(null)} backLabel={t('mobile.backToMessages')} />
-        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px 16px' }}>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '8px 12px calc(16px + var(--safe-bottom))' }}>
           <ThreadConversation thread={thread} sessionLabel={sessionLabel} onOpenSession={onOpenSession} onSeen={onSeen} />
         </div>
       </div>
@@ -66,7 +67,7 @@ export default function MobileMessagesPage({ threads, hasMore, sessionLabel, can
     <div role="dialog" aria-label={t('mobile.sessionMessages')} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', background: T.bgBase }}>
       <PageHeader title={t('mobile.sessionMessages')} onBack={onClose} backLabel={t('mobile.closeMessages')} />
       {groupSend && <GroupMessageForm {...groupSend} />}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingBottom: 'var(--safe-bottom)' }}>
         {threads.length === 0 && <EmptyThreads text={t('mobile.noMessages')} />}
         {threads.map(item => (
           <button

@@ -44,3 +44,21 @@ describe('写死的旧强调色', () => {
     }
   });
 });
+
+// 写了一个谁也没定义的变量时，浏览器一声不吭地用后备值（或继承值）：飞书的错误文字就这样在浅色主题下一直是 3.1:1 的淡红
+test('src/ 里 var(--…) 用到的变量都有定义', () => {
+  const files = filesUnder(SRC).filter((f) => /\.(css|jsx?|tsx?)$/.test(f));
+  const texts = [...files, 'packages/server/frontend/index.html', 'packages/server/frontend/mobile.html'].map((file) => ({ file, text: readText(file) }));
+  // 定义：CSS 或行内样式里的「--名字: 值」，或者脚本 setProperty('--名字', …)
+  const defined = new Set(texts.flatMap(({ text }) => [...text.matchAll(/(--[a-z][\w-]*)['"]?\s*:|setProperty\(\s*['"](--[\w-]+)/gi)].map((m) => m[1] ?? m[2])));
+  const missing = texts.flatMap(({ file, text }) => [...text.matchAll(/var\((--[\w-]+)/g)].filter((m) => !defined.has(m[1])).map((m) => `${file} ${m[1]}`));
+  expect([...new Set(missing)]).toEqual([]);
+});
+
+// 最小的界面文字是 fontCaption（12px，docs/appearance.md）。文档面板、手机页和小镇画布里的浮层还没换完，先不查
+test('src/ 里没有写死的、小于 12px 的字号', () => {
+  const hits = sources().filter((f) => !/^src\/(docs|mobile|pixel-[\w-]+)\//.test(f)).flatMap((file) =>
+    readText(`packages/server/frontend/${file}`).split('\n').flatMap((line, i) =>
+      (line.match(/fontSize:[^,}]*/g) ?? []).filter((v) => [...v.matchAll(/'(0\.\d+)rem'/g)].some((m) => Number(m[1]) < 0.75)).map((v) => `${file}:${i + 1} ${v}`)));
+  expect(hits).toEqual([]);
+});

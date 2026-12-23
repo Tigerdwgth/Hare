@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import collector from './usage-collector.js';
 import paths from './paths.js';
+import { writeFileAtomic } from './atomic-file.js';
 
 export const REPORT_INTERVAL_MS = 60 * 60_000;
 // daemon 刚起来时要恢复会话、连 relay，扫日志的活往后放一放
@@ -42,6 +43,7 @@ export class UsageReporter {
   private readonly statePath: string;
   private running: Promise<void> | null = null;
   private timers: NodeJS.Timeout[] = [];
+  private corruptLogged = false;
 
   constructor(opts: ReporterOptions) {
     this.opts = opts;
@@ -53,13 +55,22 @@ export class UsageReporter {
     return `${collector.reportMachineId(this.opts.config)}@${this.opts.config.centralServer?.url}`;
   }
 
+  /** 状态文件坏了（断电后剩个空文件）就当没补过：重复报只覆盖不累加，补成功后会重写它。 */
   private readState(): ReporterState {
+    let raw: string;
     try {
-      const state = JSON.parse(fs.readFileSync(this.statePath, 'utf8'));
-      return { backfilled: Array.isArray(state.backfilled) ? state.backfilled : [] };
+      raw = fs.readFileSync(this.statePath, 'utf8');
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { backfilled: [] };
       throw error;
+    }
+    try {
+      const { backfilled } = JSON.parse(raw);
+      return { backfilled: Array.isArray(backfilled) ? backfilled : [] };
+    } catch (error) {
+      if (!this.corruptLogged) this.opts.log(`用量上报的状态文件 ${this.statePath} 读不懂，重新补一次历史：${(error as Error).message}`);
+      this.corruptLogged = true;
+      return { backfilled: [] };
     }
   }
 
@@ -67,10 +78,7 @@ export class UsageReporter {
     const state = this.readState();
     if (state.backfilled.includes(key)) return;
     state.backfilled.push(key);
-    fs.mkdirSync(path.dirname(this.statePath), { recursive: true });
-    const tmp = `${this.statePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-    fs.renameSync(tmp, this.statePath);
+    writeFileAtomic(this.statePath, JSON.stringify(state, null, 2));
   }
 
   /** 采集并上报一次。上一次还没跑完就等它，不会同时扫两遍日志。 */
@@ -84,17 +92,18 @@ export class UsageReporter {
   private async report(): Promise<void> {
     const { config, log } = this.opts;
     const key = this.backfillKey();
-    const backfill = !this.readState().backfilled.includes(key);
-    const lookbackDays = backfill ? null : (config.usage?.lookbackDays || 7);
-    const scope = backfill ? '全部历史' : `近 ${lookbackDays} 天`;
+    let scope = '';
     try {
+      const backfill = !this.readState().backfilled.includes(key);
+      const lookbackDays = backfill ? null : (config.usage?.lookbackDays || 7);
+      scope = backfill ? '（全部历史）' : `（近 ${lookbackDays} 天）`;
       const result = await collector.collectAndReport(config, { lookbackDays, relayUrl: this.opts.relayUrl() });
-      log(`用量上报（${scope}）：${result.written}/${result.collected} 条 → ${result.url}`);
+      log(`用量上报${scope}：${result.written}/${result.collected} 条 → ${result.url}`);
       for (const e of result.errors) log(`用量采集 ${e.agent} 失败（其余照报）：${e.message}`);
       // 某一路（如 codex）这次没采到：它的旧历史还没报过，下次接着补全部
       if (backfill && result.errors.length === 0) this.markBackfilled(key);
     } catch (error) {
-      log(`用量上报（${scope}）失败，下个小时再试：${(error as Error).message}`);
+      log(`用量上报${scope}失败，下个小时再试：${(error as Error).message}`);
     }
   }
 

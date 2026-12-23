@@ -14,7 +14,13 @@ globalThis.hareBridgeProbe = (waitMs = 3000) => new Promise((resolve) => {
   if (ios) {
     ios.postMessage(request).then((reply) => finish(reply, null), (error) => finish(null, String(error?.message ?? error)));
   } else {
-    android.onmessage = (event) => finish(event.data, null);
+    // /m 自己也在用这座桥：只收下自己那条的应答，别的照旧交给页面
+    const page = android.onmessage;
+    android.onmessage = (event) => {
+      if (JSON.parse(event.data).id !== 'probe') { page?.(event); return; }
+      android.onmessage = page;
+      finish(event.data, null);
+    };
     android.postMessage(request);
   }
 });

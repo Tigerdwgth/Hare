@@ -3,6 +3,7 @@
 //   - 没凭据 / 登录票不对 / 机器 token 不对：HTTP 401，不回 101、relay 里也不出现这条连接；
 //   - 机器 token 不对但带着有效登录票：照旧按浏览器接入（与以前的顺序一致）；正常的开发机、浏览器不受影响；
 //   - 已鉴权的连接发超过 32 MiB 的帧（含压缩后很小、解压后超限的）：以 1009 关闭；27 MiB 级别的帧（20 MB 文件上传）照常收。
+//   - 改密码 / 撤销机器 token：对端不理会关闭帧、继续发消息，也当场失效，两秒后断开。
 import assert from 'node:assert/strict';
 import { test, before, after } from 'node:test';
 import WebSocket from 'ws';
@@ -84,4 +85,38 @@ test('已鉴权的连接：超过 32 MiB 的帧以 1009 关闭（压缩后很小
   });
   big.ws.send('a'.repeat(33 * 1024 * 1024));
   assert.equal(await closed, 1009);
+});
+
+/** 收到关闭帧不回应、照样当连接还开着的客户端。 */
+function ignoreClose(ws: WebSocket): Promise<unknown> {
+  (ws as unknown as { _receiver: import('node:events').EventEmitter })._receiver.removeAllListeners('conclude');
+  return new Promise(resolve => ws.once('close', resolve));
+}
+const within = (done: Promise<unknown>, ms: number) => Promise.race([done.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), ms))]);
+
+test('改密码后，不理会关闭帧的旧连接再发的终端输入不转给开发机，两秒后断开', async () => {
+  h.owners.setOwner('workbox', 'main', 'alice');
+  const machine = await h.machine('workbox', [{ sessionId: 'main' }]);
+  const thief = await h.browser('alice');
+  const input = (data: string) => thief.send(JSON.stringify({ type: 'terminal_input', machineId: 'workbox', sessionId: 'main', data }));
+  input('YQ==');
+  await waitFor(() => machine.msgs.find(m => m.type === 'pty_input'), '改密码前照常转发');
+  const closed = ignoreClose(thief);
+  h.relay.disconnectUser('alice');
+  input('Yg==');
+  const { ws: probe } = await attempt(url(`?token=${encodeURIComponent(h.jwts.alice!)}`));
+  probe.send(JSON.stringify({ type: 'terminal_input', machineId: 'workbox', sessionId: 'main', data: 'Yw==' }));
+  await waitFor(() => machine.msgs.find(m => m.type === 'pty_input' && m.data === 'Yw=='), '新连接照常');
+  assert.deepEqual(machine.msgs.filter(m => m.type === 'pty_input').map(m => m.data), ['YQ==', 'Yw==']);
+  assert.equal(await within(closed, 4_000), true, '旧连接断开');
+});
+
+test('撤销机器 token 后，不理会关闭帧的旧连接当场注销，之后报的会话不认，两秒后断开', async () => {
+  const machine = await h.machine('workbox', [{ sessionId: 'main' }]);
+  const closed = ignoreClose(machine);
+  h.relay.disconnectMachine('workbox');
+  assert.equal(h.relay.machines.has('workbox'), false);
+  machine.send(JSON.stringify({ type: 'active_sessions', sessions: [{ sessionId: 'forged' }] }));
+  assert.equal(await within(closed, 4_000), true, '旧连接断开');
+  assert.deepEqual(h.relay.getAllSessions(), []);
 });

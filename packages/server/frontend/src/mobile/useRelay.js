@@ -5,18 +5,16 @@ import { mergeActiveSessions, dropOfflineMachines, renameListedSession } from '.
 import { useReportedMachines } from '../composer-session';
 import { isSameSession } from '../session-key';
 import { applyPin, applyNeedsYouHidden } from '../session-pins';
-import { parseWsMessage } from '../ws-message';
-import { loadHideOthers } from '../machine-prefs';
 import { playSound } from '../sound';
 import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
-import useMachineLoad from '../useMachineLoad';
+import { createMachineLoadStore } from '../machine-load-store';
 import useNotices from '../useNotices';
-import { reportSessionAction } from '../session-action-feedback';
+import { reportSessionAction, sendOrNotify } from '../session-action-feedback';
 import useMigrations from '../useMigrations';
 import useProjectFolders from '../useProjectFolders';
-import { t } from '../i18n';
-import { createReconnector } from '../relay-reconnect';
+import { openRelayConnection } from '../relay-reconnect';
+import { nativeApp } from '../native/app';
 import { usePendingSessionActions } from '../usePendingSessionActions';
 
 // 手机版与 relay 的连接：一条 WebSocket + 它带来的全部会话状态。
@@ -63,8 +61,8 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const wsRef = useRef(null);
   // 断线后下一次自动重连的时刻（横幅倒计时）；reconnectNow 给横幅的「立即重连」
   const [retryAt, setRetryAt] = useState(null);
-  const reconnectRef = useRef(null);
-  const reconnectNow = useCallback(() => reconnectRef.current?.now(), []);
+  const relayRef = useRef(null);
+  const reconnectNow = useCallback(() => relayRef.current?.now(), []);
   // 重连要用最新的票：续期会换票，而连接的 effect 只在登录态变化时重建，闭包里的 token 会过时
   const tokenRef = useRef(token);
   useEffect(() => { tokenRef.current = token; }, [token]);
@@ -99,19 +97,14 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
   const projectFolders = useProjectFolders(send, setActiveSessions, notify);
   const handleFolderMessage = projectFolders.handleMessage;
   // 机器负载（machine_list 的 stats/load 与 machine_stats），机器胶囊里显示
-  const machineLoad = useMachineLoad();
+  const [machineLoad] = useState(createMachineLoadStore);
   const handleLoadMessage = machineLoad.handleMessage;
 
   const loggedIn = Boolean(token);
   useEffect(() => {
     if (!loggedIn) return undefined;
-    // 退避节奏、切回前台 / 网络恢复时立刻重连，与桌面版共用（relay-reconnect.ts）。
-    // 手机锁屏、切后台期间网络常常是断的，连续失败会把退避推到 30s 上限；解锁回来不能让横幅挂半分钟。
-    const reconnect = createReconnector(createWs, setRetryAt);
-    reconnectRef.current = reconnect;
-
-    function handleMessage(msg) {
-      if (isPendingLaunchError(wsRef.current, msg)) return;
+    function handleMessage(msg, socket) {
+      if (isPendingLaunchError(socket, msg)) return;
       if (handleQuotaMessage(msg)) return;
       if (handleSessionMessage(msg)) return;   // session_messages / session_message
       if (handleTaskMessage(msg)) return;      // 看板：tasks / task / task_result / task_error …
@@ -124,12 +117,14 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
         setUsername(msg.username || '');
         setRelayFeatures(msg.features || null);   // 旧 relay 不带：按都不支持处理（文档里的 HTML 退回单文件方式）
         setPublicHttpsOrigin(msg.publicHttpsOrigin);
+        nativeApp?.signedIn(msg);
       } else if (msg.type === 'machine_list') {
         setMachines(msg.machines);
+        recordReport({ online: msg.machines });
         // 下线的机器不会再推空的 active_sessions，它的会话要在这里摘掉（见 session-merge.js）
         setActiveSessions(prev => dropOfflineMachines(prev, msg.machines));
       } else if (msg.type === 'active_sessions') {
-        recordReport(msg.machineId);
+        recordReport({ reported: msg.machineId });
         setActiveSessions(prev => mergeActiveSessions(prev, msg.sessions, msg.machineId));
       } else if (msg.type === 'session_stopped') {
         setActiveSessions(prev => prev.filter(s => !isSameSession(s, msg.machineId, msg.sessionId)));
@@ -149,85 +144,50 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       }
     }
 
-    function createWs() {
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
-      // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
-      const scope = loadHideOthers() ? '1' : '0';
-      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
-      wsRef.current = socket;
-      setWs(socket);
-
-      let opened = false;
-      socket.onopen = () => {
-        opened = true;
-        setRelayState('open');
-        reconnect.connected();
-      };
-      socket.onmessage = (e) => {
-        const msg = parseWsMessage(e);
-        if (!msg) return;
-        handleMessage(msg);
-      };
-      socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
-      socket.onclose = (e) => {
+    // 建连、认出已经断掉的连接、断线重连，与桌面版共用（relay-reconnect.ts）
+    const relay = openRelayConnection({
+      ticketRef: tokenRef,
+      onSocket: (socket) => { wsRef.current = socket; setWs(socket); },
+      onOpen: () => setRelayState('open'),
+      onMessage: handleMessage,
+      onDown: () => {
         setRelayState('disconnected');
         resetPendingActions();
-        recordReport(null);
-        // 没连上就断（!opened）：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，同样先续期（见 Dashboard.jsx）
-        if (e.code === 4001 || !opened) {
-          // 票失效不等于登录失效：多半只是改过密码 / 服务端撤销了旧版本，先续期换票。
-          // 真被撤销时续期被拒，调用方会退出登录，组件卸载时重连器已停，不再重连。
-          Promise.resolve(handlersRef.current.onAuthFailed()).then((fresh) => {
-            if (fresh) tokenRef.current = fresh;
-            reconnect.schedule();
-          });
-          return;
-        }
-        reconnect.schedule();
-      };
-    }
-
-    createWs();
-    return () => {
-      reconnect.dispose();
-      wsRef.current?.close();
-    };
+        recordReport('disconnected');
+      },
+      renewTicket: () => handlersRef.current.onAuthFailed(),
+      onRetryAt: setRetryAt,
+    });
+    relayRef.current = relay;
+    return () => relay.dispose();
   }, [loggedIn, handleQuotaMessage, handleSessionMessage, handleTaskMessage, handleMigrationMessage, handleLoadMessage, handleFolderMessage, handlePendingAction, resetPendingActions, notify]);
 
 
+  const request = useCallback(msg => sendOrNotify(send, notify, msg), [send, notify]);
   const stopSession = useCallback((machineId, sessionId) => {
-    if (!send({ type: 'stop_terminal', machineId, sessionId })) { showActionError(t('mobile.notConnectedRetry')); return; }
-    markStopping(machineId, sessionId);
-  }, [send, showActionError, markStopping]);
+    if (request({ type: 'stop_terminal', machineId, sessionId })) markStopping(machineId, sessionId);
+  }, [request, markStopping]);
 
   // ── 会话 ──
   // 开发机改名成功后用 session_renamed 回报新的 sessionId，再更新本地标签。
   const renameSession = useCallback((machineId, sessionId, newName) => {
-    const name = String(newName || '').trim();
-    if (!name) return;
-    if (!send({ type: 'rename_session', machineId, sessionId, newName: name })) { showActionError(t('mobile.notConnectedRetry')); return; }
+    if (!request({ type: 'rename_session', machineId, sessionId, newName })) return false;
     // sessionId 会变：本地不改 sessionId，只在行上先显示新名，失败 / 断线 / 超时就显示回原名
-    markRenaming(machineId, sessionId, name);
-  }, [send, showActionError, markRenaming]);
+    markRenaming(machineId, sessionId, newName);
+    return true;
+  }, [request, markRenaming]);
 
   const setNeedsYouHidden = useCallback((machineId, sessionId, hidden) => {
-    if (!send({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
-      showActionError(t('mobile.notConnectedRetry'));
-      return;
+    if (request({ type: 'set_needs_you_hidden', machineId, sessionId, hidden })) {
+      setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
     }
-    setActiveSessions(prev => applyNeedsYouHidden(prev, machineId, sessionId, hidden));
-  }, [send, showActionError]);
+  }, [request]);
 
   // 置顶 / 取消置顶：记在 relay 上、按登录用户存，所以桌面版置顶的这里也看得到（反过来一样）。
   // 本地先改，relay 随后把这台机器的列表重推给这个人的所有页面。
   const pinSession = useCallback((machineId, sessionId, pinned) => {
-    if (!send({ type: 'pin_session', machineId, sessionId, pinned })) {
-      showActionError(t('mobile.notConnectedRetry'));
-      return;
-    }
-    setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
-  }, [send, showActionError]);
+    if (request({ type: 'pin_session', machineId, sessionId, pinned })) setActiveSessions(prev => applyPin(prev, machineId, sessionId, pinned));
+  }, [request]);
 
   return {
     ws, wsReady, disconnected: relayState === 'disconnected', retryAt, reconnectNow, machineSnapshot, machines,

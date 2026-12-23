@@ -1,15 +1,16 @@
 import { memo, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useDialogFocus } from './useDialogFocus';
 import { createPortal } from 'react-dom';
-import { useTheme } from './theme';
+import { makeInputBase, useTheme } from './theme';
 import { useT } from './i18n/react';
-import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines, type Binding, type Conflict, type Failure, type FeishuState } from './feishu';
+import type { Binding, Conflict, Failure, FeishuState } from './feishu';
+import { connectFeishu, feishuRequest, useFeishu, failureOf, diffLines } from './feishu-client';
 import { translate, type Locale } from './i18n';
 import { lookup } from './i18n/catalog';
 const button: CSSProperties = { padding: '7px 10px', border: '1px solid currentColor', borderRadius: 6, background: 'transparent', color: 'inherit', cursor: 'pointer', font: 'inherit' };
 export function FeishuError({ error }: { error: Failure }) {
   const t = useT();
-  return <div role="alert" style={{ color: 'var(--danger, #dc746b)', overflowWrap: 'anywhere' }}>{feishuErrorMessage(t.locale, error)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
+  return <div role="alert" style={{ color: 'var(--hare-danger)', overflowWrap: 'anywhere' }}>{feishuErrorMessage(t.locale, error)} <small>{error.code} {JSON.stringify(error.params)}{error.at && ` · ${new Date(error.at).toLocaleString()}`}</small></div>;
 }
 export function feishuErrorMessage(locale: Locale, error: Failure) {
   const key = lookup(locale, `feishu.${error.code}`) === undefined ? 'feishu.sync_failed' : `feishu.${error.code}`;
@@ -24,9 +25,9 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
   </dialog>, document.body);
 }
 const ConflictTable = memo(function ConflictTable({ local, remote }: { local: string; remote: string }) {
-  const t = useT();
+  const T = useTheme(), t = useT();
   return <div style={{ overflowX: 'auto', marginBottom: 16 }}><table style={{ borderCollapse: 'collapse', width: '100%', tableLayout: 'fixed' }}><thead><tr><th>{t('feishu.local')}</th><th>{t('feishu.remote')}</th></tr></thead><tbody>
-    {diffLines(local, remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: '1px solid #8884', background: row.changed ? side === 'local' ? '#cf665522' : '#55b68822' : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
+    {diffLines(local, remote).map((row, i) => <tr key={i}>{(['local', 'remote'] as const).map(side => <td key={side} style={{ verticalAlign: 'top', padding: '2px 8px', border: `1px solid ${T.border}`, background: row.changed ? side === 'local' ? T.dangerDim : T.successDim : 'transparent' }}><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0, fontSize: 12, minHeight: '1.4em' }}>{row[side]}</pre></td>)}</tr>)}
   </tbody></table></div>;
 });
 export function FeishuConflict({ binding, onClose, onChanged }: { binding: Binding; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -57,12 +58,12 @@ export function FeishuConflict({ binding, onClose, onChanged }: { binding: Bindi
 }
 interface Target { machineId: string; root: string; path: string }
 export function FeishuBindForm({ state, target, onDone }: { state: FeishuState; target?: Target; onDone: () => Promise<void> }) {
-  const t = useT();
+  const T = useTheme(), t = useT();
   const [mode, setMode] = useState<'create' | 'bind' | 'import'>(target ? 'create' : 'import');
   const [machineId, setMachine] = useState(target ? target.machineId : state.machines[0] || '');
   const [root, setRoot] = useState(target ? target.root : ''), [path, setPath] = useState(target ? target.path : '');
   const [link, setLink] = useState(''), [folder, setFolder] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
-  const input: CSSProperties = { width: '100%', minWidth: 0, boxSizing: 'border-box', margin: '5px 0 12px', padding: 9, border: '1px solid #8887', borderRadius: 6, background: 'transparent', color: 'inherit', font: 'inherit' };
+  const input: CSSProperties = { ...makeInputBase(T), minWidth: 0, margin: '5px 0 12px' };
   return <form onSubmit={e => { e.preventDefault(); setBusy(true); setError(null); void feishuRequest('/bindings', 'POST', { mode, machineId, root, path, link, folder }).then(onDone).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }}>
     {target ? <label>{t('feishu.action')}<select style={input} value={mode} onChange={e => setMode(e.target.value as 'create' | 'bind')}><option value="create">{t('feishu.create')}</option><option value="bind">{t('feishu.bind')}</option></select></label> : <>
       <label>{t('feishu.machine')}<select required style={input} value={machineId} onChange={e => setMachine(e.target.value)}><option value="">{t('feishu.selectMachine')}</option>{state.machines.map(id => <option key={id}>{id}</option>)}</select></label>
@@ -78,9 +79,9 @@ export function FeishuStatus({ binding }: { binding: Binding }) {
   return <p role="status">{t(`feishu.${binding.status}`)} · {t(binding.online ? 'feishu.online' : 'feishu.machineOffline')}{binding.lastSyncAt && ` · ${new Date(binding.lastSyncAt).toLocaleString()}`}</p>;
 }
 export function FeishuBindingRow({ binding, onChanged }: { binding: Binding; onChanged: () => Promise<void> }) {
-  const t = useT(), [conflict, setConflict] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
+  const T = useTheme(), t = useT(), [conflict, setConflict] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState<Failure | null>(null);
   function act(route: string, method: string) { setBusy(true); setError(null); void feishuRequest(route, method, method === 'POST' ? {} : undefined).then(onChanged).catch(error => setError(failureOf(error))).finally(() => setBusy(false)); }
-  return <article style={{ border: '1px solid #8885', borderRadius: 8, padding: 12, marginTop: 12, overflowWrap: 'anywhere' }}>
+  return <article style={{ border: `1px solid ${T.border}`, borderRadius: 8, padding: 12, marginTop: 12, overflowWrap: 'anywhere' }}>
     <strong>{binding.path}</strong><div style={{ fontSize: 12, opacity: 0.8 }}>{binding.machineId} · {binding.root}</div>
     <FeishuStatus binding={binding} />
     {binding.error && <FeishuError error={binding.error} />}{error && <FeishuError error={error} />}
@@ -113,8 +114,8 @@ export default function FeishuSettings({ token }: { token: string }) {
     {!state.bindings.length && <p>{t('feishu.empty')}</p>}{state.bindings.map(binding => <FeishuBindingRow key={binding.id} binding={binding} onChanged={reload} />)}
   </section>;
 }
-export function FeishuToolbar({ machineId, path, canonicalPath, root, assetCwd, client }: { machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
-  const t = useT(), { state, error, reload } = useFeishu(), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
+export function FeishuToolbar({ visible, machineId, path, canonicalPath, root, assetCwd, client }: { visible: boolean; machineId: string; path: string; canonicalPath?: string; root?: string; assetCwd: string; client: { listDocs(machineId: string, cwd: string): Promise<{ root: string }> } }) {
+  const t = useT(), { state, error, reload } = useFeishu(undefined, visible), [open, setOpen] = useState(false), [target, setTarget] = useState<Target | null>(null), [actionError, setActionError] = useState<Failure | null>(null);
   if (!state || !state.enabled) return error ? <FeishuError error={error} /> : null;
   const binding = state.bindings.find(b => b.machineId === machineId && `${b.root}/${b.path}` === (canonicalPath || path));
   async function show() {

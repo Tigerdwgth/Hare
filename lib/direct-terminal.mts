@@ -37,6 +37,10 @@ export interface DirectTerminalConfig {
 const MAX_PAYLOAD = 1024 * 1024;
 /** 心跳：这么久没回 pong 的连接直接断掉（浏览器睡眠、断网后不会自己说再见）。 */
 const HEARTBEAT_MS = 20_000;
+/** 一条连接里积着没发出去的字节超过这么多就断开（对端不读）；页面断了直连会退回 relay，从那里拿到新的屏幕。 */
+const MAX_BUFFERED = 8 * 1024 * 1024;
+/** 连上来这么久还没有凭票订阅成功过的连接断掉。页面是先拿到票才连的，连上就订阅。 */
+const FIRST_SUBSCRIBE_MS = 10_000;
 /**
  * 用过 / 被收回的订阅号记多久：票自签发起 TICKET_TTL_MS 内有效，收回总在签发之后，
  * 从收回时起再记两倍时长，两端时钟差几十秒也不会让旧票重新进场。
@@ -66,6 +70,8 @@ interface ServerOptions {
   /** 把浏览器敲的字节写进会话（base64 原样给）；会话这边没开着就什么也不做 */
   write: (sessionId: string, base64: string) => void;
   now?: () => number;
+  /** 多久没有订阅成功过就断开（测试用短的） */
+  firstSubscribeMs?: number;
 }
 
 interface IncomingMessage {
@@ -81,6 +87,7 @@ export class DirectTerminalServer {
   readonly #machineId: string;
   readonly #write: (sessionId: string, base64: string) => void;
   readonly #now: () => number;
+  readonly #firstSubscribeMs: number;
   /** 当前与上一把签名密钥：daemon 重连 relay 时换钥匙，换的那一瞬间刚签出去的票仍然认 */
   #keys: string[] = [];
   /** relay 进程的编号：变了说明 relay 重启过，它记着的订阅全没了，这里的也一并作废 */
@@ -96,12 +103,15 @@ export class DirectTerminalServer {
   #wss: WebSocketServer | null = null;
   #heartbeat: NodeJS.Timeout | null = null;
   readonly #alive = new WeakSet<WebSocket>();
+  /** 还没订阅成功过的连接 → 到点断开它的定时器。订阅过一次就摘掉：页面退订后会留着连接 30 秒等下一个终端 */
+  readonly #unproven = new Map<WebSocket, NodeJS.Timeout>();
   urls: string[] = [];
 
-  constructor({ machineId, write, now = Date.now }: ServerOptions) {
+  constructor({ machineId, write, now = Date.now, firstSubscribeMs = FIRST_SUBSCRIBE_MS }: ServerOptions) {
     this.#machineId = machineId;
     this.#write = write;
     this.#now = now;
+    this.#firstSubscribeMs = firstSubscribeMs;
   }
 
   /** 开始监听；返回报给 relay 的地址。没有可监听的地址（本机不在 tailnet 里）返回空数组、什么也不开。 */
@@ -141,7 +151,7 @@ export class DirectTerminalServer {
     const subs = this.#bySession.get(sessionId);
     if (!subs?.size || !base64) return;
     const payload = JSON.stringify({ type: 'pty_data', machineId: this.#machineId, sessionId, data: base64 });
-    for (const sub of subs) if (sub.socket.readyState === WebSocket.OPEN) sub.socket.send(payload);
+    for (const sub of subs) this.#send(sub.socket, payload);
   }
 
   /** relay 收回一条订阅（观众关了标签、断线、权限没了）。 */
@@ -173,6 +183,7 @@ export class DirectTerminalServer {
 
   #accept(socket: WebSocket): void {
     this.#alive.add(socket);
+    this.#unproven.set(socket, setTimeout(() => socket.terminate(), this.#firstSubscribeMs));
     socket.on('pong', () => this.#alive.add(socket));
     socket.on('message', (raw, isBinary) => {
       if (isBinary) return;
@@ -181,9 +192,15 @@ export class DirectTerminalServer {
       if (msg && typeof msg === 'object') this.#handle(socket, msg);
     });
     socket.on('close', () => {
+      this.#proven(socket);
       for (const sub of [...this.#subs.values()]) if (sub.socket === socket) this.#drop(sub);
     });
     socket.on('error', () => {});
+  }
+
+  #proven(socket: WebSocket): void {
+    clearTimeout(this.#unproven.get(socket));
+    this.#unproven.delete(socket);
   }
 
   #handle(socket: WebSocket, msg: IncomingMessage): void {
@@ -203,6 +220,7 @@ export class DirectTerminalServer {
         this.#reply(socket, { type: 'subscribe_error', subId, code: 'ticket_invalid' });
         return;
       }
+      this.#proven(socket);
       if (taken) this.#drop(taken);
       this.#spent.set(subId, { socket, until: this.#now() + SPENT_TTL_MS });
       const sub: Subscription = { subId, sessionId: ticket.sessionId, socket };
@@ -233,7 +251,13 @@ export class DirectTerminalServer {
   }
 
   #reply(socket: WebSocket, msg: object): void {
-    if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
+    this.#send(socket, JSON.stringify(msg));
+  }
+
+  #send(socket: WebSocket, payload: string): void {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (socket.bufferedAmount > MAX_BUFFERED) socket.terminate();
+    else socket.send(payload);
   }
 
   #beat(): void {

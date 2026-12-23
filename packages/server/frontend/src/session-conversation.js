@@ -16,7 +16,7 @@ export function shortConversationId(id) {
 function copyItem(label, value, prompt) {
   return {
     label,
-    icon: 'copy',
+    icon: /** @type {const} */ ('copy'),
     onClick: () => copyTextToClipboard(value, {
       // 浏览器拒绝写剪贴板时给一个能手动选中复制的出口，不能「点了没反应」
       onFailure: (text) => window.prompt(prompt, text),

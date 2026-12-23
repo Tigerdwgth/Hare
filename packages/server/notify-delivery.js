@@ -21,7 +21,7 @@ const PUSH_TIMEOUT_MS = 10_000;
 const FEISHU_TIMEOUT_MS = 8_000;
 const GONE = new Set([404, 410]);
 
-/** 深链接，与 frontend/src/deep-link.js buildOpenUrl 同一格式（?open=machineId::sessionId）。 */
+/** 深链接，格式要让 frontend/src/deep-link.js 的 parseOpenParam 认得（?open=machineId::sessionId）。 */
 function openUrl(base, machineId, sessionId) {
   const url = new URL(base);
   if (machineId) url.searchParams.set('open', `${machineId}::${sessionId}`);
@@ -144,4 +144,4 @@ async function deliver(username, event, { channel, endpoint, now } = {}) {
   return results;
 }
 
-module.exports = { deliver, describe, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };
+module.exports = { deliver, describe, userLocale, openUrl, feishuSign, feishuCard, sendFeishu, topicOf };

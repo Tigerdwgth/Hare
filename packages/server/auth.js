@@ -1,5 +1,5 @@
 // packages/server/auth.js
-const bcrypt = require('bcryptjs');
+const passwords = require('./password-hash.mts');
 const { bcryptGate } = require('./login-guard.mts');
 const jwt = require('jsonwebtoken');
 const initSqlJs = require('sql.js');
@@ -270,7 +270,7 @@ async function createUser(username, password, role = null, { onlyIfEmpty = false
   const db = await getDb();
   // 注册关闭后不再为公开请求计算哈希；最终决定仍由插入语句作出。
   if (onlyIfEmpty && _roles.size) return null;
-  const hash = await bcryptGate.run(() => bcrypt.hash(password, 12));
+  const hash = await bcryptGate.run(() => passwords.hash(password));
   const inserted = db.exec(`INSERT INTO users (username, password_hash, created_at, role)
     SELECT ?, ?, ?, COALESCE(?, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'user' ELSE 'admin' END)
     ${onlyIfEmpty ? 'WHERE NOT EXISTS (SELECT 1 FROM users)' : ''}
@@ -295,11 +295,11 @@ async function verifyPassword(username, password, beforeCompare) {
   return bcryptGate.run(async () => {
     beforeCompare?.();
     if (!row) {
-      await bcrypt.compare(password, ABSENT_USER_HASH);
+      await passwords.compare(password, ABSENT_USER_HASH);
       return null;
     }
     const [id, uname, hash, role, tv] = row;
-    const ok = await bcrypt.compare(password, hash);
+    const ok = await passwords.compare(password, hash);
     return ok && tv === currentTokenVersion(uname) ? { id, username: uname, role, tv } : null;
   });
 }
@@ -375,11 +375,11 @@ async function updatePassword(username, oldPassword, newPassword) {
   const [hash] = rows[0].values[0];
 
   // 验证旧密码
-  const valid = await bcryptGate.run(() => bcrypt.compare(oldPassword, hash));
+  const valid = await bcryptGate.run(() => passwords.compare(oldPassword, hash));
   if (!valid) throw new Error('Invalid old password');
 
   // 更新密码，同一条语句里 token_version +1：其他设备手里的票立即作废
-  const newHash = await bcryptGate.run(() => bcrypt.hash(newPassword, 12));
+  const newHash = await bcryptGate.run(() => passwords.hash(newPassword));
   const updated = db.exec(`UPDATE users SET password_hash = ?, token_version = token_version + 1
     WHERE username = ? AND password_hash = ? RETURNING id, role, token_version`, [newHash, username, hash]);
   if (!updated.length) throw new Error('Invalid old password');

@@ -3,6 +3,8 @@ import { useT } from '../i18n/react';
 import { describeServerMessage } from '../i18n/server-errors';
 import { useTheme } from '../theme';
 import SessionHarnessBadge from '../SessionHarnessBadge';
+import { shortMachineId } from '../machine-name';
+import { getRunningSessionTitle } from '../session-list-utils';
 import { parseWsMessage } from '../ws-message';
 import { quoteOf, quoteRanges, type TextQuote } from '../../../annotation-dom.mts';
 import type { DocSession } from './FolderDocsProvider';
@@ -22,6 +24,20 @@ interface Thread {
 }
 type AnnotationResult = { ok: true } | { threads: Thread[]; username: string };
 type Request = (fields: Record<string, unknown>) => Promise<AnnotationResult>;
+/** 同一篇文档可能开在两个面板里，relay 那边每条连接只记一份订阅：最后一个视图走了才退订。 */
+const viewers = new WeakMap<WebSocket, Map<string, number>>();
+function viewDocument(ws: WebSocket, machineId: string, path: string) {
+  let counts = viewers.get(ws);
+  if (!counts) viewers.set(ws, (counts = new Map()));
+  const key = JSON.stringify([machineId, path]);
+  counts.set(key, (counts.get(key) ?? 0) + 1);
+  return () => {
+    const left = counts.get(key)! - 1;
+    counts.set(key, left);
+    if (!left && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
+  };
+}
 export const AnnotationRefresh = createContext<(() => void) | null>(null);
 
 function ThreadCard({
@@ -41,11 +57,13 @@ function ThreadCard({
 }) {
   const t = useT();
   const [draft, setDraft] = useState(''),
-    [edit, setEdit] = useState<string | null>(null),
+    // 正在改的那条留言。和没发出去的回复分开放：改完或取消，回复还在
+    [edit, setEdit] = useState<{ id: string; text: string } | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [assigned, setAssigned] = useState(false);
   const [target, setTarget] = useState('');
+  const text = edit ? edit.text : draft;
   const draftVersion = useRef(0);
   const key = (s: DocSession) => JSON.stringify([s.machineId, s.sessionId]);
   const chosen = sessions.find((s) => key(s) === target) || sessions[0];
@@ -55,9 +73,9 @@ function ThreadCard({
     setError('');
     try {
       await request({ ...fields, threadId: thread.id });
-      if ((fields.action === 'edit' || fields.action === 'reply') && submitted === draftVersion.current) {
-        setDraft('');
-        setEdit(null);
+      if (submitted === draftVersion.current) {
+        if (fields.action === 'edit') setEdit(null);
+        if (fields.action === 'reply') setDraft('');
       }
       if (fields.action === 'assign') setAssigned(true);
     } catch (e) {
@@ -84,8 +102,7 @@ function ThreadCard({
               <button
                 disabled={busy}
                 onClick={() => {
-                  setEdit(c.id);
-                  setDraft(c.text);
+                  setEdit({ id: c.id, text: c.text });
                 }}
               >
                 {t('project.editComment')}
@@ -100,23 +117,26 @@ function ThreadCard({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void apply(edit ? { action: 'edit', commentId: edit, text: draft } : { action: 'reply', text: draft });
+          void apply(edit ? { action: 'edit', commentId: edit.id, text } : { action: 'reply', text });
         }}
       >
         <textarea
           aria-label={t(edit ? 'project.editComment' : 'project.reply')}
           placeholder={t(edit ? 'project.editComment' : 'project.reply')}
-          value={draft}
-          onChange={(e) => { draftVersion.current++; setDraft(e.target.value); }}
+          value={text}
+          onChange={(e) => {
+            draftVersion.current++;
+            if (edit) setEdit({ ...edit, text: e.target.value });
+            else setDraft(e.target.value);
+          }}
         />
-        <button disabled={busy || !draft.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
+        <button disabled={busy || !text.trim()}>{t(edit ? 'common.save' : 'project.reply')}</button>
         {edit && (
           <button
             type="button"
             onClick={() => {
               draftVersion.current++;
               setEdit(null);
-              setDraft('');
             }}
           >
             {t('common.cancel')}
@@ -135,8 +155,8 @@ function ThreadCard({
         }}
       >
         {sessions.map((s) => (
-          <option key={key(s)} value={key(s)}>
-            {s.sessionId} · {s.agent}
+          <option key={key(s)} value={key(s)} title={s.sessionId}>
+            {getRunningSessionTitle(s)} · {shortMachineId(s.machineId)} · {s.agent}
           </option>
         ))}
       </select>
@@ -157,6 +177,7 @@ function ThreadCard({
 export function AnnotationPanel({
   ws,
   machineId,
+  online,
   path,
   folderId,
   sessions,
@@ -164,6 +185,8 @@ export function AnnotationPanel({
 }: {
   ws: WebSocket | null;
   machineId: string;
+  /** 开发机连着，并且报过它支持批注 */
+  online: boolean;
   path: string;
   folderId: string | null;
   sessions: DocSession[];
@@ -227,27 +250,38 @@ export function AnnotationPanel({
       close();
     };
   }, [ws, machineId, path, t]);
+  useEffect(() => (ws ? viewDocument(ws, machineId, path) : undefined), [ws, machineId, path]);
   useEffect(() => {
     if (!ws) return;
     let active = true;
-    request({ action: 'subscribe' }).then(
-      (r) => {
-        if (active && 'threads' in r) {
-          setThreads(r.threads);
-          setUsername(r.username);
-          setSubscriptionError('');
-        }
-      },
-      (e) => {
-        if (active) setSubscriptionError(e.message);
-      },
-    );
+    function subscribe() {
+      request({ action: 'subscribe' }).then(
+        (r) => {
+          if (active && 'threads' in r) {
+            setThreads(r.threads);
+            setUsername(r.username);
+            setSubscriptionError('');
+          }
+        },
+        (e) => {
+          if (active) setSubscriptionError(e.message);
+        },
+      );
+    }
+    // 手机版重连时，换过来的是还在握手的连接：连上了再订阅
+    if (ws.readyState === WebSocket.CONNECTING) ws.addEventListener('open', subscribe, { once: true });
+    else subscribe();
     return () => {
       active = false;
-      if (ws.readyState === WebSocket.OPEN)
-        ws.send(JSON.stringify({ type: 'doc_annotation', action: 'unsubscribe', requestId: 'leave', machineId, path }));
+      ws.removeEventListener('open', subscribe);
     };
-  }, [ws, request, machineId, path, subscribeAttempt]);
+  }, [ws, request, subscribeAttempt]);
+  // 机器回来（relay 重启后要重新订阅；它不在的时候订阅会失败）
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) setSubscribeAttempt((n) => n + 1);
+    wasOnline.current = online;
+  }, [online]);
   function focusThread(id: string) {
     const card = Array.from(list.current?.querySelectorAll<HTMLElement>('[data-thread]') ?? []).find(
       (n) => n.dataset.thread === id,

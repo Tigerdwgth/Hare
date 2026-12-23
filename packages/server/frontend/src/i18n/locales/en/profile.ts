@@ -19,6 +19,7 @@ const en: DomainShape<typeof zh> = {
   nickname: 'Nickname',
   nicknameEmptyHint: 'Leave empty to show your username, {username}',
   signInAccount: 'Signed in as {username}',
+  switchServer: 'Switch server',
 };
 
 export default en;

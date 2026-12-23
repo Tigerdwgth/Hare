@@ -30,7 +30,7 @@ export class FeishuSync {
   documents = new DocumentChannel();
   constructor(relay: Relay, store: FeishuStore, config: FeishuConfig) {
     this.relay = relay; this.store = store; this.config = config;
-    this.timer = setInterval(() => { void this.poll(); }, 20000);
+    this.timer = setInterval(() => this.detach(this.poll()), 20000);
     this.timer.unref();
   }
   static async create(relay: Relay): Promise<FeishuSync | null> {
@@ -170,7 +170,7 @@ export class FeishuSync {
     catch (error) { for (const b of bindings) this.failed(b, error); }
   }
   onMachineRegistered(machineId: string): void {
-    void this.watch(machineId);
+    this.detach(this.watch(machineId));
     for (const b of this.store.bindings.values()) if (b.machineId === machineId) this.schedule(b.id);
   }
   async readLocal(b: Pick<Binding, 'machineId' | 'root' | 'path'>): Promise<FileSnapshot> {
@@ -218,7 +218,11 @@ export class FeishuSync {
     } finally { this.creatingPaths.delete(file); }
   }
   schedule(id: string): void {
-    if (!this.removing.has(id) && this.store.bindings.has(id)) void this.sync(id);
+    if (!this.removing.has(id) && this.store.bindings.has(id)) this.detach(this.sync(id));
+  }
+  /** 后台同步失败已经记在绑定上；剩下的是保存绑定本身失败（磁盘满），没人接的拒绝会结束进程。 */
+  private detach(running: Promise<unknown>): void {
+    running.catch(error => console.error('[feishu] 后台同步中断:', error));
   }
   async poll(): Promise<void> {
     // A long-running document can span poll rounds. Commit finished work before starting the next round.
@@ -265,6 +269,11 @@ export class FeishuSync {
       const decision = staleChoice ? 'conflict' : importing ? (local.sha256 === null ? 'pull' : 'conflict') : decideSync(b.baseline, local, revision, true, choice);
       if (decision === 'missing') throw new SyncError('sync_file_missing');
       if (decision === 'conflict') {
+        // Reading the document means every block and every image. Nothing moved since this conflict was stored,
+        // unless a stale choice left a first sync with two equal sides behind: the read below completes that one.
+        if (!choice && !expected && b.status === 'conflict' && !b.error && b.conflict
+          && (b.baseline !== null || b.conflict.local !== b.conflict.remote)
+          && b.conflict.sha256 === local.sha256 && b.conflict.revision === revision) return b;
         const remote = await api.read(b.documentId, b.path);
         signal.throwIfAborted();
         if (!b.importPending && !expected && b.baseline === null && local.sha256 === snapshotSha256(remote.markdown,

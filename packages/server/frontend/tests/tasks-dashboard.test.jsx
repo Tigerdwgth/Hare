@@ -8,7 +8,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from '../src/App.jsx';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -232,6 +232,19 @@ describe('旧 relay（不推 tasks、machine_list 没有 stats）', () => {
     await click(byText('查看迁到 mB 的计划'));
     expect(sent('migrate_plan').at(-1)).toMatchObject({ sessionId: 'api', machineId: 'mA', to: 'mB' });
   });
+  test('a suggestion inside the Machines dialog opens the migrate dialog above it', async () => {
+    await boot();
+    await act(async () => {
+      ws().emit({ type: 'whoami', role: 'admin', username: 'alice' });
+      ws().emit({ type: 'migrations', migrations: [] });
+      ws().emit({ type: 'machine_list', machines: machinesNew(), rebalanceSuggestions: [{ machineId: 'mA', sessionId: 'api', to: 'mB' }] });
+    });
+    await openLazy(host.querySelector('button[aria-label="开发机"]'));
+    const machines = host.querySelector('[role="dialog"][aria-label="开发机"]');
+    await openLazy(machines.querySelector('[aria-label="再均衡建议"] button'));
+    const layer = el => Number(el.closest('[style*="z-index"]').style.zIndex);
+    expect(layer(host.querySelector('.migrate-overlay'))).toBeGreaterThan(layer(machines));
+  });
   test('没有看板标签、会话行没有任务号、右键没有任务项、没有负载行；打开目录页签不请求推荐机器', async () => {
     await boot({ machines: machinesOld(), withTasks: false });
     expect(boardTab()).toBeUndefined();
@@ -433,6 +446,7 @@ describe('看板', () => {
     await click(byText('确认打回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes', note: 'cookie 要加 SameSite' });
     await click(byText('取消任务', d));
+    await click(confirmDialogButton('confirm'));
     expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 5, status: 'canceled' }]);
     // 已完成的任务：没有通过 / 打回 / 取消，只有重开
     await click(card('T-4'));
@@ -498,6 +512,39 @@ describe('看板', () => {
     // 被拒的人话（不是终端错误）
     await act(async () => { ws().emit({ type: 'task_error', requestId: sent('assign_task')[1].requestId, taskId: 'T-1', error: { code: 'unsupported_daemon', message: 'mB 没有 tasks/1' } }); });
     expect(host.textContent).toContain('自动派失败：那台开发机上的 Hare 版本太旧，不支持任务（mB 没有 tasks/1）');
+  });
+});
+
+describe('打开着的详情', () => {
+  test('relay 只推摘要时保留时间线并重取事件；断线重连后补取；全量推送（旧 relay）不多取', async () => {
+    await boot();
+    expect(ws().url).toContain('capability=task-summary%2F1');
+    await openBoard();
+    await click(card('T-3'));
+    const kinds = () => Array.from(drawer('T-3').querySelectorAll('[data-event-kind]')).map(li => li.dataset.eventKind);
+    const base = fixtures()[2];
+    const created = ev('created', 'alice', undefined, NOW - 7_300_000);
+    const note = ev('note', 'alice', '进展', NOW - 1000);
+    await act(async () => { ws().emit({ type: 'task', task: { ...base, events: [created] } }); });
+    expect(sent('get_task')).toHaveLength(1);
+
+    const next = { ...base, version: base.version + 1, title: '新标题', lastEvent: note };
+    await act(async () => { ws().emit({ type: 'task', task: next }); });
+    expect(drawer('T-3').textContent).toContain('新标题');
+    expect(kinds()).toEqual(['created']);
+    expect(sent('get_task')).toHaveLength(2);
+    await act(async () => { ws().emit({ type: 'task', task: { ...next, events: [created, note] } }); });
+    expect(kinds()).toEqual(['created', 'note']);
+    expect(sent('get_task')).toHaveLength(2);
+
+    // 重新连上时 relay 推的是整份摘要
+    const later = { ...next, version: next.version + 1 };
+    await act(async () => { ws().emit({ type: 'tasks', tasks: [later], workers: [] }); });
+    expect(sent('get_task')).toHaveLength(3);
+
+    await act(async () => { ws().emit({ type: 'task', task: { ...later, version: later.version + 1, events: [created, note, note] } }); });
+    expect(kinds()).toEqual(['created', 'note', 'note']);
+    expect(sent('get_task')).toHaveLength(3);
   });
 });
 

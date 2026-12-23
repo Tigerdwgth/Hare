@@ -30,6 +30,7 @@ describe('mobile.html', () => {
     expect(viewport).toBeTruthy();
     expect(viewport).toContain('width=device-width');
     expect(viewport).toContain('viewport-fit=cover');
+    expect(viewport).toContain('interactive-widget=resizes-content');
   });
 
   test('安全区四个方向都有变量，且取自 env(safe-area-inset-*)', () => {

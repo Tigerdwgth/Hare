@@ -1,5 +1,5 @@
 // 开发机面板、负载小条、用量面板、通知设置的英文界面（docs/i18n.md）。
-// 真组件、真事件；替身只有宿主 API（fetch、window.confirm）。断言英文文案、复数、英文相对时间，
+// 真组件、真事件；替身只有宿主 API（fetch）。断言英文文案、复数、英文相对时间，
 // 渲染结果里没有汉字（测试数据全用英文），以及切换语言时同一棵树立即换成英文。
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { act, type ReactNode } from 'react';
@@ -11,6 +11,7 @@ import NotificationSettings from '../src/NotificationSettings.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
 import { chooseLocale, formatDateTime } from '../src/i18n';
 import { $, $$, must } from './support/dom';
+import { ConfirmHost } from './support/confirm-host';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,7 +23,6 @@ interface Call { url: string; method: string; body: unknown }
 let host: HTMLDivElement;
 let root: Root;
 let origFetch: typeof fetch;
-let origConfirm: typeof window.confirm;
 let calls: Call[];
 
 /** 按「方法 URL」派发的 fetch 替身；routes 可以在测试中途改（模拟服务端状态变化）。 */
@@ -40,7 +40,7 @@ function installFetch(routes: Record<string, Route | (() => Route)>) {
   }) as unknown as typeof fetch;
 }
 
-const themed = (node: ReactNode) => <ThemeContext.Provider value={DARK}>{node}</ThemeContext.Provider>;
+const themed = (node: ReactNode) => <ThemeContext.Provider value={DARK}><ConfirmHost>{node}</ConfirmHost></ThemeContext.Provider>;
 const render = (node: ReactNode) => act(async () => { root.render(themed(node)); });
 const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
 const button = (text: string) => must($$(host, 'button').find(b => b.textContent === text), `button "${text}"`);
@@ -56,14 +56,12 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
   origFetch = globalThis.fetch;
-  origConfirm = window.confirm;
 });
 
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
   globalThis.fetch = origFetch;
-  window.confirm = origConfirm;
   chooseLocale('zh-CN');
 });
 
@@ -118,14 +116,19 @@ describe('Dev machines panel', () => {
   test('confirm dialogs are in English', async () => {
     installFetch({ 'GET /api/machines': { body: LEDGER } });
     const asked: string[] = [];
-    window.confirm = (q?: string) => { asked.push(String(q)); return false; };
+    const answerNo = async () => {
+      asked.push(must($(host, '[role=alertdialog] p').textContent, 'question'));
+      expect($(host, '[role=alertdialog]').textContent).not.toMatch(CJK);
+      await click(button('Cancel'));
+    };
     await render(<MachinesPanel token="jwt" onClose={() => {}} />);
     await flush();
     await click(must($$(host, 'button').find(b => b.textContent === 'Revoke'), 'Revoke'));
+    await answerNo();
     await click($(host, '[data-machine="workbox"] input[type="checkbox"]'));
+    await answerNo();
     expect(asked[0]).toBe('Revoke the token of workbox? It goes offline right away and has to be reinstalled with a new invite code.');
     expect(asked[1]).toMatch(/^Trust the shared account on workbox\?\nSessions of different users/);
-    expect(asked.join('')).not.toMatch(CJK);
   });
 
   test('switching the language re-renders the open panel in place', async () => {

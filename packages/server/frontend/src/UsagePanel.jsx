@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from './theme';
+import ErrorText from './ErrorText';
 import { useT } from './i18n/react';
 import { describeServerMessage } from './i18n/server-errors';
 import { shortMachineId } from './machine-name';
@@ -36,8 +37,9 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
   const invalidDates = range === 'custom' && (!since || !until || since > until);
   useEffect(() => {
     let cancelled = false;
-    setData(null); setError(null); setLoading(!invalidDates);
-    if (invalidDates) return;
+    // 上一次的结果留着、变淡，等新的到了再换：一清空，机器的勾选框也跟着没了，没法接着勾下一台
+    setError(null); setLoading(!invalidDates);
+    if (invalidDates) { setData(null); return; }
     async function load() {
       try {
         const qs = new URLSearchParams({ groupBy });
@@ -49,15 +51,15 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
         const res = await fetch(`/api/usage/summary?${qs}`, { headers: { Authorization: `Bearer ${token}` } });
         if (!res.ok) throw new Error(describeServerMessage(await res.json(), `HTTP ${res.status}`));
         const result = await res.json();
-        if (!cancelled) setData(result);
-      } catch (e) { if (!cancelled) setError(e.message); }
+        if (!cancelled) setData({ ...result, groupBy, days });
+      } catch (e) { if (!cancelled) { setData(null); setError(e.message); } }
       finally { if (!cancelled) setLoading(false); }
     }
     load();
     return () => { cancelled = true; };
   }, [token, days, since, until, invalidDates, groupBy, selected, isAdmin, scopeAll, selfUsername, revision]);
   const machineName = id => shortMachineId(id);
-  const label = key => groupBy === 'machine' ? machineName(key) : groupBy === 'harness' ? HARNESSES[key] : key;
+  const label = key => data.groupBy === 'machine' ? machineName(key) : data.groupBy === 'harness' ? HARNESSES[key] : key;
   const online = id => onlineMachines.some(m => m.machineId === id);
   const status = id => <span className="usage-status" title={t(online(id) ? 'usage.online' : 'usage.offline')}>
     <i style={{ background: online(id) ? T.success : T.textMuted }} />{t(online(id) ? 'usage.online' : 'usage.offline')}</span>;
@@ -75,21 +77,21 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
         {data && data.availableMachines.map(({ machineId }) => <label key={machineId} title={machineId}><input type="checkbox" checked={selected.includes(machineId)} onChange={e => setSelected(ids => e.target.checked ? [...ids,machineId] : ids.filter(id => id !== machineId))} />{machineName(machineId)}</label>)}
       </details>{isAdmin && <button title={t(scopeAll ? 'usage.scopeAllTitle' : 'usage.scopeSelfTitle')} aria-pressed={scopeAll} onClick={() => { setScopeAll(v => !v); setSelected([]); }}>{t(scopeAll ? 'usage.scopeAll' : 'usage.scopeSelf')}</button>}</div>
     </div>
-    {invalidDates && <p role="alert">{t('usage.invalidDates')}</p>}
-    {error && <p role="alert">{t('usage.loadFailed', { error })}</p>}
-    {loading && <p role="status">{t('common.loading')}</p>}
-    {data && <>
+    {invalidDates && <ErrorText>{t('usage.invalidDates')}</ErrorText>}
+    {error && <ErrorText>{t('usage.loadFailed', { error })}</ErrorText>}
+    {loading && !data && <p role="status">{t('common.loading')}</p>}
+    {data && <div className="usage-results" aria-busy={loading}>
       <div className="usage-overview">
-        {[[t('usage.totalCost'), cost(data.totals.costUSD), days && data.until ? (data.since === data.until ? data.until : `${data.since} – ${data.until}`) : t('usage.selectedRange')], [t('usage.totalTokens'), tokens(data.totals.totalTokens), t('usage.tokenBreakdown', { output: tokens(data.totals.outputTokens), cacheRead: tokens(data.totals.cacheReadTokens) })],
+        {[[t('usage.totalCost'), cost(data.totals.costUSD), data.days && data.until ? (data.since === data.until ? data.until : `${data.since} – ${data.until}`) : t('usage.selectedRange')], [t('usage.totalTokens'), tokens(data.totals.totalTokens), t('usage.tokenBreakdown', { output: tokens(data.totals.outputTokens), cacheRead: tokens(data.totals.cacheReadTokens) })],
           [t('usage.topMachine'), data.byMachine.length ? machineName(data.byMachine[0].machineId) : '—', data.byMachine.length ? cost(data.byMachine[0].costUSD) : '—'],
           [t('usage.topHarness'), data.byAgent.length ? HARNESSES[data.byAgent[0].agent] : '—', data.byAgent.length ? cost(data.byAgent[0].costUSD) : '—']].map(([title,value,sub]) => <article key={title}><h3>{title}</h3><strong>{value}</strong><small>{sub}</small></article>)}
       </div>
       {!data.groups.length ? <p className="usage-empty">{t.rich('usage.empty', { command: <code>hare --usage-report</code> })}</p> : <>
         <section className="usage-chart"><h3>{t('usage.daily')}</h3><UsageTrend rows={data.trend} keys={data.groups.map(r => r.key)} label={label} since={data.since} until={data.until} /></section>
-        <h3>{t(DIMENSIONS[groupBy])}</h3>
+        <h3>{t(DIMENSIONS[data.groupBy])}</h3>
         <div className="usage-rows">{data.groups.map((row, index) => {
           const share = data.totals.costUSD > 0 ? row.costUSD / data.totals.costUSD * 100 : 0;
-          const isMachine = groupBy === 'machine';
+          const isMachine = data.groupBy === 'machine';
           const isOpen = expanded === row.key;
           return <article className="usage-row" key={row.key}>
             <div className="usage-row-main">
@@ -104,6 +106,6 @@ export default function UsagePanel({ token, isAdmin, selfUsername, onlineMachine
           </article>;
         })}</div>
       </>}
-    </>}
+    </div>}
   </div>;
 }

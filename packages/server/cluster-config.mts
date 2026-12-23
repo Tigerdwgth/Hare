@@ -95,9 +95,9 @@ export function signRequest(cfg: ClusterConfig, method: string, pathWithQuery: s
 /** 验签：通过返回发请求的节点 id，否则 null。只认 nodes 里的节点（含已并进来的成员）、时间窗内的签名。 */
 export function verifyRequest(cfg: ClusterConfig, header: unknown, method: string, pathWithQuery: string, now = Date.now()): string | null {
   if (typeof header !== 'string') return null;
-  const parts = header.split('.');
-  if (parts.length !== 3) return null;
-  const [id, ts, sig] = parts as [string, string, string];
+  const parts = /^(.+)\.(\d+)\.([\w-]+)$/.exec(header);   // 节点 id 里可以有点（laptop-a.local），从右边数
+  if (!parts) return null;
+  const [, id, ts, sig] = parts as unknown as [string, string, string, string];
   if (!cfg.nodes.some((n) => n.id === id)) return null;
   const at = Number(ts);
   if (!Number.isSafeInteger(at) || Math.abs(now - at) > SIGNATURE_WINDOW_MS) return null;

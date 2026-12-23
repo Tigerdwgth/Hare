@@ -53,12 +53,10 @@ function render(props = {}) {
       <AgentLabels
         officeState={os}
         agents={[1, 2]}
-        agentStatuses={{}}
         agentInfos={{ 1: info('甲'), 2: info('乙') }}
         containerRef={{ current: host }}
         zoom={2}
         panRef={{ current: { x: 0, y: 0 } }}
-        subagentCharacters={[]}
         {...props}
       />
     );

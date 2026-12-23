@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTheme } from '../theme';
 import {
   groupTasksByColumn, formatSince, formatEventTime, isWaitingForWorker, isTerminalStatus, eventSummary, moveTargets,
   requirementsText, TASK_STATUS_LABEL,
 } from '../tasks';
 import { PriorityTag, SessionChip, TaskTimeline, TaskStatusActions, TaskAssignActions } from '../TaskParts';
-import { priorityColor, reviewerText } from '../task-ui';
+import { priorityColor, reviewerText, useTaskHistory } from '../task-ui';
 import TaskCreateForm from '../TaskCreateForm';
 import OrchestrationTree from '../OrchestrationTree';
 import FanoutForm from '../FanoutForm';
 import { RelationEditor } from '../TaskRelations';
 import MobileTaskEdit from './MobileTaskEdit';
 import { MobileSheetShell } from './MobileSheet';
+import { useBackLayer } from '../back-stack';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 
@@ -104,8 +105,7 @@ function TaskRow({ task, tasks, now, onOpen }) {
 function TaskDetail({ task, tasks, username, activeSessions, now, onBack, onEdit, onOpenSession }) {
   const T = useTheme();
   const t = useT();
-  const { getTask } = tasks;
-  useEffect(() => { getTask(task.id); }, [task.id, getTask]);
+  useTaskHistory(task, tasks.getTask);
   const reviewer = reviewerText(task, tasks);
   const req = requirementsText(task.requirements);
   return (
@@ -197,6 +197,12 @@ export default function MobileTasksSheet({ tasks, username, activeSessions, onCl
   // 任务被 relay 清理掉了就回到列表，不留一个空页
   const task = openId ? tasks.list.find(item => item.id === openId) || null : null;
   const openTask = (id) => { setEditing(false); setOpenId(id); };
+  // 正在显示的二级页（判断顺序同下面的 content）怎么退回上一级；列表页没有
+  const leavePage = creating ? () => setCreating(null)
+    : assignTarget ? onAssignTargetDone
+      : task && editing ? () => setEditing(false)
+        : task ? () => setOpenId(null) : null;
+  useBackLayer(leavePage !== null, leavePage);
 
   let content;
   if (creating?.fanout) {

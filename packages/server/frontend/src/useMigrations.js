@@ -34,6 +34,7 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
   const [errors, setErrors] = useState({});           // requestId | 'm:<迁移 id>' → { code, message }
   const [now, setNow] = useState(() => Date.now());
   const sentRef = useRef(new Set());                  // 本页发过的 requestId
+  const plansRef = useRef(new Set());                 // 其中的 migrate_plan：断线时还没回话的要结案
   const loadedRef = useRef(false);
   const noticeRef = useRef(onNotice);
   useEffect(() => { noticeRef.current = onNotice; });
@@ -79,6 +80,18 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
     if (wsReady && loadedRef.current) refresh();
   }, [wsReady, refresh]);
 
+  // 断线：回执只会从发出请求的那条连接回来，还在等的都等不到了
+  const { byRequest } = state;
+  useEffect(() => {
+    if (wsReady) return;
+    const error = { code: 'connection_lost' };
+    const plans = [...plansRef.current];
+    plansRef.current.clear();
+    if (plans.length) setErrors(prev => ({ ...Object.fromEntries(plans.filter(id => !byRequest[id]).map(id => [id, error])), ...prev }));
+    setCandidates(prev => (Object.values(prev).some(c => c.loading)
+      ? Object.fromEntries(Object.entries(prev).map(([k, c]) => [k, c.loading ? { ...c, loading: false, error } : c])) : prev));
+  }, [wsReady, byRequest]);
+
   /** 发一个带 requestId 的请求；没连上时提示并返回 null。 */
   const request = useCallback((payload) => {
     const requestId = nextRequestId();
@@ -98,7 +111,11 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
   /** 这个会话最近一次候选请求的结果（loading / machines / error）；没请求过为 null。 */
   const candidatesFor = useCallback((machineId, sessionId) => candidates[sessionKey(machineId, sessionId)] || null, [candidates]);
 
-  const plan = useCallback((machineId, sessionId, to) => request({ type: 'migrate_plan', machineId, sessionId, to }), [request]);
+  const plan = useCallback((machineId, sessionId, to) => {
+    const requestId = request({ type: 'migrate_plan', machineId, sessionId, to });
+    if (requestId) plansRef.current.add(requestId);
+    return requestId;
+  }, [request]);
   /** 对同一条迁移的操作：发之前清掉它上一次的行内错误。 */
   const act = useCallback((type, migrationId) => {
     setErrors(prev => {
@@ -137,7 +154,7 @@ export default function useMigrations(send, wsReady, { onNotice } = {}) {
   const sessionBadges = useMemo(() => sessionMigrationBadges(list, now), [list, now, locale]);
 
   return {
-    available: state.loaded,
+    available: state.loaded, wsReady,
     list, get, forSession, sessionBadges, candidatesFor, errorFor, migrationIdFor,
     handleMessage, refresh, requestCandidates, plan, confirm, cancel, retry,
   };

@@ -25,6 +25,8 @@ const projectFolders = require('./session-folders.mts');
 
 const TASKS_CAPABILITY = 'tasks/1';
 const MESSAGING_CAPABILITY = 'messaging/1';
+/** 浏览器握手时声明：任务变化只要摘要，打开着的详情自己用 get_task 取事件。 */
+const TASK_SUMMARY_CAPABILITY = 'task-summary/1';
 const DEBOUNCE_MS = 2000;
 const AUTO_RELEASE_MS = 30 * 60_000;
 const CHECK_INTERVAL_MS = 60_000;
@@ -150,7 +152,7 @@ class AgentTasks {
     this._failedTargets = new Map();   // taskId → Set<workerKey>：自动指派不再选投递失败过的会话
     this._autoTimer = null;
     this._lastPurge = now();
-    this._tickTimer = setInterval(() => this.tick(), checkIntervalMs);
+    this._tickTimer = setInterval(() => relay._safely('任务定时检查', () => this.tick()), checkIntervalMs);
     this._tickTimer.unref?.();
   }
 
@@ -290,10 +292,11 @@ class AgentTasks {
     }
   }
 
-  /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1）。 */
+  /** 建任务的 agent 会话（人建的没有），且它接得住推送（msg-push/1），或者它的机器只是暂时不在（进展先排队）。 */
   _watcherOf(task) {
     const r = task.createdBy?.ref;
-    return r && effectiveOwner(r.machineId, r.sessionId)?.owner === task.owner && this.relay._agents?.canPush(r) ? r : null;
+    const agents = this.relay._agents;
+    return r && effectiveOwner(r.machineId, r.sessionId)?.owner === task.owner && (agents.canPush(r) || agents.awaitsMachine(r)) ? r : null;
   }
 
   /** 别人触发的 WATCH_EVENTS → 一条任务进展通知（expectReply=false：它的回答不记成汇报，也不能回复）。 */
@@ -314,7 +317,10 @@ class AgentTasks {
   }
 
   _publish(task) {
-    this.relay._broadcast({ type: 'task', task: full(task) });
+    const wantsSummary = b => b.capabilities.includes(TASK_SUMMARY_CAPABILITY);
+    this.relay._broadcast({ type: 'task', task: summary(task) }, null, wantsSummary);
+    // 旧页面收到不带事件的新版本会清空详情里的时间线，继续发全量
+    this.relay._broadcast({ type: 'task', task: full(task) }, null, b => !wantsSummary(b));
     this.relay._agents?.onTasksChanged();
     if (task.auto && task.status === 'todo' && !task.assignee && !this.isBlocked(task)) this._scheduleAuto();
   }
@@ -804,18 +810,6 @@ class AgentTasks {
     return { parent: full(this.store.get(parentId)), tasks: children.map(t => full(t)) };
   }
 
-  browserFanout(browser, msg) {
-    return this._fanout({ human: true, name: browser.user.username, browser }, msg);
-  }
-
-  browserGraph(browser, id) {
-    if (!this.canBrowserSee(browser, id)) throw notFound();
-    const parent = this.store.get(id);
-    const tasks = this.store.children(id);
-    for (const t of tasks) tasks.push(...this.store.children(t.id));
-    return { parent: full(parent), tasks: tasks.map(t => full(t)) };
-  }
-
   /** 认领：指定任务号，或 next（在同一个同步段里挑最合适的 todo 并认领）。 */
   _claim(caller, who, msg) {
     this._requireUnleased(caller);
@@ -1072,7 +1066,7 @@ class AgentTasks {
     if (this._autoTimer) return;
     this._autoTimer = setTimeout(() => {
       this._autoTimer = null;
-      this.autoAssign();
+      this.relay._safely('自动指派', () => this.autoAssign());
     }, this.debounceMs);
     this._autoTimer.unref?.();
   }

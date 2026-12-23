@@ -12,11 +12,13 @@ import { restoreLinkedProject } from '../feishu-embed'
 installAppHeightSync()
 restoreLinkedProject()
 
-// 词条按语言分块，首屏只下载当前语言那一份；先等它到了再渲染（t() 是同步的）
-loadCatalog(getLocale()).then(() => {
+// 词条按语言分块，首屏只下载当前语言那一份；先等它到了再渲染（t() 是同步的）。
+// 在 Hare app 里还要先和 app 握手：登录票在它手里。没有应答就只显示出错页（native/start.tsx）
+const inApp = window.hareNative || window.webkit?.messageHandlers?.hareNative
+Promise.all([loadCatalog(getLocale()), inApp && import('../native/start').then(m => m.startNative())]).then(([, failure]) => {
   createRoot(document.getElementById('root')).render(
     <StrictMode>
-      <MobileApp />
+      {failure || <MobileApp />}
     </StrictMode>,
   )
 })

@@ -68,7 +68,7 @@
 .quota-logo, .quota-identity .quota-logo, .quota-group h3 .quota-logo { flex: none; display: block; color: var(--hare-primary); }
 .quota-chevron { display: grid; place-items: center; padding: 0 1px 0 3px; }
 .quota-amount { display: grid; justify-items: stretch; min-width: 3ch; gap: 1px; font-size: 11px; font-weight: 700; line-height: 1.1; }
-.quota-fallback { font-size: 11px; }
+.quota-fallback { font-size: var(--hare-caption); }
 .account-quota [data-level=normal] { --quota-color: var(--quota-normal); }
 .account-quota [data-level=warning] { --quota-color: var(--quota-warning); }
 .account-quota [data-level=danger] { --quota-color: var(--hare-danger); }
@@ -118,7 +118,7 @@
 .quota-account { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--hare-border); border-radius: var(--hare-radius); background: var(--hare-input); }
 .quota-account h4 { font-size: 13px; overflow-wrap: anywhere; }
 .quota-plan { margin-left: auto; color: var(--hare-muted); font-size: 12px; overflow-wrap: anywhere; }
-.quota-machines, .quota-updated, .quota-reset, .quota-credits { color: var(--hare-muted); font-size: 11px; }
+.quota-machines, .quota-updated, .quota-reset, .quota-credits { color: var(--hare-muted); font-size: var(--hare-caption); }
 .quota-machines { margin-top: 3px; overflow-wrap: anywhere; }
 .quota-machines svg { flex: none; }
 .quota-windows { list-style: none; margin: 0; padding: 0; }

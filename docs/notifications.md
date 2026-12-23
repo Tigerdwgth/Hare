@@ -1,6 +1,7 @@
 # 手机 / 飞书通知
 
 会话要你动手时提醒你：手机（或电脑浏览器）的系统通知，以及飞书群机器人的卡片。2026-11-28 起。
+relay 另给手机 App 留了一条只收通知的连接（第 7 节），原生 App 还没有接上。
 
 ## 1. 什么时候发、发给谁
 
@@ -29,6 +30,8 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
     （tailnet 内可达，手机要装 Tailscale 并登录同一个 tailnet）。`http://<relay 的 tailnet IP>:3000` 打开的页面开不了推送。
   - iPhone / iPad（iOS 16.4+）：Safari 打开 https 地址 → 分享 → 添加到主屏幕 → 从主屏幕图标打开 → 个人信息 → 通知 → 开启。
   - 安卓 Chrome：推送走 Google 的 FCM，relay 所在网络访问不到 `fcm.googleapis.com` 时**发不出去**（出口代理还没接，见 [roadmap.md](roadmap.md)「手机 / 飞书通知」）。
+- **在 Hare 的 iOS / Android app 里**没有浏览器推送，通知设置里也就不出现上面这些步骤。app 有自己的通知设置时给一个按钮打开它；
+  现在的 app 还没有，页面会说明可以改用下面的飞书群机器人（[mobile-apps.md](mobile-apps.md)）。
 
 ## 3. 飞书群机器人
 
@@ -48,7 +51,8 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
 | PUT | `/api/notify/kinds` | `{ kinds: { permission?, done?, ask? } }` |
 | PUT / DELETE | `/api/notify/feishu` | `{ webhook, secret?, origin }`；webhook 只收 `open.feishu.cn` / `open.larksuite.com` 的机器人地址（第 6 节），不合规回 400 + `code: feishu_webhook_not_allowed` |
 | POST / DELETE | `/api/notify/devices` | `{ subscription: PushSubscription.toJSON(), base, ua }` / `{ endpoint }`；每人最多 10 台，删除是幂等的。endpoint 不是已知推送服务回 400 + `code: push_endpoint_not_allowed`、`params.host` |
-| POST | `/api/notify/test` | `{ channel: 'push' \| 'feishu', endpoint? }`，发一条「通知测试」，回每个通道的结果 |
+| POST | `/api/notify/test` | `{ channel: 'push' \| 'feishu' \| 'app', endpoint? }`，发一条「通知测试」，回每个通道的结果。没有可发的回 404：`push_not_subscribed` / `feishu_not_configured` / `app_not_connected` |
+| WebSocket | `/api/notify/ws` | 只收通知的连接，见第 7 节 |
 
 ## 5. 测试
 
@@ -56,6 +60,8 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
   本机 HTTPS 推送服务端用设备私钥真解密、用公钥真验 VAPID 签名；本机 HTTPS 服务端按官方算法重算飞书签名。两者都经 outbound-guard 的公开配置放行
   （`tests/helpers/local-https.mts`：追加 `localhost:<端口>`、允许回环、信任现生成的证书）；同一文件里还测了不合规地址被拒、存量数据载入时过滤、
   发送前 DNS 解析到元数据地址不发、推送服务回跳转不跟随。
+- `packages/server/tests/notify-stream.test.mts`：第 7 节的连接，真 relay + 真 ws 客户端：只给会话主人、票只认请求头、改密码即断、断线重连、人数与积压上限。
+  经跟随者、经开发机入口、换主之后的情况在 `cluster-e2e.test.mts`。
 - `packages/server/tests/outbound-guard.test.mts`：白名单与各种绕法、特殊网段、混合解析结果、按检查过的地址连接（SNI / Host 用原主机名、只解析一次）、不跟随跳转。
 - `packages/server/frontend/tests/server-parity.test.js`：服务端与前端显示的会话名逐条对拍。
 - `packages/server/frontend/tests/notification-settings.test.jsx`：设置界面（飞书、种类、不支持推送时的说明）。
@@ -100,3 +106,103 @@ relay 按开发机快照、状态事件与未回答的问题生成会话状态�
 
 以后 relay 再有代用户发请求的地方（自定义 webhook、回调……），在 `outbound-guard.mts` 的 `Channel` 里加一类白名单，用它的 `prepare` / `post`，别直接 `fetch`。
 
+## 7. 手机 App 的通知连接（`notify-stream/1`）
+
+不打开页面也能知道哪些会话在等人：一条 WebSocket，relay 只往下发，客户端不用发任何消息。它不算浏览器：收不到会话列表和终端输出，不让开发机重扫。
+代码在 `packages/server/notify-stream.mts`。
+
+### 7.1 连接
+
+```
+GET /api/notify/ws
+Authorization: Bearer <登录票>
+```
+
+- 登录票就是 `/api/login`、`/api/session/refresh` 给的那张。**只认请求头**；放在地址里（`?token=`）一律 401，因为地址会进日志。
+- 页面收到的 `whoami` 里 `features` 有 `notify-stream/1` 才有这个接口。
+- 经集群里任意一台入口、经开发机的 7383 入口都能连，请求头原样转给主。
+
+握手的结果：
+
+| 结果 | 意思 | 客户端怎么做 |
+|---|---|---|
+| 101 | 连上了 | 等第一条消息 |
+| 401 | 票不对，**或者**这台 relay 是旧版本（不认识这个接口） | 用同一张票调 `GET /api/me`：也是 401 才是票失效，要重新登录；200 说明 relay 是旧版本，隔一小时以上再试 |
+| 502 / 503 | 正在换主，或入口连不上主 | 当网络错误重试，应答里有 `Retry-After: 2` |
+
+### 7.2 relay 发来的消息
+
+都是 JSON 文本帧。不认识的 `type` 和字段忽略。
+
+**`notify_snapshot`**：此刻该处理的会话，每次都是**完整清单**，不是增量。连上立刻发一份（没有就是空的 `items`），之后内容变了才再发；250 毫秒内的改动合成一份。
+
+```json
+{
+  "type": "notify_snapshot",
+  "heartbeatMs": 240000,
+  "items": [
+    { "machineId": "workbox", "sessionId": "docs", "kind": "ask", "at": 1798012805000, "title": "docs 等你回答", "body": "workbox · 点开回答" },
+    { "machineId": "workbox", "sessionId": "notes", "kind": "permission", "at": 1798012800000, "title": "notes 等你确认", "body": "workbox · 点开查看" },
+    { "machineId": "laptop-a", "sessionId": "build", "kind": "done", "at": 1798012790000, "title": "build 已完成", "body": "laptop-a · 点开查看" }
+  ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `machineId` + `sessionId` | 哪个会话，每个会话最多一条。点通知打开 `/m?open=<machineId>::<sessionId>`（整个值做 URL 编码） |
+| `kind` | `permission` 等你确认、`ask` 等你回答、`done` 做完了还没看。同时符合几种时按这个顺序取第一个没被关掉的 |
+| `at` | 进入这个状态的时间，毫秒。清单按它从大到小排 |
+| `title`、`body` | 已按收件人的语言写好，只有会话名、状态、机器名，直接显示 |
+| `heartbeatMs` | 心跳间隔，见 7.3 |
+
+清单里有什么：
+
+- 只有**主人是自己**的会话（无主会话算机器的默认主人）。共享来的不算，管理员也收不到别人的。
+- 关掉的通知种类、标了「不上浮」的会话不在里面；「做完了」在任何一端看过就消失。
+- 开发机离线时它的会话照样留着，机器从 relay 移除后才去掉。仍在用旧全局 token 的机器离线就不算。
+- agent 用 `hare_ask` 提的问题只在 relay 内存里，最多留 24 小时：relay 重启或换主后，没回答的 `ask` 就不在清单里了；
+  那个会话要是还有没看过的「做完了」，会换成一条 `done`，`at` 是那一轮做完的时间。agent 自带提问工具的 `ask` 不受影响。
+
+客户端按（会话，`kind`）记住上次提醒过的 `at`，拿到清单后逐条比：
+
+- 没记过，或 `at` 和记着的**不一样**，就提醒。不要只认「更晚」：`at` 有的来自开发机的时钟，有的来自 relay 的，两边可能差几秒。
+  例外：上一份清单里就有这一条，`at` 只是变早了。这是两个提问先答了后一个，不提醒，只更新记录。
+- 同一条连接里，会话在上一份清单是 `ask`、这一份直接变成 `done`：只记不响。这个「做完了」早就有了，是问题刚被回答才露出来的。
+- 刚打开通知后的第一份清单只记不响，否则以前没看的「已完成」会一起响。
+- 同一会话同一种 30 秒内不重复响；正在看的会话不响。两种情况都照样更新记录。
+- 清单里没有了的，撤掉它的通知，但记录留着（留一天够了）：机器短暂离线再回来时 `at` 不变，不该再响。
+- 重连、换入口、relay 重启后，还在清单里的 `at` 不变，已经提醒过的不会再响；relay 重启后由 `ask` 露出来的 `done` 没提醒过，会响一次。退出登录时客户端自己关掉连接。
+
+**`notify_alive`**：每 `heartbeatMs` 一条，证明连接还活着。
+
+```json
+{ "type": "notify_alive" }
+```
+
+**`notify_test`**：设置页点了「发一条试试」，直接显示，不进清单。
+
+```json
+{ "type": "notify_test", "title": "Hare 通知测试", "body": "收到这条说明通知通了" }
+```
+
+`POST /api/notify/test`，请求体 `{ "channel": "app" }`，发给这个账号连着的每一条。成功回 `{ "results": [{ "channel": "app", "ok": true, "connections": 1 }], … }`；
+一条都没连着回 404，`code` 是 `app_not_connected`。
+
+### 7.3 心跳
+
+relay 每 240 秒发一次协议层 ping（WebSocket 库会自动回 pong），紧跟一条 `notify_alive`。60 秒没收到 pong 就断开。
+客户端超过 `heartbeatMs` 加一分钟什么都没收到，就当连接已经死了，关掉重连。
+
+### 7.4 断开
+
+| 关闭码 | 原因 | 客户端怎么做 |
+|---|---|---|
+| 4001 | 票作废：改了密码，或票到期 | 用现在存着的票重连一次；再得到 401 按 7.1 处理 |
+| 4000 | 这个账号的连接超过 10 条，最早的一条被关掉 | 至少隔一分钟再连 |
+| 1012 | relay 重启或换主 | 很快重连，加一点随机间隔 |
+| 1009 | 客户端发来的一帧超过 1 KiB | 客户端不该发消息 |
+| 1011 | relay 内部出错 | 按退避重连 |
+| 1006 / 没有关闭帧 | 网络断了、主突然挂了，或太久不读数据 | 按退避重连 |
+
+重连后第一条就是完整清单，断线期间的变化不会漏。

@@ -51,6 +51,22 @@ test('还不知道转给谁：接口回 503 relay_switching，WebSocket 升级�
   } finally { entry.close(); }
 });
 
+test('升级被拒的那一刻对端断开：入口不退出，下一个请求照常应答', async () => {
+  const entry = new RelayEntry({ target: () => null });
+  const url = await entry.listen({ host: '127.0.0.1', port: 0 });
+  try {
+    const { port } = new URL(url!);
+    for (let i = 0; i < 50; i++) {
+      const socket = net.connect(Number(port), '127.0.0.1');
+      socket.on('error', () => {});
+      await once(socket, 'connect');
+      socket.write('GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n', () => socket.resetAndDestroy());
+      await once(socket, 'close');
+    }
+    assert.equal((await fetch(`${url}api/me`)).status, 503);
+  } finally { entry.close(); }
+});
+
 test('配了 https 地址：http 打开页面跳过去，经 https 转进来的页面、接口、WebSocket 照常', async () => {
   const relay = http.createServer((req, res) => { res.end(req.url); });
   const wss = new WebSocketServer({ server: relay });

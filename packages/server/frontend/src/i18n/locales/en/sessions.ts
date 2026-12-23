@@ -35,7 +35,7 @@ const en: DomainShape<typeof zh> = {
   revealFolder: 'Show {path} in the list',
   menuNewSubfolder: 'New subfolder',
   menuDeleteFolder: 'Delete folder',
-  deleteFolderConfirm: 'Delete this folder? Its sessions and subfolders move up one level.',
+  deleteFolderConfirm: 'Delete folder "{name}"? Its sessions and subfolders move up one level; nothing gets stopped.',
   copyConversationId: 'Copy conversation ID ({id})',
   copyConversationPrompt: 'The browser blocked copying. Copy the conversation ID by hand:',
   copyWindowId: 'Copy window ID ({id})',

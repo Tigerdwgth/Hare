@@ -150,10 +150,6 @@ class AgentMessaging {
 
   // ── 身份与判权（实现在 agent-identity.js，与任务看板共用） ─────────
 
-  _effectiveOwner(machineId, sessionId) {
-    return identity.effectiveOwner(machineId, sessionId);
-  }
-
   _caller(machineId, msg) {
     return identity.resolveCaller(this.relay, machineId, msg);
   }
@@ -175,12 +171,29 @@ class AgentMessaging {
 
   /**
    * 能不能把回信 / 任务进展粘进这个会话：机器在线且声明了 msg-push/1、会话还在且不是普通 shell。
-   * 不能时回信照旧只进收件箱（发送方 wait / inbox 取）。
+   * 不能时回信照旧只进收件箱（发送方 wait / inbox 取），除非只是机器暂时不在（awaitsMachine）。
    */
   canPush(r) {
     if (!r || !this.relay.machines.get(r.machineId)?.capabilities?.includes(PUSH_CAPABILITY)) return false;
     const entry = (this.relay.machines.get(r.machineId).sessions || []).find(s => sessionIdOf(s) === r.sessionId);
     return !!entry && entry.agent !== 'shell';
+  }
+
+  /**
+   * 会话此刻看不到，只是因为它的机器断线了、或刚连上还没报会话列表（台账里有主人才算，没登记过的按不存在处理）：
+   * 要粘给它的消息先排队，机器回来再下发（onMachineRegistered / onSessionsUpdated）。已经知道 daemon 不认 msg-push/1 的不等。
+   */
+  awaitsMachine(r) {
+    const m = this.relay.machines.get(r.machineId);
+    if (m?.sessionsKnown || (this._messagingMachine(r.machineId) && !m.capabilities.includes(PUSH_CAPABILITY))) return false;
+    return !!owners.getOwner(r.machineId, r.sessionId);
+  }
+
+  /** 回信、对提问的回答怎么投：接得住就排队粘贴，机器暂时不在就排队等它，否则只进收件箱。 */
+  _pushFields(r) {
+    if (this.canPush(r)) return { status: 'queued' };
+    if (this.awaitsMachine(r)) return { status: 'queued', reason: 'target_offline' };
+    return { status: 'delivered', via: 'inbox' };
   }
 
   /** 这个会话此刻有没有挂着在等这个任务的 wait（有就不另外粘任务进展：wait 自己会拿到）。 */
@@ -411,12 +424,14 @@ class AgentMessaging {
       : { from: null, fromUser: caller.principal, seenBy: [caller.principal], collected: true };
     const base = { ...source, to: t, principal: caller.principal, text, hop, expectReply };
     const m = this.relay.machines.get(t.machineId);
-    if (!m) {
-      // 机器离线：只有台账里登记过、且调用方能触达的会话才排队（等它重连后下发），其余按不存在处理
+    if (!m?.sessionsKnown) {
+      // 机器离线，或刚连上还没报会话列表：只有台账里登记过、且调用方能触达的会话才排队（等它回来下发），其余按不存在处理
       if (!owners.getOwner(t.machineId, t.sessionId) || !this._canReach(caller, t.machineId, t.sessionId)) {
         return this._denied(caller, t);
       }
-      return this._result(this._create({ ...base, status: 'queued', reason: 'target_offline' }));
+      const waiting = this._create({ ...base, status: 'queued', reason: 'target_offline' });
+      this._dispatch(waiting);   // register 已经到了的话现在就能下发，会话在不在由 daemon 回
+      return this._result(waiting);
     }
     const entry = this._sessionEntry(caller, t);
     if (!entry) return this._denied(caller, t);
@@ -466,13 +481,13 @@ class AgentMessaging {
 
   /**
    * 生成回信。发送会话接得住推送（canPush）时回信先排队，等发送方空闲时粘进它的窗格 —— 发送方不用一直挂着
-   * wait 轮询；它此刻正挂着 wait 的话，wait 先拿走（_takeReply 记为 via wait），就不再粘。接不住时照旧只进收件箱。
+   * wait 轮询；它此刻正挂着 wait 的话，wait 先拿走（_takeReply 记为 via wait），就不再粘。它的机器暂时不在就等机器回来再粘；
+   * 接不住时照旧只进收件箱。
    */
   _createReply(orig, text, { auto, principal }) {
-    const push = this.canPush(orig.from);
     const { message: r, evicted } = this.store.add({
       from: orig.to, to: orig.from, principal, text, replyTo: orig.id, hop: orig.hop + 1, threadId: orig.threadId,
-      expectReply: false, auto, collected: true, ...(push ? { status: 'queued' } : { status: 'delivered', via: 'inbox' }),
+      expectReply: false, auto, collected: true, ...this._pushFields(orig.from),
     });
     this._evicted(evicted);
     // 收件方没经过粘贴、直接从 inbox 拿到就回复了：目标机队列里那份撤掉
@@ -530,7 +545,7 @@ class AgentMessaging {
     if (entry && entry.agent === 'shell') {
       return this._create({ ...base, status: 'undeliverable', reason: 'not_agent' });
     }
-    const m = this._create({ ...base, status: 'queued' });
+    const m = this._create({ ...base, status: 'queued', ...(needsPush(base) && this.awaitsMachine(to) ? { reason: 'target_offline' } : {}) });
     this._dispatch(m);
     return m;
   }
@@ -540,11 +555,10 @@ class AgentMessaging {
    * 下发（_dispatch）还是被挂着的等待直接拿走（_takeReply）；接不住时只进收件箱。
    */
   createUserMessage({ fromUser, to, principal, text, questionId }) {
-    const push = this.canPush(to);
     return this._create({
       from: null, fromUser, to: { machineId: to.machineId, sessionId: to.sessionId }, principal, text: text.slice(0, MAX_TEXT),
       hop: 0, expectReply: false, questionId, collected: true, seenBy: [fromUser],
-      ...(push ? { status: 'queued' } : { status: 'delivered', via: 'inbox' }),
+      ...this._pushFields(to),
     });
   }
 
@@ -585,6 +599,7 @@ class AgentMessaging {
 
   _dispatch(m) {
     if (m.status !== 'queued' || !this._messagingMachine(m.to.machineId)) return;
+    if (m.reason === 'target_offline') { this.store.update(m.id, { reason: null }); this._push(m); }
     const orig = m.replyTo && this.store.get(m.replyTo);
     this.relay._toMachine(m.to.machineId, {
       type: 'msg_deliver', messageId: m.id, sessionId: m.to.sessionId, text: m.text,
@@ -821,13 +836,13 @@ class AgentMessaging {
 
   _armDelivering(m) {
     this._disarmDelivering(m.id);
-    const timer = setTimeout(() => {
+    const timer = setTimeout(() => this.relay._safely('消息投递超时', () => {
       this._delivering.delete(m.id);
       if (this.store.get(m.id)?.status !== 'delivering') return;
       this.store.update(m.id, { status: 'unknown', reason: 'no_receipt' });
       this._changed(m);
       this._collect();
-    }, this.deliveringTimeoutMs);
+    }), this.deliveringTimeoutMs);
     timer.unref?.();
     this._delivering.set(m.id, timer);
   }
@@ -860,7 +875,7 @@ class AgentMessaging {
 
   _ensureSweep() {
     if (this._sweepTimer) return;
-    this._sweepTimer = setInterval(() => this.sweep(), SWEEP_MS);
+    this._sweepTimer = setInterval(() => this.relay._safely('消息清理', () => this.sweep()), SWEEP_MS);
     this._sweepTimer.unref?.();
   }
 
@@ -895,14 +910,17 @@ class AgentMessaging {
    * 重连上来的是不支持消息的旧 daemon 时，排着的消息不会有人收，直接判 undeliverable。
    */
   onMachineRegistered(machineId) {
+    this._resumeQueued(machineId, this.store.queuedFor(machineId));
+  }
+
+  _resumeQueued(machineId, queued) {
     const capable = this._messagingMachine(machineId);
-    for (const m of this.store.queuedFor(machineId)) {
+    for (const m of queued) {
       if (!capable || (needsPush(m) && !this.relay.machines.get(machineId).capabilities?.includes(PUSH_CAPABILITY))) {
         this._pushFailed(m, 'unsupported_daemon');
         this._changed(m);
         continue;
       }
-      if (m.reason === 'target_offline') { this.store.update(m.id, { reason: null }); this._push(m); }
       this._dispatch(m);
     }
     this._collect();
@@ -928,7 +946,9 @@ class AgentMessaging {
     this._checkWaits(machineId);
   }
 
-  onSessionsUpdated(machineId) {
+  /** @param firstReport 这条连接第一次报会话列表：register 之后、报列表之前排进来、还没下发的，现在能定了 */
+  onSessionsUpdated(machineId, firstReport) {
+    if (firstReport) this._resumeQueued(machineId, this.store.queuedFor(machineId).filter(m => m.reason === 'target_offline'));
     if (this._waits.size) this._checkWaits(machineId);
   }
 

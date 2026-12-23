@@ -11,14 +11,15 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/mobile.webmanifest" />
     <!-- viewport-fit=cover：让页面铺到屏幕物理边缘，刘海/底部横条区域改由 env(safe-area-inset-*)
-         自己让位。不加它 iOS 会把整页缩进安全区内，两侧留黑边。 -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+         自己让位。不加它 iOS 会把整页缩进安全区内，两侧留黑边。
+         interactive-widget=resizes-content：软键盘弹出时安卓 Chrome 连布局视口一起缩，与 --app-height 一致
+         （默认只缩可视视口；iOS 不认这一项，靠 --app-height）。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <!-- 「添加到主屏幕」后以独立窗口启动（无地址栏），状态栏透明由页面自己铺底色 -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Hare" />
-    <meta name="theme-color" content="#0a0a0f" />
     <!-- iOS Safari 会把像电话号码的数字自动变成链接，终端输出里全是数字，必须关掉 -->
     <meta name="format-detection" content="telephone=no" />
     <title>Hare</title>
@@ -46,10 +47,16 @@
         width: 100%;
         margin: 0;
         overflow: hidden;
-        background: #0a0a0f;
         -webkit-text-size-adjust: 100%; /* 横屏时 Safari 会自作主张放大字号 */
       }
+      html { background: #0a0a0f; }     /* 加载期间的底色；之后随主题走（MobileApp） */
       #root { height: 100%; width: 100%; }
+      /* 浅色主题下垫在 iOS 白色状态栏文字后面的深底，盖过所有页面和菜单（MobileApp） */
+      [data-status-bar] { position: fixed; top: 0; left: 0; right: 0; height: var(--safe-top); z-index: 4000; background: #0a0a0f; pointer-events: none; }
+      /* 登录票没存好的说明（MobileApp）排在主界面或登录页上面，下面那一块让出它的高度：不然按键条被顶出屏幕 */
+      #root:has(> [role=alert]) { display: flex; flex-direction: column; }
+      #root > [role=alert] { padding: calc(var(--safe-top) + 6px) 12px 6px; background: var(--hare-panel); color: var(--hare-danger); font: 13px/1.4 var(--hare-font); }
+      #root > [role=alert] ~ :is(div, main) { flex: 1; min-height: 0; height: auto !important; padding-top: 0 !important; }
       .mobile-landscape-heading { display: none; }
       @media (orientation: landscape) and (max-height: 550px) {
         .mobile-header[data-terminal=true] .mobile-landscape-heading {

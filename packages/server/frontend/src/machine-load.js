@@ -8,11 +8,19 @@ import { t } from './i18n';
 
 export const EMPTY_LOAD_STATE = Object.freeze({ available: false, byMachine: {}, rebalanceSuggestions: [] });
 
+// 每条上报都带新的采样时刻 stats.at，界面不显示它
+const contentOf = (state) => JSON.stringify(state, (key, value) => (key === 'at' ? undefined : value));
+
 /**
- * 归并一条 relay 消息。不认识的消息原样返回同一个对象。
+ * 归并一条 relay 消息。不认识的、内容没变的消息原样返回同一个对象。
  * machine_list 是全量：下线的机器的负载随之消失（离线机器的负载没有意义）。
  */
 export function applyLoadMessage(state, msg) {
+  const next = merge(state, msg);
+  return next === state || contentOf(next) === contentOf(state) ? state : next;
+}
+
+function merge(state, msg) {
   if (msg?.type === 'machine_list') {
     const machines = msg.machines || [];
     const available = state.available || machines.some(m => m && 'stats' in m);

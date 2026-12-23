@@ -10,7 +10,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import MobileShell from '../src/mobile/MobileShell.jsx';
 import { ThemeContext, DARK } from '../src/theme.js';
-import { FakeWebSocket, installDashboardHost } from './support/dashboard-harness.js';
+import { FakeWebSocket, confirmDialogButton, installDashboardHost } from './support/dashboard-harness.js';
 import { MOBILE_OPEN_KEY } from '../src/machine-prefs.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -184,6 +184,10 @@ describe('新 relay', () => {
     const d = detail('T-3');
     expect(d.querySelector('.task-body').textContent).toBe('登录页在 Safari 上白屏');
     expect(Array.from(d.querySelectorAll('[data-event-kind]')).map(li => li.dataset.eventKind)).toEqual(['created', 'report', 'review_requested']);
+    // relay 之后只推摘要：时间线留着，详情自己再取一次
+    await act(async () => { ws().emit({ type: 'task', task: { ...fixtures()[2], lastEvent: ev('review_requested', 'alice@workbox/cc-two', '请看', NOW - 200_000), version: fixtures()[2].version + 1 } }); });
+    expect(d.querySelectorAll('[data-event-kind]')).toHaveLength(3);
+    expect(sent('get_task')).toHaveLength(2);
     // 待审的任务：没有「移到」（通过 / 打回就是那两个迁移），有交接入口（与桌面抽屉一致）
     expect(d.querySelector('[aria-label="移到"]')).toBeNull();
     expect(byText('交接给…', d)).toBeTruthy();
@@ -194,7 +198,8 @@ describe('新 relay', () => {
     await click(byText('确认打回', d));
     expect(sent('review_task')[1]).toEqual({ type: 'review_task', requestId: expect.any(String), taskId: 'T-3', verdict: 'changes' });
     await click(byText('取消任务', d));
-    expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 4, status: 'canceled' }]);
+    await click(confirmDialogButton('confirm'));
+    expect(sent('update_task')).toEqual([{ type: 'update_task', requestId: expect.any(String), taskId: 'T-3', ifVersion: 5, status: 'canceled' }]);
 
     // relay 推来通过后的新状态：详情跟着变，按钮只剩合适的
     await act(async () => { ws().emit({ type: 'task', task: { ...fixtures()[2], status: 'done', version: 5, events: [] } }); });

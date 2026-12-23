@@ -4,7 +4,7 @@ import { describe, test, expect } from 'vitest';
 import {
   EMPTY_MIGRATION_STATE, applyMigrationMessage, mergeMigration, sortMigrations, migrationForSession,
   sessionMigrationBadges, RECENT_DONE_MS, stepLabel, stepStatus, progressPercent, formatBytes, canMigrate,
-  canConfirmMigration, canCancelMigration, retryAction, isOpenMigration, isRunningMigration, isTerminalMigration,
+  canConfirmMigration, canCancelMigration, retryAction, isOpenMigration, isRunningMigration,
   errorStepLabel, gitModeText, migrationRefLabel, migrationErrorText, recommendedCandidate, orderMigrationCandidates,
   MIGRATION_REQUEST_TYPES, MIGRATION_STATE_LABEL,
 } from '../src/migrations.js';
@@ -120,7 +120,6 @@ describe('状态与步骤', () => {
 
   test('终态 / 没结束 / 已动手', () => {
     for (const st of ['done', 'canceled', 'rolled_back', 'failed', 'blocked']) {
-      expect(isTerminalMigration(migration({ state: st }))).toBe(true);
       expect(isOpenMigration(migration({ state: st }))).toBe(false);
     }
     for (const st of ['planning', 'planned']) {
@@ -211,8 +210,8 @@ describe('显示', () => {
     expect(formatBytes(1023)).toBe('1023 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(3_670_016)).toBe('3.5 MB');
-    expect(formatBytes(150 * 1024 * 1024)).toBe('150 MB');
-    expect(formatBytes(5 * 1024 ** 3)).toBe('5 GB');
+    expect(formatBytes(150 * 1024 * 1024)).toBe('150.0 MB');
+    expect(formatBytes(5 * 1024 ** 3)).toBe('5.0 GB');
     expect(formatBytes(undefined)).toBe('—');
   });
 

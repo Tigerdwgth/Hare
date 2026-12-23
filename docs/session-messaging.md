@@ -324,6 +324,9 @@ queued ──(目标空闲，daemon 开始投递)──▶ delivering ──(dae
 - 粘进去的外壳多 `reply-to="<原消息 id>"`（自动回复再加 `auto="true"`），正文前引原消息开头 300 字，说明「不用再回复」。
   回信 `expectReply=false`：发送方处理它那一轮的 Stop 自动回复被 relay 丢弃，不会来回弹。
 - 粘不进去（`undeliverable`，如会话变成了 shell）或机器换回旧 daemon：回信退回收件箱（未读），之后 wait / inbox 照样拿得到。
+- 发送会话的机器只是暂时不在（断线，或刚重连还没报会话列表）、归属台账里又有这个会话的主人：回信先排队（`queued`，`reason: target_offline`），
+  机器回来再下发；回来的 daemon 不认 `msg-push/1`、或会话已经没了，就按上一条退回收件箱。对提问的回答（3.7 节）、
+  任务进展（docs/agent-tasks.md 2.9 节）和普通发送同样处理，刚重连的那一小段时间不会回 `denied`。
 - 回信粘进发送会话即算原消息的结果已取走，两条一起回收。
 
 ### 3.7 向人提带选项的问题：`hare_ask` / `msg ask`（2026-11-27，借鉴 Orca 的 `orchestration ask --options`）
@@ -414,9 +417,10 @@ B 的 agent 可以冒充 A 的会话身份，进而读 A 在**其他机器**上�
 脱敏在**目标机 daemon** 上做，原文不出机器；relay 不再做第二遍（单一位置，规则只有一份），但 relay 对返回体做长度上限。
 
 - 规则文件 `lib/messaging/redact.js`，按「有识别前缀的凭据」匹配，替换成 `[REDACTED:<类型>]`：
-  本项目自己的机器 token / 邀请码（`vamt_`、`vai_` 前缀，`machine-tokens.js`）、`sk-`/`sk-ant-` 类 API key、
+  本项目自己的机器 token / 邀请码（`vamt_`、`vai_` 前缀，`machine-tokens.js`）、配对 Key 与文件接收码（`hare_`、`harefile_` 加 22 位）、`sk-`/`sk-ant-` 类 API key、
   GitHub `ghp_`/`github_pat_`、AWS `AKIA…`、Slack `xox?-`、JWT 三段式、`-----BEGIN … PRIVATE KEY-----` 整块、
-  `Authorization: Bearer …`、URL 里的 `user:password@`、`*_TOKEN=` / `*_SECRET=` / `*_KEY=` / `PASSWORD=` 形式的赋值右值。
+  `Authorization: Bearer …` / `Basic …`（含 JSON 里带引号的写法）、URL 里的 `user:password@`、
+  `*_TOKEN=` / `*_SECRET=` / `*_KEY=` / `PASSWORD=` 形式的赋值右值（带引号时换掉整个引号里的内容）。
 - 无前缀的随机串识别不了 —— 这一点要写进工具描述，让调用方知道「脱敏是尽力而为」。
 - 自动回复（`last_assistant_message`）走同一套规则。
 - 配置 `messaging.readOutput`：`"allow"`（默认）/ `"deny"`（这台机器的会话一律不让 agent 读输出）。

@@ -1,4 +1,5 @@
-import { useDialogFocus } from './useDialogFocus';
+import { useDialogFocus, useOverlayClose } from './useDialogFocus';
+import { DIALOG_LAYER } from './layers';
 import { useState } from 'react';
 import { useTheme, makeInputBase } from './theme';
 import { useT } from './i18n/react';
@@ -42,33 +43,29 @@ export default function AddUser({ token, onClose }) {
   }
 
   return (
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.addUserTitle')}
-      onClick={e => e.target === e.currentTarget && onClose()}
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={t('auth.addUserTitle')} className="hare-fade"
+      {...useOverlayClose(onClose)}
       style={{
         position: 'fixed', inset: 0,
         background: T.scrim,
         backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        zIndex: 100, fontFamily: T.fontSans,
-        animation: 'fadeIn 0.15s ease',
+        zIndex: DIALOG_LAYER, fontFamily: T.fontSans,
       }}
     >
       <style>{`
-        @keyframes fadeIn { from{opacity:0} to{opacity:1} }
-        @keyframes slideUp { from{opacity:0;transform:translateY(12px)} to{opacity:1;transform:translateY(0)} }
         .modal-input:focus { border-color: ${T.borderAccent} !important; box-shadow: 0 0 0 3px ${T.accentDim}; }
         .modal-submit:hover:not(:disabled) { background: ${T.accentFillHover} !important; }
         .modal-cancel:hover { background: ${T.bgHover} !important; color: ${T.textPrimary} !important; }
       `}</style>
 
-      <div style={{
+      <div className="hare-pop" style={{
         background: T.material, backdropFilter: 'blur(16px)', maxHeight: '100%', overflowY: 'auto',
         border: `1px solid ${T.border}`,
         borderRadius: T.radiusLg,
         padding: '1.75rem',
         width: '100%', maxWidth: '340px',
         boxShadow: T.shadow,
-        animation: 'slideUp 0.2s ease',
       }}>
         {/* 标题 */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -129,6 +126,19 @@ export default function AddUser({ token, onClose }) {
           </div>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button
+              className="modal-cancel"
+              type="button"
+              onClick={onClose}
+              style={{
+                flex: 1, padding: '0.55rem',
+                background: 'none', color: T.textMuted,
+                border: `1px solid ${T.border}`,
+                borderRadius: T.radiusSm, cursor: 'pointer',
+                fontSize: '0.85rem', fontFamily: T.fontSans,
+                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
+              }}
+            >{t('common.cancel')}</button>
+            <button
               className="modal-submit"
               type="submit"
               disabled={loading}
@@ -143,19 +153,6 @@ export default function AddUser({ token, onClose }) {
             >
               {loading ? t('auth.creatingUser') : t('auth.createUser')}
             </button>
-            <button
-              className="modal-cancel"
-              type="button"
-              onClick={onClose}
-              style={{
-                flex: 1, padding: '0.55rem',
-                background: 'none', color: T.textMuted,
-                border: `1px solid ${T.border}`,
-                borderRadius: T.radiusSm, cursor: 'pointer',
-                fontSize: '0.85rem', fontFamily: T.fontSans,
-                transition: 'background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s, box-shadow 0.15s',
-              }}
-            >{t('common.cancel')}</button>
           </div>
         </form>
       </div>
