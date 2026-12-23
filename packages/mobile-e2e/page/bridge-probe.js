@@ -28,7 +28,7 @@ globalThis.hareProbeInFrame = ({ src, srcdoc, inject }) => new Promise((resolve,
     frame.remove();
     settle(value);
   };
-  const timer = setTimeout(() => finish(reject, new Error('the iframe did not report')), 20000);
+  const timer = setTimeout(() => finish(reject, new Error(`the iframe did not report: ${srcdoc ? 'srcdoc' : new URL(src, location.href).href.slice(0, 40)}`)), 20000);
   const onMessage = (event) => {
     if (event.source === frame.contentWindow && event.data?.hareBridgeProbe) finish(resolve, event.data.hareBridgeProbe);
   };
