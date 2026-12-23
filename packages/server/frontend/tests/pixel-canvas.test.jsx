@@ -3,7 +3,7 @@
 // 被测的 OfficeCanvas / renderer / ToolOverlay 都是原样挂载。
 
 import { describe, test, expect, beforeEach, afterEach } from 'vitest';
-import { act } from 'react';
+import { act, Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { OfficeCanvas } from '../src/pixel-office/components/OfficeCanvas.tsx';
 import { ToolOverlay } from '../src/pixel-office/components/ToolOverlay.tsx';
@@ -216,5 +216,38 @@ describe('悬停卡片', () => {
     await nextFrame();
     await nextFrame();
     expect(host.textContent).toBe('');
+  });
+
+  test('选中的人坐着不动时不重渲染；他走动、拖动地图时卡片跟着动', async () => {
+    const { os, town } = floorState();
+    os.addAgent(1, 0, 0, town.plan.seatOfSession['workbox::s0'], true);
+    os.selectedAgentId = 1;
+    const pan = { x: 0, y: 0 };
+    let commits = 0;
+    act(() => {
+      root.render(
+        <Profiler id="overlay" onRender={() => { commits++; }}>
+          <ToolOverlay
+            officeState={os} agents={[1]} agentTools={{}} subagentCharacters={[]}
+            containerRef={{ current: host }} zoom={2} panRef={{ current: pan }} onCloseAgent={() => {}}
+          />
+        </Profiler>,
+      );
+    });
+    await nextFrame();
+    await nextFrame();
+    const left = () => parseFloat(host.querySelector('[title="Close agent"]').parentElement.parentElement.style.left);
+    const at = left();
+    commits = 0;
+    for (let i = 0; i < 20; i++) await nextFrame();
+    expect(commits).toBe(0);
+    os.characters.get(1).x += 5;
+    await nextFrame();
+    await nextFrame();
+    expect(left()).toBe(at + 10 / window.devicePixelRatio);
+    pan.x = 7;
+    await nextFrame();
+    await nextFrame();
+    expect(left()).toBe(at + 17 / window.devicePixelRatio);
   });
 });
