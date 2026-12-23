@@ -1,6 +1,12 @@
 import { shortMachineId, compareMachineId } from './machine-name';
-import { t } from './i18n';
+import { t, formatRelativeTime } from './i18n';
 import { describeServerMessage } from './i18n/server-errors';
+
+/** 会话行尾那一小列：刚刚 / 5m / 3h / 2d（英文 now / 5m / 3h / 2d）。 */
+export function timeAgo(ts) {
+  if (!ts) return '';
+  return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
+}
 
 const SESSION_PREFIXES = [
   'new-claude-',

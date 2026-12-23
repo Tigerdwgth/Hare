@@ -211,8 +211,8 @@ describe('显示', () => {
     expect(formatBytes(1023)).toBe('1023 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(3_670_016)).toBe('3.5 MB');
-    expect(formatBytes(150 * 1024 * 1024)).toBe('150 MB');
-    expect(formatBytes(5 * 1024 ** 3)).toBe('5 GB');
+    expect(formatBytes(150 * 1024 * 1024)).toBe('150.0 MB');
+    expect(formatBytes(5 * 1024 ** 3)).toBe('5.0 GB');
     expect(formatBytes(undefined)).toBe('—');
   });
 

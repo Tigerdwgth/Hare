@@ -36,12 +36,12 @@ import { effectiveSessionPhase } from '../pixel-office/sessionPhase';
 import { FolderStatus } from '../FolderStatus';
 import {
   getRunningSessionTitle, getRunningSessionDetail, getRunningSessionCommand, canStopSession, compareSessionActivity,
+  timeAgo,
 } from '../session-list-utils';
 import { useT } from '../i18n/react';
 import { Icon } from '../icons';
 import { useConfirm } from '../useConfirm';
 import { DIALOG_LAYER, PAGE_LAYER, SAFE_AREA_PADDING } from '../layers';
-import { formatRelativeTime } from '../i18n';
 import { useSessionAgeClock } from '../useSessionAgeClock';
 
 const FolderProjectPanel = lazyPanel(() => import('../FolderProjectPanel'));
@@ -49,12 +49,6 @@ const SessionSharing = lazyPanel(() => import('../SessionSharing'));
 const SessionTransfer = lazyPanel(() => import('../SessionTransfer'));
 
 // 手机版显示全部开发机的会话；新建时在共享表单选择机器，文件夹用菜单操作。
-
-// 行尾那一小列：刚刚 / 5m / 3h / 2d（紧凑形式，两种语言都由 i18n 的 formatRelativeTime 给出）
-function timeAgo(ts) {
-  if (!ts) return '';
-  return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
-}
 
 const ROW_MIN_HEIGHT = 56;   // 手指点得准的行高
 // 会话多时只排版、绘制屏幕附近的行；滚出屏幕的行按记住的高度占位（没量过时按 64px），滚动条不跳。

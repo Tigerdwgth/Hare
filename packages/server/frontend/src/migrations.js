@@ -5,7 +5,7 @@
 
 import { sessionKey } from './session-key';
 import { shortMachineId } from './machine-name';
-import { t } from './i18n';
+import { t, formatBytes as formatSize } from './i18n';
 import { labelTable, codedErrorText } from './tasks';
 
 /** 浏览器发起的迁移请求：relay 拒绝时回 migration_error；万一回了 pty_error 也不能当成「无权会话」去关终端标签。 */
@@ -104,16 +104,9 @@ export function canMigrate(session) {
   return !!session && MIGRATABLE_AGENTS.has(session.agent) && !!session.conversationId && !session.sharedBy;
 }
 
-/** 字节数 → 「1.5 MB」这样的人话（1024 进制，一位小数；整字节不带小数）。 */
+/** 迁移里的字节数：还没算出来（缺字段）时显示「—」，其余同全站的 formatBytes。 */
 export function formatBytes(n) {
-  const v = Number(n);
-  if (!Number.isFinite(v) || v < 0) return '—';
-  if (v < 1024) return `${Math.round(v)} B`;
-  const units = ['KB', 'MB', 'GB', 'TB'];
-  let x = v / 1024;
-  let i = 0;
-  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
-  return `${x >= 100 ? Math.round(x) : Math.round(x * 10) / 10} ${units[i]}`;
+  return Number.isFinite(n) && n >= 0 ? formatSize(n) : '—';
 }
 
 // ── 归并 relay 下发的消息 ──────────────────────────────────────

@@ -89,7 +89,6 @@
     "packages/server/account-quota.mts",
     "packages/server/package.json",
     "packages/server/frontend/dist/",
-    "packages/server/frontend/README.md",
     "marketplace.json"
   ],
   "dependencies": {

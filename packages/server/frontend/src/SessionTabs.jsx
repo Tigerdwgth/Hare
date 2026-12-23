@@ -36,6 +36,7 @@ import {
   stripSessionPrefix,
   canStopSession,
   compareSessionActivity,
+  timeAgo,
 } from './session-list-utils';
 // 机器名显示用短名、完整名放 title（共用模块，开发机面板/机器下拉同一份）
 import { shortMachineId } from './machine-name';
@@ -48,7 +49,7 @@ import { canMigrate, isOpenMigration } from './migrations';
 import { useT } from './i18n/react';
 import { Icon } from './icons';
 // 组件外的菜单项构造函数在调用那一刻取词（调用它们的分组组件都经 useT 订阅了语言）
-import { t as tNow, formatRelativeTime } from './i18n';
+import { t as tNow } from './i18n';
 
 const mouseOptions = { activationConstraint: MOUSE_DRAG_ACTIVATION };
 const touchOptions = { activationConstraint: TOUCH_DRAG_ACTIVATION };
@@ -91,12 +92,6 @@ function SessionTaskBadge({ taskIds, onOpenTask, T }) {
       }}
     >{first}{rest.length > 0 ? ` +${rest.length}` : ''}</button>
   );
-}
-
-// 会话行右侧那一小列：刚刚 / 5m / 3h / 2d（英文 now / 5m / 3h / 2d）
-function timeAgo(ts) {
-  if (!ts) return '';
-  return formatRelativeTime(new Date(ts).getTime(), { style: 'short' });
 }
 
 const itemStyle = (T, selected) => ({

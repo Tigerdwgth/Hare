@@ -198,7 +198,6 @@ cd ~/Hare/packages/menubar-macos && ./install.sh
 
 - **跨机迁移留下的分支和工作树**：改名前迁过的对话，目标机上的分支 `vibe/migrate/<id>`、目录 `<仓库>.vibe-<id>` 保持原名，
   之后新迁的才用 `hare/…`。
-- **CI**：`.github/workflows/ci.yml` 里 Postgres 的库名 / 用户名已改，没有要手工做的。
 
 ## 4. 每台机器做完后的自查
 
