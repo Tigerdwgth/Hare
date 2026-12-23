@@ -177,7 +177,7 @@ test('agent 字段：有 hook 证据用 hook 报的；没有时只认得出 shel
   for (const cmd of ['claude', 'node', 'codex', 'sleep']) assert.equal(isShellCommand(cmd), false, cmd);
 });
 
-test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里带 phase 与 agent；静默熄灭记 unknown', () => {
+test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里带 phase 与 agent；静默熄灭记 unknown', async () => {
   const client = new WsClient({ url: 'ws://127.0.0.1:1/ws', machineToken: 't', machineId: 'm' });
   const sent = [];
   client._send = (m) => sent.push(m);
@@ -193,7 +193,7 @@ test('ws-client：hook 事件带来 phase / 窗格 / agent，active_sessions 里
   assert.equal(client.hookInfo('work').pane, 'zmx:cc-work', '后来的事件没带窗格时沿用之前的');
 
   client.updateHookState('uuid', 'running', 'cc-work', 3000, { hookEvent: 'UserPromptSubmit' });
-  client._expireSilentHooks(3000 + HOOK_SILENCE_LIMIT_MS + 1);
+  await client._expireSilentHooks([], 3000 + HOOK_SILENCE_LIMIT_MS + 1);
   assert.equal(client.hookInfo('work').phase, 'unknown', '静默熄灭的不当 idle（可能卡在某个界面）');
   assert.equal(client.hookInfo('never-seen'), null);
 });

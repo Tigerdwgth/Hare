@@ -284,17 +284,17 @@ export function abortSnapshot(): void {
 
 /**
  * 状态轮询（每 2.5 秒）用的一次 `zmx list`：异步起子进程，不卡 daemon 的事件循环（终端输出、心跳照常转）。
- * 和 listNames / aliveRealNames 是同一条命令、同样的解析，只是一次拿两样。`zmx list` 失败时抛错（不能当成「一个都没有」）。
+ * 和 list / aliveRealNames 是同一条命令、同样的解析，只是一次拿两样。`zmx list` 失败时抛错（不能当成「一个都没有」）。
  * zmx 1.0.2 的 list 会删掉连不上的 socket（见 waitForSession），所以它不能和建会话重叠：建之前先
  * abortSnapshot() 掐掉进行中的这一次，异步建会话期间也不起新的。这两种情况返回 null，调用方跳过这一轮。
  */
-export async function listSnapshot(): Promise<{ names: string[]; alive: Set<string> } | null> {
+export async function listSnapshot(): Promise<{ entries: ZmxEntry[]; alive: Set<string> } | null> {
   if (creating > 0) return null;
   const abort = snapshotAbort = new AbortController();
   const r = await zx.execZmx(['list'], { signal: abort.signal });
   if (abort.signal.aborted) return null;
   if (!r.ok) throw new Error(`Cannot list zmx sessions: ${r.error}`);
-  return { names: entriesOf(r.stdout).map((e) => e.name), alive: aliveOf(r.stdout) };
+  return { entries: entriesOf(r.stdout), alive: aliveOf(r.stdout) };
 }
 
 function aliveOf(stdout: string): Set<string> {
@@ -599,30 +599,45 @@ export function cursorLine(paneId: string): string | null {
 // （没有证据说它最近动过）。精度 = 调用间隔（状态轮询 2.5 秒，全量扫描 60 秒）。
 export const _seen = new Map<string, { hash: string; at: number }>();
 const seen = _seen;
+const SAMPLE_CONCURRENCY = 4;
 
-function sampleActivity(entries: ZmxEntry[], now: number = Date.now()): Map<string, number> {
+/** 记下这一眼看到的屏幕，返回它最后一次变化的时间；第一次见到时按 firstSeenAt 算。 */
+function recordScreen(real: string, screen: string, firstSeenAt: number): number {
+  const hash = crypto.createHash('sha1').update(screen).digest('hex');
+  const prev = seen.get(real);
+  const at = !prev ? firstSeenAt : (prev.hash === hash ? prev.at : Date.now());
+  seen.set(real, { hash, at });
+  return at;
+}
+
+function sampleActivity(entries: ZmxEntry[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const e of entries) {
     const r = zx.spawnZmxSync(['history', '--screen', e.real]);
-    if (r.status !== 0) continue;
-    const hash = crypto.createHash('sha1').update(r.stdout || '').digest('hex');
-    const prev = seen.get(e.real);
-    const at = !prev ? e.createdMs : (prev.hash === hash ? prev.at : now);
-    seen.set(e.real, { hash, at });
-    out.set(e.name, at);
+    if (r.status === 0) out.set(e.name, recordScreen(e.real, r.stdout || '', e.createdMs));
   }
   return out;
 }
 
 /**
- * 这些会话最后一次屏幕变化的时间（毫秒）。不给 names 就是全部；顺带清掉已经不在的会话的记录。
- * @returns Hare 会话名 → 时间
+ * 状态轮询用：names 这几个会话最后一次屏幕变化的时间（毫秒）。entries 是同一轮 listSnapshot 的清单，顺带据此清掉
+ * 已经不在的会话的记录。异步取屏幕：某个会话进程卡住时 `zmx history` 要等到超时，不能让 daemon 的事件循环陪着等。
+ * 没有基线的会话（全量扫描没取到过它的屏幕）算「刚刚还在动」：只看了一眼，说明不了它早就停了。
+ * @returns Hare 会话名 → 时间；不在清单里、取不到屏幕的会话没有
  */
-export function activity(names: readonly string[] | null = null): Map<string, number> {
-  const all = list();
-  const alive = new Set(all.map((e) => e.real));
+export async function activity(entries: readonly ZmxEntry[], names: readonly string[]): Promise<Map<string, number>> {
+  const alive = new Set(entries.map((e) => e.real));
   for (const real of [...seen.keys()]) if (!alive.has(real)) seen.delete(real);
-  return sampleActivity(names ? all.filter((e) => names.includes(e.name)) : all);
+  const out = new Map<string, number>();
+  const pending = entries.filter((e) => names.includes(e.name));
+  const worker = async (): Promise<void> => {
+    for (let e = pending.shift(); e; e = pending.shift()) {
+      const r = await zx.execZmx(['history', '--screen', e.real]);
+      if (r.ok) out.set(e.name, recordScreen(e.real, r.stdout, Date.now()));
+    }
+  };
+  await Promise.all(Array.from({ length: SAMPLE_CONCURRENCY }, worker));
+  return out;
 }
 
 // ── codex 抽鞭子 ───────────────────────────────────────────

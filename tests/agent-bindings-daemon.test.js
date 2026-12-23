@@ -220,6 +220,7 @@ test('活动时间在 daemon 退出时补写；台账写不了时 daemon 照常�
   await until(() => sawStop(conv, sent), 'daemon 处理完 Stop');
   await stopChild(daemon);
   assert.ok(bindings().bob.seenAt >= firedAt, '退出时补写');
+  await until(() => !relayEnv.relay.machines.has(MACHINE), 'relay 上旧 daemon 的连接断开');
 
   startDaemon();
   await until(() => sessionOf('bob')?.conversationId === conv, '新 daemon 上报会话列表');
@@ -232,7 +233,7 @@ test('活动时间在 daemon 退出时补写；台账写不了时 daemon 照常�
   await until(() => daemon.exitCode !== null || /agent 活动时间写盘失败/.test(fs.readFileSync(ownLog, 'utf8')), '写盘失败记进日志');
   hookFrom('bob', { hook_event_name: 'UserPromptSubmit', session_id: conv, transcript_path: '/x/.codex/sessions/rollout-1.jsonl', prompt: 'hi' });
   await until(() => daemon.exitCode !== null || browser.msgs.slice(seen).some((m) => m.hookEvent === 'UserPromptSubmit' && m.sessionId === conv), '之后的事件照常处理');
-  assert.equal(daemon.exitCode, null, 'daemon 还在');
+  assert.equal(daemon.exitCode, null, `daemon 退出了：${fs.readFileSync(path.join(DATA, 'daemon.log'), 'utf8').slice(-2000)}`);
 
   const pidFile = path.join(hareHome, 'daemon.pid');
   assert.ok(fs.existsSync(pidFile));
