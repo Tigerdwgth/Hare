@@ -260,6 +260,22 @@ test('会话改名：换成新名字，时间不变', async () => {
   assert.deepEqual([app.items()![0]!.title, app.items()![0]!.at], ['final 等你确认', at]);
 });
 
+test('自动开的 worker：标题用它的会话名，哪怕名字像自动起的', async () => {
+  own('alice', 'workbox', 'site');
+  const site = S('site', { cwd: '/w/site' });
+  const machine = await h.machine('workbox', [site], { capabilities: ['messaging/1', 'tasks/1', 'stats/1', 'spawn/2'] });
+  const tab = await h.browser('alice');
+  const { task } = await tab.req('create_task', { title: 'new-claude-check', requirements: { machine: 'workbox', cwd: '/w/site' } });
+  const spawned = tab.req('spawn_worker', { taskId: task.id });
+  const { sessionId, launchId } = await waitFor(() => machine.msgs.find(m => m.type === 'launch_worker'), 'launch_worker');
+  await machine.sessions([site, S(sessionId, { cwd: '/w/site', phase: 'waiting', workerLaunchId: launchId })]);
+  await spawned;
+  const app = open('alice');
+  await app.until([`${sessionId}:permission`]);
+  assert.equal(sessionId, 'new-claude-check');
+  assert.equal(app.items()![0]!.title, 'new-claude-check 等你确认');
+});
+
 test('开发机离线时保留它的；从 relay 移除后就没有了', async () => {
   own('alice', 'laptop-a', 'notes');
   own('alice', 'workbox', 'build');
@@ -322,21 +338,35 @@ test('断线期间的变化不丢：重连后第一条就是现状；relay 重�
   assert.equal(third.items()![1]!.at, at, '时间不变，App 靠它认出已经提醒过');
 });
 
-test('relay 重启后没回答的 hare_ask 就没了：换成没看过的「已完成」；自带提问工具的还在', async () => {
-  own('alice', 'workbox', 'docs', 'review');
-  const machine = await h.machine('workbox', [S('docs'), S('review')]);
-  await finish(machine, 'docs', 'review');
-  await machine.call('docs', 'agent_ask', { question: 'Which plan?' });
-  const timestamp = Date.now() + 1000;   // 晚于上面的提问：清单新的在前
+test('hare_ask 盖着没看过的「已完成」：回答后、或 relay 重启丢了问题后露出来，时间是那一轮做完的时刻；自带提问工具的不丢', async () => {
+  own('alice', 'workbox', 'docs', 'plan', 'review');
+  const rows = (extra: object) => ['docs', 'plan', 'review'].map(id => S(id, extra));
+  const machine = await h.machine('workbox', rows({ phase: 'running', isRunning: true }));
+  // 真实的先后：在一轮里提问，随后这一轮结束
+  const asked = await machine.call('docs', 'agent_ask', { question: 'Which plan?', options: ['A', 'B'] });
+  await machine.call('plan', 'agent_ask', { question: 'Go on?' });
+  await machine.sessions(rows({}));
+  const timestamp = Date.now() + 1000;
   machine.send(JSON.stringify({ type: 'hook_event', hookEvent: 'PreToolUse', notificationType: 'ask_user', hookState: 'done', sessionId: 'review', tmuxSession: 'review', timestamp }));
   const app = open('alice');
-  await app.until(['review:ask', 'docs:ask']);
-  const { at } = app.items()![1]!;
+  await app.until(['review:ask', 'plan:ask', 'docs:ask']);
+  const at = (from: typeof app, id: string) => from.items()!.find(i => i.sessionId === id)!.at;
+  const [docsAsked, planAsked] = [at(app, 'docs'), at(app, 'plan')];
+
+  const tab = await h.browser('alice');
+  await settled();
+  const seen = app.snapshots().length;
+  tab.send(JSON.stringify({ type: 'answer_session_question', machineId: 'workbox', sessionId: 'docs', questionId: asked.result.question.id, choice: 0 }));
+  await waitFor(() => app.snapshots().length > seen, '回答后的清单');
+  assert.deepEqual(app.items()!.map(i => `${i.sessionId}:${i.kind}`), ['review:ask', 'docs:done', 'plan:ask']);
+  assert.ok(at(app, 'docs') >= docsAsked);
+
   await h.restart();
   const next = open('alice');
-  await next.until(['review:ask', 'docs:done']);
-  assert.equal(next.items()![0]!.at, timestamp);
-  assert.ok(next.items()![1]!.at < at);
+  await waitFor(() => next.items(), '重启后的清单');
+  assert.deepEqual(Object.fromEntries(next.items()!.map(i => [i.sessionId, i.kind])), { review: 'ask', docs: 'done', plan: 'done' });
+  assert.equal(at(next, 'review'), timestamp);
+  assert.ok(at(next, 'plan') >= planAsked);
 });
 
 test('改密码：这个人的连接当场断开（4001），对端不理会也一样；别人的不受影响', async () => {
