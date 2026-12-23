@@ -47,7 +47,6 @@ import { useSessionShortcuts, visibleSessionRows, SESSION_SEARCH_ATTR } from './
 import { resizeKeyDelta } from './resize-keys';
 import { sessionKey, isSameSession, renameOpenTerminals } from './session-key';
 import { applyPin, applyNeedsYouHidden } from './session-pins';
-import { parseWsMessage } from './ws-message';
 import { lazyPanel, loadSessionDocuments, prefetchChunk } from './lazy-chunk';
 import { LazyPanel } from './LazyPanel';
 import { useDocClient } from './docs/doc-client';
@@ -272,27 +271,8 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
   const [retryAt, setRetryAt] = useState(null);
   const relayRef = useRef(null);
   useEffect(() => {
-    function connect() {
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const basePath = location.pathname.replace(/\/+$/, '');
-      // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好而不是读
-      // state：切开关时同步写了偏好，两者恒等，这样也不必把 hideOthers 放进 deps 重连。
-      const scope = loadHideOthers() ? '1' : '0';
-      const endpoint = `${proto}://${location.host}${basePath}/ws`;
-      // 日志里只打地址不打查询串：票就在查询串里（浏览器的 WebSocket 设不了请求头），
-      // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
-      console.log('[dashboard] WebSocket connecting to:', endpoint);
-      const ws = new WebSocket(`${endpoint}?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
-      wsRef.current = ws;
-
-      ws.onerror = (e) => console.error('[dashboard] WebSocket error:', e);
-      return ws;
-    }
-
-    function handleMessage(e, ws) {
-      // 和各终端面板共用一次解析结果；pty_data 是热路径，这里没事可做直接返回
-      const msg = parseWsMessage(e);
-      if (!msg || msg.type === 'pty_data' || isPendingLaunchError(ws, msg)) return;
+    function handleMessage(msg, ws) {
+      if (isPendingLaunchError(ws, msg)) return;
       if (handleQuotaMessage(msg)) return;
       if (handleSessionMessage(msg)) return;   // session_messages / session_message
       if (handleTaskMessage(msg)) return;      // tasks / task / task_workers / task_result / task_error / *_suggestions
@@ -345,24 +325,19 @@ export default function Dashboard({ token, onLogout, onAuthFailed, onTokenRenewe
 
     // 建连、认出已经断掉的连接、断线重连，与手机版共用（relay-reconnect.ts）
     const relay = openRelayConnection({
-      connect,
+      ticketRef: tokenRef,
+      onSocket: (ws) => { wsRef.current = ws; },
       onOpen: (ws) => {
-        console.log('[dashboard] WebSocket connected');
         setRelayState('open');
         setOpenWs(ws);
       },
       onMessage: handleMessage,
-      onDown: (why) => {
-        console.log('[dashboard] WebSocket closed:', why);
+      onDown: () => {
         setRelayState('disconnected');
         recordReport('disconnected');
         resetPendingActions();
       },
-      // 真被撤销时续期被拒，App 会退出登录，本组件卸载，不再重连
-      renewTicket: async () => {
-        const fresh = await authCallbacksRef.current.onAuthFailed();
-        if (fresh) tokenRef.current = fresh;
-      },
+      renewTicket: () => authCallbacksRef.current.onAuthFailed(),
       onRetryAt: setRetryAt,
     });
     relayRef.current = relay;

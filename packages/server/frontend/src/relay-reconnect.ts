@@ -14,6 +14,7 @@
 //
 // 切回前台时，在等退避就立刻重连，卡在握手里的换一条重连。4001 续期还在路上时什么也不做，不抢着拿旧票重连。
 
+import { loadHideOthers } from './machine-prefs';
 import { hasPendingUpload } from './upload-transport';
 import { parseWsMessage } from './ws-message';
 
@@ -31,14 +32,20 @@ export const QUIET_PROBE_MS = 15_000;
 const UNAUTHORIZED = 4001;
 
 export interface RelayConnectionOptions {
-  /** 用最新的票建一条连接 */
-  connect(): WebSocket;
+  /** 登录票。每次建连现读：续期会换票，页面那边换了也写在这里 */
+  ticketRef: { current: string };
+  /** 换了一条连接（还在握手） */
+  onSocket(socket: WebSocket): void;
   onOpen(socket: WebSocket): void;
-  onMessage(event: MessageEvent, socket: WebSocket): void;
+  /** 解析好的消息。终端输出（pty_data）不经过这里，各终端自己在连接上听 */
+  onMessage(msg: { type: string }, socket: WebSocket): void;
   /** 当前连接没了：对方关的、没连上，或者判了死。重连由这里安排 */
-  onDown(why: string): void;
-  /** 票可能失效（4001，或者没连上就断）：续期之后再重连 */
-  renewTicket(): Promise<unknown>;
+  onDown(): void;
+  /**
+   * 票可能失效（4001，或者没连上就断）：续期之后再重连。票失效不等于登录失效，多半只是改过密码。
+   * 换到了给新票，没换成（断网等）给 null、原票照用；登录真被撤销时页面退出登录，这里随之 dispose。
+   */
+  renewTicket(): Promise<string | null>;
   /** 下一次自动重连的时刻（毫秒时间戳）；null = 没有在等（正在连 / 已连上 / 续期中） */
   onRetryAt(at: number | null): void;
 }
@@ -47,6 +54,18 @@ export interface RelayConnection {
   /** 在等重连就立刻连（横幅上的按钮） */
   now(): void;
   dispose(): void;
+}
+
+function createSocket(ticket: string): WebSocket {
+  const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
+  const endpoint = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${basePath}/ws`;
+  // 日志里只打地址不打查询串：票就在查询串里（浏览器的 WebSocket 设不了请求头），
+  // 打出来等于把 30 天有效的登录票留在控制台、截图和用户贴过来的排障日志里
+  console.log('[relay] WebSocket connecting to:', endpoint);
+  // ownOnly 随握手带上（原因见 relay.js 的浏览器连接处）。直接读偏好：切开关时同步写了它，桌面和手机也用同一份
+  const socket = new WebSocket(`${endpoint}?token=${encodeURIComponent(ticket)}&ownOnly=${loadHideOthers() ? '1' : '0'}&capability=session-delta%2F1`);
+  socket.onerror = event => console.error('[relay] WebSocket error:', event);
+  return socket;
 }
 
 export function openRelayConnection(o: RelayConnectionOptions): RelayConnection {
@@ -64,8 +83,9 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
   let probe: { timer: ReturnType<typeof setTimeout>; since: number; limit: number; unsent: number } | null = null;
 
   function connect() {
-    const mine = o.connect();
+    const mine = createSocket(o.ticketRef.current);
     socket = mine;
+    o.onSocket(mine);
     startedAt = Date.now();
     answer = null;
     let opened = false;
@@ -73,7 +93,12 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       drop(why);
       // 没连上就断：新 relay 在握手阶段就拒绝失效的票（HTTP 401），浏览器只看得到 1006，分不清是票的问题
       // 还是网络 / relay 没起来，一样先续期：续期 401 才登出，断网时续期失败、原票照用。
-      if (unauthorized || !opened) void o.renewTicket().then(schedule);
+      if (unauthorized || !opened) {
+        void o.renewTicket().then((fresh) => {
+          if (fresh) o.ticketRef.current = fresh;
+          schedule();
+        });
+      }
       else schedule();
     };
     connectTimer = setTimeout(() => { end('connect timeout', false); mine.close(); }, CONNECT_TIMEOUT_MS);
@@ -83,18 +108,20 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
       clearTimeout(connectTimer);
       delay = INITIAL_RECONNECT_DELAY;
       lastMessageAt = Date.now();
+      console.log('[relay] WebSocket connected');
       o.onOpen(mine);
     };
     mine.onmessage = (event) => {
       if (socket !== mine) return;
       lastMessageAt = Date.now();
-      if (parseWsMessage(event)?.type === 'session_questions') {
+      const msg = parseWsMessage(event);
+      if (msg?.type === 'session_questions') {
         const repeated = probe !== null && event.data === answer;
         answer = event.data;
         stopProbe();
         if (repeated) return;   // 只是答了探测，内容没变：不让整个页面跟着重渲染
       } else if (probe) waitForAnswer(probe.unsent);
-      o.onMessage(event, mine);
+      if (msg && msg.type !== 'pty_data') o.onMessage(msg, mine);
     };
     mine.onclose = (event) => {
       if (socket === mine) end(`${event.code} ${event.reason}`, event.code === UNAUTHORIZED);
@@ -106,7 +133,8 @@ export function openRelayConnection(o: RelayConnectionOptions): RelayConnection 
     socket = null;
     clearTimeout(connectTimer);
     stopProbe();
-    o.onDown(why);
+    console.log('[relay] WebSocket closed:', why);
+    o.onDown();
   }
 
   /** 不等它自己断开，马上换一条 */

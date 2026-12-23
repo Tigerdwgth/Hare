@@ -5,8 +5,6 @@ import { mergeActiveSessions, dropOfflineMachines, renameListedSession } from '.
 import { useReportedMachines } from '../composer-session';
 import { isSameSession } from '../session-key';
 import { applyPin, applyNeedsYouHidden } from '../session-pins';
-import { parseWsMessage } from '../ws-message';
-import { loadHideOthers } from '../machine-prefs';
 import { playSound } from '../sound';
 import useSessionMessages from '../useSessionMessages';
 import useTasks from '../useTasks';
@@ -144,36 +142,18 @@ export default function useRelay(token, { onAuthFailed, onCloseSession, onSessio
       }
     }
 
-    function connect() {
-      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-      const basePath = location.pathname.replace(/\/m(\/.*)?$/, '').replace(/\/+$/, '');
-      // ownOnly 与桌面版共用同一份偏好：同一个浏览器里两个页面对「看谁的会话」要一致
-      const scope = loadHideOthers() ? '1' : '0';
-      const socket = new WebSocket(`${proto}://${location.host}${basePath}/ws?token=${encodeURIComponent(tokenRef.current)}&ownOnly=${scope}&capability=session-delta%2F1`);
-      wsRef.current = socket;
-      setWs(socket);
-      socket.onerror = (e) => console.error('[mobile] WebSocket error:', e);
-      return socket;
-    }
-
     // 建连、认出已经断掉的连接、断线重连，与桌面版共用（relay-reconnect.ts）
     const relay = openRelayConnection({
-      connect,
+      ticketRef: tokenRef,
+      onSocket: (socket) => { wsRef.current = socket; setWs(socket); },
       onOpen: () => setRelayState('open'),
-      onMessage: (e, socket) => {
-        const msg = parseWsMessage(e);
-        if (msg) handleMessage(msg, socket);
-      },
+      onMessage: handleMessage,
       onDown: () => {
         setRelayState('disconnected');
         resetPendingActions();
         recordReport('disconnected');
       },
-      // 真被撤销时续期被拒，调用方会退出登录，组件卸载，不再重连
-      renewTicket: async () => {
-        const fresh = await handlersRef.current.onAuthFailed();
-        if (fresh) tokenRef.current = fresh;
-      },
+      renewTicket: () => handlersRef.current.onAuthFailed(),
       onRetryAt: setRetryAt,
     });
     relayRef.current = relay;

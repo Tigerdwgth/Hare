@@ -7,7 +7,10 @@ import {
 import { createUploadTransport } from '../src/upload-transport';
 
 class Socket extends EventTarget {
-  readyState: number = WebSocket.CONNECTING;
+  static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+  readyState = 0;
+  url: string;
+  constructor(url: string) { super(); this.url = url; sockets.push(this); log.push('connect'); }
   bufferedAmount = 0;
   sent: { type: string }[] = [];
   onopen: (() => void) | null = null;
@@ -23,24 +26,29 @@ class Socket extends EventTarget {
 const answer = { type: 'session_questions', questions: [] };
 
 let sockets: Socket[], log: string[], relay: RelayConnection, visibility: DocumentVisibilityState;
-let renewed: () => void;
+let renewed: (ticket: string | null) => void;
+const ticketRef = { current: '' };
 const wake = (type = 'online') => window.dispatchEvent(new Event(type));
 const show = (state: DocumentVisibilityState) => { visibility = state; document.dispatchEvent(new Event('visibilitychange')); };
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.stubGlobal('WebSocket', Socket);
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  ticketRef.current = 'old';
   sockets = []; log = []; visibility = 'visible';
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   relay = openRelayConnection({
-    connect: () => { const s = new Socket(); sockets.push(s); log.push('connect'); return s as unknown as WebSocket; },
+    ticketRef,
+    onSocket: () => {},
     onOpen: () => log.push('open'),
-    onMessage: event => log.push(JSON.parse(event.data).type),
+    onMessage: msg => log.push(msg.type),
     onDown: () => log.push('down'),
-    renewTicket: () => new Promise<void>(resolve => { log.push('renew'); renewed = resolve; }),
+    renewTicket: () => new Promise(resolve => { log.push('renew'); renewed = resolve; }),
     onRetryAt: () => {},
   });
 });
-afterEach(() => { relay.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { relay.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 /** A connection that has shown it answers the probe. */
 function live() {
@@ -155,7 +163,7 @@ test('in the foreground a quiet connection is probed too', () => {
 test('a handshake that hangs counts as a lost connection', async () => {
   vi.advanceTimersByTime(CONNECT_TIMEOUT_MS);
   expect(log).toEqual(['connect', 'down', 'renew']);
-  renewed();
+  renewed(null);
   await vi.advanceTimersByTimeAsync(1000);
   expect(sockets).toHaveLength(2);
 });
@@ -174,7 +182,7 @@ test('waking up while the ticket is being renewed does not reconnect with the ol
   wake();
   vi.advanceTimersByTime(60_000);
   expect(sockets).toHaveLength(1);
-  renewed();
+  renewed('new');
   await vi.advanceTimersByTimeAsync(1000);
-  expect(sockets).toHaveLength(2);
+  expect(sockets.map(s => new URL(s.url).searchParams.get('token'))).toEqual(['old', 'new']);
 });
