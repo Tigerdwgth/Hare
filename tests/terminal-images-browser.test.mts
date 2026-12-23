@@ -99,7 +99,7 @@ test('pictures from a full-screen program show up, move, survive a page reload a
   assert.ok(wheel() <= 11, `10 rows of travel sent ${wheel()} wheel reports`);
 
   key('d');
-  for (const page of [desktop, phone]) {
+  for (const page of [phone, desktop]) {   // the phone is in front; leaving it gives its size back and resizes the program
     await page.s('Page.bringToFront', {});
     await t.waitFor(async () => assert.equal(await picture(page), null), { timeout: 5000 });
   }
